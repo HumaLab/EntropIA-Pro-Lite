@@ -20,6 +20,7 @@
     ocrhMode: string
     ocrhLocalEngine: string
     ocrlProfile: string
+    ocrLayoutThreshold: string
     localModelSourceUrl: string
     localModelFilename: string
     assemblyAiApiKey: string
@@ -86,6 +87,10 @@
     DEFAULT_OCRH_MODE,
     DEFAULT_OCRH_LOCAL_ENGINE,
     DEFAULT_OCRL_PROFILE,
+    DEFAULT_LAYOUT_THRESHOLD,
+    LAYOUT_THRESHOLD_MAX,
+    LAYOUT_THRESHOLD_MIN,
+    normalizeLayoutThreshold,
     DEFAULT_PROMPTS,
     DEFAULT_MODEL_PARAMS_BY_FLOW,
     DEFAULT_HELP_CONTEXT_CHARS,
@@ -183,6 +188,7 @@
     ConfirmDialog,
     IconButton,
     Input,
+    NumberField,
     ProgressBar,
     RadioCard,
     RadioGroup,
@@ -270,6 +276,7 @@
   let ocrhMode = $state<OcrhMode>(DEFAULT_OCRH_MODE)
   let ocrhLocalEngine = $state<OcrhLocalEngine>(DEFAULT_OCRH_LOCAL_ENGINE)
   let ocrlProfile = $state<OcrlProfile>(DEFAULT_OCRL_PROFILE)
+  let ocrLayoutThreshold = $state<string | number>(String(DEFAULT_LAYOUT_THRESHOLD))
   let glmOcrLocal = $state<GlmOcrLocalInfo | null>(null)
   let paddleVlLocal = $state<PaddleVlLocalInfo | null>(null)
   let ppocrV6Local = $state<PpocrV6LocalInfo | null>(null)
@@ -680,6 +687,7 @@
       ocrhMode,
       ocrhLocalEngine,
       ocrlProfile,
+      ocrLayoutThreshold: normalizeLayoutThreshold(ocrLayoutThreshold),
       localModelSourceUrl,
       localModelFilename,
       assemblyAiApiKey,
@@ -807,6 +815,7 @@
         storedOcrhMode,
         storedOcrhLocalEngine,
         storedOcrlProfile,
+        storedOcrLayoutThreshold,
         storedAssemblyAiKey,
         storedAssemblyAiSpeakerLabels,
         storedGlmOcrKey,
@@ -837,6 +846,7 @@
         settingsGet(SETTINGS_KEYS.OCRH_MODE),
         settingsGet(SETTINGS_KEYS.OCRH_LOCAL_ENGINE),
         settingsGet(SETTINGS_KEYS.OCRL_PROFILE),
+        settingsGet(SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD),
         settingsGet(SETTINGS_KEYS.ASSEMBLYAI_API_KEY),
         settingsGet(SETTINGS_KEYS.ASSEMBLYAI_SPEAKER_LABELS),
         settingsGet(SETTINGS_KEYS.GLM_OCR_API_KEY),
@@ -895,6 +905,7 @@
       if (storedOcrlProfile === 'v5_latin' || storedOcrlProfile === 'v6_tiny') {
         ocrlProfile = storedOcrlProfile
       }
+      ocrLayoutThreshold = normalizeLayoutThreshold(storedOcrLayoutThreshold)
       if (storedAssemblyAiKey?.startsWith(SECRET_REF_PREFIX)) {
         assemblyAiApiKey = ''
         maskedAssemblyAiApiKey = t('settings.keyStoredInCredentialManager')
@@ -1918,6 +1929,10 @@
         settingsSet(SETTINGS_KEYS.OCRH_MODE, ocrhMode),
         settingsSet(SETTINGS_KEYS.OCRH_LOCAL_ENGINE, ocrhLocalEngine),
         settingsSet(SETTINGS_KEYS.OCRL_PROFILE, ocrlProfile),
+        settingsSet(
+          SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD,
+          normalizeLayoutThreshold(ocrLayoutThreshold)
+        ),
         settingsSet(SETTINGS_KEYS.LOCAL_MODEL_SOURCE_URL, localModelSourceUrl.trim()),
         settingsSet(
           SETTINGS_KEYS.LOCAL_MODEL_FILENAME,
@@ -2791,6 +2806,32 @@
                 {#if ocrlProfile === 'v6_tiny' && ppocrV6Local && !ppocrV6Local.installed}
                   <p class="settings__hint">{t('settings.ocrlProfile.notInstalled')}</p>
                 {/if}
+              </section>
+            </Card>
+            <Card>
+              <section class="settings-card-section">
+                <div class="settings-card-section__copy">
+                  <h2>{t('settings.layoutThreshold.title')}</h2>
+                  <p>{t('settings.layoutThreshold.description')}</p>
+                </div>
+
+                <label class="settings__field settings__field--stacked">
+                  <span class="number-field-label">{t('settings.layoutThreshold.label')}</span>
+                  <NumberField
+                    bind:value={ocrLayoutThreshold}
+                    min={LAYOUT_THRESHOLD_MIN}
+                    max={LAYOUT_THRESHOLD_MAX}
+                    step="0.05"
+                    label={t('settings.layoutThreshold.label')}
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <span class="settings__hint">
+                    {t('settings.layoutThreshold.hint', {
+                      value: String(DEFAULT_LAYOUT_THRESHOLD),
+                    })}
+                  </span>
+                </label>
               </section>
             </Card>
           {/if}

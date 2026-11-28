@@ -32,6 +32,8 @@ import {
   DEFAULT_MODEL_PARAMS,
   DEFAULT_MODEL_PARAMS_BY_FLOW,
   DEFAULT_RAG_PARAMS,
+  DEFAULT_LAYOUT_THRESHOLD,
+  normalizeLayoutThreshold,
 } from './settings'
 
 const mockInvoke = vi.mocked(invoke)
@@ -333,5 +335,29 @@ describe('describeSettingsError', () => {
   it('passes any other error through with its message', () => {
     expect(describeSettingsError(new Error('disk full'), translate)).toBe('Error: disk full')
     expect(describeSettingsError('boom', translate)).toBe('Error: boom')
+  })
+})
+
+describe('normalizeLayoutThreshold', () => {
+  it('stores the layout threshold under its own key with 0.4 as the default', () => {
+    expect(SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD).toBe('ocr_layout_threshold')
+    expect(DEFAULT_LAYOUT_THRESHOLD).toBe(0.4)
+  })
+
+  it('keeps a value inside 0.1-0.9 and writes it with at most two decimals', () => {
+    expect(normalizeLayoutThreshold(0.35)).toBe('0.35')
+    expect(normalizeLayoutThreshold('0.5')).toBe('0.5')
+    expect(normalizeLayoutThreshold(0.1 + 0.2)).toBe('0.3')
+  })
+
+  it('clamps a value outside the range to its edge', () => {
+    expect(normalizeLayoutThreshold(0.05)).toBe('0.1')
+    expect(normalizeLayoutThreshold('2')).toBe('0.9')
+  })
+
+  it('falls back to the default for an empty or non-numeric value', () => {
+    expect(normalizeLayoutThreshold('')).toBe('0.4')
+    expect(normalizeLayoutThreshold(null)).toBe('0.4')
+    expect(normalizeLayoutThreshold('abc')).toBe('0.4')
   })
 })

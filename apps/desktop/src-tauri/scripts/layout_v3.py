@@ -6,7 +6,7 @@ The lightweight OCRH path (plain PaddleOCR) reads text segment by segment
 from these boxes instead of the full page, so columns come out in order.
 
 Usage:
-    python layout_v3.py <image_path> [--device cpu]
+    python layout_v3.py <image_path> [--device cpu] [--layout-threshold 0.4]
 
 Output (stdout): sentinelled JSON, one entry per box:
     {"method": "layout_v3", "image_width": W, "image_height": H,
@@ -41,7 +41,8 @@ sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", line_bufferin
 SENTINEL_BEGIN = "===VL_JSON_BEGIN==="
 SENTINEL_END = "===VL_JSON_END==="
 
-LAYOUT_MODEL = "PP-DocLayoutV3"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import layout_settings  # noqa: E402
 
 
 def map_label_to_category(label: str) -> str:
@@ -73,6 +74,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="EntropIA layout-only subprocess")
     parser.add_argument("image_path")
     parser.add_argument("--device", default="cpu")
+    layout_settings.add_threshold_argument(parser)
     args = parser.parse_args()
 
     try:
@@ -81,7 +83,9 @@ def main() -> None:
         from PIL import Image
 
         device = args.device if args.device in ("cpu", "gpu") else "cpu"
-        layout = LayoutDetection(model_name=LAYOUT_MODEL, device=device)
+        layout = LayoutDetection(
+            **layout_settings.detection_kwargs(args.layout_threshold), device=device
+        )
         boxes = []
         for res in layout.predict(args.image_path):
             boxes.extend(res["boxes"])

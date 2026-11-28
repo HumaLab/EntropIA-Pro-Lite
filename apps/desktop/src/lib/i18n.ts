@@ -953,6 +953,12 @@ const es = {
     'Unas tres veces más rápido en CPU. Se descarga en Modelos locales (3 MB).',
   'settings.ocrlProfile.notInstalled':
     'PP-OCRv6 Tiny no está descargado: OCRL usa PP-OCRv5 Latin hasta que lo descargues en Modelos locales.',
+  'settings.layoutThreshold.title': 'Detección de diseño de página',
+  'settings.layoutThreshold.description':
+    'Antes de leer, OCRL y OCRH local buscan en la página las cajas de texto, títulos e imágenes. Los tres motores usan el mismo umbral, así que encuentran las mismas cajas.',
+  'settings.layoutThreshold.label': 'Umbral de detección de cajas',
+  'settings.layoutThreshold.hint':
+    'Entre 0,1 y 0,9; recomendado {value}. Más bajo encuentra más cajas, también ruido de los márgenes; más alto puede perder títulos.',
   'settings.ppocrV6Local.modelsReady': 'Modelos PP-OCRv6 Tiny instalados.',
   'settings.ppocrV6Local.download': 'Descargar modelos (3 MB)',
   'settings.ppocrV6Local.delete': 'Borrar PP-OCRv6 Tiny',
@@ -5271,6 +5277,12 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'About three times faster on CPU. Download it in Local models (3 MB).',
   'settings.ocrlProfile.notInstalled':
     'PP-OCRv6 Tiny is not downloaded: OCRL uses PP-OCRv5 Latin until you download it in Local models.',
+  'settings.layoutThreshold.title': 'Page layout detection',
+  'settings.layoutThreshold.description':
+    'Before reading, OCRL and local OCRH find the text, title and image boxes on the page. All three engines use the same threshold, so they find the same boxes.',
+  'settings.layoutThreshold.label': 'Box detection threshold',
+  'settings.layoutThreshold.hint':
+    'Between 0.1 and 0.9; {value} recommended. Lower finds more boxes, margin noise included; higher can miss headlines.',
   'settings.ppocrV6Local.modelsReady': 'PP-OCRv6 Tiny models installed.',
   'settings.ppocrV6Local.download': 'Download models (3 MB)',
   'settings.ppocrV6Local.delete': 'Delete PP-OCRv6 Tiny',

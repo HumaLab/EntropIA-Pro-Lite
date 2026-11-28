@@ -69,19 +69,25 @@ class StreamedCreateTests(unittest.TestCase):
 
 class FakePipeline:
     def __init__(self, device="cpu", vl_rec_backend=None, vl_rec_server_url=None,
-                 vl_rec_max_concurrency=1, use_queues=True):
+                 vl_rec_max_concurrency=1, use_queues=True, layout_threshold=None,
+                 layout_nms=None, layout_unclip_ratio=None, layout_merge_bboxes_mode=None):
         self.kwargs = {
             "device": device,
             "vl_rec_backend": vl_rec_backend,
             "vl_rec_server_url": vl_rec_server_url,
             "vl_rec_max_concurrency": vl_rec_max_concurrency,
             "use_queues": use_queues,
+            "layout_threshold": layout_threshold,
+            "layout_nms": layout_nms,
+            "layout_unclip_ratio": layout_unclip_ratio,
+            "layout_merge_bboxes_mode": layout_merge_bboxes_mode,
         }
 
 
 class OldPipeline:
-    def __init__(self, device="cpu"):
+    def __init__(self, device="cpu", layout_threshold=None):
         self.device = device
+        self.layout_threshold = layout_threshold
 
 
 class BackendTests(unittest.TestCase):
@@ -93,7 +99,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(kwargs["vl_rec_max_concurrency"], 4)
 
     def test_the_pipeline_gets_the_server_over_paddle_vl_defaults(self) -> None:
-        create = server._with_backend(
+        create = server._with_options(
             FakePipeline, server._llama_backend_kwargs("http://127.0.0.1:5000", 4)
         )
         # paddle_vl.py filters its options by this signature.
@@ -108,7 +114,7 @@ class BackendTests(unittest.TestCase):
 
     def test_a_paddleocr_without_server_support_is_refused(self) -> None:
         with self.assertRaises(RuntimeError):
-            server._with_backend(OldPipeline, server._llama_backend_kwargs("http://x", 1))
+            server._with_options(OldPipeline, server._llama_backend_kwargs("http://x", 1))
 
 
 class ArgumentTests(unittest.TestCase):
@@ -121,6 +127,39 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(options.vl_server_url, "http://127.0.0.1:5000")
         self.assertEqual(options.vl_max_concurrency, 4)
         self.assertEqual(rest, ["page.png", "--device", "cpu"])
+
+    def test_the_layout_threshold_is_a_wrapper_option_with_the_shared_default(self) -> None:
+        options, rest = server._split_args(["page.png", "--layout-threshold", "0.35"])
+        self.assertEqual(options.layout_threshold, 0.35)
+        self.assertIsNone(options.vl_server_url)
+        self.assertEqual(rest, ["page.png"])
+
+        default, _ = server._split_args(["page.png"])
+        self.assertEqual(default.layout_threshold, server.layout_settings.DEFAULT_THRESHOLD)
+
+
+class LayoutOptionTests(unittest.TestCase):
+    def test_the_pipeline_gets_the_shared_layout_options_with_the_server(self) -> None:
+        options = server._pipeline_options(
+            server._split_args(["p.png", "--vl-server-url", "http://x", "--layout-threshold", "0.35"])[0]
+        )
+        pipeline = server._with_options(FakePipeline, options)(device="cpu")
+
+        for key, value in server.layout_settings.pipeline_kwargs(0.35).items():
+            self.assertEqual(pipeline.kwargs[key], value, key)
+        self.assertEqual(pipeline.kwargs["vl_rec_backend"], "llama-cpp-server")
+
+    def test_without_a_server_recognition_stays_in_paddle_and_layout_is_shared(self) -> None:
+        options = server._pipeline_options(server._split_args(["p.png", "--device", "gpu"])[0])
+        pipeline = server._with_options(FakePipeline, options)(device="gpu")
+
+        self.assertIsNone(pipeline.kwargs["vl_rec_backend"])
+        self.assertEqual(pipeline.kwargs["layout_threshold"], 0.4)
+        self.assertEqual(pipeline.kwargs["layout_nms"], True)
+
+    def test_a_paddleocr_without_server_support_still_runs_without_a_server(self) -> None:
+        create = server._with_options(OldPipeline, {"layout_threshold": 0.4})
+        self.assertEqual(create(device="cpu").layout_threshold, 0.4)
 
 
 if __name__ == "__main__":

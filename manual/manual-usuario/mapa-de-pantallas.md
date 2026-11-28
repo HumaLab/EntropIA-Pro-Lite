@@ -2907,6 +2907,7 @@
 - «Agente» `settings.agentParamsTab`
 - «Ajustá proveedores, credenciales y parámetros de inteligencia artificial para {product}.» `settings.subtitle`
 - «Alias» `settings.aliasesTab`
+- «Antes de leer, OCRL y OCRH local buscan en la página las cajas de texto, títulos e imágenes. Los tres motores usan el mismo umbral, así que encuentran las mismas cajas.» `settings.layoutThreshold.description`
 - «Apariencia» `settings.appearanceTab`
 - «Asistentes» `settings.assistantsTab`
 - «AssemblyAI» `settings.assemblyai.title`
@@ -2936,15 +2937,17 @@
 - «Descargar modelos (~1,8 GB)» `settings.paddleVlLocal.download`
 - «Descartar» `settings.discardConfirm`
 - «Descartar cambios» `settings.discardTitle`
-- «Detectar hablantes» `settings.sttLocalDiarize.label`
-- «Disponible» `settings.badge.available`
-- «El índice de búsqueda se actualiza en segundo plano.» `settings.searchIndex.rebuilding`
+- «Detección de diseño de página» `settings.layoutThreshold.title`
 
 ### Varios (2/3)
 
+- «Detectar hablantes» `settings.sttLocalDiarize.label`
+- «Disponible» `settings.badge.available`
+- «El índice de búsqueda se actualiza en segundo plano.» `settings.searchIndex.rebuilding`
 - «Elegí el idioma de la UI. El contenido del usuario no se traduce.» `settings.languageDescription`
 - «En el texto de OCR, «trabaja-» al final de una línea y «dores» al comienzo de la siguiente se buscan como «trabajadores». El texto guardado no cambia.» `settings.searchIndex.rejoinHyphens.description`
 - «English» `settings.languageOptionEn`
+- «Entre 0,1 y 0,9; recomendado {value}. Más bajo encuentra más cajas, también ruido de los márgenes; más alto puede perder títulos.» `settings.layoutThreshold.hint`
 - «EntropIA usa {service} cuando una función lo necesita.» `settings.apiSwitch.on`
 - «Español» `settings.languageOptionEs`
 - «Etiqueta cada segmento con Hablante A, B… (máximo 4, solo Parakeet). Requiere descargar el modelo de diarización (~400 MB).» `settings.sttLocalDiarize.description`
@@ -2975,14 +2978,14 @@
 - «No está en el catálogo de OpenRouter: se valida al crear.» `settings.modelList.unknownModel`
 - «No se pudo guardar la clave: el sistema no tiene un llavero disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a guardar.» `settings.credentialStoreUnavailable`
 - «Obtener API key» `settings.getApiKeyShort`
+
+### Varios (3/3)
+
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
 - «Para elegir un modelo de la lista, primero cargá la clave de OpenRouter.» `settings.modelList.noKey`
 - «Preferencias» `settings.preferences`
-
-### Varios (3/3)
-
 - «Privacidad: si usás AssemblyAI o modo automático con fallback cloud, el audio se envía a un proveedor externo para transcribirlo.» `settings.sttPrivacyNotice`
 - «Privacidad: si usás GLM-OCR o modo automático con fallback cloud, la imagen o PDF se envía a un proveedor externo para OCR.» `settings.ocrhPrivacyNotice`
 - «Probando...» `settings.testingConnection`
@@ -3002,6 +3005,7 @@
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
 - «Tema» `settings.appearance.themeLabel`
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
+- «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
 - «Usar esta API» `settings.apiSwitch.label`
 - «aai-...» `settings.assemblyAiApiKeyPlaceholder`
