@@ -2151,17 +2151,12 @@ fn assemble_layout_output(
             String::new()
         } else {
             match crop_region(image, &bbox) {
-                Some(crop) => {
-                    let mut png = Vec::new();
-                    crop.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-                        .map_err(|e| format!("Failed to encode layout box: {e}"))?;
-                    // The crop inherits the page's orientation: classifying
-                    // it again costs time and is unreliable on small crops.
-                    provider
-                        .recognize_no_ori(&png)
-                        .map(|o| o.text)
-                        .unwrap_or_default()
-                }
+                // The crop inherits the page's orientation: classifying it
+                // again costs time and is unreliable on small crops.
+                Some(crop) => provider
+                    .recognize_no_ori(&crop)
+                    .map(|o| o.text)
+                    .unwrap_or_default(),
                 None => String::new(),
             }
         };
@@ -2882,10 +2877,7 @@ mod tests {
     }
     #[cfg(feature = "paddle-ocr")]
     impl OrientationSpy {
-        fn read(&self, how: &'static str, bytes: &[u8]) -> Result<provider::OcrOutput, String> {
-            let width = image::load_from_memory(bytes)
-                .map_err(|e| e.to_string())?
-                .width();
+        fn read(&self, how: &'static str, width: u32) -> Result<provider::OcrOutput, String> {
             self.calls.lock().unwrap().push((how, width));
             Ok(provider::OcrOutput {
                 text: how.to_string(),
@@ -2900,10 +2892,17 @@ mod tests {
             "stub"
         }
         fn recognize(&self, bytes: &[u8]) -> Result<provider::OcrOutput, String> {
-            self.read("oriented", bytes)
+            let width = image::load_from_memory(bytes)
+                .map_err(|e| e.to_string())?
+                .width();
+            self.read("oriented", width)
         }
-        fn recognize_no_ori(&self, bytes: &[u8]) -> Result<provider::OcrOutput, String> {
-            self.read("upright", bytes)
+        // Crops and the page arrive as decoded pixels, not encoded bytes.
+        fn recognize_no_ori(
+            &self,
+            image: &image::DynamicImage,
+        ) -> Result<provider::OcrOutput, String> {
+            self.read("upright", image.width())
         }
     }
 
