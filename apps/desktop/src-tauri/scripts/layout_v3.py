@@ -70,6 +70,51 @@ def map_label_to_category(label: str) -> str:
     }.get(label, "plain_text")
 
 
+def detect_boxes(layout, image_path: str, device: str) -> dict:
+    """Run a loaded `LayoutDetection` on one image; the payload `main` prints."""
+    from PIL import Image
+
+    boxes = []
+    for res in layout.predict(image_path):
+        boxes.extend(res["boxes"])
+
+    image = Image.open(image_path).convert("RGB")
+    width, height = image.size
+
+    out_boxes = []
+    for index, box in enumerate(boxes):
+        label = str(box.get("label") or "text")
+        x1, y1, x2, y2 = [int(round(float(v))) for v in (box.get("coordinate") or [0, 0, 0, 0])]
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(width, x2), min(height, y2)
+        if x2 <= x1 or y2 <= y1:
+            continue
+        raw_order = box.get("order")
+        out_boxes.append({
+            "label": label,
+            "category": map_label_to_category(label),
+            "bbox": {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1},
+            "confidence": round(float(box.get("score") or 0.0), 4),
+            "order": int(raw_order) if raw_order is not None else index + 1,
+        })
+    out_boxes.sort(key=lambda b: b["order"])
+
+    return {
+        "method": "layout_v3",
+        "image_width": width,
+        "image_height": height,
+        "actual_device": device,
+        "boxes": out_boxes,
+    }
+
+
+def load_layout(threshold: float, device: str):
+    """PP-DocLayoutV3 with the options every EntropIA layout path shares."""
+    from paddleocr import LayoutDetection
+
+    return LayoutDetection(**layout_settings.detection_kwargs(threshold), device=device)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="EntropIA layout-only subprocess")
     parser.add_argument("image_path")
@@ -79,50 +124,15 @@ def main() -> None:
 
     try:
         started = time.time()
-        from paddleocr import LayoutDetection
-        from PIL import Image
-
         device = args.device if args.device in ("cpu", "gpu") else "cpu"
-        layout = LayoutDetection(
-            **layout_settings.detection_kwargs(args.layout_threshold), device=device
+        layout = load_layout(args.layout_threshold, device)
+        result = detect_boxes(layout, args.image_path, device)
+        sys.stderr.write(
+            f"[layout_v3] Layout: {len(result['boxes'])} boxes ({time.time() - started:.1f}s)\n"
         )
-        boxes = []
-        for res in layout.predict(args.image_path):
-            boxes.extend(res["boxes"])
-        t_layout = time.time()
-        sys.stderr.write(f"[layout_v3] Layout: {len(boxes)} boxes ({t_layout - started:.1f}s)\n")
-
-        image = Image.open(args.image_path).convert("RGB")
-        width, height = image.size
-
-        out_boxes = []
-        for index, box in enumerate(boxes):
-            label = str(box.get("label") or "text")
-            x1, y1, x2, y2 = [int(round(float(v))) for v in (box.get("coordinate") or [0, 0, 0, 0])]
-            x1, y1 = max(0, x1), max(0, y1)
-            x2, y2 = min(width, x2), min(height, y2)
-            if x2 <= x1 or y2 <= y1:
-                continue
-            raw_order = box.get("order")
-            out_boxes.append({
-                "label": label,
-                "category": map_label_to_category(label),
-                "bbox": {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1},
-                "confidence": round(float(box.get("score") or 0.0), 4),
-                "order": int(raw_order) if raw_order is not None else index + 1,
-            })
-        out_boxes.sort(key=lambda b: b["order"])
-
-        result = {
-            "method": "layout_v3",
-            "image_width": width,
-            "image_height": height,
-            "actual_device": device,
-            "boxes": out_boxes,
-        }
         sys.stdout.write(f"{SENTINEL_BEGIN}\n{json.dumps(result, ensure_ascii=False)}\n{SENTINEL_END}\n")
         sys.stdout.flush()
-        sys.stderr.write(f"[layout_v3] Done: {len(out_boxes)} boxes, total {time.time() - started:.1f}s\n")
+        sys.stderr.write(f"[layout_v3] Done: {len(result['boxes'])} boxes, total {time.time() - started:.1f}s\n")
     except Exception as exc:  # noqa: BLE001 - reported to Rust as structured JSON
         tb = traceback.format_exc()
         message = f"{type(exc).__name__}: {exc}"

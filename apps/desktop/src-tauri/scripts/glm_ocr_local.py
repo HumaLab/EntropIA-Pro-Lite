@@ -13,6 +13,11 @@ index needs.
 
 Usage:
     python glm_ocr_local.py <image_path> --server-url http://127.0.0.1:PORT [--layout-threshold 0.4]
+        [--layout-json boxes.json]
+
+With --layout-json the boxes come from the app's layout process
+(`layout_server.py`, same model and options) and the layout model is not
+loaded here.
 
 Output (stdout): sentinelled JSON with the same schema as paddle_vl.py, so the
 Rust side parses and persists both engines through one path.
@@ -119,6 +124,52 @@ def recognize(server_url: str, png_bytes: bytes, prompt: str, max_tokens: int, t
     return (payload["choices"][0]["message"].get("content") or "").strip()
 
 
+def detect_entries(image_path: str, threshold: float, width: int, height: int) -> list:
+    """Run PP-DocLayoutV3 here, on CPU, and return one entry per box."""
+    from paddleocr import LayoutDetection
+
+    layout = LayoutDetection(**layout_settings.detection_kwargs(threshold), device="cpu")
+    boxes = []
+    for res in layout.predict(image_path):
+        boxes.extend(res["boxes"])
+    entries = []
+    for index, box in enumerate(boxes):
+        label = str(box.get("label") or "text")
+        x1, y1, x2, y2 = [int(round(float(v))) for v in (box.get("coordinate") or [0, 0, 0, 0])]
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(width, x2), min(height, y2)
+        raw_order = box.get("order")
+        entries.append({
+            "label": label,
+            "bbox": (x1, y1, x2, y2),
+            "score": float(box.get("score") or 0.0),
+            "order": int(raw_order) if raw_order is not None else index + 1,
+            "index": index,
+        })
+    return entries
+
+
+def entries_from_layout_json(path: str, width: int, height: int) -> list:
+    """Entries from boxes the layout process already found for this image."""
+    with open(path, encoding="utf-8") as handle:
+        payload = json.load(handle)
+    entries = []
+    for index, box in enumerate(payload.get("boxes") or []):
+        bbox = box["bbox"]
+        x1, y1 = max(0, int(bbox["x"])), max(0, int(bbox["y"]))
+        x2 = min(width, int(bbox["x"]) + int(bbox["width"]))
+        y2 = min(height, int(bbox["y"]) + int(bbox["height"]))
+        raw_order = box.get("order")
+        entries.append({
+            "label": str(box.get("label") or "text"),
+            "bbox": (x1, y1, x2, y2),
+            "score": float(box.get("confidence") or 0.0),
+            "order": int(raw_order) if raw_order is not None else index + 1,
+            "index": index,
+        })
+    return entries
+
+
 def main():
     parser = argparse.ArgumentParser(description="Local GLM-OCR subprocess for EntropIA")
     parser.add_argument("image_path")
@@ -127,39 +178,29 @@ def main():
     parser.add_argument("--parallel", type=int, default=4)
     parser.add_argument("--request-timeout", type=float, default=300.0)
     layout_settings.add_threshold_argument(parser)
+    parser.add_argument(
+        "--layout-json",
+        help="Boxes already detected for this image (layout_v3.py payload); "
+             "the layout model is then not loaded here.",
+    )
     args = parser.parse_args()
 
     try:
         started = time.time()
-        from paddleocr import LayoutDetection
         from PIL import Image
-
-        layout = LayoutDetection(
-            **layout_settings.detection_kwargs(args.layout_threshold), device="cpu"
-        )
-        boxes = []
-        for res in layout.predict(args.image_path):
-            boxes.extend(res["boxes"])
-        t_layout = time.time()
-        sys.stderr.write(f"[glm_ocr_local] Layout: {len(boxes)} boxes ({t_layout - started:.1f}s)\n")
 
         image = Image.open(args.image_path).convert("RGB")
         width, height = image.size
 
-        entries = []
-        for index, box in enumerate(boxes):
-            label = str(box.get("label") or "text")
-            x1, y1, x2, y2 = [int(round(float(v))) for v in (box.get("coordinate") or [0, 0, 0, 0])]
-            x1, y1 = max(0, x1), max(0, y1)
-            x2, y2 = min(width, x2), min(height, y2)
-            raw_order = box.get("order")
-            entries.append({
-                "label": label,
-                "bbox": (x1, y1, x2, y2),
-                "score": float(box.get("score") or 0.0),
-                "order": int(raw_order) if raw_order is not None else index + 1,
-                "index": index,
-            })
+        if args.layout_json:
+            entries = entries_from_layout_json(args.layout_json, width, height)
+        else:
+            entries = detect_entries(args.image_path, args.layout_threshold, width, height)
+        t_layout = time.time()
+        source = "given" if args.layout_json else "detected"
+        sys.stderr.write(
+            f"[glm_ocr_local] Layout: {len(entries)} boxes {source} ({t_layout - started:.1f}s)\n"
+        )
 
         def read(entry):
             x1, y1, x2, y2 = entry["bbox"]
