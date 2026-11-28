@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
 """
-EntropIA PaddleOCR-VL on llama-server.
+EntropIA PaddleOCR-VL with the app's layout settings, on Paddle or llama-server.
 
-Runs `paddle_vl.py` unchanged, with PaddleOCR-VL's recognition sent to a
-llama-server that serves the PaddleOCR-VL GGUF model (PaddleOCR's
-`llama-cpp-server` backend). Layout detection stays in Paddle on --device.
-Same arguments and output contract as `paddle_vl.py`, plus:
+Runs `paddle_vl.py` unchanged, with two additions to the `PaddleOCRVL`
+pipeline it builds:
 
-    python paddle_vl_server.py <image_path> --vl-server-url http://127.0.0.1:PORT
-        [--vl-max-concurrency N] [--device cpu|gpu]
+- the layout options every EntropIA layout path shares (`layout_settings.py`,
+  threshold from `--layout-threshold`), so OCRH with PaddleOCR-VL finds the
+  same boxes as OCRL and GLM-OCR;
+- with `--vl-server-url`, recognition is sent to a llama-server that serves
+  the PaddleOCR-VL GGUF model (PaddleOCR's `llama-cpp-server` backend).
+  Without it, recognition stays in Paddle on --device.
+
+Layout detection stays in Paddle on --device. Same output contract as
+`paddle_vl.py`:
+
+    python paddle_vl_server.py <image_path> [--device cpu|gpu]
+        [--layout-threshold 0.4]
+        [--vl-server-url http://127.0.0.1:PORT [--vl-max-concurrency N]]
 
 This wrapper ships with the installer only: `paddle_vl.py` also lives in the
 runtime pack, whose manifest pins its hash, so it is left as it is.
@@ -25,6 +34,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 PADDLE_VL_SCRIPT = Path(__file__).resolve().parent / "paddle_vl.py"
+
+sys.path.insert(0, str(PADDLE_VL_SCRIPT.parent))
+import layout_settings  # noqa: E402
 
 
 def _streamed_create(original):
@@ -75,15 +87,16 @@ def _llama_backend_kwargs(server_url: str, max_concurrency: int) -> dict:
     }
 
 
-def _with_backend(pipeline_class, backend_kwargs: dict):
-    """Return a stand-in for `PaddleOCRVL` that always adds `backend_kwargs`.
+def _with_options(pipeline_class, extra_kwargs: dict):
+    """Return a stand-in for `PaddleOCRVL` that always adds `extra_kwargs`.
 
     `paddle_vl.py` filters its options by `inspect.signature(PaddleOCRVL)`;
     `functools.wraps` keeps that signature. A PaddleOCR without the
-    `vl_rec_backend` option cannot use a server, so it fails loudly here
-    instead of silently running recognition in Paddle.
+    `vl_rec_backend` option cannot use a server, so asking for one fails
+    loudly here instead of silently running recognition in Paddle.
     """
-    if "vl_rec_backend" not in inspect.signature(pipeline_class).parameters:
+    supported = inspect.signature(pipeline_class).parameters
+    if "vl_rec_backend" in extra_kwargs and "vl_rec_backend" not in supported:
         raise RuntimeError(
             "The installed PaddleOCR has no vl_rec_backend option; "
             "PaddleOCR-VL cannot run on llama-server."
@@ -91,7 +104,7 @@ def _with_backend(pipeline_class, backend_kwargs: dict):
 
     @functools.wraps(pipeline_class)
     def create(*args, **kwargs):
-        kwargs.update(backend_kwargs)
+        kwargs.update(extra_kwargs)
         return pipeline_class(*args, **kwargs)
 
     return create
@@ -100,9 +113,18 @@ def _with_backend(pipeline_class, backend_kwargs: dict):
 def _split_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     """Take this wrapper's options out of `argv`; the rest go to paddle_vl.py."""
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--vl-server-url", required=True)
+    parser.add_argument("--vl-server-url")
     parser.add_argument("--vl-max-concurrency", type=int, default=1)
+    layout_settings.add_threshold_argument(parser)
     return parser.parse_known_args(argv)
+
+
+def _pipeline_options(options: argparse.Namespace) -> dict:
+    """What this wrapper adds to every `PaddleOCRVL(...)` call."""
+    extra = layout_settings.pipeline_kwargs(options.layout_threshold)
+    if options.vl_server_url:
+        extra.update(_llama_backend_kwargs(options.vl_server_url, options.vl_max_concurrency))
+    return extra
 
 
 def _load_paddle_vl():
@@ -122,12 +144,11 @@ def main() -> None:
 
     import paddleocr
 
-    paddleocr.PaddleOCRVL = _with_backend(
-        paddleocr.PaddleOCRVL,
-        _llama_backend_kwargs(options.vl_server_url, options.vl_max_concurrency),
-    )
-    _install_streaming_requests()
-    sys.stderr.write(f"[paddle_vl] Recognition on llama-server {options.vl_server_url}\n")
+    paddleocr.PaddleOCRVL = _with_options(paddleocr.PaddleOCRVL, _pipeline_options(options))
+    sys.stderr.write(f"[paddle_vl] Layout threshold {options.layout_threshold}\n")
+    if options.vl_server_url:
+        _install_streaming_requests()
+        sys.stderr.write(f"[paddle_vl] Recognition on llama-server {options.vl_server_url}\n")
     paddle_vl.main()
 
 

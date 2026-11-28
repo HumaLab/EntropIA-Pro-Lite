@@ -12,7 +12,7 @@ purpose: journal names, volumes, dates and page numbers are metadata the RAG
 index needs.
 
 Usage:
-    python glm_ocr_local.py <image_path> --server-url http://127.0.0.1:PORT
+    python glm_ocr_local.py <image_path> --server-url http://127.0.0.1:PORT [--layout-threshold 0.4]
 
 Output (stdout): sentinelled JSON with the same schema as paddle_vl.py, so the
 Rust side parses and persists both engines through one path.
@@ -48,7 +48,8 @@ sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", line_bufferin
 SENTINEL_BEGIN = "===VL_JSON_BEGIN==="
 SENTINEL_END = "===VL_JSON_END==="
 
-LAYOUT_MODEL = "PP-DocLayoutV3"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import layout_settings  # noqa: E402
 # Official GLM-OCR task prompts; every other label is read as text.
 TASK_PROMPTS = {
     "table": "Table Recognition:",
@@ -125,6 +126,7 @@ def main():
     parser.add_argument("--max-tokens", type=int, default=2048)
     parser.add_argument("--parallel", type=int, default=4)
     parser.add_argument("--request-timeout", type=float, default=300.0)
+    layout_settings.add_threshold_argument(parser)
     args = parser.parse_args()
 
     try:
@@ -132,7 +134,9 @@ def main():
         from paddleocr import LayoutDetection
         from PIL import Image
 
-        layout = LayoutDetection(model_name=LAYOUT_MODEL, device="cpu")
+        layout = LayoutDetection(
+            **layout_settings.detection_kwargs(args.layout_threshold), device="cpu"
+        )
         boxes = []
         for res in layout.predict(args.image_path):
             boxes.extend(res["boxes"])

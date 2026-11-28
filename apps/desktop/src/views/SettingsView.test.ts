@@ -719,6 +719,31 @@ describe('SettingsView', () => {
       await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('ocrl_profile', 'v6_tiny'))
     })
 
+    it('shows the saved layout threshold and saves a new one inside its range', async () => {
+      settingsGetMock.mockImplementation(async (key: string) =>
+        key === 'ocr_layout_threshold' ? '0.35' : null
+      )
+      invokeMock.mockImplementation(async () => undefined)
+      await renderLoadedSettingsView()
+      await openTab('Motores')
+      const field = await screen.findByRole('spinbutton', { name: 'Umbral de detección de cajas' })
+      expect(field).toHaveValue(0.35)
+      await fireEvent.input(field, { target: { value: '0.95' } })
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+      await waitFor(() =>
+        expect(settingsSetMock).toHaveBeenCalledWith('ocr_layout_threshold', '0.9')
+      )
+    })
+
+    it('shows the default layout threshold when none is saved', async () => {
+      settingsGetMock.mockImplementation(async () => null)
+      invokeMock.mockImplementation(async () => undefined)
+      await renderLoadedSettingsView()
+      await openTab('Motores')
+      const field = await screen.findByRole('spinbutton', { name: 'Umbral de detección de cajas' })
+      expect(field).toHaveValue(0.4)
+    })
+
     it('downloads and deletes the PaddleOCR-VL models from their own card', async () => {
       let installed = false
       settingsGetMock.mockImplementation(async () => null)
@@ -2596,6 +2621,7 @@ describe('settings dirty detection helpers', () => {
     ocrhMode: 'local',
     ocrhLocalEngine: 'auto',
     ocrlProfile: 'v5_latin',
+    ocrLayoutThreshold: '0.4',
     localModelSourceUrl: '',
     localModelFilename: '',
     assemblyAiApiKey: '',

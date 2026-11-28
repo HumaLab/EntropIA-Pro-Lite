@@ -145,6 +145,11 @@ export const SETTINGS_KEYS = {
   OCRH_LOCAL_ENGINE: 'ocrh_local_engine',
   /** OCRL recognition profile: bundled v5 Latin or the downloaded v6 Tiny. */
   OCRL_PROFILE: 'ocrl_profile',
+  /**
+   * Minimum score of a PP-DocLayoutV3 box, shared by OCRL and local OCRH;
+   * mirrors `LAYOUT_THRESHOLD_SETTING` in `ocr/paddle_vl.rs`.
+   */
+  OCR_LAYOUT_THRESHOLD: 'ocr_layout_threshold',
   LANGUAGE: 'language',
   UI_ZOOM_FACTOR: 'ui_zoom_factor',
   // How wide each side panel of the writing workspace is (§18). Persisted so a
@@ -285,6 +290,23 @@ export const DEFAULT_STT_LOCAL_ENGINE: SttLocalEngine = 'parakeet'
 export const DEFAULT_OCRH_MODE: OcrhMode = _pro ? 'local' : 'glm_ocr'
 export const DEFAULT_OCRH_LOCAL_ENGINE: OcrhLocalEngine = 'auto'
 export const DEFAULT_OCRL_PROFILE: OcrlProfile = 'v5_latin'
+/** Layout box threshold: default and range, as in `scripts/layout_settings.py`. */
+export const DEFAULT_LAYOUT_THRESHOLD = 0.4
+export const LAYOUT_THRESHOLD_MIN = 0.1
+export const LAYOUT_THRESHOLD_MAX = 0.9
+
+/**
+ * The layout threshold as saved: inside 0.1-0.9, at most two decimals; empty
+ * or not a number means the default. Takes a number because `NumberField`
+ * writes the input's native value when its buttons are used.
+ */
+export function normalizeLayoutThreshold(value: string | number | null | undefined): string {
+  const text = String(value ?? '').trim()
+  const parsed = text === '' ? Number.NaN : Number(text)
+  if (!Number.isFinite(parsed)) return String(DEFAULT_LAYOUT_THRESHOLD)
+  const clamped = Math.min(LAYOUT_THRESHOLD_MAX, Math.max(LAYOUT_THRESHOLD_MIN, parsed))
+  return String(Math.round(clamped * 100) / 100)
+}
 
 export const DEFAULT_PROMPTS = {
   ocrCorrectionPrompt: `Sos un especialista en transcripción de documentos históricos. El siguiente texto fue extraído por OCR de un documento impreso y contiene errores.

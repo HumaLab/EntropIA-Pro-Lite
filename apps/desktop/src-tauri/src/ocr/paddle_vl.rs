@@ -58,6 +58,40 @@ pub struct PaddleVlConfig {
     /// When set, `paddle_vl.py` keeps layout on CPU and sends recognition to
     /// PaddleOCR-VL served by a local llama-server.
     pub vl_server: Option<GlmLocalBackend>,
+    /// Archive with the user's settings; the layout threshold is read from it
+    /// before every run, so a change applies to the next page.
+    pub settings_db_path: Option<PathBuf>,
+}
+
+/// Setting with the minimum score a PP-DocLayoutV3 box needs. Every layout
+/// path (OCRL, OCRH with GLM-OCR, OCRH with PaddleOCR-VL) gets the same value
+/// through `--layout-threshold`, so they find the same boxes on a page; the
+/// rest of the layout options live in `scripts/layout_settings.py`.
+pub(crate) const LAYOUT_THRESHOLD_SETTING: &str = "ocr_layout_threshold";
+/// 0.4: on photographed newspaper pages 0.5 drops real headlines and 0.3 adds
+/// margin strips and fragments.
+pub(crate) const DEFAULT_LAYOUT_THRESHOLD: f64 = 0.4;
+/// The range `layout_settings.py` accepts.
+pub(crate) const LAYOUT_THRESHOLD_RANGE: (f64, f64) = (0.1, 0.9);
+
+/// A saved threshold, kept inside the accepted range; anything that is not a
+/// number means the default.
+pub(crate) fn layout_threshold_from_setting(value: Option<&str>) -> f64 {
+    let (min, max) = LAYOUT_THRESHOLD_RANGE;
+    match value.and_then(|raw| raw.trim().parse::<f64>().ok()) {
+        Some(parsed) if parsed.is_finite() => parsed.clamp(min, max),
+        _ => DEFAULT_LAYOUT_THRESHOLD,
+    }
+}
+
+/// The threshold saved in the archive, or the default when there is none.
+pub(crate) fn desired_layout_threshold(db_path: Option<&Path>) -> f64 {
+    let saved = db_path.and_then(|path| {
+        crate::db::open::open_archive_connection(path)
+            .ok()
+            .and_then(|conn| crate::settings::get_setting(&conn, LAYOUT_THRESHOLD_SETTING))
+    });
+    layout_threshold_from_setting(saved.as_deref())
 }
 
 /// What the local GLM-OCR backend needs to start its server.
@@ -413,6 +447,7 @@ impl PaddleVlEngine {
         } else {
             vec!["--device".to_string(), self.config.device.clone()]
         };
+        let extra_args: Vec<String> = extra_args.into_iter().chain(self.layout_args()).collect();
         let (mut cmd, cpu_threads, use_mkldnn) = build_ocrh_command(
             &self.config,
             &self.config.script_path,
@@ -619,6 +654,13 @@ impl PaddleVlEngine {
         }
     }
 
+    /// `--layout-threshold <saved value>`, read now so a change in Settings
+    /// applies to the next page without restarting the engine.
+    fn layout_args(&self) -> Vec<String> {
+        let threshold = desired_layout_threshold(self.config.settings_db_path.as_deref());
+        vec!["--layout-threshold".to_string(), threshold.to_string()]
+    }
+
     /// Check if the PaddleVL engine is available.
     #[allow(dead_code)] // kept for potential future use
     pub fn is_available(&self) -> bool {
@@ -658,7 +700,7 @@ impl PaddleVlEngine {
             &self.config.layout_script_path,
             image_path,
             "cpu",
-            &[],
+            &self.layout_args(),
         )?;
         let mut child = cmd.spawn().map_err(|e| {
             format!(
@@ -1124,11 +1166,6 @@ pub fn create_paddle_vl_engine_result(
         .ok()
         .flatten();
     let resource_dir = bundled_resource_dir(app_handle);
-    let script_path = resolve_paddle_vl_script_path_from_roots(
-        runtime_root.as_deref(),
-        resource_dir.as_deref(),
-        Path::new(env!("CARGO_MANIFEST_DIR")),
-    );
     let app_data_dir = crate::path_utils::cache_dir(app_handle)
         .ok()
         .or_else(|| settings_db_path.parent().map(Path::to_path_buf));
@@ -1219,6 +1256,7 @@ pub fn create_paddle_vl_engine_result(
                 assets,
                 db_path: settings_db_path.to_path_buf(),
             }),
+            settings_db_path: Some(settings_db_path.to_path_buf()),
         };
         return PaddleVlEngine::init(config)
             .map_err(|e| format!("No se pudo iniciar PaddleOCR-VL en llama-server: {e}"));
@@ -1259,6 +1297,7 @@ pub fn create_paddle_vl_engine_result(
                 db_path: settings_db_path.to_path_buf(),
             }),
             vl_server: None,
+            settings_db_path: Some(settings_db_path.to_path_buf()),
         };
         return PaddleVlEngine::init(config)
             .map_err(|e| format!("No se pudo iniciar GLM-OCR local: {e}"));
@@ -1274,7 +1313,15 @@ pub fn create_paddle_vl_engine_result(
 
     match PaddleVlEngine::init(PaddleVlConfig {
         python_path,
-        script_path,
+        // The installer's wrapper, which runs the installer's `paddle_vl.py`
+        // (byte-identical to the runtime pack's) with the shared layout
+        // options; without `--vl-server-url` recognition stays in Paddle.
+        script_path: resolve_ocrh_script_path_from_roots(
+            None,
+            resource_dir.as_deref(),
+            Path::new(env!("CARGO_MANIFEST_DIR")),
+            "paddle_vl_server.py",
+        ),
         layout_script_path: resolve_ocrh_script_path_from_roots(
             runtime_root.as_deref(),
             resource_dir.as_deref(),
@@ -1287,6 +1334,7 @@ pub fn create_paddle_vl_engine_result(
         device,
         glm_local: None,
         vl_server: None,
+        settings_db_path: Some(settings_db_path.to_path_buf()),
     }) {
         Ok(engine) => Ok(engine),
         Err(e) => Err(format!("❌ Failed to create PaddleVLEngine: {e}")),
@@ -1461,14 +1509,6 @@ fn resolve_desired_backend_with_gpu(
         || engine_runs(Engine::PaddleVl),
         || super::paddle_vl_local::resolve_assets_with_resource_dir(settings_db_path, resource_dir),
     )
-}
-
-fn resolve_paddle_vl_script_path_from_roots(
-    managed_root: Option<&Path>,
-    resource_dir: Option<&Path>,
-    manifest_dir: &Path,
-) -> PathBuf {
-    resolve_ocrh_script_path_from_roots(managed_root, resource_dir, manifest_dir, "paddle_vl.py")
 }
 
 /// Find an OCRH helper script: the managed runtime first, then the scripts the
@@ -1688,10 +1728,11 @@ mod tests {
             .expect("create script dir");
         std::fs::write(&managed_script, "print('ok')").expect("write managed script");
 
-        let resolved = resolve_paddle_vl_script_path_from_roots(
+        let resolved = resolve_ocrh_script_path_from_roots(
             Some(runtime_dir.path()),
             None,
             manifest_dir.path(),
+            "paddle_vl.py",
         );
 
         assert_eq!(resolved, managed_script);
@@ -1709,7 +1750,8 @@ mod tests {
         std::fs::write(&legacy_script, "print('legacy')").expect("write legacy script");
         std::fs::write(&canonical_script, "print('canonical')").expect("write canonical script");
 
-        let resolved = resolve_paddle_vl_script_path_from_roots(None, None, manifest_dir.path());
+        let resolved =
+            resolve_ocrh_script_path_from_roots(None, None, manifest_dir.path(), "paddle_vl.py");
 
         assert_eq!(resolved, canonical_script);
     }
@@ -1925,6 +1967,7 @@ mod tests {
             device: "gpu".to_string(),
             glm_local: None,
             vl_server: None,
+            settings_db_path: None,
         };
         assert_eq!(config.device, "gpu");
     }
@@ -2055,7 +2098,58 @@ mod tests {
             device: device.to_string(),
             glm_local: None,
             vl_server: None,
+            settings_db_path: None,
         }
+    }
+
+    #[test]
+    fn a_layout_threshold_setting_is_parsed_and_kept_in_range() {
+        assert_eq!(
+            layout_threshold_from_setting(None),
+            DEFAULT_LAYOUT_THRESHOLD
+        );
+        assert_eq!(DEFAULT_LAYOUT_THRESHOLD, 0.4);
+        assert_eq!(layout_threshold_from_setting(Some("0.3")), 0.3);
+        assert_eq!(layout_threshold_from_setting(Some(" 0.55 ")), 0.55);
+        assert_eq!(layout_threshold_from_setting(Some("0.05")), 0.1);
+        assert_eq!(layout_threshold_from_setting(Some("0.95")), 0.9);
+        assert_eq!(
+            layout_threshold_from_setting(Some("abc")),
+            DEFAULT_LAYOUT_THRESHOLD
+        );
+        assert_eq!(
+            layout_threshold_from_setting(Some("NaN")),
+            DEFAULT_LAYOUT_THRESHOLD
+        );
+    }
+
+    #[test]
+    fn every_layout_script_gets_the_threshold_saved_in_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("entropia.sqlite");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .unwrap();
+        let mut config = config_on("cpu");
+        config.settings_db_path = Some(db_path.clone());
+        let engine = PaddleVlEngine { config };
+        // Nothing saved yet: the default.
+        assert_eq!(engine.layout_args(), ["--layout-threshold", "0.4"]);
+
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('ocr_layout_threshold', '0.35')",
+            [],
+        )
+        .unwrap();
+        // Read on every run: a change applies to the next page.
+        assert_eq!(engine.layout_args(), ["--layout-threshold", "0.35"]);
+
+        let without_archive = PaddleVlEngine {
+            config: config_on("cpu"),
+        };
+        assert_eq!(without_archive.layout_args(), ["--layout-threshold", "0.4"]);
     }
 
     fn env_of(cmd: &Command, key: &str) -> Option<String> {
