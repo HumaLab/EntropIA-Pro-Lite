@@ -107,9 +107,8 @@ pub trait OcrProvider: Send + Sync {
     /// Default implementation falls back to `recognize` for providers that
     /// do not expose a separate no-orientation path.
     ///
-    /// NOTE: Currently unused in production — OCRL mode no longer crops regions.
-    /// Kept for potential future re-enablement.
-    #[allow(dead_code)]
+    /// Layout-aware OCRL reads each box through it; Lite has no such path.
+    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
     fn recognize_no_ori(&self, image_bytes: &[u8]) -> Result<OcrOutput, String> {
         self.recognize(image_bytes)
     }
