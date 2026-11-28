@@ -336,6 +336,49 @@ impl OcrProvider for PaddleOcrProvider {
         self.recognize_image(&img)
     }
 
+    /// Detects every line on the page but reads only the wanted ones: the
+    /// same expanded boxes and crops as a full recognition, without paying
+    /// recognition (or a PNG round trip) for lines the caller discards.
+    fn read_lines_where(
+        &self,
+        page: &image::DynamicImage,
+        wanted: &dyn Fn(&BoundingBox) -> bool,
+    ) -> Result<Vec<OcrRegion>, String> {
+        let bbox_of = |text_box: &ocr_rs::TextBox| BoundingBox {
+            x: text_box.rect.left(),
+            y: text_box.rect.top(),
+            width: text_box.rect.width(),
+            height: text_box.rect.height(),
+        };
+        let (crops, boxes): (Vec<_>, Vec<_>) = self
+            .engine
+            .det_model()
+            .detect_and_crop(page)
+            .map_err(|e| format!("PaddleOCR detection failed: {e}"))?
+            .into_iter()
+            .filter(|(_, text_box)| wanted(&bbox_of(text_box)))
+            .unzip();
+        if crops.is_empty() {
+            return Ok(Vec::new());
+        }
+        let read = self
+            .engine
+            .recognize_batch(&crops)
+            .map_err(|e| format!("PaddleOCR recognition failed: {e}"))?;
+        let min_confidence = self.engine.config().min_result_confidence;
+        Ok(read
+            .into_iter()
+            .zip(boxes)
+            .filter(|(line, _)| !line.text.is_empty() && line.confidence >= min_confidence)
+            .map(|(line, text_box)| OcrRegion {
+                text: line.text,
+                confidence: line.confidence,
+                bbox: Some(bbox_of(&text_box)),
+                column: None,
+            })
+            .collect())
+    }
+
     fn name(&self) -> &str {
         "paddle"
     }

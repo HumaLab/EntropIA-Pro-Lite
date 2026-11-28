@@ -2209,6 +2209,20 @@ fn assemble_layout_output(
     ))
 }
 
+/// Whether a layout box already reads this detected line: its center falls
+/// inside one.
+#[cfg(feature = "paddle-ocr")]
+fn line_is_covered(line: &provider::BoundingBox, boxes: &[paddle_vl_types::LayoutV3Box]) -> bool {
+    let x = line.x + line.width as i32 / 2;
+    let y = line.y + line.height as i32 / 2;
+    boxes.iter().any(|b| {
+        x >= b.bbox.x
+            && x <= b.bbox.x + b.bbox.width
+            && y >= b.bbox.y
+            && y <= b.bbox.y + b.bbox.height
+    })
+}
+
 /// Adds, as plain-text boxes, the lines the full-page detector reads but no
 /// layout box covers: the layout model can leave a real line between its
 /// boxes, and OCR that only reads inside the boxes would drop it.
@@ -2221,38 +2235,19 @@ fn insert_uncovered_lines(
     image: &image::DynamicImage,
     ordered: &mut Vec<(paddle_vl_types::LayoutV3Box, Option<String>)>,
 ) {
-    let mut png = Vec::new();
-    if image
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .is_err()
-    {
-        return;
-    }
-    let page = match provider.recognize(&png) {
-        Ok(page) => page,
+    let layout_boxes: Vec<paddle_vl_types::LayoutV3Box> =
+        ordered.iter().map(|(b, _)| b.clone()).collect();
+    let uncovered = |line: &provider::BoundingBox| !line_is_covered(line, &layout_boxes);
+    let lines = match provider.read_lines_where(image, &uncovered) {
+        Ok(lines) => lines,
         Err(error) => {
             log::warn!(target: "OCRL", "Full-page pass for uncovered lines failed: {error}");
             return;
         }
     };
-    let covered = |x: i32, y: i32, boxes: &[paddle_vl_types::LayoutV3Box]| {
-        boxes.iter().any(|b| {
-            x >= b.bbox.x
-                && x <= b.bbox.x + b.bbox.width
-                && y >= b.bbox.y
-                && y <= b.bbox.y + b.bbox.height
-        })
-    };
-    let layout_boxes: Vec<paddle_vl_types::LayoutV3Box> =
-        ordered.iter().map(|(b, _)| b.clone()).collect();
-    for line in page.regions {
+    for line in lines {
         let Some(bbox) = line.bbox else { continue };
         if line.text.trim().is_empty() {
-            continue;
-        }
-        let center_x = bbox.x + bbox.width as i32 / 2;
-        let center_y = bbox.y + bbox.height as i32 / 2;
-        if covered(center_x, center_y, &layout_boxes) {
             continue;
         }
         log::info!(target: "OCRL", "Keeping a line outside every layout box at y={}", bbox.y);
@@ -2914,9 +2909,11 @@ mod tests {
 
     #[test]
     #[cfg(feature = "paddle-ocr")]
-    fn light_layout_reads_boxes_without_orientation_and_the_page_with_it() {
+    fn light_layout_reads_boxes_and_page_without_orientation() {
         // A crop inherits the page's orientation; classifying every crop
-        // cost 16-32 % of OCRL box time for the same text.
+        // cost 16-32 % of OCRL box time for the same text. The full-page
+        // pass must also keep the layout's coordinates to compare lines
+        // with boxes, so it does not rotate the page either.
         let spy = std::sync::Arc::new(OrientationSpy::default());
         let provider: std::sync::Arc<dyn provider::OcrProvider> = spy.clone();
         let image = image::DynamicImage::new_rgb8(400, 300);
@@ -2934,8 +2931,41 @@ mod tests {
         assert_eq!(
             *spy.calls.lock().unwrap(),
             // Each 100 px box is cropped with crop_region's 5 px margin.
-            vec![("oriented", 400), ("upright", 110), ("upright", 110)]
+            vec![("upright", 400), ("upright", 110), ("upright", 110)]
         );
+    }
+
+    #[test]
+    #[cfg(feature = "paddle-ocr")]
+    fn a_line_is_covered_when_its_center_falls_inside_a_layout_box() {
+        // test_box spans x 10..110, y 10..50.
+        let boxes = vec![test_box("text", "plain_text", 1)];
+        let line = |x: i32, y: i32| provider::BoundingBox {
+            x,
+            y,
+            width: 40,
+            height: 10,
+        };
+        assert!(line_is_covered(&line(20, 20), &boxes));
+        // Center (110, 25) on the right edge still counts as inside.
+        assert!(line_is_covered(&line(90, 20), &boxes));
+        assert!(!line_is_covered(&line(95, 20), &boxes));
+        assert!(!line_is_covered(&line(20, 60), &boxes));
+        assert!(!line_is_covered(&line(20, 20), &[]));
+    }
+
+    #[test]
+    #[cfg(feature = "paddle-ocr")]
+    fn the_default_line_reader_returns_only_the_wanted_lines() {
+        // PageAwareProvider reads the 400 px page as one line at y=20 and
+        // one at y=200.
+        let image = image::DynamicImage::new_rgb8(400, 300);
+        let below = |line: &provider::BoundingBox| line.y > 100;
+        let lines =
+            provider::OcrProvider::read_lines_where(&PageAwareProvider, &image, &below).unwrap();
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, vec!["lost line"]);
+        assert_eq!(lines[0].bbox.as_ref().unwrap().y, 200);
     }
 
     #[test]
