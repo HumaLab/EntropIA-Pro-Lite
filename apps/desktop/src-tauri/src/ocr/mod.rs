@@ -2155,7 +2155,12 @@ fn assemble_layout_output(
                     let mut png = Vec::new();
                     crop.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
                         .map_err(|e| format!("Failed to encode layout box: {e}"))?;
-                    provider.recognize(&png).map(|o| o.text).unwrap_or_default()
+                    // The crop inherits the page's orientation: classifying
+                    // it again costs time and is unreliable on small crops.
+                    provider
+                        .recognize_no_ori(&png)
+                        .map(|o| o.text)
+                        .unwrap_or_default()
                 }
                 None => String::new(),
             }
@@ -2872,6 +2877,65 @@ mod tests {
         assert_eq!(vl.blocks[2].content, "lost line");
         let orders: Vec<i32> = vl.blocks.iter().map(|b| b.order).collect();
         assert_eq!(orders, vec![1, 2, 3]);
+    }
+
+    /// Records which entry point read each image, by width: 400 is the page.
+    #[cfg(feature = "paddle-ocr")]
+    #[derive(Default)]
+    struct OrientationSpy {
+        calls: std::sync::Mutex<Vec<(&'static str, u32)>>,
+    }
+    #[cfg(feature = "paddle-ocr")]
+    impl OrientationSpy {
+        fn read(&self, how: &'static str, bytes: &[u8]) -> Result<provider::OcrOutput, String> {
+            let width = image::load_from_memory(bytes)
+                .map_err(|e| e.to_string())?
+                .width();
+            self.calls.lock().unwrap().push((how, width));
+            Ok(provider::OcrOutput {
+                text: how.to_string(),
+                regions: Vec::new(),
+                method: "paddle".to_string(),
+            })
+        }
+    }
+    #[cfg(feature = "paddle-ocr")]
+    impl provider::OcrProvider for OrientationSpy {
+        fn name(&self) -> &str {
+            "stub"
+        }
+        fn recognize(&self, bytes: &[u8]) -> Result<provider::OcrOutput, String> {
+            self.read("oriented", bytes)
+        }
+        fn recognize_no_ori(&self, bytes: &[u8]) -> Result<provider::OcrOutput, String> {
+            self.read("upright", bytes)
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "paddle-ocr")]
+    fn light_layout_reads_boxes_without_orientation_and_the_page_with_it() {
+        // A crop inherits the page's orientation; classifying every crop
+        // cost 16-32 % of OCRL box time for the same text.
+        let spy = std::sync::Arc::new(OrientationSpy::default());
+        let provider: std::sync::Arc<dyn provider::OcrProvider> = spy.clone();
+        let image = image::DynamicImage::new_rgb8(400, 300);
+        let mut second = test_box("paragraph_title", "title", 2);
+        second.bbox.y = 60;
+        let layout = paddle_vl_types::LayoutV3Output {
+            method: "layout_v3".to_string(),
+            image_width: 400,
+            image_height: 300,
+            actual_device: None,
+            boxes: vec![test_box("text", "plain_text", 1), second],
+        };
+        let (ocr, _) = assemble_layout_output(&provider, &image, &layout).unwrap();
+        assert_eq!(ocr.text, "upright\n\n## upright");
+        assert_eq!(
+            *spy.calls.lock().unwrap(),
+            // Each 100 px box is cropped with crop_region's 5 px margin.
+            vec![("oriented", 400), ("upright", 110), ("upright", 110)]
+        );
     }
 
     #[test]
