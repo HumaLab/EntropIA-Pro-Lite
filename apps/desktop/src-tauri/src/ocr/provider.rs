@@ -104,13 +104,22 @@ pub trait OcrProvider: Send + Sync {
     /// orientation). The orientation classifier produces unreliable results
     /// on small crops because it lacks document-level context.
     ///
-    /// Default implementation falls back to `recognize` for providers that
-    /// do not expose a separate no-orientation path.
+    /// Takes the image already decoded: layout crops are cut in memory, and
+    /// encoding each one only for the provider to decode it again costs time
+    /// on every box.
+    ///
+    /// Default implementation encodes the image and falls back to
+    /// `recognize` for providers that do not expose a separate
+    /// no-orientation path.
     ///
     /// Layout-aware OCRL reads each box through it; Lite has no such path.
     #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
-    fn recognize_no_ori(&self, image_bytes: &[u8]) -> Result<OcrOutput, String> {
-        self.recognize(image_bytes)
+    fn recognize_no_ori(&self, image: &image::DynamicImage) -> Result<OcrOutput, String> {
+        let mut png = Vec::new();
+        image
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .map_err(|e| format!("Failed to encode image: {e}"))?;
+        self.recognize(&png)
     }
 
     /// Reads the text lines of `page` for which `wanted` returns true.
@@ -128,11 +137,8 @@ pub trait OcrProvider: Send + Sync {
         page: &image::DynamicImage,
         wanted: &dyn Fn(&BoundingBox) -> bool,
     ) -> Result<Vec<OcrRegion>, String> {
-        let mut png = Vec::new();
-        page.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .map_err(|e| format!("Failed to encode page: {e}"))?;
         Ok(self
-            .recognize_no_ori(&png)?
+            .recognize_no_ori(page)?
             .regions
             .into_iter()
             .filter(|line| line.bbox.as_ref().is_some_and(wanted))

@@ -330,10 +330,8 @@ impl OcrProvider for PaddleOcrProvider {
     /// classifier on each crop is both wasteful (expensive) and unreliable
     /// (small crops lack document-level context, producing low-confidence
     /// classifications that pollute the logs).
-    fn recognize_no_ori(&self, image_bytes: &[u8]) -> Result<OcrOutput, String> {
-        let img = image::load_from_memory(image_bytes)
-            .map_err(|e| format!("Failed to decode image for PaddleOCR: {e}"))?;
-        self.recognize_image(&img)
+    fn recognize_no_ori(&self, image: &image::DynamicImage) -> Result<OcrOutput, String> {
+        self.recognize_image(image)
     }
 
     /// Detects every line on the page but reads only the wanted ones: the
