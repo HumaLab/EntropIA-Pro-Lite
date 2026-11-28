@@ -12,7 +12,10 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
+import subprocess
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -164,6 +167,124 @@ class ScriptTests(unittest.TestCase):
 
         self.assertEqual(created, [{**settings.detection_kwargs(0.35), "device": "cpu"}])
         self.assertEqual([b["content"] for b in result["blocks"]], ["texto"])
+
+    def test_glm_ocr_local_reads_the_given_boxes_without_loading_the_layout_model(self) -> None:
+        boxes = {"boxes": [
+            {"label": "doc_title", "category": "title",
+             "bbox": {"x": 5, "y": 6, "width": 100, "height": 40}, "confidence": 0.8, "order": 2},
+            {"label": "text", "category": "plain_text",
+             "bbox": {"x": 300, "y": 500, "width": 200, "height": 200}, "confidence": 0.7, "order": 1},
+        ]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "boxes.json"
+            path.write_text(json.dumps(boxes), encoding="utf-8")
+            created, result = self.run_script(
+                "glm_ocr_local", "--server-url", "http://127.0.0.1:1", "--layout-json", str(path)
+            )
+
+        self.assertEqual(created, [])
+        self.assertEqual([b["label"] for b in result["blocks"]], ["text", "doc_title"])
+        # Clipped to the 400x600 image, in pixels.
+        self.assertEqual(result["blocks"][0]["bbox"], {"x": 300, "y": 500, "width": 100, "height": 100})
+        self.assertEqual(result["regions"][1]["confidence"], 0.8)
+        self.assertEqual(result["text"], "texto\n\n## texto")
+
+
+
+class ServerTests(unittest.TestCase):
+    """layout_server.py: one loaded model, one JSON line per request."""
+
+    def serve(self, *requests) -> tuple[list[dict], list[dict]]:
+        with fake_runtime() as out:
+            sys.modules.pop("layout_v3", None)
+            server = load("layout_server")
+            stdin = io.StringIO("".join(
+                (r if isinstance(r, str) else json.dumps(r)) + "\n" for r in requests
+            ))
+            server.serve(stdin, "cpu", 0.4)
+            sys.stdout.flush()
+            lines = [json.loads(line) for line in out.getvalue().decode("utf-8").splitlines()]
+            return FakeLayoutDetection.created, lines
+
+    def test_it_loads_the_model_once_and_answers_every_page(self) -> None:
+        created, lines = self.serve(
+            {"image_path": "a.png", "threshold": 0.4},
+            {"image_path": "b.png", "threshold": 0.4},
+        )
+
+        self.assertEqual(created, [{**settings.detection_kwargs(0.4), "device": "cpu"}])
+        self.assertEqual(lines[0], {"ready": True})
+        self.assertEqual(len(lines), 3)
+        for line in lines[1:]:
+            self.assertEqual(line["result"]["method"], "layout_v3")
+            self.assertEqual(len(line["result"]["boxes"]), 1)
+
+    def test_a_new_threshold_reloads_the_model_with_it(self) -> None:
+        created, lines = self.serve(
+            {"image_path": "a.png", "threshold": 0.35},
+            {"image_path": "b.png", "threshold": 0.35},
+        )
+
+        self.assertEqual([c["threshold"] for c in created], [0.4, 0.35])
+        self.assertTrue(all("result" in line for line in lines[1:]))
+
+    def test_a_bad_request_is_answered_with_an_error_and_the_server_goes_on(self) -> None:
+        _, lines = self.serve(
+            "not json",
+            {"threshold": 0.4},
+            {"image_path": "a.png", "threshold": 2},
+            {"image_path": "b.png"},
+        )
+
+        self.assertEqual([("error" in line) for line in lines[1:]], [True, True, True, False])
+        self.assertEqual(lines[-1]["result"]["image_width"], 400)
+
+    def test_a_non_ascii_image_path_arrives_intact_through_the_pipe(self) -> None:
+        # Rust writes the request as UTF-8; a piped stdin on Windows defaults to
+        # the ANSI code page, which would turn "Agustín" into a wrong path.
+        fakes = {
+            "paddleocr/__init__.py": (
+                "import os\n"
+                "class LayoutDetection:\n"
+                "    def __init__(self, **kwargs): pass\n"
+                "    def predict(self, path):\n"
+                "        if not os.path.exists(path): raise FileNotFoundError(path)\n"
+                "        return [{'boxes': [{'label': 'text', 'coordinate': [1, 1, 50, 50],"
+                " 'score': 0.9, 'order': 1}]}]\n"
+            ),
+            "PIL/__init__.py": "",
+            "PIL/Image.py": (
+                "import os\n"
+                "class _Image:\n"
+                "    size = (100, 100)\n"
+                "    def convert(self, _mode): return self\n"
+                "def open(path):\n"
+                "    if not os.path.exists(path): raise FileNotFoundError(path)\n"
+                "    return _Image()\n"
+            ),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, source in fakes.items():
+                (root / "fakes" / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / "fakes" / name).write_text(source, encoding="utf-8")
+            image = root / "Agustín Ñandú" / "página.png"
+            image.parent.mkdir()
+            image.write_bytes(b"png")
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+            env["PYTHONPATH"] = str(root / "fakes")
+            request = json.dumps({"image_path": str(image), "threshold": 0.4},
+                                 ensure_ascii=False) + "\n"
+            done = subprocess.run(
+                [sys.executable, str(HERE / "layout_server.py")],
+                input=request.encode("utf-8"), capture_output=True, env=env, timeout=60,
+            )
+
+        lines = [json.loads(line) for line in done.stdout.decode("utf-8").splitlines()]
+        self.assertEqual(lines[0], {"ready": True})
+        self.assertIn("result", lines[1], lines[1])
+        self.assertEqual(len(lines[1]["result"]["boxes"]), 1)
 
 
 if __name__ == "__main__":

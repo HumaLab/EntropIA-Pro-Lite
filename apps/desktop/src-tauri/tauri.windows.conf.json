@@ -40,6 +40,7 @@
       "scripts/paddle_vl_server.py",
       "scripts/layout_v3.py",
       "scripts/layout_settings.py",
+      "scripts/layout_server.py",
       "scripts/spacy_ner.py",
       "scripts/transcribe.py"
     ]

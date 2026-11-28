@@ -6,6 +6,7 @@
 //!
 //! Fallback chain: PaddleVL → lightweight PaddleOCR (if PaddleVL fails or times out)
 
+use super::layout_server::{ServedError, ServerKey};
 use super::paddle_vl_types::{LayoutV3Output, PaddleVlOutput};
 use crate::path_utils::normalize_windows_path;
 use crate::runtime::{
@@ -104,7 +105,8 @@ pub struct GlmLocalBackend {
 
 /// The PaddleOCR-VL engine — spawns Python as a child process.
 ///
-/// Each call spawns a fresh Python process. No persistent state.
+/// Each page spawns a fresh Python process for the recognition script. The
+/// layout boxes come from one long-lived process (`layout_server.rs`).
 #[derive(Clone)]
 pub struct PaddleVlEngine {
     config: PaddleVlConfig,
@@ -118,7 +120,7 @@ pub struct PaddleVlEngine {
 fn build_ocrh_command(
     config: &PaddleVlConfig,
     script_path: &Path,
-    image_path: &str,
+    image_path: Option<&str>,
     device: &str,
     extra_args: &[String],
 ) -> Result<(Command, String, &'static str), String> {
@@ -139,7 +141,10 @@ fn build_ocrh_command(
     {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    cmd.arg(script_path).arg(image_path);
+    cmd.arg(script_path);
+    if let Some(image_path) = image_path {
+        cmd.arg(image_path);
+    }
     for arg in extra_args {
         cmd.arg(arg);
     }
@@ -418,18 +423,28 @@ impl PaddleVlEngine {
 
         // Held until this page is done: meanwhile the chat leaves the GPU alone.
         let mut _server_lease = None;
+        // Deleted when this run ends, whichever way it ends.
+        let mut _layout_file = None;
         let extra_args: Vec<String> = if let Some(glm) = &self.config.glm_local {
-            // Layout runs on CPU inside the script; recognition goes to the
-            // persistent llama-server, started here on first use.
+            // Recognition goes to the persistent llama-server, started here on
+            // first use.
             let lease = super::glm_ocr_local::ensure_server(&glm.assets, &glm.db_path)?;
             let url = lease.base_url().to_string();
             _server_lease = Some(lease);
-            vec![
+            let mut args = vec![
                 "--server-url".to_string(),
                 url,
                 "--parallel".to_string(),
                 super::glm_ocr_local::PARALLEL_SLOTS.to_string(),
-            ]
+            ];
+            // The boxes come from the layout process; without it the script
+            // runs the same layout model itself, on CPU.
+            if let Some(file) = self.served_layout_file(image_path) {
+                args.push("--layout-json".to_string());
+                args.push(file.path().to_string_lossy().into_owned());
+                _layout_file = Some(file);
+            }
+            args
         } else if let Some(vl) = &self.config.vl_server {
             // Layout runs on CPU inside the script; PaddleOCR-VL recognition
             // goes to the persistent llama-server, started here on first use.
@@ -451,7 +466,7 @@ impl PaddleVlEngine {
         let (mut cmd, cpu_threads, use_mkldnn) = build_ocrh_command(
             &self.config,
             &self.config.script_path,
-            image_path,
+            Some(image_path),
             &self.config.device,
             &extra_args,
         )?;
@@ -687,10 +702,107 @@ impl PaddleVlEngine {
     /// Run PP-DocLayoutV3 on an image file (layout boxes only, no text).
     ///
     /// Used by the lightweight OCR path to read segment by segment in reading
-    /// order instead of the full page at once. Same Python environment as the
-    /// other OCRH helpers; the layout model comes from the same PaddleX cache.
-    /// On timeout (5 minutes), kills the subprocess and returns an error.
+    /// order instead of the full page at once. The boxes come from the
+    /// long-lived layout process; when it is not available, from the per-page
+    /// `layout_v3.py`, which gives the same boxes.
     pub fn detect_layout(&self, image_path: &str) -> Result<LayoutV3Output, String> {
+        let threshold = desired_layout_threshold(self.config.settings_db_path.as_deref());
+        match self.served_layout(image_path, threshold) {
+            Ok(layout) => Ok(layout),
+            Err(ServedError::Page(message)) => {
+                Err(format!("layout_server reported error: {message}"))
+            }
+            Err(ServedError::Unavailable(message)) => {
+                log::warn!(
+                    target: "paddle_vl",
+                    "Layout process unavailable, running layout_v3 for this page: {message}"
+                );
+                self.detect_layout_script(image_path)
+            }
+        }
+    }
+
+    /// The layout from the long-lived process (`layout_server.py`, shipped
+    /// next to `layout_v3.py`), started on first use.
+    fn served_layout(
+        &self,
+        image_path: &str,
+        threshold: f64,
+    ) -> Result<LayoutV3Output, ServedError> {
+        let script = self
+            .config
+            .layout_script_path
+            .with_file_name("layout_server.py");
+        if !script.exists() {
+            return Err(ServedError::Unavailable(format!(
+                "Layout server script not found: {}",
+                script.display()
+            )));
+        }
+        let key = ServerKey {
+            python: self.config.python_path.clone(),
+            script: script.clone(),
+            hf_cache_dir: self.config.hf_cache_dir.clone(),
+            paddlex_cache_dir: self.config.paddlex_cache_dir.clone(),
+            offline_mode: self.config.offline_mode,
+        };
+        let start_args = vec!["--layout-threshold".to_string(), threshold.to_string()];
+        let started = Instant::now();
+        let layout = super::layout_server::SHARED.detect(
+            &key,
+            || {
+                build_ocrh_command(&self.config, &script, None, "cpu", &start_args)
+                    .map(|(cmd, _, _)| cmd)
+            },
+            image_path,
+            threshold,
+            Duration::from_secs(Self::LAYOUT_TIMEOUT_SECS),
+        )?;
+        log::info!(
+            target: "paddle_vl",
+            "Layout complete: {} boxes from the layout process (took {:.1}s)",
+            layout.boxes.len(),
+            started.elapsed().as_secs_f64()
+        );
+        Ok(layout)
+    }
+
+    /// The served layout of `image_path`, written to a temporary JSON file for
+    /// `glm_ocr_local.py --layout-json`. `None` when the layout process could
+    /// not give it: the script then detects the boxes itself.
+    fn served_layout_file(&self, image_path: &str) -> Option<tempfile::NamedTempFile> {
+        let threshold = desired_layout_threshold(self.config.settings_db_path.as_deref());
+        let layout = match self.served_layout(image_path, threshold) {
+            Ok(layout) => layout,
+            Err(ServedError::Page(message) | ServedError::Unavailable(message)) => {
+                log::warn!(
+                    target: "paddle_vl",
+                    "Layout process gave no boxes, GLM-OCR detects them itself: {message}"
+                );
+                return None;
+            }
+        };
+        let written = tempfile::Builder::new()
+            .prefix("entropia_layout_")
+            .suffix(".json")
+            .tempfile()
+            .and_then(|mut file| {
+                serde_json::to_writer(&mut file, &layout)?;
+                std::io::Write::flush(&mut file)?;
+                Ok(file)
+            });
+        match written {
+            Ok(file) => Some(file),
+            Err(error) => {
+                log::warn!(target: "paddle_vl", "Could not write the layout for GLM-OCR: {error}");
+                None
+            }
+        }
+    }
+
+    /// One `layout_v3.py` run for one page: the fallback of [`Self::detect_layout`].
+    /// On timeout (5 minutes), kills the subprocess and returns an error.
+    fn detect_layout_script(&self, image_path: &str) -> Result<LayoutV3Output, String> {
         log::info!(
             target: "paddle_vl",
             "Spawning layout_v3 for: {image_path}"
@@ -698,7 +810,7 @@ impl PaddleVlEngine {
         let (mut cmd, _threads, _mkldnn) = build_ocrh_command(
             &self.config,
             &self.config.layout_script_path,
-            image_path,
+            Some(image_path),
             "cpu",
             &self.layout_args(),
         )?;
@@ -2171,12 +2283,12 @@ mod tests {
     fn a_gpu_page_runs_cuda_kernels_one_at_a_time_where_the_host_needs_it() {
         let script = PathBuf::from("/tmp/paddle_vl.py");
         let (gpu, _, _) =
-            build_ocrh_command(&config_on("gpu"), &script, "page.png", "gpu", &[]).unwrap();
+            build_ocrh_command(&config_on("gpu"), &script, Some("page.png"), "gpu", &[]).unwrap();
         let expected = serializes_cuda_launches_on(std::env::consts::OS).then_some("1");
         assert_eq!(env_of(&gpu, "CUDA_LAUNCH_BLOCKING").as_deref(), expected);
 
         let (cpu, _, _) =
-            build_ocrh_command(&config_on("cpu"), &script, "page.png", "cpu", &[]).unwrap();
+            build_ocrh_command(&config_on("cpu"), &script, Some("page.png"), "cpu", &[]).unwrap();
         assert_eq!(env_of(&cpu, "CUDA_LAUNCH_BLOCKING"), None);
         assert_eq!(env_of(&cpu, "FLAGS_use_mkldnn").as_deref(), Some("1"));
     }
