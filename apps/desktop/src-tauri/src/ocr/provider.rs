@@ -113,6 +113,32 @@ pub trait OcrProvider: Send + Sync {
         self.recognize(image_bytes)
     }
 
+    /// Reads the text lines of `page` for which `wanted` returns true.
+    ///
+    /// Layout-aware OCRL uses it to find the lines no layout box covers.
+    /// Coordinates are those of `page` as given: no orientation correction,
+    /// so they match the layout boxes detected on the same image.
+    ///
+    /// The default reads the whole page and filters the lines afterwards;
+    /// a provider that can detect lines without reading them should only
+    /// read the wanted ones.
+    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
+    fn read_lines_where(
+        &self,
+        page: &image::DynamicImage,
+        wanted: &dyn Fn(&BoundingBox) -> bool,
+    ) -> Result<Vec<OcrRegion>, String> {
+        let mut png = Vec::new();
+        page.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .map_err(|e| format!("Failed to encode page: {e}"))?;
+        Ok(self
+            .recognize_no_ori(&png)?
+            .regions
+            .into_iter()
+            .filter(|line| line.bbox.as_ref().is_some_and(wanted))
+            .collect())
+    }
+
     /// Short identifier for the provider (e.g. "paddle").
     ///
     /// Only the paddle worker constructs/queries a provider; the lean GLM worker
