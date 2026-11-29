@@ -1511,6 +1511,15 @@ fn retire_unused_runtimes_after_ready(app_data_dir: &Path, status: &RuntimeStatu
     for message in &downloads.failed {
         log::warn!(target: "runtime", "{message}");
     }
+    // An MSIX install upgraded from before 1.9.1 also keeps its old runtime
+    // under the redirected cache, which nothing reads any more.
+    let legacy = crate::runtime::sweep::retire_legacy_runtime_root(app_data_dir);
+    for path in &legacy.retired {
+        log::info!(target: "runtime", "Runtime left in the redirected cache retired for deletion: {}", path.display());
+    }
+    for message in &legacy.kept {
+        log::warn!(target: "runtime", "{message}");
+    }
 }
 
 /// Retires the runtime a GPU switch replaced; housekeeping like
@@ -1541,6 +1550,13 @@ pub(crate) fn spawn_purge_retired_runtimes(app_data_dir: PathBuf) {
                 log::info!(target: "runtime", "Retired runtime deleted: {}", path.display());
             }
             for message in &report.failed {
+                log::warn!(target: "runtime", "{message}");
+            }
+            let legacy = crate::runtime::sweep::purge_legacy_runtime_root(&app_data_dir);
+            for path in &legacy.removed {
+                log::info!(target: "runtime", "Runtime left in the redirected cache deleted: {}", path.display());
+            }
+            for message in &legacy.failed {
                 log::warn!(target: "runtime", "{message}");
             }
         });

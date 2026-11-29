@@ -202,23 +202,37 @@ where
     candidates.sort();
 
     for (path, name) in candidates {
-        if holds_image(&path, images) {
-            report.kept.push(format!(
-                "Runtime folder {} is used by a running program and stays for a later cleanup",
-                path.display()
-            ));
-            continue;
-        }
-        let target = retired_path(&root, &name);
-        match rename(&path, &target) {
-            Ok(()) => report.retired.push(path),
-            Err(error) => report.kept.push(format!(
-                "Runtime folder {} is in use and stays for a later cleanup: {error}",
-                path.display()
-            )),
-        }
+        retire_folder(&root, &path, &name, images, &mut rename, &mut report);
     }
     report
+}
+
+/// Renames one unused folder of `root` to its `.retired-*` name, unless a
+/// running program uses it.
+fn retire_folder<R>(
+    root: &Path,
+    path: &Path,
+    name: &str,
+    images: &[PathBuf],
+    rename: &mut R,
+    report: &mut RetireReport,
+) where
+    R: FnMut(&Path, &Path) -> io::Result<()>,
+{
+    if holds_image(path, images) {
+        report.kept.push(format!(
+            "Runtime folder {} is used by a running program and stays for a later cleanup",
+            path.display()
+        ));
+        return;
+    }
+    match rename(path, &retired_path(root, name)) {
+        Ok(()) => report.retired.push(path.to_path_buf()),
+        Err(error) => report.kept.push(format!(
+            "Runtime folder {} is in use and stays for a later cleanup: {error}",
+            path.display()
+        )),
+    }
 }
 
 fn is_unused(
@@ -296,8 +310,16 @@ fn purge_retired_runtimes_with<D>(
 where
     D: FnMut(&Path) -> io::Result<()>,
 {
+    purge_retired_in(&runtime_root(app_data_dir), images, &mut remove_dir_all)
+}
+
+/// Deletes every `.retired-*` folder of `root` that no running program uses.
+fn purge_retired_in<D>(root: &Path, images: &[PathBuf], remove_dir_all: &mut D) -> PurgeReport
+where
+    D: FnMut(&Path) -> io::Result<()>,
+{
     let mut report = PurgeReport::default();
-    let Ok(entries) = std::fs::read_dir(runtime_root(app_data_dir)) else {
+    let Ok(entries) = std::fs::read_dir(root) else {
         return report;
     };
     let mut retired: Vec<PathBuf> = entries
@@ -326,6 +348,119 @@ where
             Err(error) => report.failed.push(format!(
                 "Could not finish deleting {} (retried on the next cleanup): {error}",
                 path.display()
+            )),
+        }
+    }
+    report
+}
+
+/// The runtime root an older version used, when the running app keeps its
+/// runtimes somewhere else: inside an MSIX package, versions before 1.9.1
+/// installed them under the redirected cache (`<cache>/runtime`); since then
+/// they live under the short root (see [`crate::runtime::paths::runtime_root`]).
+/// `None` when both are the same folder (a direct install), and when the
+/// legacy root is a link or resolves to the active root: the sweep keeps
+/// nothing there, so it must never reach the runtime in use.
+fn legacy_runtime_root(app_data_dir: &Path) -> Option<PathBuf> {
+    let legacy = app_data_dir.join("runtime");
+    let active = runtime_root(app_data_dir);
+    if legacy == active {
+        return None;
+    }
+    let is_link =
+        std::fs::symlink_metadata(&legacy).is_ok_and(|meta| meta.file_type().is_symlink());
+    let same_folder = match (legacy.canonicalize(), active.canonicalize()) {
+        (Ok(legacy), Ok(active)) => legacy == active,
+        _ => false,
+    };
+    (!is_link && !same_folder).then_some(legacy)
+}
+
+/// Renames to `.retired-*` every folder under the legacy runtime root: the
+/// running app reads nothing there, so every runtime, download and staging
+/// folder in it is unused. A folder a running program uses stays whole, as in
+/// [`retire_unused_runtimes`]. The caller runs it, like the regular sweep,
+/// only once the active runtime is healthy.
+pub(crate) fn retire_legacy_runtime_root(app_data_dir: &Path) -> RetireReport {
+    let Some(images) = images_in_use() else {
+        return RetireReport {
+            retired: Vec::new(),
+            kept: vec![PROCESS_LIST_UNAVAILABLE.to_string()],
+        };
+    };
+    retire_legacy_runtime_root_with(app_data_dir, &images, |from, to| std::fs::rename(from, to))
+}
+
+fn retire_legacy_runtime_root_with<R>(
+    app_data_dir: &Path,
+    images: &[PathBuf],
+    mut rename: R,
+) -> RetireReport
+where
+    R: FnMut(&Path, &Path) -> io::Result<()>,
+{
+    let mut report = RetireReport::default();
+    let Some(root) = legacy_runtime_root(app_data_dir) else {
+        return report;
+    };
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return report;
+    };
+    let mut folders: Vec<(PathBuf, String)> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.to_string();
+            (!name.starts_with(RETIRED_PREFIX)).then(|| (entry.path(), name))
+        })
+        .collect();
+    folders.sort();
+    for (path, name) in folders {
+        retire_folder(&root, &path, &name, images, &mut rename, &mut report);
+    }
+    report
+}
+
+/// Deletes the `.retired-*` folders under the legacy runtime root, then the
+/// root itself once no folder is left in it.
+pub(crate) fn purge_legacy_runtime_root(app_data_dir: &Path) -> PurgeReport {
+    let Some(images) = images_in_use() else {
+        return PurgeReport {
+            removed: Vec::new(),
+            failed: vec![PROCESS_LIST_UNAVAILABLE.to_string()],
+        };
+    };
+    purge_legacy_runtime_root_with(
+        app_data_dir,
+        &images,
+        crate::path_utils::remove_dir_all_robust,
+    )
+}
+
+fn purge_legacy_runtime_root_with<D>(
+    app_data_dir: &Path,
+    images: &[PathBuf],
+    mut remove_dir_all: D,
+) -> PurgeReport
+where
+    D: FnMut(&Path) -> io::Result<()>,
+{
+    let Some(root) = legacy_runtime_root(app_data_dir) else {
+        return PurgeReport::default();
+    };
+    let mut report = purge_retired_in(&root, images, &mut remove_dir_all);
+    // Only stray files (stage markers) may be left once every folder is gone.
+    let holds_a_folder = std::fs::read_dir(&root).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(true))
+    });
+    if root.exists() && !holds_a_folder {
+        match remove_dir_all(&root) {
+            Ok(()) => report.removed.push(root),
+            Err(error) => report.failed.push(format!(
+                "Could not finish deleting {} (retried on the next cleanup): {error}",
+                root.display()
             )),
         }
     }
@@ -566,6 +701,205 @@ mod tests {
         .unwrap();
         fs::write(folder.join("resume.json"), b"{}").unwrap();
         folder
+    }
+
+    /// Points the runtime root of this test thread at `root` (the short root
+    /// of an MSIX install) until dropped.
+    struct ShortRoot;
+
+    impl ShortRoot {
+        fn set(root: &Path) -> Self {
+            crate::runtime::paths::set_test_runtime_root(Some(root.to_path_buf()));
+            ShortRoot
+        }
+    }
+
+    impl Drop for ShortRoot {
+        fn drop(&mut self) {
+            crate::runtime::paths::set_test_runtime_root(None);
+        }
+    }
+
+    /// An MSIX install upgraded to 1.9.1: the old runtime under the redirected
+    /// cache, the active one under the short root. Returns (cache, short, active).
+    fn msix_layout(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
+        let cache = dir.join("LocalCache").join("com.entropia.shared");
+        let short = dir.join(".entropia").join("runtime");
+        write_runtime(&cache, "2026.11.8", PLATFORM, "1.9.0");
+        let active = short.join("2026.11.10");
+        fs::create_dir_all(&active).unwrap();
+        fs::write(active.join("manifest.json"), b"{}").unwrap();
+        (cache, short, active)
+    }
+
+    fn rename(from: &Path, to: &Path) -> io::Result<()> {
+        fs::rename(from, to)
+    }
+
+    #[test]
+    fn a_runtime_left_in_the_redirected_cache_is_retired_once_the_short_root_is_in_use() {
+        let dir = tempdir().unwrap();
+        let (cache, short, active) = msix_layout(dir.path());
+        let _short = ShortRoot::set(&short);
+        write_orphan(&cache, "2026.11.5");
+        write_finished_download(&cache, "2026.11.8");
+        fs::create_dir_all(runtime(&cache, ".2026.11.9.staging")).unwrap();
+
+        let report = retire_legacy_runtime_root_with(&cache, &[], rename);
+
+        assert_eq!(report.retired.len(), 4, "{report:?}");
+        assert!(report.kept.is_empty(), "{:?}", report.kept);
+        let names = names_under_runtime(&cache);
+        assert!(
+            names.iter().all(|name| name.starts_with(RETIRED_PREFIX)),
+            "{names:?}"
+        );
+        assert!(
+            active.join("manifest.json").exists(),
+            "the active runtime is untouched"
+        );
+    }
+
+    #[test]
+    fn retire_then_purge_removes_the_legacy_runtime_root() {
+        let dir = tempdir().unwrap();
+        let (cache, short, active) = msix_layout(dir.path());
+        let _short = ShortRoot::set(&short);
+        fs::write(cache.join("runtime").join(".2026.11.8.stage.json"), b"{}").unwrap();
+
+        retire_legacy_runtime_root_with(&cache, &[], rename);
+        let report =
+            purge_legacy_runtime_root_with(&cache, &[], crate::path_utils::remove_dir_all_robust);
+
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        assert!(!cache.join("runtime").exists(), "the legacy root is gone");
+        assert!(cache.exists(), "the rest of the cache stays");
+        assert!(active.join("manifest.json").exists());
+    }
+
+    #[test]
+    fn a_legacy_runtime_a_program_runs_from_stays() {
+        let dir = tempdir().unwrap();
+        let (cache, short, _active) = msix_layout(dir.path());
+        let _short = ShortRoot::set(&short);
+        let old = runtime(&cache, "2026.11.8");
+        let python = old.join("venv").join("Scripts").join("python.exe");
+
+        let retired =
+            retire_legacy_runtime_root_with(&cache, std::slice::from_ref(&python), rename);
+        let purged = purge_legacy_runtime_root_with(
+            &cache,
+            std::slice::from_ref(&python),
+            crate::path_utils::remove_dir_all_robust,
+        );
+
+        assert!(retired.retired.is_empty());
+        assert_eq!(retired.kept.len(), 1, "{:?}", retired.kept);
+        assert!(
+            old.join("manifest.json").exists(),
+            "kept whole for a later sweep"
+        );
+        assert!(purged.removed.is_empty());
+        assert!(
+            cache.join("runtime").exists(),
+            "the root stays while a folder is left"
+        );
+    }
+
+    #[test]
+    fn a_legacy_folder_that_resists_deletion_keeps_the_root_for_the_next_purge() {
+        let dir = tempdir().unwrap();
+        let (cache, short, _active) = msix_layout(dir.path());
+        let _short = ShortRoot::set(&short);
+        retire_legacy_runtime_root_with(&cache, &[], rename);
+
+        let first =
+            purge_legacy_runtime_root_with(&cache, &[], |_| Err(io::Error::from_raw_os_error(5)));
+        assert_eq!(first.failed.len(), 1, "{:?}", first.failed);
+        assert!(cache.join("runtime").exists());
+
+        purge_legacy_runtime_root_with(&cache, &[], crate::path_utils::remove_dir_all_robust);
+        assert!(!cache.join("runtime").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_legacy_root_that_links_to_the_active_root_is_left_alone() {
+        let dir = tempdir().unwrap();
+        let cache = dir.path().join("LocalCache").join("com.entropia.shared");
+        let short = dir.path().join(".entropia").join("runtime");
+        let active = short.join("2026.11.10");
+        fs::create_dir_all(&active).unwrap();
+        fs::write(active.join("manifest.json"), b"{}").unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        std::os::unix::fs::symlink(&short, cache.join("runtime")).unwrap();
+        let _short = ShortRoot::set(&short);
+
+        let retired = retire_legacy_runtime_root_with(&cache, &[], rename);
+        let purged =
+            purge_legacy_runtime_root_with(&cache, &[], crate::path_utils::remove_dir_all_robust);
+
+        assert!(retired.retired.is_empty(), "{retired:?}");
+        assert!(purged.removed.is_empty(), "{purged:?}");
+        assert!(
+            active.join("manifest.json").exists(),
+            "the active runtime is untouched"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_legacy_root_that_is_a_junction_to_the_active_root_is_left_alone() {
+        let dir = tempdir().unwrap();
+        let cache = dir.path().join("LocalCache").join("com.entropia.shared");
+        let short = dir.path().join(".entropia").join("runtime");
+        let active = short.join("2026.11.10");
+        fs::create_dir_all(&active).unwrap();
+        fs::write(active.join("manifest.json"), b"{}").unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        let link = cache.join("runtime");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&short)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let _short = ShortRoot::set(&short);
+
+        let retired = retire_legacy_runtime_root_with(&cache, &[], rename);
+        let purged =
+            purge_legacy_runtime_root_with(&cache, &[], crate::path_utils::remove_dir_all_robust);
+
+        assert!(retired.retired.is_empty(), "{retired:?}");
+        assert!(purged.removed.is_empty(), "{purged:?}");
+        assert!(
+            active.join("manifest.json").exists(),
+            "the active runtime is untouched"
+        );
+        fs::remove_dir(&link).unwrap();
+    }
+
+    #[test]
+    fn a_direct_install_has_no_legacy_runtime_root() {
+        let dir = tempdir().unwrap();
+        let current = write_runtime(dir.path(), "2026.11.10", PLATFORM, RUNNING);
+        let old = write_runtime(dir.path(), "2026.11.8", PLATFORM, "1.9.0");
+
+        let retired = retire_legacy_runtime_root_with(dir.path(), &[], rename);
+        let purged = purge_legacy_runtime_root_with(
+            dir.path(),
+            &[],
+            crate::path_utils::remove_dir_all_robust,
+        );
+
+        assert!(retired.retired.is_empty() && retired.kept.is_empty());
+        assert!(purged.removed.is_empty() && purged.failed.is_empty());
+        assert!(current.join("manifest.json").exists());
+        assert!(
+            old.join("manifest.json").exists(),
+            "left to the regular sweep"
+        );
     }
 
     #[test]
