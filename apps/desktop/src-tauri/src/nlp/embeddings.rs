@@ -17,8 +17,6 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-#[cfg(feature = "local-ml")]
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -161,8 +159,6 @@ const LOCAL_EMBEDDING_TOKENIZER_FILE: &str = "tokenizer.json";
 const BGE_M3_SOURCE_REPO: &str = "BAAI/bge-m3";
 #[cfg(feature = "local-ml")]
 const BGE_M3_RESOLVE_BASE_URL: &str = "https://huggingface.co/BAAI/bge-m3/resolve/main";
-#[cfg(feature = "local-ml")]
-const DOWNLOAD_CHUNK_SIZE: usize = 64 * 1024;
 #[cfg(feature = "local-ml")]
 const DOWNLOAD_TIMEOUT_SECS: u64 = 900;
 
@@ -1755,76 +1751,74 @@ fn download_local_embedding_file(
     ) else {
         return Ok(());
     };
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
+        .https_only(true)
+        .build()
+        .map_err(|e| format!("Failed to create BGE-M3 download client: {e}"))?;
+    fetch_local_embedding_file(
+        &client,
+        url,
+        dest,
+        filename,
+        &mut |pct, downloaded_bytes, total_bytes| {
+            let _ = app_handle.emit(
+                "embedding:download_progress",
+                EmbeddingDownloadProgressPayload {
+                    pct,
+                    downloaded_bytes,
+                    total_bytes,
+                    file: filename.to_string(),
+                },
+            );
+        },
+        &mut |attempt, error, delay| {
+            crate::app_logs::warn(
+                app_handle,
+                "embeddings/download",
+                format!(
+                    "Falló el intento {attempt} de descargar {filename}; se reintenta en {} s: {error}",
+                    delay.as_secs()
+                ),
+            );
+        },
+    )
+}
+
+/// Downloads one BGE-M3 file to `dest` through a temporary file. The manifest
+/// has no sizes, so only an empty file is refused here. `on_progress` hears
+/// every 5% step (percent, bytes, size); `on_retry` hears each failed attempt
+/// that gets another.
+#[cfg(feature = "local-ml")]
+fn fetch_local_embedding_file(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    dest: &Path,
+    filename: &str,
+    on_progress: &mut dyn FnMut(u8, u64, Option<u64>),
+    on_retry: &mut dyn FnMut(u32, &str, Duration),
+) -> Result<(), String> {
     let tmp_path = dest.with_extension("download.tmp");
     let _ = std::fs::remove_file(&tmp_path);
 
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
-        .build()
-        .map_err(|e| format!("Failed to create BGE-M3 download client: {e}"))?;
-
-    let response = client
-        .get(url)
-        .send()
-        .map_err(|e| format!("Failed to start BGE-M3 asset download for {filename}: {e}"))?;
-    let status = response.status();
-    if !status.is_success() {
+    let mut progress = crate::llm::download::DownloadProgress::new(|pct, downloaded, total| {
+        on_progress(pct, downloaded, total)
+    });
+    let downloaded = crate::llm::download::download_with_retries(
+        client,
+        url,
+        &tmp_path,
+        None,
+        &mut progress,
+        |attempt, error, delay| on_retry(attempt, error, delay),
+    );
+    drop(progress);
+    if let Err(error) = downloaded {
+        let _ = std::fs::remove_file(&tmp_path);
         return Err(format!(
-            "BGE-M3 asset download failed for {filename} with HTTP {status}"
+            "BGE-M3 asset download failed for {filename}: {error}"
         ));
     }
-
-    let total_bytes = response.content_length();
-    // The manifest has no sizes, so each file is checked once the server
-    // announces its length (the 2 GB weights file is the one that matters).
-    if let (Some(size), Some(dir)) = (total_bytes, dest.parent()) {
-        crate::llm::download::ensure_room_in(dir, size)?;
-    }
-    let mut reader = response;
-    // Batched writes (R8): one read is about one TLS record.
-    let mut file = std::io::BufWriter::with_capacity(
-        1 << 20,
-        std::fs::File::create(&tmp_path).map_err(|e| {
-            format!(
-                "Failed to create temp BGE-M3 asset {}: {e}",
-                tmp_path.display()
-            )
-        })?,
-    );
-    let mut downloaded_bytes = 0_u64;
-    let mut buffer = vec![0_u8; DOWNLOAD_CHUNK_SIZE];
-    let mut last_reported_pct = 0_u8;
-
-    loop {
-        let read = reader
-            .read(&mut buffer)
-            .map_err(|e| format!("Failed while reading BGE-M3 asset {filename}: {e}"))?;
-        if read == 0 {
-            break;
-        }
-        file.write_all(&buffer[..read])
-            .map_err(|e| format!("Failed while writing BGE-M3 asset {filename}: {e}"))?;
-        downloaded_bytes += read as u64;
-        if let Some(total) = total_bytes.filter(|total| *total > 0) {
-            let pct = ((downloaded_bytes.saturating_mul(100)) / total).min(100) as u8;
-            if pct >= last_reported_pct.saturating_add(5) || pct == 100 {
-                last_reported_pct = pct;
-                let _ = app_handle.emit(
-                    "embedding:download_progress",
-                    EmbeddingDownloadProgressPayload {
-                        pct,
-                        downloaded_bytes,
-                        total_bytes,
-                        file: filename.to_string(),
-                    },
-                );
-            }
-        }
-    }
-
-    file.flush()
-        .map_err(|e| format!("Failed while writing BGE-M3 asset {filename}: {e}"))?;
-    drop(file);
     let downloaded_size = std::fs::metadata(&tmp_path)
         .map_err(|e| format!("Failed to inspect downloaded BGE-M3 asset {filename}: {e}"))?
         .len();
@@ -2579,6 +2573,74 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[cfg(feature = "local-ml")]
+    fn fetch_scripted(
+        answers: Vec<(String, Vec<u8>)>,
+    ) -> (
+        Result<(), String>,
+        PathBuf,
+        Vec<String>,
+        Vec<u32>,
+        tempfile::TempDir,
+    ) {
+        use crate::llm::download::test_http::{plain_client, scripted_server};
+        let (url, server) = scripted_server(answers);
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("model.onnx_data");
+        let mut retries = Vec::new();
+        let result = fetch_local_embedding_file(
+            &plain_client(),
+            &url,
+            &dest,
+            "model.onnx_data",
+            &mut |_, _, _| {},
+            &mut |attempt, _, _| retries.push(attempt),
+        );
+        let requests = server.join().unwrap();
+        (result, dest, requests, retries, dir)
+    }
+
+    #[cfg(feature = "local-ml")]
+    #[test]
+    fn a_cut_embedding_download_is_retried_from_the_byte_it_reached() {
+        let model: Vec<u8> = (0..1000_u32).map(|i| (i % 241) as u8).collect();
+        let (result, dest, requests, retries, _dir) = fetch_scripted(vec![
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nETag: \"bge\"\r\nConnection: close\r\n\r\n"
+                    .into(),
+                model[..400].to_vec(),
+            ),
+            (
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: 600\r\nContent-Range: bytes 400-999/1000\r\nConnection: close\r\n\r\n"
+                    .into(),
+                model[400..].to_vec(),
+            ),
+        ]);
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(std::fs::read(&dest).unwrap(), model);
+        assert!(!dest.with_extension("download.tmp").exists());
+        assert!(requests[1].contains("range: bytes=400-"), "{}", requests[1]);
+        assert!(requests[1].contains("if-range: \"bge\""), "{}", requests[1]);
+        assert_eq!(retries, vec![1]);
+    }
+
+    #[cfg(feature = "local-ml")]
+    #[test]
+    fn an_empty_embedding_file_is_still_refused() {
+        let (result, dest, _, _, _dir) = fetch_scripted(vec![(
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
+            Vec::new(),
+        )]);
+
+        assert_eq!(
+            result,
+            Err("Downloaded BGE-M3 asset model.onnx_data is empty".into())
+        );
+        assert!(!dest.exists());
+        assert!(!dest.with_extension("download.tmp").exists());
+    }
 
     fn sqlite_failure(code: i32) -> rusqlite::Error {
         rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None)

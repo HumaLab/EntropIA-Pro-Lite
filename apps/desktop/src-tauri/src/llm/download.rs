@@ -499,7 +499,16 @@ fn download_managed_file(
     let space_dir = display_destination.parent();
 
     run_with_retries(
-        |_| download_attempt(&client, url, temporary.writer(), space_dir, &mut progress),
+        |_| {
+            download_attempt(
+                &client,
+                url,
+                temporary.writer(),
+                space_dir,
+                None,
+                &mut progress,
+            )
+        },
         std::thread::sleep,
         |attempt, error, delay| {
             crate::app_logs::warn(
@@ -531,7 +540,7 @@ fn download_managed_file(
 }
 
 /// Progress state that lives across the attempts of one download.
-struct DownloadProgress<'a> {
+pub(crate) struct DownloadProgress<'a> {
     /// Hears every 5% step: percent, bytes in the file, size of the model.
     emit: Box<dyn FnMut(u8, u64, Option<u64>) + 'a>,
     last_reported_pct: u8,
@@ -542,7 +551,7 @@ struct DownloadProgress<'a> {
 }
 
 impl<'a> DownloadProgress<'a> {
-    fn new(emit: impl FnMut(u8, u64, Option<u64>) + 'a) -> Self {
+    pub(crate) fn new(emit: impl FnMut(u8, u64, Option<u64>) + 'a) -> Self {
         Self {
             emit: Box::new(emit),
             last_reported_pct: 0,
@@ -577,26 +586,125 @@ fn response_validator(response: &reqwest::blocking::Response) -> Option<String> 
         .or_else(|| header(reqwest::header::LAST_MODIFIED))
 }
 
+/// A file a download writes into, keeps across attempts and can start over.
+pub(crate) trait DownloadTarget: Write + Seek {
+    /// Bytes the file holds now.
+    fn held_bytes(&self) -> std::io::Result<u64>;
+    /// Drops every byte, so the next attempt starts the file again.
+    fn clear(&mut self) -> std::io::Result<()>;
+}
+
+impl DownloadTarget for cap_std::fs::File {
+    fn held_bytes(&self) -> std::io::Result<u64> {
+        Ok(self.metadata()?.len())
+    }
+    fn clear(&mut self) -> std::io::Result<()> {
+        self.set_len(0)
+    }
+}
+
+impl DownloadTarget for std::fs::File {
+    fn held_bytes(&self) -> std::io::Result<u64> {
+        Ok(self.metadata()?.len())
+    }
+    fn clear(&mut self) -> std::io::Result<()> {
+        self.set_len(0)
+    }
+}
+
+/// Downloads `url` into the file at `path` with the attempts, waits and
+/// resume of a managed model download, for the downloaders that keep their
+/// files outside the managed models folder (embeddings, reranker, Parakeet).
+///
+/// Bytes already in `path` are continued only when it is safe to join them:
+/// after a full answer that gave a validator, or when `pinned_size` is set.
+/// A pinned file has a known size and the caller checks its hash once this
+/// returns, so a mixed file cannot pass; a server that announces another
+/// size, or sends more than it, is refused without another attempt.
+/// `on_retry` hears each failed attempt that gets another one.
+pub(crate) fn download_with_retries(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    path: &Path,
+    pinned_size: Option<u64>,
+    progress: &mut DownloadProgress<'_>,
+    on_retry: impl FnMut(u32, &str, Duration),
+) -> Result<(), String> {
+    download_with_retries_and_sleep(
+        client,
+        url,
+        path,
+        pinned_size,
+        progress,
+        std::thread::sleep,
+        on_retry,
+    )
+}
+
+fn download_with_retries_and_sleep(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    path: &Path,
+    pinned_size: Option<u64>,
+    progress: &mut DownloadProgress<'_>,
+    sleep: impl FnMut(Duration),
+    on_retry: impl FnMut(u32, &str, Duration),
+) -> Result<(), String> {
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| format!("No se pudo guardar el modelo en el disco: {e}"))?;
+    run_with_retries(
+        |_| download_attempt(client, url, &mut file, path.parent(), pinned_size, progress),
+        sleep,
+        on_retry,
+    )
+}
+
+fn wrong_size_error(size: u64) -> String {
+    format!("El servidor mandó un modelo de otro tamaño que el esperado ({size} bytes).")
+}
+
 fn disk_error(error: std::io::Error) -> AttemptError {
     AttemptError::Final(format!("No se pudo guardar el modelo en el disco: {error}"))
 }
 
 /// One request for the bytes `file` is missing, written after the ones it
 /// already has. `space_dir` is a folder on the disk that receives the model.
-fn download_attempt(
+/// With `pinned_size`, the bytes already in `file` are continued even without
+/// a validator, and a body of another size is refused for good.
+fn download_attempt<F: DownloadTarget>(
     client: &reqwest::blocking::Client,
     url: &str,
-    file: &mut cap_std::fs::File,
+    file: &mut F,
     space_dir: Option<&Path>,
+    pinned_size: Option<u64>,
     progress: &mut DownloadProgress<'_>,
 ) -> Result<(), AttemptError> {
-    let on_disk = file.metadata().map_err(disk_error)?.len();
+    let mut on_disk = file.held_bytes().map_err(disk_error)?;
+    if let Some(size) = pinned_size {
+        if on_disk > size {
+            file.clear().map_err(disk_error)?;
+            on_disk = 0;
+        }
+        if on_disk == size && size > 0 {
+            progress.report(size, Some(size));
+            return Ok(());
+        }
+    }
     let mut request = client.get(url);
-    let requested_offset = match &progress.validator {
-        Some(validator) if on_disk > 0 => {
+    let requested_offset = match (&progress.validator, pinned_size) {
+        (Some(validator), _) if on_disk > 0 => {
             request = request
                 .header(reqwest::header::RANGE, format!("bytes={on_disk}-"))
                 .header(reqwest::header::IF_RANGE, validator);
+            on_disk
+        }
+        (None, Some(_)) if on_disk > 0 => {
+            request = request.header(reqwest::header::RANGE, format!("bytes={on_disk}-"));
             on_disk
         }
         _ => 0,
@@ -612,7 +720,7 @@ fn download_attempt(
         );
         if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
             // The file holds bytes the server does not have: start it again.
-            file.set_len(0).map_err(disk_error)?;
+            file.clear().map_err(disk_error)?;
             return Err(AttemptError::Transient(error));
         }
         return Err(if status_is_transient(status) {
@@ -634,23 +742,28 @@ fn download_attempt(
     ) {
         Ok(start) => start,
         Err(error) => {
-            file.set_len(0).map_err(disk_error)?;
+            file.clear().map_err(disk_error)?;
             return Err(AttemptError::Transient(error));
         }
     };
     if start.offset == 0 {
         progress.validator = response_validator(&response);
         progress.last_reported_pct = 0;
-        file.set_len(0).map_err(disk_error)?;
+        file.clear().map_err(disk_error)?;
     }
+    if let (Some(size), Some(total)) = (pinned_size, start.total_bytes) {
+        if total != size {
+            file.clear().map_err(disk_error)?;
+            return Err(AttemptError::Final(wrong_size_error(size)));
+        }
+    }
+    let total_bytes = start.total_bytes.or(pinned_size);
     file.seek(SeekFrom::Start(start.offset))
         .map_err(disk_error)?;
 
     ensure_room_for_download(
         space_dir.and_then(|dir| fs2::available_space(dir).ok()),
-        start
-            .total_bytes
-            .map(|total| total.saturating_sub(start.offset)),
+        total_bytes.map(|total| total.saturating_sub(start.offset)),
     )
     .map_err(AttemptError::Final)?;
 
@@ -670,14 +783,19 @@ fn download_attempt(
         if read == 0 {
             break;
         }
+        if let Some(size) = pinned_size.filter(|size| downloaded_bytes + read as u64 > *size) {
+            drop(writer);
+            file.clear().map_err(disk_error)?;
+            return Err(AttemptError::Final(wrong_size_error(size)));
+        }
         writer.write_all(&buffer[..read]).map_err(disk_error)?;
         downloaded_bytes += read as u64;
-        progress.report(downloaded_bytes, start.total_bytes);
+        progress.report(downloaded_bytes, total_bytes);
     }
     writer.flush().map_err(disk_error)?;
     drop(writer);
 
-    ensure_download_complete(downloaded_bytes, start.total_bytes).map_err(AttemptError::Transient)
+    ensure_download_complete(downloaded_bytes, total_bytes).map_err(AttemptError::Transient)
 }
 
 #[cfg(test)]
@@ -691,8 +809,71 @@ fn validate_gguf_download(path: &Path) -> Result<(), String> {
     validate_gguf_reader(&mut file)
 }
 
+/// A local HTTP server for download tests, shared with the other downloaders.
+#[cfg(test)]
+pub(crate) mod test_http {
+    use std::io::Write;
+    use std::time::Duration;
+
+    /// Serves one scripted answer per connection (head, then body bytes) and
+    /// hands back the request heads it received, lowercased. A connection
+    /// that does not come within 10 s ends the script, so a client that gives
+    /// up early fails its test instead of hanging it.
+    pub(crate) fn scripted_server(
+        answers: Vec<(String, Vec<u8>)>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let url = format!("http://{}/model.gguf", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (head, body) in answers {
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            if std::time::Instant::now() > deadline {
+                                return requests;
+                            }
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(error) => panic!("accept: {error}"),
+                    }
+                };
+                stream.set_nonblocking(false).expect("blocking stream");
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    request.push_str(&line);
+                }
+                requests.push(request.to_ascii_lowercase());
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&body);
+                let _ = stream.flush();
+            }
+            requests
+        });
+        (url, handle)
+    }
+
+    /// A client that talks plain HTTP to [`scripted_server`].
+    pub(crate) fn plain_client() -> reqwest::blocking::Client {
+        reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap()
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::test_http::scripted_server;
     use super::*;
     #[cfg(unix)]
     fn create_directory_alias(target: &Path, alias: &Path) {
@@ -1090,35 +1271,122 @@ mod tests {
         assert_eq!(sleeps.len(), 2);
     }
 
-    /// Serves one scripted answer per connection (head, then body bytes) and
-    /// hands back the request heads it received.
-    fn scripted_server(
-        answers: Vec<(String, Vec<u8>)>,
-    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
-        use std::io::{BufRead, BufReader};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-        let url = format!("http://{}/model.gguf", listener.local_addr().unwrap());
-        let handle = std::thread::spawn(move || {
-            let mut requests = Vec::new();
-            for (head, body) in answers {
-                let (mut stream, _) = listener.accept().expect("accept");
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut request = String::new();
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                        break;
-                    }
-                    request.push_str(&line);
-                }
-                requests.push(request.to_ascii_lowercase());
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(&body);
-                let _ = stream.flush();
-            }
-            requests
-        });
-        (url, handle)
+    fn pinned_download(url: &str, path: &Path, size: u64) -> (Result<(), String>, Vec<Duration>) {
+        let client = test_http::plain_client();
+        let mut sleeps = Vec::new();
+        let mut progress = DownloadProgress::new(|_, _, _| {});
+        let result = download_with_retries_and_sleep(
+            &client,
+            url,
+            path,
+            Some(size),
+            &mut progress,
+            |delay| sleeps.push(delay),
+            |_, _, _| {},
+        );
+        (result, sleeps)
+    }
+
+    #[test]
+    fn a_cut_pinned_file_continues_from_its_byte_without_a_validator() {
+        let model = model_bytes(1000, 5);
+        let (url, server) = scripted_server(vec![
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n".into(),
+                model[..400].to_vec(),
+            ),
+            (
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: 600\r\nContent-Range: bytes 400-999/1000\r\nConnection: close\r\n\r\n"
+                    .into(),
+                model[400..].to_vec(),
+            ),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.part");
+
+        let (result, sleeps) = pinned_download(&url, &path, 1000);
+        let requests = server.join().unwrap();
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(std::fs::read(&path).unwrap(), model);
+        assert!(requests[1].contains("range: bytes=400-"), "{}", requests[1]);
+        assert!(!requests[1].contains("if-range:"), "{}", requests[1]);
+        assert_eq!(sleeps, vec![Duration::from_secs(2)]);
+    }
+
+    #[test]
+    fn a_pinned_file_left_by_an_earlier_run_continues_on_the_first_attempt() {
+        let model = model_bytes(1000, 6);
+        let (url, server) = scripted_server(vec![(
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: 700\r\nContent-Range: bytes 300-999/1000\r\nConnection: close\r\n\r\n"
+                .into(),
+            model[300..].to_vec(),
+        )]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.part");
+        std::fs::write(&path, &model[..300]).unwrap();
+
+        let (result, sleeps) = pinned_download(&url, &path, 1000);
+        let requests = server.join().unwrap();
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(std::fs::read(&path).unwrap(), model);
+        assert!(requests[0].contains("range: bytes=300-"), "{}", requests[0]);
+        assert!(sleeps.is_empty());
+    }
+
+    #[test]
+    fn a_pinned_file_the_server_sizes_differently_is_refused_without_retrying() {
+        let (url, server) = scripted_server(vec![(
+            "HTTP/1.1 200 OK\r\nContent-Length: 900\r\nConnection: close\r\n\r\n".into(),
+            model_bytes(900, 1),
+        )]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.part");
+
+        let (result, sleeps) = pinned_download(&url, &path, 1000);
+        let requests = server.join().unwrap();
+
+        assert_eq!(
+            result,
+            Err("El servidor mandó un modelo de otro tamaño que el esperado (1000 bytes).".into())
+        );
+        assert_eq!(requests.len(), 1);
+        assert!(sleeps.is_empty());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_pinned_body_longer_than_its_size_is_refused_without_retrying() {
+        let (url, server) = scripted_server(vec![(
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".into(),
+            model_bytes(1200, 2),
+        )]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.part");
+
+        let (result, sleeps) = pinned_download(&url, &path, 1000);
+        server.join().unwrap();
+
+        assert_eq!(
+            result,
+            Err("El servidor mandó un modelo de otro tamaño que el esperado (1000 bytes).".into())
+        );
+        assert!(sleeps.is_empty());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_complete_pinned_file_is_not_requested_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.part");
+        std::fs::write(&path, model_bytes(1000, 4)).unwrap();
+
+        // Nothing listens on port 9: a request would fail.
+        let (result, sleeps) = pinned_download("http://127.0.0.1:9/model", &path, 1000);
+
+        assert_eq!(result, Ok(()));
+        assert!(sleeps.is_empty());
     }
 
     fn model_bytes(len: usize, seed: u8) -> Vec<u8> {
@@ -1139,7 +1407,7 @@ mod tests {
         let mut reported = Vec::new();
         let mut progress = DownloadProgress::new(|pct, _, _| reported.push(pct));
         let result = run_with_retries(
-            |_| download_attempt(&client, url, &mut file, None, &mut progress),
+            |_| download_attempt(&client, url, &mut file, None, None, &mut progress),
             |_| {},
             |_, _, _| {},
         );
