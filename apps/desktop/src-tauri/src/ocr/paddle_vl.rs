@@ -53,8 +53,12 @@ pub struct PaddleVlConfig {
     /// The Python subprocess will validate GPU support and fall back to CPU
     /// if the paddlepaddle-gpu stack is not installed or GPU init fails.
     pub device: String,
-    /// When set, the engine runs `glm_ocr_local.py` (layout on CPU, GLM-OCR on
-    /// a local llama-server) instead of PaddleOCR-VL. Same output contract.
+    /// Where the layout process (`layout_server.py`, and the per-page
+    /// `layout_v3.py` it falls back to) runs: "gpu" only with an NVIDIA card
+    /// and the CUDA runtime (see [`layout_device_for`]), else "cpu".
+    pub layout_device: String,
+    /// When set, the engine runs `glm_ocr_local.py` (boxes from the layout
+    /// process, GLM-OCR on a local llama-server) instead of PaddleOCR-VL. Same output contract.
     pub glm_local: Option<GlmLocalBackend>,
     /// When set, `paddle_vl.py` keeps layout on CPU and sends recognition to
     /// PaddleOCR-VL served by a local llama-server.
@@ -739,21 +743,11 @@ impl PaddleVlEngine {
                 script.display()
             )));
         }
-        let key = ServerKey {
-            python: self.config.python_path.clone(),
-            script: script.clone(),
-            hf_cache_dir: self.config.hf_cache_dir.clone(),
-            paddlex_cache_dir: self.config.paddlex_cache_dir.clone(),
-            offline_mode: self.config.offline_mode,
-        };
-        let start_args = vec!["--layout-threshold".to_string(), threshold.to_string()];
+        let key = self.layout_server_key(&script);
         let started = Instant::now();
         let layout = super::layout_server::SHARED.detect(
             &key,
-            || {
-                build_ocrh_command(&self.config, &script, None, "cpu", &start_args)
-                    .map(|(cmd, _, _)| cmd)
-            },
+            || self.layout_server_command(&script, threshold),
             image_path,
             threshold,
             Duration::from_secs(Self::LAYOUT_TIMEOUT_SECS),
@@ -765,6 +759,50 @@ impl PaddleVlEngine {
             started.elapsed().as_secs_f64()
         );
         Ok(layout)
+    }
+
+    /// What identifies the layout process this engine uses.
+    fn layout_server_key(&self, script: &Path) -> ServerKey {
+        ServerKey {
+            python: self.config.python_path.clone(),
+            script: script.to_path_buf(),
+            hf_cache_dir: self.config.hf_cache_dir.clone(),
+            paddlex_cache_dir: self.config.paddlex_cache_dir.clone(),
+            offline_mode: self.config.offline_mode,
+            device: self.config.layout_device.clone(),
+        }
+    }
+
+    /// The command that starts the layout process on this engine's layout device.
+    fn layout_server_command(&self, script: &Path, threshold: f64) -> Result<Command, String> {
+        let args = vec![
+            "--layout-threshold".to_string(),
+            threshold.to_string(),
+            "--device".to_string(),
+            self.config.layout_device.clone(),
+        ];
+        build_ocrh_command(
+            &self.config,
+            script,
+            None,
+            &self.config.layout_device,
+            &args,
+        )
+        .map(|(cmd, _, _)| cmd)
+    }
+
+    /// The per-page `layout_v3.py` command, on this engine's layout device.
+    fn layout_script_command(&self, image_path: &str) -> Result<Command, String> {
+        let mut args = self.layout_args();
+        args.extend(["--device".to_string(), self.config.layout_device.clone()]);
+        build_ocrh_command(
+            &self.config,
+            &self.config.layout_script_path,
+            Some(image_path),
+            &self.config.layout_device,
+            &args,
+        )
+        .map(|(cmd, _, _)| cmd)
     }
 
     /// The served layout of `image_path`, written to a temporary JSON file for
@@ -807,13 +845,7 @@ impl PaddleVlEngine {
             target: "paddle_vl",
             "Spawning layout_v3 for: {image_path}"
         );
-        let (mut cmd, _threads, _mkldnn) = build_ocrh_command(
-            &self.config,
-            &self.config.layout_script_path,
-            Some(image_path),
-            "cpu",
-            &self.layout_args(),
-        )?;
+        let mut cmd = self.layout_script_command(image_path)?;
         let mut child = cmd.spawn().map_err(|e| {
             format!(
                 "Failed to spawn layout process (python={}): {e}",
@@ -1050,6 +1082,26 @@ pub fn which_python_for_paddle_vl(settings_db_path: Option<&std::path::Path>) ->
 ///   3. On Windows, also check for `nvidia-smi.exe` in Program Files.
 ///
 /// Whether an NVIDIA GPU is present (nvidia-smi plus OS inventory).
+/// Where the layout process runs. Only an NVIDIA card with the CUDA runtime
+/// (Paddle's GPU build, installed for cards with 8 GB or more) gets the GPU:
+/// with the CPU runtime a GPU request would fall back to the CPU without
+/// oneDNN, slower than asking for the CPU. On the GPU the layout takes about
+/// 0.1-0.5 s a page instead of 0.5-5 s, and up to some 1.2 GB of VRAM, taken
+/// as needed.
+pub(crate) fn layout_device_for(has_nvidia_gpu: bool, uses_cuda_runtime: bool) -> &'static str {
+    if has_nvidia_gpu && uses_cuda_runtime {
+        "gpu"
+    } else {
+        "cpu"
+    }
+}
+
+/// Whether the runtime at `root` ships Paddle's CUDA build.
+fn runtime_ships_cuda_paddle(root: &Path) -> bool {
+    crate::runtime::manifest::RuntimeManifest::load_from_path(&root.join("manifest.json"))
+        .is_ok_and(|manifest| manifest.ships_cuda_paddle())
+}
+
 pub(crate) fn detect_nvidia_gpu() -> bool {
     // Fast path: nvidia-smi -L lists GPUs in ~50-100ms.
     let mut cmd = Command::new("nvidia-smi");
@@ -1311,6 +1363,10 @@ pub fn create_paddle_vl_engine_result(
             None
         }
     });
+    let uses_cuda_runtime = managed_python.is_some()
+        && runtime_root
+            .as_deref()
+            .is_some_and(runtime_ships_cuda_paddle);
     let python_path = match managed_python
         .or_else(|| which_python_for_paddle_vl(Some(settings_db_path)))
     {
@@ -1328,6 +1384,7 @@ pub fn create_paddle_vl_engine_result(
     // PaddleOCR-VL's own GPU path is Paddle's CUDA build: NVIDIA only. GLM-OCR
     // runs on any GPU llama-server has a build for.
     let has_gpu = detect_nvidia_gpu();
+    let layout_device = layout_device_for(has_gpu, uses_cuda_runtime).to_string();
     let desired = resolve_desired_backend_with_gpu(settings_db_path, resource_dir.as_deref())?;
     if let DesiredBackend::PaddleVlServer(assets) = desired {
         if requested_by == super::OcrMode::High {
@@ -1360,9 +1417,11 @@ pub fn create_paddle_vl_engine_result(
             hf_cache_dir,
             paddlex_cache_dir,
             offline_mode,
-            // Layout stays on CPU so Paddle does not preallocate the VRAM
-            // llama-server needs.
+            // `paddle_vl.py` keeps its layout on CPU so Paddle does not
+            // preallocate the VRAM llama-server needs. The layout process
+            // (OCRL) takes VRAM only as it needs it.
             device: "cpu".to_string(),
+            layout_device: layout_device.clone(),
             glm_local: None,
             vl_server: Some(GlmLocalBackend {
                 assets,
@@ -1402,8 +1461,10 @@ pub fn create_paddle_vl_engine_result(
             hf_cache_dir,
             paddlex_cache_dir,
             offline_mode,
-            // Only the layout model runs inside the script, and it runs on CPU.
+            // The script's own layout, used only when the layout process
+            // fails, runs on CPU.
             device: "cpu".to_string(),
+            layout_device: layout_device.clone(),
             glm_local: Some(GlmLocalBackend {
                 assets,
                 db_path: settings_db_path.to_path_buf(),
@@ -1444,6 +1505,7 @@ pub fn create_paddle_vl_engine_result(
         paddlex_cache_dir,
         offline_mode,
         device,
+        layout_device,
         glm_local: None,
         vl_server: None,
         settings_db_path: Some(settings_db_path.to_path_buf()),
@@ -2077,6 +2139,7 @@ mod tests {
             paddlex_cache_dir: None,
             offline_mode: false,
             device: "gpu".to_string(),
+            layout_device: "cpu".to_string(),
             glm_local: None,
             vl_server: None,
             settings_db_path: None,
@@ -2208,6 +2271,7 @@ mod tests {
             paddlex_cache_dir: None,
             offline_mode: false,
             device: device.to_string(),
+            layout_device: "cpu".to_string(),
             glm_local: None,
             vl_server: None,
             settings_db_path: None,
@@ -2268,6 +2332,102 @@ mod tests {
         cmd.get_envs()
             .find(|(name, _)| *name == key)
             .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+    }
+
+    #[test]
+    fn the_layout_runs_on_the_gpu_only_with_an_nvidia_card_and_the_cuda_runtime() {
+        assert_eq!(layout_device_for(true, true), "gpu");
+        assert_eq!(layout_device_for(true, false), "cpu");
+        assert_eq!(layout_device_for(false, true), "cpu");
+        assert_eq!(layout_device_for(false, false), "cpu");
+    }
+
+    fn write_manifest(root: &Path, paddle_wheel: &str) {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(
+            root.join("manifest.json"),
+            format!(
+                r#"{{"pack_version":"2026.11.24","app_version":"1.9.1","platform":"linux-x86_64","python_relpath":"python/bin/python","uv_relpath":"uv/uv","wheelhouse":[{{"path":"wheelhouse/{paddle_wheel}","sha256":"00","size":1}}]}}"#
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn only_the_cuda_runtime_counts_as_shipping_cuda_paddle() {
+        let dir = tempfile::tempdir().unwrap();
+        let cuda = dir.path().join("cuda");
+        write_manifest(&cuda, "paddlepaddle_gpu-3.2.2-cp311-cp311-linux_x86_64.whl");
+        let cpu = dir.path().join("cpu");
+        write_manifest(&cpu, "paddlepaddle-3.2.2-cp311-cp311-linux_x86_64.whl");
+
+        assert!(runtime_ships_cuda_paddle(&cuda));
+        assert!(!runtime_ships_cuda_paddle(&cpu));
+        assert!(!runtime_ships_cuda_paddle(&dir.path().join("missing")));
+    }
+
+    fn engine_with_layout_on(device: &str) -> PaddleVlEngine {
+        let mut config = config_on("cpu");
+        config.layout_device = device.to_string();
+        PaddleVlEngine { config }
+    }
+
+    fn args_of(cmd: &Command) -> Vec<String> {
+        cmd.get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_gpu_layout_process_is_started_for_the_gpu() {
+        let script = PathBuf::from("/tmp/layout_server.py");
+        let engine = engine_with_layout_on("gpu");
+
+        let cmd = engine.layout_server_command(&script, 0.35).unwrap();
+        let args = args_of(&cmd);
+        assert!(
+            args.windows(2).any(|w| w == ["--device", "gpu"]),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2).any(|w| w == ["--layout-threshold", "0.35"]),
+            "{args:?}"
+        );
+        assert_eq!(env_of(&cmd, "FLAGS_use_mkldnn").as_deref(), Some("0"));
+
+        let page = engine.layout_script_command("page.png").unwrap();
+        assert!(args_of(&page).windows(2).any(|w| w == ["--device", "gpu"]));
+        assert_eq!(env_of(&page, "FLAGS_use_mkldnn").as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn a_cpu_layout_process_keeps_onednn_and_the_cpu() {
+        let script = PathBuf::from("/tmp/layout_server.py");
+        let engine = engine_with_layout_on("cpu");
+
+        let cmd = engine.layout_server_command(&script, 0.4).unwrap();
+        assert!(
+            !args_of(&cmd).iter().any(|arg| arg == "gpu"),
+            "{:?}",
+            args_of(&cmd)
+        );
+        assert_eq!(env_of(&cmd, "FLAGS_use_mkldnn").as_deref(), Some("1"));
+        assert_eq!(env_of(&cmd, "CUDA_LAUNCH_BLOCKING"), None);
+
+        let page = engine.layout_script_command("page.png").unwrap();
+        assert!(!args_of(&page).iter().any(|arg| arg == "gpu"));
+        assert_eq!(env_of(&page, "FLAGS_use_mkldnn").as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn a_layout_process_started_for_one_device_is_not_reused_for_the_other() {
+        let script = PathBuf::from("/tmp/layout_server.py");
+        let gpu = engine_with_layout_on("gpu").layout_server_key(&script);
+        let cpu = engine_with_layout_on("cpu").layout_server_key(&script);
+
+        assert_eq!(gpu.device, "gpu");
+        assert_eq!(cpu.device, "cpu");
+        assert_ne!(gpu, cpu);
     }
 
     #[test]

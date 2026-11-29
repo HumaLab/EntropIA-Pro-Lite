@@ -42,6 +42,9 @@ pub(crate) struct ServerKey {
     pub hf_cache_dir: Option<PathBuf>,
     pub paddlex_cache_dir: Option<PathBuf>,
     pub offline_mode: bool,
+    /// "gpu" or "cpu": a process started for one device is not reused for
+    /// the other.
+    pub device: String,
 }
 
 /// Why a served layout did not come back.
@@ -443,6 +446,7 @@ for line in sys.stdin:
             hf_cache_dir: None,
             paddlex_cache_dir: None,
             offline_mode: true,
+            device: "cpu".to_string(),
         };
         Fixture {
             server,

@@ -80,11 +80,28 @@ class SettingsTests(unittest.TestCase):
 
 class FakeLayoutDetection:
     created: list[dict] = []
+    # CUDA_VISIBLE_DEVICES as each model saw it when it was created.
+    cuda_seen: list = []
+    # Devices whose model cannot be created, and whose model fails every page.
+    broken_load: set = set()
+    broken_pages: set = set()
+    # Pages no device can read.
+    bad_pages: set = set()
 
     def __init__(self, **kwargs):
         FakeLayoutDetection.created.append(kwargs)
+        FakeLayoutDetection.cuda_seen.append(os.environ.get("CUDA_VISIBLE_DEVICES"))
+        self.device = kwargs.get("device")
+        if self.device in FakeLayoutDetection.broken_load:
+            raise RuntimeError(f"no {self.device}")
 
-    def predict(self, _path):
+    def predict(self, path):
+        if os.path.basename(str(path)) in FakeLayoutDetection.bad_pages:
+            raise ValueError(f"cannot read {path}")
+        # The load-time smoke test reads a blank `probe.png`; a broken device
+        # passes it and fails the real pages, as Paddle 3.2 does on some GPUs.
+        if self.device in FakeLayoutDetection.broken_pages and not str(path).endswith("probe.png"):
+            raise RuntimeError("event_waiter_[1][0] shall not be nullptr")
         return [{"boxes": [
             {"label": "text", "coordinate": [10, 20, 110, 220], "score": 0.9, "order": 1},
         ]}]
@@ -103,20 +120,35 @@ class FakeImage:
         buffer.write(b"png")
 
 
+class FakeBlankImage:
+    def save(self, path, format=None):
+        Path(path).write_bytes(b"png")
+
+
 @contextlib.contextmanager
 def fake_runtime():
-    """Fake paddleocr/PIL and a byte-backed stdout the script can rewrap."""
+    """Fake paddleocr/paddle/PIL and a byte-backed stdout the script can rewrap."""
     FakeLayoutDetection.created = []
+    FakeLayoutDetection.cuda_seen = []
+    FakeLayoutDetection.broken_load = set()
+    FakeLayoutDetection.broken_pages = set()
+    FakeLayoutDetection.bad_pages = set()
     paddleocr = types.ModuleType("paddleocr")
     paddleocr.LayoutDetection = FakeLayoutDetection
+    paddle = types.ModuleType("paddle")
+    paddle.set_flags = lambda _flags: None
     pil = types.ModuleType("PIL")
     pil_image = types.ModuleType("PIL.Image")
     pil_image.open = lambda _path: FakeImage()
+    pil_image.new = lambda *_args: FakeBlankImage()
     pil.Image = pil_image
-    saved_modules = {k: sys.modules.get(k) for k in ("paddleocr", "PIL", "PIL.Image")}
+    saved_env = dict(os.environ)
+    saved_modules = {k: sys.modules.get(k) for k in ("paddleocr", "paddle", "PIL", "PIL.Image")}
     saved_streams = (sys.stdout, sys.stderr, list(sys.argv))
     out = io.BytesIO()
-    sys.modules.update({"paddleocr": paddleocr, "PIL": pil, "PIL.Image": pil_image})
+    sys.modules.update(
+        {"paddleocr": paddleocr, "paddle": paddle, "PIL": pil, "PIL.Image": pil_image}
+    )
     # The script rewraps these streams' buffers; holding the wrappers keeps a
     # garbage-collected wrapper from closing the buffer under the new one.
     fake_streams = (io.TextIOWrapper(out, encoding="utf-8"),
@@ -126,6 +158,8 @@ def fake_runtime():
         yield out
     finally:
         sys.stdout, sys.stderr, sys.argv = saved_streams
+        os.environ.clear()
+        os.environ.update(saved_env)
         for key, module in saved_modules.items():
             if module is None:
                 sys.modules.pop(key, None)
@@ -140,14 +174,37 @@ def sentinel_json(out: io.BytesIO) -> dict:
 
 
 class ScriptTests(unittest.TestCase):
-    def run_script(self, name: str, *argv: str) -> tuple[list[dict], dict]:
+    def run_script(self, name: str, *argv: str, broken_load=()) -> tuple[list[dict], dict]:
         with fake_runtime() as out:
+            FakeLayoutDetection.broken_load = set(broken_load)
             script = load(name)
             sys.argv = [name, "page.png", *argv]
             script.recognize = lambda *_args: "texto"
             script.main()
             sys.stdout.flush()
             return FakeLayoutDetection.created, sentinel_json(out)
+
+    def test_layout_v3_runs_on_the_gpu_when_asked(self) -> None:
+        created, result = self.run_script("layout_v3", "--device", "gpu")
+
+        self.assertEqual(created, [{**settings.detection_kwargs(0.4), "device": "gpu"}])
+        self.assertNotEqual(FakeLayoutDetection.cuda_seen[0], "", "the GPU stays visible")
+        self.assertEqual(result["actual_device"], "gpu")
+        self.assertEqual(len(result["boxes"]), 1)
+
+    def test_layout_v3_falls_back_to_the_cpu_when_the_gpu_cannot_load(self) -> None:
+        created, result = self.run_script("layout_v3", "--device", "gpu", broken_load={"gpu"})
+
+        self.assertEqual([c["device"] for c in created], ["gpu", "cpu"])
+        self.assertEqual(result["actual_device"], "cpu")
+        self.assertEqual(len(result["boxes"]), 1)
+
+    def test_layout_v3_on_the_cpu_hides_the_gpu(self) -> None:
+        created, result = self.run_script("layout_v3")
+
+        self.assertEqual([c["device"] for c in created], ["cpu"])
+        self.assertEqual(FakeLayoutDetection.cuda_seen, [""])
+        self.assertEqual(result["actual_device"], "cpu")
 
     def test_layout_v3_detects_with_the_shared_options_and_given_threshold(self) -> None:
         created, result = self.run_script("layout_v3", "--layout-threshold", "0.35")
@@ -194,14 +251,16 @@ class ScriptTests(unittest.TestCase):
 class ServerTests(unittest.TestCase):
     """layout_server.py: one loaded model, one JSON line per request."""
 
-    def serve(self, *requests) -> tuple[list[dict], list[dict]]:
+    def serve(self, *requests, device="cpu", broken_pages=(), bad_pages=()):
         with fake_runtime() as out:
+            FakeLayoutDetection.broken_pages = set(broken_pages)
+            FakeLayoutDetection.bad_pages = set(bad_pages)
             sys.modules.pop("layout_v3", None)
             server = load("layout_server")
             stdin = io.StringIO("".join(
                 (r if isinstance(r, str) else json.dumps(r)) + "\n" for r in requests
             ))
-            server.serve(stdin, "cpu", 0.4)
+            server.serve(stdin, device, 0.4)
             sys.stdout.flush()
             lines = [json.loads(line) for line in out.getvalue().decode("utf-8").splitlines()]
             return FakeLayoutDetection.created, lines
@@ -218,6 +277,40 @@ class ServerTests(unittest.TestCase):
         for line in lines[1:]:
             self.assertEqual(line["result"]["method"], "layout_v3")
             self.assertEqual(len(line["result"]["boxes"]), 1)
+
+    def test_a_gpu_server_answers_every_page_on_the_gpu(self) -> None:
+        created, lines = self.serve(
+            {"image_path": "a.png", "threshold": 0.4},
+            {"image_path": "b.png", "threshold": 0.4},
+            device="gpu",
+        )
+
+        self.assertEqual([c["device"] for c in created], ["gpu"])
+        self.assertEqual([line["result"]["actual_device"] for line in lines[1:]], ["gpu", "gpu"])
+
+    def test_a_gpu_that_fails_a_page_the_cpu_reads_moves_the_server_to_the_cpu(self) -> None:
+        created, lines = self.serve(
+            {"image_path": "a.png", "threshold": 0.4},
+            {"image_path": "b.png", "threshold": 0.4},
+            device="gpu",
+            broken_pages={"gpu"},
+        )
+
+        # The GPU model loads and passes its smoke test, fails the first page,
+        # and the CPU model reads both.
+        self.assertEqual([c["device"] for c in created], ["gpu", "cpu"])
+        self.assertEqual([line["result"]["actual_device"] for line in lines[1:]], ["cpu", "cpu"])
+
+    def test_a_page_no_device_can_read_keeps_the_server_on_the_gpu(self) -> None:
+        _, lines = self.serve(
+            {"image_path": "bad.png", "threshold": 0.4},
+            {"image_path": "b.png", "threshold": 0.4},
+            device="gpu",
+            bad_pages={"bad.png"},
+        )
+
+        self.assertIn("error", lines[1])
+        self.assertEqual(lines[2]["result"]["actual_device"], "gpu")
 
     def test_a_new_threshold_reloads_the_model_with_it(self) -> None:
         created, lines = self.serve(
