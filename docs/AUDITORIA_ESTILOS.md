@@ -1,8 +1,11 @@
 # Auditoría integral de estilos — EntropIA
 
+> [!NOTE]
+> **Auditoría histórica cerrada.** Los 31 pasos del plan de remediación derivados de este diagnóstico ya fueron completados (ver [§4. Resultado: antes / después](#4-resultado-antes--después) y [`PLAN_HOMOGENEIZACION.md`](./PLAN_HOMOGENEIZACION.md)). Las secciones §1–§3 conservan la fotografía original del barrido como referencia histórica y no describen defectos abiertos; para las reglas de estilo vigentes, consultar [`GUIA_DISENO.md`](./GUIA_DISENO.md).
+
 > Diagnóstico de solo lectura del frontend (`apps/desktop/src` y `packages/ui/src`) y plan de homogeneización.
 > Base auditada: rama `claude/zealous-hamilton-980mls` sobre `319282d` (noviembre 2026).
-> Reglas que se derivan de este informe: [`GUIA_DISENO.md`](./GUIA_DISENO.md).
+> Documentación relacionada: [Guía de diseño (vigente)](./GUIA_DISENO.md) · [Plan de homogeneización (completado)](./PLAN_HOMOGENEIZACION.md) · [Índice de documentación](../DOCUMENTACION.md).
 
 ---
 
@@ -12,7 +15,7 @@
 
 | Archivo | Rol |
 | --- | --- |
-| `packages/ui/src/tokens/tokens.css` | Tokens: 6 temas (`dark` por defecto, `dim`, `light`, `lite`, `paper`, `forest`, `vivid`), 3 niveles de contraste, 4 presets tipográficos |
+| `packages/ui/src/tokens/tokens.css` | Tokens: 7 temas (`dark` por defecto, `dim`, `light`, `lite`, `paper`, `forest`, `vivid`), 3 niveles de contraste, 4 presets tipográficos |
 | `apps/desktop/src/app.css` | Reset, scrollbars globales, tipografía de encabezados, patrones de página (`.page-shell`, `.page-header`, `.surface-message`, `.search-field__icon`, `.number-field-label`) |
 | `apps/desktop/src/fonts.css` | `@font-face` de las familias empaquetadas |
 
@@ -398,29 +401,29 @@ Criterio de hecho por área: sin `<input>`/`<textarea>`/`<button>` crudos salvo 
 
 ## 4. Resultado: antes / después
 
-Medido con `pnpm style:metrics` al cerrar el plan (paso 31), contra la línea de base `scripts/style-metrics.baseline.json` tomada en el paso 1. Cada valor que no llega a 0 es una excepción permanente de [`GUIA_DISENO.md`](./GUIA_DISENO.md) (sección «Excepciones aceptadas»).
+Medido con `node scripts/style-metrics.mjs` (`pnpm style:metrics`) al cerrar el plan (paso 31) y re-verificado en la rama actual contra la línea de base `scripts/style-metrics.baseline.json` tomada en el paso 1. Cada valor distinto de 0 corresponde a una excepción permanente de [`GUIA_DISENO.md`](./GUIA_DISENO.md) (sección «Excepciones aceptadas») o a un ajuste de layout permitido.
 
-| Categoría | Antes | Después | Lo que queda |
-| --- | ---: | ---: | --- |
-| Archivos con hallazgos | 97 | 14 | Solo excepciones permanentes. |
-| Hex en `<style>` | 33 | 0 | — |
-| `rgb()`/`rgba()` en `<style>` | 42 | 0 | — |
-| `color-mix()` contra negro o blanco | 9 | 0 | — |
-| `var()` a tokens que no existen | 6 | 0 | — |
-| `var()` con fallback (cualquier variable) | 158 | 15 | Ganchos propios de un componente, con su valor por defecto (guía, excepciones). |
-| `var()` con fallback sobre un token publicado | 137 | 0 | — |
-| `font-size` literal | 22 | 0 | — |
-| `font-weight` numérico | 9 | 0 | — |
-| `line-height` literal | 48 | 1 | `line-height: 0` del contenedor de imagen de `WritingEditor`. |
-| `letter-spacing` literal | 66 | 0 | — |
-| Opacidad literal en `:disabled` | 36 | 0 | — |
-| `z-index` literal | 36 | 11 | Todos locales (0–4) dentro del contexto de apilamiento de su componente; ninguno de tres cifras. |
-| Transición o animación con duración literal | 26 | 0 | — |
-| `:global()` sobre componentes del sistema (fuera de `packages/ui`) | 36 | 0 | — |
-| `<input>` en markup (fuera de `packages/ui`) | 63 | 1 | Edición inline del título del documento en `WritingView`. |
-| `<textarea>` en markup | 24 | 1 | El de `Textarea`. |
-| `<progress>` en markup | 5 | 0 | — |
-| `<details>` en markup | 8 | 0 | — |
-| `<input type="radio">` en markup | 27 | 1 | El radio oculto de `RadioCard`. |
+| Categoría | Antes (paso 1) | Cierre (paso 31) | Actual | Lo que queda |
+| --- | ---: | ---: | ---: | --- |
+| Archivos con hallazgos | 97 | 14 | 15 | 14 archivos con excepciones permanentes + 1 ajuste de layout `:global()` en `InternetArchiveDialog.svelte`. |
+| Hex en `<style>` | 33 | 0 | 0 | — |
+| `rgb()`/`rgba()` en `<style>` | 42 | 0 | 0 | — |
+| `color-mix()` contra negro o blanco | 9 | 0 | 0 | — |
+| `var()` a tokens que no existen | 6 | 0 | 0 | — |
+| `var()` con fallback (cualquier variable) | 158 | 15 | 15 | Ganchos propios de un componente, con su valor por defecto (guía, excepciones). |
+| `var()` con fallback sobre un token publicado | 137 | 0 | 0 | — |
+| `font-size` literal | 22 | 0 | 0 | — |
+| `font-weight` numérico | 9 | 0 | 0 | — |
+| `line-height` literal | 48 | 1 | 1 | `line-height: 0` del contenedor de imagen de `WritingEditor`. |
+| `letter-spacing` literal | 66 | 0 | 0 | — |
+| Opacidad literal en `:disabled` | 36 | 0 | 0 | — |
+| `z-index` literal | 36 | 11 | 11 | Todos locales (0–4) dentro del contexto de apilamiento de su componente; ninguno de tres cifras. |
+| Transición o animación con duración literal | 26 | 0 | 0 | — |
+| `:global()` sobre componentes del sistema (fuera de `packages/ui`) | 36 | 0 | 1 | `apps/desktop/src/views/InternetArchiveDialog.svelte:2231` (`:global(.confirm-dialog__body:has(> .ia-browser))`, solo `display: flex; flex-direction: column;` de layout, permitido por la guía). |
+| `<input>` en markup (fuera de `packages/ui`) | 63 | 1 | 1 | Edición inline del título del documento en `WritingView`. |
+| `<textarea>` en markup | 24 | 1 | 1 | El de `Textarea`. |
+| `<progress>` en markup | 5 | 0 | 0 | — |
+| `<details>` en markup | 8 | 0 | 0 | — |
+| `<input type="radio">` en markup | 27 | 1 | 1 | El radio oculto de `RadioCard`. |
 
-Las guardas que sostienen estos números: `visual-contract.test.ts` y `design-tokens.test.ts` (ningún componente rompe ninguna regla de estilo), `scale-literals.test.ts` (capas, `line-height`, `letter-spacing`, duraciones, tamaños relativos y `--font-weight-bold`) y `eslint.config.js` (`<select>`, `<progress>`, `<textarea>` y `<svg>` a mano).
+Las guardas que sostienen estos números: `visual-contract.test.ts`, `contrast-floor.test.ts`, `control-block-size.test.ts`, `design-tokens.test.ts`, `scale-literals.test.ts`, `theme-completeness.test.ts` y `eslint.config.js` (`<select>`, `<progress>`, `<textarea>` y `<svg>` a mano).

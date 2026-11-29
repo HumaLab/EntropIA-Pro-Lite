@@ -1,7 +1,11 @@
 # Plan paso a paso de homogeneización estética — EntropIA
 
+> [!NOTE]
+> **Plan histórico completado.** Los 31 pasos de este plan (etapas A–E) ya fueron ejecutados y cerrados. Para las reglas vigentes de diseño, tokens y componentes al contribuir al frontend, consultar [`GUIA_DISENO.md`](./GUIA_DISENO.md); para los resultados medidos antes y después, ver [`AUDITORIA_ESTILOS.md`](./AUDITORIA_ESTILOS.md#4-resultado-antes--después).
+
 > Plan de ejecución derivado de [`AUDITORIA_ESTILOS.md`](./AUDITORIA_ESTILOS.md) (los códigos `C1`, `R4a`, `N6`… remiten a sus hallazgos) y regido por [`GUIA_DISENO.md`](./GUIA_DISENO.md).
 > Rutas: `D/` = `apps/desktop/src/`, `U/` = `packages/ui/src/components/`.
+> Documentación relacionada: [Guía de diseño (vigente)](./GUIA_DISENO.md) · [Auditoría de estilos (histórica)](./AUDITORIA_ESTILOS.md) · [Índice de documentación](../DOCUMENTACION.md).
 
 ## Cómo está optimizado este plan
 
@@ -312,6 +316,7 @@ Después del paso 15 conviene revisar el script de métricas: si alguna categor�
   - borrar la carpeta `style-allowlists/` y el test de completitud del paso 3. Solo quedan las excepciones permanentes documentadas en la guía (overlays de visor, `PdfMarkup`, `EntropicConstellation`, colores de impresión), escritas en el propio test;
   - activar la prohibición de `textarea` crudo en `eslint.config.js`, con excepción para `U/Textarea`;
   - eliminar o empezar a usar `--radius-xl`, `--shadow-glow`, `--space-7` y `--color-primary-subtle`.
+- **Resultado aplicado:** se eliminaron `--radius-xl`, `--shadow-glow` y `--color-primary-subtle` de `packages/ui/src/tokens/tokens.css`; `--space-7` (`28px`) se conservó en `tokens.css` (y en `packages/ui/src/tokens/index.ts`).
 - **Hecho cuando:** no existe ningún archivo `style-allowlists/*.json`, `pnpm lint` falla con un `<textarea>` de prueba fuera de `U/Textarea`, y la búsqueda de cada uno de los cuatro tokens da 0 o ≥ 1 uso fuera de `tokens.css`.
 
 ### Paso 31 · Documentación final
@@ -343,7 +348,6 @@ Cada fila es un doble toque **declarado**: los pasos tocan declaraciones distint
 | `D/layout/NotificationBell.svelte` | 8, 27 | 8: `#fff` → `--color-on-danger` (la excepción declarada al principio 5: el 27 reescribe esa regla). 27: contador → `Badge`, H2, capas |
 | `D/views/ItemSearchPanel.svelte` | 8, 23 | 8: tokens inexistentes (T3). 23: la migración completa |
 | `D/views/WritingHistoryPanel.svelte` | 8, 21 | 8: tokens inexistentes (T4). 21: la migración completa |
-| `D/views/BibliographySearchTab.svelte` | 8 | Solo el 8 (C12/T1) |
 | `U/Button/Button.svelte` | 9, 14f | 9: sombras, disabled, foco y transiciones. 14f: la variante `link` |
 | `U/Input/Input.svelte` | 9, 10 | 9: disabled, foco y transiciones. 10: API ampliada |
 | `U/ToolbarMenu/ToolbarMenuList.svelte` | 9, 13 | 9: disabled. 13: solo si `Select` lo compone, sin tocar su estilo |
