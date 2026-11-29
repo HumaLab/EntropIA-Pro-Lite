@@ -979,8 +979,10 @@ fn partial_path(dest: &std::path::Path) -> std::path::PathBuf {
 
 /// Stream one file to `dest`. A `.part` left by an interrupted run resumes
 /// with an HTTP range instead of starting over: closing the app at 85% of a
-/// 2.5 GB file used to cost the whole download (R23). The sha256 is computed
-/// as the bytes arrive; the file is renamed into place only if it matches.
+/// 2.5 GB file used to cost the whole download (R23). A connection cut during
+/// the run gets the attempts of every model download, each one continuing
+/// from the byte the file reached. The file is renamed into place only if its
+/// sha256 matches.
 #[cfg(feature = "local-ml")]
 fn download_file(
     client: &reqwest::blocking::Client,
@@ -991,93 +993,49 @@ fn download_file(
     on_bytes: &mut dyn FnMut(u64),
 ) -> Result<(), String> {
     use sha2::{Digest, Sha256};
-    use std::io::{Read, Write};
+    use std::io::Read;
 
     let name = dest
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let part = partial_path(dest);
-    let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-    if have > size {
-        let _ = std::fs::remove_file(&part);
-        have = 0;
-    }
+    log::info!(target: "transcription", "Downloading Parakeet model file: {name} ({size} bytes)");
+    let mut progress =
+        crate::llm::download::DownloadProgress::new(|_, downloaded, _| on_bytes(downloaded));
+    crate::llm::download::download_with_retries(
+        client,
+        url,
+        &part,
+        Some(size),
+        &mut progress,
+        |attempt, error, delay| {
+            log::warn!(
+                target: "transcription",
+                "Parakeet model file {name}: attempt {attempt} failed, retrying in {} s: {error}",
+                delay.as_secs()
+            );
+        },
+    )
+    .map_err(|error| {
+        // The partial file stays: the next run continues it.
+        format!("Failed to download Parakeet model file {name}: {error}")
+    })?;
+    drop(progress);
+
     let mut hasher = Sha256::new();
-    if have > 0 {
-        let mut existing = std::fs::File::open(&part)
-            .map_err(|e| format!("Failed to reopen partial {name}: {e}"))?;
-        let mut buffer = vec![0_u8; 1 << 20];
-        loop {
-            let read = existing
-                .read(&mut buffer)
-                .map_err(|e| format!("Failed to read partial {name}: {e}"))?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
+    let mut file = std::fs::File::open(&part).map_err(|e| format!("Failed to read {name}: {e}"))?;
+    let mut buffer = vec![0_u8; 1 << 20];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|e| format!("Failed to read {name}: {e}"))?;
+        if read == 0 {
+            break;
         }
-        on_bytes(have);
+        hasher.update(&buffer[..read]);
     }
-
-    if have < size {
-        log::info!(
-            target: "transcription",
-            "Downloading Parakeet model file: {name} (from byte {have} of {size})"
-        );
-        let mut request = client.get(url);
-        if have > 0 {
-            request = request.header(reqwest::header::RANGE, format!("bytes={have}-"));
-        }
-        let mut response = request
-            .send()
-            .map_err(|e| format!("Failed to download Parakeet model file {name}: {e}"))?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(format!(
-                "Failed to download Parakeet model file {name}: HTTP {status}"
-            ));
-        }
-        let resumed = have > 0 && status == reqwest::StatusCode::PARTIAL_CONTENT;
-        if have > 0 && !resumed {
-            // The server ignored the range: the body is the whole file.
-            have = 0;
-            hasher = Sha256::new();
-        }
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(resumed)
-            .truncate(!resumed)
-            .open(&part)
-            .map_err(|e| format!("Failed to write {name}: {e}"))?;
-        let mut writer = std::io::BufWriter::with_capacity(4 << 20, file);
-        let mut buffer = vec![0_u8; 1 << 20];
-        loop {
-            let read = response
-                .read(&mut buffer)
-                .map_err(|e| format!("Failed while downloading {name}: {e}"))?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-            writer
-                .write_all(&buffer[..read])
-                .map_err(|e| format!("Failed to write {name}: {e}"))?;
-            have += read as u64;
-            on_bytes(have);
-        }
-        writer
-            .flush()
-            .map_err(|e| format!("Failed to write {name}: {e}"))?;
-    }
-
-    if have != size {
-        // Short body: keep the partial file, the next attempt resumes it.
-        return Err(format!(
-            "Parakeet model file {name}: got {have} of {size} bytes; the download resumes on the next attempt"
-        ));
-    }
+    drop(file);
     if hex::encode(hasher.finalize()) != expected_sha {
         let _ = std::fs::remove_file(&part);
         return Err(format!(
@@ -1091,6 +1049,77 @@ fn download_file(
 #[cfg(all(test, feature = "local-ml"))]
 mod tests {
     use super::*;
+    use crate::llm::download::test_http::{plain_client, scripted_server};
+
+    fn file_bytes(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i as u8).wrapping_mul(17)).collect()
+    }
+
+    fn sha_of(bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(bytes))
+    }
+
+    #[test]
+    fn a_cut_parakeet_file_is_retried_from_the_byte_it_reached() {
+        let model = file_bytes(1000);
+        let (url, server) = scripted_server(vec![
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n".into(),
+                model[..400].to_vec(),
+            ),
+            (
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: 600\r\nContent-Range: bytes 400-999/1000\r\nConnection: close\r\n\r\n"
+                    .into(),
+                model[400..].to_vec(),
+            ),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("encoder-model.onnx");
+
+        let result = download_file(
+            &plain_client(),
+            &url,
+            &dest,
+            1000,
+            &sha_of(&model),
+            &mut |_| {},
+        );
+        let requests = server.join().unwrap();
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(std::fs::read(&dest).unwrap(), model);
+        assert!(!partial_path(&dest).exists());
+        assert!(requests[1].contains("range: bytes=400-"), "{}", requests[1]);
+    }
+
+    #[test]
+    fn a_parakeet_file_with_the_wrong_hash_is_still_refused() {
+        let model = file_bytes(1000);
+        let (url, server) = scripted_server(vec![(
+            "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n".into(),
+            model.clone(),
+        )]);
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("encoder-model.onnx");
+
+        let result = download_file(
+            &plain_client(),
+            &url,
+            &dest,
+            1000,
+            &sha_of(b"other"),
+            &mut |_| {},
+        );
+        server.join().unwrap();
+
+        assert_eq!(
+            result,
+            Err("Parakeet model file encoder-model.onnx failed sha256 verification".into())
+        );
+        assert!(!dest.exists());
+        assert!(!partial_path(&dest).exists());
+    }
 
     #[test]
     fn parakeet_language_guard() {

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 #[cfg(any(test, not(feature = "local-ml")))]
 use std::collections::HashSet;
 #[cfg(feature = "local-ml")]
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 #[cfg(feature = "local-ml")]
 use std::sync::{Arc, Mutex, OnceLock};
@@ -807,90 +807,70 @@ fn download_artifact(
     ) else {
         return Ok(());
     };
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
+        .https_only(true)
+        .build()
+        .map_err(|_| "Failed to initialize reranker download client".to_string())?;
+    fetch_artifact(
+        &client,
+        url,
+        destination,
+        artifact,
+        &mut |pct, downloaded_bytes| {
+            let _ = app_handle.emit(
+                "reranker:download_progress",
+                RerankerDownloadProgressPayload {
+                    pct,
+                    downloaded_bytes,
+                    total_bytes: artifact.expected_size,
+                    file: artifact.filename.to_string(),
+                },
+            );
+        },
+        &mut |attempt, error, delay| {
+            crate::app_logs::warn(
+                app_handle,
+                "reranker/download",
+                format!(
+                    "Falló el intento {attempt} de descargar {}; se reintenta en {} s: {error}",
+                    artifact.filename,
+                    delay.as_secs()
+                ),
+            );
+        },
+    )
+}
+
+/// Downloads one pinned artifact to `destination`, checking its size and
+/// sha256 before it takes the final name. `on_progress` hears every 5% step
+/// (percent, bytes); `on_retry` hears each failed attempt that gets another.
+#[cfg(feature = "local-ml")]
+fn fetch_artifact(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    destination: &Path,
+    artifact: ArtifactSpec,
+    on_progress: &mut dyn FnMut(u8, u64),
+    on_retry: &mut dyn FnMut(u32, &str, Duration),
+) -> Result<(), String> {
     let temporary = destination.with_extension("download.tmp");
     let _ = std::fs::remove_file(&temporary);
     let result = (|| {
-        let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
-            .build()
-            .map_err(|_| "Failed to initialize reranker download client".to_string())?;
-        let mut response = client.get(url).send().map_err(|_| {
-            format!(
-                "Failed to download reranker artifact: {}",
-                artifact.filename
-            )
-        })?;
-        if !response.status().is_success() {
-            return Err(format!(
-                "Reranker artifact download returned an error: {}",
-                artifact.filename
-            ));
-        }
-        if response
-            .content_length()
-            .is_some_and(|size| size != artifact.expected_size)
-        {
-            return Err(format!(
-                "Reranker artifact download has an invalid size: {}",
-                artifact.filename
-            ));
-        }
+        let mut progress = crate::llm::download::DownloadProgress::new(|pct, downloaded, _| {
+            on_progress(pct, downloaded)
+        });
+        crate::llm::download::download_with_retries(
+            client,
+            url,
+            &temporary,
+            Some(artifact.expected_size),
+            &mut progress,
+            |attempt, error, delay| on_retry(attempt, error, delay),
+        )?;
+        drop(progress);
 
-        // Batched writes (R8): one read is about one TLS record.
-        let mut file = std::io::BufWriter::with_capacity(
-            1 << 20,
-            std::fs::File::create(&temporary)
-                .map_err(|_| "Failed to create reranker download file".to_string())?,
-        );
-        let mut hasher = Sha256::new();
-        let mut downloaded_bytes = 0_u64;
-        let mut last_reported_pct = 0_u8;
-        let mut buffer = vec![0_u8; DOWNLOAD_CHUNK_SIZE];
-        loop {
-            let read = response
-                .read(&mut buffer)
-                .map_err(|_| "Failed while reading reranker download".to_string())?;
-            if read == 0 {
-                break;
-            }
-            if downloaded_bytes.saturating_add(read as u64) > artifact.expected_size {
-                return Err(format!(
-                    "Reranker artifact download exceeded its expected size: {}",
-                    artifact.filename
-                ));
-            }
-            file.write_all(&buffer[..read])
-                .map_err(|_| "Failed while writing reranker download".to_string())?;
-            hasher.update(&buffer[..read]);
-            downloaded_bytes = downloaded_bytes.saturating_add(read as u64);
-            let pct =
-                ((downloaded_bytes.saturating_mul(100)) / artifact.expected_size).min(100) as u8;
-            if pct > last_reported_pct && (pct >= last_reported_pct.saturating_add(5) || pct == 100)
-            {
-                last_reported_pct = pct;
-                let _ = app_handle.emit(
-                    "reranker:download_progress",
-                    RerankerDownloadProgressPayload {
-                        pct,
-                        downloaded_bytes,
-                        total_bytes: artifact.expected_size,
-                        file: artifact.filename.to_string(),
-                    },
-                );
-            }
-        }
-        file.flush()
-            .map_err(|_| "Failed to flush reranker download".to_string())?;
-        drop(file);
-
-        if downloaded_bytes != artifact.expected_size || downloaded_bytes == 0 {
-            return Err(format!(
-                "Downloaded reranker artifact has an invalid size: {}",
-                artifact.filename
-            ));
-        }
-        let actual_sha256 = hex::encode(hasher.finalize());
-        if actual_sha256 != artifact.expected_sha256 {
+        if file_sha256(&temporary)? != artifact.expected_sha256 {
             return Err(format!(
                 "Downloaded reranker artifact checksum mismatch: {}",
                 artifact.filename
@@ -931,6 +911,86 @@ pub fn download_local_reranker_model_files(
 mod tests {
     use super::*;
     use crate::rag::retrieval::SourceRecord;
+
+    #[cfg(feature = "local-ml")]
+    fn test_artifact(bytes: &[u8]) -> ArtifactSpec {
+        let sha = hex::encode(Sha256::digest(bytes));
+        ArtifactSpec {
+            filename: "model_int8.onnx",
+            source_path: "onnx/model_int8.onnx",
+            expected_size: bytes.len() as u64,
+            expected_sha256: Box::leak(sha.into_boxed_str()),
+        }
+    }
+
+    #[cfg(feature = "local-ml")]
+    #[test]
+    fn a_cut_reranker_download_is_retried_from_the_byte_it_reached() {
+        use crate::llm::download::test_http::{plain_client, scripted_server};
+        let model: Vec<u8> = (0..1000_u32).map(|i| (i % 251) as u8).collect();
+        let (url, server) = scripted_server(vec![
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n".into(),
+                model[..400].to_vec(),
+            ),
+            (
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: 600\r\nContent-Range: bytes 400-999/1000\r\nConnection: close\r\n\r\n"
+                    .into(),
+                model[400..].to_vec(),
+            ),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("model_int8.onnx");
+        let mut retries = Vec::new();
+
+        let result = fetch_artifact(
+            &plain_client(),
+            &url,
+            &destination,
+            test_artifact(&model),
+            &mut |_, _| {},
+            &mut |attempt, _, _| retries.push(attempt),
+        );
+        let requests = server.join().unwrap();
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(std::fs::read(&destination).unwrap(), model);
+        assert!(!destination.with_extension("download.tmp").exists());
+        assert!(requests[1].contains("range: bytes=400-"), "{}", requests[1]);
+        assert_eq!(retries, vec![1]);
+    }
+
+    #[cfg(feature = "local-ml")]
+    #[test]
+    fn a_reranker_artifact_with_the_wrong_hash_is_still_refused() {
+        use crate::llm::download::test_http::{plain_client, scripted_server};
+        let model: Vec<u8> = (0..1000_u32).map(|i| (i % 251) as u8).collect();
+        let mut wrong = model.clone();
+        wrong[10] ^= 1;
+        let (url, server) = scripted_server(vec![(
+            "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n".into(),
+            wrong,
+        )]);
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("model_int8.onnx");
+
+        let result = fetch_artifact(
+            &plain_client(),
+            &url,
+            &destination,
+            test_artifact(&model),
+            &mut |_, _| {},
+            &mut |_, _, _| {},
+        );
+        server.join().unwrap();
+
+        assert_eq!(
+            result,
+            Err("Downloaded reranker artifact checksum mismatch: model_int8.onnx".into())
+        );
+        assert!(!destination.exists());
+        assert!(!destination.with_extension("download.tmp").exists());
+    }
 
     #[cfg(feature = "local-ml")]
     #[test]
