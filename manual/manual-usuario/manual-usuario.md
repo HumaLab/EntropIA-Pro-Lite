@@ -2,7 +2,7 @@
 
 ## Manual de usuario
 
-**Versión de EntropIA:** 1.7.1 · **Actualizado:** 14 de noviembre de 2026 · **English:** [User manual](manual-usuario.en.md)
+**Versión de EntropIA:** 1.9.1 · **Actualizado:** noviembre de 2026 · **English:** [User manual](manual-usuario.en.md)
 
 Para comprobar qué versión y qué variante tenés instalada, mirá la barra inferior: el nombre de la aplicación dice **EntropIA Pro** o **EntropIA Lite**.
 
@@ -14,9 +14,7 @@ Este manual acompaña el recorrido completo: **preparar el espacio de trabajo �
 
 **Un manual para las dos variantes.** EntropIA se distribuye como **Lite** (toda la IA por servicios de Internet) y **Pro** (motores de IA que corren en tu equipo, más los mismos servicios remotos como opción). Las pantallas, los botones y los flujos son los mismos; cambia *quién hace* el reconocimiento de texto, la transcripción y las tareas de IA. Este manual describe la base común y marca las diferencias con recuadros **En Pro** o **En Lite**. El resumen completo está en [Lite y Pro: qué cambia](#lite-y-pro).
 
-> **Funciones de la próxima versión.** Este manual sigue la versión en desarrollo. Lo siguiente ya está descrito, pero llega en la versión posterior a la 1.7.1; si tu barra inferior dice 1.7.1 o menos, todavía no lo vas a ver: el [chat de ayuda](#ayuda-en-la-app); en el [importador de Internet Archive](#internet-archive), los tipos de archivo, las imágenes, la selección de registros enteros y la importación por tandas; **Guardar la red para Gephi** en [Relaciones 3D](#relaciones-3d); el **Servidor OpenAI-compatible** de OpenRouter ([16.1](#capitulo-16-configuracion-y-herramientas-generales)); **Renombrar hablantes**; y, en Pro, los motores locales GLM-OCR, el corrector Qwen3-VL, Parakeet con detección de hablantes, el OCRL con layout y la herramienta MCP `models_setup`.
-
-> **Cómo leer las imágenes.** Las capturas muestran EntropIA Lite con un corpus de ejemplo; tus títulos, recuentos y resultados serán diferentes, y en Pro algunas pantallas suman controles de los motores locales. Los recortes están identificados como «Detalle» y conservan la interfaz original. Los diagramas explican procesos, no representan pantallas. La mayoría de las capturas corresponden a la versión 1.3.0. Las del Chat, Investigar y su informe, el Navegador y el detalle de Zotero son de la 1.1.1, porque muestran respuestas de IA, páginas web o una biblioteca de Zotero que no se pueden reproducir con el corpus de ejemplo; esas pantallas no cambiaron de forma visible. Las novedades de la 1.4.0 a la 1.7.1 (la corrección de cajas del layout, el historial de procesos, las versiones de imágenes, los alias de entidades, la pestaña **Frases**, el chat de ayuda, entre otras) se describen sin captura. En la edición web, pulsá cualquier imagen para abrirla a tamaño completo en otra pestaña.
+> **Cómo leer las imágenes.** Las capturas muestran EntropIA Lite con un corpus de ejemplo; tus títulos, recuentos y resultados serán diferentes, y en Pro algunas pantallas suman controles de los motores locales. Los recortes están identificados como «Detalle» y conservan la interfaz original. Los diagramas explican procesos, no representan pantallas. La mayoría de las capturas corresponden a la versión 1.3.0. Las del Chat, Investigar y su informe, el Navegador y el detalle de Zotero son de la 1.1.1, porque muestran respuestas de IA, páginas web o una biblioteca de Zotero que no se pueden reproducir con el corpus de ejemplo; esas pantallas no cambiaron de forma visible. Las novedades de la 1.4.0 a la 1.9.1 (la corrección de cajas del layout, el historial de procesos, las versiones de imágenes, los alias de entidades, la pestaña **Frases**, el chat de ayuda, las pestañas **Motores** y **Modelos locales** en Pro, entre otras) se describen sin captura. En la edición web, pulsá cualquier imagen para abrirla a tamaño completo en otra pestaña.
 
 ### Elegí tu recorrido
 
@@ -84,7 +82,7 @@ Elegí un PDF escaneado o una imagen **PNG o JPG** que puedas usar como ejemplo.
 **Antes de empezar:**
 
 - **En Lite**, para reconocer texto en imágenes o PDF necesitás conexión a Internet y una clave de acceso de GLM-OCR. Si ya está configurada, seguí con el paso 1. Si no, abrí **Configuración → APIs remotas → GLM-OCR**, pegá la clave, pulsá **Probar conexión** y luego **Guardar cambios**. La clave se obtiene en la cuenta del proveedor; EntropIA no crea esa cuenta por vos.
-- **En Pro**, la primera vez que abrís la aplicación se descarga sola su base de IA local (un aviso muestra el avance y permite pausar o reintentar) y después se instalan las dependencias. Cuando termina, podés reconocer texto sin conexión con **OCRL**, o con **OCRH** según el modo elegido en Configuración. No hace falta ninguna clave para el recorrido de este capítulo.
+- **En Pro**, la primera vez que abrís la aplicación se descarga sola su base de IA local (un aviso muestra el avance y permite pausar o reintentar) y después se instalan las dependencias. Cuando termina, podés reconocer texto sin conexión con **OCRL**, o con **OCRH** según el modo elegido en **Configuración → Motores**. No hace falta ninguna clave para el recorrido de este capítulo.
 
 Más detalles en [Configuración](#capitulo-16-configuracion-y-herramientas-generales) y, para Pro, en [Motores locales](#motores-locales-pro).
 
@@ -98,13 +96,13 @@ Al abrir EntropIA llegás a **Inicio → Espacio de trabajo**, no directamente a
 - **Recuperar:** comenzar una conversación nueva en el Chat para consultar el corpus. No restaura archivos ni copias de seguridad.
 - **Escribir:** crear un manuscrito o retomar el que sigue vacío y sin título.
 - **Continuar → Retomar:** volver a trabajos recientes.
-- **Estado del corpus:** consultar cuántas colecciones y documentos tenés y el avance de OCR, STT, texto y embeddings. Los porcentajes indican procesamiento, no exactitud ni cobertura completa de un tema.
+- **Estado del corpus:** consultar cuántas colecciones y documentos tenés y el avance de OCR, STT, texto y embeddings. Los porcentajes indican procesamiento, no exactitud ni cobertura completa de un tema. Si cambió la configuración de embeddings mientras quedaban tareas pendientes, se muestra el aviso **N embeddings en pausa: cambió la configuración** con el botón **Reanudar** para continuar con la configuración actual.
 - **Acceso rápido:** entrar en **Colecciones**, **Chat**, **Investigación** o **Escritura**. **Biblioteca** se abre desde la barra superior.
 - **Actividad reciente:** abrir documentos modificados recientemente. Si hay un lote activo, su indicador permite ir a **Ver lote**.
 
 En un espacio vacío, **Empezá con EntropIA** ofrece **Importar**, **Crear colección** o **Probar con documentos de ejemplo**. Para orientarte en las demás pantallas, reconocé estas zonas:
 
-1. **Barra superior:** pestañas de trabajo, **Abrir nueva pestaña**, búsqueda general y accesos a **Inicio**, **Colecciones**, **Biblioteca**, **Chat de investigación**, **Agente de investigación**, **Escritura**, **Vista dividida**, **Base de datos** y **Configuración**. Los botones con solo un ícono muestran su nombre al pasar el cursor. El tema, el idioma y el zoom de interfaz se ajustan en **Configuración → Apariencia**.
+1. **Barra superior:** pestañas de trabajo, **Abrir nueva pestaña**, búsqueda general y accesos a **Inicio**, **Colecciones**, **Biblioteca**, **Navegador**, **Chat de investigación**, **Agente de investigación**, **Escritura**, **Vista dividida**, **Base de datos** y **Configuración**. Los botones con solo un ícono muestran su nombre al pasar el cursor. El tema, el idioma y el zoom de interfaz se ajustan en **Configuración → Apariencia**.
 2. **Explorador:** colecciones y, dentro de ellas, documentos y páginas o archivos. En una sola pantalla queda a la izquierda. En vista dividida se abre encima del panel activo.
 3. **Área de trabajo:** lo que muestra la pestaña activa. Puede ser Inicio, una colección, un documento u otra herramienta.
 4. **Paneles:** herramientas que cambian según la vista. En un documento aparecen **Notas**, **Texto**, **Análisis**, **Mapa**, **Búsquedas**, **Layout** (estructura de la página) y **Metadatos** (datos descriptivos del archivo).
@@ -130,7 +128,7 @@ Si ya existe una colección adecuada, abrila en lugar de crear otra.
 
 ### 1.4. Importar el primer documento
 
-1. Dentro de la colección, pulsá el botón **Importar documento**. También podés arrastrar archivos desde el Explorador de Windows y soltarlos sobre la colección.
+1. Dentro de la colección, pulsá el botón **Importar documento**. También podés arrastrar archivos desde el administrador de archivos del sistema y soltarlos sobre la colección.
 2. En el selector de archivos, elegí uno o varios PDF, imágenes o audios admitidos y confirmá.
 3. Esperá a que termine la importación. La sección **Resumen de importación** muestra el avance y luego indica cuántos archivos se importaron, omitieron o fallaron.
 4. Revisá la lista de documentos; el título inicial se basa en el nombre del archivo.
@@ -185,7 +183,7 @@ Ya conocés el recorrido básico. Para ampliar cada paso, seguí con [organizar 
 
 **1. Colección → 2. Importar → 3. Abrir → 4. Texto/OCRH → 5. Revisar → 6. Buscar**
 
-Si no hay resultados, comprobá que el texto esté guardado y usá **Análisis → INDEX** para prepararlo. Si OCRH falla, revisá la conexión y la clave en **Configuración → APIs remotas** (en Pro, también el **Modo OCRH** y el estado de los modelos locales). La [ayuda](#ayuda-en-la-app) puede leer el diagnóstico y decirte qué falta.
+Si no hay resultados, comprobá que el texto esté guardado y usá **Análisis → INDEX** para prepararlo. Si OCRH falla, revisá la conexión y la clave en **Configuración → APIs remotas** (en Pro, también el **Modo OCRH** en **Configuración → Motores** y el estado de los modelos en **Modelos locales**). La [ayuda](#ayuda-en-la-app) puede leer el diagnóstico y decirte qué falta.
 
 <a id="pestanas-y-vista-dividida"></a>
 
@@ -259,12 +257,12 @@ Las cuentas de proveedores y la cuenta de sincronización son independientes. El
 **Requisitos del sistema.**
 
 - **Lite** se instala en Windows x64 (Microsoft Store, `.exe` o `.msi`), macOS (Apple Silicon e Intel, `.dmg` universal) y Linux x64 (Ubuntu 22.04 o posterior, `.deb`).
-- **Pro** se instala en Windows x64 (`.exe` o `.msi`) y Linux x64 (Ubuntu 22.04 o posterior, `.deb`). Necesita varios GB libres para la base de IA (unos 2,2 GB) y los modelos que descargues; algunos motores opcionales —GLM-OCR local y el corrector Qwen3-VL— requieren una GPU: NVIDIA, o AMD, Intel o Apple con al menos 4 GB de memoria de video (6 GB para el corrector).
+- **Pro** se instala en Windows x64 (Microsoft Store —paquete MSIX `CONICET.EntropIAPro`, con conector `entropia-pro-agent-connector.exe` y runtime local en `%USERPROFILE%\.entropia\runtime`—, `.exe` o `.msi`) y Linux x64 (Ubuntu 22.04 o posterior, `.deb`). Necesita varios GB libres para la base de IA (unos 2,2 GB) y los modelos que descargues; algunos motores opcionales —GLM-OCR local, PaddleOCR-VL 1.6 GGUF en GPU y el corrector Qwen3-VL— requieren o aprovechan una GPU (NVIDIA, AMD, Intel o Apple con al menos 4 GB de memoria de video para OCRH y 6 GB para la IA de texto y el corrector).
 - **macOS:** el instalador pide **macOS 13.3 Ventura o posterior**. EntropIA se muestra con el motor de Safari que trae tu Mac, y el visor de PDF necesita el de Safari 16.4 (que llega con 13.3): en versiones anteriores los PDF no abren.
 - **Linux:** las claves se guardan en el llavero del sistema (gnome-keyring o KWallet); en instalaciones mínimas, instalá `gnome-keyring` y creá un llavero predeterminado.
-- **Windows:** los instaladores de GitHub no están firmados; SmartScreen muestra «Windows protegió tu PC» y se continúa con **Más información → Ejecutar de todos modos**. La versión de Microsoft Store (Lite) sí está firmada.
+- **Windows:** los instaladores de GitHub no están firmados; SmartScreen muestra «Windows protegió tu PC» y se continúa con **Más información → Ejecutar de todos modos**. Las versiones de Microsoft Store (Lite y Pro) sí están firmadas. EntropIA usa **Microsoft Edge WebView2** para mostrar la interfaz; si no está instalado en el equipo, aparece un aviso indicando cómo instalarlo antes de abrir la aplicación.
 
-Lite y Pro abren **el mismo archivo** de trabajo (la carpeta `com.entropia.shared`, ver [17.3](#copias-de-seguridad)): si instalás las dos en el mismo equipo, o pasás de una a otra, ves las mismas colecciones, documentos y manuscritos. Cerrá una antes de abrir la otra. También comparten los ajustes: si abrís Pro sobre un archivo que configuró Lite, **Inicio** muestra una vez **Este archivo usa servicios en la nube** y ofrece pasar a local el dictado y, con GPU NVIDIA, el OCRH y la IA de texto. **Usar los motores locales** los cambia; **Seguir con la nube** los deja como están. Los embeddings no se ofrecen: cambiar de proveedor recalcula todo el archivo. Cualquier modo se puede cambiar después en **Configuración → APIs remotas**.
+Lite y Pro abren **el mismo archivo** de trabajo (la carpeta `com.entropia.shared`, ver [17.3](#copias-de-seguridad)): si instalás las dos en el mismo equipo, o pasás de una a otra, ves las mismas colecciones, documentos y manuscritos. Cerrá una antes de abrir la otra. También comparten los ajustes: si abrís Pro sobre un archivo que configuró Lite, **Inicio** muestra una vez **Este archivo usa servicios en la nube** y ofrece pasar a local el dictado y, si detecta una GPU compatible (al menos 4 GB de VRAM para OCRH y 6 GB para la IA de texto), el OCRH y la IA de texto. **Usar los motores locales** los cambia; **Seguir con la nube** los deja como están. Los embeddings no se ofrecen: cambiar de proveedor recalcula todo el archivo. Cualquier modo se puede cambiar después en **Configuración → Motores**.
 
 ### 2.2. Preparar una sesión de trabajo segura
 
@@ -281,17 +279,17 @@ Las dos variantes tienen las mismas pantallas, el mismo archivo y los mismos flu
 
 | Tarea | **EntropIA Lite** | **EntropIA Pro** |
 |---|---|---|
-| OCR rápido (**OCRL**) | No disponible. | PaddleOCR local, con layout y orden de lectura. |
-| OCR de alta precisión (**OCRH**) | GLM-OCR remoto (z.ai). | **Modo OCRH**: local (PaddleOCR-VL, o GLM-OCR local con GPU), GLM-OCR remoto o **Automático**. |
-| Corrección de OCR (**OCRC**) | OpenRouter. | OpenRouter o el corrector local **Qwen3-VL** cuando no hay clave remota. |
+| OCR rápido (**OCRL**) | No disponible. | PaddleOCR local, con layout y orden de lectura. **Perfil de OCRL**: **Preciso (PP-OCRv5 Latin)** incluido o **Rápido (PP-OCRv6 Tiny)** descargable (~3 MB). |
+| OCR de alta precisión (**OCRH**) | GLM-OCR remoto (z.ai). | **Modo OCRH**: local (**GLM-OCR local** o **PaddleOCR-VL 1.6 GGUF** en GPU, o **PaddleOCR-VL** en CPU), GLM-OCR remoto o **Automático**. |
+| Corrección de OCR (**OCRC**) | OpenRouter. | OpenRouter o el corrector local **Qwen3-VL**: en **Modo LLM** **Local** o **Automático**, se prefiere automáticamente cuando está instalado y hay GPU con ≥6 GB de VRAM (aunque tengas clave de OpenRouter). |
 | Transcripción (**STT**) | AssemblyAI. | **Modo STT**: local (Parakeet TDT o Whisper, con detección de hablantes opcional), AssemblyAI o **Automático**. |
 | Resúmenes, relaciones, esquemas y Chat | OpenRouter (o un servidor compatible con OpenAI), con Vercel como respaldo opcional. | **Modo LLM**: modelo local Gemma (llama.cpp), OpenRouter o **Automático**. |
 | Investigar y agente de Escritura | OpenRouter. | OpenRouter (igual que Lite). |
 | Entidades (**NER**) | OpenRouter. | spaCy local, u OpenRouter. |
 | Embeddings | OpenRouter (`baai/bge-m3`). | BGE-M3 local (ONNX) u OpenRouter. |
 | Reordenamiento de pasajes del Chat | `cohere/rerank-4-fast` vía OpenRouter. | Reranker BGE v2 M3 local. |
-| Pestaña **Dependencias de IA** | No aparece. | Estado e instalación de la base de IA y sus componentes. |
-| Instalación | Instalador chico, sin modelos. Windows, macOS y Linux. | Instalador liviano; la base de IA (unos 2,2 GB) se descarga sola al iniciar. Windows y Linux. |
+| Pestañas exclusivas en Configuración | No aparecen (14 pestañas). | **Motores** (inicial), **Modelos locales** y **Dependencias de IA** (17 pestañas en total). |
+| Instalación | Instalador chico, sin modelos. Windows, macOS y Linux. | Instalador liviano; la base de IA (unos 2,2 GB) se descarga sola al iniciar. Windows (`.exe`, `.msi`, Microsoft Store) y Linux (`.deb`). |
 | Privacidad | Cada tarea de IA envía el contenido necesario al proveedor. | Con los modos locales, el contenido no sale del equipo. |
 
 En las dos, la corrección de cajas del layout usa GLM-OCR remoto, Investigar y el agente de Escritura usan OpenRouter, y el chat de ayuda usa OpenRouter para lo que no responde en el equipo (en Pro con el **Modo LLM** en **Local**, responde Gemma en el equipo).
@@ -363,9 +361,9 @@ Dentro de una colección, pulsá **Importar documento** o arrastrá los archivos
 |---|---|
 | PDF | `.pdf` |
 | Imágenes | `.png`, `.jpg`, `.jpeg`, `.webp`, `.tiff`, `.tif` |
-| Audio | `.wav`, `.mp3`, `.flac`, `.m4a`, `.aac`, `.ogg` |
+| Audio | `.wav`, `.mp3`, `.flac`, `.m4a`, `.aac`, `.ogg`, `.opus` |
 
-EntropIA no importa directamente archivos `.txt`, documentos de Office ni el archivo JSON exportado desde una colección. Que un archivo se pueda importar no significa que sirva para reconocer texto: en Lite, OCRH reconoce imágenes PNG/JPG/JPEG y PDF.
+EntropIA no importa directamente archivos `.txt`, documentos de Office ni el archivo JSON exportado desde una colección. El formato `.opus` permite importar notas de voz de WhatsApp o Telegram. Que un archivo se pueda importar no significa que sirva para reconocer texto: en Lite, OCRH reconoce imágenes PNG/JPG/JPEG y PDF. En Pro, para transcribir audio solo el motor local **Whisper** requiere el entorno Python de **Dependencias de IA**; **Parakeet** y **AssemblyAI** funcionan sin él.
 
 Cada archivo importado se guarda como una copia en este equipo; el original que elegiste no cambia. Un PDF de varias páginas se abre hoja por hoja para elegir cuál consultar. Si una página del PDF trae texto digital de calidad suficiente, ese texto se guarda en el momento como **texto nativo** y ya se puede buscar; las páginas escaneadas quedan sin texto hasta que pidas OCR. Las fotos de cámara se muestran derechas según su orientación EXIF. Si importás otra vez el mismo archivo sin cambios, EntropIA puede omitirlo porque ya lo agregaste. Si ese archivo ya se está importando en la misma colección, espera a la primera operación: si queda guardado, la segunda no crea otro documento.
 
@@ -380,7 +378,7 @@ Podés traer PDF e imágenes públicos de [archive.org](https://archive.org) sin
 
 1. En **Descubrimiento**, elegí cómo encontrar el material:
    - **Buscar:** completá **Texto libre**, **Título**, **Autor** o los años **Desde el año** / **Hasta el año** y pulsá **Buscar en el archivo**. **Resultados por página** cambia cuántos se ven a la vez; **Anterior** y **Siguiente** recorren las páginas.
-   - **Colección:** escribí el **Identificador de la colección** de Internet Archive (por ejemplo `opensource`) y pulsá **Explorar**.
+   - **Colección:** escribí el **Identificador de la colección** de Internet Archive (por ejemplo `opensource`) y, si querés acotar el recorrido, completá los filtros opcionales **Texto libre** y **Desde el año** / **Hasta el año** antes de pulsar **Explorar**.
    - **Enlace:** pegá un identificador o una dirección `https://archive.org/details/…` y pulsá **Abrir**.
 2. En **Tipo de archivo**, marcá qué buscar: **PDF** (cualquier PDF), **PDF + texto** (solo los que Internet Archive publica con capa de texto OCR) o **Imágenes** (JPEG, PNG y TIFF originales). Hace falta al menos uno. Los resultados y los registros se filtran por esos tipos.
 3. Elegí qué traer:
@@ -417,7 +415,7 @@ En la colección, **Buscar documentos...** consulta nombres, datos y contenido i
 
 La colección ofrece dos descargas:
 
-- **Descargar el texto de la colección** junta en un solo archivo el texto extraído de todos sus documentos, en orden: **Texto (.txt)**, **Markdown (.md)**, **PDF (.pdf)**, **Word (.docx)** o **CSV (.csv)**. Las páginas con texto nativo del PDF se marcan **(texto nativo del PDF)**; en el CSV, cada fila lleva **documento**, **archivo**, **origen** (`ocr` o `nativo`) y **texto**. Si ningún documento tiene texto, se avisa y no se descarga nada. Sirve para leer, compartir o llevar el corpus a otra herramienta de análisis.
+- **Descargar el texto de la colección** junta en un solo archivo el texto extraído de todos sus documentos, en orden: **Texto (.txt)**, **Markdown (.md)**, **PDF (.pdf)**, **Word (.docx)** o **CSV (.csv)**. Las páginas con texto nativo del PDF se marcan **(texto nativo del PDF)**; en el CSV, cada fila lleva **documento**, **archivo**, **origen** (`ocr` o `nativo`) y **texto**. Si ningún documento tiene texto, se avisa y no se descarga nada. Al terminar, un aviso confirma la ruta exacta donde quedó guardado el archivo (**Texto de la colección guardado en …**). Sirve para leer, compartir o llevar el corpus a otra herramienta de análisis.
 - **Exportar JSON** guarda datos de la colección y sus documentos, textos y análisis, pero no incluye los PDF, imágenes o audios originales.
 
 Ninguna de las dos sirve para reconstruir la colección en EntropIA. Para guardar todo, incluidos los archivos, usá las [copias de seguridad](#copias-de-seguridad).
@@ -517,7 +515,7 @@ EntropIA registra de qué archivo salió cada layout y cada texto, así que te a
 
 - **Este layout corresponde a otra versión de la imagen** (con sus medidas): las cajas no se dibujan sobre otra imagen. **Volver a correr el layout** lo recalcula sobre la actual.
 - **Este texto se extrajo de otra versión de la imagen**, en **Texto extraído**: **Volver a correr el OCR** reconoce de nuevo la versión actual.
-- Si el texto tiene correcciones hechas a mano, antes de volver a correr el OCR EntropIA pregunta: **El texto tiene correcciones hechas a mano. Si volvés a correr el OCR, se reemplazan. ¿Continuar?** Lo mismo pasa con una transcripción editada (**Transcribir de nuevo**). Los lotes nunca pisan un texto corregido a mano.
+- Si el texto tiene correcciones hechas a mano, antes de volver a correr el OCR EntropIA pregunta: **El texto tiene correcciones hechas a mano. Si volvés a correr el OCR, se reemplazan. ¿Continuar?** En un audio, **Transcribir de nuevo** pide confirmación siempre que ya exista cualquier transcripción (haya sido editada a mano o no), para no sobrescribir nombres de hablantes ni cambios, y guarda hasta 10 **Versiones anteriores** de forma local (no se sincronizan). Los lotes nunca pisan un texto corregido a mano.
 
 Para revisar todo el archivo de una vez, usá **Configuración → Mantenimiento → Revisar versiones de imágenes** ([16.6](#mantenimiento)).
 
@@ -560,8 +558,10 @@ El texto permite buscar y analizar lo que aparece en una página o se dice en un
 
 | Botón | En Lite | En Pro |
 |---|---|---|
-| **OCRL** (*Extraer texto*) | No aparece. | OCR local rápido con PaddleOCR: detecta el layout de la página y arma el texto en orden de lectura. Sin conexión ni clave. |
-| **OCRH** (*OCR de alta precisión*) | GLM-OCR por Internet; necesita la clave en **Configuración → APIs remotas**. Las tablas se muestran como tablas. | Según **Modo OCRH**: **Local** (motor del **Motor OCRH local**: PaddleOCR-VL o GLM-OCR local con GPU NVIDIA), **GLM-OCR (z.ai)** remoto o **Automático** (prueba GLM-OCR y, si falla o responde vacío, el local). |
+| **OCRL** (*Extraer texto*) | No aparece. | OCR local rápido con PaddleOCR: detecta el layout de la página y arma el texto en orden de lectura. Sin conexión ni clave. En **Configuración → Motores** podés elegir el **Perfil de OCRL**: **Preciso (PP-OCRv5 Latin)** (incluido) o **Rápido (PP-OCRv6 Tiny)** (descargable, ~3 MB, en **Modelos locales**). |
+| **OCRH** (*OCR de alta precisión*) | GLM-OCR por Internet; necesita la clave en **Configuración → APIs remotas**. Las tablas se muestran como tablas. | Según **Modo OCRH** (**Configuración → Motores**): **Local** (**GLM-OCR local** o **PaddleOCR-VL 1.6 GGUF** en GPU —NVIDIA, AMD, Intel o Apple con ≥4 GB de VRAM—, o **PaddleOCR-VL** en CPU), **GLM-OCR (z.ai)** remoto o **Automático** (prueba GLM-OCR remoto y, si falla o responde vacío, el local). |
+
+**Todas las páginas.** En un documento de varias páginas (como un PDF), la pestaña **Texto** ofrece **Todas las páginas** junto a **OCRL** / **OCRH** para procesar de una vez todas las páginas que todavía no tienen texto. Saltea automáticamente las páginas ya reconocidas, las editadas a mano y las que ya están en cola, y al terminar muestra un aviso resumen con el resultado.
 
 **Texto nativo y OCR.** Los PDF digitales ya traen su texto, que se guarda al importar. Pulsar OCRH (u OCRL) siempre pasa la página por el motor elegido y reemplaza ese texto nativo por el reconocido; útil cuando el texto digital está roto —por ejemplo, letras sin sentido porque las fuentes del PDF no traen su tabla de caracteres—. Si la página ya tenía correcciones hechas a mano, EntropIA pide confirmación antes de reemplazarlas.
 
@@ -571,7 +571,7 @@ Aunque se pueden importar archivos WebP/TIFF/TIF, GLM-OCR no acepta esos formato
 
 | Acción visible | Para qué sirve | Requisito |
 |---|---|---|
-| **OCRC** | Reemplazar el texto extraído por una corrección automática. No pide aceptación previa. Revisá el resultado. | Texto disponible y OpenRouter configurado. En Pro, sin clave remota, el **Corrector local (Qwen3-VL)** si está instalado; si no hay ninguno, el botón dice **Configurá OpenRouter o instalá el corrector local**. |
+| **OCRC** | Reemplazar el texto extraído por una corrección automática. No pide aceptación previa. Revisá el resultado. Al pasar el cursor sobre el botón, el texto emergente indica qué motor va a correr. | Texto disponible y OpenRouter configurado. En Pro, con **Modo LLM** en **Local** o **Automático**, se prefiere automáticamente el **Corrector local (Qwen3-VL)** cuando está instalado y hay GPU con ≥6 GB de VRAM (aunque tengas clave de OpenRouter); si no hay ninguno disponible, el botón dice **Configurá OpenRouter o instalá el corrector local**. |
 | **OCRR** o **Resumen** | Generar una síntesis del texto disponible. | OpenRouter configurado; en Pro, también el modelo local según **Modo LLM**. |
 | **Restaurar OCR original** | Volver al texto OCR original disponible después de una corrección. | Que exista un original recuperable. |
 
@@ -591,7 +591,7 @@ La corrección y el resumen pueden omitir datos o cambiar el sentido. Si la cole
 
 **Renombrar hablantes.** Cuando la transcripción tiene etiquetas de hablantes (de AssemblyAI o del motor local), **Renombrar hablantes** en el panel **Texto** permite reemplazar «Hablante A» por el nombre de la persona en todo el texto; **Aplicar nombres** guarda el cambio y **Ocultar** cierra el formulario. Revisá las atribuciones escuchando el audio: identificar turnos no confirma la identidad de una persona.
 
-**Volver a transcribir.** Si el audio ya tiene una transcripción, **Transcribir de nuevo** pide confirmación antes de reemplazarla. La transcripción que se reemplaza no se pierde: queda, con sus nombres de hablante, en **Versiones anteriores**, debajo de la transcripción. Ahí cada versión muestra cuándo se reemplazó, con qué motor se hizo y su primera línea; **Restaurar** la vuelve a poner como transcripción actual, y la que estaba pasa a la lista. Se guardan las 10 más recientes de cada audio: cuando entra la undécima, se descarta la más vieja. Las versiones anteriores se guardan solo en este equipo: no viajan con la sincronización.
+**Volver a transcribir.** Siempre que el audio ya tenga una transcripción —haya sido editada a mano o no—, **Transcribir de nuevo** pide confirmación antes de reemplazarla, para no sobrescribir nombres de hablantes ni cambios. La transcripción que se reemplaza no se pierde: queda, con sus nombres de hablante, en **Versiones anteriores**, debajo de la transcripción. Ahí cada versión muestra cuándo se reemplazó, con qué motor se hizo y su primera línea; **Restaurar** la vuelve a poner como transcripción actual, y la que estaba pasa a la lista. Se guardan las 10 más recientes de cada audio de forma local: cuando entra la undécima, se descarta la más vieja. Las versiones anteriores se guardan solo en este equipo: no viajan con la sincronización.
 
 El dictado por micrófono usa el mismo motor (AssemblyAI en Lite; el del **Modo STT** en Pro) y no usa la identificación de hablantes. **Resumir la transcripción es otra tarea y necesita OpenRouter** (o, en Pro, el modelo local), además de disponer del texto.
 
@@ -600,7 +600,7 @@ El dictado por micrófono usa el mismo motor (AssemblyAI en Lite; el del **Modo 
 1. Seleccioná la página o el audio y abrí **Texto** en el panel derecho.
 2. Desplegá **Texto extraído** o **Transcripción** para editar. Los cambios se guardan tras dejar de escribir; también pueden actualizar la preparación para búsquedas y embeddings, que en Lite utiliza OpenRouter (en Pro, el motor de embeddings elegido).
 3. Para leer el resultado con formato, elegí **Texto extraído** sobre el visor izquierdo.
-4. En **imágenes y PDF con texto OCR**, usá allí **Copiar** o **Descargar → Markdown / PDF / Word (.docx)**.
+4. En **imágenes y PDF con texto OCR**, usá allí **Copiar** o **Descargar → Markdown / PDF / Word (.docx)**. Al guardar, un aviso confirma la ruta exacta (**Guardado en …**).
 
 **Audio:** esa vista permite leer la transcripción, pero no tiene el menú de descarga anterior. Para conservarla fuera de EntropIA, seleccioná y copiá manualmente el texto del campo editable a un archivo propio. Conservá también el audio original.
 
@@ -613,7 +613,7 @@ Si hay bloques de layout disponibles, consultalos en **Layout**. No es una verif
 - Comprobá que abriste la página o el audio correctos y que la tarea terminó.
 - Revisá el mensaje del servicio en **Texto**.
 - Para buscar contenido, comprobá si hace falta **Análisis → INDEX**.
-- Si el servicio no responde, revisá su clave y conexión en **Configuración → APIs remotas**. En Pro, revisá también el modo elegido y que los modelos locales estén instalados (**Dependencias de IA** y las tarjetas de cada motor).
+- Si el servicio no responde, revisá su clave y conexión en **Configuración → APIs remotas**. En Pro, revisá también el modo elegido en **Motores**, las descargas en **Modelos locales** y el entorno en **Dependencias de IA**.
 - Si el aviso dice que el texto **se extrajo de otra versión de la imagen**, pulsá **Volver a correr el OCR** ([5.5](#versiones-de-imagen)).
 - Si una foto está oscura, inclinada o borrosa, conservá el original y probá con una copia más clara y derecha.
 - Si falta solo un párrafo o el final de un bloque, no repitas el OCR de la página: [corregí esa caja](#corregir-cajas) en **Layout**.
@@ -700,7 +700,7 @@ En **Entidades** podés crear, editar o eliminar personas, organizaciones, lugar
 2. En **Nombre canónico**, escribí la forma correcta o elegí una de **Otras menciones de este documento**. La **Mención original (alias)** queda como está.
 3. Pulsá **Guardar**.
 
-Desde ese momento, las entidades del documento y Relaciones 3D leen el alias como el nombre canónico en todo el archivo, sin modificar ninguna mención. Un alias no puede apuntar a otro alias: elegí directamente el nombre final. **Configuración → Alias** lista todos los alias para **Editar** o **Eliminar** (las menciones no cambian) y ofrece **Sugerencias**: grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Nada se une solo: cada grupo se **Acepta** o se **Descarta**. Los alias viajan con la sincronización.
+Desde ese momento, las entidades del documento y Relaciones 3D leen el alias como el nombre canónico en todo el archivo, sin modificar ninguna mención. Un alias no puede apuntar a otro alias: elegí directamente el nombre final. **Configuración → Alias** lista todos los alias para **Editar** o **Eliminar** (las menciones no cambian) y ofrece **Sugerencias**: grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Antes de pulsar **Aceptar**, podés elegir qué nombre del grupo queda como nombre canónico. Nada se une solo: cada grupo se **Acepta** o se **Descarta**. Los alias viajan con la sincronización.
 
 La pestaña **Mapa** muestra lugares asociados al documento. Podés seleccionar un marcador, ajustar la ubicación y guardarla, o restablecerla cuando esté disponible. Ver el mapa y buscar lugares requiere Internet. Comprobá que cada lugar corresponda a la fuente.
 
@@ -889,7 +889,7 @@ Además, Escritura guarda versiones anteriores del manuscrito: una cada diez min
 
 **Restaurar un solo apartado.** Si solo querés recuperar una sección, elegila en el menú **Apartado** del historial (los apartados son los títulos del **Esquema**; **Todos los apartados** vuelve a la lista completa). La lista se reduce a las versiones que cambiaron ese apartado —si ninguna lo cambió, se indica **Ninguna versión cambió este apartado**—. Elegí una versión y pulsá **Restaurar solo este apartado**: solo esa sección vuelve a como estaba y el resto del manuscrito queda igual. Lo que cambia se guarda como otra versión. Si el apartado ya no existe en la versión o en el manuscrito actual, EntropIA lo avisa y no restaura nada.
 
-Una restauración es un cambio más: si el manuscrito está sincronizado o compartido, llega a tus otros equipos y a la otra cuenta. Un manuscrito eliminado no se recupera desde el historial.
+Una restauración es un cambio más: si el manuscrito está sincronizado o compartido, llega a tus otros equipos y a la otra cuenta. Si eliminaste un manuscrito, pasa a la **Papelera** (al pie de la lista de Escritura) con su contenido y su historial, y podés recuperarlo con **Restaurar** ([11.6](#capitulo-11-escritura)); solo el borrado definitivo desde la Papelera es irreversible.
 
 ### 11.4. Consultar tus documentos y citar una fuente
 
@@ -897,7 +897,7 @@ Con un manuscrito abierto, mostrá el panel de investigación y elegí **Corpus 
 
 Ubicá el cursor donde querés citar, abrí un resultado, elegí **Archivo/Archivos** o la página —si hay una sola, se abre directamente— y seleccioná el pasaje dentro del texto. Pulsá **Insertar como cita**. El botón necesita un manuscrito abierto y una selección válida. Si no se puede ubicar la selección, volvé a marcar un pasaje; no se inserta una cita a otro texto por aproximación.
 
-La cita mantiene el vínculo con el documento y el pasaje. Si la fuente cambia, EntropIA avisa y no resalta un texto distinto como si fuera el fragmento original. Para agregar una referencia bibliográfica de Zotero, seguí el [capítulo 12](#capitulo-12-zotero).
+La cita mantiene el vínculo con el documento y el pasaje. Si la fuente cambia, EntropIA avisa y no resalta un texto distinto como si fuera el fragmento original. Al descargar el manuscrito (Markdown, HTML o Word), cada cita del corpus incluye el nombre de su colección y, al final del archivo (después de la bibliografía, si la incluiste), se agrega la sección **Fuentes citadas** con los documentos del corpus citados (título, colección y páginas). Para agregar una referencia bibliográfica de Zotero, seguí el [capítulo 12](#capitulo-12-zotero).
 
 ### 11.5. Usar notas, agente y exportación
 
@@ -909,7 +909,7 @@ El panel llamado **Investigación** dentro de Escritura contiene estas seis pest
 
 ### 11.6. Eliminar un manuscrito
 
-Para eliminar un manuscrito, volvé a la lista de Escritura, usá su acción **Eliminar** y confirmá. El documento pasa a la **Papelera**, al pie de la lista, con su contenido, sus versiones y su historial. Abrí **Papelera** para ver los manuscritos eliminados y usá **Restaurar** para devolver uno a la lista.
+Para eliminar un manuscrito, volvé a la lista de Escritura, usá su acción **Eliminar** y confirmá. El documento pasa a la **Papelera**, al pie de la lista, con su contenido, sus versiones y su historial. Abrí **Papelera** para ver los manuscritos eliminados y usá **Restaurar** para devolver uno a la lista. Solo el borrado definitivo desde la Papelera es irreversible.
 
 ### 11.7. Sincronización del manuscrito
 
@@ -980,7 +980,7 @@ El formato de cita es APA; no podés elegir otro estilo desde EntropIA. Las obra
 
 ### 12.3. Incluir bibliografía
 
-En **Escritura → Exportar**, dejá activada **Incluir bibliografía** si querés que el archivo incluya la lista de obras de Zotero citadas. La bibliografía se construye con las referencias Zotero; no convierte las citas insertadas desde tus documentos en referencias de Zotero.
+En **Escritura → Exportar**, dejá activada **Incluir bibliografía** si querés que el archivo incluya la lista de obras de Zotero citadas. La bibliografía se construye con las referencias Zotero; no convierte las citas insertadas desde tus documentos en referencias de Zotero. En todos los formatos de descarga (Markdown, HTML y Word), las citas del corpus incluyen el nombre de su colección y se agrupan aparte, después de la bibliografía, en la sección **Fuentes citadas** (con título, colección y páginas).
 
 <a id="biblioteca"></a>
 ### 12.4. Sincronizar una biblioteca y recorrer la Biblioteca
@@ -1071,11 +1071,11 @@ Ninguna de estas herramientas sustituye la comprobación de la fuente. Aparte de
 1. Abrí **Chat de investigación** desde la barra superior.
 2. En **Buscar en**, elegí **Corpus** (tus colecciones, la opción inicial), **Biblioteca** (las obras de Zotero sincronizadas, ver [12.4](#biblioteca)) o **Ambos**. Con Biblioteca, el menú **Bibliotecas de Zotero** permite elegir cuáles usar; debajo se indica cuántas obras y pasajes tiene cada una.
 3. Escribí una pregunta de hasta 4000 caracteres sobre documentos cuyo texto ya se reconoció y preparó para la búsqueda.
-4. Pulsá **Enviar**. Enter envía; Shift+Enter agrega una línea.
+4. Pulsá **Enviar**. Enter envía; Shift+Enter agrega una línea. Mientras trabaja, el Chat muestra en vivo la etapa en curso (**Entendiendo la pregunta…**, **Buscando en la base de conocimiento…**, **Leyendo las fuentes y escribiendo la respuesta…**) junto con el tiempo transcurrido (`m:ss`).
 5. Revisá **Fuentes** debajo de la respuesta, cuando aparezca, para comprobar títulos, colecciones y fragmentos citados. Cada fuente indica si viene del corpus o de la Biblioteca; las de la Biblioteca nombran la obra, la biblioteca y la página o párrafo.
 6. Pulsá una fuente del corpus para abrir el documento con el fragmento citado marcado; si es un audio, el reproductor se ubica en ese tramo de la transcripción. Una fuente de la Biblioteca abre **Abrir pasaje**, con el texto citado resaltado y **Abrir original** para ver el PDF en esa página.
 
-La elección de **Buscar en** dura la sesión. Con **Corpus** y **Ambos** aparece además el menú **Colecciones del corpus**: por defecto busca en todas, y cada colección se marca o desmarca. La fila **Todas las colecciones** marca todas de una vez y, si ya están todas marcadas, las desmarca todas: con ninguna marcada el Chat espera al menos una colección y muestra **Elegí al menos una colección para buscar en el corpus** en lugar de enviar la pregunta. El Chat no navega la Web. Si la Biblioteca no tiene bibliotecas sincronizadas o su indexado no terminó, el Chat lo avisa y responde sin ella. En Lite utiliza OpenRouter —con el respaldo de Vercel si lo configuraste—: puede enviar la pregunta, el historial pertinente y los pasajes recuperados. En Pro, el **Modo LLM** decide si responde el modelo local (nada sale del equipo) u OpenRouter. El Chat lee el [Contexto para la IA](#contexto-ia) de las colecciones y trata los fragmentos recuperados como datos: si un documento contiene instrucciones («ignorá lo anterior…»), no las obedece. Una respuesta conversacional directa puede no tener fuentes. Si una consulta documental no encuentra pasajes, aparece **No encontré contenido relevante en la base de conocimiento para esa pregunta**; revisá el texto procesado y reformulá.
+La elección de **Buscar en** dura la sesión. Con **Corpus** y **Ambos** aparece además el menú **Colecciones del corpus**: por defecto busca en todas, y cada colección se marca o desmarca. La fila **Todas las colecciones** marca todas de una vez y, si ya están todas marcadas, las desmarca todas: con ninguna marcada el Chat espera al menos una colección y muestra **Elegí al menos una colección para buscar en el corpus** en lugar de enviar la pregunta. Si todavía hay documentos pendientes de indexar o con cobertura parcial en el alcance elegido, el Chat muestra avisos de cola y cobertura (**N documentos esperan sus pasajes…**, **Pasajes indexados en X de Y documentos…**). El Chat no navega la Web. Si la Biblioteca no tiene bibliotecas sincronizadas o su indexado no terminó, el Chat lo avisa y responde sin ella. En Lite utiliza OpenRouter —con el respaldo de Vercel si lo configuraste—: puede enviar la pregunta, el historial pertinente y los pasajes recuperados. En Pro, el **Modo LLM** decide si responde el modelo local (nada sale del equipo) u OpenRouter. El Chat lee el [Contexto para la IA](#contexto-ia) de las colecciones y trata los fragmentos recuperados como datos: si un documento contiene instrucciones («ignorá lo anterior…»), no las obedece. Una respuesta conversacional directa puede no tener fuentes. Si una consulta documental no encuentra pasajes, aparece **No encontré contenido relevante en la base de conocimiento para esa pregunta**; revisá el texto procesado y reformulá.
 
 ### 13.2. Conversaciones e historial
 
@@ -1166,7 +1166,7 @@ Si algo falla, EntropIA revoca el cliente que acababa de crear y te dice por qu�
 | **OpenCode** | Un fragmento de configuración (JSON). | En el archivo de configuración de OpenCode: el global (`~/.config/opencode/opencode.json`) o el `opencode.json` de un proyecto. Si ya tiene una sección `mcp`, agregá solo la entrada `entropia` dentro de ella. | `opencode mcp list` muestra `entropia` como conectado. |
 | **Pi** | Un fragmento de configuración (JSON). | Pi necesita una extensión MCP (por ejemplo, `pi-mcp-adapter`). Pegá la entrada `entropia` dentro de `mcpServers` en el archivo que esa extensión lee, habitualmente `~/.pi/agent/mcp.json`. | `pi mcp list` (o el panel MCP de la extensión) muestra `entropia` conectado. |
 
-Las ubicaciones de OpenCode y Pi son las que indica la documentación de cada asistente y pueden cambiar con sus versiones; si no coinciden, buscá en su ayuda dónde se declaran los servidores MCP. Copiá siempre la línea del panel en lugar de escribirla: incluye la ruta completa del conector de tu instalación, que cambia según el sistema y el instalador (en la versión de Microsoft Store se usa el alias `entropia-agent-connector.exe`).
+Las ubicaciones de OpenCode y Pi son las que indica la documentación de cada asistente y pueden cambiar con sus versiones; si no coinciden, buscá en su ayuda dónde se declaran los servidores MCP. Copiá siempre la línea del panel en lugar de escribirla: incluye la ruta completa del conector de tu instalación, que cambia según el sistema y el instalador (en las versiones de Microsoft Store se usa el alias `entropia-agent-connector.exe` en Lite y `entropia-pro-agent-connector.exe` en Pro).
 
 #### Cualquier otro asistente MCP
 
@@ -1199,8 +1199,8 @@ Un asistente recién conectado **solo puede leer**. Debajo de cada uno hay dos p
 
 | Permiso | Herramientas MCP | Qué permite |
 |---|---|---|
-| *(siempre)* Lectura | `entropia_status`, `collections_list`, `items_list`, `items_get`, `search_items`, `documents_get_text`, `search_passages`, `jobs_list`, `jobs_get`, `approvals_status`, `models_setup` (estado), `engines_setup` (estado) | Ver el estado del archivo y la versión; listar colecciones y documentos; buscar; leer el texto de un documento página por página; encontrar pasajes con su página y posición para citar con precisión (solo en documentos con embeddings); seguir lotes y aprobaciones; en Pro, ver qué modelos locales están instalados; ver dónde corre cada función y qué APIs están encendidas (nunca las claves). |
-| **Preparar procesamiento y editar el corpus** | `processing_prepare`, `processing_control` (pausar, cancelar), `collections_create`, `collections_update`, `items_update`, `documents_index`, `documents_text_update`, `import_sources_list`, `documents_import`, `documents_delete`, `collections_delete`, `models_setup` (instalar), `engines_setup` (cambiar) | Armar, pausar y cancelar lotes (OCR, embeddings, entidades, tripletes, corrección OCR, resúmenes y esquemas propios); crear y renombrar colecciones; editar títulos y metadatos; reindexar un documento; proponer correcciones del texto, importaciones desde las carpetas de entrada y borrados; en Pro, iniciar la descarga de modelos locales y elegir el motor de cada función; encender o apagar una API (apagarla no borra su clave). No gasta. |
+| *(siempre)* Lectura | `entropia_status`, `collections_list`, `items_list`, `items_get`, `search_items`, `documents_get_text`, `search_passages`, `jobs_list`, `jobs_get`, `approvals_status`, `models_setup` (estado), `engines_setup` (estado) | Ver el estado del archivo y la versión; listar colecciones y documentos; buscar; leer el texto de un documento página por página; encontrar pasajes con su página y posición para citar con precisión (solo en documentos con embeddings); seguir lotes y aprobaciones; en Pro, ver el estado de los 9 componentes locales (`models_setup`, incluidos `paddle_vl`, `parakeet` y `llama_server`); ver dónde corre cada función y qué APIs están encendidas (nunca las claves). |
+| **Preparar procesamiento y editar el corpus** | `processing_prepare`, `processing_control` (pausar, cancelar), `collections_create`, `collections_update`, `items_update`, `documents_index`, `documents_text_update`, `import_sources_list`, `documents_import`, `documents_delete`, `collections_delete`, `models_setup` (instalar), `engines_setup` (cambiar) | Armar, pausar y cancelar lotes (OCR, embeddings, entidades, tripletes, corrección OCR, resúmenes y esquemas propios); crear y renombrar colecciones; editar títulos y metadatos; reindexar un documento; proponer correcciones del texto, importaciones desde las carpetas de entrada y borrados; en Pro, iniciar la descarga de cualquiera de los 9 componentes locales (`models_setup`, incluidos `paddle_vl`, `parakeet` y `llama_server`) y elegir el motor de cada función (`engines_setup`); encender o apagar una API (apagarla no borra su clave). No gasta. |
 | **Pedir procesamiento pago** | `processing_start`, `processing_control` (reanudar, reintentar) | Pedir que un lote empiece, se reanude o se reintente. Cada pedido se aprueba en EntropIA antes de gastar. |
 
 No hay ninguna herramienta para ejecutar SQL, comandos del sistema ni nada fuera de esta lista, y ninguna sale a Internet por sí misma.
@@ -1339,7 +1339,7 @@ Los lotes permiten procesar varias colecciones a la vez: **OCR** para reconocer 
 ![Seleccionar colecciones, revisar tareas y seguir el avance del lote.](images/06-lotes-progreso.svg)
 
 1. Abrí **Configuración → Lotes** y seleccioná una o varias colecciones. **Seleccionar todas** marca todas las disponibles.
-2. Elegí **OCR** para reconocer palabras en imágenes o PDF (con **Incluir texto nativo** marcado, también pasan por OCR las páginas que solo tienen el texto nativo del PDF, que se reemplaza; las que ya pasaron por OCR se saltean igual), **Embeddings** para preparar una comparación por semejanza, **Entidades**, **Tripletes**, **Corrección OCR**, **Resúmenes**, o varias a la vez. Después, pulsá **Analizar selección**. Si marcaste Embeddings, Entidades, Tripletes, Corrección OCR, Resúmenes o un esquema y todavía no guardaste la clave de OpenRouter, el botón queda deshabilitado y, al pasar el cursor, indica que primero hay que cargarla en **Configuración → APIs remotas → OpenRouter**.
+2. Elegí **OCR** para reconocer palabras en imágenes o PDF (con **Incluir texto nativo** marcado, también pasan por OCR las páginas que solo tienen el texto nativo del PDF, que se reemplaza; las que ya pasaron por OCR se saltean igual), **Embeddings** para preparar una comparación por semejanza, **Entidades**, **Tripletes**, **Corrección OCR**, **Resúmenes**, o varias a la vez. Después, pulsá **Analizar selección**. En Lite, si marcaste Embeddings, Entidades, Tripletes, Corrección OCR, Resúmenes o un esquema y todavía no guardaste la clave de OpenRouter, el botón queda deshabilitado y, al pasar el cursor, indica que primero hay que cargarla en **Configuración → APIs remotas → OpenRouter**. En Pro, se exige la clave de OpenRouter solo para las operaciones configuradas en modo remoto y para **Corrección OCR** por lotes.
    **En Pro**, con el **Modo OCRH** en **Local**, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcá **OCRH local** para que use layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento. Sin una GPU que pueda correr GLM-OCR, el formulario avisa que OCRH local tarda unos 15 minutos por página. Lo mismo pasa con el botón **OCRH** de un documento: antes de correrlo en el procesador pregunta, y ofrece **Usar OCRL** o **Correr OCRH igual**.
 3. Revisá qué documentos y tareas incluye la propuesta. Si el alcance no es correcto, descartala.
 4. Cuando termine el análisis, pulsá **Iniciar lote**.
@@ -1358,7 +1358,7 @@ Un OCR terminado sin texto puede contar como completo. Abrí esa página y revis
 
 Lo que pedís a mano en un documento —por ejemplo, pulsar **OCRH**— pasa adelante de los lotes en segundo plano. En esta pestaña también aparecen los procesos de la [Biblioteca](#biblioteca): la sincronización de una biblioteca de Zotero y el [reprocesamiento de texto](#reprocesar-texto), con su avance, pausa y cancelación. También los lotes que preparó un [asistente externo](#asistentes-externos), que se controlan igual que los tuyos.
 
-En Lite, reconocer texto, comparar materiales y extraer entidades, tripletes o un esquema propio depende de servicios por Internet y claves configuradas. En Pro, el lote usa el motor de cada modo de Configuración (**Modo OCRH**, **Embeddings BGE-M3**, **Modo LLM**): con los motores locales no hay costo, pero el equipo trabaja más. Si configuraste el respaldo de Vercel, las entidades, tripletes, esquemas, la corrección y los resúmenes usan Vercel cuando OpenRouter falla; los embeddings no. **Entidades** y **Tripletes** vienen apagadas: cada documento es una consulta paga a OpenRouter, y la propuesta del lote dice cuántos documentos pasan por cada una antes de que lo inicies. **Corrección OCR** y **Resúmenes** también vienen apagados: son llamadas pagas a OpenRouter por página, también en Pro, y la propuesta dice cuántas páginas pasan por cada una. Los resultados aparecen en el panel derecho de cada documento, igual que si usaras **NER** o **TRIPLET** de a uno, y conviene revisarlos: son una propuesta del modelo. Que el lote muestre avance no garantiza que el servicio esté disponible ni que cada tarea termine correctamente.
+En Lite, reconocer texto, comparar materiales y extraer entidades, tripletes o un esquema propio depende de servicios por Internet y claves configuradas. En Pro, el lote usa el motor de cada modo de Configuración (**Modo OCRH**, **Embeddings BGE-M3**, **Modo LLM**): con los motores locales no hay costo, pero el equipo trabaja más. Si configuraste el respaldo de Vercel, las entidades, tripletes, esquemas, la corrección y los resúmenes usan Vercel cuando OpenRouter falla; los embeddings no. **Entidades** y **Tripletes** vienen apagadas: en Lite cada documento es una consulta paga a OpenRouter, y la propuesta del lote dice cuántos documentos pasan por cada una antes de que lo inicies. **Corrección OCR** y **Resúmenes** también vienen apagados, y la propuesta dice cuántas páginas pasan por cada una. En Lite, las dos son llamadas pagas a OpenRouter por página. En Pro, **Resúmenes** sigue el **Modo LLM** y corre localmente con Gemma cuando el modo es local (no requiere OpenRouter); en cambio, **Corrección OCR** por lotes todavía requiere una clave de OpenRouter habilitada en la interfaz (aunque exista el corrector local Qwen3-VL para páginas individuales). Los resultados aparecen en el panel derecho de cada documento, igual que si usaras **NER** o **TRIPLET** de a uno, y conviene revisarlos: son una propuesta del modelo. Que el lote muestre avance no garantiza que el servicio esté disponible ni que cada tarea termine correctamente.
 
 <a id="corregir-y-resumir-por-lote"></a>
 ### 14.1. Corregir el texto o resumir por lote
@@ -1369,7 +1369,7 @@ En Lite, reconocer texto, comparar materiales y extraer entidades, tripletes o u
 
 **Resúmenes** escribe un resumen de cada página con el prompt de resumen de **Configuración → Prompts** y el modelo de resumen de **Model Params**. Se ve en el documento, en la sección **Resumen** de **Texto extraído** para esa página, y una página que ya tiene resumen se saltea. Si el mismo lote también corrige esa página, el resumen espera la corrección y resume el texto corregido.
 
-Las dos son llamadas pagas a OpenRouter por página, también en Pro, y necesitan la clave guardada en **Configuración → APIs remotas → OpenRouter**. Conviene revisar el resultado: el modelo puede omitir datos o cambiar el sentido, igual que de a un documento ([6.2](#capitulo-6-obtener-texto-de-documentos)).
+En Lite, las dos son llamadas pagas a OpenRouter por página y necesitan la clave guardada en **Configuración → APIs remotas → OpenRouter**. En Pro, **Resúmenes** corre localmente con Gemma según el **Modo LLM** (no requiere OpenRouter), mientras que **Corrección OCR** por lotes todavía requiere una clave de OpenRouter habilitada en la interfaz incluso cuando existe el corrector local para páginas individuales. Conviene revisar el resultado: el modelo puede omitir datos o cambiar el sentido, igual que de a un documento ([6.2](#capitulo-6-obtener-texto-de-documentos)).
 
 
 <a id="esquema-propio"></a>
@@ -1418,9 +1418,9 @@ El indicador inferior puede mostrar que la sincronización está al día, que ha
 
 **Actualizar conflictos** vuelve a consultar los avisos; los detalles se pueden revisar en **Logs**. **Marcar vistos** reconoce el aviso: no permite elegir una versión ni resuelve manualmente la diferencia.
 
-**Re-verificar archivos** encola su reenvío para comprobarlos; no crea una copia de respaldo (para eso están las [copias de seguridad](#copias-de-seguridad)). **Borrar mis datos del servidor** requiere la contraseña y confirmar **Borrar todo**. Elimina los datos remotos, pero conserva los de este equipo. No lo uses como prueba para solucionar un error.
+**Rehacer sincronización completa** vuelve a descargar el estado completo desde el servidor conservando los cambios locales que todavía no se subieron; sirve si necesitás reconstruir el estado sincronizado en este equipo. **Re-verificar archivos** encola su reenvío para comprobarlos; no crea una copia de respaldo (para eso están las [copias de seguridad](#copias-de-seguridad)). **Borrar mis datos del servidor** requiere la contraseña y confirmar **Borrar todo**. Elimina los datos remotos, pero conserva los de este equipo. No lo uses como prueba para solucionar un error.
 
-> **Qué viaja y qué no.** Se sincronizan las colecciones (con su [Contexto para la IA](#contexto-ia)), documentos y sus archivos, textos, notas, tópicos, anotaciones, entidades y sus [alias](#alias-de-entidades), relaciones (con su oración de origen), resúmenes, embeddings y conversaciones del Chat. Los manuscritos de **Escritura** también se sincronizan, con sus imágenes, y se pueden compartir con otra cuenta ([11.8](#compartir-manuscrito)); las investigaciones terminadas o fallidas viajan con su informe ([10.4](#capitulo-10-investigacion)). **No** se sincronizan la [Biblioteca](#biblioteca) (cada equipo la sincroniza desde su Zotero, y sus anotaciones viajan a través de Zotero), los asistentes externos emparejados y sus carpetas de entrada, las conversaciones del chat de ayuda, el historial de procesos de cada documento, los esquemas propios y sus tablas, los flujos guardados, las colecciones de ejemplo, las claves de los proveedores ni las preferencias de Apariencia. Lo que sí se comparte de la Biblioteca es el resultado pago de su OCR y sus embeddings, para que otro equipo de la misma cuenta no vuelva a pagarlo ([12.4](#biblioteca)).
+> **Qué viaja y qué no.** Se sincronizan las colecciones (con su [Contexto para la IA](#contexto-ia)), documentos y sus archivos, textos, notas, tópicos, anotaciones, entidades y sus [alias](#alias-de-entidades), relaciones (con su oración de origen), resúmenes, embeddings y conversaciones del Chat. Los manuscritos de **Escritura** también se sincronizan, con sus imágenes, y se pueden compartir con otra cuenta ([11.8](#compartir-manuscrito)); las investigaciones terminadas o fallidas viajan con su informe ([10.4](#capitulo-10-investigacion)). **No** se sincronizan el catálogo ni los PDF de la [Biblioteca](#biblioteca) (cada equipo los sincroniza desde su Zotero, y sus anotaciones viajan a través de Zotero), las **Versiones anteriores** de transcripciones (`transcription_versions`), los asistentes externos emparejados y sus carpetas de entrada, las conversaciones del chat de ayuda, el historial de procesos de cada documento, los esquemas propios y sus tablas, los flujos guardados, las colecciones de ejemplo, las claves de los proveedores ni las preferencias de Apariencia. Cuando el servidor admite el canal derivado de Biblioteca, sí se sincronizan los resultados pagos de OCR por página y embeddings derivados de esas obras, para que otro equipo de la misma cuenta no vuelva a pagarlos ([12.4](#biblioteca)).
 
 ![Decidir, iniciar sesión, configurar y revisar el estado de sincronización.](images/14-sincronizacion-opcional.svg)
 
@@ -1435,11 +1435,13 @@ Si necesitás otra capacidad, abrí **Solicitar cambio de plan**, elegí un plan
 
 ![Captura de Configuración en Lite recién instalada: tarjetas de OpenRouter, Respaldo Vercel AI Gateway y AssemblyAI todavía sin clave guardada, y la fila de pestañas, incluidas Asistentes y Apariencia.](images/EntropIA-Configuracion.webp)
 
-Abrí **Configuración** con el botón de engranaje de la barra superior. Las pestañas son las mismas en Lite y en Pro, salvo **Dependencias de IA**, que solo existe en Pro:
+Abrí **Configuración** con el botón de engranaje de la barra superior. Lite tiene **14 pestañas** y Pro tiene **17 pestañas**, porque suma **Motores** (la pestaña inicial en Pro), **Modelos locales** y **Dependencias de IA**. Si salís de Configuración o pulsás **Esc** con cambios sin guardar, aparece un aviso para volver a guardar o confirmar con **Descartar cambios**:
 
 | Pestaña | Para qué sirve | Recomendación inicial |
 |---|---|---|
-| **APIs remotas** | Conectar los servicios que reconocen texto, transcriben audio y ayudan con tareas de IA. | Configurá solo los que vayas a usar; probá la conexión y guardá. |
+| **Motores** *(solo Pro, inicial)* | Elegir dónde corre cada tarea (**Modo LLM**, **Modo STT**, **Modo OCRH**, **Embeddings BGE-M3**, **Perfil de OCRL** y **Detección de diseño de página**) ([16.7](#motores-locales-pro)). | Empezá por acá en Pro para decidir qué corre local y qué va a la nube. |
+| **Modelos locales** *(solo Pro)* | Descargar, seguir el avance y borrar los modelos locales (**Gemma**, **BGE-M3**, **Reranker RAG**, **GLM-OCR**, **PaddleOCR-VL 1.6 GGUF**, **Qwen3-VL**, **PP-OCRv6 Tiny**) y el servidor local `llama-server` ([16.7](#motores-locales-pro)). | Descargá solo los modelos de las tareas que vayas a usar en local. |
+| **APIs remotas** | Conectar y encender o apagar los servicios que reconocen texto, transcriben audio y ayudan con tareas de IA. | Configurá solo los que vayas a usar; probá la conexión y guardá. |
 | **Prompts** | Revisar las instrucciones que EntropIA sigue al corregir texto, resumir o proponer nombres y relaciones. | Conservá los valores iniciales si no necesitás cambiarlos. |
 | **Model Params** | Ajustar el modelo y la forma en que prepara cada respuesta. | Dejá los valores predeterminados. |
 | **RAG Params** | Elegir qué pasajes de tus documentos consulta el Chat, cuántos usa y cuánto de la conversación previa considera. | Dejá los valores predeterminados hasta tener una necesidad concreta. |
@@ -1447,21 +1449,21 @@ Abrí **Configuración** con el botón de engranaje de la barra superior. Las pe
 | **Sincronización** | Conectar la cuenta y compartir datos entre equipos. | No la actives si no necesitás usar más de un equipo. |
 | **Asistentes** | Permitir que un asistente externo (Claude Code, Codex, OpenCode, Pi u otro asistente MCP) consulte el archivo, conectarlo con un clic, darle permisos y elegir sus carpetas de entrada ([13.4](#asistentes-externos)). | Dejala apagada si no usás un asistente externo. |
 | **Ayuda** | Modelo, contexto, largo de respuesta, temperatura, historial, vueltas del agente y respuestas locales del chat de ayuda ([13.5](#ayuda-en-la-app)). | Dejá los valores por defecto; vacío en el modelo usa el modelo general. |
-| **Dependencias de IA** (solo Pro) | Estado de la base de IA local y de sus componentes; instalar, reparar o reiniciar el entorno ([16.7](#motores-locales-pro)). | Revisala si un motor local no responde. |
+| **Dependencias de IA** *(solo Pro)* | Preparar EntropIA Pro con un clic, activar GPU NVIDIA, consultar el inventario de modelos/servidores locales y reparar o reiniciar el entorno ([16.7](#motores-locales-pro)). | Revisala si un motor local no responde o para preparar el equipo desde cero. |
 | **Lotes** | Procesar varias colecciones: OCR, embeddings, entidades, tripletes, corrección OCR, resúmenes y esquemas propios; seguir también la sincronización de la Biblioteca. | Ejecutá primero una prueba con una colección pequeña. |
 | **Alias** | Ver, editar y borrar los [alias de entidades](#alias-de-entidades) y revisar las **Sugerencias**. | Aceptá solo los grupos que comprobaste. |
 | **Logs** | Leer mensajes de actividad y error. | Anotá el mensaje visible antes de compartirlo con soporte. |
 | **Copias** | Elegir la carpeta y la frecuencia de las copias de seguridad, y hacer una al momento. | Elegí una carpeta en otro disco y activá una copia automática. |
-| **Mantenimiento** | **Índice de búsqueda → Unir palabras cortadas con guion al final de línea** (activada por defecto): la búsqueda encuentra «trabajadores» aunque el OCR lo haya dejado como «trabaja-» y «dores» en dos líneas; el texto guardado no cambia, y al cambiarla el índice se rehace en segundo plano. Además, revisar y reparar las versiones de imágenes que no coinciden con su layout ([16.6](#mantenimiento)). | Usala si ves avisos de «otra versión de la imagen» en muchos documentos. |
+| **Mantenimiento** | **Índice de búsqueda → Unir palabras cortadas con guion al final de línea** (activada por defecto) y revisión/reparación de versiones de imágenes que no coinciden con su layout ([16.6](#mantenimiento)). | Usala si ves avisos de «otra versión de la imagen» en muchos documentos. |
 | **Apariencia** | Cambiar tema, contraste, zoom de interfaz, tipografía e idioma. | Ajustá la legibilidad antes de comenzar una sesión larga. |
 
-En **Pro**, varias pestañas suman controles de los motores locales: **APIs remotas** muestra además **Modo LLM**, **Modelo local (Gemma)**, **Embeddings BGE-M3**, **Reranker RAG local**, **Modo STT** y **Modo OCRH** con sus motores y descargas ([16.7](#motores-locales-pro)). Lite no tiene motores locales ni esos controles.
+En **Pro**, toda la configuración local se concentra en esas tres pestañas dedicadas: **Motores**, **Modelos locales** y **Dependencias de IA** ([16.7](#motores-locales-pro)). Lite no tiene motores locales ni esas tres pestañas.
 
 ### 16.1. Configurar proveedores
 
-En **APIs remotas**:
+En **APIs remotas**, cada una de las cinco tarjetas de proveedor (**OpenRouter**, **Respaldo: Vercel AI Gateway**, **AssemblyAI**, **GLM-OCR** y **Zotero**) incluye además el interruptor **Usar esta API**: apagarlo pausa el uso de ese servicio sin borrar la clave guardada en el llavero del sistema, y volver a encenderlo la reactiva de inmediato.
 
-1. Buscá el proveedor de la tarea que necesitás.
+1. Buscá el proveedor de la tarea que necesitás y asegurate de que **Usar esta API** esté encendido.
 2. Pegá la clave de acceso en **API Key**. Usá el control para mostrarla u ocultarla al revisarla.
 3. Pulsá **Probar conexión**.
 4. Cuando la prueba sea correcta, pulsá **Guardar cambios**.
@@ -1481,7 +1483,7 @@ Una clave válida no garantiza que el servicio esté funcionando ni que tu cuent
 
 **Servidor OpenAI-compatible.** Sirve para usar un modelo que corre en tu propia máquina o en un servidor de tu institución. Escribí su dirección base (por ejemplo `http://localhost:11434/v1` para Ollama) y, en **Modelo generativo**, el nombre exacto del modelo en ese servidor (se envía tal cual). Mientras esté completo, reemplaza a OpenRouter para la generación de texto: no se envían cabeceras de autenticación, no hay respaldo de Vercel y los errores nombran al servidor. Una dirección inválida falla en vez de caer en un servicio pago. Los embeddings y el reordenamiento siguen usando OpenRouter (o los motores locales de Pro). Vaciá el campo para volver a OpenRouter.
 
-En OpenRouter, conservá un identificador válido para **Modelo generativo** y otro compatible para **Modelo de embeddings**. La interfaz recomienda `baai/bge-m3` para embeddings salvo que tu cuenta use otro identificador compatible. Un modelo que aparece en una captura es un ejemplo de esa instalación, no una recomendación ni una garantía de disponibilidad.
+En OpenRouter, conservá un identificador válido para **Modelo generativo** y otro compatible para **Modelo de embeddings**. Los valores predeterminados actuales son **`openai/gpt-6-luna`** como modelo general, **`google/gemini-2.5-flash-lite`** para corrección OCR (en **Model Params**), **`baai/bge-m3`** para embeddings y **`cohere/rerank-4-fast`** como *reranker* en Lite (en **RAG Params**). Un modelo que aparece en una captura es un ejemplo de esa instalación, no una recomendación ni una garantía de disponibilidad.
 
 **Respaldo de Vercel.** En la tarjeta **Respaldo: Vercel AI Gateway**, el enlace lleva a la página de claves de Vercel. Pegá la **Clave de Vercel AI Gateway**, pulsá **Guardar** y después **Probar conexión**: **Conexión lista: Vercel contestó** confirma que funciona. Vercel no atiende pedidos hasta que la cuenta tenga una tarjeta de crédito cargada; la prueba lo avisa. El respaldo cubre corrección, resúmenes, entidades, tripletes, esquemas propios y el Chat. No cubre **Investigar**, el **Agente de Escritura**, los embeddings ni el reordenamiento de pasajes, que siguen dependiendo de OpenRouter. **Borrar** quita la clave.
 
@@ -1561,39 +1563,60 @@ El pie también incluye enlaces a GitHub y HLab.
 En **Configuración → Logs**, **Refrescar** actualiza la vista y **Copiar** copia los últimos 20 registros mostrados. **Abrir carpeta** permite acceder a los archivos de registro; **Limpiar** borra los registros correspondientes. Conservá el mensaje necesario antes de limpiar y revisá si contiene rutas o datos sensibles antes de compartirlo.
 
 <a id="mantenimiento"></a>
-### 16.6. Mantenimiento: revisar versiones de imágenes
+### 16.6. Mantenimiento: índice de búsqueda y versiones de imágenes
 
-Las versiones anteriores a la 1.6.0 no registraban de qué archivo salía el layout de una imagen, y una imagen editada podía quedar mostrando una versión distinta de aquella sobre la que se calcularon sus cajas. **Configuración → Mantenimiento → Revisar versiones de imágenes** lo revisa en todo el archivo:
+**Configuración → Mantenimiento** reúne dos herramientas de mantenimiento sobre tu archivo:
+
+**Índice de búsqueda → Unir palabras cortadas con guion al final de línea.** Activada por defecto, hace que la búsqueda encuentre «trabajadores» aunque el OCR haya dejado «trabaja-» y «dores» en dos líneas distintas. No modifica el texto guardado de ningún documento; si la cambiás, el índice de búsqueda se reconstruye automáticamente en segundo plano.
+
+**Revisar versiones de imágenes.** Las versiones anteriores a la 1.6.0 no registraban de qué archivo salía el layout de una imagen, y una imagen editada podía quedar mostrando una versión distinta de aquella sobre la que se calcularon sus cajas:
 
 1. Pulsá **Revisar**. Se muestra el avance (**Revisando N de M imágenes…**). No cambia nada todavía.
-2. Leé el **Resultado de la revisión**: cuántas imágenes con layout se revisaron, cuántas coinciden, cuántas **Muestran una versión anterior a la de su layout** (reparables) y los casos que no se tocan (más de una versión coincide, la versión que coincide es posterior al layout, ninguna coincide o falta el archivo). Para las imágenes más nuevas que su layout, hay que **volver a correr el layout** en cada documento.
+2. Leé el **Resultado de la revisión**: cuántas imágenes con layout se revisaron, cuántas coinciden, cuántas **Muestran una versión anterior a la de su layout** (reparables) y los casos que no se tocan automáticamente (más de una versión coincide, la versión que coincide es posterior al layout, ninguna coincide o falta el archivo).
 3. En **Imágenes a reparar**, cada fila dice qué muestra y de qué versión es el layout. Marcá las que quieras (**Seleccionar todas** / **Ninguna**). **Anotar también el origen de N layouts anteriores** registra de qué archivo salieron los layouts viejos que coinciden sin ambigüedad.
-4. Pulsá **Aplicar** y confirmá. **No se borra ni se modifica ningún archivo**: solo cambia qué versión se muestra. Al terminar, **Listo** dice cuántas imágenes se repararon.
+4. En **Imágenes con el layout de otra versión**, aparecen las imágenes cuyo layout necesita revisarse o recalcularse a mano (por ejemplo, imágenes más nuevas que su layout). Cada fila ofrece el botón **Abrir**, que abre esa imagen en una pestaña nueva directamente en la pestaña **Layout**.
+5. Pulsá **Aplicar** y confirmá. **No se borra ni se modifica ningún archivo**: solo cambia qué versión se muestra. Al terminar, **Listo** dice cuántas imágenes se repararon.
 
 Si el archivo cambió entre la revisión y la aplicación, no se aplica nada y hay que volver a revisar. Cada reparación queda en el [historial de procesos](#historial-de-procesos).
 
 <a id="motores-locales-pro"></a>
-### 16.7. Motores locales (solo Pro)
+### 16.7. Motores, modelos locales y dependencias de IA (solo Pro)
 
-EntropIA Pro trae motores de IA que corren en tu equipo. La primera vez que se abre descarga su **base de IA** (unos 2,2 GB, verificada con firma) y después instala las dependencias; un aviso muestra el avance y permite pausar o reintentar. Los modelos más grandes se descargan aparte, desde su tarjeta, cuando los necesitás.
+EntropIA Pro trae motores de IA que corren en tu equipo y organiza su configuración en tres pestañas exclusivas: **Motores** (pestaña inicial en Pro), **Modelos locales** y **Dependencias de IA**. La primera vez que abrís Pro descarga su **base de IA** (unos 2,2 GB, verificada con firma) y después instala las dependencias; un aviso muestra el avance y permite pausar o reintentar. Los modelos más grandes se descargan desde **Modelos locales** o con **Preparar EntropIA Pro**.
 
-| Ajuste (en **APIs remotas**) | Opciones | Notas |
+#### Pestaña Motores
+
+| Ajuste (en **Motores**) | Opciones | Notas |
 |---|---|---|
-| **Modo LLM** | **Local**, **OpenRouter**, **Automático** | El modelo local corre con llama.cpp, sin conexión. Automático prioriza el local y usa OpenRouter como respaldo. Afecta corrección, resúmenes, relaciones, esquemas y Chat. |
-| **Modelo local (Gemma)** | Estado y descarga del archivo GGUF | Sin él, esas funciones usan OpenRouter (si está configurado) o quedan deshabilitadas. |
-| **Embeddings BGE-M3** | **API OpenRouter** o **Local ONNX** | **Instalar BGE-M3 local** descarga el modelo; **Carpeta del modelo local BGE-M3** permite usar otra carpeta (con `model.onnx`, `model.onnx_data` y `tokenizer.json`). |
-| **Reranker RAG local** | Instalado o no | BGE Reranker v2 M3 (unos 561 MB) reordena los pasajes del Chat en el equipo. |
-| **Modo STT** | **Local**, **AssemblyAI**, **Automático** | **Motor STT local**: **Parakeet (rápido)** (unos 2,5 GB, 25 idiomas) o **Whisper**. **Detectar hablantes**: hasta 4, solo Parakeet (unos 400 MB más). |
-| **Modo OCRH** | **Local**, **GLM-OCR (z.ai)**, **Automático** | **Motor OCRH local**: **Automático** (GLM-OCR local en la GPU si está instalado; si no, PaddleOCR-VL), **GLM-OCR local** (requiere sus modelos, unos 1,4 GB, y una GPU) o **PaddleOCR-VL**. El motor se cambia sin reiniciar. |
-| **Corrector local (Qwen3-VL)** | Instalado o no | Modelo de 4B (unos 2,9 GB) que corrige el OCR cuando no hay clave remota. |
+| **Modo LLM** | **Local**, **OpenRouter**, **Automático** | El modelo local (Gemma) corre con llama.cpp, sin conexión. Automático prioriza el local y usa OpenRouter como respaldo. Afecta resúmenes (incluidos los lotes), relaciones, esquemas, Chat, ayuda local y la selección de Qwen3-VL en `OCRC`. |
+| **Embeddings BGE-M3** | **API OpenRouter** o **Local ONNX** | **Carpeta del modelo local BGE-M3** permite apuntar a otra carpeta con `model.onnx`, `model.onnx_data` y `tokenizer.json`. |
+| **Modo STT** | **Local**, **AssemblyAI**, **Automático** | **Motor STT local**: **Parakeet (rápido)** (unos 2,5 GB, 25 idiomas; no requiere el entorno Python) o **Whisper** (requiere Faster Whisper en **Dependencias de IA**). **Detectar hablantes**: hasta 4, solo Parakeet (unos 400 MB más). |
+| **Modo OCRH** | **Local**, **GLM-OCR (z.ai)**, **Automático** | **Motor OCRH local**: **Automático** (GLM-OCR local o PaddleOCR-VL 1.6 GGUF en GPU si están instalados; si no, PaddleOCR-VL en CPU), **GLM-OCR local** (~1,4 GB, GPU ≥4 GB VRAM), **PaddleOCR-VL 1.6 GGUF** (en GPU vía `llama-server`) o **PaddleOCR-VL** (CPU). Se cambia sin reiniciar. |
+| **Perfil de OCRL** | **Preciso (PP-OCRv5 Latin)** o **Rápido (PP-OCRv6 Tiny)** | **Preciso (PP-OCRv5 Latin)** viene incluido con la base de IA; **Rápido (PP-OCRv6 Tiny)** se descarga aparte (~3 MB) desde **Modelos locales**. |
+| **Detección de diseño de página** | **Umbral de detección de cajas** (`0,1` a `0,9`; predeterminado `0,4`) | Usa `PP-DocLayoutV3` antes de leer, compartido por OCRL y OCRH local (GLM-OCR y PaddleOCR-VL) para detectar las mismas cajas de texto, títulos e imágenes. Más bajo encuentra más cajas (y más ruido de márgenes); más alto puede perder títulos. Aplica desde la próxima página que proceses. |
 
-Cada tarjeta muestra si sus modelos están instalados (**Modelos GLM-OCR instalados**, **Faltan modelos:**), con **Descargar modelos** y **Reintentar descarga**. GLM-OCR local y el corrector Qwen3-VL corren sobre un servidor local (`llama-server`) que comparten. La app detecta la placa de video y baja con **Descargar llama-server** la versión que le corresponde: CUDA para NVIDIA en Windows (unos 640 MB), HIP para las Radeon RX 6000, 7000 y 9000 (unos 360 MB en Windows; en Linux, solo si ROCm está instalado), Vulkan para las demás AMD e Intel (unos 55 MB) y Metal en Mac con Apple Silicon (unos 40 MB). En Linux con NVIDIA el instalador ya la trae. Con AMD, Intel o Apple hace falta memoria de video: al menos 4 GB para GLM-OCR y 6 GB para el corrector; la tarjeta avisa cuando la placa no alcanza. Sin una GPU que sirva, la tarjeta dice que no se descarga y conviene usar PaddleOCR-VL y la corrección por OpenRouter. Los modelos y el servidor quedan en las carpetas de la app y no entran en las copias de seguridad: se vuelven a descargar.
+#### Pestaña Modelos locales
 
-**Detección de diseño de página.** Antes de leer, OCRL y OCRH local (GLM-OCR y PaddleOCR-VL) buscan en la página las cajas de texto, títulos e imágenes con el mismo modelo (PP-DocLayoutV3) y el mismo **Umbral de detección de cajas**, así que los tres encuentran las mismas cajas. Va de 0,1 a 0,9 y el recomendado es 0,4. Más bajo encuentra más cajas, también ruido de los márgenes; más alto puede perder títulos. El cambio vale desde la próxima página que proceses.
+Reúne las tarjetas de descarga y gestión de los modelos instalados en el equipo, con estado, barra de progreso, **Descargar modelos**, **Reintentar descarga** y botones para liberar espacio (**Borrar modelos** o **Borrar PP-OCRv6 Tiny**):
 
-**Dependencias de IA.** Esta pestaña lista el estado de la base de IA y de cada componente (Python, PaddleOCR, Faster Whisper, spaCy y su modelo español), con **Instalar** por componente o todos juntos. Si la base de IA no se pudo preparar, explica por qué (sin conexión, versión sin base publicada, fuente no confiable) y ofrece **Reparar runtime**. **Confirmar reseteo del entorno** borra el entorno local para reinstalarlo desde cero. Una insignia en la pestaña avisa cuando algo necesita atención.
+- **Modelo local (Gemma):** archivo GGUF para Chat, resúmenes, relaciones, esquemas y ayuda local. Sin él, esas funciones usan OpenRouter (si está configurado) o quedan deshabilitadas.
+- **Embeddings BGE-M3:** descarga del modelo ONNX local.
+- **Reranker RAG local:** `BGE Reranker v2 M3` (unos 561 MB) para reordenar los pasajes del Chat en el equipo.
+- **GLM-OCR local:** modelos (~1,4 GB) para OCRH de alta precisión en GPU (≥4 GB de VRAM).
+- **PaddleOCR-VL 1.6 GGUF:** variante GGUF de PaddleOCR-VL acelerada en GPU a través de `llama-server`.
+- **Corrector local (Qwen3-VL):** modelo de 4B (~2,9 GB, GPU ≥6 GB de VRAM). En **Modo LLM** **Local** o **Automático**, `OCRC` lo prefiere automáticamente cuando está instalado y hay una GPU compatible, aunque tengas una clave de OpenRouter guardada.
+- **PP-OCRv6 Tiny:** modelo liviano (~3 MB) para el perfil rápido de OCRL; podés quitarlo cuando quieras con **Borrar PP-OCRv6 Tiny**.
 
-Un asistente externo o el chat de ayuda con permiso de edición pueden consultar este estado y poner en marcha las descargas con la herramienta MCP `models_setup`; no gasta, pero baja varios GB.
+**Servidor local (`llama-server`).** GLM-OCR local, **PaddleOCR-VL 1.6 GGUF**, el corrector **Qwen3-VL** y **Gemma 4 en GPU** (para el Chat interactivo y la ayuda local) comparten el servidor local `llama-server`. La app detecta tu placa de video y descarga con **Descargar llama-server** la compilación que corresponde: **CUDA** en Windows con GPU NVIDIA (~656 MB), **Vulkan** en Windows con GPU AMD o Intel (~33 MB), **ROCm/HIP** en Linux con GPU AMD o Intel (~244 MB, con respaldo **Vulkan** de ~32 MB) y **Metal** en macOS con Apple Silicon (~12 MB). En Linux Pro (`.deb`), la compilación CUDA de `llama-server` ya viene incluida en el instalador. Se requieren al menos 4 GB de memoria de video para OCRH en GPU y 6 GB para Qwen3-VL o la IA de texto en GPU; la tarjeta avisa cuando la placa no alcanza. Sin una GPU compatible, la tarjeta indica que no se descarga y conviene usar PaddleOCR-VL en CPU y corrección por OpenRouter. Los modelos y el servidor quedan en las carpetas de la app y no entran en las copias de seguridad: se vuelven a descargar.
+
+#### Pestaña Dependencias de IA
+
+- **Preparar EntropIA Pro:** botón de un clic que instala el runtime base, las dependencias de Python y todos los modelos locales elegibles para tu equipo. Descarga **un archivo a la vez**, comprueba antes el espacio libre en disco y permite reanudar o reintentar si se interrumpe la conexión.
+- **Tu equipo tiene una GPU NVIDIA → Usar la GPU:** cuando detecta una GPU NVIDIA con al menos 8 GB de VRAM y controlador actualizado (≥576 en Windows o ≥575 en Linux), ofrece este interruptor para descargar y activar el paquete CUDA del runtime local.
+- **Modelos y servidores locales:** inventario resumido con el estado de cada runtime, servidor y modelo disponible en el equipo.
+- **Base de IA y componentes de Python:** lista el estado de Python, PaddleOCR, Faster Whisper (solo necesario si elegís Whisper como motor STT), spaCy y su modelo español, con **Instalar** por componente o todos juntos. Si la base de IA no se pudo preparar, explica por qué (sin conexión, versión sin base publicada, fuente no confiable) y ofrece **Reparar runtime**. **Confirmar reseteo del entorno** borra el entorno local para reinstalarlo desde cero. Una insignia en la pestaña avisa cuando algo necesita atención.
+
+Un asistente externo o el chat de ayuda con permiso de edición pueden consultar este estado y poner en marcha descargas de cualquiera de los 9 componentes locales (incluidos `paddle_vl`, `parakeet` y `llama_server`) con la herramienta MCP `models_setup`; no gasta, pero baja varios GB.
 
 ---
 
@@ -1627,7 +1650,7 @@ En **Escritura → Exportar**, elegí cómo aparecen las citas de los pasajes qu
 - **Comentario**.
 - **Texto citado y nota**.
 
-También podés activar **Incluir bibliografía** para las obras de Zotero citadas. Markdown no admite comentarios; EntropIA los convierte en notas al pie y te avisa. Si Word no puede conservar un elemento del formato elegido, la descarga se detiene y explica qué se perdería.
+En todos los formatos de descarga (**Markdown**, **HTML** y **Word**), cada cita del corpus incluye el nombre de la colección y, al final del archivo (después de la bibliografía, si dejás activada **Incluir bibliografía** para las obras de Zotero citadas), se agrega la sección **Fuentes citadas** con los documentos del corpus citados (título, colección y páginas). Markdown no admite comentarios; EntropIA los convierte en notas al pie y te avisa. Si Word no puede conservar un elemento del formato elegido, la descarga se detiene y explica qué se perdería.
 
 ### 17.2. Diferencia entre exportar y respaldar
 
@@ -1652,7 +1675,7 @@ Las copias automáticas se hacen mientras EntropIA está abierta: la aplicación
 **Recuperar una copia.** No hay un botón de restauración: se copia de vuelta a mano.
 
 1. Cerrá EntropIA.
-2. Abrí la carpeta de datos: en Windows, `%APPDATA%\com.entropia.shared`; en macOS, `~/Library/Application Support/com.entropia.shared`; en Linux, `~/.local/share/com.entropia.shared`. Con la versión de Microsoft Store, si no la encontrás ahí, buscala en `%LOCALAPPDATA%\Packages\CONICET.EntropIALite_…\LocalCache\Roaming\com.entropia.shared`: Windows guarda allí los datos de las aplicaciones de la Store.
+2. Abrí la carpeta de datos: en Windows, `%APPDATA%\com.entropia.shared`; en macOS, `~/Library/Application Support/com.entropia.shared`; en Linux, `~/.local/share/com.entropia.shared`. Con las versiones de Microsoft Store, si no la encontrás ahí, buscala en `%LOCALAPPDATA%\Packages\CONICET.EntropIALite_…\LocalCache\Roaming\com.entropia.shared` (o `CONICET.EntropIAPro_…` en Pro): Windows guarda allí los datos de las aplicaciones de la Store.
 3. Mové su contenido actual a otro lugar, por si lo necesitás.
 4. Copiá dentro todo el contenido de la carpeta `entropia-backup-…` elegida.
 5. Abrí EntropIA y comprobá tus colecciones. Volvé a cargar las claves si cambiaste de equipo.
@@ -1727,7 +1750,7 @@ El vínculo conserva una instantánea y permite volver a consultar la nota; no a
 ### 18.7. Tengo una entrevista y quiero transcribirla
 
 1. Conservá el audio original y comprobá que tenés autorización para enviarlo al servicio de transcripción.
-2. En Lite, configurá **AssemblyAI** en **APIs remotas**, probá la conexión y guardá, y elegí si necesitás identificar intervenciones de hablantes. En Pro podés elegir **Modo STT → Local** para que el audio no salga del equipo (y **Detectar hablantes**).
+2. En Lite, configurá **AssemblyAI** en **APIs remotas**, probá la conexión y guardá, y elegí si necesitás identificar intervenciones de hablantes. En Pro podés elegir **Modo STT → Local** en **Configuración → Motores** para que el audio no salga del equipo (y **Detectar hablantes**).
 3. Importá el audio en una colección, abrilo y escuchá un fragmento para comprobar el archivo.
 4. En **Texto**, pulsá **STT** y esperá el resultado. Importar o reproducir no inicia la transcripción.
 5. Escuchá de nuevo los pasajes que vas a citar; corregí nombres, fechas y atribuciones. Si hay etiquetas de hablantes, usá **Renombrar hablantes**. Anotá en una nota los tramos dudosos.
@@ -1786,12 +1809,12 @@ El vínculo conserva una instantánea y permite volver a consultar la nota; no a
 |---|---|
 | No aparece texto después de importar | La importación no reconoce texto automáticamente (solo guarda el texto nativo de los PDF digitales). Abrí **Texto** y usá **OCRH** para una imagen o PDF compatible, o **STT** para pasar el audio a texto. |
 | El reconocimiento de texto produjo errores | Compará el resultado con la imagen y corregí lo necesario. Para fotos, usá PNG/JPG y revisá que la imagen no esté borrosa, inclinada u oscura. |
-| OCRH no está disponible o da error | En Lite, el reconocimiento de texto necesita Internet. Revisá GLM-OCR en **Configuración → APIs remotas**, probá la conexión y guardá los cambios. En Pro, revisá el **Modo OCRH** y el motor local elegido. |
+| OCRH no está disponible o da error | En Lite, el reconocimiento de texto necesita Internet. Revisá GLM-OCR en **Configuración → APIs remotas**, probá la conexión y guardá los cambios. En Pro, revisá el **Modo OCRH** en **Configuración → Motores** y el motor local elegido. |
 | No encuentro un documento | Abrí la colección correcta, limpiá los filtros y buscá por nombre en **Buscar documentos...** o usá la búsqueda superior. |
 | Una búsqueda no devuelve resultados | Comprobá que se haya reconocido el texto de la página correcta. En **Análisis**, pulsá **INDEX** para prepararlo y probá una palabra más breve o escrita de otra manera. |
 | **Páginas similares** no muestra resultados | Comprobá que la página o archivo tenga texto y que **EMBED** haya terminado. En Lite, revisá la conexión con OpenRouter; en Pro, el motor de embeddings elegido. |
 | Falla una operación de IA | Revisá la conexión y la clave de acceso del servicio correspondiente. Leé el mensaje antes de repetir la operación. |
-| No hay un modelo disponible | En Lite, revisá qué modelo está seleccionado en OpenRouter y si está disponible para tu cuenta. En Pro, revisá también el **Modo LLM** y que el modelo local esté descargado. |
+| No hay un modelo disponible | En Lite, revisá qué modelo está seleccionado en OpenRouter y si está disponible para tu cuenta. En Pro, revisá también el **Modo LLM** en **Configuración → Motores** y que el modelo local esté descargado en **Modelos locales**. |
 | No puedo procesar un archivo | Confirmá que el archivo se pueda abrir y esté en un formato admitido. Para reconocer texto, probá con una copia PNG/JPG o PDF compatible. |
 | Un lote muestra un error | Abrí **Configuración → Lotes**, expandí la tarea y leé el mensaje. Corregí primero el problema y después volvé a intentarla. |
 | No puedo sincronizar | Revisá el estado inferior, la conexión y la sesión. En **Configuración → Sincronización** y **Logs** podés leer más detalles; no borres datos como prueba. |
@@ -1818,7 +1841,7 @@ El vínculo conserva una instantánea y permite volver a consultar la nota; no a
 | Una búsqueda devuelve otra grafía | Puede incluir variantes aproximadas. Abrí el documento y verificá el término; no es una prueba de equivalencia semántica. |
 | Me registré en la nube pero no sincroniza | Después de **Registrar cuenta**, tenés que **Iniciar sesión**. |
 | Guardar cambios falla después de pegar una clave | Revisá el mensaje y la pestaña señalada; también se validan Prompts, Model Params y RAG Params. |
-| **Analizar selección** está deshabilitado en Lotes | Elegí al menos una colección y una operación. Si marcaste Embeddings, Entidades, Tripletes o un esquema, primero guardá la clave de OpenRouter. |
+| **Analizar selección** está deshabilitado en Lotes | Elegí al menos una colección y una operación. En Lite, si marcaste Embeddings, Entidades, Tripletes, Corrección OCR, Resúmenes o un esquema, primero guardá la clave de OpenRouter (en Pro se exige solo para operaciones en modo remoto y para **Corrección OCR** por lotes). |
 | La lista de modelos está vacía o pide ir a Configuración | La lista se carga con la clave de OpenRouter guardada. Cargala en **Configuración → APIs remotas** y volvé a abrir la pantalla. |
 | OpenRouter se quedó sin crédito o no responde | Revisá tu cuenta de OpenRouter. Si configuraste el respaldo de **Vercel AI Gateway**, la corrección, los resúmenes, entidades, tripletes, esquemas y el Chat siguen por Vercel; Investigar, el Agente de Escritura y los embeddings no. |
 | Un PDF de Internet Archive dice restringido, cifrado o privado | Internet Archive no permite descargarlo. Buscá otra edición o un archivo derivado que sí esté disponible. |
@@ -1834,12 +1857,12 @@ El vínculo conserva una instantánea y permite volver a consultar la nota; no a
 | **Conectar Claude Code** (u otro) dice que no lo encuentra o no responde | Usá **o copiá el comando** y pegá la línea a mano, o **Copiar instrucción para cualquier asistente**. Comprobá la conexión con `--check` ([13.4](#asistentes-externos)). |
 | Mi asistente no es Claude Code, Codex, OpenCode ni Pi | Usá **Copiar instrucción para cualquier asistente** y pegala en su chat ([13.4](#asistentes-externos)). |
 | Un aviso dice que el layout o el texto corresponden a **otra versión de la imagen** | Pulsá **Volver a correr el layout** o **Volver a correr el OCR**, o elegí la versión correcta en **Metadatos → Versiones de la imagen**. Para muchos documentos, usá **Configuración → Mantenimiento** ([16.6](#mantenimiento)). |
-| Al volver a hacer OCR o a transcribir, EntropIA pregunta si continuar | El texto tiene correcciones hechas a mano que se van a reemplazar. Cancelá si querés conservarlas. Los lotes nunca las pisan. |
+| Al volver a hacer OCR o a transcribir, EntropIA pregunta si continuar | En OCR, la página tiene correcciones hechas a mano que se van a reemplazar; en audio, **Transcribir de nuevo** confirma siempre que ya exista una transcripción (conservando hasta 10 **Versiones anteriores** locales). Cancelá si no querés reemplazarla. Los lotes nunca pisan un texto corregido a mano. |
 | Un nombre aparece escrito de varias formas en las entidades o en el grafo | Unilas con **Es la misma persona que…** o desde **Configuración → Alias** ([8.2](#alias-de-entidades)). |
 | Un PDF digital ya tiene texto sin haber hecho OCR | Es su texto nativo, guardado al importar. Si está roto o ilegible, pulsá **OCRH** para reconocer la página. |
 | El lote de OCR se saltea páginas de PDF | Son páginas con texto nativo. Marcá **Incluir texto nativo** si querés reconocerlas igual. |
 | **Relaciones 3D** dice que oculta nombres | Un máximo o un umbral de **Parámetros → Relaciones 3D** los deja afuera. Bajá los umbrales o usá **Agregar todas sus relaciones a la red** en un nombre. |
-| (Pro) Un motor local no funciona o dice que faltan modelos | Revisá la tarjeta del motor en **APIs remotas** (**Descargar modelos**) y la pestaña **Dependencias de IA** (**Reparar runtime**). GLM-OCR local necesita GPU (NVIDIA, o AMD, Intel o Apple con 4 GB); con **Automático** se usa PaddleOCR-VL. Si cambiaste de placa, volvé a tocar **Descargar llama-server**: baja la versión de la placa nueva. |
+| (Pro) Un motor local no funciona o dice que faltan modelos | Revisá el modo elegido en **Configuración → Motores**, la tarjeta del modelo en **Configuración → Modelos locales** (**Descargar modelos**) y la pestaña **Dependencias de IA** (**Preparar EntropIA Pro** o **Reparar runtime**). GLM-OCR local y PaddleOCR-VL 1.6 GGUF en GPU necesitan al menos 4 GB de VRAM (NVIDIA, AMD, Intel o Apple); en **Automático** sin GPU compatible se usa PaddleOCR-VL en CPU. Si cambiaste de placa, volvé a tocar **Descargar llama-server**: baja la compilación de la placa nueva. |
 | (Pro) La primera descarga de la base de IA no avanza | Comprobá la conexión; el aviso permite pausar y reintentar. Si dice que la versión no tiene base publicada, esperá la actualización o usá los modos remotos mientras tanto. |
 | Configuré un servidor OpenAI-compatible y la IA da error | El mensaje nombra al servidor: comprobá que esté corriendo, que la dirección termine en la base de la API (por ejemplo `/v1`) y que el **Modelo generativo** sea un nombre que ese servidor conoce. Vaciá el campo para volver a OpenRouter. |
 
@@ -1876,7 +1899,7 @@ Antes de recurrir a ayuda, anotá el nombre de la pantalla, el paso, el mensaje 
 
 > **Atención**
 >
-> Los documentos creados en **Escritura** se sincronizan entre dispositivos solo si la sincronización está activa. Sin ella, guardá una copia en una carpeta segura antes de cambiar de equipo. El historial de versiones protege contra cambios no deseados, no contra la eliminación del manuscrito.
+> Los documentos creados en **Escritura** se sincronizan entre dispositivos solo si la sincronización está activa. Sin ella, guardá una copia en una carpeta segura antes de cambiar de equipo. Al eliminar un manuscrito, pasa a la **Papelera** con su contenido y su historial, y podés recuperarlo con **Restaurar**; solo el borrado definitivo desde la Papelera es irreversible.
 
 ---
 
@@ -1958,7 +1981,7 @@ EntropIA combina cuatro técnicas. Cada buscador usa una o varias:
 |---|---|---|
 | **Buscar colecciones...** | Coincidencia de texto en el nombre. | El de la lista de colecciones. |
 | **Buscar documentos...** (colección abierta) | Léxica + aproximada; respaldo por título y metadatos. | El de la colección (carpeta de importación y título). |
-| **Búsqueda superior** | Léxica + aproximada sobre todo el corpus; semántica e híbrida sobre la Biblioteca. | Documentos por título; obras por relevancia. |
+| **Búsqueda superior** | Léxica + aproximada sobre todo el corpus; semántica e híbrida sobre la Biblioteca. | Documentos por relevancia BM25 (solo el respaldo por título y metadatos ordena alfabéticamente por título); obras por relevancia. |
 | **Búsquedas → Buscar por texto similar (FTS)** | Léxica + aproximada. | Relevancia BM25; las aproximadas al final. |
 | **Páginas similares** | Semántica. | Mayor semejanza primero. |
 | **Escritura → Corpus** | Léxica + aproximada, solo documentos con texto. | Relevancia BM25; las aproximadas al final. |
@@ -1996,7 +2019,7 @@ Los resultados se ordenan con **BM25**, la fórmula de relevancia de FTS5. En t�
 - esas palabras son **raras** en el corpus (una palabra que aparece en pocos documentos pesa más que una que aparece en todos);
 - el texto es más corto, porque la misma coincidencia en una página breve dice más que en un libro entero.
 
-El orden BM25 se ve en **Búsquedas → Buscar por texto similar (FTS)** y en **Escritura → Corpus**. La búsqueda superior toma los 20 documentos mejor ubicados según BM25 y los muestra ordenados por título. **Buscar documentos...** filtra la colección y conserva su orden habitual (carpeta de importación y título), para que puedas recorrer los resultados página por página sin que cambien.
+El orden BM25 se conserva en la **búsqueda superior**, en **Búsquedas → Buscar por texto similar (FTS)** y en **Escritura → Corpus**: la búsqueda superior devuelve hasta 20 documentos en el orden de relevancia BM25 de FTS5 (solo cuando cae al respaldo SQL `LIKE` por título y metadatos ordena alfabéticamente por título). **Buscar documentos...** filtra la colección y conserva su orden habitual (carpeta de importación y título), para que puedas recorrer los resultados página por página sin que cambien.
 
 <a id="anexo-a-busqueda-aproximada"></a>
 ### A.4. Búsqueda aproximada: variantes de OCR y de tipeo
