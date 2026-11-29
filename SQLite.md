@@ -1,15 +1,16 @@
 # SQLite de EntropIA Pro/Lite
 
-**English:** [SQLite.en.md](./SQLite.en.md)
+**English:** [SQLite.en.md](./SQLite.en.md)  
+**Ver también:** [DOCUMENTACION.md](./DOCUMENTACION.md) · [ARQUITECTURA.md](./ARQUITECTURA.md) · [DATABASE_DEBUGGING.md](./DATABASE_DEBUGGING.md)
 
-Guía operativa del esquema SQLite actual, su creación en runtime y las consultas de diagnóstico. El horizonte migrado es **`0065_entity_aliases`**.
+Guía operativa del esquema SQLite actual, su creación en runtime y las consultas de diagnóstico. El horizonte migrado es **`0066_transcription_versions`** (66 migraciones, `0001`–`0066`).
 
 ## Contrato actual en una mirada
 
 | Capa | Autoridad | Qué crea |
 |---|---|---|
-| Esquema migrado | `packages/store/src/migrations/*.sql` (`0001`..`0065`), aplicado por Rust (`apps/desktop/src-tauri/src/db/migrations.rs`); fixture `schema_full.sql` | Tablas de negocio, procesamiento por lotes, Escritura, Zotero/Biblioteca, capturas web, esquemas propios, `vec_assets`, `rag_chunks`, FTS e índices/triggers de migración |
-| Inicio/runtime Rust | `db/repairs.rs`, `db/schema_audit.rs`, `settings.rs`, `nlp/embeddings.rs`, `sync/schema.rs` | Reparaciones idempotentes, auditoría de triggers/vistas, `app_settings`, `rag_asset_embedding_state` y diez tablas `sync_*` |
+| Esquema migrado | `packages/store/src/migrations/*.sql` (`0001`..`0066`), aplicado por Rust (`apps/desktop/src-tauri/src/db/migrations.rs`); fixture `schema_full.sql` | Tablas de negocio, procesamiento por lotes, Escritura, Zotero/Biblioteca, capturas web, esquemas propios, historial de procesos, alias, versiones de transcripción, `vec_assets`, `rag_chunks`, FTS e índices/triggers de migración |
+| Inicio/runtime Rust | `db/repairs.rs`, `db/schema_audit.rs`, `settings.rs`, `nlp/embeddings.rs`, `sync/schema.rs` | Reparaciones idempotentes, auditoría de triggers/vistas, `app_settings`, `rag_asset_embedding_state` y trece tablas `sync_*` |
 | Internas de SQLite/FTS5 | SQLite | `sqlite_sequence` y tablas shadow de `fts_items`, `rag_chunks_fts` y `bibliographic_profile_fts` |
 
 `packages/store/src/schema.ts` es un modelo ORM parcial. No reemplaza al DDL migrado ni al DDL creado por Rust. El registro de migraciones que usa el renderer (`packages/store/src/migrations.generated.ts`) se genera desde los `.sql` con `pnpm --filter @entropia/store generate-migrations`; las notas de diseño de cada migración están en `packages/store/src/migrations/NOTES.md`.
@@ -37,7 +38,7 @@ Store, Windows puede redirigir ese directorio dentro de
 
 El backend no usa la ruta legacy como base activa. Antes de abrir la base actual, migra o combina el directorio legacy, compara la riqueza de ambas bases cuando existen las dos, conserva un backup antes de reemplazar la actual y reescribe rutas legacy de assets. El marcador `.legacy-app-dir-merged` evita repetir el merge completo.
 
-Abrir la base con `sqlite3` (cerrá EntropIA antes de escribir en ella):
+Abrir la base con `sqlite3` (cerrar EntropIA antes de escribir en ella):
 
 ```powershell
 sqlite3 "$env:APPDATA\com.entropia.shared\entropia.sqlite"
@@ -81,17 +82,18 @@ Las copias de seguridad (**Configuración → Copias**) son carpetas `entropia-b
 
 `web_sources`, `web_captures` (capturas del Navegador) y `extraction_schemas`, `extraction_records` (esquemas propios de Lotes; locales, no se sincronizan).
 
-### Anotaciones, historial de procesos y alias (`0059`–`0065`)
+### Anotaciones, historial de procesos, alias y versiones (`0059`–`0066`)
 
-- `0059_zotero_annotations`: `zotero_annotation_items` y `zotero_annotation_sync_state`, anotaciones de los PDF de la Biblioteca con su estado de sincronización con la Web API de Zotero (`sync_state IN ('synced','pending','waiting_parent','conflict','error')`). Locales: cada equipo las trae de Zotero.
+- `0059_zotero_annotations`: `zotero_annotation_items` y `zotero_annotation_sync_state`, anotaciones de los PDF de la Biblioteca con su estado de sincronización con la Web API de Zotero (`sync_state IN ('synced','pending','waiting_parent','conflict','error')`). Locales: cada equipo las obtiene de Zotero.
 - `0060_processing_ocr_correction_summary_tasks`: reconstruye `processing_tasks` y sus tablas hijas para sumar los `kind` `ocr_correction` y `summary` (lotes de corrección OCR y resúmenes por página).
 - `0061_asset_process_events`: `asset_process_events` (`asset_id` CASCADE, `process`, `tool`, `tool_version`, `model`, `model_version`, `app_version`, `params_json`, huellas de entrada y salida), el historial de procesos de cada asset. Local, fuera de la sincronización.
 - `0062_triple_evidence`: columnas `evidence_text`, `evidence_start`, `evidence_end` en `triples` (oración de origen y su tramo UTF-16). Sincronizadas.
 - `0063_collection_ai_context`: columna `ai_context` en `collections` (contexto para la IA). Sincronizada.
-- `0064_derived_source_path`: columnas `source_path` y `source_sha256` en `layouts` y `extractions` (archivo del que salieron, para detectar otra versión de la imagen). Sincronizadas; `NULL` = origen desconocido.
-- `0065_entity_aliases`: `entity_aliases` (`alias_key` UNIQUE, `alias`, `canonical`), alias globales de entidades. Sincronizada.
+- `0064_derived_source_path`: columnas `source_path` y `source_sha256` en `layouts` y `extractions` (archivo del que surgieron, para detectar otra versión de la imagen). Sincronizadas; `NULL` = origen desconocido.
+- `0065_entity_aliases`: `entity_aliases` (`alias_key` UNIQUE, `alias`, `canonical`), alias globales de entidades. Sincronizada (en `SYNCED_TABLES`, habilitada por la capacidad `entity-aliases-v1`).
+- `0066_transcription_versions`: `transcription_versions` (`asset_id` CASCADE, `text_content`, `language`, `duration_ms`, `model`, `segments`, `confidence`, `transcribed_at`, `replaced_at`), instantáneas de transcripciones previas reemplazadas al retranscribir un asset (`transcriptions` conserva una sola fila vigente por asset). Local al dispositivo, no se sincroniza.
 
-Cada columna nueva de una tabla sincronizada sube el `schema_tag` de la cuenta en el primer push de un equipo actualizado; los equipos sin actualizar descartan esas columnas al aplicar. Ver `packages/store/src/migrations/NOTES.md`.
+Cada columna nueva de una tabla sincronizada y cada migración nueva elevan el `schema_tag` de la cuenta en el primer push de un equipo actualizado; los equipos sin actualizar descartan las columnas o tablas desconocidas al aplicar. Ver `packages/store/src/migrations/NOTES.md`.
 
 ### Técnicas migradas
 
@@ -99,7 +101,7 @@ Cada columna nueva de una tabla sincronizada sube el `schema_tag` de la cuenta e
 
 ### Creadas o gestionadas en runtime Rust
 
-`app_settings`, `rag_asset_embedding_state`, `sync_meta`, `sync_oplog`, `sync_row_versions`, `sync_conflicts`, `sync_pending_rows`, `sync_pending_blobs`, `sync_web_pending_blobs`, `sync_pending_fts`, `sync_topic_aliases`, `sync_blob_index`.
+`app_settings`, `rag_asset_embedding_state` y trece tablas `sync_*`: `sync_meta`, `sync_oplog`, `sync_row_versions`, `sync_conflicts`, `sync_pending_rows`, `sync_pending_blobs`, `sync_web_pending_blobs`, `sync_pending_fts`, `sync_topic_aliases`, `sync_blob_index`, `sync_derived_vectors`, `sync_derived_ocr_pages`, `sync_derived_contracts`.
 
 ### Internas de SQLite/FTS5
 
@@ -176,12 +178,18 @@ entropia.sqlite
 │   ├── bibliographic_chunks: id, item_id, attachment_id, ordinal, text_content, text_hash, chunking_contract, created_at, updated_at
 │   ├── bibliographic_chunk_spans: chunk_id, page_number, start_char, end_char
 │   ├── bibliographic_chunk_embeddings: chunk_id, generation_id, embedding_contract, embedding_model, dimensions, embedding, input_hash, created_at, updated_at
-│   └── bibliographic_ingest_operations: id, request_id, kind, library_id, payload_json, state, attempt_count, receipt_json, last_error_code, last_error_message, created_at, updated_at
+│   ├── bibliographic_ingest_operations: id, request_id, kind, library_id, payload_json, state, attempt_count, receipt_json, last_error_code, last_error_message, created_at, updated_at
+│   ├── zotero_annotation_items: library_row_id, web_user_id, annotation_key, parent_key, base_version, base_json, remote_trashed, local_json, local_deleted, edit_gen, sent_gen, sent_json, sent_uncertain, sync_state, conflict_fields, conflict_json, last_error, created_at, updated_at
+│   └── zotero_annotation_sync_state: library_row_id, web_user_id, web_library_version, paused_until, pause_reason, updated_at
 ├── migrado: capturas web y esquemas propios
 │   ├── web_sources: id, original_url, final_url, canonical_url, title, site_name, first_accessed_at, created_at, updated_at
 │   ├── web_captures: id, web_source_id, accessed_at, final_url, kind, mime_type, text, text_rel_path, quote_prefix, quote_suffix, rel_path, sha256, hash_of, size_bytes, extractor_version, title, created_at
 │   ├── extraction_schemas: id, name, fields_json, model, created_at, updated_at
 │   └── extraction_records: id, schema_id, asset_id, item_id, record_json, created_at
+├── migrado: historial de procesos, alias y versiones
+│   ├── asset_process_events: id, asset_id, process, tool, tool_version, model, model_version, app_version, params_json, input_sha256, output_sha256, created_at
+│   ├── entity_aliases: id, alias_key, alias, canonical, created_at, updated_at
+│   └── transcription_versions: id, asset_id, text_content, language, duration_ms, model, segments, confidence, transcribed_at, replaced_at
 ├── migrado: técnico/RAG
 │   ├── _migrations: id, name, applied_at
 │   ├── vec_assets: asset_id, item_id, embedding, embedding_model, embedding_contract, dimensions
@@ -202,7 +210,10 @@ entropia.sqlite
 │   ├── sync_web_pending_blobs: capture_id, role, sha256, rel_path, size, retry_count, last_error, last_attempt_at
 │   ├── sync_pending_fts: item_id
 │   ├── sync_topic_aliases: remote_id, local_id
-│   └── sync_blob_index: asset_id, sha256, size, file_mtime_ms, uploaded
+│   ├── sync_blob_index: asset_id, sha256, size, file_mtime_ms, uploaded
+│   ├── sync_derived_vectors: account_id, contract_hash, input_hash, dimensions, embedding, origin, pushed, created_at
+│   ├── sync_derived_ocr_pages: account_id, source_hash, page_number, ocr_contract, outcome, text_content, text_hash, origin, pushed, created_at
+│   └── sync_derived_contracts: contract_hash, provider, model, dimensions, chunking_contract
 └── shadow FTS5
     ├── fts_items_config: k, v
     ├── fts_items_data: id, block
@@ -228,19 +239,19 @@ El contrato formal (tipos semánticos por columna, unidades de timestamp, formas
 
 | Unidad | Criterio de magnitud | Columnas |
 |---|---|---|
-| Epoch **ms** (13 dígitos) | valor ≥ 1e12 | `created_at`/`updated_at` de `collections`, `items`, `assets`, `extractions`, `transcriptions`, `layouts`, `notes`, `annotations`, `llm_results`, `rag_conversations`, `rag_messages`; `sync_conflicts.created_at`; `rag_asset_embedding_state.next_retry_at_ms`/`updated_at_ms`; los timestamps de la familia `processing_*` (sus triggers escriben `strftime('%s','now') * 1000`) |
+| Epoch **ms** (13 dígitos) | valor ≥ 1e12 | `created_at`/`updated_at` de `collections`, `items`, `assets`, `extractions`, `transcriptions`, `layouts`, `notes`, `annotations`, `llm_results`, `rag_conversations`, `rag_messages`, `asset_process_events`, `entity_aliases`; `transcription_versions.transcribed_at`/`replaced_at`; `sync_conflicts.created_at`, `sync_derived_vectors.created_at`, `sync_derived_ocr_pages.created_at`; `rag_asset_embedding_state.next_retry_at_ms`/`updated_at_ms`; los timestamps de la familia `processing_*` (sus triggers escriben `strftime('%s','now') * 1000`) |
 | Epoch **segundos** (10 dígitos) | valor < 1e12 | `_migrations.applied_at` |
 | **`datetime_auto`** (ms o segundos) | guard `< 1e12 ⟹ segundos` | `entities.created_at`, `triples.created_at` |
 | ISO-8601 string | dentro de JSON | `items.metadata.__entropia_file_metadata.importedAt` (`YYYY-MM-DDTHH:MM:SSZ`), y por lo tanto la columna generada `items.imported_at` |
 
-> `entities.created_at` y `triples.created_at` tienen como DDL default `strftime('%s','now')` (epoch **segundos**), pero la app escribe epoch **ms** en la práctica. Un cliente debe aplicar el guard de magnitud `< 1e12` (la misma regla que usó la migración `0019`), no asumir una sola unidad. Para las familias de Escritura, Zotero/Biblioteca y capturas web, aplicá el mismo guard antes de convertir.
+> `entities.created_at` y `triples.created_at` tienen como DDL default `strftime('%s','now')` (epoch **segundos**), pero la app escribe epoch **ms** en la práctica. Un cliente debe aplicar el criterio de magnitud `< 1e12` (la misma regla que usó la migración `0019`), no asumir una sola unidad. Para las familias de Escritura, Zotero/Biblioteca y capturas web, aplicar el mismo resguardo antes de convertir.
 
 ### Columnas JSON dentro de TEXT
 
 | Columna | Shape |
 |---|---|
 | `items.metadata` | objeto; `__entropia_file_metadata` anidado (`originalName`, `originalPath`, `importedAt` ISO-8601); los PDF de Internet Archive agregan su procedencia |
-| `transcriptions.segments` | array de `{start_ms, end_ms, text}` |
+| `transcriptions.segments`, `transcription_versions.segments` | array de `{start_ms, end_ms, text}` (y etiquetas de hablante del motor, si existen) |
 | `layouts.regions` / `layouts.blocks` | arrays de regiones/bloques |
 | `rag_messages.sources` | array de citas |
 | `llm_results.result` | resultado del job (texto o JSON según `job_type`) |
@@ -249,10 +260,11 @@ El contrato formal (tipos semánticos por columna, unidades de timestamp, formas
 | `writing_documents.current_content_json`, `writing_document_versions.content_json` | documento ProseMirror del manuscrito |
 | `bibliographic_items.native_json_snapshot` / `csl_json_snapshot` / `creators_json` | ficha de Zotero tal como llegó y su versión CSL |
 | `extraction_schemas.fields_json` / `extraction_records.record_json` | campos del esquema propio y una fila extraída |
+| `asset_process_events.params_json` | objeto JSON (o `NULL`) con los parámetros de ejecución del proceso |
 
 ### BLOB de embedding
 
-`vec_assets.embedding`, `rag_chunks.embedding`, `bibliographic_item_embeddings.embedding` y `bibliographic_chunk_embeddings.embedding` son vectores `f32` **little-endian** crudos: `dimensions` × 4 bytes (1024 dims = 4096 bytes). No deben seleccionarse por defecto en joins; el acceso es explícito (en `entropiaR`, `with_vector = TRUE`).
+`vec_assets.embedding`, `rag_chunks.embedding`, `bibliographic_item_embeddings.embedding`, `bibliographic_chunk_embeddings.embedding` y `sync_derived_vectors.embedding` son vectores `f32` **little-endian** crudos: `dimensions` × 4 bytes (1024 dims = 4096 bytes). No deben seleccionarse por defecto en joins; el acceso es explícito (en `entropiaR`, `with_vector = TRUE`).
 
 ### IDs determinísticos (útiles para joins)
 
@@ -308,10 +320,13 @@ El resto de PK son `TEXT` UUIDv4; la PK de `vec_assets` es `asset_id`.
 | `sync_pending_fts` | `item_id` | sin FK física |
 | `sync_topic_aliases` | `remote_id` | `local_id NOT NULL` |
 | `sync_blob_index` | `asset_id` | `uploaded DEFAULT 0` |
+| `sync_derived_vectors` | `(account_id, contract_hash, input_hash)` | `origin IN ('local','remote')`; `pushed DEFAULT 0`; `embedding` BLOB `f32` LE (`dimensions` × 4 bytes) |
+| `sync_derived_ocr_pages` | `(account_id, source_hash, page_number, ocr_contract)` | `outcome IN ('text','empty')`; `origin IN ('local','remote')`; `pushed DEFAULT 0` |
+| `sync_derived_contracts` | `contract_hash` | espejo local inmutable del contrato de embeddings (`provider`, `model`, `dimensions`, `chunking_contract` NOT NULL) |
 
 `rag_chunks.source_id` apunta lógicamente a `extractions.id` o `transcriptions.id` según `source_kind`, pero no tiene FK física. Lo mismo ocurre con varias referencias auxiliares y sync: su integridad depende del runtime.
 
-### Familias nuevas (`0032`–`0065`)
+### Familias nuevas (`0032`–`0066`)
 
 | Tabla | PK | FK físicas y constraints principales |
 |---|---|---|
@@ -333,16 +348,17 @@ El resto de PK son `TEXT` UUIDv4; la PK de `vec_assets` es `asset_id`.
 | `zotero_reconciliation_runs` / `_seen` | `library_id` / clave compuesta | FK a `zotero_libraries` y a la corrida, con CASCADE |
 | `bibliographic_semantic_profiles` | `item_id` | `item_id -> bibliographic_items.id ON DELETE CASCADE` |
 | `bibliographic_index_generations` | `id` | `contract_hash -> bibliographic_embedding_contracts.contract_hash`; una sola generación activa por contrato (índice parcial) |
-| `bibliographic_item_embeddings`, `bibliographic_chunk_embeddings` | `(item_id|chunk_id, generation_id)` | `generation_id -> bibliographic_index_generations.id`; la obra o el chunk con CASCADE |
+| `bibliographic_item_embeddings`, `bibliographic_chunk_embeddings` | `(item_id, generation_id)` / `(chunk_id, generation_id)` | `generation_id -> bibliographic_index_generations.id`; la obra o el chunk con CASCADE |
 | `bibliographic_extractions`, `bibliographic_page_texts` | `attachment_id` / `(attachment_id, page_number)` | `attachment_id -> zotero_attachments.id ON DELETE CASCADE` |
 | `bibliographic_chunks` | `id` | `item_id` y `attachment_id` con CASCADE |
 | `bibliographic_chunk_spans` | `(chunk_id, page_number, start_char)` | `chunk_id` CASCADE |
 | `bibliographic_ingest_operations` | `id` | `library_id -> zotero_libraries.id ON DELETE CASCADE` |
 | `web_captures` | `id` | `web_source_id -> web_sources.id ON DELETE CASCADE` |
 | `extraction_records` | `id` | `schema_id -> extraction_schemas.id` y `asset_id -> assets.id`, ambas CASCADE |
-| `zotero_annotation_items`, `zotero_annotation_sync_state` | `(library_row_id, …)` | `library_row_id -> zotero_libraries.id ON DELETE CASCADE`; sin FK a `zotero_attachments` a propósito |
+| `zotero_annotation_items`, `zotero_annotation_sync_state` | `(library_row_id, …)` | `library_row_id -> zotero_libraries.id ON DELETE CASCADE`; sin FK a `zotero_attachments` a propósito; `zotero_annotation_items` valida `length(annotation_key) = 8`, `sync_state` y `local_deleted = 0 OR local_json IS NULL` |
 | `asset_process_events` | `id` | `asset_id -> assets.id ON DELETE CASCADE`; `params_json` válido como JSON |
 | `entity_aliases` | `id` | `alias_key` UNIQUE; sin FK (los alias se resuelven por texto) |
+| `transcription_versions` | `id` | `asset_id -> assets.id ON DELETE CASCADE`; `transcribed_at` y `replaced_at` NOT NULL |
 
 ## Índices relevantes
 
@@ -366,8 +382,8 @@ El resto de PK son `TEXT` UUIDv4; la PK de `vec_assets` es `asset_id`.
 
 - Lotes: `idx_processing_batches_priority`, `idx_processing_tasks_state_id`, `idx_processing_tasks_claimable`, `idx_processing_tasks_subject_active_unique` (UNIQUE parcial), `idx_processing_batch_tasks_batch`, `idx_processing_batch_tasks_task`, `idx_processing_batch_tasks_dependency`, `idx_processing_members_batch_asset`, `idx_processing_attempts_task`.
 - Escritura: `idx_writing_documents_status_updated`, `idx_writing_document_versions_document`, `idx_writing_journal_replay`, `idx_writing_document_citations_asset`, `idx_writing_zotero_citations_item`, `idx_writing_document_collections_collection`, `idx_writing_provenance_events_document`, `idx_writing_agent_suggestions_document`.
-- Zotero/Biblioteca: índices de identidad por biblioteca (`idx_bibliographic_items_library_key`, `idx_zotero_collections_library_key`, `idx_zotero_tags_library_text`, `idx_zotero_attachments_item_key`, `idx_zotero_libraries_identity`), `idx_bibliographic_items_title`, `idx_bibliographic_chunks_item`, `idx_bibliographic_page_texts_attachment`, `idx_bibliographic_generations_single_active` y los índices por hash y generación de los embeddings.
-- Otros: `idx_web_sources_final_url`, `idx_web_sources_updated`, `idx_web_captures_source`, `idx_extraction_records_schema_asset`.
+- Zotero/Biblioteca: índices de identidad por biblioteca (`idx_bibliographic_items_library_key`, `idx_zotero_collections_library_key`, `idx_zotero_tags_library_text`, `idx_zotero_attachments_item_key`, `idx_zotero_libraries_identity`), `idx_bibliographic_items_title`, `idx_bibliographic_chunks_item`, `idx_bibliographic_page_texts_attachment`, `idx_bibliographic_generations_single_active`, los índices por hash y generación de los embeddings y los índices de anotaciones PDF (`idx_zotero_annotation_items_parent(library_row_id, parent_key)` e `idx_zotero_annotation_items_state(library_row_id, sync_state)`).
+- Capturas web, esquemas propios, historial, alias y versiones: `idx_web_sources_final_url`, `idx_web_sources_updated`, `idx_web_captures_source`, `idx_extraction_records_schema_asset`, `idx_asset_process_events_asset(asset_id, created_at)` e `idx_transcription_versions_asset(asset_id, replaced_at)`. (`entity_aliases` y `zotero_annotation_sync_state` no definen índices secundarios explícitos: operan sobre sus índices automáticos de PK/`UNIQUE`, incluido `entity_aliases.alias_key`.)
 
 SQLite también crea índices automáticos para PK/UNIQUE; no se enumeran porque sus nombres `sqlite_autoindex_*` son detalles de implementación.
 
@@ -380,13 +396,15 @@ SQLite también crea índices automáticos para PK/UNIQUE; no se enumeran porque
 | `trg_processing_extractions_*`, `trg_processing_transcriptions_*` | 6 | INSERT/UPDATE/DELETE sobre `extractions` y `transcriptions` | Marcan la revisión de origen del asset en `processing_asset_revisions` para que el lote invalide embeddings viejos |
 | `processing_tasks_settle_dependents` | 1 | `processing_tasks` | Cuando una tarea termina, pasa a `pending` las tareas bloqueadas que dependían de ella o, si no tuvo éxito, las marca `failed` con `dependency_failed` |
 | `bibliographic_profile_fts_*` | 3 | INSERT/UPDATE/DELETE sobre `bibliographic_semantic_profiles` | Mantienen `bibliographic_profile_fts` |
-| `trg_sync_*` | 54 | 18 tablas x INSERT/UPDATE/DELETE | Agrega operaciones a `sync_oplog` cuando capture está habilitado y no se está aplicando un pull |
+| `trg_sync_*` | 57 | 19 tablas x INSERT/UPDATE/DELETE | Agrega operaciones a `sync_oplog` cuando capture está habilitado y no se está aplicando un pull |
 
-La allowlist sync exacta es: `collections`, `items`, `assets`, `notes`, `annotations`, `extractions`, `transcriptions`, `layouts`, `entities`, `triples`, `topics`, `item_topics`, `llm_results`, `rag_conversations`, `rag_messages`, `vec_assets`, `web_sources`, `web_captures` (estas dos solo viajan si el servidor anuncia la capacidad `web-capture-v1`).
+La allowlist sync exacta (`SYNCED_TABLES` en `apps/desktop/src-tauri/src/sync/capture.rs`) es: `collections`, `items`, `assets`, `notes`, `annotations`, `extractions`, `transcriptions`, `layouts`, `entities`, `triples`, `topics`, `item_topics`, `llm_results`, `rag_conversations`, `rag_messages`, `vec_assets`, `web_sources`, `web_captures` (estas dos solo viajan si el servidor anuncia la capacidad `web-capture-v1`) y `entity_aliases` (habilitada por la capacidad `entity-aliases-v1`).
 
-Los manuscritos (`writing_*`) y las investigaciones terminadas no pasan por estos triggers: tienen ciclos de sync propios (`sync/writing_*.rs`, `sync/research_*.rs`) con su propio estado en `sync_meta`. Las familias `processing_*`, `zotero_*`/`bibliographic_*` y `extraction_*` son locales.
+Los manuscritos (`writing_*`) y las investigaciones terminadas no pasan por estos triggers: tienen ciclos de sync propios (`sync/writing_*.rs`, `sync/research_*.rs`) con su propio estado en `sync_meta`. Las familias `processing_*`, `extraction_*`, `asset_process_events` y `transcription_versions` son locales.
 
-`rag_chunks` y `rag_asset_embedding_state` **no están en la allowlist sync**: chunks y estado de reparación son derivados/locales. Tampoco se sincronizan tablas FTS ni `sync_*`. Los triggers sync requieren `sync_meta.capture_enabled='1'` y `sync_meta.applying<>'1'`; sin `device_id`, `ensure_capture` vacía `sync_oplog`. La versión actual del template es `triggers_version='2'`. `ensure_capture` corre siempre los 54 `CREATE TRIGGER IF NOT EXISTS`, así que se auto-repara después de una migración que reconstruye una tabla.
+Las tablas `zotero_*` y `bibliographic_*` también permanecen locales (no integran `SYNCED_TABLES` ni pasan por `sync_oplog`; cada equipo sincroniza el catálogo y las anotaciones directamente con Zotero). Sin embargo, los resultados derivados pagos de la Biblioteca —vectores de embeddings y páginas OCR en Markdown, junto con sus contratos inmutables— pueden sincronizarse entre dispositivos a través del canal dedicado **`bibliography-derived-v1`**, respaldado por las tablas runtime `sync_derived_vectors`, `sync_derived_ocr_pages` y `sync_derived_contracts`. Este canal opera fuera del oplog del corpus, con su propio encabezado opt-in (`X-Sync-Capabilities: bibliography-derived-v1`), cursor independiente (`sync_meta['derived_cursor']`) y catch-up por época (ver [`apps/desktop/src-tauri/src/sync/derived_protocol.md`](./apps/desktop/src-tauri/src/sync/derived_protocol.md)).
+
+`rag_chunks` y `rag_asset_embedding_state` **no están en la allowlist sync**: chunks y estado de reparación son derivados/locales. Tampoco se sincronizan tablas FTS ni `sync_*`. Los triggers sync requieren `sync_meta.capture_enabled='1'` y `sync_meta.applying<>'1'`; sin `device_id`, `ensure_capture` vacía `sync_oplog`. La versión actual del template es `triggers_version='2'`. `ensure_capture` corre siempre los 57 `CREATE TRIGGER IF NOT EXISTS`, así que se auto-repara después de una migración que reconstruye una tabla.
 
 `rag_chunks_fts` no tiene trigger UPDATE. El runtime reemplaza chunks mediante delete/insert; una actualización SQL manual de `rag_chunks.text_content` dejaría el FTS desfasado y debe evitarse o acompañarse de una reindexación explícita.
 
@@ -408,7 +426,7 @@ ORDER BY bm25(fts_items)
 LIMIT 20;
 ```
 
-No uses `SELECT item_id, title FROM fts_items` para recuperar payload ni borres por `item_id`. Los inserts escriben `rowid` explícito; ante drift, el procedimiento seguro es `INSERT INTO fts_items(fts_items) VALUES('delete-all')` seguido de rebuild. `0004` establece el baseline y `0018` corrige bases existentes.
+No se debe ejecutar `SELECT item_id, title FROM fts_items` para recuperar payload ni borrar por `item_id`. Los inserts escriben `rowid` explícito; ante drift, el procedimiento seguro es `INSERT INTO fts_items(fts_items) VALUES('delete-all')` seguido de rebuild. `0004` establece el baseline y `0018` corrige bases existentes.
 
 ### `rag_chunks_fts`: FTS con contenido a nivel chunk
 
@@ -447,9 +465,11 @@ LIMIT 20;
 collections 1 ── N items 1 ── N assets
                                 ├── 0..1 extractions
                                 ├── 0..1 transcriptions
+                                ├── 0..N transcription_versions
                                 ├── 0..1 layouts
                                 ├── 0..1 vec_assets
                                 ├── 0..N annotations
+                                ├── 0..N asset_process_events
                                 ├── 0..N rag_chunks
                                 ├── 0..1 rag_asset_embedding_state (conceptual/runtime)
                                 └── 0..N child assets (parent_asset_id)
@@ -490,9 +510,11 @@ erDiagram
     topics ||--o{ item_topics : groups
     assets ||--o| extractions : produces
     assets ||--o| transcriptions : produces
+    assets ||--o{ transcription_versions : archives
     assets ||--o| layouts : has
     assets ||--o| vec_assets : embeds
     assets ||--o{ annotations : has
+    assets ||--o{ asset_process_events : logs
     assets ||--o{ rag_chunks : chunks
     items ||--o{ rag_chunks : owns
     rag_conversations ||--o{ rag_messages : contains
@@ -503,7 +525,7 @@ Las relaciones con `rag_asset_embedding_state`, FTS y varias columnas `asset_id`
 
 ## Inspección estructural
 
-Estas consultas inspeccionan la base que realmente abriste; no presuponen que todas las capas runtime ya se hayan inicializado.
+Estas consultas inspeccionan la base abierta en la sesión actual; no presuponen que todas las capas runtime ya se hayan inicializado.
 
 ```sql
 .tables
@@ -521,7 +543,7 @@ LIMIT 10;
 
 SELECT name
 FROM _migrations
-WHERE name = '0065_entity_aliases';
+WHERE name = '0066_transcription_versions';
 
 -- Si aparece alguna, una migración de reconstrucción no terminó.
 SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '\_backup\_%' ESCAPE '\';
@@ -686,6 +708,8 @@ SELECT 'pending_rows' AS queue, COUNT(*) AS pending FROM sync_pending_rows
 UNION ALL
 SELECT 'pending_blobs', COUNT(*) FROM sync_pending_blobs
 UNION ALL
+SELECT 'web_pending_blobs', COUNT(*) FROM sync_web_pending_blobs
+UNION ALL
 SELECT 'pending_fts', COUNT(*) FROM sync_pending_fts;
 
 SELECT table_name, COUNT(*) AS versioned_rows, MAX(server_seq) AS latest_server_seq
@@ -697,6 +721,14 @@ SELECT uploaded, COUNT(*) AS blobs, SUM(size) AS bytes
 FROM sync_blob_index
 GROUP BY uploaded
 ORDER BY uploaded;
+
+SELECT 'derived_vectors' AS cache, origin, pushed, COUNT(*) AS rows
+FROM sync_derived_vectors
+GROUP BY origin, pushed
+UNION ALL
+SELECT 'derived_ocr_pages', origin, pushed, COUNT(*)
+FROM sync_derived_ocr_pages
+GROUP BY origin, pushed;
 
 SELECT remote_id, local_id
 FROM sync_topic_aliases
@@ -712,7 +744,7 @@ WHERE type = 'trigger' AND name LIKE 'trg_sync_%'
 ORDER BY tbl_name, name;
 ```
 
-En un esquema completamente migrado y con capture asegurado, el conteo esperado es 54. Un valor menor puede indicar que faltan tablas/migraciones o que `ensure_capture` todavía no se reejecutó.
+En un esquema completamente migrado y con capture asegurado, el conteo esperado es 57 (19 tablas × 3 operaciones). Un valor menor puede indicar que faltan tablas/migraciones o que `ensure_capture` todavía no se reejecutó.
 
 ### Lotes y tareas de procesamiento
 
@@ -797,12 +829,12 @@ ORDER BY s.name;
 
 ## Checklist de diagnóstico
 
-1. Confirmá que abriste la base correcta: la compartida o la de un perfil de desarrollo, y no una copia de seguridad.
-2. Verificá que `_migrations` contenga `0065_entity_aliases`, el horizonte actual, y que no queden tablas `_backup_*`.
-3. Revisá `PRAGMA foreign_keys`, `journal_mode` y la estructura real con `table_xinfo`/`index_list`.
-4. Para FTS de ítems, uní `fts_items` con `items` por `rowid`; no leas payload de la tabla contentless.
-5. Para RAG, revisá en conjunto `vec_assets`, `rag_chunks`, `rag_chunks_fts` y `rag_asset_embedding_state`.
-6. Para sync, revisá sesión/capture en `sync_meta`, oplog, pendientes, conflictos y los 54 triggers.
-7. Para lotes, revisá `processing_batches`, el estado por tipo en `processing_tasks` y los intentos fallidos.
-8. Para la Biblioteca, revisá la corrida de reconciliación, el texto por página y la generación activa del índice.
-9. Tratá `schema.ts`, tablas shadow y leftovers legacy según su capa; no los confundas con el esquema físico migrado completo.
+1. Confirmar que se abrió la base correcta: la compartida o la de un perfil de desarrollo, y no una copia de seguridad.
+2. Verificar que `_migrations` contenga `0066_transcription_versions`, el horizonte actual, y que no queden tablas `_backup_*`.
+3. Revisar `PRAGMA foreign_keys`, `journal_mode` y la estructura real con `table_xinfo`/`index_list`.
+4. Para FTS de ítems, unir `fts_items` con `items` por `rowid`; no leer payload de la tabla contentless.
+5. Para RAG, revisar en conjunto `vec_assets`, `rag_chunks`, `rag_chunks_fts` y `rag_asset_embedding_state`.
+6. Para sync, revisar sesión/capture en `sync_meta`, oplog, colas pendientes (incluida `sync_web_pending_blobs`), conflictos, la caché derivada (`sync_derived_*`) y los 57 triggers.
+7. Para lotes, revisar `processing_batches`, el estado por tipo en `processing_tasks` y los intentos fallidos.
+8. Para la Biblioteca, revisar la corrida de reconciliación, el texto por página, el estado de anotaciones (`zotero_annotation_*`) y la generación activa del índice.
+9. Tratar `schema.ts`, tablas shadow y leftovers legacy según su capa; no confundirlos con el esquema físico migrado completo.

@@ -1,28 +1,15 @@
 # Debugging de base de datos de EntropIA Pro y Lite
 
-**English:** [DATABASE_DEBUGGING.en.md](./DATABASE_DEBUGGING.en.md)
+**English:** [DATABASE_DEBUGGING.en.md](./DATABASE_DEBUGGING.en.md)  
+**Ver también:** [SQLite.md](./SQLite.md) · [DOCUMENTACION.md](./DOCUMENTACION.md) · [ARQUITECTURA.md](./ARQUITECTURA.md)
 
-Guía operativa para diagnosticar problemas en la base SQLite de EntropIA (Pro y Lite comparten el mismo esquema) sin dar vueltas. El inventario completo de tablas, columnas, índices y triggers está en [SQLite.md](./SQLite.md).
+Guía operativa para diagnosticar problemas en la base SQLite de EntropIA (Pro y Lite comparten el mismo esquema). El inventario completo de tablas, columnas, índices y triggers se encuentra en [SQLite.md](./SQLite.md).
 
 ## Base activa
 
-Pro, Lite y desarrollo comparten una única base, `entropia.sqlite`, dentro del directorio compartido `com.entropia.shared` del directorio de datos del sistema:
-
-| Sistema | Ruta |
-|---|---|
-| Windows | `%APPDATA%\com.entropia.shared\entropia.sqlite` |
-| macOS | `~/Library/Application Support/com.entropia.shared/entropia.sqlite` |
-| Linux | `~/.local/share/com.entropia.shared/entropia.sqlite` |
-| Perfil de desarrollo (`ENTROPIA_DEV_PROFILE=<nombre>`, solo builds debug) | `<datos>/com.entropia.shared/dev-profiles/<nombre>/entropia.sqlite` |
-| Legacy reconocido | `<datos>/<identificador>/entropia.sqlite`, para los ocho identificadores de `LEGACY_APP_IDENTIFIERS` (`lib.rs`); el backend los combina en la base compartida al iniciar |
-
-El directorio compartido no es el `app_data_dir()` de ninguna variante: los
-identificadores no pueden cambiar porque son lo que permite instalar Lite y Pro
-en paralelo, así que el canónico es un directorio fijo hermano de los de cada
-variante. En la versión MSIX de Microsoft Store, Windows puede redirigirlo dentro
-de `%LOCALAPPDATA%\Packages\CONICET.EntropIALite_…\LocalCache\Roaming\`.
-
-Una copia de seguridad (`entropia-backup-<UTC>`, en la carpeta elegida en **Configuración → Copias**) contiene su propio `entropia.sqlite`: sirve para comparar sin tocar la base activa.
+- Pro, Lite y desarrollo comparten el archivo `entropia.sqlite` dentro del directorio compartido `com.entropia.shared` (en compilaciones debug, `ENTROPIA_DEV_PROFILE=<nombre>` aísla la base bajo `dev-profiles/<nombre>/`).
+- Para consultar la tabla completa de rutas por sistema operativo (Windows, macOS, Linux), la redirección de la versión MSIX de Microsoft Store y la migración desde directorios legacy, ver **[SQLite.md — Ubicaciones](./SQLite.md#ubicaciones)**.
+- Las copias de seguridad (`entropia-backup-<UTC>`, configurables en **Configuración → Copias**) incluyen una instantánea independiente de `entropia.sqlite` que permite inspeccionar o comparar sin tocar la base activa.
 
 ## Abrir la base
 
@@ -30,11 +17,11 @@ Una copia de seguridad (`entropia-backup-<UTC>`, en la carpeta elegida en **Conf
 sqlite3 "$env:APPDATA\com.entropia.shared\entropia.sqlite"
 ```
 
-Leé con la app abierta si querés (la base está en WAL), pero **cerrá EntropIA antes de escribir**. Las migraciones las aplica el backend al iniciar; no corras DDL a mano sobre la base activa.
+Se pueden ejecutar consultas de solo lectura con la aplicación abierta (la base opera en modo WAL), pero **es obligatorio cerrar EntropIA antes de escribir**. El backend aplica las migraciones al iniciar; no se debe ejecutar DDL manualmente sobre la base activa.
 
 ## Filosofía de debugging
 
-No mires tablas aisladas como si fueran cajitas mágicas. Pensá el flujo:
+Conviene diagnosticar siguiendo el flujo completo de datos en lugar de inspeccionar tablas aisladas:
 
 ```text
 collection -> item -> asset -> procesamiento -> enriquecimiento -> búsqueda
@@ -43,15 +30,17 @@ collection -> item -> asset -> procesamiento -> enriquecimiento -> búsqueda
 Traducido a tablas:
 
 ```text
-collections -> items -> assets -> extractions / transcriptions / layouts
+collections -> items -> assets -> extractions / transcriptions (+ transcription_versions) / layouts
 collections / items / assets -> llm_results
-items -> notes / entities / triples / item_topics
-item_topics -> topics
-assets -> vec_assets
+items -> notes / entities (+ entity_aliases) / triples / item_topics -> topics
+assets -> vec_assets / rag_chunks / asset_process_events
 items -> fts_items
 processing_batches -> processing_batch_tasks -> processing_tasks -> processing_attempts
 writing_documents -> writing_document_versions / writing_document_citations / writing_zotero_citations
 zotero_libraries -> bibliographic_items -> zotero_attachments -> bibliographic_page_texts / bibliographic_chunks
+zotero_libraries -> zotero_annotation_items / zotero_annotation_sync_state (+ sync_derived_* para caché derivada)
+web_sources -> web_captures (+ sync_web_pending_blobs)
+extraction_schemas -> extraction_records
 ```
 
 ---
@@ -194,17 +183,17 @@ ORDER BY assets_missing_embedding DESC, type ASC;
 
 ### 7. Backfill operativo de `vec_assets`
 
-Hay un comando Tauri real para esto: `backfill_asset_embeddings`.
+Existe un comando Tauri dedicado para esta tarea: `backfill_asset_embeddings`.
 
 - recorre assets con texto útil en `extractions` y/o `transcriptions`
-- por default **saltea** assets que ya tienen fila en `vec_assets`
-- con `force: true` recomputa embeddings existentes
-- `limit` sirve para corridas chicas de auditoría/debug
+- por defecto **omite** los assets que ya tienen fila en `vec_assets`
+- con `force: true` recalcula los embeddings existentes
+- `limit` permite ejecutar corridas acotadas de auditoría o diagnóstico
 
-Ejemplo desde el frontend/lib Tauri:
+Ejemplo desde el frontend de `apps/desktop` (wrapper definido en `apps/desktop/src/lib/nlp.ts`):
 
 ```ts
-import { backfillAssetEmbeddings } from './apps/desktop/src/lib/nlp'
+import { backfillAssetEmbeddings } from '$lib/nlp'
 
 const report = await backfillAssetEmbeddings({ force: false, limit: 100 })
 console.log(report)
@@ -276,7 +265,7 @@ WHERE a.id = 'ASSET_ID_AQUI'
 LIMIT 1;
 ```
 
-Si lo pediste y no hay resultado, mirá su tarea de procesamiento: pulsar OCRH o EMBED y los lotes crean tareas en `processing_tasks` (la transcripción STT no pasa por ahí).
+Si la operación se solicitó y no hay resultado, revisar la tarea de procesamiento correspondiente: pulsar OCRH o EMBED y los lotes crean tareas en `processing_tasks` (la transcripción STT no pasa por esta cola).
 
 ```sql
 SELECT id, kind, state, stage, attempt_count, last_error_code, last_error_message,
@@ -346,7 +335,7 @@ WHERE fts_items MATCH 'termino'
 ORDER BY rank;
 ```
 
-`fts_items` es contentless: sus columnas se leen como NULL. No leas `title` ni `extracted_text` desde ahí.
+`fts_items` es contentless: sus columnas se leen como NULL. No se debe leer `title` ni `extracted_text` directamente desde esa tabla.
 
 ### I. “La similitud/embeddings no funciona”
 
@@ -364,7 +353,7 @@ WHERE asset_id = 'ASSET_ID_AQUI';
 
 APIs/runtime activos para este flujo: `embed_asset`, `backfill_asset_embeddings`, `similar_assets` y sus wrappers TS `embedAsset`, `backfillAssetEmbeddings`, `similarAssets`.
 
-Si el asset tiene texto pero no embedding, mirá primero si quedó un reintento pendiente y por qué:
+Si el asset tiene texto pero no embedding, conviene revisar primero si quedó un reintento pendiente y su motivo:
 
 ```sql
 SELECT asset_id, rag_incomplete, failure_count, last_error,
@@ -373,7 +362,7 @@ FROM rag_asset_embedding_state
 WHERE asset_id = 'ASSET_ID_AQUI';
 ```
 
-Un 429 del proveedor o una clave faltante dejan la tarea en espera, no fallida; al guardar la clave o reiniciar se retoma. Si no hay nada pendiente, corré el backfill y después auditá de nuevo.
+Un 429 del proveedor o una clave faltante dejan la tarea en espera, no fallida; al guardar la clave o reiniciar se retoma. Si no hay nada pendiente, ejecutar el backfill y repetir la auditoría.
 
 ### J. “El resultado LLM quedó mezclado entre asset/item/collection o desapareció”
 
@@ -467,18 +456,166 @@ WHERE document_id = 'DOCUMENT_ID_AQUI'
 ORDER BY version_number DESC;
 ```
 
-Para recuperar, usá **Historial de versiones** en la app; no edites estas tablas a mano.
+Para recuperar una versión anterior, utilizar **Historial de versiones** en la aplicación; no editar estas tablas manualmente.
+
+### N. “Una retranscripción reemplazó la transcripción anterior”
+
+Mirar:
+
+- `transcriptions` (versión vigente: 1 fila por asset)
+- `transcription_versions` (`0066_transcription_versions`; historial local al dispositivo, no sincronizado)
+
+```sql
+SELECT id, asset_id, language, duration_ms, model, confidence,
+       length(text_content) AS text_chars,
+       datetime(created_at / 1000, 'unixepoch', 'localtime') AS created_local
+FROM transcriptions
+WHERE asset_id = 'ASSET_ID_AQUI';
+
+SELECT id, model, language, duration_ms, confidence,
+       length(text_content) AS text_chars,
+       datetime(transcribed_at / 1000, 'unixepoch', 'localtime') AS transcribed_local,
+       datetime(replaced_at / 1000, 'unixepoch', 'localtime') AS replaced_local
+FROM transcription_versions
+WHERE asset_id = 'ASSET_ID_AQUI'
+ORDER BY replaced_at DESC;
+```
+
+Al restaurar una versión desde el panel de transcripción, el backend intercambia la instantánea elegida con la fila vigente en `transcriptions` dentro de una transacción.
+
+### O. “Las anotaciones PDF o la caché derivada de la Biblioteca no sincronizan”
+
+Mirar:
+
+- `zotero_annotation_items` y `zotero_annotation_sync_state` (`0059_zotero_annotations`, locales respecto del sync entre dispositivos; se sincronizan contra la Web API de Zotero)
+- `sync_derived_vectors`, `sync_derived_ocr_pages` y `sync_derived_contracts` (caché runtime del canal dedicado `bibliography-derived-v1`)
+
+```sql
+-- Estado del cursor y posibles pausas contra la Web API de Zotero
+SELECT library_row_id, web_user_id, web_library_version,
+       paused_until, pause_reason,
+       datetime(updated_at / 1000, 'unixepoch', 'localtime') AS updated_local
+FROM zotero_annotation_sync_state;
+
+-- Distribución de anotaciones por estado de sincronización
+SELECT library_row_id, sync_state, COUNT(*) AS annotations
+FROM zotero_annotation_items
+GROUP BY library_row_id, sync_state
+ORDER BY library_row_id, sync_state;
+
+-- Anotaciones con conflicto o error pendiente
+SELECT library_row_id, annotation_key, parent_key, sync_state,
+       conflict_fields, last_error,
+       datetime(updated_at / 1000, 'unixepoch', 'localtime') AS updated_local
+FROM zotero_annotation_items
+WHERE sync_state IN ('conflict', 'error', 'waiting_parent')
+ORDER BY updated_at DESC;
+
+-- Estado de la caché derivada sincronizable (bibliography-derived-v1)
+SELECT 'vectors' AS kind, origin, pushed, COUNT(*) AS rows,
+       SUM(length(embedding)) AS total_bytes
+FROM sync_derived_vectors
+GROUP BY origin, pushed
+UNION ALL
+SELECT 'ocr_pages', origin, pushed, COUNT(*), SUM(length(text_content))
+FROM sync_derived_ocr_pages
+GROUP BY origin, pushed;
+```
+
+### P. “Se necesita auditar qué procesos pasaron por un asset”
+
+Mirar:
+
+- `asset_process_events` (`0061_asset_process_events`, historial local append-only por dispositivo)
+
+```sql
+SELECT id, process, tool, tool_version, model, model_version, app_version,
+       params_json, input_sha256, output_sha256,
+       datetime(created_at / 1000, 'unixepoch', 'localtime') AS created_local
+FROM asset_process_events
+WHERE asset_id = 'ASSET_ID_AQUI'
+ORDER BY created_at DESC;
+```
+
+Las ediciones manuales consecutivas de texto en una misma sesión se consolidan en una única fila `process = 'text_edit'` cuyo `params_json` registra el conteo de guardados.
+
+### Q. “Un alias de entidad no se resuelve como se esperaba”
+
+Mirar:
+
+- `entity_aliases` (`0065_entity_aliases`, tabla global sincronizada bajo `entity-aliases-v1`)
+- `entities` (las menciones originales nunca se reescriben; los alias se resuelven al leer)
+
+```sql
+SELECT id, alias_key, alias, canonical,
+       datetime(updated_at / 1000, 'unixepoch', 'localtime') AS updated_local
+FROM entity_aliases
+ORDER BY canonical, alias_key;
+
+-- Verificar menciones cuya forma normalizada coincide con un alias registrado
+SELECT ea.alias, ea.canonical, e.entity_type, COUNT(*) AS mentions
+FROM entity_aliases ea
+JOIN entities e ON lower(trim(e.value)) = ea.alias_key
+WHERE COALESCE(e.source, '') <> 'manual_deleted'
+GROUP BY ea.id, e.entity_type
+ORDER BY mentions DESC;
+```
+
+### R. “Faltan capturas del Navegador o sus archivos descargados”
+
+Mirar:
+
+- `web_sources` y `web_captures` (`0057_web_captures`, sincronizadas bajo `web-capture-v1`)
+- `sync_web_pending_blobs` (archivos HTML/PDF/texto pendientes de descarga tras un pull)
+
+```sql
+SELECT s.id AS source_id, s.title AS source_title, s.final_url,
+       c.id AS capture_id, c.kind, c.mime_type, c.size_bytes,
+       c.rel_path, c.text_rel_path, c.accessed_at
+FROM web_sources s
+JOIN web_captures c ON c.web_source_id = s.id
+ORDER BY c.created_at DESC
+LIMIT 20;
+
+SELECT capture_id, role, rel_path, size, retry_count, last_error,
+       datetime(last_attempt_at / 1000, 'unixepoch', 'localtime') AS last_attempt_local
+FROM sync_web_pending_blobs
+ORDER BY retry_count DESC, capture_id;
+```
+
+### S. “Un lote de esquema propio no dejó registros o tiene datos incompletos”
+
+Mirar:
+
+- `extraction_schemas` y `extraction_records` (`0058_processing_ner_tasks`, locales al dispositivo)
+- tareas `kind = 'schema_extract'` en `processing_tasks`
+
+```sql
+SELECT s.id, s.name, s.model, COUNT(r.id) AS records,
+       datetime(s.updated_at / 1000, 'unixepoch', 'localtime') AS updated_local
+FROM extraction_schemas s
+LEFT JOIN extraction_records r ON r.schema_id = s.id
+GROUP BY s.id
+ORDER BY s.name;
+
+SELECT r.id, r.asset_id, r.item_id, r.record_json,
+       datetime(r.created_at / 1000, 'unixepoch', 'localtime') AS created_local
+FROM extraction_records r
+WHERE r.schema_id = 'SCHEMA_ID_AQUI'
+ORDER BY r.created_at DESC
+LIMIT 20;
+```
 
 ## Arquitectura vigente de embeddings
 
-La verdad runtime/producto verificada hoy es esta:
+El contrato runtime vigente es el siguiente:
 
 - embeddings y similitud del corpus son **asset-only**
 - tablas activas: `vec_assets` (un vector por asset) y `rag_chunks` (vectores por fragmento para el Chat y la Investigación), con `rag_asset_embedding_state` para los reintentos
 - APIs activas: `embed_asset`, `backfill_asset_embeddings`, `similar_assets`
-- la Biblioteca tiene su propio índice versionado: `bibliographic_item_embeddings` y `bibliographic_chunk_embeddings`, atados a una generación de `bibliographic_index_generations`
+- la Biblioteca mantiene su propio índice versionado (`bibliographic_item_embeddings` y `bibliographic_chunk_embeddings`, vinculados a una generación en `bibliographic_index_generations`) y una caché runtime sincronizable de resultados pagos (`sync_derived_vectors`, `sync_derived_ocr_pages`, `sync_derived_contracts`)
 
-Si ves `vec_items`, `embed_item`, `similar_items` o `embeddings_fallback` en notas viejas o snapshots de una DB local anterior, tratálos como **legacy/archive**, no como arquitectura soportada.
+Si aparecen `vec_items`, `embed_item`, `similar_items` o `embeddings_fallback` en notas antiguas o instantáneas de una base local anterior, deben tratarse como **legacy/archivo**, no como arquitectura soportada.
 
 ## Consultas de auditoría relacional
 
@@ -604,16 +741,16 @@ PRAGMA integrity_check;
 PRAGMA quick_check;
 ```
 
-## Recomendación brutalmente práctica
+## Orden recomendado de diagnóstico
 
-Cuando algo falla, no empieces por inferencias. Empezá por evidencia:
+Ante un fallo, conviene validar evidencia directa en la base antes de formular hipótesis sobre la lógica de aplicación:
 
 1. `assets`
-2. `extractions` / `transcriptions` / `layouts`
-3. `entities` / `triples` / `topics`
+2. `extractions` / `transcriptions` (y `transcription_versions`) / `layouts`
+3. `entities` (y `entity_aliases`) / `triples` / `topics`
 4. `fts_items` / `vec_assets` / `rag_chunks`
-5. `processing_tasks` / `processing_attempts`, si lo que falta lo produce un lote o una tarea en segundo plano
+5. `processing_tasks` / `processing_attempts` y `asset_process_events`, cuando el resultado depende de un lote o de una tarea en segundo plano
 
-Es así de simple. Primero verificás persistencia. Después discutís lógica.
+Verificar primero la persistencia acota de inmediato si el problema ocurrió al escribir, al indexar o al consultar.
 
-> Compatibilidad: si abrís una base vieja y todavía aparece `jobs`, tratala como una tabla legacy. El runtime actual no la usa y la cleanup vigente la elimina con la migración `0021_drop_unused_processing_table`.
+> Compatibilidad: si en una base antigua todavía aparece la tabla `jobs`, debe considerarse un remanente legacy. El runtime actual no la utiliza y la migración `0021_drop_unused_processing_table` la elimina.
