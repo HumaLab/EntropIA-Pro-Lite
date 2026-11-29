@@ -17,10 +17,10 @@ Fuente: Capítulo 1. Inicio rápido › 1.3. Crear o seleccionar una colección
 Variantes: importar pdf; subir un pdf; agregar archivos a la colección
 Fuente: Capítulo 4. Crear y organizar una colección de documentos › 4.2. Importar archivos
 
-1. Dentro de la colección, pulsá **Importar documento** o arrastrá los archivos desde el Explorador de Windows sobre la colección.
+1. Dentro de la colección, pulsá **Importar documento** o arrastrá los archivos desde el administrador de archivos del sistema sobre la colección.
 2. Elegí uno o varios PDF, imágenes o audios admitidos y confirmá.
 3. Esperá a que termine: **Resumen de importación** indica cuántos se importaron, omitieron o fallaron.
-4. La importación no ejecuta OCR ni transcribe: para obtener texto seguí con **Texto**.
+4. La importación no ejecuta OCR ni transcribe audio (solo guarda automáticamente el **texto nativo** de los PDF digitales): para páginas escaneadas, imágenes o audios, seguí con **Texto**.
 
 ### ¿Cómo abro un documento?
 Variantes: abrir documento; ver un documento; entrar a un documento
@@ -35,7 +35,7 @@ Variantes: texto de pdf escaneado; leer pdf escaneado; extraer texto de escaneo
 Fuente: Capítulo 18. Ejemplos paso a paso › 18.1. Tengo un PDF escaneado y quiero buscar su contenido
 
 1. Abrí el PDF, elegí la página y abrí **Texto** en el panel derecho.
-2. Pulsá **OCRH** y esperá. Necesitás conexión y GLM-OCR configurado en **Configuración → APIs remotas**.
+2. Pulsá **OCRH** (o **Todas las páginas** para procesar todas las páginas pendientes del PDF). En Lite necesitás conexión y **GLM-OCR** configurado y activo en **Configuración → APIs remotas**; en Pro podés usar **OCRL** sin conexión o **OCRH** local según **Configuración → Motores** y **Modelos locales**.
 3. Compará el texto con la imagen y corregí nombres o cifras. Si falta un párrafo entero, corregí esa caja en **Layout** en vez de escribirlo a mano.
 4. Buscá una palabra; si no aparece, usá **Análisis → INDEX** y repetí la búsqueda.
 
@@ -44,9 +44,9 @@ Variantes: ocr; reconocer texto; sacar texto de imagen
 Fuente: Capítulo 6. Obtener texto de documentos › 6.1. OCR de PDF o imagen
 
 1. Seleccioná un PDF o una imagen compatible y abrí **Texto** en el panel derecho.
-2. Pulsá **OCRH** y esperá a que termine.
+2. Pulsá **OCRH** (o **OCRL** sin conexión en Pro); en un PDF de varias páginas también podés usar **Todas las páginas**. En Lite requiere **GLM-OCR** en **Configuración → APIs remotas**; en Pro, el motor elegido en **Configuración → Motores** y descargado en **Modelos locales**.
 3. Leé el resultado contra la página original y corregí a mano los errores que importen.
-4. Convertí a PNG o JPG las imágenes WebP, TIFF o TIF antes de reconocerlas: GLM-OCR no acepta esos formatos.
+4. Convertí a PNG o JPG las imágenes WebP, TIFF o TIF antes de reconocerlas con GLM-OCR: ese proveedor no acepta esos formatos.
 
 ### ¿Cómo transcribo un audio?
 Variantes: transcribir audio; pasar audio a texto; stt
@@ -69,7 +69,7 @@ Fuente: Capítulo 5. Trabajar con documentos, páginas y archivos › 5.6. Elimi
 Variantes: clave openrouter; api key openrouter; configurar openrouter
 Fuente: Capítulo 16. Configuración y herramientas generales › 16.1. Configurar proveedores
 
-1. Abrí **Configuración → APIs remotas** y buscá **OpenRouter**.
+1. Abrí **Configuración → APIs remotas**, buscá **OpenRouter** y comprobá que **Usar esta API** esté encendido.
 2. Pegá la clave en **API Key** y pulsá **Probar conexión**.
 3. Cuando la prueba sea correcta, pulsá **Guardar cambios**: probar no guarda la clave.
 4. Conservá un **Modelo generativo** y un **Modelo de embeddings** válidos para tu cuenta.
@@ -98,8 +98,8 @@ Fuente: Capítulo 6. Obtener texto de documentos › 6.4. Comprobar, copiar y de
 Variantes: no hay texto después de importar; importar sin texto; texto vacío tras importar
 Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
-1. Es normal: la importación no reconoce texto automáticamente.
-2. Abrí **Texto** y usá **OCRH** para una imagen o un PDF compatible, o **STT** para pasar el audio a texto.
+1. Es normal: la importación no ejecuta OCR ni transcribe automáticamente (solo guarda el **texto nativo** de los PDF digitales); las páginas escaneadas e imágenes quedan sin texto hasta que las reconozcas.
+2. Abrí **Texto** y usá **OCRH** (u **OCRL** en Pro) para una imagen o un PDF compatible, o **STT** para pasar el audio a texto.
 3. Si el texto ya existe y no lo encontrás, preparalo con **Análisis → INDEX**.
 
 ### El reconocimiento confunde letras y palabras, ¿cómo lo corrijo?
@@ -114,23 +114,23 @@ Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 Variantes: ocrh no funciona; ocrh da error; error de reconocimiento remoto
 Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
-1. En Lite el reconocimiento necesita Internet: revisá la conexión.
-2. Abrí **Configuración → APIs remotas**, revisá GLM-OCR, probá la conexión y pulsá **Guardar cambios**.
-3. Convertí a PNG o JPG las imágenes WebP, TIFF o TIF antes de reconocerlas.
+1. En Lite, el reconocimiento necesita Internet: revisá la conexión, abrí **Configuración → APIs remotas → GLM-OCR**, verificá que **Usar esta API** esté encendido, probá la conexión y pulsá **Guardar cambios**.
+2. En Pro, revisá el **Modo OCRH** en **Configuración → Motores**, comprobá los modelos y `llama-server` en **Modelos locales** y el estado del entorno en **Dependencias de IA** (o usá **OCRL** si no tenés GPU compatible).
+3. Convertí a PNG o JPG las imágenes WebP, TIFF o TIF antes de reconocerlas con GLM-OCR.
 
 ### OpenRouter se quedó sin crédito o no responde, ¿qué hago?
 Variantes: sin crédito openrouter; openrouter no responde; error de crédito
 Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
-1. Revisá tu cuenta de OpenRouter: la clave no equivale a crédito ni a disponibilidad de cada modelo.
-2. Si configuraste el respaldo de **Vercel AI Gateway**, la corrección, los resúmenes, las entidades, los tripletes, los esquemas y el Chat siguen por Vercel; Investigar, el Agente de Escritura y los embeddings no.
+1. Revisá tu cuenta de OpenRouter y comprobá que **Usar esta API** esté encendido en **Configuración → APIs remotas → OpenRouter**: la clave no equivale a crédito ni a disponibilidad de cada modelo.
+2. Si configuraste el respaldo de **Vercel AI Gateway**, la corrección, los resúmenes, las entidades, los tripletes, los esquemas y el Chat siguen por Vercel; Investigar, el Agente de Escritura y los embeddings no. En Pro también podés pasar el **Modo LLM** a **Local** en **Configuración → Motores** para usar Gemma en tu equipo sin crédito de OpenRouter.
 3. Reintentá cuando el problema se haya resuelto.
 
 ### La primera transcripción con AssemblyAI falla, ¿qué reviso?
 Variantes: falló transcripción; error 401 assemblyai; guardar cambios assemblyai
 Fuente: Capítulo 16. Configuración y herramientas generales › 16.1. Configurar proveedores
 
-1. Abrí **Configuración → APIs remotas → AssemblyAI** y revisá que la clave sea la correcta.
+1. Abrí **Configuración → APIs remotas → AssemblyAI**, comprobá que **Usar esta API** esté encendido y revisá que la clave sea la correcta.
 2. Pulsá **Probar conexión** y después **Guardar cambios**: probar no guarda la clave, y sin guardar la transcripción falla.
 3. Reintentá la transcripción con **STT** en **Texto**.
 
@@ -158,12 +158,12 @@ Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 2. En **Análisis**, pulsá **INDEX** y probá una palabra más breve o escrita de otra manera.
 3. Revisá que estés buscando en la colección correcta.
 
-### Assets similares no muestra resultados, ¿qué falta?
-Variantes: assets similares vacío; sin materiales parecidos; embed sin resultados
+### Páginas similares no muestra resultados, ¿qué falta?
+Variantes: páginas similares vacío; por qué no aparecen páginas similares; no me muestra páginas similares
 Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
 1. Comprobá que la página o archivo tenga texto y que **EMBED** haya terminado en **Análisis**.
-2. En Lite, revisá la conexión con OpenRouter en **Configuración → APIs remotas**.
+2. En Lite, revisá la clave y que **Usar esta API** esté encendido en **Configuración → APIs remotas → OpenRouter**; en Pro, podés usar **Local ONNX (BGE-M3)** desde **Configuración → Motores** (comprobando la descarga en **Modelos locales**) o el modo remoto de OpenRouter.
 3. Prepará también los otros materiales que querés comparar: con una sola página con embeddings no alcanza.
 
 ### Mi lote quedó pausado, ¿cómo lo reanudo?
@@ -220,7 +220,7 @@ Variantes: archive restringido; descarga cortada archive; retomar importación a
 Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
 1. Si dice **restringido**, **cifrado** o **privado**, Internet Archive no permite descargarlo: buscá otra edición o un derivado disponible.
-2. Si se cortó, abrí de nuevo el diálogo de Internet Archive y usá **Importaciones en curso → Retomar importación**.
+2. Si se cortó, abrí de nuevo el diálogo de Internet Archive y usá **Importaciones en curso → Retomar importación** (o **Continuar la cola** si estabas importando toda una búsqueda por tandas).
 3. La importación no ejecuta OCR: después usá **OCRH** o un lote.
 
 ### No encuentro Descargar en una transcripción, ¿cómo la guardo?
@@ -243,7 +243,7 @@ Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 Variantes: no se guarda la clave; error al guardar clave; validación de prompts
 Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
-1. Revisá el mensaje y la pestaña señalada: también se validan Prompts, Model Params y RAG Params.
+1. Revisá el mensaje y la pestaña señalada: también se validan **Prompts**, **Model Params**, **RAG Params**, **Agente** y **Ayuda**.
 2. Si el guardado te lleva a otra pestaña, corregí el parámetro señalado.
 3. Probá de nuevo después de corregir.
 
@@ -252,5 +252,5 @@ Variantes: analizar selección bloqueado; botón de lote deshabilitado; falta cl
 Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
 1. Elegí al menos una colección y una operación.
-2. Si marcaste Embeddings, Entidades, Tripletes o un esquema, primero guardá la clave de OpenRouter en **Configuración → APIs remotas → OpenRouter**.
+2. En Lite, si marcaste **Embeddings**, **Entidades**, **Tripletes**, **Corrección OCR**, **Resúmenes** o un esquema propio, primero guardá la clave y activá **Usar esta API** en **Configuración → APIs remotas → OpenRouter**. En Pro, **Embeddings**, **Entidades**, **Tripletes** y **Resúmenes** pueden correr de forma local según **Configuración → Motores** (solo se exige OpenRouter para las operaciones en modo remoto y para **Corrección OCR** por lotes).
 3. Revisá también que haya texto: sin texto, esas operaciones esperan al OCR.
