@@ -2,86 +2,93 @@
 
 **English:** [CODE_SIGNING.en.md](./CODE_SIGNING.en.md)
 
-La firma de instaladores no está integrada en el repositorio. Los instaladores y paquetes producidos actualmente pueden estar sin firmar; la firma Ed25519 del bootstrap remoto de Pro protege otro límite de confianza y no constituye firma Authenticode del instalador.
+La firma de instaladores no está integrada en el repositorio. Los instaladores y paquetes publicados en GitHub se distribuyen sin firma Authenticode ni notarización de Apple; la firma Ed25519 del bootstrap remoto de Pro protege un límite de confianza distinto y no sustituye la firma del instalador.
 
-**Decisión (2026-09-26):** el proyecto no contrata certificados de firma pagos. El único canal firmado en Windows es Microsoft Store, que firma los MSIX de Lite y de Pro al publicarlos. Los instaladores NSIS/MSI de GitHub, de Pro y de Lite, se distribuyen sin firma a propósito: Windows SmartScreen los muestra como "editor desconocido" y algunos antivirus pueden demorar o bloquear la primera ejecución.
+**Decisión (2026-09-26):** el proyecto no contrata certificados de firma pagos. El único canal firmado en Windows es **Microsoft Store**, que firma los paquetes MSIX de Lite y de Pro al publicarlos. Los instaladores NSIS y MSI publicados en GitHub (Pro y Lite) se distribuyen sin firma de manera deliberada: Windows SmartScreen los muestra como «editor desconocido» y algunos antivirus pueden demorar o bloquear la primera ejecución.
 
 ## Estado actual
 
 | Área | Pro | Lite | Estado |
-| ---- | --- | ---- | ------ |
-| Windows NSIS/MSI | Sí | Sí | Sin firma, por decisión: no hay certificado Authenticode. |
-| Microsoft Store MSIX | Sí (script local, sin CI) | Sí | Único canal firmado en Windows: ambos se producen sin firma y Microsoft Store los firma después del envío. |
-| Linux DEB | Sí | Sí | `Release` puede construirlo; no hay firma de paquetes integrada. |
-| macOS | Sí, arm64, mediante ejecución manual con `release_platform=all` | Sí, DMG universal | No hay firma de código ni notarización integrada. |
-| Bootstrap remoto del runtime | Sí, para instaladores lean | No | Manifest/catálogo firmado con Ed25519 y archivo validado con SHA-256. |
-| GitHub Release | `Release` crea un draft con los assets de Pro aplicables. | NSIS/MSI, el `.deb` y el `.dmg` se adjuntan en tags; el MSIX queda como artefacto de Actions. | La publicación del draft es manual y externa al workflow. |
-| Controles de cadena de suministro | Ambas variantes | Ambas variantes | No hay attestation de procedencia, SBOM generado, checksums de instalador publicados ni aprobación manual de firma exigida. |
+| --- | --- | --- | --- |
+| Windows NSIS / MSI | Sí | Sí | Sin firma, por decisión del proyecto: no hay certificado Authenticode. |
+| Microsoft Store MSIX | Sí (script local, sin CI) | Sí | Único canal firmado en Windows: ambos se generan sin firma y Microsoft Store los firma tras su envío a Partner Center. |
+| Linux DEB | Sí | Sí | `Release` puede compilarlos; no existe firma de paquetes `.deb` integrada. |
+| macOS | Sí, arm64, mediante ejecución manual con `release_platform=all` | Sí, DMG universal | Sin firma con Apple Developer ID ni notarización. El `.dmg` de Lite utiliza firma ad-hoc (`-`). |
+| Conector de asistentes (sidecar) | Sí (`entropia-pro-agent-connector`) | Sí (`entropia-agent-connector`) | Empaquetado junto a cada instalador: se distribuye sin firma en los instaladores de GitHub y recibe la firma de Microsoft Store dentro del paquete MSIX. |
+| Bootstrap remoto del runtime | Sí, para instaladores livianos | No | Manifiesto/catálogo firmado con Ed25519 y archivo verificado con SHA-256. |
+| GitHub Release | `Release` crea un borrador (*draft*) con los assets de Pro aplicables. | NSIS/MSI, `.deb` y `.dmg` se adjuntan en tags; el MSIX queda como artefacto de Actions. | La publicación del borrador es manual y externa al workflow. |
+| Controles de cadena de suministro | Ambas variantes | Ambas variantes | No hay attestation de procedencia, SBOM generado, publicación de checksums de instaladores ni aprobación manual de firma exigida por CI. |
 
 ## Límites de confianza
 
-### 1. Firma de instaladores y paquetes
+### 1. Firma de instaladores, paquetes y conector auxiliar
 
-No existe una integración para Authenticode, firma de paquetes Linux ni firma/notarización de Apple. Por decisión del proyecto no se contrata un proveedor de firma pago, y tampoco se solicitó la firma gratuita para código abierto de SignPath Foundation, que publicaría los instaladores bajo su nombre. La firma que reciben los MSIX de Lite y de Pro la aplica Microsoft Store, no el proyecto. Ningún asset de GitHub debe presentarse como instalador firmado por el proyecto.
+No existe integración con Authenticode, firma de paquetes Linux ni firma con Developer ID o notarización de Apple. Por decisión del proyecto no se contrata un proveedor de firma pago, ni se solicitó la firma gratuita para código abierto de SignPath Foundation, que publicaría los instaladores bajo su identidad. La firma de los paquetes MSIX de Lite y Pro la aplica Microsoft Store al publicarlos, no el proyecto.
+
+En macOS, el `.dmg` universal de Lite emplea firma ad-hoc (`-`) únicamente para cumplir los requisitos mínimos del formato local, sin certificado Apple Developer ID ni notarización. Además, todos los instaladores incluyen el binario auxiliar (sidecar) del conector MCP (`entropia-agent-connector` en Lite y `entropia-pro-agent-connector` en Pro): en los instaladores de GitHub viaja sin firma igual que el ejecutable principal, mientras que dentro del paquete MSIX queda cubierto por la firma de Microsoft Store. Ningún asset publicado en GitHub debe presentarse como instalador firmado por el proyecto.
 
 ### 2. Firma e integridad del bootstrap remoto de Pro
 
-`Publish Runtime Bootstrap` publica un manifest/catálogo firmado con Ed25519 y el digest SHA-256 del archivo de runtime. La aplicación verifica la firma con la clave pública incorporada y exige una entrada cuyo `app_version` y plataforma coincidan exactamente antes de descargar y validar el archivo.
+El workflow `Publish Runtime Bootstrap` publica un manifiesto/catálogo firmado con Ed25519 junto con el digest SHA-256 del archivo de runtime. La aplicación verifica la firma usando la clave pública compilada en el binario y exige una coincidencia exacta de `app_version` y plataforma antes de descargar y validar el archivo.
 
-Estos controles protegen el runtime remoto, no el instalador. Las condiciones `payload_profile=release`, `release_injection_required=false` y `external_artifacts_required` vacío describen únicamente un payload de release autocontenido; no son condiciones generales de firma para los instaladores lean actuales ni para Lite.
+Estos controles protegen exclusivamente el runtime remoto, no el instalador. Las condiciones `payload_profile=release`, `release_injection_required=false` y `external_artifacts_required` vacío describen únicamente un payload de release autocontenido; no representan condiciones generales de firma para los instaladores livianos actuales ni para Lite.
 
-### 3. Draft de GitHub Release y publicación manual
+### 3. Borrador de GitHub Release y publicación manual
 
-En un tag, `Release` crea la release de Pro como draft y adjunta los assets aplicables. Los instaladores NSIS/MSI de Lite y, si pasaron sus pruebas de arranque, el `.deb` y el `.dmg` de Lite también se adjuntan en tags; el MSIX de Lite permanece como artefacto separado para Microsoft Store; el de Pro se genera solo en local con `apps/desktop/src-tauri/scripts/build-pro-store-msix.ps1`, sin pasar por CI. Publicar el draft es una acción manual fuera del workflow y no equivale a una aprobación de firma exigida por CI.
+Ante un tag `v*`, `Release` crea la release de Pro como borrador y adjunta los assets correspondientes. Los instaladores NSIS/MSI de Lite y —si superaron sus pruebas de arranque— el `.deb` y el `.dmg` de Lite también se adjuntan en tags; el MSIX de Lite permanece como artefacto separado para Microsoft Store, mientras que el MSIX de Pro se genera localmente con `apps/desktop/src-tauri/scripts/build-pro-store-msix.ps1`, fuera de CI. Publicar el borrador es una acción manual externa al workflow y no equivale a una aprobación de firma exigida por CI.
 
-## Camino actual de release
+## Flujo actual de release
 
-Este es el orden operativo para una release Pro lean; no es una dependencia automática entre todos los workflows:
+Este es el orden operativo para una release Pro liviana (sin acoplamiento automático entre todos los workflows):
 
-1. Ejecutar `Build Runtime Pack` para la versión de aplicación prevista, una vez por plataforma (`windows-x86_64` y `linux-x86_64`). Produce los artefactos `runtime-archive` y `runtime-payloads` y ejecuta el smoke test del runtime-pack.
-2. Ejecutar `Publish Runtime Bootstrap` con `runtime_pack_run_id` de esa corrida. Consume `runtime-archive`, publica el archivo o sus partes y actualiza el manifest/catálogo firmado.
-3. Verificar que exista una entrada compatible y activa del catálogo firmado para cada artefacto Pro lean, con coincidencia exacta de `app_version` y plataforma. `Release` lo vuelve a comprobar antes de compilar (paso *Require a published runtime for this Pro build*, `apps/desktop/scripts/check-runtime-bootstrap.mjs`) y se niega a construir Pro si falta.
-4. Disparar `Release` mediante un tag o manualmente. Sus únicos inputs manuales son `release_platform` y `lite_only`; no recibe `runtime_payload_artifact` ni `runtime_payload_run_id`.
-5. Revisar el draft y publicarlo manualmente cuando correspondan los artefactos y controles aplicables.
+1. Ejecutar `Build Runtime Pack` para la versión de aplicación prevista en cada plataforma aplicable entre las **4 plataformas soportadas**: `windows-x86_64`, `linux-x86_64`, `windows-x86_64-cuda` y `linux-x86_64-cuda`.
+   - En `windows-x86_64` produce los artefactos `runtime-archive` y `runtime-payloads`.
+   - En `windows-x86_64-cuda` produce los artefactos `runtime-archive-windows-x86_64-cuda` y `runtime-payloads`.
+   - En `linux-x86_64` y `linux-x86_64-cuda` produce únicamente `runtime-archive-linux-x86_64` y `runtime-archive-linux-x86_64-cuda`, respectivamente (Linux no sube el artefacto `runtime-payloads`).
+   - En todos los casos ejecuta el smoke test del `runtime-pack` ensamblado.
+2. Ejecutar `Publish Runtime Bootstrap` indicando la plataforma (`windows-x86_64`, `linux-x86_64`, `windows-x86_64-cuda` o `linux-x86_64-cuda`) y el `runtime_pack_run_id` de la ejecución anterior. Consume `runtime-archive` para `windows-x86_64` o `runtime-archive-<platform>` para las otras tres plataformas, divide el archivo bajo el límite de 2 GiB por asset, sube las partes al tag `runtime-bootstrap` y actualiza el `manifest.json` firmado con Ed25519.
+3. Verificar que exista una entrada compatible y activa en el catálogo firmado para cada plataforma Pro liviana con coincidencia exacta de `app_version` y plataforma. `Release` repite esta comprobación antes de compilar (paso *Require a published runtime for this Pro build*, `apps/desktop/scripts/check-runtime-bootstrap.mjs`) y aborta la compilación de Pro si falta.
+4. Ejecutar `Release` mediante un tag `v*` o manualmente. Sus únicos parámetros manuales son `release_platform` y `lite_only`; no recibe `runtime_payload_artifact` ni `runtime_payload_run_id`.
+5. Revisar el borrador generado y publicarlo manualmente una vez verificados todos los artefactos y controles aplicables.
 
-`Release` incorpora intencionalmente fixture runtime-packs en los instaladores Pro lean y compila la URL del manifest bootstrap y su clave pública. La construcción falla cerrada si el manifest firmado no tiene la entrada exacta de versión y plataforma, pero no está condicionada al resultado del workflow de smoke: revisar ese resultado sigue siendo un control previo.
+`Release` embebe deliberadamente fixture `runtime-pack` en los instaladores Pro livianos e incorpora la URL del manifiesto de bootstrap junto con su clave pública. La compilación falla cerrada si el manifiesto firmado carece de la entrada exacta de versión y plataforma, aunque no valida automáticamente el resultado del workflow de smoke: revisar ese resultado sigue siendo un control previo obligatorio.
 
-## Checklist previo a publicar
+## Lista de verificación previa a publicar
 
-- [ ] Registrar el tag y commit exactos y la corrida de `Release`.
-- [ ] Para Pro lean, registrar las corridas de `Build Runtime Pack` y `Publish Runtime Bootstrap`, la entrada compatible del manifest/catálogo firmado y el digest SHA-256 del archivo de runtime.
-- [ ] Confirmar la coincidencia exacta de `app_version` y plataforma contra el catálogo firmado activo, sin depender de contenidos efímeros documentados aquí.
-- [ ] Revisar los assets del draft y confirmar qué formatos y plataformas están sin firmar.
-- [ ] Completar la revisión aplicable de licencias, avisos de terceros y componentes redistribuibles; el gate actual de avisos/SBOM/licencias aún es incompleto.
-- [ ] Antes de cualquier firma futura, generar y revisar el digest del instalador exacto. Actualmente no se publica un checksum explícito del instalador ni procedencia equivalente en los assets o notas de release.
+- [ ] Registrar el tag y commit exactos junto con la ejecución de `Release`.
+- [ ] Para Pro liviano, registrar las ejecuciones de `Build Runtime Pack` y `Publish Runtime Bootstrap` de cada plataforma publicada, la entrada correspondiente en el catálogo firmado y el digest SHA-256 del archivo de runtime.
+- [ ] Confirmar la coincidencia exacta de `app_version` y plataforma contra el catálogo firmado activo, sin depender de valores transitorios documentados en este archivo.
+- [ ] Revisar los assets del borrador y confirmar qué formatos, ejecutables y conectores auxiliares se distribuyen sin firma.
+- [ ] Completar la revisión aplicable de licencias, avisos de terceros y componentes redistribuibles; el control actual de avisos, SBOM y licencias sigue incompleto.
+- [ ] Antes de adoptar cualquier firma futura, generar y revisar el digest del instalador exacto. Actualmente no se publican checksums explícitos de instaladores ni procedencia equivalente en los assets o notas de release.
 
 ## Requisitos antes de integrar firma de instaladores
 
 - Seleccionar formalmente un proveedor y definir identidades, custodia de claves, permisos y política de aprobación.
-- Firmar solo artefactos de CI trazables al tag y commit revisados; no firmar builds locales ad hoc.
-- Mantener certificados, claves y tokens fuera del repositorio y aplicar rotación y mínimo privilegio.
+- Firmar únicamente artefactos producidos en CI y trazables al tag y commit revisados; no firmar compilaciones locales ad hoc.
+- Mantener certificados, claves y tokens fuera del repositorio, aplicando rotación y principio de mínimo privilegio.
 - Agregar verificación posterior a la firma y publicación explícita de checksums y procedencia.
-- Completar el gate de licencias, avisos de terceros y SBOM para los componentes realmente distribuidos.
-- Definir controles específicos por plataforma antes de declarar soporte: Authenticode para Windows, firma de paquetes para Linux y firma/notarización para macOS.
+- Completar el control de licencias, avisos de terceros y SBOM para todos los componentes efectivamente distribuidos.
+- Definir controles específicos por plataforma antes de declarar soporte firmado: Authenticode para Windows, firma de paquetes para Linux y firma con Developer ID más notarización para macOS.
 
 ## Procedencia requerida
 
-Una futura firma de instalador debe poder vincularse con:
+Cualquier firma futura de instaladores deberá poder vincularse con:
 
-- el tag y commit exactos;
-- la corrida de `Release` que produjo el asset;
-- para Pro lean, las corridas de `Build Runtime Pack` y `Publish Runtime Bootstrap`;
-- el manifest/catálogo firmado, su entrada exacta de `app_version` y plataforma, y el digest del archivo de runtime;
-- el digest generado y revisado del instalador antes de firmarlo.
+- el tag y el commit exactos;
+- la ejecución de `Release` que produjo el artefacto;
+- para Pro liviano, las ejecuciones de `Build Runtime Pack` y `Publish Runtime Bootstrap` por plataforma;
+- el manifiesto/catálogo firmado, su entrada exacta de `app_version` y plataforma y el digest SHA-256 del archivo de runtime;
+- el digest generado y revisado del instalador exacto antes de firmarlo.
 
-El repositorio todavía no genera ni publica el último digest como asset o checksum de notas de release; los digests expuestos por la API de GitHub no sustituyen esa publicación explícita ni una attestation de procedencia.
+El repositorio todavía no genera ni publica el último digest como asset o checksum en las notas de release; los digests expuestos por la API de GitHub no reemplazan esa publicación explícita ni una attestation de procedencia.
 
 ## Respuesta ante incidentes
 
-Si se sospecha que un futuro instalador firmado o un manifest/runtime firmado está comprometido:
+Si se sospecha que un futuro instalador firmado o un manifiesto/runtime firmado fue comprometido:
 
-1. Detener la publicación o retirar los assets afectados y advertir en la GitHub Release.
-2. Identificar tag, commit, corridas, entradas de catálogo y digests afectados.
-3. Publicar las versiones, plataformas y digests afectados con instrucciones de mitigación.
-4. Revocar o rotar las credenciales correspondientes; para la clave del runtime, coordinar el nuevo manifest con la clave pública incorporada en las aplicaciones compatibles.
-5. Reconstruir desde corridas limpias, repetir las verificaciones y publicar artefactos corregidos.
+1. Detener la publicación o retirar los assets afectados y publicar un aviso visible en la GitHub Release.
+2. Identificar el tag, commit, ejecuciones, entradas de catálogo y digests comprometidos.
+3. Publicar las versiones, plataformas y digests afectados junto con las instrucciones de mitigación.
+4. Revocar o rotar las credenciales involucradas; en el caso de la clave del runtime, coordinar el nuevo manifiesto con la clave pública incorporada en las versiones compatibles de la aplicación.
+5. Reconstruir desde ejecuciones limpias, repetir todas las verificaciones y publicar los artefactos corregidos.
