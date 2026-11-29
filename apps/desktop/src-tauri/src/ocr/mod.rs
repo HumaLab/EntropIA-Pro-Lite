@@ -2137,17 +2137,20 @@ fn assemble_layout_output(
             width: b.bbox.width.max(0) as u32,
             height: b.bbox.height.max(0) as u32,
         };
-        // Figures and page furniture never reach the OCR engine, but they
-        // stay in the persisted layout like the High path keeps them.
+        let is_furniture = matches!(
+            category,
+            provider::LayoutCategory::Header | provider::LayoutCategory::Footer
+        );
+        // Figures, abandoned boxes and image headers or footers never reach
+        // the OCR engine (an image header reads as noise), but they stay in
+        // the persisted layout like the High path keeps them.
         let content = if let Some(text) = known_text {
             text.clone()
         } else if matches!(
             category,
-            provider::LayoutCategory::Figure
-                | provider::LayoutCategory::Header
-                | provider::LayoutCategory::Footer
-                | provider::LayoutCategory::Abandoned
-        ) {
+            provider::LayoutCategory::Figure | provider::LayoutCategory::Abandoned
+        ) || (is_furniture && b.label.ends_with("_image"))
+        {
             String::new()
         } else {
             match crop_region(image, &bbox) {
@@ -2174,7 +2177,15 @@ fn assemble_layout_output(
             bbox: b.bbox.clone(),
             confidence: b.confidence,
         });
-        if let Some(formatted) = format_region_text(&category, &content) {
+        // Headers and footers carry the journal name, date and page number:
+        // metadata the RAG index needs, kept in the text like OCRH keeps it.
+        // format_region_text drops them for the other OCR paths.
+        let formatted = if is_furniture {
+            (!content.is_empty()).then(|| content.clone())
+        } else {
+            format_region_text(&category, &content)
+        };
+        if let Some(formatted) = formatted {
             text_parts.push(formatted);
             regions.push(provider::OcrRegion {
                 text: content,
@@ -2218,12 +2229,33 @@ fn line_is_covered(line: &provider::BoundingBox, boxes: &[paddle_vl_types::Layou
     })
 }
 
+/// Share of the page width, at each side, where a detected line is taken for
+/// a fragment the photo's edge cut off (usually from the facing page).
+#[cfg(feature = "paddle-ocr")]
+const SIDE_EDGE_FRACTION: f64 = 0.01;
+
+/// Whether a detected line reaches into the left or right edge band.
+#[cfg(feature = "paddle-ocr")]
+fn touches_side_edge(line: &provider::BoundingBox, page_width: u32) -> bool {
+    let margin = (f64::from(page_width) * SIDE_EDGE_FRACTION).ceil() as i32;
+    line.x <= margin || line.x + line.width as i32 >= page_width as i32 - margin
+}
+
+/// Whether a line and a box overlap horizontally: they share a column.
+#[cfg(feature = "paddle-ocr")]
+fn shares_column(line: &provider::BoundingBox, b: &paddle_vl_types::PaddleVlBbox) -> bool {
+    line.x.max(b.x) < (line.x + line.width as i32).min(b.x + b.width)
+}
+
 /// Adds, as plain-text boxes, the lines the full-page detector reads but no
 /// layout box covers: the layout model can leave a real line between its
-/// boxes, and OCR that only reads inside the boxes would drop it.
+/// boxes, and OCR that only reads inside the boxes would drop it. Lines that
+/// touch the page's left or right edge are fragments and are not added.
 ///
-/// Each added line goes before the first box that starts below it. Best
-/// effort: if the full-page pass fails, the layout boxes stay as they are.
+/// Each added line goes before the first box of its column that starts below
+/// it, or after the last box of its column. A line that shares no column
+/// with any box goes before the first box that starts below it. Best effort:
+/// if the full-page pass fails, the layout boxes stay as they are.
 #[cfg(feature = "paddle-ocr")]
 fn insert_uncovered_lines(
     provider: &Arc<dyn OcrProvider>,
@@ -2232,7 +2264,10 @@ fn insert_uncovered_lines(
 ) {
     let layout_boxes: Vec<paddle_vl_types::LayoutV3Box> =
         ordered.iter().map(|(b, _)| b.clone()).collect();
-    let uncovered = |line: &provider::BoundingBox| !line_is_covered(line, &layout_boxes);
+    let page_width = image.width();
+    let uncovered = |line: &provider::BoundingBox| {
+        !line_is_covered(line, &layout_boxes) && !touches_side_edge(line, page_width)
+    };
     let lines = match provider.read_lines_where(image, &uncovered) {
         Ok(lines) => lines,
         Err(error) => {
@@ -2248,7 +2283,14 @@ fn insert_uncovered_lines(
         log::info!(target: "OCRL", "Keeping a line outside every layout box at y={}", bbox.y);
         let position = ordered
             .iter()
-            .position(|(b, _)| b.bbox.y > bbox.y)
+            .position(|(b, _)| shares_column(&bbox, &b.bbox) && b.bbox.y > bbox.y)
+            .or_else(|| {
+                ordered
+                    .iter()
+                    .rposition(|(b, _)| shares_column(&bbox, &b.bbox))
+                    .map(|last| last + 1)
+            })
+            .or_else(|| ordered.iter().position(|(b, _)| b.bbox.y > bbox.y))
             .unwrap_or(ordered.len());
         let text = line.text.trim().to_string();
         ordered.insert(
@@ -2867,6 +2909,152 @@ mod tests {
         assert_eq!(vl.blocks[2].content, "lost line");
         let orders: Vec<i32> = vl.blocks.iter().map(|b| b.order).collect();
         assert_eq!(orders, vec![1, 2, 3]);
+    }
+
+    #[test]
+    #[cfg(feature = "paddle-ocr")]
+    fn light_layout_reads_text_headers_and_footers_but_not_image_ones() {
+        // OCRH keeps page furniture as RAG metadata (journal name, date,
+        // page number); OCRL dropped it. Image headers read as noise.
+        let provider: std::sync::Arc<dyn provider::OcrProvider> =
+            std::sync::Arc::new(FixedTextProvider);
+        let image = image::DynamicImage::new_rgb8(400, 300);
+        let mut body = test_box("text", "plain_text", 2);
+        body.bbox.y = 60;
+        let mut number = test_box("number", "footer", 3);
+        number.bbox.y = 200;
+        let mut logo = test_box("header_image", "header", 4);
+        logo.bbox.x = 200;
+        let layout = paddle_vl_types::LayoutV3Output {
+            method: "layout_v3".to_string(),
+            image_width: 400,
+            image_height: 300,
+            actual_device: None,
+            boxes: vec![test_box("header", "header", 1), body, number, logo],
+        };
+        let (ocr, vl) = assemble_layout_output(&provider, &image, &layout).unwrap();
+        assert_eq!(ocr.text, "stub text\n\nstub text\n\nstub text");
+        assert_eq!(ocr.regions.len(), 3);
+        let contents: Vec<&str> = vl.blocks.iter().map(|b| b.content.as_str()).collect();
+        assert_eq!(contents, vec!["stub text", "stub text", "stub text", ""]);
+    }
+
+    /// Reads a crop as "box text" and the 400 px page as the given lines.
+    #[cfg(feature = "paddle-ocr")]
+    struct PageLinesProvider(Vec<(&'static str, provider::BoundingBox)>);
+    #[cfg(feature = "paddle-ocr")]
+    impl provider::OcrProvider for PageLinesProvider {
+        fn name(&self) -> &str {
+            "stub"
+        }
+        fn recognize(&self, bytes: &[u8]) -> Result<provider::OcrOutput, String> {
+            let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+            let regions = if image.width() == 400 {
+                self.0
+                    .iter()
+                    .map(|(text, bbox)| provider::OcrRegion {
+                        text: text.to_string(),
+                        confidence: 0.99,
+                        bbox: Some(bbox.clone()),
+                        column: None,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Ok(provider::OcrOutput {
+                text: "box text".to_string(),
+                regions,
+                method: "paddle".to_string(),
+            })
+        }
+    }
+
+    #[cfg(feature = "paddle-ocr")]
+    fn page_line(x: i32, y: i32, width: u32) -> provider::BoundingBox {
+        provider::BoundingBox {
+            x,
+            y,
+            width,
+            height: 20,
+        }
+    }
+
+    #[cfg(feature = "paddle-ocr")]
+    fn block_contents(vl: &paddle_vl_types::PaddleVlOutput) -> Vec<&str> {
+        vl.blocks.iter().map(|b| b.content.as_str()).collect()
+    }
+
+    #[test]
+    #[cfg(feature = "paddle-ocr")]
+    fn an_uncovered_line_goes_into_its_own_column() {
+        // Two columns, each with a box at the top and one lower down. Placed
+        // by height alone, a right-column line landed in the left column.
+        let provider: std::sync::Arc<dyn provider::OcrProvider> =
+            std::sync::Arc::new(PageLinesProvider(vec![
+                ("right middle", page_line(210, 100, 80)),
+                ("left bottom", page_line(20, 260, 80)),
+            ]));
+        let image = image::DynamicImage::new_rgb8(400, 300);
+        let at = |order: i32, x: i32, y: i32| {
+            let mut b = test_box("text", "plain_text", order);
+            b.bbox.x = x;
+            b.bbox.y = y;
+            b
+        };
+        let layout = paddle_vl_types::LayoutV3Output {
+            method: "layout_v3".to_string(),
+            image_width: 400,
+            image_height: 300,
+            actual_device: None,
+            boxes: vec![
+                at(1, 10, 10),
+                at(2, 10, 200),
+                at(3, 200, 10),
+                at(4, 200, 200),
+            ],
+        };
+        let (ocr, vl) = assemble_layout_output(&provider, &image, &layout).unwrap();
+        assert_eq!(
+            block_contents(&vl),
+            vec![
+                "box text",
+                "box text",
+                "left bottom",
+                "box text",
+                "right middle",
+                "box text"
+            ]
+        );
+        assert_eq!(vl.text, ocr.text);
+    }
+
+    #[test]
+    #[cfg(feature = "paddle-ocr")]
+    fn uncovered_lines_cut_by_the_side_edges_are_dropped() {
+        // A photo of an open book or newspaper clips the facing page: those
+        // fragments touch the left or right edge ("viv", "CEREA", "rew").
+        let provider: std::sync::Arc<dyn provider::OcrProvider> =
+            std::sync::Arc::new(PageLinesProvider(vec![
+                ("left fragment", page_line(3, 150, 30)),
+                ("right fragment", page_line(370, 150, 28)),
+                ("real line", page_line(20, 150, 80)),
+            ]));
+        let image = image::DynamicImage::new_rgb8(400, 300);
+        let mut second = test_box("text", "plain_text", 2);
+        second.bbox.y = 60;
+        let layout = paddle_vl_types::LayoutV3Output {
+            method: "layout_v3".to_string(),
+            image_width: 400,
+            image_height: 300,
+            actual_device: None,
+            boxes: vec![test_box("text", "plain_text", 1), second],
+        };
+        let (_, vl) = assemble_layout_output(&provider, &image, &layout).unwrap();
+        assert_eq!(
+            block_contents(&vl),
+            vec!["box text", "box text", "real line"]
+        );
     }
 
     /// Records which entry point read each image, by width: 400 is the page.
