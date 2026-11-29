@@ -68,10 +68,24 @@
     return new Date(ms).toLocaleString()
   }
 
+  // Local GLM-OCR runs inside the PaddleOCR-VL pipeline, so its events store
+  // `provider: paddle`. The stored value stays (history syncs); only the
+  // display names the circuit that actually read the page.
+  function usesLocalGlm(params: Record<string, unknown>) {
+    const pageMethods = Array.isArray(params.pageMethods) ? params.pageMethods : []
+    return params.method === 'glm_ocr_local' || pageMethods.includes('glm_ocr_local')
+  }
+
   function formatParams(params: Record<string, unknown> | null) {
     if (!params) return ''
+    const localGlm = params.provider === 'paddle' && usesLocalGlm(params)
     return Object.entries(params)
-      .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
+      .map(([key, value]) => {
+        if (key === 'provider' && localGlm) {
+          return `${key}: ${translate('item.processHistoryLocalGlmProvider')}`
+        }
+        return `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`
+      })
       .join(' · ')
   }
 

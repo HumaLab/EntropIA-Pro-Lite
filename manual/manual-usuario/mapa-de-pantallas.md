@@ -2084,12 +2084,13 @@
 - «envía el texto a {tool} ({model})» `item.ocrCorrectEngineRemote`
 - «esperando respuesta remota» `item.transcriptionStage.polling_remote`
 - «hecho» `item.jobStatus.done, item.jobStatus.stored`
+- «local (layout Paddle + GLM-OCR)» `item.processHistoryLocalGlmProvider`
 - «no se pudo leer el archivo de la imagen para comprobar a qué versión corresponde.» `item.layoutVersionUnknown`
-- «nueva» `item.layoutBoxEditNewLabel`
-- «p. {page}» `item.pageBreadcrumb`
 
 ### Varios (7/7)
 
+- «nueva» `item.layoutBoxEditNewLabel`
+- «p. {page}» `item.pageBreadcrumb`
 - «página {assetId} · documento {itemId} · colección {collectionId}» `item.assetMetaLine`
 - «sin hacer» `item.jobStatus.idle`
 - «subiendo audio» `item.transcriptionStage.uploading`

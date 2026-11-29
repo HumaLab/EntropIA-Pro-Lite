@@ -103,4 +103,51 @@ describe('AssetProcessHistory', () => {
       'Historial exportado.'
     )
   })
+
+  const ocrEvent = (params: Record<string, unknown>, id = 'e3') => ({
+    ...events[1],
+    id,
+    tool: 'GLM-OCR (local, llama-server)',
+    params,
+  })
+
+  it('names the local GLM-OCR circuit instead of the stored paddle provider', async () => {
+    findByAssetMock.mockResolvedValue([
+      ocrEvent({ method: 'glm_ocr_local', provider: 'paddle' }),
+      ocrEvent(
+        { method: 'pdf_ocr', provider: 'paddle', pageMethods: ['native', 'glm_ocr_local'] },
+        'e4'
+      ),
+    ])
+    render(AssetProcessHistory, { asset, translate: t })
+
+    const items = await screen.findAllByRole('listitem')
+    for (const item of items) {
+      expect(item).toHaveTextContent('provider: local (layout Paddle + GLM-OCR)')
+      expect(item).not.toHaveTextContent('provider: paddle')
+    }
+  })
+
+  it('exports the stored paddle provider unchanged for local GLM-OCR', async () => {
+    findByAssetMock.mockResolvedValue([ocrEvent({ method: 'glm_ocr_local', provider: 'paddle' })])
+    saveMock.mockResolvedValue('C:/tmp/historial.json')
+    render(AssetProcessHistory, { asset, translate: t })
+    await screen.findAllByRole('listitem')
+
+    await fireEvent.click(screen.getByTestId('asset-process-history-export'))
+    await waitFor(() => expect(writeFileMock).toHaveBeenCalled())
+    const [, bytes] = writeFileMock.mock.calls[0] as [string, Uint8Array]
+    const exported = JSON.parse(new TextDecoder().decode(bytes))
+    expect(JSON.stringify(exported)).toContain('"provider":"paddle"')
+  })
+
+  it('keeps the paddle provider of a PaddleOCR run', async () => {
+    findByAssetMock.mockResolvedValue([
+      { ...ocrEvent({ method: 'paddle_vl', provider: 'paddle' }), tool: 'PaddleOCR (local)' },
+    ])
+    render(AssetProcessHistory, { asset, translate: t })
+
+    const [item] = await screen.findAllByRole('listitem')
+    expect(item).toHaveTextContent('provider: paddle')
+  })
 })
