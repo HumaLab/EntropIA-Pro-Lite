@@ -18,10 +18,8 @@ Exit codes: 0=success, 1=error (sentinelled {"error": ...} on stdout).
 
 import os
 
-# Layout runs on CPU: on GPU machines the GPU belongs to llama-server, and
-# Paddle-GPU inference is unreliable on some driver/wheel combinations. Must
-# be set before paddle is imported.
-os.environ["CUDA_VISIBLE_DEVICES"] = ""
+# The device (`configure_device`) is set up in `main`, before paddle is
+# imported; these flags hold for both.
 os.environ.setdefault("FLAGS_use_mkldnn", "1")
 os.environ.setdefault("FLAGS_enable_pir_api", "0")
 os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
@@ -108,11 +106,63 @@ def detect_boxes(layout, image_path: str, device: str) -> dict:
     }
 
 
+def configure_device(device: str) -> str:
+    """Environment for running the layout on `device` ("cpu" or "gpu"; anything
+    else is "cpu"). Must run before paddle is imported.
+
+    The CPU run hides the GPU from Paddle. The GPU run, which the app asks for
+    only with an NVIDIA card and the CUDA runtime, turns oneDNN off (CPU-only;
+    mixed into a CUDA run, Paddle 3.2 fails inference) and lets Paddle take
+    VRAM as it needs it, so llama-server keeps the rest.
+    """
+    if device != "gpu":
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
+        return "cpu"
+    os.environ["FLAGS_use_mkldnn"] = "0"
+    os.environ.setdefault("FLAGS_allocator_strategy", "auto_growth")
+    return "gpu"
+
+
+def _smoke_test(layout) -> None:
+    """Read a blank page: a GPU model can load while its inference is broken."""
+    import tempfile
+
+    from PIL import Image
+
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = os.path.join(tmp, "probe.png")
+        Image.new("RGB", (64, 64), "white").save(probe)
+        list(layout.predict(probe))
+
+
+def _cpu_flags_on() -> None:
+    """oneDNN back on for a CPU model loaded after a GPU run turned it off."""
+    try:
+        import paddle
+
+        paddle.set_flags({"FLAGS_use_mkldnn": True})
+    except Exception:  # noqa: BLE001 - only a speed-up
+        pass
+
+
 def load_layout(threshold: float, device: str):
-    """PP-DocLayoutV3 with the options every EntropIA layout path shares."""
+    """PP-DocLayoutV3 with the options every EntropIA layout path shares, and
+    the device it runs on: a GPU that cannot load it or fails a blank page
+    falls back to the CPU."""
     from paddleocr import LayoutDetection
 
-    return LayoutDetection(**layout_settings.detection_kwargs(threshold), device=device)
+    kwargs = layout_settings.detection_kwargs(threshold)
+    if device == "gpu":
+        try:
+            layout = LayoutDetection(**kwargs, device="gpu")
+            _smoke_test(layout)
+            return layout, "gpu"
+        except Exception as exc:  # noqa: BLE001 - the CPU still reads the page
+            sys.stderr.write(
+                f"[layout_v3] GPU unusable ({type(exc).__name__}: {exc}); layout runs on the CPU\n"
+            )
+            _cpu_flags_on()
+    return LayoutDetection(**kwargs, device="cpu"), "cpu"
 
 
 def main() -> None:
@@ -124,8 +174,7 @@ def main() -> None:
 
     try:
         started = time.time()
-        device = args.device if args.device in ("cpu", "gpu") else "cpu"
-        layout = load_layout(args.layout_threshold, device)
+        layout, device = load_layout(args.layout_threshold, configure_device(args.device))
         result = detect_boxes(layout, args.image_path, device)
         sys.stderr.write(
             f"[layout_v3] Layout: {len(result['boxes'])} boxes ({time.time() - started:.1f}s)\n"
