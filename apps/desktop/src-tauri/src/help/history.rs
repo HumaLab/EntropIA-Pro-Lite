@@ -271,6 +271,38 @@ impl HelpHistory {
         Ok(id)
     }
 
+    /// Stores the question when an agent run starts, creating the
+    /// conversation (titled with the question) when missing. Anything the
+    /// run adds before it answers — an approval line (T27) — then lands
+    /// after the question, and [`Self::finish_turn`] adds the answer last.
+    pub(crate) fn begin_turn(
+        &self,
+        conversation_id: &str,
+        question: &str,
+        now_ms: i64,
+    ) -> Result<(), String> {
+        self.ensure_conversation(conversation_id, &make_title(question), now_ms)?;
+        self.append_message(conversation_id, "user", question, "{}", now_ms)
+    }
+
+    /// Stores the final answer of a turn [`Self::begin_turn`] started.
+    pub(crate) fn finish_turn(
+        &self,
+        conversation_id: &str,
+        answer: &str,
+        answer_meta_json: &str,
+        now_ms: i64,
+    ) -> Result<String, String> {
+        self.append_message(
+            conversation_id,
+            "assistant",
+            answer,
+            answer_meta_json,
+            now_ms,
+        )?;
+        Ok(conversation_id.to_string())
+    }
+
     /// Every live conversation, newest first, capped at
     /// [`HELP_HISTORY_LIST_LIMIT`].
     pub(crate) fn list(&self) -> Result<Vec<HistorySummary>, String> {
@@ -415,15 +447,39 @@ pub(crate) fn answer_meta_json(answer: &super::prompt::HelpAnswer) -> String {
 /// shows what happened.
 const NOTICE_META_JSON: &str = r#"{"kind":"notice"}"#;
 
+/// Stores the question of an agent run when it starts (S19, T27), so an
+/// approval answered during the run joins an existing conversation, after
+/// the question. Answers whether the question was stored; a failed write is
+/// logged and [`attach_history`] then stores the whole turn at the end.
+pub(crate) fn begin_history_turn(
+    app: &tauri::AppHandle,
+    conversation_id: Option<&str>,
+    question: &str,
+) -> bool {
+    let Some(id) = conversation_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return false;
+    };
+    match history_store(app).and_then(|store| store.begin_turn(id, question, now_ms())) {
+        Ok(()) => true,
+        Err(error) => {
+            log::warn!(target: "help", "history append failed: {error}");
+            false
+        }
+    }
+}
+
 /// Persists one turn when the frontend sent a conversation id (S19): the
 /// question and the final answer, creating the conversation (titled with
 /// the first question) when missing, and echoes the id on the answer.
-/// A failed write never fails the answer: it is logged and the answer
-/// travels without an id, so the next question retries the creation.
+/// When [`begin_history_turn`] already stored the question
+/// (`question_stored`), only the answer is added. A failed write never
+/// fails the answer: it is logged and the answer travels without an id, so
+/// the next question retries the creation.
 pub(crate) fn attach_history(
     app: &tauri::AppHandle,
     conversation_id: Option<String>,
     question: &str,
+    question_stored: bool,
     mut answer: super::prompt::HelpAnswer,
 ) -> super::prompt::HelpAnswer {
     let Some(id) = conversation_id
@@ -433,9 +489,13 @@ pub(crate) fn attach_history(
         return answer;
     };
     let meta = answer_meta_json(&answer);
-    match history_store(app)
-        .and_then(|store| store.append_turn(Some(&id), question, &answer.answer, &meta, now_ms()))
-    {
+    match history_store(app).and_then(|store| {
+        if question_stored {
+            store.finish_turn(&id, &answer.answer, &meta, now_ms())
+        } else {
+            store.append_turn(Some(&id), question, &answer.answer, &meta, now_ms())
+        }
+    }) {
         Ok(stored) => {
             answer.conversation_id = Some(stored);
             answer
@@ -572,6 +632,77 @@ mod tests {
         assert_eq!(
             detail.messages[1].content,
             "Arrastrá el PDF a la colección."
+        );
+    }
+
+    /// An approval answered while the agent still runs adds its line to the
+    /// conversation (T27). The question is stored when the run starts, so
+    /// that line has a conversation to join even on the first question, and
+    /// a reopened conversation reads question, approval line, answer.
+    #[test]
+    fn an_approval_line_mid_run_joins_a_new_conversation_between_question_and_answer() {
+        let (_dir, store) = open_temp();
+        let id = "conv-nueva";
+        store
+            .begin_turn(id, "Crear una colección llamada Prueba", 1_700_000_000_000)
+            .expect("the question is stored when the run starts");
+        store
+            .append_message(
+                id,
+                "assistant",
+                "Aprobaste: Crear la colección «Prueba»",
+                "{}",
+                1_700_000_000_001,
+            )
+            .expect("the approval line finds its conversation");
+        store
+            .finish_turn(id, "La colección Prueba se creó.", "{}", 1_700_000_000_002)
+            .expect("the answer is stored at the end");
+        let detail = store.get(id).expect("get").expect("created");
+        assert_eq!(detail.title, "Crear una colección llamada Prueba");
+        let contents: Vec<(&str, &str)> = detail
+            .messages
+            .iter()
+            .map(|message| (message.role.as_str(), message.content.as_str()))
+            .collect();
+        assert_eq!(
+            contents,
+            vec![
+                ("user", "Crear una colección llamada Prueba"),
+                ("assistant", "Aprobaste: Crear la colección «Prueba»"),
+                ("assistant", "La colección Prueba se creó."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_second_question_in_an_existing_conversation_keeps_the_same_order() {
+        let (_dir, store) = open_temp();
+        let id = store
+            .append_turn(None, "Primera", "Uno.", "{}", 1_700_000_000_000)
+            .expect("first turn");
+        store
+            .begin_turn(&id, "Segunda", 1_700_000_000_001)
+            .expect("begin");
+        store
+            .append_message(&id, "assistant", "Aprobaste: algo", "{}", 1_700_000_000_002)
+            .expect("approval line");
+        store
+            .finish_turn(&id, "Dos.", "{}", 1_700_000_000_003)
+            .expect("finish");
+        let detail = store.get(&id).expect("get").expect("there");
+        let contents: Vec<&str> = detail
+            .messages
+            .iter()
+            .map(|message| message.content.as_str())
+            .collect();
+        assert_eq!(
+            contents,
+            vec!["Primera", "Uno.", "Segunda", "Aprobaste: algo", "Dos."]
+        );
+        assert_eq!(
+            detail.title, "Primera",
+            "the title stays the first question"
         );
     }
 
