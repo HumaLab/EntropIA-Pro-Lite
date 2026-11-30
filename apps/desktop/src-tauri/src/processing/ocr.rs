@@ -4,9 +4,10 @@
 //! validated manifest is published to canonical extraction/layout rows.
 //! Restarting reuses compatible checksummed pages without another engine call.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-#[cfg(feature = "paddle-ocr")]
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -246,6 +247,285 @@ pub struct OcrExecutor {
     db_path: PathBuf,
     #[cfg(feature = "paddle-ocr")]
     local: Mutex<Option<LocalEngines>>,
+    windows: Mutex<PdfWindows>,
+}
+
+/// Pages per GLM-OCR window request. The API reference says 30 pages, the
+/// guide 100; 30 until a real request settles it.
+const PAGES_PER_WINDOW: usize = 30;
+
+/// How long a page read by a window, or marked to be read on its own, waits
+/// for its own task before the entry is dropped (a cancelled task never
+/// consumes it).
+const WINDOW_ENTRY_TTL: Duration = Duration::from_secs(60 * 60);
+
+/// Pages of an imported PDF read together through the container PDF, one
+/// GLM-OCR request per window. The task of the first page that needs the
+/// engine reads its window; every other page of the window keeps its own
+/// task and picks up its own result here, so each page's text and layout
+/// still land in that page's asset.
+#[derive(Default)]
+struct PdfWindows {
+    /// Results waiting for their page's task, by (asset, task contract).
+    ready: HashMap<(String, String), (Instant, OcrComputeOutput)>,
+    /// Pages that are read on their own request: their window failed, it
+    /// returned no text blocks for them, or they had no window to share.
+    alone: HashMap<(String, String), Instant>,
+}
+
+impl PdfWindows {
+    fn prune(&mut self, now: Instant) {
+        self.ready
+            .retain(|_, (at, _)| now.duration_since(*at) < WINDOW_ENTRY_TTL);
+        self.alone
+            .retain(|_, at| now.duration_since(*at) < WINDOW_ENTRY_TTL);
+    }
+}
+
+/// One page of an imported PDF whose OCR is queued.
+#[derive(Debug, Clone, PartialEq)]
+struct QueuedPage {
+    asset_id: String,
+    task_id: String,
+    stored_path: String,
+    /// The page of the container PDF this asset was split from.
+    page: u32,
+}
+
+/// The container page an asset's file was split from, when the file is still
+/// the one the import wrote (`{prefix}_page_{n}.pdf`) and agrees with the
+/// asset's `page_number`. An edited page (`_page_{n}_v2.pdf`, or an image)
+/// no longer matches the container page and is `None`.
+fn original_split_page(stored_path: &str, page_number: Option<i64>) -> Option<u32> {
+    let path = std::path::Path::new(stored_path);
+    let is_pdf = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
+    if !is_pdf {
+        return None;
+    }
+    let stem = path.file_stem()?.to_str()?;
+    let (_, number) = stem.rsplit_once("_page_")?;
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let page: u32 = number.parse().ok()?;
+    (page >= 1 && page_number == Some(i64::from(page))).then_some(page)
+}
+
+/// The container of `asset_id` and its original split pages whose OCR is
+/// queued under `contract`, `asset_id` included when it is one of them.
+fn queued_window_pages(
+    conn: &Connection,
+    asset_id: &str,
+    contract: &str,
+) -> Result<Option<(String, String, Vec<QueuedPage>)>, String> {
+    let parent: Option<(String, String)> = conn
+        .query_row(
+            "SELECT p.id, p.path FROM assets c JOIN assets p ON p.id = c.parent_asset_id
+             WHERE c.id = ?1",
+            [asset_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(other),
+        })
+        .map_err(|e| format!("Failed to read the page's PDF: {e}"))?;
+    let Some((parent_id, parent_path)) = parent else {
+        return Ok(None);
+    };
+    let mut statement = conn
+        .prepare(
+            "SELECT a.id, MIN(t.id), a.path, a.page_number FROM assets a
+             JOIN processing_tasks t ON t.asset_id_snapshot = a.id
+             WHERE a.parent_asset_id = ?1 AND t.kind = 'ocr' AND t.contract_hash = ?2
+               AND t.state IN ('pending', 'running', 'retry_wait')
+             GROUP BY a.id
+             ORDER BY a.page_number",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = statement
+        .query_map(rusqlite::params![parent_id, contract], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut pages = Vec::new();
+    for row in rows {
+        let (asset_id, task_id, stored_path, page_number) = row.map_err(|e| e.to_string())?;
+        if let Some(page) = original_split_page(&stored_path, page_number) {
+            pages.push(QueuedPage {
+                asset_id,
+                task_id,
+                stored_path,
+                page,
+            });
+        }
+    }
+    Ok(Some((parent_id, parent_path, pages)))
+}
+
+/// One output per page of a window; a page without text blocks is `None`.
+type WindowPages = Result<Vec<Option<OcrComputeOutput>>, String>;
+
+/// What the window step needs from the outside world, injected so the
+/// planning and the cache can be tested without files or a provider.
+struct WindowIo<'a> {
+    /// Reads a stored asset path.
+    read_file: &'a dyn Fn(&str) -> Result<Vec<u8>, String>,
+    /// Whether a queued page is served by its text layer (its own task did
+    /// not ask for the engine's reading of native text).
+    served_natively: &'a dyn Fn(&QueuedPage, &[u8]) -> bool,
+    /// Pages of the container PDF in one window, one output per page; a page
+    /// without text blocks is `None`.
+    read_window: &'a dyn Fn(&[u8], u32, u32) -> WindowPages,
+}
+
+/// This page's result from a window of the container PDF, or `None` when it
+/// is read on its own request (the caller's path, unchanged). Holds the
+/// window lock while a window is read, so a sibling page that runs at the
+/// same time waits for the result instead of paying for its own request.
+fn windowed_page(
+    conn: &Connection,
+    windows: &Mutex<PdfWindows>,
+    asset_id: &str,
+    contract: &str,
+    io: &WindowIo<'_>,
+) -> Option<OcrComputeOutput> {
+    let key = (asset_id.to_string(), contract.to_string());
+    let mut state = windows.lock().ok()?;
+    state.prune(Instant::now());
+    if let Some((_, output)) = state.ready.remove(&key) {
+        return Some(output);
+    }
+    if state.alone.contains_key(&key) {
+        return None;
+    }
+    let read_alone = |state: &mut PdfWindows| {
+        state.alone.insert(key.clone(), Instant::now());
+        None
+    };
+    let (_, parent_path, queued) = match queued_window_pages(conn, asset_id, contract) {
+        Ok(Some(found)) => found,
+        Ok(None) => return None,
+        Err(error) => {
+            log::warn!(target: "processing", "OCR window lookup failed for {asset_id}: {error}");
+            return read_alone(&mut state);
+        }
+    };
+    let Some(this) = queued.iter().find(|page| page.asset_id == asset_id) else {
+        // Not an original split page (edited), or not queued under this
+        // contract: it is read on its own.
+        return read_alone(&mut state);
+    };
+    let this_page = this.page;
+    // Pages that still need the engine: not waiting in the cache, not read
+    // alone, and not served by their text layer.
+    let needing: Vec<&QueuedPage> = queued
+        .iter()
+        .filter(|page| {
+            let page_key = (page.asset_id.clone(), contract.to_string());
+            if page.asset_id == asset_id {
+                return true;
+            }
+            if state.ready.contains_key(&page_key) || state.alone.contains_key(&page_key) {
+                return false;
+            }
+            match (io.read_file)(&page.stored_path) {
+                Ok(bytes) => !(io.served_natively)(page, &bytes),
+                Err(_) => false,
+            }
+        })
+        .collect();
+    let container = match (io.read_file)(&parent_path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            log::warn!(target: "processing", "OCR window: container unreadable for {asset_id}: {error}");
+            return read_alone(&mut state);
+        }
+    };
+    let total = match crate::ocr::pdf::pdf_page_count(&container) {
+        Ok(total) => total,
+        Err(error) => {
+            log::warn!(target: "processing", "OCR window: container unreadable for {asset_id}: {error}");
+            return read_alone(&mut state);
+        }
+    };
+    let needing_numbers: Vec<i64> = needing.iter().map(|page| i64::from(page.page)).collect();
+    // Every page that does not need the engine stops a window: a window
+    // holds only consecutive pages queued under this contract.
+    let stops: Vec<i64> = (1..=total as i64)
+        .filter(|page| !needing_numbers.contains(page))
+        .collect();
+    let window = crate::bibliography::selective_ocr::plan_pdf_windows(
+        &needing_numbers,
+        &stops,
+        total,
+        PAGES_PER_WINDOW,
+    )
+    .into_iter()
+    .find(|(first, last)| (*first..=*last).contains(&this_page));
+    let Some((first, last)) = window.filter(|(first, last)| last > first) else {
+        return read_alone(&mut state);
+    };
+    match (io.read_window)(&container, first, last) {
+        Ok(outputs) => {
+            let mut own = None;
+            for page in needing
+                .iter()
+                .filter(|page| (first..=last).contains(&page.page))
+            {
+                let page_key = (page.asset_id.clone(), contract.to_string());
+                let output = outputs.get((page.page - first) as usize).cloned().flatten();
+                match output {
+                    Some(output) if page.asset_id == asset_id => own = Some(output),
+                    Some(output) => {
+                        state.ready.insert(page_key, (Instant::now(), output));
+                    }
+                    None => {
+                        state.alone.insert(page_key, Instant::now());
+                    }
+                }
+            }
+            if own.is_none() {
+                state.alone.insert(key.clone(), Instant::now());
+            }
+            own
+        }
+        Err(error) => {
+            log::warn!(
+                target: "processing",
+                "GLM-OCR window {first}-{last} failed for {asset_id}; its pages are read one by one: {error}"
+            );
+            for page in needing
+                .iter()
+                .filter(|page| (first..=last).contains(&page.page))
+            {
+                state.alone.insert(
+                    (page.asset_id.clone(), contract.to_string()),
+                    Instant::now(),
+                );
+            }
+            None
+        }
+    }
+}
+
+/// Whether a high OCR task goes to the remote GLM-OCR API in Pro: explicit
+/// GLM goes remote; auto goes remote when a key is set (and falls back to
+/// local on failure); local stays local.
+#[cfg(feature = "paddle-ocr")]
+fn pro_uses_remote_glm(requested_high: bool, ocrh_mode: &str, api_key: &str) -> bool {
+    requested_high
+        && (ocrh_mode == ocr::OCRH_MODE_GLM_OCR
+            || (ocrh_mode == ocr::OCRH_MODE_AUTO && !api_key.is_empty()))
 }
 
 impl OcrExecutor {
@@ -255,7 +535,83 @@ impl OcrExecutor {
             db_path,
             #[cfg(feature = "paddle-ocr")]
             local: Mutex::new(None),
+            windows: Mutex::new(PdfWindows::default()),
         }
+    }
+
+    /// The GLM-OCR key when this task's pages go to the remote API.
+    fn remote_glm_key(&self, conn: &Connection, task: &ClaimedTask) -> Option<String> {
+        let api_key = ocr::get_glm_ocr_api_key(conn);
+        if api_key.is_empty() {
+            return None;
+        }
+        #[cfg(feature = "paddle-ocr")]
+        {
+            let requested_high = task.contract_hash == ocr_task_contract("high");
+            if !pro_uses_remote_glm(requested_high, &ocr::get_ocrh_mode(conn), &api_key) {
+                return None;
+            }
+        }
+        #[cfg(not(feature = "paddle-ocr"))]
+        let _ = task;
+        Some(api_key)
+    }
+
+    /// This single-page PDF asset's result from a window of its container,
+    /// when it goes to remote GLM-OCR and shares a window with other queued
+    /// pages; `None` reads it on its own request, as before.
+    fn window_result(&self, task: &ClaimedTask) -> Option<OcrComputeOutput> {
+        let conn = self.settings_conn().ok()?;
+        let api_key = self.remote_glm_key(&conn, task)?;
+        let read_file = |stored: &str| -> Result<Vec<u8>, String> {
+            let path = crate::path_utils::resolve_asset_path_at_boundary(stored, &self.app)?;
+            std::fs::read(&path).map_err(|e| format!("Failed to read {path}: {e}"))
+        };
+        let served_natively = |page: &QueuedPage, bytes: &[u8]| {
+            let wants_engine =
+                super::repository::ocr_task_includes_native(&conn, &page.task_id).unwrap_or(true);
+            !wants_engine
+                && crate::ocr::pdf::extract_pdf_text(bytes)
+                    .is_ok_and(|text| crate::ocr::pdf::is_quality_text(&text))
+        };
+        let client = ocr::glm_ocr::GlmOcrClient::new(api_key);
+        let read_window = |bytes: &[u8], first: u32, last: u32| {
+            ocr::emit_progress(&self.app, &task.asset_id, 55, "submitting_glm_ocr");
+            let pages = tauri::async_runtime::block_on(ocr::glm_recognize_pdf_window(
+                &client,
+                bytes,
+                first,
+                last,
+                "pdf_glm_ocr",
+            ))?;
+            pages
+                .into_iter()
+                .map(|page| {
+                    page.map(|output| to_compute_output(output, "glm", &[], "pdf", 1, None))
+                        .transpose()
+                })
+                .collect::<Result<Vec<_>, String>>()
+        };
+        let io = WindowIo {
+            read_file: &read_file,
+            served_natively: &served_natively,
+            read_window: &read_window,
+        };
+        let output = windowed_page(
+            &conn,
+            &self.windows,
+            &task.asset_id,
+            &task.contract_hash,
+            &io,
+        );
+        if output.is_some() {
+            crate::app_logs::info(
+                &self.app,
+                "ocr",
+                format!("OCR por tramo: asset_id={}", task.asset_id),
+            );
+        }
+        output
     }
 
     fn settings_conn(&self) -> Result<Connection, String> {
@@ -332,6 +688,9 @@ impl Executor for OcrExecutor {
             let include_native =
                 super::repository::ocr_task_includes_native(&self.settings_conn()?, &task.task_id)?;
             let pages = crate::ocr::pdf::split_pdf_to_single_page_bytes(&bytes)?;
+            // A one-page PDF may be a page of an imported PDF, read together
+            // with its queued sibling pages through the container.
+            let single_page = pages.len() == 1;
             ctx.progress_total(task, pages.len() as i64)?;
             let mut outputs = Vec::with_capacity(pages.len());
             for (number, page) in pages {
@@ -347,6 +706,11 @@ impl Executor for OcrExecutor {
                     if let Some(text) = native {
                         if crate::ocr::pdf::is_quality_text(&text) {
                             return Ok(native_page_output(text, source.clone()));
+                        }
+                    }
+                    if single_page {
+                        if let Some(output) = self.window_result(task) {
+                            return Ok(output.read_from(&source));
                         }
                     }
                     self.compute(task, "pdf", &page)
@@ -602,9 +966,7 @@ impl OcrExecutor {
         let requested_high = task.contract_hash == ocr_task_contract("high");
         let ocrh_mode = ocr::get_ocrh_mode(&conn);
         let api_key = ocr::get_glm_ocr_api_key(&conn);
-        let use_remote = requested_high
-            && (ocrh_mode == ocr::OCRH_MODE_GLM_OCR
-                || (ocrh_mode == ocr::OCRH_MODE_AUTO && !api_key.is_empty()));
+        let use_remote = pro_uses_remote_glm(requested_high, &ocrh_mode, &api_key);
         if use_remote {
             let method = if asset_type == "pdf" {
                 "pdf_glm_ocr"
@@ -1213,5 +1575,332 @@ mod tests {
         pdf_page.rec_profile = "v5_latin".to_string();
         let merged = merge_pages(vec![page_output("native"), pdf_page]).expect("merge");
         assert_eq!(merged.rec_profile, "v5_latin");
+    }
+
+    // --- Windows of an imported PDF read through its container (S1-S8) ---
+
+    /// A PDF with `count` empty pages, built in memory.
+    fn container_pdf(count: u32) -> Vec<u8> {
+        use lopdf::{dictionary, Document, Object};
+        let mut document = Document::with_version("1.5");
+        let pages_id = document.new_object_id();
+        let kids: Vec<Object> = (0..count)
+            .map(|_| {
+                document
+                    .add_object(dictionary! {
+                        "Type" => "Page",
+                        "Parent" => pages_id,
+                        "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+                    })
+                    .into()
+            })
+            .collect();
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages", "Count" => count as i64, "Kids" => kids,
+            }),
+        );
+        let catalog = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        document.trailer.set("Root", catalog);
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).expect("save pdf");
+        bytes
+    }
+
+    /// An archive with container `c` of `total` pages split into `c-p{n}`
+    /// assets, and one queued `ocr:high` task for each page in `queued`.
+    fn window_db(total: u32, queued: &[u32]) -> Connection {
+        let conn = Connection::open_in_memory().expect("db");
+        conn.execute_batch(
+            "CREATE TABLE assets (id TEXT PRIMARY KEY, path TEXT NOT NULL,
+               parent_asset_id TEXT, page_number INTEGER);
+             CREATE TABLE processing_tasks (id TEXT PRIMARY KEY, kind TEXT NOT NULL,
+               asset_id_snapshot TEXT, contract_hash TEXT NOT NULL, state TEXT NOT NULL);
+             INSERT INTO assets VALUES ('c', 'assets/i/doc.pdf', NULL, NULL);",
+        )
+        .expect("schema");
+        for page in 1..=total {
+            conn.execute(
+                "INSERT INTO assets VALUES (?1, ?2, 'c', ?3)",
+                rusqlite::params![
+                    format!("c-p{page}"),
+                    format!("assets/i/doc_page_{page}.pdf"),
+                    page
+                ],
+            )
+            .expect("page");
+        }
+        for page in queued {
+            queue(&conn, &format!("c-p{page}"), "ocr:high", "pending");
+        }
+        conn
+    }
+
+    fn queue(conn: &Connection, asset: &str, contract: &str, state: &str) {
+        conn.execute(
+            "INSERT INTO processing_tasks VALUES (?1, 'ocr', ?2, ?3, ?4)",
+            rusqlite::params![format!("t-{asset}-{contract}"), asset, contract, state],
+        )
+        .expect("task");
+    }
+
+    fn page_text(page: u32) -> OcrComputeOutput {
+        let mut output = page_output("pdf_glm_ocr");
+        output.text = format!("text of page {page}");
+        output.provider = "glm".to_string();
+        output
+    }
+
+    /// Runs the window step against a fake provider that answers every page
+    /// of a window with that page's own text, except the `blank` pages.
+    struct FakeWindows {
+        total: u32,
+        native: Vec<String>,
+        blank: Vec<u32>,
+        fail: bool,
+        calls: std::cell::RefCell<Vec<(u32, u32)>>,
+    }
+
+    impl FakeWindows {
+        fn new(total: u32) -> Self {
+            Self {
+                total,
+                native: Vec::new(),
+                blank: Vec::new(),
+                fail: false,
+                calls: std::cell::RefCell::new(Vec::new()),
+            }
+        }
+
+        fn run(
+            &self,
+            conn: &Connection,
+            windows: &Mutex<PdfWindows>,
+            asset: &str,
+        ) -> Option<OcrComputeOutput> {
+            let container = container_pdf(self.total);
+            let read_file = |path: &str| -> Result<Vec<u8>, String> {
+                if path == "assets/i/doc.pdf" {
+                    Ok(container.clone())
+                } else {
+                    Ok(path.as_bytes().to_vec())
+                }
+            };
+            let served_natively =
+                |page: &QueuedPage, _: &[u8]| self.native.contains(&page.asset_id);
+            let read_window = |_: &[u8], first: u32, last: u32| {
+                self.calls.borrow_mut().push((first, last));
+                if self.fail {
+                    return Err("provider_5xx: down".to_string());
+                }
+                Ok((first..=last)
+                    .map(|page| (!self.blank.contains(&page)).then(|| page_text(page)))
+                    .collect())
+            };
+            let io = WindowIo {
+                read_file: &read_file,
+                served_natively: &served_natively,
+                read_window: &read_window,
+            };
+            windowed_page(conn, windows, asset, "ocr:high", &io)
+        }
+    }
+
+    #[test]
+    fn only_a_page_file_the_import_wrote_matches_its_container_page() {
+        assert_eq!(
+            original_split_page("assets/i/doc_page_3.pdf", Some(3)),
+            Some(3)
+        );
+        assert_eq!(
+            original_split_page("assets/i/my_page_doc_page_12.PDF", Some(12)),
+            Some(12)
+        );
+        // Edited after import: cropped, rotated or erased.
+        assert_eq!(
+            original_split_page("assets/i/doc_page_3_v2.pdf", Some(3)),
+            None
+        );
+        assert_eq!(
+            original_split_page("assets/i/doc_page_3.png", Some(3)),
+            None
+        );
+        // Moved to another position: the file and the page disagree.
+        assert_eq!(
+            original_split_page("assets/i/doc_page_3.pdf", Some(4)),
+            None
+        );
+        assert_eq!(original_split_page("assets/i/doc.pdf", Some(1)), None);
+        assert_eq!(original_split_page("assets/i/doc_page_.pdf", None), None);
+    }
+
+    #[test]
+    fn queued_pages_are_read_in_one_request_and_each_page_keeps_its_own_text() {
+        let conn = window_db(5, &[1, 2, 3]);
+        let windows = Mutex::new(PdfWindows::default());
+        let fake = FakeWindows::new(5);
+
+        let first = fake
+            .run(&conn, &windows, "c-p1")
+            .expect("page 1 from the window");
+        assert_eq!(first.text, "text of page 1");
+        assert_eq!(first.provider, "glm");
+        assert_eq!(
+            *fake.calls.borrow(),
+            vec![(1, 3)],
+            "one request for pages 1-3"
+        );
+
+        for page in [3, 2] {
+            let output = fake
+                .run(&conn, &windows, &format!("c-p{page}"))
+                .expect("sibling result");
+            assert_eq!(output.text, format!("text of page {page}"), "page {page}");
+        }
+        assert_eq!(fake.calls.borrow().len(), 1, "siblings never pay again");
+        assert!(
+            windows.lock().unwrap().ready.is_empty(),
+            "every result consumed"
+        );
+    }
+
+    #[test]
+    fn a_window_holds_only_consecutive_queued_pages() {
+        // Page 3 is not queued (it has text, or nobody asked for it): it is
+        // never sent, so it splits the run.
+        let conn = window_db(6, &[1, 2, 4, 5, 6]);
+        let windows = Mutex::new(PdfWindows::default());
+        let fake = FakeWindows::new(6);
+
+        fake.run(&conn, &windows, "c-p5").expect("page 5");
+        assert_eq!(*fake.calls.borrow(), vec![(4, 6)]);
+        fake.run(&conn, &windows, "c-p1").expect("page 1");
+        assert_eq!(*fake.calls.borrow(), vec![(4, 6), (1, 2)]);
+    }
+
+    #[test]
+    fn a_lone_queued_page_is_read_on_its_own_request() {
+        let conn = window_db(4, &[2, 4]);
+        let windows = Mutex::new(PdfWindows::default());
+        let fake = FakeWindows::new(4);
+
+        assert!(fake.run(&conn, &windows, "c-p2").is_none());
+        assert!(fake.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_page_served_by_its_text_layer_is_not_sent() {
+        let conn = window_db(3, &[1, 2, 3]);
+        let windows = Mutex::new(PdfWindows::default());
+        let mut fake = FakeWindows::new(3);
+        fake.native = vec!["c-p2".to_string()];
+
+        assert!(fake.run(&conn, &windows, "c-p1").is_none());
+        assert!(
+            fake.calls.borrow().is_empty(),
+            "pages 1 and 3 are not consecutive"
+        );
+    }
+
+    #[test]
+    fn pages_queued_under_another_mode_or_finished_are_left_out() {
+        let conn = window_db(4, &[1, 2]);
+        queue(&conn, "c-p3", "ocr:light", "pending");
+        queue(&conn, "c-p4", "ocr:high", "succeeded");
+        let windows = Mutex::new(PdfWindows::default());
+        let fake = FakeWindows::new(4);
+
+        fake.run(&conn, &windows, "c-p1").expect("page 1");
+        assert_eq!(*fake.calls.borrow(), vec![(1, 2)]);
+    }
+
+    #[test]
+    fn an_edited_page_is_read_on_its_own_and_splits_the_window() {
+        let conn = window_db(3, &[1, 2, 3]);
+        conn.execute(
+            "UPDATE assets SET path = 'assets/i/doc_page_2_v2.pdf' WHERE id = 'c-p2'",
+            [],
+        )
+        .expect("edit");
+        let windows = Mutex::new(PdfWindows::default());
+        let fake = FakeWindows::new(3);
+
+        assert!(fake.run(&conn, &windows, "c-p2").is_none());
+        assert!(fake.run(&conn, &windows, "c-p1").is_none());
+        assert!(fake.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_failed_window_is_not_retried_by_its_pages() {
+        let conn = window_db(3, &[1, 2, 3]);
+        let windows = Mutex::new(PdfWindows::default());
+        let mut fake = FakeWindows::new(3);
+        fake.fail = true;
+
+        for page in 1..=3 {
+            assert!(
+                fake.run(&conn, &windows, &format!("c-p{page}")).is_none(),
+                "page {page} falls back to its own request"
+            );
+        }
+        assert_eq!(fake.calls.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_page_the_window_returns_without_text_blocks_falls_back_alone() {
+        let conn = window_db(3, &[1, 2, 3]);
+        let windows = Mutex::new(PdfWindows::default());
+        let mut fake = FakeWindows::new(3);
+        fake.blank = vec![2];
+
+        assert_eq!(
+            fake.run(&conn, &windows, "c-p1").expect("page 1").text,
+            "text of page 1"
+        );
+        assert!(fake.run(&conn, &windows, "c-p2").is_none());
+        assert_eq!(
+            fake.run(&conn, &windows, "c-p3").expect("page 3").text,
+            "text of page 3"
+        );
+        assert_eq!(fake.calls.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_long_run_is_cut_into_windows_of_the_request_size() {
+        let queued: Vec<u32> = (1..=40).collect();
+        let conn = window_db(40, &queued);
+        let windows = Mutex::new(PdfWindows::default());
+        let fake = FakeWindows::new(40);
+
+        fake.run(&conn, &windows, "c-p35").expect("page 35");
+        fake.run(&conn, &windows, "c-p1").expect("page 1");
+        assert_eq!(
+            *fake.calls.borrow(),
+            vec![(31, 40), (1, PAGES_PER_WINDOW as u32)]
+        );
+    }
+
+    #[test]
+    fn an_unclaimed_window_result_expires() {
+        let mut state = PdfWindows::default();
+        let key = ("c-p2".to_string(), "ocr:high".to_string());
+        let now = Instant::now();
+        state.ready.insert(key.clone(), (now, page_text(2)));
+        state.alone.insert(key.clone(), now);
+        state.prune(now + WINDOW_ENTRY_TTL - Duration::from_secs(1));
+        assert!(state.ready.contains_key(&key) && state.alone.contains_key(&key));
+        state.prune(now + WINDOW_ENTRY_TTL);
+        assert!(state.ready.is_empty() && state.alone.is_empty());
+    }
+
+    #[cfg(feature = "paddle-ocr")]
+    #[test]
+    fn pro_sends_high_tasks_to_glm_only_in_glm_mode_or_auto_with_a_key() {
+        assert!(pro_uses_remote_glm(true, ocr::OCRH_MODE_GLM_OCR, ""));
+        assert!(pro_uses_remote_glm(true, ocr::OCRH_MODE_AUTO, "key"));
+        assert!(!pro_uses_remote_glm(true, ocr::OCRH_MODE_AUTO, ""));
+        assert!(!pro_uses_remote_glm(false, ocr::OCRH_MODE_GLM_OCR, "key"));
+        assert!(!pro_uses_remote_glm(true, "local", "key"));
     }
 }
