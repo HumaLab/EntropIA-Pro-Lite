@@ -160,6 +160,27 @@ pub fn check_app_source(
     describe(path, real, &metadata, limits)
 }
 
+/// Check one file the owner named by its full path in the in-app help chat.
+///
+/// The owner typed the path, so there is no enabled-folder rule, as with
+/// [`check_app_source`]; the owner still approves the file list before
+/// anything is copied. Unlike the app's own staging, nothing inside the
+/// archive's data directory is accepted: the help chat never imports
+/// EntropIA's own files.
+pub fn check_named_source(
+    path: &str,
+    data_dir: &Path,
+    limits: &SourceLimits,
+) -> Result<SourceFile, String> {
+    let real =
+        std::fs::canonicalize(path).map_err(|_| format!("missing: {path} does not exist"))?;
+    let data_dir = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    if real.starts_with(&data_dir) {
+        return Err(format!("in_archive: {path} is part of EntropIA's own data"));
+    }
+    check_app_source(path, &data_dir, limits)
+}
+
 /// The file a check accepted, by its kind and size.
 fn describe(
     path: &str,
