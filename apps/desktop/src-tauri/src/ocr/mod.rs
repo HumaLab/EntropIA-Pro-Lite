@@ -595,12 +595,17 @@ fn glm_response_to_processed_output(
     })
 }
 
-#[cfg(test)]
-fn glm_response_to_pdf_page_outputs(
+/// One output per page of a multi-page GLM-OCR response, each with its own
+/// text and layout, as if the page had been read on its own. A page with no
+/// page-local text blocks is `None`: the document-level markdown is never
+/// split to fill it, and the caller reads that page on its own instead. A
+/// response whose page count disagrees with `expected_page_count` is an
+/// error, because guessing page boundaries would put text under the wrong page.
+pub(crate) fn glm_window_page_outputs(
     response: &GlmOcrResponse,
     expected_page_count: usize,
     method: &str,
-) -> Result<Vec<ProcessedOcrOutput>, String> {
+) -> Result<Vec<Option<ProcessedOcrOutput>>, String> {
     if expected_page_count == 0 || expected_page_count > MAX_GLM_PDF_PAGE_COUNT {
         return Err(format!(
             "GLM-OCR PDF page count must be between 1 and {MAX_GLM_PDF_PAGE_COUNT}; found {expected_page_count}"
@@ -630,12 +635,13 @@ fn glm_response_to_pdf_page_outputs(
         }
     }
 
-    response
+    Ok(response
         .layout_details
         .iter()
         .enumerate()
         .map(|(page_idx, page_details)| {
-            let (fallback_width, fallback_height) = page_dimensions_from_glm_response(response, page_idx);
+            let (fallback_width, fallback_height) =
+                page_dimensions_from_glm_response(response, page_idx);
             let mut blocks = Vec::new();
             let mut regions = Vec::new();
             let mut ocr_regions = Vec::new();
@@ -654,7 +660,8 @@ fn glm_response_to_pdf_page_outputs(
                 let Some(category) = glm_label_to_layout_category(effective_label) else {
                     continue;
                 };
-                let Some(bbox) = normalized_bbox_to_pixels(detail, fallback_width, fallback_height) else {
+                let Some(bbox) = normalized_bbox_to_pixels(detail, fallback_width, fallback_height)
+                else {
                     continue;
                 };
                 let Some(formatted_text) = format_region_text(&category, &content) else {
@@ -708,13 +715,10 @@ fn glm_response_to_pdf_page_outputs(
                 .join("\n\n");
 
             if text.is_empty() || blocks.is_empty() {
-                return Err(format!(
-                    "GLM-OCR page {} has no page-local textual layout blocks; refusing to split document markdown",
-                    page_idx + 1
-                ));
+                return None;
             }
 
-            Ok(ProcessedOcrOutput {
+            Some(ProcessedOcrOutput {
                 ocr: provider::OcrOutput {
                     text,
                     regions: ocr_regions,
@@ -728,6 +732,26 @@ fn glm_response_to_pdf_page_outputs(
                     blocks,
                 }),
                 degradation_reason: None,
+            })
+        })
+        .collect())
+}
+
+#[cfg(test)]
+fn glm_response_to_pdf_page_outputs(
+    response: &GlmOcrResponse,
+    expected_page_count: usize,
+    method: &str,
+) -> Result<Vec<ProcessedOcrOutput>, String> {
+    glm_window_page_outputs(response, expected_page_count, method)?
+        .into_iter()
+        .enumerate()
+        .map(|(page_idx, page)| {
+            page.ok_or_else(|| {
+                format!(
+                    "GLM-OCR page {} has no page-local textual layout blocks; refusing to split document markdown",
+                    page_idx + 1
+                )
             })
         })
         .collect()
@@ -913,6 +937,36 @@ pub(crate) async fn glm_recognize_pdf_pages(
     first_page: u32,
     last_page: u32,
 ) -> Result<Vec<String>, String> {
+    let (response, expected) =
+        glm_pdf_range_response(client, pdf_bytes, first_page, last_page).await?;
+    glm_response_to_page_texts(&response, expected)
+}
+
+/// Reads pages `first_page..=last_page` of a PDF in ONE GLM-OCR request and
+/// returns one output per page, with its own text and layout (see
+/// [`glm_window_page_outputs`]): the shape a page read on its own produces.
+pub(crate) async fn glm_recognize_pdf_window(
+    client: &glm_ocr::GlmOcrClient,
+    pdf_bytes: &[u8],
+    first_page: u32,
+    last_page: u32,
+    method: &str,
+) -> Result<Vec<Option<ProcessedOcrOutput>>, String> {
+    let (response, expected) =
+        glm_pdf_range_response(client, pdf_bytes, first_page, last_page).await?;
+    glm_window_page_outputs(&response, expected, method)
+}
+
+/// The GLM-OCR answer for pages `first_page..=last_page` of a PDF, and how
+/// many pages it must hold. The whole file goes up as is (no page rendering);
+/// a window that is not the whole document is selected with the API's
+/// page-range fields.
+async fn glm_pdf_range_response(
+    client: &glm_ocr::GlmOcrClient,
+    pdf_bytes: &[u8],
+    first_page: u32,
+    last_page: u32,
+) -> Result<(GlmOcrResponse, usize), String> {
     if first_page == 0 || last_page < first_page {
         return Err(format!(
             "provider_error: invalid GLM-OCR page range {first_page}-{last_page}"
@@ -937,7 +991,7 @@ pub(crate) async fn glm_recognize_pdf_pages(
     };
     let payload = encode_bytes_for_glm_ocr(pdf_bytes)?;
     let response = client.parse_file_pages(&payload, range).await?;
-    glm_response_to_page_texts(&response, expected)
+    Ok((response, expected))
 }
 
 #[cfg(any(feature = "paddle-ocr", test))]
@@ -3833,6 +3887,27 @@ mod tests {
         assert!(pages
             .iter()
             .all(|page| page.layout.as_ref().expect("layout").blocks.len() == 1));
+    }
+
+    #[test]
+    fn a_window_page_without_text_blocks_is_left_out_without_failing_the_window() {
+        let response = glm_pdf_page_response(&["first page", "   ", "third page"]);
+
+        let pages = glm_window_page_outputs(&response, 3, "pdf_glm_ocr").expect("window");
+
+        assert_eq!(pages.len(), 3);
+        assert_eq!(pages[0].as_ref().expect("page 1").ocr.text, "first page");
+        assert!(pages[1].is_none(), "an empty page falls back on its own");
+        assert_eq!(pages[2].as_ref().expect("page 3").ocr.text, "third page");
+        let layout = pages[2].as_ref().unwrap().layout.as_ref().expect("layout");
+        assert_eq!(layout.blocks[0].page, 1, "each page's layout is its own");
+        assert_eq!(pages[2].as_ref().unwrap().ocr.method, "pdf_glm_ocr");
+    }
+
+    #[test]
+    fn a_window_whose_page_count_disagrees_is_refused() {
+        let response = glm_pdf_page_response(&["first page", "second page"]);
+        assert!(glm_window_page_outputs(&response, 3, "pdf_glm_ocr").is_err());
     }
 
     #[test]
