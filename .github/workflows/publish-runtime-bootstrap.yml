@@ -34,8 +34,14 @@ on:
         default: '2026.05.0'
         type: string
       runtime_pack_run_id:
-        description: 'Build Runtime Pack run id that produced the runtime archive artifact for this platform'
-        required: true
+        description: 'Build Runtime Pack run id that produced the runtime archive artifact for this platform (leave empty with reuse_from_app_version)'
+        required: false
+        default: ''
+        type: string
+      reuse_from_app_version:
+        description: 'Instead of a build artifact (kept 7 days), sign the parts already hosted for this app version (same platform and pack_version)'
+        required: false
+        default: ''
         type: string
       release_tag:
         description: 'Release tag hosting the signed manifest + archive parts'
@@ -73,12 +79,22 @@ jobs:
 
       - name: Resolve names
         shell: bash
+        env:
+          RUN_ID: ${{ inputs.runtime_pack_run_id }}
+          REUSE_FROM: ${{ inputs.reuse_from_app_version }}
         run: |
           set -euo pipefail
+          if [ -n "$RUN_ID" ] && [ -n "$REUSE_FROM" ]; then
+            echo "::error::pass runtime_pack_run_id or reuse_from_app_version, not both"; exit 1
+          fi
+          if [ -z "$RUN_ID" ] && [ -z "$REUSE_FROM" ]; then
+            echo "::error::pass runtime_pack_run_id (new archive) or reuse_from_app_version (hosted parts)"; exit 1
+          fi
           echo "PLATFORM=${{ inputs.platform }}" >> "$GITHUB_ENV"
           echo "ASSET_PREFIX=runtime-pack-${{ inputs.platform }}-${{ inputs.pack_version }}.zip" >> "$GITHUB_ENV"
 
       - name: Download runtime-archive artifact
+        if: inputs.reuse_from_app_version == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           # Build Runtime Pack names the Windows artifact plainly (its original
@@ -89,6 +105,7 @@ jobs:
           run-id: ${{ inputs.runtime_pack_run_id }}
 
       - name: Split archive under the asset limit
+        if: inputs.reuse_from_app_version == ''
         id: split
         shell: bash
         run: |
@@ -117,6 +134,7 @@ jobs:
           fi
 
       - name: Upload archive parts
+        if: inputs.reuse_from_app_version == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -134,15 +152,31 @@ jobs:
           gh release download "${{ inputs.release_tag }}" -R "${{ github.repository }}" \
             --pattern manifest.json --dir "${{ runner.temp }}" 2>/dev/null \
             && echo "merging into existing manifest" || echo "no existing manifest, creating fresh"
+          if [ -n "${{ inputs.reuse_from_app_version }}" ] && [ ! -f "${{ runner.temp }}/manifest.json" ]; then
+            echo "::error::reuse_from_app_version needs the published manifest.json"; exit 1
+          fi
 
       - name: Build + sign manifest
         env:
           ENTROPIA_RUNTIME_SIGNING_KEY: ${{ secrets.ENTROPIA_RUNTIME_SIGNING_KEY }}
+          REUSE_FROM: ${{ inputs.reuse_from_app_version }}
         shell: bash
         run: |
           set -euo pipefail
           if [ -z "${ENTROPIA_RUNTIME_SIGNING_KEY:-}" ]; then
             echo "::error::ENTROPIA_RUNTIME_SIGNING_KEY secret is not set"; exit 1
+          fi
+          if [ -n "$REUSE_FROM" ]; then
+            # Copies the source entry's parts, sha256 and size, after checking its
+            # signature with this key, and signs them for app_version.
+            python apps/desktop/src-tauri/scripts/publish_runtime_bootstrap.py \
+              --app-version "${{ inputs.app_version }}" \
+              --platform "$PLATFORM" \
+              --pack-version "${{ inputs.pack_version }}" \
+              --reuse-from-app-version "$REUSE_FROM" \
+              --merge-into "${{ runner.temp }}/manifest.json" \
+              --output "${{ runner.temp }}/manifest.json" | tee "${{ runner.temp }}/sign.out"
+            exit 0
           fi
           BASE="https://github.com/${{ github.repository }}/releases/download/${{ inputs.release_tag }}"
           mapfile -t PARTS < <(ls "${{ steps.split.outputs.split_dir }}/${ASSET_PREFIX}.part"* | sort)
@@ -164,6 +198,25 @@ jobs:
             --archive-file "${{ steps.split.outputs.archive }}" \
             "${MERGE[@]}" \
             --output "${{ runner.temp }}/manifest.json" | tee "${{ runner.temp }}/sign.out"
+
+      - name: Verify reused parts are still hosted
+        if: inputs.reuse_from_app_version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          HOSTED="$(gh release view "${{ inputs.release_tag }}" -R "${{ github.repository }}" --json assets -q '.assets[].name')"
+          python apps/desktop/src-tauri/scripts/publish_runtime_bootstrap.py \
+            --list-parts "${{ runner.temp }}/manifest.json" \
+            --app-version "${{ inputs.app_version }}" \
+            --platform "$PLATFORM" > "${{ runner.temp }}/reused-parts.txt"
+          while read -r part; do
+            if ! grep -qxF "$part" <<< "$HOSTED"; then
+              echo "::error::$part is not hosted on ${{ inputs.release_tag }}"; exit 1
+            fi
+            echo "hosted: $part"
+          done < "${{ runner.temp }}/reused-parts.txt"
 
       - name: Verify signing key matches baked public key
         shell: bash
