@@ -559,6 +559,7 @@ pub async fn help_ask(
                 &app,
                 conversation_id.clone(),
                 &question,
+                false,
                 HelpAnswer {
                     answer,
                     sources: Vec::new(),
@@ -601,6 +602,7 @@ pub async fn help_ask(
             &app,
             conversation_id.clone(),
             &question,
+            false,
             HelpAnswer {
                 answer: local.answer,
                 sources: vec![HelpSource {
@@ -658,6 +660,7 @@ pub async fn help_ask(
             &app,
             conversation_id,
             &question,
+            false,
             HelpAnswer {
                 answer,
                 sources: sources_of(&picked),
@@ -691,6 +694,11 @@ pub async fn help_ask(
         Some(app.clone()),
     )
     .await?;
+    // S19, T27: the question joins the stored conversation now, so an
+    // approval answered during the run lands after it (and finds the
+    // conversation on a first question); the answer is added at the end.
+    let question_stored =
+        super::history::begin_history_turn(&app, conversation_id.as_deref(), &question);
     let transport = OpenRouterChatTransport::new(api_key.clone());
     // «Detener» (T24): the run registers its stop flag under the
     // frontend's id; `help_stop` flips it, the agent loop checks it before
@@ -889,7 +897,9 @@ pub async fn help_ask(
     }
     // S19: the question and the final answer join the stored
     // conversation when the frontend sent one.
-    answer.map(|answer| super::history::attach_history(&app, conversation_id, &question, answer))
+    answer.map(|answer| {
+        super::history::attach_history(&app, conversation_id, &question, question_stored, answer)
+    })
 }
 
 /// Stops a running help agent turn (T24 «Detener»): flips the stop flag of
