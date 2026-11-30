@@ -251,8 +251,8 @@ pub struct OcrExecutor {
 }
 
 /// Pages per GLM-OCR window request. The API reference says 30 pages, the
-/// guide 100; 30 until a real request settles it.
-const PAGES_PER_WINDOW: usize = 30;
+/// guide 100; a real request (2026-11-30) read 100 pages in one call.
+const PAGES_PER_WINDOW: usize = crate::ocr::MAX_GLM_PDF_PAGE_COUNT;
 
 /// How long a page read by a window, or marked to be read on its own, waits
 /// for its own task before the entry is dropped (a cancelled task never
@@ -1868,16 +1868,16 @@ mod tests {
 
     #[test]
     fn a_long_run_is_cut_into_windows_of_the_request_size() {
-        let queued: Vec<u32> = (1..=40).collect();
-        let conn = window_db(40, &queued);
+        let queued: Vec<u32> = (1..=120).collect();
+        let conn = window_db(120, &queued);
         let windows = Mutex::new(PdfWindows::default());
-        let fake = FakeWindows::new(40);
+        let fake = FakeWindows::new(120);
 
-        fake.run(&conn, &windows, "c-p35").expect("page 35");
+        fake.run(&conn, &windows, "c-p105").expect("page 105");
         fake.run(&conn, &windows, "c-p1").expect("page 1");
         assert_eq!(
             *fake.calls.borrow(),
-            vec![(31, 40), (1, PAGES_PER_WINDOW as u32)]
+            vec![(101, 120), (1, PAGES_PER_WINDOW as u32)]
         );
     }
 
