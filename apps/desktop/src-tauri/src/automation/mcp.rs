@@ -41,7 +41,7 @@ use crate::automation::approvals::{Approval, ApprovalAction, ApprovalStore};
 use crate::automation::audit::{AuditLine, AuditLog};
 use crate::automation::corpus_tools::{
     CorpusArchive, CorpusEvents, CreatedCollection, ImportRequest, ImportSources, IndexedItem,
-    TextReplacement, UpdatedItem,
+    NamedImportRequest, TextReplacement, UpdatedItem,
 };
 use crate::automation::jobs::{
     ControlReport, JobDetail, JobsArchive, JobsError, JobsPage, PrepareReport,
@@ -326,6 +326,17 @@ pub struct DocumentsImportParams {
     pub files: Vec<String>,
 }
 
+/// The in-app help chat's `documents_import` arguments. Never served over
+/// the MCP endpoint: only the help bridge reaches it, in-process.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct HelpDocumentsImportParams {
+    pub collection_id: String,
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
 /// `documents_index` arguments.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -487,6 +498,84 @@ impl AgentServer {
             db_path,
             audit: AuditLog::new(cache_dir.into().join("logs")),
             app_handle,
+        }
+    }
+
+    /// The names of every tool this server publishes, in `tools/list` order.
+    pub(crate) fn tool_names(&self) -> Vec<String> {
+        self.tool_router
+            .list_all()
+            .iter()
+            .map(|tool| tool.name.to_string())
+            .collect()
+    }
+
+    /// `documents_import` for the in-app help chat only: the owner may name
+    /// files by their full path, outside the enabled folders, because the
+    /// owner is the one typing in the chat and still approves the file list in
+    /// the dialog. Any caller other than the synthetic «Ayuda» principal is
+    /// refused, so external assistants keep the enabled-folder rule.
+    pub(crate) async fn help_documents_import(
+        &self,
+        caller: &Principal,
+        args: serde_json::Map<String, Value>,
+    ) -> CallToolResult {
+        if caller.client_id != Principal::in_app_help().client_id {
+            return self.refuse_scope(
+                caller,
+                TOOL_DOCUMENTS_IMPORT,
+                "Solo la ayuda de EntropIA puede importar archivos por su ruta.",
+            );
+        }
+        if !caller.has(Scope::LocalWrite) {
+            return self.refuse_scope(caller, TOOL_DOCUMENTS_IMPORT, REFUSE_LOCAL_WRITE);
+        }
+        let args: HelpDocumentsImportParams = match serde_json::from_value(Value::Object(args)) {
+            Ok(args) => args,
+            Err(reason) => {
+                return self.refuse_argument(
+                    caller,
+                    TOOL_DOCUMENTS_IMPORT,
+                    &format!("Los argumentos de la herramienta no son válidos: {reason}"),
+                )
+            }
+        };
+        let corpus = self.corpus.clone();
+        let approvals = self.approvals.clone();
+        let folders = self.access.import_folders();
+        let (client_id, client_name) = (caller.client_id.clone(), caller.name.clone());
+        let collection_id = args.collection_id.clone();
+        let approval = match Self::on_jobs(move || {
+            corpus.request_named_import(
+                &approvals,
+                &client_id,
+                &client_name,
+                &folders,
+                &NamedImportRequest {
+                    collection_id: args.collection_id,
+                    folder: args.folder,
+                    files: args.files,
+                },
+            )
+        })
+        .await
+        {
+            Ok(approval) => approval,
+            Err(error) => return self.jobs_failure(caller, TOOL_DOCUMENTS_IMPORT, error),
+        };
+        self.audit_ok(
+            caller,
+            TOOL_DOCUMENTS_IMPORT,
+            vec![collection_id, approval.id.clone()],
+            None,
+        );
+        match serde_json::to_value(&approval) {
+            Ok(value) => CallToolResult::structured(value),
+            Err(_) => tool_error(
+                "internal_error",
+                "No se pudo leer el pedido de importación; esto es un fallo de EntropIA, no tuyo."
+                    .to_string(),
+            ),
         }
     }
 
@@ -726,12 +815,7 @@ impl AgentServer {
             Ok(counts) => counts,
             Err(error) => return Err(self.read_failure(&caller, TOOL_STATUS, error, None)),
         };
-        let tools = self
-            .tool_router
-            .list_all()
-            .iter()
-            .map(|tool| tool.name.to_string())
-            .collect();
+        let tools = self.tool_names();
         self.audit_ok(&caller, TOOL_STATUS, Vec::new(), None);
         Ok(Json(StatusReport {
             protocol: PROTOCOL.to_string(),

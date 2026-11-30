@@ -195,6 +195,18 @@ pub struct ImportRequest {
     pub files: Vec<String>,
 }
 
+/// What the in-app help chat asks to import: each entry of `files` is either
+/// a full path the owner wrote in the chat or the name of a file directly
+/// inside one enabled folder (as `import_sources_list` lists it).
+pub struct NamedImportRequest {
+    pub collection_id: String,
+    /// An optional folder for the plain names; the help chat only sees
+    /// enabled folders as `[carpeta]`, so a folder that is not a real path is
+    /// ignored and the name is looked up in every enabled folder.
+    pub folder: Option<String>,
+    pub files: Vec<String>,
+}
+
 /// The data directory of the archive at `db_path`: it holds the database and
 /// `assets/`.
 fn data_dir_of(db_path: &std::path::Path) -> Result<PathBuf, JobsError> {
@@ -553,24 +565,7 @@ impl CorpusArchive {
                 format!("`files` tiene que nombrar entre 1 y {MAX_IMPORT_FILES} archivos."),
             ));
         }
-        let conn = self.connection()?;
-        let collection: Option<String> = conn
-            .query_row(
-                "SELECT name FROM collections WHERE id = ?1",
-                params![request.collection_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|_| JobsError::unavailable())?;
-        let collection = collection.ok_or_else(|| {
-            refusal(
-                "not_found",
-                format!(
-                    "No existe una colección con el id «{}».",
-                    request.collection_id
-                ),
-            )
-        })?;
+        let collection = self.collection_name(&request.collection_id)?;
         let folder = std::fs::canonicalize(&request.folder)
             .ok()
             .map(crate::path_utils::normalize_windows_path)
@@ -617,32 +612,92 @@ impl CorpusArchive {
             })?;
             plan.push(source);
         }
-        let mut digest = Sha256::new();
-        digest.update(request.collection_id.as_bytes());
-        for file in &plan {
-            digest.update(b"\0");
-            digest.update(file.path.to_string_lossy().as_bytes());
-            digest.update(format!("|{}|{:?}", file.size_bytes, file.modified_at).as_bytes());
+        Ok(approvals.request(import_approval_request(
+            client_id,
+            client_name,
+            &request.collection_id,
+            collection,
+            plan,
+        )))
+    }
+
+    /// Ask the owner to import files the in-app help chat named (never an
+    /// external assistant: the MCP tool keeps its enabled-folder rule). A full
+    /// path is taken as the owner wrote it; a plain name must match exactly
+    /// one file directly inside the enabled folders. Every file is checked
+    /// first and one that cannot be imported refuses the whole request, so the
+    /// dialog only ever lists real files; the owner approves that list.
+    pub fn request_named_import(
+        &self,
+        approvals: &ApprovalStore,
+        client_id: &str,
+        client_name: &str,
+        folders: &[PathBuf],
+        request: &NamedImportRequest,
+    ) -> Result<Approval, JobsError> {
+        use crate::corpus::ingest::{check_named_source, SourceLimits};
+        if request.files.is_empty() || request.files.len() > MAX_IMPORT_FILES {
+            return Err(refusal(
+                "invalid_argument",
+                format!("`files` tiene que nombrar entre 1 y {MAX_IMPORT_FILES} archivos."),
+            ));
         }
-        let plan_hash = hex::encode(digest.finalize());
-        Ok(approvals.request(ApprovalRequest {
-            client_id: client_id.to_string(),
-            client_name: client_name.to_string(),
-            action: ApprovalAction::ImportFiles {
-                collection_id: request.collection_id.clone(),
-                files: plan.len(),
-                plan_hash,
-            },
-            job_id: String::new(),
-            revision: 0,
-            operations: vec!["import_files".to_string()],
-            collections: vec![collection],
-            files: plan.len() as i64,
-            preview: None,
-            text: None,
-            import_plan: Some(plan),
-            delete: None,
-        }))
+        let collection = self.collection_name(&request.collection_id)?;
+        let folder = request
+            .folder
+            .as_deref()
+            .map(str::trim)
+            .filter(|folder| std::path::Path::new(folder).is_absolute())
+            .map(PathBuf::from);
+        let data_dir = data_dir_of(&self.db_path)?;
+        let limits = SourceLimits::default();
+        let mut plan: Vec<crate::corpus::ingest::SourceFile> =
+            Vec::with_capacity(request.files.len());
+        for entry in &request.files {
+            let path = resolve_named_file(entry.trim(), folder.as_deref(), folders)?;
+            let source = check_named_source(&path.to_string_lossy(), &data_dir, &limits)
+                .map_err(|reason| {
+                    let code = reason.split(':').next().unwrap_or("invalid");
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    refusal(
+                        "invalid_argument",
+                        format!("«{name}» no se puede importar ({code}): tiene que ser un PDF, una imagen o un audio que exista y que no sea parte del archivo de EntropIA."),
+                    )
+                })?;
+            if !plan.iter().any(|planned| planned.path == source.path) {
+                plan.push(source);
+            }
+        }
+        plan.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(approvals.request_named_import(import_approval_request(
+            client_id,
+            client_name,
+            &request.collection_id,
+            collection,
+            plan,
+        )))
+    }
+
+    /// The name of one collection, or the refusal for an unknown id.
+    fn collection_name(&self, collection_id: &str) -> Result<String, JobsError> {
+        let conn = self.connection()?;
+        let collection: Option<String> = conn
+            .query_row(
+                "SELECT name FROM collections WHERE id = ?1",
+                params![collection_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| JobsError::unavailable())?;
+        collection.ok_or_else(|| {
+            refusal(
+                "not_found",
+                format!("No existe una colección con el id «{collection_id}»."),
+            )
+        })
     }
 
     /// Ask the owner to delete documents (D11 e). Everything that can be
@@ -817,5 +872,87 @@ fn visible_metadata(metadata: serde_json::Value) -> serde_json::Value {
                 .collect(),
         ),
         other => other,
+    }
+}
+
+/// The approval request for one checked import plan, bound to the exact
+/// files (path, size, modification time) it lists.
+fn import_approval_request(
+    client_id: &str,
+    client_name: &str,
+    collection_id: &str,
+    collection: String,
+    plan: Vec<crate::corpus::ingest::SourceFile>,
+) -> ApprovalRequest {
+    let mut digest = Sha256::new();
+    digest.update(collection_id.as_bytes());
+    for file in &plan {
+        digest.update(b"\0");
+        digest.update(file.path.to_string_lossy().as_bytes());
+        digest.update(format!("|{}|{:?}", file.size_bytes, file.modified_at).as_bytes());
+    }
+    let plan_hash = hex::encode(digest.finalize());
+    ApprovalRequest {
+        client_id: client_id.to_string(),
+        client_name: client_name.to_string(),
+        action: ApprovalAction::ImportFiles {
+            collection_id: collection_id.to_string(),
+            files: plan.len(),
+            plan_hash,
+        },
+        job_id: String::new(),
+        revision: 0,
+        operations: vec!["import_files".to_string()],
+        collections: vec![collection],
+        files: plan.len() as i64,
+        preview: None,
+        text: None,
+        import_plan: Some(plan),
+        delete: None,
+    }
+}
+
+/// Where one entry of a help-chat import points: a full path as written, a
+/// plain name inside `folder` when that is a real path, or else the one
+/// enabled folder that holds a file with that name.
+fn resolve_named_file(
+    entry: &str,
+    folder: Option<&std::path::Path>,
+    folders: &[PathBuf],
+) -> Result<PathBuf, JobsError> {
+    if entry.is_empty() || entry == "." || entry == ".." {
+        return Err(refusal(
+            "invalid_argument",
+            "Cada entrada de `files` tiene que ser una ruta completa o el nombre de un archivo.",
+        ));
+    }
+    let as_path = std::path::Path::new(entry);
+    if as_path.is_absolute() {
+        return Ok(as_path.to_path_buf());
+    }
+    if entry.contains('/') || entry.contains('\\') {
+        return Err(refusal(
+            "invalid_argument",
+            format!("«{entry}» no es una ruta completa ni un nombre de archivo: pedile a la persona la ruta completa del archivo."),
+        ));
+    }
+    if let Some(folder) = folder {
+        return Ok(folder.join(entry));
+    }
+    let matches: Vec<PathBuf> = folders
+        .iter()
+        .map(|folder| folder.join(entry))
+        .filter(|candidate| candidate.is_file())
+        .collect();
+    match matches.len() {
+        1 => Ok(matches.into_iter().next().expect("one match")),
+        0 => Err(refusal(
+            "not_found",
+            format!("«{entry}» no está en ninguna carpeta de entrada habilitada: pedile a la persona la ruta completa del archivo."),
+        )),
+        _ => Err(refusal(
+            "invalid_argument",
+            format!("Hay más de un «{entry}» en las carpetas de entrada: pedile a la persona la ruta completa del que quiere importar."),
+        )),
     }
 }

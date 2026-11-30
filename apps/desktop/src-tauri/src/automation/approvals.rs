@@ -214,6 +214,12 @@ pub struct Approval {
     #[serde(skip)]
     #[schemars(skip)]
     pub import_plan: Option<Vec<crate::corpus::ingest::SourceFile>>,
+    /// The import lists files the owner named by their full path in the
+    /// in-app help chat, so they are checked again without the enabled-folder
+    /// rule. Never set for an external assistant; never serialized.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub import_named: bool,
     /// What an approved import did, file by file.
     pub import_result: Option<ImportResult>,
 }
@@ -301,6 +307,18 @@ impl ApprovalStore {
     /// at the same revision while a request is pending gets that request back,
     /// so a retrying assistant opens one dialog, not many.
     pub fn request(&self, request: ApprovalRequest) -> Approval {
+        self.request_with(request, false)
+    }
+
+    /// [`Self::request`] for an import of files the owner named by their full
+    /// path in the in-app help chat: when approved, each file is checked again
+    /// without the enabled-folder rule (still bound to its size and
+    /// modification time). Only the in-app help path calls this.
+    pub fn request_named_import(&self, request: ApprovalRequest) -> Approval {
+        self.request_with(request, true)
+    }
+
+    fn request_with(&self, request: ApprovalRequest, import_named: bool) -> Approval {
         let now = (self.now_ms)();
         let approval = {
             let mut approvals = self.lock();
@@ -342,6 +360,7 @@ impl ApprovalStore {
                         .collect()
                 }),
                 import_plan: request.import_plan,
+                import_named,
                 import_result: None,
                 delete_impact: request.delete.as_ref().map(|plan| plan.impact),
                 document_titles: request.delete.as_ref().map(|plan| plan.titles.clone()),
@@ -583,7 +602,7 @@ fn run_import(
     context: &ExecContext,
 ) -> Result<ImportResult, String> {
     use crate::corpus::ingest::{
-        check_source, import_file, ImportOutcome, ImportOverrides, SourceLimits,
+        check_named_source, check_source, import_file, ImportOutcome, ImportOverrides, SourceLimits,
     };
     let data_dir = context
         .data_dir
@@ -603,12 +622,13 @@ fn run_import(
             name: planned.name.clone(),
             reason,
         };
-        let current = match check_source(
-            &planned.path.to_string_lossy(),
-            &context.folders,
-            data_dir,
-            &limits,
-        ) {
+        let path = planned.path.to_string_lossy();
+        let checked = if approval.import_named {
+            check_named_source(&path, data_dir, &limits)
+        } else {
+            check_source(&path, &context.folders, data_dir, &limits)
+        };
+        let current = match checked {
             Ok(current) => current,
             // Keep the stable code and name the file; the check's sentence
             // carries the path, which never leaves the app.

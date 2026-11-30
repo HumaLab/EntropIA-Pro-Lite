@@ -77,6 +77,41 @@ fn tool_spec_from(tool: &Tool) -> ToolSpec {
     }
 }
 
+/// The help chat's `documents_import`: the same tool name and approval as
+/// the MCP one, but the owner may name files by their full path. The help
+/// chat sees enabled folders only as `[carpeta]` (D18), so a plain file name
+/// is looked up in the enabled folders instead of echoing a folder back.
+const DOCUMENTS_IMPORT: &str = "documents_import";
+
+fn help_documents_import_spec() -> ToolSpec {
+    ToolSpec {
+        name: DOCUMENTS_IMPORT.to_string(),
+        description: "Pide importar archivos a una colección: un ítem por archivo, y cada PDF dividido en páginas. Cada entrada de `files` es la ruta completa que la persona escribió en el chat (por ejemplo C:\\Users\\ana\\Descargas\\acta.pdf, en cualquier carpeta) o el nombre de un archivo que import_sources_list mostró. Usá la ruta tal como la escribió la persona, sin cambiarla. No importa nada por sí solo: la persona ve la lista de archivos en EntropIA y lo aprueba o rechaza; consultalo con approvals_status, que al final dice qué se importó y qué se salteó. Solo PDF, imágenes y audio.".to_string(),
+        input_schema: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "collectionId": {
+                    "type": "string",
+                    "description": "La colección donde van los archivos, como la devuelve collections_list o collections_create."
+                },
+                "files": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "minItems": 1,
+                    "maxItems": crate::automation::corpus_tools::MAX_IMPORT_FILES,
+                    "description": "Rutas completas que escribió la persona, o nombres de archivos de import_sources_list."
+                },
+                "folder": {
+                    "type": "string",
+                    "description": "Opcional: la carpeta de los nombres sin ruta, si la persona la escribió completa."
+                }
+            },
+            "required": ["collectionId", "files"],
+            "additionalProperties": false
+        }),
+    }
+}
+
 /// The text the model sees for an `Ok` result: the text blocks in order, or
 /// the structured payload as JSON when the tool answered with data only.
 fn result_text(result: &CallToolResult) -> String {
@@ -428,6 +463,9 @@ fn scrub_outcome(outcome: ToolOutcome) -> ToolOutcome {
 pub(crate) struct HelpMcpBridge {
     client: RunningService<RoleClient, ()>,
     _server: RunningService<RoleServer, InProcessHelpServer>,
+    /// The same server, called directly for the help-only `documents_import`.
+    direct: AgentServer,
+    principal: Principal,
     tools: Vec<ToolSpec>,
 }
 
@@ -444,16 +482,18 @@ impl HelpMcpBridge {
         access: Arc<AgentAccess>,
         app_handle: Option<tauri::AppHandle>,
     ) -> Result<Self, String> {
+        let direct = AgentServer::new(
+            db_path,
+            cache_dir,
+            approvals,
+            corpus_events,
+            access,
+            app_handle,
+        );
+        let principal = Principal::in_app_help();
         let service = InProcessHelpServer {
-            inner: AgentServer::new(
-                db_path,
-                cache_dir,
-                approvals,
-                corpus_events,
-                access,
-                app_handle,
-            ),
-            principal: Principal::in_app_help(),
+            inner: direct.clone(),
+            principal: principal.clone(),
         };
         let (server_io, client_io) = tokio::io::duplex(64 * 1024);
         let server_task = tokio::spawn(async move { service.serve(server_io).await });
@@ -470,11 +510,19 @@ impl HelpMcpBridge {
             .await
             .map_err(|error| format!("No se pudo leer las herramientas de ayuda: {error}"))?
             .iter()
-            .map(tool_spec_from)
+            .map(|tool| {
+                if tool.name == DOCUMENTS_IMPORT {
+                    help_documents_import_spec()
+                } else {
+                    tool_spec_from(tool)
+                }
+            })
             .collect();
         Ok(Self {
             client,
             _server: server,
+            direct,
+            principal,
             tools,
         })
     }
@@ -497,6 +545,13 @@ impl HelpMcpBridge {
                 };
             }
         };
+        if name == DOCUMENTS_IMPORT {
+            let result = self
+                .direct
+                .help_documents_import(&self.principal, arguments.unwrap_or_default())
+                .await;
+            return outcome_from_result(&result);
+        }
         let mut params = CallToolRequestParams::new(name.to_string());
         params.arguments = arguments;
         match self.client.call_tool(params).await {
@@ -815,6 +870,298 @@ mod tests {
             .and_then(|value| value.as_str());
         assert_eq!(code, Some("internal_error"));
         let _ = server;
+    }
+
+    // -- Import from the help chat: the owner names the file ----------------
+
+    /// A bridge over a seeded archive that also hands back the shared
+    /// approval store and the access settings, so a test can answer the
+    /// approval and enable folders like the app does.
+    async fn bridge_with_store() -> (
+        tempfile::TempDir,
+        HelpMcpBridge,
+        Arc<ApprovalStore>,
+        Arc<AgentAccess>,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = crate::automation::test_archive::seeded_archive(dir.path());
+        let approvals = Arc::new(ApprovalStore::default());
+        let access = Arc::new(AgentAccess::load(
+            dir.path(),
+            Arc::new(MemorySecrets::default()),
+        ));
+        let bridge = HelpMcpBridge::start(
+            db_path,
+            dir.path().join("cache"),
+            approvals.clone(),
+            Arc::new(CorpusEvents::default()),
+            access.clone(),
+            None,
+        )
+        .await
+        .expect("the bridge starts against a seeded archive");
+        (dir, bridge, approvals, access)
+    }
+
+    /// A folder outside the archive, like a Downloads folder, holding files.
+    fn downloads(files: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = crate::bibliography::attachment::plain_canonical(dir.path()).expect("real path");
+        for (name, bytes) in files {
+            std::fs::write(path.join(name), bytes).expect("write a file");
+        }
+        (dir, path)
+    }
+
+    fn pending_approval(outcome: ToolOutcome) -> Value {
+        match outcome {
+            ToolOutcome::Ok { content } => {
+                let approval: Value = serde_json::from_str(&content).expect("the approval is JSON");
+                assert_eq!(approval["status"], "pending", "{approval}");
+                assert_eq!(approval["clientName"], "Ayuda");
+                approval
+            }
+            other => panic!("documents_import must ask the owner: {other:?}"),
+        }
+    }
+
+    fn approve(dir: &tempfile::TempDir, approvals: &ApprovalStore, approval: &Value) -> Value {
+        let conn = rusqlite::Connection::open(dir.path().join("entropia.sqlite")).expect("open");
+        let decided = approvals
+            .decide_with(
+                &conn,
+                approval["id"].as_str().expect("an id"),
+                true,
+                &crate::automation::approvals::ExecContext {
+                    data_dir: Some(dir.path().to_path_buf()),
+                    cache_dir: Some(dir.path().join("cache")),
+                    // No enabled folder at all: the owner named the file.
+                    folders: Vec::new(),
+                },
+            )
+            .expect("the owner approves");
+        serde_json::to_value(&decided).expect("JSON")
+    }
+
+    fn items_titled(dir: &tempfile::TempDir, title: &str) -> i64 {
+        let conn = rusqlite::Connection::open(dir.path().join("entropia.sqlite")).expect("open");
+        conn.query_row(
+            "SELECT count(*) FROM items WHERE title = ?1",
+            [title],
+            |row| row.get(0),
+        )
+        .expect("count")
+    }
+
+    #[tokio::test]
+    async fn the_help_chat_imports_a_file_the_owner_named_by_its_full_path_after_approval() {
+        let (dir, bridge, approvals, _access) = bridge_with_store().await;
+        let (_downloads, folder) = downloads(&[("prueba-texto.jpg", b"jpg")]);
+        let path = folder.join("prueba-texto.jpg");
+        let approval = pending_approval(
+            bridge
+                .call_tool(
+                    "documents_import",
+                    json!({
+                        "collectionId": crate::automation::test_archive::ALFA,
+                        "files": [path.to_string_lossy()],
+                    }),
+                )
+                .await,
+        );
+        assert_eq!(
+            approval["importFiles"],
+            json!([{ "name": "prueba-texto.jpg", "kind": "image", "sizeBytes": 3 }])
+        );
+        assert_eq!(approval["collections"], json!(["Alfa"]));
+        assert_eq!(
+            items_titled(&dir, "prueba-texto"),
+            0,
+            "nothing before approval"
+        );
+
+        let decided = approve(&dir, &approvals, &approval);
+        assert_eq!(decided["status"], "approved", "{decided}");
+        assert_eq!(
+            decided["importResult"]["imported"][0]["name"],
+            "prueba-texto.jpg"
+        );
+        assert_eq!(decided["importResult"]["skipped"], json!([]));
+        assert_eq!(items_titled(&dir, "prueba-texto"), 1);
+    }
+
+    #[tokio::test]
+    async fn the_help_chat_accepts_a_pdf_path_and_never_shows_the_path_to_the_model() {
+        let (_dir, bridge, _approvals, _access) = bridge_with_store().await;
+        let (_downloads, folder) = downloads(&[("prueba-texto.pdf", b"%PDF-1.4")]);
+        let path = folder.join("prueba-texto.pdf");
+        let outcome = bridge
+            .call_tool(
+                "documents_import",
+                json!({
+                    "collectionId": crate::automation::test_archive::ALFA,
+                    "files": [path.to_string_lossy()],
+                }),
+            )
+            .await;
+        if let ToolOutcome::Ok { content } = &outcome {
+            assert!(
+                !content.contains(&*folder.to_string_lossy()),
+                "the folder never reaches the model: {content}"
+            );
+        }
+        let approval = pending_approval(outcome);
+        assert_eq!(approval["importFiles"][0]["name"], "prueba-texto.pdf");
+        assert_eq!(approval["importFiles"][0]["kind"], "pdf");
+    }
+
+    #[tokio::test]
+    async fn the_help_chat_imports_by_name_from_an_enabled_folder_it_only_sees_as_carpeta() {
+        let (dir, bridge, approvals, access) = bridge_with_store().await;
+        let (_downloads, folder) = downloads(&[("Carta.jpg", b"jpg")]);
+        access
+            .add_import_folder(&folder.to_string_lossy())
+            .expect("enable the folder");
+        let approval = pending_approval(
+            bridge
+                .call_tool(
+                    "documents_import",
+                    json!({
+                        "collectionId": crate::automation::test_archive::ALFA,
+                        "folder": "[carpeta]",
+                        "files": ["Carta.jpg"],
+                    }),
+                )
+                .await,
+        );
+        let decided = approve(&dir, &approvals, &approval);
+        assert_eq!(decided["importResult"]["imported"][0]["name"], "Carta.jpg");
+        assert_eq!(items_titled(&dir, "Carta"), 1);
+    }
+
+    #[tokio::test]
+    async fn the_help_chat_refuses_a_missing_file_an_unsupported_one_and_the_archive_itself() {
+        let (dir, bridge, _approvals, _access) = bridge_with_store().await;
+        let (_downloads, folder) = downloads(&[("notas.txt", b"texto")]);
+        std::fs::write(dir.path().join("dentro.jpg"), b"jpg").expect("write");
+        for (entry, why) in [
+            (folder.join("no-existe.pdf"), "a missing file"),
+            (folder.join("notas.txt"), "an unsupported file"),
+            (dir.path().join("dentro.jpg"), "a file inside the archive"),
+        ] {
+            match bridge
+                .call_tool(
+                    "documents_import",
+                    json!({
+                        "collectionId": crate::automation::test_archive::ALFA,
+                        "files": [entry.to_string_lossy()],
+                    }),
+                )
+                .await
+            {
+                ToolOutcome::Failed { message } => {
+                    assert!(!message.trim().is_empty(), "{why}: says why");
+                }
+                other => panic!("{why} must be refused: {other:?}"),
+            }
+        }
+        match bridge
+            .call_tool(
+                "documents_import",
+                json!({
+                    "collectionId": crate::automation::test_archive::ALFA,
+                    "files": ["Fantasma.pdf"],
+                }),
+            )
+            .await
+        {
+            ToolOutcome::Failed { message } => {
+                assert!(message.contains("ruta completa"), "{message}");
+            }
+            other => panic!("a name in no enabled folder must be refused: {other:?}"),
+        }
+    }
+
+    /// External assistants keep the enabled-folder rule: the MCP tool still
+    /// refuses a folder that is not enabled, and the help-only path refuses
+    /// any caller that is not the in-app «Ayuda» principal.
+    #[tokio::test]
+    async fn external_assistants_still_cannot_import_outside_the_enabled_folders() {
+        let (dir, bridge, _approvals, _access) = bridge_with_store().await;
+        let (_downloads, folder) = downloads(&[("Carta.jpg", b"jpg")]);
+        let external = crate::automation::access::Principal {
+            client_id: "cl_external".to_string(),
+            name: "Claude Code".to_string(),
+            scopes: vec![Scope::Read, Scope::LocalWrite, Scope::RemoteSpend],
+        };
+        let mut args = serde_json::Map::new();
+        args.insert(
+            "collectionId".into(),
+            json!(crate::automation::test_archive::ALFA),
+        );
+        args.insert(
+            "files".into(),
+            json!([folder.join("Carta.jpg").to_string_lossy()]),
+        );
+        let refused = bridge.direct.help_documents_import(&external, args).await;
+        assert!(refused.is_error.unwrap_or(false));
+        assert_eq!(
+            refused
+                .structured_content
+                .as_ref()
+                .and_then(|value| value.get("error")),
+            Some(&json!("forbidden_scope"))
+        );
+
+        // The MCP tool's own check, as an external client reaches it.
+        let corpus = crate::automation::corpus_tools::CorpusArchive::new(
+            dir.path().join("entropia.sqlite"),
+            Arc::new(CorpusEvents::default()),
+        );
+        let error = corpus
+            .request_import(
+                &ApprovalStore::default(),
+                "cl_external",
+                "Claude Code",
+                &[],
+                &crate::automation::corpus_tools::ImportRequest {
+                    collection_id: crate::automation::test_archive::ALFA.to_string(),
+                    folder: folder.to_string_lossy().to_string(),
+                    files: vec!["Carta.jpg".to_string()],
+                },
+            )
+            .expect_err("a folder that is not enabled is refused");
+        assert_eq!(error.code, "invalid_argument");
+    }
+
+    /// Every tool the MCP server publishes reaches the help chat, read from
+    /// the server's own router so a new tool can never be left out.
+    #[tokio::test]
+    async fn the_help_chat_offers_every_tool_the_mcp_server_publishes() {
+        let (_dir, bridge, _approvals, _access) = bridge_with_store().await;
+        let mut offered: Vec<String> = bridge
+            .list_tools()
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect();
+        let mut published = bridge.direct.tool_names();
+        offered.sort();
+        published.sort();
+        assert_eq!(offered, published);
+        let import = bridge
+            .list_tools()
+            .into_iter()
+            .find(|tool| tool.name == "documents_import")
+            .expect("documents_import is offered");
+        assert!(
+            import.description.contains("ruta completa"),
+            "the model learns it may pass the path the owner wrote: {}",
+            import.description
+        );
+        assert_eq!(
+            import.input_schema["required"],
+            json!(["collectionId", "files"])
+        );
     }
 
     // -- D18: file-system paths never reach the model (T32) ------------------
