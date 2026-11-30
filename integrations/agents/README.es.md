@@ -1,0 +1,160 @@
+# Asistentes externos por MCP
+
+**English:** [README.md](./README.md) · Contrato de protocolo: [PROTOCOL.md](./PROTOCOL.md) · Inventario de capacidades: [INVENTORY.md](./INVENTORY.md)
+
+Un asistente externo —**Claude Code**, **Codex**, **OpenCode**, **Pi** o cualquier cliente compatible con **MCP**— puede consultar el archivo local de EntropIA (Pro o Lite) y, si el usuario otorga permisos adicionales, editar el corpus o solicitar lotes de procesamiento con aprobación explícita dentro de la aplicación.
+
+La integración está **desactivada por defecto**, escucha **únicamente en el equipo local** y comparte exactamente la misma implementación en EntropIA Pro y EntropIA Lite.
+
+## Arquitectura y modelo de seguridad
+
+| Capa | Implementación | Garantía |
+|---|---|---|
+| Endpoint MCP | `apps/desktop/src-tauri/src/automation/server.rs` (`rmcp`, protocolo `entropia-agent/1`) | Escucha solo en `127.0.0.1:<puerto efímero>` (`/mcp`) y, en Windows, también en un *named pipe* privado por arranque (`\\.\pipe\entropia-agent-<aleatorio>`) con DACL exclusiva del usuario actual. Si el interruptor está apagado, nada escucha. |
+| Prueba de instancia | `automation/proof.rs` + `crates/entropia-agent-connector/src/proof.rs` | El archivo de descubrimiento (`agent-endpoint.json`) incluye una clave por arranque (`instanceKey`). El conector exige respuesta **HMAC-SHA256** válida para evitar que otro proceso suplante el puerto. |
+| Credenciales por cliente | `automation/access.rs` | Cada asistente emparejado obtiene un ID (`cl_...`) y un token Bearer guardado en el llavero del SO (`"com.entropia.agent-connector"`), o en un archivo protegido (`agent-tokens/`, permisos `0600`) si la máquina no tiene llavero. La configuración del asistente nunca contiene tokens. |
+| Auditoría local | `automation/audit.rs` | Registra cada llamada permitida o rechazada en `<cache>/logs/agent-audit.jsonl` (quién, qué herramienta, resultado, IDs y solo longitud de búsquedas; nunca consultas ni tokens). |
+| Revocación inmediata | **Configuración → Asistentes → Revocar** | Invalida el token en la petición siguiente, incluso si alguien guardó una copia. |
+
+## Ámbitos de permiso y aprobaciones en la aplicación
+
+Todo asistente recién emparejado comienza con permiso **solo de lectura (`read`)**. En **Configuración → Asistentes** se pueden activar dos casillas adicionales por cliente (desmarcarlas surte efecto inmediato):
+
+| Casilla en Configuración | Ámbito | Qué habilita |
+|---|---|---|
+| *(predeterminado al emparejar)* | `read` | Consultar estado, colecciones, ítems, texto por páginas, pasajes indexados, trabajos, aprobaciones y estado de modelos/motores. |
+| **Preparar procesamiento y editar el corpus** | `local_write` | Preparar lotes pausados, pausar/cancelar lotes, crear/editar colecciones y metadatos, reindexar, listar carpetas de entrada, instalar modelos locales (Pro), cambiar motores/APIs (sin ver ni escribir claves) y **solicitar** (con aprobación en la app) importaciones, edición de texto reconocido y borrados. |
+| **Pedir procesamiento pago** | `remote_spend` | **Solicitar** el inicio, reanudación o reintento de trabajos de procesamiento (`processing_start`, `processing_control` con `resume`/`retry`). |
+
+### Diálogo de aprobación humana
+
+Ninguna acción destructiva, de importación, de sustitución de texto o de gasto remoto se ejecuta por orden directa del modelo:
+
+- EntropIA pasa al frente y muestra quién realiza la solicitud, sobre qué elementos actúa y cuál es el impacto o alcance.
+- El foco inicial está en **Rechazar** (y `Escape` rechaza); solo pulsar **Aprobar** (o **Borrar** en eliminaciones) ejecuta la acción.
+- Cada aprobación es de **un solo uso**, queda atada a la revisión exacta del objeto o trabajo (si cambió mientras tanto, la ejecución se cancela con estado `failed`), **expira a los 10 minutos** y **no persiste tras reiniciar** la aplicación.
+
+## Conexión rápida desde EntropIA
+
+1. Abrir **Configuración → Asistentes** y activar **«Permitir asistentes externos»**.
+2. En **«Conectar un asistente»**, elegir una de las tres vías:
+   - **Un clic:** pulsar **Conectar Claude Code**, **Codex**, **OpenCode** o **Pi**. EntropIA empareja un cliente de solo lectura y registra el servidor `entropia` en ese asistente (`automation/setup.rs`). Si el registro falla, revoca automáticamente el cliente recién creado.
+   - **Cualquier asistente MCP:** escribir un nombre y pulsar **«Copiar instrucción para cualquier asistente»**. Genera una instrucción sin secretos con configuraciones JSON/TOML, comandos CLI y comando `--check` de verificación.
+   - **Manual:** crear el cliente en la lista y copiar la línea generada por el panel (siempre con el ID `cl_...`, nunca con el token).
+
+### Ubicación y nombre del conector sidecar
+
+Todos los instaladores oficiales incluyen el conector junto al ejecutable principal (ver [`crates/README.md`](../../crates/README.md#entropia-agent-connector)):
+
+| Distribución | Nombre del ejecutable | Ubicación / invocación |
+|---|---|---|
+| Windows NSIS/MSI | `entropia-agent-connector.exe` (Lite) / `entropia-pro-agent-connector.exe` (Pro) | Junto al ejecutable en la carpeta de instalación. |
+| Windows Microsoft Store (MSIX) | `entropia-agent-connector.exe` | Alias de ejecución `uap3:AppExecutionAlias` (ejecuta en contexto de paquete Store). |
+| Linux `.deb` | `entropia-agent-connector` (Lite) / `entropia-pro-agent-connector` (Pro) | `/usr/bin/` (nombres distintos para permitir instalar Pro y Lite a la vez). |
+| macOS `.app`/`.dmg` | `entropia-agent-connector` (Lite) / `entropia-pro-agent-connector` (Pro) | `EntropIA ….app/Contents/MacOS/`. |
+
+En compilaciones locales (`pnpm exec tauri dev`), el conector no se empaqueta por defecto. Para compilarlo desde la raíz del repositorio:
+
+```bash
+node apps/desktop/scripts/build-agent-connector.mjs
+# Con variante Pro:
+node apps/desktop/scripts/build-agent-connector.mjs --variant pro
+```
+
+## Diagnóstico y pruebas en desarrollo
+
+### Diagnóstico rápido con `--check`
+
+El conector incluye un modo de verificación en una línea (tiempo límite de 15 s):
+
+```bash
+entropia-agent-connector --client cl_... --check
+```
+
+Errores más frecuentes reportados en `stderr` y en el resultado de `--check`:
+
+- `app_absent`: EntropIA no está abierta, el interruptor está apagado o el proceso en el puerto no superó la prueba HMAC.
+- `unauthorized` / `credential_missing`: cliente revocado o sin token en el llavero.
+- `protocol_incompatible`: versión distinta de `entropia-agent/1` o falta `instanceKey`; actualizar aplicación y conector.
+- `credential_insecure`: el archivo alternativo de tokens tiene permisos demasiado abiertos (corregir a `chmod 600` o reemparejar).
+- `credential_store_unavailable`: el proceso del asistente no puede acceder al llavero (en Linux verificar `DBUS_SESSION_BUS_ADDRESS`; en Windows ejecutar desde la sesión de escritorio, no por SSH).
+
+### Notas conocidas en Windows
+
+- **Escudos de red de antivirus:** desde v1.5.0 el conector prefiere el *named pipe* privado de Windows cuando figura en `agent-endpoint.json`, evitando interferencias sobre HTTP en `127.0.0.1`.
+- **Sandboxing de antivirus:** en sistemas con análisis de binarios sin firmar (como Avast Autosandbox), el arranque del conector puede demorarse ~26 s. En clientes con tiempo límite corto (por ejemplo Codex, 10 s), aumentar `startup_timeout_sec = 60` o excluir la carpeta de instalación de EntropIA.
+
+### Pruebas con perfil de desarrollo aislado (`ENTROPIA_DEV_PROFILE`)
+
+No apuntar pruebas de desarrollo al archivo real. Ejecutar ambos lados con el mismo nombre de perfil:
+
+```bash
+# Terminal 1: aplicación en perfil aislado
+cd apps/desktop
+ENTROPIA_DEV_PROFILE=agents pnpm exec tauri dev
+
+# Terminal 2: conector apuntando al mismo perfil (tras emparejar un cliente en la ventana)
+cargo run --manifest-path crates/entropia-agent-connector/Cargo.toml -- --client cl_... --profile agents --check
+```
+
+## Catálogo de las 24 herramientas MCP implementadas
+
+Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. Todas rechazan campos desconocidos (`deny_unknown_fields`) y devuelven errores estructurados (`forbidden_scope`, `not_found`, `invalid_argument`, `unavailable`, `revision_conflict`).
+
+### Lectura del archivo y del texto (9 herramientas)
+
+| Herramienta | Ámbito | Aprobación en app | Propósito |
+|---|---|---|---|
+| `entropia_status` | `read` | No | Versión, variante (`pro`/`lite`), perfil activo, cliente conectado, recuentos del archivo y lista de herramientas. |
+| `collections_list` | `read` | No | Lista paginada de colecciones ordenadas por nombre con su cantidad de ítems. |
+| `items_list` | `read` | No | Lista paginada de ítems (opcionalmente filtrada por `collectionId`) con su revisión (`updatedAt`). |
+| `items_get` | `read` | No | Detalle de un ítem: título, colección, metadatos, revisión y lista de archivos adjuntos (sin el texto). |
+| `search_items` | `read` | No | Búsqueda léxica (FTS) sobre títulos, metadatos y texto indexado, ordenada por relevancia. |
+| `documents_get_text` | `read` | No | Lectura por ventanas (`maxChars` hasta 20 000) del texto nativo, OCR o transcripción de un ítem, con `textHash` y rangos Unicode. |
+| `search_passages` | `read` | No | Búsqueda de pasajes citables en documentos del corpus procesados con embeddings, con `startChar`/`endChar`, `textHash` y métricas de cobertura. |
+| `jobs_list` | `read` | No | Lista paginada de trabajos de procesamiento por lotes, filtrable por estado. |
+| `jobs_get` | `read` | No | Estado, progreso, `revision` y página de tareas de un trabajo de procesamiento concreto. |
+
+### Escritura e importación del corpus (9 herramientas)
+
+| Herramienta | Ámbito | Aprobación en app | Propósito |
+|---|---|---|---|
+| `collections_create` | `local_write` | No | Crea una colección de forma idempotente mediante `requestId`. |
+| `collections_update` | `local_write` | No | Renombra o actualiza la descripción de una colección verificando `revision` (`updatedAt`). |
+| `collections_delete` | `local_write` | **Sí** | Solicita eliminar una colección completa con sus documentos, páginas, notas y anotaciones. |
+| `items_update` | `local_write` | No | Actualiza título y/o metadatos de un ítem verificando `revision` y reindexando al instante. |
+| `documents_index` | `local_write` | No | Reindexa manualmente un ítem en FTS con su título, metadatos y texto actuales. |
+| `documents_text_update` | `local_write` | **Sí** | Propone sustituir el texto reconocido (nativo u OCR) de una página verificando `textHash` (conserva respaldo para «Restaurar original»; no aplica a transcripciones). |
+| `import_sources_list` | `local_write` | No | Lista las carpetas de entrada autorizadas en **Configuración → Asistentes** y sus archivos importables (PDF, imagen, audio; sin subcarpetas, hasta 500 por carpeta). |
+| `documents_import` | `local_write` | **Sí** | Solicita importar archivos (1 a 200) desde una carpeta de entrada autorizada a una colección, con deduplicación. |
+| `documents_delete` | `local_write` | **Sí** | Solicita eliminar de 1 a 200 documentos con sus archivos, páginas, notas y anotaciones. |
+
+### Lotes, trabajos y aprobaciones (4 herramientas)
+
+| Herramienta | Ámbito | Aprobación en app | Propósito |
+|---|---|---|---|
+| `processing_prepare` | `local_write` | No | Prepara un lote pausado (`ocr`, `embeddings`, `ner`, `triples`, `ocr_correction`, `summary`, `schema:<id>`) de forma idempotente (`requestId`), sin gasto. |
+| `processing_start` | `remote_spend` | **Sí** | Solicita iniciar un trabajo preparado (`ready`) en la `revision` exacta devuelta por `jobs_get`. |
+| `processing_control` | `local_write` / `remote_spend` | Solo `resume` y `retry` | `pause` y `cancel` aplican de inmediato (`local_write`); `resume` y `retry` requieren `remote_spend`, `revision` y aprobación en la app. |
+| `approvals_status` | `read` | No | Consulta el estado de una solicitud de aprobación (`pending`, `approved`, `failed`, `rejected`, `expired`). |
+
+### Configuración de modelos y motores (2 herramientas)
+
+| Herramienta | Ámbito | Aprobación en app | Propósito |
+|---|---|---|---|
+| `models_setup` | `read` (`status`) / `local_write` (`install`) | No | Solo Pro para instalación: consulta qué componentes locales están instalados (`runtime`, `llm`, `glm_ocr`, `paddle_vl`, `qwen_correct`, `embeddings`, `reranker`, `parakeet`, `llama_server`) o inicia la descarga en segundo plano de los faltantes. |
+| `engines_setup` | `read` (`status`) / `local_write` (`set`) | No | Consulta dónde corre cada capacidad y qué APIs están activas; con `set` cambia motores locales (Pro) o enciende/apaga APIs (`openrouter`, `vercel`, `assemblyai`, `glm_ocr`, `zotero`) sin leer ni escribir jamás las claves secretas. |
+
+## Qué todavía no está expuesto por MCP
+
+Las siguientes áreas de EntropIA **no tienen herramientas MCP implementadas** actualmente (algunas están planificadas para etapas futuras y otras excluidas por decisión de seguridad; véase el detalle completo en [INVENTORY.md](./INVENTORY.md)):
+
+- **Escritura:** creación, edición, versiones, citas CSL, agente de redacción, exportación y publicación en `hlab.com.ar`.
+- **Biblioteca Zotero:** consulta de obras, búsqueda de pasajes de Biblioteca, apertura de adjuntos, anotaciones bidireccionales, reprocesamiento y sincronización de Biblioteca.
+- **Chat RAG:** envío de preguntas (`rag_ask`) y gestión de conversaciones.
+- **Agente de Investigación:** inicio, seguimiento y exportación de investigaciones por etapas.
+- **Navegador integrado:** navegación web, capturas, descargas, fuentes guardadas y copia a Zotero.
+- **Internet Archive:** búsqueda, resolución de identificadores e importación de PDFs.
+- **Notas y anotaciones del corpus:** creación, edición y borrado de notas, temas y anotaciones (tampoco hay herramientas dedicadas de entidades, tripletas, grafo de relaciones o geocodificación fuera de preparar lotes).
+- **Sincronización entre dispositivos:** gestión de cuenta, ejecución de sincronización, conflictos, dispositivos y manuscritos compartidos.
+- **Copias de seguridad, diagnóstico y claves:** configuración/ejecución/restauración de copias de seguridad, lectura de logs, consultas SQL genéricas (`Query DB`) y lectura o escritura de claves API de proveedores.

@@ -1,16 +1,16 @@
 # Guía de diseño — EntropIA
 
-> Reglas de estilo para todo el frontend (`apps/desktop/src`, `packages/ui/src`).
+> Reglas de estilo vigentes para todo el frontend (`apps/desktop/src`, `packages/ui/src`).
 > Fuente de verdad de los valores: `packages/ui/src/tokens/tokens.css` y `apps/desktop/src/app.css`.
-> Diagnóstico y plan que la motivan: [`AUDITORIA_ESTILOS.md`](./AUDITORIA_ESTILOS.md).
+> Documentación relacionada: [Índice de documentación](../DOCUMENTACION.md) · [Guía de contribución](../CONTRIBUTING.md) · [Auditoría de estilos (histórica)](./AUDITORIA_ESTILOS.md) · [Plan de homogeneización (completado)](./PLAN_HOMOGENEIZACION.md).
 
 ## Principios
 
 1. **Una sola fuente.** Ningún valor visual se escribe dos veces: si un color, un tamaño o un radio no está en los tokens, se agrega al token (en los siete temas) antes de usarlo.
-2. **Todos los temas, todos los contrastes.** Cada pantalla se tiene que ver bien en `dark`, `dim`, `light`, `lite`, `paper`, `forest` y `vivid`, en contraste `soft`/normal/`high` y con los cuatro presets tipográficos. Un valor que solo funciona en el tema oscuro es un error.
+2. **Todos los temas, todos los contrastes.** Cada pantalla debe verse bien en `dark`, `dim`, `light`, `lite`, `paper`, `forest` y `vivid`, en contraste `soft`/normal/`high` y con los cuatro presets tipográficos. Un valor que solo funciona en el tema oscuro es un error.
 3. **La app dibuja sus controles.** Nada que el usuario toque puede verse como el control por defecto del navegador o del sistema operativo.
 4. **Jerarquía por contraste, no por saturación.** El primario se distingue por luminosidad, borde y brillo del texto (`--control-primary-*`); la selección se marca con superficie y borde, no rellenando de acento. El acento queda para foco, enlaces, barras de progreso y detalles finos.
-5. **Componer antes que copiar.** Si un control aparece en dos vistas, va a `packages/ui`.
+5. **Componer antes que copiar.** Si un control aparece en dos vistas, se incorpora a `packages/ui`.
 
 ---
 
@@ -20,8 +20,8 @@
 
 | Categoría | Tokens | Regla |
 | --- | --- | --- |
-| Superficies | `--surface-app`, `--surface-panel`, `--surface-toolbar`, `--surface-card`, `--surface-input`, `--surface-overlay`, `--surface-glass`; primitivas `--color-bg`, `--color-surface`, `--color-surface-raised`, `--color-surface-elevated`, `--color-surface-sunken`, `--color-surface-glass` | Preferí el alias semántico (`--surface-input` para un campo) sobre la primitiva. |
-| Bordes | `--color-hairline` (separaciones finas), `--border-subtle`, `--border-panel`, `--color-border-strong`, `--color-border-hover`, `--border-focus` | Un borde translúcido se arma con `color-mix(in srgb, var(--color-*) N%, transparent)`. |
+| Superficies | `--surface-app`, `--surface-panel`, `--surface-toolbar`, `--surface-card`, `--surface-input`, `--surface-overlay`, `--surface-glass`; primitivas `--color-bg`, `--color-surface`, `--color-surface-raised`, `--color-surface-elevated`, `--color-surface-sunken`, `--color-surface-glass` | Preferir el alias semántico (`--surface-input` para un campo) sobre la primitiva. |
+| Bordes | `--color-hairline` (separaciones finas), `--border-subtle`, `--border-panel`, `--color-border-strong`, `--color-border-hover`, `--border-focus` | Un borde translúcido se compone con `color-mix(in srgb, var(--color-*) N%, transparent)`. |
 | Texto | `--color-text-primary`, `--color-text-secondary`, `--color-text-muted` | Son los **tres únicos** niveles: no existe `--color-text-tertiary`. Todos cumplen 4.5:1 en cada tema y contraste. |
 | Acento | `--color-accent`, `--color-accent-hover`, `--color-accent-soft`, `--color-accent-faint`; `--color-on-accent` (marca sobre un relleno de acento) | `soft` para seleccionado/hover marcado, `faint` para hover suave. |
 | Hover de fila | `--state-hover-row` | El hover de una fila de lista (historial, recientes, resultados, filas de tabla). Las opciones de un menú usan el de `ToolbarMenuList` (`--surface-toolbar`). |
@@ -29,11 +29,11 @@
 | Texto sobre relleno de estado | `--color-on-danger` | Nunca `#fff` fijo: la tinta sigue al tema y cumple 4.5:1 sobre `--color-danger` y `-hover`. |
 | Primario | `--control-primary-bg`, `-bg-hover`, `-bg-active`, `-border`, `-text` | Solo a través de `Button variant="primary"`. |
 | Espaciado | `--space-0-5` (2), `--space-1` (4) … `--space-8` (32) | Todo `padding`, `margin` y `gap`; `--space-0-5` solo para ajustes ópticos. |
-| Tipografía | `--font-ui`, `--font-reading`, `--font-mono`; `--font-size-2xs` (11) … `--font-size-xl` (22); `--font-weight-normal/medium/semibold`; `--line-height-none` (1), `--line-height-tight`, `--line-height-base`; `--font-size-code-inline` (0.9em) | La familia se elige por **función** (operar la app / leer / identificadores), nunca por nombre. 11px es el mínimo. **`semibold` es el peso más alto**: `--font-weight-bold` valía lo mismo (600) y se eliminó (F9). `--line-height-none` es para glifos de ícono y la capa de texto del PDF; `--font-size-code-inline` para código en línea dentro de un texto. |
+| Tipografía | `--font-ui`, `--font-reading`, `--font-mono`; `--font-size-2xs` (11), `--font-size-xs` (12), `--font-size-sm` (14), `--font-size-md`/`--font-size-base` (16), `--font-size-lg` (18), `--font-size-xl` (22), `--font-size-2xl` (26, display), `--font-size-3xl` (30, display); `--font-weight-normal/medium/semibold`; `--line-height-none` (1), `--line-height-tight`, `--line-height-base`; `--font-size-code-inline` (0.9em) | La familia se elige por **función** (operar la app / leer / identificadores), nunca por nombre. 11px es el mínimo; `--font-size-2xl` (26px) y `--font-size-3xl` (30px) se reservan para la portada (F4). **`semibold` es el peso más alto**: `--font-weight-bold` valía lo mismo (600) y se eliminó (F9). `--line-height-none` es para glifos de ícono y la capa de texto del PDF; `--font-size-code-inline` para código en línea dentro de un texto. |
 | Lectura | `--line-height-reading` | Para manuscrito, notas, OCR, respuestas largas. |
-| Espaciado de letras | `--letter-spacing-caps` (versalitas), `--letter-spacing-heading` (títulos), `--letter-spacing-tag` (etiquetas y contadores chicos en negrita) | Toda etiqueta en mayúsculas lleva `--letter-spacing-caps`. |
-| Radios | `--radius-control` (botones, triggers), `--radius-input` (campos), `--radius-surface` (tarjetas, paneles), `--radius-dialog` (diálogos), `--radius-full` (píldoras, círculos); `--radius-xs` solo para decoraciones pequeñas | Para controles usá la escala **semántica**; `--radius-sm/md/lg` quedan para casos que no son un control. |
-| Sombras | `--shadow-surface` (brillo superior de una superficie), `--shadow-sm/md/lg` | Los temas claros las anulan: no las repitas a mano. |
+| Espaciado de letras | `--letter-spacing-caps` (versalitas), `--letter-spacing-heading` (títulos), `--letter-spacing-tag` (etiquetas y contadores pequeños en negrita) | Toda etiqueta en mayúsculas lleva `--letter-spacing-caps`. |
+| Radios | `--radius-control` (botones, triggers), `--radius-input` (campos), `--radius-surface` (tarjetas, paneles), `--radius-dialog` (diálogos), `--radius-full` (píldoras, círculos); `--radius-xs` solo para decoraciones pequeñas | Para controles, usar la escala **semántica**; `--radius-sm/md/lg` quedan para casos que no son un control. |
+| Sombras | `--shadow-highlight` (brillo superior interior, `none` en `light`, `lite` y `paper`), `--shadow-inset` (borde interior hundido de paneles, `none` en los temas claros), `--shadow-surface` (superficie elevada con brillo interior y sombra exterior), `--shadow-sm/md/lg` (elevación exterior, `none` en los temas claros) | Usar `--shadow-highlight` para el brillo superior y `--shadow-inset` para bordes hundidos: los temas claros (`light`, `lite`, `paper`) anulan esos tokens y `--shadow-sm/md/lg`, por lo que no deben repetirse a mano. `--shadow-surface` **no** se anula en los temas claros y **no** debe usarse para brillos superiores solos. |
 | Alturas de control | `--control-height-xs` (28), `-sm` (30), `-md` (36), `-lg` (40) | Toda altura de botón, campo o trigger; `xs` es la fila densa (pestañas, ítems de menú, contadores). Un cuadrado de solo ícono usa la escala de `IconButton` (24/28/32/40). |
 | Foco | `--focus-ring`, `--focus-ring-danger` | `box-shadow: var(--focus-ring)` en `:focus-visible`. |
 | Movimiento | `--transition-base` (0.14s), `--transition-smooth` (0.18s); `--duration-fast` (0.08s), `-base` (0.14s), `-smooth` (0.18s), `-slow` (0.3s); bucles `--duration-spin` (0.8s, una vuelta de spinner) y `--duration-pulse` (1.6s, un latido de estado) | Toda transición y animación; respetar `prefers-reduced-motion`. |
@@ -44,11 +44,11 @@
 
 ### Componentes base (`@entropia/ui`)
 
-| Necesidad | Usá | Notas |
+| Necesidad | Usar | Notas |
 | --- | --- | --- |
 | Acción con texto | `Button` (`primary`, `secondary`, `outline`, `ghost`, `subtle`, `danger`, `link`; `sm`/`md`/`lg`; `loading`; `wrap` para una tarjeta de acción cuyo texto puede ocupar varias líneas) | Un solo `primary` por zona. `title` se convierte en tooltip del sistema. |
 | Acción con ícono | `IconButton` (`xs` 24 · `sm` 28 · `md` 32 · `lg` 40; `label` obligatorio; variante `edge` para la tira que abre y cierra un panel; `hoverTone` `danger`/`success`) | El contenedor sale del tamaño del ícono, nunca al revés. `hoverTone` avisa en el hover qué hace la acción (cerrar o borrar, confirmar). |
-| Ícono | `ActionIcon` | Única puerta a los íconos; para uno nuevo, agregalo a `ACTION_ICON_NAMES`. |
+| Ícono | `ActionIcon` | Única puerta a los íconos; para uno nuevo, agregarlo a `ACTION_ICON_NAMES`. |
 | Campo de texto | `Input` (`label`, `hint`, `error`; `sm`/`md`; `font` `ui`/`mono`; `leading`/`trailing` para ícono o acción) | Acepta los atributos de `<input>`. |
 | Texto largo | `Textarea` (`rows`, `autosize`, `maxRows`; `font` `ui`/`reading`/`mono`) | Nunca `<textarea>` crudo (lint). |
 | Búsqueda | `SearchBar` (`sm`/`md`; props de combobox para una búsqueda con resultados) + `SearchClearButton` | Siempre `SearchBar`, nunca un `type="search"` crudo. |
@@ -63,7 +63,7 @@
 | Confirmación / diálogo | `ConfirmDialog` (`size`, `variant`) para confirmar; `Dialog` (`sm`/`md`/`lg`/`viewer`; `eyebrow`, `headerActions`, `footer`, `nested`) para contenido libre | Nunca un modal armado a mano. |
 | Tooltip | `use:tooltip` / `TooltipLayer` | Nunca el atributo `title` nativo en elementos propios. |
 | Capa flotante | `portal` (`OVERLAY_ROOT_ATTRIBUTE`) | |
-| Divisor redimensionable | `ResizeHandle` / `SplitDivider` | |
+| Divisor redimensionable | `ResizeHandle` (`@entropia/ui`) / `SplitDivider` (`apps/desktop/src/layout/SplitDivider.svelte`) | `SplitDivider` vive en la app de escritorio (`apps/desktop/src/layout/`), no en `@entropia/ui`. |
 | Progreso | `ProgressBar` (`tone`, `sm`/`md`, `indeterminate`) | Nunca `<progress>` nativo (lint). |
 | Interruptor | `Switch` (`sm`/`md`, `description`) | |
 | Desplegable de contenido | `Disclosure` (`plain`/`card`, `sm`/`md`) | Nunca `<details>` con el marcador del navegador. |
@@ -96,7 +96,7 @@ Excepciones permanentes, con su motivo:
 - **Foco dentro de un SVG** (`PdfMarkupLayer`): una forma SVG no admite `box-shadow`, así que la marca enfocada muestra el anillo como su propio trazo en `--color-accent`. Los botones del mismo componente usan `--focus-ring`.
 - **`outline: none` en un contenedor con foco programático** (`VirtualGrid`, `tabindex="-1"`): solo recibe el foco por código, nunca con Tab, cuando desaparece la tarjeta que lo tenía y no hay otra a la que pasárselo; así el foco no cae en `<body>`. No hay nada que marcar: el siguiente Tab lleva a una tarjeta, que sí muestra su anillo.
 - **`line-height: 0`** en el contenedor de imagen de `WritingEditor`: impide que el contenedor agregue una línea propia alrededor de la imagen.
-- **Tablas de datos** hechas a mano (`InvestigationView`, `DbBrowserView`) mientras no exista un componente `Table`: usan tokens para color, borde, tipografía y espaciado.
+- **Tablas de datos** hechas a mano (`InvestigationView`, `DbBrowserView`, `BatchSchemaPanel.svelte`) mientras no exista un componente `Table`: usan tokens para color, borde, tipografía y espaciado.
 - **El botón punteado de agregar campo** de `MetadataEditor`: es una zona de alta, no un botón de acción; ninguna variante de `Button` dibuja un borde punteado.
 - **Colores de las regiones en los overlays de `DocumentViewer`**, calculados en el script (relleno y trazo de las regiones de layout y del recorte): pintan sobre el escaneo, no sobre el tema, igual que `--viewer-layout-block`.
 - **`@media` contra el viewport** solo en el cromo de la ventana (`App`, `TopBar`, `TabStrip`), en diálogos (anclados a la ventana) y en la barra de anotación (que reacciona a la altura de la ventana). Una vista dentro de un panel usa `@container pane`.
@@ -112,12 +112,12 @@ Excepciones permanentes, con su motivo:
 ### Controles nativos sin estilizar
 
 - **`<select>`** — prohibido por lint (`svelte/no-restricted-html-elements`): su popup lo dibuja el sistema operativo.
-- **`<input type="radio">` o `type="checkbox">` visibles** con la apariencia del sistema, ni “arreglados” solo con `accent-color`. Usá `Checkbox` o el patrón de radio oculto + tarjeta.
+- **`<input type="radio">` o `type="checkbox">` visibles** con la apariencia del sistema, ni “arreglados” solo con `accent-color`. Usar `Checkbox` o `RadioGroup` + `RadioCard`.
 - **`<progress>`** nativo, ni con `appearance: none` sin estilizar sus pseudo-elementos.
 - **`<input type="range">`** con el thumb y el track del sistema.
 - **`<input type="number">`** fuera de `NumberField`.
 - **`<details>/<summary>`** con el marcador triangular y el foco por defecto del navegador.
-- **`<textarea>` / `<input>` con clase propia** que copie la apariencia de `Input` (fondo, borde, radio, altura): extendé el componente.
+- **`<textarea>` / `<input>` con clase propia** que copie la apariencia de `Input` (fondo, borde, radio, altura): extender el componente.
 - **El atributo `title`** como tooltip en elementos propios.
 - **`<svg>` escrito a mano** para un ícono (lint); solo gráficos y overlays en la allowlist de `eslint.config.js`.
 - **Importar `@tabler/icons-svelte-runes`** directamente (lint).
@@ -125,8 +125,8 @@ Excepciones permanentes, con su motivo:
 ### Valores fuera de los tokens
 
 - **Colores literales** en `<style>`: hex, `rgb()`/`rgba()`, `hsl()`, nombres (`white`, `black`), **y en particular la paleta de Tailwind** (`#6b7280`, `#e5e7eb`, `rgba(245,158,11,…)`, `rgba(99,102,241,…)`, `rgba(239,68,68,…)`).
-- **`color-mix(…, black N%)` o `color-mix(…, white N%)`**: oscurece o aclara bien en un tema y mal en los otros.
-- **Brillos y sombras escritos a mano** (`inset 0 1px 0 rgba(255,255,255,.03)`): usá `--shadow-surface` o `--shadow-*`.
+- **`color-mix(…, black N%)` o `color-mix(…, white N%)`**: oscurece o aclara correctamente en un tema, pero degrada el contraste en los demás.
+- **Brillos y sombras escritos a mano** (`inset 0 1px 0 rgba(255,255,255,.03)`): usar `--shadow-highlight` para el brillo superior interior, `--shadow-inset` para el borde interior hundido o `--shadow-sm/md/lg` para sombras exteriores. **No** usar `--shadow-surface` para reemplazar un brillo superior solo, porque incluye sombra exterior y no se anula en los temas claros.
 - **Tokens inventados** (`--color-text-tertiary`, `--color-text-danger`, `--color-text-on-accent`, `--color-surface-hover`): si falta un token, se crea en `tokens.css`.
 - **Fallbacks en `var()`** para tokens publicados (`var(--radius-sm, 4px)`, `var(--color-accent, #4f46e5)`): esconden errores de nombre y mienten sobre el valor.
 - **`font-size` en `px`/`em` literales**, y nunca por debajo de 11px (`--font-size-2xs`).
@@ -164,4 +164,5 @@ Excepciones permanentes, con su motivo:
 - [ ] ¿Hover, foco (`--focus-ring`), disabled y active definidos?
 - [ ] ¿Ningún `:global` que cambie la apariencia de un componente del sistema?
 - [ ] ¿Revisado en `dark`, `paper` y `vivid`, y en contraste `high`?
-- [ ] ¿`pnpm lint` y `pnpm typecheck` sin warnings; `visual-contract`, `contrast-floor` y `control-block-size` verdes?
+- [ ] ¿`pnpm format:check`, `pnpm lint` y `pnpm typecheck` sin warnings?
+- [ ] ¿Tests de contrato visual y tokens en verde: `visual-contract`, `contrast-floor`, `control-block-size`, `design-tokens`, `scale-literals` y `theme-completeness`?
