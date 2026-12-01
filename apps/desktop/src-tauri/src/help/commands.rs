@@ -687,7 +687,11 @@ pub async fn help_ask(
     // diagnostics when opted in. Manual excerpts travel only through
     // `manual_search` (D19). Document text is never injected here (D16):
     // with the box ticked the model reads it through the CONTENT tools.
-    let system = build_agent_system(&now, diagnostics.as_deref());
+    let system = build_agent_system(
+        &now,
+        diagnostics.as_deref(),
+        super::intent::is_action_request(&question),
+    );
     // The fallback's sources: the excerpts the plain prompt injects. The
     // agent path reports only what `manual_search` returned instead.
     let fallback_sources = sources_of(&picked);
@@ -1194,7 +1198,7 @@ mod tests {
             super::super::manual_tool::memory_searcher(),
         );
         let mut request = inputs("¿cómo importo un pdf?");
-        request.system = build_agent_system(&fixed_now(), None);
+        request.system = build_agent_system(&fixed_now(), None, false);
         let outcome = run_help_agent(&transport, &gate, request, &AtomicBool::new(false), |_| {})
             .await
             .expect("debe responder");
@@ -1256,7 +1260,7 @@ mod tests {
             super::super::manual_tool::memory_searcher(),
         );
         let mut request = inputs("¿cómo importo un pdf?");
-        request.system = build_agent_system(&fixed_now(), None);
+        request.system = build_agent_system(&fixed_now(), None, false);
         run_help_agent(&transport, &gate, request, &AtomicBool::new(false), |_| {})
             .await
             .expect("debe responder");
@@ -1287,7 +1291,7 @@ mod tests {
             super::super::manual_tool::memory_searcher(),
         );
         let mut request = inputs("hola");
-        request.system = build_agent_system(&fixed_now(), None);
+        request.system = build_agent_system(&fixed_now(), None, false);
         run_help_agent(&transport, &gate, request, &AtomicBool::new(false), |_| {})
             .await
             .expect("debe responder");
