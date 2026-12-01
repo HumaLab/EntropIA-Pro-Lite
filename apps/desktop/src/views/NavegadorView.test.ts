@@ -872,12 +872,13 @@ describe('NavegadorView start page and search', () => {
     respond = (command) => (command === 'navegador_state' ? EMPTY : undefined)
   })
 
-  it('shows the six sites while the tab has no page, and opens one', async () => {
+  it('shows the seven sites while the tab has no page, and opens one', async () => {
     render(NavegadorView)
     const sites = await screen.findByRole('region', { name: 'Sitios guardados' })
     for (const name of ['HLab', 'Internet Archive', 'AméricaLee', 'Europeana', 'AHIRA']) {
       expect(sites).toHaveTextContent(name)
     }
+    expect(sites).toHaveTextContent('OpenAlex')
     expect(sites).not.toHaveTextContent('Google Scholar')
     expect(sites).toHaveTextContent('DuckDuckGo')
 

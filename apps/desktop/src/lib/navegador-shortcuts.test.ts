@@ -12,16 +12,17 @@ import {
 } from './navegador-shortcuts'
 
 describe('default shortcuts', () => {
-  it('are the six sites, in order', () => {
+  it('are the seven sites, in order', () => {
     expect(DEFAULT_SHORTCUTS.map((shortcut) => shortcut.url)).toEqual([
       'https://hlab.com.ar/',
       'https://archive.org/',
       'https://americalee.cedinci.org/s/americalee/page/bienvenides',
       'https://www.europeana.eu/es/collections',
       'https://ahira.com.ar/',
+      'https://openalex.org/',
       'https://duckduckgo.com/',
     ])
-    expect(new Set(DEFAULT_SHORTCUTS.map((shortcut) => shortcut.id)).size).toBe(6)
+    expect(new Set(DEFAULT_SHORTCUTS.map((shortcut) => shortcut.id)).size).toBe(7)
   })
 })
 

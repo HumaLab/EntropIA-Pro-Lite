@@ -1,7 +1,7 @@
 /**
  * The Navegador's start page: the sites a blank tab offers as tiles. The list
  * is the person's (they add, edit and remove tiles) and lives in the app
- * settings as JSON; until they change it, it is the six sites below.
+ * settings as JSON; until they change it, it is the seven sites below.
  */
 
 export interface Shortcut {
@@ -28,6 +28,7 @@ export const DEFAULT_SHORTCUTS: readonly Shortcut[] = [
   },
   { id: 'europeana', title: 'Europeana', url: 'https://www.europeana.eu/es/collections' },
   { id: 'ahira', title: 'AHIRA', url: 'https://ahira.com.ar/' },
+  { id: 'openalex', title: 'OpenAlex', url: 'https://openalex.org/' },
   { id: 'duckduckgo', title: 'DuckDuckGo', url: 'https://duckduckgo.com/' },
 ]
 
