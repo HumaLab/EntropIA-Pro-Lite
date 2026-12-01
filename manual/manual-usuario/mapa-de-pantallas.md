@@ -2536,6 +2536,7 @@
 
 - «Aclaración y consultas»
 - «Archivo»
+- «Buscar en páginas sin fragmentos — paginas_sin_chunks»
 - «Bytes con que se parte una evidencia que no entra en un fragmento.»
 - «Bytes máximos del insumo de un lote de archivo, de mayor a menor: cada reintento usa el tope siguiente.»
 - «Candidatos de la fusión que entran al rerank.»
@@ -2562,6 +2563,7 @@
 - «Segundos de espera antes de cada reintento de red, separados por comas. Vacío deja un solo intento.»
 - «Segundos máximos de espera por intento antes de abortar.»
 - «Suavizado de la fusión — rrf_k»
+- «Suma una búsqueda por palabras sobre las páginas que ya tienen texto pero todavía no tienen fragmentos. La evidencia que traiga cita la página entera.»
 - «Tamaño del fragmento — fragmento_archivo_bytes»
 - «Temperatura — temperatura»
 - «Timeout por intento — timeout_s»
@@ -2569,6 +2571,8 @@
 - «Tokens que el modelo puede escribir en un turno; el razonamiento también cuenta. Un tope corto corta las respuestas largas del archivo.»
 - «Tope de salida — max_tokens_salida»
 - «Ventana de cita — ventana_cita»
+- «activado»
+- «desactivado»
 
 ### Copias
 

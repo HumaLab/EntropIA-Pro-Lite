@@ -2287,6 +2287,12 @@ const es = {
   'settings.agentParams.label.rrf_k': 'Suavizado de la fusión — rrf_k',
   'settings.agentParams.label.snippet_max': 'Caracteres por fragmento — snippet_max',
   'settings.agentParams.label.max_consultas': 'Consultas por modalidad — max_consultas',
+  'settings.agentParams.label.paginas_sin_chunks':
+    'Buscar en páginas sin fragmentos — paginas_sin_chunks',
+  'settings.agentParams.hint.paginas_sin_chunks':
+    'Suma una búsqueda por palabras sobre las páginas que ya tienen texto pero todavía no tienen fragmentos. La evidencia que traiga cita la página entera.',
+  'settings.agentParams.on': 'activado',
+  'settings.agentParams.off': 'desactivado',
   'settings.agentParams.hint.max_tokens_salida':
     'Tokens que el modelo puede escribir en un turno; el razonamiento también cuenta. Un tope corto corta las respuestas largas del archivo.',
   'settings.agentParams.hint.temperatura':
@@ -6069,6 +6075,12 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.agentParams.label.rrf_k': 'Fusion smoothing — rrf_k',
   'settings.agentParams.label.snippet_max': 'Snippet size — snippet_max',
   'settings.agentParams.label.max_consultas': 'Queries per modality — max_consultas',
+  'settings.agentParams.label.paginas_sin_chunks':
+    'Search pages without chunks — paginas_sin_chunks',
+  'settings.agentParams.hint.paginas_sin_chunks':
+    'Adds a word search over pages that already have text but no chunks yet. Evidence it finds cites the whole page.',
+  'settings.agentParams.on': 'on',
+  'settings.agentParams.off': 'off',
   'settings.agentParams.hint.max_tokens_salida':
     'Tokens the model may write per turn; reasoning counts too. A short cap cuts the long archive answers.',
   'settings.agentParams.hint.temperatura':

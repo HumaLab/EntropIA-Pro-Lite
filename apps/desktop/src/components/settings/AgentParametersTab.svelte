@@ -10,7 +10,7 @@
    */
   import { t } from '$lib/i18n'
   import { agentParameterText, type AgentParametersForm } from '$lib/research'
-  import { Button, Card, Input } from '@entropia/ui'
+  import { Button, Card, Input, Switch } from '@entropia/ui'
 
   type Props = {
     /** Valores en edición; el contenedor los guarda y valida al guardar. */
@@ -27,6 +27,12 @@
 
   /** El campo del contrato que se edita como un tope por perfil de informe. */
   const QUOTA_FIELD = 'max_consultas'
+
+  /**
+   * Los campos booleanos del contrato: se editan con un interruptor. En el
+   * formulario siguen siendo texto (`'true'`/`'false'`), como todo valor.
+   */
+  const BOOLEAN_FIELDS = new Set(['paginas_sin_chunks'])
 
   /**
    * Las secciones y sus campos, con los nombres del contrato JSON del motor.
@@ -47,7 +53,14 @@
     },
     {
       title: 'settings.agentParams.section.retrieval',
-      fields: ['rerank_depth', 'leg_k', 'rrf_k', 'snippet_max', 'ventana_cita'],
+      fields: [
+        'rerank_depth',
+        'leg_k',
+        'rrf_k',
+        'snippet_max',
+        'ventana_cita',
+        'paginas_sin_chunks',
+      ],
     },
     {
       title: 'settings.agentParams.section.questions',
@@ -64,6 +77,11 @@
       return agentParameterText(profile ? quotas?.[profile] : undefined)
     }
     return agentParameterText(defaults[key])
+  }
+
+  /** Un default booleano, dicho en palabras y no como `true`/`false`. */
+  function booleanText(value: string): string {
+    return t(value === 'true' ? 'settings.agentParams.on' : 'settings.agentParams.off')
   }
 
   function labelOf(key: string): string {
@@ -107,6 +125,18 @@
                     />
                   {/each}
                 </div>
+              </div>
+            {:else if BOOLEAN_FIELDS.has(key)}
+              <div class="agent-params__field">
+                <Switch
+                  label={labelOf(key)}
+                  description={hintOf(key)}
+                  checked={form.values[key] === 'true'}
+                  onchange={(checked) => (form.values[key] = checked ? 'true' : 'false')}
+                />
+                <p class="agent-params__default">
+                  {t('settings.agentParams.default', { value: booleanText(defaultText(key)) })}
+                </p>
               </div>
             {:else}
               <div class="agent-params__field">
