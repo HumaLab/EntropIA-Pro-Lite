@@ -289,6 +289,7 @@
   aria-haspopup="dialog"
   aria-expanded={open}
   aria-controls={PANEL_ID}
+  data-overlay-passive
   onpointerdown={handlePointerDown}
   onpointermove={handlePointerMove}
   onpointerup={handlePointerUp}

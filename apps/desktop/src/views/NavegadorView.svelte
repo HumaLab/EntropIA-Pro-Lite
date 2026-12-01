@@ -8,7 +8,9 @@
    * webview draws above every HTML element, so anything from this UI that
    * overlaps the placeholder (a dialog, a menu) would be hidden behind it: the
    * view hides the page while an overlay is open in the shell's overlay root.
-   * Menus that attach to <body> instead (ToolbarMenu) are not detected.
+   * Not every child of that root is one: the help bubble lives there for good
+   * (see `overlayCovers`). Menus that attach to <body> instead (ToolbarMenu)
+   * are not detected.
    *
    * The capture panel sits below the placeholder, outside the native webview's
    * rect: showing it shrinks the placeholder, and the ResizeObserver below moves
@@ -59,9 +61,26 @@
   } from '$lib/navegador'
   import { MAX_TABS, activeTab, canOpenTab, describeTabs } from '$lib/navegador-tabs'
   import { navegadorStore } from '$lib/navegador-store'
+  import { avoidObstacle, overlayCovers, type Box } from '$lib/navegador-overlay'
   import { getNavigation } from '$lib/pane-context'
   import NavegadorSources from './NavegadorSources.svelte'
   import NavegadorPdfViewer from './NavegadorPdfViewer.svelte'
+  import NavegadorStartPage from './NavegadorStartPage.svelte'
+  import { settingsGet, settingsSet } from '$lib/settings'
+  import {
+    DEFAULT_SEARCH_ENGINE,
+    SEARCH_ENGINE_SETTING_KEY,
+    parseSearchEngine,
+    resolveAddress,
+    type SearchEngineId,
+  } from '$lib/navegador-address'
+  import {
+    DEFAULT_SHORTCUTS,
+    SHORTCUTS_SETTING_KEY,
+    parseShortcuts,
+    serializeShortcuts,
+    type Shortcut,
+  } from '$lib/navegador-shortcuts'
   import {
     describeCaptureDraft,
     describeDownload,
@@ -98,6 +117,9 @@
   let sourceFocus = $state<{ id: string; nonce: number } | null>(null)
   let focusCount = 0
   let error = $state<string | null>(null)
+  /** The start page's sites and the engine the address bar searches with. */
+  let shortcuts = $state<Shortcut[]>([...DEFAULT_SHORTCUTS])
+  let engine = $state<SearchEngineId>(DEFAULT_SEARCH_ENGINE)
   let lastSent: string | null = null
   /** The tab the address bar is showing, to tell a tab switch from a page moving. */
   let shownTab: number | null = null
@@ -149,7 +171,13 @@
 
   function measure(): ViewerBounds | null {
     if (!placeholder) return null
-    return computeBounds(placeholder.getBoundingClientRect(), get(zoomFactor))
+    let rect: Box = placeholder.getBoundingClientRect()
+    // Leave the help bubble visible: nothing HTML draws over the page.
+    for (const passive of document.querySelectorAll('[data-overlay-passive]')) {
+      const box = passive.getBoundingClientRect()
+      if (box.width > 0 && box.height > 0) rect = avoidObstacle(rect, box)
+    }
+    return computeBounds(rect, get(zoomFactor))
   }
 
   function describe(reason: unknown): string {
@@ -173,7 +201,25 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
-    await go(address.trim())
+    await go(resolveAddress(address, engine))
+  }
+
+  async function saveSetting(key: string, value: string) {
+    try {
+      await settingsSet(key, value)
+    } catch (reason) {
+      error = t('navegador.start.saveError', { message: describe(reason) })
+    }
+  }
+
+  function changeShortcuts(next: Shortcut[]) {
+    shortcuts = next
+    void saveSetting(SHORTCUTS_SETTING_KEY, serializeShortcuts(next))
+  }
+
+  function changeEngine(next: SearchEngineId) {
+    engine = next
+    void saveSetting(SEARCH_ENGINE_SETTING_KEY, next)
   }
 
   /** Load `text` in the active tab, opening the browser first when it is not. */
@@ -345,6 +391,14 @@
   onMount(() => {
     let disposed = false
 
+    void Promise.all([settingsGet(SHORTCUTS_SETTING_KEY), settingsGet(SEARCH_ENGINE_SETTING_KEY)])
+      .then(([savedShortcuts, savedEngine]) => {
+        if (disposed) return
+        shortcuts = parseShortcuts(savedShortcuts)
+        engine = parseSearchEngine(savedEngine)
+      })
+      .catch(() => undefined)
+
     void navegadorDownloadDir()
       .then((next) => {
         if (next && !disposed) folder = next
@@ -377,10 +431,18 @@
 
     const overlayRoot = document.querySelector('[data-overlay-root]')
     const watchOverlay = () => {
-      overlayOpen = (overlayRoot?.childElementCount ?? 0) > 0
+      overlayOpen = overlayCovers(overlayRoot)
     }
     const overlays = new MutationObserver(watchOverlay)
-    if (overlayRoot) overlays.observe(overlayRoot, { childList: true })
+    // `hidden` too: the help panel stays in the root and only toggles it.
+    if (overlayRoot) {
+      overlays.observe(overlayRoot, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['hidden'],
+      })
+    }
     watchOverlay()
 
     return () => {
@@ -543,7 +605,17 @@
         role="region"
         aria-label={$currentLocale && t('navegador.pageArea')}
         bind:this={placeholder}
-      ></div>
+      >
+        {#if !hasPage}
+          <NavegadorStartPage
+            {shortcuts}
+            {engine}
+            onopen={openSource}
+            onchange={changeShortcuts}
+            onengine={changeEngine}
+          />
+        {/if}
+      </div>
       {#if pdf}
         <NavegadorPdfViewer captureId={pdf.id} title={pdf.title} onclose={() => (pdf = null)} />
       {/if}

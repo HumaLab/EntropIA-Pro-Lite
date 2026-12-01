@@ -956,6 +956,7 @@
 - «La respuesta de la página no es válida.»
 - «No hay texto seleccionado en la página.»
 - «No se pudieron completar los campos por la Web API; el elemento quedó enlazado sin cambios.»
+- «No se pudieron guardar los sitios: {message}»
 - «No se pudieron leer las colecciones: {message}»
 - «No se pudieron leer las fuentes guardadas: {message}»
 - «No se pudo abrir Zotero. Ábrelo a mano.»
@@ -972,10 +973,10 @@
 - «No se pudo copiar: esta captura no es un PDF.»
 - «No se pudo copiar: esta captura ya no existe.»
 - «No se pudo copiar: identificador no válido.»
-- «No se pudo copiar: lo guardado ya no coincide con lo que se verificó al guardarlo.»
 
 ### navegador (2/2)
 
+- «No se pudo copiar: lo guardado ya no coincide con lo que se verificó al guardarlo.»
 - «No se pudo copiar: no se creó ningún documento. Prueba de nuevo.»
 - «No se pudo copiar: {message}» `navegador.copy.error.import_failed, navegador.copy.error.unknown, navegador.zotero.done.failed`
 - «No se pudo eliminar la fuente y no se borró nada: {message}»
@@ -2237,6 +2238,19 @@
 - «Ver PDF guardado»
 - «Volver a la lista»
 
+### start
+
+- «Agregar sitio»
+- «Cancelar»
+- «Dirección»
+- «Editar {title}»
+- «Escribe una dirección web válida, como hlab.com.ar.»
+- «Guardar»
+- «Llegaste al máximo de {max} sitios.»
+- «Nombre»
+- «Quitar {title}»
+- «Sitios guardados»
+
 ### tabs
 
 - «Abrir solapa nueva»
@@ -2323,12 +2337,13 @@
 - «Adelante» `navegador.forward`
 - «Atrás» `navegador.back`
 - «Bloqueado: {reason}» `navegador.blocked`
+- «Buscador» `navegador.search.engine`
 - «Capturar página» `navegador.capturePage`
 - «Capturar selección» `navegador.captureSelection`
 - «Cerrar el PDF» `navegador.pdf.close`
 - «Dirección» `navegador.address`
-- «Escribe una dirección web» `navegador.addressPlaceholder`
-- «Escribe una dirección y presiona Enter para empezar.» `navegador.idle`
+- «Escribe una dirección o busca en la web» `navegador.addressPlaceholder`
+- «Escribe una dirección o una búsqueda, o elige un sitio.» `navegador.idle`
 - «Navegador» `navegador.title`
 - «PDF guardado» `navegador.pdf.region`
 - «Página {page} de {total}» `navegador.pdf.page`
