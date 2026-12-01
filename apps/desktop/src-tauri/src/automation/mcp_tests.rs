@@ -302,6 +302,7 @@ async fn entropia_status_reports_the_archive_counts_and_the_tool_list() {
             "jobs_get",
             "jobs_list",
             "models_setup",
+            "navegador_open",
             "processing_control",
             "processing_prepare",
             "processing_start",
@@ -780,7 +781,7 @@ async fn every_tool_declares_whether_it_changes_the_archive_and_stays_closed_wor
         )
         .await;
     let tools = body["result"]["tools"].as_array().expect("tools").clone();
-    assert_eq!(tools.len(), 24);
+    assert_eq!(tools.len(), 25);
     let writes = [
         "processing_prepare",
         "processing_start",
@@ -801,6 +802,14 @@ async fn every_tool_declares_whether_it_changes_the_archive_and_stays_closed_wor
     for tool in tools {
         let name = tool["name"].as_str().unwrap_or_default().to_string();
         let annotations = &tool["annotations"];
+        if name == "navegador_open" {
+            // It writes nothing, but it acts on the owner's screen and opens
+            // the web, so it is neither read-only nor closed-world.
+            assert_eq!(annotations["readOnlyHint"], false, "{name}");
+            assert_eq!(annotations["destructiveHint"], false, "{name}");
+            assert_eq!(annotations["openWorldHint"], true, "{name}");
+            continue;
+        }
         let writes_archive = writes.contains(&name.as_str());
         assert_eq!(annotations["readOnlyHint"], !writes_archive, "{name}");
         if writes_archive {
@@ -829,7 +838,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         .expect("tools/list answers with an array")
         .clone();
 
-    let expected: [(&str, &[&str]); 24] = [
+    let expected: [(&str, &[&str]); 25] = [
         ("approvals_status", &["approvalId"]),
         ("collections_create", &["description", "name", "requestId"]),
         ("collections_delete", &["collectionId"]),
@@ -867,6 +876,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         ),
         ("jobs_list", &["cursor", "limit", "states"]),
         ("models_setup", &["action", "components"]),
+        ("navegador_open", &["newTab", "query", "url"]),
         (
             "processing_control",
             &["action", "failedOnly", "jobId", "revision", "taskId"],
@@ -3143,4 +3153,104 @@ async fn engines_setup_reads_freely_and_set_needs_the_write_scope() {
         )
         .await;
     assert_eq!(refused["error"], "invalid_argument");
+}
+
+#[tokio::test]
+async fn navegador_open_asks_the_owner_and_opens_only_once_approved() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let asked = harness
+        .payload(
+            &token,
+            "navegador_open",
+            json!({ "url": "hlab.com.ar", "newTab": true }),
+        )
+        .await;
+    assert_eq!(asked["status"], "pending");
+    assert_eq!(asked["action"]["kind"], "open_page");
+    assert_eq!(asked["action"]["url"], "https://hlab.com.ar/");
+    assert_eq!(asked["action"]["new_tab"], true);
+    assert_eq!(asked["clientName"], "Claude Code");
+
+    let approval_id = asked["id"].as_str().unwrap().to_string();
+    let pending = harness.endpoint.approvals().pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(
+        crate::automation::approvals::approved_open_request(&pending[0]),
+        None,
+        "nothing opens while the owner has not answered"
+    );
+
+    let decided = crate::automation::commands::decide_approval(
+        &harness.endpoint,
+        &harness.access,
+        &harness.db_path(),
+        &approval_id,
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        decided.status,
+        crate::automation::approvals::ApprovalStatus::Approved
+    );
+    assert_eq!(
+        crate::automation::approvals::approved_open_request(&decided),
+        Some(crate::navegador::agent_open::OpenRequest {
+            url: Some("https://hlab.com.ar/".to_string()),
+            query: None,
+            new_tab: true,
+        })
+    );
+    let status = harness
+        .payload(
+            &token,
+            "approvals_status",
+            json!({ "approvalId": approval_id }),
+        )
+        .await;
+    assert_eq!(status["status"], "approved");
+}
+
+#[tokio::test]
+async fn a_rejected_navegador_open_opens_nothing() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let asked = harness
+        .payload(
+            &token,
+            "navegador_open",
+            json!({ "query": "archivos obreros" }),
+        )
+        .await;
+    assert_eq!(asked["action"]["query"], "archivos obreros");
+    let decided = crate::automation::commands::decide_approval(
+        &harness.endpoint,
+        &harness.access,
+        &harness.db_path(),
+        asked["id"].as_str().unwrap(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        crate::automation::approvals::approved_open_request(&decided),
+        None
+    );
+}
+
+#[tokio::test]
+async fn navegador_open_refuses_local_addresses_and_two_targets_without_asking() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    for arguments in [
+        json!({ "url": "http://127.0.0.1:8787" }),
+        json!({ "url": "file:///C:/Windows" }),
+        json!({ "url": "hlab.com.ar", "query": "hlab" }),
+        json!({}),
+    ] {
+        let refused = harness
+            .refusal(&token, "navegador_open", arguments.clone())
+            .await;
+        assert_eq!(refused["error"], "invalid_argument", "{arguments}");
+    }
+    assert!(harness.endpoint.approvals().pending().is_empty());
 }

@@ -79,6 +79,37 @@ pub enum ApprovalAction {
         collection_id: String,
         set_hash: String,
     },
+    /// Load a page (`url`, already through the URL policy) or a web search
+    /// (`query`) in the Navegador, in a new tab or the active one. Nothing in
+    /// the archive changes: approving hands it to the Navegador view
+    /// ([`approved_open_request`]), which loads it as if the owner typed it.
+    OpenPage {
+        url: Option<String>,
+        query: Option<String>,
+        new_tab: bool,
+    },
+}
+
+/// What the Navegador should load for an approval the owner approved: only an
+/// approved `open_page`, never a pending, rejected or failed one.
+pub fn approved_open_request(
+    approval: &Approval,
+) -> Option<crate::navegador::agent_open::OpenRequest> {
+    if approval.status != ApprovalStatus::Approved {
+        return None;
+    }
+    match &approval.action {
+        ApprovalAction::OpenPage {
+            url,
+            query,
+            new_tab,
+        } => Some(crate::navegador::agent_open::OpenRequest {
+            url: url.clone(),
+            query: query.clone(),
+            new_tab: *new_tab,
+        }),
+        _ => None,
+    }
 }
 
 /// One collection a delete touches, as the app refreshes it afterwards: the
@@ -544,6 +575,9 @@ fn execute(conn: &Connection, approval: &Approval) -> Result<(), String> {
         ApprovalAction::DeleteItems { .. } | ApprovalAction::DeleteCollection { .. } => {
             Err("invalid_transition: a delete needs the app's context".to_string())
         }
+        // The Navegador view loads the page once the app hears of the answer
+        // (`agent_approval_decide`); the archive has nothing to run.
+        ApprovalAction::OpenPage { .. } => Ok(()),
     }
 }
 

@@ -379,7 +379,8 @@ impl JobsArchive {
             ApprovalAction::ReplaceText { .. }
             | ApprovalAction::ImportFiles { .. }
             | ApprovalAction::DeleteItems { .. }
-            | ApprovalAction::DeleteCollection { .. } => false,
+            | ApprovalAction::DeleteCollection { .. }
+            | ApprovalAction::OpenPage { .. } => false,
         };
         if !admitted {
             let what = match action {
@@ -393,7 +394,8 @@ impl JobsArchive {
                 ApprovalAction::ReplaceText { .. }
                 | ApprovalAction::ImportFiles { .. }
                 | ApprovalAction::DeleteItems { .. }
-                | ApprovalAction::DeleteCollection { .. } => {
+                | ApprovalAction::DeleteCollection { .. }
+                | ApprovalAction::OpenPage { .. } => {
                     "hacer eso (no es una acción sobre trabajos)"
                 }
             };
