@@ -1558,7 +1558,7 @@ dependencies = [
 [[package]]
 name = "entropia-agent"
 version = "0.1.0"
-source = "git+https://github.com/HumaLab/EntropIA-Agent?branch=main#ebede74f41a43629d7b2f12ecb7de6331f946745"
+source = "git+https://github.com/HumaLab/EntropIA-Agent?branch=main#f5d7454bac6a45ef4ecebf99a281801a9c16789c"
 dependencies = [
  "dotenvy",
  "reqwest 0.12.28",

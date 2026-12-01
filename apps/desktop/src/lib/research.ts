@@ -637,7 +637,9 @@ function asRecord(value: unknown): Record<string, unknown> {
 /** Cómo se lee un valor del contrato en un campo de texto. */
 export function agentParameterText(value: unknown): string {
   if (Array.isArray(value)) return value.map(agentParameterText).join(', ')
-  if (typeof value === 'number' || typeof value === 'string') return String(value)
+  if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') {
+    return String(value)
+  }
   return ''
 }
 
@@ -686,6 +688,18 @@ function numberFromText(text: string): number | null {
   return Number.isFinite(value) ? value : null
 }
 
+/**
+ * Un campo escalar del contrato: `true`/`false` viajan como booleano (un
+ * parámetro booleano del motor no puede volver como nulo y resetearse a su
+ * default en cada guardado); el resto, como número.
+ */
+function scalarFromText(text: string): number | boolean | null {
+  const trimmed = text.trim()
+  if (trimmed === 'true') return true
+  if (trimmed === 'false') return false
+  return numberFromText(text)
+}
+
 function numbersFromList(text: string): Array<number | null> {
   return text
     .split(',')
@@ -702,7 +716,7 @@ function numbersFromList(text: string): Array<number | null> {
 export function agentParametersJson(form: AgentParametersForm): Record<string, unknown> {
   const parameters: Record<string, unknown> = {}
   for (const [key, text] of Object.entries(form.values)) {
-    parameters[key] = AGENT_LIST_PARAMETERS.has(key) ? numbersFromList(text) : numberFromText(text)
+    parameters[key] = AGENT_LIST_PARAMETERS.has(key) ? numbersFromList(text) : scalarFromText(text)
   }
   parameters[AGENT_QUOTA_PARAMETER] = Object.fromEntries(
     Object.entries(form.maxConsultas).map(([profile, text]) => [profile, numberFromText(text)])
