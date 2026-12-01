@@ -2335,6 +2335,7 @@
 
 - «Abriendo el PDF…» `navegador.pdf.loading`
 - «Adelante» `navegador.forward`
+- «Ancho del chat» `navegador.chatWidth`
 - «Atrás» `navegador.back`
 - «Bloqueado: {reason}» `navegador.blocked`
 - «Buscador» `navegador.search.engine`

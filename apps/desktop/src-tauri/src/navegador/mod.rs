@@ -36,6 +36,8 @@ pub mod text_pdf;
 // The startup sweep of the capture folder.
 #[allow(dead_code)]
 pub mod sweep;
+// The start page's thumbnails: site keys, shrinking and the cache folder.
+pub mod thumbs;
 // Labels, the limit and the tab list; the viewer builds the webviews.
 #[allow(dead_code)]
 pub mod tabs;

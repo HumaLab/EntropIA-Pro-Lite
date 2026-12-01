@@ -3,7 +3,6 @@ import {
   DEFAULT_SHORTCUTS,
   MAX_SHORTCUTS,
   addShortcut,
-  monogram,
   normalizeShortcutUrl,
   parseShortcuts,
   removeShortcut,
@@ -20,7 +19,7 @@ describe('default shortcuts', () => {
       'https://americalee.cedinci.org/s/americalee/page/bienvenides',
       'https://www.europeana.eu/es/collections',
       'https://ahira.com.ar/',
-      'https://scholar.google.com/',
+      'https://openalex.org/',
       'https://duckduckgo.com/',
     ])
     expect(new Set(DEFAULT_SHORTCUTS.map((shortcut) => shortcut.id)).size).toBe(7)
@@ -83,10 +82,7 @@ describe('editing the list', () => {
 })
 
 describe('tile text', () => {
-  it('shows the host without www and a two-letter monogram', () => {
+  it('shows the host without www', () => {
     expect(shortcutHost('https://www.europeana.eu/es/collections')).toBe('europeana.eu')
-    expect(monogram('Internet Archive')).toBe('IA')
-    expect(monogram('hlab')).toBe('HL')
-    expect(monogram('  ')).toBe('?')
   })
 })

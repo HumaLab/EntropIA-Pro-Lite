@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { invoke } from '@tauri-apps/api/core'
@@ -9,6 +9,8 @@ import {
   HELP_BUBBLE_MAXIMIZED_KEY,
   HELP_BUBBLE_STORAGE_KEY,
 } from '$lib/help-bubble'
+import { helpDock, helpPanelOpen } from '$lib/help-dock'
+import { get } from 'svelte/store'
 import HelpBubble from './HelpBubble.svelte'
 
 const mockInvoke = vi.mocked(invoke)
@@ -776,5 +778,79 @@ describe('HelpBubble (S13, T17)', () => {
       expect(preview).toMatch(/max-height:/)
       expect(preview).toMatch(/overflow:\s*auto/)
     })
+  })
+})
+
+describe('HelpBubble docked in a view (Navegador)', () => {
+  let rail: HTMLDivElement
+  let slot: HTMLDivElement
+
+  beforeEach(() => {
+    locale.set('es')
+    localStorage.clear()
+    mockInvoke.mockReset()
+    backend()
+    rail = document.createElement('div')
+    slot = document.createElement('div')
+    document.body.append(rail, slot)
+  })
+
+  afterEach(() => {
+    helpDock.set(null)
+    rail.remove()
+    slot.remove()
+  })
+
+  it('moves the bubble into the rail and the chat into the slot, unpositioned', async () => {
+    render(HelpBubble)
+    helpDock.set({ rail, panel: slot })
+
+    await waitFor(() => expect(rail.contains(bubbleButton())).toBe(true))
+    const button = bubbleButton()
+    expect(button).toHaveClass('help-bubble--docked')
+    expect(button.style.left).toBe('')
+    expect(button.style.top).toBe('')
+    expect(slot.querySelector('#help-bubble-panel')).not.toBeNull()
+  })
+
+  it('cannot be dragged: a long press-and-move opens the chat instead of moving', async () => {
+    render(HelpBubble)
+    helpDock.set({ rail, panel: slot })
+    await waitFor(() => expect(rail.contains(bubbleButton())).toBe(true))
+
+    const button = bubbleButton()
+    await fireEvent.pointerDown(button, { clientX: 10, clientY: 10, button: 0, pointerId: 1 })
+    await fireEvent.pointerMove(button, { clientX: 200, clientY: 200, pointerId: 1 })
+    await fireEvent.pointerUp(button, { clientX: 200, clientY: 200, pointerId: 1 })
+    expect(button.style.left).toBe('')
+    expect(button).not.toHaveClass('help-bubble--dragging')
+
+    await fireEvent.click(button)
+    await screen.findByRole('textbox', { name: 'Escribí tu pregunta…' })
+    expect(get(helpPanelOpen)).toBe(true)
+  })
+
+  it('offers no maximize while docked: the view sets the width', async () => {
+    render(HelpBubble)
+    helpDock.set({ rail, panel: slot })
+    await waitFor(() => expect(rail.contains(bubbleButton())).toBe(true))
+    await openPanel()
+
+    expect(screen.queryByRole('button', { name: 'Maximizar' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cerrar ayuda' })).toBeInTheDocument()
+  })
+
+  it('keeps the conversation when the view goes away and the bubble floats again', async () => {
+    render(HelpBubble)
+    helpDock.set({ rail, panel: slot })
+    await waitFor(() => expect(rail.contains(bubbleButton())).toBe(true))
+    await openPanel()
+    const box = screen.getByRole('textbox', { name: 'Escribí tu pregunta…' })
+    await fireEvent.input(box, { target: { value: 'borrador' } })
+
+    helpDock.set(null)
+    await waitFor(() => expect(rail.contains(bubbleButton())).toBe(false))
+    expect(bubbleButton()).not.toHaveClass('help-bubble--docked')
+    expect(screen.getByRole('textbox', { name: 'Escribí tu pregunta…' })).toHaveValue('borrador')
   })
 })

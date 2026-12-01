@@ -24,7 +24,7 @@ use super::zotero_copy::run::{
 };
 use super::zotero_copy::store::{self as zotero_store, LibraryRef, ZoteroCopy};
 use super::zotero_copy::web::WebApiPort;
-use super::{bounds, viewer};
+use super::{bounds, thumbs, viewer};
 use crate::db::commands::run_blocking_db_task;
 use crate::db::open::open_archive_connection;
 use crate::db::state::AppDbState;
@@ -101,6 +101,43 @@ pub async fn navegador_open(
     // The first download can come before the view asks for the folder.
     viewer::set_download_dir(&app, chosen_folder(&db).await);
     viewer::open(&app, url, bounds)
+}
+
+/// Capture the active page as the thumbnail of its site, when that site is
+/// `expected` (a start-page tile): the page may have moved on since the view
+/// asked. The key of the site kept, or `None` when nothing was kept.
+#[tauri::command]
+pub async fn navegador_capture_thumbnail(
+    app: AppHandle,
+    expected: String,
+) -> Result<Option<String>, String> {
+    let Some(expected) = thumbs::valid_key(&expected) else {
+        return Ok(None);
+    };
+    let (url, png) = viewer::snapshot_active(&app).await?;
+    if thumbs::host_key(&url).as_deref() != Some(expected.as_str()) {
+        return Ok(None);
+    }
+    let dir = crate::path_utils::cache_dir(&app)?.join(thumbs::DIR);
+    tauri::async_runtime::spawn_blocking(move || {
+        let small = thumbs::shrink(&png)?;
+        thumbs::write(&dir, &expected, &small)?;
+        Ok(Some(expected))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The saved thumbnails of the start page's `sites`, as `data:` URLs by site.
+#[tauri::command]
+pub async fn navegador_thumbnails(
+    app: AppHandle,
+    sites: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let dir = crate::path_utils::cache_dir(&app)?.join(thumbs::DIR);
+    tauri::async_runtime::spawn_blocking(move || thumbs::read_data_urls(&dir, &sites))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// The folder non-PDF downloads are saved to: the one the person chose, or the

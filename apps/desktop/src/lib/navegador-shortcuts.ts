@@ -28,7 +28,7 @@ export const DEFAULT_SHORTCUTS: readonly Shortcut[] = [
   },
   { id: 'europeana', title: 'Europeana', url: 'https://www.europeana.eu/es/collections' },
   { id: 'ahira', title: 'AHIRA', url: 'https://ahira.com.ar/' },
-  { id: 'scholar', title: 'Google Scholar', url: 'https://scholar.google.com/' },
+  { id: 'openalex', title: 'OpenAlex', url: 'https://openalex.org/' },
   { id: 'duckduckgo', title: 'DuckDuckGo', url: 'https://duckduckgo.com/' },
 ]
 
@@ -54,14 +54,6 @@ export function shortcutHost(url: string): string {
   } catch {
     return url
   }
-}
-
-/** Up to two letters for the tile's badge: initials, or the first two letters. */
-export function monogram(title: string): string {
-  const [first, second] = title.trim().split(/\s+/).filter(Boolean)
-  if (!first) return '?'
-  const letters = second ? first.charAt(0) + second.charAt(0) : first.slice(0, 2)
-  return letters.toUpperCase()
 }
 
 function isShortcut(value: unknown): value is Shortcut {

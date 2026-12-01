@@ -42,7 +42,15 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte'
   import { get } from 'svelte/store'
   import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
-  import { ActionIcon, Button, IconButton, Input, StatusBadge, tooltip } from '@entropia/ui'
+  import {
+    ActionIcon,
+    Button,
+    IconButton,
+    Input,
+    ResizeHandle,
+    StatusBadge,
+    tooltip,
+  } from '@entropia/ui'
   import { locale, t } from '$lib/i18n'
   import { zoomFactor } from '$lib/zoom'
   import {
@@ -61,7 +69,22 @@
   } from '$lib/navegador'
   import { MAX_TABS, activeTab, canOpenTab, describeTabs } from '$lib/navegador-tabs'
   import { navegadorStore } from '$lib/navegador-store'
-  import { avoidObstacle, overlayCovers, type Box } from '$lib/navegador-overlay'
+  import { overlayCovers } from '$lib/navegador-overlay'
+  import {
+    THUMBNAIL_DELAY_MS,
+    navegadorCaptureThumbnail,
+    navegadorThumbnails,
+    thumbnailSite,
+    tileSite,
+  } from '$lib/navegador-thumbs'
+  import {
+    CHAT_DOCK_WIDTH_KEY,
+    chatDockBounds,
+    chatDockFraction,
+    helpDock,
+    helpPanelOpen,
+    parseChatDockFraction,
+  } from '$lib/help-dock'
   import { getNavigation } from '$lib/pane-context'
   import NavegadorSources from './NavegadorSources.svelte'
   import NavegadorPdfViewer from './NavegadorPdfViewer.svelte'
@@ -111,6 +134,37 @@
   let overlayOpen = $state(false)
   /** The saved-sources drawer is open (beside the page area, never over it). */
   let sourcesOpen = $state(false)
+
+  // The help chat docks here instead of floating over the page (S1, S2): the
+  // bubble sits in the rail, the chat in a column whose width is a share of
+  // the body, between 25% and 35%, remembered on this device.
+  let helpRail: HTMLDivElement | undefined = $state()
+  let helpColumn: HTMLDivElement | undefined = $state()
+  let bodyWidth = $state(0)
+  let chatShare = $state(parseChatDockFraction(readChatShare()))
+  const chatBounds = $derived(chatDockBounds(bodyWidth))
+  const chatWidth = $derived(Math.round(bodyWidth * chatShare))
+
+  function readChatShare(): string | null {
+    try {
+      return localStorage.getItem(CHAT_DOCK_WIDTH_KEY)
+    } catch {
+      return null
+    }
+  }
+
+  function resizeChat(width: number): void {
+    chatShare = chatDockFraction(width, bodyWidth)
+  }
+
+  function commitChatWidth(width: number): void {
+    resizeChat(width)
+    try {
+      localStorage.setItem(CHAT_DOCK_WIDTH_KEY, String(chatShare))
+    } catch {
+      // Best effort: the width still applies for this session.
+    }
+  }
   /** A saved PDF is open in the viewer over the page area. */
   let pdf = $state<{ id: string; title: string } | null>(null)
   /** Asks the drawer to show one source; a new nonce asks again. */
@@ -120,6 +174,8 @@
   /** The start page's sites and the engine the address bar searches with. */
   let shortcuts = $state<Shortcut[]>([...DEFAULT_SHORTCUTS])
   let engine = $state<SearchEngineId>(DEFAULT_SEARCH_ENGINE)
+  /** The start page's pictures, by site (S4): kept by the backend, shown here. */
+  let thumbnails = $state<Record<string, string>>({})
   let lastSent: string | null = null
   /** The tab the address bar is showing, to tell a tab switch from a page moving. */
   let shownTab: number | null = null
@@ -171,13 +227,7 @@
 
   function measure(): ViewerBounds | null {
     if (!placeholder) return null
-    let rect: Box = placeholder.getBoundingClientRect()
-    // Leave the help bubble visible: nothing HTML draws over the page.
-    for (const passive of document.querySelectorAll('[data-overlay-passive]')) {
-      const box = passive.getBoundingClientRect()
-      if (box.width > 0 && box.height > 0) rect = avoidObstacle(rect, box)
-    }
-    return computeBounds(rect, get(zoomFactor))
+    return computeBounds(placeholder.getBoundingClientRect(), get(zoomFactor))
   }
 
   function describe(reason: unknown): string {
@@ -211,6 +261,40 @@
       error = t('navegador.start.saveError', { message: describe(reason) })
     }
   }
+
+  async function loadThumbnails(sites: string[]) {
+    if (sites.length === 0) return
+    try {
+      thumbnails = { ...thumbnails, ...(await navegadorThumbnails(sites)) }
+    } catch (reason) {
+      console.warn('[navegador] could not read the site pictures:', reason)
+    }
+  }
+
+  // Every tile's picture, again whenever the tiles change.
+  $effect(() => {
+    const sites = [
+      ...new Set(
+        shortcuts.map((shortcut) => tileSite(shortcut.url)).filter((site) => site !== null)
+      ),
+    ]
+    untrack(() => void loadThumbnails(sites))
+  })
+
+  // A page of a tile's site, once it has settled on screen, becomes that tile's
+  // picture (S4). A new address, a cover or a hidden page cancels the wait.
+  $effect(() => {
+    const site = thumbnailSite(status.url, shortcuts)
+    if (!site || covered) return
+    const timer = window.setTimeout(() => {
+      void navegadorCaptureThumbnail(site)
+        .then((kept) => {
+          if (kept) void loadThumbnails([kept])
+        })
+        .catch((reason) => console.warn('[navegador] could not capture the site picture:', reason))
+    }, THUMBNAIL_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  })
 
   function changeShortcuts(next: Shortcut[]) {
     shortcuts = next
@@ -391,6 +475,8 @@
   onMount(() => {
     let disposed = false
 
+    if (helpRail && helpColumn) helpDock.set({ rail: helpRail, panel: helpColumn })
+
     void Promise.all([settingsGet(SHORTCUTS_SETTING_KEY), settingsGet(SEARCH_ENGINE_SETTING_KEY)])
       .then(([savedShortcuts, savedEngine]) => {
         if (disposed) return
@@ -447,6 +533,7 @@
 
     return () => {
       disposed = true
+      helpDock.set(null)
       resize.disconnect()
       overlays.disconnect()
       window.removeEventListener('resize', onWindowChange)
@@ -598,7 +685,7 @@
     {/if}
   </p>
 
-  <div class="navegador-view__body">
+  <div class="navegador-view__body" bind:clientWidth={bodyWidth}>
     <div class="navegador-view__stage">
       <div
         class="navegador-view__page"
@@ -609,6 +696,7 @@
         {#if !hasPage}
           <NavegadorStartPage
             {shortcuts}
+            {thumbnails}
             {engine}
             onopen={openSource}
             onchange={changeShortcuts}
@@ -629,6 +717,25 @@
         focusSource={sourceFocus}
       />
     {/if}
+    {#if $helpPanelOpen}
+      <ResizeHandle
+        width={chatWidth}
+        bounds={chatBounds}
+        side="end"
+        label={$currentLocale && t('navegador.chatWidth')}
+        controls="help-bubble-panel"
+        onresize={resizeChat}
+        oncommit={commitChatWidth}
+      />
+    {/if}
+    <!-- Filled by HelpBubble while this view is mounted (lib/help-dock). -->
+    <div
+      class="navegador-view__chat"
+      style:width={`${chatWidth}px`}
+      hidden={!$helpPanelOpen}
+      bind:this={helpColumn}
+    ></div>
+    <div class="navegador-view__rail" bind:this={helpRail}></div>
   </div>
 
   {#if panelOpen}
@@ -1032,6 +1139,27 @@
     flex: 1;
     gap: var(--space-2);
     min-height: 0;
+  }
+
+  /* The docked help chat (S2): a column beside the page, never over it. */
+  .navegador-view__chat {
+    display: flex;
+    flex: 0 0 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .navegador-view__chat[hidden] {
+    display: none;
+  }
+
+  /* The help bubble's place (S1): fixed on the right edge, vertically centred. */
+  .navegador-view__rail {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
   }
 
   /* Only marks where the native webview goes; the page is not DOM. */

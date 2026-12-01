@@ -1015,3 +1015,167 @@ pub fn shutdown(app: &AppHandle) {
     close_popups(app);
     close_tab_webviews(app);
 }
+
+/// A PNG of the active tab's page as it is shown now, with the address it
+/// shows. Only while the browser is on screen: a hidden page has nothing
+/// current to show. Windows and Linux; elsewhere it says so and the start
+/// page keeps the site's icon.
+pub async fn snapshot_active(app: &AppHandle) -> Result<(String, Vec<u8>), String> {
+    let shared = shared(app);
+    let (id, url) = {
+        let browser = shared.browser();
+        if !browser.visible {
+            return Err("The browser is hidden".to_string());
+        }
+        let id = browser
+            .tabs
+            .active()
+            .ok_or_else(|| NO_SUCH_TAB.to_string())?;
+        let url = browser.tabs.get(id).and_then(|tab| tab.url.clone());
+        (id, url.ok_or_else(|| "The tab has no page".to_string())?)
+    };
+    let view = tab_webview(app, id)?;
+    let png = snapshot(&view).await?;
+    Ok((url, png))
+}
+
+/// WebView2's own preview of the page, as PNG bytes.
+#[cfg(windows)]
+async fn snapshot(view: &Webview) -> Result<Vec<u8>, String> {
+    use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
+    use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
+    use windows::Win32::UI::Shell::SHCreateMemStream;
+
+    fn read_all(stream: &IStream) -> Result<Vec<u8>, String> {
+        let mut bytes = Vec::new();
+        let mut chunk = vec![0u8; 64 * 1024];
+        // SAFETY: COM calls on a stream this function owns a reference to; the
+        // buffer outlives each call and its length is what is passed.
+        unsafe {
+            stream
+                .Seek(0, STREAM_SEEK_SET, None)
+                .map_err(|e| e.to_string())?;
+            loop {
+                let mut read = 0u32;
+                let _ = stream.Read(
+                    chunk.as_mut_ptr().cast(),
+                    chunk.len() as u32,
+                    Some(&mut read),
+                );
+                if read == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk[..read as usize]);
+            }
+        }
+        Ok(bytes)
+    }
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<Vec<u8>, String>>();
+    view.with_webview(move |platform| {
+        // SAFETY: COM calls on the UI thread (`with_webview` runs there), on the
+        // controller Tauri owns for this tab; the handler holds only the stream
+        // and the sender, and runs once.
+        unsafe {
+            let core = match platform.controller().CoreWebView2() {
+                Ok(core) => core,
+                Err(e) => {
+                    let _ = tx.send(Err(e.to_string()));
+                    return;
+                }
+            };
+            let Some(stream) = SHCreateMemStream(None) else {
+                let _ = tx.send(Err("No memory stream for the capture".to_string()));
+                return;
+            };
+            let target = stream.clone();
+            let tx = Arc::new(Mutex::new(Some(tx)));
+            let finish = tx.clone();
+            let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
+                let outcome = result
+                    .map_err(|e| e.to_string())
+                    .and_then(|()| read_all(&target));
+                if let Some(tx) = finish.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    let _ = tx.send(outcome);
+                }
+                Ok(())
+            }));
+            if let Err(e) = core.CapturePreview(
+                COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                &stream,
+                &handler,
+            ) {
+                if let Some(tx) = tx.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    let _ = tx.send(Err(e.to_string()));
+                }
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    rx.await
+        .map_err(|_| "The capture did not finish".to_string())?
+}
+
+/// WebKitGTK's snapshot of the visible part of the page, as PNG bytes.
+#[cfg(target_os = "linux")]
+async fn snapshot(view: &Webview) -> Result<Vec<u8>, String> {
+    use gtk::cairo::{Format, ImageSurface};
+    use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
+
+    fn to_png(surface: gtk::cairo::Surface) -> Result<Vec<u8>, String> {
+        let mut image = ImageSurface::try_from(surface)
+            .map_err(|_| "The capture is not an image".to_string())?;
+        if image.format() != Format::ARgb32 && image.format() != Format::Rgb24 {
+            return Err("Unexpected capture format".to_string());
+        }
+        image.flush();
+        let (width, height) = (image.width().max(0) as u32, image.height().max(0) as u32);
+        let stride = image.stride().max(0) as usize;
+        let opaque = image.format() == Format::Rgb24;
+        let data = image.data().map_err(|e| e.to_string())?;
+        // Cairo keeps native-endian, premultiplied 0xAARRGGBB words.
+        let page = image::RgbaImage::from_fn(width, height, |x, y| {
+            let at = y as usize * stride + x as usize * 4;
+            let word = u32::from_ne_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+            let alpha = if opaque { 255 } else { (word >> 24) as u8 };
+            let unmultiply = |c: u32| -> u8 {
+                if alpha == 0 {
+                    0
+                } else {
+                    ((c & 0xff) * 255 / u32::from(alpha)).min(255) as u8
+                }
+            };
+            image::Rgba([
+                unmultiply(word >> 16),
+                unmultiply(word >> 8),
+                unmultiply(word),
+                alpha,
+            ])
+        });
+        let mut out = std::io::Cursor::new(Vec::new());
+        page.write_to(&mut out, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        Ok(out.into_inner())
+    }
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<Vec<u8>, String>>();
+    view.with_webview(move |platform| {
+        platform.inner().snapshot(
+            SnapshotRegion::Visible,
+            SnapshotOptions::NONE,
+            None::<&webkit2gtk::gio::Cancellable>,
+            move |result| {
+                let _ = tx.send(result.map_err(|e| e.to_string()).and_then(to_png));
+            },
+        );
+    })
+    .map_err(|e| e.to_string())?;
+    rx.await
+        .map_err(|_| "The capture did not finish".to_string())?
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+async fn snapshot(_view: &Webview) -> Result<Vec<u8>, String> {
+    Err("Page thumbnails are not available on this system".to_string())
+}

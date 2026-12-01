@@ -1912,6 +1912,8 @@ pub fn run() {
             navegador::commands::navegador_capture_selection,
             navegador::commands::navegador_download_dir,
             navegador::commands::navegador_set_download_dir,
+            navegador::commands::navegador_capture_thumbnail,
+            navegador::commands::navegador_thumbnails,
             navegador::commands::navegador_save_capture,
             navegador::commands::navegador_save_download,
             navegador::commands::navegador_discard_draft,
