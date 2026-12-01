@@ -37,7 +37,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::automation::access::{AgentAccess, Principal, Scope};
-use crate::automation::approvals::{Approval, ApprovalAction, ApprovalStore};
+use crate::automation::approvals::{Approval, ApprovalAction, ApprovalRequest, ApprovalStore};
 use crate::automation::audit::{AuditLine, AuditLog};
 use crate::automation::corpus_tools::{
     CorpusArchive, CorpusEvents, CreatedCollection, ImportRequest, ImportSources, IndexedItem,
@@ -92,6 +92,7 @@ const TOOL_DOCUMENTS_DELETE: &str = "documents_delete";
 const TOOL_COLLECTIONS_DELETE: &str = "collections_delete";
 const TOOL_MODELS_SETUP: &str = "models_setup";
 const TOOL_ENGINES_SETUP: &str = "engines_setup";
+const TOOL_NAVEGADOR_OPEN: &str = "navegador_open";
 
 const REFUSE_LOCAL_WRITE: &str = "Este asistente no tiene permiso para preparar ni controlar procesamiento: la persona puede dárselo en Configuración › Asistentes («Preparar procesamiento y editar el corpus»).";
 const REFUSE_REMOTE_SPEND: &str = "Este asistente no tiene permiso para pedir procesamiento pago: la persona puede dárselo en Configuración › Asistentes («Pedir procesamiento pago»).";
@@ -358,6 +359,22 @@ pub struct DocumentsDeleteParams {
 pub struct CollectionsDeleteParams {
     /// The collection to delete with everything it holds.
     pub collection_id: String,
+}
+
+/// `navegador_open` arguments: one of `url` or `query`.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NavegadorOpenParams {
+    /// The page address, for example https://hlab.com.ar (https is added to a
+    /// bare host). Local and private-network addresses are refused.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// Words to search for with the search engine the person chose.
+    #[serde(default)]
+    pub query: Option<String>,
+    /// Open it in a new Navegador tab instead of the active one.
+    #[serde(default)]
+    pub new_tab: bool,
 }
 
 /// Tells an absent field from an explicit `null`.
@@ -1262,6 +1279,58 @@ impl AgentServer {
             &caller,
             TOOL_COLLECTIONS_DELETE,
             vec![args.collection_id, approval.id.clone()],
+            None,
+        );
+        Ok(Json(approval))
+    }
+
+    #[tool(
+        name = "navegador_open",
+        description = "Pide abrir una página (`url`) o una búsqueda web (`query`, con el buscador que eligió la persona) en el Navegador de EntropIA, el navegador web integrado; con `newTab: true`, en una solapa nueva. No abre nada por sí solo: la persona ve la dirección en EntropIA y lo aprueba o rechaza; consultalo con approvals_status. Al aprobarlo, EntropIA muestra el Navegador con la página. Rechaza direcciones locales o de la red privada y esquemas que no sean http(s), igual que la barra de direcciones.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn navegador_open(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<NavegadorOpenParams>>,
+    ) -> Result<Json<Approval>, CallToolResult> {
+        // Any paired assistant may ask; nothing happens until the owner
+        // approves in the app, and the archive is never touched.
+        let caller = self.guard(&context, TOOL_NAVEGADOR_OPEN)?;
+        let args = self.arguments(&caller, TOOL_NAVEGADOR_OPEN, args)?;
+        let request = crate::navegador::agent_open::validate(
+            args.url.as_deref(),
+            args.query.as_deref(),
+            args.new_tab,
+        )
+        .map_err(|message| self.refuse_argument(&caller, TOOL_NAVEGADOR_OPEN, &message))?;
+        let approval = self.approvals.request(ApprovalRequest {
+            client_id: caller.client_id.clone(),
+            client_name: caller.name.clone(),
+            action: ApprovalAction::OpenPage {
+                url: request.url,
+                query: request.query,
+                new_tab: request.new_tab,
+            },
+            job_id: String::new(),
+            revision: 0,
+            operations: vec![TOOL_NAVEGADOR_OPEN.to_string()],
+            collections: Vec::new(),
+            files: 0,
+            preview: None,
+            text: None,
+            import_plan: None,
+            delete: None,
+        });
+        self.audit_ok(
+            &caller,
+            TOOL_NAVEGADOR_OPEN,
+            vec![approval.id.clone()],
             None,
         );
         Ok(Json(approval))

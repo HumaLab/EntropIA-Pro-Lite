@@ -33,6 +33,7 @@
   const deleting = $derived(
     current?.action.kind === 'delete_items' || current?.action.kind === 'delete_collection'
   )
+  const opening = $derived(current?.action.kind === 'open_page' ? current.action : null)
 
   const OPERATION_LABELS: Record<string, string> = {
     ocr: 'OCR',
@@ -43,6 +44,7 @@
     import_files: 'Importar archivos',
     delete_items: 'Borrar documentos',
     delete_collection: 'Borrar una colección',
+    navegador_open: 'Abrir en el Navegador',
   }
 
   function operationLabel(operation: string): string {
@@ -68,6 +70,8 @@
         return `borrar ${approval.files} ${approval.files === 1 ? 'documento' : 'documentos'}`
       case 'delete_collection':
         return 'borrar una colección'
+      case 'open_page':
+        return approval.action.url ? 'abrir una página en el Navegador' : 'buscar en el Navegador'
     }
   }
 
@@ -174,15 +178,19 @@
   <ConfirmDialog
     title="{current.clientName} pide {actionVerb(current)}"
     titleId="agent-approval-title"
-    message={deleting
+    message={opening
       ? isInAppHelp
-        ? 'La ayuda dentro de EntropIA lo pidió. Revisá qué se va a borrar antes de aprobar.'
-        : 'Lo pidió un asistente externo conectado a EntropIA. Revisá qué se va a borrar antes de aprobar.'
-      : isInAppHelp
-        ? 'La ayuda dentro de EntropIA lo pidió. Revisá qué va a procesar antes de aprobar.'
-        : 'Lo pidió un asistente externo conectado a EntropIA. Revisá qué va a procesar antes de aprobar.'}
+        ? 'La ayuda dentro de EntropIA lo pidió. Revisá la dirección antes de abrirla.'
+        : 'Lo pidió un asistente externo conectado a EntropIA. Revisá la dirección antes de abrirla.'
+      : deleting
+        ? isInAppHelp
+          ? 'La ayuda dentro de EntropIA lo pidió. Revisá qué se va a borrar antes de aprobar.'
+          : 'Lo pidió un asistente externo conectado a EntropIA. Revisá qué se va a borrar antes de aprobar.'
+        : isInAppHelp
+          ? 'La ayuda dentro de EntropIA lo pidió. Revisá qué va a procesar antes de aprobar.'
+          : 'Lo pidió un asistente externo conectado a EntropIA. Revisá qué va a procesar antes de aprobar.'}
     cancelLabel="Rechazar"
-    confirmLabel={deleting ? 'Borrar' : 'Aprobar'}
+    confirmLabel={deleting ? 'Borrar' : opening ? 'Abrir' : 'Aprobar'}
     variant={deleting ? 'destructive' : 'default'}
     confirming={busy}
     cancelDisabled={busy}
@@ -190,7 +198,22 @@
     oncancel={() => void decide(false)}
     onconfirm={() => void decide(true)}
   >
-    {#if deleting}
+    {#if opening}
+      <dl class="agent-approval__facts">
+        {#if opening.url}
+          <dt>Dirección</dt>
+          <dd>{opening.url}</dd>
+        {:else}
+          <dt>Búsqueda</dt>
+          <dd>{opening.query ?? ''}</dd>
+        {/if}
+        <dt>Dónde</dt>
+        <dd>{opening.new_tab ? 'En una solapa nueva' : 'En la solapa activa'}</dd>
+      </dl>
+      <p class="agent-approval__note">
+        No cambia nada de tu archivo: el Navegador la abre como si escribieras la dirección.
+      </p>
+    {:else if deleting}
       <dl class="agent-approval__facts">
         <dt>Colecciones</dt>
         <dd>{current.collections.length > 0 ? current.collections.join(', ') : '—'}</dd>
@@ -246,7 +269,7 @@
         No gasta. El texto actual queda guardado y «Restaurar original», en la vista del documento,
         lo deshace. Si la página cambia antes de que respondas, no se aplica.
       </p>
-    {:else if !deleting}
+    {:else if !deleting && !opening}
       <p class="agent-approval__note">
         Este procesamiento puede usar proveedores pagos. Lo que ya está procesado, o compartido
         desde otro equipo, no se vuelve a pagar.

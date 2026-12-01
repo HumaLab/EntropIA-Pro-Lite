@@ -20,6 +20,7 @@ use super::text;
 const ES_IMPERATIVES: &[&str] = &[
     "abre",
     "abri",
+    "accede",
     "agrega",
     "anade",
     "analiza",
@@ -51,6 +52,7 @@ const ES_IMPERATIVES: &[&str] = &[
     "duplica",
     "elimina",
     "empieza",
+    "entra",
     "envia",
     "escanea",
     "escribe",
@@ -67,6 +69,7 @@ const ES_IMPERATIVES: &[&str] = &[
     "haz",
     "importa",
     "indexa",
+    "ingresa",
     "inicia",
     "investiga",
     "lee",
@@ -76,6 +79,7 @@ const ES_IMPERATIVES: &[&str] = &[
     "mueve",
     "move",
     "muestra",
+    "navega",
     "ordena",
     "organiza",
     "pasa",
@@ -110,13 +114,16 @@ const ES_IMPERATIVES: &[&str] = &[
     "transcribi",
     "une",
     "uni",
+    "usa",
     "verifica",
+    "visita",
 ];
 
 /// The infinitives behind [`ES_IMPERATIVES`]: «crear una colección…»
 /// acts, and so does «podés crear…» / «puedes crear…».
 const ES_INFINITIVES: &[&str] = &[
     "abrir",
+    "acceder",
     "agregar",
     "anadir",
     "analizar",
@@ -144,6 +151,7 @@ const ES_INFINITIVES: &[&str] = &[
     "duplicar",
     "eliminar",
     "empezar",
+    "entrar",
     "enviar",
     "escanear",
     "escribir",
@@ -158,6 +166,7 @@ const ES_INFINITIVES: &[&str] = &[
     "hacer",
     "importar",
     "indexar",
+    "ingresar",
     "iniciar",
     "investigar",
     "leer",
@@ -165,6 +174,7 @@ const ES_INFINITIVES: &[&str] = &[
     "marcar",
     "mostrar",
     "mover",
+    "navegar",
     "ordenar",
     "organizar",
     "parar",
@@ -192,7 +202,9 @@ const ES_INFINITIVES: &[&str] = &[
     "traducir",
     "transcribir",
     "unir",
+    "usar",
     "verificar",
+    "visitar",
 ];
 
 /// English verbs that start an action request: «Create…», «Delete…».
@@ -201,6 +213,7 @@ const EN_ACTION_VERBS: &[&str] = &[
     "add",
     "analyze",
     "archive",
+    "browse",
     "cancel",
     "check",
     "close",
@@ -224,6 +237,7 @@ const EN_ACTION_VERBS: &[&str] = &[
     "make",
     "merge",
     "move",
+    "navigate",
     "open",
     "organize",
     "paste",
@@ -248,6 +262,7 @@ const EN_ACTION_VERBS: &[&str] = &[
     "translate",
     "update",
     "upload",
+    "visit",
     "write",
 ];
 
@@ -488,6 +503,30 @@ mod tests {
     fn empty_questions_do_not_act() {
         for question in ["", "   ", "¿...?", "¿?", "123", "por favor"] {
             assert!(!is_action_request(question), "{question:?} must stay local");
+        }
+    }
+
+    #[test]
+    fn asking_to_use_the_navegador_or_visit_a_site_is_an_action() {
+        // The reported question started with «Usar…» and got manual steps.
+        for question in [
+            "Usar el navegador de EntropIA y acceder la la página web de HLab",
+            "Accedé a la página de HLab",
+            "Entrá a hlab.com.ar",
+            "Visitá Europeana",
+            "Navegá a archive.org",
+            "Ingresá a AméricaLee",
+            "Usá el Navegador para buscar archivos obreros",
+            "Visit the HLab page",
+        ] {
+            assert!(is_action_request(question), "{question}");
+        }
+        for question in [
+            "¿Cómo uso el Navegador?",
+            "¿Cómo entro a una página en el Navegador?",
+            "¿Para qué sirve navegar en EntropIA?",
+        ] {
+            assert!(!is_action_request(question), "{question}");
         }
     }
 }

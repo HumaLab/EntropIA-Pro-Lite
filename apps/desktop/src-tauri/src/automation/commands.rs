@@ -324,6 +324,7 @@ pub fn agent_approvals_pending(endpoint: State<'_, Arc<AgentEndpointState>>) -> 
 
 #[tauri::command]
 pub async fn agent_approval_decide(
+    app: tauri::AppHandle,
     endpoint: State<'_, Arc<AgentEndpointState>>,
     access: State<'_, Arc<AgentAccess>>,
     db: State<'_, crate::db::state::AppDbState>,
@@ -333,11 +334,20 @@ pub async fn agent_approval_decide(
     let endpoint = endpoint.inner().clone();
     let access = access.inner().clone();
     let db_path = db.db_path.clone();
-    tokio::task::spawn_blocking(move || {
+    let decided = tokio::task::spawn_blocking(move || {
         decide_approval(&endpoint, &access, &db_path, &approval_id, approve)
     })
     .await
-    .map_err(|e| format!("the approval task did not finish: {e}"))?
+    .map_err(|e| format!("the approval task did not finish: {e}"))??;
+    // An approved `navegador_open` runs in the Navegador view: it is the one
+    // that measures the page area the webview needs.
+    if let Some(request) = super::approvals::approved_open_request(&decided) {
+        use tauri::Emitter;
+        if let Err(error) = app.emit(crate::navegador::agent_open::OPEN_REQUEST_EVENT, &request) {
+            log::warn!("[automation] could not hand the page to the Navegador: {error}");
+        }
+    }
+    Ok(decided)
 }
 
 /// Where the bundled connector is, so the panel can name an absolute path in

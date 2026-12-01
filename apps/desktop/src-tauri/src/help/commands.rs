@@ -39,6 +39,14 @@ use crate::automation::server::AgentEndpointState;
 /// tool call as it happens. The final list in `HelpAnswer.steps` stays the
 /// source of truth at the end.
 pub(crate) const HELP_STEP_EVENT: &str = "help://step";
+/// The production opener: the Navegador view measures the page area the
+/// webview needs, so the request travels to the frontend as an event.
+fn tauri_navegador_opener(app: tauri::AppHandle) -> super::navegador_tool::NavegadorOpener {
+    Arc::new(move |request: &super::navegador_tool::NavegadorRequest| {
+        app.emit(crate::navegador::agent_open::OPEN_REQUEST_EVENT, request)
+            .map_err(|error| format!("No pude avisarle al Navegador: {error}"))
+    })
+}
 
 /// `help_ask` fails with exactly this when `llm_mode = local` but the local
 /// Gemma file is not on disk (R22): the frontend points to Modelos locales
@@ -679,7 +687,11 @@ pub async fn help_ask(
     // diagnostics when opted in. Manual excerpts travel only through
     // `manual_search` (D19). Document text is never injected here (D16):
     // with the box ticked the model reads it through the CONTENT tools.
-    let system = build_agent_system(&now, diagnostics.as_deref());
+    let system = build_agent_system(
+        &now,
+        diagnostics.as_deref(),
+        super::intent::is_action_request(&question),
+    );
     // The fallback's sources: the excerpts the plain prompt injects. The
     // agent path reports only what `manual_search` returned instead.
     let fallback_sources = sources_of(&picked);
@@ -723,7 +735,8 @@ pub async fn help_ask(
         approver,
         with_documents,
         ManualSearch::new(help_index_shared(&app)?, help.context_chars),
-    );
+    )
+    .with_navegador(tauri_navegador_opener(app.clone()));
     let inputs = AgentInputs {
         system,
         history: history.clone(),
@@ -1185,7 +1198,7 @@ mod tests {
             super::super::manual_tool::memory_searcher(),
         );
         let mut request = inputs("¿cómo importo un pdf?");
-        request.system = build_agent_system(&fixed_now(), None);
+        request.system = build_agent_system(&fixed_now(), None, false);
         let outcome = run_help_agent(&transport, &gate, request, &AtomicBool::new(false), |_| {})
             .await
             .expect("debe responder");
@@ -1247,7 +1260,7 @@ mod tests {
             super::super::manual_tool::memory_searcher(),
         );
         let mut request = inputs("¿cómo importo un pdf?");
-        request.system = build_agent_system(&fixed_now(), None);
+        request.system = build_agent_system(&fixed_now(), None, false);
         run_help_agent(&transport, &gate, request, &AtomicBool::new(false), |_| {})
             .await
             .expect("debe responder");
@@ -1278,7 +1291,7 @@ mod tests {
             super::super::manual_tool::memory_searcher(),
         );
         let mut request = inputs("hola");
-        request.system = build_agent_system(&fixed_now(), None);
+        request.system = build_agent_system(&fixed_now(), None, false);
         run_help_agent(&transport, &gate, request, &AtomicBool::new(false), |_| {})
             .await
             .expect("debe responder");

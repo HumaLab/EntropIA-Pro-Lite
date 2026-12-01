@@ -14,6 +14,7 @@ pub(crate) mod intent;
 pub(crate) mod manual;
 pub(crate) mod manual_tool;
 pub(crate) mod mcp_bridge;
+pub(crate) mod navegador_tool;
 pub(crate) mod outcome;
 pub(crate) mod prompt;
 pub(crate) mod screenmap;

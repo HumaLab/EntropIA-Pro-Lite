@@ -278,6 +278,16 @@ describe('describeHelpStep (T24)', () => {
     expect(en('hlab_entropia_page')).toBe('Checked the HLab page')
   })
 
+  it('names what the agent opened in the Navegador', () => {
+    const step = (args: string, locale: 'es' | 'en') =>
+      describeHelpStep({ tool: 'navegador_open', args, status: 'ok' }, locale)
+    expect(step('{"url":"hlab.com.ar"}', 'es')).toBe('Abrió hlab.com.ar en el Navegador')
+    expect(step('{"url":"hlab.com.ar"}', 'en')).toBe('Opened hlab.com.ar in the Navegador')
+    expect(step('{"query":"actas"}', 'es')).toBe('Buscó «actas» en el Navegador')
+    expect(step('{"query":"actas"}', 'en')).toBe('Searched “actas” in the Navegador')
+    expect(step('{}', 'es')).toBe('Abrió el Navegador')
+  })
+
   it('carries the query, name or path the args hold', () => {
     expect(
       describeHelpStep({ tool: 'search_items', args: '{"query":"actas"}', status: 'ok' }, 'es')

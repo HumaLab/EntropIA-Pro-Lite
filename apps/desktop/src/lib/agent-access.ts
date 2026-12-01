@@ -107,6 +107,7 @@ export type AgentApprovalAction =
   | { kind: 'import_files'; collection_id: string; files: number; plan_hash: string }
   | { kind: 'delete_items'; item_ids: string[]; set_hash: string }
   | { kind: 'delete_collection'; collection_id: string; set_hash: string }
+  | { kind: 'open_page'; url: string | null; query: string | null; new_tab: boolean }
 
 /**
  * What deleting a request's scope would remove, as the dialog says it. The

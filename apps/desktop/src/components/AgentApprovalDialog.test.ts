@@ -299,6 +299,54 @@ describe('AgentApprovalDialog', () => {
     expect(within(dialog).getByRole('button', { name: 'Rechazar' })).toHaveFocus()
   })
 
+  it('names the page an assistant wants to open in the Navegador, with Abrir', async () => {
+    respond([
+      [
+        {
+          ...START,
+          id: 'apr_open',
+          action: { kind: 'open_page', url: 'https://hlab.com.ar/', query: null, new_tab: true },
+          jobId: '',
+          revision: 0,
+          operations: ['navegador_open'],
+          collections: [],
+          files: 0,
+        },
+      ],
+    ])
+    render(AgentApprovalDialog)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Claude Code pide abrir una página en el Navegador')
+    expect(dialog).toHaveTextContent('https://hlab.com.ar/')
+    expect(dialog).toHaveTextContent('En una solapa nueva')
+    expect(dialog).toHaveTextContent('No cambia nada de tu archivo')
+    expect(dialog).not.toHaveTextContent('proveedores pagos')
+    expect(within(dialog).getByRole('button', { name: 'Abrir' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Rechazar' })).toHaveFocus()
+  })
+
+  it('names the words of a search an assistant wants to run in the Navegador', async () => {
+    respond([
+      [
+        {
+          ...START,
+          id: 'apr_search',
+          action: { kind: 'open_page', url: null, query: 'archivos obreros', new_tab: false },
+          jobId: '',
+          revision: 0,
+          operations: ['navegador_open'],
+          collections: [],
+          files: 0,
+        },
+      ],
+    ])
+    render(AgentApprovalDialog)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Claude Code pide buscar en el Navegador')
+    expect(dialog).toHaveTextContent('archivos obreros')
+    expect(dialog).toHaveTextContent('En la solapa activa')
+  })
+
   it('caps the titles of a large delete and counts the rest', async () => {
     const titles = Array.from({ length: 20 }, (_, index) => `Documento ${index + 1}`)
     respond([

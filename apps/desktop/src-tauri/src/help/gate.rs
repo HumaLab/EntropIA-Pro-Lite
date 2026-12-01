@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use super::agent_llm::{HelpToolExecutor, ToolOutcome, ToolSpec};
 use super::manual_tool::{is_manual_tool, manual_tool_spec, ManualSearch};
+use super::navegador_tool::{is_navegador_tool, navegador_tool_spec, NavegadorOpener};
 use super::web_tools::{is_web_tool, HttpFetch, ReqwestFetch, WebTools};
 
 /// What a tool may do, and whose approval a call needs.
@@ -322,6 +323,9 @@ pub(crate) struct HelpGateExecutor<E, A, H = ReqwestFetch> {
     pending: Arc<Mutex<Vec<super::outcome::PendingApproval>>>,
     web: WebTools<H>,
     manual: ManualSearch,
+    /// Delivers `navegador_open` to the in-app browser; without it the
+    /// tool is not offered.
+    navegador: Option<NavegadorOpener>,
 }
 
 impl<E, A> HelpGateExecutor<E, A, ReqwestFetch> {
@@ -334,6 +338,7 @@ impl<E, A> HelpGateExecutor<E, A, ReqwestFetch> {
             pending: Arc::new(Mutex::new(Vec::new())),
             web: WebTools::new(ReqwestFetch::default()),
             manual,
+            navegador: None,
         }
     }
 }
@@ -357,7 +362,15 @@ impl<E, A, H: HttpFetch> HelpGateExecutor<E, A, H> {
             pending: Arc::new(Mutex::new(Vec::new())),
             web,
             manual,
+            navegador: None,
         }
+    }
+
+    /// Lets the agent open pages and searches in the Navegador through
+    /// `opener` (the `navegador_open` tool).
+    pub(crate) fn with_navegador(mut self, opener: NavegadorOpener) -> Self {
+        self.navegador = Some(opener);
+        self
     }
 
     /// Titles CONTENT calls returned so far, in first-seen order.
@@ -391,7 +404,15 @@ where
     H: HttpFetch,
 {
     fn tools(&self) -> Vec<ToolSpec> {
-        let all = self.inner.tools();
+        // The bridge's `navegador_open` asks the owner like an external
+        // assistant's; the help chat drives the Navegador through its own
+        // opener instead (below), so the bridge's copy is never offered.
+        let all: Vec<ToolSpec> = self
+            .inner
+            .tools()
+            .into_iter()
+            .filter(|tool| !is_navegador_tool(&tool.name))
+            .collect();
         let mut out: Vec<ToolSpec> = if self.with_documents {
             all
         } else {
@@ -406,6 +427,11 @@ where
         // on-demand manual reader (S22, D19).
         out.extend(super::web_tools::tool_specs());
         out.extend([manual_tool_spec()]);
+        // Opening a page in the Navegador writes nothing and the person sees
+        // it at once, like typing the address: no box, no approval.
+        if self.navegador.is_some() {
+            out.push(navegador_tool_spec());
+        }
         out
     }
 
@@ -420,6 +446,14 @@ where
         // is recorded for `HelpAnswer.sources`.
         if is_manual_tool(name) {
             return self.manual.call(args).await;
+        }
+        if is_navegador_tool(name) {
+            return match &self.navegador {
+                Some(opener) => super::navegador_tool::call(opener, &args),
+                None => ToolOutcome::Denied {
+                    reason: format!("herramienta desconocida '{name}'"),
+                },
+            };
         }
         if !self.inner.tools().iter().any(|tool| tool.name == name) {
             return ToolOutcome::Denied {
@@ -613,6 +647,7 @@ mod tests {
 
     const ALL_TOOLS: &[&str] = &[
         "entropia_status",
+        "navegador_open",
         "approvals_status",
         "collections_list",
         "collections_create",
@@ -747,8 +782,8 @@ mod tests {
         assert!(names.contains(&"search_passages".to_string()));
         assert_eq!(
             names.len(),
-            ALL_TOOLS.len() + 4,
-            "más las tres web y manual_search"
+            ALL_TOOLS.len() - 1 + 4,
+            "sin el navegador_open del puente, más las tres web y manual_search"
         );
     }
 
@@ -1267,5 +1302,96 @@ mod tests {
         assert!(bridge.calls().is_empty(), "la web no toca el puente");
         assert!(approver.requests().is_empty(), "leer nunca pregunta");
         assert_eq!(log.lock().expect("lock").len(), 1);
+    }
+
+    // -- The Navegador tool ---------------------------------------------------
+
+    fn recording_opener() -> (
+        super::super::navegador_tool::NavegadorOpener,
+        Arc<Mutex<Vec<super::super::navegador_tool::NavegadorRequest>>>,
+    ) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let opener: super::super::navegador_tool::NavegadorOpener = Arc::new(
+            move |request: &super::super::navegador_tool::NavegadorRequest| {
+                sink.lock().expect("lock").push(request.clone());
+                Ok(())
+            },
+        );
+        (opener, seen)
+    }
+
+    #[test]
+    fn navegador_open_is_offered_with_and_without_the_box_once_an_opener_is_set() {
+        for with_documents in [false, true] {
+            let (executor, _, _) = harness(with_documents, vec![]);
+            let (opener, _) = recording_opener();
+            let names: Vec<String> = executor
+                .with_navegador(opener)
+                .tools()
+                .iter()
+                .map(|tool| tool.name.clone())
+                .collect();
+            assert_eq!(
+                names
+                    .iter()
+                    .filter(|name| name.as_str() == "navegador_open")
+                    .count(),
+                1,
+                "con documentos={with_documents}: navegador_open una sola vez (el del puente se oculta)"
+            );
+        }
+        let (bare, _, _) = harness(true, vec![]);
+        assert!(
+            !bare
+                .tools()
+                .iter()
+                .any(|tool| tool.name == "navegador_open"),
+            "without an opener there is no browser to drive, not even through the bridge"
+        );
+    }
+
+    #[tokio::test]
+    async fn navegador_open_reaches_the_opener_without_asking_or_the_bridge() {
+        let (executor, bridge, approver) = harness(false, vec![]);
+        let (opener, seen) = recording_opener();
+        let executor = executor.with_navegador(opener);
+        match executor
+            .call(
+                "navegador_open",
+                serde_json::json!({ "url": "hlab.com.ar", "new_tab": true }),
+            )
+            .await
+        {
+            ToolOutcome::Ok { content } => {
+                assert!(content.contains("https://hlab.com.ar/"), "{content}")
+            }
+            other => panic!("navegador_open debe correr: {other:?}"),
+        }
+        let seen = seen.lock().expect("lock");
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].url.as_deref(), Some("https://hlab.com.ar/"));
+        assert!(seen[0].new_tab);
+        assert!(bridge.calls().is_empty(), "the browser is not an MCP tool");
+        assert!(
+            approver.requests().is_empty(),
+            "abrir una página no pregunta"
+        );
+    }
+
+    #[tokio::test]
+    async fn navegador_open_without_an_opener_is_denied_as_unknown() {
+        let (executor, _, approver) = harness(false, vec![]);
+        match executor
+            .call(
+                "navegador_open",
+                serde_json::json!({ "url": "hlab.com.ar" }),
+            )
+            .await
+        {
+            ToolOutcome::Denied { .. } => {}
+            other => panic!("expected Denied, got {other:?}"),
+        }
+        assert!(approver.requests().is_empty());
     }
 }

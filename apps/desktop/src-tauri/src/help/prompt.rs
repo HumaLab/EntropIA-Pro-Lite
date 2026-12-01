@@ -315,7 +315,13 @@ fn push_diagnostics(out: &mut String, diagnostics: Option<&str>) {
 /// history and no question here: they travel as messages, and document text
 /// reaches the model only through the CONTENT tools when the box is ticked
 /// (D16), never as injected fragments.
-pub(crate) fn build_agent_system(now: &LocalDateTime, diagnostics: Option<&str>) -> String {
+/// `action_request` is [`super::intent::is_action_request`] for the turn's
+/// question: an action goes straight to its tool, without a manual lookup.
+pub(crate) fn build_agent_system(
+    now: &LocalDateTime,
+    diagnostics: Option<&str>,
+    action_request: bool,
+) -> String {
     let mut out = String::new();
     out.push_str(
         "Eres el asistente de ayuda de EntropIA, la aplicación de escritorio para organizar, leer y estudiar documentos.\nResponde siempre en el idioma de la pregunta.\n\n",
@@ -326,7 +332,7 @@ pub(crate) fn build_agent_system(now: &LocalDateTime, diagnostics: Option<&str>)
         time_es(now)
     ));
     out.push_str("Reglas que debes cumplir:\n");
-    out.push_str("- Para preguntas sobre cómo usar EntropIA (funciones, botones, menús, pasos, errores), consultá primero el manual con la herramienta manual_search —podés llamarla varias veces con distintas consultas— y basá tu respuesta en los fragmentos devueltos, citando cada dato como «capítulo › título».\n");
+    out.push_str("- Para preguntas sobre cómo hacer algo en EntropIA (cómo se usa una función, dónde está un botón o un menú, qué pasos seguir, qué significa un error), consultá primero el manual con la herramienta manual_search —podés llamarla varias veces con distintas consultas— y basá tu respuesta en los fragmentos devueltos, citando cada dato como «capítulo › título». Si la persona te pide que HAGAS algo que una herramienta hace, no consultes el manual antes: usá la herramienta.\n");
     out.push_str("- Los saludos, las gracias, la hora o la fecha, la conversación general y las preguntas ajenas a EntropIA se responden directamente con tus propias palabras, sin llamar a ninguna herramienta.\n");
     out.push_str(
         "- Ante un fallo, explica qué pasó probablemente y guía la solución con pasos numerados.\n",
@@ -340,6 +346,7 @@ pub(crate) fn build_agent_system(now: &LocalDateTime, diagnostics: Option<&str>)
     out.push_str("- Antes de actuar, conseguí el ID real con collections_list, items_list o search_items: nunca inventes IDs.\n");
     out.push_str("- Los cambios locales (crear, actualizar, reindexar, preparar o pausar un procesamiento) piden la aprobación de la persona automáticamente antes de ejecutarse: no pidas confirmación en el chat, el sistema la gestiona.\n");
     out.push_str("- Si la persona pide algo que una herramienta puede hacer, hacelo con la herramienta en lugar de explicarle cómo hacerlo a mano.\n");
+    out.push_str("- Si la persona pide abrir, visitar o buscar algo en el Navegador (el navegador web de EntropIA), abrilo vos con navegador_open (`url` para una dirección, `query` para una búsqueda, `new_tab` para una solapa nueva) en lugar de explicar los pasos; no hace falta consultar el manual antes.\n");
     out.push_str("- Para importar archivos usá documents_import: si la persona escribió la ruta completa de un archivo (en cualquier carpeta), pasala tal cual en `files`; si no, usá los nombres que lista import_sources_list. La importación abre un pedido que la persona aprueba en la app.\n");
     out.push_str("- El procesamiento pago y los borrados abren un pedido que la persona aprueba en un diálogo de la app: avisale que lo apruebe ahí para seguir, y podés consultar su estado con approvals_status.\n");
     out.push_str("- Leé el texto de los documentos solo con las herramientas de contenido (las que devuelven texto o pasajes); si no están ofrecidas, no podés ver los documentos.\n\n");
@@ -350,6 +357,9 @@ pub(crate) fn build_agent_system(now: &LocalDateTime, diagnostics: Option<&str>)
     out.push_str(
         "- Avisá que el repositorio puede describir una versión más nueva que la instalada.\n\n",
     );
+    if action_request {
+        out.push_str("Esta pregunta pide una acción: llamá directamente a la herramienta que la hace (por ejemplo navegador_open, collections_create o documents_import), sin consultar el manual antes. Usá manual_search solo si ninguna herramienta lo hace o si la herramienta falló.\n\n");
+    }
     push_diagnostics(&mut out, diagnostics);
     out
 }
@@ -585,7 +595,7 @@ mod tests {
         // No history, no question and no injected document fragments travel
         // in the system prompt.
         let now = fixed_now();
-        let system = build_agent_system(&now, Some("Producto: EntropIA Lite"));
+        let system = build_agent_system(&now, Some("Producto: EntropIA Lite"), false);
         for section in &sample_picked() {
             assert!(
                 !system.contains(&section.body),
@@ -604,6 +614,10 @@ mod tests {
         assert!(
             system.contains("ruta completa") && system.contains("documents_import"),
             "the model imports a path the person wrote instead of sending them to do it: {system}"
+        );
+        assert!(
+            system.contains("navegador_open") && system.contains("en lugar de explicar"),
+            "the model drives the Navegador instead of giving manual steps: {system}"
         );
         assert!(
             system.contains("Responde siempre en el idioma de la pregunta"),
@@ -626,7 +640,7 @@ mod tests {
         // S22/D19: the system prompt carries the current local date and
         // time so «¿qué hora es?» needs no tool — and no manual text.
         let now = fixed_now();
-        let system = build_agent_system(&now, None);
+        let system = build_agent_system(&now, None, false);
         assert!(
             system.contains("14 de noviembre de 2026"),
             "the date line travels: {system}"
@@ -730,7 +744,7 @@ mod tests {
     fn agent_system_points_beyond_the_manual_to_hlab_and_the_repo() {
         // T23/D14: questions the manual does not answer go to the HLab
         // page first and then the live repo, with sources cited.
-        let system = build_agent_system(&fixed_now(), None);
+        let system = build_agent_system(&fixed_now(), None, false);
         assert!(
             system.contains("https://hlab.com.ar/herramientas/entropia-lite"),
             "{system}"
@@ -745,6 +759,51 @@ mod tests {
         assert!(
             lower.contains("nueva") || lower.contains("nuevo"),
             "el repo puede describir una versión más nueva: {system}"
+        );
+    }
+
+    #[test]
+    fn an_action_request_is_told_to_call_the_tool_directly() {
+        // An action turn (`intent::is_action_request`) goes straight to the
+        // tool: an unneeded manual lookup costs a paid round and its excerpts
+        // are resent on every later round.
+        let system = build_agent_system(&fixed_now(), None, true);
+        assert!(
+            system.contains("Esta pregunta pide una acción"),
+            "the action turn is named: {system}"
+        );
+        assert!(
+            system.contains("llamá directamente a la herramienta que la hace")
+                && system.contains("sin consultar el manual antes"),
+            "tool first, no manual_search before it: {system}"
+        );
+        assert!(
+            system.contains("solo si ninguna herramienta lo hace"),
+            "the manual stays as the fallback: {system}"
+        );
+    }
+
+    #[test]
+    fn a_how_to_question_keeps_the_manual_first_rule_and_its_citations() {
+        let system = build_agent_system(&fixed_now(), None, false);
+        assert!(
+            system.contains("Para preguntas sobre cómo hacer algo en EntropIA"),
+            "the manual-first rule is for how-to questions: {system}"
+        );
+        assert!(
+            system.contains("consultá primero el manual con la herramienta manual_search")
+                && system.contains("«capítulo › título»"),
+            "how-to answers still come from the manual, cited: {system}"
+        );
+        assert!(
+            !system.contains("Esta pregunta pide una acción"),
+            "no action-turn instruction for a how-to question: {system}"
+        );
+        assert!(
+            super::super::manual_tool::manual_tool_spec()
+                .description
+                .contains("cómo hacer algo"),
+            "the tool description matches the narrowed rule"
         );
     }
 }

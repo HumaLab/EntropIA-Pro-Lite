@@ -1293,9 +1293,13 @@ The help uses the **same MCP tools** as [external assistants](#asistentes-extern
 
 Examples: "Create a collection called SIMAPE", "Show me which batches are paused", "Which local models do I have installed?" (Pro), "Prepare an embeddings batch for the Press collection".
 
+#### Opening pages in the Navegador
+
+Ask the help to open an address or to search for something in the [Navegador](#navegador) and it does it itself: it shows the Navegador and loads the page in the active tab, or in a new one if you ask for it. Searches use the **Buscador** you chose on the Navegador's start page. It does not ask for approval, because it changes nothing in your archive: it is the same as typing the address in **Dirección**, and the same rules apply (it does not open local or private-network addresses). Examples: "Open the HLab page in the Navegador", "Search for workers' archives in a new tab".
+
 #### Questions that are not in the manual
 
-For questions about EntropIA this manual does not cover, the help can consult —read-only— the EntropIA page on the HLab site and the project's public GitHub repository (its file tree and documentation), and says where it got the answer. Those are the only web addresses it can open. The repository may describe a newer version than the one you have installed: check the version on the status bar.
+For questions about EntropIA this manual does not cover, the help can consult —read-only— the EntropIA page on the HLab site and the project's public GitHub repository (its file tree and documentation), and says where it got the answer. Those are the only web pages it reads itself. The repository may describe a newer version than the one you have installed: check the version on the status bar.
 
 #### Conversation history
 

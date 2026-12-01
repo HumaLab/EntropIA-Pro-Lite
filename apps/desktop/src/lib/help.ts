@@ -372,6 +372,17 @@ export function describeHelpStep(step: HelpStep, locale: HelpStepLocale): string
     case 'hlab_entropia_page':
       label = en ? 'Checked the HLab page' : 'Consultó la página de HLab'
       break
+    case 'navegador_open': {
+      const url = stepField(parsed, ['url'])
+      if (url.length > 0)
+        label = en ? `Opened ${url} in the Navegador` : `Abrió ${url} en el Navegador`
+      else if (query.length > 0)
+        label = en
+          ? `Searched ${quote(query)} in the Navegador`
+          : `Buscó ${quote(query)} en el Navegador`
+      else label = en ? 'Opened the Navegador' : 'Abrió el Navegador'
+      break
+    }
     default:
       label = step.tool
       break

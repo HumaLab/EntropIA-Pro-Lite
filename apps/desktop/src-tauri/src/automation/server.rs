@@ -970,6 +970,7 @@ mod tests {
                 "jobs_get",
                 "jobs_list",
                 "models_setup",
+                "navegador_open",
                 "processing_control",
                 "processing_prepare",
                 "processing_start",

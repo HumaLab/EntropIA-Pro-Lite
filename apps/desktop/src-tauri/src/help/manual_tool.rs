@@ -28,7 +28,7 @@ pub(crate) fn is_manual_tool(name: &str) -> bool {
 pub(crate) fn manual_tool_spec() -> ToolSpec {
     ToolSpec {
         name: MANUAL_SEARCH_TOOL_NAME.to_string(),
-        description: "Busca en el manual de EntropIA y el mapa de pantallas. Usala para preguntas sobre cómo usar la app (funciones, botones, menús, pasos, errores) antes de responder; podés llamarla varias veces con distintas consultas.".to_string(),
+        description: "Busca en el manual de EntropIA y el mapa de pantallas. Usala para preguntas sobre cómo hacer algo en la app (funciones, botones, menús, pasos, errores) antes de responder; podés llamarla varias veces con distintas consultas. No la uses antes de una acción que otra herramienta ya hace: llamá esa herramienta directamente.".to_string(),
         input_schema: serde_json::json!({
             "type": "object",
             "properties": {
