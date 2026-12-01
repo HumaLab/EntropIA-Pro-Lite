@@ -44,9 +44,9 @@ This release gives the Navegador a start page with your sites and puts the Help 
 - [x] `cargo audit`: no vulnerabilities (9 allowed warnings, as in 1.9.2).
 - [x] No migration: the last one is still `0066_transcription_versions.sql` (1.8.7).
 - [x] Runtime packs unchanged since v1.9.2: no change under `runtime-pack/`, Python scripts or requirements. The same four packs are reused.
-- [ ] Runtime bootstrap for **app_version 1.9.3**, all four entries in production (Publish Runtime Bootstrap with `reuse_from_app_version=1.9.2`, one run per pack, in sequence):
-  - CPU `2026.11.10` Windows and Linux
-  - CUDA `2026.11.24-cuda129` Windows and Linux
+- [x] Runtime bootstrap for **app_version 1.9.3**, all four entries in production (Publish Runtime Bootstrap with `reuse_from_app_version=1.9.2`, one run per pack, in sequence):
+  - CPU `2026.11.10` Windows (46662468582) and Linux (46662596688)
+  - CUDA `2026.11.24-cuda129` Windows (46662698996) and Linux (46662825412)
 
   `check-runtime-bootstrap.mjs --app-version 1.9.3` passes on both platforms.
 - [ ] PR to main, CI green, merge.
