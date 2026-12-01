@@ -7,6 +7,8 @@ import { navegadorSession } from '$lib/navegador'
 import { navegadorStore } from '$lib/navegador-store'
 import type { CaptureDraft, DownloadDraft } from '$lib/navegador-capture'
 import type { BrowserState, BrowserTab } from '$lib/navegador-tabs'
+import { CHAT_DOCK_WIDTH_KEY, helpDock, helpPanelOpen } from '$lib/help-dock'
+import { get } from 'svelte/store'
 import NavegadorView from './NavegadorView.svelte'
 
 const SHA = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
@@ -994,11 +996,46 @@ describe('NavegadorView and the overlay root', () => {
     )
   })
 
-  it('leaves the closed help bubble visible: the page ends above it', async () => {
+  it('gives the page its whole area: no gutter around the help bubble', async () => {
     addHelpBubble({ left: 372, top: 540 })
     await openPageView()
     const opened = vi.mocked(invoke).mock.calls.find(([name]) => name === 'navegador_open')
-    // The page area is 0,100 800x500; the bubble sits on its bottom edge.
-    expect(opened?.[1]).toMatchObject({ x: 0, y: 100, width: 800, height: 432 })
+    expect(opened?.[1]).toMatchObject({ x: 0, y: 100, width: 800, height: 500 })
+  })
+})
+
+describe('NavegadorView docks the help chat', () => {
+  afterEach(() => {
+    helpPanelOpen.set(false)
+  })
+
+  it('offers a rail and a chat column while mounted, and takes them back', () => {
+    const view = render(NavegadorView)
+    const dock = get(helpDock)
+    expect(dock?.rail).toHaveClass('navegador-view__rail')
+    expect(dock?.panel).toHaveClass('navegador-view__chat')
+    view.unmount()
+    expect(get(helpDock)).toBeNull()
+  })
+
+  it('shows the chat column and its width handle only while the chat is open', async () => {
+    render(NavegadorView)
+    const column = get(helpDock)?.panel
+    expect(column?.hidden).toBe(true)
+    expect(screen.queryByRole('separator', { name: 'Ancho del chat' })).not.toBeInTheDocument()
+
+    helpPanelOpen.set(true)
+    await waitFor(() => expect(column?.hidden).toBe(false))
+    expect(screen.getByRole('separator', { name: 'Ancho del chat' })).toBeInTheDocument()
+  })
+
+  it('remembers the width the chat was dragged to, within 25% and 35%', async () => {
+    localStorage.setItem(CHAT_DOCK_WIDTH_KEY, '0.3')
+    render(NavegadorView)
+    helpPanelOpen.set(true)
+    const handle = await screen.findByRole('separator', { name: 'Ancho del chat' })
+    await fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    expect(Number(localStorage.getItem(CHAT_DOCK_WIDTH_KEY))).toBeGreaterThanOrEqual(0.25)
+    expect(Number(localStorage.getItem(CHAT_DOCK_WIDTH_KEY))).toBeLessThanOrEqual(0.35)
   })
 })

@@ -18,6 +18,7 @@
     type BubbleOffsets,
     type BubbleViewport,
   } from '$lib/help-bubble'
+  import { helpDock, helpPanelOpen } from '$lib/help-dock'
   import HelpView from '../views/HelpView.svelte'
   import { ActionIcon, IconButton, portal } from '@entropia/ui'
   import entropiaMark from '../assets/entropia-mark.png'
@@ -103,6 +104,30 @@
 
   const position = $derived(offsetsToPosition(offsets, viewport))
 
+  // Docked (the Navegador offers a rail and a chat column): the bubble is
+  // fixed in the rail and never dragged, the panel fills the view's column
+  // and takes no maximize, since the view sets its width.
+  const docked = $derived($helpDock !== null)
+
+  $effect(() => {
+    helpPanelOpen.set(open)
+  })
+
+  /**
+   * After the portal: while a view offers a slot, the node moves there; when
+   * the slot goes away it returns to the overlay root the portal chose.
+   */
+  function dockInto(target: HTMLElement | undefined) {
+    return (node: HTMLElement) => {
+      if (!target) return
+      const home = node.parentElement
+      target.appendChild(node)
+      return () => {
+        if (node.parentElement === target) home?.appendChild(node)
+      }
+    }
+  }
+
   // The panel grows toward the inside of the window from wherever the bubble
   // is, so it never hangs off-screen (S13). Maximized it fills the window
   // instead, independent of the bubble position (T14).
@@ -153,6 +178,7 @@
   }
 
   function handlePointerDown(event: PointerEvent): void {
+    if (docked) return
     if (event.pointerType === 'mouse' && event.button !== 0) return
     pressStart = { x: event.clientX, y: event.clientY, position }
     dragging = false
@@ -283,8 +309,9 @@
   bind:this={bubbleButton}
   class="help-bubble"
   class:help-bubble--dragging={dragging}
-  style:left={`${position.x}px`}
-  style:top={`${position.y}px`}
+  class:help-bubble--docked={docked}
+  style:left={docked ? null : `${position.x}px`}
+  style:top={docked ? null : `${position.y}px`}
   aria-label={$currentLocale && t('help.title')}
   aria-haspopup="dialog"
   aria-expanded={open}
@@ -296,44 +323,53 @@
   onpointercancel={handlePointerCancel}
   onclick={handleClick}
   {@attach portal}
+  {@attach dockInto($helpDock?.rail)}
 >
   <!-- The EntropIA mark, decorative: the button's accessible name carries the meaning. -->
-  <img
-    src={entropiaMark}
-    alt=""
-    aria-hidden="true"
-    class="help-bubble__logo"
-    draggable="false"
-    style={`mask-image: url(${entropiaMark}); -webkit-mask-image: url(${entropiaMark});`}
-  />
+  {#if docked && open}
+    <ActionIcon name="close" size={14} />
+  {:else}
+    <img
+      src={entropiaMark}
+      alt=""
+      aria-hidden="true"
+      class="help-bubble__logo"
+      draggable="false"
+      style={`mask-image: url(${entropiaMark}); -webkit-mask-image: url(${entropiaMark});`}
+    />
+  {/if}
 </button>
 
 <div
   id={PANEL_ID}
   class="help-bubble__panel"
-  class:help-bubble__panel--maximized={maximized}
+  class:help-bubble__panel--maximized={maximized && !docked}
+  class:help-bubble__panel--docked={docked}
   role="dialog"
   aria-label={$currentLocale && t('help.title')}
   data-side={panelSide}
   data-vertical={panelVertical}
-  data-maximized={maximized}
-  style={panelStyle}
+  data-maximized={maximized && !docked}
+  style={docked ? null : panelStyle}
   hidden={!open}
   tabindex="-1"
   {@attach portal}
+  {@attach dockInto($helpDock?.panel)}
 >
   <div class="help-bubble__header">
     <span class="help-bubble__title">{$currentLocale && t('help.title')}</span>
     <div class="help-bubble__actions">
-      <IconButton
-        size="sm"
-        variant="ghost"
-        label={$currentLocale && t(maximized ? 'help.restorePanel' : 'help.maximizePanel')}
-        title={$currentLocale && t(maximized ? 'help.restorePanel' : 'help.maximizePanel')}
-        onclick={toggleMaximized}
-      >
-        <ActionIcon name={maximized ? 'restore' : 'expand'} size={14} />
-      </IconButton>
+      {#if !docked}
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={$currentLocale && t(maximized ? 'help.restorePanel' : 'help.maximizePanel')}
+          title={$currentLocale && t(maximized ? 'help.restorePanel' : 'help.maximizePanel')}
+          onclick={toggleMaximized}
+        >
+          <ActionIcon name={maximized ? 'restore' : 'expand'} size={14} />
+        </IconButton>
+      {/if}
       <IconButton
         size="sm"
         variant="ghost"
@@ -347,7 +383,7 @@
   </div>
   <div class="help-bubble__body">
     {#if chatMounted}
-      <HelpView embedded {maximized} />
+      <HelpView embedded maximized={maximized && !docked} />
     {/if}
   </div>
 </div>
@@ -385,6 +421,23 @@
     cursor: grabbing;
   }
 
+  /* In the Navegador's rail (S1): half the floating size, fixed, opaque, since
+     nothing sits under it there. */
+  .help-bubble--docked {
+    position: static;
+    width: 28px;
+    height: 28px;
+    box-shadow: var(--shadow-sm);
+    color: var(--color-on-accent);
+    cursor: pointer;
+    opacity: 1;
+  }
+
+  .help-bubble--docked .help-bubble__logo {
+    width: 15px;
+    height: 15px;
+  }
+
   .help-bubble:focus-visible {
     outline: none;
     box-shadow: var(--shadow-lg), var(--focus-ring);
@@ -417,6 +470,15 @@
     border-radius: var(--radius-dialog);
     background: color-mix(in srgb, var(--color-surface-elevated) 96%, var(--color-bg));
     box-shadow: var(--shadow-lg);
+  }
+
+  /* Beside the Navegador's page (S2): the view's column sets the size. */
+  .help-bubble__panel--docked {
+    position: static;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--radius-surface);
+    box-shadow: none;
   }
 
   .help-bubble__panel--maximized {

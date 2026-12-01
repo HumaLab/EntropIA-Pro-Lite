@@ -1241,6 +1241,7 @@ The help reads the Spanish manual and the Spanish screen map, so its sources are
 2. The **Help** panel opens — *Ask how to use EntropIA or what to do when something fails*.
 3. **Maximize** enlarges it to the whole window, with the conversation in a central column (your questions on the right, the answers on the left); **Restore** returns it. **Close help** or **Escape** closes it; the conversation is still there when you reopen it.
 4. You can **drag the bubble** with the mouse elsewhere in the window during the session; it follows window resizing and maximising. On every start it returns to its default place.
+5. In the **Navegador**, the bubble stays fixed and smaller on the right edge, vertically centred, and cannot be dragged. The chat opens beside the page, which narrows to make room: it never covers it. Drag its left edge to give it between 25% and 35% of the width; EntropIA remembers the width. It is the same conversation as in the rest of the app.
 
 #### Ask a question
 

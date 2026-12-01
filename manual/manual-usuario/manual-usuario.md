@@ -1239,6 +1239,7 @@ La **ayuda** es un chat aparte del Chat de investigación: no consulta tus docum
 2. Se abre el panel **Ayuda** — *Preguntá cómo usar EntropIA o qué hacer cuando algo falla*.
 3. **Maximizar** lo agranda a toda la ventana, con la conversación en una columna central (tus preguntas a la derecha, las respuestas a la izquierda); **Restaurar** lo devuelve. **Cerrar ayuda** o **Escape** lo cierran; la conversación sigue ahí cuando lo volvés a abrir.
 4. Podés **arrastrar la burbuja** con el mouse a otro lugar de la ventana durante la sesión; acompaña los cambios de tamaño y la maximización. En cada arranque vuelve a su lugar por defecto.
+5. En el **Navegador**, la burbuja queda fija y más chica en el margen derecho, centrada en vertical, y no se arrastra. El chat se abre al costado de la página, que se angosta para dejarle lugar: nunca la tapa. Arrastrá su borde izquierdo para darle entre un cuarto y un tercio largo del ancho (25 % a 35 %); EntropIA recuerda el ancho. Es la misma conversación que en el resto de la app.
 
 #### Hacer una pregunta
 
