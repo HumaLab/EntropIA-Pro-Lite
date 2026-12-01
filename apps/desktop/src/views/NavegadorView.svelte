@@ -65,6 +65,22 @@
   import { getNavigation } from '$lib/pane-context'
   import NavegadorSources from './NavegadorSources.svelte'
   import NavegadorPdfViewer from './NavegadorPdfViewer.svelte'
+  import NavegadorStartPage from './NavegadorStartPage.svelte'
+  import { settingsGet, settingsSet } from '$lib/settings'
+  import {
+    DEFAULT_SEARCH_ENGINE,
+    SEARCH_ENGINE_SETTING_KEY,
+    parseSearchEngine,
+    resolveAddress,
+    type SearchEngineId,
+  } from '$lib/navegador-address'
+  import {
+    DEFAULT_SHORTCUTS,
+    SHORTCUTS_SETTING_KEY,
+    parseShortcuts,
+    serializeShortcuts,
+    type Shortcut,
+  } from '$lib/navegador-shortcuts'
   import {
     describeCaptureDraft,
     describeDownload,
@@ -101,6 +117,9 @@
   let sourceFocus = $state<{ id: string; nonce: number } | null>(null)
   let focusCount = 0
   let error = $state<string | null>(null)
+  /** The start page's sites and the engine the address bar searches with. */
+  let shortcuts = $state<Shortcut[]>([...DEFAULT_SHORTCUTS])
+  let engine = $state<SearchEngineId>(DEFAULT_SEARCH_ENGINE)
   let lastSent: string | null = null
   /** The tab the address bar is showing, to tell a tab switch from a page moving. */
   let shownTab: number | null = null
@@ -182,7 +201,25 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
-    await go(address.trim())
+    await go(resolveAddress(address, engine))
+  }
+
+  async function saveSetting(key: string, value: string) {
+    try {
+      await settingsSet(key, value)
+    } catch (reason) {
+      error = t('navegador.start.saveError', { message: describe(reason) })
+    }
+  }
+
+  function changeShortcuts(next: Shortcut[]) {
+    shortcuts = next
+    void saveSetting(SHORTCUTS_SETTING_KEY, serializeShortcuts(next))
+  }
+
+  function changeEngine(next: SearchEngineId) {
+    engine = next
+    void saveSetting(SEARCH_ENGINE_SETTING_KEY, next)
   }
 
   /** Load `text` in the active tab, opening the browser first when it is not. */
@@ -353,6 +390,14 @@
 
   onMount(() => {
     let disposed = false
+
+    void Promise.all([settingsGet(SHORTCUTS_SETTING_KEY), settingsGet(SEARCH_ENGINE_SETTING_KEY)])
+      .then(([savedShortcuts, savedEngine]) => {
+        if (disposed) return
+        shortcuts = parseShortcuts(savedShortcuts)
+        engine = parseSearchEngine(savedEngine)
+      })
+      .catch(() => undefined)
 
     void navegadorDownloadDir()
       .then((next) => {
@@ -560,7 +605,17 @@
         role="region"
         aria-label={$currentLocale && t('navegador.pageArea')}
         bind:this={placeholder}
-      ></div>
+      >
+        {#if !hasPage}
+          <NavegadorStartPage
+            {shortcuts}
+            {engine}
+            onopen={openSource}
+            onchange={changeShortcuts}
+            onengine={changeEngine}
+          />
+        {/if}
+      </div>
       {#if pdf}
         <NavegadorPdfViewer captureId={pdf.id} title={pdf.title} onclose={() => (pdf = null)} />
       {/if}

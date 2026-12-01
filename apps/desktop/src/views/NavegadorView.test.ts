@@ -861,6 +861,69 @@ describe('NavegadorView design-system controls', () => {
   })
 })
 
+describe('NavegadorView start page and search', () => {
+  const openCalls = () => vi.mocked(invoke).mock.calls.filter(([name]) => name === 'navegador_open')
+
+  beforeEach(() => {
+    // No browser yet: the view starts on the start page.
+    respond = (command) => (command === 'navegador_state' ? EMPTY : undefined)
+  })
+
+  it('shows the seven sites while the tab has no page, and opens one', async () => {
+    render(NavegadorView)
+    const sites = await screen.findByRole('region', { name: 'Sitios guardados' })
+    for (const name of ['HLab', 'Internet Archive', 'AméricaLee', 'Europeana', 'AHIRA']) {
+      expect(sites).toHaveTextContent(name)
+    }
+    expect(sites).toHaveTextContent('Google Scholar')
+    expect(sites).toHaveTextContent('DuckDuckGo')
+
+    await fireEvent.click(screen.getByRole('button', { name: /^Internet Archive/ }))
+    await waitFor(() => expect(openCalls()).toHaveLength(1))
+    expect(openCalls()[0]?.[1]).toMatchObject({ url: 'https://archive.org/' })
+  })
+
+  it('searches DuckDuckGo for what is not an address, and opens an address as typed', async () => {
+    render(NavegadorView)
+    const address = screen.getByRole('textbox', { name: 'Dirección' })
+    await fireEvent.input(address, { target: { value: 'huelga del pescado' } })
+    await fireEvent.submit(address.closest('form')!)
+    await waitFor(() => expect(openCalls()).toHaveLength(1))
+    expect(openCalls()[0]?.[1]).toMatchObject({
+      url: 'https://duckduckgo.com/?q=huelga%20del%20pescado',
+    })
+  })
+
+  it('searches with the engine saved in the settings', async () => {
+    respond = (command) => {
+      if (command === 'navegador_state') return EMPTY
+      if (command === 'settings_get') return 'brave'
+      return undefined
+    }
+    render(NavegadorView)
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('settings_get', { key: 'navegador_search_engine' })
+    )
+    const address = screen.getByRole('textbox', { name: 'Dirección' })
+    await fireEvent.input(address, { target: { value: 'archivo' } })
+    await fireEvent.submit(address.closest('form')!)
+    await waitFor(() => expect(openCalls()).toHaveLength(1))
+    expect(openCalls()[0]?.[1]).toMatchObject({ url: 'https://search.brave.com/search?q=archivo' })
+  })
+
+  it('saves a removed site', async () => {
+    render(NavegadorView)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Quitar AHIRA' }))
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('settings_set', {
+        key: 'navegador_shortcuts',
+        value: expect.not.stringContaining('ahira'),
+      })
+    )
+    expect(screen.getByRole('region', { name: 'Sitios guardados' })).not.toHaveTextContent('AHIRA')
+  })
+})
+
 describe('NavegadorView and the overlay root', () => {
   let root: HTMLDivElement
 
