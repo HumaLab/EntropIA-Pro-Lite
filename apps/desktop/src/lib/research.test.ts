@@ -172,6 +172,15 @@ describe('agentParametersForm', () => {
     })
   })
 
+  it('round-trips a boolean engine field instead of sending it as null', () => {
+    const withFlag = { ...DEFAULTS, paginas_sin_chunks: false }
+    const form = agentParametersForm(withFlag)
+    expect(form.values.paginas_sin_chunks).toBe('false')
+    expect(agentParametersJson(form).paginas_sin_chunks).toBe(false)
+    const saved = agentParametersForm(withFlag, JSON.stringify({ paginas_sin_chunks: true }))
+    expect(agentParametersJson(saved).paginas_sin_chunks).toBe(true)
+  })
+
   it('sends a non-numeric text as null so the engine answers with its own message', () => {
     const form = agentParametersForm(DEFAULTS)
     form.values.max_tokens_salida = 'muchos'

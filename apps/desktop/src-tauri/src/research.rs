@@ -1241,6 +1241,22 @@ mod tests {
         assert_eq!(parametros_json_del_job(&state, "job-inexistente"), None);
     }
 
+    /// The research engine embeds its queries in the desktop's canonical
+    /// space and compares them only with chunks of that space (H3, informe
+    /// integral §3.5). If either side renames the model or the contract, the
+    /// engine's vector leg silently sees nothing: this pins both strings.
+    #[test]
+    fn el_motor_consulta_en_el_espacio_canonico_de_embeddings() {
+        assert_eq!(
+            entropia_agent::embeddings::MODELO,
+            crate::nlp::embeddings::CANONICAL_EMBEDDING_MODEL
+        );
+        assert_eq!(
+            entropia_agent::embeddings::CONTRATO,
+            crate::nlp::embeddings::CANONICAL_EMBEDDING_CONTRACT_V1
+        );
+    }
+
     #[test]
     fn los_defaults_y_la_validacion_son_los_del_motor() {
         let defaults = parametros_defaults().expect("defaults del motor");
