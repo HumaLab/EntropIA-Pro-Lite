@@ -860,3 +860,82 @@ describe('NavegadorView design-system controls', () => {
     expect(chip).toHaveClass('status-badge', 'status-badge--neutral')
   })
 })
+
+describe('NavegadorView and the overlay root', () => {
+  let root: HTMLDivElement
+
+  beforeEach(() => {
+    root = document.createElement('div')
+    root.setAttribute('data-overlay-root', '')
+    document.body.appendChild(root)
+  })
+
+  afterEach(() => {
+    root.remove()
+  })
+
+  /** The help bubble and its closed panel live in the overlay root for good. */
+  function addHelpBubble(at = { left: 2000, top: 2000 }) {
+    const bubble = document.createElement('button')
+    bubble.setAttribute('data-overlay-passive', '')
+    bubble.getBoundingClientRect = () =>
+      ({ ...at, x: at.left, y: at.top, width: 56, height: 56 }) as DOMRect
+    const panel = document.createElement('div')
+    panel.hidden = true
+    root.append(bubble, panel)
+    return panel
+  }
+
+  const boundsCalls = () =>
+    vi.mocked(invoke).mock.calls.filter(([name]) => name === 'navegador_set_bounds')
+
+  it('keeps following the window while only the closed help bubble is in the overlay root', async () => {
+    addHelpBubble()
+    await openPageView()
+    vi.mocked(invoke).mockClear()
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue({
+      x: 0,
+      y: 100,
+      left: 0,
+      top: 100,
+      width: 1200,
+      height: 700,
+      right: 1200,
+      bottom: 800,
+      toJSON: () => ({}),
+    })
+    window.dispatchEvent(new Event('resize'))
+    await waitFor(() => expect(boundsCalls().length).toBeGreaterThan(0))
+    expect(boundsCalls().at(-1)?.[1]).toMatchObject({ width: 1200, height: 700 })
+  })
+
+  it('hides the page when a dialog opens, and when the help panel opens', async () => {
+    const panel = addHelpBubble()
+    await openPageView()
+    vi.mocked(invoke).mockClear()
+
+    const dialog = document.createElement('div')
+    root.appendChild(dialog)
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('navegador_set_visible', { visible: false })
+    )
+    dialog.remove()
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('navegador_set_visible', { visible: true })
+    )
+
+    vi.mocked(invoke).mockClear()
+    panel.hidden = false
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('navegador_set_visible', { visible: false })
+    )
+  })
+
+  it('leaves the closed help bubble visible: the page ends above it', async () => {
+    addHelpBubble({ left: 372, top: 540 })
+    await openPageView()
+    const opened = vi.mocked(invoke).mock.calls.find(([name]) => name === 'navegador_open')
+    // The page area is 0,100 800x500; the bubble sits on its bottom edge.
+    expect(opened?.[1]).toMatchObject({ x: 0, y: 100, width: 800, height: 432 })
+  })
+})

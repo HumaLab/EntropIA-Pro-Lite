@@ -8,7 +8,9 @@
    * webview draws above every HTML element, so anything from this UI that
    * overlaps the placeholder (a dialog, a menu) would be hidden behind it: the
    * view hides the page while an overlay is open in the shell's overlay root.
-   * Menus that attach to <body> instead (ToolbarMenu) are not detected.
+   * Not every child of that root is one: the help bubble lives there for good
+   * (see `overlayCovers`). Menus that attach to <body> instead (ToolbarMenu)
+   * are not detected.
    *
    * The capture panel sits below the placeholder, outside the native webview's
    * rect: showing it shrinks the placeholder, and the ResizeObserver below moves
@@ -59,6 +61,7 @@
   } from '$lib/navegador'
   import { MAX_TABS, activeTab, canOpenTab, describeTabs } from '$lib/navegador-tabs'
   import { navegadorStore } from '$lib/navegador-store'
+  import { avoidObstacle, overlayCovers, type Box } from '$lib/navegador-overlay'
   import { getNavigation } from '$lib/pane-context'
   import NavegadorSources from './NavegadorSources.svelte'
   import NavegadorPdfViewer from './NavegadorPdfViewer.svelte'
@@ -149,7 +152,13 @@
 
   function measure(): ViewerBounds | null {
     if (!placeholder) return null
-    return computeBounds(placeholder.getBoundingClientRect(), get(zoomFactor))
+    let rect: Box = placeholder.getBoundingClientRect()
+    // Leave the help bubble visible: nothing HTML draws over the page.
+    for (const passive of document.querySelectorAll('[data-overlay-passive]')) {
+      const box = passive.getBoundingClientRect()
+      if (box.width > 0 && box.height > 0) rect = avoidObstacle(rect, box)
+    }
+    return computeBounds(rect, get(zoomFactor))
   }
 
   function describe(reason: unknown): string {
@@ -377,10 +386,18 @@
 
     const overlayRoot = document.querySelector('[data-overlay-root]')
     const watchOverlay = () => {
-      overlayOpen = (overlayRoot?.childElementCount ?? 0) > 0
+      overlayOpen = overlayCovers(overlayRoot)
     }
     const overlays = new MutationObserver(watchOverlay)
-    if (overlayRoot) overlays.observe(overlayRoot, { childList: true })
+    // `hidden` too: the help panel stays in the root and only toggles it.
+    if (overlayRoot) {
+      overlays.observe(overlayRoot, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['hidden'],
+      })
+    }
     watchOverlay()
 
     return () => {
