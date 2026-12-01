@@ -23,22 +23,29 @@
   import {
     MAX_SHORTCUTS,
     addShortcut,
-    monogram,
     removeShortcut,
     shortcutHost,
     updateShortcut,
     type Shortcut,
   } from '$lib/navegador-shortcuts'
+  import { tileSite } from '$lib/navegador-thumbs'
 
   interface Props {
     shortcuts: Shortcut[]
+    /** Each site's picture as a `data:` URL, by site; a tile without one shows a placeholder. */
+    thumbnails?: Record<string, string>
     engine: SearchEngineId
     onopen: (url: string) => void
     onchange: (next: Shortcut[]) => void
     onengine: (engine: SearchEngineId) => void
   }
 
-  let { shortcuts, engine, onopen, onchange, onengine }: Props = $props()
+  let { shortcuts, thumbnails = {}, engine, onopen, onchange, onengine }: Props = $props()
+
+  function pictureOf(shortcut: Shortcut): string | undefined {
+    const site = tileSite(shortcut.url)
+    return site ? thumbnails[site] : undefined
+  }
 
   const currentLocale = locale
   /** The tile being edited: an id, `'new'` for the "+" tile, or none. */
@@ -124,10 +131,21 @@
         {#if editing === shortcut.id}
           {@render editor()}
         {:else}
+          {@const picture = pictureOf(shortcut)}
           <button type="button" class="start-page__open" onclick={() => onopen(shortcut.url)}>
-            <span class="start-page__badge" aria-hidden="true">{monogram(shortcut.title)}</span>
-            <span class="start-page__title">{shortcut.title}</span>
-            <span class="start-page__host">{shortcutHost(shortcut.url)}</span>
+            <span class="start-page__shot" aria-hidden="true">
+              {#if picture}
+                <img class="start-page__picture" src={picture} alt="" draggable="false" />
+              {:else}
+                <span class="start-page__placeholder">
+                  <ActionIcon name="browser" size={24} />
+                </span>
+              {/if}
+            </span>
+            <span class="start-page__caption">
+              <span class="start-page__title">{shortcut.title}</span>
+              <span class="start-page__host">{shortcutHost(shortcut.url)}</span>
+            </span>
           </button>
           <div class="start-page__tools">
             <IconButton
@@ -257,16 +275,44 @@
     color: var(--color-text-muted);
   }
 
-  .start-page__badge {
+  /* A site tile: the page's picture on top, its name below (S4). */
+  .start-page__tile:not(.start-page__tile--add) .start-page__open {
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .start-page__shot {
+    display: block;
+    aspect-ratio: 16 / 10;
+    border-bottom: 1px solid var(--color-hairline);
+    background: var(--color-surface-sunken);
+  }
+
+  .start-page__picture {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+  }
+
+  .start-page__placeholder {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 48px;
-    height: 48px;
-    border-radius: var(--radius-surface);
-    background: color-mix(in srgb, var(--color-accent) 18%, transparent);
-    color: var(--color-accent);
-    font-weight: 600;
+    height: 100%;
+    color: var(--color-text-muted);
+  }
+
+  .start-page__caption {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-3);
   }
 
   .start-page__title {

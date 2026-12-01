@@ -3,7 +3,6 @@ import {
   DEFAULT_SHORTCUTS,
   MAX_SHORTCUTS,
   addShortcut,
-  monogram,
   normalizeShortcutUrl,
   parseShortcuts,
   removeShortcut,
@@ -83,10 +82,7 @@ describe('editing the list', () => {
 })
 
 describe('tile text', () => {
-  it('shows the host without www and a two-letter monogram', () => {
+  it('shows the host without www', () => {
     expect(shortcutHost('https://www.europeana.eu/es/collections')).toBe('europeana.eu')
-    expect(monogram('Internet Archive')).toBe('IA')
-    expect(monogram('hlab')).toBe('HL')
-    expect(monogram('  ')).toBe('?')
   })
 })

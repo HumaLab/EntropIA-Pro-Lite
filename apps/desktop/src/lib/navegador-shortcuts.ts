@@ -56,14 +56,6 @@ export function shortcutHost(url: string): string {
   }
 }
 
-/** Up to two letters for the tile's badge: initials, or the first two letters. */
-export function monogram(title: string): string {
-  const [first, second] = title.trim().split(/\s+/).filter(Boolean)
-  if (!first) return '?'
-  const letters = second ? first.charAt(0) + second.charAt(0) : first.slice(0, 2)
-  return letters.toUpperCase()
-}
-
 function isShortcut(value: unknown): value is Shortcut {
   if (typeof value !== 'object' || value === null) return false
   const { id, title, url } = value as Record<string, unknown>

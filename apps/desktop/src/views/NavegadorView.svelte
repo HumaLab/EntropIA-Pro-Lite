@@ -71,6 +71,13 @@
   import { navegadorStore } from '$lib/navegador-store'
   import { overlayCovers } from '$lib/navegador-overlay'
   import {
+    THUMBNAIL_DELAY_MS,
+    navegadorCaptureThumbnail,
+    navegadorThumbnails,
+    thumbnailSite,
+    tileSite,
+  } from '$lib/navegador-thumbs'
+  import {
     CHAT_DOCK_WIDTH_KEY,
     chatDockBounds,
     chatDockFraction,
@@ -167,6 +174,8 @@
   /** The start page's sites and the engine the address bar searches with. */
   let shortcuts = $state<Shortcut[]>([...DEFAULT_SHORTCUTS])
   let engine = $state<SearchEngineId>(DEFAULT_SEARCH_ENGINE)
+  /** The start page's pictures, by site (S4): kept by the backend, shown here. */
+  let thumbnails = $state<Record<string, string>>({})
   let lastSent: string | null = null
   /** The tab the address bar is showing, to tell a tab switch from a page moving. */
   let shownTab: number | null = null
@@ -252,6 +261,40 @@
       error = t('navegador.start.saveError', { message: describe(reason) })
     }
   }
+
+  async function loadThumbnails(sites: string[]) {
+    if (sites.length === 0) return
+    try {
+      thumbnails = { ...thumbnails, ...(await navegadorThumbnails(sites)) }
+    } catch (reason) {
+      console.warn('[navegador] could not read the site pictures:', reason)
+    }
+  }
+
+  // Every tile's picture, again whenever the tiles change.
+  $effect(() => {
+    const sites = [
+      ...new Set(
+        shortcuts.map((shortcut) => tileSite(shortcut.url)).filter((site) => site !== null)
+      ),
+    ]
+    untrack(() => void loadThumbnails(sites))
+  })
+
+  // A page of a tile's site, once it has settled on screen, becomes that tile's
+  // picture (S4). A new address, a cover or a hidden page cancels the wait.
+  $effect(() => {
+    const site = thumbnailSite(status.url, shortcuts)
+    if (!site || covered) return
+    const timer = window.setTimeout(() => {
+      void navegadorCaptureThumbnail(site)
+        .then((kept) => {
+          if (kept) void loadThumbnails([kept])
+        })
+        .catch((reason) => console.warn('[navegador] could not capture the site picture:', reason))
+    }, THUMBNAIL_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  })
 
   function changeShortcuts(next: Shortcut[]) {
     shortcuts = next
@@ -653,6 +696,7 @@
         {#if !hasPage}
           <NavegadorStartPage
             {shortcuts}
+            {thumbnails}
             {engine}
             onopen={openSource}
             onchange={changeShortcuts}

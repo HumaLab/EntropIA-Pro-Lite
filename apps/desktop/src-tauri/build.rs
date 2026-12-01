@@ -259,6 +259,8 @@ const APP_COMMANDS: &[&str] = &[
     "navegador_capture_selection",
     "navegador_download_dir",
     "navegador_set_download_dir",
+    "navegador_capture_thumbnail",
+    "navegador_thumbnails",
     "navegador_save_capture",
     "navegador_save_download",
     "navegador_discard_draft",

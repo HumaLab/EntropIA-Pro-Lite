@@ -116,6 +116,16 @@ fn navegador_set_download_dir() -> &'static str {
 }
 
 #[tauri::command]
+fn navegador_capture_thumbnail() -> &'static str {
+    "ran"
+}
+
+#[tauri::command]
+fn navegador_thumbnails() -> &'static str {
+    "ran"
+}
+
+#[tauri::command]
 fn navegador_save_capture() -> &'static str {
     "ran"
 }
@@ -235,7 +245,7 @@ const SENSITIVE_APP_COMMANDS: [&str; 4] = [
 
 /// The commands the Navegador view drives its child webview with. The page
 /// inside that webview must never reach them.
-const NAVEGADOR_COMMANDS: [&str; 31] = [
+const NAVEGADOR_COMMANDS: [&str; 33] = [
     "navegador_open",
     "navegador_navigate",
     "navegador_back",
@@ -252,6 +262,8 @@ const NAVEGADOR_COMMANDS: [&str; 31] = [
     "navegador_capture_selection",
     "navegador_download_dir",
     "navegador_set_download_dir",
+    "navegador_capture_thumbnail",
+    "navegador_thumbnails",
     "navegador_save_capture",
     "navegador_save_download",
     "navegador_discard_draft",
@@ -297,6 +309,8 @@ fn build_app() -> App<tauri::test::MockRuntime> {
             navegador_capture_selection,
             navegador_download_dir,
             navegador_set_download_dir,
+            navegador_capture_thumbnail,
+            navegador_thumbnails,
             navegador_save_capture,
             navegador_save_download,
             navegador_discard_draft,

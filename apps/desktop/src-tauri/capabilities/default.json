@@ -315,6 +315,8 @@
     "allow-navegador-capture-selection",
     "allow-navegador-download-dir",
     "allow-navegador-set-download-dir",
+    "allow-navegador-capture-thumbnail",
+    "allow-navegador-thumbnails",
     "allow-navegador-save-capture",
     "allow-navegador-save-download",
     "allow-navegador-discard-draft",

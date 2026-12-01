@@ -9,6 +9,7 @@ import type { CaptureDraft, DownloadDraft } from '$lib/navegador-capture'
 import type { BrowserState, BrowserTab } from '$lib/navegador-tabs'
 import { CHAT_DOCK_WIDTH_KEY, helpDock, helpPanelOpen } from '$lib/help-dock'
 import { get } from 'svelte/store'
+import { THUMBNAIL_DELAY_MS } from '$lib/navegador-thumbs'
 import NavegadorView from './NavegadorView.svelte'
 
 const SHA = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
@@ -1037,5 +1038,70 @@ describe('NavegadorView docks the help chat', () => {
     await fireEvent.keyDown(handle, { key: 'ArrowLeft' })
     expect(Number(localStorage.getItem(CHAT_DOCK_WIDTH_KEY))).toBeGreaterThanOrEqual(0.25)
     expect(Number(localStorage.getItem(CHAT_DOCK_WIDTH_KEY))).toBeLessThanOrEqual(0.35)
+  })
+})
+
+describe('NavegadorView start page pictures', () => {
+  const captureCalls = () =>
+    vi.mocked(invoke).mock.calls.filter(([name]) => name === 'navegador_capture_thumbnail')
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows the picture kept for a site on its tile, and a placeholder for the rest', async () => {
+    respond = (command) => {
+      if (command === 'navegador_state') return EMPTY
+      if (command === 'navegador_thumbnails') return { 'archive.org': 'data:image/png;base64,QUJD' }
+      return undefined
+    }
+    render(NavegadorView)
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('navegador_thumbnails', {
+        sites: expect.arrayContaining(['archive.org', 'europeana.eu', 'hlab.com.ar']),
+      })
+    )
+    const archive = screen.getByRole('button', { name: /^Internet Archive/ })
+    await waitFor(() =>
+      expect(archive.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,QUJD')
+    )
+    const hlab = screen.getByRole('button', { name: /^HLab/ })
+    expect(hlab.querySelector('img')).toBeNull()
+    expect(hlab.querySelector('.start-page__placeholder')).not.toBeNull()
+  })
+
+  it('captures a page of a tile site once it has settled, then shows it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let kept = false
+    respond = (command) => {
+      if (command === 'navegador_state') {
+        return browser([tab(1, { url: 'https://archive.org/details/x', title: 'x' })], 1)
+      }
+      if (command === 'navegador_capture_thumbnail') {
+        kept = true
+        return 'archive.org'
+      }
+      if (command === 'navegador_thumbnails') {
+        return kept ? { 'archive.org': 'data:image/png;base64,TkVX' } : {}
+      }
+      return undefined
+    }
+    render(NavegadorView)
+    await waitFor(() => expect(screen.getByLabelText('Capturar página')).toBeEnabled())
+    expect(captureCalls()).toHaveLength(0)
+
+    await vi.advanceTimersByTimeAsync(THUMBNAIL_DELAY_MS + 50)
+    await waitFor(() => expect(captureCalls()).toHaveLength(1))
+    expect(captureCalls()[0]?.[1]).toEqual({ expected: 'archive.org' })
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('navegador_thumbnails', { sites: ['archive.org'] })
+    )
+  })
+
+  it('captures nothing for a page no tile points to', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await openPageView()
+    await vi.advanceTimersByTimeAsync(THUMBNAIL_DELAY_MS + 50)
+    expect(captureCalls()).toHaveLength(0)
   })
 })

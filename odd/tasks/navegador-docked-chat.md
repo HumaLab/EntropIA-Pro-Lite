@@ -15,8 +15,8 @@ Branch: `feat/navegador-docked-chat`. Delivery: ask-on-risk. Test runner: Vitest
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1, S2, S3, S5 | inline | done | (T1 commit) |
-| T2 | S4, S5 | inline | pending | |
+| T1 | S1, S2, S3, S5 | inline | done | 6238f4d5 |
+| T2 | S4, S5 | inline | done | (T2 commit) |
 
 ## Log
 
@@ -25,3 +25,4 @@ Branch: `feat/navegador-docked-chat`. Delivery: ask-on-risk. Test runner: Vitest
 - L3 (user, verbatim): "si, arrancá, fijate de respetar el etilo y la estética de la app nunca html crudo". Scope question answered "Solo el Navegador".
 - L4: design. One HelpBubble instance for the whole app; NavegadorView registers a rail slot and a chat slot (`lib/help-dock.ts`) and the bubble and panel attach there while the view is mounted, so the conversation is the same one. The chat edge reuses `ResizeHandle` from `@entropia/ui`.
 - L5: T1 RED then GREEN: 4 docked-bubble tests and 3 dock-width tests failed before the code; Navegador dock tests and the no-gutter test pass. The fixed-overlays guard requires `{@attach portal}`, so the bubble keeps the portal and a second attachment moves it into the view's slot. Full desktop suite 4823 passed, lint, typecheck (Lite) and format clean. Not verified visually yet.
+- L6: T2. Capture: WebView2 `CapturePreview` (Windows) and WebKitGTK `snapshot` (Linux) on the active tab, no new crates (`webview2-com`, `windows` Win32_UI_Shell, `gtk::cairo`, `image` already in the tree). macOS has no capture yet: tiles show a browser icon there. The view asks for a capture 1.5 s after a tile site's page loads, while not covered; the backend keeps it only when the page is still on that site, shrinks it to 320x200 and stores it under the cache (`navegador-thumbs/<host>.png`). Monograms removed. RED: 2 view tests and the helper tests failed before the code. Checks: cargo thumbs tests 4 passed, app_acl 15 passed, clippy -D warnings and fmt clean (Windows), desktop suite 4829 passed, lint, typecheck (Lite), format clean. The Linux capture code compiles only in CI; nothing is verified visually yet.
