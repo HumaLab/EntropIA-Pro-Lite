@@ -39,6 +39,14 @@ use crate::automation::server::AgentEndpointState;
 /// tool call as it happens. The final list in `HelpAnswer.steps` stays the
 /// source of truth at the end.
 pub(crate) const HELP_STEP_EVENT: &str = "help://step";
+/// The production opener: the Navegador view measures the page area the
+/// webview needs, so the request travels to the frontend as an event.
+fn tauri_navegador_opener(app: tauri::AppHandle) -> super::navegador_tool::NavegadorOpener {
+    Arc::new(move |request: &super::navegador_tool::NavegadorRequest| {
+        app.emit(crate::navegador::agent_open::OPEN_REQUEST_EVENT, request)
+            .map_err(|error| format!("No pude avisarle al Navegador: {error}"))
+    })
+}
 
 /// `help_ask` fails with exactly this when `llm_mode = local` but the local
 /// Gemma file is not on disk (R22): the frontend points to Modelos locales
@@ -723,7 +731,8 @@ pub async fn help_ask(
         approver,
         with_documents,
         ManualSearch::new(help_index_shared(&app)?, help.context_chars),
-    );
+    )
+    .with_navegador(tauri_navegador_opener(app.clone()));
     let inputs = AgentInputs {
         system,
         history: history.clone(),

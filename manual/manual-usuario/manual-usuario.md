@@ -1291,9 +1291,13 @@ La ayuda usa las **mismas herramientas MCP** que los [asistentes externos](#asis
 
 Ejemplos: «Creá una colección llamada SIMAPE», «Mostrame qué lotes están pausados», «¿Qué modelos locales tengo instalados?» (Pro), «Prepará un lote de embeddings para la colección Prensa».
 
+#### Abrir páginas en el Navegador
+
+Pedile a la ayuda que abra una dirección o que busque algo en el [Navegador](#navegador) y lo hace ella: muestra el Navegador y carga la página en la solapa activa, o en una nueva si se lo pedís. Las búsquedas usan el **Buscador** que elegiste en la página de inicio del Navegador. No pide aprobación, porque no cambia nada de tu archivo: es lo mismo que escribir la dirección en **Dirección**, y valen las mismas reglas (no abre direcciones locales ni de tu red). Ejemplos: «Abrí la página de HLab en el Navegador», «Buscá archivos obreros en una solapa nueva».
+
 #### Preguntas que no están en el manual
 
-Para dudas sobre EntropIA que este manual no cubre, la ayuda puede consultar —solo en modo lectura— la página de EntropIA en el sitio de HLab y el repositorio público del proyecto en GitHub (su árbol de archivos y su documentación), y dice de dónde sacó la respuesta. Son las únicas direcciones web que puede abrir. El repositorio puede describir una versión más nueva que la que tenés instalada: comprobá la versión en la barra inferior.
+Para dudas sobre EntropIA que este manual no cubre, la ayuda puede consultar —solo en modo lectura— la página de EntropIA en el sitio de HLab y el repositorio público del proyecto en GitHub (su árbol de archivos y su documentación), y dice de dónde sacó la respuesta. Son las únicas páginas web que lee ella misma. El repositorio puede describir una versión más nueva que la que tenés instalada: comprobá la versión en la barra inferior.
 
 #### Historial de conversaciones
 

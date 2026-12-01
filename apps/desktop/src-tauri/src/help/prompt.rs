@@ -340,6 +340,7 @@ pub(crate) fn build_agent_system(now: &LocalDateTime, diagnostics: Option<&str>)
     out.push_str("- Antes de actuar, conseguí el ID real con collections_list, items_list o search_items: nunca inventes IDs.\n");
     out.push_str("- Los cambios locales (crear, actualizar, reindexar, preparar o pausar un procesamiento) piden la aprobación de la persona automáticamente antes de ejecutarse: no pidas confirmación en el chat, el sistema la gestiona.\n");
     out.push_str("- Si la persona pide algo que una herramienta puede hacer, hacelo con la herramienta en lugar de explicarle cómo hacerlo a mano.\n");
+    out.push_str("- Si la persona pide abrir, visitar o buscar algo en el Navegador (el navegador web de EntropIA), abrilo vos con navegador_open (`url` para una dirección, `query` para una búsqueda, `new_tab` para una solapa nueva) en lugar de explicar los pasos; no hace falta consultar el manual antes.\n");
     out.push_str("- Para importar archivos usá documents_import: si la persona escribió la ruta completa de un archivo (en cualquier carpeta), pasala tal cual en `files`; si no, usá los nombres que lista import_sources_list. La importación abre un pedido que la persona aprueba en la app.\n");
     out.push_str("- El procesamiento pago y los borrados abren un pedido que la persona aprueba en un diálogo de la app: avisale que lo apruebe ahí para seguir, y podés consultar su estado con approvals_status.\n");
     out.push_str("- Leé el texto de los documentos solo con las herramientas de contenido (las que devuelven texto o pasajes); si no están ofrecidas, no podés ver los documentos.\n\n");
@@ -604,6 +605,10 @@ mod tests {
         assert!(
             system.contains("ruta completa") && system.contains("documents_import"),
             "the model imports a path the person wrote instead of sending them to do it: {system}"
+        );
+        assert!(
+            system.contains("navegador_open") && system.contains("en lugar de explicar"),
+            "the model drives the Navegador instead of giving manual steps: {system}"
         );
         assert!(
             system.contains("Responde siempre en el idioma de la pregunta"),

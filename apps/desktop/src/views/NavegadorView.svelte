@@ -69,6 +69,7 @@
   } from '$lib/navegador'
   import { MAX_TABS, activeTab, canOpenTab, describeTabs } from '$lib/navegador-tabs'
   import { navegadorStore } from '$lib/navegador-store'
+  import { navegadorRequests, requestAddress, type HelpNavegadorRequest } from '$lib/help-navegador'
   import { overlayCovers } from '$lib/navegador-overlay'
   import {
     THUMBNAIL_DELAY_MS,
@@ -174,6 +175,8 @@
   /** The start page's sites and the engine the address bar searches with. */
   let shortcuts = $state<Shortcut[]>([...DEFAULT_SHORTCUTS])
   let engine = $state<SearchEngineId>(DEFAULT_SEARCH_ENGINE)
+  /** The saved engine was read (or could not be): a help request may run. */
+  let settingsLoaded = $state(false)
   /** The start page's pictures, by site (S4): kept by the backend, shown here. */
   let thumbnails = $state<Record<string, string>>({})
   let lastSent: string | null = null
@@ -337,6 +340,24 @@
     }
   }
 
+  /** What the help agent asked for (`navegador_open`): the same path as typing it. */
+  async function openRequested(request: HelpNavegadorRequest) {
+    const text = requestAddress(request, engine)
+    if (!text) return
+    if (request.newTab && navegadorSession.isOpen() && canAddTab) {
+      await changeTabs(navegadorNewTab)
+    }
+    address = text
+    await go(text)
+  }
+
+  // A help request waits until the view knows the person's search engine.
+  $effect(() => {
+    if (!settingsLoaded || !$navegadorRequests) return
+    const request = untrack(() => navegadorRequests.take())
+    if (request) untrack(() => void openRequested(request))
+  })
+
   /** Open a saved source's address: the same path as typing it, URL policy included. */
   async function openSource(url: string) {
     address = url
@@ -484,6 +505,9 @@
         engine = parseSearchEngine(savedEngine)
       })
       .catch(() => undefined)
+      .finally(() => {
+        if (!disposed) settingsLoaded = true
+      })
 
     void navegadorDownloadDir()
       .then((next) => {

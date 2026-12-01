@@ -44,6 +44,8 @@ pub mod tabs;
 // Copying a saved source to Zotero: a durable queue and the connector writes.
 #[allow(dead_code)]
 pub mod zotero_copy;
+// An assistant asks the browser to load a page (help chat and external MCP).
+pub mod agent_open;
 // Which addresses the browser may load, checked on every navigation.
 #[allow(dead_code)]
 pub mod url_policy;
