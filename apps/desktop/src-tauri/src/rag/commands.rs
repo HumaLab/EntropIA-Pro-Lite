@@ -551,7 +551,7 @@ pub async fn rag_ask(
         .map_err(|error| format!("RAG embedding/retrieval task panicked: {error}"))??
     };
     phase.candidates = corpus_retrieval.candidates;
-    let retrieval_degradation = corpus_retrieval.degradation;
+    let mut retrieval_degradation = corpus_retrieval.degradation;
     let retrieval_question = rewritten_question.unwrap_or_else(|| question.clone());
 
     // Second leg, run on its own: the Zotero libraries' passages. Never fused
@@ -638,11 +638,11 @@ pub async fn rag_ask(
     let rerank_started = std::time::Instant::now();
 
     #[cfg(not(feature = "local-ml"))]
-    let candidates = if phase.candidates.is_empty() {
-        phase.candidates
+    let (candidates, rerank_outcome) = if phase.candidates.is_empty() {
+        (phase.candidates, super::reranker::RerankOutcome::Skipped)
     } else {
         let RagAnswerMode::OpenRouter { api_key, .. } = &phase.mode;
-        super::reranker::rerank_candidates(
+        super::reranker::rerank_candidates_reporting(
             &retrieval_question,
             phase.candidates,
             api_key,
@@ -652,8 +652,8 @@ pub async fn rag_ask(
         .await
     };
     #[cfg(feature = "local-ml")]
-    let candidates = if phase.candidates.is_empty() {
-        phase.candidates
+    let (candidates, rerank_outcome) = if phase.candidates.is_empty() {
+        (phase.candidates, super::reranker::RerankOutcome::Skipped)
     } else {
         let fallback = phase.candidates.clone();
         let rerank_question = retrieval_question.clone();
@@ -661,7 +661,7 @@ pub async fn rag_ask(
             &crate::path_utils::model_root(&db_path),
         );
         match tokio::task::spawn_blocking(move || {
-            super::reranker::rerank_candidates_local(
+            super::reranker::rerank_candidates_local_reporting(
                 &rerank_question,
                 phase.candidates,
                 &model_dir,
@@ -676,10 +676,21 @@ pub async fn rag_ask(
                     target: "rag",
                     "Local reranking unavailable (worker failed); preserving RRF order"
                 );
-                fallback
+                (
+                    fallback,
+                    super::reranker::RerankOutcome::Fallback("worker failed"),
+                )
             }
         }
     };
+    // The order the sources come in is RRF's, not the reranker's: the answer
+    // says so instead of passing one for the other.
+    if let super::reranker::RerankOutcome::Fallback(reason) = rerank_outcome {
+        retrieval_degradation.push(super::RagDegradation {
+            code: super::reranker::DEGRADATION_RERANK_FALLBACK.to_string(),
+            detail: reason.to_string(),
+        });
+    }
 
     trace_stage(
         trace,

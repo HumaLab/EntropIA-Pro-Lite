@@ -603,6 +603,10 @@ struct RankingSnapshot {
     lexical: Vec<String>,
     fused: Vec<String>,
     reranked: Vec<String>,
+    /// Whether `reranked` is really the reranker's order or the RRF order it
+    /// fell back to (missing key, network, provider error). A fallback stage
+    /// is reported apart and never averaged as reranking (§7.3).
+    rerank: super::reranker::RerankOutcome,
 }
 
 #[cfg(not(feature = "local-ml"))]
@@ -659,7 +663,35 @@ struct AggregateSnapshot {
     vector: RankingMetrics,
     lexical: RankingMetrics,
     fused: RankingMetrics,
+    /// Mean over the answerable cases whose reranking actually ran
+    /// (`reranked_cases`), not over all of them.
     reranked: RankingMetrics,
+    /// Answerable cases whose reranking ran.
+    reranked_cases: usize,
+    /// Answerable cases whose reranking fell back to RRF order: left out of
+    /// `reranked`, counted here.
+    rerank_fallback_cases: usize,
+    /// What retrieval delivered for the questions with no answer in the
+    /// corpus. These have no relevance metrics, so a false support used to go
+    /// unnoticed.
+    no_answer_retrieval: NoAnswerRetrieval,
+}
+
+/// Retrieval side of the no-answer questions (§7.3), with its own
+/// denominator (the no-answer cases).
+///
+/// `sources_delivered` counts the cases where retrieval handed sources to the
+/// answer, i.e. sources that could be presented as supporting evidence. It is
+/// the upper bound of the false-support rate; the rate itself and the rate of
+/// correct abstention are measured on the final answer, which this baseline
+/// does not generate.
+#[cfg(not(feature = "local-ml"))]
+#[derive(Clone, Copy, Serialize, Default, Debug, PartialEq)]
+struct NoAnswerRetrieval {
+    cases: usize,
+    sources_delivered: usize,
+    /// `sources_delivered / cases`; `None` without no-answer cases.
+    sources_delivered_rate: Option<f64>,
 }
 
 #[cfg(not(feature = "local-ml"))]
@@ -1107,7 +1139,7 @@ async fn evaluate_query_variant(
         .collect::<Vec<_>>();
     let candidates =
         super::retrieval::hybrid_retrieve_candidates(conn, &retrieval_queries, params, unit)?;
-    let reranked = super::reranker::rerank_candidates(
+    let (reranked, rerank) = super::reranker::rerank_candidates_reporting(
         rerank_query,
         candidates,
         context.api_key,
@@ -1144,6 +1176,7 @@ async fn evaluate_query_variant(
                 .collect(),
             params.top_k,
         ),
+        rerank,
     };
     Ok(ConversationalStageSnapshot {
         metrics: MetricSet::calculate(&rankings, context.expected_asset_ids, params.top_k),
@@ -1213,6 +1246,9 @@ fn aggregate_snapshots(cases: &[QuerySnapshot]) -> AggregateSnapshot {
         lexical: RankingMetrics::default(),
         fused: RankingMetrics::default(),
         reranked: RankingMetrics::default(),
+        reranked_cases: 0,
+        rerank_fallback_cases: 0,
+        no_answer_retrieval: NoAnswerRetrieval::default(),
     };
     for case in cases {
         match case.metrics {
@@ -1221,16 +1257,30 @@ fn aggregate_snapshots(cases: &[QuerySnapshot]) -> AggregateSnapshot {
                 aggregate.vector.add(metrics.vector);
                 aggregate.lexical.add(metrics.lexical);
                 aggregate.fused.add(metrics.fused);
-                aggregate.reranked.add(metrics.reranked);
+                if case.rankings.rerank == super::reranker::RerankOutcome::Reranked {
+                    aggregate.reranked_cases += 1;
+                    aggregate.reranked.add(metrics.reranked);
+                } else {
+                    aggregate.rerank_fallback_cases += 1;
+                }
             }
-            None => aggregate.no_answer_cases += 1,
+            None => {
+                aggregate.no_answer_cases += 1;
+                aggregate.no_answer_retrieval.cases += 1;
+                if !case.rankings.reranked.is_empty() {
+                    aggregate.no_answer_retrieval.sources_delivered += 1;
+                }
+            }
         }
     }
     let count = aggregate.evaluated_answerable_cases;
     aggregate.vector = aggregate.vector.divide(count);
     aggregate.lexical = aggregate.lexical.divide(count);
     aggregate.fused = aggregate.fused.divide(count);
-    aggregate.reranked = aggregate.reranked.divide(count);
+    aggregate.reranked = aggregate.reranked.divide(aggregate.reranked_cases);
+    let no_answer = &mut aggregate.no_answer_retrieval;
+    no_answer.sources_delivered_rate =
+        (no_answer.cases > 0).then(|| no_answer.sources_delivered as f64 / no_answer.cases as f64);
     aggregate
 }
 
@@ -1290,7 +1340,18 @@ fn print_metrics(cases: &[QuerySnapshot], aggregate: &AggregateSnapshot, k: usiz
             );
         } else {
             println!(
-                "{:<10} no-answer case (excluded from relevance metrics)",
+                "{:<10} no-answer case (excluded from relevance metrics){}",
+                case.case_id,
+                if case.rankings.reranked.is_empty() {
+                    ""
+                } else {
+                    "; sources delivered"
+                }
+            );
+        }
+        if let super::reranker::RerankOutcome::Fallback(reason) = case.rankings.rerank {
+            println!(
+                "{:<10} rerank fell back to RRF order ({reason})",
                 case.case_id
             );
         }
@@ -1309,6 +1370,15 @@ fn print_metrics(cases: &[QuerySnapshot], aggregate: &AggregateSnapshot, k: usiz
         aggregate.reranked.recall_at_k,
         aggregate.reranked.reciprocal_rank,
         aggregate.reranked.ndcg_at_k,
+    );
+    println!(
+        "reranked mean over {} case(s); {} fell back to RRF order and are left out",
+        aggregate.reranked_cases, aggregate.rerank_fallback_cases
+    );
+    let no_answer = aggregate.no_answer_retrieval;
+    println!(
+        "no-answer: {} of {} case(s) delivered sources (upper bound of false support)",
+        no_answer.sources_delivered, no_answer.cases
     );
 }
 
@@ -1779,6 +1849,7 @@ fn baseline_snapshot_reports_paired_and_conversational_gain_contracts() {
         lexical: vec!["asset-a".to_string()],
         fused: vec!["asset-a".to_string()],
         reranked: vec!["asset-a".to_string()],
+        rerank: super::reranker::RerankOutcome::Reranked,
     };
     let metrics = metric_set(0.0);
     let case = QuerySnapshot {
@@ -1798,6 +1869,9 @@ fn baseline_snapshot_reports_paired_and_conversational_gain_contracts() {
         lexical: RankingMetrics::default(),
         fused: RankingMetrics::default(),
         reranked: RankingMetrics::default(),
+        reranked_cases: 1,
+        rerank_fallback_cases: 0,
+        no_answer_retrieval: NoAnswerRetrieval::default(),
     };
     let asset = UnitSnapshot {
         cases: vec![case.clone()],
@@ -1899,4 +1973,67 @@ fn baseline_snapshot_reports_paired_and_conversational_gain_contracts() {
     assert!(!serialized.contains("\"question\""));
     assert!(!serialized.contains("\"history\""));
     assert!(!serialized.contains("generated_query"));
+}
+
+#[cfg(not(feature = "local-ml"))]
+#[test]
+fn aggregate_leaves_rerank_fallbacks_out_of_the_reranked_mean_and_measures_no_answer_cases() {
+    use super::reranker::RerankOutcome;
+    fn case(
+        id: &str,
+        reranked: &[&str],
+        rerank: RerankOutcome,
+        expected: &[&str],
+    ) -> QuerySnapshot {
+        let rankings = RankingSnapshot {
+            vector: Vec::new(),
+            lexical: Vec::new(),
+            fused: Vec::new(),
+            reranked: reranked.iter().map(|s| s.to_string()).collect(),
+            rerank,
+        };
+        let expected: Vec<String> = expected.iter().map(|s| s.to_string()).collect();
+        QuerySnapshot {
+            case_id: id.to_string(),
+            category: GoldenCategory::LaborHistory,
+            slices: vec![GoldenSlice::NaturalLanguage],
+            challenge_type: GoldenChallenge::Paraphrase,
+            evidence_cues: Vec::new(),
+            metrics: (!expected.is_empty()).then(|| MetricSet::calculate(&rankings, &expected, 6)),
+            expected_asset_ids: expected,
+            rankings,
+        }
+    }
+    let cases = vec![
+        // Reranked and found: recall 1.
+        case("hit", &["a"], RerankOutcome::Reranked, &["a"]),
+        // Fell back to RRF and missed: must not drag the reranked mean to 0.5.
+        case(
+            "fallback",
+            &["x"],
+            RerankOutcome::Fallback("missing OpenRouter API key"),
+            &["b"],
+        ),
+        // No answer in the corpus: one delivered sources, one delivered none.
+        case("none-1", &["c"], RerankOutcome::Reranked, &[]),
+        case("none-2", &[], RerankOutcome::Skipped, &[]),
+    ];
+    let aggregate = aggregate_snapshots(&cases);
+    assert_eq!(aggregate.evaluated_answerable_cases, 2);
+    assert_eq!(aggregate.reranked_cases, 1);
+    assert_eq!(aggregate.rerank_fallback_cases, 1);
+    assert_eq!(aggregate.reranked.recall_at_k, 1.0);
+    // The other stages still average over every answerable case.
+    assert_eq!(aggregate.no_answer_cases, 2);
+    assert_eq!(
+        aggregate.no_answer_retrieval,
+        NoAnswerRetrieval {
+            cases: 2,
+            sources_delivered: 1,
+            sources_delivered_rate: Some(0.5),
+        }
+    );
+    let json = serde_json::to_value(&cases[1].rankings).expect("rankings serialize");
+    assert_eq!(json["rerank"]["status"], "fallback");
+    assert_eq!(json["rerank"]["reason"], "missing OpenRouter API key");
 }

@@ -176,22 +176,43 @@ pub(crate) fn resolve_reranker_model(conn: &rusqlite::Connection) -> String {
         .unwrap_or_else(|| DEFAULT_OPENROUTER_RERANK_MODEL.to_string())
 }
 
-/// Reranks Lite candidates through OpenRouter. Every failure preserves the
-/// complete original RRF list so final source construction remains available.
+/// What happened to the reranking of one query.
+///
+/// A fallback keeps the RRF order and used to be invisible: the list came
+/// back without saying so, and the baseline recorded it as a reranked stage.
+/// Whoever measures or answers needs to tell the two apart (informe integral
+/// §7.3: a fallback run is reported apart, never averaged as reranking).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", content = "reason", rename_all = "snake_case")]
+pub(crate) enum RerankOutcome {
+    /// The reranker scored and reordered the candidates.
+    Reranked,
+    /// Nothing to rerank (no candidates).
+    Skipped,
+    /// The reranker could not run; the list keeps its RRF order.
+    Fallback(&'static str),
+}
+
+/// Code of the [`super::RagDegradation`] a chat answer carries when its
+/// reranking fell back to RRF order.
+pub(crate) const DEGRADATION_RERANK_FALLBACK: &str = "rerank_fallback";
+
+/// Reranks Lite candidates through OpenRouter and says whether the reranking
+/// ran or fell back to RRF order. Every failure preserves the complete
+/// original RRF list so final source construction remains available.
 #[cfg(not(feature = "local-ml"))]
-pub(crate) async fn rerank_candidates(
+pub(crate) async fn rerank_candidates_reporting(
     question: &str,
     candidates: Vec<RrfCandidate>,
     api_key: &str,
     model: &str,
     depth: usize,
-) -> Vec<RrfCandidate> {
+) -> (Vec<RrfCandidate>, RerankOutcome) {
     if candidates.is_empty() {
-        return candidates;
+        return (candidates, RerankOutcome::Skipped);
     }
     if api_key.trim().is_empty() {
-        warn_fallback("missing OpenRouter API key");
-        return candidates;
+        return fallback(candidates, "missing OpenRouter API key");
     }
 
     // Solo la cabeza de la lista fusionada se puntúa. Cohere factura por
@@ -217,8 +238,7 @@ pub(crate) async fn rerank_candidates(
     {
         Ok(client) => client,
         Err(_) => {
-            warn_fallback("HTTP client initialization failed");
-            return candidates;
+            return fallback(candidates, "HTTP client initialization failed");
         }
     };
 
@@ -231,39 +251,39 @@ pub(crate) async fn rerank_candidates(
     {
         Ok(response) => response,
         Err(_) => {
-            warn_fallback("request failed or timed out");
-            return candidates;
+            return fallback(candidates, "request failed or timed out");
         }
     };
 
     if !response.status().is_success() {
-        warn_fallback("provider returned an error status");
-        return candidates;
+        return fallback(candidates, "provider returned an error status");
     }
 
     let response = match response.json::<RerankResponse>().await {
         Ok(response) => response,
         Err(_) => {
-            warn_fallback("provider response was malformed");
-            return candidates;
+            return fallback(candidates, "provider response was malformed");
         }
     };
 
     // Pedimos `top_n = documents.len()`, así que esperamos de vuelta la lista
     // completa ya recortada a la profundidad, reordenada.
-    let ranked = apply_response(&candidates, response, candidates.len());
-    if ranked.is_none() {
-        warn_fallback("provider response failed validation");
+    match apply_response(&candidates, response, candidates.len()) {
+        Some(ranked) => (ranked, RerankOutcome::Reranked),
+        None => fallback(candidates, "provider response failed validation"),
     }
-    ranked.unwrap_or(candidates)
 }
 
 #[cfg(not(feature = "local-ml"))]
-fn warn_fallback(reason: &str) {
+fn fallback(
+    candidates: Vec<RrfCandidate>,
+    reason: &'static str,
+) -> (Vec<RrfCandidate>, RerankOutcome) {
     log::warn!(
         target: "rag",
         "Lite reranking unavailable ({reason}); preserving RRF order"
     );
+    (candidates, RerankOutcome::Fallback(reason))
 }
 
 #[cfg(feature = "local-ml")]
@@ -303,17 +323,18 @@ type CachedCrossEncoder = Arc<Mutex<LocalCrossEncoder>>;
 static LOCAL_RERANKER_CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedCrossEncoder>>> =
     OnceLock::new();
 
-/// Runs the Pro cross-encoder locally. Any failure returns the complete input
-/// vector unchanged, including its original RRF scores.
+/// Runs the Pro cross-encoder locally and says whether the reranking ran or
+/// fell back to RRF order. Any failure returns the complete input vector
+/// unchanged, including its original RRF scores.
 #[cfg(feature = "local-ml")]
-pub(crate) fn rerank_candidates_local(
+pub(crate) fn rerank_candidates_local_reporting(
     question: &str,
     candidates: Vec<RrfCandidate>,
     model_dir: &Path,
     depth: usize,
-) -> Vec<RrfCandidate> {
+) -> (Vec<RrfCandidate>, RerankOutcome) {
     if candidates.is_empty() {
-        return candidates;
+        return (candidates, RerankOutcome::Skipped);
     }
 
     // Misma profundidad que Lite: el cross-encoder es lo más caro del camino
@@ -331,14 +352,14 @@ pub(crate) fn rerank_candidates_local(
     })();
 
     match result {
-        Ok(ranked) => ranked,
+        Ok(ranked) => (ranked, RerankOutcome::Reranked),
         Err(reason) => {
             log::warn!(
                 target: "rag",
                 "Local reranking unavailable ({}); preserving RRF order",
                 reason.reason()
             );
-            candidates
+            (candidates, RerankOutcome::Fallback(reason.reason()))
         }
     }
 }
@@ -1000,6 +1021,41 @@ mod tests {
         assert_eq!(missing_artifact_bytes(dir.path()), 570_727_094 + 17_082_900);
     }
 
+    #[cfg(not(feature = "local-ml"))]
+    #[test]
+    fn a_lite_rerank_without_key_says_it_fell_back_and_keeps_the_rrf_order() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let candidates = vec![
+            candidate("a", "uno".to_string(), 0.3),
+            candidate("b", "dos".to_string(), 0.2),
+        ];
+        let (ranked, outcome) = runtime.block_on(rerank_candidates_reporting(
+            "pregunta",
+            candidates,
+            "  ",
+            DEFAULT_OPENROUTER_RERANK_MODEL,
+            10,
+        ));
+        assert_eq!(
+            outcome,
+            RerankOutcome::Fallback("missing OpenRouter API key")
+        );
+        let ids: Vec<&str> = ranked.iter().map(|c| c.record.asset_id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"]);
+        let (empty, outcome) = runtime.block_on(rerank_candidates_reporting(
+            "pregunta",
+            Vec::new(),
+            "key",
+            DEFAULT_OPENROUTER_RERANK_MODEL,
+            10,
+        ));
+        assert!(empty.is_empty());
+        assert_eq!(outcome, RerankOutcome::Skipped);
+    }
+
     fn candidate(asset_id: &str, text: String, score: f64) -> RrfCandidate {
         RrfCandidate {
             record: SourceRecord {
@@ -1290,7 +1346,7 @@ mod tests {
 
         // Profundidad por encima de la cantidad de candidatos: el fallback debe
         // preservar la lista RRF completa.
-        let ranked = rerank_candidates_local("query", candidates, temp.path(), 16);
+        let ranked = rerank_candidates_local_reporting("query", candidates, temp.path(), 16).0;
 
         let ranked_contract: Vec<(&str, f64)> = ranked
             .iter()
@@ -1314,7 +1370,7 @@ mod tests {
             candidate("third", "third".to_string(), 0.4),
         ];
 
-        let ranked = rerank_candidates_local("query", candidates, temp.path(), 2);
+        let ranked = rerank_candidates_local_reporting("query", candidates, temp.path(), 2).0;
 
         let ids: Vec<&str> = ranked
             .iter()
