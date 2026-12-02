@@ -118,6 +118,19 @@ describe('AppShell', () => {
     expect(screen.getByRole('button', { name: 'Filtrar colecciones' })).toBeInTheDocument()
   })
 
+  it('opens the import flow from the sidebar, right after new collection', async () => {
+    render(AppShellHost)
+
+    const createButton = screen.getByRole('button', { name: 'Nueva colección' })
+    const importButton = screen.getByRole('button', { name: 'Importar' })
+    expect(createButton.compareDocumentPosition(importButton)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+
+    await fireEvent.click(importButton)
+    expect(await screen.findByText('Importar fuentes')).toBeInTheDocument()
+  })
+
   it('shows the document explorer in the sidebar from the collections root view', async () => {
     render(AppShellHost)
 

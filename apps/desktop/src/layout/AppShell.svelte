@@ -54,6 +54,7 @@
   import NotificationBell from './NotificationBell.svelte'
   import HelpBubble from '../components/HelpBubble.svelte'
   import WorkPane from './WorkPane.svelte'
+  import ImportSourcesFlow from '../views/ImportSourcesFlow.svelte'
   import SplitDivider from './SplitDivider.svelte'
   import { startInflightEventTracking } from '../lib/inflight.svelte'
 
@@ -151,6 +152,7 @@
       collapse: t('appshell.sidebarCollapse'),
       expand: t('appshell.sidebarExpand'),
       newCollection: t('appshell.sidebarNewCollection'),
+      import: t('appshell.sidebarImport'),
       filter: t('appshell.sidebarFilterCollections'),
       filterPlaceholder: t('appshell.sidebarFilterCollectionsPlaceholder'),
       filterClear: t('collections.searchClear'),
@@ -171,6 +173,8 @@
   // ── Ribbon sidebar state ──
   let sidebarOpen = $state(true)
   let searchExpanded = $state(false)
+  /** The sidebar's import action: the same flow Home and Collections open. */
+  let showImport = $state(false)
   let searchFilter = $state('')
   let searchInputEl: HTMLInputElement | undefined = $state()
 
@@ -671,6 +675,10 @@
        visible on every screen, in Lite and Pro. -->
   <HelpBubble />
 
+  {#if showImport}
+    <ImportSourcesFlow onClose={() => (showImport = false)} />
+  {/if}
+
   <TopBar splitAvailable={splitFits} />
 
   <div class="workspace" class:workspace--home={$activeNav.current.name === 'home'}>
@@ -720,6 +728,17 @@
         title={sidebarLabels.newCollection}
       >
         <ActionIcon name="folder-plus" size={16} />
+      </IconButton>
+
+      <!-- Import sources -->
+      <IconButton
+        size="sm"
+        variant="ghost"
+        label={sidebarLabels.import}
+        onclick={() => (showImport = true)}
+        title={sidebarLabels.import}
+      >
+        <ActionIcon name="add" size={16} />
       </IconButton>
 
       <!-- Search / filter -->
@@ -1037,9 +1056,13 @@
     flex: 1;
   }
 
-  /* The filter takes the room the spacer leaves when it is closed. */
+  /* The filter takes the room the spacer leaves when it is closed. The sidebar
+     is as wide as its widest row, so a definite zero width keeps the input's
+     natural width out of that measure: it fills what the explorer already
+     set and never widens the sidebar. */
   .sidebar__search {
     flex: 1;
+    width: 0;
     min-width: 0;
   }
 
