@@ -1056,9 +1056,13 @@
     flex: 1;
   }
 
-  /* The filter takes the room the spacer leaves when it is closed. */
+  /* The filter takes the room the spacer leaves when it is closed. The sidebar
+     is as wide as its widest row, so a definite zero width keeps the input's
+     natural width out of that measure: it fills what the explorer already
+     set and never widens the sidebar. */
   .sidebar__search {
     flex: 1;
+    width: 0;
     min-width: 0;
   }
 
