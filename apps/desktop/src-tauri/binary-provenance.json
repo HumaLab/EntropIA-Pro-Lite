@@ -124,6 +124,411 @@
         "archive_sha256": "93b29fc234758e381df461d7638ff73d0f08bdf3a0dc37923b1ee0b9e442ca3f",
         "member": "uv.exe"
       }
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/absolute-path.entropia.zip",
+      "sha256": "13e63eac9d3cedd09af97fe90fae22b48ccccbb4851552637b59d953a5358a34",
+      "size": 2203,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/absolute-path.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/byte-count-mismatch.entropia.zip",
+      "sha256": "f87471cd99a28230ced96f1267b2963884bebc0b5d8833c9688dcca4e6e8a166",
+      "size": 2111,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/byte-count-mismatch.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/case-collision.entropia.zip",
+      "sha256": "f21cefe1ad852aef8586ebebfad3896e2c4eecd7cee74f371ba414a18288799b",
+      "size": 2687,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/case-collision.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/checksum-mismatch.entropia.zip",
+      "sha256": "1c649adde821a62efc1f357a3a2b5c9a7ac96182eb271c89c998445c3353be39",
+      "size": 2103,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/checksum-mismatch.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/consent-out-of-bounds.entropia.zip",
+      "sha256": "22f1d210ce96c487462b7c7a73b1295fa54ca39769144d56c32c471a7abba69a",
+      "size": 3506,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/consent-out-of-bounds.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/content-extension-mismatch.entropia.zip",
+      "sha256": "4b70232c05edd472fd8b2c62cb1406a68a01d07fe62a055885d9e39e22729d70",
+      "size": 1984,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/content-extension-mismatch.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/duplicate-entry.entropia.zip",
+      "sha256": "73b8eb349dce0749bff325d0689979789c22fc4b600d97a93543529523ac911f",
+      "size": 2394,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/duplicate-entry.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/duplicate-file-reference.entropia.zip",
+      "sha256": "52c5ff5eca00963eb8b5d7d9312ddf25712c4deba8b9eee83f0a8bf590bfa4bc",
+      "size": 2529,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/duplicate-file-reference.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/duplicate-item-id.entropia.zip",
+      "sha256": "c3587d73504a0c7fccd4b9e5f9ee756cc5653408fff8d7884bce5d946c3a1004",
+      "size": 2953,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/duplicate-item-id.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/duplicate-page-id.entropia.zip",
+      "sha256": "3cb620b76f88956d469414fa40e40b9d06f5f1553744e69689724dd461422eb8",
+      "size": 3333,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/duplicate-page-id.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/duration-mismatch.entropia.zip",
+      "sha256": "4086e16bb2d4a566aa193fb8db95df37958bfb83a9516d9800981019d2e25b6b",
+      "size": 3506,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/duration-mismatch.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/edited-without-original.entropia.zip",
+      "sha256": "22f49e12e85d26b19af9cfd9beb5e217dd20d3942e4e9dd83752462cec215abb",
+      "size": 2299,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/edited-without-original.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/encrypted.entropia.zip",
+      "sha256": "19435daacfe6f00c1fe3acdacf42e4cf8e811fdb83340633be1f7ebcd40731af",
+      "size": 2111,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/encrypted.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/extension-role-mismatch.entropia.zip",
+      "sha256": "cca304851cb955a99a92690eec995f4114a24af367739a2cd5cd6eff27c13775",
+      "size": 2089,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/extension-role-mismatch.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/fetch-txt.entropia.zip",
+      "sha256": "feacc5c45feef533b82bfcc641c6da85e6bf6b6e538934f1403ea93f8c5ea3e3",
+      "size": 2233,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/fetch-txt.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/file-too-large.entropia.zip",
+      "sha256": "8807fcb2db50cf91c4bf5288e77efca494499e5083f47af4056f36fcd862b79e",
+      "size": 2111,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/file-too-large.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/future-schema.entropia.zip",
+      "sha256": "ee9b42562a89294df91a8b95950f4cef922896eac5ab5fc9b00a4c825875c8ed",
+      "size": 2111,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/future-schema.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/image-too-large.entropia.zip",
+      "sha256": "3151fa737d3f0563e2542652d67b23f6c4df8a2c981ea478dce5823dcf3c4f2f",
+      "size": 2093,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/image-too-large.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/invalid-bagit-declaration.entropia.zip",
+      "sha256": "bdf59b348427a325d902ef0830ddee7ffa5b20ed90ee6183058c0ddaabfd6530",
+      "size": 2112,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/invalid-bagit-declaration.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/invalid-manifest.entropia.zip",
+      "sha256": "9f39af332948d74976e0b431094faf50140731ffa3e0c9d86aa1e8ae46316254",
+      "size": 1417,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/invalid-manifest.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/jpeg-corrupt.entropia.zip",
+      "sha256": "806be78c58fbfcbabf8a0ddf9c2a269a9990b630c4d00ac24c8e0dd1c0f2c1de",
+      "size": 2103,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/jpeg-corrupt.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/jpeg-truncated.entropia.zip",
+      "sha256": "c0ff634306df2b4f83023d47d6def4b1fda76099bd2f12e6b71d19ab706dae09",
+      "size": 2091,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/jpeg-truncated.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/manifest-sha-mismatch.entropia.zip",
+      "sha256": "b8dbcea7204929dede3c81faddbe80b3f9e9f608b010b530df1b3a79627cd5a8",
+      "size": 2111,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/manifest-sha-mismatch.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/manifest-too-large.entropia.zip",
+      "sha256": "8807fcb2db50cf91c4bf5288e77efca494499e5083f47af4056f36fcd862b79e",
+      "size": 2111,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/manifest-too-large.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/marker-out-of-bounds.entropia.zip",
+      "sha256": "e811a13da31d2876c5fce1cd3a2dedca9bd256e04cb8049e5acbbfd6d7aeb634",
+      "size": 3573,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/marker-out-of-bounds.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/missing-file.entropia.zip",
+      "sha256": "d229e68b13d315c313a7bb507f522c44fa541a7a83e06680b8afdc1e1186d663",
+      "size": 2318,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/missing-file.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/missing-tag-file.entropia.zip",
+      "sha256": "3b5cbe2d0fa98b68a92a1bcd029ef909acc40354886047a0a691f762bad36de1",
+      "size": 1873,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/missing-tag-file.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/not-aac-lc.entropia.zip",
+      "sha256": "283829852120089a1a566d030e16119f84e68530227a6f445e8c4e63485d5023",
+      "size": 2373,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/not-aac-lc.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/page-two-originals.entropia.zip",
+      "sha256": "609847c0579e927fa80295d95c5142e6632c7b5fd44be8d6a54e727324fc07e0",
+      "size": 2898,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/page-two-originals.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/path-traversal.entropia.zip",
+      "sha256": "2c81ce0d112ba3f29f74336d8ee05f728d229330fd9ca32de9ac8d05c00481a0",
+      "size": 2213,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/path-traversal.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/payload-oxum-mismatch.entropia.zip",
+      "sha256": "60af540db5f9ccaddba0b82945199643541a469a9c39c58d5a1edfa9ce354114",
+      "size": 2109,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/payload-oxum-mismatch.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/schema-violation.entropia.zip",
+      "sha256": "9968bd6b84d4c9175cf7cc43c7101bff04f89b9e99dd272e6aaa1335c7142cf9",
+      "size": 2075,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/schema-violation.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/symlink.entropia.zip",
+      "sha256": "685a907be6a4fd70f21bc218e963dfd942a04fe775fedca700a35d6db02d2e29",
+      "size": 2697,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/symlink.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/tag-file-too-large.entropia.zip",
+      "sha256": "8807fcb2db50cf91c4bf5288e77efca494499e5083f47af4056f36fcd862b79e",
+      "size": 2111,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/tag-file-too-large.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/tagmanifest-mismatch.entropia.zip",
+      "sha256": "f9f08a0237a9bd19d4decebe98b8cbacee744626b94e7a6ab9ac0b67ae81f69d",
+      "size": 1946,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/tagmanifest-mismatch.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/too-many-entries.entropia.zip",
+      "sha256": "8807fcb2db50cf91c4bf5288e77efca494499e5083f47af4056f36fcd862b79e",
+      "size": 2111,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/too-many-entries.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/total-too-large.entropia.zip",
+      "sha256": "8807fcb2db50cf91c4bf5288e77efca494499e5083f47af4056f36fcd862b79e",
+      "size": 2111,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/total-too-large.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/unexpected-entry.entropia.zip",
+      "sha256": "7161371abe869d4744bd9a0e42fb0847ec314f18f35f70268ac407df111d5fc3",
+      "size": 2230,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/unexpected-entry.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/unicode-collision.entropia.zip",
+      "sha256": "e5cb49c873164d73d3bd0c66dd17d1523cdc7971d2005c325cf5c2595ca06491",
+      "size": 2875,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/unicode-collision.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/invalid/unreferenced-file.entropia.zip",
+      "sha256": "e7249b47e37ec796d8e330a818433de8b9173ee9bbbf8d71b4f2fa9b2912a0ad",
+      "size": 2495,
+      "kind": "fixture",
+      "name": "EntropIA App package example invalid/unreferenced-file.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/valid/doc-multipage.entropia.zip",
+      "sha256": "4d5a138e8e2fcbc8d50f07805f29e9b32f384d9085513e91d077b99ce319f68c",
+      "size": 3654,
+      "kind": "fixture",
+      "name": "EntropIA App package example valid/doc-multipage.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/valid/doc-revision2.entropia.zip",
+      "sha256": "d629c7f6eaf4f52dcb553f5341b4b8d13e95b6e4a501f7a0d9e506d0253614a8",
+      "size": 3654,
+      "kind": "fixture",
+      "name": "EntropIA App package example valid/doc-revision2.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/valid/interview-granted.entropia.zip",
+      "sha256": "0f86179422235b4c31dfaf75b0cc023e6fd2c1a3aee0578961d426ae328a413b",
+      "size": 3777,
+      "kind": "fixture",
+      "name": "EntropIA App package example valid/interview-granted.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/valid/mixed-pending.entropia.zip",
+      "sha256": "41b46497578c0e0267c14d18b1e6c9a0a50657f0216d37b4f38de0578b9993ae",
+      "size": 6112,
+      "kind": "fixture",
+      "name": "EntropIA App package example valid/mixed-pending.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
+    },
+    {
+      "path": "apps/desktop/src-tauri/tests/fixtures/app-package/valid/photo.entropia.zip",
+      "sha256": "a9355641f28b513a6801007b3628fd2a65c5fecddd24952547a478027b6fce3c",
+      "size": 2117,
+      "kind": "fixture",
+      "name": "EntropIA App package example valid/photo.entropia.zip",
+      "version": null,
+      "provenance": "Synthetic example of the EntropIA App package contract, copied unchanged from EntropIA-App spec/examples (commit 7432910); used only by the app_package import tests."
     }
   ]
 }

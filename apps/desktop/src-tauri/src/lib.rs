@@ -1,4 +1,5 @@
 mod app_logs;
+mod app_package;
 mod archive_close;
 pub(crate) mod asset_history;
 mod asset_integrity;
