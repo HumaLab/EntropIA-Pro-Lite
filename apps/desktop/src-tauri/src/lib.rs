@@ -1981,6 +1981,7 @@ pub fn run() {
             corpus::commands::corpus_collection_update,
             corpus::commands::corpus_item_update,
             corpus::commands::corpus_import_path,
+            corpus::commands::corpus_expand_import_paths,
             corpus::commands::corpus_items_delete,
             corpus::commands::corpus_collection_delete,
             app_package::commands::app_package_inspect,

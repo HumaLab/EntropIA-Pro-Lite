@@ -129,6 +129,25 @@ describe('classifyFiles', () => {
     expect(result.classified).toEqual([])
     expect(result.rejected).toEqual([])
   })
+
+  it('keeps the path inside an imported folder, and names a rejection by it', () => {
+    const result = classifyFiles([
+      { sourcePath: 'C:/Fondo/Caja 2/f2.jpg', relativePath: 'Fondo/Caja 2/f2.jpg' },
+      { sourcePath: 'C:/Fondo/notas.docx', relativePath: 'Fondo/notas.docx' },
+      { sourcePath: 'C:/suelto.pdf', relativePath: null },
+    ])
+
+    expect(result.classified).toEqual([
+      {
+        sourcePath: 'C:/Fondo/Caja 2/f2.jpg',
+        name: 'f2.jpg',
+        type: 'image',
+        relativePath: 'Fondo/Caja 2/f2.jpg',
+      },
+      { sourcePath: 'C:/suelto.pdf', name: 'suelto.pdf', type: 'pdf', relativePath: null },
+    ])
+    expect(result.rejected).toEqual(['Fondo/notas.docx'])
+  })
 })
 
 describe('deleteAssetFile', () => {

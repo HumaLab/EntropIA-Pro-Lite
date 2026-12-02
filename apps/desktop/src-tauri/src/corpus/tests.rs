@@ -580,6 +580,7 @@ fn the_app_import_command_forwards_the_name_and_the_metadata_it_was_given() {
             .as_object()
             .cloned(),
         allow_duplicate: false,
+        relative_path: None,
     };
 
     let ImportedPath::Imported { item_id, title, .. } = import_path(

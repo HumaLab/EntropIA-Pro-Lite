@@ -8,7 +8,8 @@ use tauri::State;
 
 use crate::corpus::delete::{delete_collection, delete_items};
 use crate::corpus::ingest::{
-    check_app_source, import_file, ImportOutcome, ImportOverrides, SourceLimits,
+    check_app_source, expand_import_paths, import_file, ImportOutcome, ImportOverrides,
+    ImportSource, SourceLimits, MAX_FOLDER_IMPORT_FILES,
 };
 use crate::db::state::AppDbState;
 
@@ -673,6 +674,14 @@ pub async fn corpus_import_path(
         .ok_or_else(|| "unavailable: the archive folder is unknown".to_string())?;
     let overrides = overrides.unwrap_or_default();
     blocking(move || import_path(&conn, &data_dir, &collection_id, &source_path, &overrides)).await
+}
+
+/// Open the folders among the paths the owner picked or dropped into the files
+/// beneath them, each with its path inside the folder, before the app imports
+/// them one by one through [`corpus_import_path`].
+#[tauri::command]
+pub async fn corpus_expand_import_paths(paths: Vec<String>) -> Result<Vec<ImportSource>, String> {
+    blocking(move || expand_import_paths(&paths, MAX_FOLDER_IMPORT_FILES)).await
 }
 
 /// Delete items and everything they own, through the same service the

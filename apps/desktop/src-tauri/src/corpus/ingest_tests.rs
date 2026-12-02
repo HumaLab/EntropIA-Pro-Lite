@@ -1064,3 +1064,141 @@ fn windows_paths_are_recorded_and_matched_without_the_verbatim_prefix() {
     let original = original_path(&checked);
     assert!(!original.starts_with(r"\\?\"), "{original}");
 }
+
+/// A folder tree the owner picked or dropped, as `expand_import_paths` sees it.
+fn folder_tree(f: &Fixture) -> PathBuf {
+    let root = f.inbox.join("Fondo");
+    for dir in ["Caja 10", "Caja 2/Legajo 1", "Vacía"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    for file in [
+        "portada.jpg",
+        "Índice.pdf",
+        "notas.docx",
+        ".oculto.jpg",
+        "Thumbs.db",
+        "desktop.ini",
+        "Caja 10/f001.jpg",
+        "Caja 2/f10.jpg",
+        "Caja 2/f2.jpg",
+        "Caja 2/Legajo 1/entrevista.mp3",
+    ] {
+        std::fs::write(root.join(file), b"bytes").unwrap();
+    }
+    root
+}
+
+#[test]
+fn a_folder_expands_to_its_files_in_path_order_with_their_relative_paths() {
+    let f = fixture();
+    let root = folder_tree(&f);
+    let loose = f.write("suelto.png", b"png");
+
+    let expanded =
+        expand_import_paths(&[root.to_string_lossy().to_string(), loose.clone()], 100).unwrap();
+
+    let relative: Vec<Option<&str>> = expanded
+        .iter()
+        .map(|source| source.relative_path.as_deref())
+        .collect();
+    assert_eq!(
+        relative,
+        vec![
+            // A folder's own files first, in natural order, then each
+            // subfolder in natural order: "Caja 2" before "Caja 10".
+            Some("Fondo/Índice.pdf"),
+            Some("Fondo/notas.docx"),
+            Some("Fondo/portada.jpg"),
+            Some("Fondo/Caja 2/f2.jpg"),
+            Some("Fondo/Caja 2/f10.jpg"),
+            Some("Fondo/Caja 2/Legajo 1/entrevista.mp3"),
+            Some("Fondo/Caja 10/f001.jpg"),
+            // A file picked by itself keeps no relative path.
+            None,
+        ],
+        "hidden and system files are left out, unsupported ones stay for the summary"
+    );
+    assert_eq!(
+        Path::new(&expanded[3].source_path),
+        root.join("Caja 2").join("f2.jpg")
+    );
+    assert_eq!(expanded[7].source_path, loose);
+}
+
+#[test]
+fn a_path_that_is_not_a_folder_passes_through_unchanged() {
+    let f = fixture();
+    let missing = f.inbox.join("no-existe.jpg").to_string_lossy().to_string();
+
+    let expanded = expand_import_paths(std::slice::from_ref(&missing), 100).unwrap();
+
+    assert_eq!(
+        expanded,
+        vec![ImportSource {
+            source_path: missing,
+            relative_path: None,
+        }],
+        "the import itself reports the missing file, as it always has"
+    );
+}
+
+#[test]
+fn a_folder_with_more_files_than_the_cap_is_refused_whole() {
+    let f = fixture();
+    let root = folder_tree(&f);
+
+    let error = expand_import_paths(&[root.to_string_lossy().to_string()], 3).unwrap_err();
+
+    assert!(error.starts_with("too_many: "), "{error}");
+}
+
+#[test]
+fn the_relative_path_override_is_recorded_beside_the_original_path() {
+    let f = fixture();
+    let path = f.write("f2.jpg", b"jpg");
+    let source = f.app_check(&path).unwrap();
+    let overrides = ImportOverrides {
+        relative_path: Some("Fondo/Caja 2/f2.jpg".to_string()),
+        ..ImportOverrides::default()
+    };
+
+    let ImportOutcome::Imported { item_id, .. } =
+        import_file(&f.conn, &f.data_dir, ALFA, &source, &overrides).unwrap()
+    else {
+        panic!("expected an import");
+    };
+    let plain = f.write("suelto.jpg", b"other");
+    let plain_source = f.app_check(&plain).unwrap();
+    let ImportOutcome::Imported {
+        item_id: plain_id, ..
+    } = import_file(
+        &f.conn,
+        &f.data_dir,
+        ALFA,
+        &plain_source,
+        &ImportOverrides::default(),
+    )
+    .unwrap()
+    else {
+        panic!("expected an import");
+    };
+
+    let metadata_of = |id: &str| -> serde_json::Value {
+        let raw: String = f
+            .conn
+            .query_row("SELECT metadata FROM items WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        serde_json::from_str(&raw).unwrap()
+    };
+    let provenance = &metadata_of(&item_id)["__entropia_file_metadata"];
+    assert_eq!(provenance["relativePath"], "Fondo/Caja 2/f2.jpg");
+    assert_eq!(provenance["originalPath"], path);
+    assert!(
+        metadata_of(&plain_id)["__entropia_file_metadata"]
+            .get("relativePath")
+            .is_none(),
+        "a file imported by itself records no relative path"
+    );
+}

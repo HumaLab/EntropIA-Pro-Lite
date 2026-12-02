@@ -29,6 +29,7 @@ const { storeRef, navigationRef, fileImportRef, collectionImportRef } = vi.hoist
   },
   fileImportRef: {
     pickFiles: vi.fn(),
+    pickFolder: vi.fn(),
   },
   collectionImportRef: {
     importClassifiedPathsIntoCollection: vi.fn(),
@@ -63,6 +64,7 @@ vi.mock('$lib/pane-context', () => ({
 
 vi.mock('$lib/file-import', () => ({
   pickFiles: fileImportRef.pickFiles,
+  pickFolder: fileImportRef.pickFolder,
 }))
 
 vi.mock('$lib/collection-import', async (importOriginal) => {
@@ -80,6 +82,7 @@ beforeEach(() => {
   onClose.mockReset()
   navigationRef.navigate.mockReset()
   fileImportRef.pickFiles.mockReset()
+  fileImportRef.pickFolder.mockReset()
   collectionImportRef.importClassifiedPathsIntoCollection.mockReset()
   collectionImportRef.importClassifiedPathsIntoCollection.mockResolvedValue({
     classifiedCount: 1,
@@ -302,6 +305,55 @@ describe('ImportSourcesDialog', () => {
     await waitFor(() => expect(fileImportRef.pickFiles).toHaveBeenCalledOnce())
     expect(storeRef.current.collections.create).not.toHaveBeenCalled()
     expect(collectionImportRef.importClassifiedPathsIntoCollection).not.toHaveBeenCalled()
+  })
+
+  it('keeps "Elegir carpeta" disabled until a destination is chosen', async () => {
+    render(ImportSourcesDialog, { props: { onClose } })
+
+    await screen.findByText('Voces')
+    expect(screen.getByRole('button', { name: 'Elegir carpeta' })).toBeDisabled()
+    await fireEvent.click(screen.getByRole('radio', { name: /Voces/ }))
+    expect(screen.getByRole('button', { name: 'Elegir carpeta' })).toBeEnabled()
+  })
+
+  it('imports a picked folder, subfolders included, into the chosen collection', async () => {
+    fileImportRef.pickFolder.mockResolvedValue('C:/Fondo')
+    render(ImportSourcesDialog, { props: { onClose } })
+
+    await screen.findByText('Voces')
+    await fireEvent.click(screen.getByRole('radio', { name: /Voces/ }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Elegir carpeta' }))
+
+    await waitFor(() =>
+      expect(collectionImportRef.importClassifiedPathsIntoCollection).toHaveBeenCalledWith(
+        ['C:/Fondo'],
+        'col-1',
+        expect.objectContaining({ expandFolders: true })
+      )
+    )
+    expect(fileImportRef.pickFiles).not.toHaveBeenCalled()
+    expect(navigationRef.navigate).toHaveBeenCalledWith({
+      name: 'collection',
+      id: 'col-1',
+      collectionName: 'Voces',
+    })
+  })
+
+  it('does not create a new collection when the folder picker is cancelled', async () => {
+    fileImportRef.pickFolder.mockResolvedValue(null)
+    render(ImportSourcesDialog, { props: { onClose } })
+
+    await screen.findByText('Voces')
+    await fireEvent.click(screen.getByRole('radio', { name: /Nueva colección/ }))
+    await fireEvent.input(screen.getByPlaceholderText('Nombre de la colección'), {
+      target: { value: 'Fondo' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Elegir carpeta' }))
+
+    await waitFor(() => expect(fileImportRef.pickFolder).toHaveBeenCalledOnce())
+    expect(storeRef.current.collections.create).not.toHaveBeenCalled()
+    expect(collectionImportRef.importClassifiedPathsIntoCollection).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('shows an inline error when loading collections fails', async () => {

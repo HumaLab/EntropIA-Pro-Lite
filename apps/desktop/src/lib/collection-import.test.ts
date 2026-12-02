@@ -415,3 +415,79 @@ describe('formatImportStageError', () => {
     ).toBe('Failed to import files (selecting files): boom')
   })
 })
+
+describe('importing a folder (expandFolders)', () => {
+  it('opens the picked folders first, then imports each file with its path inside them', async () => {
+    const expanded = [
+      { sourcePath: 'C:/Fondo/portada.jpg', relativePath: 'Fondo/portada.jpg' },
+      { sourcePath: 'C:/Fondo/Caja 2/f2.jpg', relativePath: 'Fondo/Caja 2/f2.jpg' },
+      { sourcePath: 'C:/suelto.png', relativePath: null },
+    ]
+    fileImportRef.classifyFiles.mockImplementation(
+      (sources: Array<{ sourcePath: string; relativePath: string | null }>) => ({
+        classified: sources.map((source) => ({
+          ...source,
+          name: source.sourcePath.split('/').pop(),
+          type: 'image',
+        })),
+        rejected: [],
+      })
+    )
+    invokeMock.mockImplementation(async (command: string) =>
+      command === 'corpus_expand_import_paths' ? expanded : IMPORTED
+    )
+
+    const result = await importClassifiedPathsIntoCollection(
+      ['C:/Fondo', 'C:/suelto.png'],
+      'col-1',
+      { baseErrorMessage: 'Failed to import files', expandFolders: true }
+    )
+
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'corpus_expand_import_paths', {
+      paths: ['C:/Fondo', 'C:/suelto.png'],
+    })
+    expect(fileImportRef.classifyFiles).toHaveBeenCalledWith(expanded)
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'corpus_import_path', {
+      collectionId: 'col-1',
+      sourcePath: 'C:/Fondo/portada.jpg',
+      overrides: { relativePath: 'Fondo/portada.jpg' },
+    })
+    expect(invokeMock).toHaveBeenNthCalledWith(3, 'corpus_import_path', {
+      collectionId: 'col-1',
+      sourcePath: 'C:/Fondo/Caja 2/f2.jpg',
+      overrides: { relativePath: 'Fondo/Caja 2/f2.jpg' },
+    })
+    expect(invokeMock).toHaveBeenNthCalledWith(4, 'corpus_import_path', {
+      collectionId: 'col-1',
+      sourcePath: 'C:/suelto.png',
+      overrides: null,
+    })
+    expect(result.classifiedCount).toBe(3)
+  })
+
+  it('reports a folder the backend refuses as the import error, importing nothing', async () => {
+    invokeMock.mockRejectedValueOnce('too_many: C:/ holds more than 10000 files')
+
+    const result = await importClassifiedPathsIntoCollection(['C:/'], 'col-1', {
+      baseErrorMessage: 'Failed to import files',
+      expandFolders: true,
+    })
+
+    expect(invokeMock).toHaveBeenCalledTimes(1)
+    expect(result.classifiedCount).toBe(0)
+    expect(result.createdItems).toEqual([])
+    expect(result.importErrors).toEqual([
+      'Failed to import files (opening folders): too_many: C:/ holds more than 10000 files',
+    ])
+  })
+
+  it('does not ask the backend to open folders unless the caller says so', async () => {
+    classifyA()
+
+    await importClassifiedPathsIntoCollection(['/src/a.png'], 'col-1', {
+      baseErrorMessage: 'Failed to import files',
+    })
+
+    expect(invokeMock).not.toHaveBeenCalledWith('corpus_expand_import_paths', expect.anything())
+  })
+})

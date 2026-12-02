@@ -336,6 +336,7 @@ const APP_COMMANDS: &[&str] = &[
     "corpus_collection_update",
     "corpus_item_update",
     "corpus_import_path",
+    "corpus_expand_import_paths",
     "corpus_items_delete",
     "corpus_collection_delete",
     // EntropIA App packages: inspect, then import (app_package::commands).

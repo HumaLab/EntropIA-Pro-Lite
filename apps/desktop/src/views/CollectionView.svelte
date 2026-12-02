@@ -753,9 +753,18 @@
    * inline implementation exactly — only its location moved (T4, home-view),
    * so the same "Importar fuentes" dialog on Inicio can call the engine too.
    */
-  async function importClassifiedPaths(paths: string[], baseErrorMessage: string) {
+  /**
+   * `expandFolders`: the paths came from a drop, where any of them may be a
+   * folder; its files are imported with their path inside it.
+   */
+  async function importClassifiedPaths(
+    paths: string[],
+    baseErrorMessage: string,
+    expandFolders = false
+  ) {
     const result = await importClassifiedPathsIntoCollection(paths, collectionId, {
       baseErrorMessage,
+      expandFolders,
       onProgress: (progress) => {
         importProgress = progress
       },
@@ -765,6 +774,9 @@
       if (result.rejected.length > 0) {
         error = t('collection.error.unsupportedFormat', { files: result.rejected.join(', ') })
         importSummary = buildImportSummary(result)
+      } else if (result.importErrors.length > 0) {
+        // A dropped folder refused whole (too many files, unreadable).
+        error = result.importErrors[0]!
       }
       return
     }
@@ -846,7 +858,9 @@
     importProgress = null
 
     const key = importKey
-    await trackInflight(key, () => importClassifiedPaths(paths, 'Failed to import dropped files'))
+    await trackInflight(key, () =>
+      importClassifiedPaths(paths, 'Failed to import dropped files', true)
+    )
     ownImporting = false
     dragActive = false
   }

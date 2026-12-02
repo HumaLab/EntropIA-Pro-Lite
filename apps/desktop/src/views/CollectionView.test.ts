@@ -878,12 +878,21 @@ describe('CollectionView import flow', () => {
    * the item and its assets are the backend's business now
    * (`odd/tasks/agent-corpus-tools.md` D10); the view only reads the answer.
    */
-  function answerImports(answers: Record<string, 'duplicate' | string> = {}) {
+  function answerImports(
+    answers: Record<string, 'duplicate' | string> = {},
+    folders: Record<string, Array<{ sourcePath: string; relativePath: string | null }>> = {}
+  ) {
     vi.mocked(invoke).mockImplementation((async (
       command: string,
       args?: Record<string, unknown>
     ) => {
       if (command === 'resolve_data_dir') return '/mock/app-data'
+      if (command === 'corpus_expand_import_paths') {
+        const paths = args?.paths as string[]
+        const refused = paths.find((path) => answers[path]?.startsWith('too_many'))
+        if (refused) throw answers[refused]
+        return paths.flatMap((path) => folders[path] ?? [{ sourcePath: path, relativePath: null }])
+      }
       if (command !== 'corpus_import_path') return undefined
       const sourcePath = String(args?.sourcePath)
       const answer = answers[sourcePath] ?? 'imported'
@@ -1361,7 +1370,8 @@ describe('CollectionView import flow', () => {
     dragDropRef.handler?.({ payload: { type: 'drop', paths: [sourcePath] } })
 
     await waitFor(() => {
-      expect(fileImportRef.classifyFiles).toHaveBeenCalledWith([sourcePath])
+      expect(invoke).toHaveBeenCalledWith('corpus_expand_import_paths', { paths: [sourcePath] })
+      expect(fileImportRef.classifyFiles).toHaveBeenCalledWith([{ sourcePath, relativePath: null }])
       expect(invoke).toHaveBeenCalledWith('corpus_import_path', {
         collectionId: 'col-1',
         sourcePath,
@@ -1375,6 +1385,56 @@ describe('CollectionView import flow', () => {
         itemTitle: 'photo',
       })
     })
+  })
+
+  it('imports a dropped folder file by file, each with its path inside the folder', async () => {
+    const folder = 'C:/Fondo'
+    const inside = [
+      { sourcePath: 'C:/Fondo/portada.jpg', relativePath: 'Fondo/portada.jpg' },
+      { sourcePath: 'C:/Fondo/Caja 2/f2.jpg', relativePath: 'Fondo/Caja 2/f2.jpg' },
+    ]
+    fileImportRef.classifyFiles.mockImplementation(
+      (sources: Array<{ sourcePath: string; relativePath: string | null }>) => ({
+        classified: sources.map((source) => ({
+          ...source,
+          name: source.sourcePath.split('/').pop(),
+          type: 'image',
+        })),
+        rejected: [],
+      })
+    )
+    answerImports({}, { [folder]: inside })
+
+    render(CollectionView, { collectionId: 'col-1' })
+    await waitFor(() => expect(dragDropRef.handler).toBeDefined())
+
+    dragDropRef.handler?.({ payload: { type: 'drop', paths: [folder] } })
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('corpus_import_path', {
+        collectionId: 'col-1',
+        sourcePath: inside[1]!.sourcePath,
+        overrides: { relativePath: 'Fondo/Caja 2/f2.jpg' },
+      })
+    })
+    expect(invoke).toHaveBeenCalledWith('corpus_import_path', {
+      collectionId: 'col-1',
+      sourcePath: inside[0]!.sourcePath,
+      overrides: { relativePath: 'Fondo/portada.jpg' },
+    })
+  })
+
+  it('says why a dropped folder was refused whole', async () => {
+    const folder = 'C:/'
+    answerImports({ [folder]: 'too_many: C:/ holds more than 10000 files' })
+
+    render(CollectionView, { collectionId: 'col-1' })
+    await waitFor(() => expect(dragDropRef.handler).toBeDefined())
+
+    dragDropRef.handler?.({ payload: { type: 'drop', paths: [folder] } })
+
+    expect(await screen.findByText(/holds more than 10000 files/)).toBeInTheDocument()
+    expect(invoke).not.toHaveBeenCalledWith('corpus_import_path', expect.anything())
   })
 
   // `onDragDropEvent` resolves only after several IPC round-trips, and the

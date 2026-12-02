@@ -13,7 +13,7 @@
   import { getStore } from '$lib/db'
   import { locale, t } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
-  import { pickFiles } from '$lib/file-import'
+  import { pickFiles, pickFolder } from '$lib/file-import'
   import {
     importClassifiedPathsIntoCollection,
     buildImportSummary,
@@ -102,13 +102,28 @@
       : t('home.recent.itemCount.other', { count })
   }
 
-  async function handleConfirm() {
+  function handleConfirm() {
+    return runImport(pickFiles, false)
+  }
+
+  /**
+   * A whole folder, subfolders included: each file keeps its path inside the
+   * folder, and the collection lists each subfolder as its own group.
+   */
+  function handlePickFolder() {
+    return runImport(async () => {
+      const folder = await pickFolder()
+      return folder ? [folder] : []
+    }, true)
+  }
+
+  async function runImport(pick: () => Promise<string[]>, expandFolders: boolean) {
     if (!isValidDestination || confirming) return
     confirming = true
     confirmError = null
 
     try {
-      const paths = await pickFiles()
+      const paths = await pick()
       if (paths.length === 0) {
         confirming = false
         return
@@ -141,6 +156,7 @@
 
       const result = await importClassifiedPathsIntoCollection(paths, targetId, {
         baseErrorMessage: t('home.importDialog.title'),
+        expandFolders,
         onProgress: (progress) => {
           importProgress = progress
         },
@@ -319,6 +335,16 @@
           </RadioCard>
         </RadioGroup>
       </div>
+      <div class="import-dialog__folder">
+        <Button
+          variant="secondary"
+          disabled={!isValidDestination || loading || confirming}
+          onclick={handlePickFolder}
+        >
+          {t('home.importDialog.chooseFolder')}
+        </Button>
+        <p class="import-dialog__folder-hint">{t('home.importDialog.chooseFolderHint')}</p>
+      </div>
     {/if}
     {#if onOpenInternetArchive || onOpenAppPackage}
       <div class="import-dialog__ia">
@@ -402,6 +428,18 @@
     max-height: 240px;
     padding: var(--space-0-5);
     overflow-y: auto;
+  }
+
+  .import-dialog__folder {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+
+  .import-dialog__folder-hint {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
   }
 
   .import-dialog__option-count {
