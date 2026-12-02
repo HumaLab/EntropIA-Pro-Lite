@@ -1983,6 +1983,8 @@ pub fn run() {
             corpus::commands::corpus_import_path,
             corpus::commands::corpus_items_delete,
             corpus::commands::corpus_collection_delete,
+            app_package::commands::app_package_inspect,
+            app_package::commands::app_package_import,
             automation::commands::agent_connector_location,
             automation::commands::agent_assistant_connect,
         ])

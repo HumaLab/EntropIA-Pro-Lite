@@ -7,7 +7,9 @@
 
 mod adts;
 mod central;
+pub mod commands;
 mod digest;
+mod import;
 mod jpeg;
 mod schema;
 mod validate;
@@ -15,5 +17,7 @@ mod validate;
 #[cfg(test)]
 use validate::{validate, ItemReport, ItemStatus, Limits, Report};
 
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod tests;
