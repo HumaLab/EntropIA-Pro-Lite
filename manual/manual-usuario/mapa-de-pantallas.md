@@ -55,6 +55,61 @@
 - «Reintentar» `app.retryInit`
 - «Reintentá. Si vuelve a fallar, el detalle queda en el registro de diagnóstico.» `app.initErrorUnknown`
 
+## appPackage
+
+### outcome
+
+- «Nuevo»
+- «Rechazado»
+- «Revisión nueva»
+- «Salteado»
+- «Ya importado»
+
+### reason
+
+- «El audio cambió respecto del que ya está importado.»
+- «Entrevista sin consentimiento otorgado ({consent}): no se importa.»
+- «Es una revisión anterior a la que ya está importada.»
+- «Esa misma revisión ya está importada con otro contenido.»
+- «Un original cambió respecto del que ya está importado.»
+
+### Varios
+
+- «Cancelar» `appPackage.cancel`
+- «Cerrar» `appPackage.close`
+- «Comparala con la huella que muestra la app antes de importar.» `appPackage.fingerprintHint`
+- «Copiado» `appPackage.copied`
+- «Copiar» `appPackage.copy`
+- «Código de acuse» `appPackage.ack`
+- «Documento» `appPackage.kind.document`
+- «El consentimiento no permite enviar el audio a un servicio de transcripción: solo se puede transcribir con un motor local.» `appPackage.consent.noTranscriptionService`
+- «El consentimiento no permite guardar el audio en la nube: queda solo en esta computadora y no se sincroniza.» `appPackage.consent.localOnly`
+- «El paquete no se puede importar. No se escribió nada.» `appPackage.packageRejected`
+- «Elegir paquete» `appPackage.choose`
+- «Elegí un archivo .entropia.zip exportado desde EntropIA App. Se revisa completo antes de escribir nada en el archivo.» `appPackage.intro`
+- «Entrevista» `appPackage.kind.interview`
+- «Foto» `appPackage.kind.photo`
+- «Huella» `appPackage.fingerprint`
+- «Importados» `appPackage.count.imported`
+- «Importando…» `appPackage.importing`
+- «Importar» `appPackage.import`
+- «Ir a la colección» `appPackage.goToCollection`
+- «Lote» `appPackage.batch`
+- «Paquete de EntropIA App» `appPackage.title`
+- «Qué se va a importar» `appPackage.planTitle`
+- «Rechazados» `appPackage.count.rejected`
+- «Resultado de la importación» `appPackage.summaryTitle`
+- «Resume qué recibió el escritorio y en qué revisión, para compararlo con la app.» `appPackage.ackHint`
+- «Revisando el paquete…» `appPackage.inspecting`
+- «Salteados» `appPackage.count.skipped`
+- «Sin cambios» `appPackage.count.unchanged`
+- «Sin título» `appPackage.untitled`
+- «Ya no están en el lote y se conservan: {titles}» `appPackage.missing`
+- «denegado» `appPackage.consent.status.denied`
+- «pendiente» `appPackage.consent.status.pending`
+- «{count} página quitada: queda guardada aparte, en «Páginas quitadas».» `appPackage.removedPages.one`
+- «{count} páginas quitadas: quedan guardadas aparte, en «Páginas quitadas».» `appPackage.removedPages.other`
+
 ## Ventana
 
 ### Varios
@@ -1053,6 +1108,7 @@
 ### Varios
 
 - «Cerrar error» `deps.closeError`
+- «El paquete cambió desde que se revisó. Volvé a elegirlo.» `appPackage.error.changed`
 - «Error» `bibliographyAnnotations.stateError`
 - «Error al actualizar la colección» `collections.error.update`
 - «Error al registrar listeners: {error}» `deps.listenersFailed`
@@ -1079,6 +1135,7 @@
 - «No se pudo crear la colección» `collections.error.create`
 - «No se pudo exportar la tabla.» `dbBrowser.exportError`
 - «No se pudo guardar el archivo de la red.» `collectionAnalysis.graphExportError`
+- «No se pudo guardar en el archivo.» `appPackage.reason.writeFailed`
 - «No se pudo guardar la anotación: {error}» `bibliographyAnnotations.saveFailed`
 - «No se pudo inicializar la base de datos» `app.initError`
 - «No se pudo iniciar la investigación.» `research.startError`
@@ -1259,6 +1316,7 @@
 - «Destino»
 - «Elegir archivos»
 - «Importar fuentes»
+- «Importar paquete de EntropIA App»
 - «Ir a la colección»
 - «No se pudieron cargar las colecciones»
 - «Nombre de la colección»

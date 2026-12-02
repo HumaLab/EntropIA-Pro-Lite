@@ -29,7 +29,12 @@
   let {
     onClose,
     onOpenInternetArchive,
-  }: { onClose: () => void; onOpenInternetArchive?: () => void } = $props()
+    onOpenAppPackage,
+  }: {
+    onClose: () => void
+    onOpenInternetArchive?: () => void
+    onOpenAppPackage?: () => void
+  } = $props()
 
   const NEW_COLLECTION = '__new__'
 
@@ -186,6 +191,12 @@
     onOpenInternetArchive?.()
   }
 
+  /** Hands over to the EntropIA App package dialog, like Internet Archive. */
+  function handleOpenAppPackage() {
+    onClose()
+    onOpenAppPackage?.()
+  }
+
   function handleGoToCollection() {
     if (!targetCollectionId || !targetCollectionName) return
     onClose()
@@ -309,11 +320,18 @@
         </RadioGroup>
       </div>
     {/if}
-    {#if onOpenInternetArchive}
+    {#if onOpenInternetArchive || onOpenAppPackage}
       <div class="import-dialog__ia">
-        <Button variant="secondary" onclick={handleOpenInternetArchive}>
-          {t('home.importDialog.fromInternetArchive')}
-        </Button>
+        {#if onOpenInternetArchive}
+          <Button variant="secondary" onclick={handleOpenInternetArchive}>
+            {t('home.importDialog.fromInternetArchive')}
+          </Button>
+        {/if}
+        {#if onOpenAppPackage}
+          <Button variant="secondary" onclick={handleOpenAppPackage}>
+            {t('home.importDialog.fromAppPackage')}
+          </Button>
+        {/if}
       </div>
     {/if}
   {/if}
@@ -404,6 +422,8 @@
 
   .import-dialog__ia {
     display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
     justify-content: flex-start;
     margin-top: var(--space-2);
   }

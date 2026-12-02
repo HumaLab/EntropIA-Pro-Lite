@@ -59,6 +59,10 @@ pub struct ItemLine {
     pub detail: Option<String>,
     /// `pending` / `denied` for an interview without granted consent.
     pub consent: Option<String>,
+    /// An interview's permissions: `false` keeps the audio off sync, or
+    /// away from transcription services.
+    pub allow_cloud_storage: Option<bool>,
+    pub allow_transcription_service: Option<bool>,
     /// Pages a new revision dropped, kept apart.
     pub removed_pages: usize,
     /// The archive item, once there is one.
@@ -304,6 +308,8 @@ fn plan(conn: &Connection, report: &Report) -> Result<Plan, String> {
             code: None,
             detail: None,
             consent: entry.consent.clone(),
+            allow_cloud_storage: item["consent"]["allow_cloud_storage"].as_bool(),
+            allow_transcription_service: item["consent"]["allow_transcription_service"].as_bool(),
             removed_pages: 0,
             item_id: None,
         };

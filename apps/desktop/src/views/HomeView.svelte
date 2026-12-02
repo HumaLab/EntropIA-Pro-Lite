@@ -39,6 +39,7 @@
   import ActiveProcessBand from './ActiveProcessBand.svelte'
   import ImportSourcesDialog from './ImportSourcesDialog.svelte'
   import InternetArchiveDialog from './InternetArchiveDialog.svelte'
+  import AppPackageImportDialog from './AppPackageImportDialog.svelte'
   import { getStore } from '$lib/db'
   import { ActionIcon, Button, formatRelativeDate, type ActionIconName } from '@entropia/ui'
 
@@ -50,6 +51,7 @@
   let snapshot = $state<HomeSnapshot | null>(null)
   let showImportDialog = $state(false)
   let showIaDialog = $state(false)
+  let showAppPackageDialog = $state(false)
   let loading = $state(true)
   let error = $state<string | null>(null)
   // A header-action failure (e.g. "Nuevo documento") never blanks the page
@@ -171,6 +173,21 @@
 
   function closeIaDialog() {
     showIaDialog = false
+  }
+
+  /** The "Importar paquete de EntropIA App" action inside ImportSourcesDialog. */
+  function openAppPackage() {
+    showAppPackageDialog = true
+  }
+
+  function closeAppPackageDialog() {
+    showAppPackageDialog = false
+  }
+
+  /** Lands on the batch's collection, the same way an Internet Archive import does. */
+  async function handleAppPackageImported(collectionId: string) {
+    showAppPackageDialog = false
+    await handleIaImported(collectionId)
   }
 
   /**
@@ -858,11 +875,19 @@
   {/if}
 
   {#if showImportDialog}
-    <ImportSourcesDialog onClose={closeImportDialog} onOpenInternetArchive={openInternetArchive} />
+    <ImportSourcesDialog
+      onClose={closeImportDialog}
+      onOpenInternetArchive={openInternetArchive}
+      onOpenAppPackage={openAppPackage}
+    />
   {/if}
 
   {#if showIaDialog}
     <InternetArchiveDialog onClose={closeIaDialog} onImported={handleIaImported} />
+  {/if}
+
+  {#if showAppPackageDialog}
+    <AppPackageImportDialog onClose={closeAppPackageDialog} onImported={handleAppPackageImported} />
   {/if}
 </div>
 

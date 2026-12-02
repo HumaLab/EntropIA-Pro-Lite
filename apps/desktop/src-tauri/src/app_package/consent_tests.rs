@@ -71,6 +71,15 @@ fn set_consent(conn: &Connection, item_id: &str, flag: &str, value: bool) {
 fn the_imported_consent_decides_each_service() {
     let (dir, conn) = archive();
     // This interview allows cloud storage and refuses transcription services.
+    let summary = inspect(
+        &conn,
+        &fixture("valid/interview-granted.entropia.zip"),
+        &Limits::default(),
+    )
+    .unwrap();
+    // The summary carries them, so the interface can say what they mean.
+    assert_eq!(summary.items[0].allow_cloud_storage, Some(true));
+    assert_eq!(summary.items[0].allow_transcription_service, Some(false));
     let (_, audio) = imported(&conn, dir.path(), "valid/interview-granted.entropia.zip");
     assert!(transcription_service_refused(&conn, &audio).unwrap());
     assert!(!cloud_storage_refused(&conn, &audio).unwrap());

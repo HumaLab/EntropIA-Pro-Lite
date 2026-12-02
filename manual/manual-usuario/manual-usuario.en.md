@@ -396,6 +396,11 @@ You can bring public PDFs and images from [archive.org](https://archive.org) wit
 
 Only one Internet Archive import runs at a time. If you close the dialog or the application while a regular import is downloading, reopening it shows **Imports in progress → Resume import**. As with your own files, importing does not run OCR: if the PDF carries legible digital text, it is stored as native text; scanned pages and images need **OCRH** (or **OCRL** in Pro) or a batch. Check the usage rights of each work before reusing it.
 
+<a id="paquetes-entropia-app"></a>
+**EntropIA App packages.** What you record with the mobile app arrives as a `.entropia.zip` file. Open **Home → Import → Import EntropIA App package** and press **Choose package**. EntropIA checks the whole package before writing anything and shows its **Fingerprint** (eight characters): compare it with the one the app shows. If the package as a whole has a problem, nothing is imported; if the problem is in a single entry, that one is rejected with its reason and the rest is imported. When you press **Import**, the batch becomes a collection with the same name: the photos and the pages of each document stay in order, with the edited version as the current one and the original untouched; interviews bring their audio, markers and consent. Interviews whose consent is pending or denied are skipped. At the end, the **Import result** counts what was imported, skipped and rejected, and gives the **Acknowledgement code** to compare with the app.
+
+Importing the same package again duplicates nothing. A new revision of a document updates the one already there; if the revision removed pages, they are not deleted: they move to a separate entry named **Páginas quitadas — <title>**, in the same collection. If an interview's consent does not allow storing the audio in the cloud, that audio is not synced; if it does not allow a transcription service, it can only be transcribed with a local engine.
+
 ### 4.4. Organise sources
 
 ![Relationship between collection, document, page/file and text.](images/03-organizacion-corpus.svg)

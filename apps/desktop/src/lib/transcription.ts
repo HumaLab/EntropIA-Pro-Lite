@@ -9,6 +9,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { join } from '@tauri-apps/api/path'
 import { mkdir, remove, writeFile } from '@tauri-apps/plugin-fs'
+import { t } from '$lib/i18n'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -213,7 +214,11 @@ export class TranscriptionStore {
 
     const unlistenError = await listen('transcription:error', (e) => {
       const p = e.payload as ErrorPayload
-      this._updateState(p.asset_id, { status: 'error', error: p.error, stage: 'error' })
+      this._updateState(p.asset_id, {
+        status: 'error',
+        error: transcriptionErrorText(p.error),
+        stage: 'error',
+      })
     })
 
     const cleanupFns = [unlistenProgress, unlistenComplete, unlistenError]
@@ -345,4 +350,18 @@ export function parakeetModelInfo(): Promise<ParakeetModelInfo | null> {
 export function parakeetDownloadModel(): Promise<string> {
   if (LOCAL_ML_OFF) return Promise.resolve('')
   return invoke<string>('stt_parakeet_download_model')
+}
+
+/** The code the backend gives a transcription its package consent refuses. */
+const CONSENT_REFUSES_TRANSCRIPTION_SERVICE = 'consent_refuses_transcription_service'
+
+/**
+ * The error a transcription shows. A refusal by an imported interview's consent
+ * (`app_package/consent.rs`) reads in the interface's language; any other error
+ * is shown as the backend wrote it.
+ */
+export function transcriptionErrorText(error: string): string {
+  return error.startsWith(CONSENT_REFUSES_TRANSCRIPTION_SERVICE)
+    ? t('appPackage.consent.noTranscriptionService')
+    : error
 }
