@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "@entropia/config-ts": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "typescript": "^6",
     "vitest": "^4.1.11"
   },
