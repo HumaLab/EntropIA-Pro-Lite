@@ -104,6 +104,7 @@
 - «Salteados» `appPackage.count.skipped`
 - «Sin cambios» `appPackage.count.unchanged`
 - «Sin título» `appPackage.untitled`
+- «Ya está todo importado» `appPackage.alreadyImportedTitle`
 - «Ya no están en el lote y se conservan: {titles}» `appPackage.missing`
 - «denegado» `appPackage.consent.status.denied`
 - «pendiente» `appPackage.consent.status.pending`
@@ -123,6 +124,7 @@
 - «Filtrar colecciones» `appshell.sidebarFilterCollections`
 - «Filtrar colecciones...» `appshell.sidebarFilterCollectionsPlaceholder`
 - «GitHub» `appshell.githubAria`
+- «Importar» `appshell.sidebarImport`
 - «Nueva colección» `appshell.sidebarNewCollection`
 - «Panel lateral» `appshell.sidebarAria`
 - «Repositorio en GitHub» `appshell.githubTitle`
