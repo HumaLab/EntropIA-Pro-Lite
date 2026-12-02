@@ -296,6 +296,8 @@
     "allow-corpus-import-path",
     "allow-corpus-items-delete",
     "allow-corpus-collection-delete",
+    "allow-app-package-inspect",
+    "allow-app-package-import",
     "allow-agent-connector-location",
     "allow-agent-assistant-connect",
     "allow-navegador-open",

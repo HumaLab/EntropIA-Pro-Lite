@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  APP_PACKAGE_METADATA_KEY,
+  APP_PACKAGE_REMOVED_METADATA_KEY,
   assetBreadcrumbLabel,
   DebouncedMetadataPersistor,
   IMPORTED_FILE_METADATA_KEY,
@@ -269,6 +271,34 @@ describe('item metadata helpers', () => {
     ).toBe('/documentos/entrevista.mp3')
     expect(getAssetTypeLabel('image')).toBe('IMAGE')
     expect(getAssetTypeLabel('')).toBe('ASSET')
+  })
+})
+
+describe('EntropIA App package state', () => {
+  const pkg = {
+    batchId: 'lote-1',
+    itemId: 'ent01',
+    revision: 1,
+    consent: { status: 'granted', allow_cloud_storage: false, allow_transcription_service: false },
+  }
+  const removed = { batchId: 'lote-1', itemId: 'doc01', fromItem: 'i-1' }
+  const source = JSON.stringify({
+    title: 'Entrevista',
+    [APP_PACKAGE_METADATA_KEY]: pkg,
+    [APP_PACKAGE_REMOVED_METADATA_KEY]: removed,
+  })
+
+  it('is never shown as a custom metadata field', () => {
+    expect(parseMetadataRecord(source)).toEqual({ title: 'Entrevista' })
+  })
+
+  it('keeps the consent when the person edits the metadata', () => {
+    const edited = { ...parseMetadataRecord(source), title: 'Entrevista corregida' }
+    expect(mergeReservedMetadata(edited, source)).toEqual({
+      title: 'Entrevista corregida',
+      [APP_PACKAGE_METADATA_KEY]: pkg,
+      [APP_PACKAGE_REMOVED_METADATA_KEY]: removed,
+    })
   })
 })
 

@@ -1628,6 +1628,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tower-service",
+ "unicode-normalization",
  "url",
  "urlencoding",
  "uuid",

@@ -333,6 +333,18 @@ describe('ImportSourcesDialog Internet Archive entry point (26b)', () => {
     expect(fileImportRef.pickFiles).not.toHaveBeenCalled()
   })
 
+  it('closes itself and asks the parent to open the EntropIA App package dialog', async () => {
+    const onOpenAppPackage = vi.fn()
+    render(ImportSourcesDialog, { props: { onClose, onOpenAppPackage } })
+
+    await screen.findByText('Voces')
+    await fireEvent.click(screen.getByRole('button', { name: 'Importar paquete de EntropIA App' }))
+
+    expect(onOpenAppPackage).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(fileImportRef.pickFiles).not.toHaveBeenCalled()
+  })
+
   it('hides the Internet Archive action when no callback is given', async () => {
     render(ImportSourcesDialog, { props: { onClose } })
 

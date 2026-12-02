@@ -394,6 +394,11 @@ Podés traer PDF e imágenes públicos de [archive.org](https://archive.org) sin
 
 Solo se hace una importación de Internet Archive por vez. Si cerrás el diálogo o la aplicación mientras se descarga una importación común, al volver a abrirlo aparece **Importaciones en curso → Retomar importación**. Igual que con tus archivos, la importación no ejecuta OCR: si el PDF trae texto digital legible, se guarda como texto nativo; las páginas escaneadas y las imágenes necesitan **OCRH** (u **OCRL** en Pro) o un lote. Revisá los derechos de uso de cada obra antes de reutilizarla.
 
+<a id="paquetes-entropia-app"></a>
+**Paquetes de EntropIA App.** Lo que relevás con la app móvil llega como un archivo `.entropia.zip`. Abrí **Inicio → Importar → Importar paquete de EntropIA App** y pulsá **Elegir paquete**. EntropIA revisa el paquete completo antes de escribir nada y muestra su **Huella** (ocho caracteres): comparala con la que muestra la app. Si el paquete tiene un problema de conjunto, no se importa nada; si el problema es de un solo ítem, ese se rechaza con su motivo y el resto se importa. Al pulsar **Importar**, el lote se convierte en una colección con su mismo nombre: las fotos y las páginas de cada documento quedan en orden, con la versión editada como versión actual y el original intacto; las entrevistas traen su audio, sus marcas y su consentimiento. Las entrevistas con consentimiento pendiente o denegado se saltean. Al final, el **Resultado de la importación** cuenta los importados, salteados y rechazados, y da el **Código de acuse** para compararlo con la app.
+
+Volver a importar el mismo paquete no duplica nada. Una revisión nueva de un documento actualiza el que ya está; si la revisión quitó páginas, no se borran: pasan a un ítem aparte, **Páginas quitadas — <título>**, en la misma colección. Si el consentimiento de una entrevista no permite guardar el audio en la nube, ese audio no se sincroniza; si no permite un servicio de transcripción, solo se puede transcribir con un motor local.
+
 ### 4.4. Organizar fuentes
 
 ![Relación entre colección, documento, página/archivo y texto.](images/03-organizacion-corpus.svg)

@@ -628,13 +628,21 @@ fn transcribe_with_parakeet(
         .transcribe(audio_path, diarize, on_progress)
 }
 
+/// Every AssemblyAI request goes through here, so the consent of an imported
+/// interview is checked once for all modes and fallbacks.
 fn transcribe_with_assemblyai_provider(
+    conn: &rusqlite::Connection,
     audio_path: &str,
     asset_id: Option<&str>,
     api_key: &str,
     enable_role_speaker_identification: bool,
     on_progress: impl FnMut(u8, &str),
 ) -> Result<ManagedTranscriptionResult, String> {
+    if let Some(asset_id) = asset_id {
+        if crate::app_package::consent::transcription_service_refused(conn, asset_id)? {
+            return Err(crate::app_package::consent::TRANSCRIPTION_SERVICE_REFUSED.to_string());
+        }
+    }
     let client = AssemblyAiClient::new(api_key.to_string());
     let result = tauri::async_runtime::block_on(client.transcribe_file(
         Path::new(audio_path),
@@ -686,6 +694,7 @@ pub(super) fn transcribe_with_selected_provider(
             }
 
             transcribe_with_assemblyai_provider(
+                conn,
                 audio_path,
                 asset_id,
                 &assemblyai_api_key,
@@ -720,6 +729,7 @@ pub(super) fn transcribe_with_selected_provider(
                             }
 
                             return transcribe_with_assemblyai_provider(
+                                conn,
                                 audio_path,
                                 asset_id,
                                 &assemblyai_api_key,
@@ -748,6 +758,7 @@ pub(super) fn transcribe_with_selected_provider(
                 "Local STT unavailable in auto mode, using AssemblyAI fallback"
             );
             transcribe_with_assemblyai_provider(
+                conn,
                 audio_path,
                 asset_id,
                 &assemblyai_api_key,
@@ -771,6 +782,7 @@ pub(super) fn transcribe_with_selected_provider(
             }
 
             transcribe_with_assemblyai_provider(
+                conn,
                 audio_path,
                 asset_id,
                 &assemblyai_api_key,
@@ -1257,4 +1269,38 @@ fn emit_progress(app_handle: &AppHandle, asset_id: &str, pct: u8, stage: &str) {
             stage: stage.to_string(),
         },
     );
+}
+
+/// Built in Lite and Pro: AssemblyAI is Lite's only transcription engine.
+#[cfg(test)]
+mod consent_guard_tests {
+    use super::*;
+
+    /// An imported interview whose consent refuses transcription services is
+    /// never sent to AssemblyAI, whatever mode reached the provider.
+    #[test]
+    fn assemblyai_refuses_an_audio_whose_consent_says_no() {
+        let conn = rusqlite::Connection::open_in_memory().expect("in-memory db");
+        conn.execute_batch(
+            r#"CREATE TABLE items(id TEXT PRIMARY KEY, metadata TEXT);
+               CREATE TABLE assets(id TEXT PRIMARY KEY, item_id TEXT);
+               INSERT INTO items VALUES ('i1', '{"__entropia_app_package":{"consent":{"allow_transcription_service":false}}}');
+               INSERT INTO assets VALUES ('a1', 'i1');"#,
+        )
+        .expect("seed");
+        let error = transcribe_with_assemblyai_provider(
+            &conn,
+            "missing-audio.aac",
+            Some("a1"),
+            "unused-key",
+            false,
+            |_, _| {},
+        )
+        .err()
+        .expect("refused");
+        assert_eq!(
+            error,
+            crate::app_package::consent::TRANSCRIPTION_SERVICE_REFUSED
+        );
+    }
 }
