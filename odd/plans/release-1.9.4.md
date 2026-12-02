@@ -40,11 +40,11 @@ This release imports packages from the EntropIA App mobile app, imports whole fo
 - [x] `cargo audit`: no vulnerabilities (8 allowed warnings).
 - [x] No migration: the last one is still `0066_transcription_versions.sql` (1.8.7). The package state goes under the reserved metadata key `__entropia_app_package`.
 - [x] Runtime packs unchanged since v1.9.3: no change under `runtime-pack/`, Python scripts or requirements. The same four packs are reused.
-- [ ] Runtime bootstrap for **app_version 1.9.4**, all four entries in production (Publish Runtime Bootstrap with `reuse_from_app_version=1.9.3`, one run per pack, in sequence):
-  - CPU `2026.11.10` Windows and Linux
-  - CUDA `2026.11.24-cuda129` Windows and Linux
+- [x] Runtime bootstrap for **app_version 1.9.4**, all four entries in production (Publish Runtime Bootstrap with `reuse_from_app_version=1.9.3`, one run per pack, in sequence):
+  - CPU `2026.11.10` Windows (46993639677) and Linux (46993726275)
+  - CUDA `2026.11.24-cuda129` Windows (46993836276) and Linux (46993911624)
 
-  `check-runtime-bootstrap.mjs --app-version 1.9.4` must pass on both platforms.
+  `check-runtime-bootstrap.mjs --app-version 1.9.4` passes on both platforms.
 - [ ] PR to main, CI green, merge.
 - [ ] Push tag `v1.9.4` on main; release run passes with all assets.
 - [ ] Release published: «EntropIA Pro & Lite v1.9.4», Part 1 as the body.
