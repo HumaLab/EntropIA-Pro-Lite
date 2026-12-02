@@ -338,6 +338,9 @@ const APP_COMMANDS: &[&str] = &[
     "corpus_import_path",
     "corpus_items_delete",
     "corpus_collection_delete",
+    // EntropIA App packages: inspect, then import (app_package::commands).
+    "app_package_inspect",
+    "app_package_import",
     // Where the bundled connector is, for the recipes the panel copies (D15).
     "agent_connector_location",
     "agent_assistant_connect",
