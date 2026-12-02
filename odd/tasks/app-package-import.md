@@ -19,8 +19,8 @@ Contract: `G:\EntropIA-Stack\EntropIA-App\spec\package-v1.md` (with the six amen
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
 | T1 | S2, S3 | inline | done: 45/45 examples (code+scope), digest/ack vectors; RED by mutation (`jpeg_corrupt`→`jpeg_truncated` fails the invalid test) | f7339325 |
-| T2 | S4, S5, S6 | inline | done: 12 import tests on a migrated archive (all valid examples, byte-identical originals, `_v1` edited, consent skip, idempotent reimport, update + removed pages, older revision, the three conflict codes, package scope writes nothing, `package_changed`, missing items); RED by mutation (older-revision and unchanged branches each fail a test); commands `app_package_inspect` / `app_package_import` | (this commit) |
-| T3 | S7 | inline (Risk item 2: guard) | pending | |
+| T2 | S4, S5, S6 | inline | done: 12 import tests on a migrated archive (all valid examples, byte-identical originals, `_v1` edited, consent skip, idempotent reimport, update + removed pages, older revision, the three conflict codes, package scope writes nothing, `package_changed`, missing items); RED by mutation (older-revision and unchanged branches each fail a test); commands `app_package_inspect` / `app_package_import` | cd4c9e18 |
+| T3 | S7 | inline (Risk item 2: guard) | done: guards at the single AssemblyAI entry (`transcribe_with_assemblyai_provider`, every mode and fallback) and at `prepare_asset_push` (row and blob skipped); RED by mutation (both tests fail with the guards off); sync 513 + transcription 58 tests green; independent verifier pending | (this commit) |
 | T4 | S1, S6, S8 | inline | pending | |
 
 ## Log

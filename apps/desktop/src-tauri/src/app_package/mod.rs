@@ -8,6 +8,7 @@
 mod adts;
 mod central;
 pub mod commands;
+pub(crate) mod consent;
 mod digest;
 mod import;
 mod jpeg;
@@ -17,6 +18,8 @@ mod validate;
 #[cfg(test)]
 use validate::{validate, ItemReport, ItemStatus, Limits, Report};
 
+#[cfg(test)]
+mod consent_tests;
 #[cfg(test)]
 mod import_tests;
 #[cfg(test)]

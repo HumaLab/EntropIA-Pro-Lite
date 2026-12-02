@@ -250,6 +250,13 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
         ));
     };
     let asset_id = change.row_id.clone();
+    // An interview whose participants refused cloud storage stays on this
+    // machine: neither its blob nor its row is pushed.
+    if crate::app_package::consent::cloud_storage_refused(conn, &asset_id)? {
+        return Ok(AssetPushOutcome::Skip(
+            "consent does not allow cloud storage for this audio".to_string(),
+        ));
+    }
     let stored_path = payload
         .get("path")
         .and_then(|v| v.as_str())
