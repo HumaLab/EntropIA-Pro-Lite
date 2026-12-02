@@ -10,12 +10,28 @@ export const IMPORTED_FILE_METADATA_KEY = '__entropia_file_metadata'
 export const WEB_CAPTURE_METADATA_KEY = '__entropia_web_capture'
 
 /**
+ * An item imported from an EntropIA App package: its identity, revision, pages
+ * and, for an interview, the consent sync and transcription enforce. Written by
+ * the importer (`app_package/import.rs`).
+ */
+export const APP_PACKAGE_METADATA_KEY = '__entropia_app_package'
+
+/** The item that keeps the pages a later package revision removed. */
+export const APP_PACKAGE_REMOVED_METADATA_KEY = '__entropia_app_package_removed'
+
+/**
  * Keys that are not the person's own metadata: the editor never shows them and a
  * save writes them back untouched. The custom-metadata editor only handles flat
  * string fields, so a reserved object that went through it would come back as
- * "[object Object]".
+ * "[object Object]". For a package item that would also erase the interview's
+ * consent, and with it the guards that keep its audio off sync.
  */
-const RESERVED_METADATA_KEYS = [IMPORTED_FILE_METADATA_KEY, WEB_CAPTURE_METADATA_KEY] as const
+const RESERVED_METADATA_KEYS = [
+  IMPORTED_FILE_METADATA_KEY,
+  WEB_CAPTURE_METADATA_KEY,
+  APP_PACKAGE_METADATA_KEY,
+  APP_PACKAGE_REMOVED_METADATA_KEY,
+] as const
 
 /** Mirrors `WebCaptureProvenance` in `navegador/sources.rs`. */
 export type WebCaptureProvenance = {
