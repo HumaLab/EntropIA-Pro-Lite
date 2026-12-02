@@ -7,7 +7,7 @@ Esta guía describe cómo configurar el entorno local, ejecutar **EntropIA Pro y
 1. Instalar los requisitos base:
    - **Node.js** `22+`
    - **pnpm** `9.x` (versión fijada en `package.json`: `9.15.4`)
-   - **Rust** `1.92.0` (fijada en [`rust-toolchain.toml`](./rust-toolchain.toml))
+   - **Rust** `1.94.0` (fijada en [`rust-toolchain.toml`](./rust-toolchain.toml))
    - **Windows:** toolchain de compilación **MSVC** (Visual Studio Build Tools con carga de trabajo de escritorio en C++).
 2. Instalar dependencias exactamente desde el lockfile:
    ```bash
