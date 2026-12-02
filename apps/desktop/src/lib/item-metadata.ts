@@ -56,6 +56,8 @@ export type WebCaptureProvenance = {
 export type ImportedFileMetadata = {
   originalName?: string
   originalPath?: string
+  /** Inside a folder imported whole: the path from that folder's name down. */
+  relativePath?: string
   importedAt?: string
   sizeBytes?: number
   readonly?: boolean
@@ -393,6 +395,13 @@ export function buildTechnicalMetadata({
     'Ruta original',
     originalFileMetadata?.originalPath,
     ['source path', 'ruta fuente']
+  )
+  pushTechnicalMetadataEntry(
+    entries,
+    customMetadataKeys,
+    'Ruta en la carpeta',
+    originalFileMetadata?.relativePath,
+    ['relative path', 'ruta relativa']
   )
   pushTechnicalMetadataEntry(
     entries,

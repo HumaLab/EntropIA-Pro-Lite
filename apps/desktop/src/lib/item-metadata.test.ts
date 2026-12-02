@@ -103,6 +103,30 @@ describe('item metadata helpers', () => {
     expect(metadata.some((entry) => entry.label === 'Ruta interna')).toBe(false)
   })
 
+  it('shows where a file sat inside a folder imported whole', () => {
+    const metadata = buildTechnicalMetadata({
+      item,
+      selectedAsset: asset,
+      collection,
+      originalFileMetadata: {
+        originalPath: 'C:/Fondo/Caja 2/f2.jpg',
+        relativePath: 'Fondo/Caja 2/f2.jpg',
+      },
+      customMetadataKeys: new Set(),
+    })
+
+    expect(metadata).toContainEqual({ label: 'Ruta en la carpeta', value: 'Fondo/Caja 2/f2.jpg' })
+    expect(
+      buildTechnicalMetadata({
+        item,
+        selectedAsset: asset,
+        collection,
+        originalFileMetadata: { originalPath: 'C:/suelto.jpg' },
+        customMetadataKeys: new Set(),
+      }).some((entry) => entry.label === 'Ruta en la carpeta')
+    ).toBe(false)
+  })
+
   describe('web capture provenance', () => {
     const provenance = {
       sourceId: 's1',

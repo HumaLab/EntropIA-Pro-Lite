@@ -1315,8 +1315,10 @@
 - «Desde Internet Archive»
 - «Destino»
 - «Elegir archivos»
+- «Elegir carpeta»
 - «Importar fuentes»
 - «Importar paquete de EntropIA App»
+- «Incluye las subcarpetas: cada una queda como un grupo de la colección, en orden de ruta.»
 - «Ir a la colección»
 - «No se pudieron cargar las colecciones»
 - «Nombre de la colección»

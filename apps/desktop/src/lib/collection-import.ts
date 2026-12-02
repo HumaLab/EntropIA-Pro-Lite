@@ -17,7 +17,7 @@
  * `onProgress` instead of mutating component state directly.
  */
 import { getStore } from './db'
-import { classifyFiles } from './file-import'
+import { classifyFiles, type ImportSource } from './file-import'
 import { join } from '@tauri-apps/api/path'
 import { invoke } from '@tauri-apps/api/core'
 import { remove } from '@tauri-apps/plugin-fs'
@@ -73,12 +73,24 @@ export interface ImportItemOverrides {
   extraMetadata?: Record<string, unknown>
   /** Import even when this same source file was already imported here. */
   allowDuplicate?: boolean
+  /**
+   * The file's path inside a folder imported whole (`Fondo/Caja 2/f2.jpg`),
+   * recorded as `relativePath`. Set per file by `expandFolders`.
+   */
+  relativePath?: string
 }
 
 export interface ImportClassifiedPathsOptions {
   baseErrorMessage: string
   onProgress?: (progress: ImportProgress) => void
   overrides?: ImportItemOverrides
+  /**
+   * The paths are the owner's own pick or drop, so any of them may be a
+   * folder: open each folder into the files beneath it, in path order, and
+   * record every file's path inside it. The collection then lists each
+   * subfolder as its own group, in that order (`source_dir`, migration 0031).
+   */
+  expandFolders?: boolean
 }
 
 export interface ImportSummary {
@@ -233,10 +245,26 @@ export async function importClassifiedPathsIntoCollection(
   collectionId: string,
   options: ImportClassifiedPathsOptions
 ): Promise<ImportClassifiedPathsResult> {
-  const { baseErrorMessage, onProgress, overrides } = options
+  const { baseErrorMessage, onProgress, overrides, expandFolders } = options
 
-  // Classify files before asking the backend for anything.
-  const { classified, rejected } = classifyFiles(paths)
+  let sources: Array<string | ImportSource> = paths
+  if (expandFolders) {
+    try {
+      sources = await invoke<ImportSource[]>('corpus_expand_import_paths', { paths })
+    } catch (e) {
+      return {
+        classifiedCount: 0,
+        rejected: [],
+        createdItems: [],
+        importErrors: [formatImportStageError(baseErrorMessage, 'opening folders', e)],
+        alreadyImported: [],
+        missingCollection: false,
+      }
+    }
+  }
+
+  // Classify files before asking the backend for the imports themselves.
+  const { classified, rejected } = classifyFiles(sources)
 
   if (classified.length === 0) {
     return {
@@ -293,7 +321,9 @@ export async function importClassifiedPathsIntoCollection(
         const outcome = await invoke<ImportPathOutcome>('corpus_import_path', {
           collectionId,
           sourcePath: file.sourcePath,
-          overrides: overrides ?? null,
+          overrides: file.relativePath
+            ? { ...overrides, relativePath: file.relativePath }
+            : (overrides ?? null),
         })
         if (outcome.outcome === 'duplicate') {
           inCollection = true

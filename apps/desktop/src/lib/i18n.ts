@@ -140,6 +140,9 @@ const es = {
   'home.importDialog.newCollectionAriaLabel': 'Nombre de la nueva colección',
   'home.importDialog.cancel': 'Cancelar',
   'home.importDialog.confirm': 'Elegir archivos',
+  'home.importDialog.chooseFolder': 'Elegir carpeta',
+  'home.importDialog.chooseFolderHint':
+    'Incluye las subcarpetas: cada una queda como un grupo de la colección, en orden de ruta.',
   'home.importDialog.errorLoad': 'No se pudieron cargar las colecciones',
   'home.importDialog.goToCollection': 'Ir a la colección',
   'home.importDialog.close': 'Cerrar',
@@ -4006,6 +4009,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'home.importDialog.newCollectionAriaLabel': 'Name of the new collection',
   'home.importDialog.cancel': 'Cancel',
   'home.importDialog.confirm': 'Choose files',
+  'home.importDialog.chooseFolder': 'Choose folder',
+  'home.importDialog.chooseFolderHint':
+    'Subfolders included: each one becomes a group in the collection, in path order.',
   'home.importDialog.errorLoad': 'Failed to load collections',
   'home.importDialog.goToCollection': 'Go to collection',
   'home.importDialog.close': 'Close',

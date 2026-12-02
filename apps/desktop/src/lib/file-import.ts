@@ -15,6 +15,24 @@ export interface RenderedPage {
 }
 
 /**
+ * Open a folder picker and return the chosen folder, or `null` when the owner
+ * cancelled. The import opens the folder into its files
+ * (`corpus_expand_import_paths`).
+ */
+export async function pickFolder(): Promise<string | null> {
+  try {
+    const selected = await open({ directory: true, multiple: false })
+    if (!selected) return null
+    return Array.isArray(selected) ? (selected[0] ?? null) : selected
+  } catch (e) {
+    console.error('[file-import] pickFolder error:', e)
+    throw new Error(`Failed to open folder dialog: ${e instanceof Error ? e.message : String(e)}`, {
+      cause: e,
+    })
+  }
+}
+
+/**
  * Classify a filename by its extension.
  * Returns 'image', 'pdf', 'audio', or null if unsupported.
  */
@@ -53,18 +71,39 @@ export async function pickFiles(): Promise<string[]> {
 }
 
 /**
- * Classify and validate a batch of file paths.
- * Returns classified files ready to be imported and rejected filenames.
+ * One file to import. Inside a folder the owner imported whole it carries its
+ * path from that folder's own name down (`Fondo/Caja 2/f2.jpg`), as
+ * `corpus_expand_import_paths` reported it; a file chosen by itself has none.
  */
-export function classifyFiles(filePaths: string[]): {
-  classified: { sourcePath: string; name: string; type: 'image' | 'pdf' | 'audio' }[]
+export interface ImportSource {
+  sourcePath: string
+  relativePath: string | null
+}
+
+export type ClassifiedFile = {
+  sourcePath: string
+  name: string
+  type: 'image' | 'pdf' | 'audio'
+  relativePath?: string | null
+}
+
+/**
+ * Classify and validate a batch of file paths.
+ * Returns classified files ready to be imported and rejected filenames. A
+ * rejected file from inside an imported folder is named by its path there, so
+ * two `notas.docx` in different subfolders stay distinguishable.
+ */
+export function classifyFiles(filePaths: Array<string | ImportSource>): {
+  classified: ClassifiedFile[]
   rejected: string[]
 } {
-  const classified: { sourcePath: string; name: string; type: 'image' | 'pdf' | 'audio' }[] = []
+  const classified: ClassifiedFile[] = []
   const rejected: string[] = []
   const seenSourcePaths = new Set<string>()
 
-  for (const filePath of filePaths) {
+  for (const entry of filePaths) {
+    const source = typeof entry === 'string' ? null : entry
+    const filePath = source ? source.sourcePath : (entry as string)
     const normalizedSource = filePath.toLowerCase()
     if (seenSourcePaths.has(normalizedSource)) {
       continue // silently skip duplicates — caller can track if needed
@@ -74,11 +113,15 @@ export function classifyFiles(filePaths: string[]): {
     const name = filePath.split(/[/\\]/).pop() ?? 'unknown'
     const type = classifyFileType(name)
     if (!type) {
-      rejected.push(name)
+      rejected.push(source?.relativePath ?? name)
       continue
     }
 
-    classified.push({ sourcePath: filePath, name, type })
+    classified.push(
+      source
+        ? { sourcePath: filePath, name, type, relativePath: source.relativePath }
+        : { sourcePath: filePath, name, type }
+    )
   }
 
   return { classified, rejected }
