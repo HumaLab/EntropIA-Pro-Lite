@@ -294,6 +294,7 @@
     "allow-corpus-collection-update",
     "allow-corpus-item-update",
     "allow-corpus-import-path",
+    "allow-corpus-expand-import-paths",
     "allow-corpus-items-delete",
     "allow-corpus-collection-delete",
     "allow-app-package-inspect",

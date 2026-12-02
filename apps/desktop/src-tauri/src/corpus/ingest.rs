@@ -260,6 +260,167 @@ pub fn list_folder(
     Ok(FolderListing { files, truncated })
 }
 
+/// One file the app's import will try, after any folder in the request was
+/// opened up into the files inside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSource {
+    pub source_path: String,
+    /// Inside a folder imported whole: the path from that folder's own name
+    /// down, `/`-separated. `None` for a path the owner chose by itself.
+    pub relative_path: Option<String>,
+}
+
+/// Most files one folder import may hold. A folder past it is refused whole
+/// rather than half-imported: picking a whole disk by mistake must not start
+/// copying it.
+pub const MAX_FOLDER_IMPORT_FILES: usize = 10_000;
+
+/// Open every folder among `paths` into the files beneath it, in path order:
+/// a folder's own files first, then each subfolder, both in natural order
+/// (`f2` before `f10`). Every other path passes through unchanged, so the
+/// import still reports a missing or unsupported file exactly as before.
+///
+/// Hidden entries (a leading `.`) and the system's own `Thumbs.db` and
+/// `desktop.ini` are left out; unsupported files are kept, so the summary can
+/// name them. Linked folders are not followed, so a link loop cannot make the
+/// walk endless. Fails with `too_many` past `max_files` files and with
+/// `unreadable` when a folder cannot be listed.
+pub fn expand_import_paths(
+    paths: &[String],
+    max_files: usize,
+) -> Result<Vec<ImportSource>, String> {
+    let mut sources = Vec::new();
+    for path in paths {
+        let root = Path::new(path);
+        if !std::fs::metadata(root).is_ok_and(|metadata| metadata.is_dir()) {
+            sources.push(ImportSource {
+                source_path: path.clone(),
+                relative_path: None,
+            });
+            continue;
+        }
+        let name = root
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        walk_folder(root, &name, &mut sources, max_files)?;
+    }
+    Ok(sources)
+}
+
+fn walk_folder(
+    dir: &Path,
+    relative: &str,
+    sources: &mut Vec<ImportSource>,
+    max_files: usize,
+) -> Result<(), String> {
+    let mut files = Vec::new();
+    let mut folders = Vec::new();
+    let entries = std::fs::read_dir(dir)
+        .map_err(|error| format!("unreadable: {}: {error}", dir.display()))?;
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if is_skipped_entry(&name) {
+            continue;
+        }
+        // `DirEntry::file_type` does not follow links: a linked folder is
+        // neither a dir nor a file here, and is left out.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            folders.push(name);
+        } else if kind.is_file() {
+            files.push(name);
+        }
+    }
+    files.sort_by(|a, b| natural_cmp(a, b));
+    folders.sort_by(|a, b| natural_cmp(a, b));
+    let child = |name: &str| {
+        if relative.is_empty() {
+            name.to_string()
+        } else {
+            format!("{relative}/{name}")
+        }
+    };
+    for name in files {
+        if sources.len() == max_files {
+            return Err(format!(
+                "too_many: {} holds more than {max_files} files",
+                dir.display()
+            ));
+        }
+        sources.push(ImportSource {
+            source_path: dir.join(&name).to_string_lossy().to_string(),
+            relative_path: Some(child(&name)),
+        });
+    }
+    for name in folders {
+        walk_folder(&dir.join(&name), &child(&name), sources, max_files)?;
+    }
+    Ok(())
+}
+
+/// Entries a folder import never offers: hidden ones and the files Windows
+/// writes into folders on its own.
+fn is_skipped_entry(name: &str) -> bool {
+    name.starts_with('.')
+        || name.eq_ignore_ascii_case("thumbs.db")
+        || name.eq_ignore_ascii_case("desktop.ini")
+}
+
+/// Natural, case- and accent-insensitive order: digit runs compare by value
+/// (`f2` before `f10`), `Índice` sorts with the `i`s. Names equal under that
+/// order fall back to their raw spelling, so the order is total.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    natural_key(a).cmp(&natural_key(b)).then_with(|| a.cmp(b))
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum NaturalPart {
+    /// Leading zeros dropped; compared by length first, then digit by digit,
+    /// so any length of number compares by value without overflow.
+    Number(usize, String),
+    Text(String),
+}
+
+fn natural_key(name: &str) -> Vec<NaturalPart> {
+    let mut parts = Vec::new();
+    let mut chars = name.chars().peekable();
+    while let Some(&first) = chars.peek() {
+        let mut run = String::new();
+        if first.is_ascii_digit() {
+            while let Some(&c) = chars.peek().filter(|c| c.is_ascii_digit()) {
+                run.push(c);
+                chars.next();
+            }
+            let digits = run.trim_start_matches('0').to_string();
+            parts.push(NaturalPart::Number(digits.len(), digits));
+        } else {
+            while let Some(&c) = chars.peek().filter(|c| !c.is_ascii_digit()) {
+                run.extend(c.to_lowercase().map(fold_accent));
+                chars.next();
+            }
+            parts.push(NaturalPart::Text(run));
+        }
+    }
+    parts
+}
+
+/// The base letter of an accented Latin vowel or `ç`; anything else as is.
+fn fold_accent(c: char) -> char {
+    match c {
+        'á' | 'à' | 'â' | 'ä' | 'ã' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        other => other,
+    }
+}
+
 /// What importing one file did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", tag = "outcome")]
@@ -347,18 +508,20 @@ pub struct ImportOverrides {
     pub extra_metadata: Option<serde_json::Map<String, serde_json::Value>>,
     /// Import even when this unchanged source is already in the collection.
     pub allow_duplicate: bool,
+    /// Where the file sat inside a folder the owner imported whole, from that
+    /// folder's own name down (`Fondo/Caja 2/f2.jpg`), as
+    /// [`expand_import_paths`] reported it. Recorded as `relativePath`.
+    pub relative_path: Option<String>,
 }
 
 fn provenance(
     file: &SourceFile,
     stored_name: &str,
-    extra: Option<&serde_json::Map<String, serde_json::Value>>,
+    overrides: &ImportOverrides,
 ) -> serde_json::Value {
-    let mut metadata = extra.cloned().unwrap_or_default();
+    let mut metadata = overrides.extra_metadata.clone().unwrap_or_default();
     let imported_at = rfc3339_utc_ms(now_ms());
-    metadata.insert(
-        FILE_METADATA_KEY.to_string(),
-        serde_json::json!({
+    let mut file_metadata = serde_json::json!({
             "originalName": stored_name,
             "originalPath": original_path(file),
             "importedAt": imported_at,
@@ -369,8 +532,15 @@ fn provenance(
             "createdAt": file.created_at,
             "modifiedAt": file.modified_at,
             "accessedAt": file.accessed_at,
-        }),
-    );
+    });
+    if let Some(relative) = overrides
+        .relative_path
+        .as_deref()
+        .filter(|relative| !relative.is_empty())
+    {
+        file_metadata["relativePath"] = serde_json::json!(relative);
+    }
+    metadata.insert(FILE_METADATA_KEY.to_string(), file_metadata);
     serde_json::Value::Object(metadata)
 }
 
@@ -585,7 +755,7 @@ pub fn import_file(
                 item_id,
                 title,
                 collection_id,
-                provenance(file, stored_name, overrides.extra_metadata.as_ref()).to_string(),
+                provenance(file, stored_name, overrides).to_string(),
                 now
             ],
         )
