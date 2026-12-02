@@ -36,7 +36,7 @@ EntropIA organiza colecciones, procesa imágenes, PDF y audio, y enriquece los r
 ### Requisitos
 
 - Node.js 22+ y pnpm 9
-- Rust 1.92.0 (fijado en `rust-toolchain.toml`) y toolchain MSVC en Windows
+- Rust 1.94.0 (fijado en `rust-toolchain.toml`) y toolchain MSVC en Windows
 
 ### Instalación
 

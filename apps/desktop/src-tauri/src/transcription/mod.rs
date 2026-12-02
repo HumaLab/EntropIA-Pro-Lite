@@ -499,7 +499,7 @@ fn transcribe_with_local_provider(
         let diarize = asset_id.is_some() && get_bool_setting(conn, STT_SETTING_LOCAL_DIARIZE);
         speakers_requested = diarize;
         match transcribe_with_parakeet(settings_db_path, audio_path, diarize, &progress) {
-            Ok((result, warning))
+            Ok((result, _warning))
                 if TRANSCRIPTION_LANGUAGE == "es"
                     && parakeet::drifted_from_spanish(&result.text) =>
             {

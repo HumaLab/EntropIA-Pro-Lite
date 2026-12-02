@@ -18,6 +18,14 @@ updates:
       - dependency-name: pdfjs-dist
         update-types:
           - version-update:semver-major
+      # Tauri's JS packages must match their Rust crates' major.minor (the CLI
+      # refuses to build otherwise), and Dependabot cannot group npm with cargo.
+      # A minor or major Tauri bump is a manual migration of both sides in one PR
+      # (see the cargo entry below); patch bumps still come.
+      - dependency-name: '@tauri-apps/*'
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
     groups:
       # Tiptap packages share one ProseMirror core and must move together, majors
       # included; a single extension on a different major breaks the editor.
@@ -44,6 +52,20 @@ updates:
       - dependency-name: ort
       - dependency-name: ndarray
       - dependency-name: llama-cpp-2
+      # Tauri moves with its JS packages (see the npm entry): minor and major
+      # bumps of the crates and plugins are a manual migration; patches still come.
+      - dependency-name: tauri
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+      - dependency-name: tauri-build
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+      - dependency-name: 'tauri-plugin-*'
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
     groups:
       cargo-minor-and-patch:
         update-types:

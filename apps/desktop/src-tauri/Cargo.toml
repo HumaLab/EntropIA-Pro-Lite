@@ -2,7 +2,7 @@
 name = "entropia-pro-desktop"
 version = "1.9.3"
 edition = "2021"
-rust-version = "1.92"
+rust-version = "1.94"
 resolver = "3"
 
 [lib]
@@ -10,7 +10,7 @@ name = "entropia_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.7.1", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
 # The research engine. Cargo.lock pins the exact commit; `cargo update -p
@@ -28,16 +28,18 @@ internet-archive = { path = "../../../crates/internet-archive" }
 # child webview (`Window::add_child`), which Tauri only exposes behind it. Do
 # not move it behind a Cargo feature: the Navegador ships in Pro and Lite on
 # every platform. See src/navegador/viewer.rs.
-tauri = { version = "2.12.1", features = ["protocol-asset", "unstable"] }
+tauri = { version = "2.13.0", features = ["protocol-asset", "unstable"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.41", features = ["bundled", "backup", "hooks"] }
 fs2 = "0.4"
-tauri-plugin-dialog = "2.8.1"
-# Debug-only automation bridge for the Tauri MCP driver (dev testing); never
-# registered in release builds (see lib.rs `#[cfg(debug_assertions)]`).
-tauri-plugin-mcp-bridge = "0.13"
-tauri-plugin-fs = "2.6.0"
+tauri-plugin-dialog = "2.9.0"
+# tauri-plugin-mcp-bridge (debug-only bridge for the Tauri MCP driver) is out for
+# now: its latest release, 0.13.2, pins `tauri = "~2.12.2"`. Re-add it (dependency,
+# the `#[cfg(debug_assertions)]` plugin init in lib.rs and `mcp-bridge:default` in
+# capabilities/default.json) once hypothesi/mcp-server-tauri publishes a release
+# that accepts tauri 2.13.
+tauri-plugin-fs = "2.8.0"
 thiserror = "2"
 ocr-rs = { version = "2.4", optional = true, features = ["build-mnn-from-source"] }
 pdf-extract = "0.12"
@@ -63,9 +65,9 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["ndarray
 tokenizers = { version = "0.23", default-features = false, features = ["onig"], optional = true }
  parakeet-rs = { version = "=0.4.4", default-features = false, features = ["ort", "sortformer"], optional = true }
 encoding_rs = "0.8"
-# Already compiled for tauri-utils and wry (same 0.28 since tauri 2.12); declared here so the
+# Already compiled for tauri-utils and wry (0.30 since tauri 2.13); declared here so the
 # HTML snapshot extractor can use it directly. No new crate enters the build.
-dom_query = "0.28"
+dom_query = "0.30"
 llama-cpp-2 = { version = "0.1", optional = true }
 # CSL rendering (plan-editor.md §27.3). MIT OR Apache-2.0 — which is why it is
 # here and citeproc-js is not: that one is CPAL-1.0 OR AGPL-1.0, reached even
@@ -116,11 +118,11 @@ hound = "3"
 # uses Python subprocess (scripts/transcribe.py) for faster-whisper isolation.
 
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = "2.0"
+webkit2gtk = "3.0"
 # The Navegador places its child webviews over the app's itself (navegador/gtk_layout.rs).
-gtk = "0.18"
+gtk = "0.19"
 # The setup dialogs iterate GLib's main context themselves (lib.rs show_setup_dialog).
-glib = "0.18"
+glib = "0.22"
 # Cloud-sync stores session tokens in the OS secret service (DESIGN §6.x).
 keyring = { version = "3", default-features = false, features = ["sync-secret-service"] }
 
@@ -164,13 +166,13 @@ windows-future = "0.3"
 # The Navegador closes a sign-in popup when its page calls `window.close()`:
 # wry only destroys the popup's inner container window, so the app subscribes
 # to WebView2's `WindowCloseRequested` itself (viewer.rs). Pinned to the version
-# Tauri/wry already resolve (0.39.1 with wry 0.57); adds no new crate to the tree.
+# Tauri/wry already resolve (0.39.1 with wry 0.58); adds no new crate to the tree.
 webview2-com = "=0.39.1"
 
 [dev-dependencies]
 # Test-only: `tauri::test` drives the real IPC entry point (`Webview::on_message`)
 # with the real capabilities, which is how tests/app_acl.rs proves the ACL holds.
-tauri = { version = "2.12.1", features = ["test"] }
+tauri = { version = "2.13.0", features = ["test"] }
 
 # Local performance measurement only — never ships. Mirrors the release
 # optimization level so numbers mean something, while still inheriting `dev` so
