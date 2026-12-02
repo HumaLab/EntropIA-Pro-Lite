@@ -45,9 +45,11 @@
    * The ack after an import, and also when the package is already imported in
    * full: there is no import to run, and the phone may still need the code.
    */
-  const showAck = $derived(
-    !!summary?.ack && (phase === 'done' || (phase === 'review' && !packageRejected && !hasWork))
-  )
+  /** Every item is already in the archive: nothing to import, only the ack. */
+  const alreadyImported = $derived(phase === 'review' && !packageRejected && !hasWork)
+  const showAck = $derived(!!summary?.ack && (phase === 'done' || alreadyImported))
+  /** No import can run from here, so the only way out closes rather than cancels. */
+  const nothingToRun = $derived(phase === 'done' || alreadyImported)
 
   function errorText(error: unknown): string {
     if (isPackageChangedError(error)) return t('appPackage.error.changed')
@@ -176,7 +178,7 @@
   title={t('appPackage.title')}
   size="wide"
   titleId="app-package-dialog-title"
-  cancelLabel={phase === 'done' ? t('appPackage.close') : t('appPackage.cancel')}
+  cancelLabel={nothingToRun ? t('appPackage.close') : t('appPackage.cancel')}
   cancelDisabled={busy}
   dismissOnOverlay={false}
   {confirmLabel}
@@ -239,7 +241,11 @@
           <p class="app-package__status" role="status">{t('appPackage.importing')}</p>
         {/if}
         <h3 class="app-package__heading">
-          {phase === 'done' ? t('appPackage.summaryTitle') : t('appPackage.planTitle')}
+          {phase === 'done'
+            ? t('appPackage.summaryTitle')
+            : alreadyImported
+              ? t('appPackage.alreadyImportedTitle')
+              : t('appPackage.planTitle')}
         </h3>
         {#if counts}
           <dl class="app-package__counts">

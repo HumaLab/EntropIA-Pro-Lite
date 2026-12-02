@@ -137,12 +137,18 @@ describe('AppPackageImportDialog', () => {
     expect(screen.getByTestId('app-package-ack')).toHaveTextContent('6408fdc5')
     expect(screen.queryByRole('button', { name: 'Importar' })).toBeNull()
     expect(packageRef.importAppPackage).not.toHaveBeenCalled()
+    expect(screen.getByText('Ya está todo importado')).toBeInTheDocument()
+    expect(screen.queryByText('Qué se va a importar')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull()
   })
 
   it('keeps the ack hidden while there is something to import', async () => {
     await chooseAndInspect()
 
     expect(screen.queryByTestId('app-package-ack')).toBeNull()
+    expect(screen.getByText('Qué se va a importar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
   })
 
   it('offers no import for a rejected package and lists why', async () => {
