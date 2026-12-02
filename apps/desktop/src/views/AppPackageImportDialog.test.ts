@@ -126,6 +126,25 @@ describe('AppPackageImportDialog', () => {
     expect(onImported).toHaveBeenCalledWith('col-1')
   })
 
+  it('shows the ack again when every item is already imported', async () => {
+    packageRef.inspectAppPackage.mockResolvedValue(
+      summary({
+        items: [line({ outcome: 'unchanged' }), line({ id: 'doc02', outcome: 'unchanged' })],
+      })
+    )
+    await chooseAndInspect()
+
+    expect(screen.getByTestId('app-package-ack')).toHaveTextContent('6408fdc5')
+    expect(screen.queryByRole('button', { name: 'Importar' })).toBeNull()
+    expect(packageRef.importAppPackage).not.toHaveBeenCalled()
+  })
+
+  it('keeps the ack hidden while there is something to import', async () => {
+    await chooseAndInspect()
+
+    expect(screen.queryByTestId('app-package-ack')).toBeNull()
+  })
+
   it('offers no import for a rejected package and lists why', async () => {
     packageRef.inspectAppPackage.mockResolvedValue(
       summary({
