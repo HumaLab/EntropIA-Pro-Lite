@@ -41,6 +41,13 @@
   const hasWork = $derived(
     summary?.items.some((line) => line.outcome === 'new' || line.outcome === 'update') ?? false
   )
+  /**
+   * The ack after an import, and also when the package is already imported in
+   * full: there is no import to run, and the phone may still need the code.
+   */
+  const showAck = $derived(
+    !!summary?.ack && (phase === 'done' || (phase === 'review' && !packageRejected && !hasWork))
+  )
 
   function errorText(error: unknown): string {
     if (isPackageChangedError(error)) return t('appPackage.error.changed')
@@ -200,7 +207,7 @@
             <dd>{summary.batchName}</dd>
           </div>
         {/if}
-        {#if phase === 'done' && summary.ack}
+        {#if showAck}
           <div>
             <dt>{t('appPackage.ack')}</dt>
             <dd class="app-package__ack">
@@ -212,11 +219,9 @@
           </div>
         {/if}
       </dl>
-      {#if phase === 'done'}
-        {#if summary.ack}
-          <p class="app-package__hint">{t('appPackage.ackHint')}</p>
-        {/if}
-      {:else if summary.fingerprint && !packageRejected}
+      {#if showAck}
+        <p class="app-package__hint">{t('appPackage.ackHint')}</p>
+      {:else if phase !== 'done' && summary.fingerprint && !packageRejected}
         <p class="app-package__hint">{t('appPackage.fingerprintHint')}</p>
       {/if}
 
