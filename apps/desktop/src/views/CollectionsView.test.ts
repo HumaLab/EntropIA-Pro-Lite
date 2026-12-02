@@ -465,3 +465,26 @@ describe('CollectionsView consumer compatibility', () => {
     })
   })
 })
+
+describe('CollectionsView import action', () => {
+  beforeEach(() => {
+    locale.set('es')
+    storeRef.current = createStore([
+      { id: 'col-1', name: 'Historia', description: null, createdAt: 1, updatedAt: 1 },
+    ])
+  })
+
+  it('opens the same "Importar fuentes" dialog as Home, beside new collection', async () => {
+    render(CollectionsView)
+    await screen.findByText('Historia')
+
+    const importButton = screen.getByRole('button', { name: 'Importar' })
+    const createButton = screen.getByRole('button', { name: 'Nueva colección' })
+    expect(importButton.compareDocumentPosition(createButton)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+
+    await fireEvent.click(importButton)
+    expect(await screen.findByText('Importar fuentes')).toBeInTheDocument()
+  })
+})

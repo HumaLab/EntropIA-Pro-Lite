@@ -37,10 +37,7 @@
   import { ragChat } from '$lib/rag-chat'
   import { requestCreateCollection } from '$lib/document-explorer'
   import ActiveProcessBand from './ActiveProcessBand.svelte'
-  import ImportSourcesDialog from './ImportSourcesDialog.svelte'
-  import InternetArchiveDialog from './InternetArchiveDialog.svelte'
-  import AppPackageImportDialog from './AppPackageImportDialog.svelte'
-  import { getStore } from '$lib/db'
+  import ImportSourcesFlow from './ImportSourcesFlow.svelte'
   import { ActionIcon, Button, formatRelativeDate, type ActionIconName } from '@entropia/ui'
 
   const navigation = getNavigation()
@@ -50,8 +47,6 @@
 
   let snapshot = $state<HomeSnapshot | null>(null)
   let showImportDialog = $state(false)
-  let showIaDialog = $state(false)
-  let showAppPackageDialog = $state(false)
   let loading = $state(true)
   let error = $state<string | null>(null)
   // A header-action failure (e.g. "Nuevo documento") never blanks the page
@@ -164,46 +159,6 @@
 
   function closeImportDialog() {
     showImportDialog = false
-  }
-
-  /** The "Desde Internet Archive" action inside ImportSourcesDialog (26b). */
-  function openInternetArchive() {
-    showIaDialog = true
-  }
-
-  function closeIaDialog() {
-    showIaDialog = false
-  }
-
-  /** The "Importar paquete de EntropIA App" action inside ImportSourcesDialog. */
-  function openAppPackage() {
-    showAppPackageDialog = true
-  }
-
-  function closeAppPackageDialog() {
-    showAppPackageDialog = false
-  }
-
-  /** Lands on the batch's collection, the same way an Internet Archive import does. */
-  async function handleAppPackageImported(collectionId: string) {
-    showAppPackageDialog = false
-    await handleIaImported(collectionId)
-  }
-
-  /**
-   * Same landing as a local import from ImportSourcesDialog: the dialog only
-   * hands back the collection id, so the name is read from the store.
-   */
-  async function handleIaImported(collectionId: string) {
-    showIaDialog = false
-    let collectionName = t('collection.documentsFallback')
-    try {
-      const found = await getStore().collections.findById(collectionId)
-      if (found) collectionName = found.name
-    } catch {
-      // The store read is best effort: the fallback name still navigates.
-    }
-    navigation.navigate({ name: 'collection', id: collectionId, collectionName })
   }
 
   function openNewResearch() {
@@ -875,19 +830,7 @@
   {/if}
 
   {#if showImportDialog}
-    <ImportSourcesDialog
-      onClose={closeImportDialog}
-      onOpenInternetArchive={openInternetArchive}
-      onOpenAppPackage={openAppPackage}
-    />
-  {/if}
-
-  {#if showIaDialog}
-    <InternetArchiveDialog onClose={closeIaDialog} onImported={handleIaImported} />
-  {/if}
-
-  {#if showAppPackageDialog}
-    <AppPackageImportDialog onClose={closeAppPackageDialog} onImported={handleAppPackageImported} />
+    <ImportSourcesFlow onClose={closeImportDialog} />
   {/if}
 </div>
 

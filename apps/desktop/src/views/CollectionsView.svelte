@@ -17,6 +17,7 @@
   import { DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT } from '$lib/document-explorer'
   import { COLLECTIONS_CHANGED_EXTERNALLY_EVENT } from '$lib/corpus-events'
   import type { Collection } from '@entropia/store'
+  import ImportSourcesFlow from './ImportSourcesFlow.svelte'
 
   const navigation = getNavigation()
   const paneId = getPaneId()
@@ -24,6 +25,7 @@
   let collections = $state<Collection[]>([])
   let searchQuery = $state('')
   let showCreate = $state(false)
+  let showImport = $state(false)
   let newName = $state('')
   let newDescription = $state('')
   // Set when «Crear colección» is pressed with an empty name; typing clears it.
@@ -245,19 +247,30 @@
         onclear={() => (searchQuery = '')}
       />
     </div>
-    <Button
-      variant="primary"
-      iconOnly={!showCreate}
-      aria-label={showCreate ? undefined : $currentLocale && t('collections.createTitle')}
-      title={showCreate ? undefined : $currentLocale && t('collections.createTitle')}
-      onclick={() => (showCreate = !showCreate)}
-    >
-      {#if showCreate}
-        {$currentLocale && t('collections.cancel')}
-      {:else}
-        <ActionIcon name="folder-plus" size={20} />
-      {/if}
-    </Button>
+    <div class="collections-controls__actions">
+      <Button
+        variant="primary"
+        iconOnly
+        aria-label={$currentLocale && t('home.actions.import')}
+        title={$currentLocale && t('home.actions.import')}
+        onclick={() => (showImport = true)}
+      >
+        <ActionIcon name="add" size={20} />
+      </Button>
+      <Button
+        variant="primary"
+        iconOnly={!showCreate}
+        aria-label={showCreate ? undefined : $currentLocale && t('collections.createTitle')}
+        title={showCreate ? undefined : $currentLocale && t('collections.createTitle')}
+        onclick={() => (showCreate = !showCreate)}
+      >
+        {#if showCreate}
+          {$currentLocale && t('collections.cancel')}
+        {:else}
+          <ActionIcon name="folder-plus" size={20} />
+        {/if}
+      </Button>
+    </div>
   </section>
 
   {#if showCreate}
@@ -388,6 +401,10 @@
       onconfirm={handleConfirmDelete}
     />
   {/if}
+
+  {#if showImport}
+    <ImportSourcesFlow onClose={() => (showImport = false)} />
+  {/if}
 </div>
 
 <style>
@@ -443,6 +460,12 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding: var(--space-3) 0;
+  }
+
+  .collections-controls__actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   /* The search field fills this wrapper, which carries its width. */
