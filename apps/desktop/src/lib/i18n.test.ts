@@ -79,17 +79,23 @@ describe('i18n', () => {
     expect(get(locale)).toBe('es')
   })
 
-  it('shows english for keys portuguese and french do not translate yet', async () => {
+  it('shows english for a key portuguese or french lacks', async () => {
     const { locale, t } = await import('./i18n')
     const { pt } = await import('./i18n-pt')
     const { fr } = await import('./i18n-fr')
-    expect('dbBrowser.copyCell' in pt).toBe(false)
-    expect('dbBrowser.copyCell' in fr).toBe(false)
-
-    locale.set('pt')
-    expect(t('dbBrowser.copyCell')).toBe('Copy')
-    locale.set('fr')
-    expect(t('dbBrowser.copyCell')).toBe('Copy')
+    const savedPt = pt['dbBrowser.copyCell']
+    const savedFr = fr['dbBrowser.copyCell']
+    delete pt['dbBrowser.copyCell']
+    delete fr['dbBrowser.copyCell']
+    try {
+      locale.set('pt')
+      expect(t('dbBrowser.copyCell')).toBe('Copy')
+      locale.set('fr')
+      expect(t('dbBrowser.copyCell')).toBe('Copy')
+    } finally {
+      pt['dbBrowser.copyCell'] = savedPt
+      fr['dbBrowser.copyCell'] = savedFr
+    }
   })
 
   it('interpolates parameters in portuguese and french copy', async () => {
