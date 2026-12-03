@@ -1871,6 +1871,7 @@
 - «Actual» `item.imageVersionCurrent`
 - «Agregar campo» `item.metadataAddField`
 - «Agregar entidad» `item.addEntity`
+- «Agregar más...» `item.topicPlaceholderMore`
 - «Agregar nota» `item.addNote`
 - «Agregar tripleta» `item.addTriple`
 - «Ajustar caja» `item.layoutBoxEditAdjust`
@@ -1915,10 +1916,10 @@
 - «Corresponde al layout» `item.imageVersionMatchesLayout`
 - «Corresponde al texto» `item.imageVersionMatchesText`
 - «Descargar» `item.downloadExtractedText`
-- «Descargar texto extraído» `item.downloadExtractedTextAria`
 
 ### Varios (2/7)
 
+- «Descargar texto extraído» `item.downloadExtractedTextAria`
 - «Descartar la nueva entidad» `item.newEntityCancelAria`
 - «Descartar la nueva tripleta» `item.newTripleCancelAria`
 - «Disponible después de corregir el OCR» `item.restoreOriginalOcrUnavailable`
@@ -1946,6 +1947,7 @@
 - «Es la misma persona que {value}» `item.entityAliasAria`
 - «Es la misma persona que…» `item.entityAliasTitle`
 - «Escribí para buscar...» `item.ftsPlaceholder`
+- «Escribí un tópico...» `item.topicPlaceholder`
 - «Escribí una nota...» `item.writeNote`
 - «Esta imagen tiene anotaciones. Pueden no coincidir con la versión que elegiste. ¿Continuar?» `item.imageVersionAnnotationsWarning`
 - «Esta página todavía no tiene layout persistido.» `item.layoutMissing`
@@ -1956,10 +1958,10 @@
 - «Este layout corresponde a otra versión de la imagen.» `item.layoutOtherVersion`
 - «Este texto se extrajo de otra versión de la imagen. Puede no coincidir con lo que ves.» `item.textOtherVersion`
 - «Exportar JSON» `item.processHistoryExport`
-- «Extracción de texto» `item.textExtraction`
 
 ### Varios (3/7)
 
+- «Extracción de texto» `item.textExtraction`
 - «Extracción en progreso…» `item.ocrFastBusyTitle, item.ocrHighBusyTitle`
 - «Extraer texto» `item.ocrFastTitle`
 - «Extraer tripletas» `item.triplesTitle`
@@ -2006,10 +2008,10 @@
 - «Metadatos del archivo» `item.fileMetadata`
 - «Metadatos personalizados» `item.customMetadata`
 - «Miniatura: {label}» `item.imageVersionThumbnailAlt`
-- «Modelo» `item.processHistoryModel`
 
 ### Varios (4/7)
 
+- «Modelo» `item.processHistoryModel`
 - «Mostrando {visible} de {total} bloques.» `item.layoutShowing`
 - «Mostrar overlay» `item.layoutToggleShow`
 - «NER» `item.nerAction`
@@ -2066,6 +2068,7 @@
 - «Páginas similares» `item.similarAssets`
 - «Páginas similares (por página {page})» `item.similarAssetsPage`
 - «Quitar campo» `item.metadataRemoveField`
+- «Quitar tópico {topic}» `item.topicRemove`
 - «Recargar» `item.processHistoryReload`
 - «Reconocer texto de la caja» `item.layoutBoxEditApply`
 - «Reconociendo…» `item.layoutBoxEditApplying`
@@ -2103,10 +2106,10 @@
 - «Texto / preview ampliado» `item.layoutPreview`
 - «Texto copiado.» `item.layoutCopiedText`
 - «Texto del bloque #{order} actualizado.» `item.layoutBoxEditDone`
-- «Texto extraído» `item.extractedText, item.extractedTextTab`
 
 ### Varios (6/7)
 
+- «Texto extraído» `item.extractedText, item.extractedTextTab`
 - «Texto extraído copiado» `item.copyExtractedTextSuccess`
 - «Texto reconocido, pero no encontré dónde iba en la extracción: quedó agregado al final.» `item.layoutBoxEditAppended`
 - «Tocá o pasá el mouse sobre un bloque para resaltarlo en el viewer.» `item.layoutHelp`
@@ -2148,10 +2151,10 @@
 - «esperando respuesta remota» `item.transcriptionStage.polling_remote`
 - «hecho» `item.jobStatus.done, item.jobStatus.stored`
 - «local (layout Paddle + GLM-OCR)» `item.processHistoryLocalGlmProvider`
-- «no se pudo leer el archivo de la imagen para comprobar a qué versión corresponde.» `item.layoutVersionUnknown`
 
 ### Varios (7/7)
 
+- «no se pudo leer el archivo de la imagen para comprobar a qué versión corresponde.» `item.layoutVersionUnknown`
 - «nueva» `item.layoutBoxEditNewLabel`
 - «p. {page}» `item.pageBreadcrumb`
 - «página {assetId} · documento {itemId} · colección {collectionId}» `item.assetMetaLine`

@@ -3,7 +3,14 @@
   import StatusBadge from '../StatusBadge/StatusBadge.svelte'
   import type { TopicEditorProps } from './TopicEditor.types'
 
-  let { topics = [], suggestions = [], onchange }: TopicEditorProps = $props()
+  let {
+    topics = [],
+    suggestions = [],
+    onchange,
+    placeholder = 'Escribí un tópico...',
+    placeholderMore = 'Agregar más...',
+    removeLabel = (topic: string) => `Quitar tópico ${topic}`,
+  }: TopicEditorProps = $props()
 
   let inputText = $state('')
   let showSuggestions = $state(false)
@@ -97,7 +104,7 @@
         <button
           type="button"
           class="topic-editor__chip-remove"
-          aria-label={`Quitar tópico ${topic}`}
+          aria-label={removeLabel(topic)}
           onclick={() => removeTopic(topic)}
         >
           <ActionIcon name="close" size={14} />
@@ -108,7 +115,7 @@
       bind:this={inputEl}
       class="topic-editor__input"
       type="text"
-      placeholder={topics.length === 0 ? 'Escribí un tópico...' : 'Agregar más...'}
+      placeholder={topics.length === 0 ? placeholder : placeholderMore}
       value={inputText}
       oninput={handleInput}
       onkeydown={handleKeydown}
