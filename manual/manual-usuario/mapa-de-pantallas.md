@@ -648,7 +648,7 @@
 - «Eliminar página» `collection.deleteAssetAria, collection.deleteAssetTitle`
 - «Esta página está citada en {count} documento(s) de Escritura: {documents}. Las citas no se borran — conservan el fragmento y los metadatos que registraste — pero dejan de poder abrir la fuente.» `collection.deleteAssetCited`
 - «Exportando...» `collection.exporting`
-- «Exportar JSON» `collection.export`
+- «Llevar a EntropIA Web» `collection.export`
 - «Importando...» `collection.importing`
 - «Importar desde Internet Archive» `collection.importFromInternetArchive`
 - «Importar documento» `collection.import`

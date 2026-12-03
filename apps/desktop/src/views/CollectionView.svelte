@@ -16,7 +16,14 @@
     type ImportProgress,
     type ImportStage,
   } from '$lib/collection-import'
-  import { exportCollectionById } from '$lib/export'
+  import {
+    exportCollectionById,
+    estimateCollectionEmbeddedAssets,
+    loadExportAiConfig,
+    type EmbeddedAssetEstimate,
+    type ExportAiConfig,
+  } from '$lib/export'
+  import { openExternalUrl } from '$lib/external-links'
   import {
     CollectionOcrExportEmptyError,
     exportCollectionOcrText,
@@ -86,6 +93,18 @@
   let textExportMenuOpen = $state(false)
   /** Where the last collection text export was written; cleared on dismiss or a new export. */
   let textExportSavedPath = $state<string | null>(null)
+  const ENTROPIA_WEB_IMPORT_URL = 'https://hlab.com.ar/investigacion/importar-entropia'
+  let showExportDialog = $state(false)
+  let exportIncludeAssets = $state(false)
+  let exportIncludeAiKey = $state(false)
+  let exportEstimate = $state<EmbeddedAssetEstimate | null>(null)
+  let exportAiConfig = $state<ExportAiConfig | null>(null)
+  let estimatingExport = $state(false)
+  let exportPrepareFailed = $state(false)
+  let exportPreparation = 0
+  /** Files of the last export to EntropIA Web; cleared on dismiss or a new export. */
+  let webExportPaths = $state<string[]>([])
+  const exportBatchCount = $derived(exportEstimate?.batches.length ?? 1)
   const TEXT_EXPORT_FORMATS: Array<{ format: CollectionOcrExportFormat; label: I18nKey }> = [
     { format: 'txt', label: 'collection.ocrExport.txt' },
     { format: 'markdown', label: 'collection.ocrExport.markdown' },
@@ -703,6 +722,8 @@
     pagination = createPaginationState()
     collectionStats = null
     searchQuery = ''
+    closeExportDialog()
+    webExportPaths = []
     error = null
     importSummary = null
     importProgress = null
@@ -884,12 +905,79 @@
     analysisRefreshToken++
   }
 
+  function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`
+    const units = ['KB', 'MB', 'GB']
+    let value = bytes / 1024
+    let unit = 0
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024
+      unit += 1
+    }
+    return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
+  }
+
+  /** Opens the dialog and weighs the files, so the size is seen before deciding. */
   async function handleExportJson() {
+    const preparation = ++exportPreparation
+    showExportDialog = true
+    exportIncludeAssets = false
+    exportIncludeAiKey = false
+    exportEstimate = null
+    exportAiConfig = null
+    exportPrepareFailed = false
+    estimatingExport = true
+    // The key is read fresh each time, and only here: nothing automatic carries it.
+    const [estimate, aiConfig] = await Promise.allSettled([
+      estimateCollectionEmbeddedAssets(getStore(), collectionId),
+      loadExportAiConfig(t('collection.exportDialog.aiKeyName')),
+    ])
+    // Closed or reopened meanwhile: a stale answer must not fill it in.
+    if (preparation !== exportPreparation) return
+    if (estimate.status === 'fulfilled') exportEstimate = estimate.value
+    else exportPrepareFailed = true
+    if (aiConfig.status === 'fulfilled') exportAiConfig = aiConfig.value
+    estimatingExport = false
+  }
+
+  function closeExportDialog() {
+    exportPreparation++
+    showExportDialog = false
+    exportIncludeAiKey = false
+    exportAiConfig = null
+  }
+
+  async function handleExportConfirm() {
+    const options = {
+      includeAssetData: exportIncludeAssets,
+      aiConfig: exportIncludeAiKey ? exportAiConfig : null,
+      aiConfigFilenameMarker: t('collection.exportDialog.aiKeyFilenameMarker'),
+    }
+    const exportedId = collectionId
+    closeExportDialog()
+    webExportPaths = []
     try {
       ownExporting = true
       error = null
       const store = getStore()
-      await trackInflight(exportKey, () => exportCollectionById(store, collectionId))
+      const result = await trackInflight(exportKey, () =>
+        exportCollectionById(store, exportedId, options)
+      )
+      // Cancelled save dialog: nothing was written, nothing to report.
+      if (!result?.paths.length || exportedId !== collectionId) return
+      webExportPaths = result.paths
+      const warnings: string[] = []
+      if (result.skippedAssetIds.length > 0) {
+        warnings.push(
+          t('collection.exportDialog.skippedAssets', { count: result.skippedAssetIds.length })
+        )
+      }
+      if (result.oversizedItemIds.length > 0) {
+        warnings.push(
+          t('collection.exportDialog.oversizedItems', { count: result.oversizedItemIds.length })
+        )
+      }
+      if (warnings.length > 0) error = warnings.join(' ')
     } catch (e) {
       error = e instanceof Error ? e.message : 'Failed to export collection'
     } finally {
@@ -1220,6 +1308,35 @@
       <p class="surface-message surface-message--error">{error}</p>
     {/if}
 
+    {#if webExportPaths.length > 0}
+      <div class="collection-text-export-notice">
+        <p class="surface-message surface-message--success" role="status">
+          {webExportPaths.length === 1
+            ? t('collection.exportDialog.saved', { path: webExportPaths[0] ?? '' })
+            : t('collection.exportDialog.savedParts', {
+                count: webExportPaths.length,
+                path: (webExportPaths[0] ?? '').replace(/[\\/][^\\/]*$/, ''),
+              })}
+        </p>
+        <Button
+          variant="secondary"
+          size="sm"
+          onclick={() => void openExternalUrl(ENTROPIA_WEB_IMPORT_URL)}
+        >
+          {t('collection.exportDialog.openWeb')}
+        </Button>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={t('collection.ocrExport.dismiss')}
+          title={t('collection.ocrExport.dismiss')}
+          onclick={() => (webExportPaths = [])}
+        >
+          <ActionIcon name="close" size={14} />
+        </IconButton>
+      </div>
+    {/if}
+
     {#if textExportSavedPath}
       <div class="collection-text-export-notice">
         <p class="surface-message surface-message--success" role="status">
@@ -1456,6 +1573,64 @@
       />
     {/if}
 
+    <!-- Export options modal -->
+    {#if showExportDialog}
+      <ConfirmDialog
+        title={t('collection.exportDialog.title')}
+        titleId="export-modal-title"
+        message={t('collection.exportDialog.message')}
+        cancelLabel={t('collections.cancel')}
+        confirmLabel={t('collection.exportDialog.confirm')}
+        confirmDisabled={exporting}
+        oncancel={closeExportDialog}
+        onconfirm={handleExportConfirm}
+      >
+        <label class="export-option">
+          <input
+            type="checkbox"
+            bind:checked={exportIncludeAssets}
+            disabled={(exportEstimate?.assetCount ?? 0) === 0}
+          />
+          <span>{t('collection.exportDialog.includeAssets')}</span>
+        </label>
+        <p class="export-option__hint">
+          {#if estimatingExport}
+            {t('collection.exportDialog.estimating')}
+          {:else if exportPrepareFailed}
+            {t('collection.exportDialog.prepareError')}
+          {:else if !exportEstimate || exportEstimate.assetCount === 0}
+            {t('collection.exportDialog.noAssets')}
+          {:else}
+            {t('collection.exportDialog.estimate', {
+              count: exportEstimate.assetCount,
+              size: formatBytes(exportEstimate.encodedBytes),
+            })}
+          {/if}
+        </p>
+        {#if exportIncludeAssets && exportBatchCount > 1}
+          <p class="export-option__warning">
+            {t('collection.exportDialog.splitNotice', { count: exportBatchCount })}
+          </p>
+        {/if}
+        {#if exportIncludeAssets && (exportEstimate?.oversizedItemIds.length ?? 0) > 0}
+          <p class="export-option__warning">
+            {t('collection.exportDialog.oversizedItems', {
+              count: exportEstimate?.oversizedItemIds.length ?? 0,
+            })}
+          </p>
+        {/if}
+        <label class="export-option export-option--spaced">
+          <input type="checkbox" bind:checked={exportIncludeAiKey} disabled={!exportAiConfig} />
+          <span>{t('collection.exportDialog.includeAiKey')}</span>
+        </label>
+        {#if !estimatingExport && !exportAiConfig}
+          <p class="export-option__hint">{t('collection.exportDialog.noAiKey')}</p>
+        {:else if exportIncludeAiKey}
+          <p class="export-option__warning">{t('collection.exportDialog.aiKeyWarning')}</p>
+        {/if}
+      </ConfirmDialog>
+    {/if}
+
     <!-- Delete confirmation modal -->
     {#if showDeleteConfirm}
       <ConfirmDialog
@@ -1511,6 +1686,30 @@
 </div>
 
 <style>
+  .export-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: var(--color-text-primary);
+  }
+
+  .export-option--spaced {
+    margin-top: var(--space-3);
+  }
+
+  .export-option__hint,
+  .export-option__warning {
+    margin: var(--space-1) 0 0;
+    font-size: 0.8rem;
+    color: var(--color-text-muted);
+  }
+
+  .export-option__warning {
+    color: var(--color-warning);
+  }
+
   .collection-text-export-notice {
     display: flex;
     align-items: center;

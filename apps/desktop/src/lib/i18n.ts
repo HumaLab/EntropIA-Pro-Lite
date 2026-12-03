@@ -2715,7 +2715,7 @@ const es = {
   'collection.import': 'Importar documento',
   'collection.importFromInternetArchive': 'Importar desde Internet Archive',
   'collection.importing': 'Importando...',
-  'collection.export': 'Exportar JSON',
+  'collection.export': 'Llevar a EntropIA Web',
   'collection.exporting': 'Exportando...',
   'collection.ocrExport.trigger': 'Descargar el texto de la colección',
   'collection.ocrExport.txt': 'Texto (.txt)',
@@ -2735,6 +2735,37 @@ const es = {
   'collection.ocrExport.csvText': 'texto',
   'collection.ocrExport.originOcr': 'ocr',
   'collection.ocrExport.originNative': 'nativo',
+  'collection.exportDialog.title': 'Llevar a EntropIA Web',
+  'collection.exportDialog.message':
+    'Se guarda en tu computadora un archivo con los documentos, su texto, los nombres, las relaciones y las notas. Después lo subís vos en https://hlab.com.ar/investigacion/importar-entropia: este paso no manda nada por internet.',
+  'collection.exportDialog.confirm': 'Guardar archivo',
+  'collection.exportDialog.includeAssets': 'Incluir las imágenes y los PDF dentro del archivo',
+  'collection.exportDialog.estimating': 'Calculando el peso de las imágenes...',
+  'collection.exportDialog.noAssets': 'Esta colección no tiene imágenes ni PDF para incluir.',
+  'collection.exportDialog.estimate':
+    'Suma {count} archivo(s) adentro, unos {size} además del texto. Sin esta opción viaja el texto, pero no las imágenes.',
+  'collection.exportDialog.splitNotice':
+    'No entra en un solo archivo (el tope es 64 MB): se va a guardar en {count} o más archivos numerados, en la carpeta que elijas. Subilos todos a EntropIA Web. Desde el segundo, revisá que esté elegido el mismo proyecto.',
+  'collection.exportDialog.oversizedItems':
+    'Ojo: {count} documento(s) pesan más de 64 MB por sí solos. No se pueden partir y la web va a rechazar esos archivos.',
+  'collection.exportDialog.skippedAssets':
+    'Se guardó, pero {count} archivo(s) no se pudieron leer del disco y viajan sin su imagen.',
+  'collection.exportDialog.includeAiKey': 'Incluir mi llave de IA (para no cargarla de nuevo)',
+  'collection.exportDialog.noAiKey':
+    'Para incluirla, EntropIA tendría que leerla y acá no puede: o no hay ninguna cargada, o está protegida en el almacén de claves del sistema. Cargala a mano en EntropIA Web.',
+  'collection.exportDialog.aiKeyWarning':
+    'Cuidado: el archivo va a contener tu llave. Cualquiera que lo tenga puede gastar con tu cuenta. Mandalo sólo por un canal privado.',
+  'collection.exportDialog.aiKeyName': 'Llave de OpenRouter de EntropIA',
+  'collection.exportDialog.aiKeyFilenameMarker': 'con llave',
+  'collection.exportDialog.prepareError':
+    'No se pudo calcular el peso de las imágenes. Podés guardar sólo el texto.',
+  'collection.exportDialog.saved': 'Listo: {path}. Ahora abrí EntropIA Web y subí ahí el archivo.',
+  'collection.exportDialog.savedParts':
+    'Listo: {count} archivos en {path}. Ahora abrí EntropIA Web y subilos todos.',
+  'collection.exportDialog.openWeb': 'Abrir hlab.com.ar/investigacion/importar-entropia',
+  'collection.exportDialog.partOf': '{index} de {total}',
+  'collection.exportDialog.filesExist':
+    'En esa carpeta ya hay un archivo con el mismo nombre. Elegí otra carpeta.',
   'collection.searchAria': 'Buscar documentos',
   'collection.searchClear': 'Limpiar búsqueda',
   'collection.dropHint': 'Soltá archivos acá para importarlos a esta colección.',
@@ -6858,7 +6889,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'collection.import': 'Import document',
   'collection.importFromInternetArchive': 'Import from Internet Archive',
   'collection.importing': 'Importing...',
-  'collection.export': 'Export JSON',
+  'collection.export': 'Send to EntropIA Web',
   'collection.exporting': 'Exporting...',
   'collection.ocrExport.trigger': 'Download the collection text',
   'collection.ocrExport.txt': 'Text (.txt)',
@@ -6878,6 +6909,37 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'collection.ocrExport.csvText': 'text',
   'collection.ocrExport.originOcr': 'ocr',
   'collection.ocrExport.originNative': 'native',
+  'collection.exportDialog.title': 'Send to EntropIA Web',
+  'collection.exportDialog.message':
+    'This saves a file on your computer with the documents, their text, names, relations and notes. You then upload it yourself at https://hlab.com.ar/investigacion/importar-entropia: this step sends nothing over the internet.',
+  'collection.exportDialog.confirm': 'Save file',
+  'collection.exportDialog.includeAssets': 'Include the images and PDFs in the file',
+  'collection.exportDialog.estimating': 'Measuring the images...',
+  'collection.exportDialog.noAssets': 'This collection has no images or PDFs to include.',
+  'collection.exportDialog.estimate':
+    'Adds {count} file(s) inside, about {size} on top of the text. Without this option the text travels but the images do not.',
+  'collection.exportDialog.splitNotice':
+    'It does not fit in one file (the limit is 64 MB): it will be saved as {count} or more numbered files, in the folder you choose. Upload all of them to EntropIA Web. From the second one on, check that the same project is selected.',
+  'collection.exportDialog.oversizedItems':
+    'Careful: {count} document(s) weigh more than 64 MB on their own. They cannot be split and the web will reject those files.',
+  'collection.exportDialog.skippedAssets':
+    'Saved, but {count} file(s) could not be read from disk and travel without their image.',
+  'collection.exportDialog.includeAiKey': 'Include my AI key (so you do not set it up again)',
+  'collection.exportDialog.noAiKey':
+    'To include it, EntropIA would have to read it and it cannot do that here: either none is saved, or it is protected in the system credential store. Enter it by hand in EntropIA Web.',
+  'collection.exportDialog.aiKeyWarning':
+    'Careful: the file will contain your key. Anyone holding it can spend with your account. Share it only through a private channel.',
+  'collection.exportDialog.aiKeyName': 'EntropIA OpenRouter key',
+  'collection.exportDialog.aiKeyFilenameMarker': 'with key',
+  'collection.exportDialog.prepareError':
+    'Could not measure the images. You can still save the text only.',
+  'collection.exportDialog.saved': 'Done: {path}. Now open EntropIA Web and upload the file there.',
+  'collection.exportDialog.savedParts':
+    'Done: {count} files in {path}. Now open EntropIA Web and upload all of them.',
+  'collection.exportDialog.openWeb': 'Open hlab.com.ar/investigacion/importar-entropia',
+  'collection.exportDialog.partOf': '{index} of {total}',
+  'collection.exportDialog.filesExist':
+    'That folder already has a file with the same name. Choose another folder.',
   'collection.searchAria': 'Search documents',
   'collection.searchClear': 'Clear search',
   'collection.dropHint': 'Drop files here to import them into this collection.',
