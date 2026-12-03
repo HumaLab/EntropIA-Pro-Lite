@@ -19,9 +19,13 @@ vi.mock('$lib/pane-context', () => ({
 const PREVIEW_TEXT = 'Producto: EntropIA Lite\n- llaves: configurada / no configurada'
 
 const DEFAULT_FAQ = [
-  { group: 'Primeros pasos', question: '¿Cómo importo un PDF?' },
-  { group: 'Primeros pasos', question: '¿Cómo creo mi primera colección?' },
-  { group: 'Preguntas frecuentes', question: '¿Cómo hago una copia de seguridad?' },
+  { group: 'Primeros pasos', firstSteps: true, question: '¿Cómo importo un PDF?' },
+  { group: 'Primeros pasos', firstSteps: true, question: '¿Cómo creo mi primera colección?' },
+  {
+    group: 'Preguntas frecuentes',
+    firstSteps: false,
+    question: '¿Cómo hago una copia de seguridad?',
+  },
 ]
 
 function answer(
@@ -198,7 +202,7 @@ describe('HelpView', () => {
     render(HelpView)
 
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('help_status'))
-    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('help_faq_list'))
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('help_faq_list', { locale: 'es' }))
     await composer()
   })
 
@@ -240,6 +244,7 @@ describe('HelpView', () => {
       history: [],
       requestId: expect.any(String),
       conversationId: expect.any(String),
+      locale: 'es',
     })
     expect('diagnostics' in (askCalls[0] as Record<string, unknown>)).toBe(false)
     expect(await screen.findByText('Respuesta de ayuda')).toBeInTheDocument()
@@ -281,6 +286,7 @@ describe('HelpView', () => {
       documents: true,
       requestId: expect.any(String),
       conversationId: expect.any(String),
+      locale: 'es',
     })
     expect(screen.getByRole('checkbox', { name: 'Mis documentos' })).not.toBeChecked()
   })
@@ -524,6 +530,7 @@ describe('HelpView', () => {
       diagnostics: PREVIEW_TEXT,
       requestId: expect.any(String),
       conversationId: expect.any(String),
+      locale: 'es',
     })
     // The preview is reused, not fetched again for the send.
     expect(
@@ -547,6 +554,7 @@ describe('HelpView', () => {
       diagnostics: PREVIEW_TEXT,
       requestId: expect.any(String),
       conversationId: expect.any(String),
+      locale: 'es',
     })
   })
 

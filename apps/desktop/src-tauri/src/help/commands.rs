@@ -535,6 +535,7 @@ pub async fn help_ask(
     request_id: Option<String>,
     conversation_id: Option<String>,
     remote: Option<bool>,
+    locale: Option<String>,
     db: tauri::State<'_, crate::db::state::AppDbState>,
     endpoint: tauri::State<'_, Arc<AgentEndpointState>>,
     access: tauri::State<'_, Arc<AgentAccess>>,
@@ -603,9 +604,13 @@ pub async fn help_ask(
     // any network call. It carries the entry's Fuente as its single source.
     // With documents on there is no local answer: the question needs the
     // archive (S12).
-    if let Some(local) =
-        super::settings::local_answer_for(&help, diagnostics.as_deref(), with_documents, &question)
-    {
+    if let Some(local) = super::settings::local_answer_for(
+        &help,
+        diagnostics.as_deref(),
+        with_documents,
+        &question,
+        locale.as_deref(),
+    ) {
         return Ok(super::history::attach_history(
             &app,
             conversation_id.clone(),
@@ -938,17 +943,22 @@ pub async fn help_stop(
 pub(crate) struct HelpFaqItem {
     pub group: String,
     pub question: String,
+    /// True for the «Primeros pasos» group in any language: the starter
+    /// buttons the frontend shows.
+    pub first_steps: bool,
 }
 
-/// Every bundled FAQ entry as a starter button (S10): answered locally, so
-/// the list needs no key and no network.
+/// Every bundled FAQ entry as a starter button (S10), in the interface
+/// language `locale`: answered locally, so the list needs no key and no
+/// network.
 #[tauri::command]
-pub async fn help_faq_list() -> Result<Vec<HelpFaqItem>, String> {
-    Ok(faq::entries()
+pub async fn help_faq_list(locale: Option<String>) -> Result<Vec<HelpFaqItem>, String> {
+    Ok(faq::entries_for(locale.as_deref())
         .iter()
         .map(|entry| HelpFaqItem {
             group: entry.group.clone(),
             question: entry.question.clone(),
+            first_steps: entry.first_steps,
         })
         .collect())
 }

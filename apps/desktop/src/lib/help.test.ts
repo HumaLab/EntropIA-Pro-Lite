@@ -141,16 +141,32 @@ describe('help backend wrappers', () => {
   })
 
   it('helpFaqList returns the starter groups and questions', async () => {
-    vi.mocked(invoke).mockResolvedValue([
-      { group: 'Primeros pasos', question: '¿Cómo importo un PDF?' },
-      { group: 'Preguntas frecuentes', question: '¿Cómo hago una copia?' },
-    ])
+    const items = [
+      { group: 'Primeros pasos', firstSteps: true, question: '¿Cómo importo un PDF?' },
+      { group: 'Preguntas frecuentes', firstSteps: false, question: '¿Cómo hago una copia?' },
+    ]
+    vi.mocked(invoke).mockResolvedValue(items)
 
-    await expect(helpFaqList()).resolves.toEqual([
-      { group: 'Primeros pasos', question: '¿Cómo importo un PDF?' },
-      { group: 'Preguntas frecuentes', question: '¿Cómo hago una copia?' },
-    ])
+    await expect(helpFaqList()).resolves.toEqual(items)
     expect(invoke).toHaveBeenCalledWith('help_faq_list')
+  })
+
+  it('helpFaqList asks for the FAQ in the interface language', async () => {
+    vi.mocked(invoke).mockResolvedValue([])
+
+    await helpFaqList('fr')
+    expect(invoke).toHaveBeenCalledWith('help_faq_list', { locale: 'fr' })
+  })
+
+  it('helpAsk sends the interface language only when given', async () => {
+    vi.mocked(invoke).mockResolvedValue({ answer: 'ok', sources: [], local: true })
+
+    await helpAsk('How do I import a PDF?', [], null, { locale: 'en' })
+    expect(invoke).toHaveBeenCalledWith('help_ask', {
+      question: 'How do I import a PDF?',
+      history: [],
+      locale: 'en',
+    })
   })
 
   it('isNoKeyError recognizes the backend missing-key rejection', () => {

@@ -82,9 +82,6 @@
     notices?: HelpOutcomeNotice[]
   }
 
-  /** The backend's group name for the first-steps starter buttons (S10). */
-  const FIRST_STEPS_GROUP = 'Primeros pasos'
-
   // The conversation lives in component memory only: nothing is stored (D4).
   let status = $state<'loading' | 'no-key' | 'ready'>('loading')
   let messages = $state<HelpMessage[]>([])
@@ -380,11 +377,9 @@
     // Starter buttons need no key: the bundled FAQ answers locally (S10).
     starters = fallbackStarters()
     void refreshHistory()
-    void helpFaqList().then(
+    void helpFaqList($currentLocale).then(
       (items) => {
-        const firstSteps = items
-          .filter((item) => item.group === FIRST_STEPS_GROUP)
-          .map((item) => item.question)
+        const firstSteps = items.filter((item) => item.firstSteps).map((item) => item.question)
         if (firstSteps.length > 0) starters = firstSteps
       },
       () => {
@@ -452,6 +447,7 @@
         ...(remote ? { remote: true as const } : {}),
         requestId,
         conversationId,
+        locale: $currentLocale,
       })
       if (answer.conversationId) conversationId = answer.conversationId
       messages = [

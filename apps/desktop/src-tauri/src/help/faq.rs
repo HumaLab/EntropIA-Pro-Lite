@@ -14,8 +14,29 @@ use super::{
     text,
 };
 
-/// The bundled FAQ, as published next to the user manual.
+/// The bundled FAQ, as published next to the user manual. Spanish is the
+/// source; the other files translate it entry by entry, in the same order,
+/// with the same `Fuente:` headings (the manual the index reads is Spanish).
 const FAQ: &str = include_str!("../../../../../manual/manual-usuario/preguntas-frecuentes.md");
+const FAQ_EN: &str =
+    include_str!("../../../../../manual/manual-usuario/preguntas-frecuentes.en.md");
+const FAQ_PT: &str =
+    include_str!("../../../../../manual/manual-usuario/preguntas-frecuentes.pt.md");
+const FAQ_FR: &str =
+    include_str!("../../../../../manual/manual-usuario/preguntas-frecuentes.fr.md");
+
+/// Function words of the translated FAQs (English, Portuguese, French) that
+/// carry no matching signal, already accent-folded. Kept out of `text::STOPWORDS`, which the Spanish
+/// index query builder shares.
+const TRANSLATED_STOPWORDS: &[&str] = &[
+    // English
+    "how", "the", "and", "what", "can", "does", "you", "your", "with", "from", "for", "why",
+    "where", "this", "that", "want", "should", "check", "doesn", "don", // Portuguese
+    "uma", "meu", "minha", "voce", "posso", "quero", "faco", "fazer", "nao", "dos", "das", "pelo",
+    "pela", "isso", "onde", "quando", // French
+    "comment", "est", "mon", "une", "des", "que", "qui", "quoi", "pour", "avec", "dans", "sur",
+    "pas", "puis", "veux", "faire", "fait", "mes", "vous", "les", "pourquoi",
+];
 
 /// Group of the deterministic first-steps answers (S10). Test-only: the
 /// frontend filters starter buttons by this name on the wire.
@@ -31,6 +52,9 @@ pub(crate) const COMMON_QUESTIONS_GROUP: &str = "Preguntas frecuentes";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FaqEntry {
     pub group: String,
+    /// True for the entries of the file's first group («Primeros pasos» and
+    /// its translations): the frontend shows them as starter buttons.
+    pub first_steps: bool,
     pub question: String,
     pub variants: Vec<String>,
     pub source_chapter: String,
@@ -58,18 +82,34 @@ const MIN_COVERAGE: f64 = 0.6;
 /// entries) and falls through to the model.
 const MIN_MARGIN: f64 = 0.15;
 
-/// The bundled FAQ, parsed once.
+/// The bundled Spanish FAQ, parsed once. The help index reads this one.
 pub(crate) fn entries() -> &'static [FaqEntry] {
     static ENTRIES: OnceLock<Vec<FaqEntry>> = OnceLock::new();
     ENTRIES.get_or_init(|| parse_faq(FAQ))
 }
 
+/// The bundled FAQ in the interface language `locale` (`es`, `en`, `pt`,
+/// `fr`), parsed once. Unknown or missing locales get the Spanish source.
+pub(crate) fn entries_for(locale: Option<&str>) -> &'static [FaqEntry] {
+    static EN: OnceLock<Vec<FaqEntry>> = OnceLock::new();
+    static PT: OnceLock<Vec<FaqEntry>> = OnceLock::new();
+    static FR: OnceLock<Vec<FaqEntry>> = OnceLock::new();
+    match locale.map(str::trim) {
+        Some("en") => EN.get_or_init(|| parse_faq(FAQ_EN)),
+        Some("pt") => PT.get_or_init(|| parse_faq(FAQ_PT)),
+        Some("fr") => FR.get_or_init(|| parse_faq(FAQ_FR)),
+        _ => entries(),
+    }
+}
+
 /// Splits the FAQ file at its `##` groups and `###` questions. Each entry
 /// carries a `Variantes:` line (`;`-separated triggers), a `Fuente:` line
 /// (`chapter › section`, both exact manual headings) and the numbered steps.
+/// The translations label those lines `Variants:` and `Source:`/`Fonte:`.
 pub(crate) fn parse_faq(text: &str) -> Vec<FaqEntry> {
     let mut parsed = Vec::new();
     let mut group = String::new();
+    let mut groups_seen = 0usize;
     let mut current: Option<FaqEntry> = None;
     let mut answer: Vec<String> = Vec::new();
 
@@ -77,17 +117,22 @@ pub(crate) fn parse_faq(text: &str) -> Vec<FaqEntry> {
         if let Some(title) = line.strip_prefix("## ") {
             flush(&mut current, &mut answer, &mut parsed);
             group = title.trim().to_string();
+            groups_seen += 1;
         } else if let Some(question) = line.strip_prefix("### ") {
             flush(&mut current, &mut answer, &mut parsed);
             current = Some(FaqEntry {
                 group: group.clone(),
+                first_steps: groups_seen == 1,
                 question: question.trim().to_string(),
                 variants: Vec::new(),
                 source_chapter: String::new(),
                 source_title: String::new(),
                 answer: String::new(),
             });
-        } else if let Some(rest) = line.strip_prefix("Variantes:") {
+        } else if let Some(rest) = line
+            .strip_prefix("Variantes:")
+            .or_else(|| line.strip_prefix("Variants:"))
+        {
             if let Some(entry) = current.as_mut() {
                 entry.variants = rest
                     .split(';')
@@ -95,7 +140,11 @@ pub(crate) fn parse_faq(text: &str) -> Vec<FaqEntry> {
                     .filter(|variant| !variant.is_empty())
                     .collect();
             }
-        } else if let Some(rest) = line.strip_prefix("Fuente:") {
+        } else if let Some(rest) = line
+            .strip_prefix("Fuente:")
+            .or_else(|| line.strip_prefix("Source:"))
+            .or_else(|| line.strip_prefix("Fonte:"))
+        {
             if let Some(entry) = current.as_mut() {
                 let rest = rest.trim();
                 match rest.split_once('›') {
@@ -159,20 +208,32 @@ pub(crate) fn faq_docs() -> Vec<KnowledgeDoc> {
 /// (they need the model); without diagnostics the best entry answers when it
 /// covers most of the query's content words and beats the runner-up by a
 /// margin. Pure and synchronous: unit-testable with no key and no network.
-pub(crate) fn answer_locally(diagnostics: Option<&str>, question: &str) -> Option<LocalAnswer> {
+/// The FAQ in `locale` answers: a question in another language matches
+/// nothing and goes to the model.
+pub(crate) fn answer_locally(
+    diagnostics: Option<&str>,
+    question: &str,
+    locale: Option<&str>,
+) -> Option<LocalAnswer> {
     if diagnostics.is_some_and(|report| !report.trim().is_empty()) {
         return None;
     }
-    find_local_answer(question)
+    find_local_answer_in(entries_for(locale), question)
 }
 
-/// The best FAQ entry for `question` under the coverage rule, if any.
+/// The best Spanish FAQ entry for `question` under the coverage rule, if any.
+#[cfg(test)]
 pub(crate) fn find_local_answer(question: &str) -> Option<LocalAnswer> {
+    find_local_answer_in(entries(), question)
+}
+
+/// The best entry of `faq` for `question` under the coverage rule, if any.
+pub(crate) fn find_local_answer_in(faq: &[FaqEntry], question: &str) -> Option<LocalAnswer> {
     let query = content_words(question);
     if query.is_empty() {
         return None;
     }
-    let mut scored: Vec<(f64, usize, &FaqEntry)> = entries()
+    let mut scored: Vec<(f64, usize, &FaqEntry)> = faq
         .iter()
         .map(|entry| {
             let (matched, total) = coverage(entry, &query);
@@ -208,7 +269,10 @@ pub(crate) fn find_local_answer(question: &str) -> Option<LocalAnswer> {
 pub(crate) fn content_words(question: &str) -> Vec<String> {
     let mut words = Vec::new();
     for word in text::fold(question).split(|c: char| !c.is_alphanumeric()) {
-        if word.chars().count() < 3 || text::STOPWORDS.contains(&word) {
+        if word.chars().count() < 3
+            || text::STOPWORDS.contains(&word)
+            || TRANSLATED_STOPWORDS.contains(&word)
+        {
             continue;
         }
         let owned = word.to_string();
@@ -450,16 +514,104 @@ mod tests {
         let question = "¿Cómo importo un PDF?";
         assert!(find_local_answer(question).is_some());
         assert_eq!(
-            answer_locally(Some("Producto: EntropIA Lite\n- algo"), question),
+            answer_locally(Some("Producto: EntropIA Lite\n- algo"), question, None),
             None
         );
-        assert!(answer_locally(None, question).is_some());
+        assert!(answer_locally(None, question, None).is_some());
+    }
+
+    const TRANSLATIONS: [&str; 3] = ["en", "pt", "fr"];
+
+    #[test]
+    fn translations_mirror_the_spanish_faq_entry_by_entry() {
+        let spanish = entries();
+        for locale in TRANSLATIONS {
+            let translated = entries_for(Some(locale));
+            assert_eq!(translated.len(), spanish.len(), "{locale}: entry count");
+            for (es, tr) in spanish.iter().zip(translated) {
+                assert_eq!(
+                    tr.first_steps, es.first_steps,
+                    "{locale}: {:?}",
+                    tr.question
+                );
+                assert_eq!(
+                    tr.source_chapter, es.source_chapter,
+                    "{locale}: {:?}",
+                    tr.question
+                );
+                assert_eq!(
+                    tr.source_title, es.source_title,
+                    "{locale}: {:?}",
+                    tr.question
+                );
+                assert_ne!(tr.question, es.question, "{locale}: untranslated question");
+                assert!(
+                    tr.variants.len() >= 3,
+                    "{locale}: {:?} variants",
+                    tr.question
+                );
+                assert!(tr.answer.contains('1'), "{locale}: {:?} steps", tr.question);
+            }
+        }
+    }
+
+    #[test]
+    fn spanish_is_the_default_faq() {
+        assert_eq!(entries_for(None), entries());
+        assert_eq!(entries_for(Some("es")), entries());
+        assert_eq!(entries_for(Some("de")), entries());
+        assert_eq!(
+            entries().iter().filter(|entry| entry.first_steps).count(),
+            10
+        );
+        assert!(primeros().iter().all(|entry| entry.first_steps));
+    }
+
+    #[test]
+    fn each_translated_question_and_variant_answers_in_its_language() {
+        let mut misses = Vec::new();
+        for locale in TRANSLATIONS {
+            let faq = entries_for(Some(locale));
+            for entry in faq.iter().filter(|entry| entry.first_steps) {
+                for asked in std::iter::once(&entry.question).chain(&entry.variants) {
+                    let matched = answer_locally(None, asked, Some(locale));
+                    if matched.as_ref().map(|answer| answer.question.as_str())
+                        != Some(entry.question.as_str())
+                    {
+                        misses.push(format!(
+                            "{locale}: {asked:?} -> {:?}",
+                            matched.map(|answer| answer.question)
+                        ));
+                    }
+                }
+                let matched = answer_locally(None, &entry.question, Some(locale)).unwrap();
+                assert_eq!(matched.answer, entry.answer, "{locale}: verbatim answer");
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "variants that miss their entry:
+{}",
+            misses.join(
+                "
+"
+            )
+        );
+    }
+
+    #[test]
+    fn a_question_answers_from_the_faq_of_the_chosen_language() {
+        let english = answer_locally(None, "How do I import a PDF?", Some("en"))
+            .expect("English question in English");
+        assert_eq!(english.question, entries_for(Some("en"))[1].question);
+        let spanish = answer_locally(None, "¿Cómo importo un PDF?", None).expect("Spanish");
+        assert_eq!(spanish.question, "¿Cómo importo un PDF?");
     }
 
     #[test]
     fn local_answers_need_no_key() {
         // The decision is pure: no app state, no keyring, no network.
-        let matched = answer_locally(None, "¿Cómo creo mi primera colección?")
+        let matched = answer_locally(None, "¿Cómo creo mi primera colección?", None)
             .expect("must match without a key");
         assert_eq!(matched.question, "¿Cómo creo mi primera colección?");
         assert!(matched.answer.contains("Nueva colección"));
