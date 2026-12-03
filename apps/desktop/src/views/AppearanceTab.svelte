@@ -97,7 +97,7 @@
     THEME_CYCLE.map((id) => ({
       kind: 'radio' as const,
       id,
-      label: themeLabels[id],
+      label: t(themeLabels[id]),
       checked: theme === id,
       onselect: () => chooseTheme(id),
     }))
@@ -107,7 +107,7 @@
     CONTRAST_CYCLE.map((id) => ({
       kind: 'radio' as const,
       id,
-      label: contrastLabels[id],
+      label: t(contrastLabels[id]),
       checked: contrast === id,
       onselect: () => chooseContrast(id),
     }))
@@ -149,7 +149,7 @@
               variant="quiet"
               size="sm"
               {open}
-              label={themeLabels[theme]}
+              label={t(themeLabels[theme])}
               aria-labelledby="appearance-theme-label appearance-theme-trigger"
             />
           {/snippet}
@@ -168,7 +168,7 @@
               variant="quiet"
               size="sm"
               {open}
-              label={contrastLabels[contrast]}
+              label={t(contrastLabels[contrast])}
               aria-labelledby="appearance-contrast-label appearance-contrast-trigger"
             />
           {/snippet}

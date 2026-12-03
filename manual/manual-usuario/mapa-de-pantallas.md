@@ -1834,6 +1834,34 @@
 - «Similitud {value}%»
 - «Texto relacionado»
 
+### techMeta
+
+- «Colección»
+- «Consultada (UTC)»
+- «Creado en origen»
+- «Documento ID»
+- «Extensión»
+- «Fuente web»
+- «ID de página»
+- «Importado el»
+- «Modificado en origen»
+- «No»
+- «Nombre del archivo»
+- «Nombre original»
+- «Ruta en la carpeta»
+- «Ruta interna»
+- «Ruta original»
+- «SHA-256 de la captura original»
+- «SHA-256 del PDF guardado»
+- «Solo lectura»
+- «Sí»
+- «Tamaño»
+- «Tamaño original»
+- «Texto de una página, en PDF»
+- «Texto de una selección, en PDF»
+- «Tipo de archivo»
+- «Tipo de copia»
+
 ### toolbar
 
 - «Acento»
@@ -2639,6 +2667,21 @@
 - «activado»
 - «desactivado»
 
+### Apariencia
+
+- «Bosque»
+- «Claro»
+- «Contraste»
+- «Contraste alto»
+- «Contraste normal»
+- «Contraste suave»
+- «Cálido»
+- «Lite»
+- «Oscuro»
+- «Papel»
+- «Tema»
+- «Vibrante»
+
 ### Copias
 
 - «Carpeta de las copias»
@@ -3012,7 +3055,6 @@
 - «Configurá la cuenta remota para OCR de alta precisión, validá el acceso y usala como proveedor OCRH cloud.» `settings.glmOcr.description`
 - «Configurá la cuenta remota para transcripción, validá el acceso y usala como proveedor STT cloud.» `settings.assemblyai.description`
 - «Configurá la cuenta remota, validá el acceso y elegí los modelos de generación y embeddings.» `settings.openrouter.description`
-- «Contraste» `settings.appearance.contrastLabel`
 - «Copias» `settings.backupTab`
 - «Dependencias de IA» `settings.dependenciesTab`
 - «Desactivada: EntropIA no envía nada a {service}. La clave queda guardada; marcá la casilla para volver a usarla.» `settings.apiSwitch.offNow`
@@ -3024,10 +3066,10 @@
 - «Descartar» `settings.discardConfirm`
 - «Descartar cambios» `settings.discardTitle`
 - «Detección de diseño de página» `settings.layoutThreshold.title`
+- «Detectar hablantes» `settings.sttLocalDiarize.label`
 
 ### Varios (2/3)
 
-- «Detectar hablantes» `settings.sttLocalDiarize.label`
 - «Disponible» `settings.badge.available`
 - «El índice de búsqueda se actualiza en segundo plano.» `settings.searchIndex.rebuilding`
 - «Elegí el idioma de la UI. El contenido del usuario no se traduce.» `settings.languageDescription`
@@ -3064,10 +3106,10 @@
 - «Motores» `settings.enginesTab`
 - «No está en el catálogo de OpenRouter: se valida al crear.» `settings.modelList.unknownModel`
 - «No se pudo guardar la clave: el sistema no tiene un llavero disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a guardar.» `settings.credentialStoreUnavailable`
+- «Obtener API key» `settings.getApiKeyShort`
 
 ### Varios (3/3)
 
-- «Obtener API key» `settings.getApiKeyShort`
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
@@ -3091,7 +3133,6 @@
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
-- «Tema» `settings.appearance.themeLabel`
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`

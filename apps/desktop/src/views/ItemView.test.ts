@@ -2175,7 +2175,7 @@ describe('ItemView asset-level embedding and similarity', () => {
     expect(within(fileMetadataSection).getByText('2.0 KB')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('Documento ID')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('item-1')).toBeInTheDocument()
-    expect(within(fileMetadataSection).getByText('Asset ID')).toBeInTheDocument()
+    expect(within(fileMetadataSection).getByText('ID de página')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('asset-1')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('Ruta interna')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('docs/acta.pdf')).toBeInTheDocument()

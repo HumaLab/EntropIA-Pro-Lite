@@ -93,7 +93,7 @@ describe('item metadata helpers', () => {
         { label: 'Extensión', value: '.pdf' },
         { label: 'Tamaño', value: '1.5 KB' },
         { label: 'Documento ID', value: 'item-1' },
-        { label: 'Asset ID', value: 'asset-1' },
+        { label: 'ID de página', value: 'asset-1' },
         { label: 'Colección', value: 'Archivo histórico' },
         { label: 'Nombre original', value: 'acta-original.pdf' },
         { label: 'Tamaño original', value: '2.0 KB' },
@@ -101,6 +101,35 @@ describe('item metadata helpers', () => {
       ])
     )
     expect(metadata.some((entry) => entry.label === 'Ruta interna')).toBe(false)
+  })
+
+  it('labels technical metadata in the UI language but still hides Spanish custom keys', async () => {
+    const { locale, t } = await import('./i18n')
+    locale.set('en')
+    try {
+      const metadata = buildTechnicalMetadata({
+        item,
+        selectedAsset: asset,
+        collection,
+        originalFileMetadata: { originalName: 'acta-original.pdf', readonly: true },
+        customMetadataKeys: new Set(['ruta interna'].map(normalizeMetadataKey)),
+        translate: t,
+      })
+
+      expect(metadata).toEqual(
+        expect.arrayContaining([
+          { label: 'File name', value: 'archivo.pdf' },
+          { label: 'Collection', value: 'Archivo histórico' },
+          { label: 'Read-only', value: 'Yes' },
+        ])
+      )
+      expect(metadata.some((entry) => entry.label === 'Internal path')).toBe(false)
+      expect(metadata.some((entry) => /Nombre del archivo|Solo lectura/.test(entry.label))).toBe(
+        false
+      )
+    } finally {
+      locale.set('es')
+    }
   })
 
   it('shows where a file sat inside a folder imported whole', () => {

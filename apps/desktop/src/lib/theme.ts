@@ -7,6 +7,8 @@
  * consumed by both the Apariencia settings tab and this module's own tests.
  */
 
+import type { I18nKey } from './i18n'
+
 export type AppTheme = 'dark' | 'dim' | 'light' | 'lite' | 'paper' | 'forest' | 'vivid'
 
 export const THEME_STORAGE_KEY = 'entropia-theme'
@@ -18,14 +20,15 @@ export const THEME_CYCLE: AppTheme[] = ['dark', 'dim', 'light', 'lite', 'paper',
 
 export const THEME_DEFAULT: AppTheme = 'dark'
 
-export const themeLabels: Record<AppTheme, string> = {
-  dark: 'Oscuro',
-  dim: 'Cálido',
-  light: 'Claro',
-  lite: 'Lite',
-  paper: 'Papel',
-  forest: 'Bosque',
-  vivid: 'Vibrante',
+/** The i18n key each theme is named by in the Apariencia tab. */
+export const themeLabels: Record<AppTheme, I18nKey> = {
+  dark: 'settings.appearance.theme.dark',
+  dim: 'settings.appearance.theme.dim',
+  light: 'settings.appearance.theme.light',
+  lite: 'settings.appearance.theme.lite',
+  paper: 'settings.appearance.theme.paper',
+  forest: 'settings.appearance.theme.forest',
+  vivid: 'settings.appearance.theme.vivid',
 }
 
 /**
