@@ -91,6 +91,7 @@ export const fr: PartialDictionary = {
   'nav.research': 'Enquête',
   'nav.biblioteca': 'Bibliothèque',
   'topbar.writingTitle': 'Écriture',
+  'writing.title': 'Écriture',
   'topbar.writingAria': 'Ouvrir Écriture',
   'topbar.splitTitle': 'Vue partagée',
   'topbar.splitAria': 'Activer ou désactiver la vue partagée',
@@ -254,4 +255,551 @@ export const fr: PartialDictionary = {
   'settings.dependenciesTab': 'Dépendances d’IA',
   'settings.ragParamsTab': 'Paramètres RAG',
   'settings.agentParamsTab': 'Agent',
+  'settings.preferences': 'Préférences',
+  'settings.subtitle':
+    'Réglez les fournisseurs d’IA, les identifiants et les paramètres de {product}.',
+  'settings.tabsAria': 'Sections des paramètres',
+  'settings.localModels.bgeTitle': 'Embeddings locaux (BGE-M3)',
+  'settings.localModels.needsGpu':
+    'Nécessite un GPU NVIDIA, ou AMD, Intel ou Apple avec au moins {gb} Go de mémoire vidéo : cet ordinateur n’en a pas, il n’est donc pas téléchargé. Cette fonction utilise le moteur distant ou PaddleOCR-VL.',
+  'settings.localModels.bgeDescription':
+    'Modèle qui calcule les embeddings du texte sur cet ordinateur pour la recherche sémantique et le Chat. Utilisé quand Embeddings est réglé sur ONNX local.',
+  'settings.localModels.parakeetTitle': 'Transcription locale (Parakeet)',
+  'settings.localModels.parakeetDescription':
+    'Modèle qui transcrit l’audio et la dictée sur cet ordinateur, en 25 langues. Utilisé quand le mode STT est Local ou Automatique.',
+  'settings.localModels.deleteModels': 'Supprimer les modèles',
+  'settings.localModels.deleteTitle': 'Supprimer les modèles {model} ?',
+  'settings.localModels.deleteMessage':
+    'Leurs fichiers sont supprimés de cet ordinateur, ce qui libère environ {gb} Go. Pour les réutiliser, vous devrez les télécharger à nouveau.',
+  'settings.localModels.deleteToFree': 'Vous pouvez les supprimer pour libérer environ {gb} Go.',
+  'settings.localModels.glmOcrTitle': 'OCRH local (GLM-OCR)',
+  'settings.localModels.paddleVlTitle': 'OCRH local (PaddleOCR-VL sur le GPU)',
+  'settings.localModels.ppocrV6Title': 'OCRL rapide (PP-OCRv6 Tiny)',
+  'settings.localModels.ppocrV6Description':
+    'Modèle OCRL facultatif, environ trois fois plus rapide sur CPU que celui fourni. Utilisé quand le profil OCRL (dans Moteurs) est Rapide.',
+  'settings.localModels.paddleVlDescription':
+    'Exécute PaddleOCR-VL sur le GPU de cet ordinateur via llama-server, y compris sur AMD, Intel ou Apple avec 4 Go ou plus, pas seulement sur NVIDIA. Utilisé quand le mode OCRH est Local et le moteur local PaddleOCR-VL, ou Automatique sans GLM-OCR.',
+  'settings.localModels.glmOcrDescription':
+    'Modèle OCR de haute précision qui s’exécute sur le GPU de cet ordinateur (NVIDIA, ou AMD, Intel ou Apple avec 4 Go ou plus). Utilisé quand le mode OCRH est Local.',
+  'settings.apiSwitch.label': 'Utiliser cette API',
+  'settings.apiSwitch.on': 'EntropIA utilise {service} quand une fonction en a besoin.',
+  'settings.apiSwitch.off':
+    'Désactivée : EntropIA n’envoie rien à {service}. La clé reste enregistrée ; cochez la case et enregistrez pour la réutiliser.',
+  'settings.apiSwitch.offNow':
+    'Désactivée : EntropIA n’envoie rien à {service}. La clé reste enregistrée ; cochez la case pour la réutiliser.',
+  'settings.backup.hint':
+    'Une sauvegarde copie la base de données et tous les fichiers d’EntropIA (PDF, images, audio) dans un nouveau dossier. Pour restaurer, recopiez-le.',
+  'settings.backup.dirLabel': 'Dossier de sauvegarde',
+  'settings.backup.noDir': 'Non choisi',
+  'settings.backup.chooseDir': 'Choisir un dossier',
+  'settings.backup.frequencyLabel': 'Sauvegarde automatique',
+  'settings.backup.frequency.never': 'Jamais',
+  'settings.backup.frequency.daily': 'Tous les jours',
+  'settings.backup.frequency.weekly': 'Une fois par semaine',
+  'settings.backup.keepLabel': 'Sauvegardes à conserver',
+  'settings.backup.keepHint': 'Entre 1 et 100. Les plus anciennes sont supprimées automatiquement.',
+  'settings.backup.lastAt': 'Dernière sauvegarde :',
+  'settings.backup.never': 'aucune pour l’instant',
+  'settings.backup.runNow': 'Sauvegarder maintenant',
+  'settings.backup.done': 'Sauvegarde enregistrée dans',
+  'settings.searchIndex.title': 'Index de recherche',
+  'settings.searchIndex.rejoinHyphens.label':
+    'Rejoindre les mots coupés par un trait d’union en fin de ligne',
+  'settings.searchIndex.rejoinHyphens.description':
+    'Dans le texte OCR, « trabaja- » en fin de ligne et « dores » au début de la suivante sont recherchés comme « trabajadores ». Le texte enregistré ne change pas.',
+  'settings.searchIndex.rebuilding': 'L’index de recherche est mis à jour en arrière-plan.',
+  'settings.searchIndex.saveFailed': 'Impossible d’enregistrer : {error}',
+  'settings.searchIndex.loadFailed': 'Impossible de lire le paramètre : {error}',
+  'settings.maintenance.versionsTitle': 'Vérifier les versions d’images',
+  'settings.maintenance.versionsHint':
+    'Trouve les images qui affichent une version plus ancienne que celle sur laquelle leur mise en page a été calculée. Il liste d’abord ce qu’il trouve : rien ne change avant votre confirmation.',
+  'settings.maintenance.scan': 'Vérifier',
+  'settings.maintenance.scanning': 'Vérification…',
+  'settings.maintenance.scanProgress': 'Vérification de {done} images sur {total}…',
+  'settings.maintenance.summaryTitle': 'Résultat de la vérification',
+  'settings.maintenance.count.scanned': 'Images avec mise en page vérifiées',
+  'settings.maintenance.count.matching': 'L’image affichée correspond à sa mise en page',
+  'settings.maintenance.count.repairable':
+    'Affichent une version plus ancienne que leur mise en page',
+  'settings.maintenance.count.needsLayoutRerun':
+    'L’image est plus récente que sa mise en page : la mise en page doit être relancée',
+  'settings.maintenance.count.ambiguous':
+    'Plusieurs versions correspondent à la mise en page : laissée telle quelle',
+  'settings.maintenance.count.noCandidate':
+    'Aucune version sur le disque ne correspond à la mise en page',
+  'settings.maintenance.count.candidateAfterLayout':
+    'La version correspondante a été enregistrée après la mise en page : laissée telle quelle',
+  'settings.maintenance.count.fileMissing': 'Le fichier image n’est pas sur le disque',
+  'settings.maintenance.repairsTitle': 'Images à réparer : {count}',
+  'settings.maintenance.repairsEmpty': 'Aucune image à réparer.',
+  'settings.maintenance.layoutRerunsTitle':
+    'Images avec la mise en page d’une autre version : {count}',
+  'settings.maintenance.layoutRerunsHint':
+    'Ouvrez chacune et utilisez « Relancer la mise en page » dans son onglet Mise en page. Cela relance son OCR et remplace le texte extrait.',
+  'settings.maintenance.layoutRerunOpen': 'Ouvrir',
+  'settings.maintenance.selected': 'Sélectionnées : {count}',
+  'settings.maintenance.selectAll': 'Tout sélectionner',
+  'settings.maintenance.selectNone': 'Aucune',
+  'settings.maintenance.repairChange': 'Affiche {from} ; la mise en page correspond à {to}',
+  'settings.maintenance.showMore': 'Afficher {count} de plus',
+  'settings.maintenance.completions':
+    'Enregistrer aussi la source de {count} mises en page antérieures',
+  'settings.maintenance.completions.one':
+    'Enregistrer aussi la source de {count} mise en page antérieure',
+  'settings.maintenance.completionsHint':
+    'Ces mises en page ont été calculées avant que l’application n’enregistre leur fichier d’origine, et leur image correspond sans ambiguïté. Seul le fichier source est enregistré.',
+  'settings.maintenance.apply': 'Appliquer',
+  'settings.maintenance.confirmTitle': 'Réparer les versions d’images',
+  'settings.maintenance.confirmRepairs':
+    'Vous allez changer la version affichée de {count} images.',
+  'settings.maintenance.confirmRepairs.one':
+    'Vous allez changer la version affichée de {count} image.',
+  'settings.maintenance.confirmCompletions':
+    'Vous allez enregistrer la source de {count} mises en page.',
+  'settings.maintenance.confirmCompletions.one':
+    'Vous allez enregistrer la source de {count} mise en page.',
+  'settings.maintenance.confirmNoDelete': 'Aucun fichier n’est supprimé ni modifié.',
+  'settings.maintenance.confirmCancel': 'Annuler',
+  'settings.maintenance.done':
+    'Terminé. Images réparées : {repaired}. Sources de mise en page enregistrées : {completed}.',
+  'settings.maintenance.stale':
+    'L’archive a changé après la vérification et rien n’a été appliqué. Vérifiez à nouveau.',
+  'settings.maintenance.scanError': 'Impossible de vérifier : {error}',
+  'settings.maintenance.applyError': 'Impossible d’appliquer : {error}',
+  'settings.vercel.title': 'Secours : Vercel AI Gateway',
+  'settings.vercel.description':
+    'Facultatif. Si OpenRouter est en panne, saturé ou sans crédits, les requêtes de texte passent par Vercel avec le même modèle.',
+  'settings.vercel.placeholder': 'Clé Vercel AI Gateway',
+  'settings.vercel.saved': 'Clé enregistrée',
+  'settings.vercel.save': 'Enregistrer',
+  'settings.vercel.remove': 'Supprimer',
+  'settings.vercel.ok': 'Connexion prête : Vercel a répondu.',
+  'settings.vercel.needsCard':
+    'La clé est valide, mais Vercel ne traite aucune requête tant que vous n’avez pas ajouté une carte bancaire à votre compte (cela débloque aussi les crédits gratuits).',
+  'settings.save': 'Enregistrer les modifications',
+  'settings.unsavedChanges': 'Modifications non enregistrées',
+  'settings.saved':
+    'Paramètres enregistrés. Vous pouvez désormais utiliser cette préférence dans toute l’application.',
+  'settings.loadError': 'Impossible de charger les paramètres enregistrés : {error}',
+  'settings.retryLoad': 'Réessayer le chargement',
+  'settings.loading': 'Chargement des paramètres…',
+  'settings.discardTitle': 'Abandonner les modifications',
+  'settings.discardMessage':
+    'Vous avez des modifications de paramètres non enregistrées. Les abandonner et quitter ?',
+  'settings.discardConfirm': 'Abandonner',
+  'settings.discardCancel': 'Continuer à modifier',
+  'settings.llmModeTitle': 'Mode LLM',
+  'settings.llmMode.local.label': 'Local',
+  'settings.llmMode.local.summary':
+    'Traiter avec le moteur LLM local disponible sur cette machine.',
+  'settings.llmMode.openrouter.label': 'OpenRouter',
+  'settings.llmMode.openrouter.summary': 'Utiliser exclusivement votre compte OpenRouter distant.',
+  'settings.llmMode.auto.label': 'Automatique',
+  'settings.llmMode.auto.summary':
+    'Privilégier le moteur local et basculer sur OpenRouter si nécessaire.',
+  'settings.llmMode.local.description':
+    'Moteur LLM local via llama.cpp. Aucune connexion Internet requise.',
+  'settings.llmMode.openrouter.description':
+    'API distante. Nécessite une clé d’API et une connexion Internet.',
+  'settings.llmMode.auto.description':
+    'Privilégier le moteur local et n’utiliser OpenRouter qu’en secours.',
+  'settings.embeddingProvider.title': 'Embeddings BGE-M3',
+  'settings.embeddingProvider.description':
+    '{product} génère des vecteurs sémantiques via l’API OpenRouter selon le contrat BGE-M3 à 1024 dimensions.',
+  'settings.embeddingProvider.api.label': 'API OpenRouter',
+  'settings.embeddingProvider.api.description':
+    'Utiliser OpenRouter avec baai/bge-m3. Nécessite une clé d’API et une connexion.',
+  'settings.embeddingProvider.local.label': 'ONNX local',
+  'settings.embeddingProvider.local.description':
+    'Utiliser un modèle ONNX BGE-M3 installé sur cette machine. Aucune connexion Internet requise.',
+  'settings.embeddingProvider.model': 'Modèle d’embeddings',
+  'settings.embeddingProvider.modelHint':
+    'Conservez baai/bge-m3 sauf si votre compte OpenRouter utilise un autre identifiant compatible.',
+  'settings.embeddingProvider.localPath': 'Dossier du modèle BGE-M3 local',
+  'settings.embeddingProvider.localPathPlaceholder': 'Vide = dossier AppData par défaut',
+  'settings.embeddingProvider.localPathHint':
+    'Doit contenir model.onnx, model.onnx_data et tokenizer.json. S’il est vide, {product} utilise le dossier de données de l’application.',
+  'settings.embeddingProvider.localStatus': 'État de BGE-M3 local',
+  'settings.embeddingProvider.localComplete': 'Modèle BGE-M3 local complet',
+  'settings.embeddingProvider.localIncomplete': 'Modèle BGE-M3 local incomplet',
+  'settings.embeddingProvider.localInstallHint':
+    '{product} installe les fichiers ONNX depuis {repo} et conserve les noms de fichiers attendus par le fournisseur local.',
+  'settings.embeddingProvider.installLocal': 'Installer BGE-M3 local',
+  'settings.embeddingProvider.openLocalFolder': 'Ouvrir le dossier BGE-M3',
+  'settings.embeddingProvider.downloading': 'Installation de BGE-M3…',
+  'settings.embeddingProvider.apiPrivacyNotice':
+    'Confidentialité : lorsque les embeddings par API sont activés, le texte extrait est envoyé à OpenRouter pour la vectorisation.',
+  'settings.reranker.title': 'Reranker RAG local',
+  'settings.reranker.description':
+    'BGE Reranker v2 M3 réordonne les candidats RAG sur cette machine avant de générer une réponse.',
+  'settings.reranker.ready': 'Prêt à l’emploi',
+  'settings.reranker.missing': 'Modèle non installé',
+  'settings.reranker.install': 'Installer le reranker local',
+  'settings.reranker.openFolder': 'Ouvrir le dossier du reranker',
+  'settings.reranker.installHint':
+    'Télécharge le modèle ONNX INT8 vérifié depuis {repo}. Taille approximative : 561 MB.',
+  'settings.reranker.downloading': 'Installation du reranker…',
+  'settings.sttModeTitle': 'Mode STT',
+  'settings.sttMode.local.label': 'Local',
+  'settings.sttMode.local.summary': 'Traiter l’audio sur cette machine, sans l’envoyer nulle part.',
+  'settings.sttMode.local.description':
+    'Traitement audio local. L’audio ne quitte jamais votre appareil.',
+  'settings.sttMode.assemblyai.label': 'AssemblyAI',
+  'settings.sttMode.assemblyai.summary':
+    'Utiliser exclusivement AssemblyAI comme fournisseur cloud de reconnaissance vocale.',
+  'settings.sttMode.assemblyai.description':
+    'API distante. Nécessite une clé d’API et une connexion Internet.',
+  'settings.sttMode.auto.label': 'Automatique',
+  'settings.sttMode.auto.summary':
+    'Essayer d’abord en local et basculer sur AssemblyAI si nécessaire.',
+  'settings.sttMode.auto.description':
+    'Privilégier le moteur local et utiliser AssemblyAI en secours.',
+  'settings.sttLocalEngine.title': 'Moteur STT local',
+  'settings.sttLocalEngine.parakeet.label': 'Parakeet (rapide)',
+  'settings.sttLocalEngine.parakeet.description':
+    'Transcription locale avec Parakeet TDT. Télécharge le modèle une seule fois (~2.5 GB).',
+  'settings.sttLocalEngine.whisper.label': 'Whisper',
+  'settings.sttLocalEngine.whisper.description':
+    'faster-whisper local (secours quand la langue ne fait pas partie des 25 de Parakeet).',
+  'settings.sttLocalDiarize.label': 'Détecter les intervenants',
+  'settings.sttLocalDiarize.description':
+    'Étiquette chaque segment avec son intervenant (Hablante A, B…, 4 max., Parakeet uniquement). Nécessite le téléchargement du modèle de diarisation (~400 MB).',
+  'settings.parakeetModel.ready': 'Modèle Parakeet téléchargé.',
+  'settings.parakeetModel.missing':
+    'Le modèle Parakeet n’est pas téléchargé : la dictée et la transcription locale ne fonctionnent pas tant qu’il ne l’est pas. Un téléchargement interrompu reprend là où il s’est arrêté.',
+  'settings.parakeetModel.download': 'Télécharger Parakeet ({size})',
+  'settings.parakeetModel.downloading': 'Téléchargement de Parakeet',
+  'settings.parakeetModel.retry': 'Relancer le téléchargement',
+  'settings.ocrhModeTitle': 'Mode OCRH',
+  'settings.ocrhMode.local.label': 'Local',
+  'settings.ocrhMode.local.summary': 'Utiliser la chaîne OCR locale de haute précision actuelle.',
+  'settings.ocrhMode.local.description':
+    'PaddleOCR-VL local avec un OCR simple en secours si nécessaire.',
+  'settings.ocrhMode.glm_ocr.label': 'GLM-OCR (z.ai)',
+  'settings.ocrhMode.glm_ocr.summary':
+    'Utiliser GLM-OCR comme fournisseur cloud pour le bouton OCRH.',
+  'settings.ocrhMode.glm_ocr.description':
+    'API distante. Nécessite une clé d’API et une connexion Internet.',
+  'settings.ocrhMode.auto.label': 'Automatique',
+  'settings.ocrhMode.auto.summary':
+    'Essayer GLM-OCR et basculer en local en cas d’échec ou de réponse vide.',
+  'settings.ocrhMode.auto.description':
+    'Privilégier GLM-OCR dans le cloud et utiliser l’OCRH local comme secours contrôlé.',
+  'settings.ocrhLocalEngine.title': 'Moteur OCRH local',
+  'settings.ocrhLocalEngine.auto.label': 'Automatique',
+  'settings.ocrhLocalEngine.auto.description':
+    'GLM-OCR local sur le GPU s’il est installé et que la carte a la place ; sinon PaddleOCR-VL.',
+  'settings.ocrhLocalEngine.glm_ocr.label': 'GLM-OCR local',
+  'settings.ocrhLocalEngine.glm_ocr.description':
+    'Toujours GLM-OCR local. Nécessite les modèles et un GPU NVIDIA, ou AMD, Intel ou Apple avec 4 Go ; échoue s’ils manquent.',
+  'settings.ocrhLocalEngine.paddle_vl.label': 'PaddleOCR-VL',
+  'settings.ocrhLocalEngine.paddle_vl.description': 'Toujours PaddleOCR-VL local.',
+  'settings.glmOcrLocal.modelsReady': 'Modèles GLM-OCR installés.',
+  'settings.glmOcrLocal.modelsMissing': 'Modèles manquants :',
+  'settings.glmOcrLocal.serverMissing': 'llama-server manquant (fourni avec l’application).',
+  'settings.glmOcrLocal.download': 'Télécharger les modèles (~1.4 GB)',
+  'settings.glmOcrLocal.downloading': 'Téléchargement des modèles…',
+  'settings.glmOcrLocal.retry': 'Relancer le téléchargement',
+  'settings.paddleVlLocal.modelsReady': 'Modèles PaddleOCR-VL installés.',
+  'settings.paddleVlLocal.download': 'Télécharger les modèles (~1.8 GB)',
+  'settings.ocrlProfile.title': 'Profil OCRL',
+  'settings.ocrlProfile.description':
+    'Reconnaissance locale légère, sans API ni GPU. Le profil rapide lit environ trois fois plus vite et fait un peu plus d’erreurs sur les mots accentués.',
+  'settings.ocrlProfile.v5_latin.label': 'Précis (PP-OCRv5 Latin)',
+  'settings.ocrlProfile.v5_latin.description':
+    'Fourni avec l’application. Recommandé pour les textes en espagnol.',
+  'settings.ocrlProfile.v6_tiny.label': 'Rapide (PP-OCRv6 Tiny)',
+  'settings.ocrlProfile.v6_tiny.description':
+    'Environ trois fois plus rapide sur CPU. Téléchargez-le dans Modèles locaux (3 MB).',
+  'settings.ocrlProfile.notInstalled':
+    'PP-OCRv6 Tiny n’est pas téléchargé : l’OCRL utilise PP-OCRv5 Latin jusqu’à ce que vous le téléchargiez dans Modèles locaux.',
+  'settings.layoutThreshold.title': 'Détection de la mise en page',
+  'settings.layoutThreshold.description':
+    'Avant la lecture, l’OCRL et l’OCRH local repèrent les zones de texte, de titre et d’image sur la page. Les trois moteurs utilisent le même seuil, ils trouvent donc les mêmes zones.',
+  'settings.layoutThreshold.label': 'Seuil de détection des zones',
+  'settings.layoutThreshold.hint':
+    'Entre 0.1 et 0.9 ; {value} recommandé. Plus bas trouve plus de zones, bruit de marge compris ; plus haut peut manquer des titres.',
+  'settings.ppocrV6Local.modelsReady': 'Modèles PP-OCRv6 Tiny installés.',
+  'settings.ppocrV6Local.download': 'Télécharger les modèles (3 MB)',
+  'settings.ppocrV6Local.delete': 'Supprimer PP-OCRv6 Tiny',
+  'settings.qwenCorrectLocal.title': 'Correcteur local (Qwen3-VL)',
+  'settings.qwenCorrectLocal.description':
+    'Corrige l’OCR sur cet ordinateur avec un modèle 4B, sauf si le mode LLM est OpenRouter. Nécessite un GPU NVIDIA, ou AMD, Intel ou Apple avec 6 Go ; sans cela, la correction utilise le modèle distant.',
+  'settings.qwenCorrectLocal.modelsReady': 'Modèles Qwen installés.',
+  'settings.qwenCorrectLocal.modelsMissing': 'Modèles manquants :',
+  'settings.qwenCorrectLocal.download': 'Télécharger les modèles (~2.9 GB)',
+  'settings.qwenCorrectLocal.downloading': 'Téléchargement des modèles…',
+  'settings.qwenCorrectLocal.retry': 'Relancer le téléchargement',
+  'settings.llamaServer.missing':
+    'llama-server manquant : le programme qui exécute ces modèles sur le GPU. La version adaptée à la carte de cet ordinateur est téléchargée (CUDA, HIP, Vulkan ou Metal).',
+  'settings.llamaServer.requiresGpu':
+    'llama-server manquant : il n’est téléchargé que sur les ordinateurs avec un GPU NVIDIA, ou AMD, Intel ou Apple avec au moins 4 Go de mémoire vidéo. Ces modèles ne s’exécutent pas sur le processeur.',
+  'settings.llamaServer.notEnoughVram':
+    'Le GPU de cet ordinateur a moins de {gb} Go de mémoire vidéo : ce modèle n’y tient pas, il n’est donc pas utilisé.',
+  'settings.llamaServer.download': 'Télécharger llama-server',
+  'settings.llamaServer.downloading': 'Téléchargement de llama-server…',
+  'settings.llamaServer.retry': 'Relancer le téléchargement',
+  'settings.badge.available': 'Disponible',
+  'settings.badge.downloadable': 'Téléchargeable',
+  'settings.badge.notFound': 'Modèle introuvable',
+  'settings.localModel.title': 'Modèle local (Gemma)',
+  'settings.localModel.description':
+    'Le moteur local nécessite un fichier GGUF. Sans lui, la correction OCR, le résumé et l’extraction de triplets basculent sur OpenRouter (s’il est configuré) ou restent désactivés.',
+  'settings.localModel.loading': 'Chargement de l’état du modèle local…',
+  'settings.localModel.status': 'État',
+  'settings.localModel.found': 'Trouvé',
+  'settings.localModel.downloadable': 'Prêt à télécharger dans l’application',
+  'settings.localModel.missing': 'Manquant',
+  'settings.localModel.path': 'Chemin attendu',
+  'settings.localModel.size': 'Taille',
+  'settings.localModel.openFolder': 'Ouvrir le dossier des modèles',
+  'settings.localModel.guide':
+    'Téléchargez le modèle et placez-le dans le dossier indiqué. Le nom du fichier doit être exactement :',
+  'settings.localModel.filename': 'Nom de fichier attendu',
+  'settings.localModel.sourceUrl': 'Source de téléchargement',
+  'settings.localModel.sourceUrlRequired':
+    'Saisissez une source de téléchargement pour le modèle local.',
+  'settings.localModel.filenameInvalid':
+    'Utilisez un nom de fichier se terminant par .gguf, sans chemin ni séparateur.',
+  'settings.localModel.sourceUrlInvalid': 'Utilisez une URL HTTPS absolue valide.',
+  'settings.localModel.download': 'Télécharger le modèle',
+  'settings.localModel.downloading': 'Téléchargement du modèle…',
+  'settings.localModel.downloadComplete': 'Téléchargement terminé',
+  'settings.localModel.downloadError': 'Échec du téléchargement',
+  'settings.openrouter.title': 'OpenRouter',
+  'settings.openrouter.description':
+    'Configurez le compte distant, validez l’accès et choisissez les modèles génératif et d’embeddings.',
+  'settings.openaiCompatibleBaseUrl.label': 'Serveur compatible OpenAI (facultatif)',
+  'settings.openaiCompatibleBaseUrl.description':
+    'S’il est défini, la génération distante passe par ce serveur (vLLM, Ollama, passerelle propre) au lieu d’OpenRouter, avec le modèle déjà configuré. Sans clé : idéal pour un serveur local.',
+  'settings.assemblyai.title': 'AssemblyAI',
+  'settings.assemblyai.description':
+    'Configurez le compte de transcription distant, validez l’accès et utilisez-le comme fournisseur STT cloud.',
+  'settings.glmOcr.title': 'GLM-OCR (z.ai)',
+  'settings.glmOcr.description':
+    'Configurez le compte OCR distant, validez l’accès et utilisez-le comme fournisseur cloud OCRH.',
+  'settings.glmOcrApiKeyPlaceholder': 'zai-... / sk-...',
+  'settings.enterGlmOcrApiKey': 'Saisissez une clé d’API GLM-OCR avant de tester la connexion.',
+  'settings.glmOcrConnectionReady': 'Connexion prête · GLM-OCR a accepté la requête de test.',
+  'settings.zotero.title': 'Zotero',
+  'settings.zotero.description':
+    'Enregistrez une clé Zotero Web API pour compléter les données des entrées déjà présentes dans votre bibliothèque et leur joindre des PDF. Elle ne quitte jamais le magasin d’identifiants du système.',
+  'settings.zotero.keyLabel': 'Clé d’API Zotero',
+  'settings.zotero.keyPlaceholder': 'Collez votre clé d’API Zotero',
+  'settings.zotero.syncNote':
+    'Les modifications faites via la Web API arrivent dans votre Zotero local lors de sa synchronisation.',
+  'settings.zotero.verify': 'Vérifier la clé',
+  'settings.zotero.verifying': 'Vérification...',
+  'settings.zotero.enterKey': 'Saisissez une clé d’API Zotero avant de la vérifier.',
+  'settings.zotero.invalidKey':
+    'Zotero ne reconnaît pas cette clé. Vérifiez-la ou créez-en une nouvelle.',
+  'settings.zotero.unreachable':
+    'Impossible de joindre Zotero. Vérifiez votre connexion et réessayez.',
+  'settings.zotero.account': 'Compte Zotero : {username} · id {userId}',
+  'settings.zotero.accountNoName': 'Compte Zotero · id {userId}',
+  'settings.zotero.personalWrite': 'Bibliothèque personnelle : lecture et écriture',
+  'settings.zotero.personalRead': 'Bibliothèque personnelle : lecture seule',
+  'settings.zotero.personalNone': 'Bibliothèque personnelle : aucun accès',
+  'settings.zotero.groupsNone': 'Groupes : aucun accès',
+  'settings.zotero.groupAllWrite': 'Tous vos groupes : lecture et écriture',
+  'settings.zotero.groupAllRead': 'Tous vos groupes : lecture seule',
+  'settings.zotero.groupWrite': 'Groupe {id} : lecture et écriture',
+  'settings.zotero.groupRead': 'Groupe {id} : lecture seule',
+  'settings.ocrhPrivacyNotice':
+    'Confidentialité : si vous utilisez GLM-OCR ou le mode automatique avec secours cloud, l’image ou le PDF est envoyé à un fournisseur externe pour l’OCR.',
+  'settings.assemblyAiApiKeyPlaceholder': 'aai-...',
+  'settings.enterAssemblyAiApiKey':
+    'Saisissez une clé d’API AssemblyAI avant de tester la connexion.',
+  'settings.assemblyAiConnectionReady': 'Connexion prête · AssemblyAI a validé votre compte.',
+  'settings.sttPrivacyNotice':
+    'Confidentialité : si vous utilisez AssemblyAI ou le mode automatique avec secours cloud, l’audio est envoyé à un fournisseur externe pour la transcription.',
+  'settings.assemblyAiSpeakerLabels':
+    'Identification des intervenants dans l’audio des collections',
+  'settings.assemblyAiSpeakerLabelsHint':
+    'S’applique uniquement au STT de l’audio des collections. La dictée de notes envoie toujours speaker_labels=false.',
+  'settings.optionEnabled': 'Activé',
+  'settings.optionDisabled': 'Désactivé',
+  'settings.apiKey': 'Clé d’API',
+  'settings.apiKeyPlaceholder': 'sk-or-v1-...',
+  'settings.hideApiKey': 'Masquer la clé d’API',
+  'settings.showApiKey': 'Afficher la clé d’API',
+  'settings.clearKey': 'Effacer la clé {service}',
+  'settings.clearKeyTitle': 'Supprimer la clé {service} ?',
+  'settings.clearKeyMessage':
+    'La clé {service} enregistrée sera supprimée. Les fonctions qui en dépendent ne seront plus configurées tant que vous n’en aurez pas ajouté une nouvelle.',
+  'settings.clearKeyConfirm': 'Supprimer la clé',
+  'settings.keyNotConfigured': 'Aucune clé enregistrée',
+  'settings.testConnection': 'Tester la connexion',
+  'settings.testingConnection': 'Test en cours...',
+  'settings.loadedKey': 'Clé chargée : {key}',
+  'settings.getApiKeyShort': 'Obtenir une clé d’API',
+  'settings.connectionReady': 'Connexion prête · {count} modèles disponibles.',
+  'settings.enterApiKey': 'Saisissez une clé d’API avant de tester la connexion.',
+  'settings.model': 'Modèle génératif',
+  'settings.modelPlaceholder': 'openai/gpt-6-luna',
+  'settings.suggestedModels': 'Modèles suggérés par OpenRouter',
+  'settings.modelList.noKey':
+    'Pour choisir un modèle dans la liste, enregistrez d’abord votre clé OpenRouter.',
+  'settings.modelList.openSettings': 'Ouvrir les Paramètres',
+  'settings.modelList.moreMatches': '{count} de plus : continuez à taper pour affiner',
+  'settings.modelList.unknownModel':
+    'Absent du catalogue OpenRouter : il est validé à la création de la requête.',
+  'settings.keyStoredInCredentialManager': 'Clé enregistrée dans le magasin du système',
+  'settings.credentialStoreUnavailable':
+    'La clé n’a pas pu être enregistrée : le système n’a aucun magasin d’identifiants disponible. Sous Linux, installez gnome-keyring ou KWallet et créez un trousseau par défaut (par exemple avec l’application « Mots de passe et clés »), puis enregistrez à nouveau.',
+  'settings.keyStoredLegacyPlaintext':
+    'Clé au format ancien (texte en clair) ; enregistrez à nouveau pour la protéger dans le magasin d’identifiants',
+  'settings.getApiKeyLink': 'Obtenez une clé d’API sur {provider}',
+  'settings.prompts.title': 'Prompts',
+  'settings.prompts.descriptionLead':
+    'Ces modèles sont la source réellement utilisée à l’exécution. Utilisez',
+  'settings.prompts.descriptionTrail': 'pour insérer le texte actif.',
+  'settings.prompts.validate': 'Valider les modifications',
+  'settings.prompts.restoreDefault': 'Rétablir la valeur par défaut',
+  'settings.promptValidation.empty': 'Le prompt ne peut pas être vide.',
+  'settings.promptValidation.missingText': 'Il doit inclure l’espace réservé {text}.',
+  'settings.promptValidation.nerMissingText': 'NER doit inclure l’espace réservé {text}.',
+  'settings.promptValidation.nerMissingLabels': 'NER doit conserver ces étiquettes : {labels}.',
+  'settings.promptValidation.tripletsMissingText': 'Triplets doit inclure l’espace réservé {text}.',
+  'settings.promptValidation.tripletsMissingKeys': 'Triplets doit conserver ces clés : {keys}.',
+  'settings.promptValidation.valid': 'Le prompt est valide.',
+  'settings.modelParams.title': 'Paramètres du modèle',
+  'settings.modelParams.advancedLabel': 'Configuration avancée.',
+  'settings.modelParams.description':
+    'Les valeurs affichées sont les valeurs par défaut effectivement envoyées à OpenRouter pour la correction OCR, le Résumé, NER et Triplets.',
+  'settings.modelParams.hint.model': 'Modèle OpenRouter utilisé exclusivement par ce processus',
+  'settings.modelParams.hint.temperature':
+    'Température : contrôle la créativité de la réponse générée (0-2)',
+  'settings.modelParams.hint.maxTokens':
+    'Tokens max. : limite la longueur de la réponse générée (1-16000)',
+  'settings.modelParams.hint.topP': 'Top P : limite les options par probabilité cumulée (0-1)',
+  'settings.modelParams.hint.topK':
+    'Top K : limite les candidats (0 conserve la valeur par défaut désactivée d’OpenRouter)',
+  'settings.modelParams.hint.presencePenalty':
+    'Pénalité de présence : encourage à aborder de nouveaux sujets (-2 à 2)',
+  'settings.modelParams.hint.frequencyPenalty':
+    'Pénalité de fréquence : réduit la répétition des mots fréquents (-2 à 2)',
+  'settings.modelParams.hint.stopSequences':
+    'Séquences d’arrêt : jusqu’à 4 correspondances exactes, une par ligne',
+  'settings.modelParams.invalidParam': 'Paramètre non valide dans {flow} : {param}',
+  'settings.modelParams.stopSequencesPlaceholder': 'Une séquence par ligne',
+  'settings.modelParams.restoreDefaults': 'Rétablir les valeurs par défaut',
+  'settings.ragParams.title': 'Paramètres RAG',
+  'settings.ragParams.description':
+    'Ces paramètres règlent la recherche pour le chat de recherche. Les valeurs affichées sont celles actuellement en vigueur.',
+  'settings.ragParams.hint.model':
+    'Modèle du chat : hérite du modèle OpenRouter général ; remplacez-le ici pour en utiliser un autre',
+  'settings.ragParams.hint.rerankerModel':
+    'Modèle de reranking (variante API/OpenRouter uniquement) : réordonne les candidats avant de répondre',
+  'settings.ragParams.hint.topK':
+    'Documents : nombre de résultats qui entrent dans le contexte (1-20)',
+  'settings.ragParams.hint.minSimilarity':
+    'Similarité minimale : filtre les résultats faibles ; 0 la désactive (0-1)',
+  'settings.ragParams.hint.candidatesPerLeg':
+    'Candidats par recherche : élargit les options avant de fusionner les résultats (4-200)',
+  'settings.ragParams.hint.fusionCandidateLimit':
+    'Candidats fusionnés : combien survivent à la fusion des recherches (4-200)',
+  'settings.ragParams.hint.rerankDepth':
+    'Profondeur de reranking : nombre de candidats renotés ; plus bas est plus rapide (1-200)',
+  'settings.ragParams.hint.rrfK':
+    'RRF K : lisse le classement lors de la fusion des recherches (1-500)',
+  'settings.ragParams.hint.snippetMaxChars':
+    'Extrait : limite les caractères pris dans chaque résultat (200-8000)',
+  'settings.ragParams.hint.passageMaxChars':
+    'Passage : limite chaque passage indexé avec ses voisins ; au-delà, des passages entiers sont écartés (800-12000)',
+  'settings.ragParams.hint.contextMaxChars':
+    'Contexte : limite le texte total envoyé au modèle (1000-350000 ; Pro local prend en charge une fenêtre de 131K tokens)',
+  'settings.ragParams.hint.historyTurns': 'Historique : nombre de tours précédents inclus (0-20)',
+  'settings.ragParams.hint.historyTurnMaxChars':
+    'Tour d’historique : limite les caractères par message précédent (100-4000)',
+  'settings.ragParams.hint.temperature':
+    'Température : contrôle le niveau de créativité du modèle (0-2)',
+  'settings.ragParams.hint.maxTokens':
+    'Réponse : limite les tokens générés par le modèle (64-16000)',
+  'settings.ragParams.invalidParam': 'Paramètre RAG non valide : {param}',
+  'settings.ragParams.snippetVsContext': 'snippetMaxChars ne peut pas dépasser contextMaxChars.',
+  'settings.ragParams.fusionVsTopK': 'fusionCandidateLimit ne peut pas être inférieur à topK.',
+  'settings.ragParams.rerankDepthRange':
+    'rerankDepth doit être compris entre topK et fusionCandidateLimit.',
+  'settings.ragParams.restoreDefaults': 'Rétablir les valeurs par défaut',
+  'settings.agentParams.title': 'Paramètres de l’agent d’Enquête',
+  'settings.agentParams.description':
+    'Tous les paramètres de l’agent. Ils sont figés à la création de l’enquête : les modifier ici n’affecte pas les enquêtes existantes.',
+  'settings.agentParams.loadError': 'Impossible de lire les paramètres du moteur : {error}',
+  'settings.agentParams.default': 'Par défaut : {value}',
+  'settings.agentParams.restoreDefaults': 'Rétablir les valeurs par défaut',
+  'settings.agentParams.section.model': 'Modèle et sortie',
+  'settings.agentParams.section.network': 'Réseau et nouvelles tentatives',
+  'settings.agentParams.section.archive': 'Archive',
+  'settings.agentParams.section.retrieval': 'Récupération',
+  'settings.agentParams.section.questions': 'Clarification et requêtes',
+  'settings.agentParams.label.max_tokens_salida': 'Plafond de sortie — max_tokens_salida',
+  'settings.agentParams.label.temperatura': 'Température — temperatura',
+  'settings.agentParams.label.timeout_s': 'Délai par tentative — timeout_s',
+  'settings.agentParams.label.esperas_reintento_s':
+    'Attentes entre tentatives — esperas_reintento_s',
+  'settings.agentParams.label.lotes_archivo_bytes':
+    'Paliers de lots d’archive — lotes_archivo_bytes',
+  'settings.agentParams.label.fragmento_archivo_bytes':
+    'Taille de fragment — fragmento_archivo_bytes',
+  'settings.agentParams.label.ventana_cita': 'Fenêtre de citation — ventana_cita',
+  'settings.agentParams.label.preguntas_minimas': 'Questions minimales — preguntas_minimas',
+  'settings.agentParams.label.rerank_depth': 'Profondeur de reranking — rerank_depth',
+  'settings.agentParams.label.leg_k': 'Candidats par branche — leg_k',
+  'settings.agentParams.label.rrf_k': 'Lissage de fusion — rrf_k',
+  'settings.agentParams.label.snippet_max': 'Taille d’extrait — snippet_max',
+  'settings.agentParams.label.max_consultas': 'Requêtes par modalité — max_consultas',
+  'settings.agentParams.label.paginas_sin_chunks':
+    'Rechercher les pages sans chunks — paginas_sin_chunks',
+  'settings.agentParams.hint.paginas_sin_chunks':
+    'Ajoute une recherche par mots sur les pages qui ont déjà du texte mais pas encore de chunks. Les preuves trouvées citent la page entière.',
+  'settings.agentParams.on': 'activé',
+  'settings.agentParams.off': 'désactivé',
+  'settings.agentParams.hint.max_tokens_salida':
+    'Tokens que le modèle peut écrire par tour ; le raisonnement compte aussi. Un plafond trop bas coupe les longues réponses d’archive.',
+  'settings.agentParams.hint.temperatura':
+    'Part d’aléatoire acceptée par le modèle : plus haut est plus varié, plus bas plus littéral.',
+  'settings.agentParams.hint.timeout_s':
+    'Nombre maximal de secondes d’attente par tentative avant abandon.',
+  'settings.agentParams.hint.esperas_reintento_s':
+    'Secondes d’attente avant chaque nouvelle tentative réseau, séparées par des virgules. Vide laisse une seule tentative.',
+  'settings.agentParams.hint.lotes_archivo_bytes':
+    'Entrée maximale d’un lot d’archive en octets, du plus grand au plus petit : chaque nouvelle tentative utilise le plafond suivant.',
+  'settings.agentParams.hint.fragmento_archivo_bytes':
+    'Octets utilisés pour découper une preuve qui ne tient pas dans un fragment.',
+  'settings.agentParams.hint.ventana_cita':
+    'Caractères de la source que le rapport reproduit par citation.',
+  'settings.agentParams.hint.preguntas_minimas':
+    'Questions de la phase de cadrage ; si le modèle en renvoie moins, les axes de la modalité complètent.',
+  'settings.agentParams.hint.rerank_depth': 'Candidats fusionnés qui entrent dans le reranking.',
+  'settings.agentParams.hint.leg_k':
+    'Candidats apportés par chaque branche de récupération avant la fusion.',
+  'settings.agentParams.hint.rrf_k':
+    'Poids d’une première place dans une branche face à une présence dans les deux.',
+  'settings.agentParams.hint.snippet_max':
+    'Caractères par fragment vus par le reranker et la recherche lexicale.',
+  'settings.agentParams.hint.max_consultas': 'Requêtes que le plan peut proposer par modalité.',
+  'settings.help.title': 'Aide',
+  'settings.help.description':
+    'Modèle, contexte et limites de l’aide intégrée. Les valeurs affichées sont celles en vigueur.',
+  'settings.help.hint.model': 'Modèle de l’aide : vide utilise le modèle général des Paramètres',
+  'settings.help.hint.contextChars':
+    'Contexte : caractères du manuel et de la carte des écrans envoyés au modèle (4000-60000)',
+  'settings.help.hint.maxTokens': 'Réponse : plafond de tokens générés par le modèle (200-8000)',
+  'settings.help.hint.temperature': 'Température : contrôle la créativité du modèle (0-1)',
+  'settings.help.hint.historyTurns': 'Historique : nombre de tours précédents inclus (0-12)',
+  'settings.help.hint.maxRounds': 'Chaque tour est un appel OpenRouter payant (1-20)',
+  'settings.help.label.model': 'Modèle',
+  'settings.help.label.contextChars': 'Contexte du manuel (caractères)',
+  'settings.help.label.maxTokens': 'Longueur maximale de la réponse (tokens)',
+  'settings.help.label.temperature': 'Température',
+  'settings.help.label.historyTurns': 'Tours d’historique',
+  'settings.help.label.maxRounds': 'Tours maximaux de l’agent',
+  'settings.help.localAnswers': 'Réponses locales',
+  'settings.help.localAnswersHint':
+    'Répondre aux questions fréquentes sur cet appareil, sans consulter OpenRouter. Désactivé : chaque question va au modèle.',
+  'settings.help.paidNote':
+    'Les questions envoyées au modèle sont facturées sur votre compte OpenRouter. Les diagnostics et vos documents ne sont transmis que si vous les activez pour chaque question.',
+  'settings.help.invalidParam': 'Paramètre d’aide non valide : {param}',
+  'settings.help.restoreDefaults': 'Rétablir les valeurs par défaut',
 }
