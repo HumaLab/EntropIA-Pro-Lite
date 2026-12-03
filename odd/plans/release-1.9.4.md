@@ -45,10 +45,10 @@ This release imports packages from the EntropIA App mobile app, imports whole fo
   - CUDA `2026.11.24-cuda129` Windows (46993836276) and Linux (46993911624)
 
   `check-runtime-bootstrap.mjs --app-version 1.9.4` passes on both platforms.
-- [ ] PR to main, CI green, merge.
-- [ ] Push tag `v1.9.4` on main; release run passes with all assets.
-- [ ] Release published: «EntropIA Pro & Lite v1.9.4», Part 1 as the body.
-- [ ] Pro Store MSIX 1.9.4.0 built with `build-pro-store-msix.ps1` from the release MSI; Lite MSIX 1.9.4.0 from the release run. The Store version is set by hand.
-- [ ] Upload Pro and Lite MSIX 1.9.4.0 to Partner Center with their release notes.
+- [x] PR to main, CI green, merge (#496, merge commit `b0412f95`).
+- [x] Push tag `v1.9.4` on main; release run passes with all assets (run 47013968484: the macOS arm64 smoke was cancelled without a runner, a rerun of the failed job passed and attached the Lite `.deb` and `.dmg`; 7 assets).
+- [x] Release published: «EntropIA Pro & Lite v1.9.4», Part 1 as the body.
+- [x] Pro Store MSIX 1.9.4.0 built with `build-pro-store-msix.ps1` from the release MSI; Lite MSIX 1.9.4.0 from the release run. The Store version is set by hand.
+- [x] Upload Pro and Lite MSIX 1.9.4.0 to Partner Center with their release notes.
 
 Internal, not in the notes: Tauri 2.13 and Rust 1.94 (#489; `tauri-plugin-mcp-bridge` removed from dev builds until upstream supports 2.13); entropia-agent bumps #486 and #490 (docs and repo housekeeping only).
