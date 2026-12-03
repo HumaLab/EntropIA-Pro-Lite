@@ -16,6 +16,8 @@
  * sits at 16:1 on the dark theme and muted text is already at the AA floor.
  */
 
+import type { I18nKey } from './i18n'
+
 export type ContrastLevel = 'soft' | 'normal' | 'high'
 
 /** In the order the control walks them, so forward is always more contrast. */
@@ -61,10 +63,11 @@ export function contrastAttribute(level: ContrastLevel): string | null {
   return level === CONTRAST_DEFAULT ? null : level
 }
 
-export const contrastLabels: Record<ContrastLevel, string> = {
-  soft: 'Contraste suave',
-  normal: 'Contraste normal',
-  high: 'Contraste alto',
+/** The i18n key each contrast level is named by in the Apariencia tab. */
+export const contrastLabels: Record<ContrastLevel, I18nKey> = {
+  soft: 'settings.appearance.contrast.soft',
+  normal: 'settings.appearance.contrast.normal',
+  high: 'settings.appearance.contrast.high',
 }
 
 /**

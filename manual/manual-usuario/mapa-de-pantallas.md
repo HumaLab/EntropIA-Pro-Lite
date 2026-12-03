@@ -1834,6 +1834,34 @@
 - «Similitud {value}%»
 - «Texto relacionado»
 
+### techMeta
+
+- «Colección»
+- «Consultada (UTC)»
+- «Creado en origen»
+- «Documento ID»
+- «Extensión»
+- «Fuente web»
+- «ID de página»
+- «Importado el»
+- «Modificado en origen»
+- «No»
+- «Nombre del archivo»
+- «Nombre original»
+- «Ruta en la carpeta»
+- «Ruta interna»
+- «Ruta original»
+- «SHA-256 de la captura original»
+- «SHA-256 del PDF guardado»
+- «Solo lectura»
+- «Sí»
+- «Tamaño»
+- «Tamaño original»
+- «Texto de una página, en PDF»
+- «Texto de una selección, en PDF»
+- «Tipo de archivo»
+- «Tipo de copia»
+
 ### toolbar
 
 - «Acento»
@@ -1871,6 +1899,7 @@
 - «Actual» `item.imageVersionCurrent`
 - «Agregar campo» `item.metadataAddField`
 - «Agregar entidad» `item.addEntity`
+- «Agregar más...» `item.topicPlaceholderMore`
 - «Agregar nota» `item.addNote`
 - «Agregar tripleta» `item.addTriple`
 - «Ajustar caja» `item.layoutBoxEditAdjust`
@@ -1915,10 +1944,10 @@
 - «Corresponde al layout» `item.imageVersionMatchesLayout`
 - «Corresponde al texto» `item.imageVersionMatchesText`
 - «Descargar» `item.downloadExtractedText`
-- «Descargar texto extraído» `item.downloadExtractedTextAria`
 
 ### Varios (2/7)
 
+- «Descargar texto extraído» `item.downloadExtractedTextAria`
 - «Descartar la nueva entidad» `item.newEntityCancelAria`
 - «Descartar la nueva tripleta» `item.newTripleCancelAria`
 - «Disponible después de corregir el OCR» `item.restoreOriginalOcrUnavailable`
@@ -1946,6 +1975,7 @@
 - «Es la misma persona que {value}» `item.entityAliasAria`
 - «Es la misma persona que…» `item.entityAliasTitle`
 - «Escribí para buscar...» `item.ftsPlaceholder`
+- «Escribí un tópico...» `item.topicPlaceholder`
 - «Escribí una nota...» `item.writeNote`
 - «Esta imagen tiene anotaciones. Pueden no coincidir con la versión que elegiste. ¿Continuar?» `item.imageVersionAnnotationsWarning`
 - «Esta página todavía no tiene layout persistido.» `item.layoutMissing`
@@ -1956,10 +1986,10 @@
 - «Este layout corresponde a otra versión de la imagen.» `item.layoutOtherVersion`
 - «Este texto se extrajo de otra versión de la imagen. Puede no coincidir con lo que ves.» `item.textOtherVersion`
 - «Exportar JSON» `item.processHistoryExport`
-- «Extracción de texto» `item.textExtraction`
 
 ### Varios (3/7)
 
+- «Extracción de texto» `item.textExtraction`
 - «Extracción en progreso…» `item.ocrFastBusyTitle, item.ocrHighBusyTitle`
 - «Extraer texto» `item.ocrFastTitle`
 - «Extraer tripletas» `item.triplesTitle`
@@ -2006,10 +2036,10 @@
 - «Metadatos del archivo» `item.fileMetadata`
 - «Metadatos personalizados» `item.customMetadata`
 - «Miniatura: {label}» `item.imageVersionThumbnailAlt`
-- «Modelo» `item.processHistoryModel`
 
 ### Varios (4/7)
 
+- «Modelo» `item.processHistoryModel`
 - «Mostrando {visible} de {total} bloques.» `item.layoutShowing`
 - «Mostrar overlay» `item.layoutToggleShow`
 - «NER» `item.nerAction`
@@ -2066,6 +2096,7 @@
 - «Páginas similares» `item.similarAssets`
 - «Páginas similares (por página {page})» `item.similarAssetsPage`
 - «Quitar campo» `item.metadataRemoveField`
+- «Quitar tópico {topic}» `item.topicRemove`
 - «Recargar» `item.processHistoryReload`
 - «Reconocer texto de la caja» `item.layoutBoxEditApply`
 - «Reconociendo…» `item.layoutBoxEditApplying`
@@ -2103,10 +2134,10 @@
 - «Texto / preview ampliado» `item.layoutPreview`
 - «Texto copiado.» `item.layoutCopiedText`
 - «Texto del bloque #{order} actualizado.» `item.layoutBoxEditDone`
-- «Texto extraído» `item.extractedText, item.extractedTextTab`
 
 ### Varios (6/7)
 
+- «Texto extraído» `item.extractedText, item.extractedTextTab`
 - «Texto extraído copiado» `item.copyExtractedTextSuccess`
 - «Texto reconocido, pero no encontré dónde iba en la extracción: quedó agregado al final.» `item.layoutBoxEditAppended`
 - «Tocá o pasá el mouse sobre un bloque para resaltarlo en el viewer.» `item.layoutHelp`
@@ -2148,10 +2179,10 @@
 - «esperando respuesta remota» `item.transcriptionStage.polling_remote`
 - «hecho» `item.jobStatus.done, item.jobStatus.stored`
 - «local (layout Paddle + GLM-OCR)» `item.processHistoryLocalGlmProvider`
-- «no se pudo leer el archivo de la imagen para comprobar a qué versión corresponde.» `item.layoutVersionUnknown`
 
 ### Varios (7/7)
 
+- «no se pudo leer el archivo de la imagen para comprobar a qué versión corresponde.» `item.layoutVersionUnknown`
 - «nueva» `item.layoutBoxEditNewLabel`
 - «p. {page}» `item.pageBreadcrumb`
 - «página {assetId} · documento {itemId} · colección {collectionId}» `item.assetMetaLine`
@@ -2636,6 +2667,21 @@
 - «activado»
 - «desactivado»
 
+### Apariencia
+
+- «Bosque»
+- «Claro»
+- «Contraste»
+- «Contraste alto»
+- «Contraste normal»
+- «Contraste suave»
+- «Cálido»
+- «Lite»
+- «Oscuro»
+- «Papel»
+- «Tema»
+- «Vibrante»
+
 ### Copias
 
 - «Carpeta de las copias»
@@ -3009,7 +3055,6 @@
 - «Configurá la cuenta remota para OCR de alta precisión, validá el acceso y usala como proveedor OCRH cloud.» `settings.glmOcr.description`
 - «Configurá la cuenta remota para transcripción, validá el acceso y usala como proveedor STT cloud.» `settings.assemblyai.description`
 - «Configurá la cuenta remota, validá el acceso y elegí los modelos de generación y embeddings.» `settings.openrouter.description`
-- «Contraste» `settings.appearance.contrastLabel`
 - «Copias» `settings.backupTab`
 - «Dependencias de IA» `settings.dependenciesTab`
 - «Desactivada: EntropIA no envía nada a {service}. La clave queda guardada; marcá la casilla para volver a usarla.» `settings.apiSwitch.offNow`
@@ -3021,10 +3066,10 @@
 - «Descartar» `settings.discardConfirm`
 - «Descartar cambios» `settings.discardTitle`
 - «Detección de diseño de página» `settings.layoutThreshold.title`
+- «Detectar hablantes» `settings.sttLocalDiarize.label`
 
 ### Varios (2/3)
 
-- «Detectar hablantes» `settings.sttLocalDiarize.label`
 - «Disponible» `settings.badge.available`
 - «El índice de búsqueda se actualiza en segundo plano.» `settings.searchIndex.rebuilding`
 - «Elegí el idioma de la UI. El contenido del usuario no se traduce.» `settings.languageDescription`
@@ -3034,6 +3079,7 @@
 - «EntropIA usa {service} cuando una función lo necesita.» `settings.apiSwitch.on`
 - «Español» `settings.languageOptionEs`
 - «Etiqueta cada segmento con Hablante A, B… (máximo 4, solo Parakeet). Requiere descargar el modelo de diarización (~400 MB).» `settings.sttLocalDiarize.description`
+- «Français» `settings.languageOptionFr`
 - «GLM-OCR (z.ai)» `settings.glmOcr.title`
 - «Guardar cambios» `settings.save`
 - «Identificación de hablantes en audio de colección» `settings.assemblyAiSpeakerLabels`
@@ -3068,6 +3114,7 @@
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
 - «Para elegir un modelo de la lista, primero cargá la clave de OpenRouter.» `settings.modelList.noKey`
+- «Português» `settings.languageOptionPt`
 - «Preferencias» `settings.preferences`
 - «Privacidad: si usás AssemblyAI o modo automático con fallback cloud, el audio se envía a un proveedor externo para transcribirlo.» `settings.sttPrivacyNotice`
 - «Privacidad: si usás GLM-OCR o modo automático con fallback cloud, la imagen o PDF se envía a un proveedor externo para OCR.» `settings.ocrhPrivacyNotice`
@@ -3086,7 +3133,6 @@
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
-- «Tema» `settings.appearance.themeLabel`
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`

@@ -44,6 +44,24 @@ describe('TopicEditor', () => {
     expect(screen.getByPlaceholderText('Agregar más...')).toBeInTheDocument()
   })
 
+  it('uses the placeholders and remove label it is given', async () => {
+    const { rerender } = render(TopicEditor, {
+      props: {
+        topics: [],
+        placeholder: 'Write a topic...',
+        placeholderMore: 'Add more...',
+        removeLabel: (topic: string) => `Remove topic ${topic}`,
+      },
+    })
+
+    expect(screen.getByPlaceholderText('Write a topic...')).toBeInTheDocument()
+
+    await rerender({ topics: ['ARCHIVE'] })
+
+    expect(screen.getByPlaceholderText('Add more...')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove topic ARCHIVE' })).toBeInTheDocument()
+  })
+
   it('draws each topic as a neutral StatusBadge, never an accent fill', () => {
     render(TopicEditor, { props: { topics: ['ARCHIVE'] } })
 

@@ -165,7 +165,14 @@
 
 <section class="section">
   <h3>{translate('item.topics')}</h3>
-  <TopicEditor topics={itemTopics} suggestions={topicSuggestions} onchange={onTopicsChange} />
+  <TopicEditor
+    topics={itemTopics}
+    suggestions={topicSuggestions}
+    onchange={onTopicsChange}
+    placeholder={translate('item.topicPlaceholder')}
+    placeholderMore={translate('item.topicPlaceholderMore')}
+    removeLabel={(topic) => translate('item.topicRemove', { topic })}
+  />
 </section>
 
 <section class="section">

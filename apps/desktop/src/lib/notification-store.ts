@@ -24,6 +24,7 @@ import {
   syncMarkNotificationRead,
   type NotificationItem,
 } from './sync'
+import { DEFAULT_LOCALE, isLocale } from './i18n'
 
 /** The reactive snapshot pushed to subscribers. */
 export interface NotificationState {
@@ -192,7 +193,9 @@ export function formatRelativeTime(createdAt: number, locale: string, now = Date
   const ms = createdAt < 1e12 ? createdAt * 1000 : createdAt
   const diffSec = Math.round((ms - now) / 1000)
   const abs = Math.abs(diffSec)
-  const rtf = new Intl.RelativeTimeFormat(locale === 'en' ? 'en' : 'es', { numeric: 'auto' })
+  const rtf = new Intl.RelativeTimeFormat(isLocale(locale) ? locale : DEFAULT_LOCALE, {
+    numeric: 'auto',
+  })
   if (abs < 60) return rtf.format(Math.trunc(diffSec), 'second')
   if (abs < 3600) return rtf.format(Math.trunc(diffSec / 60), 'minute')
   if (abs < 86_400) return rtf.format(Math.trunc(diffSec / 3600), 'hour')

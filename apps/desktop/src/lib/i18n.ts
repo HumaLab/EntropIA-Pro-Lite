@@ -1,10 +1,35 @@
 import { derived, writable } from 'svelte/store'
 import { settingsGet, settingsSet, SETTINGS_KEYS } from './settings'
 import { localeState } from './locale-state.svelte'
+import { fr } from './i18n-fr'
+import { pt } from './i18n-pt'
 
-export type Locale = 'es' | 'en'
+export const LOCALES = ['es', 'en', 'pt', 'fr'] as const
+
+export type Locale = (typeof LOCALES)[number]
 
 export const DEFAULT_LOCALE: Locale = 'es'
+
+/**
+ * The language of copy that only exists in Spanish and English (help step
+ * labels, agent setup instructions, hand-written strings outside the
+ * dictionaries): Spanish for Spanish, English for every other locale.
+ */
+export function copyLocale(value: Locale): 'es' | 'en' {
+  return value === 'es' ? 'es' : 'en'
+}
+
+const INTL_LOCALE_TAGS: Record<Locale, string> = {
+  es: 'es-AR',
+  en: 'en-US',
+  pt: 'pt-BR',
+  fr: 'fr-FR',
+}
+
+/** The BCP 47 tag Intl formatters use for a UI locale. */
+export function intlLocale(value: Locale): string {
+  return INTL_LOCALE_TAGS[value]
+}
 
 export const agentSetupCopy = {
   es: {
@@ -898,6 +923,8 @@ const es = {
   'settings.languageLabel': 'Idioma',
   'settings.languageOptionEs': 'Español',
   'settings.languageOptionEn': 'English',
+  'settings.languageOptionPt': 'Português',
+  'settings.languageOptionFr': 'Français',
   'settings.llmModeTitle': 'Modo LLM',
   'settings.llmMode.local.label': 'Local',
   'settings.llmMode.local.summary': 'Procesa con el motor LLM local disponible en este equipo.',
@@ -2669,6 +2696,44 @@ const es = {
   'item.layoutTab': 'Layout',
   'item.metadataTab': 'Metadatos',
   'item.topics': 'Tópicos',
+  'item.topicPlaceholder': 'Escribí un tópico...',
+  'item.topicPlaceholderMore': 'Agregar más...',
+  'item.topicRemove': 'Quitar tópico {topic}',
+  'item.techMeta.fileName': 'Nombre del archivo',
+  'item.techMeta.fileType': 'Tipo de archivo',
+  'item.techMeta.extension': 'Extensión',
+  'item.techMeta.size': 'Tamaño',
+  'item.techMeta.documentId': 'Documento ID',
+  'item.techMeta.assetId': 'ID de página',
+  'item.techMeta.internalPath': 'Ruta interna',
+  'item.techMeta.collection': 'Colección',
+  'item.techMeta.originalName': 'Nombre original',
+  'item.techMeta.originalPath': 'Ruta original',
+  'item.techMeta.folderPath': 'Ruta en la carpeta',
+  'item.techMeta.originalSize': 'Tamaño original',
+  'item.techMeta.importedAt': 'Importado el',
+  'item.techMeta.createdAt': 'Creado en origen',
+  'item.techMeta.modifiedAt': 'Modificado en origen',
+  'item.techMeta.readOnly': 'Solo lectura',
+  'item.techMeta.yes': 'Sí',
+  'item.techMeta.no': 'No',
+  'item.techMeta.webSource': 'Fuente web',
+  'item.techMeta.accessedAt': 'Consultada (UTC)',
+  'item.techMeta.copyType': 'Tipo de copia',
+  'item.techMeta.copySelection': 'Texto de una selección, en PDF',
+  'item.techMeta.copyPage': 'Texto de una página, en PDF',
+  'item.techMeta.sha256Capture': 'SHA-256 de la captura original',
+  'item.techMeta.sha256Pdf': 'SHA-256 del PDF guardado',
+  'settings.appearance.theme.dark': 'Oscuro',
+  'settings.appearance.theme.dim': 'Cálido',
+  'settings.appearance.theme.light': 'Claro',
+  'settings.appearance.theme.lite': 'Lite',
+  'settings.appearance.theme.paper': 'Papel',
+  'settings.appearance.theme.forest': 'Bosque',
+  'settings.appearance.theme.vivid': 'Vibrante',
+  'settings.appearance.contrast.soft': 'Contraste suave',
+  'settings.appearance.contrast.normal': 'Contraste normal',
+  'settings.appearance.contrast.high': 'Contraste alto',
   'item.addNote': 'Agregar nota',
   'item.writeNote': 'Escribí una nota...',
   'item.saveNote': 'Guardar nota',
@@ -5297,6 +5362,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.languageLabel': 'Language',
   'settings.languageOptionEs': 'Spanish',
   'settings.languageOptionEn': 'English',
+  'settings.languageOptionPt': 'Portuguese',
+  'settings.languageOptionFr': 'French',
   'settings.llmModeTitle': 'LLM mode',
   'settings.llmMode.local.label': 'Local',
   'settings.llmMode.local.summary': 'Process with the local LLM engine available on this machine.',
@@ -6511,6 +6578,44 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.layoutTab': 'Layout',
   'item.metadataTab': 'Metadata',
   'item.topics': 'Topics',
+  'item.topicPlaceholder': 'Write a topic...',
+  'item.topicPlaceholderMore': 'Add more...',
+  'item.topicRemove': 'Remove topic {topic}',
+  'item.techMeta.fileName': 'File name',
+  'item.techMeta.fileType': 'File type',
+  'item.techMeta.extension': 'Extension',
+  'item.techMeta.size': 'Size',
+  'item.techMeta.documentId': 'Document ID',
+  'item.techMeta.assetId': 'Page ID',
+  'item.techMeta.internalPath': 'Internal path',
+  'item.techMeta.collection': 'Collection',
+  'item.techMeta.originalName': 'Original name',
+  'item.techMeta.originalPath': 'Original path',
+  'item.techMeta.folderPath': 'Path in the folder',
+  'item.techMeta.originalSize': 'Original size',
+  'item.techMeta.importedAt': 'Imported on',
+  'item.techMeta.createdAt': 'Created at source',
+  'item.techMeta.modifiedAt': 'Modified at source',
+  'item.techMeta.readOnly': 'Read-only',
+  'item.techMeta.yes': 'Yes',
+  'item.techMeta.no': 'No',
+  'item.techMeta.webSource': 'Web source',
+  'item.techMeta.accessedAt': 'Accessed (UTC)',
+  'item.techMeta.copyType': 'Copy type',
+  'item.techMeta.copySelection': 'Text of a selection, as PDF',
+  'item.techMeta.copyPage': 'Text of a page, as PDF',
+  'item.techMeta.sha256Capture': 'SHA-256 of the original capture',
+  'item.techMeta.sha256Pdf': 'SHA-256 of the saved PDF',
+  'settings.appearance.theme.dark': 'Dark',
+  'settings.appearance.theme.dim': 'Warm',
+  'settings.appearance.theme.light': 'Light',
+  'settings.appearance.theme.lite': 'Lite',
+  'settings.appearance.theme.paper': 'Paper',
+  'settings.appearance.theme.forest': 'Forest',
+  'settings.appearance.theme.vivid': 'Vivid',
+  'settings.appearance.contrast.soft': 'Soft contrast',
+  'settings.appearance.contrast.normal': 'Normal contrast',
+  'settings.appearance.contrast.high': 'High contrast',
   'item.addNote': 'Add note',
   'item.writeNote': 'Write a note...',
   'item.saveNote': 'Save note',
@@ -7560,15 +7665,22 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'internetArchive.error.unknown': 'An unexpected error occurred.',
 }
 
-const messages = { es, en }
-
 export type I18nKey = keyof typeof es | ExtraI18nKey
 export type I18nParams = Record<string, string | number>
+
+/**
+ * A dictionary that may still be incomplete: every key it lacks is shown in
+ * English (`t` falls back), so a new language can ship before its last string
+ * is translated. `i18n-coverage.test.ts` reports what is left.
+ */
+export type PartialDictionary = Partial<Record<I18nKey, string>>
+
+const messages: Record<Locale, Partial<Record<string, string>>> = { es, en, pt, fr }
 
 export const locale = writable<Locale>(DEFAULT_LOCALE)
 
 function normalizeLocale(value: string | null | undefined): Locale {
-  return value === 'en' ? 'en' : DEFAULT_LOCALE
+  return isLocale(value) ? value : DEFAULT_LOCALE
 }
 
 function interpolate(template: string, params?: I18nParams): string {
@@ -7590,8 +7702,9 @@ locale.subscribe((value) => {
 export function t(key: I18nKey | (string & {}), params?: I18nParams): string {
   // The rune, not `get(locale)`: a template calling `t` has to depend on the
   // language to follow it (locale-state.svelte.ts).
-  const dictionary = messages[localeState.current as Locale] as Record<string, string>
-  return interpolate(dictionary[key] ?? String(key), params)
+  const dictionary = messages[localeState.current as Locale] ?? messages[DEFAULT_LOCALE]
+  const template = dictionary[key] ?? messages.en[key] ?? String(key)
+  return interpolate(template, params)
 }
 
 export const translator = derived(
@@ -7600,7 +7713,7 @@ export const translator = derived(
 )
 
 export function isLocale(value: string | null | undefined): value is Locale {
-  return value === 'es' || value === 'en'
+  return (LOCALES as readonly string[]).includes(value ?? '')
 }
 
 export async function initLocale(): Promise<Locale> {

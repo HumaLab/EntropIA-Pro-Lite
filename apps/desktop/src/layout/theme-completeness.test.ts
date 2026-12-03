@@ -82,7 +82,7 @@ describe('every theme in the cycle is complete', () => {
   })
 
   it('has a label for the button to announce', () => {
-    const labels = THEME_MODULE.match(/const themeLabels: Record<AppTheme, string> = \{([^}]*)\}/)
+    const labels = THEME_MODULE.match(/const themeLabels: Record<AppTheme, I18nKey> = \{([^}]*)\}/)
     expect(labels, 'no themeLabels in lib/theme.ts').not.toBeNull()
 
     const missing = cycle().filter((theme) => !new RegExp(`\\b${theme}:`).test(labels![1]!))

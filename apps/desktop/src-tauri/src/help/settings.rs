@@ -133,6 +133,7 @@ pub(crate) fn local_answer_for(
     diagnostics: Option<&str>,
     documents: bool,
     question: &str,
+    locale: Option<&str>,
 ) -> Option<LocalAnswer> {
     if !settings.local_answers {
         return None;
@@ -143,7 +144,7 @@ pub(crate) fn local_answer_for(
     if is_action_request(question) {
         return None;
     }
-    answer_locally(diagnostics, question)
+    answer_locally(diagnostics, question, locale)
 }
 
 #[cfg(test)]
@@ -283,14 +284,14 @@ mod tests {
         let help = resolve_help_settings(&|key| stored.get(key).cloned());
         let question = "¿Cómo importo un PDF?";
         assert!(
-            local_answer_for(&help, None, false, question).is_some(),
+            local_answer_for(&help, None, false, question, None).is_some(),
             "the FAQ answer must stay local while the switch is on"
         );
 
         let stored = lookup(&[("help_local_answers", "false")]);
         let help = resolve_help_settings(&|key| stored.get(key).cloned());
         assert!(
-            local_answer_for(&help, None, false, question).is_none(),
+            local_answer_for(&help, None, false, question, None).is_none(),
             "with the switch off the question must go to the model"
         );
     }
@@ -324,7 +325,8 @@ mod tests {
             &help,
             Some("Producto: EntropIA Lite"),
             false,
-            "¿Cómo importo un PDF?"
+            "¿Cómo importo un PDF?",
+            None
         )
         .is_none());
     }
@@ -336,8 +338,8 @@ mod tests {
         let stored = lookup(&[]);
         let help = resolve_help_settings(&|key| stored.get(key).cloned());
         let question = "¿Cómo importo un PDF?";
-        assert!(local_answer_for(&help, None, false, question).is_some());
-        assert!(local_answer_for(&help, None, true, question).is_none());
+        assert!(local_answer_for(&help, None, false, question, None).is_some());
+        assert!(local_answer_for(&help, None, true, question, None).is_none());
     }
 
     #[test]
@@ -351,10 +353,16 @@ mod tests {
             &help,
             None,
             false,
-            "Creá una nueva colección con el nombre 'SIMAPE'"
+            "Creá una nueva colección con el nombre 'SIMAPE'",
+            None
         )
         .is_none());
-        assert!(local_answer_for(&help, None, false, "Importá este PDF a mi colección").is_none());
-        assert!(local_answer_for(&help, None, false, "¿Cómo creo mi primera colección?").is_some());
+        assert!(
+            local_answer_for(&help, None, false, "Importá este PDF a mi colección", None).is_none()
+        );
+        assert!(
+            local_answer_for(&help, None, false, "¿Cómo creo mi primera colección?", None)
+                .is_some()
+        );
     }
 }

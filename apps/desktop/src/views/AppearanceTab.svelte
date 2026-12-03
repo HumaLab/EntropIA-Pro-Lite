@@ -19,7 +19,7 @@
     ToolbarMenu,
     type ToolbarMenuItem,
   } from '@entropia/ui'
-  import { locale, setLocale, t, type Locale } from '$lib/i18n'
+  import { LOCALES, locale, setLocale, t, type Locale } from '$lib/i18n'
   import {
     THEME_CYCLE,
     applyTheme,
@@ -97,7 +97,7 @@
     THEME_CYCLE.map((id) => ({
       kind: 'radio' as const,
       id,
-      label: themeLabels[id],
+      label: t(themeLabels[id]),
       checked: theme === id,
       onselect: () => chooseTheme(id),
     }))
@@ -107,35 +107,30 @@
     CONTRAST_CYCLE.map((id) => ({
       kind: 'radio' as const,
       id,
-      label: contrastLabels[id],
+      label: t(contrastLabels[id]),
       checked: contrast === id,
       onselect: () => chooseContrast(id),
     }))
   )
 
-  const languageOptionEs = $derived(t('settings.languageOptionEs'))
-  const languageOptionEn = $derived(t('settings.languageOptionEn'))
+  const languageLabels = $derived<Record<Locale, string>>({
+    es: t('settings.languageOptionEs'),
+    en: t('settings.languageOptionEn'),
+    pt: t('settings.languageOptionPt'),
+    fr: t('settings.languageOptionFr'),
+  })
 
-  const localeItems = $derived<ToolbarMenuItem[]>([
-    {
+  const localeItems = $derived<ToolbarMenuItem[]>(
+    LOCALES.map((id) => ({
       kind: 'radio' as const,
-      id: 'es',
-      label: languageOptionEs,
-      checked: $currentLocale === 'es',
-      onselect: () => chooseLocale('es'),
-    },
-    {
-      kind: 'radio' as const,
-      id: 'en',
-      label: languageOptionEn,
-      checked: $currentLocale === 'en',
-      onselect: () => chooseLocale('en'),
-    },
-  ])
-
-  const currentLanguageOption = $derived(
-    $currentLocale === 'en' ? languageOptionEn : languageOptionEs
+      id,
+      label: languageLabels[id],
+      checked: $currentLocale === id,
+      onselect: () => chooseLocale(id),
+    }))
   )
+
+  const currentLanguageOption = $derived(languageLabels[$currentLocale])
 </script>
 
 <Card>
@@ -154,7 +149,7 @@
               variant="quiet"
               size="sm"
               {open}
-              label={themeLabels[theme]}
+              label={t(themeLabels[theme])}
               aria-labelledby="appearance-theme-label appearance-theme-trigger"
             />
           {/snippet}
@@ -173,7 +168,7 @@
               variant="quiet"
               size="sm"
               {open}
-              label={contrastLabels[contrast]}
+              label={t(contrastLabels[contrast])}
               aria-labelledby="appearance-contrast-label appearance-contrast-trigger"
             />
           {/snippet}

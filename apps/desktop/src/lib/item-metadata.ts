@@ -1,4 +1,5 @@
 import type { Asset, Collection, Item } from '@entropia/store'
+import { t, type I18nKey, type I18nParams } from './i18n'
 
 export const IMPORTED_FILE_METADATA_KEY = '__entropia_file_metadata'
 
@@ -292,28 +293,35 @@ function formatTimestamp(timestamp: number | string | null | undefined): string 
   return new Date(millis).toLocaleString()
 }
 
-function formatBoolean(value: boolean | null | undefined): string | null {
+function formatBoolean(value: boolean | null | undefined, translate: Translate): string | null {
   if (value === null || value === undefined) return null
-  return value ? 'Sí' : 'No'
+  return translate(value ? 'item.techMeta.yes' : 'item.techMeta.no')
 }
 
+type Translate = (key: I18nKey, params?: I18nParams) => string
+
+/**
+ * One technical row. `label` is the i18n key the row is shown under; `aliases`
+ * are the custom-metadata names that already say the same thing, so the row is
+ * left out when the document carries one of them. The aliases start with the
+ * Spanish label the row used to have: matching does not depend on the UI
+ * language, so switching it never shows or hides a row.
+ */
 function pushTechnicalMetadataEntry(
   entries: TechnicalMetadataEntry[],
   customMetadataKeys: Set<string>,
-  label: string,
+  translate: Translate,
+  label: I18nKey,
   value: string | null | undefined,
-  aliases: string[] = []
+  aliases: string[]
 ) {
   if (!value) return
 
-  const normalizedCandidates = [label, ...aliases].map((candidate) =>
-    normalizeMetadataKey(candidate)
-  )
-  if (normalizedCandidates.some((candidate) => customMetadataKeys.has(candidate))) {
+  if (aliases.some((alias) => customMetadataKeys.has(normalizeMetadataKey(alias)))) {
     return
   }
 
-  entries.push({ label, value })
+  entries.push({ label: translate(label), value })
 }
 
 export function buildTechnicalMetadata({
@@ -323,6 +331,7 @@ export function buildTechnicalMetadata({
   originalFileMetadata,
   webCapture = null,
   customMetadataKeys,
+  translate = t,
 }: {
   item: Item | null
   selectedAsset: Asset | null
@@ -330,146 +339,119 @@ export function buildTechnicalMetadata({
   originalFileMetadata: ImportedFileMetadata | null
   webCapture?: WebCaptureProvenance | null
   customMetadataKeys: Set<string>
+  translate?: Translate
 }): TechnicalMetadataEntry[] {
   const entries: TechnicalMetadataEntry[] = []
   const fileName = selectedAsset ? getAssetPathLabel(selectedAsset.path) : null
   const extension = fileName ? getFileExtension(fileName) : null
+  const push = (label: I18nKey, value: string | null | undefined, aliases: string[]) =>
+    pushTechnicalMetadataEntry(entries, customMetadataKeys, translate, label, value, aliases)
 
-  pushTechnicalMetadataEntry(entries, customMetadataKeys, 'Nombre del archivo', fileName, [
+  push('item.techMeta.fileName', fileName, [
+    'Nombre del archivo',
     'archivo',
     'nombre archivo',
     'file name',
   ])
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
-    'Tipo de archivo',
+  push(
+    'item.techMeta.fileType',
     selectedAsset?.type ? getAssetTypeLabel(selectedAsset.type) : null,
-    ['tipo', 'tipo archivo', 'file type', 'mime', 'mime type']
+    ['Tipo de archivo', 'tipo', 'tipo archivo', 'file type', 'mime', 'mime type']
   )
-  pushTechnicalMetadataEntry(entries, customMetadataKeys, 'Extensión', extension, [
-    'extension',
-    'ext',
-  ])
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
+  push('item.techMeta.extension', extension, ['Extensión', 'extension', 'ext'])
+  push('item.techMeta.size', formatBytes(selectedAsset?.size), [
     'Tamaño',
-    formatBytes(selectedAsset?.size),
-    ['tamano', 'tamaño archivo', 'file size', 'size']
-  )
-  pushTechnicalMetadataEntry(entries, customMetadataKeys, 'Documento ID', item?.id ?? null, [
+    'tamano',
+    'tamaño archivo',
+    'file size',
+    'size',
+  ])
+  push('item.techMeta.documentId', item?.id ?? null, [
+    'Documento ID',
     'documento id',
     'document id',
     'item id',
     'id',
   ])
-  pushTechnicalMetadataEntry(entries, customMetadataKeys, 'Asset ID', selectedAsset?.id ?? null, [
-    'asset id',
-    'archivo id',
-  ])
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
-    'Ruta interna',
+  push('item.techMeta.assetId', selectedAsset?.id ?? null, ['Asset ID', 'asset id', 'archivo id'])
+  push(
+    'item.techMeta.internalPath',
     selectedAsset ? getAssetDisplayPath(selectedAsset.path) : null,
-    ['ruta interna', 'internal path', 'path']
+    ['Ruta interna', 'ruta interna', 'internal path', 'path']
   )
-  pushTechnicalMetadataEntry(entries, customMetadataKeys, 'Colección', collection?.name ?? null, [
+  push('item.techMeta.collection', collection?.name ?? null, [
+    'Colección',
     'coleccion',
     'collection',
     'project',
     'proyecto',
   ])
 
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
+  push('item.techMeta.originalName', originalFileMetadata?.originalName, [
     'Nombre original',
-    originalFileMetadata?.originalName,
-    ['original name', 'nombre fuente']
-  )
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
-    'Ruta original',
-    originalFileMetadata?.originalPath,
-    ['source path', 'ruta fuente']
-  )
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
-    'Ruta en la carpeta',
-    originalFileMetadata?.relativePath,
-    ['relative path', 'ruta relativa']
-  )
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
-    'Tamaño original',
-    formatBytes(originalFileMetadata?.sizeBytes),
-    ['original size', 'source size']
-  )
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
-    'Importado el',
-    formatTimestamp(originalFileMetadata?.importedAt),
-    ['imported at', 'fecha importacion']
-  )
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
-    'Creado en origen',
-    formatTimestamp(originalFileMetadata?.createdAt),
-    ['created at', 'fecha creacion origen']
-  )
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
-    'Modificado en origen',
-    formatTimestamp(originalFileMetadata?.modifiedAt),
-    ['modified at', 'fecha modificacion origen']
-  )
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
-    'Solo lectura',
-    formatBoolean(originalFileMetadata?.readonly),
-    ['readonly', 'read only']
-  )
-
-  // Labels in Spanish like every entry above: this function has no translator.
-  pushTechnicalMetadataEntry(entries, customMetadataKeys, 'Fuente web', webCapture?.finalUrl, [
-    'web source',
-    'fuente',
+    'original name',
+    'nombre fuente',
   ])
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
+  push('item.techMeta.originalPath', originalFileMetadata?.originalPath, [
+    'Ruta original',
+    'source path',
+    'ruta fuente',
+  ])
+  push('item.techMeta.folderPath', originalFileMetadata?.relativePath, [
+    'Ruta en la carpeta',
+    'relative path',
+    'ruta relativa',
+  ])
+  push('item.techMeta.originalSize', formatBytes(originalFileMetadata?.sizeBytes), [
+    'Tamaño original',
+    'original size',
+    'source size',
+  ])
+  push('item.techMeta.importedAt', formatTimestamp(originalFileMetadata?.importedAt), [
+    'Importado el',
+    'imported at',
+    'fecha importacion',
+  ])
+  push('item.techMeta.createdAt', formatTimestamp(originalFileMetadata?.createdAt), [
+    'Creado en origen',
+    'created at',
+    'fecha creacion origen',
+  ])
+  push('item.techMeta.modifiedAt', formatTimestamp(originalFileMetadata?.modifiedAt), [
+    'Modificado en origen',
+    'modified at',
+    'fecha modificacion origen',
+  ])
+  push('item.techMeta.readOnly', formatBoolean(originalFileMetadata?.readonly, translate), [
+    'Solo lectura',
+    'readonly',
+    'read only',
+  ])
+
+  push('item.techMeta.webSource', webCapture?.finalUrl, ['Fuente web', 'web source', 'fuente'])
+  push('item.techMeta.accessedAt', webCapture?.accessedAt, [
     'Consultada (UTC)',
-    webCapture?.accessedAt,
-    ['accessed at', 'fecha consulta']
-  )
+    'accessed at',
+    'fecha consulta',
+  ])
   const rendered = webCapture?.rendering === 'text-pdf'
   if (rendered) {
-    pushTechnicalMetadataEntry(
-      entries,
-      customMetadataKeys,
-      'Tipo de copia',
-      webCapture?.captureKind === 'selection'
-        ? 'Texto de una selección, en PDF'
-        : 'Texto de una página, en PDF',
-      ['copy type', 'tipo copia', 'rendering']
+    push(
+      'item.techMeta.copyType',
+      translate(
+        webCapture?.captureKind === 'selection'
+          ? 'item.techMeta.copySelection'
+          : 'item.techMeta.copyPage'
+      ),
+      ['Tipo de copia', 'copy type', 'tipo copia', 'rendering']
     )
   }
-  pushTechnicalMetadataEntry(
-    entries,
-    customMetadataKeys,
+  push(rendered ? 'item.techMeta.sha256Capture' : 'item.techMeta.sha256Pdf', webCapture?.sha256, [
     rendered ? 'SHA-256 de la captura original' : 'SHA-256 del PDF guardado',
-    webCapture?.sha256,
-    ['sha256', 'sha-256', 'hash']
-  )
+    'sha256',
+    'sha-256',
+    'hash',
+  ])
 
   return entries
 }

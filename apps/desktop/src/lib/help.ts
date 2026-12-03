@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { Locale } from './i18n'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { openExternalUrl } from './external-links'
 
@@ -110,6 +111,8 @@ export function helpAsk(
     conversationId?: string
     /** Send this question to OpenRouter even when the local Gemma answers (R22). */
     remote?: boolean
+    /** Interface language: picks the FAQ that may answer locally. */
+    locale?: Locale
   }
 ): Promise<HelpAnswer> {
   const kept = history.slice(-HELP_HISTORY_MAX_TURNS)
@@ -119,12 +122,14 @@ export function helpAsk(
     requestId?: string
     conversationId?: string
     remote?: boolean
+    locale?: Locale
   } = {}
   if (diagnostics) extra.diagnostics = diagnostics
   if (options?.documents) extra.documents = true
   if (options?.requestId) extra.requestId = options.requestId
   if (options?.conversationId) extra.conversationId = options.conversationId
   if (options?.remote) extra.remote = true
+  if (options?.locale) extra.locale = options.locale
   return invoke<HelpAnswer>('help_ask', { question, history: kept, ...extra })
 }
 
@@ -135,10 +140,15 @@ export function helpAsk(
 export interface HelpFaqItem {
   group: string
   question: string
+  /** True for the «Primeros pasos» group, in any language: the starter buttons. */
+  firstSteps: boolean
 }
 
-export function helpFaqList(): Promise<HelpFaqItem[]> {
-  return invoke<HelpFaqItem[]>('help_faq_list')
+/** The bundled FAQ in the interface language `locale` (Spanish when omitted). */
+export function helpFaqList(locale?: Locale): Promise<HelpFaqItem[]> {
+  return locale
+    ? invoke<HelpFaqItem[]>('help_faq_list', { locale })
+    : invoke<HelpFaqItem[]>('help_faq_list')
 }
 
 /** One live agent step the backend emits while the run is in flight
@@ -632,13 +642,13 @@ export function newHelpConversationId(): string {
  * so tests pin the clock. Pure: no stores, no I/O. */
 export function formatHistoryDate(
   updatedAt: number,
-  locale: HelpStepLocale,
+  locale: Locale,
   nowLabel: string,
   nowMs: number = Date.now()
 ): string {
   const diffMs = Math.max(0, nowMs - updatedAt)
   if (diffMs < 45_000) return nowLabel
-  const tag = locale === 'en' ? 'en' : 'es'
+  const tag = locale
   const minutes = Math.floor(diffMs / 60_000)
   if (minutes < 60)
     return new Intl.RelativeTimeFormat(tag, { numeric: 'auto' }).format(-minutes, 'minute')

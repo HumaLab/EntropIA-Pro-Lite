@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
-  import { locale, t } from '$lib/i18n'
+  import { copyLocale, locale, t } from '$lib/i18n'
   import { renderMarkdown } from '$lib/markdown'
   import { followBottom } from '$lib/follow-bottom'
   import {
@@ -81,9 +81,6 @@
     /** Decided MCP approvals that followed this answer (T26). */
     notices?: HelpOutcomeNotice[]
   }
-
-  /** The backend's group name for the first-steps starter buttons (S10). */
-  const FIRST_STEPS_GROUP = 'Primeros pasos'
 
   // The conversation lives in component memory only: nothing is stored (D4).
   let status = $state<'loading' | 'no-key' | 'ready'>('loading')
@@ -380,11 +377,9 @@
     // Starter buttons need no key: the bundled FAQ answers locally (S10).
     starters = fallbackStarters()
     void refreshHistory()
-    void helpFaqList().then(
+    void helpFaqList($currentLocale).then(
       (items) => {
-        const firstSteps = items
-          .filter((item) => item.group === FIRST_STEPS_GROUP)
-          .map((item) => item.question)
+        const firstSteps = items.filter((item) => item.firstSteps).map((item) => item.question)
         if (firstSteps.length > 0) starters = firstSteps
       },
       () => {
@@ -452,6 +447,7 @@
         ...(remote ? { remote: true as const } : {}),
         requestId,
         conversationId,
+        locale: $currentLocale,
       })
       if (answer.conversationId) conversationId = answer.conversationId
       messages = [
@@ -623,7 +619,7 @@
                   {#if message.steps && message.steps.length > 0}
                     <p class="help-view__steps">
                       {$currentLocale && t('help.stepsUsed')}: {message.steps
-                        .map((step) => describeHelpStep(step, $currentLocale))
+                        .map((step) => describeHelpStep(step, copyLocale($currentLocale)))
                         .join(', ')}
                     </p>
                   {/if}
@@ -656,7 +652,7 @@
       {#if liveSteps.length > 0}
         <ul class="help-view__live-steps" aria-label={$currentLocale && t('help.stepsUsed')}>
           {#each liveSteps as liveStep, index (index)}
-            <li>{describeHelpStep(liveStep, $currentLocale)}</li>
+            <li>{describeHelpStep(liveStep, copyLocale($currentLocale))}</li>
           {/each}
         </ul>
       {/if}

@@ -194,13 +194,11 @@
   }
 
   function getToggleLabel(kind: 'collection' | 'item', expanded: boolean, label: string) {
-    const localeValue = $currentLocale
-
-    if (localeValue === 'en') {
-      return `${expanded ? 'Collapse' : 'Expand'} ${kind === 'collection' ? 'collection' : 'document'} ${label}`
+    if ($currentLocale === 'es') {
+      return `${expanded ? 'Colapsar' : 'Expandir'} ${kind === 'collection' ? 'colección' : 'documento'} ${label}`
     }
 
-    return `${expanded ? 'Colapsar' : 'Expandir'} ${kind === 'collection' ? 'colección' : 'documento'} ${label}`
+    return `${expanded ? 'Collapse' : 'Expand'} ${kind === 'collection' ? 'collection' : 'document'} ${label}`
   }
 
   function getActiveCollectionId(view: View): string | null {
