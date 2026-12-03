@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { intlLocale, type Locale } from './i18n'
 
 /**
  * The text reprocess adapter (plan-texto-nativo-parte-b 2.3): the damaged-text
@@ -165,15 +166,13 @@ export function previewUnitPercent(progress: ReprocessPreviewProgress): number {
   return Math.min(100, Math.max(0, Math.floor((progress.unitsDone / progress.unitsTotal) * 100)))
 }
 
-const ESTIMATED_USD_NUMBER_LOCALE = { es: 'es-AR', en: 'en-US' } as const
-
 /**
  * The estimated USD as the dialog shows it (`≈ USD 0,24 (estimado)`): the
  * locale's decimal separator, cents for ordinary amounts, and up to four
  * decimals so a real per-page cost stays distinguishable from zero.
  */
-export function formatEstimatedUsd(usd: number, locale: 'es' | 'en' = 'es'): string {
-  return new Intl.NumberFormat(ESTIMATED_USD_NUMBER_LOCALE[locale], {
+export function formatEstimatedUsd(usd: number, locale: Locale = 'es'): string {
+  return new Intl.NumberFormat(intlLocale(locale), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 4,
   }).format(usd)

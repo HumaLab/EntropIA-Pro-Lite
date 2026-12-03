@@ -1541,7 +1541,7 @@ Open **Settings → Appearance**. Visual settings are no longer on the top bar. 
 - **Contrast:** soft, normal or high contrast.
 - **Zoom:** click **+** or **−**, or **Reset zoom**. The range is 75 %–125 % in 5 % steps. On Windows you can use **Ctrl +**, **Ctrl −** and **Ctrl 0**.
 - **Typography:** **Academic**, **Modern**, **Editorial** and **Archive**.
-- **Language:** **Español** or **English**. It changes the interface texts, not the language of your documents. A few panels (for example, **Assistants** and **Logs**) still show Spanish labels.
+- **Language:** **Español**, **English**, **Português** or **Français**. Portuguese and French are still incomplete: anything not yet translated appears in English. It changes the interface texts, not the language of your documents. A few panels (for example, **Assistants** and **Logs**) still show Spanish labels.
 
 Navigation is handled outside Appearance:
 

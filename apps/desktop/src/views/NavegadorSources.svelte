@@ -116,7 +116,7 @@
   let searchTimer: ReturnType<typeof setTimeout> | undefined
   let mounted = false
 
-  const lang = $derived(($currentLocale === 'en' ? 'en' : 'es') as 'es' | 'en')
+  const lang = $derived($currentLocale)
   const rows = $derived((list ?? []).map(describeSource))
   const captures = $derived(
     (detail?.captures ?? []).map((capture) => describeCapture(capture, lang))

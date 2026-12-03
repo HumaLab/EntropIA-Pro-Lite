@@ -19,7 +19,7 @@
     ToolbarMenu,
     type ToolbarMenuItem,
   } from '@entropia/ui'
-  import { locale, setLocale, t, type Locale } from '$lib/i18n'
+  import { LOCALES, locale, setLocale, t, type Locale } from '$lib/i18n'
   import {
     THEME_CYCLE,
     applyTheme,
@@ -113,29 +113,24 @@
     }))
   )
 
-  const languageOptionEs = $derived(t('settings.languageOptionEs'))
-  const languageOptionEn = $derived(t('settings.languageOptionEn'))
+  const languageLabels = $derived<Record<Locale, string>>({
+    es: t('settings.languageOptionEs'),
+    en: t('settings.languageOptionEn'),
+    pt: t('settings.languageOptionPt'),
+    fr: t('settings.languageOptionFr'),
+  })
 
-  const localeItems = $derived<ToolbarMenuItem[]>([
-    {
+  const localeItems = $derived<ToolbarMenuItem[]>(
+    LOCALES.map((id) => ({
       kind: 'radio' as const,
-      id: 'es',
-      label: languageOptionEs,
-      checked: $currentLocale === 'es',
-      onselect: () => chooseLocale('es'),
-    },
-    {
-      kind: 'radio' as const,
-      id: 'en',
-      label: languageOptionEn,
-      checked: $currentLocale === 'en',
-      onselect: () => chooseLocale('en'),
-    },
-  ])
-
-  const currentLanguageOption = $derived(
-    $currentLocale === 'en' ? languageOptionEn : languageOptionEs
+      id,
+      label: languageLabels[id],
+      checked: $currentLocale === id,
+      onselect: () => chooseLocale(id),
+    }))
   )
+
+  const currentLanguageOption = $derived(languageLabels[$currentLocale])
 </script>
 
 <Card>

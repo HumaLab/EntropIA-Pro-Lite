@@ -1,10 +1,35 @@
 import { derived, writable } from 'svelte/store'
 import { settingsGet, settingsSet, SETTINGS_KEYS } from './settings'
 import { localeState } from './locale-state.svelte'
+import { fr } from './i18n-fr'
+import { pt } from './i18n-pt'
 
-export type Locale = 'es' | 'en'
+export const LOCALES = ['es', 'en', 'pt', 'fr'] as const
+
+export type Locale = (typeof LOCALES)[number]
 
 export const DEFAULT_LOCALE: Locale = 'es'
+
+/**
+ * The language of copy that only exists in Spanish and English (help step
+ * labels, agent setup instructions, hand-written strings outside the
+ * dictionaries): Spanish for Spanish, English for every other locale.
+ */
+export function copyLocale(value: Locale): 'es' | 'en' {
+  return value === 'es' ? 'es' : 'en'
+}
+
+const INTL_LOCALE_TAGS: Record<Locale, string> = {
+  es: 'es-AR',
+  en: 'en-US',
+  pt: 'pt-BR',
+  fr: 'fr-FR',
+}
+
+/** The BCP 47 tag Intl formatters use for a UI locale. */
+export function intlLocale(value: Locale): string {
+  return INTL_LOCALE_TAGS[value]
+}
 
 export const agentSetupCopy = {
   es: {
@@ -898,6 +923,8 @@ const es = {
   'settings.languageLabel': 'Idioma',
   'settings.languageOptionEs': 'Español',
   'settings.languageOptionEn': 'English',
+  'settings.languageOptionPt': 'Português',
+  'settings.languageOptionFr': 'Français',
   'settings.llmModeTitle': 'Modo LLM',
   'settings.llmMode.local.label': 'Local',
   'settings.llmMode.local.summary': 'Procesa con el motor LLM local disponible en este equipo.',
@@ -5297,6 +5324,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.languageLabel': 'Language',
   'settings.languageOptionEs': 'Spanish',
   'settings.languageOptionEn': 'English',
+  'settings.languageOptionPt': 'Portuguese',
+  'settings.languageOptionFr': 'French',
   'settings.llmModeTitle': 'LLM mode',
   'settings.llmMode.local.label': 'Local',
   'settings.llmMode.local.summary': 'Process with the local LLM engine available on this machine.',
@@ -7560,15 +7589,22 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'internetArchive.error.unknown': 'An unexpected error occurred.',
 }
 
-const messages = { es, en }
-
 export type I18nKey = keyof typeof es | ExtraI18nKey
 export type I18nParams = Record<string, string | number>
+
+/**
+ * A dictionary that may still be incomplete: every key it lacks is shown in
+ * English (`t` falls back), so a new language can ship before its last string
+ * is translated. `i18n-coverage.test.ts` reports what is left.
+ */
+export type PartialDictionary = Partial<Record<I18nKey, string>>
+
+const messages: Record<Locale, Partial<Record<string, string>>> = { es, en, pt, fr }
 
 export const locale = writable<Locale>(DEFAULT_LOCALE)
 
 function normalizeLocale(value: string | null | undefined): Locale {
-  return value === 'en' ? 'en' : DEFAULT_LOCALE
+  return isLocale(value) ? value : DEFAULT_LOCALE
 }
 
 function interpolate(template: string, params?: I18nParams): string {
@@ -7590,8 +7626,9 @@ locale.subscribe((value) => {
 export function t(key: I18nKey | (string & {}), params?: I18nParams): string {
   // The rune, not `get(locale)`: a template calling `t` has to depend on the
   // language to follow it (locale-state.svelte.ts).
-  const dictionary = messages[localeState.current as Locale] as Record<string, string>
-  return interpolate(dictionary[key] ?? String(key), params)
+  const dictionary = messages[localeState.current as Locale] ?? messages[DEFAULT_LOCALE]
+  const template = dictionary[key] ?? messages.en[key] ?? String(key)
+  return interpolate(template, params)
 }
 
 export const translator = derived(
@@ -7600,7 +7637,7 @@ export const translator = derived(
 )
 
 export function isLocale(value: string | null | undefined): value is Locale {
-  return value === 'es' || value === 'en'
+  return (LOCALES as readonly string[]).includes(value ?? '')
 }
 
 export async function initLocale(): Promise<Locale> {

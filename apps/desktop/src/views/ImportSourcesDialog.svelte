@@ -11,7 +11,7 @@
    */
   import { onMount } from 'svelte'
   import { getStore } from '$lib/db'
-  import { locale, t } from '$lib/i18n'
+  import { intlLocale, locale, t } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
   import { pickFiles, pickFolder } from '$lib/file-import'
   import {
@@ -39,8 +39,7 @@
   const NEW_COLLECTION = '__new__'
 
   const currentLocale = locale
-  const NUMBER_LOCALE = { es: 'es-AR', en: 'en-US' } as const
-  const numberFormatter = $derived.by(() => new Intl.NumberFormat(NUMBER_LOCALE[$currentLocale]))
+  const numberFormatter = $derived.by(() => new Intl.NumberFormat(intlLocale($currentLocale)))
 
   let collections = $state<Array<Collection & { count: number }>>([])
   let loading = $state(true)

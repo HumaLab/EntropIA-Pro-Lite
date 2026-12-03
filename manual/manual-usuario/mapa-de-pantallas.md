@@ -3034,6 +3034,7 @@
 - «EntropIA usa {service} cuando una función lo necesita.» `settings.apiSwitch.on`
 - «Español» `settings.languageOptionEs`
 - «Etiqueta cada segmento con Hablante A, B… (máximo 4, solo Parakeet). Requiere descargar el modelo de diarización (~400 MB).» `settings.sttLocalDiarize.description`
+- «Français» `settings.languageOptionFr`
 - «GLM-OCR (z.ai)» `settings.glmOcr.title`
 - «Guardar cambios» `settings.save`
 - «Identificación de hablantes en audio de colección» `settings.assemblyAiSpeakerLabels`
@@ -3060,14 +3061,15 @@
 - «Motores» `settings.enginesTab`
 - «No está en el catálogo de OpenRouter: se valida al crear.» `settings.modelList.unknownModel`
 - «No se pudo guardar la clave: el sistema no tiene un llavero disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a guardar.» `settings.credentialStoreUnavailable`
-- «Obtener API key» `settings.getApiKeyShort`
 
 ### Varios (3/3)
 
+- «Obtener API key» `settings.getApiKeyShort`
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
 - «Para elegir un modelo de la lista, primero cargá la clave de OpenRouter.» `settings.modelList.noKey`
+- «Português» `settings.languageOptionPt`
 - «Preferencias» `settings.preferences`
 - «Privacidad: si usás AssemblyAI o modo automático con fallback cloud, el audio se envía a un proveedor externo para transcribirlo.» `settings.sttPrivacyNotice`
 - «Privacidad: si usás GLM-OCR o modo automático con fallback cloud, la imagen o PDF se envía a un proveedor externo para OCR.» `settings.ocrhPrivacyNotice`

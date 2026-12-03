@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { Locale } from './i18n'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { openExternalUrl } from './external-links'
 
@@ -632,13 +633,13 @@ export function newHelpConversationId(): string {
  * so tests pin the clock. Pure: no stores, no I/O. */
 export function formatHistoryDate(
   updatedAt: number,
-  locale: HelpStepLocale,
+  locale: Locale,
   nowLabel: string,
   nowMs: number = Date.now()
 ): string {
   const diffMs = Math.max(0, nowMs - updatedAt)
   if (diffMs < 45_000) return nowLabel
-  const tag = locale === 'en' ? 'en' : 'es'
+  const tag = locale
   const minutes = Math.floor(diffMs / 60_000)
   if (minutes < 60)
     return new Intl.RelativeTimeFormat(tag, { numeric: 'auto' }).format(-minutes, 'minute')

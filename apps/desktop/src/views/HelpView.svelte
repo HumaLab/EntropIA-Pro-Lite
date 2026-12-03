@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
-  import { locale, t } from '$lib/i18n'
+  import { copyLocale, locale, t } from '$lib/i18n'
   import { renderMarkdown } from '$lib/markdown'
   import { followBottom } from '$lib/follow-bottom'
   import {
@@ -623,7 +623,7 @@
                   {#if message.steps && message.steps.length > 0}
                     <p class="help-view__steps">
                       {$currentLocale && t('help.stepsUsed')}: {message.steps
-                        .map((step) => describeHelpStep(step, $currentLocale))
+                        .map((step) => describeHelpStep(step, copyLocale($currentLocale)))
                         .join(', ')}
                     </p>
                   {/if}
@@ -656,7 +656,7 @@
       {#if liveSteps.length > 0}
         <ul class="help-view__live-steps" aria-label={$currentLocale && t('help.stepsUsed')}>
           {#each liveSteps as liveStep, index (index)}
-            <li>{describeHelpStep(liveStep, $currentLocale)}</li>
+            <li>{describeHelpStep(liveStep, copyLocale($currentLocale))}</li>
           {/each}
         </ul>
       {/if}

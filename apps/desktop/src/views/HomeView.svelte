@@ -17,7 +17,7 @@
    * HomeView behind an `{#if}`, so mounting == becoming the current view).
    */
   import { onMount } from 'svelte'
-  import { locale, t, type I18nKey } from '$lib/i18n'
+  import { intlLocale, locale, t, type I18nKey } from '$lib/i18n'
   import { isInflight, trackInflight } from '$lib/inflight.svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
   import { workspace } from '$lib/workspace'
@@ -288,8 +288,7 @@
   // Bare 'es'/'en' locale tags resolve inconsistently across ICU builds (no
   // thousands grouping on some Node builds); the region-qualified tags format
   // reliably everywhere.
-  const NUMBER_LOCALE = { es: 'es-AR', en: 'en-US' } as const
-  const numberFormatter = $derived.by(() => new Intl.NumberFormat(NUMBER_LOCALE[$currentLocale]))
+  const numberFormatter = $derived.by(() => new Intl.NumberFormat(intlLocale($currentLocale)))
 
   function formatCount(value: number): string {
     return numberFormatter.format(value)

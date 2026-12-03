@@ -54,6 +54,76 @@ describe('i18n', () => {
     expect(get(locale)).toBe('en')
   })
 
+  it('loads saved portuguese and french preferences', async () => {
+    const { initLocale, locale, t } = await import('./i18n')
+
+    settingsGetMock.mockResolvedValueOnce('pt')
+    await initLocale()
+    expect(get(locale)).toBe('pt')
+    expect(t('app.initializing')).toBe('Inicializando...')
+    expect(t('home.title')).toBe('Início')
+
+    settingsGetMock.mockResolvedValueOnce('fr')
+    await initLocale()
+    expect(get(locale)).toBe('fr')
+    expect(t('home.title')).toBe('Accueil')
+  })
+
+  it('falls back to spanish for an unknown stored language', async () => {
+    settingsGetMock.mockResolvedValueOnce('de')
+
+    const { initLocale, locale } = await import('./i18n')
+
+    await initLocale()
+
+    expect(get(locale)).toBe('es')
+  })
+
+  it('shows english for keys portuguese and french do not translate yet', async () => {
+    const { locale, t } = await import('./i18n')
+    const { pt } = await import('./i18n-pt')
+    const { fr } = await import('./i18n-fr')
+    expect('dbBrowser.copyCell' in pt).toBe(false)
+    expect('dbBrowser.copyCell' in fr).toBe(false)
+
+    locale.set('pt')
+    expect(t('dbBrowser.copyCell')).toBe('Copy')
+    locale.set('fr')
+    expect(t('dbBrowser.copyCell')).toBe('Copy')
+  })
+
+  it('interpolates parameters in portuguese and french copy', async () => {
+    const { locale, t } = await import('./i18n')
+
+    locale.set('pt')
+    expect(t('collections.visibleCount.other', { count: 3 })).toBe('3 coleções')
+    locale.set('fr')
+    expect(t('collections.visibleCount.other', { count: 3 })).toBe('3 collections')
+  })
+
+  it('persists portuguese and french through frontend settings', async () => {
+    const { setLocale, locale } = await import('./i18n')
+
+    await setLocale('fr')
+
+    expect(settingsSetMock).toHaveBeenCalledWith('language', 'fr')
+    expect(get(locale)).toBe('fr')
+    expect(document.documentElement.lang).toBe('fr')
+  })
+
+  it('maps every locale to an Intl tag and to a copy language', async () => {
+    const { copyLocale, intlLocale } = await import('./i18n')
+
+    expect(intlLocale('es')).toBe('es-AR')
+    expect(intlLocale('en')).toBe('en-US')
+    expect(intlLocale('pt')).toBe('pt-BR')
+    expect(intlLocale('fr')).toBe('fr-FR')
+    expect(copyLocale('es')).toBe('es')
+    expect(copyLocale('en')).toBe('en')
+    expect(copyLocale('pt')).toBe('en')
+    expect(copyLocale('fr')).toBe('en')
+  })
+
   it('exposes db browser action copy in both locales', async () => {
     const { locale, t } = await import('./i18n')
 

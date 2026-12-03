@@ -10,6 +10,7 @@ import { invoke } from '@tauri-apps/api/core'
 import type { WebCaptureProvenance } from './item-metadata'
 import { formatBytes, previewText, shortHash } from './navegador-capture'
 import { hostOf } from './navegador-tabs'
+import { intlLocale, type Locale } from './i18n'
 
 export type CaptureKind = 'page' | 'selection' | 'pdf'
 
@@ -145,11 +146,11 @@ export function parseSourceError(reason: unknown): {
  * An RFC 3339 instant in the person's own time zone (or `timeZone`, for tests).
  * Anything unreadable comes back as it was recorded.
  */
-export function formatLocalTime(iso: string, locale: 'es' | 'en', timeZone?: string): string {
+export function formatLocalTime(iso: string, locale: Locale, timeZone?: string): string {
   const instant = new Date(iso)
   if (!iso || Number.isNaN(instant.getTime())) return iso
   try {
-    return new Intl.DateTimeFormat(locale === 'es' ? 'es-AR' : 'en-US', {
+    return new Intl.DateTimeFormat(intlLocale(locale), {
       dateStyle: 'medium',
       timeStyle: 'short',
       // 24-hour clock in Spanish, as people read it there; English keeps its own.
@@ -189,11 +190,7 @@ export function describeSource(source: SourceSummary) {
 const CONTEXT_CHARS = 160
 
 /** What a capture shows in the detail. */
-export function describeCapture(
-  capture: CaptureDetail,
-  locale: 'es' | 'en' = 'es',
-  timeZone?: string
-) {
+export function describeCapture(capture: CaptureDetail, locale: Locale = 'es', timeZone?: string) {
   const preview = previewText(capture.textPreview)
   const before = Array.from(capture.quotePrefix ?? '')
   const after = Array.from(capture.quoteSuffix ?? '')

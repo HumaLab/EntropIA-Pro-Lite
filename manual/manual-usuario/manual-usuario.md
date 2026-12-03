@@ -1542,7 +1542,7 @@ Abrí **Configuración → Apariencia**. Los ajustes visuales ya no están en la
 - **Contraste:** **Contraste suave**, **Contraste normal** o **Contraste alto**.
 - **Zoom:** pulsá **+** o **−**, o **Restablecer zoom**. El intervalo es 75 %–125 % en pasos de 5 %. En Windows podés usar **Ctrl +**, **Ctrl −** y **Ctrl 0**.
 - **Tipografía:** opciones **Académica**, **Moderna**, **Editorial** y **Archivo**.
-- **Idioma:** **Español** o **English**. Cambia los textos de la interfaz, no el idioma de tus documentos.
+- **Idioma:** **Español**, **English**, **Português** o **Français**. Cambia los textos de la interfaz, no el idioma de tus documentos. El portugués y el francés todavía están incompletos: lo que falta traducir aparece en inglés.
 
 La navegación se maneja fuera de Apariencia:
 

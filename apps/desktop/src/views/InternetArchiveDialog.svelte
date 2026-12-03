@@ -39,7 +39,7 @@
   } from '@entropia/ui'
   import type { Collection } from '@entropia/store'
   import { getStore } from '$lib/db'
-  import { locale, t } from '$lib/i18n'
+  import { intlLocale, locale, t } from '$lib/i18n'
   import { notifyDocumentExplorerCollectionChanged } from '$lib/document-explorer'
   import {
     iaCancelImport,
@@ -125,8 +125,7 @@
   const KNOWN_AVAILABILITY = new Set(['item_restricted', 'encrypted', 'private', 'unsafe_name'])
 
   const currentLocale = locale
-  const NUMBER_LOCALE = { es: 'es-AR', en: 'en-US' } as const
-  const numberFormatter = $derived.by(() => new Intl.NumberFormat(NUMBER_LOCALE[$currentLocale]))
+  const numberFormatter = $derived.by(() => new Intl.NumberFormat(intlLocale($currentLocale)))
 
   let phase = $state<Phase>('discover')
   let discoverTab = $state<DiscoverTab>('search')
