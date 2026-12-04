@@ -64,6 +64,7 @@ mod research;
 mod runtime;
 mod settings;
 mod splash;
+mod startup_timing;
 mod store_updates;
 // `pub` so the multi-device E2E integration test (tests/sync_e2e.rs) can drive
 // the engine's internal API (run_cycle / ensure_capture / start_engine).
@@ -971,6 +972,7 @@ pub fn run() {
             // window anyway if that signal never arrives.
             splash::open(&app.handle().clone());
             splash::start_watchdog(&app.handle().clone());
+            let mut phases = startup_timing::StartupPhases::start();
 
             // An isolated dev profile starts empty: it never pulls a legacy
             // archive into itself.
@@ -1056,6 +1058,7 @@ pub fn run() {
                     dev_profile::build_identity(automation::connector::has_package_identity())
                 ),
             );
+            phases.mark("carpetas");
             let db_path = app_dir.join("entropia.sqlite");
 
             migrate_legacy_asset_paths(&db_path, &app_dir).map_err(|e| {
@@ -1183,6 +1186,7 @@ pub fn run() {
             // flips it.
             app.manage(help::commands::HelpAgentRuns::default());
 
+            phases.mark("base");
             // Asset integrity scan: reconciles `assets` rows against files on
             // disk. Off the critical path on purpose — a missing file is
             // worth logging, not worth making startup wait on or fail over.
@@ -1315,42 +1319,52 @@ pub fn run() {
                 });
             }
 
+            phases.mark("estado");
+
             // Managed-runtime lifecycle is local-ml only; the lite build has no runtime to validate.
+            // Validating inspects the installed runtime on disk, ~2 s of a warm
+            // Pro start: on its own thread, or the startup window cannot paint
+            // until it ends. Every reader asks `status()` itself, so nothing
+            // waits on this first check.
             #[cfg(feature = "local-ml")]
             {
                 app.manage(runtime::manager::RuntimeManager::new());
-
-                match app
-                    .state::<runtime::manager::RuntimeManager>()
-                    .inner()
-                    .validate_startup(&app.handle().clone())
-                {
-                    // T4 (S1, S8): one-shot background bootstrap. Returns
-                    // immediately — the worker owns the single-flight lock
-                    // until the transfer ends, and every S8 skip (debug /
-                    // dev-profile / test, non-fixture, no source) starts
-                    // nothing. Err path keeps main's log-facade convention
-                    // (no raw eprintln).
-                    Ok(status) => {
-                        let manager = app.state::<runtime::manager::RuntimeManager>();
-                        // Runtimes of other app versions and folders retired
-                        // in an earlier session are deleted in the background.
-                        manager
-                            .inner()
-                            .sweep_unused_runtimes_in_background(&app.handle().clone(), &status);
-                        manager
-                            .inner()
-                            .trigger_startup_bootstrap(&app.handle().clone(), &status)
+                let runtime_app = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let app = &runtime_app;
+                    match app
+                        .state::<runtime::manager::RuntimeManager>()
+                        .inner()
+                        .validate_startup(app)
+                    {
+                        // T4 (S1, S8): one-shot background bootstrap. Returns
+                        // immediately — the worker owns the single-flight lock
+                        // until the transfer ends, and every S8 skip (debug /
+                        // dev-profile / test, non-fixture, no source) starts
+                        // nothing. Err path keeps main's log-facade convention
+                        // (no raw eprintln).
+                        Ok(status) => {
+                            let manager = app.state::<runtime::manager::RuntimeManager>();
+                            // Runtimes of other app versions and folders retired
+                            // in an earlier session are deleted in the background.
+                            manager
+                                .inner()
+                                .sweep_unused_runtimes_in_background(app, &status);
+                            manager
+                                .inner()
+                                .trigger_startup_bootstrap(app, &status)
+                        }
+                        Err(error) => {
+                            app_logs::error(
+                                app,
+                                "runtime",
+                                format!("Validación inicial falló: {error}"),
+                            );
+                        }
                     }
-                    Err(error) => {
-                        app_logs::error(
-                            &app.handle().clone(),
-                            "runtime",
-                            format!("Validación inicial falló: {error}"),
-                        );
-                    }
-                }
+                });
             }
+            phases.mark("runtime");
 
             // Background dependency check — runs 2 s after startup so the window is visible first.
             let app_handle_deps = app.handle().clone();
@@ -1548,6 +1562,7 @@ pub fn run() {
             // fresh install the JS migrations haven't run yet, so this only covers
             // tables that already exist; the frontend re-invokes sync_ensure_capture
             // after initStore() to cover the rest. Non-fatal — never block startup.
+            phases.mark("colas");
             match sync::ensure_capture_on_path(&db_path) {
                 Ok(()) => log::info!(target: "sync", "capture triggers ensured at setup"),
                 Err(error) => {
@@ -1562,6 +1577,7 @@ pub fn run() {
             // mark that ensure_capture_on_path creates, so it runs after it.
             // Background, local only, a no-op unless the session account owns
             // the archive or once the pass is marked done.
+            phases.mark("captura");
             bibliography::derived_backfill::request_backfill(db_path.clone());
 
             // Sync blob cleanup (DESIGN §7): remove orphaned `*.part` temp files
@@ -1594,6 +1610,7 @@ pub fn run() {
             // connection. Spawned PAUSED — it runs no cycle until the gate opens
             // (capture ensured + a session exists). Held in managed state so the
             // sync_now / sync_status commands can reach it.
+            phases.mark("limpieza");
             let sync_engine = sync::engine::start_engine(app.handle().clone(), db_path.clone());
             app.manage(sync_engine);
             if dev_profile::sync_disabled() {
@@ -1654,6 +1671,9 @@ pub fn run() {
                 // a layer over the app's webview, not beside it.
                 navegador::prepare_main_window(app.handle());
             }
+
+            phases.mark("final");
+            app_logs::info(&app.handle().clone(), "setup", phases.summary());
 
             Ok(())
         })
