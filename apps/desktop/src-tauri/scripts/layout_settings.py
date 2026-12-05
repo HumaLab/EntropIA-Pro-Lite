@@ -16,13 +16,14 @@ each script as `--layout-threshold`.
 
 `layout_v3.py` (and `layout_server.py` through it) and `glm_ocr_local.py` run
 the model on the page with a margin around it (`padded_page`), and move its
-boxes back onto the image (`unpadded_box`). PaddleOCR-VL's pipeline reads the
-page as it is: its layout stage takes an image, not these helpers. Trained on whole pages,
-it misses most of the body of an article cropped edge to edge: one crop of a
-1942 newspaper page gave 9 boxes, covering 27% of the image, and the same crop
-with a 10% margin gave 35 boxes, covering 73%. Pages that already have a margin
-come out about the same. The margin only exists in memory: the stored image
-and the boxes' coordinates are those of the original image.
+boxes back onto the image (`unpadded_box`). PaddleOCR-VL's pipeline takes an
+image file, so `paddle_vl_server.py` hands it a temporary padded copy and moves
+the boxes in its output back the same way. Trained on whole pages, the model
+misses most of the body of an article cropped edge to edge: one crop of a 1942
+newspaper page gave 9 boxes, covering 27% of the image, and the same crop with
+a 10% margin gave 35 boxes, covering 73%. Pages that already have a margin
+come out about the same. The margin never reaches the archive: the stored
+image and the boxes' coordinates are those of the original image.
 
 No side effects on import: the scripts set up their environment first.
 """
