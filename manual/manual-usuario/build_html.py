@@ -4,12 +4,14 @@ Install the pinned renderer with ``python -m pip install -r requirements.txt``,
 then run ``python build_html.py`` from any working directory to write the
 HTML next to the Markdown sources, or ``python build_html.py --out _site``
 to build the full published site layout (index page, ``.nojekyll``, the
-manual and inventory pages in Spanish and English, and their images) into
-``_site/``.
+manual in Spanish, English, Portuguese and French, the inventory in Spanish
+and English, and their images) into ``_site/``.
 
-Each document has a Spanish source (``*.md``, the default language) and an
-English one (``*.en.md``); both editions share the images, the anchors and the
-page template, and each page links to its counterpart in the other language.
+Each document has a Spanish source (``*.md``, the default language) and
+translations (``*.en.md``, ``*.pt.md``, ``*.fr.md``); every edition shares the
+images, the anchors and the page template, and each page links to its
+counterparts in the other languages. The inventory has no Portuguese or
+French edition, so those manuals link to the English inventory.
 """
 
 from __future__ import annotations
@@ -32,7 +34,18 @@ ROOT = Path(__file__).resolve().parent
 # shared: `<stem><suffix>.md` is rendered to `<stem><suffix>.html`.
 MANUAL_STEM = "manual-usuario"
 INVENTORY_STEM = "inventario-funciones-manual"
-LANG_SUFFIX = {"es": "", "en": ".en"}
+LANG_SUFFIX = {"es": "", "en": ".en", "pt": ".pt", "fr": ".fr"}
+# The feature inventory has Spanish and English editions only; the other
+# editions of the manual link to the English inventory.
+INVENTORY_LANGS = ("es", "en")
+# Each language's own name, and the label of a link to a page in it.
+LANGUAGE_NAMES = {"es": "Español", "en": "English", "pt": "Português", "fr": "Français"}
+LANGUAGE_LINK_LABELS = {
+    "es": "Leer esta página en español",
+    "en": "Read this page in English",
+    "pt": "Ler esta página em português",
+    "fr": "Lire cette page en français",
+}
 INDEX_SOURCE = ROOT.parent / "index.html"
 IMAGES_SOURCE = ROOT / "images"
 # The app's own mark (the 'e', black on transparent), used as a mask so it
@@ -43,15 +56,15 @@ EXPECTED_CHAPTERS = 21
 
 CHAPTER_PATTERN = re.compile(
     r'(?m)^<a id="(?P<anchor>capitulo-\d+[^\"]*)"></a>\r?\n'
-    r'## (?:Capítulo|Chapter) (?P<number>\d+)\.\s*(?P<title>[^\r\n]+)$'
+    r'## (?:Capítulo|Chapter|Chapitre) (?P<number>\d+)\.\s*(?P<title>[^\r\n]+)$'
 )
 # Annexes follow the last chapter and are lettered, not numbered.
 ANNEX_PATTERN = re.compile(
     r'(?m)^<a id="(?P<anchor>anexo-[a-z][^\"]*)"></a>\r?\n'
-    r'## (?:Anexo|Annex) (?P<letter>[A-Z])\.\s*(?P<title>[^\r\n]+)$'
+    r'## (?:Anexo|Annexe|Annex) (?P<letter>[A-Z])\.\s*(?P<title>[^\r\n]+)$'
 )
 # The inline chapter list the HTML sidebar replaces.
-INDEX_PATTERN = re.compile(r"(?ms)^## (?:Índice|Contents)[ \t]*\n.*?^---\s*$")
+INDEX_PATTERN = re.compile(r"(?ms)^## (?:Índice|Contents|Sommaire)[ \t]*\n.*?^---\s*$")
 IMAGE_PATTERN = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
 # The editions must work offline: no stylesheet, font or script may load
 # from the network (links to external pages in the text are fine).
@@ -617,8 +630,6 @@ UI = {
         "documents": "Documentos",
         "manual": "Manual",
         "inventory": "Inventario de funciones",
-        "other_language": "English",
-        "other_language_label": "Read this page in English",
         "annex": "Anexo",
         "figure_open": "Abrir imagen a tamaño completo (nueva pestaña)",
         "figure_hint": "Pulsá la imagen para verla a tamaño completo en otra pestaña.",
@@ -648,8 +659,6 @@ UI = {
         "documents": "Documents",
         "manual": "Manual",
         "inventory": "Feature inventory",
-        "other_language": "Español",
-        "other_language_label": "Leer esta página en español",
         "annex": "Annex",
         "figure_open": "Open the image full size (new tab)",
         "figure_hint": "Click the image to see it full size in another tab.",
@@ -668,6 +677,49 @@ UI = {
         "built": "Built",
         "chapters": "chapters",
         "sections": "sections",
+    },    "pt": {
+        "skip_link": "Pular para o conteúdo principal",
+        "theme_label": "Alternar entre tema claro e escuro",
+        "filter_placeholder": "Digite um título ou tema",
+        "no_results": "Nenhuma correspondência neste índice.",
+        "footer": "Desenvolvido por",
+        "print_index": "Índice para impressão",
+        "documents": "Documentos",
+        "manual": "Manual",
+        "inventory": "Inventário de funções (inglês)",
+        "annex": "Anexo",
+        "figure_open": "Abrir a imagem em tamanho real (nova aba)",
+        "figure_hint": "Clique na imagem para vê-la em tamanho real em outra aba.",
+        "manual_title": "Manual do usuário · EntropIA Pro e Lite",
+        "manual_aside": "Índice do manual",
+        "manual_summary": "Índice de capítulos",
+        "manual_filter": "Filtrar capítulos",
+        "manual_sections": "Capítulos do manual",
+        "manual_other": "Ver o inventário de funções (inglês)",
+        "built": "Gerado",
+        "chapters": "capítulos",
+    },
+    "fr": {
+        "skip_link": "Aller au contenu principal",
+        "theme_label": "Basculer entre le thème clair et le thème sombre",
+        "filter_placeholder": "Saisissez un titre ou un sujet",
+        "no_results": "Aucune correspondance dans ce sommaire.",
+        "footer": "Développé par",
+        "print_index": "Sommaire pour l’impression",
+        "documents": "Documents",
+        "manual": "Manuel",
+        "inventory": "Inventaire des fonctions (anglais)",
+        "annex": "Annexe",
+        "figure_open": "Ouvrir l’image en taille réelle (nouvel onglet)",
+        "figure_hint": "Cliquez sur l’image pour la voir en taille réelle dans un autre onglet.",
+        "manual_title": "Manuel d’utilisation · EntropIA Pro et Lite",
+        "manual_aside": "Sommaire du manuel",
+        "manual_summary": "Liste des chapitres",
+        "manual_filter": "Filtrer les chapitres",
+        "manual_sections": "Chapitres du manuel",
+        "manual_other": "Voir l’inventaire des fonctions (anglais)",
+        "built": "Généré",
+        "chapters": "chapitres",
     },
 }
 
@@ -740,22 +792,30 @@ def nav_markup(items: List[Tuple[str, str]], label: str) -> str:
     )
 
 
+def inventory_lang(lang: str) -> str:
+    """The inventory edition a page in `lang` links to."""
+    return lang if lang in INVENTORY_LANGS else "en"
+
+
 def document_switcher(current: str, lang: str) -> str:
     ui = UI[lang]
-    other = "en" if lang == "es" else "es"
     pages = (
         ("manual", page_name(MANUAL_STEM, lang), ui["manual"]),
-        ("inventory", page_name(INVENTORY_STEM, lang), ui["inventory"]),
+        ("inventory", page_name(INVENTORY_STEM, inventory_lang(lang)), ui["inventory"]),
     )
     links = []
     for key, href, label in pages:
         current_attr = ' aria-current="page"' if key == current else ""
         links.append(f'        <a href="{href}"{current_attr}>{label}</a>')
     stem = MANUAL_STEM if current == "manual" else INVENTORY_STEM
-    links.append(
-        f'        <a href="{page_name(stem, other)}" hreflang="{other}" lang="{other}" '
-        f'aria-label="{html.escape(ui["other_language_label"], quote=True)}">{ui["other_language"]}</a>'
-    )
+    editions = LANG_SUFFIX if current == "manual" else INVENTORY_LANGS
+    for other in editions:
+        if other == lang:
+            continue
+        links.append(
+            f'        <a href="{page_name(stem, other)}" hreflang="{other}" lang="{other}" '
+            f'aria-label="{html.escape(LANGUAGE_LINK_LABELS[other], quote=True)}">{LANGUAGE_NAMES[other]}</a>'
+        )
     return (
         f'      <nav class="document-nav" aria-label="{ui["documents"]}">\n'
         + "\n".join(links)
@@ -795,13 +855,13 @@ def classify_callouts(rendered: str) -> str:
     def replace(match: re.Match[str]) -> str:
         inner = match.group(1)
         opening = re.sub(r"<[^>]+>", "", inner)[:160]
-        if "Atención" in opening or "Warning" in opening:
+        if any(word in opening for word in ("Atención", "Warning", "Atenção", "Attention")):
             kind = "warning"
         elif "Importante" in opening or "Important" in opening:
             kind = "important"
-        elif "Consejo" in opening or "Tip" in opening:
+        elif any(word in opening for word in ("Consejo", "Tip", "Dica", "Conseil")):
             kind = "tip"
-        elif "Cómo leer" in opening or "How to read" in opening:
+        elif any(word in opening for word in ("Cómo leer", "How to read", "Como ler", "Comment lire")):
             kind = "guide"
         else:
             kind = "note"
@@ -926,7 +986,8 @@ def parse_args() -> argparse.Namespace:
         help=(
             "Site output directory (e.g. _site). When given, the full "
             "published layout is written there: index.html, .nojekyll, "
-            "manual-usuario/{manual-usuario,inventario-funciones-manual}{,.en}.html "
+            "manual-usuario/manual-usuario{,.en,.pt,.fr}.html, "
+            "manual-usuario/inventario-funciones-manual{,.en}.html "
             "and manual-usuario/images/. "
             "When omitted, the HTML files are written next to their "
             "Markdown sources, matching the previous behaviour."
@@ -950,20 +1011,15 @@ def build_site(out_dir: Path) -> None:
 
 
 def build_language(parser: MarkdownIt, lang: str, out_dir: Path) -> None:
-    """Render the manual and the inventory of one language into `out_dir`."""
+    """Render the manual of one language, and its inventory if it has one, into `out_dir`."""
     ui = UI[lang]
     manual = (ROOT / page_name(MANUAL_STEM, lang, ".md")).read_text(encoding="utf-8")
-    inventory = (ROOT / page_name(INVENTORY_STEM, lang, ".md")).read_text(encoding="utf-8")
     check_local_images(manual)
-    check_local_images(inventory)
 
     chapters = chapter_items(manual, lang)
     # The sidebar replaces the repeated inline chapter list in the HTML edition.
     manual_html_source = INDEX_PATTERN.sub("", manual, count=1)
     manual_body = prepare_body(rewrite_document_links(parser.render(manual_html_source)), lang)
-
-    inventory_body, sections = inventory_body_and_items(parser, inventory)
-    inventory_body = prepare_body(rewrite_document_links(inventory_body), lang)
 
     manual_page = page_markup(
         lang=lang,
@@ -974,10 +1030,21 @@ def build_language(parser: MarkdownIt, lang: str, out_dir: Path) -> None:
         filter_label=ui["manual_filter"],
         section_label=ui["manual_sections"],
         items=chapters,
-        other_href=page_name(INVENTORY_STEM, lang),
+        other_href=page_name(INVENTORY_STEM, inventory_lang(lang)),
         other_label=ui["manual_other"],
         body=manual_body,
     )
+    manual_output = out_dir / page_name(MANUAL_STEM, lang)
+    manual_output.parent.mkdir(parents=True, exist_ok=True)
+    manual_output.write_text(manual_page, encoding="utf-8")
+    print(f"{ui['built']}: {manual_output.name} ({len(chapters)} {ui['chapters']})")
+    if lang not in INVENTORY_LANGS:
+        return
+
+    inventory = (ROOT / page_name(INVENTORY_STEM, lang, ".md")).read_text(encoding="utf-8")
+    check_local_images(inventory)
+    inventory_body, sections = inventory_body_and_items(parser, inventory)
+    inventory_body = prepare_body(rewrite_document_links(inventory_body), lang)
     inventory_page = page_markup(
         lang=lang,
         title=ui["inventory_title"],
@@ -992,12 +1059,8 @@ def build_language(parser: MarkdownIt, lang: str, out_dir: Path) -> None:
         body=inventory_body,
     )
 
-    manual_output = out_dir / page_name(MANUAL_STEM, lang)
     inventory_output = out_dir / page_name(INVENTORY_STEM, lang)
-    manual_output.parent.mkdir(parents=True, exist_ok=True)
-    manual_output.write_text(manual_page, encoding="utf-8")
     inventory_output.write_text(inventory_page, encoding="utf-8")
-    print(f"{ui['built']}: {manual_output.name} ({len(chapters)} {ui['chapters']})")
     print(f"{ui['built']}: {inventory_output.name} ({len(sections)} {ui['sections']})")
 
 
