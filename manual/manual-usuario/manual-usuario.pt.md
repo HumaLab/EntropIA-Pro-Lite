@@ -2158,4 +2158,4 @@ Quando o agente de Escrita busca notas a partir de um trecho (ação **Notas**),
 
 Você pode ler o manual em ordem ou abrir o capítulo que explica cada tarefa. Na edição web, **Filtrar capítulos** busca nos títulos do índice, não no conteúdo completo: para uma palavra dentro do texto, use a busca do navegador (**Ctrl+F**). O botão de tema desta página muda só o manual, não o aplicativo. O índice pode ser recolhido em telas pequenas e as imagens se abrem em tamanho completo em outra aba.
 
-**Documento complementar:** [Inventário de funções do EntropIA Pro e Lite](inventario-funciones-manual.en.md). **English edition:** [User manual](manual-usuario.en.md).
+**Documento complementar:** [Inventário de funções do EntropIA Pro e Lite](inventario-funciones-manual.pt.md). **English edition:** [User manual](manual-usuario.en.md).
