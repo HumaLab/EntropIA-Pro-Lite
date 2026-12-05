@@ -29,6 +29,9 @@ export interface AssetOcrState {
   status: OcrStatus
   progress: number
   stage?: string
+  /** When the running OCR started (ms since the epoch): the panel shows the
+   *  time elapsed since, because the backend reports stages, not a measure. */
+  startedAt?: number
   error?: string
   textLength?: number
   method?: string
@@ -58,6 +61,17 @@ interface CompletePayload {
 interface ErrorPayload {
   asset_id: string
   error: string
+}
+
+/** Elapsed time as a clock: `0:07`, `12:34`, `1:02:03`. */
+export function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = String(total % 60).padStart(2, '0')
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+    : `${minutes}:${seconds}`
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -97,7 +111,18 @@ export class OcrStore {
 
     const unlistenProgress = await listen('ocr:progress', (e) => {
       const p = e.payload as ProgressPayload
-      this._updateState(p.asset_id, { status: 'running', progress: p.pct, stage: p.stage })
+      const current = this.states.get(p.asset_id)
+      // A run already counting (live, or read from the queue) keeps its start.
+      const startedAt =
+        current?.status === 'running' && current.startedAt !== undefined
+          ? current.startedAt
+          : Date.now()
+      this._updateState(p.asset_id, {
+        status: 'running',
+        progress: p.pct,
+        stage: p.stage,
+        startedAt,
+      })
     })
 
     const unlistenComplete = await listen('ocr:complete', (e) => {

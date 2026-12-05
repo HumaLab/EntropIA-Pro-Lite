@@ -278,6 +278,8 @@ export interface AssetActiveTask {
   progressDone: number
   progressTotal: number | null
   queuedAt: number
+  /** When its open attempt started (ms), while it is running. */
+  startedAt?: number | null
 }
 
 /** The live unit of `kind` for an asset, read from the queue, or null. */

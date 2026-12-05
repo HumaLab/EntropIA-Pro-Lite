@@ -123,11 +123,38 @@ it('asks before replacing an existing transcript, even without hand edits', asyn
   expect(transcribe).toHaveBeenCalledTimes(1)
 })
 
-it('shows OCR progress as a progressbar carrying its value', () => {
+it('shows a running OCR as moving work with its stage and elapsed time, not a percentage', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(100_000)
+    setup(false, false, {
+      selectedAsset: imageAsset,
+      ocrState: {
+        status: 'running',
+        progress: 55,
+        stage: 'paddlevl_detection',
+        startedAt: 100_000 - 72_000,
+      },
+    })
+    const bar = screen.getByRole('progressbar', { name: 'Extracción de texto' })
+    expect(bar).not.toHaveAttribute('aria-valuenow')
+    expect(bar).toHaveClass('progress-bar--indeterminate')
+    const status = screen.getByTestId('ocr-running-status')
+    expect(status).toHaveTextContent('Analizando layout del documento')
+    expect(status).toHaveTextContent('1:12')
+    expect(status).not.toHaveTextContent('%')
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(status).toHaveTextContent('1:13')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('names a running OCR without a known stage plainly', () => {
   setup(false, false, { selectedAsset: imageAsset, ocrState: ocrState('running', 40) })
-  const bar = screen.getByRole('progressbar', { name: 'Extracción de texto' })
-  expect(bar).toHaveAttribute('aria-valuenow', '40')
-  expect(document.querySelector('progress')).toBeNull()
+  expect(screen.getByTestId('ocr-running-status')).toHaveTextContent('Ejecutando…')
+  expect(screen.getByTestId('ocr-running-status')).not.toHaveTextContent('%')
 })
 
 it('shows transcription progress as a progressbar carrying its value', () => {

@@ -15,6 +15,7 @@
   import { jobStatusLabelKey } from '$lib/job-status'
   import type { Asset } from '@entropia/store'
   import type { AssetOcrState, OcrMode } from '$lib/ocr'
+  import { formatElapsed } from '$lib/ocr'
   import {
     extractSpeakerLabels,
     renameSpeakers,
@@ -186,6 +187,17 @@
     }
   }
 
+  // Ticks once a second while an OCR runs, for its elapsed time; stopped otherwise.
+  let ocrClock = $state(Date.now())
+  $effect(() => {
+    if (ocrState?.status !== 'running') return
+    ocrClock = Date.now()
+    const timer = setInterval(() => {
+      ocrClock = Date.now()
+    }, 1000)
+    return () => clearInterval(timer)
+  })
+
   function getOcrStageLabel(stage?: string) {
     if (!stage || stage === 'done' || stage === 'error') return ''
 
@@ -350,14 +362,19 @@
 
       {#if ocrState.status === 'running'}
         {@const ocrStageLabel = getOcrStageLabel(ocrState.stage)}
-        <ProgressBar value={ocrState.progress} label={translate('item.textExtraction')} />
-        <p class="ocr-status-text">
-          {ocrStageLabel
-            ? translate('item.extractionRunningStage', {
-                progress: ocrState.progress,
-                stage: ocrStageLabel,
-              })
-            : translate('item.extractionRunning', { progress: ocrState.progress })}
+        <!-- The backend reports stages, not a measure of the work left: the
+             bar only says work is under way; the text says which stage and
+             for how long. -->
+        <ProgressBar indeterminate label={translate('item.textExtraction')} />
+        <p class="ocr-status-text ocr-status-running" data-testid="ocr-running-status">
+          <span>
+            {ocrStageLabel
+              ? ocrStageLabel.charAt(0).toLocaleUpperCase() + ocrStageLabel.slice(1)
+              : translate('item.extractionInProgress')}
+          </span>
+          {#if ocrState.startedAt !== undefined}
+            <span class="ocr-elapsed">{formatElapsed(ocrClock - ocrState.startedAt)}</span>
+          {/if}
         </p>
       {:else if ocrState.status === 'pending'}
         <p class="ocr-status-text">{translate('item.extractionStarting')}</p>
@@ -749,6 +766,17 @@
   .ocr-status-text {
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
+  }
+
+  .ocr-status-running {
+    display: flex;
+    gap: var(--space-2);
+    align-items: baseline;
+  }
+
+  .ocr-elapsed {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
   }
 
   .ocr-error {

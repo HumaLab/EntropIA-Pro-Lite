@@ -1960,8 +1960,7 @@
 - «Editar tripleta» `item.tripleEditTitle`
 - «Editar tripleta {subject}» `item.tripleEditAria`
 - «Editar valor de entidad» `item.entityEditValueAria`
-- «Ejecutando… {progress}%» `item.extractionRunning`
-- «Ejecutando… {progress}% · {stage}» `item.extractionRunningStage`
+- «Ejecutando…» `item.extractionInProgress`
 - «El texto tiene correcciones hechas a mano. Si volvés a correr el OCR, se reemplazan. ¿Continuar?» `item.reocrWarning`
 - «Eliminar entidad» `item.entityDeleteTitle`
 - «Eliminar entidad {value}» `item.entityDeleteAria`
@@ -1986,10 +1985,10 @@
 - «Este layout corresponde a otra versión de la imagen.» `item.layoutOtherVersion`
 - «Este texto se extrajo de otra versión de la imagen. Puede no coincidir con lo que ves.» `item.textOtherVersion`
 - «Exportar JSON» `item.processHistoryExport`
+- «Extracción de texto» `item.textExtraction`
 
 ### Varios (3/7)
 
-- «Extracción de texto» `item.textExtraction`
 - «Extracción en progreso…» `item.ocrFastBusyTitle, item.ocrHighBusyTitle`
 - «Extraer texto» `item.ocrFastTitle`
 - «Extraer tripletas» `item.triplesTitle`
@@ -2036,10 +2035,10 @@
 - «Metadatos del archivo» `item.fileMetadata`
 - «Metadatos personalizados» `item.customMetadata`
 - «Miniatura: {label}» `item.imageVersionThumbnailAlt`
+- «Modelo» `item.processHistoryModel`
 
 ### Varios (4/7)
 
-- «Modelo» `item.processHistoryModel`
 - «Mostrando {visible} de {total} bloques.» `item.layoutShowing`
 - «Mostrar overlay» `item.layoutToggleShow`
 - «NER» `item.nerAction`
