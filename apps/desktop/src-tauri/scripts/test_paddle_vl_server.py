@@ -4,8 +4,15 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib.util
 import inspect
+import io
+import json
+import os
+import sys
+import tempfile
+import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -124,15 +131,16 @@ class ArgumentTests(unittest.TestCase):
             "--vl-server-url", "http://127.0.0.1:5000", "--vl-max-concurrency", "4",
         ])
 
+        self.assertEqual(options.image_path, "page.png")
         self.assertEqual(options.vl_server_url, "http://127.0.0.1:5000")
         self.assertEqual(options.vl_max_concurrency, 4)
-        self.assertEqual(rest, ["page.png", "--device", "cpu"])
+        self.assertEqual(rest, ["--device", "cpu"])
 
     def test_the_layout_threshold_is_a_wrapper_option_with_the_shared_default(self) -> None:
         options, rest = server._split_args(["page.png", "--layout-threshold", "0.35"])
         self.assertEqual(options.layout_threshold, 0.35)
         self.assertIsNone(options.vl_server_url)
-        self.assertEqual(rest, ["page.png"])
+        self.assertEqual(rest, [])
 
         default, _ = server._split_args(["page.png"])
         self.assertEqual(default.layout_threshold, server.layout_settings.DEFAULT_THRESHOLD)
@@ -160,6 +168,126 @@ class LayoutOptionTests(unittest.TestCase):
     def test_a_paddleocr_without_server_support_still_runs_without_a_server(self) -> None:
         create = server._with_options(OldPipeline, {"layout_threshold": 0.4})
         self.assertEqual(create(device="cpu").layout_threshold, 0.4)
+
+
+def sentinel(payload: dict) -> str:
+    return f"===VL_JSON_BEGIN===\n{json.dumps(payload, ensure_ascii=False)}\n===VL_JSON_END===\n"
+
+
+def payload_on_padded_page() -> dict:
+    """paddle_vl.py output for a 400x600 image read with a (40, 60) margin."""
+    return {
+        "text": "Título\n\ntexto",
+        "method": "paddle_vl",
+        "blocks": [
+            {"label": "doc_title", "content": "Título",
+             "bbox": {"x": 50, "y": 80, "width": 100, "height": 40}, "order": 1, "group_id": 0},
+            # Reaches past the right and bottom edges of the image.
+            {"label": "text", "content": "texto",
+             "bbox": {"x": 400, "y": 600, "width": 70, "height": 100}, "order": 2, "group_id": 0},
+        ],
+        "regions": [
+            {"category": "title", "bbox": {"x": 50, "y": 80, "width": 100, "height": 40}, "confidence": 0.9},
+            # Entirely in the margin.
+            {"category": "plain_text", "bbox": {"x": 5, "y": 5, "width": 20, "height": 20}, "confidence": 0.5},
+        ],
+        "image_width": 480,
+        "image_height": 720,
+        "actual_device": "cpu",
+    }
+
+
+class MarginTests(unittest.TestCase):
+    """PaddleOCR-VL reads the page with the shared layout margin; its boxes
+    come back in the original image's coordinates."""
+
+    def unpad(self, payload: dict) -> dict:
+        return server._unpadded_payload(payload, 40, 60, 400, 600)
+
+    def test_boxes_move_back_onto_the_original_image(self) -> None:
+        result = self.unpad(payload_on_padded_page())
+
+        self.assertEqual(result["blocks"][0]["bbox"], {"x": 10, "y": 20, "width": 100, "height": 40})
+        self.assertEqual(result["regions"][0]["bbox"], {"x": 10, "y": 20, "width": 100, "height": 40})
+
+    def test_a_block_reaching_into_the_margin_is_clipped_and_keeps_its_text(self) -> None:
+        block = self.unpad(payload_on_padded_page())["blocks"][1]
+
+        self.assertEqual(block["bbox"], {"x": 360, "y": 540, "width": 40, "height": 60})
+        self.assertEqual(block["content"], "texto")
+
+    def test_a_region_entirely_in_the_margin_is_dropped(self) -> None:
+        self.assertEqual(len(self.unpad(payload_on_padded_page())["regions"]), 1)
+
+    def test_the_payload_reports_the_original_image_size_and_the_same_text(self) -> None:
+        result = self.unpad(payload_on_padded_page())
+
+        self.assertEqual((result["image_width"], result["image_height"]), (400, 600))
+        self.assertEqual(result["text"], "Título\n\ntexto")
+
+    def test_an_error_payload_is_left_as_it_is(self) -> None:
+        self.assertEqual(self.unpad({"error": "boom"}), {"error": "boom"})
+
+    def test_main_reads_the_padded_page_and_prints_original_coordinates(self) -> None:
+        seen = {}
+        script = types.ModuleType("paddle_vl")
+
+        def fake_main():
+            seen["argv"] = list(sys.argv)
+            sys.stdout.write("noise from a library\n" + sentinel(payload_on_padded_page()))
+            sys.stdout.flush()
+
+        script.main = fake_main
+        paddleocr = types.ModuleType("paddleocr")
+        paddleocr.PaddleOCRVL = FakePipeline
+        out = io.BytesIO()
+        saved = (sys.argv, sys.stdout, sys.modules.get("paddleocr"))
+        saved_load, saved_pad = server._load_paddle_vl, server._padded_copy
+        def load():
+            # Like paddle_vl.py at import: the wrapper it replaces is dropped.
+            sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+            import gc
+
+            gc.collect()
+            return script
+
+        server._load_paddle_vl = load
+        server._padded_copy = lambda path, tmp: (os.path.join(tmp, "padded.png"), 40, 60, 400, 600)
+        sys.modules["paddleocr"] = paddleocr
+        stdout = io.TextIOWrapper(out, encoding="utf-8")
+        sys.argv, sys.stdout = ["paddle_vl_server.py", "página.png", "--device", "cpu"], stdout
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                server.main()
+        finally:
+            sys.argv, sys.stdout = saved[0], saved[1]
+            server._load_paddle_vl, server._padded_copy = saved_load, saved_pad
+            if saved[2] is None:
+                sys.modules.pop("paddleocr", None)
+            else:
+                sys.modules["paddleocr"] = saved[2]
+
+        self.assertTrue(seen["argv"][1].endswith("padded.png"), seen["argv"])
+        self.assertEqual(seen["argv"][2:], ["--device", "cpu"])
+        printed = out.getvalue().decode("utf-8")
+        self.assertIn("noise from a library", printed)
+        lines = printed.splitlines()
+        result = json.loads(lines[lines.index("===VL_JSON_BEGIN===") + 1])
+        self.assertEqual(result["blocks"][0]["bbox"], {"x": 10, "y": 20, "width": 100, "height": 40})
+        self.assertEqual(result["blocks"][0]["content"], "Título")
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "needs Pillow")
+    def test_the_padded_copy_adds_the_shared_margin_in_the_paper_colour(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "page.png")
+            Image.new("RGB", (400, 600), (200, 190, 170)).save(source)
+            padded, dx, dy, width, height = server._padded_copy(source, tmp)
+            with Image.open(padded) as image:
+                self.assertEqual(image.size, (480, 720))
+                self.assertEqual(image.getpixel((0, 0)), (200, 190, 170))
+        self.assertEqual((dx, dy, width, height), (40, 60, 400, 600))
 
 
 if __name__ == "__main__":

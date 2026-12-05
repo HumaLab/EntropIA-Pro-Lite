@@ -3482,6 +3482,7 @@
               ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
               : 0,
           stage: running ? 'running' : 'queued',
+          startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
         })
       } else {
         ocrStore._updateState(asset.id, { ...previous, status: 'done', progress: 100 })

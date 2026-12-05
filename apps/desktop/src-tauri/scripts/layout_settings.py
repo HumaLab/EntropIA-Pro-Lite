@@ -14,6 +14,17 @@ newspaper pages (0.3 adds margin strips and fragments, 0.5 drops real
 headlines). The user can change it in Settings > Engines; Rust passes it to
 each script as `--layout-threshold`.
 
+`layout_v3.py` (and `layout_server.py` through it) and `glm_ocr_local.py` run
+the model on the page with a margin around it (`padded_page`), and move its
+boxes back onto the image (`unpadded_box`). PaddleOCR-VL's pipeline takes an
+image file, so `paddle_vl_server.py` hands it a temporary padded copy and moves
+the boxes in its output back the same way. Trained on whole pages, the model
+misses most of the body of an article cropped edge to edge: one crop of a 1942
+newspaper page gave 9 boxes, covering 27% of the image, and the same crop with
+a 10% margin gave 35 boxes, covering 73%. Pages that already have a margin
+come out about the same. The margin never reaches the archive: the stored
+image and the boxes' coordinates are those of the original image.
+
 No side effects on import: the scripts set up their environment first.
 """
 
@@ -34,6 +45,46 @@ LARGE_CLASS_IDS = (3, 5, 6, 15, 17)
 LAYOUT_MERGE_BBOXES_MODE = {
     class_id: ("large" if class_id in LARGE_CLASS_IDS else "union") for class_id in range(25)
 }
+
+
+# Margin added to each side, as a fraction of the image's width or height.
+# Measured on eight photos of newspaper pages: 5-20% all fix edge-to-edge
+# crops; 25% starts losing boxes on crops that keep neighbouring columns.
+LAYOUT_MARGIN = 0.10
+
+
+def page_margins(width: int, height: int) -> tuple[int, int]:
+    """The horizontal and vertical margin, in pixels, for an image this size."""
+    return round(width * LAYOUT_MARGIN), round(height * LAYOUT_MARGIN)
+
+
+def padded_page(image):
+    """The page the layout model reads: `image` with a margin of its own paper
+    colour on every side, as a BGR array, and the margins (dx, dy).
+
+    The median colour is the paper's: text covers far less of a page than the
+    background does.
+    """
+    import numpy as np
+    from PIL import ImageOps, ImageStat
+
+    rgb = image.convert("RGB")
+    dx, dy = page_margins(*rgb.size)
+    fill = tuple(int(value) for value in ImageStat.Stat(rgb).median)
+    padded = ImageOps.expand(rgb, border=(dx, dy, dx, dy), fill=fill)
+    # Paddle reads arrays in OpenCV's BGR order, as it reads image files.
+    return np.ascontiguousarray(np.asarray(padded)[:, :, ::-1]), dx, dy
+
+
+def unpadded_box(coordinate, dx: int, dy: int, width: int, height: int):
+    """A box found on the padded page, as (x1, y1, x2, y2) on the original
+    `width` x `height` image, clipped to it; None when nothing of it is left."""
+    x1, y1, x2, y2 = [int(round(float(value))) for value in coordinate]
+    x1, y1 = max(0, x1 - dx), max(0, y1 - dy)
+    x2, y2 = min(width, x2 - dx), min(height, y2 - dy)
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return x1, y1, x2, y2
 
 
 def layout_threshold(value: str) -> float:

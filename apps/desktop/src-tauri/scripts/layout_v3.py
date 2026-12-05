@@ -69,24 +69,30 @@ def map_label_to_category(label: str) -> str:
 
 
 def detect_boxes(layout, image_path: str, device: str) -> dict:
-    """Run a loaded `LayoutDetection` on one image; the payload `main` prints."""
-    from PIL import Image
+    """Run a loaded `LayoutDetection` on one image; the payload `main` prints.
 
-    boxes = []
-    for res in layout.predict(image_path):
-        boxes.extend(res["boxes"])
+    The model reads the page with a margin around it (`layout_settings.padded_page`);
+    the boxes come back in the image's own coordinates.
+    """
+    from PIL import Image
 
     image = Image.open(image_path).convert("RGB")
     width, height = image.size
+    page, dx, dy = layout_settings.padded_page(image)
+
+    boxes = []
+    for res in layout.predict(page):
+        boxes.extend(res["boxes"])
 
     out_boxes = []
     for index, box in enumerate(boxes):
         label = str(box.get("label") or "text")
-        x1, y1, x2, y2 = [int(round(float(v))) for v in (box.get("coordinate") or [0, 0, 0, 0])]
-        x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(width, x2), min(height, y2)
-        if x2 <= x1 or y2 <= y1:
+        kept = layout_settings.unpadded_box(
+            box.get("coordinate") or [0, 0, 0, 0], dx, dy, width, height
+        )
+        if kept is None:
             continue
+        x1, y1, x2, y2 = kept
         raw_order = box.get("order")
         out_boxes.append({
             "label": label,

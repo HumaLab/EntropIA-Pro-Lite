@@ -6088,6 +6088,7 @@ describe('ItemView processing labels by asset type', () => {
             progressDone: 2,
             progressTotal: 5,
             queuedAt: 1,
+            startedAt: Date.now() - 65_000,
           }
         : fallback?.(command, args)
     )
@@ -6107,8 +6108,10 @@ describe('ItemView processing labels by asset type', () => {
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
 
-    const bar = await screen.findByRole('progressbar', { name: 'Extracción de texto' })
-    expect(bar).toHaveAttribute('aria-valuenow', '40')
+    // The elapsed time comes from the attempt's start in the queue, so coming
+    // back to the document does not reset it.
+    await screen.findByRole('progressbar', { name: 'Extracción de texto' })
+    expect(screen.getByTestId('ocr-running-status')).toHaveTextContent(/1:0[5-7]/)
     expect(invokeMock).toHaveBeenCalledWith('processing_asset_active_task', {
       assetId: 'asset-image-1',
       kind: 'ocr',

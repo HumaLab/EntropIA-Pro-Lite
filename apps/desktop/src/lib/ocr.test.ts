@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { OcrStore, extractText } from './ocr'
+import { OcrStore, extractText, formatElapsed } from './ocr'
 
 // Mocks are set up in test-setup.ts:
 //   @tauri-apps/api/core  → invoke vi.fn()
@@ -7,6 +7,15 @@ import { OcrStore, extractText } from './ocr'
 
 const { invoke } = await import('@tauri-apps/api/core')
 const { listen } = await import('@tauri-apps/api/event')
+
+describe('formatElapsed', () => {
+  it('reads like a clock', () => {
+    expect(formatElapsed(7_400)).toBe('0:07')
+    expect(formatElapsed(754_000)).toBe('12:34')
+    expect(formatElapsed(3_723_000)).toBe('1:02:03')
+    expect(formatElapsed(-500)).toBe('0:00')
+  })
+})
 
 describe('OcrStore', () => {
   let store: OcrStore
@@ -101,6 +110,36 @@ describe('OcrStore', () => {
     expect(state.status).toBe('running')
     expect(state.progress).toBe(45)
     expect(state.stage).toBe('ocr')
+  })
+
+  it('ocr:progress records when the run started, once', async () => {
+    let progressCallback: ((event: { payload: unknown }) => void) | null = null
+    vi.mocked(listen).mockImplementation((eventName, callback) => {
+      if (eventName === 'ocr:progress') {
+        progressCallback = callback as (event: { payload: unknown }) => void
+      }
+      return Promise.resolve(vi.fn())
+    })
+    await store.startListening(listen)
+    const now = vi.spyOn(Date, 'now')
+
+    now.mockReturnValue(10_000)
+    progressCallback!({ payload: { asset_id: 'asset-1', pct: 50, stage: 'ocr_inference' } })
+    now.mockReturnValue(40_000)
+    progressCallback!({ payload: { asset_id: 'asset-1', pct: 55, stage: 'paddlevl_detection' } })
+    expect(store.getState('asset-1').startedAt).toBe(10_000)
+
+    // A run started before this view existed keeps the time read from the queue.
+    store._updateState('asset-2', { status: 'running', progress: 0, startedAt: 2_000 })
+    progressCallback!({ payload: { asset_id: 'asset-2', pct: 55, stage: 'paddlevl_detection' } })
+    expect(store.getState('asset-2').startedAt).toBe(2_000)
+
+    // The next run starts its own clock.
+    store._updateState('asset-1', { status: 'done' })
+    now.mockReturnValue(90_000)
+    progressCallback!({ payload: { asset_id: 'asset-1', pct: 50, stage: 'ocr_inference' } })
+    expect(store.getState('asset-1').startedAt).toBe(90_000)
+    now.mockRestore()
   })
 
   it('startListening on ocr:progress updates to correct pct value', async () => {

@@ -5,7 +5,7 @@
 //! durability lives in `repository`/`recovery`; a lost IPC response never
 //! means lost work — the client re-reads the snapshot with its `requestId`.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::State;
@@ -1236,6 +1236,9 @@ pub struct AssetActiveTaskDto {
     pub progress_done: i64,
     pub progress_total: Option<i64>,
     pub queued_at: i64,
+    /// When its open attempt started (ms), while the unit is running: the
+    /// item view counts the elapsed time from it.
+    pub started_at: Option<i64>,
 }
 
 /// R16: the live `kind` unit of an asset, when some batch still wants it
@@ -1264,12 +1267,26 @@ pub(crate) fn asset_active_task(
     if !matches!(state.as_str(), "pending" | "retry_wait" | "running") {
         return Ok(None);
     }
+    let started_at = if state == "running" {
+        conn.query_row(
+            "SELECT started_at FROM processing_attempts
+              WHERE task_id = ?1 AND finished_at IS NULL
+              ORDER BY started_at DESC LIMIT 1",
+            [&task_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to read the running attempt of {task_id}: {e}"))?
+    } else {
+        None
+    };
     Ok(Some(AssetActiveTaskDto {
         task_id,
         state,
         progress_done,
         progress_total,
         queued_at,
+        started_at,
     }))
 }
 
@@ -1399,6 +1416,44 @@ mod tests {
                 .unwrap()
                 .is_none(),
             "a unit nobody wants run any more is not in progress"
+        );
+    }
+
+    #[test]
+    fn a_running_unit_reports_when_its_open_attempt_started() {
+        let (_dir, conn) = archive();
+        conn.execute(
+            "INSERT INTO processing_batches (id, request_id, origin, state, desired_state, operations, created_at, updated_at)
+             VALUES ('b', 'req', 'manual', 'running', 'run', '[\"ocr\"]', 1, 1)",
+            [],
+        )
+        .unwrap();
+        let task = repository::admit_or_attach(&conn, "b", "ocr", "ast_alfa_2", 0, "fp", "c", None)
+            .unwrap()
+            .task_id;
+        let started = |conn: &Connection| {
+            asset_active_task(conn, "ast_alfa_2", "ocr")
+                .unwrap()
+                .expect("in progress")
+                .started_at
+        };
+        assert_eq!(started(&conn), None, "a queued unit has not started");
+
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'running' WHERE id = ?1",
+            [&task],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO processing_attempts (task_id, attempt_number, lease_epoch, started_at, finished_at, outcome)
+             VALUES (?1, 1, 1, 1000, 1500, 'failed'), (?1, 2, 2, 2000, NULL, 'open')",
+            [&task],
+        )
+        .unwrap();
+        assert_eq!(
+            started(&conn),
+            Some(2000),
+            "the open attempt, not the finished one"
         );
     }
 
