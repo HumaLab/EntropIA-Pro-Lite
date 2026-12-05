@@ -38,6 +38,7 @@ import argparse  # noqa: E402
 import base64  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
+import re  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
 import traceback  # noqa: E402
@@ -65,6 +66,16 @@ TEXT_PROMPT = "Text Recognition:"
 # Boxes thinner than this cannot hold a readable glyph; they are kept in the
 # layout but not sent to the model.
 MIN_SIDE_PX = 8
+# Repetition-loop guard. Greedy decoding on a dense or damaged crop can repeat
+# a short phrase until max_tokens ("la justificación en la justificación
+# en ..."): on a 1994 newspaper page 16 of 110 blocks did, 91k of 103k
+# characters. A block whose output ends in one unit of up to LOOP_MAX_PERIOD
+# words repeated LOOP_MIN_REPEATS+ times over LOOP_MIN_WORDS+ words keeps the
+# text before the loop and one copy of the unit. Shorter runs ("0 0 0 0" in a
+# table, a phrase printed twice) are real text and stay.
+LOOP_MAX_PERIOD = 64
+LOOP_MIN_REPEATS = 5
+LOOP_MIN_WORDS = 30
 
 
 def map_label_to_category(label: str) -> str:
@@ -98,6 +109,33 @@ def format_block_text(label: str, content: str) -> str | None:
     if label == "table":
         return f"---\n{content}\n---"
     return content
+
+
+def _loop_cut(words: list[str]) -> int | None:
+    """Word index where the repetition loop that ends `words` should be cut."""
+    best = None
+    for period in range(1, min(LOOP_MAX_PERIOD, len(words) // LOOP_MIN_REPEATS) + 1):
+        start = len(words) - period
+        while start > 0 and words[start - 1] == words[start - 1 + period]:
+            start -= 1
+        span = len(words) - start
+        if span >= period * LOOP_MIN_REPEATS and span >= LOOP_MIN_WORDS:
+            if best is None or start < best[0]:
+                best = (start, period)
+    return None if best is None else best[0] + best[1]
+
+
+def trim_repetition_loop(text: str) -> str:
+    """Keep one copy of a repetition loop that ends `text`; other text is unchanged."""
+    matches = list(re.finditer(r"\S+", text))
+    words = [m.group() for m in matches]
+    cut = _loop_cut(words)
+    if cut is None and len(words) > 1:
+        # max_tokens can stop the loop mid-word; judge without that last word.
+        cut = _loop_cut(words[:-1])
+    if cut is None:
+        return text
+    return text[:matches[cut - 1].end()]
 
 
 def recognize(server_url: str, png_bytes: bytes, prompt: str, max_tokens: int, timeout: float) -> str:
@@ -213,8 +251,12 @@ def main():
                              args.max_tokens, args.request_timeout)
 
         with ThreadPoolExecutor(max_workers=max(1, args.parallel)) as pool:
-            contents = list(pool.map(read, entries))
+            raw_contents = list(pool.map(read, entries))
+        contents = [trim_repetition_loop(content) for content in raw_contents]
         t_ocr = time.time()
+        trimmed = sum(1 for raw, kept in zip(raw_contents, contents) if raw != kept)
+        if trimmed:
+            sys.stderr.write(f"[glm_ocr_local] Repetition loop trimmed in {trimmed} block(s)\n")
 
         blocks, regions, parts = [], [], []
         for entry, content in sorted(zip(entries, contents), key=lambda p: (p[0]["order"], p[0]["index"])):
