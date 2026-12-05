@@ -69,6 +69,24 @@ class SettingsTests(unittest.TestCase):
             "layout_merge_bboxes_mode": VL_MERGE_MODES,
         })
 
+    def test_the_margin_is_a_tenth_of_each_side(self) -> None:
+        self.assertEqual(settings.page_margins(2000, 1500), (200, 150))
+
+    def test_a_box_found_on_the_padded_page_moves_back_onto_the_image(self) -> None:
+        self.assertEqual(
+            settings.unpadded_box([250.4, 170, 650, 470], 200, 150, 2000, 1500),
+            (50, 20, 450, 320),
+        )
+
+    def test_a_box_reaching_into_the_margin_is_clipped_to_the_image(self) -> None:
+        self.assertEqual(
+            settings.unpadded_box([100, 100, 400, 1700], 200, 150, 2000, 1500),
+            (0, 0, 200, 1500),
+        )
+
+    def test_a_box_entirely_inside_the_margin_is_dropped(self) -> None:
+        self.assertIsNone(settings.unpadded_box([10, 10, 190, 140], 200, 150, 2000, 1500))
+
     def test_the_vl_pipeline_gets_the_same_options(self) -> None:
         self.assertEqual(settings.pipeline_kwargs(0.45), {
             "layout_threshold": 0.45,
@@ -87,6 +105,8 @@ class FakeLayoutDetection:
     broken_pages: set = set()
     # Pages no device can read.
     bad_pages: set = set()
+    # What each page prediction received.
+    inputs: list = []
 
     def __init__(self, **kwargs):
         FakeLayoutDetection.created.append(kwargs)
@@ -95,20 +115,38 @@ class FakeLayoutDetection:
         if self.device in FakeLayoutDetection.broken_load:
             raise RuntimeError(f"no {self.device}")
 
-    def predict(self, path):
+    def predict(self, page):
+        path = getattr(page, "source", page)
         if os.path.basename(str(path)) in FakeLayoutDetection.bad_pages:
             raise ValueError(f"cannot read {path}")
         # The load-time smoke test reads a blank `probe.png`; a broken device
         # passes it and fails the real pages, as Paddle 3.2 does on some GPUs.
-        if self.device in FakeLayoutDetection.broken_pages and not str(path).endswith("probe.png"):
+        if str(path).endswith("probe.png"):
+            return []
+        FakeLayoutDetection.inputs.append(page)
+        if self.device in FakeLayoutDetection.broken_pages:
             raise RuntimeError("event_waiter_[1][0] shall not be nullptr")
+        # On the 480x720 padded page: (10, 20, 110, 220) on the 400x600 image.
         return [{"boxes": [
-            {"label": "text", "coordinate": [10, 20, 110, 220], "score": 0.9, "order": 1},
+            {"label": "text", "coordinate": [50, 80, 150, 280], "score": 0.9, "order": 1},
         ]}]
+
+
+class FakePaddedPage:
+    """`ImageOps.expand` result, also standing in for its numpy array."""
+
+    def __init__(self, source, border, fill):
+        self.source, self.border, self.fill = source, border, fill
+
+    def __getitem__(self, _index):
+        return self
 
 
 class FakeImage:
     size = (400, 600)
+
+    def __init__(self, source="page.png"):
+        self.source = source
 
     def convert(self, _mode):
         return self
@@ -133,22 +171,32 @@ def fake_runtime():
     FakeLayoutDetection.broken_load = set()
     FakeLayoutDetection.broken_pages = set()
     FakeLayoutDetection.bad_pages = set()
+    FakeLayoutDetection.inputs = []
     paddleocr = types.ModuleType("paddleocr")
     paddleocr.LayoutDetection = FakeLayoutDetection
     paddle = types.ModuleType("paddle")
     paddle.set_flags = lambda _flags: None
     pil = types.ModuleType("PIL")
     pil_image = types.ModuleType("PIL.Image")
-    pil_image.open = lambda _path: FakeImage()
+    pil_image.open = lambda path: FakeImage(path)
     pil_image.new = lambda *_args: FakeBlankImage()
     pil.Image = pil_image
+    pil_ops = types.ModuleType("PIL.ImageOps")
+    pil_ops.expand = lambda image, border, fill: FakePaddedPage(image.source, border, fill)
+    pil.ImageOps = pil_ops
+    pil_stat = types.ModuleType("PIL.ImageStat")
+    pil_stat.Stat = lambda _image: types.SimpleNamespace(median=[201, 190, 170])
+    pil.ImageStat = pil_stat
+    numpy = types.ModuleType("numpy")
+    numpy.asarray = lambda value: value
+    numpy.ascontiguousarray = lambda value: value
+    fakes = {"paddleocr": paddleocr, "paddle": paddle, "PIL": pil, "PIL.Image": pil_image,
+             "PIL.ImageOps": pil_ops, "PIL.ImageStat": pil_stat, "numpy": numpy}
     saved_env = dict(os.environ)
-    saved_modules = {k: sys.modules.get(k) for k in ("paddleocr", "paddle", "PIL", "PIL.Image")}
+    saved_modules = {k: sys.modules.get(k) for k in fakes}
     saved_streams = (sys.stdout, sys.stderr, list(sys.argv))
     out = io.BytesIO()
-    sys.modules.update(
-        {"paddleocr": paddleocr, "paddle": paddle, "PIL": pil, "PIL.Image": pil_image}
-    )
+    sys.modules.update(fakes)
     # The script rewraps these streams' buffers; holding the wrappers keeps a
     # garbage-collected wrapper from closing the buffer under the new one.
     fake_streams = (io.TextIOWrapper(out, encoding="utf-8"),
@@ -211,6 +259,25 @@ class ScriptTests(unittest.TestCase):
 
         self.assertEqual(created, [{**settings.detection_kwargs(0.35), "device": "cpu"}])
         self.assertEqual(len(result["boxes"]), 1)
+
+    def test_layout_v3_detects_on_the_page_with_a_paper_coloured_margin(self) -> None:
+        self.run_script("layout_v3")
+
+        page = FakeLayoutDetection.inputs[-1]
+        self.assertEqual(page.border, (40, 60, 40, 60))
+        self.assertEqual(page.fill, (201, 190, 170))
+
+    def test_layout_v3_returns_boxes_in_the_image_coordinates(self) -> None:
+        _, result = self.run_script("layout_v3")
+
+        self.assertEqual(result["boxes"][0]["bbox"], {"x": 10, "y": 20, "width": 100, "height": 200})
+        self.assertEqual((result["image_width"], result["image_height"]), (400, 600))
+
+    def test_glm_ocr_local_detects_on_the_padded_page_and_reads_image_coordinates(self) -> None:
+        _, result = self.run_script("glm_ocr_local", "--server-url", "http://127.0.0.1:1")
+
+        self.assertEqual(FakeLayoutDetection.inputs[-1].border, (40, 60, 40, 60))
+        self.assertEqual(result["blocks"][0]["bbox"], {"x": 10, "y": 20, "width": 100, "height": 200})
 
     def test_layout_v3_uses_the_default_threshold_without_the_option(self) -> None:
         created, _ = self.run_script("layout_v3")
@@ -340,8 +407,8 @@ class ServerTests(unittest.TestCase):
                 "import os\n"
                 "class LayoutDetection:\n"
                 "    def __init__(self, **kwargs): pass\n"
-                "    def predict(self, path):\n"
-                "        if not os.path.exists(path): raise FileNotFoundError(path)\n"
+                # The page arrives as an array; `PIL.Image.open` below checks the path.
+                "    def predict(self, page):\n"
                 "        return [{'boxes': [{'label': 'text', 'coordinate': [1, 1, 50, 50],"
                 " 'score': 0.9, 'order': 1}]}]\n"
             ),
@@ -354,6 +421,17 @@ class ServerTests(unittest.TestCase):
                 "def open(path):\n"
                 "    if not os.path.exists(path): raise FileNotFoundError(path)\n"
                 "    return _Image()\n"
+            ),
+            "PIL/ImageOps.py": "def expand(image, border, fill): return image\n",
+            "PIL/ImageStat.py": (
+                "class Stat:\n"
+                "    def __init__(self, _image): self.median = [255, 255, 255]\n"
+            ),
+            "numpy/__init__.py": (
+                "class _Array:\n"
+                "    def __getitem__(self, _index): return self\n"
+                "def asarray(_value): return _Array()\n"
+                "def ascontiguousarray(value): return value\n"
             ),
         }
         with tempfile.TemporaryDirectory() as tmp:

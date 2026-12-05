@@ -163,19 +163,28 @@ def recognize(server_url: str, png_bytes: bytes, prompt: str, max_tokens: int, t
 
 
 def detect_entries(image_path: str, threshold: float, width: int, height: int) -> list:
-    """Run PP-DocLayoutV3 here, on CPU, and return one entry per box."""
+    """Run PP-DocLayoutV3 here, on CPU, and return one entry per box.
+
+    Like the layout process, the model reads the page with a margin around it
+    (`layout_settings.padded_page`); the entries are in the image's coordinates.
+    """
     from paddleocr import LayoutDetection
+    from PIL import Image
 
     layout = LayoutDetection(**layout_settings.detection_kwargs(threshold), device="cpu")
+    page, dx, dy = layout_settings.padded_page(Image.open(image_path))
     boxes = []
-    for res in layout.predict(image_path):
+    for res in layout.predict(page):
         boxes.extend(res["boxes"])
     entries = []
     for index, box in enumerate(boxes):
         label = str(box.get("label") or "text")
-        x1, y1, x2, y2 = [int(round(float(v))) for v in (box.get("coordinate") or [0, 0, 0, 0])]
-        x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(width, x2), min(height, y2)
+        kept = layout_settings.unpadded_box(
+            box.get("coordinate") or [0, 0, 0, 0], dx, dy, width, height
+        )
+        if kept is None:
+            continue
+        x1, y1, x2, y2 = kept
         raw_order = box.get("order")
         entries.append({
             "label": label,
