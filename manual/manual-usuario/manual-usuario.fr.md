@@ -1542,7 +1542,7 @@ Ouvrez **Paramètres → Apparence**. Les réglages visuels ne sont plus dans la
 - **Contraste :** **Contraste doux**, **Contraste normal** ou **Contraste élevé**.
 - **Zoom :** cliquez sur **+** ou **−**, ou sur **Réinitialiser le zoom**. La plage va de 75 % à 125 % par pas de 5 %. Sous Windows, vous pouvez utiliser **Ctrl +**, **Ctrl −** et **Ctrl 0**.
 - **Typographie :** options **Académique**, **Moderne**, **Éditoriale** et **Archive**.
-- **Langue :** **Español**, **English**, **Português** ou **Français**. Elle change les textes de l’interface, pas la langue de vos documents. En portugais et en français, les libellés des étapes de l’assistant d’Aide et les instructions pour connecter des assistants apparaissent encore en anglais ; les questions fréquentes de l’Aide suivent la langue choisie.
+- **Langue :** **Español**, **English**, **Português** ou **Français**. Elle change les textes de l’interface, pas la langue de vos documents. En portugais et en français, les libellés des étapes de l’assistant d’Aide et les instructions pour connecter des assistants apparaissent encore en anglais ; les questions fréquentes de l’Aide et le manuel dans lequel elle cherche suivent la langue choisie.
 
 La navigation se gère en dehors d’Apparence :
 

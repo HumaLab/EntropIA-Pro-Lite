@@ -23,7 +23,8 @@ use super::diagnostics::{
 };
 use super::faq;
 use super::gate::{ApprovalAnswer, HelpApprover, HelpGateExecutor};
-use super::index::{HelpIndex, Hit};
+use super::index::{index_file_name, HelpIndex, Hit};
+use super::manual::ManualLocale;
 use super::manual_tool::ManualSearch;
 use super::mcp_bridge::HelpMcpBridge;
 use super::prompt::{
@@ -389,22 +390,38 @@ pub(crate) fn tools_unsupported_error(message: &str) -> bool {
 /// Shared as an `Arc`, so the agent run answers `manual_search` from the
 /// same handle with only a per-call lock (S22, D19): no long-held guard
 /// across awaits, no second open.
-static HELP_INDEX: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
+/// One index per interface language (`locale`): each holds that edition of
+/// the manual and the FAQ, in its own cache file.
+static HELP_INDEX_ES: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
+static HELP_INDEX_EN: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
+static HELP_INDEX_PT: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
+static HELP_INDEX_FR: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
 
-fn help_index_shared(app: &tauri::AppHandle) -> Result<Arc<Mutex<HelpIndex>>, String> {
+fn help_index_shared(
+    app: &tauri::AppHandle,
+    locale: ManualLocale,
+) -> Result<Arc<Mutex<HelpIndex>>, String> {
+    let cell = match locale {
+        ManualLocale::Es => &HELP_INDEX_ES,
+        ManualLocale::En => &HELP_INDEX_EN,
+        ManualLocale::Pt => &HELP_INDEX_PT,
+        ManualLocale::Fr => &HELP_INDEX_FR,
+    };
     // Built at most twice under a race (both open the same file, the loser
     // is dropped); opening is idempotent, so no fallible once-cell API is
     // needed.
-    if HELP_INDEX.get().is_none() {
+    if cell.get().is_none() {
         let dir = crate::path_utils::cache_dir(app)?;
         std::fs::create_dir_all(&dir)
             .map_err(|error| format!("No se pudo crear la caché de ayuda: {error}"))?;
-        let fresh = HelpIndex::open(&dir.join("help-index.sqlite"), &HelpIndex::bundled_docs())
-            .map(|index| Arc::new(Mutex::new(index)))?;
-        let _ = HELP_INDEX.set(fresh);
+        let fresh = HelpIndex::open(
+            &dir.join(index_file_name(locale)),
+            &HelpIndex::bundled_docs_for(locale),
+        )
+        .map(|index| Arc::new(Mutex::new(index)))?;
+        let _ = cell.set(fresh);
     }
-    HELP_INDEX
-        .get()
+    cell.get()
         .cloned()
         .ok_or_else(|| "help index unavailable".to_string())
 }
@@ -640,7 +657,7 @@ pub async fn help_ask(
     let picked: Vec<Hit> = {
         // The guard drops before the network calls below: the index is only
         // borrowed to rank, never across an await.
-        let shared = help_index_shared(&app)?;
+        let shared = help_index_shared(&app, ManualLocale::from_code(locale.as_deref()))?;
         let index = shared
             .lock()
             .map_err(|error| format!("help index lock poisoned: {error}"))?;
@@ -739,7 +756,10 @@ pub async fn help_ask(
         bridge,
         approver,
         with_documents,
-        ManualSearch::new(help_index_shared(&app)?, help.context_chars),
+        ManualSearch::new(
+            help_index_shared(&app, ManualLocale::from_code(locale.as_deref()))?,
+            help.context_chars,
+        ),
     )
     .with_navegador(tauri_navegador_opener(app.clone()));
     let inputs = AgentInputs {
