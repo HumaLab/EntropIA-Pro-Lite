@@ -1,0 +1,145 @@
+name: Sync E2E
+
+# Runs the multi-device sync suites (apps/desktop/src-tauri/tests/sync_e2e.rs
+# and derived_sync_e2e.rs) against a real entropia-sync-server built from the
+# private EntropIA-Cloud repo. The tests are #[ignore] and gated on
+# ENTROPIA_SYNC_E2E_SERVER, so the regular CI never runs them.
+#
+# Cloning EntropIA-Cloud needs the CLOUD_READ_TOKEN secret: a fine-grained
+# personal access token limited to EntropIA-Cloud with read-only Contents (the
+# HumaLab organization disables deploy keys). Without it (a fork, or before the
+# token is set up) the job says so and stops without failing.
+#
+# Not a required check: it reports, it does not block merging.
+
+on:
+  pull_request:
+    paths:
+      - apps/desktop/src-tauri/src/sync/**
+      - apps/desktop/src-tauri/src/db/**
+      - apps/desktop/src-tauri/tests/sync_e2e.rs
+      - apps/desktop/src-tauri/tests/derived_sync_e2e.rs
+      - apps/desktop/src-tauri/tests/fixtures/schema_full.sql
+      - packages/store/src/migrations/**
+      - .github/workflows/sync-e2e.yml
+  schedule:
+    # Daily on main, to catch breakage from changes outside the paths above.
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync-e2e:
+    name: Sync E2E (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      HAS_CLOUD_KEY: ${{ secrets.CLOUD_READ_TOKEN != '' }}
+    steps:
+      - name: Check for the EntropIA-Cloud read token
+        if: env.HAS_CLOUD_KEY != 'true'
+        run: |
+          echo "::notice::CLOUD_READ_TOKEN is not set, so the sync server cannot be built. Skipping the sync E2E suites."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_CLOUD_KEY == 'true'
+
+      - name: Check out EntropIA-Cloud
+        if: env.HAS_CLOUD_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: HumaLab/EntropIA-Cloud
+          token: ${{ secrets.CLOUD_READ_TOKEN }}
+          path: .cloud
+          persist-credentials: false
+
+      - name: Install Linux system dependencies
+        if: env.HAS_CLOUD_KEY == 'true'
+        # Same set as the Rust Lite job in ci.yml.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libdbus-1-dev \
+            pkg-config
+
+      - name: Install Rust toolchain
+        if: env.HAS_CLOUD_KEY == 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.94.0
+
+      - name: Cache Rust build artifacts
+        if: env.HAS_CLOUD_KEY == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            apps/desktop/src-tauri
+            .cloud
+
+      - name: Build the sync server
+        if: env.HAS_CLOUD_KEY == 'true'
+        run: cargo build --manifest-path .cloud/Cargo.toml --bin entropia-sync-server
+
+      - name: Build the E2E suites
+        if: env.HAS_CLOUD_KEY == 'true'
+        run: |
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml \
+            --test sync_e2e --test derived_sync_e2e --no-run
+
+      - name: Start the sync server
+        if: env.HAS_CLOUD_KEY == 'true'
+        # Throwaway data dir, open registration, loopback only: the same
+        # settings as EntropIA-Cloud/scripts/e2e-local.ps1.
+        run: |
+          data_dir="$(mktemp -d)"
+          echo "SYNC_E2E_DATA_DIR=$data_dir" >> "$GITHUB_ENV"
+          SYNC_BIND_ADDR=127.0.0.1:8787 \
+          SYNC_DATA_DIR="$data_dir" \
+          SYNC_REGISTRATION_OPEN=true \
+          SYNC_MIN_FREE_DISK_MB=1 \
+          SYNC_MAX_ACCOUNTS=100 \
+            nohup .cloud/target/debug/entropia-sync-server > "$data_dir/server.log" 2>&1 &
+          echo "SYNC_E2E_SERVER_PID=$!" >> "$GITHUB_ENV"
+          for _ in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8787/v1/health > /dev/null; then
+              echo "Server ready."
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "::error::The sync server did not answer /v1/health in time."
+          cat "$data_dir/server.log"
+          exit 1
+
+      - name: Run sync_e2e
+        if: env.HAS_CLOUD_KEY == 'true'
+        env:
+          ENTROPIA_SYNC_E2E_SERVER: http://127.0.0.1:8787
+        run: |
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml \
+            --test sync_e2e -- --ignored --test-threads=1
+
+      - name: Run derived_sync_e2e
+        if: env.HAS_CLOUD_KEY == 'true'
+        env:
+          ENTROPIA_SYNC_E2E_SERVER: http://127.0.0.1:8787
+        run: |
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml \
+            --test derived_sync_e2e -- --ignored --test-threads=1
+
+      - name: Server log on failure
+        if: failure() && env.SYNC_E2E_DATA_DIR != ''
+        run: cat "$SYNC_E2E_DATA_DIR/server.log"
+
+      - name: Stop the sync server
+        if: always() && env.SYNC_E2E_SERVER_PID != ''
+        run: kill "$SYNC_E2E_SERVER_PID" || true
