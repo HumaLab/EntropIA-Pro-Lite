@@ -1,6 +1,6 @@
 # EntropIA — Pro &amp; Lite (unified monorepo)
 
-**Español:** [README.md](./README.md)
+**Español:** [README.md](./README.md) · **Português:** [README.pt.md](./README.pt.md) · **Français:** [README.fr.md](./README.fr.md)
 
 A single source tree that produces **two variants** of the desktop app for research with document corpora: **EntropIA Pro** (local + remote AI) and **EntropIA Lite** (100% remote, via APIs). Both are built from the same tree; the variant is chosen at compile time. Built for researchers and teams who organize, process, analyze, and write from collections of images, PDFs, and audio.
 

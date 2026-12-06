@@ -1,6 +1,6 @@
 # EntropIA — Pro & Lite (monorepo unificado)
 
-**English:** [README.en.md](./README.en.md)
+**English:** [README.en.md](./README.en.md) · **Português:** [README.pt.md](./README.pt.md) · **Français:** [README.fr.md](./README.fr.md)
 
 Un solo código fuente que produce **dos variantes** de la aplicación de escritorio para investigación con corpus documentales: **EntropIA Pro** (IA local y remota) y **EntropIA Lite** (100 % remota, mediante APIs). Ambas se compilan desde el mismo árbol y la variante se define en tiempo de compilación. Está diseñada para investigadoras, investigadores y equipos que organizan, procesan, analizan y escriben a partir de colecciones de imágenes, PDF y audio.
 
