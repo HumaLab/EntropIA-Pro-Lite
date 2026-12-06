@@ -16,9 +16,19 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
+use super::manual::ManualLocale;
 use super::{faq, manual, screenmap, text};
 
 const CONTENT_HASH_KEY: &str = "content_hash";
+
+/// The cache file of the `locale` index: Spanish keeps the original name, so
+/// an existing index is reused; each other language has its own file.
+pub(crate) fn index_file_name(locale: ManualLocale) -> String {
+    match locale {
+        ManualLocale::Es => "help-index.sqlite".to_string(),
+        other => format!("help-index.{}.sqlite", other.code()),
+    }
+}
 
 /// Where the bundled knowledge comes from: the manual, the FAQ (T9) and the
 /// generated screen map (T10, S11).
@@ -210,9 +220,15 @@ fn hit_row(row: &rusqlite::Row) -> rusqlite::Result<(String, String, String, Str
 }
 
 impl HelpIndex {
-    /// The manual sections as index documents.
+    /// The Spanish manual sections as index documents.
+    #[cfg(test)]
     pub(crate) fn manual_docs() -> Vec<KnowledgeDoc> {
-        manual::sections()
+        Self::manual_docs_for(ManualLocale::Es)
+    }
+
+    /// The manual sections of the `locale` edition as index documents.
+    pub(crate) fn manual_docs_for(locale: ManualLocale) -> Vec<KnowledgeDoc> {
+        manual::sections_for(locale)
             .iter()
             .map(|section| KnowledgeDoc {
                 source: Source::Manual,
@@ -227,9 +243,17 @@ impl HelpIndex {
     /// FAQ entries (T9) and the screen-map sections (T10, S11). The content
     /// hash covers all three, so a new app version with new answers or new
     /// UI labels rebuilds the index (S9).
+    #[cfg(test)]
     pub(crate) fn bundled_docs() -> Vec<KnowledgeDoc> {
-        let mut docs = Self::manual_docs();
-        docs.extend(faq::faq_docs());
+        Self::bundled_docs_for(ManualLocale::Es)
+    }
+
+    /// The bundled knowledge in the interface language `locale`: that
+    /// edition of the manual and of the FAQ. The screen map exists only in
+    /// Spanish and goes along in every language.
+    pub(crate) fn bundled_docs_for(locale: ManualLocale) -> Vec<KnowledgeDoc> {
+        let mut docs = Self::manual_docs_for(locale);
+        docs.extend(faq::faq_docs_for(locale));
         docs.extend(screenmap::screenmap_docs());
         docs
     }
@@ -482,6 +506,54 @@ mod tests {
         let index =
             HelpIndex::open(&dir.path().join("help-index.sqlite"), &docs).expect("open index");
         (dir, index)
+    }
+
+    #[test]
+    fn each_language_indexes_its_own_manual_and_faq() {
+        for (locale, question, expected_title, faq_question) in [
+            (
+                ManualLocale::Pt,
+                "Como crio uma coleção nova?",
+                "1.3. Criar ou selecionar uma coleção",
+                "Como crio minha primeira coleção?",
+            ),
+            (
+                ManualLocale::Fr,
+                "Comment créer une nouvelle collection ?",
+                "1.3. Créer ou sélectionner une collection",
+                "Comment créer ma première collection ?",
+            ),
+        ] {
+            let (_dir, index) = open_temp(&HelpIndex::bundled_docs_for(locale));
+            let hits = index.search_in(question, 5, Some(Source::Manual));
+            assert!(
+                hits.iter().any(|hit| hit.title == expected_title),
+                "{locale:?}: {:?}",
+                hits.iter().map(|hit| &hit.title).collect::<Vec<_>>()
+            );
+            let faq = index.search_in(question, 5, Some(Source::Faq));
+            assert!(
+                faq.iter().any(|hit| hit.title.starts_with(faq_question)),
+                "{locale:?}: {:?}",
+                faq.iter().map(|hit| &hit.title).collect::<Vec<_>>()
+            );
+            assert!(
+                index.troubleshooting().is_some(),
+                "{locale:?}: troubleshooting chapter must be pinned"
+            );
+        }
+        assert_eq!(
+            HelpIndex::bundled_docs_for(ManualLocale::Es),
+            HelpIndex::bundled_docs()
+        );
+    }
+
+    #[test]
+    fn each_language_keeps_its_index_in_its_own_file() {
+        assert_eq!(index_file_name(ManualLocale::Es), "help-index.sqlite");
+        assert_eq!(index_file_name(ManualLocale::En), "help-index.en.sqlite");
+        assert_eq!(index_file_name(ManualLocale::Pt), "help-index.pt.sqlite");
+        assert_eq!(index_file_name(ManualLocale::Fr), "help-index.fr.sqlite");
     }
 
     #[test]

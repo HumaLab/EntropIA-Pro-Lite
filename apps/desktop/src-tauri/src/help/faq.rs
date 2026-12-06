@@ -11,12 +11,14 @@ use std::sync::OnceLock;
 
 use super::{
     index::{KnowledgeDoc, Source},
+    manual::{self, ManualLocale},
     text,
 };
 
 /// The bundled FAQ, as published next to the user manual. Spanish is the
 /// source; the other files translate it entry by entry, in the same order,
-/// with the same `Fuente:` headings (the manual the index reads is Spanish).
+/// with the same `Fuente:` headings, which cite the Spanish manual; a local
+/// answer maps them to the reader's edition (`manual::localized_heading`).
 const FAQ: &str = include_str!("../../../../../manual/manual-usuario/preguntas-frecuentes.md");
 const FAQ_EN: &str =
     include_str!("../../../../../manual/manual-usuario/preguntas-frecuentes.en.md");
@@ -183,9 +185,9 @@ fn flush(current: &mut Option<FaqEntry>, answer: &mut Vec<String>, parsed: &mut 
 
 /// The FAQ entries as index documents (S9): the question plus its variants as
 /// the title field, so the content hash covers them and the index retrieves
-/// them like any other knowledge.
-pub(crate) fn faq_docs() -> Vec<KnowledgeDoc> {
-    entries()
+/// them like any other knowledge. `locale` picks the edition.
+pub(crate) fn faq_docs_for(locale: ManualLocale) -> Vec<KnowledgeDoc> {
+    entries_for(Some(locale.code()))
         .iter()
         .map(|entry| {
             let mut title = entry.question.clone();
@@ -218,7 +220,17 @@ pub(crate) fn answer_locally(
     if diagnostics.is_some_and(|report| !report.trim().is_empty()) {
         return None;
     }
-    find_local_answer_in(entries_for(locale), question)
+    find_local_answer_in(entries_for(locale), question).map(|mut answer| {
+        // The entries cite Spanish headings; the reader sees their edition's.
+        let (chapter, title) = manual::localized_heading(
+            ManualLocale::from_code(locale),
+            &answer.chapter,
+            &answer.title,
+        );
+        answer.chapter = chapter;
+        answer.title = title;
+        answer
+    })
 }
 
 /// The best Spanish FAQ entry for `question` under the coverage rule, if any.
@@ -606,6 +618,22 @@ mod tests {
         assert_eq!(english.question, entries_for(Some("en"))[1].question);
         let spanish = answer_locally(None, "¿Cómo importo un PDF?", None).expect("Spanish");
         assert_eq!(spanish.question, "¿Cómo importo un PDF?");
+    }
+
+    #[test]
+    fn a_local_answer_cites_the_manual_heading_of_its_language() {
+        let portuguese = answer_locally(None, "Como crio minha primeira coleção?", Some("pt"))
+            .expect("Portuguese question in Portuguese");
+        assert_eq!(portuguese.chapter, "Capítulo 1. Início rápido");
+        assert_eq!(portuguese.title, "1.3. Criar ou selecionar uma coleção");
+        let french = answer_locally(None, "Comment créer ma première collection ?", Some("fr"))
+            .expect("French question in French");
+        assert_eq!(french.chapter, "Chapitre 1. Démarrage rapide");
+        assert_eq!(french.title, "1.3. Créer ou sélectionner une collection");
+        let spanish = answer_locally(None, "¿Cómo creo mi primera colección?", None)
+            .expect("Spanish question in Spanish");
+        assert_eq!(spanish.chapter, "Capítulo 1. Inicio rápido");
+        assert_eq!(spanish.title, "1.3. Crear o seleccionar una colección");
     }
 
     #[test]
