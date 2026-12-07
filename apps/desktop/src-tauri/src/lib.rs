@@ -1299,10 +1299,16 @@ pub fn run() {
                     let _jobs_guard = state.as_ref().and_then(|state| state.jobs.lock().ok());
                     let report = store.recover_all(now);
                     let reconcile = report.needs_reconcile.len();
+                    let finished = report
+                        .jobs
+                        .iter()
+                        .filter(|job| job.state.is_terminal())
+                        .count();
+                    let active = report.jobs.len() - finished;
+                    let pruned = report.pruned.len();
                     log::info!(
                         target: "ia",
-                        "recovery: {} jobs, {} reconcile, {} skipped, {} quarantined, {} unsupported",
-                        report.jobs.len(),
+                        "recovery: {active} active, {finished} finished, {pruned} pruned, {} reconcile, {} skipped, {} quarantined, {} unsupported",
                         reconcile,
                         report.skipped.len(),
                         report.quarantined.len(),
@@ -1312,8 +1318,7 @@ pub fn run() {
                         &handle,
                         "ia/recovery",
                         format!(
-                            "Recuperación: {} trabajos, {reconcile} por conciliar",
-                            report.jobs.len(),
+                            "Recuperación Internet Archive: {active} en curso, {finished} terminados, {pruned} eliminados por antigüedad, {reconcile} por conciliar"
                         ),
                     );
                 });
