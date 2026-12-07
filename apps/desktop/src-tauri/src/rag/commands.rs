@@ -40,6 +40,19 @@ const GENERATED_TITLE_MAX_WORDS: usize = 10;
 const TITLE_GENERATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 const TITLE_GENERATION_MAX_TOKENS: i32 = 64;
 const TITLE_GENERATION_TEMPERATURE: f32 = 0.2;
+
+/// The title request: a few words, so reasoning is off. A reasoning model
+/// would otherwise spend the whole budget thinking and return nothing; one
+/// that refuses `none` gets the request again without it (see
+/// `should_drop_reasoning`).
+fn title_generation_params() -> crate::llm::generation::OpenRouterGenerationParams {
+    let mut params = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
+        TITLE_GENERATION_MAX_TOKENS,
+        TITLE_GENERATION_TEMPERATURE,
+    );
+    params.reasoning = Some(crate::llm::generation::ReasoningConfig::NONE);
+    params
+}
 /// Recorte de la semilla: un título no mejora por leer el intercambio entero.
 const TITLE_SEED_QUESTION_MAX_CHARS: usize = 600;
 const TITLE_SEED_ANSWER_MAX_CHARS: usize = 600;
@@ -1184,10 +1197,7 @@ pub async fn rag_generate_conversation_title(
         &truncate_title_seed(&seed.question, TITLE_SEED_QUESTION_MAX_CHARS),
         &truncate_title_seed(&seed.answer, TITLE_SEED_ANSWER_MAX_CHARS),
     );
-    let params = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
-        TITLE_GENERATION_MAX_TOKENS,
-        TITLE_GENERATION_TEMPERATURE,
-    );
+    let params = title_generation_params();
     let client = crate::llm::openrouter::OpenRouterClient::new(api_key, model);
 
     // Presupuesto propio, mucho más corto que el de una respuesta: el usuario
@@ -1790,6 +1800,16 @@ fn parse_citation_group(inner: &str) -> Option<Vec<u32>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_conversation_title_asks_for_no_reasoning() {
+        // A reasoning model spent the 64-token title budget thinking and
+        // came back empty ("finish_reason: length"), so every title was lost.
+        assert_eq!(
+            super::title_generation_params().reasoning,
+            Some(crate::llm::generation::ReasoningConfig::NONE)
+        );
+    }
+
     #[test]
     fn a_failed_reranker_install_logs_its_cause() {
         assert_eq!(
