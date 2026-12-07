@@ -1690,10 +1690,31 @@ fn ocr_correction_llm_mode(conn: &rusqlite::Connection) -> String {
 /// Qwen as not installed, like GLM-OCR's `auto` engine does.
 fn local_ocr_correction_available(_app_handle: &AppHandle, _db_path: &std::path::Path) -> bool {
     #[cfg(feature = "paddle-ocr")]
-    return crate::ocr::llama_gpu::engine_runs(crate::ocr::llama_gpu::Engine::Qwen)
+    return local_qwen_gpu_fits()
         && qwen_correction::local_correction_available_for(_app_handle, _db_path);
     #[cfg(not(feature = "paddle-ocr"))]
     false
+}
+
+/// Whether this machine has a GPU the local Qwen corrector fits on.
+fn local_qwen_gpu_fits() -> bool {
+    #[cfg(feature = "paddle-ocr")]
+    return crate::ocr::llama_gpu::engine_runs(crate::ocr::llama_gpu::Engine::Qwen);
+    #[cfg(not(feature = "paddle-ocr"))]
+    false
+}
+
+/// Why no corrector can take a page, for the OCRC button to say what would
+/// help. Installing Qwen does not help a machine whose GPU it does not fit,
+/// and a build without the local engine can only go remote.
+fn ocr_correction_unavailable_reason(local_supported: bool, gpu_fits: bool) -> &'static str {
+    if !local_supported {
+        "remote_not_configured"
+    } else if !gpu_fits {
+        "local_hardware"
+    } else {
+        "local_not_installed"
+    }
 }
 
 /// [`crate::ocr::paddle_vl::detect_nvidia_gpu`] once per session: it spawns
@@ -1713,6 +1734,9 @@ pub struct OcrCorrectionEnginePreview {
     pub local: bool,
     pub tool: Option<String>,
     pub model: Option<String>,
+    /// Set when `available` is false: `remote_not_configured`,
+    /// `local_hardware` or `local_not_installed`.
+    pub unavailable_reason: Option<&'static str>,
 }
 
 pub(crate) fn preview_ocr_correction_engine(
@@ -1740,8 +1764,12 @@ pub(crate) fn preview_ocr_correction_engine(
         )),
         Err(_) => None,
     };
+    let unavailable_reason = engine.is_none().then(|| {
+        ocr_correction_unavailable_reason(cfg!(feature = "paddle-ocr"), local_qwen_gpu_fits())
+    });
     Ok(OcrCorrectionEnginePreview {
         available: engine.is_some(),
+        unavailable_reason,
         local: engine.as_ref().is_some_and(|engine| engine.local),
         tool: engine.as_ref().map(|engine| engine.tool.to_string()),
         model: engine.map(|engine| engine.model),
@@ -3298,6 +3326,26 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn ocr_correction_says_why_no_engine_can_run() {
+        assert_eq!(
+            ocr_correction_unavailable_reason(false, false),
+            "remote_not_configured"
+        );
+        assert_eq!(
+            ocr_correction_unavailable_reason(false, true),
+            "remote_not_configured"
+        );
+        assert_eq!(
+            ocr_correction_unavailable_reason(true, false),
+            "local_hardware"
+        );
+        assert_eq!(
+            ocr_correction_unavailable_reason(true, true),
+            "local_not_installed"
+        );
+    }
 
     /// R21: Pro honours `llm_mode` for OCRC; a key no longer silently wins.
     #[test]

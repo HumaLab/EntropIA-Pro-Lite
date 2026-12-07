@@ -1078,6 +1078,9 @@ export const fr: PartialDictionary = {
   'item.ocrHighBusyTitle': 'Extraction en cours…',
   'item.ocrCorrectTitle': 'Correction de l’OCR',
   'item.ocrCorrectUnavailable': 'Configurez OpenRouter ou installez le correcteur local',
+  'item.ocrCorrectUnavailableHardware':
+    'Cet ordinateur n’a pas de GPU sur lequel le correcteur local tient (NVIDIA, ou AMD, Intel ou Apple avec 6 Go). Configurez OpenRouter pour corriger avec un modèle distant.',
+  'item.ocrCorrectUnavailableRemote': 'Configurez OpenRouter pour corriger l’OCR',
   'item.ocrCorrectEngineLocal': 's’exécute sur cet ordinateur avec {model}',
   'item.ocrCorrectEngineRemote': 'envoie le texte à {tool} ({model})',
   'item.ocrCorrectNeedsText': 'Extrayez d’abord le texte',
