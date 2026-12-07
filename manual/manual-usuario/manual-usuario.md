@@ -688,7 +688,7 @@ Abrí **Análisis** en el panel del documento. Los indicadores muestran si una a
 
 ### 8.2. Entidades, relaciones y mapa
 
-En **Entidades** podés crear, editar o eliminar personas, organizaciones, lugares, fechas y otros elementos. Las propuestas de baja confianza pueden no mostrarse en la lista. En **Tripletas semánticas**, completá **sujeto**, **predicado** y **objeto**; ningún campo puede quedar vacío. Guardá con el control de confirmación o Enter y cancelá la edición con X o Esc. Para borrar una tripleta, el control pide confirmar con un segundo clic. Revisá cada relación contra la fuente.
+En **Entidades** podés crear, editar o eliminar personas, organizaciones, lugares, fechas y otros elementos. Al editar una entidad también podés cambiar su tipo (por ejemplo, de **DATE** a **MISC**) con el selector que aparece junto al texto. Las propuestas de baja confianza pueden no mostrarse en la lista. En **Tripletas semánticas**, completá **sujeto**, **predicado** y **objeto**; ningún campo puede quedar vacío. Guardá con el control de confirmación o Enter y cancelá la edición con X o Esc. Para borrar una tripleta, el control pide confirmar con un segundo clic. Revisá cada relación contra la fuente.
 
 **La oración de cada relación.** Al extraer tripletas, el modelo también devuelve la oración de la que sale cada una, y EntropIA la guarda. Al abrir una relación —desde el documento o desde [Relaciones 3D](#relaciones-3d)— el visor resalta esa oración en el texto y marca sus partes: **Sujeto**, **Vínculo** y **Objeto**. Con varias apariciones, **Aparición 1 de 3** y los botones **Anterior** / **Siguiente** las recorren. La leyenda explica qué encontró:
 
@@ -701,7 +701,7 @@ En **Entidades** podés crear, editar o eliminar personas, organizaciones, lugar
 <a id="alias-de-entidades"></a>
 **Alias de entidades.** Un mismo nombre suele aparecer escrito de varias maneras («C. Cuevas», «Carmela Cuevas», «Sra. Cuevas»). Para unirlas sin reescribir el texto:
 
-1. En **Entidades**, junto a una mención, pulsá **Es la misma persona que…**.
+1. En **Entidades**, junto a una mención, pulsá **Es la misma entidad que…**.
 2. En **Nombre canónico**, escribí la forma correcta o elegí una de **Otras menciones de este documento**. La **Mención original (alias)** queda como está.
 3. Pulsá **Guardar**.
 
@@ -1868,7 +1868,7 @@ El vínculo conserva una instantánea y permite volver a consultar la nota; no a
 | Mi asistente no es Claude Code, Codex, OpenCode ni Pi | Usá **Copiar instrucción para cualquier asistente** y pegala en su chat ([13.4](#asistentes-externos)). |
 | Un aviso dice que el layout o el texto corresponden a **otra versión de la imagen** | Pulsá **Volver a correr el layout** o **Volver a correr el OCR**, o elegí la versión correcta en **Metadatos → Versiones de la imagen**. Para muchos documentos, usá **Configuración → Mantenimiento** ([16.6](#mantenimiento)). |
 | Al volver a hacer OCR o a transcribir, EntropIA pregunta si continuar | En OCR, la página tiene correcciones hechas a mano que se van a reemplazar; en audio, **Transcribir de nuevo** confirma siempre que ya exista una transcripción (conservando hasta 10 **Versiones anteriores** locales). Cancelá si no querés reemplazarla. Los lotes nunca pisan un texto corregido a mano. |
-| Un nombre aparece escrito de varias formas en las entidades o en el grafo | Unilas con **Es la misma persona que…** o desde **Configuración → Alias** ([8.2](#alias-de-entidades)). |
+| Un nombre aparece escrito de varias formas en las entidades o en el grafo | Unilas con **Es la misma entidad que…** o desde **Configuración → Alias** ([8.2](#alias-de-entidades)). |
 | Un PDF digital ya tiene texto sin haber hecho OCR | Es su texto nativo, guardado al importar. Si está roto o ilegible, pulsá **OCRH** para reconocer la página. |
 | El lote de OCR se saltea páginas de PDF | Son páginas con texto nativo. Marcá **Incluir texto nativo** si querés reconocerlas igual. |
 | **Relaciones 3D** dice que oculta nombres | Un máximo o un umbral de **Parámetros → Relaciones 3D** los deja afuera. Bajá los umbrales o usá **Agregar todas sus relaciones a la red** en un nombre. |

@@ -67,6 +67,15 @@ describe('buildManualEntityCreatePayload', () => {
 })
 
 describe('buildManualEntityUpdatePayload', () => {
+  it('saves the type an edit chose instead of the stored one', () => {
+    expect(buildManualEntityUpdatePayload({ entityType: 'date' }, 'abril', 'misc')).toEqual({
+      entityType: 'misc',
+      value: 'abril',
+      confidence: 1,
+      source: 'manual',
+    })
+  })
+
   it('builds the manual update payload from the existing entity type', () => {
     expect(buildManualEntityUpdatePayload({ entityType: 'place' }, 'La Plata')).toEqual({
       entityType: 'place',

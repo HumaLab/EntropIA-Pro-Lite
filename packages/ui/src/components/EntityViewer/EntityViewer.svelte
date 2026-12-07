@@ -22,7 +22,7 @@
     resolveAlias?: (value: string) => string
     /**
      * Alias action for a mention (entity aliases, T3, S8): "Es la misma
-     * persona que…" next to the existing mention actions. Omitted means
+     * entidad que…" next to the existing mention actions. Omitted means
      * no alias action, exactly as before — the owner opens the dialog
      * from here and confirms the canonical name.
      */
@@ -30,7 +30,8 @@
     onhighlight?: (detail: { startOffset: number; endOffset: number }) => void
     onentityclick?: (entity: Entity) => void
     oneditvaluechange?: (value: string) => void
-    onsaveentity?: (entityId: string, value: string) => void | Promise<void>
+    /** Saves an edit: its value, and its type when `creatableTypes` offers a choice. */
+    onsaveentity?: (entityId: string, value: string, entityType: EntityType) => void | Promise<void>
     oncancelentityedit?: () => void
     ondeleteentity?: (entityId: string) => void | Promise<void>
     onnewentitytypechange?: (entityType: EntityType) => void
@@ -79,6 +80,7 @@
     deletePrompt: 'Delete?',
     addEntity: 'Add entity',
     newEntityTypeAria: 'New entity type',
+    editEntityTypeAria: 'Entity type',
     newEntityValueAria: 'New entity value',
     newEntityValuePlaceholder: 'New entity value',
     saveNewEntityAria: 'Save the new entity',
@@ -116,6 +118,19 @@
 
   const editingIsComplete = $derived(getNormalizedValue(editingValue).length > 0)
 
+  // The type an edit will save. It starts as the stored type each time a chip
+  // enters edit mode, and only changes when the owner offers types to pick.
+  let editingType = $state<EntityType | null>(null)
+  let editingTypeFor = $state<string | null>(null)
+  const canEditType = $derived(creatableTypes.length > 0)
+
+  $effect(() => {
+    if (editingEntityId === editingTypeFor) return
+    editingTypeFor = editingEntityId
+    editingType = entities.find((entity) => entity.id === editingEntityId)?.entityType ?? null
+    typeMenuOpen = false
+  })
+
   // Alta manual. Ofrecer al menos un tipo es lo que enciende el chip final;
   // el borrador en sí vive con quien es dueño de las entidades.
   const canCreate = $derived(creatableTypes.length > 0)
@@ -130,23 +145,34 @@
   // alcance. Este es el mismo mecanismo (elegir uno de una lista) pintado con
   // los tokens de la app.
   let typeMenuOpen = $state(false)
+  let typeMenuFor = $state<'new' | 'edit'>('new')
   let typeMenuIndex = $state(0)
   let typeTrigger = $state<HTMLButtonElement | null>(null)
   let typeMenu = $state<HTMLDivElement | null>(null)
   let typeWrap = $state<HTMLDivElement | null>(null)
+  let editTypeWrap = $state<HTMLDivElement | null>(null)
 
-  function openTypeMenu() {
-    typeMenuIndex = Math.max(0, creatableTypes.indexOf(draftType))
+  const menuType = $derived(typeMenuFor === 'edit' ? editingType : draftType)
+
+  function openTypeMenu(owner: 'new' | 'edit' = 'new') {
+    typeMenuFor = owner
+    const current = owner === 'edit' ? editingType : draftType
+    typeMenuIndex = Math.max(0, current ? creatableTypes.indexOf(current) : 0)
     typeMenuOpen = true
   }
 
   function closeTypeMenu(returnFocus = true) {
     typeMenuOpen = false
-    if (returnFocus) typeTrigger?.focus()
+    if (!returnFocus) return
+    // An edit goes back to its text field, so Enter saves and a blur still
+    // resolves the edit the way it always did.
+    if (typeMenuFor === 'edit') editingInput?.focus()
+    else typeTrigger?.focus()
   }
 
-  function selectDraftType(type: EntityType) {
-    onnewentitytypechange?.(type)
+  function selectMenuType(type: EntityType) {
+    if (typeMenuFor === 'edit') editingType = type
+    else onnewentitytypechange?.(type)
     closeTypeMenu()
   }
 
@@ -155,7 +181,9 @@
     // falta la apertura por flechas.
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      openTypeMenu()
+      openTypeMenu(
+        (event.currentTarget as HTMLElement).dataset.menuOwner === 'edit' ? 'edit' : 'new'
+      )
     }
   }
 
@@ -176,7 +204,7 @@
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       const type = creatableTypes[typeMenuIndex]
-      if (type) selectDraftType(type)
+      if (type) selectMenuType(type)
       return
     }
 
@@ -191,7 +219,8 @@
   function handleWindowMouseDown(event: MouseEvent) {
     if (!typeMenuOpen) return
     const target = event.target
-    if (target instanceof Node && typeWrap?.contains(target)) return
+    if (target instanceof Node && (typeWrap?.contains(target) || editTypeWrap?.contains(target)))
+      return
     typeMenuOpen = false
   }
 
@@ -212,7 +241,7 @@
   function shouldSaveOnBlur(entity: Entity, nextValue: string) {
     const normalized = getNormalizedValue(nextValue)
     if (!normalized) return false
-    return normalized !== entity.value
+    return normalized !== entity.value || (editingType ?? entity.entityType) !== entity.entityType
   }
 
   async function saveEntity(entity: Entity, nextValue: string) {
@@ -221,7 +250,8 @@
       oncancelentityedit?.()
       return
     }
-    await onsaveentity?.(entity.id, normalized)
+    typeMenuOpen = false
+    await onsaveentity?.(entity.id, normalized, editingType ?? entity.entityType)
   }
 
   async function handleInputBlur(entity: Entity, event: FocusEvent) {
@@ -351,6 +381,37 @@
 
 <svelte:window onmousedown={handleWindowMouseDown} />
 
+{#snippet typeOptions(ariaLabel: string, optionTestId: string, menuTestId?: string)}
+  <div
+    bind:this={typeMenu}
+    class="entity-viewer__type-menu"
+    role="listbox"
+    tabindex="-1"
+    aria-label={ariaLabel}
+    aria-activedescendant={`entity-type-option-${creatableTypes[typeMenuIndex]}`}
+    data-testid={menuTestId}
+    onkeydown={handleTypeMenuKeydown}
+  >
+    {#each creatableTypes as type, index (type)}
+      <button
+        id={`entity-type-option-${type}`}
+        type="button"
+        class="entity-viewer__type-option entity-viewer__type-option--{type}"
+        class:entity-viewer__type-option--active={index === typeMenuIndex}
+        role="option"
+        tabindex="-1"
+        aria-selected={type === menuType}
+        data-testid={`${optionTestId}-${type}`}
+        onmouseenter={() => (typeMenuIndex = index)}
+        onclick={() => selectMenuType(type)}
+      >
+        <span class="entity-viewer__type-dot" aria-hidden="true"></span>
+        <span>{ENTITY_TYPE_TAGS[type]}</span>
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
 {#if entities.length === 0 && !canCreate}
   <div class="entity-viewer__empty" data-testid="entity-viewer-empty">
     <span class="entity-viewer__empty-icon" aria-hidden="true">
@@ -363,7 +424,10 @@
     {#each sortedEntities as entity (entity.id)}
       {@const canonical = resolveAlias?.(entity.value) ?? entity.value}
       <div
-        class="entity-viewer__chip entity-viewer__chip--{entity.entityType}"
+        class="entity-viewer__chip entity-viewer__chip--{editingEntityId === entity.id &&
+        editingType
+          ? editingType
+          : entity.entityType}"
         class:entity-viewer__chip--editing={editingEntityId === entity.id}
         data-testid={`entity-chip-${entity.id}`}
         role="group"
@@ -388,7 +452,34 @@
         }}
       >
         {#if editingEntityId === entity.id}
-          <span class="entity-viewer__tag">{ENTITY_TYPE_TAGS[entity.entityType]}</span>
+          {#if canEditType}
+            <div class="entity-viewer__type" bind:this={editTypeWrap}>
+              <button
+                type="button"
+                class="entity-viewer__type-trigger"
+                aria-label={labels.editEntityTypeAria}
+                aria-haspopup="listbox"
+                aria-expanded={typeMenuOpen && typeMenuFor === 'edit'}
+                data-menu-owner="edit"
+                data-testid={`entity-edit-type-${entity.id}`}
+                onclick={() =>
+                  typeMenuOpen && typeMenuFor === 'edit'
+                    ? closeTypeMenu(false)
+                    : openTypeMenu('edit')}
+                onkeydown={handleTypeTriggerKeydown}
+              >
+                <span class="entity-viewer__tag">
+                  {ENTITY_TYPE_TAGS[editingType ?? entity.entityType]}
+                </span>
+                <ActionIcon name="chevron-down" size={12} />
+              </button>
+              {#if typeMenuOpen && typeMenuFor === 'edit'}
+                {@render typeOptions(labels.editEntityTypeAria, 'entity-edit-type-option')}
+              {/if}
+            </div>
+          {:else}
+            <span class="entity-viewer__tag">{ENTITY_TYPE_TAGS[entity.entityType]}</span>
+          {/if}
           <input
             bind:this={editingInput}
             class="entity-viewer__input"
@@ -526,44 +617,22 @@
               class="entity-viewer__type-trigger"
               aria-label={labels.newEntityTypeAria}
               aria-haspopup="listbox"
-              aria-expanded={typeMenuOpen}
               data-testid="entity-new-type"
-              onclick={() => (typeMenuOpen ? closeTypeMenu(false) : openTypeMenu())}
+              aria-expanded={typeMenuOpen && typeMenuFor === 'new'}
+              onclick={() =>
+                typeMenuOpen && typeMenuFor === 'new' ? closeTypeMenu(false) : openTypeMenu('new')}
               onkeydown={handleTypeTriggerKeydown}
             >
               <span class="entity-viewer__tag">{ENTITY_TYPE_TAGS[draftType]}</span>
               <ActionIcon name="chevron-down" size={12} />
             </button>
 
-            {#if typeMenuOpen}
-              <div
-                bind:this={typeMenu}
-                class="entity-viewer__type-menu"
-                role="listbox"
-                tabindex="-1"
-                aria-label={labels.newEntityTypeAria}
-                aria-activedescendant={`entity-type-option-${creatableTypes[typeMenuIndex]}`}
-                data-testid="entity-new-type-menu"
-                onkeydown={handleTypeMenuKeydown}
-              >
-                {#each creatableTypes as type, index (type)}
-                  <button
-                    id={`entity-type-option-${type}`}
-                    type="button"
-                    class="entity-viewer__type-option entity-viewer__type-option--{type}"
-                    class:entity-viewer__type-option--active={index === typeMenuIndex}
-                    role="option"
-                    tabindex="-1"
-                    aria-selected={type === draftType}
-                    data-testid={`entity-new-type-${type}`}
-                    onmouseenter={() => (typeMenuIndex = index)}
-                    onclick={() => selectDraftType(type)}
-                  >
-                    <span class="entity-viewer__type-dot" aria-hidden="true"></span>
-                    <span>{ENTITY_TYPE_TAGS[type]}</span>
-                  </button>
-                {/each}
-              </div>
+            {#if typeMenuOpen && typeMenuFor === 'new'}
+              {@render typeOptions(
+                labels.newEntityTypeAria,
+                'entity-new-type',
+                'entity-new-type-menu'
+              )}
             {/if}
           </div>
           <input

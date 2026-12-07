@@ -688,7 +688,7 @@ Abra **Análise** no painel do documento. Os indicadores mostram se uma ação e
 
 ### 8.2. Entidades, relações e mapa
 
-Em **Entidades** você pode criar, editar ou excluir pessoas, organizações, lugares, datas e outros elementos. As propostas de baixa confiança podem não aparecer na lista. Em **Triplas semânticas**, preencha **sujeito**, **predicado** e **objeto**; nenhum campo pode ficar vazio. Salve com o controle de confirmação ou Enter e cancele a edição com X ou Esc. Para apagar uma tripla, o controle pede confirmação com um segundo clique. Revise cada relação contra a fonte.
+Em **Entidades** você pode criar, editar ou excluir pessoas, organizações, lugares, datas e outros elementos. Ao editar uma entidade, você também pode mudar o tipo dela (por exemplo, de **DATE** para **MISC**) com o seletor ao lado do texto. As propostas de baixa confiança podem não aparecer na lista. Em **Triplas semânticas**, preencha **sujeito**, **predicado** e **objeto**; nenhum campo pode ficar vazio. Salve com o controle de confirmação ou Enter e cancele a edição com X ou Esc. Para apagar uma tripla, o controle pede confirmação com um segundo clique. Revise cada relação contra a fonte.
 
 **A frase de cada relação.** Ao extrair triplas, o modelo também devolve a frase de onde sai cada uma, e o EntropIA a salva. Ao abrir uma relação —a partir do documento ou de [Relações 3D](#relaciones-3d)— o visualizador destaca essa frase no texto e marca suas partes: **Sujeito**, **Relação** e **Objeto**. Com várias ocorrências, **Ocorrência 1 de 3** e os botões **Anterior** / **Próxima** as percorrem. A legenda explica o que foi encontrado:
 

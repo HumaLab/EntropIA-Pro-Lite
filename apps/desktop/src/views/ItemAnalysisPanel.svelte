@@ -95,7 +95,11 @@
     onExtractTriples: () => void | Promise<void>
     onEntityClick: (entity: Entity) => void
     onEditValueChange: (value: string) => void
-    onSaveEntity: (entityId: string, value: string) => void | Promise<void>
+    onSaveEntity: (
+      entityId: string,
+      value: string,
+      entityType: Entity['entityType']
+    ) => void | Promise<void>
     onCancelEntityEdit: () => void
     onDeleteEntity: (entityId: string) => void | Promise<void>
     onNewEntityTypeChange: (type: EditableEntityType) => void
@@ -459,6 +463,7 @@
             aliasEntityTitle: translate('item.entityAliasTitle'),
             addEntity: translate('item.addEntity'),
             newEntityTypeAria: translate('item.newEntityType'),
+            editEntityTypeAria: translate('item.editEntityType'),
             newEntityValueAria: translate('item.newEntityValue'),
             newEntityValuePlaceholder: translate('item.newEntityValue'),
             saveNewEntityAria: translate('item.newEntitySaveAria'),

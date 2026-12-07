@@ -2922,6 +2922,7 @@ const es = {
   'item.generatingSummary': 'Generando resumen…',
   'item.embeddingError': 'Error de embeddings: {error}',
   'item.newEntityType': 'Nuevo tipo de entidad',
+  'item.editEntityType': 'Tipo de la entidad',
   'item.newEntityValue': 'Nuevo valor de entidad',
   'item.addEntity': 'Agregar entidad',
   'item.newEntitySaveAria': 'Guardar la nueva entidad',
@@ -3202,13 +3203,13 @@ const es = {
   'item.entityDeleteTitle': 'Eliminar entidad',
   'item.entityConfirmDeleteTitle': 'Presioná otra vez para confirmar eliminación',
   'item.entityDeletePrompt': '¿Eliminar?',
-  'item.entityAliasAria': 'Es la misma persona que {value}',
-  'item.entityAliasTitle': 'Es la misma persona que…',
+  'item.entityAliasAria': 'Es la misma entidad que {value}',
+  'item.entityAliasTitle': 'Es la misma entidad que…',
   'entityAliases.title': 'Alias de entidades',
   'entityAliases.description':
     'Cada alias une una forma alternativa con su nombre canónico en todo el archivo.',
   'entityAliases.empty':
-    'Todavía no hay alias: cuando dos menciones nombran a la misma persona, unificalas con «Es la misma persona que…».',
+    'Todavía no hay alias: cuando dos menciones nombran a la misma entidad, unificalas con «Es la misma entidad que…».',
   'entityAliases.loading': 'Cargando alias…',
   'entityAliases.loadError': 'No se pudieron cargar los alias: {error}',
   'entityAliases.editAria': 'Editar el alias {alias}',
@@ -3219,7 +3220,7 @@ const es = {
   'entityAliases.deleteMessage':
     '«{alias}» dejará de resolverse como «{canonical}». Las menciones no cambian.',
   'entityAliases.deleteConfirm': 'Eliminar',
-  'entityAliases.dialog.title': 'Es la misma persona que…',
+  'entityAliases.dialog.title': 'Es la misma entidad que…',
   'entityAliases.dialog.message':
     'La mención no se modifica: solo se guarda el alias y todas las vistas lo leen sin reescribir nada.',
   'entityAliases.dialog.aliasLabel': 'Mención original (alias)',
@@ -3232,7 +3233,7 @@ const es = {
   'entityAliases.error.emptyAlias': 'El alias no puede estar vacío.',
   'entityAliases.error.emptyCanonical': 'El nombre canónico no puede estar vacío.',
   'entityAliases.error.sameValue':
-    '«{alias}» ya es el nombre correcto, así que no hace falta un alias. Para unificar otra forma de este nombre, abrí «Es la misma persona que…» desde esa otra mención y elegí «{alias}» como nombre canónico.',
+    '«{alias}» ya es el nombre correcto, así que no hace falta un alias. Para unificar otra forma de este nombre, abrí «Es la misma entidad que…» desde esa otra mención y elegí «{alias}» como nombre canónico.',
   'entityAliases.error.chainCanonical':
     '«{canonical}» ya es un alias de otro nombre: elegí el nombre canónico final directamente.',
   'entityAliases.error.chainAlias':
@@ -6803,6 +6804,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.generatingSummary': 'Generating summary…',
   'item.embeddingError': 'Embedding error: {error}',
   'item.newEntityType': 'New entity type',
+  'item.editEntityType': 'Entity type',
   'item.newEntityValue': 'New entity value',
   'item.addEntity': 'Add entity',
   'item.newEntitySaveAria': 'Save the new entity',
