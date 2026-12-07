@@ -1527,7 +1527,7 @@ Dans **Paramètres RAG**, le modèle de *reranker* réordonne les passages récu
 
 | Groupe | Ce qu’il règle |
 |---|---|
-| **Modèle et sortie** | Le plafond de sortie et la température de chaque réponse du modèle. |
+| **Modèle et sortie** | Le plafond de sortie, la température et le **Raisonnement** de chaque réponse du modèle. Le raisonnement démarre à **Moyen** ; si le modèle ne raisonne pas, le sélecteur est désactivé. |
 | **Réseau et nouvelles tentatives** | Combien de temps chaque tentative attend avant d’abandonner et les délais entre les nouvelles tentatives. |
 | **Archive** | La taille des lots et des fragments de texte que l’agent lit dans le corpus, et la fenêtre des citations. |
 | **Récupération** | Combien de candidats rapporte chaque recherche, comment ils sont fusionnés et réordonnés et combien de caractères compte chaque fragment. |

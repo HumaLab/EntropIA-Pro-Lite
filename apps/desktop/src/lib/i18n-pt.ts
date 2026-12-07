@@ -749,6 +749,9 @@ export const pt: PartialDictionary = {
   'settings.agentParams.label.paginas_sin_chunks': 'Buscar páginas sem chunks — paginas_sin_chunks',
   'settings.agentParams.hint.paginas_sin_chunks':
     'Adiciona uma busca por palavras em páginas que já têm texto, mas ainda não têm chunks. As evidências que encontra citam a página inteira.',
+  'settings.agentParams.label.razonamiento': 'Raciocínio — razonamiento',
+  'settings.agentParams.hint.razonamiento':
+    'Quanto o modelo pensa antes de cada resposta do agente. Mais esforço planeja e lê melhor o arquivo, mas gasta mais tokens e demora mais.',
   'settings.agentParams.on': 'ativado',
   'settings.agentParams.off': 'desativado',
   'settings.agentParams.hint.max_tokens_salida':

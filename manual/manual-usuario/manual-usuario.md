@@ -1527,7 +1527,7 @@ En **RAG Params**, el modelo de *reranker* reordena los pasajes recuperados y no
 
 | Grupo | Qué ajusta |
 |---|---|
-| **Modelo y salida** | El tope de salida y la temperatura de cada respuesta del modelo. |
+| **Modelo y salida** | El tope de salida, la temperatura y el **Razonamiento** de cada respuesta del modelo. El razonamiento arranca en **Medio**; si el modelo no razona, el selector queda deshabilitado. |
 | **Red y reintentos** | Cuánto espera cada intento antes de abortar y las esperas entre reintentos. |
 | **Archivo** | El tamaño de los lotes y fragmentos de texto que el agente lee del corpus, y la ventana de las citas. |
 | **Recuperación** | Cuántos candidatos trae cada búsqueda, cómo se fusionan y reordenan y cuántos caracteres tiene cada fragmento. |

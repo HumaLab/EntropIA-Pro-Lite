@@ -1526,7 +1526,7 @@ In **RAG Params**, the *reranker* model reorders the retrieved passages and does
 
 | Group | What it adjusts |
 |---|---|
-| **Model and output** | The output cap and temperature of each model answer. |
+| **Model and output** | The output cap, temperature and **Reasoning** of each model answer. Reasoning starts at **Medium**; if the model does not reason, the picker is disabled. |
 | **Network and retries** | How long each attempt waits before aborting and the waits between retries. |
 | **Archive** | The size of the text batches and fragments the agent reads from the corpus, and the citation window. |
 | **Retrieval** | How many candidates each search brings, how they are merged and reranked and how many characters each fragment has. |

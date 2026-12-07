@@ -2645,6 +2645,7 @@
 - «Consultas que el plan puede proponer en cada modalidad.»
 - «Cuánto azar admite el modelo: más alto, más variación; más bajo, respuestas más literales.»
 - «Cuánto pesa estar primero en una pierna frente a estar en las dos.»
+- «Cuánto piensa el modelo antes de cada respuesta del agente. Más esfuerzo planifica y lee mejor el archivo, pero gasta más tokens y tarda más.»
 - «Escalera de lotes de archivo — lotes_archivo_bytes»
 - «Esperas entre reintentos — esperas_reintento_s»
 - «Modelo y salida»
@@ -2653,6 +2654,7 @@
 - «Preguntas de la ronda de encuadre; si el modelo trae menos, se completan con los ejes de la modalidad.»
 - «Preguntas mínimas — preguntas_minimas»
 - «Profundidad del rerank — rerank_depth»
+- «Razonamiento — razonamiento»
 - «Recuperación»
 - «Red y reintentos»
 - «Restaurar valores por defecto»

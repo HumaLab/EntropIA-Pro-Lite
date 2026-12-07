@@ -2395,6 +2395,9 @@ const es = {
     'Buscar en páginas sin fragmentos — paginas_sin_chunks',
   'settings.agentParams.hint.paginas_sin_chunks':
     'Suma una búsqueda por palabras sobre las páginas que ya tienen texto pero todavía no tienen fragmentos. La evidencia que traiga cita la página entera.',
+  'settings.agentParams.label.razonamiento': 'Razonamiento — razonamiento',
+  'settings.agentParams.hint.razonamiento':
+    'Cuánto piensa el modelo antes de cada respuesta del agente. Más esfuerzo planifica y lee mejor el archivo, pero gasta más tokens y tarda más.',
   'settings.agentParams.on': 'activado',
   'settings.agentParams.off': 'desactivado',
   'settings.agentParams.hint.max_tokens_salida':
@@ -6303,6 +6306,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Search pages without chunks — paginas_sin_chunks',
   'settings.agentParams.hint.paginas_sin_chunks':
     'Adds a word search over pages that already have text but no chunks yet. Evidence it finds cites the whole page.',
+  'settings.agentParams.label.razonamiento': 'Reasoning — razonamiento',
+  'settings.agentParams.hint.razonamiento':
+    'How much the model thinks before each agent answer. More effort plans and reads the archive better, but spends more tokens and takes longer.',
   'settings.agentParams.on': 'on',
   'settings.agentParams.off': 'off',
   'settings.agentParams.hint.max_tokens_salida':

@@ -216,6 +216,7 @@
   import MaintenanceSettingsCard from './MaintenanceSettingsCard.svelte'
   import SearchIndexSettingsCard from './SearchIndexSettingsCard.svelte'
   import { onSettingsTabRequest } from '$lib/settings-tab-request'
+  import { reasoningHintText, reasoningMenuItems, reasoningValueText } from '$lib/reasoning-menu'
   import AgentParametersTab from '../components/settings/AgentParametersTab.svelte'
   import EntityAliasesTab from '../components/settings/EntityAliasesTab.svelte'
   import {
@@ -415,47 +416,6 @@
     return () => clearTimeout(timer)
   })
 
-  const REASONING_LEVELS: ReasoningChoice[] = ['low', 'medium', 'high']
-
-  function reasoningChoiceLabel(choice: ReasoningChoice, support: ReasoningSupport | null) {
-    if (support === 'toggle' && REASONING_LEVELS.includes(choice)) {
-      return t('settings.modelParams.reasoning.on')
-    }
-    const labels: Record<ReasoningChoice, string> = {
-      model: t('settings.modelParams.reasoning.model'),
-      none: t('settings.modelParams.reasoning.none'),
-      low: t('settings.modelParams.reasoning.low'),
-      medium: t('settings.modelParams.reasoning.medium'),
-      high: t('settings.modelParams.reasoning.high'),
-    }
-    return labels[choice]
-  }
-
-  function reasoningMenuItems(
-    support: ReasoningSupport | null,
-    current: ReasoningChoice,
-    choose: (choice: ReasoningChoice) => void
-  ): ToolbarMenuItem[] {
-    // An on/off model is turned on with any level; `medium` stands for "on".
-    const choices: ReasoningChoice[] =
-      support === 'toggle' ? ['model', 'none', 'medium'] : ['model', 'none', ...REASONING_LEVELS]
-    return choices.map((choice) => ({
-      kind: 'radio',
-      id: choice,
-      label: reasoningChoiceLabel(choice, support),
-      checked:
-        support === 'toggle' && choice === 'medium'
-          ? REASONING_LEVELS.includes(current)
-          : current === choice,
-      onselect: () => choose(choice),
-    }))
-  }
-
-  function reasoningValueText(support: ReasoningSupport | null, current: ReasoningChoice) {
-    if (support === 'none') return t('settings.modelParams.reasoning.unsupported')
-    return reasoningChoiceLabel(current, support)
-  }
-
   function reasoningItems(flow: ModelParamFlow): ToolbarMenuItem[] {
     return reasoningMenuItems(
       reasoningSupportByFlow[flow],
@@ -470,21 +430,6 @@
 
   function reasoningHint(flow: ModelParamFlow) {
     return reasoningHintText(reasoningSupportByFlow[flow])
-  }
-
-  function reasoningHintText(support: ReasoningSupport | null) {
-    switch (support) {
-      case null:
-        return t('settings.modelParams.reasoning.checking')
-      case 'none':
-        return t('settings.modelParams.reasoning.hintNone')
-      case 'toggle':
-        return t('settings.modelParams.reasoning.hintToggle')
-      case 'unknown':
-        return t('settings.modelParams.reasoning.hintUnknown')
-      default:
-        return t('settings.modelParams.reasoning.hintLevels')
-    }
   }
 
   type EditableRagParams = {
@@ -529,11 +474,12 @@
   let ragParamsError = $state<string | null>(null)
   // Razonamiento del chat RAG: una elección, no un número, así que vive fuera
   // de `ragParams` como el modelo. El chat solo habla con OpenRouter, así que
-  // se pregunta ahí si el modelo razona.
+  // se pregunta ahí si el modelo razona. El agente de investigación usa el
+  // mismo modelo, así que su solapa reusa esta respuesta.
   let ragReasoning = $state<ReasoningChoice>(DEFAULT_RAG_REASONING)
   let ragReasoningSupport = $state<ReasoningSupport | null>(null)
   $effect(() => {
-    if (activeTab !== 'ragParams') return
+    if (activeTab !== 'ragParams' && activeTab !== 'agentParams') return
     const model = ragModel.trim()
     const timer = setTimeout(() => {
       ragReasoningSupport = null
@@ -4579,6 +4525,7 @@
           bind:form={agentParams}
           defaults={agentParamsDefaults}
           error={agentParamsError}
+          reasoningSupport={ragReasoningSupport}
           onrestore={resetAgentParameters}
         />
       {/if}

@@ -1527,7 +1527,7 @@ Em **Parâmetros RAG**, o modelo de *reranker* reordena as passagens recuperadas
 
 | Grupo | O que ajusta |
 |---|---|
-| **Modelo e saída** | O limite de saída e a temperatura de cada resposta do modelo. |
+| **Modelo e saída** | O limite de saída, a temperatura e o **Raciocínio** de cada resposta do modelo. O raciocínio começa em **Médio**; se o modelo não raciocina, o seletor fica desativado. |
 | **Rede e novas tentativas** | Quanto cada tentativa espera antes de abortar e as esperas entre novas tentativas. |
 | **Arquivo** | O tamanho dos lotes e dos fragmentos de texto que o agente lê do corpus, e a janela das citações. |
 | **Recuperação** | Quantos candidatos cada busca traz, como eles são fundidos e reordenados e quantos caracteres tem cada fragmento. |
