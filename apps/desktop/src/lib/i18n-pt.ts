@@ -555,7 +555,8 @@ export const pt: PartialDictionary = {
     'Configure a conta remota, valide o acesso e escolha os modelos generativo e de embeddings.',
   'settings.openaiCompatibleBaseUrl.label': 'Servidor compatível com OpenAI (opcional)',
   'settings.openaiCompatibleBaseUrl.description':
-    'Quando definido, a geração remota vai para esse servidor (vLLM, Ollama, gateway próprio) em vez do OpenRouter, usando o modelo já configurado. Sem chave: ideal para um servidor local.',
+    'Quando definido, a geração remota vai para esse servidor (vLLM, Ollama, gateway próprio) em vez do OpenRouter. Sem chave: ideal para um servidor local. Atenção: cada tarefa envia o modelo definido em Model Params (correção de OCR, resumo, NER, triplas), então coloque ali os nomes de modelo do seu servidor, por exemplo qwen2.5vl:7b no Ollama.',
+  'settings.openaiCompatibleBaseUrl.openModelParams': 'Ver modelos por tarefa',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
     'Configure a conta remota de transcrição, valide o acesso e use-a como provedor STT na nuvem.',
@@ -1038,6 +1039,7 @@ export const pt: PartialDictionary = {
   'item.error.copyInspector': 'Não foi possível copiar do inspetor.',
   'item.error.summarize': 'Não foi possível gerar o resumo.',
   'item.error.correctOcr': 'Não foi possível corrigir o texto do OCR.',
+  'item.error.correctOcrFailed': 'Não foi possível corrigir o texto do OCR: {error}',
   'item.ocrMethodUnknown': 'desconhecido',
   'item.characters': '{count} caract.',
   'item.audioDurationSeconds': '{count}s',

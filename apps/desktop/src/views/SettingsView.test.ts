@@ -1073,6 +1073,20 @@ describe('SettingsView', () => {
     expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_max_tokens', '1234')
   })
 
+  it('points the custom server at the per-task models it will receive', async () => {
+    await renderLoadedSettingsView()
+
+    expect(
+      screen.getByText(/cada tarea manda el modelo que tiene en Model Params/)
+    ).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole('button', { name: 'Ver modelos por tarea' }))
+
+    expect(screen.getByRole('tab', { name: 'Model Params' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+  })
+
   it('shows the effective model and numeric defaults for all four flows', async () => {
     settingsGetMock.mockImplementation(async (key: string) => {
       if (key === 'openrouter_api_key') return 'sk-or-v1-test-key'

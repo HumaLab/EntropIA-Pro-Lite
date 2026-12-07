@@ -6485,6 +6485,31 @@ describe('ItemView processing labels by asset type', () => {
     await waitFor(() => expect(textarea).toBeEnabled())
   })
 
+  it('shows why OCRC failed instead of going back to idle in silence', async () => {
+    await renderTextTabForAsset('image')
+    nlpEventHandlers.get('ocr:complete')?.({
+      payload: { asset_id: 'asset-image-1', method: 'paddle_vl', text_content: 'Texto OCR' },
+    })
+    await screen.findByDisplayValue('Texto OCR')
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'OCRC' }))
+    await waitFor(() => expect(llmCorrectOcrAssetMock).toHaveBeenCalledWith('asset-image-1'))
+
+    nlpEventHandlers.get('llm:error')?.({
+      payload: {
+        id: 'asset-image-1',
+        job: 'correct_ocr',
+        error: "model 'google/gemini-2.5-flash-lite' not found",
+      },
+    })
+
+    expect(
+      await screen.findByText(
+        "No se pudo corregir el texto con OCR: model 'google/gemini-2.5-flash-lite' not found"
+      )
+    ).toBeInTheDocument()
+  })
+
   it('concurrency_review_contract unlocks immediately when enqueue rejects', async () => {
     llmCorrectOcrAssetMock.mockRejectedValueOnce(new Error('enqueue failed'))
     await renderTextTabForAsset('image')

@@ -908,6 +908,10 @@
           void reloadOcrCorrectionState(asset).catch((reloadError) => {
             console.error('[LLM] Failed to reload stale OCR correction state:', reloadError)
           })
+        } else if (asset) {
+          // Any other failure (server down, unknown model) must reach the
+          // page: without it the button just goes back to idle in silence.
+          error = translate('item.error.correctOcrFailed', { error: jobError })
         }
       }
     },

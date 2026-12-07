@@ -964,6 +964,7 @@
 - «No se pudo copiar desde el inspector.»
 - «No se pudo copiar el texto extraído»
 - «No se pudo corregir el texto con OCR.»
+- «No se pudo corregir el texto con OCR: {error}»
 - «No se pudo duplicar la página: {message}»
 - «No se pudo ejecutar la búsqueda full-text.»
 - «No se pudo eliminar la entidad»
@@ -3030,7 +3031,7 @@
 - «Zotero»
 - «Zotero no reconoce esta clave. Revisala o creá una nueva.»
 
-### Varios (1/3)
+### Varios (1/4)
 
 - «API Key» `settings.apiKey`
 - «APIs remotas» `settings.remoteApisTab`
@@ -3070,7 +3071,7 @@
 - «Detección de diseño de página» `settings.layoutThreshold.title`
 - «Detectar hablantes» `settings.sttLocalDiarize.label`
 
-### Varios (2/3)
+### Varios (2/4)
 
 - «Disponible» `settings.badge.available`
 - «El índice de búsqueda se actualiza en segundo plano.» `settings.searchIndex.rebuilding`
@@ -3110,7 +3111,7 @@
 - «No se pudo guardar la clave: el sistema no tiene un llavero disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a guardar.» `settings.credentialStoreUnavailable`
 - «Obtener API key» `settings.getApiKeyShort`
 
-### Varios (3/3)
+### Varios (3/4)
 
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
 - «Ocultar API key» `settings.hideApiKey`
@@ -3131,7 +3132,7 @@
 - «Secciones de configuración» `settings.tabsAria`
 - «Seguir editando» `settings.discardCancel`
 - «Servidor OpenAI-compatible (opcional)» `settings.openaiCompatibleBaseUrl.label`
-- «Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter, usando el modelo ya configurado. Sin clave: ideal para un servidor local.» `settings.openaiCompatibleBaseUrl.description`
+- «Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter. Sin clave: ideal para un servidor local. Ojo: cada tarea manda el modelo que tiene en Model Params (corrección de OCR, resumen, NER, triples), así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.» `settings.openaiCompatibleBaseUrl.description`
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
@@ -3139,12 +3140,16 @@
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
 - «Usar esta API» `settings.apiSwitch.label`
+- «Ver modelos por tarea» `settings.openaiCompatibleBaseUrl.openModelParams`
 - «aai-...» `settings.assemblyAiApiKeyPlaceholder`
 - «openai/gpt-6-luna» `settings.modelPlaceholder`
 - «sk-or-v1-...» `settings.apiKeyPlaceholder`
 - «zai-... / sk-...» `settings.glmOcrApiKeyPlaceholder`
 - «{count} más: seguí escribiendo para acotar» `settings.modelList.moreMatches`
 - «¿Quitar la clave de {service}?» `settings.clearKeyTitle`
+
+### Varios (4/4)
+
 - «Índice de búsqueda» `settings.searchIndex.title`
 
 ## Actualizaciones

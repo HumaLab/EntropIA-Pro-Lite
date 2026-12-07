@@ -1097,7 +1097,8 @@ const es = {
     'Configurá la cuenta remota, validá el acceso y elegí los modelos de generación y embeddings.',
   'settings.openaiCompatibleBaseUrl.label': 'Servidor OpenAI-compatible (opcional)',
   'settings.openaiCompatibleBaseUrl.description':
-    'Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter, usando el modelo ya configurado. Sin clave: ideal para un servidor local.',
+    'Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter. Sin clave: ideal para un servidor local. Ojo: cada tarea manda el modelo que tiene en Model Params (corrección de OCR, resumen, NER, triples), así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.',
+  'settings.openaiCompatibleBaseUrl.openModelParams': 'Ver modelos por tarea',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
     'Configurá la cuenta remota para transcripción, validá el acceso y usala como proveedor STT cloud.',
@@ -2971,6 +2972,7 @@ const es = {
   'item.error.copyInspector': 'No se pudo copiar desde el inspector.',
   'item.error.summarize': 'No se pudo generar el resumen.',
   'item.error.correctOcr': 'No se pudo corregir el texto con OCR.',
+  'item.error.correctOcrFailed': 'No se pudo corregir el texto con OCR: {error}',
   'item.ocrMethodUnknown': 'desconocido',
   'item.characters': '{count} caracteres',
   'item.audioDurationSeconds': '{count}s',
@@ -5542,7 +5544,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Configure the remote account, validate access, and choose the generative and embedding models.',
   'settings.openaiCompatibleBaseUrl.label': 'OpenAI-compatible server (optional)',
   'settings.openaiCompatibleBaseUrl.description':
-    'When set, remote generation goes to that server (vLLM, Ollama, own gateway) instead of OpenRouter, using the already configured model. No key: ideal for a local server.',
+    'When set, remote generation goes to that server (vLLM, Ollama, own gateway) instead of OpenRouter. No key: ideal for a local server. Note: each task sends the model set in Model Params (OCR correction, summary, NER, triples), so put your server’s model names there, for example qwen2.5vl:7b on Ollama.',
+  'settings.openaiCompatibleBaseUrl.openModelParams': 'See models per task',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
     'Configure the remote transcription account, validate access, and use it as the cloud STT provider.',
@@ -6855,6 +6858,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.error.copyInspector': 'Could not copy from the inspector.',
   'item.error.summarize': 'Could not generate the summary.',
   'item.error.correctOcr': 'Could not correct the OCR text.',
+  'item.error.correctOcrFailed': 'Could not correct the OCR text: {error}',
   'item.ocrMethodUnknown': 'unknown',
   'item.characters': '{count} chars',
   'item.audioDurationSeconds': '{count}s',

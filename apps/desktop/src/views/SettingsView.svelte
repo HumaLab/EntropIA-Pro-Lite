@@ -3608,6 +3608,11 @@
                   placeholder="http://127.0.0.1:11434"
                 />
                 <p class="settings__hint">{t('settings.openaiCompatibleBaseUrl.description')}</p>
+                <div>
+                  <Button variant="secondary" size="sm" onclick={() => (activeTab = 'modelParams')}>
+                    {t('settings.openaiCompatibleBaseUrl.openModelParams')}
+                  </Button>
+                </div>
               </div>
               <div class="settings__field settings__field--stacked">
                 <!-- The two model names are short and belong together, so they
