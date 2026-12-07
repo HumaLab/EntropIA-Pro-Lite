@@ -2321,7 +2321,7 @@ const es = {
   'settings.modelParams.reasoning.unsupported': 'No razona',
   'settings.modelParams.reasoning.checking': 'Verificando si este modelo razona…',
   'settings.modelParams.reasoning.hintLevels':
-    'Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. Vale para OpenRouter y el servidor propio, no para el motor local.',
+    'Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. No se aplica al motor local de Pro.',
   'settings.modelParams.reasoning.hintToggle':
     'Este modelo solo prende o apaga el razonamiento: no distingue niveles. Lo que piensa cuenta dentro de maxTokens.',
   'settings.modelParams.reasoning.hintNone': 'Este modelo no razona: no hay nada que ajustar.',
@@ -6232,7 +6232,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelParams.reasoning.unsupported': 'Does not reason',
   'settings.modelParams.reasoning.checking': 'Checking whether this model reasons…',
   'settings.modelParams.reasoning.hintLevels':
-    'How much the model thinks before answering. Its thinking counts against maxTokens: if it uses them up, the answer arrives empty or takes too long. Applies to OpenRouter and the custom server, not to the local engine.',
+    'How much the model thinks before answering. Its thinking counts against maxTokens: if it uses them up, the answer arrives empty or takes too long. Does not apply to Pro’s local engine.',
   'settings.modelParams.reasoning.hintToggle':
     'This model only turns reasoning on or off: it has no levels. Its thinking counts against maxTokens.',
   'settings.modelParams.reasoning.hintNone':

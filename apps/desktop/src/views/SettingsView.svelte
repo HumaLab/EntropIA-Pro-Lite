@@ -93,6 +93,7 @@
     normalizeLayoutThreshold,
     DEFAULT_PROMPTS,
     DEFAULT_MODEL_PARAMS_BY_FLOW,
+    DEFAULT_RAG_REASONING,
     isReasoningChoice,
     llmModelReasoningSupport,
     type ReasoningChoice,
@@ -430,9 +431,11 @@
     return labels[choice]
   }
 
-  function reasoningItems(flow: ModelParamFlow): ToolbarMenuItem[] {
-    const support = reasoningSupportByFlow[flow]
-    const current = modelParamsByFlow[flow].reasoning
+  function reasoningMenuItems(
+    support: ReasoningSupport | null,
+    current: ReasoningChoice,
+    choose: (choice: ReasoningChoice) => void
+  ): ToolbarMenuItem[] {
     // An on/off model is turned on with any level; `medium` stands for "on".
     const choices: ReasoningChoice[] =
       support === 'toggle' ? ['model', 'none', 'medium'] : ['model', 'none', ...REASONING_LEVELS]
@@ -444,18 +447,33 @@
         support === 'toggle' && choice === 'medium'
           ? REASONING_LEVELS.includes(current)
           : current === choice,
-      onselect: () => (modelParamsByFlow[flow].reasoning = choice),
+      onselect: () => choose(choice),
     }))
   }
 
-  function reasoningValueLabel(flow: ModelParamFlow) {
-    const support = reasoningSupportByFlow[flow]
+  function reasoningValueText(support: ReasoningSupport | null, current: ReasoningChoice) {
     if (support === 'none') return t('settings.modelParams.reasoning.unsupported')
-    return reasoningChoiceLabel(modelParamsByFlow[flow].reasoning, support)
+    return reasoningChoiceLabel(current, support)
+  }
+
+  function reasoningItems(flow: ModelParamFlow): ToolbarMenuItem[] {
+    return reasoningMenuItems(
+      reasoningSupportByFlow[flow],
+      modelParamsByFlow[flow].reasoning,
+      (choice) => (modelParamsByFlow[flow].reasoning = choice)
+    )
+  }
+
+  function reasoningValueLabel(flow: ModelParamFlow) {
+    return reasoningValueText(reasoningSupportByFlow[flow], modelParamsByFlow[flow].reasoning)
   }
 
   function reasoningHint(flow: ModelParamFlow) {
-    switch (reasoningSupportByFlow[flow]) {
+    return reasoningHintText(reasoningSupportByFlow[flow])
+  }
+
+  function reasoningHintText(support: ReasoningSupport | null) {
+    switch (support) {
       case null:
         return t('settings.modelParams.reasoning.checking')
       case 'none':
@@ -509,6 +527,24 @@
   // eso el campo se oculta bajo `LOCAL_ML` en vez de mostrarse inerte.
   let ragRerankerModel = $state(DEFAULT_RAG_RERANKER_MODEL)
   let ragParamsError = $state<string | null>(null)
+  // Razonamiento del chat RAG: una elección, no un número, así que vive fuera
+  // de `ragParams` como el modelo. El chat solo habla con OpenRouter, así que
+  // se pregunta ahí si el modelo razona.
+  let ragReasoning = $state<ReasoningChoice>(DEFAULT_RAG_REASONING)
+  let ragReasoningSupport = $state<ReasoningSupport | null>(null)
+  $effect(() => {
+    if (activeTab !== 'ragParams') return
+    const model = ragModel.trim()
+    const timer = setTimeout(() => {
+      ragReasoningSupport = null
+      llmModelReasoningSupport(model, '')
+        .catch((): ReasoningSupport => 'unknown')
+        .then((support) => {
+          if (ragModel.trim() === model) ragReasoningSupport = support
+        })
+    }, 400)
+    return () => clearTimeout(timer)
+  })
 
   // Solapa «Ayuda»: modelo, contexto y límites de la ayuda en la app (S14).
   // Se guarda con el botón global como los RAG Params; el modelo vacío
@@ -1065,6 +1101,10 @@
       }
       ragParams = readRagParamsFromSettings(settingsMap)
       ragModel = readRagModelFromSettings(settingsMap, effectiveGlobalModel)
+      {
+        const stored = settingsMap.get(SETTINGS_KEYS.RAG_REASONING)?.trim()
+        ragReasoning = isReasoningChoice(stored) ? stored : DEFAULT_RAG_REASONING
+      }
       ragRerankerModel =
         settingsMap.get(SETTINGS_KEYS.RAG_RERANKER_MODEL)?.trim() || DEFAULT_RAG_RERANKER_MODEL
       helpParams = readHelpParamsFromSettings(settingsMap, effectiveGlobalModel)
@@ -2084,7 +2124,8 @@
           SETTINGS_KEYS.RAG_MODEL,
           ragModelOverride === inheritedRagModel() ? '' : ragModelOverride
         ),
-        settingsSet(SETTINGS_KEYS.RAG_RERANKER_MODEL, ragRerankerModel.trim())
+        settingsSet(SETTINGS_KEYS.RAG_RERANKER_MODEL, ragRerankerModel.trim()),
+        settingsSet(SETTINGS_KEYS.RAG_REASONING, ragReasoning)
       )
       for (const param of Object.keys(RAG_PARAM_KEYS) as Array<keyof EditableRagParams>) {
         // Se persiste el valor canónico ('0.20' → '0.2') para que el texto
@@ -2468,6 +2509,7 @@
     // El default del modelo RAG es "heredar el modelo general", no un id fijo.
     ragModel = inheritedRagModel()
     ragRerankerModel = DEFAULT_RAG_RERANKER_MODEL
+    ragReasoning = DEFAULT_RAG_REASONING
     ragParamsError = null
   }
 
@@ -4479,6 +4521,34 @@
                   type="text"
                   bind:value={ragParams.maxTokens}
                 />
+              </div>
+              <div class="settings__field settings__field--stacked">
+                <div class="settings__inline-field">
+                  <span class="settings__label" id="rag-reasoning-label-{paneId}">
+                    {t('settings.modelParams.reasoning.label')}
+                  </span>
+                  <ToolbarMenu
+                    label={t('settings.modelParams.reasoning.label')}
+                    items={reasoningMenuItems(
+                      ragReasoningSupport,
+                      ragReasoning,
+                      (choice) => (ragReasoning = choice)
+                    )}
+                  >
+                    {#snippet trigger(props, { open })}
+                      <SelectTrigger
+                        {...props}
+                        id="rag-reasoning-value-{paneId}"
+                        size="sm"
+                        {open}
+                        disabled={ragReasoningSupport === 'none'}
+                        label={reasoningValueText(ragReasoningSupport, ragReasoning)}
+                        aria-labelledby="rag-reasoning-label-{paneId} rag-reasoning-value-{paneId}"
+                      />
+                    {/snippet}
+                  </ToolbarMenu>
+                </div>
+                <p class="settings__hint">{reasoningHintText(ragReasoningSupport)}</p>
               </div>
               <div class="settings__card-actions">
                 <Button variant="secondary" size="sm" onclick={resetRagParams}>

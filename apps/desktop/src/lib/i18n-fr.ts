@@ -696,7 +696,7 @@ export const fr: PartialDictionary = {
   'settings.modelParams.reasoning.unsupported': 'Ne raisonne pas',
   'settings.modelParams.reasoning.checking': 'Vérification du raisonnement de ce modèle…',
   'settings.modelParams.reasoning.hintLevels':
-    'Combien le modèle réfléchit avant de répondre. Sa réflexion compte dans maxTokens : s’il les épuise, la réponse arrive vide ou prend trop de temps. S’applique à OpenRouter et au serveur propre, pas au moteur local.',
+    'Combien le modèle réfléchit avant de répondre. Sa réflexion compte dans maxTokens : s’il les épuise, la réponse arrive vide ou prend trop de temps. Ne s’applique pas au moteur local de Pro.',
   'settings.modelParams.reasoning.hintToggle':
     'Ce modèle ne fait qu’activer ou désactiver le raisonnement : il n’a pas de niveaux. Sa réflexion compte dans maxTokens.',
   'settings.modelParams.reasoning.hintNone': 'Ce modèle ne raisonne pas : il n’y a rien à régler.',

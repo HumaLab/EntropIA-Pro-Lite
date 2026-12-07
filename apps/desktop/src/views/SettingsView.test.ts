@@ -1143,6 +1143,27 @@ describe('SettingsView', () => {
       expect(reasoningTriggers()[0]).toBeEnabled()
     })
 
+    it('starts the research chat at medium and saves its choice', async () => {
+      reasoningSupport('levels')
+      await renderLoadedSettingsView()
+      await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
+
+      const trigger = await screen.findByRole('button', { name: /^Razonamiento / })
+      expect(trigger).toHaveTextContent('Medio')
+      await fireEvent.click(trigger)
+      await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Apagado' }))
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+      await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('rag_reasoning', 'none'))
+      // The chat talks to OpenRouter only, so the model is checked there.
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith(
+          'llm_model_reasoning_support',
+          expect.objectContaining({ baseUrl: '' })
+        )
+      )
+    })
+
     it('saves the level picked for each flow', async () => {
       reasoningSupport('levels')
       await openModelParams()

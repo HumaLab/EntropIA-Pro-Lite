@@ -2862,7 +2862,7 @@
 - «Apagado»
 - «Bajo»
 - «Configuración avanzada.»
-- «Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. Vale para OpenRouter y el servidor propio, no para el motor local.»
+- «Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. No se aplica al motor local de Pro.»
 - «Encendido»
 - «Este modelo no razona: no hay nada que ajustar.»
 - «Este modelo solo prende o apaga el razonamiento: no distingue niveles. Lo que piensa cuenta dentro de maxTokens.»

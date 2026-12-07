@@ -77,6 +77,11 @@ pub(crate) const DEFAULT_TEMPERATURE: f32 = 0.2;
 /// Máximo de tokens del chat completion (`rag_max_tokens`), rango 64..=16000.
 pub(crate) const DEFAULT_MAX_TOKENS: i32 = 4096;
 
+/// Razonamiento del chat (`rag_reasoning`): esfuerzo medio salvo que la
+/// persona elija otro (`model` no manda la clave; ver `parse_reasoning_setting`).
+pub(crate) const DEFAULT_REASONING: Option<crate::llm::generation::ReasoningConfig> =
+    Some(crate::llm::generation::ReasoningConfig::MEDIUM);
+
 /// Parámetros efectivos de una consulta RAG. Se leen una vez por pregunta en
 /// el mismo scope de lock que el resto de los settings de `rag_ask`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -94,6 +99,7 @@ pub(crate) struct RagParams {
     pub history_turn_max_chars: usize,
     pub temperature: f32,
     pub max_tokens: i32,
+    pub reasoning: Option<crate::llm::generation::ReasoningConfig>,
 }
 
 impl Default for RagParams {
@@ -112,6 +118,7 @@ impl Default for RagParams {
             history_turn_max_chars: DEFAULT_HISTORY_TURN_MAX_CHARS,
             temperature: DEFAULT_TEMPERATURE,
             max_tokens: DEFAULT_MAX_TOKENS,
+            reasoning: DEFAULT_REASONING,
         }
     }
 }
@@ -179,6 +186,10 @@ pub(crate) fn rag_params_from_settings(conn: &Connection) -> RagParams {
         ),
         temperature: parse_setting_f32(conn, "rag_temperature", DEFAULT_TEMPERATURE, 0.0, 2.0),
         max_tokens: parse_setting_i32(conn, "rag_max_tokens", DEFAULT_MAX_TOKENS, 64, 16_000),
+        reasoning: crate::llm::generation::parse_reasoning_setting(
+            crate::settings::get_setting(conn, "rag_reasoning").as_deref(),
+            DEFAULT_REASONING,
+        ),
     };
     params.snippet_max_chars = params.snippet_max_chars.min(params.context_max_chars);
     params.passage_max_chars = params.passage_max_chars.min(params.context_max_chars);
@@ -253,6 +264,23 @@ mod tests {
             .expect("setting insert failed");
         }
         conn
+    }
+
+    #[test]
+    fn the_chat_reasons_at_medium_unless_the_person_chose() {
+        // The research chat starts at a medium effort; `model` sends no key.
+        use crate::llm::generation::ReasoningConfig;
+        let read = |value: &str| {
+            rag_params_from_settings(&conn_with_settings(&[("rag_reasoning", value)])).reasoning
+        };
+        assert_eq!(
+            rag_params_from_settings(&conn_with_settings(&[])).reasoning,
+            Some(ReasoningConfig::MEDIUM)
+        );
+        assert_eq!(read("none"), Some(ReasoningConfig::NONE));
+        assert_eq!(read("high"), Some(ReasoningConfig::HIGH));
+        assert_eq!(read("model"), None);
+        assert_eq!(read("extreme"), Some(ReasoningConfig::MEDIUM));
     }
 
     #[test]

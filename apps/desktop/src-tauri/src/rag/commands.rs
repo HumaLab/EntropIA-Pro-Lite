@@ -860,10 +860,12 @@ async fn generate_answer(
             );
             let client =
                 crate::llm::openrouter::OpenRouterClient::new(api_key.clone(), model.clone());
-            let generation = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
-                params.max_tokens,
-                params.temperature,
-            );
+            let mut generation =
+                crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
+                    params.max_tokens,
+                    params.temperature,
+                );
+            generation.reasoning = params.reasoning;
             client.generate(&prompt, &generation).await
         }
         #[cfg(feature = "local-ml")]
@@ -942,10 +944,12 @@ async fn generate_direct_answer(
             let prompt = crate::llm::prompt::raw_direct_chat_answer(question, &history);
             let client =
                 crate::llm::openrouter::OpenRouterClient::new(api_key.clone(), model.clone());
-            let generation = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
-                params.max_tokens,
-                params.temperature,
-            );
+            let mut generation =
+                crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
+                    params.max_tokens,
+                    params.temperature,
+                );
+            generation.reasoning = params.reasoning;
             client.generate(&prompt, &generation).await
         }
         #[cfg(feature = "local-ml")]

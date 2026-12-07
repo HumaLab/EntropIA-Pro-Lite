@@ -235,6 +235,7 @@ export const SETTINGS_KEYS = {
   RAG_HISTORY_TURN_MAX_CHARS: 'rag_history_turn_max_chars',
   RAG_TEMPERATURE: 'rag_temperature',
   RAG_MAX_TOKENS: 'rag_max_tokens',
+  RAG_REASONING: 'rag_reasoning',
   /**
    * Modelo del reranker Lite (rerank vía OpenRouter). Vacío o ausente = usa
    * el default del backend (`cohere/rerank-4-fast`). No aplica a Pro: el
@@ -421,6 +422,10 @@ export function llmModelReasoningSupport(
 ): Promise<ReasoningSupport> {
   return invoke<ReasoningSupport>('llm_model_reasoning_support', { model, baseUrl })
 }
+
+/** The research chat reasons at a medium effort unless the person chose
+ * otherwise (mirrors `DEFAULT_REASONING` in `src-tauri/src/rag/params.rs`). */
+export const DEFAULT_RAG_REASONING: ReasoningChoice = 'medium'
 
 export const DEFAULT_MODEL_PARAMS_BY_FLOW = {
   ocrCorrection: {

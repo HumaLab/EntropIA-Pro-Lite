@@ -41,7 +41,7 @@ pub const REASONING_MODEL_DEFAULT: &str = "model";
 
 /// Reads one flow's stored reasoning choice. An unset or unknown value keeps
 /// the flow's default, so a typo never changes what a request sends.
-fn parse_reasoning_setting(
+pub(crate) fn parse_reasoning_setting(
     value: Option<&str>,
     default: Option<ReasoningConfig>,
 ) -> Option<ReasoningConfig> {

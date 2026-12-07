@@ -1521,7 +1521,7 @@ Referência avançada de **Parâmetros do modelo**, por processo (correção de 
 | `stopSequences` | Até 4 sequências, uma por linha, que interrompem a saída. |
 | **Raciocínio** | Quanto o modelo pensa antes de responder: **Padrão do modelo**, **Desligado**, **Baixo**, **Médio** ou **Alto**. O que ele pensa conta dentro de `maxTokens`, então um modelo que raciocina muito pode devolver uma resposta vazia ou demorar demais. O app pergunta ao servidor se o modelo raciocina: se não, o controle fica desativado; se só liga ou desliga o raciocínio, como muitos modelos do Ollama, oferece **Desligado** e **Ligado**. NER começa em **Desligado**. Vale para o OpenRouter e o servidor próprio, não para o motor local do Pro. |
 
-Em **Parâmetros RAG**, o modelo de *reranker* reordena as passagens recuperadas e não substitui o modelo que redige a resposta. Mude um ajuste por vez e compare com uma consulta conhecida; os limites do provedor podem ser mais restritivos que os do formulário.
+Em **Parâmetros RAG**, o modelo de *reranker* reordena as passagens recuperadas e não substitui o modelo que redige a resposta. Mude um ajuste por vez e compare com uma consulta conhecida; os limites do provedor podem ser mais restritivos que os do formulário. O chat também tem **Raciocínio**, o mesmo controle dos Parâmetros do modelo, que começa em **Médio**; o chat só usa o OpenRouter, então é lá que o app verifica se o modelo raciocina.
 
 **Agente** reúne os **Parâmetros do Agente de Investigação**, em cinco grupos:
 
