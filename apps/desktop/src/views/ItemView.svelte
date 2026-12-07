@@ -2435,14 +2435,19 @@
     editingEntityValue = value
   }
 
-  async function handleSaveEntity(entityId: string, nextValue = editingEntityValue) {
+  async function handleSaveEntity(
+    entityId: string,
+    nextValue = editingEntityValue,
+    nextType?: Parameters<typeof buildManualEntityUpdatePayload>[2]
+  ) {
     const value = normalizeManualEntityValue(nextValue)
     if (!value) return
     const entity = entities.find((candidate) => candidate.id === entityId)
     if (!entity) return
     try {
-      await getStore().entities.update(entityId, buildManualEntityUpdatePayload(entity, value))
-      if (entity.entityType === 'place') {
+      const payload = buildManualEntityUpdatePayload(entity, value, nextType)
+      await getStore().entities.update(entityId, payload)
+      if (payload.entityType === 'place') {
         await geocodeEntity(entityId)
       }
       cancelEditingEntity()

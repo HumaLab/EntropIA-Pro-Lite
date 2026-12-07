@@ -688,7 +688,7 @@ Open **Analysis** in the document panel. The indicators show whether an action i
 
 ### 8.2. Entities, relations and map
 
-In **Entities** you can create, edit or delete people, organisations, places, dates and other elements. Low-confidence proposals may not be shown in the list. In **Semantic Triples**, fill in **subject**, **predicate** and **object**; no field can be left empty. Save with the confirm control or Enter and cancel the edit with X or Esc. To delete a triple, the control asks you to confirm with a second click. Check each relation against the source.
+In **Entities** you can create, edit or delete people, organisations, places, dates and other elements. When you edit an entity you can also change its type (for example, from **DATE** to **MISC**) with the selector next to the text. Low-confidence proposals may not be shown in the list. In **Semantic Triples**, fill in **subject**, **predicate** and **object**; no field can be left empty. Save with the confirm control or Enter and cancel the edit with X or Esc. To delete a triple, the control asks you to confirm with a second click. Check each relation against the source.
 
 **The sentence behind each relation.** When extracting triples, the model also returns the sentence each one comes from, and EntropIA stores it. When you open a relation —from the document or from [3D relations](#relaciones-3d)— the viewer highlights that sentence in the text and marks its parts: **Subject**, **Relation** and **Object**. With several occurrences, **Occurrence 1 of 3** and the **Previous** / **Next** buttons step through them. The legend explains what was found:
 

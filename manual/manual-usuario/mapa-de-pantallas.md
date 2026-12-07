@@ -811,7 +811,7 @@
 - «Cancelar»
 - «Ej.: Carmela Cuevas»
 - «Elegí una para usarla como nombre canónico.»
-- «Es la misma persona que…»
+- «Es la misma entidad que…»
 - «Guardar»
 - «La mención no se modifica: solo se guarda el alias y todas las vistas lo leen sin reescribir nada.»
 - «Mención original (alias)»
@@ -843,7 +843,7 @@
 - «Eliminar» `entityAliases.deleteConfirm`
 - «Eliminar el alias {alias}» `entityAliases.deleteAria`
 - «Guardar» `entityAliases.save`
-- «Todavía no hay alias: cuando dos menciones nombran a la misma persona, unificalas con «Es la misma persona que…».» `entityAliases.empty`
+- «Todavía no hay alias: cuando dos menciones nombran a la misma entidad, unificalas con «Es la misma entidad que…».» `entityAliases.empty`
 - ««{alias}» dejará de resolverse como «{canonical}». Las menciones no cambian.» `entityAliases.deleteMessage`
 - «¿Eliminar el alias?» `entityAliases.deleteTitle`
 
@@ -882,7 +882,7 @@
 - «No se pudieron cargar las sugerencias: {error}»
 - «No se pudieron cargar los alias: {error}»
 - «No se pudo guardar el alias.»
-- ««{alias}» ya es el nombre correcto, así que no hace falta un alias. Para unificar otra forma de este nombre, abrí «Es la misma persona que…» desde esa otra mención y elegí «{alias}» como nombre canónico.»
+- ««{alias}» ya es el nombre correcto, así que no hace falta un alias. Para unificar otra forma de este nombre, abrí «Es la misma entidad que…» desde esa otra mención y elegí «{alias}» como nombre canónico.»
 - ««{alias}» ya se usa como nombre canónico de otra entrada: cada unión se decide por separado.»
 - ««{canonical}» ya es un alias de otro nombre: elegí el nombre canónico final directamente.»
 
@@ -1971,8 +1971,8 @@
 - «Entidades» `item.entities`
 - «Entrada (SHA-256)» `item.processHistoryInput`
 - «EntropIA» `item.processHistoryApp`
-- «Es la misma persona que {value}» `item.entityAliasAria`
-- «Es la misma persona que…» `item.entityAliasTitle`
+- «Es la misma entidad que {value}» `item.entityAliasAria`
+- «Es la misma entidad que…» `item.entityAliasTitle`
 - «Escribí para buscar...» `item.ftsPlaceholder`
 - «Escribí un tópico...» `item.topicPlaceholder`
 - «Escribí una nota...» `item.writeNote`
@@ -2139,6 +2139,7 @@
 - «Texto extraído» `item.extractedText, item.extractedTextTab`
 - «Texto extraído copiado» `item.copyExtractedTextSuccess`
 - «Texto reconocido, pero no encontré dónde iba en la extracción: quedó agregado al final.» `item.layoutBoxEditAppended`
+- «Tipo de la entidad» `item.editEntityType`
 - «Tocá o pasá el mouse sobre un bloque para resaltarlo en el viewer.» `item.layoutHelp`
 - «Todas las páginas» `item.ocrAllPages`
 - «Todas las páginas ya tienen texto o están en cola.» `item.ocrAllPagesNothing`

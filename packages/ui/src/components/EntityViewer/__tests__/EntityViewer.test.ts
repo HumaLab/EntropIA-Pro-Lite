@@ -240,7 +240,7 @@ describe('EntityViewer', () => {
     const input = screen.getByRole('textbox', { name: 'Edit entity value' })
     await fireEvent.keyDown(input, { key: 'Enter' })
 
-    expect(onsaveentity).toHaveBeenCalledWith('entity-save', 'Belgrano renovado')
+    expect(onsaveentity).toHaveBeenCalledWith('entity-save', 'Belgrano renovado', 'person')
     expect(oneditvaluechange).not.toHaveBeenCalled()
   })
 
@@ -374,10 +374,65 @@ describe('EntityViewer', () => {
     })
 
     await fireEvent.click(screen.getByTestId('entity-save-entity-icons'))
-    expect(onsaveentity).toHaveBeenCalledWith('entity-icons', 'Belgrano renovado')
+    expect(onsaveentity).toHaveBeenCalledWith('entity-icons', 'Belgrano renovado', 'person')
 
     await fireEvent.click(screen.getByTestId('entity-cancel-entity-icons'))
     expect(oncancelentityedit).toHaveBeenCalledOnce()
+  })
+
+  it('lets an edit change the entity type among the creatable ones', async () => {
+    const onsaveentity = vi.fn()
+    render(EntityViewer, {
+      props: {
+        entities: [makeEntity({ id: 'entity-type', entityType: 'date', value: 'abril' })],
+        editingEntityId: 'entity-type',
+        editingValue: 'abril',
+        creatableTypes: ['person', 'organization', 'place', 'misc', 'date'],
+        onsaveentity,
+      },
+    })
+
+    const trigger = screen.getByTestId('entity-edit-type-entity-type')
+    expect(trigger).toHaveTextContent('DATE')
+    await fireEvent.click(trigger)
+    await fireEvent.click(screen.getByTestId('entity-edit-type-option-misc'))
+    expect(screen.getByTestId('entity-edit-type-entity-type')).toHaveTextContent('MISC')
+
+    // Only the type changed: saving is still allowed and carries it.
+    await fireEvent.click(screen.getByTestId('entity-save-entity-type'))
+    expect(onsaveentity).toHaveBeenCalledWith('entity-type', 'abril', 'misc')
+  })
+
+  it('saves a new type together with a new value', async () => {
+    const onsaveentity = vi.fn()
+    render(EntityViewer, {
+      props: {
+        entities: [makeEntity({ id: 'entity-both', entityType: 'person', value: 'Rosario' })],
+        editingEntityId: 'entity-both',
+        editingValue: 'Rosario de Santa Fe',
+        creatableTypes: ['person', 'place'],
+        onsaveentity,
+      },
+    })
+
+    await fireEvent.click(screen.getByTestId('entity-edit-type-entity-both'))
+    await fireEvent.click(screen.getByTestId('entity-edit-type-option-place'))
+    const input = screen.getByRole('textbox', { name: 'Edit entity value' })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(onsaveentity).toHaveBeenCalledWith('entity-both', 'Rosario de Santa Fe', 'place')
+  })
+
+  it('keeps the type fixed when no creatable types are offered', () => {
+    render(EntityViewer, {
+      props: {
+        entities: [makeEntity({ id: 'entity-fixed', value: 'Belgrano' })],
+        editingEntityId: 'entity-fixed',
+        editingValue: 'Belgrano',
+      },
+    })
+
+    expect(screen.queryByTestId('entity-edit-type-entity-fixed')).toBeNull()
   })
 
   it('disables the save icon while the edited value is empty', () => {
@@ -640,7 +695,7 @@ describe('EntityViewer', () => {
 
     await fireEvent.blur(input)
 
-    expect(onsaveentity).toHaveBeenCalledWith('entity-blur', 'Belgrano actualizado')
+    expect(onsaveentity).toHaveBeenCalledWith('entity-blur', 'Belgrano actualizado', 'person')
     expect(oncancelentityedit).not.toHaveBeenCalled()
 
     props.editingValue = '   '

@@ -32,14 +32,15 @@ export interface EntityViewerProps {
   resolveAlias?: (value: string) => string
   /**
    * Alias action for a mention (entity aliases, T3, S8): "Es la misma
-   * persona que…" next to the existing mention actions. Omitted means no
+   * entidad que…" next to the existing mention actions. Omitted means no
    * alias action, exactly as before.
    */
   onaliasentity?: (entity: Entity) => void
   onhighlight?: (detail: { startOffset: number; endOffset: number }) => void
   onentityclick?: (entity: Entity) => void
   oneditvaluechange?: (value: string) => void
-  onsaveentity?: (entityId: string, value: string) => void | Promise<void>
+  /** Saves an edit: its value, and its type when `creatableTypes` offers a choice. */
+  onsaveentity?: (entityId: string, value: string, entityType: EntityType) => void | Promise<void>
   oncancelentityedit?: () => void
   ondeleteentity?: (entityId: string) => void | Promise<void>
   onnewentitytypechange?: (entityType: EntityType) => void
@@ -68,6 +69,7 @@ export interface EntityViewerLabels {
   aliasEntityTitle: string
   addEntity: string
   newEntityTypeAria: string
+  editEntityTypeAria: string
   newEntityValueAria: string
   newEntityValuePlaceholder: string
   saveNewEntityAria: string

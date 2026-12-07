@@ -54,9 +54,14 @@ export function buildManualEntityCreatePayload({
   }
 }
 
-export function buildManualEntityUpdatePayload(entity: Pick<Entity, 'entityType'>, value: string) {
+/** `entityType` is the type the edit chose; omitted, the entity keeps its own. */
+export function buildManualEntityUpdatePayload(
+  entity: Pick<Entity, 'entityType'>,
+  value: string,
+  entityType: Entity['entityType'] = entity.entityType
+) {
   return {
-    entityType: toEditableEntityType(entity.entityType),
+    entityType: toEditableEntityType(entityType),
     value,
     confidence: 1.0,
     source: 'manual',

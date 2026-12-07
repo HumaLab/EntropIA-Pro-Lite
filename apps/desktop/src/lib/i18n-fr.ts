@@ -1012,6 +1012,7 @@ export const fr: PartialDictionary = {
   'item.generatingSummary': 'Génération du résumé…',
   'item.embeddingError': 'Erreur d’embedding : {error}',
   'item.newEntityType': 'Type de la nouvelle entité',
+  'item.editEntityType': "Type de l'entité",
   'item.newEntityValue': 'Valeur de la nouvelle entité',
   'item.addEntity': 'Ajouter une entité',
   'item.newEntitySaveAria': 'Enregistrer la nouvelle entité',
