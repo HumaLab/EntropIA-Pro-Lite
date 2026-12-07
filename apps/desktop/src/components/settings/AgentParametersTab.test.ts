@@ -62,6 +62,7 @@ describe('AgentParametersTab', () => {
 
       const trigger = screen.getByRole('button', { name: /^Razonamiento — razonamiento/ })
       expect(trigger).toHaveTextContent('Medio')
+      expect(screen.getByText('Por defecto: Medio')).toBeTruthy()
       await fireEvent.click(trigger)
       await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Alto' }))
 
@@ -77,6 +78,7 @@ describe('AgentParametersTab', () => {
 
       const trigger = screen.getByRole('button', { name: /^Razonamiento — razonamiento/ })
       expect(trigger).toBeDisabled()
+      expect(screen.getByText(/no hay nada que ajustar/)).toBeTruthy()
     })
 
     it('is hidden for an engine that does not know the field', () => {

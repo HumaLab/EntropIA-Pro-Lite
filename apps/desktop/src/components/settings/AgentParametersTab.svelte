@@ -184,8 +184,12 @@
                     {t('settings.agentParams.default', {
                       value: reasoningValueText(null, defaultReasoning),
                     })}
-                    {reasoningHintText(reasoningSupport)}
                   </p>
+                  <!-- The field hint above already says what reasoning does; only a
+                       model that cannot reason, or could not be checked, needs more. -->
+                  {#if reasoningSupport === 'none' || reasoningSupport === 'unknown'}
+                    <p class="agent-params__default">{reasoningHintText(reasoningSupport)}</p>
+                  {/if}
                 </div>
               {/if}
             {:else if BOOLEAN_FIELDS.has(key)}
