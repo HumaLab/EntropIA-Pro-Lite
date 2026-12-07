@@ -21,6 +21,7 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -620,7 +621,11 @@ fn journal_blob_conflict(
 /// Removes orphaned `*.part` temp files under `{app_data_dir}/assets/` left by an
 /// interrupted download (DESIGN §7 — `*.part` huérfanos se borran al arrancar).
 /// Walks the assets subtree; best-effort (IO errors are ignored per file).
-pub fn cleanup_orphan_parts(app_data_dir: &Path) -> Result<usize, String> {
+///
+/// Only files last modified before `older_than` are removed: the sweep runs
+/// beside the sync engine, and a `.part` written after the app started belongs
+/// to a download still in progress.
+pub fn cleanup_orphan_parts(app_data_dir: &Path, older_than: SystemTime) -> Result<usize, String> {
     let assets_dir = app_data_dir.join("assets");
     if !assets_dir.exists() {
         return Ok(0);
@@ -633,10 +638,19 @@ pub fn cleanup_orphan_parts(app_data_dir: &Path) -> Result<usize, String> {
             Err(_) => continue,
         };
         for entry in entries.flatten() {
+            // The listing already carries the type: no extra stat per entry,
+            // which is what made this walk slow on a large archive.
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
             let path = entry.path();
-            if path.is_dir() {
+            if file_type.is_dir() {
                 stack.push(path);
             } else if path.extension().and_then(|e| e.to_str()) == Some("part")
+                && entry
+                    .metadata()
+                    .and_then(|meta| meta.modified())
+                    .is_ok_and(|modified| modified < older_than)
                 && std::fs::remove_file(&path).is_ok()
             {
                 removed += 1;
@@ -644,6 +658,23 @@ pub fn cleanup_orphan_parts(app_data_dir: &Path) -> Result<usize, String> {
         }
     }
     Ok(removed)
+}
+
+/// Runs [`cleanup_orphan_parts`] on its own thread, so startup never waits for
+/// the walk over `assets/`. The cutoff is taken here, before the sync engine
+/// can start a download.
+pub fn spawn_orphan_part_cleanup(app_data_dir: PathBuf) {
+    let started = SystemTime::now();
+    let spawned = std::thread::Builder::new()
+        .name("orphan-part-cleanup".to_string())
+        .spawn(move || match cleanup_orphan_parts(&app_data_dir, started) {
+            Ok(0) => {}
+            Ok(removed) => log::info!(target: "sync", "cleaned {removed} orphan .part file(s)"),
+            Err(error) => log::warn!(target: "sync", "orphan .part cleanup failed: {error}"),
+        });
+    if let Err(error) = spawned {
+        log::warn!(target: "sync", "orphan .part cleanup could not start: {error}");
+    }
 }
 
 /// Resets `uploaded=0` for every asset the local device OWNS (i.e. has a row in
@@ -660,6 +691,7 @@ mod tests {
     use super::*;
     use crate::sync::test_support::new_synced_test_db;
     use std::path::PathBuf;
+    use std::time::Duration;
 
     fn app_dir() -> PathBuf {
         if cfg!(windows) {
@@ -1025,11 +1057,43 @@ mod tests {
         std::fs::write(nested.join("good.png.part"), b"junk").unwrap();
         std::fs::write(nested.join("other.bin.part"), b"junk").unwrap();
 
-        let removed = cleanup_orphan_parts(dir.path()).expect("cleanup");
+        let later = SystemTime::now() + Duration::from_secs(60);
+        let removed = cleanup_orphan_parts(dir.path(), later).expect("cleanup");
         assert_eq!(removed, 2, "two .part files removed");
         assert!(nested.join("good.png").exists(), "real file kept");
         assert!(!nested.join("good.png.part").exists());
         assert!(!nested.join("other.bin.part").exists());
+    }
+
+    #[test]
+    fn cleanup_orphan_parts_keeps_a_download_started_after_the_cutoff() {
+        // The sweep runs beside the sync engine: a `.part` written after the
+        // app started belongs to a live download and must survive.
+        let dir = tmp_app_dir();
+        let nested = dir.path().join("assets/c1/i1");
+        std::fs::create_dir_all(&nested).unwrap();
+        let cutoff = SystemTime::now();
+        let stale = nested.join("stale.png.part");
+        std::fs::write(&stale, b"junk").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&stale)
+            .unwrap()
+            .set_modified(cutoff - Duration::from_secs(3600))
+            .unwrap();
+        let live = nested.join("live.png.part");
+        std::fs::write(&live, b"half").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&live)
+            .unwrap()
+            .set_modified(cutoff + Duration::from_secs(5))
+            .unwrap();
+
+        let removed = cleanup_orphan_parts(dir.path(), cutoff).expect("cleanup");
+        assert_eq!(removed, 1);
+        assert!(!stale.exists(), "a .part older than the start is an orphan");
+        assert!(live.exists(), "a download in progress is never touched");
     }
 
     #[test]

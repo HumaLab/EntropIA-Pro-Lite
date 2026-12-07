@@ -1587,16 +1587,9 @@ pub fn run() {
 
             // Sync blob cleanup (DESIGN §7): remove orphaned `*.part` temp files
             // under assets/ left by a download interrupted before the atomic
-            // rename. Best-effort — never blocks startup.
-            match sync::blobs::cleanup_orphan_parts(&app_dir) {
-                Ok(0) => {}
-                Ok(removed) => {
-                    log::info!(target: "sync", "cleaned {removed} orphan .part file(s)")
-                }
-                Err(error) => {
-                    log::warn!(target: "sync", "orphan .part cleanup failed: {error}")
-                }
-            }
+            // rename. Background, best-effort — the walk over a large `assets/`
+            // took seconds on the main thread.
+            sync::blobs::spawn_orphan_part_cleanup(app_dir.clone());
 
             // Saved web captures: remove what a crash or a failed delete left in
             // `web-captures/`. Background, bounded, logged, never fatal.
