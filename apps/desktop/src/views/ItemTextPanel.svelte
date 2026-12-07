@@ -98,6 +98,15 @@
   let speakerEdits = $state<Array<{ old: string; next: string }>>([])
 
   const ocrCorrectionAvailable = $derived(ocrCorrectionEngine?.available ?? false)
+  // What would make OCRC usable: installing Qwen does not help a GPU it does
+  // not fit, and a build without the local engine can only go remote.
+  const ocrCorrectionUnavailableText = $derived(
+    ocrCorrectionEngine?.unavailable_reason === 'local_hardware'
+      ? translate('item.ocrCorrectUnavailableHardware')
+      : ocrCorrectionEngine?.unavailable_reason === 'remote_not_configured'
+        ? translate('item.ocrCorrectUnavailableRemote')
+        : translate('item.ocrCorrectUnavailable')
+  )
   // R21: say where the text goes before the user sends it.
   const ocrCorrectionEngineText = $derived(
     ocrCorrectionEngine?.local
@@ -280,7 +289,7 @@
                 ocrState.status !== 'done'}
               onclick={onCorrectOcr}
               title={!ocrCorrectionAvailable
-                ? translate('item.ocrCorrectUnavailable')
+                ? ocrCorrectionUnavailableText
                 : ocrState.status !== 'done'
                   ? translate('item.ocrCorrectNeedsText')
                   : `${translate(isPdfAsset ? 'item.pdfCorrectTitle' : 'item.ocrCorrectTitle')} · ${ocrCorrectionEngineText}`}

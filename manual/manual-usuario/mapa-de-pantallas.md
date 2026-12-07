@@ -1930,6 +1930,7 @@
 - «Cerrar aviso» `item.exportExtractedTextDismiss, item.ocrAllPagesDismiss`
 - «Clave» `item.metadataKeyPlaceholder`
 - «Configurá OpenRouter o instalá el corrector local» `item.ocrCorrectUnavailable`
+- «Configurá OpenRouter para corregir el OCR» `item.ocrCorrectUnavailableRemote`
 - «Confirmar eliminación de entidad {value}» `item.entityConfirmDeleteAria`
 - «Confirmar eliminación de tripleta {subject}» `item.tripleConfirmDeleteAria`
 - «Copiar» `item.copyExtractedText`
@@ -1942,11 +1943,11 @@
 - «Corregir caja» `item.layoutBoxEditTitle`
 - «Correr OCRH igual» `item.ocrhCpuContinue`
 - «Corresponde al layout» `item.imageVersionMatchesLayout`
-- «Corresponde al texto» `item.imageVersionMatchesText`
-- «Descargar» `item.downloadExtractedText`
 
 ### Varios (2/7)
 
+- «Corresponde al texto» `item.imageVersionMatchesText`
+- «Descargar» `item.downloadExtractedText`
 - «Descargar texto extraído» `item.downloadExtractedTextAria`
 - «Descartar la nueva entidad» `item.newEntityCancelAria`
 - «Descartar la nueva tripleta» `item.newTripleCancelAria`
@@ -1980,15 +1981,16 @@
 - «Esta página todavía no tiene layout persistido.» `item.layoutMissing`
 - «Este audio no tiene versiones anteriores.» `item.transcriptVersionsEmpty`
 - «Este audio ya tiene una transcripción. Si lo volvés a transcribir, se reemplaza; la actual, con sus nombres de hablante, queda en «Versiones anteriores» y la podés restaurar. ¿Continuar?» `item.retranscribeExistingWarning`
+- «Este equipo no tiene una GPU que alcance para el corrector local (NVIDIA, o AMD, Intel o Apple con 6 GB). Configurá OpenRouter para corregir con un modelo remoto.» `item.ocrCorrectUnavailableHardware`
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página. OCRL tarda segundos.» `item.ocrhCpuWarning`
 - «Este layout corresponde a otra versión de la imagen ({width}×{height}); la actual mide {currentWidth}×{currentHeight}.» `item.layoutOtherVersionSized`
+
+### Varios (3/7)
+
 - «Este layout corresponde a otra versión de la imagen.» `item.layoutOtherVersion`
 - «Este texto se extrajo de otra versión de la imagen. Puede no coincidir con lo que ves.» `item.textOtherVersion`
 - «Exportar JSON» `item.processHistoryExport`
 - «Extracción de texto» `item.textExtraction`
-
-### Varios (3/7)
-
 - «Extracción en progreso…» `item.ocrFastBusyTitle, item.ocrHighBusyTitle`
 - «Extraer texto» `item.ocrFastTitle`
 - «Extraer tripletas» `item.triplesTitle`
@@ -2030,15 +2032,15 @@
 - «Limpiar búsqueda» `item.ftsClear`
 - «Los archivos que dejó cada edición de esta imagen. Elegí cuál mostrar: no se borra ninguno.» `item.imageVersionsHelp`
 - «Mapa» `item.mapTab`
+
+### Varios (4/7)
+
 - «Markdown (.md)» `item.exportExtractedTextMarkdown`
 - «Metadatos» `item.metadata, item.metadataTab`
 - «Metadatos del archivo» `item.fileMetadata`
 - «Metadatos personalizados» `item.customMetadata`
 - «Miniatura: {label}» `item.imageVersionThumbnailAlt`
 - «Modelo» `item.processHistoryModel`
-
-### Varios (4/7)
-
 - «Mostrando {visible} de {total} bloques.» `item.layoutShowing`
 - «Mostrar overlay» `item.layoutToggleShow`
 - «NER» `item.nerAction`
@@ -2081,6 +2083,9 @@
 - «Predicado de la tripleta» `item.triplePredicateAria`
 - «Presioná otra vez para confirmar eliminación» `item.entityConfirmDeleteTitle, item.tripleConfirmDeleteTitle`
 - «Primero extraé o transcribí texto para que la búsqueda y la similitud tengan material para comparar.» `item.searchReadiness.textNeeded`
+
+### Varios (5/7)
+
 - «Proceso: {process}» `item.processHistoryUnknown`
 - «P{page}» `item.pageShort`
 - «Página» `item.layoutPage`
@@ -2088,9 +2093,6 @@
 - «Página siguiente» `item.nextPage`
 - «Página {page}» `item.page`
 - «Página {page} de {total}» `item.pageOf`
-
-### Varios (5/7)
-
 - «Páginas en cola: {queued}. Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).» `item.ocrAllPagesQueued`
 - «Páginas similares» `item.similarAssets`
 - «Páginas similares (por página {page})» `item.similarAssetsPage`
@@ -2128,14 +2130,14 @@
 - «Sujeto de la nueva tripleta» `item.newTripleSubjectAria`
 - «Sujeto de la tripleta» `item.tripleSubjectAria`
 - «Sujeto, predicado y objeto no pueden quedar vacíos.» `item.tripleEmptyFields`
+
+### Varios (6/7)
+
 - «TRIPLET» `item.triplesAction`
 - «Texto» `item.textTab`
 - «Texto / preview ampliado» `item.layoutPreview`
 - «Texto copiado.» `item.layoutCopiedText`
 - «Texto del bloque #{order} actualizado.» `item.layoutBoxEditDone`
-
-### Varios (6/7)
-
 - «Texto extraído» `item.extractedText, item.extractedTextTab`
 - «Texto extraído copiado» `item.copyExtractedTextSuccess`
 - «Texto reconocido, pero no encontré dónde iba en la extracción: quedó agregado al final.» `item.layoutBoxEditAppended`
@@ -2176,12 +2178,12 @@
 - «en curso» `item.jobStatus.running`
 - «enviando a AssemblyAI» `item.transcriptionStage.submitting_remote`
 - «envía el texto a {tool} ({model})» `item.ocrCorrectEngineRemote`
-- «esperando respuesta remota» `item.transcriptionStage.polling_remote`
-- «hecho» `item.jobStatus.done, item.jobStatus.stored`
-- «local (layout Paddle + GLM-OCR)» `item.processHistoryLocalGlmProvider`
 
 ### Varios (7/7)
 
+- «esperando respuesta remota» `item.transcriptionStage.polling_remote`
+- «hecho» `item.jobStatus.done, item.jobStatus.stored`
+- «local (layout Paddle + GLM-OCR)» `item.processHistoryLocalGlmProvider`
 - «no se pudo leer el archivo de la imagen para comprobar a qué versión corresponde.» `item.layoutVersionUnknown`
 - «nueva» `item.layoutBoxEditNewLabel`
 - «p. {page}» `item.pageBreadcrumb`

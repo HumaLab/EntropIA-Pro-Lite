@@ -2987,6 +2987,9 @@ const es = {
   'item.ocrHighBusyTitle': 'Extracción en progreso…',
   'item.ocrCorrectTitle': 'Corrección OCR',
   'item.ocrCorrectUnavailable': 'Configurá OpenRouter o instalá el corrector local',
+  'item.ocrCorrectUnavailableHardware':
+    'Este equipo no tiene una GPU que alcance para el corrector local (NVIDIA, o AMD, Intel o Apple con 6 GB). Configurá OpenRouter para corregir con un modelo remoto.',
+  'item.ocrCorrectUnavailableRemote': 'Configurá OpenRouter para corregir el OCR',
   'item.ocrCorrectEngineLocal': 'corre en este equipo con {model}',
   'item.ocrCorrectEngineRemote': 'envía el texto a {tool} ({model})',
   'item.ocrCorrectNeedsText': 'Extraé texto primero',
@@ -6868,6 +6871,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.ocrHighBusyTitle': 'Extraction in progress…',
   'item.ocrCorrectTitle': 'OCR correction',
   'item.ocrCorrectUnavailable': 'Configure OpenRouter or install the local corrector',
+  'item.ocrCorrectUnavailableHardware':
+    'This computer has no GPU the local corrector fits on (NVIDIA, or AMD, Intel or Apple with 6 GB). Configure OpenRouter to correct with a remote model.',
+  'item.ocrCorrectUnavailableRemote': 'Configure OpenRouter to correct the OCR',
   'item.ocrCorrectEngineLocal': 'runs on this computer with {model}',
   'item.ocrCorrectEngineRemote': 'sends the text to {tool} ({model})',
   'item.ocrCorrectNeedsText': 'Extract text first',

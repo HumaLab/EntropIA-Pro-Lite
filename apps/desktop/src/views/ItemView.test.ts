@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tick } from 'svelte'
 import { readFileSync } from 'node:fs'
@@ -6074,6 +6074,30 @@ describe('ItemView processing labels by asset type', () => {
 
     expect(screen.getByRole('button', { name: 'OCRC' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'OCRR' })).toBeInTheDocument()
+  })
+
+  it('says why OCRC is disabled instead of asking to install what is installed', async () => {
+    for (const [reason, title] of [
+      [
+        'local_hardware',
+        'Este equipo no tiene una GPU que alcance para el corrector local (NVIDIA, o AMD, Intel o Apple con 6 GB). Configurá OpenRouter para corregir con un modelo remoto.',
+      ],
+      ['remote_not_configured', 'Configurá OpenRouter para corregir el OCR'],
+      ['local_not_installed', 'Configurá OpenRouter o instalá el corrector local'],
+    ] as const) {
+      llmOcrCorrectionEngineMock.mockResolvedValue({
+        available: false,
+        local: false,
+        tool: null,
+        model: null,
+        unavailable_reason: reason,
+      })
+      await renderTextTabForAsset('image')
+      const button = await screen.findByRole('button', { name: 'OCRC' })
+      expect(button).toBeDisabled()
+      await waitFor(() => expect(button).toHaveAttribute('data-tooltip', title))
+      cleanup()
+    }
   })
 
   // R16: an OCR still running in the queue survives leaving and returning to

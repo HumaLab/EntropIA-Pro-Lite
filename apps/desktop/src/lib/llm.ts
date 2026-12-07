@@ -274,6 +274,8 @@ export interface OcrCorrectionEngine {
   local: boolean
   tool: string | null
   model: string | null
+  /** Why no corrector can run, when `available` is false. */
+  unavailable_reason?: 'remote_not_configured' | 'local_hardware' | 'local_not_installed' | null
 }
 
 export function llmOcrCorrectionEngine(): Promise<OcrCorrectionEngine> {
