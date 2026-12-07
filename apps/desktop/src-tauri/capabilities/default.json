@@ -216,6 +216,7 @@
     "allow-settings-delete",
     "allow-test-openrouter-connection",
     "allow-test-vercel-connection",
+    "allow-llm-model-reasoning-support",
     "allow-deps-check-all",
     "allow-deps-get-cached-statuses",
     "allow-deps-install-all",

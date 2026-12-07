@@ -93,6 +93,10 @@
     normalizeLayoutThreshold,
     DEFAULT_PROMPTS,
     DEFAULT_MODEL_PARAMS_BY_FLOW,
+    isReasoningChoice,
+    llmModelReasoningSupport,
+    type ReasoningChoice,
+    type ReasoningSupport,
     DEFAULT_HELP_CONTEXT_CHARS,
     DEFAULT_HELP_HISTORY_TURNS,
     DEFAULT_HELP_MAX_ROUNDS,
@@ -315,6 +319,7 @@
     presencePenalty: string
     frequencyPenalty: string
     stopSequences: string
+    reasoning: ReasoningChoice
   }
   const MODEL_PARAM_FLOWS: Array<{ id: ModelParamFlow; label: string }> = [
     { id: 'ocrCorrection', label: 'OCR correction' },
@@ -332,6 +337,7 @@
       presencePenalty: SETTINGS_KEYS.LLM_OCR_CORRECTION_PRESENCE_PENALTY,
       frequencyPenalty: SETTINGS_KEYS.LLM_OCR_CORRECTION_FREQUENCY_PENALTY,
       stopSequences: SETTINGS_KEYS.LLM_OCR_CORRECTION_STOP_SEQUENCES,
+      reasoning: SETTINGS_KEYS.LLM_OCR_CORRECTION_REASONING,
     },
     summary: {
       model: SETTINGS_KEYS.LLM_SUMMARY_MODEL,
@@ -342,6 +348,7 @@
       presencePenalty: SETTINGS_KEYS.LLM_SUMMARY_PRESENCE_PENALTY,
       frequencyPenalty: SETTINGS_KEYS.LLM_SUMMARY_FREQUENCY_PENALTY,
       stopSequences: SETTINGS_KEYS.LLM_SUMMARY_STOP_SEQUENCES,
+      reasoning: SETTINGS_KEYS.LLM_SUMMARY_REASONING,
     },
     ner: {
       model: SETTINGS_KEYS.LLM_NER_MODEL,
@@ -352,6 +359,7 @@
       presencePenalty: SETTINGS_KEYS.LLM_NER_PRESENCE_PENALTY,
       frequencyPenalty: SETTINGS_KEYS.LLM_NER_FREQUENCY_PENALTY,
       stopSequences: SETTINGS_KEYS.LLM_NER_STOP_SEQUENCES,
+      reasoning: SETTINGS_KEYS.LLM_NER_REASONING,
     },
     triplets: {
       model: SETTINGS_KEYS.LLM_TRIPLETS_MODEL,
@@ -362,6 +370,7 @@
       presencePenalty: SETTINGS_KEYS.LLM_TRIPLETS_PRESENCE_PENALTY,
       frequencyPenalty: SETTINGS_KEYS.LLM_TRIPLETS_FREQUENCY_PENALTY,
       stopSequences: SETTINGS_KEYS.LLM_TRIPLETS_STOP_SEQUENCES,
+      reasoning: SETTINGS_KEYS.LLM_TRIPLETS_REASONING,
     },
   }
   let modelParamsByFlow = $state<Record<ModelParamFlow, EditableModelParams>>({
@@ -371,6 +380,94 @@
     triplets: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.triplets },
   })
   let modelParamsError = $state<string | null>(null)
+
+  /* Whether each flow's model reasons, asked of the server the request will go
+     to (the custom endpoint typed here, else OpenRouter). `null` while asking.
+     A model that does not reason gets the control disabled; one that only
+     switches thinking on or off gets no levels to pick from. */
+  let reasoningSupportByFlow = $state<Record<ModelParamFlow, ReasoningSupport | null>>({
+    ocrCorrection: null,
+    summary: null,
+    ner: null,
+    triplets: null,
+  })
+  $effect(() => {
+    if (activeTab !== 'modelParams') return
+    const baseUrl = openaiCompatibleBaseUrl
+    const asked = MODEL_PARAM_FLOWS.map(
+      (flow) => [flow.id, modelParamsByFlow[flow.id].model.trim()] as const
+    )
+    const timer = setTimeout(() => {
+      for (const [flow, model] of asked) {
+        reasoningSupportByFlow[flow] = null
+        llmModelReasoningSupport(model, baseUrl)
+          .catch((): ReasoningSupport => 'unknown')
+          .then((support) => {
+            // A later edit owns the answer: drop one for a model no longer typed.
+            const current = modelParamsByFlow[flow].model.trim()
+            if (current === model && openaiCompatibleBaseUrl === baseUrl) {
+              reasoningSupportByFlow[flow] = support
+            }
+          })
+      }
+    }, 400)
+    return () => clearTimeout(timer)
+  })
+
+  const REASONING_LEVELS: ReasoningChoice[] = ['low', 'medium', 'high']
+
+  function reasoningChoiceLabel(choice: ReasoningChoice, support: ReasoningSupport | null) {
+    if (support === 'toggle' && REASONING_LEVELS.includes(choice)) {
+      return t('settings.modelParams.reasoning.on')
+    }
+    const labels: Record<ReasoningChoice, string> = {
+      model: t('settings.modelParams.reasoning.model'),
+      none: t('settings.modelParams.reasoning.none'),
+      low: t('settings.modelParams.reasoning.low'),
+      medium: t('settings.modelParams.reasoning.medium'),
+      high: t('settings.modelParams.reasoning.high'),
+    }
+    return labels[choice]
+  }
+
+  function reasoningItems(flow: ModelParamFlow): ToolbarMenuItem[] {
+    const support = reasoningSupportByFlow[flow]
+    const current = modelParamsByFlow[flow].reasoning
+    // An on/off model is turned on with any level; `medium` stands for "on".
+    const choices: ReasoningChoice[] =
+      support === 'toggle' ? ['model', 'none', 'medium'] : ['model', 'none', ...REASONING_LEVELS]
+    return choices.map((choice) => ({
+      kind: 'radio',
+      id: choice,
+      label: reasoningChoiceLabel(choice, support),
+      checked:
+        support === 'toggle' && choice === 'medium'
+          ? REASONING_LEVELS.includes(current)
+          : current === choice,
+      onselect: () => (modelParamsByFlow[flow].reasoning = choice),
+    }))
+  }
+
+  function reasoningValueLabel(flow: ModelParamFlow) {
+    const support = reasoningSupportByFlow[flow]
+    if (support === 'none') return t('settings.modelParams.reasoning.unsupported')
+    return reasoningChoiceLabel(modelParamsByFlow[flow].reasoning, support)
+  }
+
+  function reasoningHint(flow: ModelParamFlow) {
+    switch (reasoningSupportByFlow[flow]) {
+      case null:
+        return t('settings.modelParams.reasoning.checking')
+      case 'none':
+        return t('settings.modelParams.reasoning.hintNone')
+      case 'toggle':
+        return t('settings.modelParams.reasoning.hintToggle')
+      case 'unknown':
+        return t('settings.modelParams.reasoning.hintUnknown')
+      default:
+        return t('settings.modelParams.reasoning.hintLevels')
+    }
+  }
 
   type EditableRagParams = {
     topK: string
@@ -1305,6 +1402,10 @@
         validNumberText(settingsMap.get(keys.frequencyPenalty) ?? null, -2, 2) ??
         defaults.frequencyPenalty,
       stopSequences: settingsMap.get(keys.stopSequences) ?? defaults.stopSequences,
+      reasoning: (() => {
+        const stored = settingsMap.get(keys.reasoning)?.trim()
+        return isReasoningChoice(stored) ? stored : defaults.reasoning
+      })(),
     }
   }
 
@@ -1969,7 +2070,8 @@
           settingsSet(keys.topK, normalizedNumericText(params.topK)),
           settingsSet(keys.presencePenalty, normalizedNumericText(params.presencePenalty)),
           settingsSet(keys.frequencyPenalty, normalizedNumericText(params.frequencyPenalty)),
-          settingsSet(keys.stopSequences, params.stopSequences)
+          settingsSet(keys.stopSequences, params.stopSequences),
+          settingsSet(keys.reasoning, params.reasoning)
         )
       }
       // El override RAG se persiste SOLO si difiere del modelo general: si
@@ -4218,6 +4320,30 @@
                       bind:value={modelParamsByFlow[flow.id].stopSequences}
                       placeholder={t('settings.modelParams.stopSequencesPlaceholder')}
                     />
+                  </div>
+                  <div class="settings__field--wide settings__field settings__field--stacked">
+                    <div class="settings__inline-field">
+                      <span class="settings__label" id="reasoning-label-{flow.id}-{paneId}">
+                        {t('settings.modelParams.reasoning.label')}
+                      </span>
+                      <ToolbarMenu
+                        label={t('settings.modelParams.reasoning.label')}
+                        items={reasoningItems(flow.id)}
+                      >
+                        {#snippet trigger(props, { open })}
+                          <SelectTrigger
+                            {...props}
+                            id="reasoning-value-{flow.id}-{paneId}"
+                            size="sm"
+                            {open}
+                            disabled={reasoningSupportByFlow[flow.id] === 'none'}
+                            label={reasoningValueLabel(flow.id)}
+                            aria-labelledby="reasoning-label-{flow.id}-{paneId} reasoning-value-{flow.id}-{paneId}"
+                          />
+                        {/snippet}
+                      </ToolbarMenu>
+                    </div>
+                    <p class="settings__hint">{reasoningHint(flow.id)}</p>
                   </div>
                 </div>
                 <div class="settings__card-actions">

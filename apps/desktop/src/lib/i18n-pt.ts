@@ -667,6 +667,22 @@ export const pt: PartialDictionary = {
   'settings.modelParams.invalidParam': 'Parâmetro inválido em {flow}: {param}',
   'settings.modelParams.stopSequencesPlaceholder': 'Uma sequência por linha',
   'settings.modelParams.restoreDefaults': 'Restaurar padrões',
+  'settings.modelParams.reasoning.label': 'Raciocínio',
+  'settings.modelParams.reasoning.model': 'Padrão do modelo',
+  'settings.modelParams.reasoning.none': 'Desligado',
+  'settings.modelParams.reasoning.low': 'Baixo',
+  'settings.modelParams.reasoning.medium': 'Médio',
+  'settings.modelParams.reasoning.high': 'Alto',
+  'settings.modelParams.reasoning.on': 'Ligado',
+  'settings.modelParams.reasoning.unsupported': 'Não raciocina',
+  'settings.modelParams.reasoning.checking': 'Verificando se este modelo raciocina…',
+  'settings.modelParams.reasoning.hintLevels':
+    'Quanto o modelo pensa antes de responder. O que ele pensa conta dentro de maxTokens: se esgotar, a resposta chega vazia ou demora demais. Vale para o OpenRouter e o servidor próprio, não para o motor local.',
+  'settings.modelParams.reasoning.hintToggle':
+    'Este modelo só liga ou desliga o raciocínio: não distingue níveis. O que ele pensa conta dentro de maxTokens.',
+  'settings.modelParams.reasoning.hintNone': 'Este modelo não raciocina: não há nada a ajustar.',
+  'settings.modelParams.reasoning.hintUnknown':
+    'Não foi possível verificar se este modelo raciocina. Se não raciocinar, o app reenvia o pedido sem este ajuste.',
   'settings.ragParams.title': 'Parâmetros do RAG',
   'settings.ragParams.description':
     'Estes parâmetros ajustam a recuperação do chat de investigação. Os valores exibidos são os que estão em vigor.',

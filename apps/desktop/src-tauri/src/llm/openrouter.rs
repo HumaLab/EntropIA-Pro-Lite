@@ -1125,9 +1125,8 @@ mod tests {
         // Reasoning is on by default for some models and its tokens bill
         // against `max_tokens`, which emptied the NER completion with
         // `finish_reason: "length"` and no content.
-        let params = crate::nlp::ner::openrouter::ner_request_params(
-            OpenRouterGenerationParams::provider_defaults(4096, 0.3),
-        );
+        let conn = settings_conn();
+        let params = generation_config_from_settings(&conn, GenerationFlow::Ner).params;
 
         let value = request_json(&params);
         assert_eq!(value["reasoning"], serde_json::json!({"effort": "none"}));
@@ -1135,8 +1134,9 @@ mod tests {
 
     #[test]
     fn every_other_flow_sends_no_reasoning_key() {
-        // A differential guarantee: RAG, titles, triples, summary and OCR
-        // correction keep the exact request shape they had before.
+        // A differential guarantee: with nothing stored, RAG, titles, triples,
+        // summary and OCR correction keep the exact request shape they had
+        // before per-flow reasoning existed.
         let conn = settings_conn();
         let mut requests = vec![request_json(
             &OpenRouterGenerationParams::provider_defaults(128, 0.0),
@@ -1144,7 +1144,6 @@ mod tests {
         for flow in [
             GenerationFlow::OcrCorrection,
             GenerationFlow::Summary,
-            GenerationFlow::Ner,
             GenerationFlow::Triplets,
         ] {
             requests.push(request_json(

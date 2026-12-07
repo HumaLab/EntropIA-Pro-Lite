@@ -12,6 +12,7 @@ pub(crate) mod ocr_correction;
 pub mod openrouter;
 pub mod project_context;
 pub mod prompt;
+pub mod reasoning_support;
 #[cfg(feature = "paddle-ocr")]
 pub(crate) mod qwen_correction;
 

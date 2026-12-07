@@ -1519,6 +1519,7 @@ Référence avancée des **Paramètres du modèle**, par processus (correction d
 | `topP` / `topK` | 0–1 / 0–1000 ; ajustent la sélection de la sortie. |
 | `presencePenalty` / `frequencyPenalty` | −2 à 2 ; pénalités de présence et de fréquence. |
 | `stopSequences` | Jusqu’à 4 séquences, une par ligne, qui arrêtent la sortie. |
+| **Raisonnement** | Combien le modèle réfléchit avant de répondre : **Par défaut du modèle**, **Désactivé**, **Faible**, **Moyen** ou **Élevé**. Sa réflexion compte dans `maxTokens` : un modèle qui raisonne beaucoup peut renvoyer une réponse vide ou prendre trop de temps. L’application demande au serveur si le modèle raisonne : sinon, le contrôle est désactivé ; s’il ne fait qu’activer ou désactiver le raisonnement, comme beaucoup de modèles Ollama, elle propose **Désactivé** et **Activé**. NER démarre sur **Désactivé**. S’applique à OpenRouter et au serveur propre, pas au moteur local de Pro. |
 
 Dans **Paramètres RAG**, le modèle de *reranker* réordonne les passages récupérés et ne remplace pas le modèle qui rédige la réponse. Changez un réglage à la fois et comparez avec une requête connue ; les limites du fournisseur peuvent être plus restrictives que celles du formulaire.
 

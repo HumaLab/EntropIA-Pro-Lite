@@ -1518,6 +1518,7 @@ Advanced **Model Params** reference, per process (OCR correction, summary, NER a
 | `topP` / `topK` | 0–1 / 0–1000; adjust output selection. |
 | `presencePenalty` / `frequencyPenalty` | −2 to 2; presence and frequency penalties. |
 | `stopSequences` | Up to 4 sequences, one per line, that stop the output. |
+| **Reasoning** | How much the model thinks before answering: **Model default**, **Off**, **Low**, **Medium** or **High**. Its thinking counts against `maxTokens`, so a model that reasons a lot can return an empty answer or take too long. The app asks the server whether the model reasons: if not, the control is disabled; if it only turns reasoning on or off, as many Ollama models do, it offers **Off** and **On**. NER starts **Off**. Applies to OpenRouter and the custom server, not to Pro's local engine. |
 
 In **RAG Params**, the *reranker* model reorders the retrieved passages and does not replace the model that writes the answer. Change one setting at a time and compare with a known query; provider limits may be stricter than the form's.
 

@@ -1915,6 +1915,7 @@ pub fn run() {
             settings::settings_delete,
             llm::commands::test_openrouter_connection,
             llm::commands::test_vercel_connection,
+            llm::reasoning_support::llm_model_reasoning_support,
             deps::deps_check_all,
             deps::deps_get_cached_statuses,
             deps::deps_install_all,

@@ -1073,6 +1073,93 @@ describe('SettingsView', () => {
     expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_max_tokens', '1234')
   })
 
+  describe('per-flow reasoning', () => {
+    // The default backend stores one global model, so all four flows ask
+    // about the same one and get the same answer.
+    function reasoningSupport(answer: string) {
+      invokeMock.mockImplementation(async (command: string) =>
+        command === 'llm_model_reasoning_support' ? answer : null
+      )
+    }
+
+    async function openModelParams() {
+      await renderLoadedSettingsView()
+      await fireEvent.click(screen.getByRole('tab', { name: 'Model Params' }))
+    }
+
+    const reasoningTriggers = () => screen.getAllByRole('button', { name: /^Razonamiento / })
+
+    it('starts NER off and leaves the other flows to the model', async () => {
+      reasoningSupport('levels')
+      await openModelParams()
+
+      await waitFor(() =>
+        expect(reasoningTriggers().map((button) => button.textContent?.trim())).toEqual([
+          'Por defecto del modelo',
+          'Por defecto del modelo',
+          'Apagado',
+          'Por defecto del modelo',
+        ])
+      )
+    })
+
+    it('disables the control for a model that does not reason', async () => {
+      reasoningSupport('none')
+      await openModelParams()
+
+      await waitFor(() => expect(reasoningTriggers()[0]).toBeDisabled())
+      for (const trigger of reasoningTriggers()) {
+        expect(trigger).toBeDisabled()
+        expect(trigger).toHaveTextContent('No razona')
+      }
+      expect(screen.getAllByText('Este modelo no razona: no hay nada que ajustar.')).toHaveLength(4)
+    })
+
+    it('offers only off and on for a model without levels', async () => {
+      reasoningSupport('toggle')
+      await openModelParams()
+      await waitFor(() =>
+        expect(
+          screen.getAllByText(/Este modelo solo prende o apaga el razonamiento/)
+        ).not.toHaveLength(0)
+      )
+
+      await fireEvent.click(reasoningTriggers()[1]!)
+
+      expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent?.trim())).toEqual([
+        'Por defecto del modelo',
+        'Apagado',
+        'Encendido',
+      ])
+    })
+
+    it('says when the server could not tell, and keeps the control usable', async () => {
+      reasoningSupport('unknown')
+      await openModelParams()
+
+      await waitFor(() =>
+        expect(screen.getAllByText(/No pude verificar si este modelo razona/)).toHaveLength(4)
+      )
+      expect(reasoningTriggers()[0]).toBeEnabled()
+    })
+
+    it('saves the level picked for each flow', async () => {
+      reasoningSupport('levels')
+      await openModelParams()
+      await waitFor(() => expect(reasoningTriggers()).toHaveLength(4))
+
+      await fireEvent.click(reasoningTriggers()[3]!)
+      await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Alto' }))
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+      await waitFor(() =>
+        expect(settingsSetMock).toHaveBeenCalledWith('llm_triplets_reasoning', 'high')
+      )
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_ner_reasoning', 'none')
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_reasoning', 'model')
+    })
+  })
+
   it('points the custom server at the per-task models it will receive', async () => {
     await renderLoadedSettingsView()
 

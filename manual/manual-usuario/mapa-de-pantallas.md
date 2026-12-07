@@ -2858,13 +2858,25 @@
 
 ### Model Params
 
+- «Alto»
+- «Apagado»
+- «Bajo»
 - «Configuración avanzada.»
+- «Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. Vale para OpenRouter y el servidor propio, no para el motor local.»
+- «Encendido»
+- «Este modelo no razona: no hay nada que ajustar.»
+- «Este modelo solo prende o apaga el razonamiento: no distingue niveles. Lo que piensa cuenta dentro de maxTokens.»
 - «Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER y Triplets.»
+- «Medio»
 - «Model Params»
 - «Modelo OpenRouter usado exclusivamente por este proceso»
+- «No pude verificar si este modelo razona. Si no razona, la app reintenta el pedido sin este ajuste.»
+- «No razona»
 - «Parámetro inválido en {flow}: {param}»
 - «Penalización de frecuencia: reduce repeticiones de palabras frecuentes (-2 a 2)»
 - «Penalización de presencia: incentiva mencionar temas nuevos (-2 a 2)»
+- «Por defecto del modelo»
+- «Razonamiento»
 - «Restaurar defaults»
 - «Secuencias de parada: hasta 4 coincidencias exactas, una por línea»
 - «Temperatura: gradúa la creatividad de la respuesta generada (0-2)»
@@ -2872,6 +2884,7 @@
 - «Top K: limita candidatos (0 conserva el default desactivado de OpenRouter)»
 - «Top P: limita opciones según probabilidad acumulada (0-1)»
 - «Una secuencia por línea»
+- «Verificando si este modelo razona…»
 
 ### ocrhLocalEngine
 

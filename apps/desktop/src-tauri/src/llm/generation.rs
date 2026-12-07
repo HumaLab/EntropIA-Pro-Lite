@@ -18,10 +18,11 @@ pub enum GenerationFlow {
     Triplets,
 }
 
-/// OpenRouter's `reasoning` request object. Only the NER flow sets it: on a
-/// model that reasons by default the thinking pass bills against `max_tokens`,
-/// so a long one can end the completion with `finish_reason: "length"` and no
-/// content at all.
+/// OpenRouter's `reasoning` request object, which Ollama's OpenAI-compatible
+/// endpoint reads too. On a model that reasons by default the thinking pass
+/// bills against `max_tokens`, so a long one can end the completion with
+/// `finish_reason: "length"` and no content at all, or outlast the request
+/// timeout. Each flow picks it in Model Params (`llm_<flow>_reasoning`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ReasoningConfig {
     pub effort: &'static str,
@@ -30,6 +31,28 @@ pub struct ReasoningConfig {
 impl ReasoningConfig {
     /// Ask the model to think nothing at all.
     pub const NONE: Self = Self { effort: "none" };
+    pub const LOW: Self = Self { effort: "low" };
+    pub const MEDIUM: Self = Self { effort: "medium" };
+    pub const HIGH: Self = Self { effort: "high" };
+}
+
+/// Stored value meaning "send no `reasoning` key": the model decides.
+pub const REASONING_MODEL_DEFAULT: &str = "model";
+
+/// Reads one flow's stored reasoning choice. An unset or unknown value keeps
+/// the flow's default, so a typo never changes what a request sends.
+fn parse_reasoning_setting(
+    value: Option<&str>,
+    default: Option<ReasoningConfig>,
+) -> Option<ReasoningConfig> {
+    match value.map(str::trim) {
+        Some(REASONING_MODEL_DEFAULT) => None,
+        Some("none") => Some(ReasoningConfig::NONE),
+        Some("low") => Some(ReasoningConfig::LOW),
+        Some("medium") => Some(ReasoningConfig::MEDIUM),
+        Some("high") => Some(ReasoningConfig::HIGH),
+        _ => default,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,8 +64,8 @@ pub struct OpenRouterGenerationParams {
     pub presence_penalty: Option<f32>,
     pub frequency_penalty: Option<f32>,
     pub stop: Vec<String>,
-    /// `None` serializes no key at all, which is what every flow except NER
-    /// wants (and what all of them sent before NER turned reasoning off).
+    /// `None` serializes no key at all: the model decides. Each flow reads it
+    /// from its `llm_<flow>_reasoning` setting (see [`GenerationFlow::default_reasoning`]).
     pub reasoning: Option<ReasoningConfig>,
 }
 
@@ -78,6 +101,7 @@ struct FlowSettings {
     presence_penalty: &'static str,
     frequency_penalty: &'static str,
     stop_sequences: &'static str,
+    reasoning: &'static str,
     default_prompt: &'static str,
     default_model: &'static str,
     default_max_tokens: i32,
@@ -96,6 +120,7 @@ impl GenerationFlow {
                 presence_penalty: "llm_ocr_correction_presence_penalty",
                 frequency_penalty: "llm_ocr_correction_frequency_penalty",
                 stop_sequences: "llm_ocr_correction_stop_sequences",
+                reasoning: "llm_ocr_correction_reasoning",
                 default_prompt: prompt::DEFAULT_OCR_CORRECTION_PROMPT,
                 default_model: settings::DEFAULT_OCR_CORRECTION_OPENROUTER_MODEL,
                 default_max_tokens: 8192,
@@ -110,6 +135,7 @@ impl GenerationFlow {
                 presence_penalty: "llm_summary_presence_penalty",
                 frequency_penalty: "llm_summary_frequency_penalty",
                 stop_sequences: "llm_summary_stop_sequences",
+                reasoning: "llm_summary_reasoning",
                 default_prompt: prompt::DEFAULT_SUMMARY_PROMPT,
                 default_model: settings::DEFAULT_OPENROUTER_MODEL,
                 default_max_tokens: 1024,
@@ -125,6 +151,7 @@ impl GenerationFlow {
                 presence_penalty: "llm_ner_presence_penalty",
                 frequency_penalty: "llm_ner_frequency_penalty",
                 stop_sequences: "llm_ner_stop_sequences",
+                reasoning: "llm_ner_reasoning",
                 default_prompt: prompt::DEFAULT_NER_PROMPT,
                 default_model: DEFAULT_NER_OPENROUTER_MODEL,
                 default_max_tokens: 4096,
@@ -139,10 +166,21 @@ impl GenerationFlow {
                 presence_penalty: "llm_triplets_presence_penalty",
                 frequency_penalty: "llm_triplets_frequency_penalty",
                 stop_sequences: "llm_triplets_stop_sequences",
+                reasoning: "llm_triplets_reasoning",
                 default_prompt: prompt::DEFAULT_TRIPLETS_PROMPT,
                 default_model: settings::DEFAULT_OPENROUTER_MODEL,
                 default_max_tokens: 4096,
             },
+        }
+    }
+
+    /// What the flow sends when the person never chose: NER turns thinking
+    /// off (it answers one JSON array and resolves its own offsets), the rest
+    /// send no key, as they did before the setting existed.
+    pub fn default_reasoning(self) -> Option<ReasoningConfig> {
+        match self {
+            Self::Ner => Some(ReasoningConfig::NONE),
+            Self::OcrCorrection | Self::Summary | Self::Triplets => None,
         }
     }
 
@@ -158,7 +196,7 @@ impl GenerationFlow {
                 presence_penalty: Some(DEFAULT_PRESENCE_PENALTY),
                 frequency_penalty: Some(DEFAULT_FREQUENCY_PENALTY),
                 stop: Vec::new(),
-                reasoning: None,
+                reasoning: self.default_reasoning(),
             },
         }
     }
@@ -282,7 +320,10 @@ pub fn generation_config_from_settings(
                 .take(4)
                 .map(str::to_string)
                 .collect(),
-            reasoning: None,
+            reasoning: parse_reasoning_setting(
+                settings::get_setting(conn, keys.reasoning).as_deref(),
+                flow.default_reasoning(),
+            ),
         },
     }
 }
@@ -579,5 +620,83 @@ Texto:
             prompt_template_from_settings(&conn, GenerationFlow::Ner),
             "Custom NER PER LOC ORG DATE MISC: {text}"
         );
+    }
+
+    #[test]
+    fn each_flow_sends_the_reasoning_stored_for_it() {
+        // A thinking model on a local server spent the whole OCRC budget
+        // reasoning and timed out; each flow now carries its own choice.
+        let conn = settings_conn();
+        let cases = [
+            (
+                GenerationFlow::OcrCorrection,
+                "llm_ocr_correction_reasoning",
+                "none",
+                Some(ReasoningConfig::NONE),
+            ),
+            (
+                GenerationFlow::Summary,
+                "llm_summary_reasoning",
+                "low",
+                Some(ReasoningConfig::LOW),
+            ),
+            (
+                GenerationFlow::Triplets,
+                "llm_triplets_reasoning",
+                "medium",
+                Some(ReasoningConfig::MEDIUM),
+            ),
+            (
+                GenerationFlow::Ner,
+                "llm_ner_reasoning",
+                "high",
+                Some(ReasoningConfig::HIGH),
+            ),
+        ];
+        for (flow, key, value, expected) in cases {
+            settings::set_setting(&conn, key, value).unwrap();
+            assert_eq!(
+                generation_config_from_settings(&conn, flow)
+                    .params
+                    .reasoning,
+                expected,
+                "{key}={value}"
+            );
+        }
+    }
+
+    #[test]
+    fn reasoning_left_to_the_model_sends_nothing_even_for_ner() {
+        let conn = settings_conn();
+        settings::set_setting(&conn, "llm_ner_reasoning", "model").unwrap();
+        assert_eq!(
+            generation_config_from_settings(&conn, GenerationFlow::Ner)
+                .params
+                .reasoning,
+            None
+        );
+    }
+
+    #[test]
+    fn unset_or_unknown_reasoning_keeps_each_flow_default() {
+        // NER turned reasoning off before this setting existed; the rest
+        // never sent the key. An unreadable value must not change either.
+        let conn = settings_conn();
+        settings::set_setting(&conn, "llm_summary_reasoning", "extreme").unwrap();
+        settings::set_setting(&conn, "llm_ner_reasoning", "extreme").unwrap();
+        let reasoning = |flow| {
+            generation_config_from_settings(&conn, flow)
+                .params
+                .reasoning
+        };
+        assert_eq!(reasoning(GenerationFlow::OcrCorrection), None);
+        assert_eq!(reasoning(GenerationFlow::Summary), None);
+        assert_eq!(reasoning(GenerationFlow::Triplets), None);
+        assert_eq!(reasoning(GenerationFlow::Ner), Some(ReasoningConfig::NONE));
+        assert_eq!(
+            GenerationFlow::Ner.defaults().params.reasoning,
+            Some(ReasoningConfig::NONE)
+        );
+        assert_eq!(GenerationFlow::Summary.defaults().params.reasoning, None);
     }
 }

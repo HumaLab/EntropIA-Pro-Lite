@@ -686,6 +686,22 @@ export const fr: PartialDictionary = {
   'settings.modelParams.invalidParam': 'Paramètre non valide dans {flow} : {param}',
   'settings.modelParams.stopSequencesPlaceholder': 'Une séquence par ligne',
   'settings.modelParams.restoreDefaults': 'Rétablir les valeurs par défaut',
+  'settings.modelParams.reasoning.label': 'Raisonnement',
+  'settings.modelParams.reasoning.model': 'Par défaut du modèle',
+  'settings.modelParams.reasoning.none': 'Désactivé',
+  'settings.modelParams.reasoning.low': 'Faible',
+  'settings.modelParams.reasoning.medium': 'Moyen',
+  'settings.modelParams.reasoning.high': 'Élevé',
+  'settings.modelParams.reasoning.on': 'Activé',
+  'settings.modelParams.reasoning.unsupported': 'Ne raisonne pas',
+  'settings.modelParams.reasoning.checking': 'Vérification du raisonnement de ce modèle…',
+  'settings.modelParams.reasoning.hintLevels':
+    'Combien le modèle réfléchit avant de répondre. Sa réflexion compte dans maxTokens : s’il les épuise, la réponse arrive vide ou prend trop de temps. S’applique à OpenRouter et au serveur propre, pas au moteur local.',
+  'settings.modelParams.reasoning.hintToggle':
+    'Ce modèle ne fait qu’activer ou désactiver le raisonnement : il n’a pas de niveaux. Sa réflexion compte dans maxTokens.',
+  'settings.modelParams.reasoning.hintNone': 'Ce modèle ne raisonne pas : il n’y a rien à régler.',
+  'settings.modelParams.reasoning.hintUnknown':
+    'Impossible de vérifier si ce modèle raisonne. S’il ne raisonne pas, l’application renvoie la requête sans ce réglage.',
   'settings.ragParams.title': 'Paramètres RAG',
   'settings.ragParams.description':
     'Ces paramètres règlent la recherche pour le chat de recherche. Les valeurs affichées sont celles actuellement en vigueur.',

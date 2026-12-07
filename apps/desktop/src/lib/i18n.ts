@@ -2311,6 +2311,22 @@ const es = {
   'settings.modelParams.invalidParam': 'Parámetro inválido en {flow}: {param}',
   'settings.modelParams.stopSequencesPlaceholder': 'Una secuencia por línea',
   'settings.modelParams.restoreDefaults': 'Restaurar defaults',
+  'settings.modelParams.reasoning.label': 'Razonamiento',
+  'settings.modelParams.reasoning.model': 'Por defecto del modelo',
+  'settings.modelParams.reasoning.none': 'Apagado',
+  'settings.modelParams.reasoning.low': 'Bajo',
+  'settings.modelParams.reasoning.medium': 'Medio',
+  'settings.modelParams.reasoning.high': 'Alto',
+  'settings.modelParams.reasoning.on': 'Encendido',
+  'settings.modelParams.reasoning.unsupported': 'No razona',
+  'settings.modelParams.reasoning.checking': 'Verificando si este modelo razona…',
+  'settings.modelParams.reasoning.hintLevels':
+    'Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. Vale para OpenRouter y el servidor propio, no para el motor local.',
+  'settings.modelParams.reasoning.hintToggle':
+    'Este modelo solo prende o apaga el razonamiento: no distingue niveles. Lo que piensa cuenta dentro de maxTokens.',
+  'settings.modelParams.reasoning.hintNone': 'Este modelo no razona: no hay nada que ajustar.',
+  'settings.modelParams.reasoning.hintUnknown':
+    'No pude verificar si este modelo razona. Si no razona, la app reintenta el pedido sin este ajuste.',
   'settings.ragParamsTab': 'RAG Params',
   'settings.ragParams.title': 'RAG Params',
   'settings.ragParams.description':
@@ -6206,6 +6222,23 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelParams.invalidParam': 'Invalid parameter in {flow}: {param}',
   'settings.modelParams.stopSequencesPlaceholder': 'One sequence per line',
   'settings.modelParams.restoreDefaults': 'Restore defaults',
+  'settings.modelParams.reasoning.label': 'Reasoning',
+  'settings.modelParams.reasoning.model': 'Model default',
+  'settings.modelParams.reasoning.none': 'Off',
+  'settings.modelParams.reasoning.low': 'Low',
+  'settings.modelParams.reasoning.medium': 'Medium',
+  'settings.modelParams.reasoning.high': 'High',
+  'settings.modelParams.reasoning.on': 'On',
+  'settings.modelParams.reasoning.unsupported': 'Does not reason',
+  'settings.modelParams.reasoning.checking': 'Checking whether this model reasons…',
+  'settings.modelParams.reasoning.hintLevels':
+    'How much the model thinks before answering. Its thinking counts against maxTokens: if it uses them up, the answer arrives empty or takes too long. Applies to OpenRouter and the custom server, not to the local engine.',
+  'settings.modelParams.reasoning.hintToggle':
+    'This model only turns reasoning on or off: it has no levels. Its thinking counts against maxTokens.',
+  'settings.modelParams.reasoning.hintNone':
+    'This model does not reason: there is nothing to adjust.',
+  'settings.modelParams.reasoning.hintUnknown':
+    'Could not check whether this model reasons. If it does not, the app retries the request without this setting.',
   'settings.ragParamsTab': 'RAG Params',
   'settings.ragParams.title': 'RAG Params',
   'settings.ragParams.description':

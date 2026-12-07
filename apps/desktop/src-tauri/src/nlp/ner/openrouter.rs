@@ -29,19 +29,6 @@ pub fn build_ner_prompt(template: &str, text: &str) -> String {
     crate::llm::prompt::render_template(template, text)
 }
 
-/// Params for one NER request: the configured flow params with the model's
-/// reasoning turned off. Reasoning is on by default for some models and its
-/// tokens bill against `max_tokens`, so the thinking pass can eat the whole
-/// 4096-token budget and the completion arrives empty with
-/// `finish_reason: "length"`. NER answers one JSON array and resolves its own
-/// character offsets, so it gains nothing from thinking.
-pub fn ner_request_params(
-    mut params: crate::llm::generation::OpenRouterGenerationParams,
-) -> crate::llm::generation::OpenRouterGenerationParams {
-    params.reasoning = Some(crate::llm::generation::ReasoningConfig::NONE);
-    params
-}
-
 pub async fn extract_entities_with_openrouter(
     api_key: String,
     generation: crate::llm::generation::FlowGenerationConfig,
@@ -61,7 +48,9 @@ pub async fn extract_entities_with_openrouter(
     let raw = client
         .generate(
             &build_ner_prompt(prompt_template, text),
-            &ner_request_params(generation.params),
+            // Reasoning comes from `llm_ner_reasoning`, off unless the
+            // person chose otherwise (see `GenerationFlow::default_reasoning`).
+            &generation.params,
         )
         .await
         .map_err(|error| describe_openrouter_failure(&error))?;
