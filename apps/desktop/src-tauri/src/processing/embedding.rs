@@ -398,6 +398,7 @@ pub(crate) fn map_embedding_error(error: &str) -> ExecOutput {
         }
     }
     if lower.contains("no bge-m3 embedding engine")
+        || lower.contains(&crate::nlp::embeddings::EMBEDDINGS_UNAVAILABLE_PREFIX.to_lowercase())
         || lower.contains("api credential")
         || lower.contains("unauthorized")
         || lower.contains("401")
@@ -1075,6 +1076,15 @@ mod tests {
                 "No BGE-M3 embedding engine configured. Set OpenRouter API credentials"
             ),
             ExecOutput::Blocked { .. }
+        ));
+        // Lite with a stored `local` provider: parked, never retried or fatal.
+        let lite = crate::nlp::embeddings::embedding_engine_unavailable_reason(Some(
+            "Este archivo usa embeddings locales, que solo tiene EntropIA Pro.",
+        ));
+        assert!(!lite.contains("BGE-M3"), "{lite}");
+        assert!(matches!(
+            map_embedding_error(&lite),
+            ExecOutput::Blocked { code, .. } if code == "configuration_required_embedding"
         ));
     }
 

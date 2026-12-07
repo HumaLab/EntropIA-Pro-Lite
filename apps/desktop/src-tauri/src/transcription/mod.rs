@@ -388,7 +388,14 @@ pub fn transcribe_audio_file(
     engine.transcribe(audio_path, 0)
 }
 
+/// The transcription mode this build runs. Lite has no local engine and
+/// transcribes through AssemblyAI, as its OCR and LLM go remote: a stored
+/// `local` or `auto` is Pro's choice in the shared archive, which Lite
+/// neither follows nor rewrites.
 fn get_stt_mode(conn: &rusqlite::Connection) -> String {
+    if cfg!(not(feature = "local-ml")) {
+        return STT_MODE_ASSEMBLYAI.to_string();
+    }
     crate::settings::get_setting(conn, STT_SETTING_MODE)
         .unwrap_or_else(|| STT_MODE_LOCAL.to_string())
         .to_lowercase()
@@ -818,6 +825,44 @@ fn which_python(settings_db_path: Option<&std::path::Path>) -> Option<std::path:
     )
 }
 
+#[cfg(all(test, not(feature = "local-ml")))]
+mod lite_tests {
+    use super::*;
+
+    fn settings_conn(pairs: &[(&str, &str)]) -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().expect("in-memory db");
+        conn.execute_batch("CREATE TABLE app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+            .expect("settings table");
+        for (key, value) in pairs {
+            conn.execute(
+                "INSERT INTO app_settings(key, value) VALUES (?1, ?2)",
+                rusqlite::params![key, value],
+            )
+            .expect("insert setting");
+        }
+        conn
+    }
+
+    #[test]
+    fn lite_transcribes_with_assemblyai_whatever_mode_pro_saved() {
+        for stored in ["local", "auto", "assemblyai"] {
+            let conn = settings_conn(&[("stt_mode", stored)]);
+            assert_eq!(get_stt_mode(&conn), STT_MODE_ASSEMBLYAI, "stored {stored}");
+        }
+        assert_eq!(get_stt_mode(&settings_conn(&[])), STT_MODE_ASSEMBLYAI);
+    }
+
+    #[test]
+    fn lite_asks_for_the_assemblyai_key_even_when_pro_saved_local() {
+        let conn = settings_conn(&[("stt_mode", "local")]);
+        let error = ensure_selected_cloud_key(&conn).expect_err("no key");
+        assert!(error.contains("AssemblyAI"), "{error}");
+
+        let ready = settings_conn(&[("stt_mode", "local"), ("assemblyai_api_key", "aai-key")]);
+        assert!(ensure_selected_cloud_key(&ready).is_ok());
+    }
+}
+
 #[cfg(all(test, feature = "local-ml"))]
 mod tests {
     use super::*;
@@ -837,6 +882,15 @@ mod tests {
             .expect("insert setting");
         }
         conn
+    }
+
+    #[test]
+    fn pro_reads_the_saved_transcription_mode() {
+        for stored in ["local", "auto", "assemblyai"] {
+            let conn = settings_conn(&[("stt_mode", stored)]);
+            assert_eq!(get_stt_mode(&conn), stored);
+        }
+        assert_eq!(get_stt_mode(&settings_conn(&[])), STT_MODE_LOCAL);
     }
 
     #[test]

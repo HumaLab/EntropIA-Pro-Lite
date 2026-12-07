@@ -1909,34 +1909,14 @@
       normalizeRemoteModesForCapabilities()
       const writes: Promise<void>[] = [
         settingsSet(SETTINGS_KEYS.OPENROUTER_MODEL, model),
-        // Pro is local-first: persist the user-selected modes, not hardcoded
-        // cloud ones. The selectors carry the real local/remote/auto choice.
-        settingsSet(SETTINGS_KEYS.EMBEDDING_PROVIDER, embeddingProvider),
         settingsSet(
           SETTINGS_KEYS.OPENROUTER_EMBEDDING_MODEL,
           embeddingModel.trim() || DEFAULT_OPENROUTER_EMBEDDING_MODEL
         ),
-        settingsSet(SETTINGS_KEYS.LOCAL_EMBEDDING_MODEL_DIR, localEmbeddingModelDir.trim()),
         settingsSet(SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL, openaiCompatibleBaseUrl.trim()),
-        settingsSet(SETTINGS_KEYS.LLM_MODE, llmMode),
-        settingsSet(SETTINGS_KEYS.STT_MODE, sttMode),
-        settingsSet(SETTINGS_KEYS.STT_LOCAL_ENGINE, sttLocalEngine),
-        settingsSet(SETTINGS_KEYS.STT_LOCAL_DIARIZE, sttLocalDiarize ? 'true' : 'false'),
         settingsSet(
           SETTINGS_KEYS.ASSEMBLYAI_SPEAKER_LABELS,
           assemblyAiCollectionSpeakerLabels ? 'true' : 'false'
-        ),
-        settingsSet(SETTINGS_KEYS.OCRH_MODE, ocrhMode),
-        settingsSet(SETTINGS_KEYS.OCRH_LOCAL_ENGINE, ocrhLocalEngine),
-        settingsSet(SETTINGS_KEYS.OCRL_PROFILE, ocrlProfile),
-        settingsSet(
-          SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD,
-          normalizeLayoutThreshold(ocrLayoutThreshold)
-        ),
-        settingsSet(SETTINGS_KEYS.LOCAL_MODEL_SOURCE_URL, localModelSourceUrl.trim()),
-        settingsSet(
-          SETTINGS_KEYS.LOCAL_MODEL_FILENAME,
-          (localModelFilename.trim() || localModel?.filename) ?? ''
         ),
         settingsSet(
           SETTINGS_KEYS.OCR_CORRECTION_PROMPT,
@@ -1952,6 +1932,32 @@
           tripletsPrompt.trim() || DEFAULT_PROMPTS.tripletsPrompt
         ),
       ]
+      // Pro is local-first: persist the user-selected modes, not hardcoded
+      // cloud ones. Lite shows none of these controls and never writes them:
+      // the archive is shared, and Lite writing its cloud defaults here would
+      // switch Pro to remote providers without anyone choosing it.
+      if (LOCAL_ML) {
+        writes.push(
+          settingsSet(SETTINGS_KEYS.EMBEDDING_PROVIDER, embeddingProvider),
+          settingsSet(SETTINGS_KEYS.LOCAL_EMBEDDING_MODEL_DIR, localEmbeddingModelDir.trim()),
+          settingsSet(SETTINGS_KEYS.LLM_MODE, llmMode),
+          settingsSet(SETTINGS_KEYS.STT_MODE, sttMode),
+          settingsSet(SETTINGS_KEYS.STT_LOCAL_ENGINE, sttLocalEngine),
+          settingsSet(SETTINGS_KEYS.STT_LOCAL_DIARIZE, sttLocalDiarize ? 'true' : 'false'),
+          settingsSet(SETTINGS_KEYS.OCRH_MODE, ocrhMode),
+          settingsSet(SETTINGS_KEYS.OCRH_LOCAL_ENGINE, ocrhLocalEngine),
+          settingsSet(SETTINGS_KEYS.OCRL_PROFILE, ocrlProfile),
+          settingsSet(
+            SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD,
+            normalizeLayoutThreshold(ocrLayoutThreshold)
+          ),
+          settingsSet(SETTINGS_KEYS.LOCAL_MODEL_SOURCE_URL, localModelSourceUrl.trim()),
+          settingsSet(
+            SETTINGS_KEYS.LOCAL_MODEL_FILENAME,
+            (localModelFilename.trim() || localModel?.filename) ?? ''
+          )
+        )
+      }
       for (const flow of MODEL_PARAM_FLOWS) {
         const params = modelParamsByFlow[flow.id]
         const keys = MODEL_PARAM_KEYS[flow.id]
