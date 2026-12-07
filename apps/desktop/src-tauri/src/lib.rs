@@ -452,12 +452,25 @@ fn processing_commit_observer(
 fn processing_terminal_observer(
     app_handle: &tauri::AppHandle,
     task: &processing::scheduler::ClaimedTask,
-    _state: &str,
+    state: &str,
     code: &str,
     message: &str,
 ) {
     use tauri::Emitter as _;
-    let error = format!("{message} [{code}]");
+    // A skip is not a failure: only the item view's waiting badges care, and
+    // only for the kinds `skip_notice` names.
+    let skip = if state == "skipped" {
+        match processing::scheduler::skip_notice(&task.kind, code) {
+            Some(notice) => Some(notice),
+            None => return,
+        }
+    } else {
+        None
+    };
+    let error = match &skip {
+        Some(processing::scheduler::SkipNotice::Error(reason)) => format!("{reason} [{code}]"),
+        _ => format!("{message} [{code}]"),
+    };
     use tauri::Manager as _;
     let item_id =
         crate::db::open::open_archive_connection(&app_handle.state::<AppDbState>().db_path)
@@ -477,6 +490,20 @@ fn processing_terminal_observer(
                 .map_err(|e| e.to_string())
             })
             .unwrap_or_default();
+    if skip == Some(processing::scheduler::SkipNotice::Done) {
+        // Same event as a computed embedding: the badge reads "hecho" and the
+        // panel reloads what is stored.
+        let _ = app_handle.emit(
+            "nlp:complete",
+            nlp::NlpCompletePayload {
+                item_id,
+                asset_id: Some(task.asset_id.clone()),
+                job: "embed".to_string(),
+                entity_count: None,
+            },
+        );
+        return;
+    }
     if task.kind == "embedding" || task.kind == "ner" {
         let _ = app_handle.emit(
             "nlp:error",
@@ -1299,10 +1326,16 @@ pub fn run() {
                     let _jobs_guard = state.as_ref().and_then(|state| state.jobs.lock().ok());
                     let report = store.recover_all(now);
                     let reconcile = report.needs_reconcile.len();
+                    let finished = report
+                        .jobs
+                        .iter()
+                        .filter(|job| job.state.is_terminal())
+                        .count();
+                    let active = report.jobs.len() - finished;
+                    let pruned = report.pruned.len();
                     log::info!(
                         target: "ia",
-                        "recovery: {} jobs, {} reconcile, {} skipped, {} quarantined, {} unsupported",
-                        report.jobs.len(),
+                        "recovery: {active} active, {finished} finished, {pruned} pruned, {} reconcile, {} skipped, {} quarantined, {} unsupported",
                         reconcile,
                         report.skipped.len(),
                         report.quarantined.len(),
@@ -1312,8 +1345,7 @@ pub fn run() {
                         &handle,
                         "ia/recovery",
                         format!(
-                            "Recuperación: {} trabajos, {reconcile} por conciliar",
-                            report.jobs.len(),
+                            "Recuperación Internet Archive: {active} en curso, {finished} terminados, {pruned} eliminados por antigüedad, {reconcile} por conciliar"
                         ),
                     );
                 });
@@ -1582,16 +1614,9 @@ pub fn run() {
 
             // Sync blob cleanup (DESIGN §7): remove orphaned `*.part` temp files
             // under assets/ left by a download interrupted before the atomic
-            // rename. Best-effort — never blocks startup.
-            match sync::blobs::cleanup_orphan_parts(&app_dir) {
-                Ok(0) => {}
-                Ok(removed) => {
-                    log::info!(target: "sync", "cleaned {removed} orphan .part file(s)")
-                }
-                Err(error) => {
-                    log::warn!(target: "sync", "orphan .part cleanup failed: {error}")
-                }
-            }
+            // rename. Background, best-effort — the walk over a large `assets/`
+            // took seconds on the main thread.
+            sync::blobs::spawn_orphan_part_cleanup(app_dir.clone());
 
             // Saved web captures: remove what a crash or a failed delete left in
             // `web-captures/`. Background, bounded, logged, never fatal.

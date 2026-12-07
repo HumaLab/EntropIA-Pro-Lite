@@ -192,7 +192,7 @@ impl EmbeddingProvider {
             // contract forbids (E3a-WU2). The worker parks those units as
             // configuration_required_embedding with this message.
             Some("local") | Some("offline") | Some("onnx") => Err(
-                "El proveedor de embeddings local no está disponible en esta build. Elegí \'api\' o instalá la variante Pro para usar el motor local."
+                "Este archivo usa embeddings locales, que solo tiene EntropIA Pro. Para generarlos, abrí el archivo con Pro o cambiá ahí el proveedor a API. Mientras tanto, estos documentos quedan pendientes."
                     .to_string(),
             ),
             Some("api") | Some("openrouter") => Ok(Self::Api),
@@ -2333,11 +2333,14 @@ pub fn backfill_asset_rag_chunks(
     Ok(outcomes)
 }
 
+/// Leads every "no engine" reason that carries an initialization error.
+/// `processing::embedding::map_embedding_error` matches it to park the unit
+/// as `configuration_required_embedding`.
+pub const EMBEDDINGS_UNAVAILABLE_PREFIX: &str = "Embeddings no disponibles.";
+
 pub fn embedding_engine_unavailable_reason(last_init_error: Option<&str>) -> String {
     match last_init_error.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(error) => format!(
-            "No BGE-M3 embedding engine configured. Last initialization error: {error}"
-        ),
+        Some(error) => format!("{EMBEDDINGS_UNAVAILABLE_PREFIX} {error}"),
         None => "No BGE-M3 embedding engine configured. Set OpenRouter API credentials for the api provider or install/select the local BGE-M3 ONNX assets for the local provider.".to_string(),
     }
 }
@@ -2898,7 +2901,7 @@ mod tests {
                 Err(error) => error,
             };
             assert!(
-                error.contains("no está disponible en esta build"),
+                error.contains("solo tiene EntropIA Pro"),
                 "provider '{provider}' must name the unavailable local engine: {error}"
             );
         }
@@ -2922,10 +2925,7 @@ mod tests {
             Err(error) => error,
         };
 
-        assert!(
-            error.contains("no está disponible en esta build"),
-            "{error}"
-        );
+        assert!(error.contains("solo tiene EntropIA Pro"), "{error}");
         assert!(!error.contains("Local ONNX"));
     }
 

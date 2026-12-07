@@ -1,5 +1,6 @@
 pub mod block_reocr;
 pub mod commands;
+pub(crate) mod glm_margin;
 pub mod glm_ocr;
 pub mod markup;
 pub mod postprocess;
@@ -840,6 +841,17 @@ fn encode_bytes_for_glm_ocr(bytes: &[u8]) -> Result<String, String> {
     ))
 }
 
+/// What one GLM-OCR request sends for `bytes`: a PDF as it is, an image with
+/// the layout margin around it ([`glm_margin`]), and in that case where the
+/// image sits inside the padded one, to move the answer back onto it.
+fn glm_ocr_payload(bytes: &[u8]) -> Result<(String, Option<glm_margin::PageMargin>), String> {
+    if bytes.starts_with(b"%PDF-") {
+        return Ok((encode_bytes_for_glm_ocr(bytes)?, None));
+    }
+    let (padded, margin) = glm_margin::padded_image(bytes)?;
+    Ok((encode_bytes_for_glm_ocr(&padded)?, Some(margin)))
+}
+
 pub(crate) async fn process_with_glm_ocr_provider(
     bytes: &[u8],
     asset_id: &str,
@@ -848,10 +860,13 @@ pub(crate) async fn process_with_glm_ocr_provider(
     method: &str,
 ) -> Result<ProcessedOcrOutput, String> {
     emit_progress(app_handle, asset_id, 55, "submitting_glm_ocr");
-    let payload = encode_bytes_for_glm_ocr(bytes)?;
+    let (payload, margin) = glm_ocr_payload(bytes)?;
     let client = glm_ocr::GlmOcrClient::new(api_key.to_string());
     emit_progress(app_handle, asset_id, 75, "waiting_glm_ocr");
-    let response = client.parse_file(&payload).await?;
+    let mut response = client.parse_file(&payload).await?;
+    if let Some(margin) = margin {
+        glm_margin::unpad_response(&mut response, &margin);
+    }
 
     #[cfg(debug_assertions)]
     {
@@ -3783,6 +3798,43 @@ mod tests {
         );
         assert_eq!(output.layout.as_ref().expect("layout").image_width, 800);
         assert_eq!(output.layout.as_ref().expect("layout").image_height, 1000);
+    }
+
+    fn decoded_payload(payload: &str) -> Vec<u8> {
+        let (_, data) = payload.split_once(";base64,").expect("data url");
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .expect("base64")
+    }
+
+    #[test]
+    fn an_image_goes_to_glm_ocr_with_the_layout_margin() {
+        let page = image::RgbImage::from_pixel(200, 100, image::Rgb([240, 240, 240]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(page)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+
+        let (payload, margin) = glm_ocr_payload(png.get_ref()).expect("payload");
+
+        assert!(payload.starts_with("data:image/png;base64,"));
+        let sent = image::load_from_memory(&decoded_payload(&payload)).unwrap();
+        assert_eq!((sent.width(), sent.height()), (240, 120));
+        let margin = margin.expect("an image is padded");
+        assert_eq!(
+            (margin.dx, margin.dy, margin.width, margin.height),
+            (20, 10, 200, 100)
+        );
+    }
+
+    #[test]
+    fn a_pdf_goes_to_glm_ocr_unchanged() {
+        let pdf = b"%PDF-1.7\n%stub".to_vec();
+
+        let (payload, margin) = glm_ocr_payload(&pdf).expect("payload");
+
+        assert!(margin.is_none());
+        assert_eq!(decoded_payload(&payload), pdf);
     }
 
     fn glm_pdf_page_response(page_texts: &[&str]) -> GlmOcrResponse {

@@ -52,6 +52,31 @@ pub struct RecoveryReport {
     pub skipped: Vec<String>,
     pub quarantined: Vec<String>,
     pub unsupported: Vec<String>,
+    /// Finished jobs whose folder was removed: past
+    /// [`FINISHED_JOB_RETENTION_SECS`], nothing left but `job.json`.
+    pub pruned: Vec<String>,
+}
+
+/// How long a finished job's folder is kept after its last update. Long
+/// enough to look into an import that went wrong; afterwards the manifest
+/// only takes room. Provenance and duplicate detection do not read it: both
+/// live in the items' metadata in the archive.
+pub const FINISHED_JOB_RETENTION_SECS: u64 = 30 * 24 * 60 * 60;
+
+/// True when `dir` holds `job.json` and nothing else.
+fn holds_only_the_manifest(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let mut only_manifest = false;
+    for entry in entries {
+        let Ok(entry) = entry else { return false };
+        if entry.file_name() != "job.json" {
+            return false;
+        }
+        only_manifest = true;
+    }
+    only_manifest
 }
 
 /// Lowercase hyphenated UUID v4 for a new job id.
@@ -286,7 +311,10 @@ impl JobStore {
     /// anything changed, delete every `staging_to_delete` file, and delete
     /// orphan staging files (valid `<uuid>.pdf` names referenced by no
     /// `JobFile.staging_name`). Staging listed in `needs_reconcile` is
-    /// never deleted. Never panics; per-file deletions are best-effort.
+    /// never deleted. Last, remove the folder of a finished job past
+    /// [`FINISHED_JOB_RETENTION_SECS`] that holds nothing but `job.json`
+    /// and no reconcile entry, and report it in `pruned` instead of `jobs`.
+    /// Never panics; per-file deletions are best-effort.
     #[must_use]
     pub fn recover_all(&self, now: u64) -> RecoveryReport {
         let mut report = RecoveryReport::default();
@@ -399,6 +427,17 @@ impl JobStore {
             if job != before && write_job_atomic(&path, &job).is_err() {
                 report.skipped.push(name);
                 continue;
+            }
+            let expired = job.state.is_terminal()
+                && now.saturating_sub(job.updated_at) >= FINISHED_JOB_RETENTION_SECS;
+            let settled = effects.needs_reconcile.is_empty() && referenced.is_empty();
+            if expired && settled && holds_only_the_manifest(&path) {
+                // A folder Windows could not delete whole is emptied, and the
+                // empty-folder rule above removes it on a later start.
+                if fs::remove_dir_all(&path).is_ok() {
+                    report.pruned.push(name);
+                    continue;
+                }
             }
             report.jobs.push(job);
         }
@@ -768,6 +807,125 @@ mod tests {
         assert!(!store.root().join(VALID_ID).exists());
         assert!(kept.join("notes.txt").exists());
         assert_eq!(report.skipped, vec![VALID_ID_2.to_string()]);
+    }
+
+    /// A finished job last updated at second 1, written under `id`.
+    fn finished_job(store: &JobStore, id: &str, state: JobState) -> PathBuf {
+        let file_state = match state {
+            JobState::Completed => FileState::Imported,
+            JobState::Cancelled => FileState::Cancelled,
+            _ => FileState::Failed,
+        };
+        let dir = store.root().join(id);
+        write_job_file(&dir, &sample_job_with_state(id, state, file_state));
+        dir
+    }
+
+    #[test]
+    fn a_finished_job_is_removed_once_the_retention_has_passed() {
+        for state in [
+            JobState::Completed,
+            JobState::Partial,
+            JobState::Failed,
+            JobState::Cancelled,
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let store = JobStore::new(tmp.path().to_path_buf());
+            let dir = finished_job(&store, VALID_ID, state);
+
+            let report = store.recover_all(1 + FINISHED_JOB_RETENTION_SECS);
+
+            assert!(!dir.exists(), "{state:?} folder removed");
+            assert_eq!(report.pruned, vec![VALID_ID.to_string()], "{state:?}");
+            assert!(report.jobs.is_empty(), "{state:?} is not reported as a job");
+        }
+    }
+
+    #[test]
+    fn a_finished_job_stays_until_the_retention_has_passed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = JobStore::new(tmp.path().to_path_buf());
+        let dir = finished_job(&store, VALID_ID, JobState::Completed);
+
+        let report = store.recover_all(FINISHED_JOB_RETENTION_SECS);
+
+        assert!(dir.join("job.json").exists());
+        assert!(report.pruned.is_empty());
+        assert_eq!(report.jobs.len(), 1);
+    }
+
+    #[test]
+    fn the_retention_is_thirty_days() {
+        assert_eq!(FINISHED_JOB_RETENTION_SECS, 30 * 24 * 60 * 60);
+    }
+
+    #[test]
+    fn an_unfinished_job_is_never_removed_however_old() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = JobStore::new(tmp.path().to_path_buf());
+        let dir = store.root().join(VALID_ID);
+        write_job_file(
+            &dir,
+            &sample_job_with_state(VALID_ID, JobState::Ready, FileState::Queued),
+        );
+
+        let report = store.recover_all(1 + 10 * FINISHED_JOB_RETENTION_SECS);
+
+        assert!(dir.join("job.json").exists());
+        assert!(report.pruned.is_empty());
+        assert_eq!(report.jobs.len(), 1);
+    }
+
+    #[test]
+    fn a_finished_job_that_still_holds_staging_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = JobStore::new(tmp.path().to_path_buf());
+        let dir = store.root().join(VALID_ID);
+        // A cancelled file still holding its staging is a pending reconcile
+        // entry: the frontend may have imported it halfway.
+        let mut job = sample_job_with_state(VALID_ID, JobState::Cancelled, FileState::Cancelled);
+        job.files[0].staging_name = Some(VALID_STAGING.to_string());
+        write_job_file(&dir, &job);
+        fs::write(dir.join(VALID_STAGING), b"%PDF-").unwrap();
+
+        let report = store.recover_all(1 + FINISHED_JOB_RETENTION_SECS);
+
+        assert!(dir.join(VALID_STAGING).exists());
+        assert!(dir.join("job.json").exists());
+        assert!(report.pruned.is_empty());
+    }
+
+    #[test]
+    fn a_finished_job_folder_with_an_unknown_file_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = JobStore::new(tmp.path().to_path_buf());
+        let dir = finished_job(&store, VALID_ID, JobState::Completed);
+        fs::write(dir.join("notes.txt"), b"x").unwrap();
+
+        let report = store.recover_all(1 + FINISHED_JOB_RETENTION_SECS);
+
+        assert!(dir.join("notes.txt").exists());
+        assert!(dir.join("job.json").exists());
+        assert!(report.pruned.is_empty());
+    }
+
+    #[test]
+    fn an_expired_job_does_not_take_the_others_with_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = JobStore::new(tmp.path().to_path_buf());
+        let old = finished_job(&store, VALID_ID, JobState::Completed);
+        let recent = store.root().join(VALID_ID_2);
+        let mut job = sample_job_with_state(VALID_ID_2, JobState::Completed, FileState::Imported);
+        job.updated_at = 1 + FINISHED_JOB_RETENTION_SECS;
+        write_job_file(&recent, &job);
+
+        let report = store.recover_all(1 + FINISHED_JOB_RETENTION_SECS);
+
+        assert!(!old.exists());
+        assert!(recent.join("job.json").exists());
+        assert_eq!(report.pruned, vec![VALID_ID.to_string()]);
+        assert_eq!(report.jobs.len(), 1);
+        assert_eq!(report.jobs[0].id, VALID_ID_2);
     }
 
     #[test]

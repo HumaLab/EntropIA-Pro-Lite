@@ -1816,15 +1816,62 @@ describe('SettingsView', () => {
         'Configuración guardada. Ya podés usar esta preferencia en toda la app.'
       )
     ).toBeInTheDocument()
-    // Pro persists the user-selected modes, not hardcoded cloud ones.
-    expect(settingsSetMock).toHaveBeenCalledWith('embedding_provider', 'api')
     expect(settingsSetMock).toHaveBeenCalledWith('openrouter_embedding_model', 'baai/bge-m3')
-    expect(settingsSetMock).toHaveBeenCalledWith('llm_mode', 'openrouter')
-    expect(settingsSetMock).toHaveBeenCalledWith('stt_mode', 'assemblyai')
-    expect(settingsSetMock).toHaveBeenCalledWith('ocrh_mode', 'glm_ocr')
-    expect(settingsSetMock).toHaveBeenCalledWith('local_embedding_model_dir', '')
     expect(settingsSetMock).toHaveBeenCalledWith('assemblyai_role_speaker_identification', 'true')
+    if (LOCAL_ML) {
+      // Pro persists the user-selected modes, not hardcoded cloud ones.
+      expect(settingsSetMock).toHaveBeenCalledWith('embedding_provider', 'api')
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_mode', 'openrouter')
+      expect(settingsSetMock).toHaveBeenCalledWith('stt_mode', 'assemblyai')
+      expect(settingsSetMock).toHaveBeenCalledWith('ocrh_mode', 'glm_ocr')
+      expect(settingsSetMock).toHaveBeenCalledWith('local_embedding_model_dir', '')
+    }
   })
+
+  it.runIf(!LOCAL_ML)(
+    "leaves Pro's local engine choices in the shared archive when Lite saves",
+    async () => {
+      const proChoices: Record<string, string> = {
+        embedding_provider: 'local',
+        local_embedding_model_dir: 'D:/models/bge-m3',
+        llm_mode: 'local',
+        stt_mode: 'local',
+        stt_local_engine: 'whisper',
+        stt_local_diarize: 'true',
+        ocrh_mode: 'local',
+        ocrh_local_engine: 'paddle_vl',
+        ocrl_profile: 'v6_tiny',
+        ocr_layout_threshold: '0.3',
+        local_model_source_url: 'https://example.test/model.gguf',
+        local_model_filename: 'model.gguf',
+      }
+      settingsGetMock.mockImplementation(async (key: string) => {
+        if (key in proChoices) return proChoices[key]
+        if (key === 'openrouter_api_key') return 'sk-or-v1-test-key'
+        if (key === 'language') return 'es'
+        return null
+      })
+      settingsGetAllMock.mockResolvedValue(
+        Object.entries(proChoices).map(([key, value]) => ({ key, value }))
+      )
+      render(SettingsView)
+      await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
+      await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
+      await fireEvent.input(screen.getByLabelText('rerankerModel'), {
+        target: { value: 'cohere/rerank-3.5' },
+      })
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+      await waitFor(() =>
+        expect(settingsSetMock).toHaveBeenCalledWith('rag_reranker_model', 'cohere/rerank-3.5')
+      )
+      const written = settingsSetMock.mock.calls.map(([key]) => key)
+      for (const key of Object.keys(proChoices)) {
+        expect(written, key).not.toContain(key)
+      }
+    }
+  )
 
   it('loads collection audio AssemblyAI speaker labels enabled by default and saves it', async () => {
     render(SettingsView)
