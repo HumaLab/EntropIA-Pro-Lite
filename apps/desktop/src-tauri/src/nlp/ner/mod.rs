@@ -27,7 +27,19 @@ pub struct NerExtractionInput {
 pub struct OpenRouterExtractionInput {
     pub text: String,
     pub protected_entities: Vec<Entity>,
+    pub remote: RemoteNerSettings,
+}
+
+/// Where remote NER is sent and with what: the custom OpenAI-compatible
+/// server when Settings has one (every other generation task already goes
+/// there), OpenRouter otherwise.
+#[derive(Clone)]
+pub struct RemoteNerSettings {
+    /// Empty when a custom server is set and no OpenRouter key is stored: a
+    /// local server needs none.
     pub api_key: String,
+    /// Full `/chat/completions` URL of the custom server, if any.
+    pub custom_endpoint: Option<String>,
     pub generation: crate::llm::generation::FlowGenerationConfig,
     pub prompt_template: String,
 }
@@ -376,27 +388,29 @@ fn load_protected_entities(conn: &Connection, item_id: &str) -> Result<Vec<Entit
         .map_err(|e| format!("Failed to collect protected entities: {e}"))
 }
 
-pub(crate) fn openrouter_settings(
-    conn: &Connection,
-) -> Result<(String, crate::llm::generation::FlowGenerationConfig, String), String> {
+pub(crate) fn openrouter_settings(conn: &Connection) -> Result<RemoteNerSettings, String> {
+    let custom_endpoint = crate::llm::openrouter::resolve_custom_endpoint(conn)?;
     let api_key = crate::settings::get_setting(conn, "openrouter_api_key")
         .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            openrouter::openrouter_ner_unavailable("OpenRouter API key no configurada")
-        })?;
+        .unwrap_or_default();
+    if api_key.is_empty() && custom_endpoint.is_none() {
+        return Err(openrouter::openrouter_ner_unavailable(
+            "OpenRouter API key no configurada",
+        ));
+    }
 
-    Ok((
+    Ok(RemoteNerSettings {
         api_key,
-        crate::llm::generation::generation_config_from_settings(
+        custom_endpoint,
+        generation: crate::llm::generation::generation_config_from_settings(
             conn,
             crate::llm::generation::GenerationFlow::Ner,
         ),
-        crate::llm::generation::prompt_template_from_settings(
+        prompt_template: crate::llm::generation::prompt_template_from_settings(
             conn,
             crate::llm::generation::GenerationFlow::Ner,
         ),
-    ))
+    })
 }
 
 #[allow(dead_code)] // Future: used by apply_llm_review (not yet wired)
@@ -587,6 +601,45 @@ mod tests {
         assert!(prompt.contains("JSON"));
         assert!(prompt.contains("Juan llegó a Rosario."));
         assert!(!prompt.contains("{text}"));
+    }
+
+    fn settings_conn(pairs: &[(&str, &str)]) -> Connection {
+        let conn = Connection::open_in_memory().expect("in-memory db");
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .expect("settings schema");
+        for (key, value) in pairs {
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (?1, ?2)",
+                rusqlite::params![key, value],
+            )
+            .expect("setting");
+        }
+        conn
+    }
+
+    #[test]
+    fn ner_goes_to_the_custom_server_without_an_openrouter_key() {
+        // NER used to call OpenRouter even with a custom server set, so an
+        // Ollama model name came back as "not a valid model ID".
+        let conn = settings_conn(&[("openai_compatible_base_url", "http://127.0.0.1:11434")]);
+        let remote = openrouter_settings(&conn).expect("a custom server needs no key");
+        assert_eq!(
+            remote.custom_endpoint.as_deref(),
+            Some("http://127.0.0.1:11434/v1/chat/completions")
+        );
+        assert_eq!(remote.api_key, "");
+    }
+
+    #[test]
+    fn ner_without_a_custom_server_still_needs_the_openrouter_key() {
+        let missing = settings_conn(&[]);
+        assert!(openrouter_settings(&missing).is_err());
+        let keyed = settings_conn(&[("openrouter_api_key", "sk-or-v1-x")]);
+        let remote = openrouter_settings(&keyed).expect("key present");
+        assert_eq!(remote.custom_endpoint, None);
+        assert_eq!(remote.api_key, "sk-or-v1-x");
     }
 
     // ── Asset entity persistence contract ─────────────────────────────────────

@@ -30,24 +30,29 @@ pub fn build_ner_prompt(template: &str, text: &str) -> String {
 }
 
 pub async fn extract_entities_with_openrouter(
-    api_key: String,
-    generation: crate::llm::generation::FlowGenerationConfig,
-    prompt_template: &str,
+    remote: super::RemoteNerSettings,
     text: &str,
     protected_entities: &[Entity],
 ) -> Result<Vec<Entity>, String> {
+    let super::RemoteNerSettings {
+        api_key,
+        custom_endpoint,
+        generation,
+        prompt_template,
+    } = remote;
     let api_key = api_key.trim().to_string();
-    if api_key.is_empty() {
+    if api_key.is_empty() && custom_endpoint.is_none() {
         return Err(openrouter_ner_unavailable(
             "OpenRouter API key no configurada para NER",
         ));
     }
 
     let model_name = generation.model.clone();
-    let client = crate::llm::openrouter::OpenRouterClient::new(api_key, model_name.clone());
+    let client = crate::llm::openrouter::OpenRouterClient::new(api_key, model_name.clone())
+        .with_custom_endpoint(custom_endpoint);
     let raw = client
         .generate(
-            &build_ner_prompt(prompt_template, text),
+            &build_ner_prompt(&prompt_template, text),
             // Reasoning comes from `llm_ner_reasoning`, off unless the
             // person chose otherwise (see `GenerationFlow::default_reasoning`).
             &generation.params,
