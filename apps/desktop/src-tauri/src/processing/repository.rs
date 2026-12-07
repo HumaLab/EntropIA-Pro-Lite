@@ -4631,20 +4631,83 @@ const CLAIM_LEVEL_DRIVER_LINKS: i64 = 5_000;
 /// subject id, contract hash, lease epoch.
 type ClaimCandidate = (String, String, String, String, String, String, String, i64);
 
-/// Claims the next runnable task for `session_id`: BEGIN IMMEDIATE, pick the oldest runnable unit with an actively-wanted batch,
-/// revalidate its input (admission data may be stale), CAS it to `running`
-/// with a fresh fencing epoch, open an attempt, COMMIT — all before any
-/// compute starts. Returns `None` when no unit is runnable. `kinds` lists
-/// the operations this supervisor can execute (`ocr`, `embedding`, and
-/// since E2b-2 `bibliography_sync`); anything else stays queued.
+/// What one claim pass found.
+#[derive(Debug)]
+pub enum ClaimStep {
+    /// Nothing runnable right now.
+    Idle,
+    /// A unit is now running under the caller's session.
+    Claimed(ClaimedTask),
+    /// The claim closed a unit as `skipped` without calling any motor (its
+    /// input was already satisfied, or there is nothing to compute). Whoever
+    /// asked for it still waits for an answer.
+    Skipped(SkippedClaim),
+}
+
+/// A unit the claim closed as `skipped`, with the outcome it recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedClaim {
+    pub task_id: String,
+    pub kind: String,
+    pub asset_id: String,
+    pub outcome: String,
+}
+
+/// [`claim_next_step`] for callers that only run claimed units.
 pub fn claim_next(
     conn: &Connection,
     session_id: &str,
     kinds: &[&str],
     now_ms: i64,
 ) -> Result<Option<ClaimedTask>, String> {
+    Ok(match claim_next_step(conn, session_id, kinds, now_ms)? {
+        ClaimStep::Claimed(task) => Some(task),
+        ClaimStep::Idle | ClaimStep::Skipped(_) => None,
+    })
+}
+
+/// After the revalidation declined a unit: a `skipped` close is reported to
+/// the caller; any other transition (blocked, cancelled) is not a skip.
+fn claim_closed_without_motor(
+    conn: &Connection,
+    task_id: &str,
+    kind: &str,
+    asset_id: &str,
+) -> Result<ClaimStep, String> {
+    use rusqlite::OptionalExtension as _;
+    let closed = conn
+        .query_row(
+            "SELECT outcome FROM processing_tasks WHERE id = ?1 AND state = 'skipped'",
+            [task_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to read the close of {task_id}: {e}"))?;
+    Ok(match closed {
+        Some(outcome) => ClaimStep::Skipped(SkippedClaim {
+            task_id: task_id.to_string(),
+            kind: kind.to_string(),
+            asset_id: asset_id.to_string(),
+            outcome: outcome.unwrap_or_default(),
+        }),
+        None => ClaimStep::Idle,
+    })
+}
+
+/// Claims the next runnable task for `session_id`: BEGIN IMMEDIATE, pick the oldest runnable unit with an actively-wanted batch,
+/// revalidate its input (admission data may be stale), CAS it to `running`
+/// with a fresh fencing epoch, open an attempt, COMMIT — all before any
+/// compute starts. Returns [`ClaimStep::Idle`] when no unit is runnable. `kinds` lists
+/// the operations this supervisor can execute (`ocr`, `embedding`, and
+/// since E2b-2 `bibliography_sync`); anything else stays queued.
+pub fn claim_next_step(
+    conn: &Connection,
+    session_id: &str,
+    kinds: &[&str],
+    now_ms: i64,
+) -> Result<ClaimStep, String> {
     if kinds.is_empty() {
-        return Ok(None);
+        return Ok(ClaimStep::Idle);
     }
     for kind in kinds {
         if *kind != "ocr"
@@ -4693,7 +4756,7 @@ pub fn claim_next(
     );
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|e| format!("Failed to begin claim: {e}"))?;
-    let claimed = (|| -> Result<Option<ClaimedTask>, String> {
+    let claimed = (|| -> Result<ClaimStep, String> {
         use rusqlite::OptionalExtension as _;
         // The scan walks the claim arms in priority order (E2c-WU3): every
         // priority above background held by a running batch first, highest
@@ -4842,7 +4905,7 @@ pub fn claim_next(
         let Some((task_id, kind, asset_id, domain, subject_kind, subject_id, contract_hash, epoch)) =
             candidate
         else {
-            return Ok(None);
+            return Ok(ClaimStep::Idle);
         };
         // Defensive depth: unreachable while the scan filters by the full
         // subject identity, but a row outside the two admitted arms must
@@ -4868,7 +4931,7 @@ pub fn claim_next(
         let validated =
             validate_claim_input(conn, &task_id, &domain, &kind, &asset_id, &contract_hash)?;
         let Some((input_revision, input_fingerprint)) = validated else {
-            return Ok(None);
+            return claim_closed_without_motor(conn, &task_id, &kind, &asset_id);
         };
         conn.execute(
             "UPDATE processing_tasks SET input_revision = ?1, input_fingerprint = ?2 WHERE id = ?3",
@@ -4887,7 +4950,7 @@ pub fn claim_next(
             .map_err(|e| format!("Failed to claim {task_id}: {e}"))?;
         if changed == 0 {
             // Lost a race with another supervisor: back off, do not compute.
-            return Ok(None);
+            return Ok(ClaimStep::Idle);
         }
         let attempt_number: i64 = conn
             .query_row(
@@ -4902,7 +4965,7 @@ pub fn claim_next(
             rusqlite::params![task_id, attempt_number, epoch + 1, now_ms],
         )
         .map_err(|e| format!("Failed to open attempt of {task_id}: {e}"))?;
-        Ok(Some(ClaimedTask {
+        Ok(ClaimStep::Claimed(ClaimedTask {
             task_id,
             kind,
             asset_id,
@@ -11155,6 +11218,44 @@ mod tests {
             )
             .expect("previous checkpoint survives demand withdrawal");
         assert_eq!(payload, r#"{"page":1}"#);
+    }
+
+    // A unit the claim closes without a motor is reported as such, not as an
+    // empty queue: the item view waits on it to leave "en cola".
+    #[test]
+    fn a_fresh_embedding_is_reported_as_skipped_at_claim() {
+        let (_dir, conn) = batch_db();
+        insert_batch(&conn, "b-fresh", "req-fresh", r#"["embeddings"]"#);
+        conn.execute(
+            "UPDATE processing_batches SET state='running', desired_state='run', planning_done=1 WHERE id='b-fresh'",
+            [],
+        )
+        .unwrap();
+        let fresh = admit_or_attach(
+            &conn,
+            "b-fresh",
+            "embedding",
+            "a2",
+            0,
+            "fp-a2",
+            &super::super::eligibility::current_embedding_contract_hash(),
+            None,
+        )
+        .unwrap();
+        match claim_next_step(&conn, "s", &["embedding"], 2).unwrap() {
+            ClaimStep::Skipped(skip) => {
+                assert_eq!(skip.task_id, fresh.task_id);
+                assert_eq!(skip.kind, "embedding");
+                assert_eq!(skip.asset_id, "a2");
+                assert_eq!(skip.outcome, "already_satisfied");
+            }
+            other => panic!("expected a skip, got {other:?}"),
+        }
+        // Nothing left: the queue is idle, not skipping again.
+        assert!(matches!(
+            claim_next_step(&conn, "s", &["embedding"], 3).unwrap(),
+            ClaimStep::Idle
+        ));
     }
 
     // Documentary lock-in: claim-time transitions fire identically on corpus

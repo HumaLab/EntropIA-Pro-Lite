@@ -19,10 +19,10 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 use super::repository::{
-    self, claim_next, commit_success_with, execution_wanted, fail_attempt, heartbeat_owned,
+    self, claim_next_step, commit_success_with, execution_wanted, fail_attempt, heartbeat_owned,
     maybe_finalize_batch, reconcile_contracts,
 };
-pub use super::repository::{ClaimedTask, NewCheckpoint};
+pub use super::repository::{ClaimStep, ClaimedTask, NewCheckpoint};
 use crate::db::open::open_archive_connection;
 
 pub(super) static READY: AtomicBool = AtomicBool::new(false);
@@ -283,6 +283,36 @@ pub enum RunOneOutcome {
     Deferred {
         task_id: String,
     },
+    /// Closed as `skipped` at claim time, without calling any motor.
+    Skipped {
+        task_id: String,
+    },
+}
+
+/// What the item view hears when the queue closes one of its units without
+/// computing it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkipNotice {
+    /// The result the user asked for already exists: show it as done.
+    Done,
+    /// Nothing can be computed; the message says why.
+    Error(String),
+}
+
+/// The notice for a unit closed as `skipped` with `outcome`, or `None` when
+/// the item view does not wait on that kind. Only embeddings: the EMBED badge
+/// stays "en cola" until it hears back, and a current embedding is closed
+/// here instead of being paid for twice.
+pub fn skip_notice(kind: &str, outcome: &str) -> Option<SkipNotice> {
+    if kind != "embedding" {
+        return None;
+    }
+    Some(match outcome {
+        "no_source_text" => SkipNotice::Error(
+            "El documento no tiene texto para generar embeddings. Hacé primero el OCR.".to_string(),
+        ),
+        _ => SkipNotice::Done,
+    })
 }
 
 /// Claims one unit, executes it, and publishes the verdict — the whole
@@ -342,8 +372,30 @@ pub fn run_one(
 ) -> Result<RunOneOutcome, String> {
     let kinds: Vec<String> = registry.kinds();
     let kind_refs: Vec<&str> = kinds.iter().map(String::as_str).collect();
-    let Some(task) = claim_next(conn, session_id, &kind_refs, now_ms)? else {
-        return Ok(RunOneOutcome::Idle);
+    let task = match claim_next_step(conn, session_id, &kind_refs, now_ms)? {
+        ClaimStep::Claimed(task) => task,
+        ClaimStep::Idle => return Ok(RunOneOutcome::Idle),
+        ClaimStep::Skipped(skip) => {
+            // The unit is already closed; only its observers are left to
+            // tell. Fields a skip never had stay empty.
+            let task = ClaimedTask {
+                task_id: skip.task_id.clone(),
+                kind: skip.kind,
+                asset_id: skip.asset_id,
+                domain: String::new(),
+                subject_kind: String::new(),
+                subject_id: String::new(),
+                input_revision: 0,
+                input_fingerprint: String::new(),
+                contract_hash: String::new(),
+                lease_epoch: 0,
+                attempt_number: 0,
+            };
+            on_terminal(&task, "skipped", &skip.outcome, "");
+            return Ok(RunOneOutcome::Skipped {
+                task_id: skip.task_id,
+            });
+        }
     };
     let Some(executor) = registry.get(&task.kind) else {
         // Kinds come from the registry, so this is unreachable — but a
@@ -831,6 +883,25 @@ pub fn start_scheduler(
 mod tests {
     use super::*;
     use crate::processing::repository as repo;
+    use crate::processing::repository::claim_next;
+
+    #[test]
+    fn a_skipped_embedding_tells_the_item_view_how_it_ended() {
+        // Already current: the badge moves to "hecho".
+        assert_eq!(
+            skip_notice("embedding", "already_satisfied"),
+            Some(SkipNotice::Done)
+        );
+        // No text to embed: the badge shows why instead of waiting forever.
+        match skip_notice("embedding", "no_source_text") {
+            Some(SkipNotice::Error(message)) => {
+                assert!(message.contains("no tiene texto"), "{message}")
+            }
+            other => panic!("expected an error notice, got {other:?}"),
+        }
+        // Other kinds keep their current behaviour: no notice.
+        assert_eq!(skip_notice("ocr", "already_satisfied"), None);
+    }
 
     struct ScriptExecutor {
         script: std::sync::Mutex<Vec<ExecOutput>>,
