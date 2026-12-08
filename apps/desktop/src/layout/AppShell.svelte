@@ -387,8 +387,25 @@
   const showRuntimeBanner = $derived(runtimeBlocksActiveCapabilities || hasLiveBootstrapProgress)
   // Neutral fallback while downloading without a snapshot — consistent
   // with the backend's own downloading summary copy.
+  /** While the runtime is being fetched, the banner names the step under way. */
+  const BOOTSTRAP_STAGE_SUMMARY: Partial<Record<string, string>> = {
+    downloading: 'Descargando el runtime de IA',
+    verifying: 'Verificando el runtime de IA descargado',
+    hydrating: 'Extrayendo el runtime de IA',
+    activating: 'Activando el runtime de IA',
+  }
+  const bootstrapStageSummary = $derived(
+    bootstrapOperation?.stage ? BOOTSTRAP_STAGE_SUMMARY[bootstrapOperation.stage] : undefined
+  )
   const bannerSummary = $derived(
-    runtimeStatus?.summary ?? (hasLiveBootstrapProgress ? 'Descargando runtime de IA' : '')
+    bootstrapStageSummary ??
+      runtimeStatus?.summary ??
+      (hasLiveBootstrapProgress ? 'Descargando el runtime de IA' : '')
+  )
+  const bannerGuidance = $derived(
+    bootstrapStageSummary
+      ? 'OCR, NLP y transcripción se habilitan solos cuando termine.'
+      : runtimeStatus?.guidance?.[0]
   )
   const isBootstrapDownloading = $derived(
     bootstrapOperation?.stage === 'downloading' || runtimeStatus?.state === 'downloading'
@@ -819,15 +836,15 @@
               <strong>{bannerSummary}</strong>
               {#if runtimeStatus?.state === 'fixture' && uvStatus?.dev_fallback_available}
                 <span>
-                  La app no se cayó: estás viendo un runtime-pack de desarrollo que todavía requiere
-                  payloads externos para habilitar OCR, NLP y transcripción.
+                  La app no se cayó: esta compilación de desarrollo todavía no tiene el runtime de
+                  IA completo, así que OCR, NLP y transcripción quedan en pausa.
                 </span>
               {/if}
               {#if blockedRuntimeCapabilities}
                 <span>Capacidades afectadas: {blockedRuntimeCapabilities}</span>
               {/if}
-              {#if runtimeStatus?.guidance?.length}
-                <span>{runtimeStatus.guidance[0]}</span>
+              {#if bannerGuidance}
+                <span>{bannerGuidance}</span>
               {/if}
               {#if isBootstrapDownloading && bootstrapProgressLabel}
                 <div class="deps-banner__progress">

@@ -982,6 +982,40 @@ describe('AppShell', () => {
       expect(container.querySelector('[role="dialog"]:not([hidden])')).toBeNull()
     })
 
+    it.runIf(LOCAL_ML)('names_the_step_under_way_instead_of_pending', async () => {
+      invokeMock.mockImplementation((command: string) => {
+        if (command === 'deps_get_cached_statuses') return Promise.resolve([])
+        if (command === 'runtime_get_status') return Promise.resolve(downloadingStatus())
+        return Promise.resolve(undefined)
+      })
+
+      render(AppShellHost)
+
+      expect(await screen.findByText('Descargando el runtime de IA')).toBeInTheDocument()
+      expect(
+        screen.getByText('OCR, NLP y transcripción se habilitan solos cuando termine.')
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/pendiente de descarga/)).not.toBeInTheDocument()
+
+      for (const [stage, title] of [
+        ['verifying', 'Verificando el runtime de IA descargado'],
+        ['hydrating', 'Extrayendo el runtime de IA'],
+        ['activating', 'Activando el runtime de IA'],
+      ] as const) {
+        progressHandler?.({
+          payload: {
+            kind: 'bootstrap',
+            stage,
+            summary: '',
+            progressPercent: 100,
+            retryable: false,
+          },
+        })
+        expect(await screen.findByText(title)).toBeInTheDocument()
+        expect(screen.queryByText(/pendiente de descarga/)).not.toBeInTheDocument()
+      }
+    })
+
     it.runIf(LOCAL_ML)('pause_cancel_returns_to_pending_state', async () => {
       invokeMock.mockImplementation((command: string) => {
         if (command === 'deps_get_cached_statuses') return Promise.resolve([])
