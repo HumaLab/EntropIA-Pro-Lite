@@ -158,6 +158,7 @@
   import { GeoStore, geocodeEntity } from '$lib/geo'
   import { processingAssetActiveTask } from '$lib/batch-processing'
   import { planOcrAllPages } from '$lib/ocr-all-pages'
+  import { correctionErrorMessage, correctionNoticeMessage } from '$lib/ocr-correction-messages'
   import {
     ActionIcon,
     Button,
@@ -294,6 +295,9 @@
   let notes = $state<Note[]>([])
   let loading = $state(true)
   let error = $state<string | null>(null)
+  /** Review notice for a correction committed with much more text than the
+   *  OCR, kept with its page so another page never shows it. */
+  let correctionNotice = $state<{ assetId: string; message: string } | null>(null)
   const currentLocale = locale
   const translate = $derived.by(() => {
     $currentLocale
@@ -851,7 +855,7 @@
       // button stays hidden across reopens once an asset has been corrected.
       ocrCorrectedAssets = new Set(ocrCorrectedAssets).add(id)
     },
-    onComplete: (id, job, result) => {
+    onComplete: (id, job, result, notice) => {
       llmTick++
       // Track summary results in the dedicated map
       if (isLlmSummaryJob(job)) {
@@ -881,6 +885,8 @@
           ocrRestorableAssets = new Set(ocrRestorableAssets).add(assetId)
           ocrEditedText.set(assetId, result)
           ocrStore.setTextContent(assetId, result)
+          const message = correctionNoticeMessage(notice)
+          correctionNotice = message ? { assetId, message } : null
           // The backend already replaced the extraction atomically with its
           // original backup and finalized image references.
           scheduleAssetReanalysis(assetId)
@@ -911,7 +917,7 @@
         } else if (asset) {
           // Any other failure (server down, unknown model) must reach the
           // page: without it the button just goes back to idle in silence.
-          error = translate('item.error.correctOcrFailed', { error: jobError })
+          error = correctionErrorMessage(jobError)
         }
       }
     },
@@ -1004,6 +1010,7 @@
 
   async function handleLlmCorrectOcr() {
     error = null
+    correctionNotice = null
     const asset = selectedAsset
     if (!asset) {
       error = translate('item.error.correctOcr')
@@ -3943,6 +3950,11 @@
         {#if error}
           <p class="error">{error}</p>
         {/if}
+        {#if correctionNotice && correctionNotice.assetId === selectedAsset?.id}
+          <p class="correction-notice" role="status" data-testid="ocr-correction-notice">
+            {correctionNotice.message}
+          </p>
+        {/if}
 
         <TabList class="right-panel-tabs" aria-label={translate('item.rightPanel')}>
           <TabButton
@@ -4486,5 +4498,9 @@
   }
   .error {
     color: var(--color-danger);
+  }
+
+  .correction-notice {
+    color: var(--color-warning);
   }
 </style>

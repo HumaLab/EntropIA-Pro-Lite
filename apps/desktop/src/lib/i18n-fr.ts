@@ -1091,6 +1091,16 @@ export const fr: PartialDictionary = {
   'item.error.summarize': 'Impossible de générer le résumé.',
   'item.error.correctOcr': 'Impossible de corriger le texte OCR.',
   'item.error.correctOcrFailed': 'Impossible de corriger le texte OCR : {error}',
+  'item.ocrCorrectionRejected.deleted':
+    'La correction a supprimé une grande partie du texte ; l’original a été conservé.',
+  'item.ocrCorrectionRejected.loop':
+    'La correction a répété le même paragraphe en boucle ; l’original a été conservé.',
+  'item.ocrCorrectionRejected.repeated':
+    'La correction a renvoyé le texte en double ; l’original a été conservé.',
+  'item.ocrCorrectionRejected.grew':
+    'La correction a ajouté du texte absent de l’OCR sans voir l’image ; l’original a été conservé.',
+  'item.ocrCorrectionGrown':
+    'La correction a ajouté beaucoup de texte ({ratio} fois les mots de l’OCR). Vérifiez-la ; si elle ne convient pas, utilisez « {restore} ».',
   'item.ocrMethodUnknown': 'inconnu',
   'item.characters': '{count} car.',
   'item.audioDurationSeconds': '{count} s',

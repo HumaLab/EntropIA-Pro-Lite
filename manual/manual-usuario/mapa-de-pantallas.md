@@ -2026,7 +2026,15 @@
 - «Iniciando transcripción…» `item.transcriptionStarting`
 - «Inspector» `item.layoutInspector`
 - «JSON copiado.» `item.layoutCopiedJson`
+- «La corrección agregó mucho texto ({ratio} veces las palabras del OCR). Revisala; si no corresponde, usá «{restore}».» `item.ocrCorrectionGrown`
+- «La corrección agregó texto que no está en el OCR y no vio la imagen; se conservó el original.» `item.ocrCorrectionRejected.grew`
+- «La corrección borró buena parte del texto; se conservó el original.» `item.ocrCorrectionRejected.deleted`
+- «La corrección devolvió el texto repetido; se conservó el original.» `item.ocrCorrectionRejected.repeated`
+- «La corrección se quedó repitiendo el mismo párrafo; se conservó el original.» `item.ocrCorrectionRejected.loop`
 - «La similitud semántica requiere OpenRouter configurado en Configuración.» `item.searchReadiness.openRouterNeeded`
+
+### Varios (4/7)
+
 - «La transcripción tiene correcciones hechas a mano. Si la volvés a transcribir, se reemplaza; la versión corregida queda en «Versiones anteriores». ¿Continuar?» `item.retranscribeWarning`
 - «Label» `item.layoutLabel`
 - «Layout» `item.layoutTab`
@@ -2036,9 +2044,6 @@
 - «Limpiar búsqueda» `item.ftsClear`
 - «Los archivos que dejó cada edición de esta imagen. Elegí cuál mostrar: no se borra ninguno.» `item.imageVersionsHelp`
 - «Mapa» `item.mapTab`
-
-### Varios (4/7)
-
 - «Markdown (.md)» `item.exportExtractedTextMarkdown`
 - «Metadatos» `item.metadata, item.metadataTab`
 - «Metadatos del archivo» `item.fileMetadata`
@@ -2078,6 +2083,9 @@
 - «Overlay source» `item.layoutOverlaySource`
 - «PDF (.pdf)» `item.exportExtractedTextPdf`
 - «Page {page}» `item.assetPageLabel`
+
+### Varios (5/7)
+
 - «Panel de la página» `item.assetPanel`
 - «Panel derecho del documento» `item.rightPanel`
 - «Para ver similitud semántica, generá embeddings desde Análisis.» `item.searchReadiness.embeddingNeeded`
@@ -2087,9 +2095,6 @@
 - «Predicado de la tripleta» `item.triplePredicateAria`
 - «Presioná otra vez para confirmar eliminación» `item.entityConfirmDeleteTitle, item.tripleConfirmDeleteTitle`
 - «Primero extraé o transcribí texto para que la búsqueda y la similitud tengan material para comparar.» `item.searchReadiness.textNeeded`
-
-### Varios (5/7)
-
 - «Proceso: {process}» `item.processHistoryUnknown`
 - «P{page}» `item.pageShort`
 - «Página» `item.layoutPage`
@@ -2125,6 +2130,9 @@
 - «Seleccioná un bloque para ver label, orden, página, bbox, source y texto completo.» `item.layoutEmptyInspector`
 - «Seleccioná una página antes de generar embeddings y similitud a nivel página.» `item.analysisNeedAsset`
 - «Seleccioná una página para ver resultados de similitud por página.» `item.similarAssetsNeedSelection`
+
+### Varios (6/7)
+
 - «Si GLM-OCR cortó o no detectó texto, ajustá la caja sobre el documento y volvé a reconocerla. El bloque conserva su lugar en el orden de lectura.» `item.layoutBoxEditHelp`
 - «Si la búsqueda no trae resultados, indexá el texto desde Análisis.» `item.searchReadiness.ftsIndexNeeded`
 - «Sin OCR disponible para previsualizar.» `item.similarAssetsNoPreview`
@@ -2134,9 +2142,6 @@
 - «Sujeto de la nueva tripleta» `item.newTripleSubjectAria`
 - «Sujeto de la tripleta» `item.tripleSubjectAria`
 - «Sujeto, predicado y objeto no pueden quedar vacíos.» `item.tripleEmptyFields`
-
-### Varios (6/7)
-
 - «TRIPLET» `item.triplesAction`
 - «Texto» `item.textTab`
 - «Texto / preview ampliado» `item.layoutPreview`
@@ -2169,6 +2174,9 @@
 - «Usar esta versión» `item.imageVersionUse`
 - «Valor» `item.metadataValueLabel, item.metadataValuePlaceholder`
 - «Versiones anteriores» `item.transcriptVersions`
+
+### Varios (7/7)
+
 - «Versiones de la imagen» `item.imageVersions`
 - «Versión restaurada. La transcripción que estaba quedó en «Versiones anteriores».» `item.transcriptVersionRestored`
 - «Versión {n}» `item.imageVersionNumber`
@@ -2182,9 +2190,6 @@
 - «en curso» `item.jobStatus.running`
 - «enviando a AssemblyAI» `item.transcriptionStage.submitting_remote`
 - «envía el texto a {tool} ({model})» `item.ocrCorrectEngineRemote`
-
-### Varios (7/7)
-
 - «esperando respuesta remota» `item.transcriptionStage.polling_remote`
 - «hecho» `item.jobStatus.done, item.jobStatus.stored`
 - «local (layout Paddle + GLM-OCR)» `item.processHistoryLocalGlmProvider`

@@ -53,6 +53,11 @@ export function formatDateTime(value: number | Date, options?: Intl.DateTimeForm
   return new Date(value).toLocaleString(currentIntlLocale(), options)
 }
 
+/** A number written in the app language (2,4 in Spanish, 2.4 in English). */
+export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
+  return value.toLocaleString(currentIntlLocale(), options)
+}
+
 export const agentSetupCopy = {
   es: {
     intro: 'Conectá este asistente a EntropIA mediante un servidor MCP stdio llamado `entropia`.',
@@ -3025,6 +3030,16 @@ const es = {
   'item.error.summarize': 'No se pudo generar el resumen.',
   'item.error.correctOcr': 'No se pudo corregir el texto con OCR.',
   'item.error.correctOcrFailed': 'No se pudo corregir el texto con OCR: {error}',
+  'item.ocrCorrectionRejected.deleted':
+    'La corrección borró buena parte del texto; se conservó el original.',
+  'item.ocrCorrectionRejected.loop':
+    'La corrección se quedó repitiendo el mismo párrafo; se conservó el original.',
+  'item.ocrCorrectionRejected.repeated':
+    'La corrección devolvió el texto repetido; se conservó el original.',
+  'item.ocrCorrectionRejected.grew':
+    'La corrección agregó texto que no está en el OCR y no vio la imagen; se conservó el original.',
+  'item.ocrCorrectionGrown':
+    'La corrección agregó mucho texto ({ratio} veces las palabras del OCR). Revisala; si no corresponde, usá «{restore}».',
   'item.ocrMethodUnknown': 'desconocido',
   'item.characters': '{count} caracteres',
   'item.audioDurationSeconds': '{count}s',
@@ -6942,6 +6957,16 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.error.summarize': 'Could not generate the summary.',
   'item.error.correctOcr': 'Could not correct the OCR text.',
   'item.error.correctOcrFailed': 'Could not correct the OCR text: {error}',
+  'item.ocrCorrectionRejected.deleted':
+    'The correction deleted much of the text; the original was kept.',
+  'item.ocrCorrectionRejected.loop':
+    'The correction kept repeating the same paragraph; the original was kept.',
+  'item.ocrCorrectionRejected.repeated':
+    'The correction returned the text twice; the original was kept.',
+  'item.ocrCorrectionRejected.grew':
+    'The correction added text that is not in the OCR without seeing the image; the original was kept.',
+  'item.ocrCorrectionGrown':
+    'The correction added a lot of text ({ratio} times the OCR words). Review it; if it does not belong, use “{restore}”.',
   'item.ocrMethodUnknown': 'unknown',
   'item.characters': '{count} chars',
   'item.audioDurationSeconds': '{count}s',
