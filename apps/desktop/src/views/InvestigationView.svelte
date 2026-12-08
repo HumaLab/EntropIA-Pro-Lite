@@ -140,9 +140,10 @@
       seen.add(event.id)
       unique.push(event)
     }
-    unique.sort(
-      (left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id)
-    )
+    // The engine lists events in the order it wrote them; timestamps are whole
+    // seconds, so a fast failure shares one. A stable sort by time alone keeps
+    // that order for ties (an id tie-break put «created» after the error).
+    unique.sort((left, right) => left.timestamp - right.timestamp)
     return unique
   }
 
