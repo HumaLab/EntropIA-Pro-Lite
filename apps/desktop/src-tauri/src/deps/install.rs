@@ -500,6 +500,10 @@ pub fn dev_fallback_available_reason() -> &'static str {
 }
 
 fn install_runtime_unavailable_message(state: RuntimeState) -> String {
+    if !cfg!(debug_assertions) {
+        return "El runtime de IA todavía no está listo: esperá a que termine de prepararse y volvé a intentar."
+            .to_string();
+    }
     format!(
         "El runtime de release no está listo ({state:?}) y no hay fallback de desarrollo utilizable. {}",
         dev_fallback_platform_hint()

@@ -93,6 +93,11 @@
     normalizeLayoutThreshold,
     DEFAULT_PROMPTS,
     DEFAULT_MODEL_PARAMS_BY_FLOW,
+    DEFAULT_RAG_REASONING,
+    isReasoningChoice,
+    llmModelReasoningSupport,
+    type ReasoningChoice,
+    type ReasoningSupport,
     DEFAULT_HELP_CONTEXT_CHARS,
     DEFAULT_HELP_HISTORY_TURNS,
     DEFAULT_HELP_MAX_ROUNDS,
@@ -211,6 +216,7 @@
   import MaintenanceSettingsCard from './MaintenanceSettingsCard.svelte'
   import SearchIndexSettingsCard from './SearchIndexSettingsCard.svelte'
   import { onSettingsTabRequest } from '$lib/settings-tab-request'
+  import { reasoningHintText, reasoningMenuItems, reasoningValueText } from '$lib/reasoning-menu'
   import AgentParametersTab from '../components/settings/AgentParametersTab.svelte'
   import EntityAliasesTab from '../components/settings/EntityAliasesTab.svelte'
   import {
@@ -315,6 +321,7 @@
     presencePenalty: string
     frequencyPenalty: string
     stopSequences: string
+    reasoning: ReasoningChoice
   }
   const MODEL_PARAM_FLOWS: Array<{ id: ModelParamFlow; label: string }> = [
     { id: 'ocrCorrection', label: 'OCR correction' },
@@ -332,6 +339,7 @@
       presencePenalty: SETTINGS_KEYS.LLM_OCR_CORRECTION_PRESENCE_PENALTY,
       frequencyPenalty: SETTINGS_KEYS.LLM_OCR_CORRECTION_FREQUENCY_PENALTY,
       stopSequences: SETTINGS_KEYS.LLM_OCR_CORRECTION_STOP_SEQUENCES,
+      reasoning: SETTINGS_KEYS.LLM_OCR_CORRECTION_REASONING,
     },
     summary: {
       model: SETTINGS_KEYS.LLM_SUMMARY_MODEL,
@@ -342,6 +350,7 @@
       presencePenalty: SETTINGS_KEYS.LLM_SUMMARY_PRESENCE_PENALTY,
       frequencyPenalty: SETTINGS_KEYS.LLM_SUMMARY_FREQUENCY_PENALTY,
       stopSequences: SETTINGS_KEYS.LLM_SUMMARY_STOP_SEQUENCES,
+      reasoning: SETTINGS_KEYS.LLM_SUMMARY_REASONING,
     },
     ner: {
       model: SETTINGS_KEYS.LLM_NER_MODEL,
@@ -352,6 +361,7 @@
       presencePenalty: SETTINGS_KEYS.LLM_NER_PRESENCE_PENALTY,
       frequencyPenalty: SETTINGS_KEYS.LLM_NER_FREQUENCY_PENALTY,
       stopSequences: SETTINGS_KEYS.LLM_NER_STOP_SEQUENCES,
+      reasoning: SETTINGS_KEYS.LLM_NER_REASONING,
     },
     triplets: {
       model: SETTINGS_KEYS.LLM_TRIPLETS_MODEL,
@@ -362,6 +372,7 @@
       presencePenalty: SETTINGS_KEYS.LLM_TRIPLETS_PRESENCE_PENALTY,
       frequencyPenalty: SETTINGS_KEYS.LLM_TRIPLETS_FREQUENCY_PENALTY,
       stopSequences: SETTINGS_KEYS.LLM_TRIPLETS_STOP_SEQUENCES,
+      reasoning: SETTINGS_KEYS.LLM_TRIPLETS_REASONING,
     },
   }
   let modelParamsByFlow = $state<Record<ModelParamFlow, EditableModelParams>>({
@@ -371,6 +382,55 @@
     triplets: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.triplets },
   })
   let modelParamsError = $state<string | null>(null)
+
+  /* Whether each flow's model reasons, asked of the server the request will go
+     to (the custom endpoint typed here, else OpenRouter). `null` while asking.
+     A model that does not reason gets the control disabled; one that only
+     switches thinking on or off gets no levels to pick from. */
+  let reasoningSupportByFlow = $state<Record<ModelParamFlow, ReasoningSupport | null>>({
+    ocrCorrection: null,
+    summary: null,
+    ner: null,
+    triplets: null,
+  })
+  $effect(() => {
+    if (activeTab !== 'modelParams') return
+    const baseUrl = openaiCompatibleBaseUrl
+    const asked = MODEL_PARAM_FLOWS.map(
+      (flow) => [flow.id, modelParamsByFlow[flow.id].model.trim()] as const
+    )
+    const timer = setTimeout(() => {
+      for (const [flow, model] of asked) {
+        reasoningSupportByFlow[flow] = null
+        llmModelReasoningSupport(model, baseUrl)
+          .catch((): ReasoningSupport => 'unknown')
+          .then((support) => {
+            // A later edit owns the answer: drop one for a model no longer typed.
+            const current = modelParamsByFlow[flow].model.trim()
+            if (current === model && openaiCompatibleBaseUrl === baseUrl) {
+              reasoningSupportByFlow[flow] = support
+            }
+          })
+      }
+    }, 400)
+    return () => clearTimeout(timer)
+  })
+
+  function reasoningItems(flow: ModelParamFlow): ToolbarMenuItem[] {
+    return reasoningMenuItems(
+      reasoningSupportByFlow[flow],
+      modelParamsByFlow[flow].reasoning,
+      (choice) => (modelParamsByFlow[flow].reasoning = choice)
+    )
+  }
+
+  function reasoningValueLabel(flow: ModelParamFlow) {
+    return reasoningValueText(reasoningSupportByFlow[flow], modelParamsByFlow[flow].reasoning)
+  }
+
+  function reasoningHint(flow: ModelParamFlow) {
+    return reasoningHintText(reasoningSupportByFlow[flow])
+  }
 
   type EditableRagParams = {
     topK: string
@@ -412,6 +472,25 @@
   // eso el campo se oculta bajo `LOCAL_ML` en vez de mostrarse inerte.
   let ragRerankerModel = $state(DEFAULT_RAG_RERANKER_MODEL)
   let ragParamsError = $state<string | null>(null)
+  // Razonamiento del chat RAG: una elección, no un número, así que vive fuera
+  // de `ragParams` como el modelo. El chat solo habla con OpenRouter, así que
+  // se pregunta ahí si el modelo razona. El agente de investigación usa el
+  // mismo modelo, así que su solapa reusa esta respuesta.
+  let ragReasoning = $state<ReasoningChoice>(DEFAULT_RAG_REASONING)
+  let ragReasoningSupport = $state<ReasoningSupport | null>(null)
+  $effect(() => {
+    if (activeTab !== 'ragParams' && activeTab !== 'agentParams') return
+    const model = ragModel.trim()
+    const timer = setTimeout(() => {
+      ragReasoningSupport = null
+      llmModelReasoningSupport(model, '')
+        .catch((): ReasoningSupport => 'unknown')
+        .then((support) => {
+          if (ragModel.trim() === model) ragReasoningSupport = support
+        })
+    }, 400)
+    return () => clearTimeout(timer)
+  })
 
   // Solapa «Ayuda»: modelo, contexto y límites de la ayuda en la app (S14).
   // Se guarda con el botón global como los RAG Params; el modelo vacío
@@ -646,14 +725,23 @@
   let savedSnapshot = $state<string | null>(null)
   let showDiscardConfirm = $state(false)
 
+  // A custom server takes the remote side of these flows, so the remote
+  // sentences name it instead of OpenRouter (the chat stays on OpenRouter).
+  let hasCustomServer = $derived(openaiCompatibleBaseUrl.trim() !== '')
   let currentModeDescription = $derived(
-    !LOCAL_ML
-      ? t('settings.llmMode.openrouter.summary')
-      : llmMode === 'local'
-        ? t('settings.llmMode.local.summary')
-        : llmMode === 'openrouter'
-          ? t('settings.llmMode.openrouter.summary')
-          : t('settings.llmMode.auto.summary')
+    LOCAL_ML && llmMode === 'local'
+      ? t('settings.llmMode.local.summary')
+      : LOCAL_ML && llmMode === 'auto'
+        ? t(
+            hasCustomServer
+              ? 'settings.llmMode.autoCustomServer.summary'
+              : 'settings.llmMode.auto.summary'
+          )
+        : t(
+            hasCustomServer
+              ? 'settings.llmMode.customServer.summary'
+              : 'settings.llmMode.openrouter.summary'
+          )
   )
 
   let currentSttModeDescription = $derived(
@@ -968,6 +1056,10 @@
       }
       ragParams = readRagParamsFromSettings(settingsMap)
       ragModel = readRagModelFromSettings(settingsMap, effectiveGlobalModel)
+      {
+        const stored = settingsMap.get(SETTINGS_KEYS.RAG_REASONING)?.trim()
+        ragReasoning = isReasoningChoice(stored) ? stored : DEFAULT_RAG_REASONING
+      }
       ragRerankerModel =
         settingsMap.get(SETTINGS_KEYS.RAG_RERANKER_MODEL)?.trim() || DEFAULT_RAG_RERANKER_MODEL
       helpParams = readHelpParamsFromSettings(settingsMap, effectiveGlobalModel)
@@ -1305,6 +1397,10 @@
         validNumberText(settingsMap.get(keys.frequencyPenalty) ?? null, -2, 2) ??
         defaults.frequencyPenalty,
       stopSequences: settingsMap.get(keys.stopSequences) ?? defaults.stopSequences,
+      reasoning: (() => {
+        const stored = settingsMap.get(keys.reasoning)?.trim()
+        return isReasoningChoice(stored) ? stored : defaults.reasoning
+      })(),
     }
   }
 
@@ -1969,7 +2065,8 @@
           settingsSet(keys.topK, normalizedNumericText(params.topK)),
           settingsSet(keys.presencePenalty, normalizedNumericText(params.presencePenalty)),
           settingsSet(keys.frequencyPenalty, normalizedNumericText(params.frequencyPenalty)),
-          settingsSet(keys.stopSequences, params.stopSequences)
+          settingsSet(keys.stopSequences, params.stopSequences),
+          settingsSet(keys.reasoning, params.reasoning)
         )
       }
       // El override RAG se persiste SOLO si difiere del modelo general: si
@@ -1982,7 +2079,8 @@
           SETTINGS_KEYS.RAG_MODEL,
           ragModelOverride === inheritedRagModel() ? '' : ragModelOverride
         ),
-        settingsSet(SETTINGS_KEYS.RAG_RERANKER_MODEL, ragRerankerModel.trim())
+        settingsSet(SETTINGS_KEYS.RAG_RERANKER_MODEL, ragRerankerModel.trim()),
+        settingsSet(SETTINGS_KEYS.RAG_REASONING, ragReasoning)
       )
       for (const param of Object.keys(RAG_PARAM_KEYS) as Array<keyof EditableRagParams>) {
         // Se persiste el valor canónico ('0.20' → '0.2') para que el texto
@@ -2366,6 +2464,7 @@
     // El default del modelo RAG es "heredar el modelo general", no un id fijo.
     ragModel = inheritedRagModel()
     ragRerankerModel = DEFAULT_RAG_RERANKER_MODEL
+    ragReasoning = DEFAULT_RAG_REASONING
     ragParamsError = null
   }
 
@@ -2594,7 +2693,14 @@
               <section class="settings-card-section">
                 <div class="settings-card-section__copy">
                   <h2>{t('settings.embeddingProvider.title')}</h2>
-                  <p>{t('settings.embeddingProvider.description', { product: PRODUCT_NAME })}</p>
+                  <p>
+                    {t(
+                      embeddingProvider === 'local'
+                        ? 'settings.embeddingProvider.descriptionLocal'
+                        : 'settings.embeddingProvider.description',
+                      { product: PRODUCT_NAME }
+                    )}
+                  </p>
                 </div>
 
                 <RadioGroup
@@ -3608,6 +3714,11 @@
                   placeholder="http://127.0.0.1:11434"
                 />
                 <p class="settings__hint">{t('settings.openaiCompatibleBaseUrl.description')}</p>
+                <div>
+                  <Button variant="secondary" size="sm" onclick={() => (activeTab = 'modelParams')}>
+                    {t('settings.openaiCompatibleBaseUrl.openModelParams')}
+                  </Button>
+                </div>
               </div>
               <div class="settings__field settings__field--stacked">
                 <!-- The two model names are short and belong together, so they
@@ -4163,7 +4274,11 @@
                   <div class="settings__field--wide">
                     <Input
                       label="model"
-                      hint={t('settings.modelParams.hint.model')}
+                      hint={t(
+                        hasCustomServer
+                          ? 'settings.modelParams.hint.modelCustomServer'
+                          : 'settings.modelParams.hint.model'
+                      )}
                       type="text"
                       bind:value={modelParamsByFlow[flow.id].model}
                     />
@@ -4213,6 +4328,30 @@
                       bind:value={modelParamsByFlow[flow.id].stopSequences}
                       placeholder={t('settings.modelParams.stopSequencesPlaceholder')}
                     />
+                  </div>
+                  <div class="settings__field--wide settings__field settings__field--stacked">
+                    <div class="settings__inline-field">
+                      <span class="settings__label" id="reasoning-label-{flow.id}-{paneId}">
+                        {t('settings.modelParams.reasoning.label')}
+                      </span>
+                      <ToolbarMenu
+                        label={t('settings.modelParams.reasoning.label')}
+                        items={reasoningItems(flow.id)}
+                      >
+                        {#snippet trigger(props, { open })}
+                          <SelectTrigger
+                            {...props}
+                            id="reasoning-value-{flow.id}-{paneId}"
+                            size="sm"
+                            {open}
+                            disabled={reasoningSupportByFlow[flow.id] === 'none'}
+                            label={reasoningValueLabel(flow.id)}
+                            aria-labelledby="reasoning-label-{flow.id}-{paneId} reasoning-value-{flow.id}-{paneId}"
+                          />
+                        {/snippet}
+                      </ToolbarMenu>
+                    </div>
+                    <p class="settings__hint">{reasoningHint(flow.id)}</p>
                   </div>
                 </div>
                 <div class="settings__card-actions">
@@ -4349,6 +4488,34 @@
                   bind:value={ragParams.maxTokens}
                 />
               </div>
+              <div class="settings__field settings__field--stacked">
+                <div class="settings__inline-field">
+                  <span class="settings__label" id="rag-reasoning-label-{paneId}">
+                    {t('settings.modelParams.reasoning.label')}
+                  </span>
+                  <ToolbarMenu
+                    label={t('settings.modelParams.reasoning.label')}
+                    items={reasoningMenuItems(
+                      ragReasoningSupport,
+                      ragReasoning,
+                      (choice) => (ragReasoning = choice)
+                    )}
+                  >
+                    {#snippet trigger(props, { open })}
+                      <SelectTrigger
+                        {...props}
+                        id="rag-reasoning-value-{paneId}"
+                        size="sm"
+                        {open}
+                        disabled={ragReasoningSupport === 'none'}
+                        label={reasoningValueText(ragReasoningSupport, ragReasoning)}
+                        aria-labelledby="rag-reasoning-label-{paneId} rag-reasoning-value-{paneId}"
+                      />
+                    {/snippet}
+                  </ToolbarMenu>
+                </div>
+                <p class="settings__hint">{reasoningHintText(ragReasoningSupport)}</p>
+              </div>
               <div class="settings__card-actions">
                 <Button variant="secondary" size="sm" onclick={resetRagParams}>
                   {t('settings.ragParams.restoreDefaults')}
@@ -4378,6 +4545,7 @@
           bind:form={agentParams}
           defaults={agentParamsDefaults}
           error={agentParamsError}
+          reasoningSupport={ragReasoningSupport}
           onrestore={resetAgentParameters}
         />
       {/if}

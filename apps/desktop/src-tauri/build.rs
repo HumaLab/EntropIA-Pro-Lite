@@ -224,6 +224,7 @@ const APP_COMMANDS: &[&str] = &[
     "settings_delete",
     "test_openrouter_connection",
     "test_vercel_connection",
+    "llm_model_reasoning_support",
     "deps_check_all",
     "deps_get_cached_statuses",
     "deps_install_all",

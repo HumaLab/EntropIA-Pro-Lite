@@ -2210,12 +2210,7 @@ fn compatibility_status_with_disk_free(
         manifest.platform,
         manifest.app_version
     ))
-    .chain(
-        manifest
-            .external_artifacts_required
-            .iter()
-            .map(|artifact| format!("Payload externo pendiente antes de hidratar: {artifact}")),
-    )
+    .chain(missing_parts_detail(&manifest.external_artifacts_required))
     .collect();
 
     if let Some(download) = bootstrap_plan.download.as_ref() {
@@ -2244,6 +2239,31 @@ fn compatibility_status_with_disk_free(
         blocked_reason: None,
         active_operation: bootstrap_operation_from_plan(&bootstrap_plan),
     })
+}
+
+/// What a person reads for one artifact the runtime still lacks: its role,
+/// not the packaging name (`relocatable-python-linux-x86_64`).
+fn runtime_part_label(artifact: &str) -> String {
+    if artifact.contains("python") {
+        "Python".to_string()
+    } else if artifact.contains("model") {
+        "modelos base".to_string()
+    } else if artifact.contains("native-libs") {
+        "bibliotecas del sistema".to_string()
+    } else {
+        artifact.to_string()
+    }
+}
+
+/// One line naming every part still to download, or none when nothing is.
+fn missing_parts_detail(artifacts: &[String]) -> Option<String> {
+    let labels: Vec<String> = artifacts.iter().map(|a| runtime_part_label(a)).collect();
+    let list = match labels.as_slice() {
+        [] => return None,
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} y {last}", rest.join(", ")),
+    };
+    Some(format!("Partes del runtime que faltan descargar: {list}."))
 }
 
 fn platform_incompatible_status(platform: &str, pack_version: &str) -> RuntimeStatus {
@@ -2407,6 +2427,26 @@ mod tests {
     use base64::Engine;
     use sha2::{Digest, Sha256};
     use tempfile::tempdir;
+
+    #[test]
+    fn missing_runtime_parts_are_named_by_role_in_one_line() {
+        let artifacts = [
+            "relocatable-python-linux-x86_64".to_string(),
+            "seeded-model-caches".to_string(),
+            "linux-native-libs".to_string(),
+        ];
+        assert_eq!(
+            missing_parts_detail(&artifacts).as_deref(),
+            Some(
+                "Partes del runtime que faltan descargar: Python, modelos base y bibliotecas del sistema."
+            )
+        );
+        assert_eq!(
+            missing_parts_detail(&artifacts[..1]).as_deref(),
+            Some("Partes del runtime que faltan descargar: Python.")
+        );
+        assert_eq!(missing_parts_detail(&[]), None);
+    }
 
     #[test]
     fn a_repeated_runtime_line_is_logged_once() {
@@ -4776,7 +4816,7 @@ mod tests {
         assert!(status
             .details
             .iter()
-            .any(|detail| detail.contains("relocatable-python")));
+            .any(|detail| detail.contains("Partes del runtime que faltan descargar: Python")));
         assert!(!status
             .details
             .iter()
@@ -4913,7 +4953,7 @@ mod tests {
         assert!(status
             .details
             .iter()
-            .any(|detail| detail.contains("relocatable-python")));
+            .any(|detail| detail.contains("Partes del runtime que faltan descargar: Python")));
     }
 
     #[test]
@@ -5017,7 +5057,7 @@ mod tests {
         assert!(status
             .details
             .iter()
-            .any(|detail| detail.contains("seeded-model-caches")));
+            .any(|detail| detail.contains("modelos base")));
     }
 
     #[test]

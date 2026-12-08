@@ -14,6 +14,7 @@ pub mod project_context;
 pub mod prompt;
 #[cfg(feature = "paddle-ocr")]
 pub(crate) mod qwen_correction;
+pub mod reasoning_support;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -1661,6 +1662,20 @@ const OCR_CORRECTION_NO_ENGINE: &str =
 /// the remote model; any other mode prefers the local Qwen corrector and
 /// goes remote only when Qwen is not installed. Without a remote key or
 /// endpoint the local corrector is the only path, whatever the mode.
+/// Whether a remote generator is set up: an OpenRouter key, or a custom
+/// OpenAI-compatible server (local Ollama/vLLM), which needs no key.
+#[cfg_attr(not(feature = "local-ml"), allow(dead_code))]
+fn remote_generation_configured(api_key: &str, custom_endpoint: Option<&String>) -> bool {
+    !api_key.trim().is_empty() || custom_endpoint.is_some()
+}
+
+/// In `auto`, the local engine runs whenever it can; remote takes over only
+/// when the local one cannot start and something remote is configured.
+#[cfg_attr(not(feature = "local-ml"), allow(dead_code))]
+fn auto_mode_uses_remote(local_can_initialize: bool, remote_configured: bool) -> bool {
+    !local_can_initialize && remote_configured
+}
+
 fn choose_ocr_correction_route(
     llm_mode: &str,
     local_available: bool,
@@ -1897,7 +1912,10 @@ fn run_asset_job_blocking(
             settings::get_setting(&conn, "llm_mode").unwrap_or_else(|| "local".to_string());
         let try_local = match llm_mode.as_str() {
             "openrouter" => false,
-            "auto" => local_model_can_initialize_from_conn(&conn, db_path) || api_key.is_empty(),
+            "auto" => !auto_mode_uses_remote(
+                local_model_can_initialize_from_conn(&conn, db_path),
+                remote_generation_configured(&api_key, custom_endpoint.as_ref()),
+            ),
             _ => true,
         };
         if try_local {
@@ -2104,7 +2122,13 @@ impl LlmQueue {
                 #[cfg(feature = "local-ml")]
                 let use_openrouter = match llm_mode.as_str() {
                     "openrouter" => true,
-                    "auto" => engine.is_none() && !local_can_initialize && !api_key.is_empty(),
+                    "auto" => {
+                        engine.is_none()
+                            && auto_mode_uses_remote(
+                                local_can_initialize,
+                                remote_generation_configured(&api_key, custom_endpoint.as_ref()),
+                            )
+                    }
                     _ => false, // "local" or unknown
                 };
                 // Without the local engine there is no local path; every job must
@@ -3326,6 +3350,26 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_custom_server_counts_as_remote_in_auto_mode() {
+        // `auto` used to go remote only with an OpenRouter key, so a local
+        // Ollama with no key was never used when the local engine could not start.
+        let ollama = Some("http://127.0.0.1:11434/v1/chat/completions".to_string());
+        assert!(remote_generation_configured("", ollama.as_ref()));
+        assert!(remote_generation_configured("sk-or-v1-x", None));
+        assert!(!remote_generation_configured("  ", None));
+
+        assert!(auto_mode_uses_remote(false, true));
+        assert!(
+            !auto_mode_uses_remote(true, true),
+            "local wins when it can start"
+        );
+        assert!(
+            !auto_mode_uses_remote(false, false),
+            "nothing remote to use"
+        );
+    }
 
     #[test]
     fn ocr_correction_says_why_no_engine_can_run() {

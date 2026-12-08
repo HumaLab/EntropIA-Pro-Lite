@@ -189,6 +189,7 @@ export const SETTINGS_KEYS = {
   LLM_OCR_CORRECTION_PRESENCE_PENALTY: 'llm_ocr_correction_presence_penalty',
   LLM_OCR_CORRECTION_FREQUENCY_PENALTY: 'llm_ocr_correction_frequency_penalty',
   LLM_OCR_CORRECTION_STOP_SEQUENCES: 'llm_ocr_correction_stop_sequences',
+  LLM_OCR_CORRECTION_REASONING: 'llm_ocr_correction_reasoning',
   LLM_SUMMARY_MODEL: 'llm_summary_model',
   LLM_SUMMARY_TEMPERATURE: 'llm_summary_temperature',
   LLM_SUMMARY_MAX_TOKENS: 'llm_summary_max_tokens',
@@ -197,6 +198,7 @@ export const SETTINGS_KEYS = {
   LLM_SUMMARY_PRESENCE_PENALTY: 'llm_summary_presence_penalty',
   LLM_SUMMARY_FREQUENCY_PENALTY: 'llm_summary_frequency_penalty',
   LLM_SUMMARY_STOP_SEQUENCES: 'llm_summary_stop_sequences',
+  LLM_SUMMARY_REASONING: 'llm_summary_reasoning',
   LLM_NER_MODEL: 'openrouter_ner_model',
   LLM_NER_TEMPERATURE: 'llm_ner_temperature',
   LLM_NER_MAX_TOKENS: 'llm_ner_max_tokens',
@@ -205,6 +207,7 @@ export const SETTINGS_KEYS = {
   LLM_NER_PRESENCE_PENALTY: 'llm_ner_presence_penalty',
   LLM_NER_FREQUENCY_PENALTY: 'llm_ner_frequency_penalty',
   LLM_NER_STOP_SEQUENCES: 'llm_ner_stop_sequences',
+  LLM_NER_REASONING: 'llm_ner_reasoning',
   LLM_TRIPLETS_MODEL: 'llm_triplets_model',
   LLM_TRIPLETS_TEMPERATURE: 'llm_triplets_temperature',
   LLM_TRIPLETS_MAX_TOKENS: 'llm_triplets_max_tokens',
@@ -213,6 +216,7 @@ export const SETTINGS_KEYS = {
   LLM_TRIPLETS_PRESENCE_PENALTY: 'llm_triplets_presence_penalty',
   LLM_TRIPLETS_FREQUENCY_PENALTY: 'llm_triplets_frequency_penalty',
   LLM_TRIPLETS_STOP_SEQUENCES: 'llm_triplets_stop_sequences',
+  LLM_TRIPLETS_REASONING: 'llm_triplets_reasoning',
   /**
    * Modelo del chat RAG. Vacío o ausente = hereda `openrouter_model` (el
    * modelo general de Configuración); el backend resuelve esa herencia.
@@ -231,6 +235,7 @@ export const SETTINGS_KEYS = {
   RAG_HISTORY_TURN_MAX_CHARS: 'rag_history_turn_max_chars',
   RAG_TEMPERATURE: 'rag_temperature',
   RAG_MAX_TOKENS: 'rag_max_tokens',
+  RAG_REASONING: 'rag_reasoning',
   /**
    * Modelo del reranker Lite (rerank vía OpenRouter). Vacío o ausente = usa
    * el default del backend (`cohere/rerank-4-fast`). No aplica a Pro: el
@@ -393,7 +398,34 @@ export const DEFAULT_MODEL_PARAMS = {
   presencePenalty: '0',
   frequencyPenalty: '0',
   stopSequences: '',
+  reasoning: 'model',
 } as const
+
+/**
+ * Per-flow reasoning, mirrored from `parse_reasoning_setting` in
+ * `src-tauri/src/llm/generation.rs`: `model` sends no key (the model decides),
+ * the rest go out as OpenRouter's `reasoning.effort`, which Ollama reads too.
+ */
+export const REASONING_CHOICES = ['model', 'none', 'low', 'medium', 'high'] as const
+export type ReasoningChoice = (typeof REASONING_CHOICES)[number]
+
+export function isReasoningChoice(value: string | null | undefined): value is ReasoningChoice {
+  return (REASONING_CHOICES as readonly string[]).includes(value ?? '')
+}
+
+/** What the server said about one model (`llm_model_reasoning_support`). */
+export type ReasoningSupport = 'none' | 'toggle' | 'levels' | 'unknown'
+
+export function llmModelReasoningSupport(
+  model: string,
+  baseUrl: string
+): Promise<ReasoningSupport> {
+  return invoke<ReasoningSupport>('llm_model_reasoning_support', { model, baseUrl })
+}
+
+/** The research chat reasons at a medium effort unless the person chose
+ * otherwise (mirrors `DEFAULT_REASONING` in `src-tauri/src/rag/params.rs`). */
+export const DEFAULT_RAG_REASONING: ReasoningChoice = 'medium'
 
 export const DEFAULT_MODEL_PARAMS_BY_FLOW = {
   ocrCorrection: {
@@ -402,7 +434,8 @@ export const DEFAULT_MODEL_PARAMS_BY_FLOW = {
     maxTokens: '8192',
   },
   summary: { ...DEFAULT_MODEL_PARAMS, maxTokens: '1024' },
-  ner: { ...DEFAULT_MODEL_PARAMS, model: DEFAULT_OPENROUTER_NER_MODEL },
+  // NER answers one JSON array: it turned thinking off before the setting existed.
+  ner: { ...DEFAULT_MODEL_PARAMS, model: DEFAULT_OPENROUTER_NER_MODEL, reasoning: 'none' },
   triplets: { ...DEFAULT_MODEL_PARAMS },
 } as const
 

@@ -10,6 +10,7 @@
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const SPLASH_LABEL: &str = "splash";
@@ -45,7 +46,19 @@ pub fn open(app: &AppHandle) {
             .decorations(false)
             .always_on_top(true)
             .center()
-            .focused(true);
+            .focused(true)
+            // Hidden until its page has loaded. `open` runs inside `setup()`,
+            // on the main thread, and the webview cannot initialise or paint
+            // until `setup()` returns: a window shown now is an empty black
+            // square, and once `setup()` passes ~5 s Windows titles it "(No
+            // responde)". Shown from `on_page_load`, the first frame anyone
+            // sees is the page itself.
+            .visible(false)
+            .on_page_load(|window, payload| {
+                if payload.event() == PageLoadEvent::Finished {
+                    let _ = window.show();
+                }
+            });
 
     // macOS rejects transparent windows unless the app opts into the private API,
     // which would compromise notarisation — degrade to an opaque window there.
@@ -153,4 +166,32 @@ pub fn start_watchdog(app: &AppHandle) {
 #[tauri::command]
 pub fn splash_finish(app: AppHandle) {
     finish(&app);
+}
+
+#[cfg(test)]
+mod tests {
+    /// The builder in [`super::open`], read from this file: a window builder
+    /// exposes no getters, and opening a real window needs an event loop.
+    fn open_builder_source() -> &'static str {
+        let source = include_str!("splash.rs");
+        let start = source.find("pub fn open(").expect("open() is defined");
+        let end = start
+            + source[start..]
+                .find("match builder.build()")
+                .expect("open() builds");
+        &source[start..end]
+    }
+
+    #[test]
+    fn the_startup_window_stays_hidden_until_its_page_has_loaded() {
+        let builder = open_builder_source();
+        assert!(
+            builder.contains(".visible(false)"),
+            "the startup window must be created hidden: shown from setup() it is a black square"
+        );
+        assert!(
+            builder.contains("PageLoadEvent::Finished") && builder.contains("window.show()"),
+            "the startup window must show itself once its page has loaded"
+        );
+    }
 }

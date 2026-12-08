@@ -408,7 +408,7 @@ const es = {
   'deps.runtime.recheck': 'Volver a verificar',
   'deps.closeError': 'Cerrar error',
   'deps.uv.venvAt': 'entorno virtual en {path}',
-  'deps.uv.embeddedRuntime': 'runtime embebido · sin venv administrado',
+  'deps.uv.embeddedRuntime': 'usa el runtime de IA incluido',
   'deps.uv.noVenv': 'sin entorno virtual',
   'deps.uv.devFallback': 'Fallback dev disponible',
   'deps.uv.localVenvAt': 'entorno virtual local en {path}',
@@ -421,9 +421,6 @@ const es = {
     'La base de IA publicada no está lista ({summary}). El entorno de desarrollo no la reemplaza ni la verifica.',
   'deps.uv.detected': 'Detectado: uv {version} en {path}',
   'deps.uv.checking': 'Revisando uv…',
-  'deps.installAll': 'Instalar todo',
-  'deps.installAllNeedsRuntime':
-    'Primero tiene que estar lista la base de IA (o un entorno de desarrollo en este equipo).',
   'deps.installedPct': '{pct}% instalado',
   'deps.allInstalled': 'Todas las dependencias están instaladas y listas para usar.',
   'deps.installedButRuntime':
@@ -538,7 +535,7 @@ const es = {
   'settings.appearance.contrastLabel': 'Contraste',
   'batch.title': 'Procesamiento por lote',
   'batch.subtitle':
-    'Ejecutá OCR y embeddings sobre colecciones enteras en segundo plano, con reanudación ante interrupciones.',
+    'Procesá colecciones enteras en segundo plano: OCR, embeddings, entidades, tripletes, corrección de OCR y resúmenes. Si se interrumpe, retoma donde quedó.',
   'batch.newBatch': 'Nuevo lote',
   'batch.collections': 'Colecciones',
   'batch.selectAll': 'Seleccionar todas',
@@ -560,18 +557,23 @@ const es = {
   'batch.opNerHint':
     'Busca personas, lugares y organizaciones en cada documento con texto. Saltea los que ya tienen entidades.',
   'batch.nerCount': '{count} documentos pasan por la búsqueda de entidades.',
+  'batch.nerCount.one': '1 documento pasa por la búsqueda de entidades.',
   'batch.opTriples': 'Tripletes',
   'batch.opTriplesHint':
     'Extrae relaciones sujeto-verbo-objeto de cada documento con texto. Saltea los que ya tienen tripletes.',
   'batch.triplesCount': '{count} documentos pasan por la extracción de tripletes.',
+  'batch.triplesCount.one': '1 documento pasa por la extracción de tripletes.',
   'batch.opOcrCorrection': 'Corrección OCR',
   'batch.opOcrCorrectionHint':
     'Corrige el texto OCR de cada página con el modelo de Prompts; guarda el original.',
   'batch.ocrCorrectionCount':
-    '{count} páginas se corrigen con el modelo de Prompts. Las que ya están corregidas se saltean.',
+    '{count} páginas pasan por la corrección de OCR. Las que ya están corregidas se saltean.',
+  'batch.ocrCorrectionCount.one':
+    '1 página pasa por la corrección de OCR. Si ya está corregida, se saltea.',
   'batch.opSummary': 'Resúmenes',
   'batch.opSummaryHint': 'Escribe un resumen por página.',
   'batch.summaryCount': '{count} páginas reciben un resumen. Las que ya tienen uno se saltean.',
+  'batch.summaryCount.one': '1 página recibe un resumen. Si ya tiene uno, se saltea.',
   'batch.schema': 'Esquema propio',
   'batch.flow': 'Flujo guardado',
   'batch.flowNone': 'Elegir a mano',
@@ -603,6 +605,7 @@ const es = {
   'batch.schemaDownload': 'Descargar CSV',
   'batch.schemaDocument': 'Documento',
   'batch.schemaCount': '{count} documentos pasan por el esquema propio.',
+  'batch.schemaCount.one': '1 documento pasa por el esquema propio.',
   'batch.extractionPaidNotice': 'En esta versión cada uno es una consulta paga a OpenRouter.',
   'batch.analyze': 'Analizar selección',
   'batch.start': 'Iniciar lote',
@@ -932,6 +935,10 @@ const es = {
   'settings.llmMode.openrouter.summary': 'Usa exclusivamente tu cuenta remota de OpenRouter.',
   'settings.llmMode.auto.label': 'Automático',
   'settings.llmMode.auto.summary': 'Prioriza el motor local y cae a OpenRouter cuando haga falta.',
+  'settings.llmMode.customServer.summary':
+    'Usa tu servidor propio para corrección de OCR, entidades, tripletes y resúmenes, sin API key. El chat y el agente siguen usando OpenRouter.',
+  'settings.llmMode.autoCustomServer.summary':
+    'Prioriza el motor local y, cuando haga falta, usa tu servidor propio.',
   'settings.llmMode.local.description': 'Motor LLM local vía llama.cpp. Sin conexión a internet.',
   'settings.llmMode.openrouter.description': 'API remota. Requiere API key y conexión a internet.',
   'settings.llmMode.auto.description':
@@ -939,6 +946,8 @@ const es = {
   'settings.embeddingProvider.title': 'Embeddings BGE-M3',
   'settings.embeddingProvider.description':
     '{product} vectoriza por API usando OpenRouter con el contrato BGE-M3 de 1024 dimensiones.',
+  'settings.embeddingProvider.descriptionLocal':
+    '{product} vectoriza en este equipo con un modelo BGE-M3 ONNX de 1024 dimensiones, sin enviar el texto afuera.',
   'settings.embeddingProvider.api.label': 'API OpenRouter',
   'settings.embeddingProvider.api.description':
     'Usa OpenRouter con baai/bge-m3. Requiere API key y conexión.',
@@ -1097,7 +1106,8 @@ const es = {
     'Configurá la cuenta remota, validá el acceso y elegí los modelos de generación y embeddings.',
   'settings.openaiCompatibleBaseUrl.label': 'Servidor OpenAI-compatible (opcional)',
   'settings.openaiCompatibleBaseUrl.description':
-    'Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter, usando el modelo ya configurado. Sin clave: ideal para un servidor local.',
+    'Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter. Sin clave: ideal para un servidor local. Ojo: cada tarea manda el modelo que tiene en Model Params (corrección de OCR, resumen, NER, triples), así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.',
+  'settings.openaiCompatibleBaseUrl.openModelParams': 'Ver modelos por tarea',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
     'Configurá la cuenta remota para transcripción, validá el acceso y usala como proveedor STT cloud.',
@@ -2294,6 +2304,8 @@ const es = {
   'settings.modelParams.description':
     'Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER y Triplets.',
   'settings.modelParams.hint.model': 'Modelo OpenRouter usado exclusivamente por este proceso',
+  'settings.modelParams.hint.modelCustomServer':
+    'Modelo de tu servidor propio que usa este proceso',
   'settings.modelParams.hint.temperature':
     'Temperatura: gradúa la creatividad de la respuesta generada (0-2)',
   'settings.modelParams.hint.maxTokens':
@@ -2310,6 +2322,22 @@ const es = {
   'settings.modelParams.invalidParam': 'Parámetro inválido en {flow}: {param}',
   'settings.modelParams.stopSequencesPlaceholder': 'Una secuencia por línea',
   'settings.modelParams.restoreDefaults': 'Restaurar defaults',
+  'settings.modelParams.reasoning.label': 'Razonamiento',
+  'settings.modelParams.reasoning.model': 'Por defecto del modelo',
+  'settings.modelParams.reasoning.none': 'Apagado',
+  'settings.modelParams.reasoning.low': 'Bajo',
+  'settings.modelParams.reasoning.medium': 'Medio',
+  'settings.modelParams.reasoning.high': 'Alto',
+  'settings.modelParams.reasoning.on': 'Encendido',
+  'settings.modelParams.reasoning.unsupported': 'No razona',
+  'settings.modelParams.reasoning.checking': 'Verificando si este modelo razona…',
+  'settings.modelParams.reasoning.hintLevels':
+    'Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. No se aplica al motor local de Pro.',
+  'settings.modelParams.reasoning.hintToggle':
+    'Este modelo solo prende o apaga el razonamiento: no distingue niveles. Lo que piensa cuenta dentro de maxTokens.',
+  'settings.modelParams.reasoning.hintNone': 'Este modelo no razona: no hay nada que ajustar.',
+  'settings.modelParams.reasoning.hintUnknown':
+    'No pude verificar si este modelo razona. Si no razona, la app reintenta el pedido sin este ajuste.',
   'settings.ragParamsTab': 'RAG Params',
   'settings.ragParams.title': 'RAG Params',
   'settings.ragParams.description':
@@ -2378,6 +2406,9 @@ const es = {
     'Buscar en páginas sin fragmentos — paginas_sin_chunks',
   'settings.agentParams.hint.paginas_sin_chunks':
     'Suma una búsqueda por palabras sobre las páginas que ya tienen texto pero todavía no tienen fragmentos. La evidencia que traiga cita la página entera.',
+  'settings.agentParams.label.razonamiento': 'Razonamiento — razonamiento',
+  'settings.agentParams.hint.razonamiento':
+    'Cuánto piensa el modelo antes de cada respuesta del agente. Más esfuerzo planifica y lee mejor el archivo, pero gasta más tokens y tarda más.',
   'settings.agentParams.on': 'activado',
   'settings.agentParams.off': 'desactivado',
   'settings.agentParams.hint.max_tokens_salida':
@@ -2971,6 +3002,7 @@ const es = {
   'item.error.copyInspector': 'No se pudo copiar desde el inspector.',
   'item.error.summarize': 'No se pudo generar el resumen.',
   'item.error.correctOcr': 'No se pudo corregir el texto con OCR.',
+  'item.error.correctOcrFailed': 'No se pudo corregir el texto con OCR: {error}',
   'item.ocrMethodUnknown': 'desconocido',
   'item.characters': '{count} caracteres',
   'item.audioDurationSeconds': '{count}s',
@@ -4853,7 +4885,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'deps.runtime.recheck': 'Check again',
   'deps.closeError': 'Close error',
   'deps.uv.venvAt': 'virtual environment at {path}',
-  'deps.uv.embeddedRuntime': 'embedded runtime · no managed venv',
+  'deps.uv.embeddedRuntime': 'uses the bundled AI runtime',
   'deps.uv.noVenv': 'no virtual environment',
   'deps.uv.devFallback': 'Dev fallback available',
   'deps.uv.localVenvAt': 'local virtual environment at {path}',
@@ -4866,9 +4898,6 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'The published AI base is not ready ({summary}). The development environment neither replaces nor verifies it.',
   'deps.uv.detected': 'Detected: uv {version} at {path}',
   'deps.uv.checking': 'Checking uv…',
-  'deps.installAll': 'Install all',
-  'deps.installAllNeedsRuntime':
-    'The AI base must be ready first (or a development environment on this computer).',
   'deps.installedPct': '{pct}% installed',
   'deps.allInstalled': 'Every dependency is installed and ready to use.',
   'deps.installedButRuntime':
@@ -4987,7 +5016,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.appearance.contrastLabel': 'Contrast',
   'batch.title': 'Batch processing',
   'batch.subtitle':
-    'Run OCR and embeddings over entire collections in the background, with resume after interruptions.',
+    'Process whole collections in the background: OCR, embeddings, entities, triples, OCR correction and summaries. If interrupted, it resumes where it left off.',
   'batch.newBatch': 'New batch',
   'batch.collections': 'Collections',
   'batch.selectAll': 'Select all',
@@ -5009,18 +5038,23 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.opNerHint':
     'Finds people, places and organizations in every document with text. Skips documents that already have entities.',
   'batch.nerCount': '{count} documents go through entity extraction.',
+  'batch.nerCount.one': '1 document goes through entity extraction.',
   'batch.opTriples': 'Triples',
   'batch.opTriplesHint':
     'Extracts subject-verb-object relations from every document with text. Skips documents that already have triples.',
   'batch.triplesCount': '{count} documents go through triple extraction.',
+  'batch.triplesCount.one': '1 document goes through triple extraction.',
   'batch.opOcrCorrection': 'OCR correction',
   'batch.opOcrCorrectionHint':
     'Corrects the OCR text of every page with the Prompts model; the original is kept.',
   'batch.ocrCorrectionCount':
-    '{count} pages are corrected with the Prompts model. Pages already corrected are skipped.',
+    '{count} pages go through OCR correction. Pages already corrected are skipped.',
+  'batch.ocrCorrectionCount.one':
+    '1 page goes through OCR correction. It is skipped if already corrected.',
   'batch.opSummary': 'Summaries',
   'batch.opSummaryHint': 'Writes one summary per page.',
   'batch.summaryCount': '{count} pages get a summary. Pages that already have one are skipped.',
+  'batch.summaryCount.one': '1 page gets a summary. It is skipped if it already has one.',
   'batch.schema': 'Custom schema',
   'batch.flow': 'Saved flow',
   'batch.flowNone': 'Choose by hand',
@@ -5052,6 +5086,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.schemaDownload': 'Download CSV',
   'batch.schemaDocument': 'Document',
   'batch.schemaCount': '{count} documents go through the custom schema.',
+  'batch.schemaCount.one': '1 document goes through the custom schema.',
   'batch.extractionPaidNotice': 'In this version each one is a paid OpenRouter request.',
   'batch.analyze': 'Analyze selection',
   'batch.start': 'Start batch',
@@ -5375,6 +5410,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.llmMode.auto.label': 'Automatic',
   'settings.llmMode.auto.summary':
     'Prioritize the local engine and fall back to OpenRouter when needed.',
+  'settings.llmMode.customServer.summary':
+    'Uses your own server for OCR correction, entities, triples and summaries, with no API key. Chat and the agent still use OpenRouter.',
+  'settings.llmMode.autoCustomServer.summary':
+    'Prefers the local engine and uses your own server when needed.',
   'settings.llmMode.local.description': 'Local LLM engine via llama.cpp. No internet required.',
   'settings.llmMode.openrouter.description':
     'Remote API. Requires an API key and internet connection.',
@@ -5383,6 +5422,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.embeddingProvider.title': 'BGE-M3 embeddings',
   'settings.embeddingProvider.description':
     '{product} generates semantic vectors through the OpenRouter API using the 1024-dimensional BGE-M3 contract.',
+  'settings.embeddingProvider.descriptionLocal':
+    '{product} vectorizes on this computer with a 1024-dimension BGE-M3 ONNX model, without sending the text out.',
   'settings.embeddingProvider.api.label': 'OpenRouter API',
   'settings.embeddingProvider.api.description':
     'Use OpenRouter with baai/bge-m3. Requires an API key and connection.',
@@ -5542,7 +5583,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Configure the remote account, validate access, and choose the generative and embedding models.',
   'settings.openaiCompatibleBaseUrl.label': 'OpenAI-compatible server (optional)',
   'settings.openaiCompatibleBaseUrl.description':
-    'When set, remote generation goes to that server (vLLM, Ollama, own gateway) instead of OpenRouter, using the already configured model. No key: ideal for a local server.',
+    'When set, remote generation goes to that server (vLLM, Ollama, own gateway) instead of OpenRouter. No key: ideal for a local server. Note: each task sends the model set in Model Params (OCR correction, summary, NER, triples), so put your server’s model names there, for example qwen2.5vl:7b on Ollama.',
+  'settings.openaiCompatibleBaseUrl.openModelParams': 'See models per task',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
     'Configure the remote transcription account, validate access, and use it as the cloud STT provider.',
@@ -6188,6 +6230,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelParams.description':
     'The displayed values are the effective defaults sent to OpenRouter for OCR correction, Summary, NER, and Triplets.',
   'settings.modelParams.hint.model': 'OpenRouter model used exclusively by this process',
+  'settings.modelParams.hint.modelCustomServer': 'Model on your own server that this process uses',
   'settings.modelParams.hint.temperature':
     'Temperature: controls creativity in the generated response (0-2)',
   'settings.modelParams.hint.maxTokens':
@@ -6203,6 +6246,23 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelParams.invalidParam': 'Invalid parameter in {flow}: {param}',
   'settings.modelParams.stopSequencesPlaceholder': 'One sequence per line',
   'settings.modelParams.restoreDefaults': 'Restore defaults',
+  'settings.modelParams.reasoning.label': 'Reasoning',
+  'settings.modelParams.reasoning.model': 'Model default',
+  'settings.modelParams.reasoning.none': 'Off',
+  'settings.modelParams.reasoning.low': 'Low',
+  'settings.modelParams.reasoning.medium': 'Medium',
+  'settings.modelParams.reasoning.high': 'High',
+  'settings.modelParams.reasoning.on': 'On',
+  'settings.modelParams.reasoning.unsupported': 'Does not reason',
+  'settings.modelParams.reasoning.checking': 'Checking whether this model reasons…',
+  'settings.modelParams.reasoning.hintLevels':
+    'How much the model thinks before answering. Its thinking counts against maxTokens: if it uses them up, the answer arrives empty or takes too long. Does not apply to Pro’s local engine.',
+  'settings.modelParams.reasoning.hintToggle':
+    'This model only turns reasoning on or off: it has no levels. Its thinking counts against maxTokens.',
+  'settings.modelParams.reasoning.hintNone':
+    'This model does not reason: there is nothing to adjust.',
+  'settings.modelParams.reasoning.hintUnknown':
+    'Could not check whether this model reasons. If it does not, the app retries the request without this setting.',
   'settings.ragParamsTab': 'RAG Params',
   'settings.ragParams.title': 'RAG Params',
   'settings.ragParams.description':
@@ -6267,6 +6327,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Search pages without chunks — paginas_sin_chunks',
   'settings.agentParams.hint.paginas_sin_chunks':
     'Adds a word search over pages that already have text but no chunks yet. Evidence it finds cites the whole page.',
+  'settings.agentParams.label.razonamiento': 'Reasoning — razonamiento',
+  'settings.agentParams.hint.razonamiento':
+    'How much the model thinks before each agent answer. More effort plans and reads the archive better, but spends more tokens and takes longer.',
   'settings.agentParams.on': 'on',
   'settings.agentParams.off': 'off',
   'settings.agentParams.hint.max_tokens_salida':
@@ -6855,6 +6918,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.error.copyInspector': 'Could not copy from the inspector.',
   'item.error.summarize': 'Could not generate the summary.',
   'item.error.correctOcr': 'Could not correct the OCR text.',
+  'item.error.correctOcrFailed': 'Could not correct the OCR text: {error}',
   'item.ocrMethodUnknown': 'unknown',
   'item.characters': '{count} chars',
   'item.audioDurationSeconds': '{count}s',

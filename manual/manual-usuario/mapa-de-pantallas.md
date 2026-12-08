@@ -157,7 +157,12 @@
 
 ### Varios (1/4)
 
+- «1 documento pasa por el esquema propio.» `batch.schemaCount.one`
+- «1 documento pasa por la búsqueda de entidades.» `batch.nerCount.one`
+- «1 documento pasa por la extracción de tripletes.» `batch.triplesCount.one`
 - «1 omitido» `batch.planSkipped.one`
+- «1 página pasa por la corrección de OCR. Si ya está corregida, se saltea.» `batch.ocrCorrectionCount.one`
+- «1 página recibe un resumen. Si ya tiene uno, se saltea.» `batch.summaryCount.one`
 - «1 ya procesado» `batch.planDone.one`
 - «Abrir procesamiento por lote» `batch.openBatchTab`
 - «Acciones» `batch.colActions`
@@ -191,20 +196,19 @@
 - «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
 - «Completado con errores» `batch.batchStateCompletedWithErrors`
 - «Completados» `batch.stateSucceeded`
+
+### Varios (2/4)
+
 - «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Corrección OCR» `batch.opOcrCorrection`
 - «Corrige el texto OCR de cada página con el modelo de Prompts; guarda el original.» `batch.opOcrCorrectionHint`
 - «Código de error» `batch.colErrorCode`
-
-### Varios (2/4)
-
 - «Definí los campos que querés sacar de cada documento (por ejemplo barco, carga, destino) y el lote arma una tabla con una fila por caso.» `batch.schemaHint`
 - «Descargar CSV» `batch.schemaDownload`
 - «Descartar borrador» `batch.discard`
 - «Detalle del lote» `batch.detail`
 - «Documento» `batch.colDocument, batch.schemaDocument`
 - «Editar» `batch.schemaEdit`
-- «Ejecutá OCR y embeddings sobre colecciones enteras en segundo plano, con reanudación ante interrupciones.» `batch.subtitle`
 - «El modelo general» `batch.schemaModelPlaceholder`
 - «Elegir a mano» `batch.flowNone`
 - «Emb.» `batch.colEmbeddingsShort`
@@ -240,6 +244,9 @@
 - «Lote» `batch.colBatch`
 - «Lotes activos y recuperados» `batch.active`
 - «Mantener pausados» `batch.keepPaused`
+
+### Varios (3/4)
+
 - «Mensaje» `batch.colMessage`
 - «Modelo» `batch.schemaModel`
 - «Ninguno» `batch.schemaNone`
@@ -248,9 +255,6 @@
 - «Nombre del flujo» `batch.flowName`
 - «Nuevo esquema» `batch.schemaNew`
 - «Nuevo lote» `batch.newBatch`
-
-### Varios (3/4)
-
 - «OCR» `batch.colOcrShort, batch.opOcr`
 - «OCRH local» `batch.opOcrLocalHigh`
 - «Omitidos» `batch.stateSkipped`
@@ -271,6 +275,7 @@
 - «Prioridad» `batch.priority`
 - «Procesamiento por lote» `batch.title`
 - «Procesando {count}» `batch.statusRunning`
+- «Procesá colecciones enteras en segundo plano: OCR, embeddings, entidades, tripletes, corrección de OCR y resúmenes. Si se interrumpe, retoma donde quedó.» `batch.subtitle`
 - «Progreso» `batch.colProgress`
 - «Próximo reintento: {when}» `batch.nextRetry`
 - «Puede repetirse» `batch.schemaFieldRepeatable`
@@ -287,6 +292,9 @@
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Seleccionar todas» `batch.selectAll`
+
+### Varios (4/4)
+
 - «Sin actividad» `batch.statusIdle`
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
@@ -295,9 +303,6 @@
 - «Todavía no hay resultados con este esquema: corré un lote con él.» `batch.schemaNoResults`
 - «Todos» `batch.filterAll`
 - «Total» `batch.colTotal, batch.summaryTotal`
-
-### Varios (4/4)
-
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
@@ -312,8 +317,8 @@
 - «{count} intentos» `batch.attempts`
 - «{count} omitidos» `batch.planSkipped.other`
 - «{count} para procesar» `batch.planAdmitted`
+- «{count} páginas pasan por la corrección de OCR. Las que ya están corregidas se saltean.» `batch.ocrCorrectionCount`
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
-- «{count} páginas se corrigen con el modelo de Prompts. Las que ya están corregidas se saltean.» `batch.ocrCorrectionCount`
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
 - «{count} seleccionadas» `batch.selectedCount`
@@ -781,20 +786,18 @@
 - «Revisando uv…»
 - «entorno virtual en {path}»
 - «entorno virtual local en {path}»
-- «runtime embebido · sin venv administrado»
 - «sin entorno virtual»
 - «sin entorno virtual local»
+- «usa el runtime de IA incluido»
 
 ### Varios
 
 - «Con la base de IA para GPU, PaddleOCR-VL lee las páginas en la placa de video, mucho más rápido. Se descargan {size}; la base actual sigue funcionando hasta que la nueva esté lista.» `deps.gpuRuntime.body`
 - «Instalando {name}» `deps.installing`
 - «Instalar» `deps.install`
-- «Instalar todo» `deps.installAll`
 - «Los paquetes de Python están instalados, pero el runtime de EntropIA Pro necesita atención antes de habilitar OCR, transcripción y NLP.» `deps.installedButRuntime`
 - «Ocultar detalle» `deps.hideDetail`
 - «Paquete que administra EntropIA Pro.» `deps.managedByPro`
-- «Primero tiene que estar lista la base de IA (o un entorno de desarrollo en este equipo).» `deps.installAllNeedsRuntime`
 - «Reintentar» `deps.retry`
 - «Requerido» `deps.required`
 - «Revisando dependencias…» `deps.checking`
@@ -964,6 +967,7 @@
 - «No se pudo copiar desde el inspector.»
 - «No se pudo copiar el texto extraído»
 - «No se pudo corregir el texto con OCR.»
+- «No se pudo corregir el texto con OCR: {error}»
 - «No se pudo duplicar la página: {message}»
 - «No se pudo ejecutar la búsqueda full-text.»
 - «No se pudo eliminar la entidad»
@@ -2644,6 +2648,7 @@
 - «Consultas que el plan puede proponer en cada modalidad.»
 - «Cuánto azar admite el modelo: más alto, más variación; más bajo, respuestas más literales.»
 - «Cuánto pesa estar primero en una pierna frente a estar en las dos.»
+- «Cuánto piensa el modelo antes de cada respuesta del agente. Más esfuerzo planifica y lee mejor el archivo, pero gasta más tokens y tarda más.»
 - «Escalera de lotes de archivo — lotes_archivo_bytes»
 - «Esperas entre reintentos — esperas_reintento_s»
 - «Modelo y salida»
@@ -2652,6 +2657,7 @@
 - «Preguntas de la ronda de encuadre; si el modelo trae menos, se completan con los ejes de la modalidad.»
 - «Preguntas mínimas — preguntas_minimas»
 - «Profundidad del rerank — rerank_depth»
+- «Razonamiento — razonamiento»
 - «Recuperación»
 - «Red y reintentos»
 - «Restaurar valores por defecto»
@@ -2721,6 +2727,7 @@
 - «Usa un modelo BGE-M3 ONNX instalado en este equipo. Sin internet.»
 - «Vacío = carpeta predeterminada en AppData»
 - «{product} instala los archivos ONNX desde {repo} y conserva los nombres esperados por el proveedor local.»
+- «{product} vectoriza en este equipo con un modelo BGE-M3 ONNX de 1024 dimensiones, sin enviar el texto afuera.»
 - «{product} vectoriza por API usando OpenRouter con el contrato BGE-M3 de 1024 dimensiones.»
 
 ### glmOcrLocal
@@ -2772,8 +2779,10 @@
 - «OpenRouter»
 - «Prioriza el motor local y cae a OpenRouter cuando haga falta.»
 - «Prioriza el motor local y usa OpenRouter sólo como respaldo.»
+- «Prioriza el motor local y, cuando haga falta, usa tu servidor propio.»
 - «Procesa con el motor LLM local disponible en este equipo.»
 - «Usa exclusivamente tu cuenta remota de OpenRouter.»
+- «Usa tu servidor propio para corrección de OCR, entidades, tripletes y resúmenes, sin API key. El chat y el agente siguen usando OpenRouter.»
 
 ### localModel
 
@@ -2857,13 +2866,26 @@
 
 ### Model Params
 
+- «Alto»
+- «Apagado»
+- «Bajo»
 - «Configuración avanzada.»
+- «Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. No se aplica al motor local de Pro.»
+- «Encendido»
+- «Este modelo no razona: no hay nada que ajustar.»
+- «Este modelo solo prende o apaga el razonamiento: no distingue niveles. Lo que piensa cuenta dentro de maxTokens.»
 - «Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER y Triplets.»
+- «Medio»
 - «Model Params»
 - «Modelo OpenRouter usado exclusivamente por este proceso»
+- «Modelo de tu servidor propio que usa este proceso»
+- «No pude verificar si este modelo razona. Si no razona, la app reintenta el pedido sin este ajuste.»
+- «No razona»
 - «Parámetro inválido en {flow}: {param}»
 - «Penalización de frecuencia: reduce repeticiones de palabras frecuentes (-2 a 2)»
 - «Penalización de presencia: incentiva mencionar temas nuevos (-2 a 2)»
+- «Por defecto del modelo»
+- «Razonamiento»
 - «Restaurar defaults»
 - «Secuencias de parada: hasta 4 coincidencias exactas, una por línea»
 - «Temperatura: gradúa la creatividad de la respuesta generada (0-2)»
@@ -2871,6 +2893,7 @@
 - «Top K: limita candidatos (0 conserva el default desactivado de OpenRouter)»
 - «Top P: limita opciones según probabilidad acumulada (0-1)»
 - «Una secuencia por línea»
+- «Verificando si este modelo razona…»
 
 ### ocrhLocalEngine
 
@@ -3030,7 +3053,7 @@
 - «Zotero»
 - «Zotero no reconoce esta clave. Revisala o creá una nueva.»
 
-### Varios (1/3)
+### Varios (1/4)
 
 - «API Key» `settings.apiKey`
 - «APIs remotas» `settings.remoteApisTab`
@@ -3070,7 +3093,7 @@
 - «Detección de diseño de página» `settings.layoutThreshold.title`
 - «Detectar hablantes» `settings.sttLocalDiarize.label`
 
-### Varios (2/3)
+### Varios (2/4)
 
 - «Disponible» `settings.badge.available`
 - «El índice de búsqueda se actualiza en segundo plano.» `settings.searchIndex.rebuilding`
@@ -3110,7 +3133,7 @@
 - «No se pudo guardar la clave: el sistema no tiene un llavero disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a guardar.» `settings.credentialStoreUnavailable`
 - «Obtener API key» `settings.getApiKeyShort`
 
-### Varios (3/3)
+### Varios (3/4)
 
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
 - «Ocultar API key» `settings.hideApiKey`
@@ -3131,7 +3154,7 @@
 - «Secciones de configuración» `settings.tabsAria`
 - «Seguir editando» `settings.discardCancel`
 - «Servidor OpenAI-compatible (opcional)» `settings.openaiCompatibleBaseUrl.label`
-- «Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter, usando el modelo ya configurado. Sin clave: ideal para un servidor local.» `settings.openaiCompatibleBaseUrl.description`
+- «Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter. Sin clave: ideal para un servidor local. Ojo: cada tarea manda el modelo que tiene en Model Params (corrección de OCR, resumen, NER, triples), así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.» `settings.openaiCompatibleBaseUrl.description`
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
@@ -3139,12 +3162,16 @@
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
 - «Usar esta API» `settings.apiSwitch.label`
+- «Ver modelos por tarea» `settings.openaiCompatibleBaseUrl.openModelParams`
 - «aai-...» `settings.assemblyAiApiKeyPlaceholder`
 - «openai/gpt-6-luna» `settings.modelPlaceholder`
 - «sk-or-v1-...» `settings.apiKeyPlaceholder`
 - «zai-... / sk-...» `settings.glmOcrApiKeyPlaceholder`
 - «{count} más: seguí escribiendo para acotar» `settings.modelList.moreMatches`
 - «¿Quitar la clave de {service}?» `settings.clearKeyTitle`
+
+### Varios (4/4)
+
 - «Índice de búsqueda» `settings.searchIndex.title`
 
 ## Actualizaciones

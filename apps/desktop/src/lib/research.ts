@@ -620,6 +620,12 @@ export type AgentParametersForm = {
 /** Los campos del contrato que el formulario edita como lista de números. */
 const AGENT_LIST_PARAMETERS = new Set(['esperas_reintento_s', 'lotes_archivo_bytes'])
 
+/**
+ * Los campos del contrato que son una elección entre palabras (`razonamiento`):
+ * viajan como texto. Vacío viaja como nulo y el motor pone su default.
+ */
+const AGENT_CHOICE_PARAMETERS = new Set(['razonamiento'])
+
 /** El campo del contrato que se edita como un tope por perfil de informe. */
 const AGENT_QUOTA_PARAMETER = 'max_consultas'
 
@@ -716,7 +722,11 @@ function numbersFromList(text: string): Array<number | null> {
 export function agentParametersJson(form: AgentParametersForm): Record<string, unknown> {
   const parameters: Record<string, unknown> = {}
   for (const [key, text] of Object.entries(form.values)) {
-    parameters[key] = AGENT_LIST_PARAMETERS.has(key) ? numbersFromList(text) : scalarFromText(text)
+    parameters[key] = AGENT_LIST_PARAMETERS.has(key)
+      ? numbersFromList(text)
+      : AGENT_CHOICE_PARAMETERS.has(key)
+        ? text.trim() || null
+        : scalarFromText(text)
   }
   parameters[AGENT_QUOTA_PARAMETER] = Object.fromEntries(
     Object.entries(form.maxConsultas).map(([profile, text]) => [profile, numberFromText(text)])

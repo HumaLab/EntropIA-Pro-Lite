@@ -181,6 +181,15 @@ describe('agentParametersForm', () => {
     expect(agentParametersJson(saved).paginas_sin_chunks).toBe(true)
   })
 
+  it('sends a choice field as its word, and an empty one as null', () => {
+    const withChoice = { ...DEFAULTS, razonamiento: 'medium' }
+    expect(agentParametersJson(agentParametersForm(withChoice)).razonamiento).toBe('medium')
+    const saved = agentParametersForm(withChoice, JSON.stringify({ razonamiento: 'none' }))
+    expect(agentParametersJson(saved).razonamiento).toBe('none')
+    saved.values.razonamiento = '  '
+    expect(agentParametersJson(saved).razonamiento).toBeNull()
+  })
+
   it('sends a non-numeric text as null so the engine answers with its own message', () => {
     const form = agentParametersForm(DEFAULTS)
     form.values.max_tokens_salida = 'muchos'

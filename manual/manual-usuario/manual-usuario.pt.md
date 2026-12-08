@@ -1519,14 +1519,15 @@ Referência avançada de **Parâmetros do modelo**, por processo (correção de 
 | `topP` / `topK` | 0–1 / 0–1000; ajustam a seleção da saída. |
 | `presencePenalty` / `frequencyPenalty` | −2 a 2; penalidades de presença e de frequência. |
 | `stopSequences` | Até 4 sequências, uma por linha, que interrompem a saída. |
+| **Raciocínio** | Quanto o modelo pensa antes de responder: **Padrão do modelo**, **Desligado**, **Baixo**, **Médio** ou **Alto**. O que ele pensa conta dentro de `maxTokens`, então um modelo que raciocina muito pode devolver uma resposta vazia ou demorar demais. O app pergunta ao servidor se o modelo raciocina: se não, o controle fica desativado; se só liga ou desliga o raciocínio, como muitos modelos do Ollama, oferece **Desligado** e **Ligado**. NER começa em **Desligado**. Vale para o OpenRouter e o servidor próprio, não para o motor local do Pro. |
 
-Em **Parâmetros RAG**, o modelo de *reranker* reordena as passagens recuperadas e não substitui o modelo que redige a resposta. Mude um ajuste por vez e compare com uma consulta conhecida; os limites do provedor podem ser mais restritivos que os do formulário.
+Em **Parâmetros RAG**, o modelo de *reranker* reordena as passagens recuperadas e não substitui o modelo que redige a resposta. Mude um ajuste por vez e compare com uma consulta conhecida; os limites do provedor podem ser mais restritivos que os do formulário. O chat também tem **Raciocínio**, o mesmo controle dos Parâmetros do modelo, que começa em **Médio**; o chat só usa o OpenRouter, então é lá que o app verifica se o modelo raciocina.
 
 **Agente** reúne os **Parâmetros do Agente de Investigação**, em cinco grupos:
 
 | Grupo | O que ajusta |
 |---|---|
-| **Modelo e saída** | O limite de saída e a temperatura de cada resposta do modelo. |
+| **Modelo e saída** | O limite de saída, a temperatura e o **Raciocínio** de cada resposta do modelo. O raciocínio começa em **Médio**; se o modelo não raciocina, o seletor fica desativado. |
 | **Rede e novas tentativas** | Quanto cada tentativa espera antes de abortar e as esperas entre novas tentativas. |
 | **Arquivo** | O tamanho dos lotes e dos fragmentos de texto que o agente lê do corpus, e a janela das citações. |
 | **Recuperação** | Quantos candidatos cada busca traz, como eles são fundidos e reordenados e quantos caracteres tem cada fragmento. |

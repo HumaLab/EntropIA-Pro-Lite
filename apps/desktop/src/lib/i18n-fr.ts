@@ -398,6 +398,10 @@ export const fr: PartialDictionary = {
   'settings.llmMode.auto.label': 'Automatique',
   'settings.llmMode.auto.summary':
     'Privilégier le moteur local et basculer sur OpenRouter si nécessaire.',
+  'settings.llmMode.customServer.summary':
+    'Utilise votre propre serveur pour la correction de l’OCR, les entités, les triplets et les résumés, sans clé API. Le chat et l’agent utilisent toujours OpenRouter.',
+  'settings.llmMode.autoCustomServer.summary':
+    'Privilégie le moteur local et utilise votre propre serveur si nécessaire.',
   'settings.llmMode.local.description':
     'Moteur LLM local via llama.cpp. Aucune connexion Internet requise.',
   'settings.llmMode.openrouter.description':
@@ -407,6 +411,8 @@ export const fr: PartialDictionary = {
   'settings.embeddingProvider.title': 'Embeddings BGE-M3',
   'settings.embeddingProvider.description':
     '{product} génère des vecteurs sémantiques via l’API OpenRouter selon le contrat BGE-M3 à 1024 dimensions.',
+  'settings.embeddingProvider.descriptionLocal':
+    '{product} vectorise sur cet ordinateur avec un modèle BGE-M3 ONNX de 1024 dimensions, sans envoyer le texte à l’extérieur.',
   'settings.embeddingProvider.api.label': 'API OpenRouter',
   'settings.embeddingProvider.api.description':
     'Utiliser OpenRouter avec baai/bge-m3. Nécessite une clé d’API et une connexion.',
@@ -572,7 +578,8 @@ export const fr: PartialDictionary = {
     'Configurez le compte distant, validez l’accès et choisissez les modèles génératif et d’embeddings.',
   'settings.openaiCompatibleBaseUrl.label': 'Serveur compatible OpenAI (facultatif)',
   'settings.openaiCompatibleBaseUrl.description':
-    'S’il est défini, la génération distante passe par ce serveur (vLLM, Ollama, passerelle propre) au lieu d’OpenRouter, avec le modèle déjà configuré. Sans clé : idéal pour un serveur local.',
+    'S’il est défini, la génération distante passe par ce serveur (vLLM, Ollama, passerelle propre) au lieu d’OpenRouter. Sans clé : idéal pour un serveur local. Attention : chaque tâche envoie le modèle défini dans Model Params (correction OCR, résumé, NER, triplets) ; indiquez-y donc les noms de modèle de votre serveur, par exemple qwen2.5vl:7b sur Ollama.',
+  'settings.openaiCompatibleBaseUrl.openModelParams': 'Voir les modèles par tâche',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
     'Configurez le compte de transcription distant, validez l’accès et utilisez-le comme fournisseur STT cloud.',
@@ -669,6 +676,8 @@ export const fr: PartialDictionary = {
   'settings.modelParams.description':
     'Les valeurs affichées sont les valeurs par défaut effectivement envoyées à OpenRouter pour la correction OCR, le Résumé, NER et Triplets.',
   'settings.modelParams.hint.model': 'Modèle OpenRouter utilisé exclusivement par ce processus',
+  'settings.modelParams.hint.modelCustomServer':
+    'Modèle de votre propre serveur utilisé par ce processus',
   'settings.modelParams.hint.temperature':
     'Température : contrôle la créativité de la réponse générée (0-2)',
   'settings.modelParams.hint.maxTokens':
@@ -685,6 +694,22 @@ export const fr: PartialDictionary = {
   'settings.modelParams.invalidParam': 'Paramètre non valide dans {flow} : {param}',
   'settings.modelParams.stopSequencesPlaceholder': 'Une séquence par ligne',
   'settings.modelParams.restoreDefaults': 'Rétablir les valeurs par défaut',
+  'settings.modelParams.reasoning.label': 'Raisonnement',
+  'settings.modelParams.reasoning.model': 'Par défaut du modèle',
+  'settings.modelParams.reasoning.none': 'Désactivé',
+  'settings.modelParams.reasoning.low': 'Faible',
+  'settings.modelParams.reasoning.medium': 'Moyen',
+  'settings.modelParams.reasoning.high': 'Élevé',
+  'settings.modelParams.reasoning.on': 'Activé',
+  'settings.modelParams.reasoning.unsupported': 'Ne raisonne pas',
+  'settings.modelParams.reasoning.checking': 'Vérification du raisonnement de ce modèle…',
+  'settings.modelParams.reasoning.hintLevels':
+    'Combien le modèle réfléchit avant de répondre. Sa réflexion compte dans maxTokens : s’il les épuise, la réponse arrive vide ou prend trop de temps. Ne s’applique pas au moteur local de Pro.',
+  'settings.modelParams.reasoning.hintToggle':
+    'Ce modèle ne fait qu’activer ou désactiver le raisonnement : il n’a pas de niveaux. Sa réflexion compte dans maxTokens.',
+  'settings.modelParams.reasoning.hintNone': 'Ce modèle ne raisonne pas : il n’y a rien à régler.',
+  'settings.modelParams.reasoning.hintUnknown':
+    'Impossible de vérifier si ce modèle raisonne. S’il ne raisonne pas, l’application renvoie la requête sans ce réglage.',
   'settings.ragParams.title': 'Paramètres RAG',
   'settings.ragParams.description':
     'Ces paramètres règlent la recherche pour le chat de recherche. Les valeurs affichées sont celles actuellement en vigueur.',
@@ -754,6 +779,9 @@ export const fr: PartialDictionary = {
     'Rechercher les pages sans chunks — paginas_sin_chunks',
   'settings.agentParams.hint.paginas_sin_chunks':
     'Ajoute une recherche par mots sur les pages qui ont déjà du texte mais pas encore de chunks. Les preuves trouvées citent la page entière.',
+  'settings.agentParams.label.razonamiento': 'Raisonnement — razonamiento',
+  'settings.agentParams.hint.razonamiento':
+    'Combien le modèle réfléchit avant chaque réponse de l’agent. Plus d’effort planifie et lit mieux les archives, mais consomme plus de tokens et prend plus de temps.',
   'settings.agentParams.on': 'activé',
   'settings.agentParams.off': 'désactivé',
   'settings.agentParams.hint.max_tokens_salida':
@@ -1062,6 +1090,7 @@ export const fr: PartialDictionary = {
   'item.error.copyInspector': 'Impossible de copier depuis l’inspecteur.',
   'item.error.summarize': 'Impossible de générer le résumé.',
   'item.error.correctOcr': 'Impossible de corriger le texte OCR.',
+  'item.error.correctOcrFailed': 'Impossible de corriger le texte OCR : {error}',
   'item.ocrMethodUnknown': 'inconnu',
   'item.characters': '{count} car.',
   'item.audioDurationSeconds': '{count} s',
@@ -1995,7 +2024,7 @@ export const fr: PartialDictionary = {
   'deps.runtime.recheck': 'Vérifier à nouveau',
   'deps.closeError': 'Fermer l’erreur',
   'deps.uv.venvAt': 'environnement virtuel dans {path}',
-  'deps.uv.embeddedRuntime': 'runtime intégré · aucun venv géré',
+  'deps.uv.embeddedRuntime': 'utilise le runtime d’IA intégré',
   'deps.uv.noVenv': 'aucun environnement virtuel',
   'deps.uv.devFallback': 'Solution de secours de développement disponible',
   'deps.uv.localVenvAt': 'environnement virtuel local dans {path}',
@@ -2008,9 +2037,6 @@ export const fr: PartialDictionary = {
     'La base d’IA publiée n’est pas prête ({summary}). L’environnement de développement ne la remplace ni ne la vérifie.',
   'deps.uv.detected': 'Détecté : uv {version} dans {path}',
   'deps.uv.checking': 'Vérification de uv…',
-  'deps.installAll': 'Tout installer',
-  'deps.installAllNeedsRuntime':
-    'La base d’IA doit d’abord être prête (ou un environnement de développement sur cet ordinateur).',
   'deps.installedPct': '{pct} % installé',
   'deps.allInstalled': 'Toutes les dépendances sont installées et prêtes à l’emploi.',
   'deps.installedButRuntime':
@@ -2036,7 +2062,7 @@ export const fr: PartialDictionary = {
   'deps.reset.confirm': 'Confirmer la réinitialisation',
   'batch.title': 'Traitement par lot',
   'batch.subtitle':
-    'Exécutez l’OCR et les embeddings sur des collections entières en arrière-plan, avec reprise après interruption.',
+    'Traitez des collections entières en arrière-plan : OCR, embeddings, entités, triplets, correction de l’OCR et résumés. En cas d’interruption, le traitement reprend là où il s’était arrêté.',
   'batch.newBatch': 'Nouveau lot',
   'batch.collections': 'Collections',
   'batch.selectAll': 'Tout sélectionner',
@@ -2058,19 +2084,24 @@ export const fr: PartialDictionary = {
   'batch.opNerHint':
     'Repère les personnes, les lieux et les organisations dans chaque document avec du texte. Ignore les documents qui ont déjà des entités.',
   'batch.nerCount': '{count} documents passent par l’extraction d’entités.',
+  'batch.nerCount.one': '1 document passe par l’extraction d’entités.',
   'batch.opTriples': 'Triplets',
   'batch.opTriplesHint':
     'Extrait les relations sujet-verbe-objet de chaque document avec du texte. Ignore les documents qui ont déjà des triplets.',
   'batch.triplesCount': '{count} documents passent par l’extraction de triplets.',
+  'batch.triplesCount.one': '1 document passe par l’extraction de triplets.',
   'batch.opOcrCorrection': 'Correction de l’OCR',
   'batch.opOcrCorrectionHint':
     'Corrige le texte OCR de chaque page avec le modèle des Prompts ; l’original est conservé.',
   'batch.ocrCorrectionCount':
-    '{count} pages sont corrigées avec le modèle des Prompts. Les pages déjà corrigées sont ignorées.',
+    '{count} pages passent par la correction de l’OCR. Les pages déjà corrigées sont ignorées.',
+  'batch.ocrCorrectionCount.one':
+    '1 page passe par la correction de l’OCR. Elle est ignorée si elle est déjà corrigée.',
   'batch.opSummary': 'Résumés',
   'batch.opSummaryHint': 'Rédige un résumé par page.',
   'batch.summaryCount':
     '{count} pages reçoivent un résumé. Celles qui en ont déjà un sont ignorées.',
+  'batch.summaryCount.one': '1 page reçoit un résumé. Elle est ignorée si elle en a déjà un.',
   'batch.schema': 'Schéma personnalisé',
   'batch.flow': 'Flux enregistré',
   'batch.flowNone': 'Choisir manuellement',
@@ -2102,6 +2133,7 @@ export const fr: PartialDictionary = {
   'batch.schemaDownload': 'Télécharger le CSV',
   'batch.schemaDocument': 'Document',
   'batch.schemaCount': '{count} documents passent par le schéma personnalisé.',
+  'batch.schemaCount.one': '1 document passe par le schéma personnalisé.',
   'batch.extractionPaidNotice': 'Dans cette version, chacun est une requête OpenRouter payante.',
   'batch.analyze': 'Analyser la sélection',
   'batch.start': 'Lancer le lot',

@@ -50,4 +50,43 @@ describe('AgentParametersTab', () => {
     const toggle = screen.getByRole('switch', { name: /paginas_sin_chunks/ })
     expect((toggle as HTMLInputElement).checked).toBe(true)
   })
+
+  describe('reasoning', () => {
+    const WITH_REASONING = { ...DEFAULTS, razonamiento: 'medium' }
+
+    it('starts at the engine default and sends the picked effort', async () => {
+      const form = agentParametersForm(WITH_REASONING)
+      render(AgentParametersTab, {
+        props: { form, defaults: WITH_REASONING, reasoningSupport: 'levels' },
+      })
+
+      const trigger = screen.getByRole('button', { name: /^Razonamiento — razonamiento/ })
+      expect(trigger).toHaveTextContent('Medio')
+      expect(screen.getByText('Por defecto: Medio')).toBeTruthy()
+      await fireEvent.click(trigger)
+      await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Alto' }))
+
+      expect(form.values.razonamiento).toBe('high')
+      expect(agentParametersJson(form).razonamiento).toBe('high')
+    })
+
+    it('cannot be changed when the agent model does not reason', () => {
+      const form = agentParametersForm(WITH_REASONING)
+      render(AgentParametersTab, {
+        props: { form, defaults: WITH_REASONING, reasoningSupport: 'none' },
+      })
+
+      const trigger = screen.getByRole('button', { name: /^Razonamiento — razonamiento/ })
+      expect(trigger).toBeDisabled()
+      expect(screen.getByText(/no hay nada que ajustar/)).toBeTruthy()
+    })
+
+    it('is hidden for an engine that does not know the field', () => {
+      const form = agentParametersForm(DEFAULTS)
+      render(AgentParametersTab, { props: { form, defaults: DEFAULTS } })
+
+      expect(screen.queryByRole('button', { name: /razonamiento/ })).toBeNull()
+      expect('razonamiento' in agentParametersJson(form)).toBe(false)
+    })
+  })
 })

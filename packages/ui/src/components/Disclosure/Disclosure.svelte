@@ -83,6 +83,9 @@
 
   .disclosure__header {
     display: flex;
+    /* When the meta does not fit beside the summary it takes its own line;
+       the summary keeps whole words. */
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     inline-size: 100%;
@@ -151,8 +154,10 @@
 
   .disclosure__summary {
     flex: 1 1 auto;
+    /* Lets an unbroken string (a URL, a file name) wrap inside the panel
+       instead of overflowing it; whole words stay whole. */
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .disclosure__meta {

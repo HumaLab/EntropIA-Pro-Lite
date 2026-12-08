@@ -10,7 +10,9 @@
    */
   import { t } from '$lib/i18n'
   import { agentParameterText, type AgentParametersForm } from '$lib/research'
-  import { Button, Card, Input, Switch } from '@entropia/ui'
+  import { reasoningHintText, reasoningMenuItems, reasoningValueText } from '$lib/reasoning-menu'
+  import { isReasoningChoice, type ReasoningSupport } from '$lib/settings'
+  import { Button, Card, Input, SelectTrigger, Switch, ToolbarMenu } from '@entropia/ui'
 
   type Props = {
     /** Valores en edición; el contenedor los guarda y valida al guardar. */
@@ -19,11 +21,37 @@
     defaults: Record<string, unknown>
     /** El mensaje exacto del motor cuando el último guardado no validó. */
     error?: string | null
+    /**
+     * Si el modelo del agente razona (`null` mientras se consulta): decide qué
+     * ofrece el selector de `razonamiento` y si se puede tocar.
+     */
+    reasoningSupport?: ReasoningSupport | null
     /** Vuelve el formulario a los defaults del motor. */
     onrestore?: () => void
   }
 
-  let { form = $bindable(), defaults, error = null, onrestore }: Props = $props()
+  let {
+    form = $bindable(),
+    defaults,
+    error = null,
+    reasoningSupport = null,
+    onrestore,
+  }: Props = $props()
+
+  /** El campo del contrato que se elige con el selector de razonamiento. */
+  const REASONING_FIELD = 'razonamiento'
+
+  /** El default del motor para `razonamiento`. */
+  const defaultReasoning = $derived.by(() => {
+    const value = agentParameterText(defaults[REASONING_FIELD])
+    return isReasoningChoice(value) ? value : 'medium'
+  })
+
+  /** El valor en edición, leído como elección; uno ilegible vale el default. */
+  const reasoning = $derived.by(() => {
+    const value = form.values[REASONING_FIELD]
+    return isReasoningChoice(value) ? value : defaultReasoning
+  })
 
   /** El campo del contrato que se edita como un tope por perfil de informe. */
   const QUOTA_FIELD = 'max_consultas'
@@ -41,7 +69,7 @@
   const SECTIONS: Array<{ title: string; fields: string[] }> = [
     {
       title: 'settings.agentParams.section.model',
-      fields: ['max_tokens_salida', 'temperatura'],
+      fields: ['max_tokens_salida', 'temperatura', REASONING_FIELD],
     },
     {
       title: 'settings.agentParams.section.network',
@@ -126,6 +154,44 @@
                   {/each}
                 </div>
               </div>
+            {:else if key === REASONING_FIELD}
+              <!-- An engine without the field never sees it: saving it would be refused. -->
+              {#if REASONING_FIELD in defaults}
+                <div class="agent-params__field">
+                  <span class="agent-params__label" id="agent-reasoning-label">{labelOf(key)}</span>
+                  <p class="agent-params__hint">{hintOf(key)}</p>
+                  <ToolbarMenu
+                    label={labelOf(key)}
+                    items={reasoningMenuItems(
+                      reasoningSupport,
+                      reasoning,
+                      (choice) => (form.values[REASONING_FIELD] = choice)
+                    )}
+                  >
+                    {#snippet trigger(props, { open })}
+                      <SelectTrigger
+                        {...props}
+                        id="agent-reasoning-value"
+                        size="sm"
+                        {open}
+                        disabled={reasoningSupport === 'none'}
+                        label={reasoningValueText(reasoningSupport, reasoning)}
+                        aria-labelledby="agent-reasoning-label agent-reasoning-value"
+                      />
+                    {/snippet}
+                  </ToolbarMenu>
+                  <p class="agent-params__default">
+                    {t('settings.agentParams.default', {
+                      value: reasoningValueText(null, defaultReasoning),
+                    })}
+                  </p>
+                  <!-- The field hint above already says what reasoning does; only a
+                       model that cannot reason, or could not be checked, needs more. -->
+                  {#if reasoningSupport === 'none' || reasoningSupport === 'unknown'}
+                    <p class="agent-params__default">{reasoningHintText(reasoningSupport)}</p>
+                  {/if}
+                </div>
+              {/if}
             {:else if BOOLEAN_FIELDS.has(key)}
               <div class="agent-params__field">
                 <Switch
