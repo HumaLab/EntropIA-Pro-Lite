@@ -109,4 +109,28 @@ describe('Button variant="link"', () => {
     expect(keyframes![1]).not.toMatch(/var\(/)
     expect(keyframes![1]).toMatch(/stroke-dashoffset:\s*-100/)
   })
+
+  it('keeps each trail segment behind one shared bright head', () => {
+    // The shared rule outranks each segment's class: an `animation` shorthand
+    // there resets every animation-delay to 0, so the segments shared their
+    // back end and the brightest one trailed behind.
+    const shared = borderBeamSource.match(/\.border-beam rect\s*\{([^}]*)\}/)
+    expect(shared).not.toBeNull()
+    expect(shared![1]).not.toMatch(/(^|[\s;])animation\s*:/)
+    expect(shared![1]).not.toMatch(/animation-delay/)
+    expect(shared![1]).toMatch(/animation-name:\s*border-beam-run/)
+    for (const [segment, delay] of [
+      ['glow', '-0.86'],
+      ['tail--far', '-0.78'],
+      ['tail--mid', '-0.86'],
+      ['tail--near', '-0.92'],
+      ['head', '-0.97'],
+    ]) {
+      const rule = borderBeamSource.match(new RegExp(`\\.border-beam__${segment}\\s*\\{([^}]*)\\}`))
+      expect(rule, segment).not.toBeNull()
+      expect(rule![1], segment).toContain(
+        `animation-delay: calc(var(--border-beam-period) * ${delay})`
+      )
+    }
+  })
 })

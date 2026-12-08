@@ -39,7 +39,14 @@
     rx: var(--radius-control);
     fill: none;
     stroke-linecap: round;
-    animation: border-beam-run var(--border-beam-period) linear infinite;
+    /* Longhands on purpose: this rule outranks each segment's class, and the
+       `animation` shorthand would reset their delays to 0. The
+       segments would then share their back end, and the bright head trail
+       behind the beam instead of leading it. */
+    animation-name: border-beam-run;
+    animation-duration: var(--border-beam-period);
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
   }
 
   .border-beam__glow {
