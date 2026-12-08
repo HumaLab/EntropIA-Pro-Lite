@@ -294,7 +294,7 @@ describe('base component states and motion', () => {
 
     expect(offenders).toEqual([])
     expect(stylesFor('Button/Button.svelte')).toMatch(
-      /\.btn--primary:disabled\s*\{[^}]*opacity: var\(--opacity-disabled-primary\);/
+      /\.btn--primary:disabled:not\(\.btn--processing\)\s*\{[^}]*opacity: var\(--opacity-disabled-primary\);/
     )
   })
 

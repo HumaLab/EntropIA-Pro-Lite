@@ -467,7 +467,7 @@ export const pt: PartialDictionary = {
   'settings.ocrhMode.local.label': 'Local',
   'settings.ocrhMode.local.summary': 'Usar o pipeline local atual de OCR de alta precisão.',
   'settings.ocrhMode.local.description':
-    'PaddleOCR-VL local com OCR simples como alternativa quando necessário.',
+    'O motor escolhido em «Motor OCRH local» (GLM-OCR ou PaddleOCR-VL), com OCR simples como alternativa quando necessário.',
   'settings.ocrhMode.glm_ocr.label': 'GLM-OCR (z.ai)',
   'settings.ocrhMode.glm_ocr.summary': 'Usar o GLM-OCR como provedor na nuvem para o botão OCRH.',
   'settings.ocrhMode.glm_ocr.description':
@@ -1067,6 +1067,16 @@ export const pt: PartialDictionary = {
   'item.error.summarize': 'Não foi possível gerar o resumo.',
   'item.error.correctOcr': 'Não foi possível corrigir o texto do OCR.',
   'item.error.correctOcrFailed': 'Não foi possível corrigir o texto do OCR: {error}',
+  'item.ocrCorrectionRejected.deleted':
+    'A correção apagou boa parte do texto; o original foi mantido.',
+  'item.ocrCorrectionRejected.loop':
+    'A correção ficou repetindo o mesmo parágrafo; o original foi mantido.',
+  'item.ocrCorrectionRejected.repeated':
+    'A correção devolveu o texto duplicado; o original foi mantido.',
+  'item.ocrCorrectionRejected.grew':
+    'A correção acrescentou texto que não está no OCR sem ver a imagem; o original foi mantido.',
+  'item.ocrCorrectionGrown':
+    'A correção acrescentou muito texto ({ratio} vezes as palavras do OCR). Revise; se não corresponder, use «{restore}».',
   'item.ocrMethodUnknown': 'desconhecido',
   'item.characters': '{count} caract.',
   'item.audioDurationSeconds': '{count}s',
@@ -1122,8 +1132,13 @@ export const pt: PartialDictionary = {
   'item.ocrAllPages': 'Todas as páginas',
   'item.ocrAllPagesFastTitle': 'Ler com OCRL todas as páginas que ainda não têm texto',
   'item.ocrAllPagesHighTitle': 'Ler com OCRH todas as páginas que ainda não têm texto',
-  'item.ocrAllPagesQueued':
-    'Páginas na fila: {queued}. Ignoradas: {skipped} (já tinham texto, foram corrigidas à mão ou já estavam na fila).',
+  'item.ocrAllPagesRunning': 'Lendo com {engine} · página {current} de {total}',
+  'item.ocrAllPagesDoneOne': 'Pronto: 1 página lida com {engine}',
+  'item.ocrAllPagesDoneMany': 'Pronto: {read} páginas lidas com {engine}',
+  'item.ocrAllPagesFailed': '{read} de {total} lidas · {failed} com erro',
+  'item.ocrAllPagesShowFailed': 'Ver detalhe',
+  'item.ocrAllPagesSkipped':
+    'Ignoradas: {skipped} (já tinham texto, foram corrigidas à mão ou já estavam na fila).',
   'item.ocrAllPagesNothing': 'Todas as páginas já têm texto ou estão na fila.',
   'item.ocrAllPagesDismiss': 'Fechar aviso',
   'item.ocrCorrectAction': 'OCRC',

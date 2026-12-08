@@ -38,6 +38,9 @@ pub struct CorrectionComputeOutput {
     /// The engine that produced `corrected`; `None` when nothing ran (a
     /// blank page).
     pub engine: Option<crate::llm::CorrectionEngine>,
+    /// A notice for the user about a committed correction (see
+    /// `crate::llm::correction_notice`).
+    pub notice: Option<String>,
 }
 
 /// Publishes one page's correction inside the commit transaction: the same
@@ -142,6 +145,7 @@ impl Executor for OcrCorrectionExecutor {
                     expected_extraction: String::new(),
                     corrected: String::new(),
                     engine: None,
+                    notice: None,
                 }),
             );
         }
@@ -160,6 +164,7 @@ impl Executor for OcrCorrectionExecutor {
                         expected_extraction: run.expected_extraction,
                         corrected: run.corrected,
                         engine: Some(run.engine),
+                        notice: run.grown_ratio.map(crate::llm::correction_notice),
                     }),
                 )
             }
@@ -226,6 +231,7 @@ mod tests {
             expected_extraction: "texto original del OCR".to_string(),
             corrected: "Texto original del OCR.".to_string(),
             engine: None,
+            notice: None,
         };
         // The supervisor's commit transaction is the owner: the publisher must
         // join it instead of opening a nested one SQLite would refuse.
@@ -289,6 +295,7 @@ mod tests {
             expected_extraction: "texto original del OCR".to_string(),
             corrected: "Texto original del OCR.".to_string(),
             engine: None,
+            notice: None,
         };
         conn.execute_batch("BEGIN IMMEDIATE")
             .expect("commit transaction");
@@ -317,6 +324,7 @@ mod tests {
             expected_extraction: "texto original del OCR".to_string(),
             corrected: "   ".to_string(),
             engine: None,
+            notice: None,
         };
         publish_correction_output(&conn, "a1", &output).expect("no-op");
         assert_eq!(

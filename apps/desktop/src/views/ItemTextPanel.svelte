@@ -26,6 +26,8 @@
   import TranscriptVersions from './TranscriptVersions.svelte'
   import type { ItemLlmState, OcrCorrectionEngine } from '$lib/llm'
   import { getAssetPathLabel } from '$lib/item-metadata'
+  import { isLlmSummaryJob } from '$lib/item-view-llm-orchestration'
+  import type { OcrAllPagesProgress } from '$lib/ocr-all-pages'
 
   let {
     selectedAsset,
@@ -47,8 +49,10 @@
     translate,
     onExtractText,
     onExtractAllPages,
-    ocrAllPagesNotice = null,
+    ocrAllPages = null,
     onDismissOcrAllPagesNotice,
+    onShowOcrPage,
+    ocrRequestedMode = null,
     onCorrectOcr,
     onSummarize,
     onTranscribeAudio,
@@ -79,9 +83,13 @@
      * the engine chosen. Offered only for a document of several pages.
      */
     onExtractAllPages?: (mode: OcrMode) => void | Promise<void>
-    /** What the last "every page" request did, until it is closed. */
-    ocrAllPagesNotice?: { queued: number; skipped: number } | null
+    /** The last "every page" request, live, until it is closed. */
+    ocrAllPages?: { mode: OcrMode; skipped: number; progress: OcrAllPagesProgress } | null
     onDismissOcrAllPagesNotice?: () => void
+    /** Opens a page of the document, to see why its OCR failed. */
+    onShowOcrPage?: (assetId: string) => void
+    /** The engine the open page was last sent with, if known. */
+    ocrRequestedMode?: OcrMode | null
     onCorrectOcr: () => void | Promise<void>
     onSummarize: () => void | Promise<void>
     onTranscribeAudio: (asset: Asset) => void | Promise<void>
@@ -98,6 +106,8 @@
   let speakerEdits = $state<Array<{ old: string; next: string }>>([])
 
   const ocrCorrectionAvailable = $derived(ocrCorrectionEngine?.available ?? false)
+  // One "every page" run at a time: the engine that runs shows it, the other waits.
+  const allPagesRunning = $derived(ocrAllPages?.progress.phase === 'running')
   // What would make OCRC usable: installing Qwen does not help a GPU it does
   // not fit, and a build without the local engine can only go remote.
   const ocrCorrectionUnavailableText = $derived(
@@ -262,6 +272,7 @@
               size="sm"
               class="ocr-btn"
               disabled={busy}
+              processing={busy && ocrRequestedMode === 'light'}
               onclick={() => onExtractText(selectedAsset, 'light')}
               title={busy ? translate('item.ocrFastBusyTitle') : translate('item.ocrFastTitle')}
             >
@@ -273,6 +284,7 @@
             size="sm"
             class="ocr-btn"
             disabled={busy}
+            processing={busy && ocrRequestedMode === 'high'}
             onclick={() => onExtractText(selectedAsset, 'high')}
             title={busy ? translate('item.ocrHighBusyTitle') : translate('item.ocrHighTitle')}
           >
@@ -287,6 +299,7 @@
                 ocrEditingDisabled ||
                 llmState.status === 'running' ||
                 ocrState.status !== 'done'}
+              processing={llmState.status === 'running' && llmState.activeJob === 'correct_ocr'}
               onclick={onCorrectOcr}
               title={!ocrCorrectionAvailable
                 ? ocrCorrectionUnavailableText
@@ -303,6 +316,9 @@
               size="sm"
               class="ocr-btn"
               disabled={llmState.status === 'running' || ocrState.status !== 'done'}
+              processing={llmState.status === 'running' &&
+                llmState.activeJob !== null &&
+                isLlmSummaryJob(llmState.activeJob)}
               onclick={onSummarize}
               title={!llmAvailable
                 ? translate('item.summaryUnavailable')
@@ -328,6 +344,8 @@
                 variant="secondary"
                 size="sm"
                 class="ocr-btn"
+                disabled={allPagesRunning}
+                processing={allPagesRunning && ocrAllPages?.mode === 'light'}
                 onclick={() => onExtractAllPages('light')}
                 title={translate('item.ocrAllPagesFastTitle')}
               >
@@ -338,6 +356,8 @@
               variant="secondary"
               size="sm"
               class="ocr-btn"
+              disabled={allPagesRunning}
+              processing={allPagesRunning && ocrAllPages?.mode === 'high'}
               onclick={() => onExtractAllPages('high')}
               title={translate('item.ocrAllPagesHighTitle')}
             >
@@ -345,17 +365,51 @@
             </Button>
           </div>
         </div>
-        {#if ocrAllPagesNotice}
-          <div class="ocr-all-pages__notice">
-            <p role="status">
-              {ocrAllPagesNotice.queued > 0
-                ? translate('item.ocrAllPagesQueued', {
-                    queued: ocrAllPagesNotice.queued,
-                    skipped: ocrAllPagesNotice.skipped,
-                  })
-                : translate('item.ocrAllPagesNothing')}
+        {#if ocrAllPages}
+          {@const progress = ocrAllPages.progress}
+          {@const engine = translate(
+            ocrAllPages.mode === 'light' ? 'item.ocrFastAction' : 'item.ocrHighAction'
+          )}
+          <div
+            class="ocr-all-pages__notice"
+            class:is-done={progress.phase === 'done'}
+            class:is-failed={progress.phase === 'failed'}
+            data-testid="ocr-all-pages-notice"
+          >
+            <p class="ocr-all-pages__main" role="status">
+              {#if progress.phase === 'running'}
+                {translate('item.ocrAllPagesRunning', {
+                  engine,
+                  current: progress.current,
+                  total: progress.total,
+                })}
+              {:else if progress.phase === 'done'}
+                <ActionIcon name="circle-check" size={14} />
+                {translate(
+                  progress.read === 1 ? 'item.ocrAllPagesDoneOne' : 'item.ocrAllPagesDoneMany',
+                  { engine, read: progress.read }
+                )}
+              {:else if progress.phase === 'failed'}
+                <ActionIcon name="triangle-alert" size={14} />
+                {translate('item.ocrAllPagesFailed', {
+                  read: progress.read,
+                  total: progress.total,
+                  failed: progress.failed.length,
+                })}
+                {#if onShowOcrPage}
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onclick={() => onShowOcrPage(progress.failed[0] ?? '')}
+                  >
+                    {translate('item.ocrAllPagesShowFailed')}
+                  </Button>
+                {/if}
+              {:else}
+                {translate('item.ocrAllPagesNothing')}
+              {/if}
             </p>
-            {#if onDismissOcrAllPagesNotice}
+            {#if onDismissOcrAllPagesNotice && progress.phase !== 'running'}
               <IconButton
                 size="sm"
                 variant="ghost"
@@ -364,6 +418,22 @@
               >
                 <ActionIcon name="close" size={14} />
               </IconButton>
+            {/if}
+            {#if progress.total > 0}
+              <div
+                class="ocr-all-pages__track"
+                style:grid-template-columns="repeat({progress.total}, 1fr)"
+                aria-hidden="true"
+              >
+                {#each progress.segments as segment, index (index)}
+                  <span class="ocr-all-pages__segment is-{segment}"></span>
+                {/each}
+              </div>
+            {/if}
+            {#if ocrAllPages.skipped > 0 && progress.phase !== 'nothing'}
+              <p class="ocr-all-pages__sub">
+                {translate('item.ocrAllPagesSkipped', { skipped: ocrAllPages.skipped })}
+              </p>
             {/if}
           </div>
         {/if}
@@ -747,19 +817,97 @@
     color: var(--color-text-secondary);
   }
 
+  /* The run, live: which page goes, one segment per page, then how it ended. */
   .ocr-all-pages__notice {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-1);
-    margin-top: var(--space-1);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    margin-top: var(--space-2);
+    padding: var(--space-2);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+    font-size: var(--font-size-xs);
   }
 
-  .ocr-all-pages__notice p {
-    flex: 1;
+  .ocr-all-pages__notice.is-done {
+    background: color-mix(in srgb, var(--color-success) 12%, transparent);
+  }
+
+  .ocr-all-pages__notice.is-failed {
+    background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  }
+
+  .ocr-all-pages__main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
     margin: 0;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
+    color: var(--color-text-primary);
     overflow-wrap: break-word;
+  }
+
+  .is-done .ocr-all-pages__main :global(svg) {
+    color: var(--color-success);
+  }
+
+  .is-failed .ocr-all-pages__main :global(svg) {
+    color: var(--color-danger);
+  }
+
+  .ocr-all-pages__track {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 3px;
+    height: 4px;
+  }
+
+  .ocr-all-pages__segment {
+    position: relative;
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+  }
+
+  .ocr-all-pages__segment.is-ok {
+    background: var(--color-success);
+  }
+
+  .ocr-all-pages__segment.is-err {
+    background: var(--color-danger);
+  }
+
+  .ocr-all-pages__segment.is-now::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, var(--color-accent), transparent);
+    animation: ocr-all-pages-slide var(--duration-pulse) ease-in-out infinite;
+  }
+
+  .ocr-all-pages__sub {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--color-text-muted);
+  }
+
+  @keyframes ocr-all-pages-slide {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ocr-all-pages__segment.is-now::after {
+      animation: none;
+      width: 100%;
+      opacity: 0.5;
+    }
   }
 
   .ocr-llm-hint {

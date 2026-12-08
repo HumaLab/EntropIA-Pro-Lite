@@ -31,6 +31,33 @@ export function intlLocale(value: Locale): string {
   return INTL_LOCALE_TAGS[value]
 }
 
+/**
+ * The Intl tag of the language the app is showing now. Read through the rune,
+ * so a template that formats a date follows a change of language.
+ */
+function currentIntlLocale(): string {
+  return INTL_LOCALE_TAGS[localeState.current as Locale] ?? INTL_LOCALE_TAGS[DEFAULT_LOCALE]
+}
+
+/**
+ * A day in the app's language. `toLocaleDateString()` without a tag follows
+ * the operating system instead, so a Spanish app on an English system wrote
+ * month before day. The lint rule `no-restricted-syntax` sends callers here.
+ */
+export function formatDate(value: number | Date, options?: Intl.DateTimeFormatOptions): string {
+  return new Date(value).toLocaleDateString(currentIntlLocale(), options)
+}
+
+/** A date and time in the app's language; see {@link formatDate}. */
+export function formatDateTime(value: number | Date, options?: Intl.DateTimeFormatOptions): string {
+  return new Date(value).toLocaleString(currentIntlLocale(), options)
+}
+
+/** A number written in the app language (2,4 in Spanish, 2.4 in English). */
+export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
+  return value.toLocaleString(currentIntlLocale(), options)
+}
+
 export const agentSetupCopy = {
   es: {
     intro: 'Conectá este asistente a EntropIA mediante un servidor MCP stdio llamado `entropia`.',
@@ -1013,7 +1040,7 @@ const es = {
   'settings.ocrhMode.local.label': 'Local',
   'settings.ocrhMode.local.summary': 'Usa el pipeline local actual de OCR de alta precisión.',
   'settings.ocrhMode.local.description':
-    'PaddleOCR-VL local con fallback a OCR plano cuando corresponda.',
+    'El motor que elijas en «Motor OCRH local» (GLM-OCR o PaddleOCR-VL), con OCR plano de respaldo cuando corresponda.',
   'settings.ocrhMode.glm_ocr.label': 'GLM-OCR (z.ai)',
   'settings.ocrhMode.glm_ocr.summary': 'Usa GLM-OCR como proveedor cloud para el botón OCRH.',
   'settings.ocrhMode.glm_ocr.description': 'API remota. Requiere API key y conexión a internet.',
@@ -3003,6 +3030,16 @@ const es = {
   'item.error.summarize': 'No se pudo generar el resumen.',
   'item.error.correctOcr': 'No se pudo corregir el texto con OCR.',
   'item.error.correctOcrFailed': 'No se pudo corregir el texto con OCR: {error}',
+  'item.ocrCorrectionRejected.deleted':
+    'La corrección borró buena parte del texto; se conservó el original.',
+  'item.ocrCorrectionRejected.loop':
+    'La corrección se quedó repitiendo el mismo párrafo; se conservó el original.',
+  'item.ocrCorrectionRejected.repeated':
+    'La corrección devolvió el texto repetido; se conservó el original.',
+  'item.ocrCorrectionRejected.grew':
+    'La corrección agregó texto que no está en el OCR y no vio la imagen; se conservó el original.',
+  'item.ocrCorrectionGrown':
+    'La corrección agregó mucho texto ({ratio} veces las palabras del OCR). Revisala; si no corresponde, usá «{restore}».',
   'item.ocrMethodUnknown': 'desconocido',
   'item.characters': '{count} caracteres',
   'item.audioDurationSeconds': '{count}s',
@@ -3058,8 +3095,13 @@ const es = {
   'item.ocrAllPages': 'Todas las páginas',
   'item.ocrAllPagesFastTitle': 'Leer con OCRL cada página que todavía no tiene texto',
   'item.ocrAllPagesHighTitle': 'Leer con OCRH cada página que todavía no tiene texto',
-  'item.ocrAllPagesQueued':
-    'Páginas en cola: {queued}. Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).',
+  'item.ocrAllPagesRunning': 'Leyendo con {engine} · página {current} de {total}',
+  'item.ocrAllPagesDoneOne': 'Listo: 1 página leída con {engine}',
+  'item.ocrAllPagesDoneMany': 'Listo: {read} páginas leídas con {engine}',
+  'item.ocrAllPagesFailed': '{read} de {total} leídas · {failed} con error',
+  'item.ocrAllPagesShowFailed': 'Ver detalle',
+  'item.ocrAllPagesSkipped':
+    'Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).',
   'item.ocrAllPagesNothing': 'Todas las páginas ya tienen texto o están en cola.',
   'item.ocrAllPagesDismiss': 'Cerrar aviso',
   'item.ocrCorrectAction': 'OCRC',
@@ -5489,7 +5531,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.ocrhModeTitle': 'OCRH mode',
   'settings.ocrhMode.local.label': 'Local',
   'settings.ocrhMode.local.summary': 'Use the current local high-accuracy OCR pipeline.',
-  'settings.ocrhMode.local.description': 'Local PaddleOCR-VL with plain OCR fallback when needed.',
+  'settings.ocrhMode.local.description':
+    'The engine chosen under “Local OCRH engine” (GLM-OCR or PaddleOCR-VL), with plain OCR as a fallback when needed.',
   'settings.ocrhMode.glm_ocr.label': 'GLM-OCR (z.ai)',
   'settings.ocrhMode.glm_ocr.summary': 'Use GLM-OCR as the cloud provider for the OCRH button.',
   'settings.ocrhMode.glm_ocr.description':
@@ -6919,6 +6962,16 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.error.summarize': 'Could not generate the summary.',
   'item.error.correctOcr': 'Could not correct the OCR text.',
   'item.error.correctOcrFailed': 'Could not correct the OCR text: {error}',
+  'item.ocrCorrectionRejected.deleted':
+    'The correction deleted much of the text; the original was kept.',
+  'item.ocrCorrectionRejected.loop':
+    'The correction kept repeating the same paragraph; the original was kept.',
+  'item.ocrCorrectionRejected.repeated':
+    'The correction returned the text twice; the original was kept.',
+  'item.ocrCorrectionRejected.grew':
+    'The correction added text that is not in the OCR without seeing the image; the original was kept.',
+  'item.ocrCorrectionGrown':
+    'The correction added a lot of text ({ratio} times the OCR words). Review it; if it does not belong, use “{restore}”.',
   'item.ocrMethodUnknown': 'unknown',
   'item.characters': '{count} chars',
   'item.audioDurationSeconds': '{count}s',
@@ -6974,8 +7027,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.ocrAllPages': 'All pages',
   'item.ocrAllPagesFastTitle': 'Read every page that has no text yet with OCRL',
   'item.ocrAllPagesHighTitle': 'Read every page that has no text yet with OCRH',
-  'item.ocrAllPagesQueued':
-    'Pages queued: {queued}. Skipped: {skipped} (they already had text, were corrected by hand or were already queued).',
+  'item.ocrAllPagesRunning': 'Reading with {engine} · page {current} of {total}',
+  'item.ocrAllPagesDoneOne': 'Done: 1 page read with {engine}',
+  'item.ocrAllPagesDoneMany': 'Done: {read} pages read with {engine}',
+  'item.ocrAllPagesFailed': '{read} of {total} read · {failed} failed',
+  'item.ocrAllPagesShowFailed': 'Show details',
+  'item.ocrAllPagesSkipped':
+    'Skipped: {skipped} (they already had text, were corrected by hand or were already queued).',
   'item.ocrAllPagesNothing': 'Every page already has text or is queued.',
   'item.ocrAllPagesDismiss': 'Close notice',
   'item.ocrCorrectAction': 'OCRC',

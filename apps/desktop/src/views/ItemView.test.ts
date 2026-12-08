@@ -11,6 +11,7 @@ import { setupKeyboardShortcuts } from '$lib/keyboard'
 import { DOCUMENT_ASSET_DELETED_EVENT } from '$lib/document-explorer'
 import type { OcrCorrectionEngine } from '$lib/llm'
 import { resetInflightForTests } from '$lib/inflight.svelte'
+import { formatDate } from '$lib/i18n'
 
 const {
   nlpEventHandlers,
@@ -2864,9 +2865,7 @@ describe('ItemView note editing', () => {
     })
 
     expect(noteRow).toHaveAttribute('aria-expanded', 'false')
-    expect(
-      screen.getByText(new Date(sampleNote.createdAt).toLocaleDateString())
-    ).toBeInTheDocument()
+    expect(screen.getByText(formatDate(sampleNote.createdAt))).toBeInTheDocument()
 
     await fireEvent.click(noteRow)
     expect(noteRow).toHaveAttribute('aria-expanded', 'true')

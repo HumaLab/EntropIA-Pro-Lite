@@ -12,7 +12,7 @@
     type ToolbarMenuItem,
   } from '@entropia/ui'
   import type { CanonicalDocument, DocumentSection, SectionKey } from '@entropia/ui'
-  import { t } from '$lib/i18n'
+  import { formatDateTime, t } from '$lib/i18n'
   import { writing, type WritingVersionSummary } from '$lib/writing'
   import { writingEditorLabels } from '$lib/writing-editor-labels'
 
@@ -178,8 +178,7 @@
     }
   }
 
-  const when = (ms: number) =>
-    new Date(ms).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
+  const when = (ms: number) => formatDateTime(ms, { dateStyle: 'short', timeStyle: 'short' })
 
   void load()
 </script>

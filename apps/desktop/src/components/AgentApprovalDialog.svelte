@@ -13,6 +13,7 @@
   import { onMount } from 'svelte'
   import { listen, type UnlistenFn } from '@tauri-apps/api/event'
   import { Button, ConfirmDialog, portal } from '@entropia/ui'
+  import { formatDateTime } from '$lib/i18n'
   import {
     AGENT_APPROVALS_CHANGED_EVENT,
     agentApprovalDecide,
@@ -104,7 +105,7 @@
   }
 
   function expiresLabel(approval: AgentApproval): string {
-    const time = new Date(approval.expiresAt).toLocaleTimeString([], {
+    const time = formatDateTime(approval.expiresAt, {
       hour: '2-digit',
       minute: '2-digit',
     })

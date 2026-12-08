@@ -8795,6 +8795,7 @@ mod tests {
                         expected_extraction: original.clone(),
                         corrected: "Texto nativo corregido.".to_string(),
                         engine: None,
+                        notice: None,
                     },
                 )
             },

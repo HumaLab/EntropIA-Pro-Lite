@@ -4,7 +4,7 @@
   import type { BatchFlowSteps } from '$lib/batch-flows'
   import { schemaOperation } from '$lib/extraction-schemas'
   import { onDestroy, onMount } from 'svelte'
-  import { locale, t } from '$lib/i18n'
+  import { formatDate, formatDateTime, locale, t } from '$lib/i18n'
   import { getStore } from '$lib/db'
   import { getNavigation } from '$lib/pane-context'
   import { getAssetPathLabel } from '$lib/item-metadata'
@@ -740,7 +740,7 @@
   function formatWhen(value: number | null): string {
     if (value == null) return '—'
     $currentLocale
-    return new Date(value).toLocaleString()
+    return formatDateTime(value)
   }
 
   /* The backend's own word for how an attempt ended: `open` while it runs,
@@ -778,7 +778,7 @@
   function formatDay(value: number | null): string {
     if (value == null) return '—'
     $currentLocale
-    return new Date(value).toLocaleDateString()
+    return formatDate(value)
   }
 
   onMount(() => {

@@ -15,7 +15,7 @@
     ToolbarMenu,
     type ToolbarMenuItem,
   } from '@entropia/ui'
-  import { locale, t } from '$lib/i18n'
+  import { formatDateTime, locale, t } from '$lib/i18n'
   import { settingsGet, settingsSet } from '$lib/settings'
   import { isInflight, trackInflight, whenInflightSettles } from '$lib/inflight.svelte'
 
@@ -156,7 +156,7 @@
       <div class="backup-tab__row">
         <span class="backup-tab__value">
           {$currentLocale && t('settings.backup.lastAt')}
-          {lastAt ? new Date(lastAt).toLocaleString() : t('settings.backup.never')}
+          {lastAt ? formatDateTime(lastAt) : t('settings.backup.never')}
         </span>
         <Button
           variant="primary"

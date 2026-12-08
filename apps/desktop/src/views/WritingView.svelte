@@ -47,7 +47,7 @@
     RESEARCH_BOUNDS,
     readPanelWidth,
   } from '@entropia/ui'
-  import { t } from '$lib/i18n'
+  import { formatDateTime, t } from '$lib/i18n'
   import { writingLayout, watchPaneWidth } from '$lib/writing-layout'
   import { writingEditorLabels } from '$lib/writing-editor-labels'
   import { appendLog, type AppLogLevel } from '$lib/logs'
@@ -489,7 +489,7 @@
   }
 
   function formatDate(ms: number): string {
-    return new Date(ms).toLocaleString()
+    return formatDateTime(ms)
   }
 
   let editorRef = $state<

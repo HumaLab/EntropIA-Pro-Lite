@@ -1,4 +1,5 @@
 pub mod commands;
+pub(crate) mod correction_guard;
 #[cfg(feature = "local-ml")]
 pub mod download;
 #[cfg(feature = "local-ml")]
@@ -770,6 +771,16 @@ pub struct LlmCompletePayload {
     pub id: String,
     pub job: String,
     pub result: String,
+    /// A code the frontend turns into a message, e.g. `correction_grown:2.40`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
+}
+
+/// The notice of a correction committed with more than twice the source
+/// words: the corrector saw the page image, so it may have recovered lines
+/// the OCR missed, and the user is asked to review it.
+pub(crate) fn correction_notice(ratio: f64) -> String {
+    format!("correction_grown:{ratio:.2}")
 }
 
 #[derive(Clone, Serialize)]
@@ -796,7 +807,13 @@ fn emit_progress(app_handle: &AppHandle, id: &str, job: &str, pct: u8) {
     );
 }
 
-fn emit_complete(app_handle: &AppHandle, id: &str, job: &str, result: &str) {
+fn emit_complete(
+    app_handle: &AppHandle,
+    id: &str,
+    job: &str,
+    result: &str,
+    notice: Option<String>,
+) {
     crate::app_logs::info(
         app_handle,
         "llm",
@@ -808,6 +825,7 @@ fn emit_complete(app_handle: &AppHandle, id: &str, job: &str, result: &str) {
             id: id.to_string(),
             job: job.to_string(),
             result: result.to_string(),
+            notice,
         },
     );
 }
@@ -966,6 +984,9 @@ struct JobExecutionOutput {
     ocr_extraction_snapshot: Option<String>,
     /// The engine that ran a correction job; `None` for every other job.
     correction_engine: Option<CorrectionEngine>,
+    /// Something the user should know about a finished job (a correction
+    /// that grew past the word band, see [`correction_notice`]).
+    notice: Option<String>,
 }
 
 fn persist_generated_job_output(
@@ -1038,6 +1059,7 @@ fn persist_completed_job_output(
             output: output.to_string(),
             ocr_extraction_snapshot,
             correction_engine,
+            notice: None,
         },
     )
 }
@@ -1647,6 +1669,12 @@ pub(crate) struct AssetCorrectionRun {
     /// The model's corrected text, not yet committed.
     pub(crate) corrected: String,
     pub(crate) engine: CorrectionEngine,
+    /// Whether the corrector was shown the page image (single passes only):
+    /// only then may the correction legitimately add lines the OCR missed.
+    pub(crate) saw_image: bool,
+    /// Set when the correction passed with more than twice the source words:
+    /// committed, but the user is asked to review it.
+    pub(crate) grown_ratio: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1654,6 +1682,9 @@ enum OcrCorrectionRoute {
     Remote,
     LocalQwen,
 }
+
+/// Temperature added to the remote OCR correction on its one retry.
+const RETRY_TEMPERATURE_STEP: f32 = 0.2;
 
 const OCR_CORRECTION_NO_ENGINE: &str =
     "OpenRouter API key no configurada. Andá a Configuración para agregarla.";
@@ -1805,6 +1836,42 @@ pub(crate) fn correct_ocr_for_asset_blocking(
     db_path: &std::path::Path,
     asset_id: &str,
 ) -> Result<AssetCorrectionRun, String> {
+    let first = correct_ocr_for_asset_once(app_handle, db_path, asset_id, false)
+        .and_then(accept_correction);
+    match first {
+        Err(error) if correction_guard::is_rejection(&error) => {
+            log::warn!(target: "llm", "OCRC {asset_id}: {error}; retrying once");
+            correct_ocr_for_asset_once(app_handle, db_path, asset_id, true)
+                .and_then(accept_correction)
+        }
+        other => other,
+    }
+}
+
+/// Runs the shared acceptance check on a finished correction (both routes).
+fn accept_correction(mut run: AssetCorrectionRun) -> Result<AssetCorrectionRun, String> {
+    match correction_guard::check(&run.corrected, &run.expected_extraction, run.saw_image)? {
+        correction_guard::Acceptance::Clean => {}
+        correction_guard::Acceptance::Grown { ratio } => {
+            log::warn!(
+                target: "llm",
+                "OCRC: correction has {ratio:.2}x the source words; committed for review"
+            );
+            run.grown_ratio = Some(ratio);
+        }
+    }
+    Ok(run)
+}
+
+/// One correction attempt. `retry` asks the remote server for a slightly
+/// higher temperature so the second answer is not the same as the first; the
+/// local corrector already samples at 0.2.
+fn correct_ocr_for_asset_once(
+    app_handle: &AppHandle,
+    db_path: &std::path::Path,
+    asset_id: &str,
+    retry: bool,
+) -> Result<AssetCorrectionRun, String> {
     let job = LlmJob::CorrectOcrAsset {
         asset_id: asset_id.to_string(),
     };
@@ -1826,7 +1893,7 @@ pub(crate) fn correct_ocr_for_asset_blocking(
         #[cfg(not(feature = "paddle-ocr"))]
         unreachable!("no local corrector is compiled without paddle-ocr");
     }
-    let request = prepare_remote_job_request(
+    let mut request = prepare_remote_job_request(
         &conn,
         &job,
         OpenRouterClient::DEFAULT_CONTEXT_WINDOW,
@@ -1838,6 +1905,11 @@ pub(crate) fn correct_ocr_for_asset_blocking(
     let expected_extraction = request.ocr_extraction_snapshot.clone().ok_or_else(|| {
         "OCR correction completion is missing its extraction snapshot".to_string()
     })?;
+    if retry {
+        let params = &mut request.generation.params;
+        params.temperature = (params.temperature + RETRY_TEMPERATURE_STEP).min(1.0);
+    }
+    let saw_image = request.visual_source_path.is_some();
     let engine =
         CorrectionEngine::remote(request.generation.model.clone(), custom_endpoint.is_some());
     log::info!(
@@ -1857,6 +1929,8 @@ pub(crate) fn correct_ocr_for_asset_blocking(
         expected_extraction,
         corrected: generated.output,
         engine,
+        saw_image,
+        grown_ratio: None,
     })
 }
 
@@ -2153,6 +2227,7 @@ impl LlmQueue {
                             output: run.corrected,
                             ocr_extraction_snapshot: Some(run.expected_extraction),
                             correction_engine: Some(run.engine),
+                            notice: run.grown_ratio.map(correction_notice),
                         }),
                         Ok(Err(error)) => Err(error),
                         Err(error) => Err(format!("OCR correction panicked: {error}")),
@@ -2314,6 +2389,7 @@ impl LlmQueue {
 
                 match result {
                     Ok(generated) => {
+                        let notice = generated.notice.clone();
                         let output = match persist_generated_job_output(&conn, &job, &generated) {
                             Ok(output) => output,
                             Err(error) if matches!(&job, LlmJob::CorrectOcrAsset { .. }) => {
@@ -2383,7 +2459,7 @@ impl LlmQueue {
                         }
 
                         emit_progress(&app_handle, &id, job_name, 100);
-                        emit_complete(&app_handle, &id, job_name, &output);
+                        emit_complete(&app_handle, &id, job_name, &output, notice);
                     }
                     Err(e) => {
                         emit_error(&app_handle, &id, job_name, &e);
@@ -2904,6 +2980,7 @@ fn process_job(
         output,
         ocr_extraction_snapshot,
         correction_engine: None,
+        notice: None,
     })
 }
 
@@ -3083,6 +3160,7 @@ async fn execute_remote_job_request(
         output,
         ocr_extraction_snapshot: request.ocr_extraction_snapshot.clone(),
         correction_engine: None,
+        notice: None,
     })
 }
 

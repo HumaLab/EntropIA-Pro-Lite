@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import SyncSettingsCard from './SyncSettingsCard.svelte'
-import { locale } from '$lib/i18n'
+import { formatDateTime, locale } from '$lib/i18n'
 import { writing } from '$lib/writing'
 import {
   DEFAULT_SYNC_SERVER_URL,
@@ -704,9 +704,7 @@ describe('SyncSettingsCard — manual sync feedback (finding 21)', () => {
 
     expect(await screen.findByRole('button', { name: 'Sincronizar ahora' })).toBeEnabled()
     expect(await screen.findByText('Sincronización completa.')).toBeInTheDocument()
-    expect(
-      screen.getByText(`Última sincronización: ${new Date(when).toLocaleString()}`)
-    ).toBeInTheDocument()
+    expect(screen.getByText(`Última sincronización: ${formatDateTime(when)}`)).toBeInTheDocument()
   })
 })
 

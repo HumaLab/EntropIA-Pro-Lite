@@ -89,6 +89,27 @@ describe('item view search helpers', () => {
     expect(search).toHaveBeenCalledWith('cabildo')
   })
 
+  // E2E 5090 finding: a caller whose query lives in a store (the Escritura
+  // corpus and notes tabs) only sees it change once a search runs; an Enter
+  // inside the debounce must search the pending input, not that stale value.
+  it('searches the pending input on Enter even when the caller keeps no query', () => {
+    vi.useFakeTimers()
+    const search = vi.fn()
+    const controller = new FtsSearchController({
+      getQuery: () => 'fileteros',
+      setQuery: () => {},
+      reset: vi.fn(),
+      search,
+    })
+
+    controller.handleInput('gobernador CGT')
+    controller.handleKeydown({ key: 'Enter', preventDefault: vi.fn() })
+    vi.advanceTimersByTime(250)
+
+    expect(search).toHaveBeenCalledTimes(1)
+    expect(search).toHaveBeenCalledWith('gobernador CGT')
+  })
+
   it('clears a pending FTS query without starting an empty search', () => {
     vi.useFakeTimers()
     let query = ''

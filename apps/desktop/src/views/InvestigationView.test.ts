@@ -1591,6 +1591,29 @@ describe('InvestigationView pausada por un error', () => {
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeInTheDocument()
   })
 
+  // Seen on the 5090: every event of a fast failure shares the same second,
+  // and the engine names the last one `ev-…` while the rest are `event-…`.
+  // Sorting ties by id put «created» last and hid the error.
+  it('muestra el error aunque comparta el segundo con los demás eventos', async () => {
+    const message =
+      'OpenRouter devolvió el estado 400 Bad Request: qwen3:14b is not a valid model ID'
+    invokeMock.mockResolvedValue({
+      ...detailPayload(),
+      events: [
+        { id: 'event-73475-2', kind: 'artifact', payload: {}, timestamp: 42 },
+        { id: 'event-73475-7', kind: 'created', payload: {}, timestamp: 42 },
+        { id: 'event-73475-11', kind: 'research_error', payload: { message }, timestamp: 42 },
+        { id: 'event-73475-12', kind: 'pause', payload: {}, timestamp: 42 },
+        { id: 'ev-73475-13', kind: 'research_error', payload: { message }, timestamp: 42 },
+      ],
+    })
+
+    render(InvestigationView, { props: { jobId: 'job-65972-0', title: 'Investigación' } })
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.queryByText('Se detuvo. Continuá para que termine el informe.')).toBeNull()
+  })
+
   it('«Reintentar» reanuda el trabajo una sola vez', async () => {
     invokeMock.mockResolvedValue(pausadaPor())
 

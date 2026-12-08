@@ -51,6 +51,8 @@ interface LlmCompletePayload {
   id: string
   job: string
   result: string
+  /** A code about the finished job, e.g. `correction_grown:2.40`. */
+  notice?: string
 }
 
 interface LlmErrorPayload {
@@ -68,12 +70,12 @@ export class LlmStore {
   private listeners: Array<() => void> = []
   private unlisteners: UnlistenFn[] = []
   private listenGeneration = 0
-  private onComplete?: (id: string, job: string, result: string) => void
+  private onComplete?: (id: string, job: string, result: string, notice?: string) => void
   private onCorrectOcr?: (id: string, result: string) => void
   private onError?: (id: string, job: string, error: string) => void
 
   constructor(opts?: {
-    onComplete?: (id: string, job: string, result: string) => void
+    onComplete?: (id: string, job: string, result: string, notice?: string) => void
     onCorrectOcr?: (id: string, result: string) => void
     onError?: (id: string, job: string, error: string) => void
   }) {
@@ -148,14 +150,14 @@ export class LlmStore {
         })
       }),
       await listen<LlmCompletePayload>('llm:complete', (event) => {
-        const { id, job, result } = event.payload
+        const { id, job, result, notice } = event.payload
         this.update(id, {
           status: 'done',
           activeJob: null,
           result,
           error: null,
         })
-        this.onComplete?.(id, job, result)
+        this.onComplete?.(id, job, result, notice)
         // Notify about OCRC completion — caller needs to replace OCR text
         if (job === 'correct_ocr') {
           this.onCorrectOcr?.(id, result)

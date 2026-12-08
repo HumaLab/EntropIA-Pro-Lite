@@ -130,6 +130,21 @@ describe('i18n', () => {
     expect(copyLocale('fr')).toBe('en')
   })
 
+  // E2E 5090 finding: a note dated 8 December read «12/8/2026» in the
+  // Spanish app, because `toLocaleDateString()` follows the OS, not the app.
+  it('formats dates in the app language, not the system one', async () => {
+    const { formatDate, formatDateTime, locale } = await import('./i18n')
+    const eighthOfDecember = new Date(2026, 11, 8, 15, 30)
+
+    locale.set('es')
+    expect(formatDate(eighthOfDecember)).toBe('8/12/2026')
+    expect(formatDateTime(eighthOfDecember)).toBe(eighthOfDecember.toLocaleString('es-AR'))
+
+    locale.set('en')
+    expect(formatDate(eighthOfDecember)).toBe('12/8/2026')
+    expect(formatDate(eighthOfDecember.getTime(), { month: 'long' })).toBe('December')
+  })
+
   it('exposes db browser action copy in both locales', async () => {
     const { locale, t } = await import('./i18n')
 

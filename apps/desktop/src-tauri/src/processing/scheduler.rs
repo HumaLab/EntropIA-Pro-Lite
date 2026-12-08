@@ -1280,6 +1280,7 @@ mod tests {
                 expected_extraction: "texto original del OCR".to_string(),
                 corrected: "Texto original del OCR.".to_string(),
                 engine: None,
+                notice: None,
             }),
         )
         .expect("a correction publishes");

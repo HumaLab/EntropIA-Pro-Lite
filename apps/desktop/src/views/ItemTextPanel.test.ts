@@ -4,6 +4,8 @@ import { invoke } from '@tauri-apps/api/core'
 import type { ComponentProps } from 'svelte'
 import ItemTextPanel from './ItemTextPanel.svelte'
 import { t, locale } from '$lib/i18n'
+import type { OcrMode, OcrStatus } from '$lib/ocr'
+import { summarizeOcrAllPages } from '$lib/ocr-all-pages'
 
 afterEach(cleanup)
 beforeEach(() => {
@@ -265,18 +267,79 @@ it('offers only OCRH for every page when local OCR is not available', () => {
   expect(within(all).getByRole('button', { name: 'OCRH' })).toBeInTheDocument()
 })
 
-it('says how many pages went to the queue', () => {
+const allPages = (
+  statuses: Record<string, OcrStatus>,
+  { mode = 'light', skipped = 1 }: { mode?: OcrMode; skipped?: number } = {}
+) => ({
+  mode,
+  skipped,
+  progress: summarizeOcrAllPages(
+    { mode, assetIds: Object.keys(statuses), skipped },
+    (id) => statuses[id]
+  ),
+})
+
+it('follows an every-page run page by page, with the beam on the engine that runs', () => {
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 4,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    onDismissOcrAllPagesNotice: vi.fn(),
+    ocrAllPages: allPages({ a: 'done', b: 'running', c: 'pending' }),
+  })
+
+  expect(screen.getByRole('status')).toHaveTextContent('Leyendo con OCRL · página 2 de 3')
+  expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+    'Salteadas: 1 (ya tenían texto, estaban corregidas a mano o ya estaban en cola).'
+  )
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  const ocrl = within(all).getByRole('button', { name: 'OCRL' })
+  const ocrh = within(all).getByRole('button', { name: 'OCRH' })
+  expect(ocrl).toHaveClass('btn--processing')
+  expect(ocrl).toBeDisabled()
+  expect(ocrh).not.toHaveClass('btn--processing')
+  expect(ocrh).toBeDisabled()
+  // A running batch cannot be closed: it ends on its own.
+  expect(screen.queryByRole('button', { name: 'Cerrar aviso' })).not.toBeInTheDocument()
+})
+
+it('says the run ended well, and lets it be closed', async () => {
+  const onDismissOcrAllPagesNotice = vi.fn()
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    onDismissOcrAllPagesNotice,
+    ocrAllPages: allPages({ a: 'done', b: 'done' }, { mode: 'high' }),
+  })
+
+  expect(screen.getByRole('status')).toHaveTextContent('Listo: 2 páginas leídas con OCRH')
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  expect(within(all).getByRole('button', { name: 'OCRH' })).not.toHaveClass('btn--processing')
+  expect(within(all).getByRole('button', { name: 'OCRH' })).toBeEnabled()
+  await fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
+  expect(onDismissOcrAllPagesNotice).toHaveBeenCalledOnce()
+})
+
+it('keeps a failed run and opens the page that failed', async () => {
+  const onShowOcrPage = vi.fn()
   setup(false, false, {
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('done'),
     onExtractAllPages: vi.fn(),
-    ocrAllPagesNotice: { queued: 2, skipped: 1 },
+    onDismissOcrAllPagesNotice: vi.fn(),
+    onShowOcrPage,
+    ocrAllPages: allPages({ a: 'done', b: 'error', c: 'done' }),
   })
 
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Páginas en cola: 2. Salteadas: 1 (ya tenían texto, estaban corregidas a mano o ya estaban en cola).'
-  )
+  expect(screen.getByRole('status')).toHaveTextContent('2 de 3 leídas · 1 con error')
+  await fireEvent.click(screen.getByRole('button', { name: 'Ver detalle' }))
+  expect(onShowOcrPage).toHaveBeenCalledWith('b')
 })
 
 it('says when there was no page left to read', () => {
@@ -285,12 +348,37 @@ it('says when there was no page left to read', () => {
     assetsCount: 3,
     ocrState: ocrState('done'),
     onExtractAllPages: vi.fn(),
-    ocrAllPagesNotice: { queued: 0, skipped: 3 },
+    ocrAllPages: allPages({}, { skipped: 3 }),
   })
 
   expect(screen.getByRole('status')).toHaveTextContent(
     'Todas las páginas ya tienen texto o están en cola.'
   )
+})
+
+it('runs the beam only on the engine the page was sent with', () => {
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 1,
+    ocrState: ocrState('running'),
+    localOcrAvailable: true,
+    ocrRequestedMode: 'high',
+  })
+
+  expect(screen.getByRole('button', { name: 'OCRH' })).toHaveClass('btn--processing')
+  expect(screen.getByRole('button', { name: 'OCRL' })).not.toHaveClass('btn--processing')
+})
+
+it('runs the beam on OCRC while the correction runs', () => {
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 1,
+    ocrState: ocrState('done'),
+    ocrCorrectionEngine: { available: true, local: false, tool: 'openai', model: 'm' },
+    llmState: { status: 'running', activeJob: 'correct_ocr', result: null, error: null },
+  })
+
+  expect(screen.getByRole('button', { name: 'OCRC' })).toHaveClass('btn--processing')
 })
 
 it('does not offer every page for a single-page document', () => {
@@ -302,19 +390,4 @@ it('does not offer every page for a single-page document', () => {
   })
 
   expect(screen.queryByRole('group', { name: 'Todas las páginas' })).not.toBeInTheDocument()
-})
-
-it('closes the every-page notice', async () => {
-  const onDismissOcrAllPagesNotice = vi.fn()
-  setup(false, false, {
-    selectedAsset: imageAsset,
-    assetsCount: 3,
-    ocrState: ocrState('done'),
-    onExtractAllPages: vi.fn(),
-    ocrAllPagesNotice: { queued: 2, skipped: 1 },
-    onDismissOcrAllPagesNotice,
-  })
-
-  await fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
-  expect(onDismissOcrAllPagesNotice).toHaveBeenCalledOnce()
 })

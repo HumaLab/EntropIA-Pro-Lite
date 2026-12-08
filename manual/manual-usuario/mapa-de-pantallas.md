@@ -983,7 +983,9 @@
 - «No se pudo restaurar la versión original del OCR.»
 - «No se pudo restaurar la versión: {error}»
 - «No se pudo transcribir el audio.»
+- «Ver detalle»
 - «error»
+- «{read} de {total} leídas · {failed} con error»
 
 ### navegador (1/2)
 
@@ -2026,19 +2028,27 @@
 - «Iniciando transcripción…» `item.transcriptionStarting`
 - «Inspector» `item.layoutInspector`
 - «JSON copiado.» `item.layoutCopiedJson`
+- «La corrección agregó mucho texto ({ratio} veces las palabras del OCR). Revisala; si no corresponde, usá «{restore}».» `item.ocrCorrectionGrown`
+- «La corrección agregó texto que no está en el OCR y no vio la imagen; se conservó el original.» `item.ocrCorrectionRejected.grew`
+- «La corrección borró buena parte del texto; se conservó el original.» `item.ocrCorrectionRejected.deleted`
+- «La corrección devolvió el texto repetido; se conservó el original.» `item.ocrCorrectionRejected.repeated`
+- «La corrección se quedó repitiendo el mismo párrafo; se conservó el original.» `item.ocrCorrectionRejected.loop`
 - «La similitud semántica requiere OpenRouter configurado en Configuración.» `item.searchReadiness.openRouterNeeded`
+
+### Varios (4/7)
+
 - «La transcripción tiene correcciones hechas a mano. Si la volvés a transcribir, se reemplaza; la versión corregida queda en «Versiones anteriores». ¿Continuar?» `item.retranscribeWarning`
 - «Label» `item.layoutLabel`
 - «Layout» `item.layoutTab`
 - «Layout no disponible para audios.» `item.layoutUnavailableForAudio`
 - «Leer con OCRH cada página que todavía no tiene texto» `item.ocrAllPagesHighTitle`
 - «Leer con OCRL cada página que todavía no tiene texto» `item.ocrAllPagesFastTitle`
+- «Leyendo con {engine} · página {current} de {total}» `item.ocrAllPagesRunning`
 - «Limpiar búsqueda» `item.ftsClear`
+- «Listo: 1 página leída con {engine}» `item.ocrAllPagesDoneOne`
+- «Listo: {read} páginas leídas con {engine}» `item.ocrAllPagesDoneMany`
 - «Los archivos que dejó cada edición de esta imagen. Elegí cuál mostrar: no se borra ninguno.» `item.imageVersionsHelp`
 - «Mapa» `item.mapTab`
-
-### Varios (4/7)
-
 - «Markdown (.md)» `item.exportExtractedTextMarkdown`
 - «Metadatos» `item.metadata, item.metadataTab`
 - «Metadatos del archivo» `item.fileMetadata`
@@ -2073,6 +2083,9 @@
 - «OpenRouter no configurado» `item.summaryUnavailable, item.triplesUnavailable`
 - «Orden» `item.layoutOrder`
 - «Original» `item.imageVersionOriginal`
+
+### Varios (5/7)
+
 - «Overlay de anotaciones de imagen» `item.viewerImageOverlay`
 - «Overlay de layout del documento» `item.viewerLayoutOverlay`
 - «Overlay source» `item.layoutOverlaySource`
@@ -2087,9 +2100,6 @@
 - «Predicado de la tripleta» `item.triplePredicateAria`
 - «Presioná otra vez para confirmar eliminación» `item.entityConfirmDeleteTitle, item.tripleConfirmDeleteTitle`
 - «Primero extraé o transcribí texto para que la búsqueda y la similitud tengan material para comparar.» `item.searchReadiness.textNeeded`
-
-### Varios (5/7)
-
 - «Proceso: {process}» `item.processHistoryUnknown`
 - «P{page}» `item.pageShort`
 - «Página» `item.layoutPage`
@@ -2097,7 +2107,6 @@
 - «Página siguiente» `item.nextPage`
 - «Página {page}» `item.page`
 - «Página {page} de {total}» `item.pageOf`
-- «Páginas en cola: {queued}. Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).» `item.ocrAllPagesQueued`
 - «Páginas similares» `item.similarAssets`
 - «Páginas similares (por página {page})» `item.similarAssetsPage`
 - «Quitar campo» `item.metadataRemoveField`
@@ -2120,9 +2129,13 @@
 - «STT» `item.transcribeShortAction`
 - «STTR» `item.transcribeBusyAction`
 - «Salida (SHA-256)» `item.processHistoryOutput`
+- «Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).» `item.ocrAllPagesSkipped`
 - «Seleccionar anotación {id}» `item.viewerAnnotation`
 - «Seleccionar página del layout» `item.layoutPageSelect`
 - «Seleccioná un bloque para ver label, orden, página, bbox, source y texto completo.» `item.layoutEmptyInspector`
+
+### Varios (6/7)
+
 - «Seleccioná una página antes de generar embeddings y similitud a nivel página.» `item.analysisNeedAsset`
 - «Seleccioná una página para ver resultados de similitud por página.» `item.similarAssetsNeedSelection`
 - «Si GLM-OCR cortó o no detectó texto, ajustá la caja sobre el documento y volvé a reconocerla. El bloque conserva su lugar en el orden de lectura.» `item.layoutBoxEditHelp`
@@ -2134,9 +2147,6 @@
 - «Sujeto de la nueva tripleta» `item.newTripleSubjectAria`
 - «Sujeto de la tripleta» `item.tripleSubjectAria`
 - «Sujeto, predicado y objeto no pueden quedar vacíos.» `item.tripleEmptyFields`
-
-### Varios (6/7)
-
 - «TRIPLET» `item.triplesAction`
 - «Texto» `item.textTab`
 - «Texto / preview ampliado» `item.layoutPreview`
@@ -2164,6 +2174,9 @@
 - «Transcripción de audio» `item.audioTranscription`
 - «Transcripción en progreso…» `item.transcribeBusyTitle`
 - «Tripletas semánticas» `item.semanticTriples`
+
+### Varios (7/7)
+
 - «Tópicos» `item.topics`
 - «Usar OCRL» `item.ocrhCpuUseOcrl`
 - «Usar esta versión» `item.imageVersionUse`
@@ -2182,9 +2195,6 @@
 - «en curso» `item.jobStatus.running`
 - «enviando a AssemblyAI» `item.transcriptionStage.submitting_remote`
 - «envía el texto a {tool} ({model})» `item.ocrCorrectEngineRemote`
-
-### Varios (7/7)
-
 - «esperando respuesta remota» `item.transcriptionStage.polling_remote`
 - «hecho» `item.jobStatus.done, item.jobStatus.stored`
 - «local (layout Paddle + GLM-OCR)» `item.processHistoryLocalGlmProvider`
@@ -2909,10 +2919,10 @@
 
 - «API remota. Requiere API key y conexión a internet.»
 - «Automático»
+- «El motor que elijas en «Motor OCRH local» (GLM-OCR o PaddleOCR-VL), con OCR plano de respaldo cuando corresponda.»
 - «GLM-OCR (z.ai)»
 - «Intenta GLM-OCR y cae a local si falla o responde vacío.»
 - «Local»
-- «PaddleOCR-VL local con fallback a OCR plano cuando corresponda.»
 - «Prioriza GLM-OCR cloud y usa OCRH local como fallback controlado.»
 - «Usa GLM-OCR como proveedor cloud para el botón OCRH.»
 - «Usa el pipeline local actual de OCR de alta precisión.»

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { Button } from '@entropia/ui'
-  import { t } from '$lib/i18n'
+  import { formatDateTime, t } from '$lib/i18n'
   import type { WritingDocumentRow } from '$lib/writing'
 
   // The manuscripts discarded from the list (finding 26). Trashing keeps every
@@ -101,7 +101,7 @@
             <span class="writing-trash__text">
               <span class="writing-trash__title">{doc.title}</span>
               <span class="writing-trash__meta">
-                {t('writing.trash.trashedAt', { date: new Date(doc.updated_at).toLocaleString() })}
+                {t('writing.trash.trashedAt', { date: formatDateTime(doc.updated_at) })}
               </span>
             </span>
             <Button

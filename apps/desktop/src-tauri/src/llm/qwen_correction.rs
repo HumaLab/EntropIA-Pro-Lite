@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use tauri::AppHandle;
 
+use super::correction_guard::{self, check_no_repetition_loops};
 use super::{AssetCorrectionRun, LlmJob};
 use crate::ocr::qwen_local;
 
@@ -29,11 +30,6 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 /// the output-budget guard instead (they caught the 20x La Protesta loop
 /// that 1.1 could not prevent).
 const REPEAT_PENALTY: f32 = 1.05;
-/// Word-count band for the corrected text relative to the source. Outside it
-/// the model deleted or invented content instead of correcting: fail loudly
-/// instead of committing.
-const MIN_WORD_RATIO: f64 = 0.7;
-const MAX_WORD_RATIO: f64 = 2.0;
 /// Single-pass budget (prompt + output headroom) in chars: the 16K-token
 /// server slot minus image tokens and margin. Pages beyond this are
 /// corrected per paragraph chunk and rejoined, never truncated.
@@ -53,7 +49,8 @@ const RETRY_CHUNK_CHARS: usize = 2_500;
 const BUDGET_HIT_ERROR: &str =
     "Local Qwen correction hit the output token budget; refusing a cut correction";
 const LOOP_ERROR: &str = "Local Qwen correction looped instead of correcting; refusing to commit";
-const REPEATED_BLOCK_ERROR: &str = "Local correction loops:";
+/// Prefix of a refusal from the shared acceptance check (loops included).
+const REPEATED_BLOCK_ERROR: &str = correction_guard::REJECTED_PREFIX;
 
 /// Whether a local correction path exists right now: both GGUF files plus a
 /// usable server binary (managed install or installer-bundled resources).
@@ -157,13 +154,15 @@ pub(crate) fn correct_ocr_via_local_qwen(
         );
         correct_in_chunks(conn, &assets, db_path, &chunks, max_tokens)?
     };
-    check_word_retention(&corrected, &expected_extraction)?;
-    check_no_repetition_loops(&corrected)?;
-
+    // The shared acceptance check (word band, loops, duplication) runs in
+    // the caller, for this route and the remote one alike. Only a single
+    // pass sends the image: chunk calls go without it.
     Ok(AssetCorrectionRun {
         expected_extraction,
         corrected,
         engine: super::CorrectionEngine::local_qwen(qwen_local::MODEL_FILENAME),
+        saw_image: fits_single && image.is_some(),
+        grown_ratio: None,
     })
 }
 
@@ -243,7 +242,9 @@ fn correct_in_chunks(
                     "local Qwen correction {part_log}: {} output chars",
                     fixed.chars().count()
                 );
-                if let Err(error) = check_word_retention(&fixed, &chunks[index]) {
+                // No image on chunk calls, so a chunk may not grow past the
+                // word band either.
+                if let Err(error) = correction_guard::check(&fixed, &chunks[index], false) {
                     log::warn!(
                         target: "llm-local",
                         "local Qwen correction {part_log} kept as original: {error}"
@@ -348,52 +349,6 @@ fn split_text_for_correction(text: &str, max_chars: usize) -> Vec<String> {
         }
     }
     chunks
-}
-
-/// Refuse outputs that deleted or invented content instead of correcting.
-/// Counts words on both sides; the correction of a page keeps its length
-/// within a wide band (column joins barely move the count).
-fn check_word_retention(corrected: &str, source: &str) -> Result<(), String> {
-    let source_words = source.split_whitespace().count().max(1) as f64;
-    let corrected_words = corrected.split_whitespace().count() as f64;
-    let ratio = corrected_words / source_words;
-    if !(MIN_WORD_RATIO..=MAX_WORD_RATIO).contains(&ratio) {
-        return Err(format!(
-            "Local correction kept {ratio:.2}x of the source words (band {MIN_WORD_RATIO}-{MAX_WORD_RATIO}); refusing to commit a deletion"
-        ));
-    }
-    Ok(())
-}
-
-/// Longest repeated block, in characters, that trips the loop detector: real
-/// newspaper text repeats short headers, never a full paragraph five times.
-const LOOP_MIN_BLOCK_CHARS: usize = 60;
-/// How many verbatim repeats of one block prove a degeneration loop.
-const LOOP_MAX_REPEATS: usize = 5;
-
-/// Refuse outputs stuck in a repetition loop (the same sentence or paragraph
-/// emitted over and over). Word-count retention cannot catch this: a loop
-/// keeps the length inside the band while destroying content. Splits on blank
-/// lines so one repeated paragraph counts once per emission, not per line.
-fn check_no_repetition_loops(corrected: &str) -> Result<(), String> {
-    use std::collections::HashMap;
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for paragraph in corrected.split("\n\n") {
-        let normalized: String = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
-        if normalized.chars().count() >= LOOP_MIN_BLOCK_CHARS {
-            *counts.entry(normalized).or_insert(0) += 1;
-        }
-    }
-    if let Some((block, times)) = counts.iter().max_by_key(|(_, count)| **count) {
-        if *times >= LOOP_MAX_REPEATS {
-            let preview: String = block.chars().take(120).collect();
-            return Err(format!(
-                "Local correction loops: one {block_len}-char block repeats {times}x (\"{preview}…\"); refusing to commit",
-                block_len = block.chars().count(),
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// Drop a model preamble line small chat models insist on. Only the first
@@ -712,17 +667,23 @@ mod tests {
     }
 
     #[test]
-    fn retention_guard_rejects_deletions() {
+    fn chunk_guard_rejects_deletions_and_rambles() {
         let source = "word ".repeat(100);
-        assert!(check_word_retention(&source, &source).is_ok());
-        assert!(check_word_retention("too short", &source).is_err());
+        assert!(correction_guard::check(&source, &source, false).is_ok());
+        assert!(correction_guard::check("too short", &source, false).is_err());
+        let ramble = "word ".repeat(500);
+        assert!(correction_guard::check(&ramble, &source, false).is_err());
     }
 
     #[test]
-    fn retention_guard_rejects_rambles() {
-        let source = "word ".repeat(100);
-        let ramble = "word ".repeat(500);
-        assert!(check_word_retention(&ramble, &source).is_err());
+    fn a_looped_chunk_refusal_retries_in_chunks() {
+        let looped =
+            "La producción industrial no tiene una salida adecuada con la criada de sus elementos.
+
+"
+            .repeat(20);
+        let error = check_no_repetition_loops(&looped).unwrap_err();
+        assert!(retries_in_chunks(&error), "{error}");
     }
 
     #[test]
@@ -738,27 +699,6 @@ mod tests {
         assert!(chunks
             .iter()
             .all(|c| c.chars().count() <= 4000 + (4000.0 * TAIL_MERGE_RATIO) as usize));
-    }
-
-    #[test]
-    fn repetition_loops_are_refused() {
-        // The observed failure: one sentence emitted ~20x while the tail of
-        // the page vanished, inside the word-count band.
-        let looped =
-            "La producción industrial no tiene una salida adecuada con la criada de sus elementos.\n\n"
-                .repeat(20);
-        let err = check_no_repetition_loops(&looped).unwrap_err();
-        assert!(err.contains("20x"), "{err}");
-    }
-
-    #[test]
-    fn healthy_corrections_and_short_headers_pass() {
-        let ok = "Titular primero.\n\nSegundo párrafo con contenido distinto y suficiente longitud para contar.\n\nTercer párrafo también distinto y largo.";
-        assert!(check_no_repetition_loops(ok).is_ok());
-        // Short recurring headers (mastheads, page numbers) never trip it.
-        let headers = "LA CAPITAL\n\n".repeat(10)
-            + "Cuerpo largo con contenido real y distinto del encabezado repetido.";
-        assert!(check_no_repetition_loops(&headers).is_ok());
     }
 
     #[test]

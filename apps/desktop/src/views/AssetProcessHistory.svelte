@@ -7,7 +7,7 @@
     serializeAssetProcessHistory,
     type AssetProcessEvent,
   } from '$lib/asset-history'
-  import type { I18nKey, I18nParams } from '$lib/i18n'
+  import { formatDateTime, type I18nKey, type I18nParams } from '$lib/i18n'
   import type { Asset } from '@entropia/store'
 
   let {
@@ -65,7 +65,7 @@
   }
 
   function formatDate(ms: number) {
-    return new Date(ms).toLocaleString()
+    return formatDateTime(ms)
   }
 
   // Local GLM-OCR runs inside the PaddleOCR-VL pipeline, so its events store

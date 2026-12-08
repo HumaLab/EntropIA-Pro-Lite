@@ -397,6 +397,7 @@ fn processing_commit_observer(
                     id: task.asset_id.clone(),
                     job: "extract_triples".to_string(),
                     result: serde_json::to_string(&triples.triples).unwrap_or_default(),
+                    notice: None,
                 },
             );
         }
@@ -407,6 +408,7 @@ fn processing_commit_observer(
                     id: task.asset_id.clone(),
                     job: "extract_schema".to_string(),
                     result: schema.records.len().to_string(),
+                    notice: None,
                 },
             );
         }
@@ -421,6 +423,7 @@ fn processing_commit_observer(
                     id: task.asset_id.clone(),
                     job: "correct_ocr".to_string(),
                     result: correction.corrected.clone(),
+                    notice: correction.notice.clone(),
                 },
             );
         }
@@ -431,6 +434,7 @@ fn processing_commit_observer(
                     id: task.asset_id.clone(),
                     job: "summarize".to_string(),
                     result: summary.summary.clone(),
+                    notice: None,
                 },
             );
         }

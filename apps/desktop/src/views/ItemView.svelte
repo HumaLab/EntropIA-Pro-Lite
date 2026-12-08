@@ -157,7 +157,8 @@
   } from '$lib/llm'
   import { GeoStore, geocodeEntity } from '$lib/geo'
   import { processingAssetActiveTask } from '$lib/batch-processing'
-  import { planOcrAllPages } from '$lib/ocr-all-pages'
+  import { planOcrAllPages, summarizeOcrAllPages, type OcrAllPagesRun } from '$lib/ocr-all-pages'
+  import { correctionErrorMessage, correctionNoticeMessage } from '$lib/ocr-correction-messages'
   import {
     ActionIcon,
     Button,
@@ -294,6 +295,9 @@
   let notes = $state<Note[]>([])
   let loading = $state(true)
   let error = $state<string | null>(null)
+  /** Review notice for a correction committed with much more text than the
+   *  OCR, kept with its page so another page never shows it. */
+  let correctionNotice = $state<{ assetId: string; message: string } | null>(null)
   const currentLocale = locale
   const translate = $derived.by(() => {
     $currentLocale
@@ -336,8 +340,11 @@
   // "Every page" with OCRH on the CPU, waiting for the same acceptance — asked
   // once for the whole document, not once per page.
   let pendingCpuOcrhAllPages = $state(false)
-  // What the last "every page" request sent to the queue, until it is closed.
-  let ocrAllPagesNotice = $state<{ queued: number; skipped: number } | null>(null)
+  // The last "every page" request, followed live until it ends and is closed.
+  let ocrAllPagesRun = $state<OcrAllPagesRun | null>(null)
+  // The engine each page was last sent with, so only that button shows the
+  // work running: the OCR state itself does not say which engine reads.
+  let ocrRequestedModes = $state<Record<string, OcrMode>>({})
   // A version chosen in the versions panel, waiting for the person to accept
   // that the annotations of the image may not match it.
   let pendingVersionSwitch = $state<{ assetId: string; version: ImageVersion } | null>(null)
@@ -851,7 +858,7 @@
       // button stays hidden across reopens once an asset has been corrected.
       ocrCorrectedAssets = new Set(ocrCorrectedAssets).add(id)
     },
-    onComplete: (id, job, result) => {
+    onComplete: (id, job, result, notice) => {
       llmTick++
       // Track summary results in the dedicated map
       if (isLlmSummaryJob(job)) {
@@ -881,6 +888,8 @@
           ocrRestorableAssets = new Set(ocrRestorableAssets).add(assetId)
           ocrEditedText.set(assetId, result)
           ocrStore.setTextContent(assetId, result)
+          const message = correctionNoticeMessage(notice)
+          correctionNotice = message ? { assetId, message } : null
           // The backend already replaced the extraction atomically with its
           // original backup and finalized image references.
           scheduleAssetReanalysis(assetId)
@@ -911,7 +920,7 @@
         } else if (asset) {
           // Any other failure (server down, unknown model) must reach the
           // page: without it the button just goes back to idle in silence.
-          error = translate('item.error.correctOcrFailed', { error: jobError })
+          error = correctionErrorMessage(jobError)
         }
       }
     },
@@ -1004,6 +1013,7 @@
 
   async function handleLlmCorrectOcr() {
     error = null
+    correctionNotice = null
     const asset = selectedAsset
     if (!asset) {
       error = translate('item.error.correctOcr')
@@ -2077,6 +2087,7 @@
 
   async function handleExtractText(asset: Asset, mode: OcrMode = 'light') {
     ocrTextPersistor.cancel(asset.id)
+    ocrRequestedModes[asset.id] = mode
 
     await runPendingAssetJob({
       assetId: asset.id,
@@ -2133,7 +2144,7 @@
   }
 
   async function extractAllPages(mode: OcrMode) {
-    ocrAllPagesNotice = null
+    ocrAllPagesRun = null
     const store = getStore()
     const plan = await planOcrAllPages(assets, {
       hasText: async (assetId) =>
@@ -2142,8 +2153,31 @@
       inQueue: async (assetId) => (await processingAssetActiveTask(assetId, 'ocr')) !== null,
     })
     for (const page of plan.queue) await handleExtractText(page, mode)
-    ocrAllPagesNotice = { queued: plan.queue.length, skipped: plan.skipped }
+    ocrAllPagesRun = {
+      mode,
+      assetIds: plan.queue.map((page) => page.id),
+      skipped: plan.skipped,
+    }
   }
+
+  const ocrAllPagesProgress = $derived(
+    ocrAllPagesRun
+      ? summarizeOcrAllPages(ocrAllPagesRun, (assetId) => getOcrState(assetId).status)
+      : null
+  )
+
+  // A run that ended well closes itself; one with errors stays until closed,
+  // so an error is never cleared before someone has seen it.
+  const OCR_ALL_PAGES_CLOSE_MS = 6000
+  $effect(() => {
+    const phase = ocrAllPagesProgress?.phase
+    if (phase !== 'done' && phase !== 'nothing') return
+    const run = ocrAllPagesRun
+    const timer = setTimeout(() => {
+      if (ocrAllPagesRun === run) ocrAllPagesRun = null
+    }, OCR_ALL_PAGES_CLOSE_MS)
+    return () => clearTimeout(timer)
+  })
 
   async function confirmCpuOcrhAllPages(mode: OcrMode) {
     pendingCpuOcrhAllPages = false
@@ -3943,6 +3977,11 @@
         {#if error}
           <p class="error">{error}</p>
         {/if}
+        {#if correctionNotice && correctionNotice.assetId === selectedAsset?.id}
+          <p class="correction-notice" role="status" data-testid="ocr-correction-notice">
+            {correctionNotice.message}
+          </p>
+        {/if}
 
         <TabList class="right-panel-tabs" aria-label={translate('item.rightPanel')}>
           <TabButton
@@ -4161,8 +4200,18 @@
               {translate}
               onExtractText={requestExtractText}
               onExtractAllPages={requestExtractAllPages}
-              {ocrAllPagesNotice}
-              onDismissOcrAllPagesNotice={() => (ocrAllPagesNotice = null)}
+              ocrAllPages={ocrAllPagesRun && ocrAllPagesProgress
+                ? {
+                    mode: ocrAllPagesRun.mode,
+                    skipped: ocrAllPagesRun.skipped,
+                    progress: ocrAllPagesProgress,
+                  }
+                : null}
+              onDismissOcrAllPagesNotice={() => (ocrAllPagesRun = null)}
+              onShowOcrPage={(assetId) => selectAssetById(assetId)}
+              ocrRequestedMode={selectedAsset
+                ? (ocrRequestedModes[selectedAsset.id] ?? null)
+                : null}
               onCorrectOcr={handleLlmCorrectOcr}
               onSummarize={handleLlmSummarize}
               onTranscribeAudio={handleTranscribeAudio}
@@ -4486,5 +4535,9 @@
   }
   .error {
     color: var(--color-danger);
+  }
+
+  .correction-notice {
+    color: var(--color-warning);
   }
 </style>
