@@ -53,6 +53,7 @@
     onDismissOcrAllPagesNotice,
     onShowOcrPage,
     ocrRequestedMode = null,
+    ocrFromAllPages = false,
     onCorrectOcr,
     onSummarize,
     onTranscribeAudio,
@@ -90,6 +91,9 @@
     onShowOcrPage?: (assetId: string) => void
     /** The engine the open page was last sent with, if known. */
     ocrRequestedMode?: OcrMode | null
+    /** The open page is being read by an "all pages" run, not on its own: only
+     *  that run's indicators show the work, never the page's own. */
+    ocrFromAllPages?: boolean
     onCorrectOcr: () => void | Promise<void>
     onSummarize: () => void | Promise<void>
     onTranscribeAudio: (asset: Asset) => void | Promise<void>
@@ -272,7 +276,7 @@
               size="sm"
               class="ocr-btn"
               disabled={busy}
-              processing={busy && ocrRequestedMode === 'light'}
+              processing={busy && !ocrFromAllPages && ocrRequestedMode === 'light'}
               onclick={() => onExtractText(selectedAsset, 'light')}
               title={busy ? translate('item.ocrFastBusyTitle') : translate('item.ocrFastTitle')}
             >
@@ -284,7 +288,7 @@
             size="sm"
             class="ocr-btn"
             disabled={busy}
-            processing={busy && ocrRequestedMode === 'high'}
+            processing={busy && !ocrFromAllPages && ocrRequestedMode === 'high'}
             onclick={() => onExtractText(selectedAsset, 'high')}
             title={busy ? translate('item.ocrHighBusyTitle') : translate('item.ocrHighTitle')}
           >
@@ -444,7 +448,9 @@
         <!-- The backend reports stages, not a measure of the work left: the
              bar only says work is under way; the text says which stage and
              for how long. -->
-        <ProgressBar indeterminate label={translate('item.textExtraction')} />
+        {#if !ocrFromAllPages}
+          <ProgressBar indeterminate label={translate('item.textExtraction')} />
+        {/if}
         <p class="ocr-status-text ocr-status-running" data-testid="ocr-running-status">
           <span>
             {ocrStageLabel

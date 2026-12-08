@@ -345,6 +345,9 @@
   // The engine each page was last sent with, so only that button shows the
   // work running: the OCR state itself does not say which engine reads.
   let ocrRequestedModes = $state<Record<string, OcrMode>>({})
+  // Pages last sent by an "all pages" run rather than on their own: that run's
+  // indicators show their work, so the page's own beam and bar stay still.
+  let ocrSentByAllPages = $state<Record<string, boolean>>({})
   // A version chosen in the versions panel, waiting for the person to accept
   // that the annotations of the image may not match it.
   let pendingVersionSwitch = $state<{ assetId: string; version: ImageVersion } | null>(null)
@@ -2085,9 +2088,10 @@
     },
   })
 
-  async function handleExtractText(asset: Asset, mode: OcrMode = 'light') {
+  async function handleExtractText(asset: Asset, mode: OcrMode = 'light', fromAllPages = false) {
     ocrTextPersistor.cancel(asset.id)
     ocrRequestedModes[asset.id] = mode
+    ocrSentByAllPages[asset.id] = fromAllPages
 
     await runPendingAssetJob({
       assetId: asset.id,
@@ -2152,7 +2156,7 @@
       editedByHand: (assetId) => extractionIsEditedByHand(assetId),
       inQueue: async (assetId) => (await processingAssetActiveTask(assetId, 'ocr')) !== null,
     })
-    for (const page of plan.queue) await handleExtractText(page, mode)
+    for (const page of plan.queue) await handleExtractText(page, mode, true)
     ocrAllPagesRun = {
       mode,
       assetIds: plan.queue.map((page) => page.id),
@@ -4212,6 +4216,9 @@
               ocrRequestedMode={selectedAsset
                 ? (ocrRequestedModes[selectedAsset.id] ?? null)
                 : null}
+              ocrFromAllPages={selectedAsset
+                ? (ocrSentByAllPages[selectedAsset.id] ?? false)
+                : false}
               onCorrectOcr={handleLlmCorrectOcr}
               onSummarize={handleLlmSummarize}
               onTranscribeAudio={handleTranscribeAudio}
