@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
 import ButtonTestHost from './ButtonTestHost.svelte'
+import borderBeamSource from '../BorderBeam.svelte?raw'
 
 describe('Button', () => {
   it('marks a button whose label may wrap', () => {
@@ -76,5 +77,36 @@ describe('Button variant="link"', () => {
     expect(button).toBeDisabled()
     await fireEvent.click(button)
     expect(onclick).not.toHaveBeenCalled()
+  })
+
+  it('runs a border beam while processing, keeping its label and size', () => {
+    render(ButtonTestHost, { props: { label: 'OCRL', processing: true, disabled: true } })
+
+    const button = screen.getByRole('button', { name: 'OCRL' })
+    expect(button).toHaveClass('btn--processing')
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    const beam = button.querySelector('.border-beam')
+    expect(beam).not.toBeNull()
+    expect(beam).toHaveAttribute('aria-hidden', 'true')
+    // The beam sits over the border: the label stays, no spinner replaces it.
+    expect(button.querySelector('.btn__spinner')).toBeNull()
+    expect(button.querySelector('.btn__label')).not.toHaveClass('btn__label--hidden')
+  })
+
+  it('has no beam when nothing runs', () => {
+    render(ButtonTestHost, { props: { label: 'OCRH' } })
+
+    const button = screen.getByRole('button', { name: 'OCRH' })
+    expect(button).not.toHaveClass('btn--processing')
+    expect(button.querySelector('.border-beam')).toBeNull()
+  })
+
+  it('animates the beam with fixed keyframe numbers', () => {
+    // var() inside calc() in a keyframe is not interpolated: the beam jumped
+    // between two offsets that are the same point of the path and stood still.
+    const keyframes = borderBeamSource.match(/@keyframes[^{]*\{([\s\S]*?\})\s*\}/)
+    expect(keyframes).not.toBeNull()
+    expect(keyframes![1]).not.toMatch(/var\(/)
+    expect(keyframes![1]).toMatch(/stroke-dashoffset:\s*-100/)
   })
 })

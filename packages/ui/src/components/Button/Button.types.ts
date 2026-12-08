@@ -18,6 +18,12 @@ export interface ButtonProps extends HTMLButtonAttributes {
   wrap?: boolean
   disabled?: boolean
   loading?: boolean
+  /**
+   * Work this button started is running: a light trail circles the border.
+   * Unlike `loading`, the label stays and nothing is disabled for you; pair
+   * it with `disabled` when the action cannot run twice.
+   */
+  processing?: boolean
   type?: 'button' | 'submit' | 'reset'
   children?: Snippet
 }

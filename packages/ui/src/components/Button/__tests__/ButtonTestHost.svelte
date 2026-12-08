@@ -8,6 +8,7 @@
     size = 'md',
     variant,
     disabled,
+    processing,
     onclick,
     label,
     class: className,
@@ -17,6 +18,7 @@
     size?: 'sm' | 'md' | 'lg'
     variant?: ButtonVariant
     disabled?: boolean
+    processing?: boolean
     onclick?: () => void
     label: string
     class?: string
@@ -29,6 +31,7 @@
     'aria-label': label,
     ...(variant === undefined ? {} : { variant }),
     ...(disabled === undefined ? {} : { disabled }),
+    ...(processing === undefined ? {} : { processing }),
     ...(onclick === undefined ? {} : { onclick }),
     ...(className === undefined ? {} : { class: className }),
   } as Record<string, unknown>)

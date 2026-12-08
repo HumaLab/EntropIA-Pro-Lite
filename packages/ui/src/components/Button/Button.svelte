@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tooltip } from '../Tooltip/tooltip'
   import type { ButtonProps } from './Button.types'
+  import BorderBeam from './BorderBeam.svelte'
 
   let {
     variant = 'primary',
@@ -9,6 +10,7 @@
     wrap = false,
     disabled = false,
     loading = false,
+    processing = false,
     type = 'button',
     children,
     class: className = '',
@@ -24,14 +26,18 @@
   class:btn--icon-only={iconOnly}
   class:btn--wrap={wrap}
   class:btn--loading={loading}
+  class:btn--processing={processing}
   {type}
   disabled={isDisabled}
-  aria-busy={loading}
+  aria-busy={loading || processing}
   {...rest}
   use:tooltip={title}
 >
   {#if loading}
     <span class="btn__spinner" aria-hidden="true"></span>
+  {/if}
+  {#if processing}
+    <BorderBeam />
   {/if}
   <span class="btn__label" class:btn__label--hidden={loading}>
     {#if children}
@@ -82,12 +88,17 @@
 
   .btn:disabled {
     cursor: not-allowed;
-    opacity: var(--opacity-disabled);
     transform: none;
+  }
+
+  /* The running action is not dimmed: it stays legible while it cannot be
+     clicked again (see .btn--processing). */
+  .btn:disabled:not(.btn--processing) {
+    opacity: var(--opacity-disabled);
   }
   /* A principal button that is off must still be seen (and hovered for its
      tooltip); at 48 % it melted into the surface. */
-  .btn--primary:disabled {
+  .btn--primary:disabled:not(.btn--processing) {
     opacity: var(--opacity-disabled-primary);
   }
 
@@ -254,6 +265,10 @@
 
   .btn--loading {
     cursor: wait;
+  }
+
+  .btn--processing:disabled {
+    cursor: progress;
   }
 
   /* A fixed square at its size's token: no `aspect-ratio` (a stretched width

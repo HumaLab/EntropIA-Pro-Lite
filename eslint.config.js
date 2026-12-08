@@ -134,6 +134,8 @@ export default tseslint.config(
     files: [
       'packages/ui/src/components/Button/ActionIcon.svelte',
       'packages/ui/src/components/Button/icons/*.svelte',
+      // BorderBeam draws a light trail along a button's border: an effect, not an icon.
+      'packages/ui/src/components/Button/BorderBeam.svelte',
       'packages/ui/src/components/DocumentViewer/DocumentViewer.svelte',
       'packages/ui/src/components/PdfMarkup/PdfMarkupLayer.svelte',
       'apps/desktop/src/views/CollectionAnalysisPanel.svelte',
