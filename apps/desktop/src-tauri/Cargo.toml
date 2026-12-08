@@ -144,7 +144,7 @@ keyring = { version = "3", default-features = false, features = ["windows-native
 # Lite asks Microsoft Store for updates of its own package (store_updates.rs).
 # Same 0.62 line Tauri/wry now resolve (was 0.61 with tauri 2.11); only the
 # features that module uses.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "ApplicationModel",
     "Foundation",
     # runtime/manager.rs: no automatic multi-GB download on a metered connection.
