@@ -2909,10 +2909,10 @@
 
 - «API remota. Requiere API key y conexión a internet.»
 - «Automático»
+- «El motor que elijas en «Motor OCRH local» (GLM-OCR o PaddleOCR-VL), con OCR plano de respaldo cuando corresponda.»
 - «GLM-OCR (z.ai)»
 - «Intenta GLM-OCR y cae a local si falla o responde vacío.»
 - «Local»
-- «PaddleOCR-VL local con fallback a OCR plano cuando corresponda.»
 - «Prioriza GLM-OCR cloud y usa OCRH local como fallback controlado.»
 - «Usa GLM-OCR como proveedor cloud para el botón OCRH.»
 - «Usa el pipeline local actual de OCR de alta precisión.»

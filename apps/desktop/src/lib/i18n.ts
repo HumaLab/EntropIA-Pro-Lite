@@ -1013,7 +1013,7 @@ const es = {
   'settings.ocrhMode.local.label': 'Local',
   'settings.ocrhMode.local.summary': 'Usa el pipeline local actual de OCR de alta precisión.',
   'settings.ocrhMode.local.description':
-    'PaddleOCR-VL local con fallback a OCR plano cuando corresponda.',
+    'El motor que elijas en «Motor OCRH local» (GLM-OCR o PaddleOCR-VL), con OCR plano de respaldo cuando corresponda.',
   'settings.ocrhMode.glm_ocr.label': 'GLM-OCR (z.ai)',
   'settings.ocrhMode.glm_ocr.summary': 'Usa GLM-OCR como proveedor cloud para el botón OCRH.',
   'settings.ocrhMode.glm_ocr.description': 'API remota. Requiere API key y conexión a internet.',
@@ -5489,7 +5489,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.ocrhModeTitle': 'OCRH mode',
   'settings.ocrhMode.local.label': 'Local',
   'settings.ocrhMode.local.summary': 'Use the current local high-accuracy OCR pipeline.',
-  'settings.ocrhMode.local.description': 'Local PaddleOCR-VL with plain OCR fallback when needed.',
+  'settings.ocrhMode.local.description':
+    'The engine chosen under “Local OCRH engine” (GLM-OCR or PaddleOCR-VL), with plain OCR as a fallback when needed.',
   'settings.ocrhMode.glm_ocr.label': 'GLM-OCR (z.ai)',
   'settings.ocrhMode.glm_ocr.summary': 'Use GLM-OCR as the cloud provider for the OCRH button.',
   'settings.ocrhMode.glm_ocr.description':

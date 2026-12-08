@@ -467,7 +467,7 @@ export const pt: PartialDictionary = {
   'settings.ocrhMode.local.label': 'Local',
   'settings.ocrhMode.local.summary': 'Usar o pipeline local atual de OCR de alta precisão.',
   'settings.ocrhMode.local.description':
-    'PaddleOCR-VL local com OCR simples como alternativa quando necessário.',
+    'O motor escolhido em «Motor OCRH local» (GLM-OCR ou PaddleOCR-VL), com OCR simples como alternativa quando necessário.',
   'settings.ocrhMode.glm_ocr.label': 'GLM-OCR (z.ai)',
   'settings.ocrhMode.glm_ocr.summary': 'Usar o GLM-OCR como provedor na nuvem para o botão OCRH.',
   'settings.ocrhMode.glm_ocr.description':
