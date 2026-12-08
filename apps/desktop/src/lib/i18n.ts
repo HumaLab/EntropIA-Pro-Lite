@@ -421,9 +421,6 @@ const es = {
     'La base de IA publicada no está lista ({summary}). El entorno de desarrollo no la reemplaza ni la verifica.',
   'deps.uv.detected': 'Detectado: uv {version} en {path}',
   'deps.uv.checking': 'Revisando uv…',
-  'deps.installAll': 'Instalar todo',
-  'deps.installAllNeedsRuntime':
-    'Primero tiene que estar lista la base de IA (o un entorno de desarrollo en este equipo).',
   'deps.installedPct': '{pct}% instalado',
   'deps.allInstalled': 'Todas las dependencias están instaladas y listas para usar.',
   'deps.installedButRuntime':
@@ -4901,9 +4898,6 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'The published AI base is not ready ({summary}). The development environment neither replaces nor verifies it.',
   'deps.uv.detected': 'Detected: uv {version} at {path}',
   'deps.uv.checking': 'Checking uv…',
-  'deps.installAll': 'Install all',
-  'deps.installAllNeedsRuntime':
-    'The AI base must be ready first (or a development environment on this computer).',
   'deps.installedPct': '{pct}% installed',
   'deps.allInstalled': 'Every dependency is installed and ready to use.',
   'deps.installedButRuntime':

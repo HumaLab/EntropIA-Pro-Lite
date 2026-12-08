@@ -889,11 +889,11 @@ describe.runIf(LOCAL_ML)('DependenciasTab', () => {
     expect(screen.getByText(/NO valida ni reemplaza el contrato/i)).toBeInTheDocument()
   })
 
-  it('keeps install disabled when fixture runtime has no usable dev fallback', async () => {
-    depsMocks.checkAllDeps.mockResolvedValueOnce([
+  it('says the AI base must be ready first when Preparar cannot install Python', async () => {
+    depsMocks.checkAllDeps.mockResolvedValue([
       { id: 'Python', status: { type: 'missing' }, version: null },
     ])
-    depsMocks.getRuntimeStatus.mockResolvedValueOnce({
+    depsMocks.getRuntimeStatus.mockResolvedValue({
       state: 'fixture',
       packVersion: '2026.05.0',
       repairNeeded: false,
@@ -906,7 +906,7 @@ describe.runIf(LOCAL_ML)('DependenciasTab', () => {
       bootstrapRequired: true,
       activeOperation: null,
     })
-    depsMocks.getUvStatus.mockResolvedValueOnce({
+    depsMocks.getUvStatus.mockResolvedValue({
       uv_ready: false,
       uv_path: null,
       uv_version: null,
@@ -924,9 +924,12 @@ describe.runIf(LOCAL_ML)('DependenciasTab', () => {
 
     render(DependenciasTab)
 
-    const button = await screen.findByRole('button', { name: 'Instalar todo' })
-    expect(button).toBeDisabled()
-    expect(screen.getByText(/Primero tiene que estar lista la base de IA/i)).toBeInTheDocument()
+    // One main action: Preparar covers what Instalar todo did.
+    expect(await screen.findByRole('button', { name: 'Preparar EntropIA Pro' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Instalar todo' })).toBeNull()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Preparar EntropIA Pro' }))
+    expect(await screen.findByText(/la base de IA todavía no está lista/i)).toBeInTheDocument()
+    expect(depsMocks.installAllDeps).not.toHaveBeenCalled()
   })
 
   it('updates from deps complete events without re-running dependency probes', async () => {
@@ -1257,14 +1260,14 @@ describe.runIf(LOCAL_ML)('DependenciasTab', () => {
 
     render(DependenciasTab)
 
-    await fireEvent.click(await screen.findByRole('button', { name: 'Instalar todo' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Preparar EntropIA Pro' }))
 
     const bar = await screen.findByRole('progressbar', { name: '50% instalado' })
     expect(bar).toHaveAttribute('aria-valuenow', '50')
   })
 
   // Audit item 17: installs and downloads keep running while the user is away.
-  it('keeps Instalar todo in progress after leaving and coming back, until it ends', async () => {
+  it('keeps the Python install of Preparar in progress after leaving and coming back, until it ends', async () => {
     depsMocks.checkAllDeps.mockResolvedValue([
       { id: 'Python', status: { type: 'installed', version: '3.11.9' }, version: '3.11.9' },
       { id: 'Spacy', status: { type: 'missing' }, version: null },
@@ -1277,15 +1280,17 @@ describe.runIf(LOCAL_ML)('DependenciasTab', () => {
     )
 
     const first = render(DependenciasTab)
-    await fireEvent.click(await screen.findByRole('button', { name: 'Instalar todo' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Preparar EntropIA Pro' }))
+    await waitFor(() => expect(depsMocks.installAllDeps).toHaveBeenCalled())
     first.unmount()
 
     render(DependenciasTab)
     expect(await screen.findByRole('progressbar', { name: /instalado$/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Instalar todo' })).toBeNull()
 
     finishInstall()
-    expect(await screen.findByRole('button', { name: 'Instalar todo' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('progressbar', { name: /instalado$/ })).toBeNull()
+    )
     expect(depsMocks.installAllDeps).toHaveBeenCalledOnce()
   })
 

@@ -272,24 +272,6 @@
   // Handlers
   // ---------------------------------------------------------------------------
 
-  async function handleInstallAll() {
-    installing = true
-    errorBanner = null
-    runtimeOperation = null
-    deps = deps.map((dep) =>
-      dep.status.type === 'installed' ? dep : { ...dep, status: { type: 'installing', percent: 0 } }
-    )
-    try {
-      await trackInflight(INSTALL_KEY, installAllDeps)
-      await refreshAllState()
-    } catch (e) {
-      errorBanner = String(e)
-      await refreshAllState().catch(() => undefined)
-    } finally {
-      installing = false
-    }
-  }
-
   async function handleInstallOne(id: DependencyId) {
     errorBanner = null
     runtimeOperation = null
@@ -772,22 +754,6 @@
     {/if}
   </div>
 
-  <!-- Install all button -->
-  {#if hasMissingOrFailed && !installing}
-    <div class="deps-actions">
-      <Button
-        variant="primary"
-        onclick={handleInstallAll}
-        disabled={installing || !canInstallInCurrentDevState()}
-      >
-        {t('deps.installAll')}
-      </Button>
-      {#if !canInstallInCurrentDevState()}
-        <p class="deps-actions__hint">{t('deps.installAllNeedsRuntime')}</p>
-      {/if}
-    </div>
-  {/if}
-
   <!-- Progress bar -->
   {#if installing}
     <div class="deps-progress">
@@ -1147,20 +1113,6 @@
     margin: var(--space-1) 0 0;
     font-size: var(--font-size-xs);
     color: var(--color-warning);
-  }
-
-  /* Actions */
-  .deps-actions {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    flex-wrap: wrap;
-  }
-
-  .deps-actions__hint {
-    margin: 0;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
   }
 
   /* Progress bar */

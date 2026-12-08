@@ -1999,9 +1999,6 @@ export const pt: PartialDictionary = {
     'A base de IA publicada não está pronta ({summary}). O ambiente de desenvolvimento não a substitui nem a verifica.',
   'deps.uv.detected': 'Detectado: uv {version} em {path}',
   'deps.uv.checking': 'Verificando uv…',
-  'deps.installAll': 'Instalar tudo',
-  'deps.installAllNeedsRuntime':
-    'A base de IA precisa estar pronta primeiro (ou um ambiente de desenvolvimento neste computador).',
   'deps.installedPct': '{pct}% instalado',
   'deps.allInstalled': 'Todas as dependências estão instaladas e prontas para uso.',
   'deps.installedButRuntime':
