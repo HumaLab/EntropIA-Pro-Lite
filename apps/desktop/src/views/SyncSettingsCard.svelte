@@ -13,7 +13,7 @@
    * bytes exceed 500 MB.
    */
   import { onMount, onDestroy } from 'svelte'
-  import { locale, t } from '$lib/i18n'
+  import { formatDateTime, locale, t } from '$lib/i18n'
   import {
     DEFAULT_SYNC_SERVER_URL,
     describeSyncError,
@@ -182,7 +182,7 @@
 
   function formatWhen(ms: number): string {
     if (!ms) return '—'
-    return new Date(ms).toLocaleString()
+    return formatDateTime(ms)
   }
 
   async function refreshAll() {
@@ -662,7 +662,7 @@
           <p class="settings__hint">
             {status.last_sync_at
               ? t('sync.statusbar.lastSync', {
-                  when: new Date(status.last_sync_at).toLocaleString(),
+                  when: formatDateTime(status.last_sync_at),
                 })
               : t('sync.card.neverSynced')}
           </p>

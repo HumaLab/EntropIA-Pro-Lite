@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button } from '@entropia/ui'
-  import type { I18nKey, I18nParams } from '$lib/i18n'
+  import { formatDateTime, type I18nKey, type I18nParams } from '$lib/i18n'
   import { listTranscriptionVersions, type TranscriptVersion } from '$lib/transcription'
 
   // The transcripts a re-transcription replaced (finding 14). Loaded when the
@@ -81,7 +81,7 @@
             <div class="transcript-versions__text">
               <span class="transcript-versions__meta">
                 {translate('item.transcriptVersionMeta', {
-                  date: new Date(version.replacedAt).toLocaleString(),
+                  date: formatDateTime(version.replacedAt),
                   model: version.model ?? '—',
                   count: version.textContent.length,
                 })}

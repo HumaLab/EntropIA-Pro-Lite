@@ -9,7 +9,7 @@
   import type { Asset } from '@entropia/store'
   import { getStore } from '$lib/db'
   import { getAssetUrl } from '$lib/file-import'
-  import type { I18nKey, I18nParams } from '$lib/i18n'
+  import { formatDateTime, type I18nKey, type I18nParams } from '$lib/i18n'
   import { listImageVersions, type ImageVersion } from '$lib/image-versions'
   import { getLayoutByAsset } from '$lib/layouts'
 
@@ -97,7 +97,7 @@
   }
 
   function formatDate(ms: number) {
-    return new Date(ms).toLocaleString()
+    return formatDateTime(ms)
   }
 </script>
 

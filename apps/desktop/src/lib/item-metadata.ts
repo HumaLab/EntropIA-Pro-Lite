@@ -1,5 +1,5 @@
 import type { Asset, Collection, Item } from '@entropia/store'
-import { t, type I18nKey, type I18nParams } from './i18n'
+import { formatDateTime, t, type I18nKey, type I18nParams } from './i18n'
 
 export const IMPORTED_FILE_METADATA_KEY = '__entropia_file_metadata'
 
@@ -290,7 +290,7 @@ function formatTimestamp(timestamp: number | string | null | undefined): string 
   if (timestamp === null || timestamp === undefined) return null
   const millis = typeof timestamp === 'string' ? Date.parse(timestamp) : timestamp
   if (!Number.isFinite(millis)) return null
-  return new Date(millis).toLocaleString()
+  return formatDateTime(millis)
 }
 
 function formatBoolean(value: boolean | null | undefined, translate: Translate): string | null {

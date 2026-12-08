@@ -31,6 +31,28 @@ export function intlLocale(value: Locale): string {
   return INTL_LOCALE_TAGS[value]
 }
 
+/**
+ * The Intl tag of the language the app is showing now. Read through the rune,
+ * so a template that formats a date follows a change of language.
+ */
+function currentIntlLocale(): string {
+  return INTL_LOCALE_TAGS[localeState.current as Locale] ?? INTL_LOCALE_TAGS[DEFAULT_LOCALE]
+}
+
+/**
+ * A day in the app's language. `toLocaleDateString()` without a tag follows
+ * the operating system instead, so a Spanish app on an English system wrote
+ * month before day. The lint rule `no-restricted-syntax` sends callers here.
+ */
+export function formatDate(value: number | Date, options?: Intl.DateTimeFormatOptions): string {
+  return new Date(value).toLocaleDateString(currentIntlLocale(), options)
+}
+
+/** A date and time in the app's language; see {@link formatDate}. */
+export function formatDateTime(value: number | Date, options?: Intl.DateTimeFormatOptions): string {
+  return new Date(value).toLocaleString(currentIntlLocale(), options)
+}
+
 export const agentSetupCopy = {
   es: {
     intro: 'Conectá este asistente a EntropIA mediante un servidor MCP stdio llamado `entropia`.',

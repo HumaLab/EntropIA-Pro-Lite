@@ -77,6 +77,25 @@ export default tseslint.config(
       ],
     },
   },
+  // ─── Dates and numbers follow the app's language ───
+  // `toLocaleString()` without a tag (or with `undefined`) uses the operating
+  // system's language, so a Spanish app on an English system wrote 12/8 for
+  // the 8th of December. Pass the app's tag, or use formatDate/formatDateTime.
+  {
+    files: ['apps/desktop/src/**/*.{ts,svelte}'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/][arguments.length=0], CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/] > Identifier.arguments:first-child[name='undefined'], CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/] > ArrayExpression.arguments:first-child[elements.length=0]",
+          message:
+            'Without a locale this follows the OS, not the app. Use formatDate/formatDateTime from $lib/i18n, or pass intlLocale(...).',
+        },
+      ],
+    },
+  },
   {
     files: ['apps/**/*.svelte', 'packages/**/*.svelte'],
     rules: {

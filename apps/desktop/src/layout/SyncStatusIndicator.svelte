@@ -9,7 +9,7 @@
    * Sincronización tab (`requestSettingsTab('sync')`, then `navigateActive`).
    */
   import { onMount, onDestroy } from 'svelte'
-  import { locale, t } from '$lib/i18n'
+  import { formatDateTime, locale, t } from '$lib/i18n'
   import { workspace } from '$lib/workspace'
   import { requestSettingsTab } from '$lib/settings-tab-request'
   import { syncStore, badgeVariantForState } from '$lib/sync-store'
@@ -61,7 +61,7 @@
     const lines: string[] = []
     lines.push(
       status.last_sync_at
-        ? t('sync.statusbar.lastSync', { when: new Date(status.last_sync_at).toLocaleString() })
+        ? t('sync.statusbar.lastSync', { when: formatDateTime(status.last_sync_at) })
         : t('sync.statusbar.neverSynced')
     )
     if (status.pending > 0) lines.push(t('sync.statusbar.pending', { count: status.pending }))

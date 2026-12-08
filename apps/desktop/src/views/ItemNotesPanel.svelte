@@ -12,7 +12,7 @@
   import { tooltip, TopicEditor } from '@entropia/ui'
   import type { NoteEditorProps, TopicEditorProps } from '@entropia/ui'
 
-  import type { I18nKey, I18nParams } from '$lib/i18n'
+  import { formatDate, type I18nKey, type I18nParams } from '$lib/i18n'
   import type { Note } from '@entropia/store'
 
   let {
@@ -159,7 +159,7 @@
   }
 
   function formatNoteDate(timestamp: number): string {
-    return new Date(timestamp).toLocaleDateString()
+    return formatDate(timestamp)
   }
 </script>
 
