@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
 import type { CorpusSnapshot } from '$lib/writing-corpus'
 
-const { snapshot } = vi.hoisted(() => ({
+const { snapshot, search } = vi.hoisted(() => ({
+  search: vi.fn(async (_query: string) => {}),
   snapshot: {
     query: 'fileteros',
     searching: false,
@@ -42,7 +43,7 @@ vi.mock('$lib/writing-corpus', async (importOriginal) => {
         return () => {}
       },
       loadPreferences: async () => {},
-      search: async () => {},
+      search,
       openItem: async () => {},
     },
   }
@@ -61,5 +62,21 @@ describe('WritingCorpusTab results', () => {
     expect(screen.getByText('fileteros', { selector: 'mark' })).toBeInTheDocument()
     // A hit whose passage could not be read still lists, by its title.
     expect(screen.getByText('IMG_3026')).toBeInTheDocument()
+  })
+})
+
+describe('WritingCorpusTab search', () => {
+  // E2E 5090 finding: pasting a query and pressing Enter at once searched the
+  // previous query, because Enter cancelled the debounce and read the store.
+  it('searches what is in the box when Enter comes before the debounce', async () => {
+    search.mockClear()
+    render(WritingCorpusTab, { props: { oninsertcitation: vi.fn() } })
+
+    const box = screen.getByRole('searchbox', { name: 'Buscar en el corpus' })
+    await fireEvent.input(box, { target: { value: 'gobernador CGT' } })
+    await fireEvent.keyDown(box, { key: 'Enter' })
+
+    expect(search).toHaveBeenCalledTimes(1)
+    expect(search).toHaveBeenCalledWith('gobernador CGT')
   })
 })

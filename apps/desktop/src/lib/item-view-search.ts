@@ -15,6 +15,8 @@ export type FtsSearchControllerOptions = {
 
 export class FtsSearchController {
   private timer: ReturnType<typeof setTimeout> | null = null
+  /** The input the pending debounce will search; Enter searches it now. */
+  private pending: string | null = null
   private readonly debounceMs: number
   private readonly getQuery: () => string
   private readonly setQuery: (query: string) => void
@@ -38,8 +40,10 @@ export class FtsSearchController {
       return
     }
 
+    this.pending = value
     this.timer = setTimeout(() => {
       this.timer = null
+      this.pending = null
       void this.search(value)
     }, this.debounceMs)
   }
@@ -47,8 +51,11 @@ export class FtsSearchController {
   handleKeydown(event: FtsSearchKeyEvent) {
     if (event.key === 'Enter') {
       event.preventDefault()
+      // A caller may keep its query in a store that only moves once a search
+      // runs, so the pending input wins over getQuery.
+      const query = this.pending ?? this.getQuery()
       this.cancel()
-      void this.search(this.getQuery())
+      void this.search(query)
       return
     }
 
@@ -61,6 +68,7 @@ export class FtsSearchController {
   }
 
   cancel() {
+    this.pending = null
     if (this.timer) {
       clearTimeout(this.timer)
       this.timer = null
