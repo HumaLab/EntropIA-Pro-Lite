@@ -365,6 +365,29 @@ describe.runIf(LOCAL_ML)('DependenciasTab', () => {
     await waitFor(() => expect(depsMocks.localSetupInstall).toHaveBeenCalledWith(['parakeet']))
   })
 
+  it('marks a model waiting for its server as missing, says why and offers no download', async () => {
+    depsMocks.localSetupStatus.mockResolvedValue({
+      localMl: true,
+      components: [
+        ...READY_SETUP.components,
+        {
+          id: 'glm_ocr',
+          label: 'OCRH local (GLM-OCR)',
+          ready: false,
+          detail: 'Instalado en C:/models',
+          enables: 'OCRH',
+          blockedReason:
+            'Los modelos están descargados, pero falta el servidor de modelos de visión para usarlos.',
+        },
+      ],
+    })
+    render(DependenciasTab)
+
+    expect(await screen.findByText(/falta el servidor de modelos de visión/)).toBeInTheDocument()
+    expect(screen.queryByText('Instalado en C:/models')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Descargar' })).not.toBeInTheDocument()
+  })
+
   it('shows on the row why a download could not start', async () => {
     depsMocks.localSetupStatus.mockResolvedValue({
       localMl: true,
@@ -787,7 +810,7 @@ describe.runIf(LOCAL_ML)('DependenciasTab', () => {
 
     render(DependenciasTab)
 
-    expect(await screen.findByText(/runtime embebido · sin venv administrado/i)).toBeInTheDocument()
+    expect(await screen.findByText(/usa el runtime de IA incluido/i)).toBeInTheDocument()
     expect(screen.queryByText(/sin entorno virtual$/i)).not.toBeInTheDocument()
   })
 

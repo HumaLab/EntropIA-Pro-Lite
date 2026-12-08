@@ -933,7 +933,9 @@
             {/if}
           </div>
           <p class="deps-row__desc">{component.enables}</p>
-          <p class="deps-row__desc">{component.unavailableReason ?? component.detail}</p>
+          <p class="deps-row__desc">
+            {component.unavailableReason ?? component.blockedReason ?? component.detail}
+          </p>
           {#if progress != null && !component.ready}
             <div class="deps-row__progress">
               <div class="deps-row__progress-track">
@@ -951,7 +953,7 @@
           {/if}
         </div>
         <div class="deps-row__action">
-          {#if !component.ready && !component.unavailableReason && progress == null}
+          {#if !component.ready && !component.unavailableReason && !component.blockedReason && progress == null}
             <Button variant="secondary" size="sm" onclick={() => handleInstallComponent(component)}>
               {error ? t('deps.models.retry') : t('deps.models.install')}
             </Button>

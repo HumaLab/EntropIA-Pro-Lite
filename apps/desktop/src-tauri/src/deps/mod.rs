@@ -997,7 +997,9 @@ pub async fn deps_get_uv_status(app: tauri::AppHandle) -> Result<UvStatusResult,
             ),
             (true, true) => None,
         }
-    } else if !release_runtime_ready {
+    } else if !release_runtime_ready && cfg!(debug_assertions) {
+        // Release users already get the runtime banner; a dev-fallback note
+        // would only add jargon about a path their build does not have.
         Some(install::dev_fallback_platform_hint().to_string())
     } else {
         None

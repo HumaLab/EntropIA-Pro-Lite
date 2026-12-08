@@ -30,6 +30,8 @@ export interface LocalComponent {
   enables: string
   /** Set when this machine cannot use it (a GPU-only model without a GPU it fits on). */
   unavailableReason?: string
+  /** Set when nothing to download fixes it here (models waiting for their server, a server the installer should have shipped). */
+  blockedReason?: string
 }
 
 export interface LocalSetupStatus {
@@ -72,6 +74,6 @@ export function localSetupInstall(only: LocalComponentId[] = []): Promise<Instal
 /** Still to install, and installable on this machine. */
 export function pendingComponents(status: LocalSetupStatus | null): LocalComponent[] {
   return (status?.components ?? []).filter(
-    (component) => !component.ready && !component.unavailableReason
+    (component) => !component.ready && !component.unavailableReason && !component.blockedReason
   )
 }

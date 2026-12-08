@@ -30,6 +30,11 @@ pub struct ComponentStatus {
     /// computer without one): why, in plain words. Install skips it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
+    /// Set when it is missing and no download here can fix it (a server
+    /// only the installer ships, or models waiting for that server): what
+    /// the person has to do, in plain words. Install skips it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked_reason: Option<String>,
 }
 
 /// Whole-machine snapshot for the tool response.
@@ -137,6 +142,68 @@ fn component(
         detail: detail.into(),
         enables: enables.to_string(),
         unavailable_reason: None,
+        blocked_reason: None,
+    }
+}
+
+/// What the vision-server row says when the installer should have shipped it.
+#[cfg(any(feature = "local-ml", test))]
+const SERVER_NEEDS_REINSTALL: &str =
+    "Viene con el instalador de EntropIA Pro y falta en esta instalación: reinstalá la app.";
+
+/// What a vision model row says when its files are in place but the server
+/// that runs them is not.
+const MODEL_WAITS_FOR_SERVER: &str =
+    "Los modelos están descargados, pero falta el servidor de modelos de visión para usarlos.";
+
+/// The fixed words of one vision model row.
+#[cfg(feature = "local-ml")]
+struct VisionRow {
+    id: &'static str,
+    label: &'static str,
+    missing: &'static str,
+    enables: &'static str,
+    engine: crate::ocr::llama_gpu::Engine,
+}
+
+/// One vision model row: «Listo» only when its files and its server are both
+/// there; files without the server wait for it instead of offering a download.
+#[cfg(feature = "local-ml")]
+fn vision_component(
+    row: VisionRow,
+    files_present: bool,
+    server_present: bool,
+    models_dir: &str,
+) -> ComponentStatus {
+    let (ready, waits) = vision_model_state(files_present, server_present);
+    let mut entry = component(
+        row.id,
+        row.label,
+        ready,
+        if files_present {
+            format!("Instalado en {models_dir}.")
+        } else {
+            row.missing.to_string()
+        },
+        row.enables,
+    );
+    if waits.is_some() {
+        entry.blocked_reason = waits;
+    } else if !ready && !crate::ocr::llama_gpu::engine_runs(row.engine) {
+        entry.unavailable_reason = Some(crate::ocr::local_server::needs_gpu(row.engine));
+    }
+    entry
+}
+
+/// A vision model is usable only with its server: present files alone are
+/// not «Listo». Returns the row's readiness and, when the server is the only
+/// thing missing, why it waits.
+#[cfg_attr(not(feature = "local-ml"), allow(dead_code))]
+fn vision_model_state(files_present: bool, server_present: bool) -> (bool, Option<String>) {
+    match (files_present, server_present) {
+        (true, true) => (true, None),
+        (true, false) => (false, Some(MODEL_WAITS_FOR_SERVER.to_string())),
+        (false, _) => (false, None),
     }
 }
 
@@ -197,7 +264,7 @@ fn status_local_ml(db_path: &Path, app_handle: Option<&tauri::AppHandle>) -> Mod
     use tauri::Manager;
     let mut components = Vec::new();
     let resource_dir = app_handle.and_then(|handle| handle.path().resource_dir().ok());
-    use crate::ocr::llama_gpu::{engine_runs, Engine};
+    use crate::ocr::llama_gpu::Engine;
     use crate::ocr::local_server::needs_gpu;
 
     // Runtime pack (Python, venv, Paddle deps, scripts): needed for every
@@ -315,7 +382,7 @@ fn status_local_ml(db_path: &Path, app_handle: Option<&tauri::AppHandle>) -> Mod
     }
 
     // llama-server: the program both local vision models run on.
-    {
+    let server_present = {
         let server = crate::ocr::local_server::resolve_server(
             db_path,
             crate::ocr::local_server::env_server_override(),
@@ -329,8 +396,6 @@ fn status_local_ml(db_path: &Path, app_handle: Option<&tauri::AppHandle>) -> Mod
             present,
             if present {
                 format!("Instalado: {}.", server.display())
-            } else if source == ServerSource::Bundled {
-                "Falta: este sistema lo trae con el instalador; reinstalá EntropIA Pro.".to_string()
             } else {
                 server_download_summary()
             },
@@ -338,71 +403,62 @@ fn status_local_ml(db_path: &Path, app_handle: Option<&tauri::AppHandle>) -> Mod
         );
         if !present && source == ServerSource::RequiresGpu {
             entry.unavailable_reason = Some(needs_gpu(Engine::GlmOcr));
+        } else if !present && source == ServerSource::Bundled {
+            entry.blocked_reason = Some(SERVER_NEEDS_REINSTALL.to_string());
         }
         components.push(entry);
-    }
+        present
+    };
 
     // GLM-OCR: OCRH local de alta precisión.
     {
         let info = crate::ocr::glm_ocr_local::local_info(db_path, resource_dir.as_deref());
-        let ready = info.model_present && info.mmproj_present;
-        let mut entry = component(
-            COMPONENT_GLM_OCR,
-            "OCRH local (GLM-OCR)",
-            ready,
-            if ready {
-                format!("Instalado en {}.", info.models_dir)
-            } else {
-                "Faltan los modelos (unos 1,4 GB).".to_string()
+        components.push(vision_component(
+            VisionRow {
+                id: COMPONENT_GLM_OCR,
+                label: "OCRH local (GLM-OCR)",
+                missing: "Faltan los modelos (unos 1,4 GB).",
+                enables: "OCRH de alta precisión sin enviar las páginas afuera",
+                engine: Engine::GlmOcr,
             },
-            "OCRH de alta precisión sin enviar las páginas afuera",
-        );
-        if !ready && !engine_runs(Engine::GlmOcr) {
-            entry.unavailable_reason = Some(needs_gpu(Engine::GlmOcr));
-        }
-        components.push(entry);
+            info.model_present && info.mmproj_present,
+            server_present,
+            &info.models_dir,
+        ));
     }
 
     // PaddleOCR-VL en llama-server: OCRH local en cualquier GPU que llama.cpp soporte.
     {
         let info = crate::ocr::paddle_vl_local::local_info(db_path, resource_dir.as_deref());
-        let ready = info.model_present && info.mmproj_present;
-        let mut entry = component(
-            COMPONENT_PADDLE_VL,
-            "OCRH local (PaddleOCR-VL en la GPU)",
-            ready,
-            if ready {
-                format!("Instalado en {}.", info.models_dir)
-            } else {
-                "Faltan los modelos (unos 1,8 GB).".to_string()
+        components.push(vision_component(
+            VisionRow {
+                id: COMPONENT_PADDLE_VL,
+                label: "OCRH local (PaddleOCR-VL en la GPU)",
+                missing: "Faltan los modelos (unos 1,8 GB).",
+                enables: "OCRH con PaddleOCR-VL en la GPU, también AMD e Intel",
+                engine: Engine::PaddleVl,
             },
-            "OCRH con PaddleOCR-VL en la GPU, también AMD e Intel",
-        );
-        if !ready && !engine_runs(Engine::PaddleVl) {
-            entry.unavailable_reason = Some(needs_gpu(Engine::PaddleVl));
-        }
-        components.push(entry);
+            info.model_present && info.mmproj_present,
+            server_present,
+            &info.models_dir,
+        ));
     }
 
     // Qwen3-VL: corrección de OCR local.
     {
         let info = crate::ocr::qwen_local::local_info(db_path, resource_dir.as_deref());
-        let ready = info.model_present && info.mmproj_present;
-        let mut entry = component(
-            COMPONENT_QWEN_CORRECT,
-            "Corrector de OCR local (Qwen3-VL)",
-            ready,
-            if ready {
-                format!("Instalado en {}.", info.models_dir)
-            } else {
-                "Faltan los modelos (unos 2,9 GB).".to_string()
+        components.push(vision_component(
+            VisionRow {
+                id: COMPONENT_QWEN_CORRECT,
+                label: "Corrector de OCR local (Qwen3-VL)",
+                missing: "Faltan los modelos (unos 2,9 GB).",
+                enables: "Corrección de OCR (OCRC) sin enviar el texto afuera",
+                engine: Engine::Qwen,
             },
-            "Corrección de OCR (OCRC) sin enviar el texto afuera",
-        );
-        if !ready && !engine_runs(Engine::Qwen) {
-            entry.unavailable_reason = Some(needs_gpu(Engine::Qwen));
-        }
-        components.push(entry);
+            info.model_present && info.mmproj_present,
+            server_present,
+            &info.models_dir,
+        ));
     }
 
     ModelsStatus {
@@ -498,6 +554,15 @@ async fn start_missing_local_ml(
                 id: component_state.id.clone(),
                 started: false,
                 message: format!("no se instala: {reason}"),
+            });
+            continue;
+        }
+        // No download fixes it: say what does instead of failing to start one.
+        if let Some(reason) = &component_state.blocked_reason {
+            outcomes.push(InstallOutcome {
+                id: component_state.id.clone(),
+                started: false,
+                message: reason.clone(),
             });
             continue;
         }
@@ -606,5 +671,27 @@ mod tests {
         let mut known_only = Vec::new();
         report_unknown_components(&["runtime".to_string()], &components, &mut known_only);
         assert!(known_only.is_empty());
+    }
+
+    #[test]
+    fn a_vision_model_without_its_server_is_not_ready_and_says_why() {
+        assert_eq!(vision_model_state(true, true), (true, None));
+        assert_eq!(
+            vision_model_state(true, false),
+            (false, Some(MODEL_WAITS_FOR_SERVER.to_string()))
+        );
+        // Missing files are a plain download, whatever the server.
+        assert_eq!(vision_model_state(false, false), (false, None));
+        assert_eq!(vision_model_state(false, true), (false, None));
+    }
+
+    #[test]
+    fn a_blocked_reason_is_omitted_until_set() {
+        let mut entry = component("llama_server", "S", false, "falta", "x");
+        let json = serde_json::to_value(&entry).unwrap();
+        assert!(json.get("blockedReason").is_none());
+        entry.blocked_reason = Some(SERVER_NEEDS_REINSTALL.to_string());
+        let json = serde_json::to_value(&entry).unwrap();
+        assert_eq!(json["blockedReason"], SERVER_NEEDS_REINSTALL);
     }
 }
