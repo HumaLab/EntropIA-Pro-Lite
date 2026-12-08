@@ -3191,7 +3191,7 @@
 - «Actualización disponible» `storeUpdate.title`
 - «Cerrar» `storeUpdate.close`
 - «Cerrar aviso de actualización» `storeUpdate.closeLabel`
-- «Hay una actualización de EntropIA Lite disponible en Microsoft Store.» `storeUpdate.body`
+- «Hay una actualización de {product} disponible en Microsoft Store.» `storeUpdate.body`
 - «Ver actualización» `storeUpdate.view`
 
 ## Sincronización
