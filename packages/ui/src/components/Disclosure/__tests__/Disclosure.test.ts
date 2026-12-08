@@ -100,4 +100,18 @@ describe('Disclosure', () => {
     expect(source).toContain('min-height: var(--control-height-sm);')
     expect(source).toContain('min-height: var(--control-height-md);')
   })
+
+  // A narrow side panel once squeezed "Transcripción" to one letter per line:
+  // the meta never shrank and the summary could break anywhere.
+  it('moves the meta to its own line instead of breaking the summary mid-word', () => {
+    const rule = (selector: string) =>
+      source.slice(
+        source.indexOf(`${selector} {`),
+        source.indexOf('}', source.indexOf(`${selector} {`))
+      )
+    expect(rule('  .disclosure__header')).toContain('flex-wrap: wrap;')
+    const summary = rule('  .disclosure__summary')
+    expect(summary).toContain('overflow-wrap: break-word;')
+    expect(summary).not.toContain('overflow-wrap: anywhere')
+  })
 })
