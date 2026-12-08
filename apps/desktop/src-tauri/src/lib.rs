@@ -598,7 +598,7 @@ fn validate_external_url(url: &str) -> Result<String, String> {
         return Err("External URL must not contain leading or trailing whitespace".to_string());
     }
 
-    // The Lite Store listing, by exact equality: no other product, parameter or
+    // This variant's Store listing, by exact equality: no other product, parameter or
     // spelling of the scheme gets through.
     if store_updates::STORE_UPDATES_SUPPORTED && url == store_updates::STORE_PRODUCT_URI {
         return Ok(url.to_string());
@@ -2882,8 +2882,18 @@ mod tests {
 
     #[test]
     fn validate_external_url_accepts_the_exact_store_listing_only_where_supported() {
-        let accepted = validate_external_url("ms-windows-store://pdp/?ProductId=9N328K9L95JD");
+        let accepted = validate_external_url(store_updates::STORE_PRODUCT_URI);
         assert_eq!(accepted.is_ok(), store_updates::STORE_UPDATES_SUPPORTED);
+    }
+
+    #[test]
+    fn validate_external_url_rejects_the_other_variants_store_listing() {
+        let other = if cfg!(feature = "local-ml") {
+            "ms-windows-store://pdp/?ProductId=9N328K9L95JD"
+        } else {
+            "ms-windows-store://pdp/?ProductId=9NN2CJQ53NJB"
+        };
+        assert!(validate_external_url(other).is_err());
     }
 
     #[test]

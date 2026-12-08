@@ -25,9 +25,21 @@ describe('external-links', () => {
     )
   })
 
-  it('passes the exact Lite Store listing through unchanged', () => {
-    expect(normalizeExternalUrl('ms-windows-store://pdp/?ProductId=9N328K9L95JD')).toBe(
-      'ms-windows-store://pdp/?ProductId=9N328K9L95JD'
+  const isPro = import.meta.env.VITE_LOCAL_ML === '1'
+  const OWN_STORE_URI = isPro
+    ? 'ms-windows-store://pdp/?ProductId=9NN2CJQ53NJB'
+    : 'ms-windows-store://pdp/?ProductId=9N328K9L95JD'
+  const OTHER_STORE_URI = isPro
+    ? 'ms-windows-store://pdp/?ProductId=9N328K9L95JD'
+    : 'ms-windows-store://pdp/?ProductId=9NN2CJQ53NJB'
+
+  it("passes this variant's exact Store listing through unchanged", () => {
+    expect(normalizeExternalUrl(OWN_STORE_URI)).toBe(OWN_STORE_URI)
+  })
+
+  it("rejects the other variant's Store listing", () => {
+    expect(() => normalizeExternalUrl(OTHER_STORE_URI)).toThrow(
+      'Only HTTP(S) URLs can be opened externally.'
     )
   })
 

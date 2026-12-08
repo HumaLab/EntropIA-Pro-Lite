@@ -185,4 +185,6 @@ Windows 10).
 
 Tests live in `scripts/tests/store-msix-pro.Tests.ps1` (Pester, in the CI
 Pester suite list; the real-pack test skips without the Windows SDK). The
-in-app Store update notice (`src/store_updates.rs`) stays Lite-only for now.
+in-app Store update notice (`src/store_updates.rs`) covers Pro too: a Pro
+build asks Store only about `CONICET.EntropIAPro_b16na7gwepwme` and opens the
+Pro listing (`ProductId=9NN2CJQ53NJB`).

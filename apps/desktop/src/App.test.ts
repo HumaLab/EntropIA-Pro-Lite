@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.svelte'
 import LazyRouteStub from './test/LazyRouteStub.svelte'
 import { workspace } from '$lib/workspace'
+import { PRODUCT_NAME } from '$lib/product'
 import type { View } from '$lib/navigation'
 
 const {
@@ -376,7 +377,10 @@ describe('App lazy routes', () => {
 })
 
 describe('App Microsoft Store update notice', () => {
-  const STORE_URI = 'ms-windows-store://pdp/?ProductId=9N328K9L95JD'
+  const STORE_URI =
+    import.meta.env.VITE_LOCAL_ML === '1'
+      ? 'ms-windows-store://pdp/?ProductId=9NN2CJQ53NJB'
+      : 'ms-windows-store://pdp/?ProductId=9N328K9L95JD'
 
   it('stays hidden unless Store reports an update', async () => {
     storeCheckMock.mockResolvedValue('up_to_date')
@@ -444,6 +448,18 @@ describe('App Microsoft Store update notice', () => {
 
     expect(openExternalMock).toHaveBeenCalledWith({ url: STORE_URI })
     expect(screen.getByText('Actualización disponible')).toBeInTheDocument()
+  })
+
+  it('names the running variant in the notice', async () => {
+    storeCheckMock.mockResolvedValue('available')
+    render(App)
+    await waitForStartupToFinish()
+
+    expect(
+      await screen.findByText(
+        `Hay una actualización de ${PRODUCT_NAME} disponible en Microsoft Store.`
+      )
+    ).toBeInTheDocument()
   })
 
   it('says so next to the action when the listing cannot be opened', async () => {

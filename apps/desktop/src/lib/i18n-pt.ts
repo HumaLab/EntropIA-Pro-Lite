@@ -113,7 +113,7 @@ export const pt: PartialDictionary = {
   'app.compactingTitle': 'Otimizando o arquivo…',
   'app.compactingBody': 'Não desligue o computador. A janela se fecha sozinha ao terminar.',
   'storeUpdate.title': 'Atualização disponível',
-  'storeUpdate.body': 'Há uma atualização do EntropIA Lite disponível na Microsoft Store.',
+  'storeUpdate.body': 'Há uma atualização do {product} disponível na Microsoft Store.',
   'storeUpdate.view': 'Ver atualização',
   'storeUpdate.close': 'Fechar',
   'storeUpdate.closeLabel': 'Fechar aviso de atualização',
