@@ -385,6 +385,10 @@ export const pt: PartialDictionary = {
   'settings.llmMode.auto.label': 'Automático',
   'settings.llmMode.auto.summary':
     'Priorizar o motor local e recorrer ao OpenRouter quando necessário.',
+  'settings.llmMode.customServer.summary':
+    'Usa seu próprio servidor para correção de OCR, entidades, triplas e resumos, sem chave de API. O chat e o agente continuam usando o OpenRouter.',
+  'settings.llmMode.autoCustomServer.summary':
+    'Prioriza o motor local e usa seu próprio servidor quando necessário.',
   'settings.llmMode.local.description': 'Motor LLM local via llama.cpp. Não requer internet.',
   'settings.llmMode.openrouter.description':
     'API remota. Requer chave de API e conexão com a internet.',
@@ -393,6 +397,8 @@ export const pt: PartialDictionary = {
   'settings.embeddingProvider.title': 'Embeddings BGE-M3',
   'settings.embeddingProvider.description':
     'O {product} gera vetores semânticos pela API do OpenRouter usando o contrato BGE-M3 de 1024 dimensões.',
+  'settings.embeddingProvider.descriptionLocal':
+    '{product} vetoriza neste computador com um modelo BGE-M3 ONNX de 1024 dimensões, sem enviar o texto para fora.',
   'settings.embeddingProvider.api.label': 'API do OpenRouter',
   'settings.embeddingProvider.api.description':
     'Usar o OpenRouter com baai/bge-m3. Requer chave de API e conexão.',
@@ -651,6 +657,8 @@ export const pt: PartialDictionary = {
   'settings.modelParams.description':
     'Os valores exibidos são os padrões efetivos enviados ao OpenRouter para correção de OCR, Resumo, NER e Triplas.',
   'settings.modelParams.hint.model': 'Modelo do OpenRouter usado exclusivamente por este processo',
+  'settings.modelParams.hint.modelCustomServer':
+    'Modelo do seu próprio servidor usado por este processo',
   'settings.modelParams.hint.temperature':
     'Temperatura: controla a criatividade da resposta gerada (0-2)',
   'settings.modelParams.hint.maxTokens':
@@ -1978,7 +1986,7 @@ export const pt: PartialDictionary = {
   'deps.runtime.recheck': 'Verificar de novo',
   'deps.closeError': 'Fechar erro',
   'deps.uv.venvAt': 'ambiente virtual em {path}',
-  'deps.uv.embeddedRuntime': 'runtime embutido · sem venv gerenciado',
+  'deps.uv.embeddedRuntime': 'usa o runtime de IA incluído',
   'deps.uv.noVenv': 'sem ambiente virtual',
   'deps.uv.devFallback': 'Alternativa de desenvolvimento disponível',
   'deps.uv.localVenvAt': 'ambiente virtual local em {path}',
@@ -2019,7 +2027,7 @@ export const pt: PartialDictionary = {
   'deps.reset.confirm': 'Confirmar redefinição',
   'batch.title': 'Processamento em lote',
   'batch.subtitle':
-    'Execute OCR e embeddings em coleções inteiras em segundo plano, com retomada após interrupções.',
+    'Processe coleções inteiras em segundo plano: OCR, embeddings, entidades, triplas, correção de OCR e resumos. Se for interrompido, retoma de onde parou.',
   'batch.newBatch': 'Novo lote',
   'batch.collections': 'Coleções',
   'batch.selectAll': 'Selecionar tudo',
@@ -2041,18 +2049,23 @@ export const pt: PartialDictionary = {
   'batch.opNerHint':
     'Encontra pessoas, lugares e organizações em cada documento com texto. Ignora documentos que já têm entidades.',
   'batch.nerCount': '{count} documentos passam pela extração de entidades.',
+  'batch.nerCount.one': '1 documento passa pela extração de entidades.',
   'batch.opTriples': 'Triplas',
   'batch.opTriplesHint':
     'Extrai relações sujeito-verbo-objeto de cada documento com texto. Ignora documentos que já têm triplas.',
   'batch.triplesCount': '{count} documentos passam pela extração de triplas.',
+  'batch.triplesCount.one': '1 documento passa pela extração de triplas.',
   'batch.opOcrCorrection': 'Correção de OCR',
   'batch.opOcrCorrectionHint':
     'Corrige o texto de OCR de cada página com o modelo de Prompts; o original é mantido.',
   'batch.ocrCorrectionCount':
-    '{count} páginas são corrigidas com o modelo de Prompts. Páginas já corrigidas são ignoradas.',
+    '{count} páginas passam pela correção de OCR. Páginas já corrigidas são ignoradas.',
+  'batch.ocrCorrectionCount.one':
+    '1 página passa pela correção de OCR. É ignorada se já estiver corrigida.',
   'batch.opSummary': 'Resumos',
   'batch.opSummaryHint': 'Escreve um resumo por página.',
   'batch.summaryCount': '{count} páginas recebem um resumo. Páginas que já têm um são ignoradas.',
+  'batch.summaryCount.one': '1 página recebe um resumo. É ignorada se já tiver um.',
   'batch.schema': 'Esquema personalizado',
   'batch.flow': 'Fluxo salvo',
   'batch.flowNone': 'Escolher manualmente',
@@ -2084,6 +2097,7 @@ export const pt: PartialDictionary = {
   'batch.schemaDownload': 'Baixar CSV',
   'batch.schemaDocument': 'Documento',
   'batch.schemaCount': '{count} documentos passam pelo esquema personalizado.',
+  'batch.schemaCount.one': '1 documento passa pelo esquema personalizado.',
   'batch.extractionPaidNotice': 'Nesta versão, cada um é uma solicitação paga ao OpenRouter.',
   'batch.analyze': 'Analisar seleção',
   'batch.start': 'Iniciar lote',

@@ -157,7 +157,12 @@
 
 ### Varios (1/4)
 
+- «1 documento pasa por el esquema propio.» `batch.schemaCount.one`
+- «1 documento pasa por la búsqueda de entidades.» `batch.nerCount.one`
+- «1 documento pasa por la extracción de tripletes.» `batch.triplesCount.one`
 - «1 omitido» `batch.planSkipped.one`
+- «1 página pasa por la corrección de OCR. Si ya está corregida, se saltea.» `batch.ocrCorrectionCount.one`
+- «1 página recibe un resumen. Si ya tiene uno, se saltea.» `batch.summaryCount.one`
 - «1 ya procesado» `batch.planDone.one`
 - «Abrir procesamiento por lote» `batch.openBatchTab`
 - «Acciones» `batch.colActions`
@@ -191,20 +196,19 @@
 - «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
 - «Completado con errores» `batch.batchStateCompletedWithErrors`
 - «Completados» `batch.stateSucceeded`
+
+### Varios (2/4)
+
 - «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Corrección OCR» `batch.opOcrCorrection`
 - «Corrige el texto OCR de cada página con el modelo de Prompts; guarda el original.» `batch.opOcrCorrectionHint`
 - «Código de error» `batch.colErrorCode`
-
-### Varios (2/4)
-
 - «Definí los campos que querés sacar de cada documento (por ejemplo barco, carga, destino) y el lote arma una tabla con una fila por caso.» `batch.schemaHint`
 - «Descargar CSV» `batch.schemaDownload`
 - «Descartar borrador» `batch.discard`
 - «Detalle del lote» `batch.detail`
 - «Documento» `batch.colDocument, batch.schemaDocument`
 - «Editar» `batch.schemaEdit`
-- «Ejecutá OCR y embeddings sobre colecciones enteras en segundo plano, con reanudación ante interrupciones.» `batch.subtitle`
 - «El modelo general» `batch.schemaModelPlaceholder`
 - «Elegir a mano» `batch.flowNone`
 - «Emb.» `batch.colEmbeddingsShort`
@@ -240,6 +244,9 @@
 - «Lote» `batch.colBatch`
 - «Lotes activos y recuperados» `batch.active`
 - «Mantener pausados» `batch.keepPaused`
+
+### Varios (3/4)
+
 - «Mensaje» `batch.colMessage`
 - «Modelo» `batch.schemaModel`
 - «Ninguno» `batch.schemaNone`
@@ -248,9 +255,6 @@
 - «Nombre del flujo» `batch.flowName`
 - «Nuevo esquema» `batch.schemaNew`
 - «Nuevo lote» `batch.newBatch`
-
-### Varios (3/4)
-
 - «OCR» `batch.colOcrShort, batch.opOcr`
 - «OCRH local» `batch.opOcrLocalHigh`
 - «Omitidos» `batch.stateSkipped`
@@ -271,6 +275,7 @@
 - «Prioridad» `batch.priority`
 - «Procesamiento por lote» `batch.title`
 - «Procesando {count}» `batch.statusRunning`
+- «Procesá colecciones enteras en segundo plano: OCR, embeddings, entidades, tripletes, corrección de OCR y resúmenes. Si se interrumpe, retoma donde quedó.» `batch.subtitle`
 - «Progreso» `batch.colProgress`
 - «Próximo reintento: {when}» `batch.nextRetry`
 - «Puede repetirse» `batch.schemaFieldRepeatable`
@@ -287,6 +292,9 @@
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Seleccionar todas» `batch.selectAll`
+
+### Varios (4/4)
+
 - «Sin actividad» `batch.statusIdle`
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
@@ -295,9 +303,6 @@
 - «Todavía no hay resultados con este esquema: corré un lote con él.» `batch.schemaNoResults`
 - «Todos» `batch.filterAll`
 - «Total» `batch.colTotal, batch.summaryTotal`
-
-### Varios (4/4)
-
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
@@ -312,8 +317,8 @@
 - «{count} intentos» `batch.attempts`
 - «{count} omitidos» `batch.planSkipped.other`
 - «{count} para procesar» `batch.planAdmitted`
+- «{count} páginas pasan por la corrección de OCR. Las que ya están corregidas se saltean.» `batch.ocrCorrectionCount`
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
-- «{count} páginas se corrigen con el modelo de Prompts. Las que ya están corregidas se saltean.» `batch.ocrCorrectionCount`
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
 - «{count} seleccionadas» `batch.selectedCount`
@@ -781,9 +786,9 @@
 - «Revisando uv…»
 - «entorno virtual en {path}»
 - «entorno virtual local en {path}»
-- «runtime embebido · sin venv administrado»
 - «sin entorno virtual»
 - «sin entorno virtual local»
+- «usa el runtime de IA incluido»
 
 ### Varios
 
@@ -2724,6 +2729,7 @@
 - «Usa un modelo BGE-M3 ONNX instalado en este equipo. Sin internet.»
 - «Vacío = carpeta predeterminada en AppData»
 - «{product} instala los archivos ONNX desde {repo} y conserva los nombres esperados por el proveedor local.»
+- «{product} vectoriza en este equipo con un modelo BGE-M3 ONNX de 1024 dimensiones, sin enviar el texto afuera.»
 - «{product} vectoriza por API usando OpenRouter con el contrato BGE-M3 de 1024 dimensiones.»
 
 ### glmOcrLocal
@@ -2775,8 +2781,10 @@
 - «OpenRouter»
 - «Prioriza el motor local y cae a OpenRouter cuando haga falta.»
 - «Prioriza el motor local y usa OpenRouter sólo como respaldo.»
+- «Prioriza el motor local y, cuando haga falta, usa tu servidor propio.»
 - «Procesa con el motor LLM local disponible en este equipo.»
 - «Usa exclusivamente tu cuenta remota de OpenRouter.»
+- «Usa tu servidor propio para corrección de OCR, entidades, tripletes y resúmenes, sin API key. El chat y el agente siguen usando OpenRouter.»
 
 ### localModel
 
@@ -2872,6 +2880,7 @@
 - «Medio»
 - «Model Params»
 - «Modelo OpenRouter usado exclusivamente por este proceso»
+- «Modelo de tu servidor propio que usa este proceso»
 - «No pude verificar si este modelo razona. Si no razona, la app reintenta el pedido sin este ajuste.»
 - «No razona»
 - «Parámetro inválido en {flow}: {param}»

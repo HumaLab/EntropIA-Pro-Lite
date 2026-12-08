@@ -9,7 +9,13 @@
   import { getNavigation } from '$lib/pane-context'
   import { getAssetPathLabel } from '$lib/item-metadata'
   import { LOCAL_ML } from '$lib/capabilities'
-  import { apiKeyState, SETTINGS_KEYS, type ApiKeyState } from '$lib/settings'
+  import {
+    apiKeyState,
+    DEFAULT_LLM_MODE,
+    settingsGet,
+    SETTINGS_KEYS,
+    type ApiKeyState,
+  } from '$lib/settings'
   import { localOcrhInfo, type LocalOcrhInfo } from '$lib/ocr'
   import {
     batchProgress,
@@ -99,16 +105,32 @@
   let schemaId = $state('')
   // Under Lite, embeddings, entities, triples, summaries and schemas are
   // OpenRouter calls: without the key «Analizar selección» could only fail
-  // later, out of sight. Correction is always remote, also in Pro
-  // (`force_remote_ocr_correction`), so it is gated in both variants; a Pro
-  // summary runs on the local engine like the per-page button.
+  // later, out of sight. Correction is gated in both variants: in Pro it
+  // still goes remote when Qwen is missing. A custom OpenAI-compatible server
+  // (Ollama, vLLM) takes correction, entities, triples and summaries without
+  // a key; embeddings and schemas stay on OpenRouter.
   // Unknown until read (and when the read answers nothing) means not blocked.
   let openrouterKey = $state<ApiKeyState>('usable')
+  let llmMode = $state<string>(DEFAULT_LLM_MODE)
+  let customServer = $state(false)
   const missingOpenrouterKey = $derived(
     openrouterKey !== 'usable' &&
-      (runOcrCorrection ||
-        (!LOCAL_ML && (runEmbeddings || runNer || runTriples || runSummary || Boolean(schemaId))))
+      ((!customServer && runOcrCorrection) ||
+        (!LOCAL_ML &&
+          (runEmbeddings ||
+            Boolean(schemaId) ||
+            (!customServer && (runNer || runTriples || runSummary)))))
   )
+  /**
+   * Whether an operation's calls are billed by OpenRouter: never with a
+   * custom server; in Pro only correction and summaries, and only in
+   * `openrouter` mode (any other mode runs them on this machine).
+   */
+  function paidOnOpenrouter(kind: string): boolean {
+    if (customServer) return false
+    if (!LOCAL_ML) return true
+    return (kind === 'ocr_correction' || kind === 'summary') && llmMode === 'openrouter'
+  }
   // A saved flow (T-52) is these choices under a name.
   const flowSteps = $derived<BatchFlowSteps>({
     ocr: runOcr,
@@ -132,13 +154,34 @@
     runSummary = steps.summary
     schemaId = steps.schemaId
   }
-  // Lines under the draft that say how many pages each operation covers.
-  // `alwaysPaid` marks the calls that go to OpenRouter even in Pro.
+  // The task table names each operation as the operation picker does; a kind
+  // without a label (bibliography sync, a schema) keeps its own name.
+  const TASK_KIND_LABELS: Record<string, string> = {
+    ocr: 'batch.opOcr',
+    embedding: 'batch.opEmbeddings',
+    embeddings: 'batch.opEmbeddings',
+    ner: 'batch.opNer',
+    triples: 'batch.opTriples',
+    ocr_correction: 'batch.opOcrCorrection',
+    summary: 'batch.opSummary',
+  }
+
+  function taskKindLabel(kind: string): string {
+    const key = TASK_KIND_LABELS[kind]
+    return key ? t(key) : kind
+  }
+
+  // Lines under the draft that say how many pages each operation covers;
+  // `one` is the sentence for a single page or document.
   const extractionCounts = [
-    { kind: 'ner', label: 'batch.nerCount', alwaysPaid: false },
-    { kind: 'triples', label: 'batch.triplesCount', alwaysPaid: false },
-    { kind: 'ocr_correction', label: 'batch.ocrCorrectionCount', alwaysPaid: true },
-    { kind: 'summary', label: 'batch.summaryCount', alwaysPaid: false },
+    { kind: 'ner', label: 'batch.nerCount', one: 'batch.nerCount.one' },
+    { kind: 'triples', label: 'batch.triplesCount', one: 'batch.triplesCount.one' },
+    {
+      kind: 'ocr_correction',
+      label: 'batch.ocrCorrectionCount',
+      one: 'batch.ocrCorrectionCount.one',
+    },
+    { kind: 'summary', label: 'batch.summaryCount', one: 'batch.summaryCount.one' },
   ] as const
 
   // Draft
@@ -748,6 +791,14 @@
         if (state !== undefined) openrouterKey = state
       })
       .catch(() => {})
+    settingsGet(SETTINGS_KEYS.LLM_MODE)
+      .then((mode) => {
+        if (mode) llmMode = mode
+      })
+      .catch(() => {})
+    settingsGet(SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL)
+      .then((url) => (customServer = Boolean(url?.trim())))
+      .catch(() => {})
     if (LOCAL_ML) void localOcrhInfo().then((info) => (ocrhInfo = info))
     const unsubscribeStore = batchStore.subscribe((summary) => {
       const init = summary.init
@@ -978,7 +1029,7 @@
              are the one total they cannot show. -->
         {#if progress.basis === 'units'}
           <p>{primaryProgressLabel(progress)}</p>
-        {:else if progress.unknownUnitTasks > 0}
+        {:else if progress.unknownUnitTasks > 0 && progress.settled < progress.total}
           <p>{t('batch.unknownProgressTotals', { count: progress.unknownUnitTasks })}</p>
         {/if}
       {/if}
@@ -1057,7 +1108,7 @@
                           class="batch-table__open batch-tasks__trigger"
                           aria-expanded={expandedTaskId === task.taskId}
                           aria-label={t('batch.expandTask', {
-                            kind: task.kind,
+                            kind: taskKindLabel(task.kind),
                             asset: task.assetId,
                           })}
                           onclick={() => toggleExpanded(detailId!, task.taskId)}
@@ -1066,10 +1117,10 @@
                             name={expandedTaskId === task.taskId ? 'chevron-down' : 'chevron-right'}
                             size={12}
                           />
-                          <span>{task.kind}</span>
+                          <span>{taskKindLabel(task.kind)}</span>
                         </button>
                       {:else}
-                        <span class="batch-tasks__plain">{task.kind}</span>
+                        <span class="batch-tasks__plain">{taskKindLabel(task.kind)}</span>
                       {/if}
                     </span>
                     <!-- The message has no column of its own: it is empty on
@@ -1387,7 +1438,7 @@
               {@const count =
                 draft.tasksByKind.find((kind) => kind.name === 'schema_extract')?.count ?? 0}
               <p>
-                {t('batch.schemaCount', { count })}
+                {count === 1 ? t('batch.schemaCount.one') : t('batch.schemaCount', { count })}
                 {#if !LOCAL_ML && count > 0}{t('batch.extractionPaidNotice')}{/if}
               </p>
             {/if}
@@ -1396,8 +1447,8 @@
                 {@const count =
                   draft.tasksByKind.find((kind) => kind.name === extraction.kind)?.count ?? 0}
                 <p>
-                  {t(extraction.label, { count })}
-                  {#if (extraction.alwaysPaid || !LOCAL_ML) && count > 0}
+                  {count === 1 ? t(extraction.one) : t(extraction.label, { count })}
+                  {#if paidOnOpenrouter(extraction.kind) && count > 0}
                     {t('batch.extractionPaidNotice')}
                   {/if}
                 </p>

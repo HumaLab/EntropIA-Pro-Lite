@@ -408,7 +408,7 @@ const es = {
   'deps.runtime.recheck': 'Volver a verificar',
   'deps.closeError': 'Cerrar error',
   'deps.uv.venvAt': 'entorno virtual en {path}',
-  'deps.uv.embeddedRuntime': 'runtime embebido · sin venv administrado',
+  'deps.uv.embeddedRuntime': 'usa el runtime de IA incluido',
   'deps.uv.noVenv': 'sin entorno virtual',
   'deps.uv.devFallback': 'Fallback dev disponible',
   'deps.uv.localVenvAt': 'entorno virtual local en {path}',
@@ -538,7 +538,7 @@ const es = {
   'settings.appearance.contrastLabel': 'Contraste',
   'batch.title': 'Procesamiento por lote',
   'batch.subtitle':
-    'Ejecutá OCR y embeddings sobre colecciones enteras en segundo plano, con reanudación ante interrupciones.',
+    'Procesá colecciones enteras en segundo plano: OCR, embeddings, entidades, tripletes, corrección de OCR y resúmenes. Si se interrumpe, retoma donde quedó.',
   'batch.newBatch': 'Nuevo lote',
   'batch.collections': 'Colecciones',
   'batch.selectAll': 'Seleccionar todas',
@@ -560,18 +560,23 @@ const es = {
   'batch.opNerHint':
     'Busca personas, lugares y organizaciones en cada documento con texto. Saltea los que ya tienen entidades.',
   'batch.nerCount': '{count} documentos pasan por la búsqueda de entidades.',
+  'batch.nerCount.one': '1 documento pasa por la búsqueda de entidades.',
   'batch.opTriples': 'Tripletes',
   'batch.opTriplesHint':
     'Extrae relaciones sujeto-verbo-objeto de cada documento con texto. Saltea los que ya tienen tripletes.',
   'batch.triplesCount': '{count} documentos pasan por la extracción de tripletes.',
+  'batch.triplesCount.one': '1 documento pasa por la extracción de tripletes.',
   'batch.opOcrCorrection': 'Corrección OCR',
   'batch.opOcrCorrectionHint':
     'Corrige el texto OCR de cada página con el modelo de Prompts; guarda el original.',
   'batch.ocrCorrectionCount':
-    '{count} páginas se corrigen con el modelo de Prompts. Las que ya están corregidas se saltean.',
+    '{count} páginas pasan por la corrección de OCR. Las que ya están corregidas se saltean.',
+  'batch.ocrCorrectionCount.one':
+    '1 página pasa por la corrección de OCR. Si ya está corregida, se saltea.',
   'batch.opSummary': 'Resúmenes',
   'batch.opSummaryHint': 'Escribe un resumen por página.',
   'batch.summaryCount': '{count} páginas reciben un resumen. Las que ya tienen uno se saltean.',
+  'batch.summaryCount.one': '1 página recibe un resumen. Si ya tiene uno, se saltea.',
   'batch.schema': 'Esquema propio',
   'batch.flow': 'Flujo guardado',
   'batch.flowNone': 'Elegir a mano',
@@ -603,6 +608,7 @@ const es = {
   'batch.schemaDownload': 'Descargar CSV',
   'batch.schemaDocument': 'Documento',
   'batch.schemaCount': '{count} documentos pasan por el esquema propio.',
+  'batch.schemaCount.one': '1 documento pasa por el esquema propio.',
   'batch.extractionPaidNotice': 'En esta versión cada uno es una consulta paga a OpenRouter.',
   'batch.analyze': 'Analizar selección',
   'batch.start': 'Iniciar lote',
@@ -932,6 +938,10 @@ const es = {
   'settings.llmMode.openrouter.summary': 'Usa exclusivamente tu cuenta remota de OpenRouter.',
   'settings.llmMode.auto.label': 'Automático',
   'settings.llmMode.auto.summary': 'Prioriza el motor local y cae a OpenRouter cuando haga falta.',
+  'settings.llmMode.customServer.summary':
+    'Usa tu servidor propio para corrección de OCR, entidades, tripletes y resúmenes, sin API key. El chat y el agente siguen usando OpenRouter.',
+  'settings.llmMode.autoCustomServer.summary':
+    'Prioriza el motor local y, cuando haga falta, usa tu servidor propio.',
   'settings.llmMode.local.description': 'Motor LLM local vía llama.cpp. Sin conexión a internet.',
   'settings.llmMode.openrouter.description': 'API remota. Requiere API key y conexión a internet.',
   'settings.llmMode.auto.description':
@@ -939,6 +949,8 @@ const es = {
   'settings.embeddingProvider.title': 'Embeddings BGE-M3',
   'settings.embeddingProvider.description':
     '{product} vectoriza por API usando OpenRouter con el contrato BGE-M3 de 1024 dimensiones.',
+  'settings.embeddingProvider.descriptionLocal':
+    '{product} vectoriza en este equipo con un modelo BGE-M3 ONNX de 1024 dimensiones, sin enviar el texto afuera.',
   'settings.embeddingProvider.api.label': 'API OpenRouter',
   'settings.embeddingProvider.api.description':
     'Usa OpenRouter con baai/bge-m3. Requiere API key y conexión.',
@@ -2295,6 +2307,8 @@ const es = {
   'settings.modelParams.description':
     'Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER y Triplets.',
   'settings.modelParams.hint.model': 'Modelo OpenRouter usado exclusivamente por este proceso',
+  'settings.modelParams.hint.modelCustomServer':
+    'Modelo de tu servidor propio que usa este proceso',
   'settings.modelParams.hint.temperature':
     'Temperatura: gradúa la creatividad de la respuesta generada (0-2)',
   'settings.modelParams.hint.maxTokens':
@@ -4874,7 +4888,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'deps.runtime.recheck': 'Check again',
   'deps.closeError': 'Close error',
   'deps.uv.venvAt': 'virtual environment at {path}',
-  'deps.uv.embeddedRuntime': 'embedded runtime · no managed venv',
+  'deps.uv.embeddedRuntime': 'uses the bundled AI runtime',
   'deps.uv.noVenv': 'no virtual environment',
   'deps.uv.devFallback': 'Dev fallback available',
   'deps.uv.localVenvAt': 'local virtual environment at {path}',
@@ -5008,7 +5022,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.appearance.contrastLabel': 'Contrast',
   'batch.title': 'Batch processing',
   'batch.subtitle':
-    'Run OCR and embeddings over entire collections in the background, with resume after interruptions.',
+    'Process whole collections in the background: OCR, embeddings, entities, triples, OCR correction and summaries. If interrupted, it resumes where it left off.',
   'batch.newBatch': 'New batch',
   'batch.collections': 'Collections',
   'batch.selectAll': 'Select all',
@@ -5030,18 +5044,23 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.opNerHint':
     'Finds people, places and organizations in every document with text. Skips documents that already have entities.',
   'batch.nerCount': '{count} documents go through entity extraction.',
+  'batch.nerCount.one': '1 document goes through entity extraction.',
   'batch.opTriples': 'Triples',
   'batch.opTriplesHint':
     'Extracts subject-verb-object relations from every document with text. Skips documents that already have triples.',
   'batch.triplesCount': '{count} documents go through triple extraction.',
+  'batch.triplesCount.one': '1 document goes through triple extraction.',
   'batch.opOcrCorrection': 'OCR correction',
   'batch.opOcrCorrectionHint':
     'Corrects the OCR text of every page with the Prompts model; the original is kept.',
   'batch.ocrCorrectionCount':
-    '{count} pages are corrected with the Prompts model. Pages already corrected are skipped.',
+    '{count} pages go through OCR correction. Pages already corrected are skipped.',
+  'batch.ocrCorrectionCount.one':
+    '1 page goes through OCR correction. It is skipped if already corrected.',
   'batch.opSummary': 'Summaries',
   'batch.opSummaryHint': 'Writes one summary per page.',
   'batch.summaryCount': '{count} pages get a summary. Pages that already have one are skipped.',
+  'batch.summaryCount.one': '1 page gets a summary. It is skipped if it already has one.',
   'batch.schema': 'Custom schema',
   'batch.flow': 'Saved flow',
   'batch.flowNone': 'Choose by hand',
@@ -5073,6 +5092,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.schemaDownload': 'Download CSV',
   'batch.schemaDocument': 'Document',
   'batch.schemaCount': '{count} documents go through the custom schema.',
+  'batch.schemaCount.one': '1 document goes through the custom schema.',
   'batch.extractionPaidNotice': 'In this version each one is a paid OpenRouter request.',
   'batch.analyze': 'Analyze selection',
   'batch.start': 'Start batch',
@@ -5396,6 +5416,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.llmMode.auto.label': 'Automatic',
   'settings.llmMode.auto.summary':
     'Prioritize the local engine and fall back to OpenRouter when needed.',
+  'settings.llmMode.customServer.summary':
+    'Uses your own server for OCR correction, entities, triples and summaries, with no API key. Chat and the agent still use OpenRouter.',
+  'settings.llmMode.autoCustomServer.summary':
+    'Prefers the local engine and uses your own server when needed.',
   'settings.llmMode.local.description': 'Local LLM engine via llama.cpp. No internet required.',
   'settings.llmMode.openrouter.description':
     'Remote API. Requires an API key and internet connection.',
@@ -5404,6 +5428,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.embeddingProvider.title': 'BGE-M3 embeddings',
   'settings.embeddingProvider.description':
     '{product} generates semantic vectors through the OpenRouter API using the 1024-dimensional BGE-M3 contract.',
+  'settings.embeddingProvider.descriptionLocal':
+    '{product} vectorizes on this computer with a 1024-dimension BGE-M3 ONNX model, without sending the text out.',
   'settings.embeddingProvider.api.label': 'OpenRouter API',
   'settings.embeddingProvider.api.description':
     'Use OpenRouter with baai/bge-m3. Requires an API key and connection.',
@@ -6210,6 +6236,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelParams.description':
     'The displayed values are the effective defaults sent to OpenRouter for OCR correction, Summary, NER, and Triplets.',
   'settings.modelParams.hint.model': 'OpenRouter model used exclusively by this process',
+  'settings.modelParams.hint.modelCustomServer': 'Model on your own server that this process uses',
   'settings.modelParams.hint.temperature':
     'Temperature: controls creativity in the generated response (0-2)',
   'settings.modelParams.hint.maxTokens':

@@ -725,14 +725,23 @@
   let savedSnapshot = $state<string | null>(null)
   let showDiscardConfirm = $state(false)
 
+  // A custom server takes the remote side of these flows, so the remote
+  // sentences name it instead of OpenRouter (the chat stays on OpenRouter).
+  let hasCustomServer = $derived(openaiCompatibleBaseUrl.trim() !== '')
   let currentModeDescription = $derived(
-    !LOCAL_ML
-      ? t('settings.llmMode.openrouter.summary')
-      : llmMode === 'local'
-        ? t('settings.llmMode.local.summary')
-        : llmMode === 'openrouter'
-          ? t('settings.llmMode.openrouter.summary')
-          : t('settings.llmMode.auto.summary')
+    LOCAL_ML && llmMode === 'local'
+      ? t('settings.llmMode.local.summary')
+      : LOCAL_ML && llmMode === 'auto'
+        ? t(
+            hasCustomServer
+              ? 'settings.llmMode.autoCustomServer.summary'
+              : 'settings.llmMode.auto.summary'
+          )
+        : t(
+            hasCustomServer
+              ? 'settings.llmMode.customServer.summary'
+              : 'settings.llmMode.openrouter.summary'
+          )
   )
 
   let currentSttModeDescription = $derived(
@@ -2684,7 +2693,14 @@
               <section class="settings-card-section">
                 <div class="settings-card-section__copy">
                   <h2>{t('settings.embeddingProvider.title')}</h2>
-                  <p>{t('settings.embeddingProvider.description', { product: PRODUCT_NAME })}</p>
+                  <p>
+                    {t(
+                      embeddingProvider === 'local'
+                        ? 'settings.embeddingProvider.descriptionLocal'
+                        : 'settings.embeddingProvider.description',
+                      { product: PRODUCT_NAME }
+                    )}
+                  </p>
                 </div>
 
                 <RadioGroup
@@ -4258,7 +4274,11 @@
                   <div class="settings__field--wide">
                     <Input
                       label="model"
-                      hint={t('settings.modelParams.hint.model')}
+                      hint={t(
+                        hasCustomServer
+                          ? 'settings.modelParams.hint.modelCustomServer'
+                          : 'settings.modelParams.hint.model'
+                      )}
                       type="text"
                       bind:value={modelParamsByFlow[flow.id].model}
                     />

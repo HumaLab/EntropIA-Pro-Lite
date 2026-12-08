@@ -847,6 +847,51 @@ describe('SettingsView', () => {
     }
   })
 
+  it('names the custom server, not OpenRouter, once one is set', async () => {
+    const stored: Record<string, string> = {
+      openai_compatible_base_url: 'http://127.0.0.1:11434',
+      llm_mode: 'openrouter',
+    }
+    settingsGetMock.mockImplementation(async (key: string) => stored[key] ?? null)
+    const { unmount } = render(SettingsView)
+    try {
+      await openTab(DEFAULT_TAB)
+      // The LLM mode block exists only where a local model can run.
+      if (LOCAL_ML) {
+        expect(
+          await screen.findByText(/Usa tu servidor propio para corrección de OCR/)
+        ).toBeInTheDocument()
+        expect(screen.queryByText('Usa exclusivamente tu cuenta remota de OpenRouter.')).toBeNull()
+      }
+
+      await fireEvent.click(screen.getByRole('tab', { name: 'Model Params' }))
+      expect(
+        (await screen.findAllByText('Modelo de tu servidor propio que usa este proceso')).length
+      ).toBeGreaterThan(0)
+      expect(
+        screen.queryByText('Modelo OpenRouter usado exclusivamente por este proceso')
+      ).toBeNull()
+    } finally {
+      unmount()
+    }
+  })
+
+  it.runIf(LOCAL_ML)('describes local embeddings without OpenRouter', async () => {
+    settingsGetMock.mockImplementation(async (key: string) =>
+      key === 'embedding_provider' ? 'local' : null
+    )
+    const { unmount } = render(SettingsView)
+    try {
+      await openTab('Motores')
+      expect(
+        await screen.findByText(/vectoriza en este equipo con un modelo BGE-M3/)
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/vectoriza por API usando OpenRouter/)).toBeNull()
+    } finally {
+      unmount()
+    }
+  })
+
   it('saves a custom OpenAI-compatible base URL for remote generation', async () => {
     settingsGetMock.mockImplementation(async () => null)
     const { unmount } = render(SettingsView)

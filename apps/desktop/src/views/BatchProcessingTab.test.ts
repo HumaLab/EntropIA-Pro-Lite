@@ -610,6 +610,58 @@ describe('BatchProcessingTab batch controls', () => {
     expect(screen.queryByText('0/0')).not.toBeInTheDocument()
   })
 
+  it('drops the unknown-total line once every unit is settled', async () => {
+    const done = {
+      ...draftSnapshot(),
+      id: 'b-done',
+      origin: 'bibliography',
+      state: 'completed',
+      desiredState: 'run',
+      operations: ['bibliography_sync'],
+      planningDone: true,
+      progressDone: 0,
+      progressTotal: 0,
+      progressUnknownTasks: 1,
+      tasksByState: [{ name: 'succeeded', count: 1 }],
+      tasksByKind: [{ name: 'bibliography_sync', count: 1 }],
+      collections: [],
+    }
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as { states?: string[] } | undefined
+      if (command === 'processing_list_batches') {
+        if (!args?.states?.includes('completed')) return { batches: [], nextCursor: null }
+        return {
+          batches: [
+            {
+              id: done.id,
+              state: 'completed',
+              desiredState: 'run',
+              operations: ['bibliography_sync'],
+              revision: 1,
+              createdAt: 1,
+              updatedAt: 2,
+              activeUnits: 0,
+              failedUnits: 0,
+              succeededUnits: 1,
+            },
+          ],
+          nextCursor: null,
+        }
+      }
+      if (command === 'processing_get_batch') return done
+      if (command === 'processing_list_tasks') {
+        return { tasks: [bibliographyTask('unknown', 3, null)], nextCursor: null }
+      }
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    await fireEvent.click(await screen.findByText('b-done'))
+
+    expect(await screen.findByRole('progressbar', { name: '1 de 1 resueltos' })).toBeInTheDocument()
+    expect(screen.queryByText(/aún desconocido/)).not.toBeInTheDocument()
+  })
+
   it('pauses a running batch with its revision', async () => {
     const running = runningSnapshot()
     mockInvoke.mockImplementation(async (command: string) => {
@@ -676,7 +728,7 @@ describe('BatchProcessingTab batch controls', () => {
     // Retry lives inside the unit's own detail now: the message that explains
     // why it failed is right there, and the table stays four short columns
     // wide so two or three of them can stand side by side.
-    await fireEvent.click(await screen.findByRole('button', { name: 'Ver intentos de ocr · a9' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Ver intentos de OCR · a9' }))
     await fireEvent.click(await screen.findByText('Reintentar'))
 
     await waitFor(() => {
@@ -1002,13 +1054,13 @@ describe('the batch detail is compact and dark all the way down', () => {
     expect(
       screen.queryByRole('button', { name: 'Ver intentos de ocr · a1' })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Ver intentos de ocr · a9' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ver intentos de OCR · a9' })).toBeInTheDocument()
   })
 
   it('says how an attempt ended in Spanish, and how long it took', async () => {
     await openDetail()
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Ver intentos de ocr · a9' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Ver intentos de OCR · a9' }))
 
     // The duration is the one thing about an attempt the row cannot show —
     // and `failed` was reaching a Spanish interface untranslated.
@@ -1031,7 +1083,7 @@ describe('the batch detail is compact and dark all the way down', () => {
     )
 
     // …and the chevron opens the whole of it.
-    await fireEvent.click(screen.getByRole('button', { name: 'Ver intentos de ocr · a9' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Ver intentos de OCR · a9' }))
 
     expect(await screen.findByText('encrypted and locked')).toBeInTheDocument()
   })
@@ -1413,9 +1465,76 @@ describe('batch OCR correction and page summaries', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
 
     expect(
-      await screen.findByText(/2 páginas se corrigen con el modelo de Prompts\./)
+      await screen.findByText(/2 páginas pasan por la corrección de OCR\./)
     ).toBeInTheDocument()
     expect(screen.getByText(/3 páginas reciben un resumen\./)).toBeInTheDocument()
+  })
+
+  async function analyzeCorrectionAndSummary(
+    counts: { correction: number; summary: number },
+    settings: Record<string, string> = {}
+  ) {
+    const analysis = analysisMock(['ocr', 'embeddings', 'ocr_correction', 'summary'], {
+      operations: ['embeddings', 'ocr', 'ocr_correction', 'summary'],
+      planningDone: true,
+      tasksByKind: [
+        { name: 'ocr_correction', count: counts.correction },
+        { name: 'summary', count: counts.summary },
+      ],
+    })
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      // Unset keys answer nothing, so the OpenRouter key reads as unknown (not blocked).
+      if (command === 'settings_get') return settings[String(args?.['key'])]
+      return analysis(command, ...rest)
+    })
+    render(BatchProcessingTab)
+    await screen.findByText('Legajo 1')
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Corrección OCR' }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Resúmenes' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
+  }
+
+  it('says one page in the singular', async () => {
+    await analyzeCorrectionAndSummary({ correction: 1, summary: 1 })
+
+    expect(
+      await screen.findByText(/1 página pasa por la corrección de OCR\. Si ya está corregida/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/1 página recibe un resumen\. Si ya tiene uno, se saltea\./)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/1 páginas/)).not.toBeInTheDocument()
+  })
+
+  it('never calls a custom server paid OpenRouter work', async () => {
+    await analyzeCorrectionAndSummary(
+      { correction: 2, summary: 3 },
+      { openai_compatible_base_url: 'http://127.0.0.1:11434', llm_mode: 'openrouter' }
+    )
+
+    expect(await screen.findByText(/2 páginas pasan por la corrección de OCR/)).toBeInTheDocument()
+    expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+  })
+
+  it.runIf(LOCAL_ML)('in Pro, local mode runs correction here, so nothing is paid', async () => {
+    await analyzeCorrectionAndSummary({ correction: 2, summary: 3 }, { llm_mode: 'local' })
+
+    expect(await screen.findByText(/2 páginas pasan por la corrección de OCR/)).toBeInTheDocument()
+    expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+  })
+
+  it.runIf(LOCAL_ML)('in Pro, OpenRouter mode marks correction and summaries paid', async () => {
+    await analyzeCorrectionAndSummary({ correction: 2, summary: 3 }, { llm_mode: 'openrouter' })
+
+    expect(await screen.findAllByText(/consulta paga a OpenRouter/)).toHaveLength(2)
+  })
+
+  it.runIf(!LOCAL_ML)('in Lite without a custom server, both are paid', async () => {
+    await analyzeCorrectionAndSummary({ correction: 2, summary: 3 })
+
+    expect(await screen.findAllByText(/consulta paga a OpenRouter/)).toHaveLength(2)
   })
 
   it('carries a hint on each new toggle instead of a line under it', async () => {
@@ -1498,6 +1617,26 @@ describe('batch OCR correction and page summaries', () => {
     await waitFor(() => expect(analyze).toBeEnabled())
 
     // A summary runs on the local engine in Pro, like the per-page button does.
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Resúmenes' }))
+    await waitFor(() => expect(analyze).toBeEnabled())
+  })
+
+  it('a custom server takes correction without an OpenRouter key', async () => {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'settings_get')
+        return args?.['key'] === 'openai_compatible_base_url' ? 'http://127.0.0.1:11434' : null
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    await screen.findByText('Legajo 1')
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    // Embeddings stay on OpenRouter in Lite: free the button from them first.
+    if (!LOCAL_ML) await fireEvent.click(screen.getByRole('checkbox', { name: 'Embeddings' }))
+    const analyze = screen.getByRole('button', { name: 'Analizar selección' })
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Corrección OCR' }))
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Resúmenes' }))
     await waitFor(() => expect(analyze).toBeEnabled())
   })
@@ -1625,7 +1764,11 @@ describe('batch OCR correction and page summaries', () => {
     if (!row) throw new Error('expected a batch row')
     await fireEvent.click(row)
 
-    expect(await screen.findByText('ocr_correction')).toBeInTheDocument()
-    expect(screen.getByText('summary')).toBeInTheDocument()
+    // Named as the operation picker names them, not by their internal kind.
+    const cell = '.batch-tasks__plain, .batch-tasks__trigger span'
+    expect(await screen.findByText('Corrección OCR', { selector: cell })).toBeInTheDocument()
+    expect(screen.getByText('Resúmenes', { selector: cell })).toBeInTheDocument()
+    expect(screen.queryByText('ocr_correction')).not.toBeInTheDocument()
+    expect(screen.queryByText('summary')).not.toBeInTheDocument()
   })
 })
