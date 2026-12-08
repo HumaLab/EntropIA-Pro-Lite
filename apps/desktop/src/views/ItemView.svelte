@@ -157,7 +157,7 @@
   } from '$lib/llm'
   import { GeoStore, geocodeEntity } from '$lib/geo'
   import { processingAssetActiveTask } from '$lib/batch-processing'
-  import { planOcrAllPages } from '$lib/ocr-all-pages'
+  import { planOcrAllPages, summarizeOcrAllPages, type OcrAllPagesRun } from '$lib/ocr-all-pages'
   import { correctionErrorMessage, correctionNoticeMessage } from '$lib/ocr-correction-messages'
   import {
     ActionIcon,
@@ -340,8 +340,11 @@
   // "Every page" with OCRH on the CPU, waiting for the same acceptance — asked
   // once for the whole document, not once per page.
   let pendingCpuOcrhAllPages = $state(false)
-  // What the last "every page" request sent to the queue, until it is closed.
-  let ocrAllPagesNotice = $state<{ queued: number; skipped: number } | null>(null)
+  // The last "every page" request, followed live until it ends and is closed.
+  let ocrAllPagesRun = $state<OcrAllPagesRun | null>(null)
+  // The engine each page was last sent with, so only that button shows the
+  // work running: the OCR state itself does not say which engine reads.
+  let ocrRequestedModes = $state<Record<string, OcrMode>>({})
   // A version chosen in the versions panel, waiting for the person to accept
   // that the annotations of the image may not match it.
   let pendingVersionSwitch = $state<{ assetId: string; version: ImageVersion } | null>(null)
@@ -2084,6 +2087,7 @@
 
   async function handleExtractText(asset: Asset, mode: OcrMode = 'light') {
     ocrTextPersistor.cancel(asset.id)
+    ocrRequestedModes[asset.id] = mode
 
     await runPendingAssetJob({
       assetId: asset.id,
@@ -2140,7 +2144,7 @@
   }
 
   async function extractAllPages(mode: OcrMode) {
-    ocrAllPagesNotice = null
+    ocrAllPagesRun = null
     const store = getStore()
     const plan = await planOcrAllPages(assets, {
       hasText: async (assetId) =>
@@ -2149,8 +2153,31 @@
       inQueue: async (assetId) => (await processingAssetActiveTask(assetId, 'ocr')) !== null,
     })
     for (const page of plan.queue) await handleExtractText(page, mode)
-    ocrAllPagesNotice = { queued: plan.queue.length, skipped: plan.skipped }
+    ocrAllPagesRun = {
+      mode,
+      assetIds: plan.queue.map((page) => page.id),
+      skipped: plan.skipped,
+    }
   }
+
+  const ocrAllPagesProgress = $derived(
+    ocrAllPagesRun
+      ? summarizeOcrAllPages(ocrAllPagesRun, (assetId) => getOcrState(assetId).status)
+      : null
+  )
+
+  // A run that ended well closes itself; one with errors stays until closed,
+  // so an error is never cleared before someone has seen it.
+  const OCR_ALL_PAGES_CLOSE_MS = 6000
+  $effect(() => {
+    const phase = ocrAllPagesProgress?.phase
+    if (phase !== 'done' && phase !== 'nothing') return
+    const run = ocrAllPagesRun
+    const timer = setTimeout(() => {
+      if (ocrAllPagesRun === run) ocrAllPagesRun = null
+    }, OCR_ALL_PAGES_CLOSE_MS)
+    return () => clearTimeout(timer)
+  })
 
   async function confirmCpuOcrhAllPages(mode: OcrMode) {
     pendingCpuOcrhAllPages = false
@@ -4173,8 +4200,18 @@
               {translate}
               onExtractText={requestExtractText}
               onExtractAllPages={requestExtractAllPages}
-              {ocrAllPagesNotice}
-              onDismissOcrAllPagesNotice={() => (ocrAllPagesNotice = null)}
+              ocrAllPages={ocrAllPagesRun && ocrAllPagesProgress
+                ? {
+                    mode: ocrAllPagesRun.mode,
+                    skipped: ocrAllPagesRun.skipped,
+                    progress: ocrAllPagesProgress,
+                  }
+                : null}
+              onDismissOcrAllPagesNotice={() => (ocrAllPagesRun = null)}
+              onShowOcrPage={(assetId) => selectAssetById(assetId)}
+              ocrRequestedMode={selectedAsset
+                ? (ocrRequestedModes[selectedAsset.id] ?? null)
+                : null}
               onCorrectOcr={handleLlmCorrectOcr}
               onSummarize={handleLlmSummarize}
               onTranscribeAudio={handleTranscribeAudio}

@@ -1132,8 +1132,13 @@ export const pt: PartialDictionary = {
   'item.ocrAllPages': 'Todas as páginas',
   'item.ocrAllPagesFastTitle': 'Ler com OCRL todas as páginas que ainda não têm texto',
   'item.ocrAllPagesHighTitle': 'Ler com OCRH todas as páginas que ainda não têm texto',
-  'item.ocrAllPagesQueued':
-    'Páginas na fila: {queued}. Ignoradas: {skipped} (já tinham texto, foram corrigidas à mão ou já estavam na fila).',
+  'item.ocrAllPagesRunning': 'Lendo com {engine} · página {current} de {total}',
+  'item.ocrAllPagesDoneOne': 'Pronto: 1 página lida com {engine}',
+  'item.ocrAllPagesDoneMany': 'Pronto: {read} páginas lidas com {engine}',
+  'item.ocrAllPagesFailed': '{read} de {total} lidas · {failed} com erro',
+  'item.ocrAllPagesShowFailed': 'Ver detalhe',
+  'item.ocrAllPagesSkipped':
+    'Ignoradas: {skipped} (já tinham texto, foram corrigidas à mão ou já estavam na fila).',
   'item.ocrAllPagesNothing': 'Todas as páginas já têm texto ou estão na fila.',
   'item.ocrAllPagesDismiss': 'Fechar aviso',
   'item.ocrCorrectAction': 'OCRC',

@@ -3095,8 +3095,13 @@ const es = {
   'item.ocrAllPages': 'Todas las páginas',
   'item.ocrAllPagesFastTitle': 'Leer con OCRL cada página que todavía no tiene texto',
   'item.ocrAllPagesHighTitle': 'Leer con OCRH cada página que todavía no tiene texto',
-  'item.ocrAllPagesQueued':
-    'Páginas en cola: {queued}. Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).',
+  'item.ocrAllPagesRunning': 'Leyendo con {engine} · página {current} de {total}',
+  'item.ocrAllPagesDoneOne': 'Listo: 1 página leída con {engine}',
+  'item.ocrAllPagesDoneMany': 'Listo: {read} páginas leídas con {engine}',
+  'item.ocrAllPagesFailed': '{read} de {total} leídas · {failed} con error',
+  'item.ocrAllPagesShowFailed': 'Ver detalle',
+  'item.ocrAllPagesSkipped':
+    'Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).',
   'item.ocrAllPagesNothing': 'Todas las páginas ya tienen texto o están en cola.',
   'item.ocrAllPagesDismiss': 'Cerrar aviso',
   'item.ocrCorrectAction': 'OCRC',
@@ -7022,8 +7027,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.ocrAllPages': 'All pages',
   'item.ocrAllPagesFastTitle': 'Read every page that has no text yet with OCRL',
   'item.ocrAllPagesHighTitle': 'Read every page that has no text yet with OCRH',
-  'item.ocrAllPagesQueued':
-    'Pages queued: {queued}. Skipped: {skipped} (they already had text, were corrected by hand or were already queued).',
+  'item.ocrAllPagesRunning': 'Reading with {engine} · page {current} of {total}',
+  'item.ocrAllPagesDoneOne': 'Done: 1 page read with {engine}',
+  'item.ocrAllPagesDoneMany': 'Done: {read} pages read with {engine}',
+  'item.ocrAllPagesFailed': '{read} of {total} read · {failed} failed',
+  'item.ocrAllPagesShowFailed': 'Show details',
+  'item.ocrAllPagesSkipped':
+    'Skipped: {skipped} (they already had text, were corrected by hand or were already queued).',
   'item.ocrAllPagesNothing': 'Every page already has text or is queued.',
   'item.ocrAllPagesDismiss': 'Close notice',
   'item.ocrCorrectAction': 'OCRC',

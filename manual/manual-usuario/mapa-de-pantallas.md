@@ -983,7 +983,9 @@
 - «No se pudo restaurar la versión original del OCR.»
 - «No se pudo restaurar la versión: {error}»
 - «No se pudo transcribir el audio.»
+- «Ver detalle»
 - «error»
+- «{read} de {total} leídas · {failed} con error»
 
 ### navegador (1/2)
 
@@ -2041,7 +2043,10 @@
 - «Layout no disponible para audios.» `item.layoutUnavailableForAudio`
 - «Leer con OCRH cada página que todavía no tiene texto» `item.ocrAllPagesHighTitle`
 - «Leer con OCRL cada página que todavía no tiene texto» `item.ocrAllPagesFastTitle`
+- «Leyendo con {engine} · página {current} de {total}» `item.ocrAllPagesRunning`
 - «Limpiar búsqueda» `item.ftsClear`
+- «Listo: 1 página leída con {engine}» `item.ocrAllPagesDoneOne`
+- «Listo: {read} páginas leídas con {engine}» `item.ocrAllPagesDoneMany`
 - «Los archivos que dejó cada edición de esta imagen. Elegí cuál mostrar: no se borra ninguno.» `item.imageVersionsHelp`
 - «Mapa» `item.mapTab`
 - «Markdown (.md)» `item.exportExtractedTextMarkdown`
@@ -2078,14 +2083,14 @@
 - «OpenRouter no configurado» `item.summaryUnavailable, item.triplesUnavailable`
 - «Orden» `item.layoutOrder`
 - «Original» `item.imageVersionOriginal`
+
+### Varios (5/7)
+
 - «Overlay de anotaciones de imagen» `item.viewerImageOverlay`
 - «Overlay de layout del documento» `item.viewerLayoutOverlay`
 - «Overlay source» `item.layoutOverlaySource`
 - «PDF (.pdf)» `item.exportExtractedTextPdf`
 - «Page {page}» `item.assetPageLabel`
-
-### Varios (5/7)
-
 - «Panel de la página» `item.assetPanel`
 - «Panel derecho del documento» `item.rightPanel`
 - «Para ver similitud semántica, generá embeddings desde Análisis.» `item.searchReadiness.embeddingNeeded`
@@ -2102,7 +2107,6 @@
 - «Página siguiente» `item.nextPage`
 - «Página {page}» `item.page`
 - «Página {page} de {total}» `item.pageOf`
-- «Páginas en cola: {queued}. Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).» `item.ocrAllPagesQueued`
 - «Páginas similares» `item.similarAssets`
 - «Páginas similares (por página {page})» `item.similarAssetsPage`
 - «Quitar campo» `item.metadataRemoveField`
@@ -2125,14 +2129,15 @@
 - «STT» `item.transcribeShortAction`
 - «STTR» `item.transcribeBusyAction`
 - «Salida (SHA-256)» `item.processHistoryOutput`
+- «Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).» `item.ocrAllPagesSkipped`
 - «Seleccionar anotación {id}» `item.viewerAnnotation`
 - «Seleccionar página del layout» `item.layoutPageSelect`
 - «Seleccioná un bloque para ver label, orden, página, bbox, source y texto completo.» `item.layoutEmptyInspector`
-- «Seleccioná una página antes de generar embeddings y similitud a nivel página.» `item.analysisNeedAsset`
-- «Seleccioná una página para ver resultados de similitud por página.» `item.similarAssetsNeedSelection`
 
 ### Varios (6/7)
 
+- «Seleccioná una página antes de generar embeddings y similitud a nivel página.» `item.analysisNeedAsset`
+- «Seleccioná una página para ver resultados de similitud por página.» `item.similarAssetsNeedSelection`
 - «Si GLM-OCR cortó o no detectó texto, ajustá la caja sobre el documento y volvé a reconocerla. El bloque conserva su lugar en el orden de lectura.» `item.layoutBoxEditHelp`
 - «Si la búsqueda no trae resultados, indexá el texto desde Análisis.» `item.searchReadiness.ftsIndexNeeded`
 - «Sin OCR disponible para previsualizar.» `item.similarAssetsNoPreview`
@@ -2169,14 +2174,14 @@
 - «Transcripción de audio» `item.audioTranscription`
 - «Transcripción en progreso…» `item.transcribeBusyTitle`
 - «Tripletas semánticas» `item.semanticTriples`
+
+### Varios (7/7)
+
 - «Tópicos» `item.topics`
 - «Usar OCRL» `item.ocrhCpuUseOcrl`
 - «Usar esta versión» `item.imageVersionUse`
 - «Valor» `item.metadataValueLabel, item.metadataValuePlaceholder`
 - «Versiones anteriores» `item.transcriptVersions`
-
-### Varios (7/7)
-
 - «Versiones de la imagen» `item.imageVersions`
 - «Versión restaurada. La transcripción que estaba quedó en «Versiones anteriores».» `item.transcriptVersionRestored`
 - «Versión {n}» `item.imageVersionNumber`
