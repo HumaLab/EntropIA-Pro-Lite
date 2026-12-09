@@ -3105,7 +3105,7 @@
                   </p>
 
                   {#if localEmbeddingModel.missing_files.length > 0}
-                    <ul class="settings__hint">
+                    <ul class="settings__hint settings__file-list">
                       {#each localEmbeddingModel.missing_files as file (file.filename)}
                         <li>
                           <code>{file.filename}</code> ← {file.source_path} ({formatBytes(
@@ -5009,6 +5009,10 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
+  }
+
+  .settings__file-list {
+    padding-inline-start: var(--space-5);
   }
 
   .settings__hint--privacy {

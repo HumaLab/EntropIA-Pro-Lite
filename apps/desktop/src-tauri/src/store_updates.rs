@@ -1,7 +1,8 @@
-//! Microsoft Store update detection for EntropIA Lite.
+//! Microsoft Store update detection for EntropIA Lite and Pro.
 //!
-//! Only a Windows Lite build (no `local-ml`) installed from Store asks Store
-//! whether its main package has an update. Every other build answers
+//! Only a Windows build installed from Store asks Store whether its main
+//! package has an update, and only for its own variant's package family (Lite
+//! without `local-ml`, Pro with it). Every other build answers
 //! `skipped` without touching WinRT or the cache. The app never downloads or
 //! installs anything: the frontend only offers to open the Store listing.
 //!
@@ -9,12 +10,9 @@
 //! in `app_settings` keyed by the installed package full name (which carries the
 //! installed version, so updating invalidates it).
 
-// The query core only runs on Windows Lite and in tests; other builds keep the
+// The query core only runs on Windows and in tests; other builds keep the
 // command registered but answer `skipped`.
-#![cfg_attr(
-    not(all(target_os = "windows", not(feature = "local-ml"))),
-    allow(dead_code)
-)]
+#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -26,17 +24,31 @@ use tokio::sync::watch;
 
 use crate::settings::{get_setting, set_setting};
 
-/// The Lite Store listing. The only non-HTTP(S) URI `open_external_url` accepts,
-/// and only on Windows Lite.
+/// This variant's Store listing. The only non-HTTP(S) URI `open_external_url`
+/// accepts, and only on Windows. Mirrors `MICROSOFT_STORE_PRODUCT_URI` in
+/// `src/lib/store-updates.ts`.
+#[cfg(not(feature = "local-ml"))]
 pub const STORE_PRODUCT_URI: &str = "ms-windows-store://pdp/?ProductId=9N328K9L95JD";
+#[cfg(feature = "local-ml")]
+pub const STORE_PRODUCT_URI: &str = "ms-windows-store://pdp/?ProductId=9NN2CJQ53NJB";
 
 /// Whether this build asks Store for updates at all.
-pub const STORE_UPDATES_SUPPORTED: bool =
-    cfg!(all(target_os = "windows", not(feature = "local-ml")));
+pub const STORE_UPDATES_SUPPORTED: bool = cfg!(target_os = "windows");
 
 /// Package family of Lite as distributed by Store. Mirrors
 /// `scripts/repack-store-msix.ps1` and `msix/README.md`.
 const LITE_STORE_FAMILY_NAME: &str = "CONICET.EntropIALite_b16na7gwepwme";
+
+/// Package family of Pro as distributed by Store. Mirrors
+/// `scripts/store-msix-pro.ps1` and `msix/README.md`.
+const PRO_STORE_FAMILY_NAME: &str = "CONICET.EntropIAPro_b16na7gwepwme";
+
+/// The only package family this build asks Store about.
+const STORE_FAMILY_NAME: &str = if cfg!(feature = "local-ml") {
+    PRO_STORE_FAMILY_NAME
+} else {
+    LITE_STORE_FAMILY_NAME
+};
 
 const CACHE_KEY: &str = "microsoft_store_update_cache";
 const CACHE_TTL_SECONDS: u64 = 6 * 60 * 60;
@@ -49,8 +61,8 @@ pub enum StoreUpdateStatus {
     Available,
     /// Store answered without a main-package update, or that answer is cached.
     UpToDate,
-    /// Not applicable: other variant/platform, no package identity, or a family
-    /// other than Lite Store.
+    /// Not applicable: other platform, no package identity, or a family other
+    /// than this variant's Store package.
     Skipped,
     /// The query, the native context, the identity read or the wait failed.
     /// Never means "up to date".
@@ -100,7 +112,7 @@ pub(crate) fn applicable_installation(
             log::warn!(target: "store-updates", "identity read failed: {error}");
             Err(StoreUpdateStatus::Unavailable)
         }
-        IdentityRead::Found(installation) if installation.family_name == LITE_STORE_FAMILY_NAME => {
+        IdentityRead::Found(installation) if installation.family_name == STORE_FAMILY_NAME => {
             Ok(installation)
         }
         IdentityRead::Found(_) => Err(StoreUpdateStatus::Skipped),
@@ -270,21 +282,21 @@ pub async fn check_microsoft_store_update(
     app: tauri::AppHandle,
     state: tauri::State<'_, StoreUpdateState>,
 ) -> Result<StoreUpdateStatus, String> {
-    #[cfg(all(target_os = "windows", not(feature = "local-ml")))]
+    #[cfg(target_os = "windows")]
     {
         use tauri::Manager;
         let db = app.state::<crate::db::state::AppDbState>().ui_conn.clone();
         Ok(state.get_or_start(move || native::check(app, db)).await)
     }
 
-    #[cfg(not(all(target_os = "windows", not(feature = "local-ml"))))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = (app, state);
         Ok(StoreUpdateStatus::Skipped)
     }
 }
 
-#[cfg(all(target_os = "windows", not(feature = "local-ml")))]
+#[cfg(target_os = "windows")]
 mod native {
     use std::sync::{Arc, Mutex};
 
@@ -433,14 +445,14 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
-    const FULL_NAME: &str = "CONICET.EntropIALite_1.4.0.0_x64__b16na7gwepwme";
+    const FULL_NAME: &str = "CONICET.EntropIA_1.4.0.0_x64__b16na7gwepwme";
     const HOUR: u64 = 60 * 60;
     const NOW: u64 = 1_800_000_000;
 
-    fn lite() -> Installation {
+    fn own() -> Installation {
         Installation {
             full_name: FULL_NAME.to_string(),
-            family_name: LITE_STORE_FAMILY_NAME.to_string(),
+            family_name: STORE_FAMILY_NAME.to_string(),
         }
     }
 
@@ -476,7 +488,7 @@ mod tests {
         let calls = AtomicUsize::new(0);
         let status = check_installation(
             db,
-            &lite(),
+            &own(),
             || now,
             || {
                 calls.fetch_add(1, Ordering::SeqCst);
@@ -503,7 +515,7 @@ mod tests {
     #[tokio::test]
     async fn store_updates_main_package_among_optionals_is_an_update() {
         let db = db();
-        let answer = families(&["CONICET.SomeOptional_abc", LITE_STORE_FAMILY_NAME]);
+        let answer = families(&["CONICET.SomeOptional_abc", STORE_FAMILY_NAME]);
         let (status, _) = check_with(db.clone(), NOW, answer).await;
         assert_eq!(status, StoreUpdateStatus::Available);
     }
@@ -546,7 +558,7 @@ mod tests {
         let db = db();
         write_cache(
             &db,
-            "CONICET.EntropIALite_1.3.0.0_x64__b16na7gwepwme",
+            "CONICET.EntropIA_1.3.0.0_x64__b16na7gwepwme",
             NOW - HOUR,
             true,
         );
@@ -569,8 +581,7 @@ mod tests {
     async fn store_updates_corrupt_cache_is_ignored_and_replaced() {
         let db = db();
         set_setting(&db.lock().unwrap(), CACHE_KEY, "{not json").unwrap();
-        let (status, calls) =
-            check_with(db.clone(), NOW, families(&[LITE_STORE_FAMILY_NAME])).await;
+        let (status, calls) = check_with(db.clone(), NOW, families(&[STORE_FAMILY_NAME])).await;
         assert_eq!(status, StoreUpdateStatus::Available);
         assert_eq!(calls, 1);
         assert!(stored_cache(&db).unwrap().update_available);
@@ -608,11 +619,11 @@ mod tests {
         let db = db();
         let status = check_installation(
             db.clone(),
-            &lite(),
+            &own(),
             || NOW,
             || async {
                 tokio::time::sleep(Duration::from_secs(5)).await;
-                families(&[LITE_STORE_FAMILY_NAME])
+                families(&[STORE_FAMILY_NAME])
             },
             Duration::from_millis(20),
         )
@@ -625,7 +636,7 @@ mod tests {
     async fn store_updates_failed_cache_write_keeps_the_valid_result() {
         // No app_settings table: reading misses and writing fails.
         let db = Arc::new(Mutex::new(Connection::open_in_memory().unwrap()));
-        let (status, _) = check_with(db.clone(), NOW, families(&[LITE_STORE_FAMILY_NAME])).await;
+        let (status, _) = check_with(db.clone(), NOW, families(&[STORE_FAMILY_NAME])).await;
         assert_eq!(status, StoreUpdateStatus::Available);
     }
 
@@ -677,8 +688,15 @@ mod tests {
         assert_eq!(starts.load(Ordering::SeqCst), 1);
     }
 
+    fn installation(family_name: &str) -> Installation {
+        Installation {
+            full_name: format!("{family_name}-full"),
+            family_name: family_name.to_string(),
+        }
+    }
+
     #[test]
-    fn store_updates_identity_filter_only_lets_lite_store_through() {
+    fn store_updates_identity_filter_only_lets_this_variants_store_package_through() {
         assert_eq!(
             applicable_installation(IdentityRead::NoIdentity),
             Err(StoreUpdateStatus::Skipped)
@@ -687,17 +705,34 @@ mod tests {
             applicable_installation(IdentityRead::Failed("boom".to_string())),
             Err(StoreUpdateStatus::Unavailable)
         );
-        let foreign = Installation {
-            full_name: "CONICET.EntropIAPro_1.0.0.0_x64__zzz".to_string(),
-            family_name: "CONICET.EntropIAPro_zzz".to_string(),
+        let (own, other) = if cfg!(feature = "local-ml") {
+            (PRO_STORE_FAMILY_NAME, LITE_STORE_FAMILY_NAME)
+        } else {
+            (LITE_STORE_FAMILY_NAME, PRO_STORE_FAMILY_NAME)
         };
+        for rejected in [other, "CONICET.EntropIAPro_zzz", "Other.Package_xyz"] {
+            assert_eq!(
+                applicable_installation(IdentityRead::Found(installation(rejected))),
+                Err(StoreUpdateStatus::Skipped),
+                "{rejected} must be skipped"
+            );
+        }
         assert_eq!(
-            applicable_installation(IdentityRead::Found(foreign)),
-            Err(StoreUpdateStatus::Skipped)
+            applicable_installation(IdentityRead::Found(installation(own))),
+            Ok(installation(own))
         );
-        assert_eq!(
-            applicable_installation(IdentityRead::Found(lite())),
-            Ok(lite())
-        );
+    }
+
+    #[test]
+    fn store_updates_each_variant_points_at_its_own_store_listing() {
+        assert_eq!(LITE_STORE_FAMILY_NAME, "CONICET.EntropIALite_b16na7gwepwme");
+        assert_eq!(PRO_STORE_FAMILY_NAME, "CONICET.EntropIAPro_b16na7gwepwme");
+        let expected = if cfg!(feature = "local-ml") {
+            "ms-windows-store://pdp/?ProductId=9NN2CJQ53NJB"
+        } else {
+            "ms-windows-store://pdp/?ProductId=9N328K9L95JD"
+        };
+        assert_eq!(STORE_PRODUCT_URI, expected);
+        assert_eq!(STORE_UPDATES_SUPPORTED, cfg!(target_os = "windows"));
     }
 }

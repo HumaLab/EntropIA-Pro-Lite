@@ -34,7 +34,7 @@
   import { LOCAL_ML } from '$lib/capabilities'
   import { installNavegadorLifecycle } from '$lib/navegador-lifecycle'
   import { installHelpNavegador } from '$lib/help-navegador'
-  import { APP_VERSION, GITHUB_REPO_URL, PRODUCT_NAME_BADGE } from '$lib/product'
+  import { APP_VERSION, GITHUB_REPO_URL, PRODUCT_NAME, PRODUCT_NAME_BADGE } from '$lib/product'
   import { watchSplitFit } from '$lib/resize-split-fit'
   import { clampSplitRatio } from '$lib/split-ratio'
   import {
@@ -304,7 +304,7 @@
     }
   }
 
-  // ── Microsoft Store update notice (Lite) ──
+  // ── Microsoft Store update notice ──
   let storeOpenFailed = $state(false)
 
   // Opening the listing neither installs nor dismisses anything. rundll32 only
@@ -807,7 +807,7 @@
         <section class="store-update" aria-labelledby="store-update-title">
           <div class="store-update__copy" role="status" aria-live="polite">
             <strong id="store-update-title">{t('storeUpdate.title')}</strong>
-            <span>{t('storeUpdate.body')}</span>
+            <span>{t('storeUpdate.body', { product: PRODUCT_NAME })}</span>
             {#if storeOpenFailed}
               <span class="store-update__error">{t('storeUpdate.openError')}</span>
             {/if}

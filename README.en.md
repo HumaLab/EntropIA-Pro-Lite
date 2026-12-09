@@ -122,7 +122,7 @@ Both variants cover the same core research workflows; the engine changes (local 
 - Cross-device sync (deterministic ids for duplicate-free convergence), including manuscripts and finished investigations.
 - Backups of the whole archive (database and files) into a chosen folder, by hand or daily/weekly, keeping the last N.
 - Archive maintenance: migrations applied in Rust at startup, a trigger/view audit, and compaction at close when worthwhile.
-- Microsoft Store update notice (Lite on Windows): detects a newer published version and opens the Store listing; it does not download or install anything on its own.
+- Microsoft Store update notice (Windows, Store install): detects a newer published version and opens the Store listing; it does not download or install anything on its own.
 - External assistants over MCP (Claude Code, Codex, OpenCode, Pi or any other): one-click connection or a setup instruction for any assistant, `--check` diagnostics, a connector bundled with every installer, local transport (loopback and, on Windows, a per-user named pipe) and in-app approval of anything that spends, imports, replaces text or deletes. See [integrations/agents](./integrations/agents/README.md).
 - In-app help chat (next version): answers from the bundled manual, with local answers for frequent questions, optional scrubbed diagnostics, and the same MCP tools behind approvals.
 

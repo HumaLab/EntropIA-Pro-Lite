@@ -369,6 +369,43 @@ it('runs the beam only on the engine the page was sent with', () => {
   expect(screen.getByRole('button', { name: 'OCRL' })).not.toHaveClass('btn--processing')
 })
 
+it('keeps the page buttons and the running bar still while "all pages" reads this page', () => {
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('running'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    ocrRequestedMode: 'light',
+    ocrFromAllPages: true,
+    ocrAllPages: allPages({ a: 'running', b: 'pending', c: 'pending' }),
+  })
+
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  const pageButtons = screen
+    .getAllByRole('button', { name: 'OCRL' })
+    .filter((button) => !all.contains(button))
+  expect(pageButtons).toHaveLength(1)
+  expect(pageButtons[0]).not.toHaveClass('btn--processing')
+  expect(pageButtons[0]).toBeDisabled()
+  expect(within(all).getByRole('button', { name: 'OCRL' })).toHaveClass('btn--processing')
+  expect(screen.queryByRole('progressbar', { name: 'Extracción de texto' })).not.toBeInTheDocument()
+  // The page's own state chip still follows the work.
+  expect(screen.getByText('en curso')).toBeInTheDocument()
+})
+
+it('shows the running bar for a page read on its own', () => {
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('running'),
+    localOcrAvailable: true,
+    ocrRequestedMode: 'light',
+  })
+
+  expect(screen.getByRole('progressbar', { name: 'Extracción de texto' })).toBeInTheDocument()
+})
+
 it('runs the beam on OCRC while the correction runs', () => {
   setup(false, false, {
     selectedAsset: imageAsset,
