@@ -250,9 +250,10 @@
       {#if current.importFiles && current.importFiles.length > 0}
         <p class="agent-approval__label">Archivos</p>
         <ul class="agent-approval__files">
-          {#each current.importFiles as file (file.name)}
+          {#each current.importFiles as file (file.relativePath ?? file.name)}
             <li>
-              {file.name} <span class="agent-approval__size">{sizeLabel(file.sizeBytes)}</span>
+              {file.relativePath ?? file.name}
+              <span class="agent-approval__size">{sizeLabel(file.sizeBytes)}</span>
             </li>
           {/each}
         </ul>

@@ -1352,6 +1352,11 @@ export const pt: PartialDictionary = {
   'phraseAnalysis.after': 'Depois',
   'phraseAnalysis.before': 'Antes',
   'assistants.install.alternative': 'ou copie o comando',
+  'assistants.folders.recursive': 'Incluir subpastas',
+  'assistants.folders.fileCount.one': '{count} arquivo importável',
+  'assistants.folders.fileCount.other': '{count} arquivos importáveis',
+  'assistants.folders.nestedWarning.one': '{count} arquivo em subpastas não incluídas.',
+  'assistants.folders.nestedWarning.other': '{count} arquivos em subpastas não incluídas.',
   'assistants.install.help':
     'Conectar pareia um cliente somente leitura e registra o EntropIA no assistente. Em caso de falha, revoga esse cliente. Para copiar o comando, crie um pareamento com o formulário abaixo.',
   'assistants.install.not_found': 'não foi possível encontrar {assistant} neste computador',

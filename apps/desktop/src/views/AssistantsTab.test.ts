@@ -81,6 +81,7 @@ const ACTIVE_STATUS: AgentAccessStatus = {
   port: 41123,
   clients: [CLAUDE],
   importFolders: [],
+  importFoldersRecursive: [],
 }
 
 const STOPPED_STATUS: AgentAccessStatus = {
@@ -90,6 +91,7 @@ const STOPPED_STATUS: AgentAccessStatus = {
   port: null,
   clients: [CLAUDE],
   importFolders: [],
+  importFoldersRecursive: [],
 }
 
 /**
@@ -105,7 +107,8 @@ function respond(routes: Record<string, unknown>): void {
       }
       return Promise.reject(new Error(`unexpected command ${command}`))
     }
-    return Promise.resolve(routes[command])
+    const answer = routes[command]
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)
   })
 }
 
@@ -334,6 +337,7 @@ describe('AssistantsTab', () => {
         port: null,
         clients: [],
         importFolders: [],
+        importFoldersRecursive: [],
       },
     })
     render(AssistantsTab)
@@ -518,6 +522,7 @@ describe('AssistantsTab', () => {
     respond({
       agent_access_status: ACTIVE_STATUS,
       agent_import_folder_add: { ...ACTIVE_STATUS, importFolders: ['/home/ana/Cartas'] },
+      agent_import_folders_scan: [],
     })
     render(AssistantsTab)
 
@@ -531,6 +536,11 @@ describe('AssistantsTab', () => {
       })
     )
     expect(await screen.findByText('/home/ana/Cartas')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([command]) => command === 'agent_import_folders_scan')
+      ).toHaveLength(2)
+    )
   })
 
   it('does nothing when the folder picker is cancelled', async () => {
@@ -548,6 +558,7 @@ describe('AssistantsTab', () => {
     respond({
       agent_access_status: { ...ACTIVE_STATUS, importFolders: ['/home/ana/Cartas'] },
       agent_import_folder_remove: ACTIVE_STATUS,
+      agent_import_folders_scan: [],
     })
     render(AssistantsTab)
 
@@ -561,6 +572,60 @@ describe('AssistantsTab', () => {
       })
     )
     await waitFor(() => expect(screen.queryByText('/home/ana/Cartas')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([command]) => command === 'agent_import_folders_scan')
+      ).toHaveLength(2)
+    )
+  })
+
+  it('shows recursive folder controls and counts skipped nested files', async () => {
+    const folder = '/home/ana/Cartas'
+    const nestedFolder = '/home/ana/Cartas/Anexos'
+    const scanned = [
+      { path: folder, recursive: false, files: 7, nestedOutside: 1, truncated: false },
+      { path: nestedFolder, recursive: false, files: 4, nestedOutside: 3, truncated: false },
+    ]
+    respond({
+      agent_access_status: { ...ACTIVE_STATUS, importFolders: [folder, nestedFolder] },
+      agent_import_folders_scan: scanned,
+      agent_import_folder_set_recursive: {
+        ...ACTIVE_STATUS,
+        importFolders: [folder, nestedFolder],
+        importFoldersRecursive: [folder],
+      },
+    })
+    render(AssistantsTab)
+
+    const checkboxName = `Incluir subcarpetas: ${folder}`
+    const recursive = await screen.findByRole('checkbox', { name: checkboxName })
+    expect(recursive).not.toBeChecked()
+    expect(
+      await screen.findByText('Hay 1 archivo en subcarpetas no incluidas.')
+    ).toBeInTheDocument()
+    expect(screen.getByText('Hay 3 archivos en subcarpetas no incluidas.')).toBeInTheDocument()
+    expect(screen.getByText('7 archivos importables')).toBeInTheDocument()
+    await fireEvent.click(recursive)
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('agent_import_folder_set_recursive', {
+        path: folder,
+        recursive: true,
+      })
+    )
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('agent_import_folders_scan'))
+    expect(await screen.findByRole('checkbox', { name: checkboxName })).toBeChecked()
+  })
+
+  it('keeps the panel usable when the import-folder scan fails', async () => {
+    respond({
+      agent_access_status: { ...ACTIVE_STATUS, importFolders: ['/home/ana/Cartas'] },
+      agent_import_folders_scan: new Error('scan unavailable'),
+    })
+    render(AssistantsTab)
+
+    expect(await screen.findByText('/home/ana/Cartas')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Agregar carpeta' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('shows where each client token is stored', async () => {
