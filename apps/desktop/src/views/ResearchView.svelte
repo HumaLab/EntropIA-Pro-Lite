@@ -23,7 +23,7 @@
   } from '$lib/bibliography-search'
   import { libraryChoiceKey, selectedLibrariesAfterToggle } from '$lib/rag-scope'
   import type { RagLibraryRef } from '$lib/rag'
-  import { DEFAULT_OPENROUTER_MODEL, SETTINGS_KEYS, settingsGet } from '$lib/settings'
+  import { SETTINGS_KEYS, settingsGet } from '$lib/settings'
 
   import { renderMarkdown } from '$lib/markdown'
   import ModelPicker from '../components/ModelPicker.svelte'
@@ -556,7 +556,7 @@
               onchoose={chooseModel}
               label={$currentLocale && t('research.modelLabel')}
               allowEmpty
-              emptyLabel={DEFAULT_OPENROUTER_MODEL}
+              emptyLabel={$currentLocale && t('research.modelInherit')}
             />
           </div>
 

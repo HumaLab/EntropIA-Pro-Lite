@@ -2809,6 +2809,7 @@ export const pt: PartialDictionary = {
   'research.projectPlaceholder': 'Nome curto do projeto',
   'research.titlePlaceholder': 'Título da investigação',
   'research.modelLabel': 'Modelo',
+  'research.modelInherit': 'O modelo geral das Configurações',
   'research.deleteTitle': 'Excluir a investigação',
   'research.deleteMessage':
     'Exclui “{title}”: o relatório, as evidências, os julgamentos e os arquivos. Isso não pode ser desfeito.',

@@ -2618,6 +2618,7 @@
 - «Costo máximo» `research.maxCostLabel`
 - «Deseleccionar todas» `research.deselectAll`
 - «El contexto del chat se preserva como entrada, no como evidencia verificada.» `research.handoffDescription`
+- «El modelo general de Configuración» `research.modelInherit`
 - «El presupuesto debe ser un número válido.» `research.invalidBudget`
 - «Elegí al menos una biblioteca de Zotero sincronizada para buscar en la Biblioteca.» `research.needLibrary`
 - «Elegí una o más colecciones explícitamente; el alcance nunca se adivina.» `research.collectionsHint`

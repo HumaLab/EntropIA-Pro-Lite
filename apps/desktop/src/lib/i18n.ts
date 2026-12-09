@@ -2112,6 +2112,7 @@ const es = {
   'research.projectPlaceholder': 'Nombre corto del proyecto',
   'research.titlePlaceholder': 'Título de la investigación',
   'research.modelLabel': 'Modelo',
+  'research.modelInherit': 'El modelo general de Configuración',
   'research.deleteTitle': 'Borrar la investigación',
   'research.deleteMessage':
     'Se borra «{title}»: el informe, la evidencia, los juicios y los archivos. No se puede deshacer.',
@@ -6072,6 +6073,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'research.projectPlaceholder': 'Short project name',
   'research.titlePlaceholder': 'Title of the investigation',
   'research.modelLabel': 'Model',
+  'research.modelInherit': 'The general model from Settings',
   'research.deleteTitle': 'Delete the investigation',
   'research.deleteMessage':
     'Deletes “{title}”: the report, the evidence, the judgments and the files. This cannot be undone.',

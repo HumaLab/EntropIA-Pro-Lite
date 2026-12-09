@@ -2865,6 +2865,7 @@ export const fr: PartialDictionary = {
   'research.projectPlaceholder': 'Nom court du projet',
   'research.titlePlaceholder': 'Titre de l’enquête',
   'research.modelLabel': 'Modèle',
+  'research.modelInherit': 'Le modèle général des Paramètres',
   'research.deleteTitle': 'Supprimer l’enquête',
   'research.deleteMessage':
     'Supprime « {title} » : le rapport, les preuves, les évaluations et les fichiers. Cette opération est irréversible.',
