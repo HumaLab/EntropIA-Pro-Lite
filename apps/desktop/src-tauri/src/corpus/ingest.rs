@@ -91,9 +91,15 @@ fn millis(time: std::io::Result<std::time::SystemTime>) -> Option<i64> {
         .map(|elapsed| elapsed.as_millis() as i64)
 }
 
-/// Check one candidate. The error starts with a stable reason
-/// (`missing`, `not_a_file`, `in_archive`, `not_in_folder`, `unsupported`,
-/// `too_large`) followed by `: ` and a detail.
+/// One enabled import folder, and whether imports from it include its
+/// subfolders. The path is stored in its plain form (no `\\?\` on Windows),
+/// as `add_import_folder` recorded it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportFolder {
+    pub path: PathBuf,
+    pub recursive: bool,
+}
+
 /// Whether an enabled folder is `plain`, a folder in its plain form. The
 /// folders are compared in plain form too, so a list holding a verbatim
 /// (`\\?\`) spelling still matches on Windows.
@@ -101,9 +107,21 @@ pub(crate) fn same_folder(enabled: &Path, plain: &Path) -> bool {
     crate::path_utils::normalize_windows_path(enabled) == plain
 }
 
+/// Whether `real` sits inside `folder`, component-wise, both in plain form:
+/// directly inside it, or anywhere beneath it when the folder includes its
+/// subfolders. A link that resolves outside the folder never matches, because
+/// `real` is the canonical path.
+fn inside_folder(real: &Path, folder: &ImportFolder) -> bool {
+    let folder_path = crate::path_utils::normalize_windows_path(&folder.path);
+    if folder.recursive {
+        return real.starts_with(&folder_path);
+    }
+    real.parent().is_some_and(|parent| parent == folder_path)
+}
+
 pub fn check_source(
     path: &str,
-    folders: &[PathBuf],
+    folders: &[ImportFolder],
     data_dir: &Path,
     limits: &SourceLimits,
 ) -> Result<SourceFile, String> {
@@ -118,11 +136,10 @@ pub fn check_source(
     if !metadata.is_file() {
         return Err(format!("not_a_file: {path} is not a file"));
     }
-    // Enabled folders are stored in their plain form (no `\\?\` on Windows).
-    let inside = real.parent().is_some_and(|parent| {
-        let parent = crate::path_utils::normalize_windows_path(parent);
-        folders.iter().any(|folder| same_folder(folder, &parent))
-    });
+    // Enabled folders are stored in their plain form (no `\\?\` on Windows);
+    // the real path is compared in plain form too.
+    let real = crate::path_utils::normalize_windows_path(&real);
+    let inside = folders.iter().any(|folder| inside_folder(&real, folder));
     if !inside {
         return Err(format!(
             "not_in_folder: {path} is not directly inside an enabled folder"
@@ -220,18 +237,203 @@ pub struct FolderListing {
     pub truncated: bool,
 }
 
+/// The path of `real` below its matching enabled root, `/`-separated
+/// (`Fondo/Caja 2/f2.jpg`), as the approval dialog names a nested file.
+/// `None` when the file is not inside any of the folders.
+pub fn relative_to_root(real: &Path, folders: &[ImportFolder]) -> Option<String> {
+    let real = crate::path_utils::normalize_windows_path(real);
+    // The deepest matching root wins, so folders nested in each other name
+    // the file from the closest one down.
+    let folder = folders
+        .iter()
+        .filter(|folder| {
+            crate::path_utils::normalize_windows_path(&folder.path) != real
+                && real.starts_with(crate::path_utils::normalize_windows_path(&folder.path))
+        })
+        .max_by_key(|folder| folder.path.components().count())?;
+    let relative = real
+        .strip_prefix(crate::path_utils::normalize_windows_path(&folder.path))
+        .ok()?;
+    let parts: Vec<String> = relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().to_string())
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+/// Resolve a relative entry the assistant names against one folder: `files`
+/// entries of `documents_import` may carry one when the folder includes its
+/// subfolders. The result stays below `folder.path`: an empty entry, an
+/// absolute path, a drive or UNC prefix, a `.` or `..` component, and any
+/// separator at all while the folder is direct-only are refused. Both `/` and
+/// `\\` separate the parts.
+pub fn resolve_relative(folder: &ImportFolder, relative: &str) -> Result<PathBuf, String> {
+    if relative.is_empty() {
+        return Err("invalid_relative: the path below the folder is empty".to_string());
+    }
+    let as_path = Path::new(relative);
+    if as_path.is_absolute()
+        || as_path.has_root()
+        || as_path
+            .components()
+            .any(|component| matches!(component, std::path::Component::Prefix(_)))
+    {
+        return Err(format!(
+            "invalid_relative: {relative:?} is not a path below the folder"
+        ));
+    }
+    let parts: Vec<&str> = relative.split(['/', '\\']).collect();
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || *part == "." || *part == "..")
+    {
+        return Err(format!(
+            "invalid_relative: {relative:?} is not a plain path of file names"
+        ));
+    }
+    if parts.len() > 1 && !folder.recursive {
+        return Err(format!(
+            "invalid_relative: {} does not include its subfolders",
+            folder.path.display()
+        ));
+    }
+    Ok(parts
+        .iter()
+        .fold(folder.path.clone(), |path, part| path.join(part)))
+}
+
+/// What a scan of one enabled import folder found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderWalk {
+    /// The supported files, in path order, each with its path below the
+    /// folder root, `/`-separated.
+    pub files: Vec<(PathBuf, String)>,
+    /// Supported files in subfolders the folder does not include. Always `0`
+    /// for a recursive walk.
+    pub nested_outside: usize,
+    /// More supported files exist than the walk was allowed to collect.
+    pub truncated: bool,
+}
+
+/// Walk one enabled folder for the scan command. Recursive: every supported
+/// file beneath it, a folder's own files first, then each subfolder, both in
+/// natural order, at most `max` of them (then `truncated`). Direct-only: the
+/// supported files directly inside it, plus a recursive count of the supported
+/// files in its subfolders as `nested_outside`. The rules are [`walk_folder`]'s:
+/// hidden entries, `Thumbs.db` and `desktop.ini` are skipped, linked folders
+/// are never followed, and a folder that cannot be read is left out.
+pub fn walk_import_folder(root: &Path, recursive: bool, max: usize) -> FolderWalk {
+    let mut walk = FolderWalk::default();
+    if recursive {
+        collect_files(root, "", max, &mut walk);
+    } else {
+        let (files, folders) = entries_of(root);
+        for name in files {
+            if walk.files.len() == max {
+                walk.truncated = true;
+                break;
+            }
+            let path = root.join(&name);
+            if classify(&path).is_some() {
+                walk.files.push((path, name));
+            }
+        }
+        for name in folders {
+            walk.nested_outside += count_supported(&root.join(&name));
+        }
+    }
+    walk
+}
+
+/// One directory's non-link entries, natural order: files first, then folders.
+fn entries_of(dir: &Path) -> (Vec<String>, Vec<String>) {
+    let mut files = Vec::new();
+    let mut folders = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        log::warn!(target: "corpus", "a scan could not read {}: it is left out", dir.display());
+        return (files, folders);
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if is_skipped_entry(&name) {
+            continue;
+        }
+        // `DirEntry::file_type` does not follow links: a linked folder is
+        // neither a dir nor a file here, and is left out.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            folders.push(name);
+        } else if kind.is_file() {
+            files.push(name);
+        }
+    }
+    files.sort_by(|a, b| natural_cmp(a, b));
+    folders.sort_by(|a, b| natural_cmp(a, b));
+    (files, folders)
+}
+
+/// Collect the supported files beneath `dir`, relative `prefix` below, until
+/// `walk` holds `max` of them.
+fn collect_files(dir: &Path, prefix: &str, max: usize, walk: &mut FolderWalk) {
+    let (files, folders) = entries_of(dir);
+    let child = |name: &str| {
+        if prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{prefix}/{name}")
+        }
+    };
+    for name in files {
+        if walk.files.len() == max {
+            walk.truncated = true;
+            return;
+        }
+        let path = dir.join(&name);
+        if classify(&path).is_some() {
+            walk.files.push((path, child(&name)));
+        }
+    }
+    for name in folders {
+        if walk.files.len() == max {
+            walk.truncated = true;
+            return;
+        }
+        collect_files(&dir.join(&name), &child(&name), max, walk);
+    }
+}
+
+/// How many supported files sit beneath `dir`, subfolders included.
+fn count_supported(dir: &Path) -> usize {
+    let (files, folders) = entries_of(dir);
+    let here = files
+        .iter()
+        .filter(|name| classify(&dir.join(name)).is_some())
+        .count();
+    folders
+        .iter()
+        .fold(here, |total, name| total + count_supported(&dir.join(name)))
+}
+
 /// List the supported files directly inside `folder` (never its subfolders),
 /// by name, at most `max_files`. `folder` must be one of the enabled ones.
 pub fn list_folder(
     folder: &Path,
-    folders: &[PathBuf],
+    folders: &[ImportFolder],
     data_dir: &Path,
     max_files: usize,
 ) -> Result<FolderListing, String> {
     let real = std::fs::canonicalize(folder)
         .map_err(|_| format!("not_enabled: {} is not an enabled folder", folder.display()))?;
     let plain = crate::path_utils::normalize_windows_path(&real);
-    if !folders.iter().any(|enabled| same_folder(enabled, &plain)) {
+    if !folders
+        .iter()
+        .any(|enabled| same_folder(&enabled.path, &plain))
+    {
         return Err(format!(
             "not_enabled: {} is not an enabled folder",
             folder.display()

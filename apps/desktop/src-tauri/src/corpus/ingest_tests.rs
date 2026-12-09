@@ -33,8 +33,19 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    fn folders(&self) -> Vec<PathBuf> {
-        vec![self.inbox.clone()]
+    fn folders(&self) -> Vec<ImportFolder> {
+        vec![ImportFolder {
+            path: self.inbox.clone(),
+            recursive: false,
+        }]
+    }
+
+    /// The same folder with the subfolders option on.
+    fn recursive_folders(&self) -> Vec<ImportFolder> {
+        vec![ImportFolder {
+            path: self.inbox.clone(),
+            recursive: true,
+        }]
     }
 
     fn write(&self, name: &str, bytes: &[u8]) -> String {
@@ -533,7 +544,16 @@ fn the_archive_is_refused_even_inside_an_enabled_folder() {
     let parent = f.data_dir.parent().unwrap().to_path_buf();
     std::fs::write(f.data_dir.join("x.pdf"), b"%PDF").unwrap();
     std::fs::write(parent.join("ok.pdf"), b"%PDF").unwrap();
-    let folders = vec![parent.clone(), f.data_dir.clone()];
+    let folders = vec![
+        ImportFolder {
+            path: parent.clone(),
+            recursive: false,
+        },
+        ImportFolder {
+            path: f.data_dir.clone(),
+            recursive: false,
+        },
+    ];
     let limits = SourceLimits::default();
     assert!(check_source(
         &parent.join("ok.pdf").to_string_lossy(),
@@ -1044,22 +1064,30 @@ fn windows_paths_are_recorded_and_matched_without_the_verbatim_prefix() {
     let plain_folder =
         crate::path_utils::normalize_windows_path(std::fs::canonicalize(inbox.path()).unwrap());
     assert!(!plain_folder.to_string_lossy().starts_with(r"\\?\"));
+    let plain = ImportFolder {
+        path: plain_folder,
+        recursive: false,
+    };
     let checked = check_source(
         &file.to_string_lossy(),
-        std::slice::from_ref(&plain_folder),
+        std::slice::from_ref(&plain),
         data.path(),
         &SourceLimits::default(),
     )
     .expect("a file directly inside a plainly stored folder is accepted");
     let verbatim_folder = std::fs::canonicalize(inbox.path()).unwrap();
+    let verbatim = ImportFolder {
+        path: verbatim_folder,
+        recursive: false,
+    };
     check_source(
         &file.to_string_lossy(),
-        std::slice::from_ref(&verbatim_folder),
+        std::slice::from_ref(&verbatim),
         data.path(),
         &SourceLimits::default(),
     )
     .expect("a folder list in the verbatim spelling still matches");
-    let listed = list_folder(inbox.path(), &[plain_folder], data.path(), 10).unwrap();
+    let listed = list_folder(inbox.path(), &[plain], data.path(), 10).unwrap();
     assert_eq!(listed.files.len(), 1);
     let original = original_path(&checked);
     assert!(!original.starts_with(r"\\?\"), "{original}");
@@ -1201,4 +1229,283 @@ fn the_relative_path_override_is_recorded_beside_the_original_path() {
             .is_none(),
         "a file imported by itself records no relative path"
     );
+}
+
+// -- Import folders with subfolders (odd/tasks/import-folders-subfolders.md) --
+
+/// A junction on Windows (`mklink /J`, no privilege needed) or a directory
+/// symlink elsewhere. `false` when the filesystem refuses to create it.
+fn link_dir(target: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+    #[cfg(not(windows))]
+    {
+        std::os::unix::fs::symlink_dir(target, link).is_ok()
+    }
+}
+
+#[test]
+fn a_nested_file_is_accepted_only_while_its_folder_is_recursive() {
+    let f = fixture();
+    std::fs::create_dir_all(f.inbox.join("Periódicos")).unwrap();
+    let nested = f.write_in_parent_dir(&f.inbox.join("Periódicos"), "Carta.jpg", b"jpg");
+
+    // Direct-only: the nested file stays refused, the direct one passes.
+    let error = f.check(&nested).unwrap_err();
+    assert!(error.starts_with("not_in_folder"), "{error}");
+    let direct = f.write("directa.jpg", b"jpg");
+    assert!(f.check(&direct).is_ok());
+
+    // With the option on, the nested file passes too.
+    let inside = check_source(
+        &nested,
+        &f.recursive_folders(),
+        &f.data_dir,
+        &SourceLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(inside.name, "Carta.jpg");
+
+    // A path written with `..` resolves to the same real path, so it is
+    // accepted on its real address, never as written.
+    let detour = f
+        .inbox
+        .join("Periódicos")
+        .join("..")
+        .join("Periódicos")
+        .join("Carta.jpg");
+    assert!(check_source(
+        &detour.to_string_lossy(),
+        &f.recursive_folders(),
+        &f.data_dir,
+        &SourceLimits::default(),
+    )
+    .is_ok());
+}
+
+impl Fixture {
+    fn write_in_parent_dir(&self, dir: &Path, name: &str, bytes: &[u8]) -> String {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().to_string()
+    }
+}
+
+#[test]
+fn a_link_resolving_outside_the_root_is_refused_even_recursive() {
+    let f = fixture();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secreto.jpg"), b"jpg").unwrap();
+    let link = f.inbox.join("atajo");
+    if !link_dir(outside.path(), &link) {
+        // Some filesystems (and unprivileged sessions) cannot create a link;
+        // the guard is exercised on Windows junctions and Unix symlinks.
+        return;
+    }
+    std::fs::create_dir_all(f.inbox.join("real")).unwrap();
+    let nested = f.inbox.join("real").join("adentro.jpg");
+    std::fs::write(&nested, b"jpg").unwrap();
+
+    // A nested file through a link that resolves outside the root: refused.
+    let through_link = link.join("secreto.jpg");
+    for folders in [&f.folders(), &f.recursive_folders()] {
+        let error = check_source(
+            &through_link.to_string_lossy(),
+            folders,
+            &f.data_dir,
+            &SourceLimits::default(),
+        )
+        .unwrap_err();
+        assert!(
+            error.starts_with("not_in_folder"),
+            "{}: {error}",
+            through_link.display()
+        );
+    }
+    // A real nested file under a recursive folder still passes.
+    assert!(check_source(
+        &nested.to_string_lossy(),
+        &f.recursive_folders(),
+        &f.data_dir,
+        &SourceLimits::default(),
+    )
+    .is_ok());
+}
+
+#[test]
+fn resolve_relative_builds_paths_below_the_root_and_refuses_escapes() {
+    let folder = ImportFolder {
+        path: PathBuf::from("C").join("entrada"),
+        recursive: true,
+    };
+    let direct_only = ImportFolder {
+        path: PathBuf::from("C").join("entrada"),
+        recursive: false,
+    };
+
+    assert_eq!(
+        resolve_relative(&folder, "Periódicos/1946/Carta.jpg").unwrap(),
+        PathBuf::from("C")
+            .join("entrada")
+            .join("Periódicos")
+            .join("1946")
+            .join("Carta.jpg")
+    );
+    // Backslashes name the same file.
+    assert_eq!(
+        resolve_relative(&folder, "Periódicos\\Carta.jpg").unwrap(),
+        PathBuf::from("C")
+            .join("entrada")
+            .join("Periódicos")
+            .join("Carta.jpg")
+    );
+    assert_eq!(
+        resolve_relative(&direct_only, "Carta.jpg").unwrap(),
+        PathBuf::from("C").join("entrada").join("Carta.jpg")
+    );
+
+    let refused: &[(&str, &str)] = &[
+        ("", "invalid_relative"),
+        ("..", "invalid_relative"),
+        (".", "invalid_relative"),
+        ("Periódicos/../Carta.jpg", "invalid_relative"),
+        ("Periódicos/./Carta.jpg", "invalid_relative"),
+        ("/etc/passwd", "invalid_relative"),
+        ("C:/Carta.jpg", "invalid_relative"),
+        ("C:\\Carta.jpg", "invalid_relative"),
+        ("\\\\servidor\\recurso\\Carta.jpg", "invalid_relative"),
+        ("C:Carta.jpg", "invalid_relative"),
+        ("Periódicos/Carta.jpg/", "invalid_relative"),
+    ];
+    for (entry, reason) in refused {
+        let error = resolve_relative(&folder, entry).unwrap_err();
+        assert!(error.starts_with(reason), "{entry:?}: {error}");
+    }
+    // A direct-only folder refuses any separator.
+    let error = resolve_relative(&direct_only, "Periódicos/Carta.jpg").unwrap_err();
+    assert!(error.starts_with("invalid_relative"), "{error}");
+}
+
+#[test]
+fn relative_to_root_names_files_below_their_matching_root() {
+    let f = fixture();
+    let recursive = f.recursive_folders();
+    let deep = f.inbox.join("Fondo").join("Caja 2").join("f2.jpg");
+    std::fs::create_dir_all(deep.parent().unwrap()).unwrap();
+    std::fs::write(&deep, b"jpg").unwrap();
+    assert_eq!(
+        relative_to_root(&deep, &recursive).as_deref(),
+        Some("Fondo/Caja 2/f2.jpg")
+    );
+    let direct = f.write("suelta.jpg", b"jpg");
+    assert_eq!(
+        relative_to_root(Path::new(&direct), &recursive).as_deref(),
+        Some("suelta.jpg")
+    );
+    // Nothing outside any folder has a path below a root.
+    assert_eq!(relative_to_root(&f.data_dir, &recursive), None);
+}
+
+#[test]
+fn the_walk_lists_direct_files_and_counts_nested_ones() {
+    let f = fixture();
+    let root = folder_tree(&f);
+
+    // Direct-only: the folder's own supported files, in natural order, and
+    // every supported file beneath the subfolders counted as skipped.
+    let walk = walk_import_folder(&root, false, 100);
+    let names: Vec<&str> = walk
+        .files
+        .iter()
+        .map(|(_, relative)| relative.as_str())
+        .collect();
+    assert_eq!(names, vec!["Índice.pdf", "portada.jpg"]);
+    assert_eq!(
+        walk.nested_outside, 4,
+        "f001.jpg, f10.jpg, f2.jpg, entrevista.mp3"
+    );
+    assert!(!walk.truncated);
+
+    // Recursive: every supported file beneath the root, a folder's own files
+    // first, then each subfolder, in natural order.
+    let walk = walk_import_folder(&root, true, 100);
+    let relatives: Vec<&str> = walk
+        .files
+        .iter()
+        .map(|(_, relative)| relative.as_str())
+        .collect();
+    assert_eq!(
+        relatives,
+        vec![
+            "Índice.pdf",
+            "portada.jpg",
+            "Caja 2/f2.jpg",
+            "Caja 2/f10.jpg",
+            "Caja 2/Legajo 1/entrevista.mp3",
+            "Caja 10/f001.jpg",
+        ]
+    );
+    assert_eq!(walk.nested_outside, 0);
+    assert!(!walk.truncated);
+    for (path, _) in &walk.files {
+        assert!(path.is_file(), "{}", path.display());
+    }
+}
+
+#[test]
+fn the_walk_stops_at_the_cap_and_reports_it() {
+    let f = fixture();
+    let root = folder_tree(&f);
+    // Recursive: 6 supported files beneath the root; the cap stops the walk
+    // and reports it.
+    let walk = walk_import_folder(&root, true, 2);
+    assert_eq!(walk.files.len(), 2);
+    assert!(walk.truncated);
+
+    // Direct-only: more supported files directly inside than the cap allows.
+    let flat = f.inbox.join("llano");
+    std::fs::create_dir_all(&flat).unwrap();
+    for name in ["a.jpg", "b.jpg", "c.jpg"] {
+        std::fs::write(flat.join(name), b"jpg").unwrap();
+    }
+    let walk = walk_import_folder(&flat, false, 2);
+    assert_eq!(walk.files.len(), 2);
+    assert!(walk.truncated);
+    // Exactly at the cap is not truncated.
+    let walk = walk_import_folder(&flat, false, 3);
+    assert_eq!(walk.files.len(), 3);
+    assert!(!walk.truncated);
+}
+
+#[test]
+fn the_walk_skips_hidden_files_and_never_follows_linked_folders() {
+    let f = fixture();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secreto.jpg"), b"jpg").unwrap();
+    let root = f.inbox.join("Fondo");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join(".oculto.jpg"), b"jpg").unwrap();
+    std::fs::write(root.join("Thumbs.db"), b"db").unwrap();
+    std::fs::write(root.join("visible.jpg"), b"jpg").unwrap();
+    let link = root.join("atajo");
+    if link_dir(outside.path(), &link) {
+        let walk = walk_import_folder(&root, true, 100);
+        let names: Vec<&str> = walk
+            .files
+            .iter()
+            .map(|(_, relative)| relative.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["visible.jpg"],
+            "no linked folder, no hidden file"
+        );
+    }
 }

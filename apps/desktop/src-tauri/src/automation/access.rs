@@ -96,6 +96,8 @@ struct AccessState {
     /// lets a file written before this field load unchanged.
     #[serde(default)]
     import_folders: Vec<String>,
+    #[serde(default)]
+    import_folders_recursive: Vec<String>,
 }
 
 impl Default for AccessState {
@@ -105,6 +107,7 @@ impl Default for AccessState {
             enabled: false,
             clients: Vec::new(),
             import_folders: Vec::new(),
+            import_folders_recursive: Vec::new(),
         }
     }
 }
@@ -129,6 +132,7 @@ pub struct AccessView {
     pub clients: Vec<ClientView>,
     /// Folders assistants may import from, as canonical paths.
     pub import_folders: Vec<String>,
+    pub import_folders_recursive: Vec<String>,
 }
 
 /// The scopes the owner can grant an assistant from Settings › Asistentes.
@@ -438,6 +442,7 @@ impl AgentAccess {
             enabled: state.enabled,
             clients: state.clients.iter().map(view).collect(),
             import_folders: state.import_folders.clone(),
+            import_folders_recursive: state.import_folders_recursive.clone(),
         })
     }
 
@@ -572,11 +577,38 @@ impl AgentAccess {
         Ok(updated)
     }
 
-    /// The folders assistants may import from.
-    pub fn import_folders(&self) -> Vec<PathBuf> {
+    /// The folders assistants may import from, including their recursive option.
+    pub fn import_folders(&self) -> Vec<crate::corpus::ingest::ImportFolder> {
         self.lock()
-            .map(|state| state.import_folders.iter().map(PathBuf::from).collect())
+            .map(|state| {
+                state
+                    .import_folders
+                    .iter()
+                    .map(|path| crate::corpus::ingest::ImportFolder {
+                        path: PathBuf::from(path),
+                        recursive: state.import_folders_recursive.contains(path),
+                    })
+                    .collect()
+            })
             .unwrap_or_default()
+    }
+
+    /// Set whether an enabled folder includes its subfolders.
+    pub fn set_import_folder_recursive(&self, path: &str, recursive: bool) -> Result<(), String> {
+        let mut state = self.lock()?;
+        if !state.import_folders.iter().any(|folder| folder == path) {
+            return Err(format!("invalid_folder: {path} is not an enabled folder"));
+        }
+        let mut next = state.clone();
+        next.import_folders_recursive
+            .retain(|folder| folder != path);
+        if recursive {
+            next.import_folders_recursive.push(path.to_string());
+            next.import_folders_recursive.sort();
+        }
+        self.persist(&next)?;
+        *state = next;
+        Ok(())
     }
 
     /// Enable a folder for imports. It is stored as the directory it really
@@ -620,6 +652,8 @@ impl AgentAccess {
         }
         let mut next = state.clone();
         next.import_folders.retain(|folder| folder != path);
+        next.import_folders_recursive
+            .retain(|folder| folder != path);
         self.persist(&next)?;
         *state = next;
         Ok(state.import_folders.clone())
@@ -834,12 +868,15 @@ pub(crate) mod tests {
         );
         assert_eq!(access.view().unwrap().import_folders, folders);
         let reloaded = AgentAccess::load(dir.path(), secrets.clone());
-        assert_eq!(reloaded.import_folders(), vec![real.clone()]);
+        assert_eq!(
+            reloaded.import_folders(),
+            vec![crate::corpus::ingest::ImportFolder {
+                path: real,
+                recursive: false
+            }]
+        );
 
-        assert!(access
-            .remove_import_folder(&real.to_string_lossy())
-            .unwrap()
-            .is_empty());
+        assert!(access.remove_import_folder(&folders[0]).unwrap().is_empty());
         assert!(access.import_folders().is_empty());
     }
 
@@ -888,6 +925,7 @@ pub(crate) mod tests {
                 enabled: false,
                 clients: vec![],
                 import_folders: vec![],
+                import_folders_recursive: vec![],
             }
         );
         assert!(!dir.path().join(ACCESS_FILE).exists());
@@ -1031,6 +1069,73 @@ pub(crate) mod tests {
         assert!(!path.exists(), "the live token copy is gone");
         assert_eq!(access.authenticate(&token), None);
         assert!(access.view().unwrap().clients.is_empty());
+    }
+
+    #[test]
+    fn the_recursive_option_of_an_import_folder_is_set_removed_and_cleared_with_the_folder() {
+        let (dir, secrets, access) = setup();
+        let inbox = tempfile::tempdir().unwrap();
+        let real = crate::bibliography::attachment::plain_canonical(inbox.path()).unwrap();
+        let real = real.to_string_lossy().to_string();
+        assert_eq!(access.add_import_folder(&real).unwrap(), vec![real.clone()]);
+
+        let unknown = access
+            .set_import_folder_recursive(r"C:\no\esta", true)
+            .unwrap_err();
+        assert!(unknown.starts_with("invalid_folder:"), "{unknown}");
+        assert!(access.view().unwrap().import_folders_recursive.is_empty());
+
+        access.set_import_folder_recursive(&real, true).unwrap();
+        let view = access.view().unwrap();
+        assert_eq!(view.import_folders_recursive, vec![real.clone()]);
+        assert!(access.import_folders()[0].recursive);
+        // Persisted: a reload sees the same option.
+        let reloaded = AgentAccess::load(dir.path(), secrets.clone());
+        assert_eq!(
+            reloaded.view().unwrap().import_folders_recursive,
+            vec![real.clone()]
+        );
+
+        // Turning it off clears it.
+        access.set_import_folder_recursive(&real, false).unwrap();
+        assert!(access.view().unwrap().import_folders_recursive.is_empty());
+        access.set_import_folder_recursive(&real, true).unwrap();
+
+        // Removing the folder clears its flag too.
+        access.remove_import_folder(&real).unwrap();
+        let view = access.view().unwrap();
+        assert!(view.import_folders.is_empty());
+        assert!(view.import_folders_recursive.is_empty());
+        let on_disk = file(&dir);
+        assert!(!on_disk.contains(&real), "{on_disk}");
+    }
+
+    #[test]
+    fn an_access_file_written_before_the_recursive_option_loads_unchanged() {
+        let (dir, secrets, access) = setup();
+        let inbox = tempfile::tempdir().unwrap();
+        let real = crate::bibliography::attachment::plain_canonical(inbox.path()).unwrap();
+        let real = real.to_string_lossy().to_string();
+        access.add_import_folder(&real).unwrap();
+
+        // Rewrite the file the way the previous version wrote it: no
+        // import_folders_recursive. The version stays the same, so an older
+        // build would still read this file (D1).
+        let path = dir.path().join(ACCESS_FILE);
+        let mut value: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["version"], 1);
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("import_folders_recursive");
+        std::fs::write(&path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+
+        let reloaded = AgentAccess::load(dir.path(), secrets);
+        let view = reloaded.view().unwrap();
+        assert_eq!(view.import_folders, vec![real.clone()]);
+        assert!(view.import_folders_recursive.is_empty());
+        assert!(!reloaded.import_folders()[0].recursive);
     }
 
     #[test]

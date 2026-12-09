@@ -291,6 +291,8 @@
     "allow-agent-approval-decide",
     "allow-agent-import-folder-add",
     "allow-agent-import-folder-remove",
+    "allow-agent-import-folder-set-recursive",
+    "allow-agent-import-folders-scan",
     "allow-corpus-collection-create",
     "allow-corpus-collection-update",
     "allow-corpus-item-update",

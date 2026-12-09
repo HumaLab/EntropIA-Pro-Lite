@@ -514,18 +514,27 @@ impl CorpusArchive {
             preview: Some(text.chars().take(PREVIEW_CHARS).collect()),
             text: Some(text.to_string()),
             import_plan: None,
+            import_folders: Vec::new(),
             delete: None,
         }))
     }
 
     /// The supported files directly inside each enabled folder.
-    pub fn import_sources(&self, folders: &[PathBuf]) -> Result<ImportSources, JobsError> {
+    pub fn import_sources(
+        &self,
+        folders: &[crate::corpus::ingest::ImportFolder],
+    ) -> Result<ImportSources, JobsError> {
         let data_dir = data_dir_of(&self.db_path)?;
         let mut listed = Vec::with_capacity(folders.len());
         for folder in folders {
-            match crate::corpus::ingest::list_folder(folder, folders, &data_dir, MAX_LISTED_FILES) {
+            match crate::corpus::ingest::list_folder(
+                &folder.path,
+                folders,
+                &data_dir,
+                MAX_LISTED_FILES,
+            ) {
                 Ok(listing) => listed.push(SourceFolder {
-                    path: folder.to_string_lossy().to_string(),
+                    path: folder.path.to_string_lossy().to_string(),
                     files: listing
                         .files
                         .into_iter()
@@ -555,7 +564,7 @@ impl CorpusArchive {
         approvals: &ApprovalStore,
         client_id: &str,
         client_name: &str,
-        folders: &[PathBuf],
+        folders: &[crate::corpus::ingest::ImportFolder],
         request: &ImportRequest,
     ) -> Result<Approval, JobsError> {
         use crate::corpus::ingest::{check_source, SourceLimits};
@@ -572,7 +581,7 @@ impl CorpusArchive {
             .filter(|real| {
                 folders
                     .iter()
-                    .any(|folder| crate::corpus::ingest::same_folder(folder, real))
+                    .any(|folder| crate::corpus::ingest::same_folder(&folder.path, real))
             })
             .ok_or_else(|| {
                 refusal(
@@ -618,6 +627,7 @@ impl CorpusArchive {
             &request.collection_id,
             collection,
             plan,
+            folders,
         )))
     }
 
@@ -632,7 +642,7 @@ impl CorpusArchive {
         approvals: &ApprovalStore,
         client_id: &str,
         client_name: &str,
-        folders: &[PathBuf],
+        folders: &[crate::corpus::ingest::ImportFolder],
         request: &NamedImportRequest,
     ) -> Result<Approval, JobsError> {
         use crate::corpus::ingest::{check_named_source, SourceLimits};
@@ -672,12 +682,15 @@ impl CorpusArchive {
             }
         }
         plan.sort_by(|a, b| a.path.cmp(&b.path));
+        // The owner named every path itself, so the dialog never shows a
+        // relative path for a help-chat import.
         Ok(approvals.request_named_import(import_approval_request(
             client_id,
             client_name,
             &request.collection_id,
             collection,
             plan,
+            &[],
         )))
     }
 
@@ -740,6 +753,7 @@ impl CorpusArchive {
             preview: None,
             text: None,
             import_plan: None,
+            import_folders: Vec::new(),
             delete: Some(DeletePlan {
                 impact,
                 titles,
@@ -785,6 +799,7 @@ impl CorpusArchive {
             preview: None,
             text: None,
             import_plan: None,
+            import_folders: Vec::new(),
             delete: Some(DeletePlan {
                 impact,
                 titles,
@@ -883,6 +898,7 @@ fn import_approval_request(
     collection_id: &str,
     collection: String,
     plan: Vec<crate::corpus::ingest::SourceFile>,
+    folders: &[crate::corpus::ingest::ImportFolder],
 ) -> ApprovalRequest {
     let mut digest = Sha256::new();
     digest.update(collection_id.as_bytes());
@@ -908,6 +924,7 @@ fn import_approval_request(
         preview: None,
         text: None,
         import_plan: Some(plan),
+        import_folders: folders.to_vec(),
         delete: None,
     }
 }
@@ -918,7 +935,7 @@ fn import_approval_request(
 fn resolve_named_file(
     entry: &str,
     folder: Option<&std::path::Path>,
-    folders: &[PathBuf],
+    folders: &[crate::corpus::ingest::ImportFolder],
 ) -> Result<PathBuf, JobsError> {
     if entry.is_empty() || entry == "." || entry == ".." {
         return Err(refusal(
@@ -941,7 +958,7 @@ fn resolve_named_file(
     }
     let matches: Vec<PathBuf> = folders
         .iter()
-        .map(|folder| folder.join(entry))
+        .map(|folder| folder.path.join(entry))
         .filter(|candidate| candidate.is_file())
         .collect();
     match matches.len() {
