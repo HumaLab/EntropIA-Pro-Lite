@@ -803,7 +803,7 @@ You can also select a phrase in the manuscript and use **Save the selection as a
 
 1. On the top bar, open **Research agent**; the page is titled **Investigate**.
 2. In **New investigation**, write a concrete question and, optionally, a title.
-3. In **Model**, keep the general OpenRouter model or type to search for another: the field filters the whole OpenRouter catalogue by identifier and name, shows up to 50 matches and asks you to keep typing if there are more. The arrow keys move through the options, **Enter** chooses and **Esc** returns to the previous value. You can also type an identifier the catalogue does not list: it is accepted as is and checked when the investigation is created. The work keeps that model in all its steps and the investigation header shows it. The catalogue needs the saved OpenRouter key; without it, the field tells you how to go to **Settings**.
+3. In **Model**, keep the general OpenRouter model or search another in the list: the empty dropdown shows the suggested ones first and typing filters the whole OpenRouter catalogue by identifier and name, up to 50 matches. The arrow keys move through the options, **Enter** chooses and **Esc** returns to the previous value. Only a catalogue entry can be chosen. The work keeps that model in all its steps and the investigation header shows it. It always uses OpenRouter, also in Pro. The catalogue needs the saved OpenRouter key; without it, the field tells you how to go to **Settings**.
 4. In **Search in**, choose **Corpus** (your collections), **Library** (the synced Zotero works, see [12.4](#biblioteca)) or **Both**. With Library, the **Zotero libraries** menu lets you choose which ones to use.
 5. If you search the corpus, open **Collection scope**. EntropIA proposes the collections that already have fragments; review the selection, add or remove collections and use **Select all** if appropriate.
 6. Click **Investigate**. The work opens automatically so you can follow it. Later you can resume it from **Investigate → Previous**, by selecting its card.
@@ -1314,7 +1314,7 @@ Conversations are stored **only on this computer** (they do not travel with sync
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| **Model** | Empty | — | OpenRouter model for the help; empty uses the general model from **Remote APIs**. Prefer one that supports tools. |
+| **Model** | Empty | — | Help model: it never uses the custom server; on **Local** (Pro) it shows the local model read-only, in the other modes it offers the OpenRouter catalogue. Empty uses the general model from **Remote APIs**. Prefer one that supports tools. |
 | **Manual context (characters)** | 24,000 | 4,000–60,000 | How much manual and screen-map text the model can receive per question. |
 | **Maximum answer length (tokens)** | 1,500 | 200–8,000 | Cap on what the model writes. |
 | **Temperature** | 0.2 | 0–1 | Lower means more predictable answers. |
@@ -1389,7 +1389,7 @@ Both are paid OpenRouter calls per page, in Pro too, and need the key saved in *
 Entities and triples always look for the same things. With a **custom schema** you decide which data to take from each document, and the batch builds a table with one row for each case it finds. For example, for port records: **ship**, **cargo** and **destination**.
 
 1. In **Settings → Batches**, below the operations, find **Custom schema** and click **New schema**.
-2. Name the schema and, optionally, choose in **Model** an OpenRouter model for this schema only: type part of the identifier or name and the field searches the whole catalogue, as in [New investigation](#capitulo-10-investigacion). **The general model** uses the one in **Model Params**. The catalogue loads with the saved OpenRouter key; without it, the field says so and offers **Open Settings**. Add a **Field** for each piece of data. In **What it is (helps the model)** explain in your own words what the model should look for, for example "name of the vessel".
+2. Name the schema and, optionally, choose in **Model** one for this schema only: it is a searchable list as in [New investigation](#capitulo-10-investigacion), with the OpenRouter catalogue or with what your custom server publishes, depending on the active engine. **The general model** uses the one in **Model Params**; each engine keeps its own choice and switching engines restores it without clearing the other. Only a catalogue entry can be chosen; when the custom server publishes a single model, it picks it automatically. The OpenRouter catalogue loads with the saved key; without it, the field says so and offers **Open Settings**. Add a **Field** for each piece of data. In **What it is (helps the model)** explain in your own words what the model should look for, for example "name of the vessel".
 3. Tick **Can repeat** on fields that may have several values in one case: a ship with many different cargoes.
 4. Click **Save schema**. It is selected in **Custom schema**.
 5. Select the collections and click **Analyze selection**. The proposal says how many documents go through the schema. Then **Start batch**.
@@ -1490,9 +1490,9 @@ A valid key does not guarantee the service is working or that your account allow
 
 **Get API key** opens the provider's site; the account and its billing are managed there. The fields let you show or hide the key and indicate when one is saved in the system store. Do not include it in screenshots or support messages.
 
-**OpenAI-compatible server.** Use it to run a model on your own machine or on your institution's server. Type its base address (for example `http://localhost:11434/v1` for Ollama) and, in **Generative model**, the exact model name on that server (it is sent as is). While it is filled in, it replaces OpenRouter for text generation: no authentication headers are sent, there is no Vercel fallback and errors name the server. An invalid address fails instead of falling through to a paid service. Embeddings and reranking keep using OpenRouter (or Pro's local engines). Empty the field to go back to OpenRouter.
+**OpenAI-compatible server.** Use it to run models on your own machine or on your institution's server. Type its base address (for example `http://localhost:11434/v1` for Ollama): while it is filled in, remote text generation goes to that server instead of OpenRouter, with no key and no Vercel fallback, and errors name the server. Each model field then shows what that server publishes (`GET <base>/v1/models`): no suggestions, the whole list; when it publishes a single model, it picks it automatically; when a saved model is no longer there, it reports **"{id}" is not in the catalog: it is kept until you pick another.** and keeps it; when the server does not answer, it reports **Could not load the catalog: {error}** and accepts no new selection, and when it lists none it shows **The server listed no models.** OpenRouter and the custom server keep a separate choice per function: switching engines restores each one and never clears the other. Embeddings and reranking keep using OpenRouter (or Pro's local engines). Empty the field to go back to OpenRouter. The research Chat and Help never use the custom server; Investigate and the Writing agent always use OpenRouter.
 
-In OpenRouter, keep a valid identifier for **Generative model** and a compatible one for **Embedding model**. The interface recommends `baai/bge-m3` for embeddings unless your account uses another compatible identifier. A model shown in a screenshot is an example from that installation, not a recommendation or a guarantee of availability.
+Every model field is a searchable list whose options depend on the engine that serves it. On **Local** (Pro) it shows the local model read-only: Gemma for generation and the local correction model for OCRC, with **Served by the local engine (read-only).** With OpenRouter, the empty dropdown offers the suggested models first (`openai/gpt-6-luna`, `anthropic/claude-haiku-5.5`, `google/gemini-2.5-flash-lite`, `z-ai/glm-5.3-flash`, `minimax/minimax-m3.1-flash`) when available, and typing searches the whole catalogue by identifier and name, up to 50 matches (**{count} more: keep typing to narrow it down**). Only a catalogue entry can be chosen. In OpenRouter, keep a valid identifier for **Generative model** and a compatible one for **Embedding model**. In **Automatic** (Pro), the field shows the remote model with **Auto mode: Gemma answers first; this field edits the remote model.** The interface recommends `baai/bge-m3` for embeddings unless your account uses another compatible identifier. A model shown in a screenshot is an example from that installation, not a recommendation or a guarantee of availability.
 
 **Vercel fallback.** On the **Fallback: Vercel AI Gateway** card, the link goes to Vercel's keys page. Paste the **Vercel AI Gateway key**, click **Save** and then **Test connection**: **Connection ready: Vercel answered** confirms it works. Vercel does not serve requests until the account has a credit card on file; the test tells you. The fallback covers correction, summaries, entities, triples, custom schemas and the Chat. It does not cover **Investigate**, the **Writing agent**, embeddings or passage reranking, which still depend on OpenRouter. **Remove** deletes the key.
 
@@ -1512,7 +1512,7 @@ Advanced **Model Params** reference, per process (OCR correction, summary, NER a
 
 | Parameter | Range or function |
 |---|---|
-| `model` | Model identifier for that process. |
+| `model` | Searchable list with the model for that process, following the engine that serves it; only catalogue entries are allowed. |
 | `temperature` | 0–2; controls the variation of the answer, not factual accuracy. |
 | `maxTokens` | 1–16000; limits output length. |
 | `topP` / `topK` | 0–1 / 0–1000; adjust output selection. |
@@ -1520,9 +1520,9 @@ Advanced **Model Params** reference, per process (OCR correction, summary, NER a
 | `stopSequences` | Up to 4 sequences, one per line, that stop the output. |
 | **Reasoning** | How much the model thinks before answering: **Model default**, **Off**, **Low**, **Medium** or **High**. Its thinking counts against `maxTokens`, so a model that reasons a lot can return an empty answer or take too long. The app asks the server whether the model reasons: if not, the control is disabled; if it only turns reasoning on or off, as many Ollama models do, it offers **Off** and **On**. NER starts **Off**. Applies to OpenRouter and the custom server, not to Pro's local engine. |
 
-The **Writing agent** card belongs to the **Agent** in **Writing** (Spelling, Wording, Clarity and the other actions). It has only `model`, `temperature`, `maxTokens` (1024–131072) and **Reasoning**, because the agent uses no other parameter; it always asks OpenRouter, even with a custom server, and does not inherit the general model. It starts with `anthropic/claude-sonnet-5.5`, **Medium** reasoning and 16384 tokens.
+The **Writing agent** card belongs to the **Agent** in **Writing** (Spelling, Wording, Clarity and the other actions). It has only `model`, `temperature`, `maxTokens` (1024–131072) and **Reasoning**, because the agent uses no other parameter; it always asks OpenRouter, even with a custom server, and does not inherit the general model. Its dropdown is the OpenRouter one (suggestions first, full catalogue when typing). It starts with `anthropic/claude-sonnet-5.5`, **Medium** reasoning and 16384 tokens.
 
-In **RAG Params**, the *reranker* model reorders the retrieved passages and does not replace the model that writes the answer. Change one setting at a time and compare with a known query; provider limits may be stricter than the form's. The chat also has **Reasoning**, the same control as in Model Params, starting at **Medium**; the chat only uses OpenRouter, so that is where the app checks whether the model reasons.
+In **RAG Params**, the *reranker* model reorders the retrieved passages and does not replace the model that writes the answer. The Chat model never goes to the custom server: on **Local** it shows the local model read-only and in the other modes it offers the OpenRouter catalogue. Change one setting at a time and compare with a known query; provider limits may be stricter than the form's. The chat also has **Reasoning**, the same control as in Model Params, starting at **Medium**; the chat only uses OpenRouter, so that is where the app checks whether the model reasons.
 
 **Agent** gathers the **Research Agent parameters**, in five groups:
 
@@ -1534,7 +1534,7 @@ In **RAG Params**, the *reranker* model reorders the retrieved passages and does
 | **Retrieval** | How many candidates each search brings, how they are merged and reranked and how many characters each fragment has. |
 | **Clarification and queries** | The minimum number of questions it asks before building the plan and how many queries it prepares per modality. |
 
-Each field shows its **Default** value, and **Restore defaults** recovers them all. An out-of-range value shows the reason and is not saved. Parameters **are frozen when the investigation is created**: changing them here does not alter existing ones, only those you create afterwards.
+Each field shows its **Default** value, and **Restore defaults** recovers them all. Numeric values use the − / value / + stepper: the − and + buttons move within the range and the value can also be typed by hand. An out-of-range value shows the reason and is not saved. Parameters **are frozen when the investigation is created**: changing them here does not alter existing ones, only those you create afterwards.
 
 ### 16.3. Appearance, language and visual accessibility
 
@@ -1855,7 +1855,7 @@ The link keeps a snapshot and lets you consult the note again; it does not autom
 | **3D relations** says it hides names | A maximum or a threshold in **Settings → 3D relations** leaves them out. Lower the thresholds or use **Add all its relations to the graph** on a name. |
 | (Pro) A local engine does not work or says models are missing | Check the engine's card in **Remote APIs** (**Download models**) and the **AI dependencies** tab (**Reparar runtime**). Local GLM-OCR needs a GPU (NVIDIA, or AMD, Intel or Apple with 4 GB); with **Automatic**, PaddleOCR-VL is used. If you changed graphics cards, press **Download llama-server** again: it fetches the build for the new card. |
 | (Pro) The first AI base download does not progress | Check the connection; the notice lets you pause and retry. If it says the version has no published base, wait for the update or use the remote modes meanwhile. |
-| I configured an OpenAI-compatible server and the AI fails | The message names the server: check that it is running, that the address ends at the API base (for example `/v1`) and that the **Generative model** is a name that server knows. Empty the field to go back to OpenRouter. |
+| I configured an OpenAI-compatible server and the AI fails | The message names the server: check that it is running, that the address ends at the API base (for example `/v1`) and that the chosen **Model** comes from its list (`GET <base>/v1/models`). If it reports that it is not in the catalogue or that it could not be loaded, pick another from the list. Empty the field to go back to OpenRouter. |
 
 Before asking for help, note the screen name, the step, the exact message, the file format and the version shown on the status bar. Do not share provider keys or sensitive documents in screenshots.
 
