@@ -2885,15 +2885,18 @@
 
 ### Model Params
 
+- «Agente de escritura»
 - «Alto»
 - «Apagado»
 - «Bajo»
 - «Configuración avanzada.»
+- «Corrección OCR»
 - «Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. No se aplica al motor local de Pro.»
 - «Encendido»
+- «Entidades (NER)»
 - «Este modelo no razona: no hay nada que ajustar.»
 - «Este modelo solo prende o apaga el razonamiento: no distingue niveles. Lo que piensa cuenta dentro de maxTokens.»
-- «Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER, Triplets y el agente de escritura (Writing agent).»
+- «Los valores mostrados son los defaults efectivos enviados a OpenRouter para la corrección OCR, el resumen, las entidades (NER), las tripletas y el agente de escritura.»
 - «Medio»
 - «Model Params»
 - «Modelo OpenRouter usado exclusivamente por este proceso»
@@ -2906,11 +2909,13 @@
 - «Por defecto del modelo»
 - «Razonamiento»
 - «Restaurar defaults»
+- «Resumen»
 - «Secuencias de parada: hasta 4 coincidencias exactas, una por línea»
 - «Temperatura: gradúa la creatividad de la respuesta generada (0-2)»
 - «Tokens máximos: limita la longitud de la respuesta generada (1-16000)»
 - «Top K: limita candidatos (0 conserva el default desactivado de OpenRouter)»
 - «Top P: limita opciones según probabilidad acumulada (0-1)»
+- «Tripletas»
 - «Una secuencia por línea»
 - «Verificando si este modelo razona…»
 

@@ -153,6 +153,10 @@ async fn openrouter_list() -> Option<serde_json::Value> {
 pub struct ModelCatalogEntry {
     pub id: String,
     pub name: String,
+    /// The context window the provider publishes (OpenRouter does; an
+    /// OpenAI-compatible server usually does not). Absent, never invented.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_length: Option<u64>,
 }
 
 /// Reads an OpenAI-compatible `/v1/models` body (`{data: [{id, name?}]}`),
@@ -185,6 +189,10 @@ pub(crate) fn parse_catalog_entries(
             Some(ModelCatalogEntry {
                 id: id.to_string(),
                 name: name.to_string(),
+                context_length: item
+                    .get("context_length")
+                    .and_then(|value| value.as_u64())
+                    .filter(|value| *value > 0),
             })
         })
         .collect())
@@ -377,6 +385,7 @@ mod tests {
         let body = json!({"data": [
             {"id": "qwen3:8b"},
             {"id": "llama3.1", "name": "Llama 3.1"},
+            {"id": "openai/gpt-6-luna", "name": "GPT Luna", "context_length": 1048576},
         ]});
         assert_eq!(
             parse_catalog_entries(&body).unwrap(),
@@ -384,10 +393,17 @@ mod tests {
                 ModelCatalogEntry {
                     id: "qwen3:8b".to_string(),
                     name: "qwen3:8b".to_string(),
+                    context_length: None,
                 },
                 ModelCatalogEntry {
                     id: "llama3.1".to_string(),
                     name: "Llama 3.1".to_string(),
+                    context_length: None,
+                },
+                ModelCatalogEntry {
+                    id: "openai/gpt-6-luna".to_string(),
+                    name: "GPT Luna".to_string(),
+                    context_length: Some(1_048_576),
                 },
             ]
         );

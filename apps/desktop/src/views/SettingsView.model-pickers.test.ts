@@ -114,9 +114,13 @@ function backend(
   settingsGetAllMock.mockResolvedValue(
     Object.entries(stored).map(([key, value]) => ({ key, value }))
   )
-  invokeMock.mockImplementation(async (command: string) => {
+  invokeMock.mockImplementation(async (command: string, args?: Record<string, string>) => {
     if (command === 'llm_model_catalog') {
       if (opts.catalogError) throw new Error(opts.catalogError)
+      // Like the backend: a custom catalog is read from the URL it is given.
+      if (args?.source === 'custom' && !args?.baseUrl?.trim()) {
+        throw new Error('catalog_unreachable: the custom server URL is empty')
+      }
       return opts.catalog ?? catalog()
     }
     if (command === 'llm_local_model_ids') return { ...LOCAL_IDS }
@@ -343,6 +347,36 @@ describe('SettingsView model pickers across engines (S8)', () => {
       expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model_custom_server', 'solo/unico')
     )
     expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model', REMOTE_GENERAL)
+  })
+
+  it('titles every Model Params card in the interface language', async () => {
+    backend(baseStored())
+    await renderLoadedSettingsView()
+    await openTab('Model Params')
+
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent?.trim())).toEqual(
+      expect.arrayContaining([
+        'Corrección OCR',
+        'Resumen',
+        'Entidades (NER)',
+        'Tripletas',
+        'Agente de escritura',
+      ])
+    )
+    expect(screen.queryByRole('heading', { name: 'Writing agent' })).toBeNull()
+  })
+
+  it('asks the custom server catalog at the configured URL', async () => {
+    backend(baseStored({ openai_compatible_base_url: CUSTOM_URL }))
+    await renderLoadedSettingsView()
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('llm_model_catalog', {
+        source: 'custom',
+        baseUrl: CUSTOM_URL,
+      })
+    )
+    expect(screen.queryByText(/the custom server URL is empty/)).toBeNull()
   })
 
   it('a stored custom model missing from the catalog warns and is kept', async () => {

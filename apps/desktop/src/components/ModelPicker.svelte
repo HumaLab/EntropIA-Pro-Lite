@@ -153,7 +153,12 @@
   })
 
   function labelFor(model: ModelInfo): string {
-    return `${model.id} · ${Math.round(model.context_length / 1024)}k`
+    // The context window only when the provider published one: a custom
+    // server's catalog usually carries ids alone.
+    const context = model.context_length
+    return typeof context === 'number' && context > 0
+      ? `${model.id} · ${Math.round(context / 1024)}k`
+      : model.id
   }
 
   /** What the typing is looking for; empty until there is a keystroke. */
