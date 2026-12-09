@@ -1464,16 +1464,14 @@ pub(crate) fn llm_history_event(
     } else {
         "openrouter".to_string()
     };
-    // A remote run resolves its model exactly like its request did, so a
-    // custom server with no model fails here as the request already did. A
-    // local or auto run must not lose its result over a remote slot it may
-    // not have used: it falls back to the stored settings for the params.
+    // The history names the model the request resolved. It runs after the
+    // result exists, so it never fails: if the custom slot no longer resolves
+    // (settings changed mid-run, or a local/auto run that never used it) it
+    // falls back to the stored settings rather than discarding the result.
     let remote_request = generation::generation_config_for_remote_request(conn, flow);
-    let remote = match (&remote_request, mode.as_str()) {
-        (Err(error), "openrouter") => return Err(error.clone()),
-        (Ok(config), _) => config.clone(),
-        (Err(_), _) => generation::generation_config_from_settings(conn, flow),
-    };
+    let remote = remote_request
+        .clone()
+        .unwrap_or_else(|_| generation::generation_config_from_settings(conn, flow));
     let local_model = resolve_local_model_filename(Some(conn));
     let event = match mode.as_str() {
         "openrouter" => {
@@ -3657,6 +3655,25 @@ mod tests {
                 "{mode}"
             );
         }
+    }
+
+    /// History runs after the result exists: a custom slot that no longer
+    /// resolves (settings changed mid-run) must not discard the result.
+    #[test]
+    fn history_never_fails_after_a_completed_remote_run() {
+        let conn = history_settings_conn(&[
+            ("llm_mode", "openrouter"),
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("llm_summary_model", "vendor/summary"),
+        ]);
+        let event = llm_history_event(
+            &conn,
+            "a1",
+            crate::asset_history::PROCESS_SUMMARY,
+            GenerationFlow::Summary,
+        )
+        .expect("history must not fail");
+        assert_eq!(event.model.as_deref(), Some("vendor/summary"));
     }
 
     #[test]

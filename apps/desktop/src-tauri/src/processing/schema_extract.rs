@@ -277,11 +277,11 @@ impl Executor for SchemaExtractExecutor {
         };
         // The model override the request sends: the per-schema custom slot on
         // a custom server, the schema's own model on OpenRouter. Resolved
-        // here because the connection is dropped below.
-        let model_override = match resolve_schema_model(&conn, &schema) {
-            Ok(model) => model,
-            Err((code, message)) => return fatal(code, message),
-        };
+        // here because the connection is dropped below. An unresolvable
+        // custom slot is not fatal here: a text-less asset or a local run
+        // needs no remote model, and a remote request resolves the shared
+        // custom fallback itself and fails with `no_custom_server_model`.
+        let model_override = resolve_schema_model(&conn, &schema).unwrap_or(None);
         drop(conn);
         if text.trim().is_empty() {
             return done(

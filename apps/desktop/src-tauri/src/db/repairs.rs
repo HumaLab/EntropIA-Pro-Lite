@@ -375,8 +375,12 @@ pub(crate) fn migrate_custom_server_model_slots(conn: &Connection) -> Result<(),
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
     };
+    // A stored row, even a blank one, is a choice already made in the custom
+    // slot (blank inherits the shared custom model): only absent rows are
+    // filled.
+    let absent = |key: &str| crate::settings::get_raw_setting(conn, key).is_none();
     for (legacy, custom) in PAIRS {
-        if non_empty(custom).is_none() {
+        if absent(custom) {
             if let Some(value) = non_empty(legacy) {
                 crate::settings::set_setting(conn, custom, &value)
                     .map_err(|e| format!("Failed to migrate model setting {custom}: {e}"))?;
@@ -396,7 +400,7 @@ pub(crate) fn migrate_custom_server_model_slots(conn: &Connection) -> Result<(),
         for row in rows {
             let (id, model) = row.map_err(|e| format!("Failed to read extraction schemas: {e}"))?;
             let key = format!("extraction_schema_model_custom_server:{id}");
-            if non_empty(&key).is_none() && !model.trim().is_empty() {
+            if absent(&key) && !model.trim().is_empty() {
                 crate::settings::set_setting(conn, &key, model.trim())
                     .map_err(|e| format!("Failed to migrate model setting {key}: {e}"))?;
             }
@@ -660,6 +664,32 @@ mod tests {
         assert_eq!(
             read_setting(&conn, "custom_server_models_migrated").as_deref(),
             Some("1")
+        );
+    }
+
+    /// A blank custom row already inherits the shared custom model: filling it
+    /// with the OpenRouter value would override a working configuration.
+    #[test]
+    fn custom_server_migration_keeps_a_blank_custom_row() {
+        let conn = model_migration_conn();
+        seed_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        );
+        seed_setting(&conn, "llm_summary_model", "vendor/summary");
+        seed_setting(&conn, "llm_summary_model_custom_server", "");
+        seed_setting(&conn, "openrouter_model_custom_server", "custom/shared");
+
+        migrate_custom_server_model_slots(&conn).expect("migration");
+
+        assert_eq!(
+            read_setting(&conn, "llm_summary_model_custom_server").as_deref(),
+            Some("")
+        );
+        assert_eq!(
+            read_setting(&conn, "openrouter_model_custom_server").as_deref(),
+            Some("custom/shared")
         );
     }
 
