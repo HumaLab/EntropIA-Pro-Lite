@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BackupTab from './BackupTab.svelte'
 import { locale } from '$lib/i18n'
@@ -91,5 +91,104 @@ describe('BackupTab', () => {
     expect(invokeMock.mock.calls.filter(([command]) => command === 'backup_run_now')).toHaveLength(
       1
     )
+  })
+
+  describe('kept-copy stepper', () => {
+    function stepper() {
+      const field = screen.getByRole('spinbutton', { name: 'Copias a guardar' })
+      const buttons = within(field.closest('.number-field') as HTMLElement)
+      return {
+        field: field as HTMLInputElement,
+        decrease: buttons.getByRole('button', { name: 'Disminuir' }),
+        increase: buttons.getByRole('button', { name: 'Aumentar' }),
+      }
+    }
+
+    function keepSets() {
+      return invokeMock.mock.calls.filter(([command]) => command === 'settings_set')
+    }
+
+    it('steps the kept copies within 1–100 and saves every change', async () => {
+      stored.backup_keep = '5'
+      render(BackupTab)
+
+      const { field, decrease, increase } = await waitFor(() => stepper())
+      // The stored value arrives asynchronously; wait for it before stepping.
+      await waitFor(() => expect(field).toHaveValue(5))
+
+      // A button press saves through the field's change event.
+      await fireEvent.click(increase)
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith('settings_set', {
+          key: 'backup_keep',
+          value: '6',
+        })
+      )
+      expect(field).toHaveValue(6)
+
+      await fireEvent.click(decrease)
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith('settings_set', {
+          key: 'backup_keep',
+          value: '5',
+        })
+      )
+    })
+
+    it('disables the buttons at the bounds and keeps the stored value', async () => {
+      stored.backup_keep = '100'
+      const maxed = render(BackupTab)
+      const top = await waitFor(() => stepper())
+      await waitFor(() => expect(top.field).toHaveValue(100))
+      expect(top.increase).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(top.increase)
+      expect(keepSets()).toHaveLength(0)
+      maxed.unmount()
+
+      stored.backup_keep = '1'
+      render(BackupTab)
+      const bottom = await waitFor(() => stepper())
+      await waitFor(() => expect(bottom.field).toHaveValue(1))
+      expect(bottom.decrease).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(bottom.decrease)
+      expect(keepSets()).toHaveLength(0)
+      expect(bottom.field).toHaveValue(1)
+    })
+
+    it('saves typed input, clamped to 1–100 with the default on empty', async () => {
+      stored.backup_keep = '5'
+      render(BackupTab)
+      const { field } = await waitFor(() => stepper())
+      await waitFor(() => expect(field).toHaveValue(5))
+
+      await fireEvent.input(field, { target: { value: '42' } })
+      await fireEvent.change(field)
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith('settings_set', {
+          key: 'backup_keep',
+          value: '42',
+        })
+      )
+
+      // Out of range clamps to the bound, as the old focusout save did.
+      await fireEvent.input(field, { target: { value: '999' } })
+      await fireEvent.change(field)
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith('settings_set', {
+          key: 'backup_keep',
+          value: '100',
+        })
+      )
+      expect(field).toHaveValue(100)
+
+      await fireEvent.input(field, { target: { value: '' } })
+      await fireEvent.change(field)
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith('settings_set', {
+          key: 'backup_keep',
+          value: '5',
+        })
+      )
+    })
   })
 })

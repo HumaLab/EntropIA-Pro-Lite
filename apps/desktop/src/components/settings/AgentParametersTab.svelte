@@ -12,7 +12,15 @@
   import { agentParameterText, type AgentParametersForm } from '$lib/research'
   import { reasoningHintText, reasoningMenuItems, reasoningValueText } from '$lib/reasoning-menu'
   import { isReasoningChoice, type ReasoningSupport } from '$lib/settings'
-  import { Button, Card, Input, SelectTrigger, Switch, ToolbarMenu } from '@entropia/ui'
+  import {
+    Button,
+    Card,
+    Input,
+    NumberField,
+    SelectTrigger,
+    Switch,
+    ToolbarMenu,
+  } from '@entropia/ui'
 
   type Props = {
     /** Valores en edición; el contenedor los guarda y valida al guardar. */
@@ -98,6 +106,27 @@
 
   const profiles = $derived(Object.keys(form.maxConsultas))
 
+  /**
+   * Los rangos del motor (`rangos` en `EntropIA-Agent/src/parametros.rs`) y
+   * el paso de cada campo numérico. El paso solo mueve los botones «−»/«+» y
+   * las flechas: lo tipeado se acepta si está en rango aunque no caiga en el
+   * paso. Todo campo con entrada acá se dibuja con el `NumberField`
+   * compartido; cualquier otro escalar sigue siendo texto.
+   */
+  const RANGES: Record<string, { min: number; max: number; step: number }> = {
+    max_tokens_salida: { min: 1024, max: 131_072, step: 1000 },
+    temperatura: { min: 0, max: 2, step: 0.1 },
+    timeout_s: { min: 1, max: 3600, step: 10 },
+    fragmento_archivo_bytes: { min: 200, max: 1_000_000, step: 1000 },
+    ventana_cita: { min: 100, max: 100_000, step: 100 },
+    preguntas_minimas: { min: 1, max: 8, step: 1 },
+    rerank_depth: { min: 1, max: 200, step: 1 },
+    leg_k: { min: 1, max: 1000, step: 1 },
+    rrf_k: { min: 1, max: 10_000, step: 1 },
+    snippet_max: { min: 100, max: 100_000, step: 100 },
+    max_consultas: { min: 1, max: 200, step: 1 },
+  }
+
   /** El valor por defecto del motor para un campo, como se lee en el formulario. */
   function defaultText(key: string, profile?: string): string {
     if (key === QUOTA_FIELD) {
@@ -137,20 +166,38 @@
         <legend class="agent-params__legend">{t(section.title)}</legend>
         <div class="agent-params__grid">
           {#each section.fields as key (key)}
+            {@const range = RANGES[key]}
             {#if key === QUOTA_FIELD}
               <div class="agent-params__field agent-params__field--wide">
                 <span class="agent-params__label">{labelOf(key)}</span>
                 <p class="agent-params__hint">{hintOf(key)}</p>
                 <div class="agent-params__quotas">
                   {#each profiles as profile (profile)}
-                    <Input
-                      label={profile}
-                      hint={t('settings.agentParams.default', {
-                        value: defaultText(QUOTA_FIELD, profile),
-                      })}
-                      type="text"
-                      bind:value={form.maxConsultas[profile]}
-                    />
+                    {@const quotaId = `agent-param-max-consultas-${profile}`}
+                    <div class="agent-params__quota">
+                      <label class="agent-params__label number-field-label" for={quotaId}>
+                        {profile}
+                      </label>
+                      <NumberField
+                        id={quotaId}
+                        min={RANGES[QUOTA_FIELD]?.min}
+                        max={RANGES[QUOTA_FIELD]?.max}
+                        step={RANGES[QUOTA_FIELD]?.step}
+                        bind:value={
+                          () => form.maxConsultas[profile] ?? '',
+                          (next) =>
+                            (form.maxConsultas[profile] =
+                              next === null || next === undefined ? '' : String(next))
+                        }
+                        decrementLabel={t('numberField.decrease')}
+                        incrementLabel={t('numberField.increase')}
+                      />
+                      <p class="agent-params__hint">
+                        {t('settings.agentParams.default', {
+                          value: defaultText(QUOTA_FIELD, profile),
+                        })}
+                      </p>
+                    </div>
                   {/each}
                 </div>
               </div>
@@ -204,7 +251,34 @@
                   {t('settings.agentParams.default', { value: booleanText(defaultText(key)) })}
                 </p>
               </div>
+            {:else if range}
+              <!-- Un numérico del contrato: el stepper compartido con los
+                   rangos del motor. El formulario sigue siendo texto: la
+                   conversión número↔texto vive en este borde. -->
+              <div class="agent-params__field">
+                <label class="agent-params__label number-field-label" for="agent-param-{key}">
+                  {labelOf(key)}
+                </label>
+                <p class="agent-params__hint">{hintOf(key)}</p>
+                <NumberField
+                  id="agent-param-{key}"
+                  min={range.min}
+                  max={range.max}
+                  step={range.step}
+                  bind:value={
+                    () => form.values[key] ?? '',
+                    (next) =>
+                      (form.values[key] = next === null || next === undefined ? '' : String(next))
+                  }
+                  decrementLabel={t('numberField.decrease')}
+                  incrementLabel={t('numberField.increase')}
+                />
+                <p class="agent-params__default">
+                  {t('settings.agentParams.default', { value: defaultText(key) })}
+                </p>
+              </div>
             {:else}
+              <!-- Una lista del contrato: sigue siendo texto separado por comas. -->
               <div class="agent-params__field">
                 <Input
                   label={labelOf(key)}
@@ -318,6 +392,12 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: var(--space-3);
+  }
+
+  .agent-params__quota {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
   }
 
   .agent-params__actions {

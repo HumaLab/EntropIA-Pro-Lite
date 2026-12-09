@@ -10,7 +10,7 @@
     ActionIcon,
     Button,
     Card,
-    Input,
+    NumberField,
     SelectTrigger,
     ToolbarMenu,
     type ToolbarMenuItem,
@@ -143,13 +143,25 @@
       </ToolbarMenu>
     </div>
 
-    <!-- Saved when the field loses focus (Input has no blur prop). -->
-    <div class="backup-tab__field" onfocusout={saveKeep}>
-      <Input
-        bind:value={keep}
-        label={$currentLocale && t('settings.backup.keepLabel')}
-        hint={t('settings.backup.keepHint')}
+    <!-- A button press fires `change` on the field, so one save covers both
+         typing and the stepper; the field stays text in state. -->
+    <div class="backup-tab__field">
+      <label class="backup-tab__label number-field-label" for="backup-keep">
+        {$currentLocale && t('settings.backup.keepLabel')}
+      </label>
+      <NumberField
+        id="backup-keep"
+        min={1}
+        max={100}
+        step={1}
+        bind:value={
+          () => keep, (next) => (keep = next === null || next === undefined ? '' : String(next))
+        }
+        onchange={saveKeep}
+        decrementLabel={t('numberField.decrease')}
+        incrementLabel={t('numberField.increase')}
       />
+      <p class="backup-tab__field-hint">{$currentLocale && t('settings.backup.keepHint')}</p>
     </div>
 
     <div class="backup-tab__field">
@@ -205,6 +217,12 @@
     color: var(--color-text-primary);
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
+  }
+
+  .backup-tab__field-hint {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
   }
 
   .backup-tab__row {

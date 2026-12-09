@@ -38,6 +38,17 @@ describe('NumberField', () => {
     expect(field().value).toBe('0.2')
   })
 
+  it('accepts a typed in-range value even when it is off the step', async () => {
+    // S3: the step drives only the buttons and the arrow keys. Typing stays
+    // free within the bounds, so an off-step value is kept as typed.
+    render(NumberField, { props: { ...labels, value: 0, min: 0, max: 1000, step: 100 } })
+    await fireEvent.input(field(), { target: { value: '150' } })
+    expect(field().value).toBe('150')
+    // The buttons then step from what was typed.
+    await fireEvent.click(screen.getByRole('button', { name: 'Aumentar' }))
+    expect(field().value).toBe('250')
+  })
+
   it('clamps to the bounds and disables the button at each bound', async () => {
     const onchange = vi.fn()
     render(NumberField, { props: { ...labels, value: 9, min: 1, max: 10, step: 5, onchange } })
