@@ -51,7 +51,7 @@
     "leaflet": "catalog:",
     "markdown-it": "^15.0.3",
     "pdfjs-dist": "^4",
-    "pdfmake": "^0.3.15",
+    "pdfmake": "^0.3.16",
     "tiptap-footnotes": "^4.0.1"
   },
   "devDependencies": {
@@ -65,7 +65,7 @@
     "fflate": "0.8.3",
     "happy-dom": "^21.0.4",
     "jsdom": "^31.0.1",
-    "svelte": "^5.59.2",
+    "svelte": "^5.60.2",
     "svelte-check": "^4",
     "vite": "^8",
     "vitest": "^4.1.11"
