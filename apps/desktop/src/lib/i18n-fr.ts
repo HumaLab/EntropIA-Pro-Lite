@@ -1381,6 +1381,13 @@ export const fr: PartialDictionary = {
   'phraseAnalysis.after': 'Après',
   'phraseAnalysis.before': 'Avant',
   'assistants.install.alternative': 'ou copiez la commande',
+  'assistants.folders.recursive': 'Inclure les sous-dossiers',
+  'assistants.folders.fileCount.one': '{count} fichier importable',
+  'assistants.folders.fileCount.other': '{count} fichiers importables',
+  'assistants.folders.nestedWarning.one':
+    '{count} fichier dans les sous-dossiers n’est pas inclus.',
+  'assistants.folders.nestedWarning.other':
+    '{count} fichiers dans les sous-dossiers ne sont pas inclus.',
   'assistants.install.help':
     'Connecter associe un client en lecture seule et enregistre EntropIA dans l’assistant. En cas d’échec, ce client est révoqué. Pour copier la commande, créez une association avec le formulaire ci-dessous.',
   'assistants.install.not_found': 'impossible de trouver {assistant} sur cet ordinateur',

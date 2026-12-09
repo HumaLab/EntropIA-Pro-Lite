@@ -159,26 +159,74 @@ pub const MAX_DELETE_ITEMS: usize = 200;
 /// Document titles a delete approval lists; `files` carries the total.
 pub const MAX_DELETE_TITLES: usize = 20;
 
-/// Most files `import_sources_list` shows per folder.
+/// Most files `import_sources_list` shows per folder (per page).
 pub const MAX_LISTED_FILES: usize = 500;
+
+/// What `import_sources_list` asks: every field is optional. Without any, each
+/// enabled folder answers with its first page (D3).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportSourcesQuery {
+    /// One of the folders the tool lists, as it returned it. Without it every
+    /// folder answers; with it only that one does, and `cursor` and `subfolder`
+    /// apply to it.
+    pub folder: Option<String>,
+    /// A relative path below `folder` (only when the folder includes its
+    /// subfolders): only that subtree answers.
+    pub subfolder: Option<String>,
+    /// The `nextCursor` of a previous answer, to continue that folder's list.
+    pub cursor: Option<String>,
+    /// Files per page, 1 to [`MAX_LISTED_FILES`].
+    pub limit: Option<usize>,
+}
 
 /// One importable file, as the assistant sees it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceSummary {
     pub name: String,
+    /// The path below the folder's root, `/`-separated
+    /// (`Fondo/Caja 2/f2.jpg`); the file's own name when it sits directly
+    /// inside the folder. An entry of `documents_import` may carry it back.
+    pub relative_path: String,
     pub kind: crate::corpus::ingest::FileKind,
     pub size_bytes: u64,
     pub modified_at: Option<i64>,
 }
 
-/// One enabled folder and its importable files.
+/// One direct subfolder and how many supported files it holds beneath it
+/// (`Fondo`, 4): the per-subfolder counts D3 asks for.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceSubfolder {
+    /// The path below the folder's root, `/`-separated, as `subfolder` takes
+    /// it back (only when the folder includes its subfolders).
+    pub path: String,
+    pub files: usize,
+}
+
+/// One enabled folder and its importable files: the page of files the query
+/// asked for, plus what the whole view holds (D3).
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceFolder {
     pub path: String,
+    /// Whether the folder includes its subfolders.
+    pub recursive: bool,
     pub files: Vec<SourceSummary>,
+    /// Supported files the whole view holds (the folder, or the subtree
+    /// `subfolder` named). At most [`crate::corpus::ingest::MAX_FOLDER_IMPORT_FILES`].
+    pub total: usize,
+    /// The walk hit its cap: more supported files exist than were counted.
     pub truncated: bool,
+    /// When more pages follow the files listed here, the `cursor` that asks
+    /// for them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    /// Each direct subfolder that holds supported files, with its count.
+    pub subfolders: Vec<SourceSubfolder>,
+    /// Supported files in subfolders the folder does not include (always `0`
+    /// for a recursive folder): the hint to offer turning the option on.
+    pub nested_outside: usize,
 }
 
 /// `import_sources_list`'s payload.
@@ -195,9 +243,10 @@ pub struct ImportRequest {
     pub files: Vec<String>,
 }
 
-/// What the in-app help chat asks to import: each entry of `files` is either
-/// a full path the owner wrote in the chat or the name of a file directly
-/// inside one enabled folder (as `import_sources_list` lists it).
+/// What the in-app help chat asks to import: each entry of `files` is a full
+/// path the owner wrote in the chat, a relative path below a folder that
+/// includes its subfolders (as `import_sources_list` names nested ones), or
+/// the name of a file directly inside one enabled folder.
 pub struct NamedImportRequest {
     pub collection_id: String,
     /// An optional folder for the plain names; the help chat only sees
@@ -221,6 +270,130 @@ fn placeholders(count: usize) -> String {
         .map(|index| format!("?{index}"))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The opaque `cursor` of one folder's list: the offset to resume and the
+/// total the answer was counted with, so the next page only serves the same
+/// snapshot (`p20of5`).
+fn encode_cursor(offset: usize, total: usize) -> String {
+    format!("p{offset}of{total}")
+}
+
+/// Read a cursor back. Anything but a cursor this app wrote is refused, so
+/// garbage never becomes an offset (D3).
+fn decode_cursor(cursor: &str) -> Result<(usize, usize), JobsError> {
+    let invalid = || {
+        refusal(
+            "invalid_argument",
+            "`cursor` no es válido: usá el `nextCursor` que devolvió la respuesta anterior, sin cambiarlo.",
+        )
+    };
+    let rest = cursor.strip_prefix('p').ok_or_else(invalid)?;
+    let (offset, total) = rest.split_once("of").ok_or_else(invalid)?;
+    let number = |part: &str| -> Option<usize> {
+        if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        part.parse().ok()
+    };
+    let offset = number(offset).ok_or_else(invalid)?;
+    let total = number(total).ok_or_else(invalid)?;
+    if offset > total {
+        return Err(invalid());
+    }
+    Ok((offset, total))
+}
+
+/// One folder's answer (D3): the page `offset..offset + limit` of its
+/// supported files, checked like any import source, with the whole view's
+/// `total` and the per-subfolder counts beside it. `subtree` restricts the
+/// view (`None` for the whole folder) and the cursor resumes a previous
+/// answer of the same snapshot; a changed folder refuses the stale cursor.
+fn list_source_folder(
+    folder: &crate::corpus::ingest::ImportFolder,
+    subtree: Option<&(std::path::PathBuf, String)>,
+    cursor: Option<(usize, usize)>,
+    limit: usize,
+    folders: &[crate::corpus::ingest::ImportFolder],
+    data_dir: &std::path::Path,
+) -> Result<SourceFolder, JobsError> {
+    use crate::corpus::ingest::{check_source, SourceLimits};
+    let (walk_root, prefix) = subtree
+        .map(|(root, prefix)| (root.clone(), prefix.clone()))
+        .unwrap_or((folder.path.clone(), String::new()));
+    let walk = crate::corpus::ingest::walk_import_folder(
+        &walk_root,
+        folder.recursive,
+        crate::corpus::ingest::MAX_FOLDER_IMPORT_FILES,
+    );
+    let limits = SourceLimits::default();
+    let mut files: Vec<(crate::corpus::ingest::SourceFile, String)> = Vec::new();
+    for (path, relative) in &walk.files {
+        // A file the import could not read (it vanished, it stopped being
+        // allowed) is not offered; the rest keep the walk's relative path.
+        if let Ok(source) = check_source(&path.to_string_lossy(), folders, data_dir, &limits) {
+            files.push((source, format!("{prefix}{relative}")));
+        }
+    }
+    let total = files.len();
+    let truncated = walk.truncated;
+    let (offset, cursor_total) = cursor.unwrap_or((0, total));
+    if cursor_total != total || offset > total {
+        return Err(refusal(
+            "invalid_argument",
+            "La carpeta cambió desde que te di ese `cursor`: pedila de nuevo sin `cursor` para empezar la lista de nuevo.",
+        ));
+    }
+    let page_end = (offset + limit).min(total);
+    let next_cursor = (page_end < total).then(|| encode_cursor(page_end, total));
+    let subfolders = if folder.recursive {
+        // The walk already named every file from the root down: its first
+        // component is the direct subfolder it came from.
+        let mut counts: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for (_, relative) in &files {
+            if let Some((head, _)) = relative.split_once('/') {
+                *counts.entry(head.to_string()).or_default() += 1;
+            }
+        }
+        counts
+            .into_iter()
+            .map(|(path, count)| SourceSubfolder { path, files: count })
+            .collect()
+    } else {
+        crate::corpus::ingest::subfolders_of(&folder.path)
+            .into_iter()
+            .filter_map(|name| {
+                let (count, _) = crate::corpus::ingest::count_supported_files(
+                    &folder.path.join(&name),
+                    crate::corpus::ingest::MAX_FOLDER_IMPORT_FILES,
+                );
+                (count > 0).then_some(SourceSubfolder {
+                    path: name,
+                    files: count,
+                })
+            })
+            .collect()
+    };
+    Ok(SourceFolder {
+        path: folder.path.to_string_lossy().to_string(),
+        recursive: folder.recursive,
+        files: files[offset..page_end]
+            .iter()
+            .map(|(source, relative)| SourceSummary {
+                name: source.name.clone(),
+                relative_path: relative.clone(),
+                kind: source.kind,
+                size_bytes: source.size_bytes,
+                modified_at: source.modified_at,
+            })
+            .collect(),
+        total,
+        truncated,
+        next_cursor,
+        subfolders,
+        nested_outside: walk.nested_outside,
+    })
 }
 
 /// Collections the documents belong to, by name, each with one of them, so the
@@ -514,35 +687,129 @@ impl CorpusArchive {
             preview: Some(text.chars().take(PREVIEW_CHARS).collect()),
             text: Some(text.to_string()),
             import_plan: None,
+            import_folders: Vec::new(),
             delete: None,
         }))
     }
 
-    /// The supported files directly inside each enabled folder.
-    pub fn import_sources(&self, folders: &[PathBuf]) -> Result<ImportSources, JobsError> {
-        let data_dir = data_dir_of(&self.db_path)?;
-        let mut listed = Vec::with_capacity(folders.len());
-        for folder in folders {
-            match crate::corpus::ingest::list_folder(folder, folders, &data_dir, MAX_LISTED_FILES) {
-                Ok(listing) => listed.push(SourceFolder {
-                    path: folder.to_string_lossy().to_string(),
-                    files: listing
-                        .files
-                        .into_iter()
-                        .map(|file| SourceSummary {
-                            name: file.name,
-                            kind: file.kind,
-                            size_bytes: file.size_bytes,
-                            modified_at: file.modified_at,
+    /// The supported files of the enabled folders, as the query asks: without
+    /// arguments, the first page of every folder; with `folder`, that folder
+    /// only (restricted to `subfolder` when it includes its subfolders),
+    /// paged with `limit` and `cursor` (D3). Everything that can be refused is
+    /// refused before any folder is read.
+    pub fn import_sources(
+        &self,
+        folders: &[crate::corpus::ingest::ImportFolder],
+        query: &ImportSourcesQuery,
+    ) -> Result<ImportSources, JobsError> {
+        let limit = match query.limit {
+            None => MAX_LISTED_FILES,
+            Some(limit) if (1..=MAX_LISTED_FILES).contains(&limit) => limit,
+            Some(_) => {
+                return Err(refusal(
+                    "invalid_argument",
+                    format!("`limit` tiene que estar entre 1 y {MAX_LISTED_FILES}."),
+                ))
+            }
+        };
+        let named = query
+            .folder
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(|name| {
+                let real = std::fs::canonicalize(name)
+                    .ok()
+                    .map(crate::path_utils::normalize_windows_path);
+                folders
+                    .iter()
+                    .find(|folder| {
+                        real.as_deref().is_some_and(|real| {
+                            crate::corpus::ingest::same_folder(&folder.path, real)
                         })
-                        .collect(),
-                    truncated: listing.truncated,
-                }),
-                // A folder that vanished or cannot be read is left out.
-                Err(error) => {
-                    log::warn!(target: "automation", "an import folder could not be listed: {error}")
+                    })
+                    .ok_or_else(|| {
+                        refusal(
+                            "invalid_argument",
+                            "Esa carpeta no está habilitada para importar: usá una de las que lista import_sources_list.",
+                        )
+                    })
+            })
+            .transpose()?;
+        if query.subfolder.is_some() && named.is_none() {
+            return Err(refusal(
+                "invalid_argument",
+                "`subfolder` necesita también `folder`: una subcarpeta se pide de una carpeta habilitada.",
+            ));
+        }
+        let cursor = query
+            .cursor
+            .as_deref()
+            .map(str::trim)
+            .filter(|cursor| !cursor.is_empty())
+            .map(decode_cursor)
+            .transpose()?;
+        if cursor.is_some() && named.is_none() {
+            return Err(refusal(
+                "invalid_argument",
+                "`cursor` necesita también `folder`: sigue la lista de una carpeta puntual.",
+            ));
+        }
+        let data_dir = data_dir_of(&self.db_path)?;
+        // The subtree the query restricted the view to, still named from the
+        // folder's root down so its entries feed `documents_import` back.
+        let subtree = match (
+            named,
+            query
+                .subfolder
+                .as_deref()
+                .map(str::trim)
+                .filter(|sub| !sub.is_empty()),
+        ) {
+            (Some(folder), Some(sub)) => {
+                if !folder.recursive {
+                    return Err(refusal(
+                        "invalid_argument",
+                        format!(
+                            "«{}» no incluye subcarpetas: el dueño puede activar «Incluir subcarpetas» para esa carpeta en Configuración › Asistentes.",
+                            folder.path.display()
+                        ),
+                    ));
+                }
+                let subtree =
+                    crate::corpus::ingest::resolve_relative(folder, sub).map_err(|_| {
+                        refusal(
+                            "invalid_argument",
+                            format!("«{sub}» no es una ruta relativa válida dentro de la carpeta."),
+                        )
+                    })?;
+                if !subtree.is_dir() {
+                    return Err(refusal(
+                        "invalid_argument",
+                        format!("«{sub}» no es una subcarpeta de la carpeta habilitada."),
+                    ));
+                }
+                Some((subtree, format!("{sub}/")))
+            }
+            _ => None,
+        };
+        let mut listed = Vec::new();
+        for folder in folders {
+            if let Some(named) = named {
+                if !std::ptr::eq(folder, named) {
+                    continue;
                 }
             }
+            // Only a stale cursor refuses here; a folder that vanished lists
+            // as empty, like one that cannot be read.
+            listed.push(list_source_folder(
+                folder,
+                subtree.as_ref(),
+                cursor,
+                limit,
+                folders,
+                &data_dir,
+            )?);
         }
         Ok(ImportSources { folders: listed })
     }
@@ -555,7 +822,7 @@ impl CorpusArchive {
         approvals: &ApprovalStore,
         client_id: &str,
         client_name: &str,
-        folders: &[PathBuf],
+        folders: &[crate::corpus::ingest::ImportFolder],
         request: &ImportRequest,
     ) -> Result<Approval, JobsError> {
         use crate::corpus::ingest::{check_source, SourceLimits};
@@ -569,10 +836,10 @@ impl CorpusArchive {
         let folder = std::fs::canonicalize(&request.folder)
             .ok()
             .map(crate::path_utils::normalize_windows_path)
-            .filter(|real| {
+            .and_then(|real| {
                 folders
                     .iter()
-                    .any(|folder| crate::corpus::ingest::same_folder(folder, real))
+                    .find(|folder| crate::corpus::ingest::same_folder(&folder.path, &real))
             })
             .ok_or_else(|| {
                 refusal(
@@ -586,24 +853,40 @@ impl CorpusArchive {
         names.dedup();
         let mut plan = Vec::with_capacity(names.len());
         for name in &names {
-            let plain = !name.is_empty()
-                && name != "."
-                && name != ".."
-                && !name.contains('/')
-                && !name.contains('\\');
-            if !plain {
-                return Err(refusal(
-                    "invalid_argument",
-                    format!("«{name}» no es un nombre de archivo de la carpeta (sin subcarpetas ni rutas)."),
-                ));
-            }
-            let source = check_source(
-                &folder.join(name).to_string_lossy(),
-                folders,
-                &data_dir,
-                &SourceLimits::default(),
-            )
-            .map_err(|reason| {
+            let source = if name.contains('/') || name.contains('\\') {
+                // A relative entry (S3): only below a folder that includes its
+                // subfolders, and only as a plain path of file names (D2).
+                let nested = crate::corpus::ingest::resolve_relative(folder, name).map_err(|_| {
+                    refusal(
+                        "invalid_argument",
+                        format!(
+                            "«{name}» no es una ruta relativa válida dentro de la carpeta: subcarpetas solo si «{}» tiene «Incluir subcarpetas» activo, y sin `..`, sin `.`, sin rutas absolutas ni unidades.",
+                            folder.path.display()
+                        ),
+                    )
+                })?;
+                check_source(
+                    &nested.to_string_lossy(),
+                    folders,
+                    &data_dir,
+                    &SourceLimits::default(),
+                )
+            } else {
+                let plain = !name.is_empty() && name != "." && name != "..";
+                if !plain {
+                    return Err(refusal(
+                        "invalid_argument",
+                        format!("«{name}» no es un nombre de archivo de la carpeta (sin subcarpetas ni rutas)."),
+                    ));
+                }
+                check_source(
+                    &folder.path.join(name).to_string_lossy(),
+                    folders,
+                    &data_dir,
+                    &SourceLimits::default(),
+                )
+            };
+            let source = source.map_err(|reason| {
                 let code = reason.split(':').next().unwrap_or("invalid");
                 refusal(
                     "invalid_argument",
@@ -618,6 +901,7 @@ impl CorpusArchive {
             &request.collection_id,
             collection,
             plan,
+            folders,
         )))
     }
 
@@ -632,7 +916,7 @@ impl CorpusArchive {
         approvals: &ApprovalStore,
         client_id: &str,
         client_name: &str,
-        folders: &[PathBuf],
+        folders: &[crate::corpus::ingest::ImportFolder],
         request: &NamedImportRequest,
     ) -> Result<Approval, JobsError> {
         use crate::corpus::ingest::{check_named_source, SourceLimits};
@@ -672,12 +956,15 @@ impl CorpusArchive {
             }
         }
         plan.sort_by(|a, b| a.path.cmp(&b.path));
+        // The owner named every path itself, so the dialog never shows a
+        // relative path for a help-chat import.
         Ok(approvals.request_named_import(import_approval_request(
             client_id,
             client_name,
             &request.collection_id,
             collection,
             plan,
+            &[],
         )))
     }
 
@@ -740,6 +1027,7 @@ impl CorpusArchive {
             preview: None,
             text: None,
             import_plan: None,
+            import_folders: Vec::new(),
             delete: Some(DeletePlan {
                 impact,
                 titles,
@@ -785,6 +1073,7 @@ impl CorpusArchive {
             preview: None,
             text: None,
             import_plan: None,
+            import_folders: Vec::new(),
             delete: Some(DeletePlan {
                 impact,
                 titles,
@@ -883,6 +1172,7 @@ fn import_approval_request(
     collection_id: &str,
     collection: String,
     plan: Vec<crate::corpus::ingest::SourceFile>,
+    folders: &[crate::corpus::ingest::ImportFolder],
 ) -> ApprovalRequest {
     let mut digest = Sha256::new();
     digest.update(collection_id.as_bytes());
@@ -908,17 +1198,20 @@ fn import_approval_request(
         preview: None,
         text: None,
         import_plan: Some(plan),
+        import_folders: folders.to_vec(),
         delete: None,
     }
 }
 
 /// Where one entry of a help-chat import points: a full path as written, a
-/// plain name inside `folder` when that is a real path, or else the one
-/// enabled folder that holds a file with that name.
+/// plain name inside `folder` when that is a real path, a relative path below
+/// a folder that includes its subfolders (S7: the chat sees `relativePath`
+/// entries from import_sources_list), or else the one enabled folder that
+/// holds a file with that name.
 fn resolve_named_file(
     entry: &str,
     folder: Option<&std::path::Path>,
-    folders: &[PathBuf],
+    folders: &[crate::corpus::ingest::ImportFolder],
 ) -> Result<PathBuf, JobsError> {
     if entry.is_empty() || entry == "." || entry == ".." {
         return Err(refusal(
@@ -931,17 +1224,42 @@ fn resolve_named_file(
         return Ok(as_path.to_path_buf());
     }
     if entry.contains('/') || entry.contains('\\') {
-        return Err(refusal(
-            "invalid_argument",
-            format!("«{entry}» no es una ruta completa ni un nombre de archivo: pedile a la persona la ruta completa del archivo."),
-        ));
+        // A relative path below an enabled root: only a folder that includes
+        // its subfolders can hold it, resolved by the same rules the listing
+        // names files with (D2), and kept only when its real path stays
+        // below that root: a link inside the folder must not lead outside.
+        let matches: Vec<PathBuf> = folders
+            .iter()
+            .filter(|folder| folder.recursive)
+            .filter_map(|folder| {
+                crate::corpus::ingest::resolve_relative(folder, entry)
+                    .ok()
+                    .filter(|candidate| crate::corpus::ingest::within_folder(candidate, folder))
+            })
+            .filter(|candidate| candidate.is_file())
+            .collect();
+        return match matches.len() {
+            1 => Ok(matches.into_iter().next().expect("one match")),
+            0 => Err(refusal(
+                "not_found",
+                format!(
+                    "«{entry}» no está debajo de ninguna carpeta de entrada con «Incluir subcarpetas» activo: pedile a la persona la ruta completa del archivo."
+                ),
+            )),
+            _ => Err(refusal(
+                "invalid_argument",
+                format!(
+                    "Hay más de un «{entry}» debajo de las carpetas de entrada: pedile a la persona la ruta completa del que quiere importar."
+                ),
+            )),
+        };
     }
     if let Some(folder) = folder {
         return Ok(folder.join(entry));
     }
     let matches: Vec<PathBuf> = folders
         .iter()
-        .map(|folder| folder.join(entry))
+        .map(|folder| folder.path.join(entry))
         .filter(|candidate| candidate.is_file())
         .collect();
     match matches.len() {

@@ -35,6 +35,8 @@ pub struct AgentStatusView {
     pub clients: Vec<ClientView>,
     /// Folders assistants may import from.
     pub import_folders: Vec<String>,
+    /// Enabled folders whose imports include their subfolders.
+    pub import_folders_recursive: Vec<String>,
 }
 
 /// `agent_client_create`'s payload: the new client and the status after adding
@@ -61,6 +63,7 @@ pub fn status(
         port,
         clients: view.clients,
         import_folders: view.import_folders,
+        import_folders_recursive: view.import_folders_recursive,
     })
 }
 
@@ -132,6 +135,64 @@ pub fn remove_import_folder(
 ) -> Result<AgentStatusView, String> {
     access.remove_import_folder(path)?;
     status(access, endpoint)
+}
+
+/// Set whether an enabled folder's imports include its subfolders, and report
+/// the status after it. An unknown folder is an error: there is nothing to
+/// change.
+pub fn set_import_folder_recursive(
+    access: &AgentAccess,
+    endpoint: &AgentEndpointState,
+    path: &str,
+    recursive: bool,
+) -> Result<AgentStatusView, String> {
+    access.set_import_folder_recursive(path, recursive)?;
+    status(access, endpoint)
+}
+
+/// One enabled import folder, as the scan reports it: how many importable
+/// files it offers, and how many sit in subfolders it does not include.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFolderScan {
+    pub path: String,
+    pub recursive: bool,
+    /// Importable files the assistant can see from this folder.
+    pub files: usize,
+    /// Importable files in subfolders NOT included (always `0` when
+    /// `recursive`), so the panel can warn about them.
+    pub nested_outside: usize,
+    /// The walk stopped at the file cap, so the counts are a floor.
+    pub truncated: bool,
+}
+
+/// Count the importable files of every enabled folder, off the main thread:
+/// the walk reads whole folder trees.
+pub async fn import_folders_scan(
+    access: Arc<AgentAccess>,
+) -> Result<Vec<ImportFolderScan>, String> {
+    tokio::task::spawn_blocking(move || {
+        let folders = access.import_folders();
+        Ok(folders
+            .iter()
+            .map(|folder| {
+                let walk = crate::corpus::ingest::walk_import_folder(
+                    &folder.path,
+                    folder.recursive,
+                    crate::corpus::ingest::MAX_FOLDER_IMPORT_FILES,
+                );
+                ImportFolderScan {
+                    path: folder.path.to_string_lossy().to_string(),
+                    recursive: folder.recursive,
+                    files: walk.files.len(),
+                    nested_outside: walk.nested_outside,
+                    truncated: walk.truncated,
+                }
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| format!("the scan task did not finish: {e}"))?
 }
 
 /// The requests waiting for the owner, oldest first.
@@ -315,6 +376,23 @@ pub fn agent_import_folder_remove(
     path: String,
 ) -> Result<AgentStatusView, String> {
     remove_import_folder(access.inner(), endpoint.inner(), &path)
+}
+
+#[tauri::command]
+pub fn agent_import_folder_set_recursive(
+    access: State<'_, Arc<AgentAccess>>,
+    endpoint: State<'_, Arc<AgentEndpointState>>,
+    path: String,
+    recursive: bool,
+) -> Result<AgentStatusView, String> {
+    set_import_folder_recursive(access.inner(), endpoint.inner(), &path, recursive)
+}
+
+#[tauri::command]
+pub async fn agent_import_folders_scan(
+    access: State<'_, Arc<AgentAccess>>,
+) -> Result<Vec<ImportFolderScan>, String> {
+    import_folders_scan(access.inner().clone()).await
 }
 
 #[tauri::command]
@@ -580,6 +658,7 @@ mod tests {
                 port: None,
                 clients: vec![],
                 import_folders: vec![],
+                import_folders_recursive: vec![],
             }
         );
         let client = harness.access.create_client("Claude Code").unwrap();
@@ -729,6 +808,7 @@ mod tests {
             preview: None,
             text: None,
             import_plan: None,
+            import_folders: Vec::new(),
             delete: None,
         });
 
@@ -780,6 +860,76 @@ mod tests {
         assert!(removed.import_folders.is_empty());
         let json = serde_json::to_string(&added).unwrap();
         assert!(json.contains("\"importFolders\""), "{json}");
+    }
+
+    #[test]
+    fn status_names_the_recursive_folders_and_the_flag_is_set_and_removed() {
+        use super::super::approvals::ImportFileView;
+        let harness = harness();
+        let inbox = tempfile::tempdir().unwrap();
+        let real = crate::bibliography::attachment::plain_canonical(inbox.path()).unwrap();
+        let real = real.to_string_lossy().to_string();
+        harness.access.add_import_folder(&real).unwrap();
+
+        let status =
+            set_import_folder_recursive(&harness.access, &harness.endpoint, &real, true).unwrap();
+        assert_eq!(status.import_folders_recursive, vec![real.clone()]);
+        let json = serde_json::to_value(&status).unwrap();
+        assert_eq!(json["importFoldersRecursive"], serde_json::json!([real]));
+
+        // The flag survives a reload, like the folders themselves.
+        let reloaded = AgentAccess::load(harness.dir.path(), harness.secrets.clone());
+        assert!(reloaded.import_folders()[0].recursive);
+
+        let unknown =
+            set_import_folder_recursive(&harness.access, &harness.endpoint, r"C:\no\esta", true)
+                .unwrap_err();
+        assert!(unknown.starts_with("invalid_folder:"), "{unknown}");
+
+        // Turning it off (or removing the folder) clears it.
+        let off =
+            set_import_folder_recursive(&harness.access, &harness.endpoint, &real, false).unwrap();
+        assert!(off.import_folders_recursive.is_empty());
+        set_import_folder_recursive(&harness.access, &harness.endpoint, &real, true).unwrap();
+        let removed = remove_import_folder(&harness.access, &harness.endpoint, &real).unwrap();
+        assert!(removed.import_folders_recursive.is_empty());
+        // The view type the dialog reads keeps its shape, names included.
+        let _ = ImportFileView {
+            name: "a.pdf".to_string(),
+            relative_path: None,
+            kind: crate::corpus::ingest::FileKind::Pdf,
+            size_bytes: 1,
+        };
+    }
+
+    #[tokio::test]
+    async fn the_scan_counts_direct_and_skipped_nested_files() {
+        let harness = harness();
+        let inbox = tempfile::tempdir().unwrap();
+        let real = crate::bibliography::attachment::plain_canonical(inbox.path()).unwrap();
+        std::fs::write(real.join("a.pdf"), b"pdf").unwrap();
+        std::fs::create_dir_all(real.join("sub").join("deep")).unwrap();
+        std::fs::write(real.join("sub").join("b.jpg"), b"jpg").unwrap();
+        std::fs::write(real.join("sub").join("deep").join("c.wav"), b"wav").unwrap();
+        std::fs::write(real.join("sub").join("deep").join("d.txt"), b"txt").unwrap();
+        let real = real.to_string_lossy().to_string();
+        harness.access.add_import_folder(&real).unwrap();
+
+        let scan = import_folders_scan(harness.access.clone()).await.unwrap();
+        assert_eq!(scan.len(), 1);
+        assert_eq!(scan[0].path, real);
+        assert!(!scan[0].recursive);
+        assert_eq!(scan[0].files, 1, "only the direct file is offered");
+        assert_eq!(scan[0].nested_outside, 2, "the two nested supported files");
+        assert!(!scan[0].truncated);
+        let json = serde_json::to_value(&scan).unwrap();
+        assert_eq!(json[0]["nestedOutside"], 2);
+
+        set_import_folder_recursive(&harness.access, &harness.endpoint, &real, true).unwrap();
+        let scan = import_folders_scan(harness.access.clone()).await.unwrap();
+        assert!(scan[0].recursive);
+        assert_eq!(scan[0].files, 3, "every supported file beneath the root");
+        assert_eq!(scan[0].nested_outside, 0);
     }
 
     #[tokio::test]

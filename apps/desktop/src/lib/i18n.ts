@@ -122,6 +122,11 @@ const es = {
   'assistants.install.io': '{assistant}: {detail}',
   'assistants.install.rollback':
     'No pude confirmar la revocación; el emparejamiento podría seguir activo. Revisá los clientes emparejados: {detail}',
+  'assistants.folders.recursive': 'Incluir subcarpetas',
+  'assistants.folders.fileCount.one': '{count} archivo importable',
+  'assistants.folders.fileCount.other': '{count} archivos importables',
+  'assistants.folders.nestedWarning.one': 'Hay {count} archivo en subcarpetas no incluidas.',
+  'assistants.folders.nestedWarning.other': 'Hay {count} archivos en subcarpetas no incluidas.',
   'home.title': 'Inicio',
   'home.heading': 'Espacio de trabajo',
   'home.description': 'Para organizar, procesar, explorar, analizar y escribir con trazabilidad.',
@@ -4083,6 +4088,11 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'assistants.install.io': '{assistant}: {detail}',
   'assistants.install.rollback':
     'Could not confirm revocation; the pairing may remain active. Check the paired clients: {detail}',
+  'assistants.folders.recursive': 'Include subfolders',
+  'assistants.folders.fileCount.one': '{count} importable file',
+  'assistants.folders.fileCount.other': '{count} importable files',
+  'assistants.folders.nestedWarning.one': '{count} file in subfolders is not included.',
+  'assistants.folders.nestedWarning.other': '{count} files in subfolders are not included.',
   'home.title': 'Home',
   'home.heading': 'Workspace',
   'home.description': 'To organize, process, explore, analyze and write with traceability.',

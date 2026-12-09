@@ -860,7 +860,10 @@ async fn every_tool_publishes_a_strict_input_schema() {
         ),
         ("engines_setup", &["action", "apis", "engines"]),
         ("entropia_status", &[]),
-        ("import_sources_list", &[]),
+        (
+            "import_sources_list",
+            &["cursor", "folder", "limit", "subfolder"],
+        ),
         ("items_get", &["itemId"]),
         ("items_list", &["collectionId", "cursor", "limit"]),
         ("items_update", &["itemId", "metadata", "revision", "title"]),
@@ -2372,9 +2375,168 @@ async fn import_sources_list_shows_the_supported_files_of_the_enabled_folders() 
     );
     assert_eq!(
         keys(&files[0]),
-        sorted(&["name", "kind", "sizeBytes", "modifiedAt"])
+        sorted(&["name", "relativePath", "kind", "sizeBytes", "modifiedAt"])
     );
     assert_eq!(files[0]["kind"], "pdf");
+}
+
+/// The listing with the subfolders option on: relative paths, paging and the
+/// per-subfolder counts (S2, S5, D3).
+#[tokio::test]
+async fn import_sources_list_pages_a_recursive_folder_by_relative_path() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant(&id, true, false);
+    let (inbox, folder) = harness.enabled_inbox(&[("directa.jpg", b"jpg")]);
+    std::fs::create_dir_all(inbox.path().join("Fondo/Caja 2")).unwrap();
+    for name in ["f1.jpg", "f2.jpg", "f3.jpg"] {
+        std::fs::write(inbox.path().join("Fondo/Caja 2").join(name), b"jpg").unwrap();
+    }
+    std::fs::write(inbox.path().join("Fondo").join("cumbia.mp3"), b"mp3").unwrap();
+    harness
+        .access
+        .set_import_folder_recursive(&folder, true)
+        .unwrap();
+
+    // Without arguments: every folder answers its first page, nested files
+    // named by their relative path.
+    let listed = harness
+        .payload(&token, "import_sources_list", json!({}))
+        .await;
+    let one = &listed["folders"][0];
+    assert_eq!(one["path"], folder);
+    assert_eq!(one["recursive"], true);
+    assert_eq!(one["total"], 5);
+    assert_eq!(one["truncated"], false);
+    assert_eq!(one["nestedOutside"], 0);
+    let relatives: Vec<&str> = one["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["relativePath"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        relatives,
+        vec![
+            "directa.jpg",
+            "Fondo/cumbia.mp3",
+            "Fondo/Caja 2/f1.jpg",
+            "Fondo/Caja 2/f2.jpg",
+            "Fondo/Caja 2/f3.jpg",
+        ]
+    );
+    let subfolders = one["subfolders"].as_array().unwrap();
+    assert_eq!(
+        subfolders
+            .iter()
+            .map(|sub| (
+                sub["path"].as_str().unwrap(),
+                sub["files"].as_i64().unwrap()
+            ))
+            .collect::<Vec<_>>(),
+        vec![("Fondo", 4)],
+        "per-subfolder counts"
+    );
+
+    // Paging: `limit` sizes the page and `nextCursor` asks for the next one.
+    let first = harness
+        .payload(
+            &token,
+            "import_sources_list",
+            json!({ "folder": folder, "limit": 2 }),
+        )
+        .await;
+    let first_page = &first["folders"][0];
+    assert_eq!(first_page["files"].as_array().unwrap().len(), 2);
+    assert_eq!(first_page["total"], 5);
+    let cursor = first_page["nextCursor"].as_str().unwrap().to_string();
+    let second = harness
+        .payload(
+            &token,
+            "import_sources_list",
+            json!({ "folder": folder, "limit": 2, "cursor": cursor.clone() }),
+        )
+        .await;
+    let relatives: Vec<&str> = second["folders"][0]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["relativePath"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        relatives,
+        vec!["Fondo/Caja 2/f1.jpg", "Fondo/Caja 2/f2.jpg"]
+    );
+    let cursor2 = second["folders"][0]["nextCursor"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let last = harness
+        .payload(
+            &token,
+            "import_sources_list",
+            json!({ "folder": folder, "limit": 2, "cursor": cursor2 }),
+        )
+        .await;
+    let last_page = &last["folders"][0];
+    assert_eq!(last_page["files"].as_array().unwrap().len(), 1);
+    assert!(
+        last_page["nextCursor"].is_null(),
+        "the last page asks for no more"
+    );
+
+    // A subfolder restricts the view; `total` covers the subtree and the
+    // relative paths still name files from the folder root down.
+    let sub = harness
+        .payload(
+            &token,
+            "import_sources_list",
+            json!({ "folder": folder, "subfolder": "Fondo/Caja 2" }),
+        )
+        .await;
+    let sub_page = &sub["folders"][0];
+    assert_eq!(sub_page["total"], 3);
+    assert_eq!(sub_page["nestedOutside"], 0);
+
+    // Refusals: an unknown folder, a subfolder without a folder, a cursor or
+    // limit that is not usable.
+    for arguments in [
+        json!({ "folder": "C:/no/existe" }),
+        json!({ "subfolder": "Fondo" }),
+        json!({ "folder": folder, "cursor": "basura" }),
+        json!({ "folder": folder, "limit": 501 }),
+        json!({ "folder": folder, "limit": 0 }),
+    ] {
+        let refusal = harness
+            .refusal(&token, "import_sources_list", arguments.clone())
+            .await;
+        assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT, "{arguments}");
+    }
+
+    // A stale cursor — the folder changed since the answer — is refused.
+    std::fs::write(inbox.path().join("nueva.jpg"), b"jpg").unwrap();
+    let refusal = harness
+        .refusal(
+            &token,
+            "import_sources_list",
+            json!({ "folder": folder, "cursor": cursor }),
+        )
+        .await;
+    assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT);
+
+    // A direct-only folder refuses the subfolder view.
+    harness
+        .access
+        .set_import_folder_recursive(&folder, false)
+        .unwrap();
+    let refusal = harness
+        .refusal(
+            &token,
+            "import_sources_list",
+            json!({ "folder": folder, "subfolder": "Fondo" }),
+        )
+        .await;
+    assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT);
 }
 
 #[tokio::test]
@@ -2506,6 +2668,103 @@ async fn documents_import_refuses_anything_outside_the_enabled_folders() {
             .refusal(&token, "documents_import", arguments.clone())
             .await;
         assert_eq!(refusal["error"], code, "{arguments}");
+    }
+    assert!(
+        harness.endpoint.approvals().pending().is_empty(),
+        "no dialog for a refusal"
+    );
+}
+
+/// A relative `files` entry (S3, D2) works only below a recursive enabled
+/// root, and every escape is refused before any dialog opens (S6).
+#[tokio::test]
+async fn documents_import_accepts_relative_paths_only_below_a_recursive_root() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant(&id, true, false);
+    let (inbox, folder) = harness.enabled_inbox(&[("Carta.jpg", b"jpg")]);
+    std::fs::create_dir_all(inbox.path().join("Fondo/Caja 2")).unwrap();
+    let nested = inbox.path().join("Fondo").join("Caja 2").join("f2.jpg");
+    std::fs::write(&nested, b"jpg").unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secreto.jpg"), b"jpg").unwrap();
+    let link = inbox.path().join("atajo");
+    let linked = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&link)
+        .arg(outside.path())
+        .output()
+        .is_ok_and(|output| output.status.success());
+
+    // Direct-only: the nested file stays refused, no dialog opens.
+    let refusal = harness
+        .refusal(
+            &token,
+            "documents_import",
+            json!({ "collectionId": ALFA, "folder": folder, "files": ["Fondo/Caja 2/f2.jpg"] }),
+        )
+        .await;
+    assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT);
+    assert!(harness.endpoint.approvals().pending().is_empty());
+
+    harness
+        .access
+        .set_import_folder_recursive(&folder, true)
+        .unwrap();
+
+    // With the option on, the nested relative path is asked and answered like
+    // any other, and the dialog names the path below the root.
+    let asked = harness
+        .payload(
+            &token,
+            "documents_import",
+            json!({ "collectionId": ALFA, "folder": folder, "files": ["Fondo/Caja 2/f2.jpg"] }),
+        )
+        .await;
+    assert_eq!(asked["importFiles"][0]["name"], "f2.jpg");
+    assert_eq!(
+        asked["importFiles"][0]["relativePath"],
+        "Fondo/Caja 2/f2.jpg"
+    );
+    let approval_id = asked["id"].as_str().unwrap().to_string();
+    crate::automation::commands::decide_approval(
+        &harness.endpoint,
+        &harness.access,
+        &harness.db_path(),
+        &approval_id,
+        true,
+    )
+    .unwrap();
+    assert_eq!(harness.items_titled("f2"), 1);
+
+    // S6: no escape leaves the enabled root, and nothing opens a dialog.
+    for files in [
+        vec!["../secreto.jpg"],
+        vec!["Fondo/../Carta.jpg"],
+        vec!["C:/Windows/acta.jpg"],
+        vec!["a/C:x.jpg"],
+        vec!["\\\\servidor\\recurso\\Carta.jpg"],
+        vec!["Fondo/Caja 2/f2.jpg", "../otro.jpg"],
+    ] {
+        let refusal = harness
+            .refusal(
+                &token,
+                "documents_import",
+                json!({ "collectionId": ALFA, "folder": folder, "files": files }),
+            )
+            .await;
+        assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT, "{files:?}");
+    }
+    // A junction that resolves outside the root is refused too.
+    if linked {
+        let refusal = harness
+            .refusal(
+                &token,
+                "documents_import",
+                json!({ "collectionId": ALFA, "folder": folder, "files": ["atajo/secreto.jpg"] }),
+            )
+            .await;
+        assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT);
     }
     assert!(
         harness.endpoint.approvals().pending().is_empty(),

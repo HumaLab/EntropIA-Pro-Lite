@@ -310,10 +310,24 @@ pub struct DocumentsTextUpdateParams {
     pub text: String,
 }
 
-/// `import_sources_list` takes no arguments, and refuses any it is given.
+/// `import_sources_list` arguments: every field is optional. Without any, each
+/// enabled folder answers with its first page.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ImportSourcesListParams {}
+pub struct ImportSourcesListParams {
+    /// One of the folders the tool listed, as it returned it: only that folder
+    /// answers, and `subfolder` and `cursor` apply to it.
+    pub folder: Option<String>,
+    /// A relative path below `folder` (only when the folder includes its
+    /// subfolders, as `recursive` says): only that subtree answers, still
+    /// named from the folder root down.
+    pub subfolder: Option<String>,
+    /// The `nextCursor` of a previous answer, unchanged, to continue that
+    /// folder's list from where it stopped.
+    pub cursor: Option<String>,
+    /// Files per page, 1 to 500; 500 by default.
+    pub limit: Option<u32>,
+}
 
 /// `documents_import` arguments.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -323,7 +337,9 @@ pub struct DocumentsImportParams {
     pub collection_id: String,
     /// One of the folders `import_sources_list` returned, as it returned it.
     pub folder: String,
-    /// File names inside that folder (no subfolders), 1 to 200.
+    /// File names inside that folder, or — when the folder includes its
+    /// subfolders — the `relativePath` entries it listed (`Fondo/Caja
+    /// 2/f2.jpg`), 1 to 200.
     pub files: Vec<String>,
 }
 
@@ -1325,6 +1341,7 @@ impl AgentServer {
             preview: None,
             text: None,
             import_plan: None,
+            import_folders: Vec::new(),
             delete: None,
         });
         self.audit_ok(
@@ -1428,7 +1445,7 @@ impl AgentServer {
 
     #[tool(
         name = "import_sources_list",
-        description = "Las carpetas de entrada que la persona habilitó en Configuración › Asistentes y los archivos que se pueden importar de cada una (PDF, imágenes y audio, sin subcarpetas; hasta 500 por carpeta). No cambia nada. Necesita el permiso «Preparar procesamiento y editar el corpus».",
+        description = "Las carpetas de entrada que la persona habilitó en Configuración › Asistentes y los archivos que se pueden importar de cada una (PDF, imágenes y audio; con «Incluir subcarpetas» activo, también los de sus subcarpetas, con su `relativePath`). Sin argumentos responde la primera página de cada carpeta; con `folder` responde solo esa carpeta, y podés pedir `subfolder` (un árbol interior, solo si la carpeta es recursive), `limit` (hasta 500) y `cursor` (el `nextCursor` de la respuesta anterior) para seguir la lista. Cuando `nestedOutside` es mayor que 0 hay archivos en subcarpetas que no se incluyen: pedile a la persona que active «Incluir subcarpetas» para esa carpeta en Configuración › Asistentes. No cambia nada. Necesita el permiso «Preparar procesamiento y editar el corpus».",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn import_sources_list(
@@ -1442,10 +1459,16 @@ impl AgentServer {
             Scope::LocalWrite,
             REFUSE_LOCAL_WRITE,
         )?;
-        self.arguments(&caller, TOOL_IMPORT_SOURCES_LIST, args)?;
+        let args = self.arguments(&caller, TOOL_IMPORT_SOURCES_LIST, args)?;
         let corpus = self.corpus.clone();
         let folders = self.access.import_folders();
-        let sources = match Self::on_jobs(move || corpus.import_sources(&folders)).await {
+        let query = crate::automation::corpus_tools::ImportSourcesQuery {
+            folder: args.folder,
+            subfolder: args.subfolder,
+            cursor: args.cursor,
+            limit: args.limit.map(|limit| limit as usize),
+        };
+        let sources = match Self::on_jobs(move || corpus.import_sources(&folders, &query)).await {
             Ok(sources) => sources,
             Err(error) => return Err(self.jobs_failure(&caller, TOOL_IMPORT_SOURCES_LIST, error)),
         };
@@ -1455,7 +1478,7 @@ impl AgentServer {
 
     #[tool(
         name = "documents_import",
-        description = "Pide importar archivos de una carpeta de entrada (`folder`, como la devuelve import_sources_list) a una colección: un ítem por archivo, y cada PDF dividido en páginas. No importa nada por sí solo: la persona ve la lista de archivos en EntropIA y lo aprueba o rechaza; consultalo con approvals_status, que al final dice qué se importó y qué se salteó (un archivo que cambió, que ya estaba en la colección o que dejó de estar habilitado). Repetir el mismo pedido devuelve el mismo. Necesita el permiso «Preparar procesamiento y editar el corpus».",
+        description = "Pide importar archivos de una carpeta de entrada (`folder`, como la devuelve import_sources_list) a una colección: un ítem por archivo, y cada PDF dividido en páginas. Cada entrada de `files` es el nombre de un archivo de esa carpeta o, cuando la carpeta tiene «Incluir subcarpetas» activo, el `relativePath` que import_sources_list listó (por ejemplo Fondo/Caja 2/f2.jpg); las subcarpetas solo se aceptan con esa opción activa, y nunca con `..` ni rutas absolutas. No importa nada por sí solo: la persona ve la lista de archivos en EntropIA y lo aprueba o rechaza; consultalo con approvals_status, que al final dice qué se importó y qué se salteó (un archivo que cambió, que ya estaba en la colección o que dejó de estar habilitado). Repetir el mismo pedido devuelve el mismo. Necesita el permiso «Preparar procesamiento y editar el corpus».",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

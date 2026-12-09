@@ -147,8 +147,14 @@ once and the next request is refused.
 
 | Box | Scope | What the assistant can do |
 |---|---|---|
-| **Preparar procesamiento y editar el corpus** | `local_write` | Prepare a paused job over collections or items (`processing_prepare`), pause or cancel it (`processing_control`); create and rename collections (`collections_create`, `collections_update`); edit item titles and metadata (`items_update`); propose a correction of a page's recognized text (`documents_text_update`, which you approve, and «Restaurar original» undoes); propose importing files from your «Carpetas de entrada» (`import_sources_list`, `documents_import`, which you approve seeing the list of files); propose deleting documents (`documents_delete`) or a whole collection (`collections_delete`), which you approve seeing how many pages, notes and annotations are lost. Nothing is spent. |
+| **Preparar procesamiento y editar el corpus** | `local_write` | Prepare a paused job over collections or items (`processing_prepare`), pause or cancel it (`processing_control`); create and rename collections (`collections_create`, `collections_update`); edit item titles and metadata (`items_update`); propose a correction of a page's recognized text (`documents_text_update`, which you approve, and «Restaurar original» undoes); propose importing files from your «Carpetas de entrada» (`import_sources_list`, `documents_import`, which you approve seeing the list of files; optional subfolders, relative paths and paging beyond 500); propose deleting documents (`documents_delete`) or a whole collection (`collections_delete`), which you approve seeing how many pages, notes and annotations are lost. Nothing is spent. |
 | **Pedir procesamiento pago** | `remote_spend` | Ask to start, resume or retry a job (`processing_start`, `processing_control`). Each request waits for you. |
+
+In **Carpetas de entrada**, each folder can optionally include subfolders.
+`import_sources_list` returns nested files with relative paths and supports
+`folder`, `subfolder`, `cursor` and `limit` paging arguments (default and maximum
+page size: 500), so results can continue past 500 files. `documents_import` accepts
+those relative paths; every import still waits for your approval.
 
 When an assistant asks to start paid work, EntropIA comes to the front with a
 dialog: who asks, which operations, over which collections and how many files.

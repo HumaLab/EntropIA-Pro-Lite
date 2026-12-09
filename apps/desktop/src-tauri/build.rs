@@ -333,6 +333,8 @@ const APP_COMMANDS: &[&str] = &[
     "agent_approval_decide",
     "agent_import_folder_add",
     "agent_import_folder_remove",
+    "agent_import_folder_set_recursive",
+    "agent_import_folders_scan",
     "corpus_collection_create",
     "corpus_collection_update",
     "corpus_item_update",

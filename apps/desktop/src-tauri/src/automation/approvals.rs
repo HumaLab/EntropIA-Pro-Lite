@@ -131,11 +131,15 @@ pub struct DeletePlan {
 }
 
 /// One file of an import request, as the dialog and the assistant see it:
-/// its name, kind and size, never its path.
+/// its name, kind and size, never its path. A nested file also names the path
+/// below its enabled root, `/`-separated (`relativePath`), absent when the
+/// file sits directly in the folder or the owner named its full path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportFileView {
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relative_path: Option<String>,
     pub kind: crate::corpus::ingest::FileKind,
     pub size_bytes: u64,
 }
@@ -170,12 +174,12 @@ pub struct ImportResult {
 
 /// What executing an approved action needs from the app beyond a connection:
 /// the archive's data directory, its cache directory (thumbnails live there)
-/// and the folders imports may read right now.
+/// and the folders imports may read right now, each with its recursive option.
 #[derive(Debug, Clone, Default)]
 pub struct ExecContext {
     pub data_dir: Option<std::path::PathBuf>,
     pub cache_dir: Option<std::path::PathBuf>,
-    pub folders: Vec<std::path::PathBuf>,
+    pub folders: Vec<crate::corpus::ingest::ImportFolder>,
 }
 
 /// Where an approval stands.
@@ -269,6 +273,10 @@ pub struct ApprovalRequest {
     pub preview: Option<String>,
     pub text: Option<String>,
     pub import_plan: Option<Vec<crate::corpus::ingest::SourceFile>>,
+    /// The folders the request was checked against, so the file list the
+    /// dialog shows can name a nested file below its root. Empty for an
+    /// import of files the owner named by their full path in the help chat.
+    pub import_folders: Vec<crate::corpus::ingest::ImportFolder>,
     /// What a delete would remove, for the dialog; absent for every other
     /// action.
     pub delete: Option<DeletePlan>,
@@ -383,10 +391,18 @@ impl ApprovalStore {
                 text: request.text,
                 import_files: request.import_plan.as_ref().map(|plan| {
                     plan.iter()
-                        .map(|file| ImportFileView {
-                            name: file.name.clone(),
-                            kind: file.kind,
-                            size_bytes: file.size_bytes,
+                        .map(|file| {
+                            let relative = crate::corpus::ingest::relative_to_root(
+                                &file.path,
+                                &request.import_folders,
+                            )
+                            .filter(|relative| relative.contains('/'));
+                            ImportFileView {
+                                name: file.name.clone(),
+                                relative_path: relative,
+                                kind: file.kind,
+                                size_bytes: file.size_bytes,
+                            }
                         })
                         .collect()
                 }),
@@ -812,6 +828,7 @@ mod tests {
             preview: None,
             text: None,
             import_plan: None,
+            import_folders: Vec::new(),
             delete: None,
         }
     }
@@ -846,6 +863,7 @@ mod tests {
             preview: Some(new_text.chars().take(10).collect()),
             text: Some(new_text.to_string()),
             import_plan: None,
+            import_folders: Vec::new(),
             delete: None,
         }
     }
@@ -936,7 +954,10 @@ mod tests {
     }
 
     fn import_request(f: &Fixture, inbox: &Inbox, names: &[&str]) -> ApprovalRequest {
-        let folders = vec![inbox.path.clone()];
+        let folders = vec![crate::corpus::ingest::ImportFolder {
+            path: inbox.path.clone(),
+            recursive: false,
+        }];
         let plan: Vec<crate::corpus::ingest::SourceFile> = names
             .iter()
             .map(|name| {
@@ -965,6 +986,7 @@ mod tests {
             preview: None,
             text: None,
             import_plan: Some(plan),
+            import_folders: folders,
             delete: None,
         }
     }
@@ -973,7 +995,10 @@ mod tests {
         ExecContext {
             data_dir: Some(f._dir.path().to_path_buf()),
             cache_dir: Some(f._dir.path().join("cache")),
-            folders: vec![inbox.path.clone()],
+            folders: vec![crate::corpus::ingest::ImportFolder {
+                path: inbox.path.clone(),
+                recursive: false,
+            }],
         }
     }
 
@@ -1074,6 +1099,81 @@ mod tests {
             .unwrap();
         let result = decided.import_result.unwrap();
         (result.imported.len(), result.skipped[0].reason.clone())
+    }
+
+    #[test]
+    fn a_nested_file_imports_only_while_its_folder_is_still_recursive() {
+        use crate::corpus::ingest::ImportFolder;
+        let f = fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let path = crate::bibliography::attachment::plain_canonical(dir.path()).unwrap();
+        std::fs::create_dir_all(path.join("Periódicos")).unwrap();
+        std::fs::write(path.join("Periódicos").join("Carta.jpg"), b"jpg").unwrap();
+        let folders = |recursive| {
+            vec![ImportFolder {
+                path: path.clone(),
+                recursive,
+            }]
+        };
+        let plan = vec![crate::corpus::ingest::check_source(
+            &path.join("Periódicos").join("Carta.jpg").to_string_lossy(),
+            &folders(true),
+            f._dir.path(),
+            &Default::default(),
+        )
+        .expect("a nested file inside a recursive folder is accepted")];
+        let approval = f.store.request(ApprovalRequest {
+            client_id: "cl_a".to_string(),
+            client_name: "Claude Code".to_string(),
+            action: ApprovalAction::ImportFiles {
+                collection_id: ALFA.to_string(),
+                files: plan.len(),
+                plan_hash: "hash-nested".to_string(),
+            },
+            job_id: String::new(),
+            revision: 0,
+            operations: vec!["import_files".to_string()],
+            collections: vec!["Alfa".to_string()],
+            files: plan.len() as i64,
+            preview: None,
+            text: None,
+            import_plan: Some(plan),
+            import_folders: folders(true),
+            delete: None,
+        });
+        // The dialog names the file by its path below the enabled root.
+        let json = serde_json::to_value(&approval).unwrap();
+        assert_eq!(
+            json["importFiles"],
+            serde_json::json!([
+                { "name": "Carta.jpg", "relativePath": "Periódicos/Carta.jpg", "kind": "image", "sizeBytes": 3 }
+            ])
+        );
+
+        // The owner turned the option off before answering: the file is no
+        // longer reachable and is skipped, nothing is imported.
+        let decided = f
+            .store
+            .decide_with(
+                &f.conn,
+                &approval.id,
+                true,
+                &ExecContext {
+                    data_dir: Some(f._dir.path().to_path_buf()),
+                    cache_dir: Some(f._dir.path().join("cache")),
+                    folders: folders(false),
+                },
+            )
+            .unwrap();
+        let result = decided.import_result.unwrap();
+        assert_eq!(result.imported.len(), 0);
+        assert_eq!(result.skipped.len(), 1);
+        assert!(
+            result.skipped[0].reason.starts_with("not_in_folder"),
+            "{}",
+            result.skipped[0].reason
+        );
+        assert_eq!(items_titled(&f.conn, "Carta"), 0);
     }
 
     #[test]

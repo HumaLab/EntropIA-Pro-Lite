@@ -35,12 +35,15 @@
     agentConnectorLocation,
     agentImportFolderAdd,
     agentImportFolderRemove,
+    scanImportFolders,
+    setImportFolderRecursive,
     connectorInvocation,
     isWindowsProgram,
     connectorRecipes,
     grantsOf,
     type AgentAccessStatus,
     type AgentClient,
+    type ImportFolderScan,
     type AgentGrants,
     type ConnectorLocation,
     type ConnectorRecipe,
@@ -48,6 +51,7 @@
   } from '$lib/agent-access'
 
   let status = $state<AgentAccessStatus | null>(null)
+  let importFolderScans = $state<ImportFolderScan[]>([])
   /**
    * What the access switch shows. Its native box flips on the click itself;
    * this puts it back on what the backend holds whenever the status arrives
@@ -128,10 +132,26 @@
   async function refresh() {
     try {
       const next = await agentAccessStatus()
-      if (!destroyed) status = next
+      if (!destroyed) {
+        status = next
+        await refreshImportFolderScans()
+      }
     } catch (error) {
       if (!destroyed) errorMessage = String(error)
     }
+  }
+
+  /** A failed best-effort scan never blocks the assistant settings panel. */
+  async function refreshImportFolderScans() {
+    try {
+      importFolderScans = await scanImportFolders()
+    } catch {
+      importFolderScans = []
+    }
+  }
+
+  function importFolderScan(path: string): ImportFolderScan | undefined {
+    return importFolderScans.find((scan) => scan.path === path)
   }
 
   /** Where the connector lives, once: it cannot change while the app runs. */
@@ -343,6 +363,7 @@
     ownBusy = true
     try {
       status = await agentImportFolderAdd(path)
+      await refreshImportFolderScans()
     } catch (error) {
       errorMessage = String(error)
     } finally {
@@ -357,6 +378,23 @@
     errorMessage = null
     try {
       status = await agentImportFolderRemove(path)
+      await refreshImportFolderScans()
+    } catch (error) {
+      errorMessage = String(error)
+      await refresh()
+    } finally {
+      ownBusy = false
+    }
+  }
+
+  async function toggleImportFolderRecursive(path: string) {
+    if (!status || busy) return
+    const recursive = !status.importFoldersRecursive.includes(path)
+    ownBusy = true
+    errorMessage = null
+    try {
+      status = await setImportFolderRecursive(path, recursive)
+      await refreshImportFolderScans()
     } catch (error) {
       errorMessage = String(error)
       await refresh()
@@ -502,7 +540,7 @@
       <span class="assistants-tab__label">Carpetas de entrada</span>
       <p class="assistants-tab__meta">
         Un asistente con permiso para editar el corpus puede proponer importar archivos de estas
-        carpetas (no de sus subcarpetas). Cada importación la aprobás vos, viendo la lista de
+        carpetas, según la opción de cada una. Cada importación la aprobás vos, viendo la lista de
         archivos.
       </p>
       {#if status && status.importFolders.length > 0}
@@ -510,6 +548,36 @@
           {#each status.importFolders as folder (folder)}
             <li class="assistants-tab__folder">
               <code class="assistants-tab__code">{folder}</code>
+              <Checkbox
+                checked={status.importFoldersRecursive.includes(folder)}
+                label="{t('assistants.folders.recursive')}: {folder}"
+                disabled={busy}
+                onchange={() => toggleImportFolderRecursive(folder)}
+              >
+                {t('assistants.folders.recursive')}
+              </Checkbox>
+              <div class="assistants-tab__copy">
+                {#if importFolderScan(folder)}
+                  <span class="assistants-tab__meta">
+                    {t(
+                      importFolderScan(folder)!.files === 1
+                        ? 'assistants.folders.fileCount.one'
+                        : 'assistants.folders.fileCount.other',
+                      { count: importFolderScan(folder)!.files }
+                    )}
+                  </span>
+                  {#if importFolderScan(folder)!.nestedOutside > 0}
+                    <span class="assistants-tab__meta" role="status">
+                      {t(
+                        importFolderScan(folder)!.nestedOutside === 1
+                          ? 'assistants.folders.nestedWarning.one'
+                          : 'assistants.folders.nestedWarning.other',
+                        { count: importFolderScan(folder)!.nestedOutside }
+                      )}
+                    </span>
+                  {/if}
+                {/if}
+              </div>
               <Button
                 variant="ghost"
                 size="sm"

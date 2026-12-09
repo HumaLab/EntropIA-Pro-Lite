@@ -131,6 +131,14 @@
 
 ## Asistentes
 
+### folders
+
+- «Hay {count} archivo en subcarpetas no incluidas.»
+- «Hay {count} archivos en subcarpetas no incluidas.»
+- «Incluir subcarpetas»
+- «{count} archivo importable»
+- «{count} archivos importables»
+
 ### install
 
 - «Conectar empareja un cliente de solo lectura y registra EntropIA en el asistente. Si falla, revoca ese cliente. Para copiar el comando, creá un emparejamiento con el formulario de abajo.»

@@ -416,6 +416,7 @@ impl JobsArchive {
             preview: None,
             text: None,
             import_plan: None,
+            import_folders: Vec::new(),
             delete: None,
         }))
     }

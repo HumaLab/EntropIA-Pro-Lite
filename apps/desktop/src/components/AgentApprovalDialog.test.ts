@@ -200,7 +200,12 @@ describe('AgentApprovalDialog', () => {
           collections: ['Cartas'],
           files: 2,
           importFiles: [
-            { name: 'Carta de Sarmiento.pdf', kind: 'pdf', sizeBytes: 204800 },
+            {
+              name: 'Carta de Sarmiento.pdf',
+              relativePath: 'Periódicos/1946/Carta de Sarmiento.pdf',
+              kind: 'pdf',
+              sizeBytes: 204800,
+            },
             { name: 'Retrato.jpg', kind: 'image', sizeBytes: 512 },
           ],
         },
@@ -210,7 +215,7 @@ describe('AgentApprovalDialog', () => {
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent('Claude Code pide importar archivos a una colección')
     expect(dialog).toHaveTextContent('Cartas')
-    expect(dialog).toHaveTextContent('Carta de Sarmiento.pdf')
+    expect(dialog).toHaveTextContent('Periódicos/1946/Carta de Sarmiento.pdf')
     expect(dialog).toHaveTextContent('Retrato.jpg')
     expect(dialog).toHaveTextContent('200 KB')
     expect(dialog).toHaveTextContent('No gasta')

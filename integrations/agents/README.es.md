@@ -125,8 +125,8 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 | `items_update` | `local_write` | No | Actualiza título y/o metadatos de un ítem verificando `revision` y reindexando al instante. |
 | `documents_index` | `local_write` | No | Reindexa manualmente un ítem en FTS con su título, metadatos y texto actuales. |
 | `documents_text_update` | `local_write` | **Sí** | Propone sustituir el texto reconocido (nativo u OCR) de una página verificando `textHash` (conserva respaldo para «Restaurar original»; no aplica a transcripciones). |
-| `import_sources_list` | `local_write` | No | Lista las carpetas de entrada autorizadas en **Configuración → Asistentes** y sus archivos importables (PDF, imagen, audio; sin subcarpetas, hasta 500 por carpeta). |
-| `documents_import` | `local_write` | **Sí** | Solicita importar archivos (1 a 200) desde una carpeta de entrada autorizada a una colección, con deduplicación. |
+| `import_sources_list` | `local_write` | No | Lista archivos importables (PDF, imagen, audio) de las carpetas autorizadas en **Configuración → Asistentes**; cada carpeta puede incluir subcarpetas opcionalmente. Los archivos anidados incluyen `relativePath`; `folder`, `subfolder`, `cursor` y `limit` permiten paginar más allá de 500 (límite predeterminado y máximo: 500 por página). |
+| `documents_import` | `local_write` | **Sí** | Solicita importar de 1 a 200 archivos desde una carpeta de entrada autorizada a una colección, con deduplicación; acepta los `relativePath` de archivos anidados y siempre requiere aprobación. |
 | `documents_delete` | `local_write` | **Sí** | Solicita eliminar de 1 a 200 documentos con sus archivos, páginas, notas y anotaciones. |
 
 ### Lotes, trabajos y aprobaciones (4 herramientas)

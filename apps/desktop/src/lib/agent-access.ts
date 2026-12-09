@@ -48,6 +48,17 @@ export interface AgentAccessStatus {
   clients: AgentClient[]
   /** Folders assistants may import from, as real paths. */
   importFolders: string[]
+  /** Enabled folders whose subfolders assistants may also import from. */
+  importFoldersRecursive: string[]
+}
+
+/** File counts reported for an enabled import folder. */
+export interface ImportFolderScan {
+  path: string
+  recursive: boolean
+  files: number
+  nestedOutside: number
+  truncated: boolean
 }
 
 export interface CreatedAgentClient {
@@ -82,6 +93,19 @@ export function agentImportFolderAdd(path: string): Promise<AgentAccessStatus> {
 /** Stop assistant imports from a folder; answers with the fresh status. */
 export function agentImportFolderRemove(path: string): Promise<AgentAccessStatus> {
   return invoke<AgentAccessStatus>('agent_import_folder_remove', { path })
+}
+
+/** Set whether imports from one folder include its subfolders. */
+export function setImportFolderRecursive(
+  path: string,
+  recursive: boolean
+): Promise<AgentAccessStatus> {
+  return invoke<AgentAccessStatus>('agent_import_folder_set_recursive', { path, recursive })
+}
+
+/** Scan enabled folders for importable files and skipped nested files. */
+export function scanImportFolders(): Promise<ImportFolderScan[]> {
+  return invoke<ImportFolderScan[]>('agent_import_folders_scan')
 }
 
 /** Replace one client's grants; answers with the fresh status. */
@@ -121,9 +145,10 @@ export interface AgentDeleteImpact {
   documentsWithText: number
 }
 
-/** One file of an import request: name, kind and size, never its path. */
+/** One file of an import request: name, optional root-relative path, kind and size. */
 export interface AgentImportFile {
   name: string
+  relativePath?: string
   kind: 'image' | 'pdf' | 'audio'
   sizeBytes: number
 }
