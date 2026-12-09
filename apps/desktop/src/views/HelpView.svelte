@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
   import { copyLocale, locale, t } from '$lib/i18n'
+  import { llmLocalModelIds } from '$lib/settings'
   import { renderMarkdown } from '$lib/markdown'
   import { followBottom } from '$lib/follow-bottom'
   import {
@@ -106,6 +107,8 @@
   // anyway; same reset-after-send pattern as the other opt-ins.
   let localEngine = $state(false)
   let localModelReady = $state(true)
+  /** The configured local text model the help answers name (never a fixed one). */
+  let localModelName = $state<string | null>(null)
   let hasOpenrouterKey = $state(false)
   let remoteModel = $state('')
   let useRemote = $state(false)
@@ -374,6 +377,14 @@
         status = 'ready'
       }
     )
+    // The name the local sentences show (R22): the configured generation
+    // model, never a fixed one. Until it loads those sentences stay hidden.
+    void llmLocalModelIds().then(
+      (ids) => {
+        if (ids) localModelName = ids.generation
+      },
+      () => {}
+    )
     // Starter buttons need no key: the bundled FAQ answers locally (S10).
     starters = fallbackStarters()
     void refreshHistory()
@@ -475,7 +486,7 @@
       }
       if (isLocalModelMissingError(sendError)) {
         localModelReady = false
-        error = t('help.engineLocalMissing')
+        error = t('help.engineLocalMissing', { model: localModelName ?? '' })
         if (fromDraft) draft = question
         return
       }
@@ -572,8 +583,10 @@
           {#if message.local}
             <p class="help-view__local">{$currentLocale && t('help.localAnswer')}</p>
           {/if}
-          {#if message.localModel}
-            <p class="help-view__local">{$currentLocale && t('help.localModelAnswer')}</p>
+          {#if message.localModel && localModelName}
+            <p class="help-view__local">
+              {$currentLocale && t('help.localModelAnswer', { model: localModelName ?? '' })}
+            </p>
           {/if}
           {#if metaCount(message) > 0}
             {@const metaId = `help-meta-${paneId}-${index}`}
@@ -822,7 +835,7 @@
             aria-describedby="help-diagnostics-hint-{paneId}"
             use:tooltip={$currentLocale &&
               (localEngine && !useRemote
-                ? t('help.diagnosticsHintLocal')
+                ? t('help.diagnosticsHintLocal', { model: localModelName ?? '' })
                 : t('help.diagnosticsHint'))}
           >
             <ActionIcon name="info" size={12} />
@@ -830,7 +843,7 @@
           <span id="help-diagnostics-hint-{paneId}" class="help-view__visually-hidden">
             {$currentLocale &&
               (localEngine && !useRemote
-                ? t('help.diagnosticsHintLocal')
+                ? t('help.diagnosticsHintLocal', { model: localModelName ?? '' })
                 : t('help.diagnosticsHint'))}
           </span>
           <button
@@ -855,13 +868,17 @@
             aria-label={$currentLocale && t('help.documentsInfo')}
             aria-describedby="help-documents-hint-{paneId}"
             use:tooltip={$currentLocale &&
-              (documentsAvailable ? t('help.documentsHint') : t('help.documentsNeedRemote'))}
+              (documentsAvailable
+                ? t('help.documentsHint')
+                : t('help.documentsNeedRemote', { model: localModelName ?? '' }))}
           >
             <ActionIcon name="info" size={12} />
           </button>
           <span id="help-documents-hint-{paneId}" class="help-view__visually-hidden">
             {$currentLocale &&
-              (documentsAvailable ? t('help.documentsHint') : t('help.documentsNeedRemote'))}
+              (documentsAvailable
+                ? t('help.documentsHint')
+                : t('help.documentsNeedRemote', { model: localModelName ?? '' }))}
           </span>
         </div>
       </div>
@@ -900,10 +917,12 @@
           </Button>
         {/if}
       </div>
-      {#if localEngine}
+      {#if localEngine && localModelName}
         <p class="help-view__note">
           {$currentLocale &&
-            (localModelReady ? t('help.engineLocal') : t('help.engineLocalMissing'))}
+            (localModelReady
+              ? t('help.engineLocal', { model: localModelName ?? '' })
+              : t('help.engineLocalMissing', { model: localModelName ?? '' }))}
         </p>
       {:else if remoteModel}
         <p class="help-view__note">

@@ -302,7 +302,7 @@ fn status_local_ml(db_path: &Path, app_handle: Option<&tauri::AppHandle>) -> Mod
         let info = crate::llm::get_local_model_info(db_path);
         components.push(component(
             COMPONENT_LLM,
-            "Modelo de texto local (Gemma)",
+            "Modelo de texto local",
             info.exists,
             if info.exists {
                 format!(

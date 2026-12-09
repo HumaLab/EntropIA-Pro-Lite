@@ -3089,7 +3089,11 @@
             <Card>
               <section class="settings-card-section">
                 <div class="settings-card-section__copy">
-                  <h2>{t('settings.localModel.title')}</h2>
+                  <h2>
+                    {t('settings.localModel.title', {
+                      model: localModelFilename.trim() || localModel?.filename || '',
+                    })}
+                  </h2>
                   <p>{t('settings.localModel.description')}</p>
                 </div>
 

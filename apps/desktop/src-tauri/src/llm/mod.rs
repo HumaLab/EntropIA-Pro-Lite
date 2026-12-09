@@ -1848,16 +1848,11 @@ const LOCAL_QWEN_MODEL: &str = crate::ocr::qwen_local::MODEL_FILENAME;
 #[cfg(not(feature = "paddle-ocr"))]
 const LOCAL_QWEN_MODEL: &str = "";
 
-/// The model id the local OCR-correction route actually runs (Qwen, not
-/// Gemma). Without the local corrector compiled in there is no local OCR
-/// model, so that build reports the default Qwen filename instead of an
-/// empty string.
+/// The model id the local OCR-correction route actually runs. Empty in a
+/// build without the local corrector: there is no local OCR model to name,
+/// and no route ever shows it there.
 pub(crate) fn local_ocr_correction_model_id() -> String {
-    if LOCAL_QWEN_MODEL.is_empty() {
-        "Qwen3VL-4B-Instruct-Q4_K_M.gguf".to_string()
-    } else {
-        LOCAL_QWEN_MODEL.to_string()
-    }
+    LOCAL_QWEN_MODEL.to_string()
 }
 
 /// Runs one per-asset OCR correction: the single path behind the per-page
@@ -3630,6 +3625,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(event.model.as_deref(), Some("custom/summary"));
+    }
+
+    /// The local OCR-correction id is the shipped model's own constant, never
+    /// a second copy of its name.
+    #[cfg(feature = "paddle-ocr")]
+    #[test]
+    fn the_local_ocr_correction_id_is_the_shipped_model_filename() {
+        assert_eq!(
+            local_ocr_correction_model_id(),
+            crate::ocr::qwen_local::MODEL_FILENAME
+        );
+    }
+
+    #[cfg(not(feature = "paddle-ocr"))]
+    #[test]
+    fn without_a_local_corrector_no_local_ocr_model_is_named() {
+        assert_eq!(local_ocr_correction_model_id(), "");
     }
 
     /// A local or auto run on a custom server with no model never used that

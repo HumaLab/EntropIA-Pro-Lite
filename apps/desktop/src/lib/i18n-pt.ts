@@ -533,7 +533,7 @@ export const pt: PartialDictionary = {
   'settings.badge.available': 'Disponível',
   'settings.badge.downloadable': 'Para baixar',
   'settings.badge.notFound': 'Modelo não encontrado',
-  'settings.localModel.title': 'Modelo local (Gemma)',
+  'settings.localModel.title': 'Modelo local ({model})',
   'settings.localModel.description':
     'O motor local requer um arquivo GGUF. Sem ele, a correção de OCR, o resumo e a extração de triplas recorrem ao OpenRouter (se configurado) ou ficam desativados.',
   'settings.localModel.loading': 'Carregando status do modelo local…',
@@ -634,7 +634,7 @@ export const pt: PartialDictionary = {
   'settings.modelList.unknownModel':
     'Não está no catálogo do OpenRouter: é validado quando a solicitação é criada.',
   'settings.modelPicker.autoNote':
-    'Modo automático: o Gemma responde primeiro; este campo edita o modelo remoto.',
+    'Modo automático: o modelo local ({model}) responde primeiro; este campo edita o modelo remoto.',
   'settings.modelPicker.notInCatalog':
     '«{id}» não está no catálogo: é mantido até você escolher outro.',
   'settings.modelPicker.catalogError': 'Não foi possível carregar o catálogo: {error}',
@@ -2759,17 +2759,17 @@ export const pt: PartialDictionary = {
   'help.toolsUnavailable':
     'O modelo não pôde usar ferramentas neste turno; respondeu sem usar ferramentas.',
   'help.engineLocal':
-    'O Gemma local responde, neste computador e apenas a partir do manual: não executa ações nem lê seus documentos.',
+    'O {model} local responde, neste computador e apenas a partir do manual: não executa ações nem lê seus documentos.',
   'help.engineLocalMissing':
-    'O modelo de texto local (Gemma) não está instalado: baixe-o em Configurações › Modelos locais.',
+    'O modelo de texto local ({model}) não está instalado: baixe-o em Configurações › Modelos locais.',
   'help.engineRemote': '{model} responde via OpenRouter.',
   'help.useRemote': 'OpenRouter',
   'help.useRemoteHint': 'Usar o OpenRouter ({model}) para esta pergunta',
-  'help.localModelAnswer': 'Resposta do Gemma local, apenas a partir do manual',
+  'help.localModelAnswer': 'Resposta do {model} local, apenas a partir do manual',
   'help.diagnosticsHintLocal':
-    'O Gemma local lê isso neste computador: não vai para nenhum serviço. Não inclui chaves.',
+    'O {model} local lê isso neste computador: não vai para nenhum serviço. Não inclui chaves.',
   'help.documentsNeedRemote':
-    'O Gemma local não consegue ler seus documentos. Marque «OpenRouter» para esta pergunta.',
+    'O {model} local não consegue ler seus documentos. Marque «OpenRouter» para esta pergunta.',
   'help.suggestionsLabel': 'Experimente:',
   'help.suggestion1': 'Como importo um PDF?',
   'help.suggestion2': 'Como carrego minha chave do OpenRouter?',

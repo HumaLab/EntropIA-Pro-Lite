@@ -1242,16 +1242,15 @@
 - «Enviar» `help.send`
 - «Escribí tu pregunta…» `help.placeholder`
 - «Falló una transcripción, ¿qué hago?» `help.suggestion3`
-- «Falta el modelo de texto local (Gemma): descargalo en Configuración › Modelos locales.» `help.engineLocalMissing`
+- «Falta el modelo de texto local ({model}): descargalo en Configuración › Modelos locales.» `help.engineLocalMissing`
 - «Fragmentos de tus documentos viajarán a OpenRouter solo por esta pregunta.» `help.documentsHint`
 - «Fuentes y pasos ({count})» `help.metaToggle`
-- «Gemma local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.» `help.documentsNeedRemote`
 - «Historial» `help.history`
 - «Historial ({count})» `help.historyCount`
 - «La ayuda pide aprobación» `help.approvalTitle`
 - «La ayuda usa tu cuenta de OpenRouter» `help.noKeyTitle`
 - «Llegó al límite de rondas de herramientas; la respuesta puede estar incompleta.» `help.roundLimitReached`
-- «Lo lee Gemma local en este equipo: no viaja a ningún servicio. No incluye claves.» `help.diagnosticsHintLocal`
+- «Lo lee {model} local en este equipo: no viaja a ningún servicio. No incluye claves.» `help.diagnosticsHintLocal`
 - «Maximizar» `help.maximizePanel`
 - «Mis documentos» `help.includeDocuments`
 - «Más información sobre Diagnóstico» `help.diagnosticsInfo`
@@ -1264,13 +1263,13 @@
 - «Probá con:» `help.suggestionsLabel`
 - «Rechazado» `help.approvalOutcomeRejected`
 - «Rechazar» `help.reject`
+- «Rechazaste: {summary}» `help.approvalRejected`
 
 ### Varios (2/2)
 
-- «Rechazaste: {summary}» `help.approvalRejected`
-- «Responde Gemma local, en este equipo y solo con el manual: no hace acciones ni lee tus documentos.» `help.engineLocal`
+- «Responde {model} en local, en este equipo y solo con el manual: no hace acciones ni lee tus documentos.» `help.engineLocal`
 - «Responde {model} vía OpenRouter.» `help.engineRemote`
-- «Respuesta de Gemma local, solo con el manual» `help.localModelAnswer`
+- «Respuesta de {model} local, solo con el manual» `help.localModelAnswer`
 - «Respuesta local, sin consultar a OpenRouter» `help.localAnswer`
 - «Restaurar» `help.restorePanel`
 - «Se eliminan todas las conversaciones guardadas en este equipo. No se puede deshacer.» `help.clearHistoryMessage`
@@ -1282,6 +1281,7 @@
 - «Ver input» `help.previewToggle`
 - «Viaja a OpenRouter junto con tu pregunta. No incluye claves ni el contenido de tus documentos.» `help.diagnosticsHint`
 - «ahora mismo» `help.historyNow`
+- «{model} local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.» `help.documentsNeedRemote`
 - «¿Borrar el historial?» `help.clearHistoryTitle`
 - «¿Cómo cargo mi clave de OpenRouter?» `help.suggestion2`
 - «¿Cómo importo un PDF?» `help.suggestion1`
@@ -2817,7 +2817,7 @@
 - «Fuente de descarga»
 - «Indicá una fuente de descarga para el modelo local.»
 - «Listo para descargar desde la app»
-- «Modelo local (Gemma)»
+- «Modelo local ({model})»
 - «No encontrado»
 - «Nombre de archivo esperado»
 - «Ruta esperada»
@@ -2924,7 +2924,7 @@
 - «Cargando modelos…»
 - «El servidor no listó ningún modelo.»
 - «Lo ejecuta el motor local (solo lectura).»
-- «Modo automático: Gemma responde primero; este campo edita el modelo remoto.»
+- «Modo automático: el modelo local ({model}) responde primero; este campo edita el modelo remoto.»
 - ««{id}» no está en el catálogo: se mantiene hasta que elijas otro.»
 
 ### ocrhLocalEngine

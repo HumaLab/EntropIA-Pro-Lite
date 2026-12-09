@@ -212,12 +212,28 @@ describe('ModelPicker openrouter route (S5, S6)', () => {
     expect(screen.queryByText(/NaN/)).toBeNull()
   })
 
-  it('muestra la nota de modo automático cuando se pide', async () => {
+  it('la nota de modo automático nombra el modelo local configurado, no uno fijo', async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') return catalog()
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'otro-modelo.gguf', ocrCorrection: 'qwen-local' }
+      }
+      throw new Error(`unexpected invoke ${command}`)
+    })
     openrouterPicker({ autoNote: true })
-    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
     expect(
-      screen.getByText(
-        'Modo automático: Gemma responde primero; este campo edita el modelo remoto.'
+      await screen.findByText(
+        'Modo automático: el modelo local (otro-modelo.gguf) responde primero; este campo edita el modelo remoto.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Gemma/)).toBeNull()
+  })
+
+  it('la nota de modo automático de la corrección OCR nombra su modelo local', async () => {
+    openrouterPicker({ autoNote: true, localSlot: 'ocrCorrection' })
+    expect(
+      await screen.findByText(
+        'Modo automático: el modelo local (qwen-local) responde primero; este campo edita el modelo remoto.'
       )
     ).toBeInTheDocument()
   })

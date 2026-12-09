@@ -2501,6 +2501,29 @@ describe('SettingsView', () => {
   })
 
   it.runIf(LOCAL_ML)(
+    'names the configured local model file in the card title, never a fixed one',
+    async () => {
+      llmLocalModelInfoMock.mockResolvedValue({
+        exists: true,
+        available: true,
+        can_auto_download: false,
+        disabled_reason: null,
+        path: '/home/test/.local/share/com.entropia.pro.desktop/models/otro-modelo.gguf',
+        size_bytes: 2_500_000_000,
+        filename: 'otro-modelo.gguf',
+        source_url: 'https://example.com/models/otro-modelo.gguf',
+      })
+      render(SettingsView)
+      await openTab('Modelos locales')
+
+      expect(
+        await screen.findByRole('heading', { name: 'Modelo local (otro-modelo.gguf)' })
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/Gemma/)).toBeNull()
+    }
+  )
+
+  it.runIf(LOCAL_ML)(
     'shows a specific error and does not start a download for an unsafe model filename',
     async () => {
       llmIsAvailableMock.mockResolvedValue(false)

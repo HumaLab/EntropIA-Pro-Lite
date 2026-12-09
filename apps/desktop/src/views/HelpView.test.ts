@@ -82,6 +82,9 @@ function backend(options: {
       if (faq instanceof Error) throw faq
       return faq ?? DEFAULT_FAQ
     }
+    if (command === 'llm_local_model_ids') {
+      return { generation: 'otro-modelo.gguf', ocrCorrection: 'otro-corrector.gguf' }
+    }
     if (command === 'help_ask') {
       askCalls.push(args)
       const asked = options.ask
@@ -121,9 +124,9 @@ describe('HelpView', () => {
     mockInvoke.mockReset()
   })
 
-  // R22: `llm_mode = local` in Pro answers with the local Gemma, from the
-  // manual only, so the panel needs no key and does not offer documents.
-  it('answers with the local Gemma without a key and keeps documents off', async () => {
+  // R22: `llm_mode = local` in Pro answers with the configured local model,
+  // from the manual only, so the panel needs no key and does not offer documents.
+  it('answers with the configured local model without a key and keeps documents off', async () => {
     const askCalls = backend({
       hasKey: false,
       status: { localEngine: true, localModelReady: true, model: 'openai/gpt-5.6-luna' },
@@ -132,8 +135,11 @@ describe('HelpView', () => {
     render(HelpView)
 
     expect(
-      await screen.findByText(/Responde Gemma local, en este equipo y solo con el manual/)
+      await screen.findByText(
+        'Responde otro-modelo.gguf en local, en este equipo y solo con el manual: no hace acciones ni lee tus documentos.'
+      )
     ).toBeInTheDocument()
+    expect(screen.queryByText(/Gemma/)).toBeNull()
     expect(screen.queryByText('La ayuda usa tu cuenta de OpenRouter')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('OpenRouter')).not.toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Mis documentos' })).toBeDisabled()
@@ -141,8 +147,9 @@ describe('HelpView', () => {
     await sendQuestion('¿Cómo cambio el idioma?')
 
     expect(
-      await screen.findByText('Respuesta de Gemma local, solo con el manual')
+      await screen.findByText('Respuesta de otro-modelo.gguf local, solo con el manual')
     ).toBeInTheDocument()
+    expect(screen.queryByText(/Gemma/)).toBeNull()
     expect(askCalls[0]).not.toHaveProperty('remote')
     expect(askCalls[0]).not.toHaveProperty('documents')
   })
@@ -173,7 +180,7 @@ describe('HelpView', () => {
     expect(askCalls[1]).not.toHaveProperty('remote')
   })
 
-  it('says the local Gemma is missing instead of a generic error', async () => {
+  it('names the configured local model when it is missing instead of a generic error', async () => {
     backend({
       hasKey: false,
       status: { localEngine: true, localModelReady: true },
@@ -183,9 +190,38 @@ describe('HelpView', () => {
 
     await sendQuestion('¿Cómo cambio el idioma?')
 
-    expect(await screen.findAllByText(/Falta el modelo de texto local \(Gemma\)/)).not.toHaveLength(
-      0
+    expect(
+      await screen.findAllByText(
+        'Falta el modelo de texto local (otro-modelo.gguf): descargalo en Configuración › Modelos locales.'
+      )
+    ).not.toHaveLength(0)
+    expect(screen.queryByText(/Gemma/)).toBeNull()
+  })
+
+  it('names the configured local model in the diagnostics and documents hints', async () => {
+    backend({
+      hasKey: false,
+      status: { localEngine: true, localModelReady: true },
+    })
+    render(HelpView)
+    await composer()
+
+    await screen.findByText(
+      'Responde otro-modelo.gguf en local, en este equipo y solo con el manual: no hace acciones ni lee tus documentos.'
     )
+    expect(
+      screen.getByRole('button', { name: 'Más información sobre Diagnóstico' })
+    ).toHaveAttribute(
+      'data-tooltip',
+      'Lo lee otro-modelo.gguf local en este equipo: no viaja a ningún servicio. No incluye claves.'
+    )
+    expect(
+      screen.getByRole('button', { name: 'Más información sobre Mis documentos' })
+    ).toHaveAttribute(
+      'data-tooltip',
+      'otro-modelo.gguf local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.'
+    )
+    expect(screen.queryByText(/Gemma/)).toBeNull()
   })
 
   it('names the OpenRouter model when the agent answers remotely', async () => {
@@ -1260,7 +1296,9 @@ describe('HelpView', () => {
       expect(within(row).getByRole('checkbox', { name: 'Diagnóstico' })).toBeInTheDocument()
       expect(within(row).getByRole('checkbox', { name: 'Mis documentos' })).toBeInTheDocument()
 
-      const note = screen.getByText(/Responde Gemma local, en este equipo y solo con el manual/)
+      const note = screen.getByText(
+        /Responde otro-modelo\.gguf en local, en este equipo y solo con el manual/
+      )
       const box = screen.getByRole('textbox', { name: 'Escribí tu pregunta…' })
       expect(box.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })

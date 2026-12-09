@@ -1110,7 +1110,7 @@ const es = {
   'settings.badge.available': 'Disponible',
   'settings.badge.downloadable': 'Descargable',
   'settings.badge.notFound': 'Modelo no encontrado',
-  'settings.localModel.title': 'Modelo local (Gemma)',
+  'settings.localModel.title': 'Modelo local ({model})',
   'settings.localModel.description':
     'El motor local requiere un archivo GGUF. Sin él, las funciones de corrección OCR, resumen y extracción de triples usan OpenRouter (si está configurado) o quedan deshabilitadas.',
   'settings.localModel.loading': 'Cargando estado del modelo local…',
@@ -1517,17 +1517,17 @@ const es = {
   'help.toolsUnavailable':
     'El modelo no pudo usar herramientas en este turno; respondió sin usar herramientas.',
   'help.engineLocal':
-    'Responde Gemma local, en este equipo y solo con el manual: no hace acciones ni lee tus documentos.',
+    'Responde {model} en local, en este equipo y solo con el manual: no hace acciones ni lee tus documentos.',
   'help.engineLocalMissing':
-    'Falta el modelo de texto local (Gemma): descargalo en Configuración › Modelos locales.',
+    'Falta el modelo de texto local ({model}): descargalo en Configuración › Modelos locales.',
   'help.engineRemote': 'Responde {model} vía OpenRouter.',
   'help.useRemote': 'OpenRouter',
   'help.useRemoteHint': 'Usar OpenRouter ({model}) para esta pregunta',
-  'help.localModelAnswer': 'Respuesta de Gemma local, solo con el manual',
+  'help.localModelAnswer': 'Respuesta de {model} local, solo con el manual',
   'help.diagnosticsHintLocal':
-    'Lo lee Gemma local en este equipo: no viaja a ningún servicio. No incluye claves.',
+    'Lo lee {model} local en este equipo: no viaja a ningún servicio. No incluye claves.',
   'help.documentsNeedRemote':
-    'Gemma local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.',
+    '{model} local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.',
   'help.suggestionsLabel': 'Probá con:',
   'help.suggestion1': '¿Cómo importo un PDF?',
   'help.suggestion2': '¿Cómo cargo mi clave de OpenRouter?',
@@ -2311,7 +2311,7 @@ const es = {
   'settings.modelList.moreMatches': '{count} más: seguí escribiendo para acotar',
   'settings.modelList.unknownModel': 'No está en el catálogo de OpenRouter: se valida al crear.',
   'settings.modelPicker.autoNote':
-    'Modo automático: Gemma responde primero; este campo edita el modelo remoto.',
+    'Modo automático: el modelo local ({model}) responde primero; este campo edita el modelo remoto.',
   'settings.modelPicker.notInCatalog':
     '«{id}» no está en el catálogo: se mantiene hasta que elijas otro.',
   'settings.modelPicker.catalogError': 'No se pudo cargar el catálogo: {error}',
@@ -5621,7 +5621,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.badge.available': 'Available',
   'settings.badge.downloadable': 'Downloadable',
   'settings.badge.notFound': 'Model not found',
-  'settings.localModel.title': 'Local model (Gemma)',
+  'settings.localModel.title': 'Local model ({model})',
   'settings.localModel.description':
     'The local engine requires a GGUF file. Without it, OCR correction, summarization, and triple extraction fall back to OpenRouter (if configured) or remain disabled.',
   'settings.localModel.loading': 'Loading local model status…',
@@ -6022,17 +6022,17 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'help.toolsUnavailable':
     'The model could not use tools for this turn; it answered without using tools.',
   'help.engineLocal':
-    'Local Gemma answers, on this computer and from the manual only: it takes no actions and does not read your documents.',
+    'Local {model} answers, on this computer and from the manual only: it takes no actions and does not read your documents.',
   'help.engineLocalMissing':
-    'The local text model (Gemma) is missing: download it in Settings › Local models.',
+    'The local text model ({model}) is missing: download it in Settings › Local models.',
   'help.engineRemote': '{model} answers through OpenRouter.',
   'help.useRemote': 'OpenRouter',
   'help.useRemoteHint': 'Use OpenRouter ({model}) for this question',
-  'help.localModelAnswer': 'Answer from local Gemma, from the manual only',
+  'help.localModelAnswer': 'Answer from local {model}, from the manual only',
   'help.diagnosticsHintLocal':
-    'Local Gemma reads it on this computer: it goes to no service. It includes no keys.',
+    'Local {model} reads it on this computer: it goes to no service. It includes no keys.',
   'help.documentsNeedRemote':
-    'Local Gemma cannot read your documents. Tick «OpenRouter» for this question.',
+    'Local {model} cannot read your documents. Tick «OpenRouter» for this question.',
   'help.suggestionsLabel': 'Try:',
   'help.suggestion1': 'How do I import a PDF?',
   'help.suggestion2': 'How do I load my OpenRouter key?',
@@ -6271,7 +6271,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelList.unknownModel':
     'Not in the OpenRouter catalog: it is validated when the request is created.',
   'settings.modelPicker.autoNote':
-    'Auto mode: Gemma answers first; this field edits the remote model.',
+    'Auto mode: the local model ({model}) answers first; this field edits the remote model.',
   'settings.modelPicker.notInCatalog':
     '"{id}" is not in the catalog: it is kept until you pick another.',
   'settings.modelPicker.catalogError': 'Could not load the catalog: {error}',
