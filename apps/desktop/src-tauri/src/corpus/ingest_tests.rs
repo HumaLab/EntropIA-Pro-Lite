@@ -1484,6 +1484,52 @@ fn the_walk_stops_at_the_cap_and_reports_it() {
     assert!(!walk.truncated);
 }
 
+/// Windows names a drive (`C:x` replaces the joined base) and NTFS alternate
+/// data streams (`file.jpg:stream`) with a colon, so a component carrying one
+/// can never be a plain name below the root.
+#[test]
+fn resolve_relative_refuses_components_with_a_colon() {
+    let folder = ImportFolder {
+        path: PathBuf::from("C").join("entrada"),
+        recursive: true,
+    };
+    for entry in [
+        "C:x",
+        "a/C:x.jpg",
+        "Periódicos/file.jpg:stream",
+        "sub:dir/Carta.jpg",
+    ] {
+        let error = resolve_relative(&folder, entry).unwrap_err();
+        assert!(error.starts_with("invalid_relative"), "{entry:?}: {error}");
+    }
+}
+
+/// A direct-only folder counts its nested files only up to the cap: a huge
+/// tree is never walked fully just to report `nestedOutside`.
+#[test]
+fn the_nested_count_of_a_direct_only_folder_stops_at_the_cap() {
+    let f = fixture();
+    let root = f.inbox.join("grande");
+    std::fs::create_dir_all(&root).unwrap();
+    for name in ["a.jpg", "b.jpg"] {
+        std::fs::write(root.join(name), b"jpg").unwrap();
+    }
+    for dir in ["s1", "s2"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        for index in 0..3 {
+            std::fs::write(root.join(dir).join(format!("f{index}.jpg")), b"jpg").unwrap();
+        }
+    }
+    let walk = walk_import_folder(&root, false, 3);
+    assert_eq!(walk.files.len(), 2, "the folder's own files");
+    assert_eq!(walk.nested_outside, 3, "the count stops at the cap");
+    assert!(walk.truncated, "the cap reports that more exist");
+
+    let walk = walk_import_folder(&root, false, 100);
+    assert_eq!(walk.nested_outside, 6);
+    assert!(!walk.truncated);
+}
+
 #[test]
 fn the_walk_skips_hidden_files_and_never_follows_linked_folders() {
     let f = fixture();

@@ -86,7 +86,7 @@ const DOCUMENTS_IMPORT: &str = "documents_import";
 fn help_documents_import_spec() -> ToolSpec {
     ToolSpec {
         name: DOCUMENTS_IMPORT.to_string(),
-        description: "Pide importar archivos a una colección: un ítem por archivo, y cada PDF dividido en páginas. Cada entrada de `files` es la ruta completa que la persona escribió en el chat (por ejemplo C:\\Users\\ana\\Descargas\\acta.pdf, en cualquier carpeta) o el nombre de un archivo que import_sources_list mostró. Usá la ruta tal como la escribió la persona, sin cambiarla. No importa nada por sí solo: la persona ve la lista de archivos en EntropIA y lo aprueba o rechaza; consultalo con approvals_status, que al final dice qué se importó y qué se salteó. Solo PDF, imágenes y audio.".to_string(),
+        description: "Pide importar archivos a una colección: un ítem por archivo, y cada PDF dividido en páginas. Cada entrada de `files` es la ruta completa que la persona escribió en el chat (por ejemplo C:\\Users\\ana\\Descargas\\acta.pdf, en cualquier carpeta) o un archivo que import_sources_list mostró: su nombre si está directo en la carpeta, o su `relativePath` si la carpeta incluye subcarpetas (por ejemplo Fondo/Caja 2/f2.jpg). Usá la ruta tal como la persona la escribió o como el listado la mostró, sin cambiarla. No importa nada por sí solo: la persona ve la lista de archivos en EntropIA y lo aprueba o rechaza; consultalo con approvals_status, que al final dice qué se importó y qué se salteó. Solo PDF, imágenes y audio.".to_string(),
         input_schema: serde_json::json!({
             "type": "object",
             "properties": {
@@ -99,7 +99,7 @@ fn help_documents_import_spec() -> ToolSpec {
                     "items": { "type": "string" },
                     "minItems": 1,
                     "maxItems": crate::automation::corpus_tools::MAX_IMPORT_FILES,
-                    "description": "Rutas completas que escribió la persona, o nombres de archivos de import_sources_list."
+                    "description": "Rutas completas que escribió la persona, o archivos que import_sources_list mostró: su nombre, o su relativePath cuando la carpeta incluye subcarpetas."
                 },
                 "folder": {
                     "type": "string",
@@ -377,6 +377,11 @@ fn scrub_string_for_key(key: &str, value: &str) -> String {
     if is_excluded_key(key) {
         return value.to_string();
     }
+    // A relative path below an enabled import folder travels as is (S7): the
+    // model must see and use it, and it names nothing outside the root.
+    if key.eq_ignore_ascii_case("relativepath") {
+        return value.to_string();
+    }
     if is_path_key(key) {
         let trimmed = value.trim();
         if trimmed.is_empty() {
@@ -402,7 +407,17 @@ fn scrub_json_value(value: &mut serde_json::Value) {
                     serde_json::Value::String(text) => {
                         *text = scrub_string_for_key(key, text);
                     }
-                    other => scrub_json_value(other),
+                    other => {
+                        // The relative subfolder paths of an import listing
+                        // (`subfolders:[{path, files}]`) are below the root
+                        // too: they travel so the model can page into one
+                        // (S7); the folder roots around them stay scrubbed.
+                        if key == "subfolders" {
+                            scrub_subfolder_paths(other);
+                        } else {
+                            scrub_json_value(other);
+                        }
+                    }
                 }
             }
         }
@@ -417,6 +432,29 @@ fn scrub_json_value(value: &mut serde_json::Value) {
             }
         }
         _ => {}
+    }
+}
+
+/// S7: inside `subfolders:[{path, files}]` every `path` is relative to the
+/// folder root, so it stays verbatim; the rest of each entry scrubs as usual.
+fn scrub_subfolder_paths(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Array(items) => {
+            for item in items.iter_mut() {
+                if let serde_json::Value::Object(map) = item {
+                    for (key, entry) in map.iter_mut() {
+                        match entry {
+                            serde_json::Value::String(text) if key == "path" => {}
+                            serde_json::Value::String(text) => {
+                                *text = scrub_string_for_key(key, text);
+                            }
+                            other => scrub_json_value(other),
+                        }
+                    }
+                }
+            }
+        }
+        other => scrub_json_value(other),
     }
 }
 
@@ -1038,6 +1076,82 @@ mod tests {
         let decided = approve(&dir, &approvals, &approval);
         assert_eq!(decided["importResult"]["imported"][0]["name"], "Carta.jpg");
         assert_eq!(items_titled(&dir, "Carta"), 1);
+    }
+
+    /// S7: the help chat sees and uses relative paths below the root, while
+    /// the root itself stays `[carpeta]` (D18).
+    #[tokio::test]
+    async fn the_help_chat_sees_relative_paths_but_never_the_folder_root() {
+        let (_dir, bridge, _approvals, access) = bridge_with_store().await;
+        let (_downloads, folder) = downloads(&[]);
+        std::fs::create_dir_all(folder.join("Fondo/Caja 2")).expect("dirs");
+        std::fs::write(folder.join("Fondo/Caja 2/f2.jpg"), b"jpg").expect("write");
+        access
+            .add_import_folder(&folder.to_string_lossy())
+            .expect("enable the folder");
+        access
+            .set_import_folder_recursive(&folder.to_string_lossy(), true)
+            .expect("include subfolders");
+        match bridge.call_tool("import_sources_list", json!({})).await {
+            ToolOutcome::Ok { content } => {
+                assert!(
+                    content.contains("Fondo/Caja 2/f2.jpg"),
+                    "the relative path travels: {content}"
+                );
+                assert!(
+                    content.contains("[carpeta]"),
+                    "the root is scrubbed: {content}"
+                );
+                assert!(
+                    !content.contains(&*folder.to_string_lossy()),
+                    "the folder root never reaches the model: {content}"
+                );
+            }
+            other => panic!("import_sources_list must succeed: {other:?}"),
+        }
+    }
+
+    /// A relative `files` entry resolves inside a recursive enabled folder;
+    /// under a direct-only folder it is refused.
+    #[tokio::test]
+    async fn the_help_chat_imports_a_nested_file_by_its_relative_path() {
+        let (dir, bridge, approvals, access) = bridge_with_store().await;
+        let (_downloads, folder) = downloads(&[]);
+        std::fs::create_dir_all(folder.join("Fondo/Caja 2")).expect("dirs");
+        std::fs::write(folder.join("Fondo/Caja 2/f2.jpg"), b"jpg").expect("write");
+        access
+            .add_import_folder(&folder.to_string_lossy())
+            .expect("enable the folder");
+        match bridge
+            .call_tool(
+                "documents_import",
+                json!({
+                    "collectionId": crate::automation::test_archive::ALFA,
+                    "files": ["Fondo/Caja 2/f2.jpg"],
+                }),
+            )
+            .await
+        {
+            ToolOutcome::Failed { .. } => {}
+            other => panic!("a nested path under a direct-only folder is refused: {other:?}"),
+        }
+        access
+            .set_import_folder_recursive(&folder.to_string_lossy(), true)
+            .expect("include subfolders");
+        let approval = pending_approval(
+            bridge
+                .call_tool(
+                    "documents_import",
+                    json!({
+                        "collectionId": crate::automation::test_archive::ALFA,
+                        "files": ["Fondo/Caja 2/f2.jpg"],
+                    }),
+                )
+                .await,
+        );
+        let decided = approve(&dir, &approvals, &approval);
+        assert_eq!(decided["importResult"]["imported"][0]["name"], "f2.jpg");
+        assert_eq!(items_titled(&dir, "f2"), 1);
     }
 
     #[tokio::test]

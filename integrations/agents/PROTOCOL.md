@@ -390,23 +390,29 @@ the rules are the app's.
 ### Importing files
 
 The owner enables import folders in Settings › Asistentes («Carpetas de entrada»,
-stored in `agent-access.json` as `import_folders`, canonical paths). An assistant can
-only read files **directly** inside them (no subfolders) and never names a folder of
-its own. Both tools need `local_write`.
+stored in `agent-access.json` as `import_folders`, canonical paths). A folder may also
+be marked in `import_folders_recursive`, and only then do its subfolders count: an
+assistant can read the files directly inside it, and below them too, always named by
+their path relative to that root. It never names a folder of its own. Both tools need
+`local_write`.
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `import_sources_list` | none | `{folders:[{path, files:[{name, kind, sizeBytes, modifiedAt}], truncated}]}` — supported files (PDF, images, audio) by name, up to 500 per folder |
-| `documents_import` | `collectionId`, `folder`, `files` (names, 1-200) | An approval (`action.kind: "import_files"`) waiting for the owner |
+| `import_sources_list` | none, or `folder`, `subfolder`, `cursor`, `limit` (1-500, default 500) | `{folders:[{path, recursive, files:[{name, relativePath, kind, sizeBytes, modifiedAt}], total, truncated, nextCursor, subfolders:[{path, files}], nestedOutside}]}` — without arguments the first page (up to 500 files) of every folder; with `folder` only that one, restricted to `subfolder` while it is recursive, and paged: `nextCursor` continues the list while more files follow. `total` counts the whole view (at most 10000 files; `truncated` says the count hit that cap), `subfolders` names each direct subfolder that holds supported files with its count, and `nestedOutside` counts the files in subfolders the folder does not include (0 when recursive; when it is not, the assistant should offer turning «Incluir subcarpetas» on in Settings › Asistentes) |
+| `documents_import` | `collectionId`, `folder`, `files` (names or `relativePath`s, 1-200) | An approval (`action.kind: "import_files"`) waiting for the owner |
 
-- **Checked before any dialog.** The folder must be an enabled one; each name must be a
-  plain file name; each file is checked by its real path (links and `..` resolved) to be
-  a regular, supported file of at most 1 GiB directly inside an enabled folder and
+- **Checked before any dialog.** The folder must be an enabled one; each entry of
+  `files` must be a plain file name of that folder or, while the folder is recursive,
+  a relative path the listing showed (`Fondo/Caja 2/f2.jpg`, `/`-separated, no `..`,
+  no `.`, no absolute path or drive, no `:` in a component); each file is checked by
+  its real path (links and `..` resolved) to be a regular, supported file of at most
+  1 GiB inside an enabled folder (directly, or below it while it is recursive) and
   outside EntropIA's own data. One bad file refuses the whole request
   (`invalid_argument`), so the dialog only lists real files.
-- **The owner sees the list.** The dialog shows the collection and every file's name and
-  size; the approval carries the same list as `importFiles` (`name`, `kind`,
-  `sizeBytes`), never the paths. The same files in any order are the same request.
+- **The owner sees the list.** The dialog shows the collection and every file's name
+  and size — a nested file also shows its `relativePath`; the approval carries the
+  same list as `importFiles` (`name`, `kind`, `sizeBytes`, `relativePath`), never the
+  paths. The same files in any order are the same request.
 - **Checked again at the answer.** On approval each file is checked against the folders
   enabled *at that moment* and against the size and modification time it was listed
   with. A file that changed, left the folders, or is already in the collection (same

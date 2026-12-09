@@ -267,9 +267,11 @@ pub fn relative_to_root(real: &Path, folders: &[ImportFolder]) -> Option<String>
 /// Resolve a relative entry the assistant names against one folder: `files`
 /// entries of `documents_import` may carry one when the folder includes its
 /// subfolders. The result stays below `folder.path`: an empty entry, an
-/// absolute path, a drive or UNC prefix, a `.` or `..` component, and any
-/// separator at all while the folder is direct-only are refused. Both `/` and
-/// `\\` separate the parts.
+/// absolute path, a drive or UNC prefix, a `.` or `..` component, a component
+/// carrying `:` (a drive-relative name like `C:x` would replace the joined
+/// base; NTFS names alternate data streams that way) and any separator at all
+/// while the folder is direct-only are refused. Both `/` and `\\` separate
+/// the parts.
 pub fn resolve_relative(folder: &ImportFolder, relative: &str) -> Result<PathBuf, String> {
     if relative.is_empty() {
         return Err("invalid_relative: the path below the folder is empty".to_string());
@@ -288,7 +290,7 @@ pub fn resolve_relative(folder: &ImportFolder, relative: &str) -> Result<PathBuf
     let parts: Vec<&str> = relative.split(['/', '\\']).collect();
     if parts
         .iter()
-        .any(|part| part.is_empty() || *part == "." || *part == "..")
+        .any(|part| part.is_empty() || *part == "." || *part == ".." || part.contains(':'))
     {
         return Err(format!(
             "invalid_relative: {relative:?} is not a plain path of file names"
@@ -342,7 +344,13 @@ pub fn walk_import_folder(root: &Path, recursive: bool, max: usize) -> FolderWal
             }
         }
         for name in folders {
-            walk.nested_outside += count_supported(&root.join(&name));
+            if walk.nested_outside >= max {
+                walk.truncated = true;
+                break;
+            }
+            let (count, capped) = count_supported(&root.join(&name), max - walk.nested_outside);
+            walk.nested_outside += count;
+            walk.truncated |= capped;
         }
     }
     walk
@@ -407,16 +415,44 @@ fn collect_files(dir: &Path, prefix: &str, max: usize, walk: &mut FolderWalk) {
     }
 }
 
-/// How many supported files sit beneath `dir`, subfolders included.
-fn count_supported(dir: &Path) -> usize {
+/// How many supported files sit beneath `dir`, subfolders included, counting
+/// at most `budget` of them: the answer is `(count, capped)`, where `capped`
+/// says the count reached the budget and more files may exist, so a huge tree
+/// is never walked fully just to be counted.
+fn count_supported(dir: &Path, budget: usize) -> (usize, bool) {
     let (files, folders) = entries_of(dir);
     let here = files
         .iter()
         .filter(|name| classify(&dir.join(name)).is_some())
         .count();
-    folders
-        .iter()
-        .fold(here, |total, name| total + count_supported(&dir.join(name)))
+    if here >= budget {
+        return (budget, here > budget || !folders.is_empty());
+    }
+    let mut total = here;
+    let mut capped = false;
+    for name in folders {
+        if total >= budget {
+            capped = true;
+            break;
+        }
+        let (count, child_capped) = count_supported(&dir.join(&name), budget - total);
+        total += count;
+        capped |= child_capped;
+    }
+    (total, capped)
+}
+
+/// The direct subfolders of `root`, natural order, the way [`entries_of`] sees
+/// them (hidden ones and linked folders left out).
+pub fn subfolders_of(root: &Path) -> Vec<String> {
+    entries_of(root).1
+}
+
+/// How many supported files sit beneath `dir`, subfolders included, counting
+/// at most `budget` of them (`true` when more may exist). The bounded count
+/// [`walk_import_folder`] reports per skipped subfolder.
+pub fn count_supported_files(dir: &Path, budget: usize) -> (usize, bool) {
+    count_supported(dir, budget)
 }
 
 /// List the supported files directly inside `folder` (never its subfolders),
