@@ -33,7 +33,7 @@ pub struct OpenRouterExtractionInput {
 /// Where remote NER is sent and with what: the custom OpenAI-compatible
 /// server when Settings has one (every other generation task already goes
 /// there), OpenRouter otherwise.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct RemoteNerSettings {
     /// Empty when a custom server is set and no OpenRouter key is stored: a
     /// local server needs none.
@@ -42,6 +42,26 @@ pub struct RemoteNerSettings {
     pub custom_endpoint: Option<String>,
     pub generation: crate::llm::generation::FlowGenerationConfig,
     pub prompt_template: String,
+}
+
+/// Debug without the credential: an `unwrap_err` or a `{:?}` log must never
+/// print the OpenRouter key.
+impl std::fmt::Debug for RemoteNerSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteNerSettings")
+            .field(
+                "api_key",
+                &if self.api_key.is_empty() {
+                    ""
+                } else {
+                    "<redacted>"
+                },
+            )
+            .field("custom_endpoint", &self.custom_endpoint)
+            .field("generation", &self.generation)
+            .field("prompt_template", &self.prompt_template)
+            .finish()
+    }
 }
 
 pub fn prepare_ner_candidates_for_item(
@@ -519,6 +539,19 @@ fn now_millis() -> i64 {
 mod tests {
     use super::openrouter::{build_ner_prompt, parse_openrouter_entities};
     use super::*;
+
+    #[test]
+    fn remote_ner_settings_debug_never_prints_the_key() {
+        let settings = RemoteNerSettings {
+            api_key: "sk-or-v1-secret".to_string(),
+            custom_endpoint: None,
+            generation: crate::llm::generation::GenerationFlow::Ner.defaults(),
+            prompt_template: String::new(),
+        };
+        let printed = format!("{settings:?}");
+        assert!(!printed.contains("sk-or-v1-secret"), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
 
     #[test]
     fn openrouter_ner_strips_json_fences_and_normalizes_aliases() {
