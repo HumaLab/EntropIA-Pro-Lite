@@ -4540,11 +4540,24 @@
     color: var(--color-text-secondary);
     text-align: center;
   }
+  /* Notices under the header share the tabs' inset instead of touching the
+     panel edge. */
+  .error,
+  .correction-notice {
+    margin: var(--space-3) var(--space-3) 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-input);
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-base);
+  }
+
   .error {
     color: var(--color-danger);
+    background: var(--color-danger-soft);
   }
 
   .correction-notice {
     color: var(--color-warning);
+    background: var(--color-warning-soft);
   }
 </style>

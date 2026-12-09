@@ -663,7 +663,12 @@ export const pt: PartialDictionary = {
   'settings.modelParams.title': 'Parâmetros do modelo',
   'settings.modelParams.advancedLabel': 'Configuração avançada.',
   'settings.modelParams.description':
-    'Os valores exibidos são os padrões efetivos enviados ao OpenRouter para correção de OCR, Resumo, NER, Triplas e o agente de escrita (Writing agent).',
+    'Os valores exibidos são os padrões efetivos enviados ao OpenRouter para a correção de OCR, o resumo, as entidades (NER), as triplas e o agente de escrita.',
+  'settings.modelParams.flow.ocrCorrection': 'Correção de OCR',
+  'settings.modelParams.flow.summary': 'Resumo',
+  'settings.modelParams.flow.ner': 'Entidades (NER)',
+  'settings.modelParams.flow.triplets': 'Triplas',
+  'settings.modelParams.flow.writingAgent': 'Agente de escrita',
   'settings.modelParams.hint.model': 'Modelo do OpenRouter usado exclusivamente por este processo',
   'settings.modelParams.hint.modelCustomServer':
     'Modelo do seu próprio servidor usado por este processo',
@@ -2804,6 +2809,7 @@ export const pt: PartialDictionary = {
   'research.projectPlaceholder': 'Nome curto do projeto',
   'research.titlePlaceholder': 'Título da investigação',
   'research.modelLabel': 'Modelo',
+  'research.modelInherit': 'O modelo geral das Configurações',
   'research.deleteTitle': 'Excluir a investigação',
   'research.deleteMessage':
     'Exclui “{title}”: o relatório, as evidências, os julgamentos e os arquivos. Isso não pode ser desfeito.',

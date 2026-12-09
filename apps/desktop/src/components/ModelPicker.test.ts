@@ -197,6 +197,21 @@ describe('ModelPicker openrouter route (S5, S6)', () => {
     expect(onchoose).not.toHaveBeenCalled()
   })
 
+  it('sin contexto publicado muestra solo el identificador, nunca NaN', async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') return [{ id: 'qwen3:8b', name: 'qwen3:8b' }]
+      if (command === 'llm_local_model_ids') return { generation: 'g', ocrCorrection: 'o' }
+      throw new Error(`unexpected invoke ${command}`)
+    })
+    openrouterPicker()
+    const input = await screen.findByRole('combobox')
+    await waitFor(() => expect(input).toBeEnabled())
+    await fireEvent.focus(input)
+    await fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(await screen.findByRole('option', { name: 'qwen3:8b' })).toBeInTheDocument()
+    expect(screen.queryByText(/NaN/)).toBeNull()
+  })
+
   it('la nota de modo automático nombra el modelo local configurado, no uno fijo', async () => {
     invokeMock.mockImplementation(async (command: string) => {
       if (command === 'llm_model_catalog') return catalog()

@@ -1390,7 +1390,7 @@ describe('SettingsView', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
     expect(
-      await screen.findAllByText('Parámetro inválido en Writing agent: maxTokens')
+      await screen.findAllByText('Parámetro inválido en Agente de escritura: maxTokens')
     ).not.toHaveLength(0)
     expect(settingsSetMock).not.toHaveBeenCalledWith('llm_writing_agent_max_tokens', '500')
   })
@@ -1415,7 +1415,7 @@ describe('SettingsView', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
     expect(
-      await screen.findAllByText('Parámetro inválido en OCR correction: maxTokens')
+      await screen.findAllByText('Parámetro inválido en Corrección OCR: maxTokens')
     ).not.toHaveLength(0)
     expect(settingsSetMock).not.toHaveBeenCalled()
 
@@ -1475,7 +1475,7 @@ describe('SettingsView', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
     expect(
-      await screen.findAllByText('Parámetro inválido en OCR correction: maxTokens')
+      await screen.findAllByText('Parámetro inválido en Corrección OCR: maxTokens')
     ).not.toHaveLength(0)
     expect(screen.getByRole('tab', { name: 'Model Params' })).toHaveAttribute(
       'aria-selected',

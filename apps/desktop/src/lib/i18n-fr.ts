@@ -682,7 +682,12 @@ export const fr: PartialDictionary = {
   'settings.modelParams.title': 'Paramètres du modèle',
   'settings.modelParams.advancedLabel': 'Configuration avancée.',
   'settings.modelParams.description':
-    'Les valeurs affichées sont les valeurs par défaut effectivement envoyées à OpenRouter pour la correction OCR, le Résumé, NER, Triplets et l’agent d’écriture (Writing agent).',
+    'Les valeurs affichées sont les valeurs par défaut effectivement envoyées à OpenRouter pour la correction OCR, le résumé, les entités (NER), les triplets et l’agent d’écriture.',
+  'settings.modelParams.flow.ocrCorrection': 'Correction OCR',
+  'settings.modelParams.flow.summary': 'Résumé',
+  'settings.modelParams.flow.ner': 'Entités (NER)',
+  'settings.modelParams.flow.triplets': 'Triplets',
+  'settings.modelParams.flow.writingAgent': 'Agent d’écriture',
   'settings.modelParams.hint.model': 'Modèle OpenRouter utilisé exclusivement par ce processus',
   'settings.modelParams.hint.modelCustomServer':
     'Modèle de votre propre serveur utilisé par ce processus',
@@ -2860,6 +2865,7 @@ export const fr: PartialDictionary = {
   'research.projectPlaceholder': 'Nom court du projet',
   'research.titlePlaceholder': 'Titre de l’enquête',
   'research.modelLabel': 'Modèle',
+  'research.modelInherit': 'Le modèle général des Paramètres',
   'research.deleteTitle': 'Supprimer l’enquête',
   'research.deleteMessage':
     'Supprime « {title} » : le rapport, les preuves, les évaluations et les fichiers. Cette opération est irréversible.',

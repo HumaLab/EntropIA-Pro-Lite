@@ -13,7 +13,8 @@ export interface SettingEntry {
 export interface ModelInfo {
   id: string
   name: string
-  context_length: number
+  /** Published by OpenRouter; a custom server's catalog usually omits it. */
+  context_length?: number
 }
 
 // ---------------------------------------------------------------------------

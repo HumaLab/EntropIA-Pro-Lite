@@ -2112,6 +2112,7 @@ const es = {
   'research.projectPlaceholder': 'Nombre corto del proyecto',
   'research.titlePlaceholder': 'Título de la investigación',
   'research.modelLabel': 'Modelo',
+  'research.modelInherit': 'El modelo general de Configuración',
   'research.deleteTitle': 'Borrar la investigación',
   'research.deleteMessage':
     'Se borra «{title}»: el informe, la evidencia, los juicios y los archivos. No se puede deshacer.',
@@ -2342,7 +2343,12 @@ const es = {
   'settings.modelParams.title': 'Model Params',
   'settings.modelParams.advancedLabel': 'Configuración avanzada.',
   'settings.modelParams.description':
-    'Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER, Triplets y el agente de escritura (Writing agent).',
+    'Los valores mostrados son los defaults efectivos enviados a OpenRouter para la corrección OCR, el resumen, las entidades (NER), las tripletas y el agente de escritura.',
+  'settings.modelParams.flow.ocrCorrection': 'Corrección OCR',
+  'settings.modelParams.flow.summary': 'Resumen',
+  'settings.modelParams.flow.ner': 'Entidades (NER)',
+  'settings.modelParams.flow.triplets': 'Tripletas',
+  'settings.modelParams.flow.writingAgent': 'Agente de escritura',
   'settings.modelParams.hint.model': 'Modelo OpenRouter usado exclusivamente por este proceso',
   'settings.modelParams.hint.modelCustomServer':
     'Modelo de tu servidor propio que usa este proceso',
@@ -6067,6 +6073,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'research.projectPlaceholder': 'Short project name',
   'research.titlePlaceholder': 'Title of the investigation',
   'research.modelLabel': 'Model',
+  'research.modelInherit': 'The general model from Settings',
   'research.deleteTitle': 'Delete the investigation',
   'research.deleteMessage':
     'Deletes “{title}”: the report, the evidence, the judgments and the files. This cannot be undone.',
@@ -6297,7 +6304,12 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelParams.title': 'Model Params',
   'settings.modelParams.advancedLabel': 'Advanced configuration.',
   'settings.modelParams.description':
-    'The displayed values are the effective defaults sent to OpenRouter for OCR correction, Summary, NER, Triplets, and the writing agent.',
+    'The displayed values are the effective defaults sent to OpenRouter for OCR correction, summaries, entities (NER), triples, and the writing agent.',
+  'settings.modelParams.flow.ocrCorrection': 'OCR correction',
+  'settings.modelParams.flow.summary': 'Summary',
+  'settings.modelParams.flow.ner': 'Entities (NER)',
+  'settings.modelParams.flow.triplets': 'Triples',
+  'settings.modelParams.flow.writingAgent': 'Writing agent',
   'settings.modelParams.hint.model': 'OpenRouter model used exclusively by this process',
   'settings.modelParams.hint.modelCustomServer': 'Model on your own server that this process uses',
   'settings.modelParams.hint.temperature':

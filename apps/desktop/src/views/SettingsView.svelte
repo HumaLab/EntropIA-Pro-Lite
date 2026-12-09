@@ -330,13 +330,17 @@
   /* `agent`: the writing agent's client (entropia-agent) takes only model,
      temperature, maxTokens and reasoning, always from OpenRouter, within its
      own maxTokens range. */
-  const MODEL_PARAM_FLOWS: Array<{ id: ModelParamFlow; label: string; agent?: boolean }> = [
-    { id: 'ocrCorrection', label: 'OCR correction' },
-    { id: 'summary', label: 'Summary' },
-    { id: 'ner', label: 'NER' },
-    { id: 'triplets', label: 'Triplets' },
-    { id: 'writingAgent', label: 'Writing agent', agent: true },
+  const MODEL_PARAM_FLOWS: Array<{ id: ModelParamFlow; agent?: boolean }> = [
+    { id: 'ocrCorrection' },
+    { id: 'summary' },
+    { id: 'ner' },
+    { id: 'triplets' },
+    { id: 'writingAgent', agent: true },
   ]
+  /** A card's title, in the interface language. */
+  function flowLabel(flow: ModelParamFlow): string {
+    return t(`settings.modelParams.flow.${flow}`)
+  }
   type SamplingParam = 'topP' | 'topK' | 'presencePenalty' | 'frequencyPenalty' | 'stopSequences'
   type ModelParamKeys = Record<Exclude<keyof EditableModelParams, SamplingParam>, string> &
     Partial<Record<SamplingParam | 'custom', string>>
@@ -1546,13 +1550,19 @@
         )
       const invalid = checks.find(([_, value, isValid]) => !isValid(value))
       if (invalid)
-        return t('settings.modelParams.invalidParam', { flow: flow.label, param: invalid[0] })
+        return t('settings.modelParams.invalidParam', {
+          flow: flowLabel(flow.id),
+          param: invalid[0],
+        })
       const stopSequenceCount = params.stopSequences
         .split('\n')
         .map((value) => value.trim())
         .filter(Boolean).length
       if (!flow.agent && stopSequenceCount > 4) {
-        return t('settings.modelParams.invalidParam', { flow: flow.label, param: 'stopSequences' })
+        return t('settings.modelParams.invalidParam', {
+          flow: flowLabel(flow.id),
+          param: 'stopSequences',
+        })
       }
     }
     return null
@@ -3856,6 +3866,7 @@
                 <div class="settings__model-fields">
                   <ModelPicker
                     route={generalRoute}
+                    customUrl={openaiCompatibleBaseUrl}
                     value={displayedGeneralModel}
                     onchoose={chooseGeneralModel}
                     label={t('settings.model')}
@@ -4379,11 +4390,12 @@
           <div class="settings__params-grid settings__params-grid--flows">
             {#each MODEL_PARAM_FLOWS as flow (flow.id)}
               <div class="settings__field settings__field--stacked settings__param-card">
-                <h3>{flow.label}</h3>
+                <h3>{flowLabel(flow.id)}</h3>
                 <div class="settings__param-card-grid">
                   <div class="settings__field--wide">
                     <ModelPicker
                       route={flowRoute(flow.id)}
+                      customUrl={openaiCompatibleBaseUrl}
                       value={flowModel(flow.id)}
                       onchoose={(id) => chooseFlowModel(flow.id, id)}
                       label="model"
@@ -4616,6 +4628,7 @@
                 <div class="settings__field--wide">
                   <ModelPicker
                     route={ragRoute}
+                    customUrl={openaiCompatibleBaseUrl}
                     value={ragModel}
                     onchoose={(id) => (ragModel = id)}
                     label="model"

@@ -3,7 +3,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { locale } from '$lib/i18n'
-import { DEFAULT_OPENROUTER_MODEL } from '$lib/settings'
 
 const { invokeMock, navigateMock, forgetResearchMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -528,9 +527,9 @@ describe('ResearchView modelo de la investigación', () => {
     render(ResearchView)
     await waitFor(() => expect(screen.getByText('Conflicto SOIP 1965-66')).toBeInTheDocument())
     expect(modelValue()).toBe('')
-    // The field is empty because no model of its own is chosen; the general
-    // one is what the placeholder and the first list row say.
-    expect(modelBox().placeholder).toBe(DEFAULT_OPENROUTER_MODEL)
+    // The field is empty because no model of its own is chosen: the blank
+    // option says it uses the general model, never a fixed model id.
+    expect(modelBox().placeholder).toBe('El modelo general de Configuración')
 
     await writeQuestion()
     await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))
@@ -554,7 +553,7 @@ describe('ResearchView modelo de la investigación', () => {
     await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3))
     const options = screen.getAllByRole('option').map((o) => o.textContent?.trim())
     expect(options).toEqual([
-      DEFAULT_OPENROUTER_MODEL,
+      'El modelo general de Configuración',
       'meta/llama-3.3-70b · 128k',
       'qwen/qwen-2.5-7b · 32k',
     ])
