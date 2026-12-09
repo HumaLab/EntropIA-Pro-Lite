@@ -311,7 +311,7 @@
     nerPrompt: null,
     tripletsPrompt: null,
   })
-  type ModelParamFlow = 'ocrCorrection' | 'summary' | 'ner' | 'triplets'
+  type ModelParamFlow = 'ocrCorrection' | 'summary' | 'ner' | 'triplets' | 'writingAgent'
   type EditableModelParams = {
     model: string
     temperature: string
@@ -323,13 +323,23 @@
     stopSequences: string
     reasoning: ReasoningChoice
   }
-  const MODEL_PARAM_FLOWS: Array<{ id: ModelParamFlow; label: string }> = [
+  /* `agent`: the writing agent's client (entropia-agent) takes only model,
+     temperature, maxTokens and reasoning, always from OpenRouter, within its
+     own maxTokens range. */
+  const MODEL_PARAM_FLOWS: Array<{ id: ModelParamFlow; label: string; agent?: boolean }> = [
     { id: 'ocrCorrection', label: 'OCR correction' },
     { id: 'summary', label: 'Summary' },
     { id: 'ner', label: 'NER' },
     { id: 'triplets', label: 'Triplets' },
+    { id: 'writingAgent', label: 'Writing agent', agent: true },
   ]
-  const MODEL_PARAM_KEYS: Record<ModelParamFlow, Record<keyof EditableModelParams, string>> = {
+  type SamplingParam = 'topP' | 'topK' | 'presencePenalty' | 'frequencyPenalty' | 'stopSequences'
+  type ModelParamKeys = Record<Exclude<keyof EditableModelParams, SamplingParam>, string> &
+    Partial<Record<SamplingParam, string>>
+  function maxTokensRange(flow: ModelParamFlow): [number, number] {
+    return flow === 'writingAgent' ? [1024, 131072] : [1, 16000]
+  }
+  const MODEL_PARAM_KEYS: Record<ModelParamFlow, ModelParamKeys> = {
     ocrCorrection: {
       model: SETTINGS_KEYS.LLM_OCR_CORRECTION_MODEL,
       temperature: SETTINGS_KEYS.LLM_OCR_CORRECTION_TEMPERATURE,
@@ -374,12 +384,19 @@
       stopSequences: SETTINGS_KEYS.LLM_TRIPLETS_STOP_SEQUENCES,
       reasoning: SETTINGS_KEYS.LLM_TRIPLETS_REASONING,
     },
+    writingAgent: {
+      model: SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL,
+      temperature: SETTINGS_KEYS.LLM_WRITING_AGENT_TEMPERATURE,
+      maxTokens: SETTINGS_KEYS.LLM_WRITING_AGENT_MAX_TOKENS,
+      reasoning: SETTINGS_KEYS.LLM_WRITING_AGENT_REASONING,
+    },
   }
   let modelParamsByFlow = $state<Record<ModelParamFlow, EditableModelParams>>({
     ocrCorrection: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.ocrCorrection },
     summary: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.summary },
     ner: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.ner },
     triplets: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.triplets },
+    writingAgent: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.writingAgent },
   })
   let modelParamsError = $state<string | null>(null)
 
@@ -392,17 +409,19 @@
     summary: null,
     ner: null,
     triplets: null,
+    writingAgent: null,
   })
   $effect(() => {
     if (activeTab !== 'modelParams') return
     const baseUrl = openaiCompatibleBaseUrl
     const asked = MODEL_PARAM_FLOWS.map(
-      (flow) => [flow.id, modelParamsByFlow[flow.id].model.trim()] as const
+      (flow) => [flow.id, modelParamsByFlow[flow.id].model.trim(), !!flow.agent] as const
     )
     const timer = setTimeout(() => {
-      for (const [flow, model] of asked) {
+      for (const [flow, model, agent] of asked) {
         reasoningSupportByFlow[flow] = null
-        llmModelReasoningSupport(model, baseUrl)
+        // The writing agent always asks OpenRouter, never the custom server.
+        llmModelReasoningSupport(model, agent ? '' : baseUrl)
           .catch((): ReasoningSupport => 'unknown')
           .then((support) => {
             // A later edit owns the answer: drop one for a model no longer typed.
@@ -1382,21 +1401,22 @@
   ): EditableModelParams {
     const keys = MODEL_PARAM_KEYS[flow]
     const defaults = DEFAULT_MODEL_PARAMS_BY_FLOW[flow]
+    const stored = (key: string | undefined) => (key ? (settingsMap.get(key) ?? null) : null)
+    const [minTokens, maxTokens] = maxTokensRange(flow)
+    // The writing agent has its own default model, not the general one.
+    const inheritedModel = flow === 'writingAgent' ? null : effectiveGlobalModel
     return {
-      model: settingsMap.get(keys.model)?.trim() || effectiveGlobalModel || defaults.model,
-      temperature:
-        validNumberText(settingsMap.get(keys.temperature) ?? null, 0, 2) ?? defaults.temperature,
+      model: settingsMap.get(keys.model)?.trim() || inheritedModel || defaults.model,
+      temperature: validNumberText(stored(keys.temperature), 0, 2) ?? defaults.temperature,
       maxTokens:
-        validIntegerText(settingsMap.get(keys.maxTokens) ?? null, 1, 16000) ?? defaults.maxTokens,
-      topP: validNumberText(settingsMap.get(keys.topP) ?? null, 0, 1) ?? defaults.topP,
-      topK: validIntegerText(settingsMap.get(keys.topK) ?? null, 0, 1000) ?? defaults.topK,
+        validIntegerText(stored(keys.maxTokens), minTokens, maxTokens) ?? defaults.maxTokens,
+      topP: validNumberText(stored(keys.topP), 0, 1) ?? defaults.topP,
+      topK: validIntegerText(stored(keys.topK), 0, 1000) ?? defaults.topK,
       presencePenalty:
-        validNumberText(settingsMap.get(keys.presencePenalty) ?? null, -2, 2) ??
-        defaults.presencePenalty,
+        validNumberText(stored(keys.presencePenalty), -2, 2) ?? defaults.presencePenalty,
       frequencyPenalty:
-        validNumberText(settingsMap.get(keys.frequencyPenalty) ?? null, -2, 2) ??
-        defaults.frequencyPenalty,
-      stopSequences: settingsMap.get(keys.stopSequences) ?? defaults.stopSequences,
+        validNumberText(stored(keys.frequencyPenalty), -2, 2) ?? defaults.frequencyPenalty,
+      stopSequences: stored(keys.stopSequences) ?? defaults.stopSequences,
       reasoning: (() => {
         const stored = settingsMap.get(keys.reasoning)?.trim()
         return isReasoningChoice(stored) ? stored : defaults.reasoning
@@ -1407,23 +1427,31 @@
   function validateModelParams(): string | null {
     for (const flow of MODEL_PARAM_FLOWS) {
       const params = modelParamsByFlow[flow.id]
+      const [minTokens, maxTokens] = maxTokensRange(flow.id)
       const checks: Array<[string, string, (value: string) => boolean]> = [
         ['model', params.model, (value) => value.trim().length > 0],
         ['temperature', params.temperature, (value) => validNumberText(value, 0, 2) !== null],
-        ['maxTokens', params.maxTokens, (value) => validIntegerText(value, 1, 16000) !== null],
-        ['topP', params.topP, (value) => validNumberText(value, 0, 1) !== null],
-        ['topK', params.topK, (value) => validIntegerText(value, 0, 1000) !== null],
         [
-          'presencePenalty',
-          params.presencePenalty,
-          (value) => validNumberText(value, -2, 2) !== null,
-        ],
-        [
-          'frequencyPenalty',
-          params.frequencyPenalty,
-          (value) => validNumberText(value, -2, 2) !== null,
+          'maxTokens',
+          params.maxTokens,
+          (value) => validIntegerText(value, minTokens, maxTokens) !== null,
         ],
       ]
+      if (!flow.agent)
+        checks.push(
+          ['topP', params.topP, (value) => validNumberText(value, 0, 1) !== null],
+          ['topK', params.topK, (value) => validIntegerText(value, 0, 1000) !== null],
+          [
+            'presencePenalty',
+            params.presencePenalty,
+            (value) => validNumberText(value, -2, 2) !== null,
+          ],
+          [
+            'frequencyPenalty',
+            params.frequencyPenalty,
+            (value) => validNumberText(value, -2, 2) !== null,
+          ]
+        )
       const invalid = checks.find(([_, value, isValid]) => !isValid(value))
       if (invalid)
         return t('settings.modelParams.invalidParam', { flow: flow.label, param: invalid[0] })
@@ -1431,7 +1459,7 @@
         .split('\n')
         .map((value) => value.trim())
         .filter(Boolean).length
-      if (stopSequenceCount > 4) {
+      if (!flow.agent && stopSequenceCount > 4) {
         return t('settings.modelParams.invalidParam', { flow: flow.label, param: 'stopSequences' })
       }
     }
@@ -2061,13 +2089,19 @@
           settingsSet(keys.model, params.model.trim()),
           settingsSet(keys.temperature, normalizedNumericText(params.temperature)),
           settingsSet(keys.maxTokens, normalizedNumericText(params.maxTokens)),
-          settingsSet(keys.topP, normalizedNumericText(params.topP)),
-          settingsSet(keys.topK, normalizedNumericText(params.topK)),
-          settingsSet(keys.presencePenalty, normalizedNumericText(params.presencePenalty)),
-          settingsSet(keys.frequencyPenalty, normalizedNumericText(params.frequencyPenalty)),
-          settingsSet(keys.stopSequences, params.stopSequences),
           settingsSet(keys.reasoning, params.reasoning)
         )
+        if (keys.topP) writes.push(settingsSet(keys.topP, normalizedNumericText(params.topP)))
+        if (keys.topK) writes.push(settingsSet(keys.topK, normalizedNumericText(params.topK)))
+        if (keys.presencePenalty)
+          writes.push(
+            settingsSet(keys.presencePenalty, normalizedNumericText(params.presencePenalty))
+          )
+        if (keys.frequencyPenalty)
+          writes.push(
+            settingsSet(keys.frequencyPenalty, normalizedNumericText(params.frequencyPenalty))
+          )
+        if (keys.stopSequences) writes.push(settingsSet(keys.stopSequences, params.stopSequences))
       }
       // El override RAG se persiste SOLO si difiere del modelo general: si
       // coincide, se guarda vacío para que la herencia siga viva y un cambio
@@ -4275,7 +4309,7 @@
                     <Input
                       label="model"
                       hint={t(
-                        hasCustomServer
+                        hasCustomServer && !flow.agent
                           ? 'settings.modelParams.hint.modelCustomServer'
                           : 'settings.modelParams.hint.model'
                       )}
@@ -4290,45 +4324,47 @@
                     bind:value={modelParamsByFlow[flow.id].temperature}
                   />
                   <Input
-                    label="maxTokens (1-16000)"
+                    label="maxTokens ({maxTokensRange(flow.id).join('-')})"
                     hint={t('settings.modelParams.hint.maxTokens')}
                     type="text"
                     bind:value={modelParamsByFlow[flow.id].maxTokens}
                   />
-                  <Input
-                    label="topP (0-1)"
-                    hint={t('settings.modelParams.hint.topP')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].topP}
-                  />
-                  <Input
-                    label="topK (0-1000)"
-                    hint={t('settings.modelParams.hint.topK')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].topK}
-                  />
-                  <Input
-                    label="presencePenalty (-2 a 2)"
-                    hint={t('settings.modelParams.hint.presencePenalty')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].presencePenalty}
-                  />
-                  <Input
-                    label="frequencyPenalty (-2 a 2)"
-                    hint={t('settings.modelParams.hint.frequencyPenalty')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].frequencyPenalty}
-                  />
-                  <div class="settings__field--wide">
-                    <Textarea
-                      label="stopSequences"
-                      hint={t('settings.modelParams.hint.stopSequences')}
-                      font="mono"
-                      rows={3}
-                      bind:value={modelParamsByFlow[flow.id].stopSequences}
-                      placeholder={t('settings.modelParams.stopSequencesPlaceholder')}
+                  {#if !flow.agent}
+                    <Input
+                      label="topP (0-1)"
+                      hint={t('settings.modelParams.hint.topP')}
+                      type="text"
+                      bind:value={modelParamsByFlow[flow.id].topP}
                     />
-                  </div>
+                    <Input
+                      label="topK (0-1000)"
+                      hint={t('settings.modelParams.hint.topK')}
+                      type="text"
+                      bind:value={modelParamsByFlow[flow.id].topK}
+                    />
+                    <Input
+                      label="presencePenalty (-2 a 2)"
+                      hint={t('settings.modelParams.hint.presencePenalty')}
+                      type="text"
+                      bind:value={modelParamsByFlow[flow.id].presencePenalty}
+                    />
+                    <Input
+                      label="frequencyPenalty (-2 a 2)"
+                      hint={t('settings.modelParams.hint.frequencyPenalty')}
+                      type="text"
+                      bind:value={modelParamsByFlow[flow.id].frequencyPenalty}
+                    />
+                    <div class="settings__field--wide">
+                      <Textarea
+                        label="stopSequences"
+                        hint={t('settings.modelParams.hint.stopSequences')}
+                        font="mono"
+                        rows={3}
+                        bind:value={modelParamsByFlow[flow.id].stopSequences}
+                        placeholder={t('settings.modelParams.stopSequencesPlaceholder')}
+                      />
+                    </div>
+                  {/if}
                   <div class="settings__field--wide settings__field settings__field--stacked">
                     <div class="settings__inline-field">
                       <span class="settings__label" id="reasoning-label-{flow.id}-{paneId}">

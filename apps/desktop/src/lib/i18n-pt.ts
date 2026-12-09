@@ -655,7 +655,7 @@ export const pt: PartialDictionary = {
   'settings.modelParams.title': 'Parâmetros do modelo',
   'settings.modelParams.advancedLabel': 'Configuração avançada.',
   'settings.modelParams.description':
-    'Os valores exibidos são os padrões efetivos enviados ao OpenRouter para correção de OCR, Resumo, NER e Triplas.',
+    'Os valores exibidos são os padrões efetivos enviados ao OpenRouter para correção de OCR, Resumo, NER, Triplas e o agente de escrita (Writing agent).',
   'settings.modelParams.hint.model': 'Modelo do OpenRouter usado exclusivamente por este processo',
   'settings.modelParams.hint.modelCustomServer':
     'Modelo do seu próprio servidor usado por este processo',

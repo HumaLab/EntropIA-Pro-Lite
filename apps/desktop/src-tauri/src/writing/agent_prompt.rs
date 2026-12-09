@@ -71,21 +71,48 @@ fuente que no recibiste, decilo en la justificación en vez de suponerla.
 - Devolvé JSON con esta forma exacta, sin texto alrededor:
   {\"texto\": \"<el texto propuesto>\", \"justificacion\": \"<una o dos oraciones>\"}";
 
-/// Which model answers, when nobody said explicitly.
-///
-/// The same chain `research.rs` already follows, and deliberately so: a writer
-/// who configured a model for research does not expect a different one to
-/// answer here, and a model silently differing between two parts of the same
-/// app is the kind of thing that gets noticed only in the bill.
-///
-/// `default` is the crate's own default, passed in rather than reached for, so
-/// this stays a rule about precedence and not a dependency on the agent crate.
-pub fn pick_model(rag: Option<String>, openrouter: Option<String>, default: &str) -> String {
-    rag.into_iter()
-        .chain(openrouter)
-        .map(|value| value.trim().to_string())
-        .find(|value| !value.is_empty())
-        .unwrap_or_else(|| default.to_string())
+/// Settings of the writing agent's card in Configuración › Model Params.
+pub const MODEL_KEY: &str = "llm_writing_agent_model";
+pub const TEMPERATURE_KEY: &str = "llm_writing_agent_temperature";
+pub const MAX_TOKENS_KEY: &str = "llm_writing_agent_max_tokens";
+pub const REASONING_KEY: &str = "llm_writing_agent_reasoning";
+
+/// The model that answers when the card names none. Mirrored by
+/// `DEFAULT_WRITING_AGENT_MODEL` in `src/lib/settings.ts`.
+pub const DEFAULT_MODEL: &str = "anthropic/claude-sonnet-5.5";
+
+/// The model and the parameters the writing agent asks with, read from its
+/// card. A setting that is absent, blank or outside the agent's own range
+/// keeps its default instead of failing the action: the card validates what it
+/// saves, and an action is no place to report a broken setting.
+pub fn agent_settings(
+    get: impl Fn(&str) -> Option<String>,
+) -> (String, entropia_agent::parametros::ParametrosAgente) {
+    use entropia_agent::parametros::{rangos, ParametrosAgente, RAZONAMIENTOS};
+
+    let read = |key: &str| {
+        get(key)
+            .map(|value| value.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let model = read(MODEL_KEY).unwrap_or_else(|| DEFAULT_MODEL.to_string());
+    let mut parametros = ParametrosAgente::default();
+    if let Some(value) = read(TEMPERATURE_KEY)
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| (rangos::TEMPERATURA.0..=rangos::TEMPERATURA.1).contains(v))
+    {
+        parametros.temperatura = value;
+    }
+    if let Some(value) = read(MAX_TOKENS_KEY)
+        .and_then(|v| v.parse::<u32>().ok())
+        .filter(|v| (rangos::MAX_TOKENS_SALIDA.0..=rangos::MAX_TOKENS_SALIDA.1).contains(v))
+    {
+        parametros.max_tokens_salida = value;
+    }
+    if let Some(value) = read(REASONING_KEY).filter(|v| RAZONAMIENTOS.contains(&v.as_str())) {
+        parametros.razonamiento = value;
+    }
+    (model, parametros)
 }
 
 /// Builds the messages for one action over one passage. `project_context` is
@@ -343,40 +370,76 @@ mod tests {
 #[cfg(test)]
 mod model_tests {
     use super::*;
+    use std::collections::HashMap;
 
-    #[test]
-    fn the_research_model_answers_here_too() {
-        assert_eq!(
-            pick_model(Some("un/modelo".into()), Some("otro/modelo".into()), "x/y"),
-            "un/modelo"
-        );
+    fn settings(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        move |key| map.get(key).cloned()
     }
 
     #[test]
-    fn falls_back_to_the_openrouter_model_when_research_named_none() {
-        assert_eq!(
-            pick_model(None, Some("otro/modelo".into()), "x/y"),
-            "otro/modelo"
-        );
+    fn with_nothing_configured_sonnet_answers_with_medium_reasoning() {
+        let (model, parametros) = agent_settings(settings(&[]));
+        assert_eq!(model, "anthropic/claude-sonnet-5.5");
+        assert_eq!(parametros.razonamiento, "medium");
+        assert_eq!(parametros.temperatura, 0.3);
+        assert_eq!(parametros.max_tokens_salida, 16_384);
     }
 
-    /// A setting can exist and be blank — a field someone cleared. Blank is not
-    /// a choice of model, so it falls through like an absent setting.
+    /// The card decides, not the research model or the general one.
     #[test]
-    fn a_blank_setting_is_not_a_choice() {
-        assert_eq!(
-            pick_model(Some("   ".into()), Some("otro/modelo".into()), "x/y"),
-            "otro/modelo"
-        );
-        assert_eq!(
-            pick_model(Some("  ".into()), Some(" ".into()), "x/y"),
-            "x/y"
-        );
+    fn the_card_settings_are_what_the_agent_asks_with() {
+        let (model, parametros) = agent_settings(settings(&[
+            (MODEL_KEY, " otro/modelo "),
+            (TEMPERATURE_KEY, "0.7"),
+            (MAX_TOKENS_KEY, "2048"),
+            (REASONING_KEY, "high"),
+            ("rag_model", "rag/modelo"),
+            ("openrouter_model", "general/modelo"),
+        ]));
+        assert_eq!(model, "otro/modelo");
+        assert_eq!(parametros.temperatura, 0.7);
+        assert_eq!(parametros.max_tokens_salida, 2048);
+        assert_eq!(parametros.razonamiento, "high");
     }
 
     #[test]
-    fn with_nothing_configured_the_default_answers() {
-        assert_eq!(pick_model(None, None, "x/y"), "x/y");
+    fn the_research_and_general_models_no_longer_answer_here() {
+        let (model, _) = agent_settings(settings(&[
+            ("rag_model", "rag/modelo"),
+            ("openrouter_model", "general/modelo"),
+        ]));
+        assert_eq!(model, DEFAULT_MODEL);
+    }
+
+    /// Blank, unparsable or out-of-range values keep the defaults.
+    #[test]
+    fn invalid_settings_keep_the_defaults() {
+        let (model, parametros) = agent_settings(settings(&[
+            (MODEL_KEY, "   "),
+            (TEMPERATURE_KEY, "3"),
+            (MAX_TOKENS_KEY, "100"),
+            (REASONING_KEY, "extreme"),
+        ]));
+        assert_eq!(model, DEFAULT_MODEL);
+        assert_eq!(parametros.temperatura, 0.3);
+        assert_eq!(parametros.max_tokens_salida, 16_384);
+        assert_eq!(parametros.razonamiento, "medium");
+        let (_, parametros) = agent_settings(settings(&[
+            (TEMPERATURE_KEY, "abc"),
+            (MAX_TOKENS_KEY, "-5"),
+        ]));
+        assert_eq!(parametros.temperatura, 0.3);
+        assert_eq!(parametros.max_tokens_salida, 16_384);
+    }
+
+    #[test]
+    fn model_reasoning_is_kept_so_no_effort_is_sent() {
+        let (_, parametros) = agent_settings(settings(&[(REASONING_KEY, "model")]));
+        assert_eq!(parametros.razonamiento, "model");
     }
 }
 

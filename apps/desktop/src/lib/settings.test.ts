@@ -297,6 +297,12 @@ describe('settings', () => {
         temperature: '0.3',
         maxTokens: '4096',
       })
+      expect(DEFAULT_MODEL_PARAMS_BY_FLOW.writingAgent).toMatchObject({
+        model: 'anthropic/claude-sonnet-5.5',
+        temperature: '0.3',
+        maxTokens: '16384',
+        reasoning: 'medium',
+      })
     })
 
     it('exports default RAG params', () => {

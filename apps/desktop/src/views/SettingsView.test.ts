@@ -868,9 +868,10 @@ describe('SettingsView', () => {
       expect(
         (await screen.findAllByText('Modelo de tu servidor propio que usa este proceso')).length
       ).toBeGreaterThan(0)
+      // Only the writing agent, which always talks to OpenRouter.
       expect(
-        screen.queryByText('Modelo OpenRouter usado exclusivamente por este proceso')
-      ).toBeNull()
+        screen.getAllByText('Modelo OpenRouter usado exclusivamente por este proceso')
+      ).toHaveLength(1)
     } finally {
       unmount()
     }
@@ -1144,6 +1145,7 @@ describe('SettingsView', () => {
           'Por defecto del modelo',
           'Apagado',
           'Por defecto del modelo',
+          'Medio',
         ])
       )
     })
@@ -1157,7 +1159,7 @@ describe('SettingsView', () => {
         expect(trigger).toBeDisabled()
         expect(trigger).toHaveTextContent('No razona')
       }
-      expect(screen.getAllByText('Este modelo no razona: no hay nada que ajustar.')).toHaveLength(4)
+      expect(screen.getAllByText('Este modelo no razona: no hay nada que ajustar.')).toHaveLength(5)
     })
 
     it('offers only off and on for a model without levels', async () => {
@@ -1183,7 +1185,7 @@ describe('SettingsView', () => {
       await openModelParams()
 
       await waitFor(() =>
-        expect(screen.getAllByText(/No pude verificar si este modelo razona/)).toHaveLength(4)
+        expect(screen.getAllByText(/No pude verificar si este modelo razona/)).toHaveLength(5)
       )
       expect(reasoningTriggers()[0]).toBeEnabled()
     })
@@ -1212,7 +1214,7 @@ describe('SettingsView', () => {
     it('saves the level picked for each flow', async () => {
       reasoningSupport('levels')
       await openModelParams()
-      await waitFor(() => expect(reasoningTriggers()).toHaveLength(4))
+      await waitFor(() => expect(reasoningTriggers()).toHaveLength(5))
 
       await fireEvent.click(reasoningTriggers()[3]!)
       await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Alto' }))
@@ -1223,6 +1225,22 @@ describe('SettingsView', () => {
       )
       expect(settingsSetMock).toHaveBeenCalledWith('llm_ner_reasoning', 'none')
       expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_reasoning', 'model')
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_writing_agent_reasoning', 'medium')
+    })
+
+    it('asks OpenRouter about the writing agent model even with a custom server', async () => {
+      reasoningSupport('levels')
+      settingsGetMock.mockImplementation(async (key: string) =>
+        key === 'openai_compatible_base_url' ? 'http://127.0.0.1:11434' : null
+      )
+      await openModelParams()
+
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith('llm_model_reasoning_support', {
+          model: 'anthropic/claude-sonnet-5.5',
+          baseUrl: '',
+        })
+      )
     })
   })
 
@@ -1240,7 +1258,7 @@ describe('SettingsView', () => {
     )
   })
 
-  it('shows the effective model and numeric defaults for all four flows', async () => {
+  it('shows the effective model and numeric defaults for every flow', async () => {
     settingsGetMock.mockImplementation(async (key: string) => {
       if (key === 'openrouter_api_key') return 'sk-or-v1-test-key'
       if (key === 'language') return 'es'
@@ -1257,12 +1275,18 @@ describe('SettingsView', () => {
       'openai/gpt-6-luna',
       'openai/gpt-6-luna',
       'openai/gpt-6-luna',
+      'anthropic/claude-sonnet-5.5',
     ])
     expect(
       screen
         .getAllByLabelText('maxTokens (1-16000)')
         .map((input) => (input as HTMLInputElement).value)
     ).toEqual(['8192', '1024', '4096', '4096'])
+    // The writing agent: its client's own range, and no sampling fields.
+    expect((screen.getByLabelText('maxTokens (1024-131072)') as HTMLInputElement).value).toBe(
+      '16384'
+    )
+    expect(screen.getAllByLabelText('temperature (0-2)')).toHaveLength(5)
     expect(
       screen.getAllByLabelText('topP (0-1)').map((input) => (input as HTMLInputElement).value)
     ).toEqual(['1', '1', '1', '1'])
@@ -1281,6 +1305,8 @@ describe('SettingsView', () => {
       { key: 'llm_ner_max_tokens', value: '4096' },
       { key: 'llm_triplets_model', value: 'vendor/triplets' },
       { key: 'llm_triplets_max_tokens', value: '1800' },
+      { key: 'llm_writing_agent_model', value: 'vendor/writer' },
+      { key: 'llm_writing_agent_max_tokens', value: '2048' },
     ])
     await renderLoadedSettingsView()
 
@@ -1288,12 +1314,47 @@ describe('SettingsView', () => {
 
     expect(
       screen.getAllByLabelText('model').map((input) => (input as HTMLInputElement).value)
-    ).toEqual(['vendor/ocr', 'vendor/summary', 'vendor/ner', 'vendor/triplets'])
+    ).toEqual(['vendor/ocr', 'vendor/summary', 'vendor/ner', 'vendor/triplets', 'vendor/writer'])
     expect(
       screen
         .getAllByLabelText('maxTokens (1-16000)')
         .map((input) => (input as HTMLInputElement).value)
     ).toEqual(['3000', '700', '4096', '1800'])
+    expect((screen.getByLabelText('maxTokens (1024-131072)') as HTMLInputElement).value).toBe(
+      '2048'
+    )
+  })
+
+  it('keeps the writing agent on its own model when a general model is set', async () => {
+    // The default fixture stores a general model, which the other flows inherit.
+    await renderLoadedSettingsView()
+
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Model Params' }))
+
+    const models = screen
+      .getAllByLabelText('model')
+      .map((input) => (input as HTMLInputElement).value)
+    expect(models.slice(1, 4)).toEqual([
+      'anthropic/claude-3.7-sonnet',
+      'anthropic/claude-3.7-sonnet',
+      'anthropic/claude-3.7-sonnet',
+    ])
+    expect(models[4]).toBe('anthropic/claude-sonnet-5.5')
+  })
+
+  it('rejects a writing agent maxTokens below its client range', async () => {
+    await renderLoadedSettingsView()
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Model Params' }))
+
+    await fireEvent.input(screen.getByLabelText('maxTokens (1024-131072)'), {
+      target: { value: '500' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+    expect(
+      await screen.findAllByText('Parámetro inválido en Writing agent: maxTokens')
+    ).not.toHaveLength(0)
+    expect(settingsSetMock).not.toHaveBeenCalledWith('llm_writing_agent_max_tokens', '500')
   })
 
   it('rejects model param formats that the Rust parser cannot parse', async () => {

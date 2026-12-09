@@ -1521,6 +1521,8 @@ Referencia avanzada de **Model Params**, por proceso (corrección OCR, resumen, 
 | `stopSequences` | Hasta 4 secuencias, una por línea, que detienen la salida. |
 | **Razonamiento** | Cuánto piensa el modelo antes de responder: **Por defecto del modelo**, **Apagado**, **Bajo**, **Medio** o **Alto**. Lo que piensa cuenta dentro de `maxTokens`, así que un modelo que razona mucho puede devolver una respuesta vacía o tardar demasiado. La app le pregunta al servidor si el modelo razona: si no, el control queda deshabilitado; si solo prende o apaga el razonamiento, como muchos modelos de Ollama, ofrece **Apagado** y **Encendido**. NER arranca en **Apagado**. Vale para OpenRouter y el servidor propio, no para el motor local de Pro. |
 
+La ficha **Writing agent** es la del **Agente** de **Escritura** (Ortografía, Redacción, Claridad y las demás acciones). Solo tiene `model`, `temperature`, `maxTokens` (1024–131072) y **Razonamiento**, porque el agente no usa los otros parámetros; siempre consulta OpenRouter, aunque haya un servidor propio, y no hereda el modelo general. Arranca con `anthropic/claude-sonnet-5.5`, razonamiento **Medio** y 16384 tokens.
+
 En **RAG Params**, el modelo de *reranker* reordena los pasajes recuperados y no reemplaza al modelo que redacta la respuesta. Cambiá un ajuste por vez y compará con una consulta conocida; los límites del proveedor pueden ser más restrictivos que los del formulario. El chat también tiene **Razonamiento**, el mismo control de Model Params, que arranca en **Medio**; el chat solo usa OpenRouter, así que ahí se verifica si el modelo razona.
 
 **Agente** reúne los **Parámetros del Agente de Investigación**, en cinco grupos:

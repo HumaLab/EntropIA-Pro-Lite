@@ -217,6 +217,11 @@ export const SETTINGS_KEYS = {
   LLM_TRIPLETS_FREQUENCY_PENALTY: 'llm_triplets_frequency_penalty',
   LLM_TRIPLETS_STOP_SEQUENCES: 'llm_triplets_stop_sequences',
   LLM_TRIPLETS_REASONING: 'llm_triplets_reasoning',
+  /** Writing agent (Escritura › Agente). Mirrors `writing/agent_prompt.rs`. */
+  LLM_WRITING_AGENT_MODEL: 'llm_writing_agent_model',
+  LLM_WRITING_AGENT_TEMPERATURE: 'llm_writing_agent_temperature',
+  LLM_WRITING_AGENT_MAX_TOKENS: 'llm_writing_agent_max_tokens',
+  LLM_WRITING_AGENT_REASONING: 'llm_writing_agent_reasoning',
   /**
    * Modelo del chat RAG. Vacío o ausente = hereda `openrouter_model` (el
    * modelo general de Configuración); el backend resuelve esa herencia.
@@ -279,6 +284,8 @@ export const DEFAULT_OPENROUTER_MODEL = 'openai/gpt-6-luna'
  *  `DEFAULT_OPENROUTER_MODEL`. Mirrors `generation.rs`. */
 export const DEFAULT_OPENROUTER_OCR_CORRECTION_MODEL = 'google/gemini-2.5-flash-lite'
 export const DEFAULT_OPENROUTER_NER_MODEL = DEFAULT_OPENROUTER_MODEL
+/** Mirrors `DEFAULT_MODEL` in `src-tauri/src/writing/agent_prompt.rs`. */
+export const DEFAULT_WRITING_AGENT_MODEL = 'anthropic/claude-sonnet-5.5'
 export const DEFAULT_OPENROUTER_EMBEDDING_MODEL = 'baai/bge-m3'
 /** Mirrors `DEFAULT_OPENROUTER_RERANK_MODEL` in `rag/reranker.rs` (Lite-only path). */
 export const DEFAULT_RAG_RERANKER_MODEL = 'cohere/rerank-4-fast'
@@ -437,6 +444,13 @@ export const DEFAULT_MODEL_PARAMS_BY_FLOW = {
   // NER answers one JSON array: it turned thinking off before the setting existed.
   ner: { ...DEFAULT_MODEL_PARAMS, model: DEFAULT_OPENROUTER_NER_MODEL, reasoning: 'none' },
   triplets: { ...DEFAULT_MODEL_PARAMS },
+  // The agent crate's own defaults (`ParametrosAgente`), with Sonnet 5.5.
+  writingAgent: {
+    ...DEFAULT_MODEL_PARAMS,
+    model: DEFAULT_WRITING_AGENT_MODEL,
+    maxTokens: '16384',
+    reasoning: 'medium',
+  },
 } as const
 
 export const DEFAULT_RAG_PARAMS = {
