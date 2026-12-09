@@ -641,7 +641,9 @@ describe('i18n', () => {
     // Badges + local model download UI
     expect(t('settings.badge.available')).toBe('Disponible')
     expect(t('settings.badge.downloadable')).toBe('Descargable')
-    expect(t('settings.localModel.title')).toBe('Modelo local (Gemma)')
+    expect(t('settings.localModel.title', { model: 'otro-modelo.gguf' })).toBe(
+      'Modelo local (otro-modelo.gguf)'
+    )
     expect(t('settings.localModel.download')).toBe('Descargar modelo')
     expect(t('settings.localModel.downloadError')).toBe('Error en la descarga')
 
@@ -660,9 +662,51 @@ describe('i18n', () => {
     expect(t('settings.ocrhMode.local.label')).toBe('Local')
     expect(t('settings.badge.available')).toBe('Available')
     expect(t('settings.badge.downloadable')).toBe('Downloadable')
-    expect(t('settings.localModel.title')).toBe('Local model (Gemma)')
+    expect(t('settings.localModel.title', { model: 'otro-modelo.gguf' })).toBe(
+      'Local model (otro-modelo.gguf)'
+    )
     expect(t('settings.localModel.download')).toBe('Download model')
     expect(t('settings.localModel.downloadError')).toBe('Download failed')
+  })
+  it('names the configured local model in the help and settings copy, never a fixed one', async () => {
+    const { locale, t } = await import('./i18n')
+    const model = 'otro-modelo.gguf'
+
+    locale.set('es')
+    expect(t('settings.localModel.title', { model })).toBe(`Modelo local (${model})`)
+    expect(t('help.engineLocal', { model })).toBe(
+      `Responde ${model} en local, en este equipo y solo con el manual: no hace acciones ni lee tus documentos.`
+    )
+    expect(t('help.engineLocalMissing', { model })).toBe(
+      `Falta el modelo de texto local (${model}): descargalo en Configuración › Modelos locales.`
+    )
+    expect(t('help.localModelAnswer', { model })).toBe(
+      `Respuesta de ${model} local, solo con el manual`
+    )
+    expect(t('help.diagnosticsHintLocal', { model })).toBe(
+      `Lo lee ${model} local en este equipo: no viaja a ningún servicio. No incluye claves.`
+    )
+    expect(t('help.documentsNeedRemote', { model })).toBe(
+      `${model} local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.`
+    )
+
+    locale.set('en')
+    expect(t('settings.localModel.title', { model })).toBe(`Local model (${model})`)
+    expect(t('help.engineLocal', { model })).toBe(
+      `Local ${model} answers, on this computer and from the manual only: it takes no actions and does not read your documents.`
+    )
+    expect(t('help.engineLocalMissing', { model })).toBe(
+      `The local text model (${model}) is missing: download it in Settings › Local models.`
+    )
+    expect(t('help.localModelAnswer', { model })).toBe(
+      `Answer from local ${model}, from the manual only`
+    )
+    expect(t('help.diagnosticsHintLocal', { model })).toBe(
+      `Local ${model} reads it on this computer: it goes to no service. It includes no keys.`
+    )
+    expect(t('help.documentsNeedRemote', { model })).toBe(
+      `Local ${model} cannot read your documents. Tick «OpenRouter» for this question.`
+    )
   })
   it('translates extracted-text actions, states, and export formats in Spanish and English', async () => {
     const { locale, t } = await import('./i18n')

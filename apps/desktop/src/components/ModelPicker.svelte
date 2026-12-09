@@ -47,7 +47,7 @@
     customUrl?: string
     /** Which local id a `local` route shows. */
     localSlot?: LocalModelSlot
-    /** Whether to note that Gemma answers first (Pro auto mode). */
+    /** Whether to note that the local model answers first (Pro auto mode). */
     autoNote?: boolean
   } = $props()
 
@@ -58,6 +58,26 @@
   let loaded = $state(false)
   /** The local id a `local` route shows. */
   let localId = $state<string | null>(null)
+  /** The configured local model the auto-mode note names. */
+  let autoLocalId = $state<string | null>(null)
+
+  // Auto mode answers locally first: the note names the model actually
+  // configured, never a fixed one.
+  $effect(() => {
+    autoLocalId = null
+    if (!autoNote) return
+    const slot = localSlot
+    const alive = { current: true }
+    llmLocalModelIds()
+      .then((ids) => {
+        if (alive.current)
+          autoLocalId = slot === 'ocrCorrection' ? ids.ocrCorrection : ids.generation
+      })
+      .catch(() => {})
+    return () => {
+      alive.current = false
+    }
+  })
   let open = $state(false)
   let focused = $state(false)
   /**
@@ -398,8 +418,10 @@
     {#if hint}
       <p class="model-picker__hint">{hint}</p>
     {/if}
-    {#if autoNote && !loadError}
-      <p class="model-picker__hint">{$currentLocale && t('settings.modelPicker.autoNote')}</p>
+    {#if autoNote && !loadError && autoLocalId}
+      <p class="model-picker__hint">
+        {$currentLocale && t('settings.modelPicker.autoNote', { model: autoLocalId })}
+      </p>
     {/if}
   {/if}
 </div>

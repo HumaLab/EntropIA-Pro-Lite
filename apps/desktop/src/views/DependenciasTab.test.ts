@@ -90,7 +90,7 @@ const READY_SETUP = {
     },
     {
       id: 'llm',
-      label: 'Modelo de texto local (Gemma)',
+      label: 'Modelo de texto local',
       ready: true,
       detail: 'Instalado: gemma.gguf (2,5 GB).',
       enables: 'Chat',
