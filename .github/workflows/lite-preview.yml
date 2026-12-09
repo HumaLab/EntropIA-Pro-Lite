@@ -108,10 +108,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Seconds from launch until the main window must be on screen.
+          # Intel runners vary a lot on a first launch: the same build took
+          # 9, 15 and 18 s (1.9.10), with Rust setup steady at ~2.9 s and the
+          # rest in WebKit process launch and frontend init. 18 s still sits
+          # below the app's 20 s splash watchdog, which fails the run anyway.
           - label: arm64
             runner: macos-15
+            visible_deadline: 12
           - label: x86_64
             runner: macos-15-intel
+            visible_deadline: 18
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
@@ -125,6 +132,8 @@ jobs:
           path: dmg
 
       - name: Mount, launch, assert alive, screenshot
+        env:
+          VISIBLE_DEADLINE: ${{ matrix.visible_deadline }}
         run: bash .github/lite-preview/smoke-macos.sh "$(ls dmg/*.dmg | head -n 1)" "$RUNNER_TEMP/smoke"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
