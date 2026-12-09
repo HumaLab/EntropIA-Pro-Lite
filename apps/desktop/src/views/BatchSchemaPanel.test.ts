@@ -11,6 +11,16 @@ const { listSchemasMock, saveSchemaMock, testOpenrouterConnectionMock } = vi.hoi
   testOpenrouterConnectionMock: vi.fn(),
 }))
 
+const { invokeMock, settingsGetMock, settingsSetMock } = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  settingsGetMock: vi.fn(),
+  settingsSetMock: vi.fn(),
+}))
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: invokeMock,
+}))
+
 vi.mock('$lib/extraction-schemas', () => ({
   listSchemas: listSchemasMock,
   saveSchema: saveSchemaMock,
@@ -25,6 +35,8 @@ vi.mock('$lib/settings', async () => {
   return {
     ...actual,
     testOpenrouterConnection: testOpenrouterConnectionMock,
+    settingsGet: settingsGetMock,
+    settingsSet: settingsSetMock,
   }
 })
 
@@ -56,6 +68,16 @@ beforeEach(() => {
   }))
   testOpenrouterConnectionMock.mockReset()
   testOpenrouterConnectionMock.mockResolvedValue(catalog())
+  settingsGetMock.mockReset().mockResolvedValue(null)
+  settingsSetMock.mockReset().mockResolvedValue(undefined)
+  invokeMock.mockReset()
+  invokeMock.mockImplementation(async (command: string) => {
+    if (command === 'llm_model_catalog') return catalog()
+    if (command === 'llm_local_model_ids') {
+      return { generation: 'gemma-local', ocrCorrection: 'qwen-local' }
+    }
+    throw new Error(`unexpected invoke ${command}`)
+  })
 })
 
 afterEach(() => {
@@ -72,6 +94,69 @@ describe('BatchSchemaPanel schema picker', () => {
   })
 })
 
+describe('BatchSchemaPanel custom-server slot (S3, S4)', () => {
+  function customBackend() {
+    settingsGetMock.mockImplementation(async (key: string) => {
+      if (key === 'llm_mode') return 'openrouter'
+      if (key === 'openai_compatible_base_url') return 'http://127.0.0.1:11434'
+      if (key === 'extraction_schema_model_custom_server:schema-1') return 'acme/custom-x'
+      return null
+    })
+  }
+
+  it('guarda el modelo del servidor propio en su propia clave sin tocar la columna', async () => {
+    customBackend()
+    render(BatchSchemaPanel)
+
+    await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
+
+    const model = screen.getByRole('combobox', { name: 'Modelo' }) as HTMLInputElement
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('llm_model_catalog', {
+        source: 'custom',
+        baseUrl: 'http://127.0.0.1:11434',
+      })
+    )
+    await waitFor(() => expect(model).toBeEnabled())
+
+    // La columna OpenRouter queda vacía: el slot propio viaja a su clave.
+    await fireEvent.focus(model)
+    await fireEvent.input(model, { target: { value: 'luna' } })
+    await fireEvent.keyDown(model, { key: 'Enter' })
+    expect(model.value).toBe(LUNA)
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Nombre del esquema' }), {
+      target: { value: 'Ficha de barco' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+
+    await waitFor(() => expect(saveSchemaMock).toHaveBeenCalledTimes(1))
+    expect(saveSchemaMock).toHaveBeenCalledWith(expect.objectContaining({ model: '' }))
+    await waitFor(() =>
+      expect(settingsSetMock).toHaveBeenCalledWith(
+        'extraction_schema_model_custom_server:schema-1',
+        LUNA
+      )
+    )
+  })
+
+  it('muestra el slot propio guardado y avisa si ya no está en el servidor', async () => {
+    customBackend()
+    listSchemasMock.mockResolvedValue([
+      { id: 'schema-1', name: 'Ficha', model: 'openai/gpt-general', fields: [] },
+    ])
+    render(BatchSchemaPanel, { props: { schemaId: 'schema-1' } })
+
+    await fireEvent.click(await screen.findByRole('button', { name: /Editar/ }))
+
+    const model = screen.getByRole('combobox', { name: 'Modelo' }) as HTMLInputElement
+    await waitFor(() => expect(model).toHaveValue('acme/custom-x'))
+    expect(
+      screen.getByText('«acme/custom-x» no está en el catálogo: se mantiene hasta que elijas otro.')
+    ).toBeInTheDocument()
+  })
+})
+
 describe('BatchSchemaPanel model field', () => {
   it('guarda el modelo elegido con el esquema', async () => {
     render(BatchSchemaPanel)
@@ -79,7 +164,12 @@ describe('BatchSchemaPanel model field', () => {
     await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
 
     const model = screen.getByRole('combobox', { name: 'Modelo' }) as HTMLInputElement
-    await waitFor(() => expect(testOpenrouterConnectionMock).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('llm_model_catalog', {
+        source: 'openrouter',
+        baseUrl: '',
+      })
+    )
 
     await fireEvent.focus(model)
     await fireEvent.input(model, { target: { value: 'luna' } })

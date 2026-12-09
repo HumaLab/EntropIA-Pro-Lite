@@ -2310,6 +2310,14 @@ const es = {
   'settings.modelList.openSettings': 'Ir a Configuración',
   'settings.modelList.moreMatches': '{count} más: seguí escribiendo para acotar',
   'settings.modelList.unknownModel': 'No está en el catálogo de OpenRouter: se valida al crear.',
+  'settings.modelPicker.autoNote':
+    'Modo automático: Gemma responde primero; este campo edita el modelo remoto.',
+  'settings.modelPicker.notInCatalog':
+    '«{id}» no está en el catálogo: se mantiene hasta que elijas otro.',
+  'settings.modelPicker.catalogError': 'No se pudo cargar el catálogo: {error}',
+  'settings.modelPicker.localHint': 'Lo ejecuta el motor local (solo lectura).',
+  'settings.modelPicker.loading': 'Cargando modelos…',
+  'settings.modelPicker.noModels': 'El servidor no listó ningún modelo.',
   'settings.promptsTab': 'Prompts',
   'settings.modelParamsTab': 'Model Params',
   'settings.dependenciesTab': 'Dependencias de IA',
@@ -6257,6 +6265,14 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelList.moreMatches': '{count} more: keep typing to narrow it down',
   'settings.modelList.unknownModel':
     'Not in the OpenRouter catalog: it is validated when the request is created.',
+  'settings.modelPicker.autoNote':
+    'Auto mode: Gemma answers first; this field edits the remote model.',
+  'settings.modelPicker.notInCatalog':
+    '"{id}" is not in the catalog: it is kept until you pick another.',
+  'settings.modelPicker.catalogError': 'Could not load the catalog: {error}',
+  'settings.modelPicker.localHint': 'Served by the local engine (read-only).',
+  'settings.modelPicker.loading': 'Loading models…',
+  'settings.modelPicker.noModels': 'The server listed no models.',
   'settings.promptsTab': 'Prompts',
   'settings.modelParamsTab': 'Model Params',
   'settings.dependenciesTab': 'AI dependencies',

@@ -19,6 +19,8 @@ import {
   testAssemblyaiConnection,
   verifyZoteroKey,
   testGlmOcrConnection,
+  llmModelCatalog,
+  llmLocalModelIds,
   SETTINGS_KEYS,
   DEFAULT_OPENROUTER_MODEL,
   DEFAULT_OPENROUTER_OCR_CORRECTION_MODEL,
@@ -341,6 +343,43 @@ describe('describeSettingsError', () => {
   it('passes any other error through with its message', () => {
     expect(describeSettingsError(new Error('disk full'), translate)).toBe('Error: disk full')
     expect(describeSettingsError('boom', translate)).toBe('Error: boom')
+  })
+})
+
+describe('llmModelCatalog', () => {
+  it('calls the contract command with source and baseUrl', async () => {
+    mockInvoke.mockResolvedValueOnce([{ id: 'a', name: 'A', context_length: 1 }])
+    const result = await llmModelCatalog('openrouter', '')
+    expect(mockInvoke).toHaveBeenCalledWith('llm_model_catalog', {
+      source: 'openrouter',
+      baseUrl: '',
+    })
+    expect(result).toEqual([{ id: 'a', name: 'A', context_length: 1 }])
+  })
+
+  it('passes a custom baseUrl through untouched', async () => {
+    mockInvoke.mockResolvedValueOnce([])
+    await llmModelCatalog('custom', 'http://127.0.0.1:11434')
+    expect(mockInvoke).toHaveBeenCalledWith('llm_model_catalog', {
+      source: 'custom',
+      baseUrl: 'http://127.0.0.1:11434',
+    })
+  })
+
+  it('rejects a non-array payload as unreachable', async () => {
+    mockInvoke.mockResolvedValueOnce(null)
+    await expect(llmModelCatalog('custom', 'http://x')).rejects.toThrow('catalog_unreachable:')
+  })
+})
+
+describe('llmLocalModelIds', () => {
+  it('returns the generation and ocrCorrection ids the engine runs', async () => {
+    mockInvoke.mockResolvedValueOnce({ generation: 'gemma', ocrCorrection: 'qwen' })
+    await expect(llmLocalModelIds()).resolves.toEqual({
+      generation: 'gemma',
+      ocrCorrection: 'qwen',
+    })
+    expect(mockInvoke).toHaveBeenCalledWith('llm_local_model_ids')
   })
 })
 

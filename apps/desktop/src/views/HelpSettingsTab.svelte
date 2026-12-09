@@ -39,18 +39,28 @@
 </script>
 
 <script lang="ts">
-  import { Button, Card, Checkbox, Input, NumberField } from '@entropia/ui'
+  import { Button, Card, Checkbox, NumberField } from '@entropia/ui'
   import { locale, t } from '$lib/i18n'
+  import ModelPicker from '../components/ModelPicker.svelte'
+  import type { ModelRoute } from '$lib/model-fields'
 
   type Props = {
     form: EditableHelpParams
     /** Modelo general vigente: lo que se usa cuando el campo queda vacío. */
     inheritedModel: string
+    /** Dónde se ejecuta la ayuda (S1): `local` muestra el id local en solo lectura. */
+    route?: ModelRoute
     error?: string | null
     onrestore: () => void
   }
 
-  let { form = $bindable(), inheritedModel, error = null, onrestore }: Props = $props()
+  let {
+    form = $bindable(),
+    inheritedModel,
+    route = 'openrouter',
+    error = null,
+    onrestore,
+  }: Props = $props()
 
   const currentLocale = locale
 </script>
@@ -70,11 +80,12 @@
       <div class="settings__field settings__field--stacked settings__param-card">
         <div class="settings__param-card-grid">
           <div class="settings__field--wide">
-            <Input
+            <ModelPicker
+              {route}
+              value={form.model}
+              onchoose={(id) => (form.model = id)}
               label={t('settings.help.label.model')}
               hint={t('settings.help.hint.model')}
-              type="text"
-              bind:value={form.model}
               placeholder={inheritedModel}
             />
           </div>

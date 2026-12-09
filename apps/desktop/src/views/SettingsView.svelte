@@ -33,6 +33,9 @@
     nerPrompt: string
     tripletsPrompt: string
     modelParamsByFlow: Record<string, Record<string, string>>
+    /** Custom-server slot per field (S3): shown when the route is `custom`. */
+    modelCustom?: string
+    modelParamsCustomByFlow?: Record<string, string>
     ragModel: string
     ragRerankerModel: string
     ragParams: Record<string, string>
@@ -112,7 +115,6 @@
     type OcrlProfile,
     type SttLocalEngine,
     type SttMode,
-    type ModelInfo,
   } from '$lib/settings'
   import {
     llmLocalModelInfo,
@@ -211,6 +213,8 @@
   import BackupTab from './BackupTab.svelte'
   import AssistantsTab from './AssistantsTab.svelte'
   import HelpSettingsTab, { defaultHelpParams } from './HelpSettingsTab.svelte'
+  import ModelPicker from '../components/ModelPicker.svelte'
+  import { routeFor, type EngineState, type ModelFieldId, type ModelRoute } from '$lib/model-fields'
   import VercelFallbackCard from './VercelFallbackCard.svelte'
   import SyncSettingsCard from './SyncSettingsCard.svelte'
   import MaintenanceSettingsCard from './MaintenanceSettingsCard.svelte'
@@ -335,13 +339,14 @@
   ]
   type SamplingParam = 'topP' | 'topK' | 'presencePenalty' | 'frequencyPenalty' | 'stopSequences'
   type ModelParamKeys = Record<Exclude<keyof EditableModelParams, SamplingParam>, string> &
-    Partial<Record<SamplingParam, string>>
+    Partial<Record<SamplingParam | 'custom', string>>
   function maxTokensRange(flow: ModelParamFlow): [number, number] {
     return flow === 'writingAgent' ? [1024, 131072] : [1, 16000]
   }
   const MODEL_PARAM_KEYS: Record<ModelParamFlow, ModelParamKeys> = {
     ocrCorrection: {
       model: SETTINGS_KEYS.LLM_OCR_CORRECTION_MODEL,
+      custom: SETTINGS_KEYS.LLM_OCR_CORRECTION_MODEL_CUSTOM_SERVER,
       temperature: SETTINGS_KEYS.LLM_OCR_CORRECTION_TEMPERATURE,
       maxTokens: SETTINGS_KEYS.LLM_OCR_CORRECTION_MAX_TOKENS,
       topP: SETTINGS_KEYS.LLM_OCR_CORRECTION_TOP_P,
@@ -353,6 +358,7 @@
     },
     summary: {
       model: SETTINGS_KEYS.LLM_SUMMARY_MODEL,
+      custom: SETTINGS_KEYS.LLM_SUMMARY_MODEL_CUSTOM_SERVER,
       temperature: SETTINGS_KEYS.LLM_SUMMARY_TEMPERATURE,
       maxTokens: SETTINGS_KEYS.LLM_SUMMARY_MAX_TOKENS,
       topP: SETTINGS_KEYS.LLM_SUMMARY_TOP_P,
@@ -364,6 +370,7 @@
     },
     ner: {
       model: SETTINGS_KEYS.LLM_NER_MODEL,
+      custom: SETTINGS_KEYS.LLM_NER_MODEL_CUSTOM_SERVER,
       temperature: SETTINGS_KEYS.LLM_NER_TEMPERATURE,
       maxTokens: SETTINGS_KEYS.LLM_NER_MAX_TOKENS,
       topP: SETTINGS_KEYS.LLM_NER_TOP_P,
@@ -375,6 +382,7 @@
     },
     triplets: {
       model: SETTINGS_KEYS.LLM_TRIPLETS_MODEL,
+      custom: SETTINGS_KEYS.LLM_TRIPLETS_MODEL_CUSTOM_SERVER,
       temperature: SETTINGS_KEYS.LLM_TRIPLETS_TEMPERATURE,
       maxTokens: SETTINGS_KEYS.LLM_TRIPLETS_MAX_TOKENS,
       topP: SETTINGS_KEYS.LLM_TRIPLETS_TOP_P,
@@ -399,6 +407,47 @@
     writingAgent: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.writingAgent },
   })
   let modelParamsError = $state<string | null>(null)
+  // Per-provider memory (S3): the custom-server slot per field, whatever the
+  // URL. Switching the engine only swaps which slot each picker shows; save
+  // writes each slot to its own keys and never clears the other one.
+  let modelCustom = $state('')
+  let modelParamsCustomByFlow = $state<Record<ModelParamFlow, string>>({
+    ocrCorrection: '',
+    summary: '',
+    ner: '',
+    triplets: '',
+    writingAgent: '',
+  })
+
+  // Engine → field routes (S1): computed from the draft llm_mode plus the
+  // custom URL. Switching either only swaps which slot each picker shows.
+  const engineState = $derived<EngineState>({
+    variant: LOCAL_ML ? 'pro' : 'lite',
+    llmMode,
+    customUrl: openaiCompatibleBaseUrl,
+  })
+  const generalRoute = $derived<ModelRoute>(routeFor('general', engineState))
+  const ragRoute = $derived<ModelRoute>(routeFor('rag', engineState))
+  const helpRoute = $derived<ModelRoute>(routeFor('help', engineState))
+  const showAutoNote = $derived(LOCAL_ML && llmMode === 'auto')
+  function flowRoute(flow: ModelParamFlow): ModelRoute {
+    return routeFor(flow as ModelFieldId, engineState)
+  }
+  /** The model the drafting picker shows: the custom slot under `custom`, else the OpenRouter slot. */
+  function flowModel(flow: ModelParamFlow): string {
+    return flowRoute(flow) === 'custom'
+      ? modelParamsCustomByFlow[flow]
+      : modelParamsByFlow[flow].model
+  }
+  function chooseFlowModel(flow: ModelParamFlow, id: string) {
+    if (flowRoute(flow) === 'custom') modelParamsCustomByFlow[flow] = id
+    else modelParamsByFlow[flow].model = id
+  }
+  const displayedGeneralModel = $derived(generalRoute === 'custom' ? modelCustom : model)
+  function chooseGeneralModel(id: string) {
+    if (generalRoute === 'custom') modelCustom = id
+    else model = id
+  }
 
   /* Whether each flow's model reasons, asked of the server the request will go
      to (the custom endpoint typed here, else OpenRouter). `null` while asking.
@@ -415,7 +464,7 @@
     if (activeTab !== 'modelParams') return
     const baseUrl = openaiCompatibleBaseUrl
     const asked = MODEL_PARAM_FLOWS.map(
-      (flow) => [flow.id, modelParamsByFlow[flow.id].model.trim(), !!flow.agent] as const
+      (flow) => [flow.id, flowModel(flow.id).trim(), !!flow.agent] as const
     )
     const timer = setTimeout(() => {
       for (const [flow, model, agent] of asked) {
@@ -425,7 +474,7 @@
           .catch((): ReasoningSupport => 'unknown')
           .then((support) => {
             // A later edit owns the answer: drop one for a model no longer typed.
-            const current = modelParamsByFlow[flow].model.trim()
+            const current = flowModel(flow).trim()
             if (current === model && openaiCompatibleBaseUrl === baseUrl) {
               reasoningSupportByFlow[flow] = support
             }
@@ -536,7 +585,6 @@
   let verifyingZotero = $state(false)
   let zoteroCheck = $state<ZoteroKeyCheck | null>(null)
   let zoteroError = $state<string | null>(null)
-  let availableModels = $state<ModelInfo[]>([])
   let loadSettingsError = $state<string | null>(null)
 
   // Stored-key removal: one confirmation shared by the four API key fields.
@@ -812,6 +860,8 @@
       ragParams,
       agentParams,
       helpParams,
+      modelCustom,
+      modelParamsCustomByFlow,
     })
   )
   const isDirty = $derived(hasUnsavedSettingsChanges(savedSnapshot, currentSnapshot))
@@ -1066,12 +1116,17 @@
       nerPrompt = storedNerPrompt?.trim() || DEFAULT_PROMPTS.nerPrompt
       tripletsPrompt = storedTripletsPrompt?.trim() || DEFAULT_PROMPTS.tripletsPrompt
       const effectiveGlobalModel = storedModel?.trim() || null
+      modelCustom = settingsMap.get(SETTINGS_KEYS.OPENROUTER_MODEL_CUSTOM_SERVER)?.trim() ?? ''
       for (const flow of MODEL_PARAM_FLOWS) {
         modelParamsByFlow[flow.id] = readModelParamsFromSettings(
           settingsMap,
           flow.id,
           effectiveGlobalModel
         )
+        const customKey = MODEL_PARAM_KEYS[flow.id].custom
+        modelParamsCustomByFlow[flow.id] = customKey
+          ? (settingsMap.get(customKey)?.trim() ?? '')
+          : ''
       }
       ragParams = readRagParamsFromSettings(settingsMap)
       ragModel = readRagModelFromSettings(settingsMap, effectiveGlobalModel)
@@ -1806,7 +1861,6 @@
     testResult = null
     try {
       const models = await testOpenrouterConnection(apiKey.trim())
-      availableModels = models
       testResult = {
         success: true,
         message: t('settings.connectionReady', { count: models.length }),
@@ -1912,7 +1966,6 @@
         maskedApiKey = ''
         showApiKey = false
         testResult = null
-        availableModels = []
         break
       case 'assemblyai':
         assemblyAiApiKey = ''
@@ -2033,6 +2086,7 @@
       normalizeRemoteModesForCapabilities()
       const writes: Promise<void>[] = [
         settingsSet(SETTINGS_KEYS.OPENROUTER_MODEL, model),
+        settingsSet(SETTINGS_KEYS.OPENROUTER_MODEL_CUSTOM_SERVER, modelCustom.trim()),
         settingsSet(
           SETTINGS_KEYS.OPENROUTER_EMBEDDING_MODEL,
           embeddingModel.trim() || DEFAULT_OPENROUTER_EMBEDDING_MODEL
@@ -2085,12 +2139,16 @@
       for (const flow of MODEL_PARAM_FLOWS) {
         const params = modelParamsByFlow[flow.id]
         const keys = MODEL_PARAM_KEYS[flow.id]
+        // Each slot persists to its own keys; the other slot is never cleared.
         writes.push(
           settingsSet(keys.model, params.model.trim()),
           settingsSet(keys.temperature, normalizedNumericText(params.temperature)),
           settingsSet(keys.maxTokens, normalizedNumericText(params.maxTokens)),
           settingsSet(keys.reasoning, params.reasoning)
         )
+        if (keys.custom) {
+          writes.push(settingsSet(keys.custom, modelParamsCustomByFlow[flow.id].trim()))
+        }
         if (keys.topP) writes.push(settingsSet(keys.topP, normalizedNumericText(params.topP)))
         if (keys.topK) writes.push(settingsSet(keys.topK, normalizedNumericText(params.topK)))
         if (keys.presencePenalty)
@@ -2223,10 +2281,6 @@
     } finally {
       saving = false
     }
-  }
-
-  function handleModelSelect(modelId: string) {
-    model = modelId
   }
 
   function formatBytes(bytes: number | null): string {
@@ -3759,12 +3813,13 @@
                  share a row once the card is wide enough for both and fall
                  back to one column when it is not. -->
                 <div class="settings__model-fields">
-                  <Input
+                  <ModelPicker
+                    route={generalRoute}
+                    value={displayedGeneralModel}
+                    onchoose={chooseGeneralModel}
                     label={t('settings.model')}
-                    type="text"
-                    size="sm"
-                    bind:value={model}
                     placeholder={t('settings.modelPlaceholder')}
+                    autoNote={showAutoNote}
                   />
                   <Input
                     label={t('settings.embeddingProvider.model')}
@@ -3775,26 +3830,6 @@
                   />
                 </div>
 
-                {#if availableModels.length > 0}
-                  <div class="settings__model-list">
-                    <p class="settings__model-list-title">{t('settings.suggestedModels')}</p>
-                    {#each availableModels
-                      .filter((m) => m.id.includes('gemma') || m.id.includes('llama') || m.id.includes('mistral') || m.id.includes('qwen') || m.id.includes('claude') || m.id.includes('gpt'))
-                      .slice(0, 15) as m (m.id)}
-                      <button
-                        class="settings__model-option"
-                        type="button"
-                        class:selected={model === m.id}
-                        onclick={() => handleModelSelect(m.id)}
-                      >
-                        <span class="settings__model-id">{m.id}</span>
-                        <span class="settings__model-ctx">
-                          {Math.round(m.context_length / 1024)}k ctx
-                        </span>
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
                 <p class="settings__hint">{t('settings.embeddingProvider.modelHint')}</p>
               </div>
             </section>
@@ -4306,15 +4341,18 @@
                 <h3>{flow.label}</h3>
                 <div class="settings__param-card-grid">
                   <div class="settings__field--wide">
-                    <Input
+                    <ModelPicker
+                      route={flowRoute(flow.id)}
+                      value={flowModel(flow.id)}
+                      onchoose={(id) => chooseFlowModel(flow.id, id)}
                       label="model"
+                      localSlot={flow.id === 'ocrCorrection' ? 'ocrCorrection' : 'generation'}
                       hint={t(
                         hasCustomServer && !flow.agent
                           ? 'settings.modelParams.hint.modelCustomServer'
                           : 'settings.modelParams.hint.model'
                       )}
-                      type="text"
-                      bind:value={modelParamsByFlow[flow.id].model}
+                      autoNote={showAutoNote && !flow.agent}
                     />
                   </div>
                   <Input
@@ -4426,11 +4464,12 @@
             <div class="settings__field settings__field--stacked settings__param-card">
               <div class="settings__param-card-grid">
                 <div class="settings__field--wide">
-                  <Input
+                  <ModelPicker
+                    route={ragRoute}
+                    value={ragModel}
+                    onchoose={(id) => (ragModel = id)}
                     label="model"
                     hint={t('settings.ragParams.hint.model')}
-                    type="text"
-                    bind:value={ragModel}
                     placeholder={inheritedRagModel()}
                   />
                 </div>
@@ -4607,6 +4646,7 @@
       <HelpSettingsTab
         bind:form={helpParams}
         inheritedModel={inheritedHelpModel()}
+        route={helpRoute}
         error={helpParamsError}
         onrestore={resetHelpParams}
       />
@@ -5057,56 +5097,6 @@
     border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
     border-radius: var(--radius-surface);
     background: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface-glass));
-  }
-
-  .settings__model-list {
-    max-height: 240px;
-    overflow-y: auto;
-    border: 1px solid color-mix(in srgb, var(--color-hairline) 78%, transparent);
-    border-radius: var(--radius-surface);
-    background: color-mix(in srgb, var(--color-surface-glass) 72%, transparent);
-  }
-
-  .settings__model-list-title {
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
-    border-bottom: 1px solid color-mix(in srgb, var(--color-hairline) 72%, transparent);
-  }
-  .settings__model-option {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    border: none;
-    background: transparent;
-    cursor: pointer;
-    font-family: var(--font-ui);
-    font-size: var(--font-size-sm);
-    text-align: left;
-    transition: background-color var(--transition-smooth);
-  }
-  .settings__model-option:hover {
-    background: color-mix(in srgb, var(--color-surface-glass) 82%, transparent);
-  }
-
-  .settings__model-option.selected {
-    background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface-glass));
-    font-weight: var(--font-weight-medium);
-  }
-
-  .settings__model-option + .settings__model-option {
-    border-top: 1px solid var(--color-border-subtle);
-  }
-
-  .settings__model-id {
-    color: var(--color-text-primary);
-  }
-
-  .settings__model-ctx {
-    color: var(--color-text-secondary);
-    font-size: var(--font-size-xs);
   }
 
   .settings__local-model {

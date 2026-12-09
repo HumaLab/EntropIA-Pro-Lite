@@ -16,7 +16,7 @@ import { locale } from '$lib/i18n'
 // confirm-discard handler — spy on the same store.
 import { workspace } from '$lib/workspace'
 import { setupKeyboardShortcuts } from '$lib/keyboard'
-import { DEFAULT_PROMPTS } from '$lib/settings'
+import { DEFAULT_PROMPTS, type ModelInfo } from '$lib/settings'
 import { LOCAL_ML } from '$lib/capabilities'
 import { PRODUCT_NAME } from '$lib/product'
 import { listen } from '@tauri-apps/api/event'
@@ -113,6 +113,35 @@ vi.mock('$lib/db', () => ({
   }),
 }))
 
+/**
+ * The catalog the model pickers read in these tests: the product defaults,
+ * the S6 suggestions and the ids the tests choose below.
+ */
+function settingsCatalog(): ModelInfo[] {
+  return [
+    { id: 'anthropic/claude-3.7-sonnet', name: 'Claude 3.7 Sonnet', context_length: 200000 },
+    { id: 'openai/gpt-6-luna', name: 'GPT Luna', context_length: 1048576 },
+    { id: 'google/gemini-2.5-flash-lite', name: 'Gemini Flash Lite', context_length: 1048576 },
+    { id: 'anthropic/claude-haiku-5.5', name: 'Claude Haiku', context_length: 200000 },
+    { id: 'openai/gpt-test', name: 'GPT Test', context_length: 8000 },
+    { id: 'openai/gpt-rag', name: 'GPT RAG', context_length: 8000 },
+    { id: 'vendor/rag-model', name: 'RAG', context_length: 8000 },
+    { id: 'vendor/help-model', name: 'Help', context_length: 8000 },
+    { id: 'vendor/other-model', name: 'Other', context_length: 8000 },
+  ]
+}
+
+/**
+ * Chooses a catalog entry in a ModelPicker the way a person does: the field
+ * only accepts catalog entries, never free text.
+ */
+async function chooseModel(box: HTMLElement, query: string) {
+  const input = box as HTMLInputElement
+  await waitFor(() => expect(input).toBeEnabled())
+  await fireEvent.input(input, { target: { value: query } })
+  await fireEvent.keyDown(input, { key: 'Enter' })
+}
+
 function applyDefaultSettingsBackend() {
   settingsGetMock.mockImplementation(async (key: string) => {
     if (key === 'openrouter_api_key') return 'sk-or-v1-test-key'
@@ -157,7 +186,14 @@ const DEFAULT_TAB = LOCAL_ML ? 'Motores' : 'APIs remotas'
 describe('SettingsView', () => {
   beforeEach(() => {
     locale.set('es')
-    invokeMock.mockReset().mockResolvedValue(undefined)
+    invokeMock.mockReset()
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') return settingsCatalog()
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-2.5-local' }
+      }
+      return undefined
+    })
     settingsGetMock.mockReset()
     settingsGetAllMock.mockReset().mockResolvedValue([])
     settingsSetMock.mockReset().mockResolvedValue(undefined)
@@ -1086,7 +1122,7 @@ describe('SettingsView', () => {
     await fireEvent.input(ocrPrompt, { target: { value: 'Custom OCR {text}' } })
 
     await fireEvent.click(screen.getByRole('tab', { name: 'Model Params' }))
-    const modelInput = screen.getAllByLabelText('model')[0]
+    const modelInput = screen.getAllByRole('combobox', { name: 'model' })[0]
     const temperatureInput = screen.getAllByLabelText('temperature (0-2)')[0]
     const maxTokensInput = screen.getAllByLabelText('maxTokens (1-16000)')[0]
     expect(modelInput).toBeDefined()
@@ -1098,7 +1134,8 @@ describe('SettingsView', () => {
     expect(
       screen.getAllByText('Tokens máximos: limita la longitud de la respuesta generada (1-16000)')
     ).not.toHaveLength(0)
-    await fireEvent.input(modelInput!, { target: { value: 'openai/gpt-test' } })
+    // The model only travels as a catalog entry, never as free text.
+    await chooseModel(modelInput!, 'gpt-test')
     await fireEvent.input(temperatureInput!, { target: { value: '0.6' } })
     await fireEvent.input(maxTokensInput!, { target: { value: '1234' } })
 
@@ -1262,6 +1299,7 @@ describe('SettingsView', () => {
     settingsGetMock.mockImplementation(async (key: string) => {
       if (key === 'openrouter_api_key') return 'sk-or-v1-test-key'
       if (key === 'language') return 'es'
+      if (key === 'llm_mode') return 'openrouter'
       return null
     })
     await renderLoadedSettingsView()
@@ -1494,9 +1532,7 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
-    await fireEvent.input(screen.getByLabelText('model'), {
-      target: { value: '  vendor/rag-model  ' },
-    })
+    await chooseModel(screen.getByRole('combobox', { name: 'model' }), 'rag-model')
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
     await waitFor(() =>
@@ -1514,17 +1550,25 @@ describe('SettingsView', () => {
     await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('rag_model', ''))
   })
 
-  it('blocks saving an empty RAG model', async () => {
+  it('keeps the previous RAG model when typed text matches nothing', async () => {
     render(SettingsView)
 
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
-    await fireEvent.input(screen.getByLabelText('model'), { target: { value: '   ' } })
+    // Free text never travels: with no catalog match the field keeps its value.
+    const box = screen.getByRole('combobox', { name: 'model' }) as HTMLInputElement
+    await waitFor(() => expect(box).toBeEnabled())
+    await fireEvent.input(box, { target: { value: 'acme/fantasma-1' } })
+    await fireEvent.keyDown(box, { key: 'Enter' })
+    expect(box.value).toBe('anthropic/claude-3.7-sonnet')
+    await fireEvent.blur(box)
+    expect(box.value).toBe('anthropic/claude-3.7-sonnet')
+
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
-    expect(await screen.findAllByText('Parámetro RAG inválido: model')).not.toHaveLength(0)
-    expect(settingsSetMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('rag_model', ''))
+    expect(settingsSetMock).not.toHaveBeenCalledWith('rag_model', 'acme/fantasma-1')
   })
 
   it('restores the RAG model back to the inherited general model', async () => {
@@ -1533,12 +1577,15 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
-    await fireEvent.input(screen.getByLabelText('model'), { target: { value: 'vendor/other' } })
-    expect(screen.getByLabelText('model')).toHaveValue('vendor/other')
+    const box = screen.getByRole('combobox', { name: 'model' }) as HTMLInputElement
+    await chooseModel(box, 'other-model')
+    expect(box.value).toBe('vendor/other-model')
 
     await fireEvent.click(screen.getByRole('button', { name: 'Restaurar defaults' }))
 
-    expect(screen.getByLabelText('model')).toHaveValue('anthropic/claude-3.7-sonnet')
+    expect(screen.getByRole('combobox', { name: 'model' })).toHaveValue(
+      'anthropic/claude-3.7-sonnet'
+    )
   })
 
   it('shows the Ayuda tab with defaults inheriting the general model', async () => {
@@ -1608,9 +1655,7 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'Ayuda' }))
 
-    await fireEvent.input(screen.getByLabelText('Modelo'), {
-      target: { value: 'vendor/help-model' },
-    })
+    await chooseModel(screen.getByRole('combobox', { name: 'Modelo' }), 'help-model')
     await fireEvent.input(screen.getByLabelText('Contexto del manual (caracteres)'), {
       target: { value: '999999' },
     })
@@ -1673,12 +1718,15 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'Ayuda' }))
 
-    await fireEvent.input(screen.getByLabelText('Modelo'), { target: { value: 'vendor/other' } })
-    expect(screen.getByLabelText('Modelo')).toHaveValue('vendor/other')
+    const helpBox = screen.getByRole('combobox', { name: 'Modelo' }) as HTMLInputElement
+    await chooseModel(helpBox, 'other-model')
+    expect(helpBox.value).toBe('vendor/other-model')
 
     await fireEvent.click(screen.getByRole('button', { name: 'Restaurar defaults' }))
 
-    expect(screen.getByLabelText('Modelo')).toHaveValue('anthropic/claude-3.7-sonnet')
+    expect(screen.getByRole('combobox', { name: 'Modelo' })).toHaveValue(
+      'anthropic/claude-3.7-sonnet'
+    )
     expect(screen.getByLabelText('Contexto del manual (caracteres)')).toHaveValue(24000)
     expect(screen.getByLabelText('Vueltas máximas del agente')).toHaveValue(8)
     expect(screen.getByRole('checkbox', { name: 'Respuestas locales' })).toBeChecked()
@@ -2027,7 +2075,13 @@ describe('SettingsView', () => {
 
     expect(await screen.findByText('Conexión lista · 2 modelos disponibles.')).toBeInTheDocument()
     expect(testOpenrouterConnectionMock).toHaveBeenCalledWith('sk-or-v1-test-key')
-    expect(screen.getByText('Modelos sugeridos desde OpenRouter')).toBeInTheDocument()
+    // The general field is one picker: focusing it offers the S6 suggestions
+    // first, then the rest of the catalog.
+    const general = screen.getByRole('combobox', { name: 'Modelo generativo' })
+    await fireEvent.focus(general)
+    const listbox = await screen.findByRole('listbox')
+    expect(listbox).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /openai\/gpt-6-luna/ })).toBeInTheDocument()
 
     await fireEvent.click(assemblyaiTestButton!)
 
@@ -2998,7 +3052,14 @@ describe('settings dirty detection helpers', () => {
 describe('SettingsView Escape behavior', () => {
   beforeEach(() => {
     locale.set('es')
-    invokeMock.mockReset().mockResolvedValue(undefined)
+    invokeMock.mockReset()
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') return settingsCatalog()
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-2.5-local' }
+      }
+      return undefined
+    })
     settingsGetMock.mockReset()
     settingsGetAllMock.mockReset().mockResolvedValue([])
     settingsSetMock.mockReset().mockResolvedValue(undefined)
@@ -3009,6 +3070,7 @@ describe('SettingsView Escape behavior', () => {
       if (key === 'openrouter_model') return 'anthropic/claude-3.7-sonnet'
       if (key === 'openrouter_embedding_model') return 'baai/bge-m3'
       if (key === 'assemblyai_api_key') return 'aai-orig-test-1234'
+      if (key === 'llm_mode') return 'openrouter'
       return null
     })
   })
@@ -3042,9 +3104,7 @@ describe('SettingsView Escape behavior', () => {
     try {
       await renderLoadedSettings()
 
-      await fireEvent.input(screen.getByLabelText('Modelo generativo'), {
-        target: { value: 'openai/gpt-test' },
-      })
+      await chooseModel(screen.getByRole('combobox', { name: 'Modelo generativo' }), 'gpt-test')
 
       await fireEvent.keyDown(window, { key: 'Escape' })
 
@@ -3078,9 +3138,7 @@ describe('SettingsView Escape behavior', () => {
     navigation.navigate({ name: 'settings' })
     await renderLoadedSettings()
 
-    await fireEvent.input(screen.getByLabelText('Modelo generativo'), {
-      target: { value: 'openai/gpt-test' },
-    })
+    await chooseModel(screen.getByRole('combobox', { name: 'Modelo generativo' }), 'gpt-test')
     // The pending change is marked next to the save button.
     expect(screen.getByRole('status')).toHaveTextContent('Cambios sin guardar')
 
@@ -3104,9 +3162,7 @@ describe('SettingsView Escape behavior', () => {
     try {
       await renderLoadedSettings()
 
-      await fireEvent.input(screen.getByLabelText('Modelo generativo'), {
-        target: { value: 'openai/gpt-test' },
-      })
+      await chooseModel(screen.getByRole('combobox', { name: 'Modelo generativo' }), 'gpt-test')
       await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
       await screen.findByText(
         'Configuración guardada. Ya podés usar esta preferencia en toda la app.'

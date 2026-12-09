@@ -652,6 +652,14 @@ export const fr: PartialDictionary = {
   'settings.modelList.moreMatches': '{count} de plus : continuez à taper pour affiner',
   'settings.modelList.unknownModel':
     'Absent du catalogue OpenRouter : il est validé à la création de la requête.',
+  'settings.modelPicker.autoNote':
+    'Mode auto : Gemma répond en premier ; ce champ modifie le modèle distant.',
+  'settings.modelPicker.notInCatalog':
+    '« {id} » ne figure pas au catalogue : il est conservé jusqu’à votre prochain choix.',
+  'settings.modelPicker.catalogError': 'Impossible de charger le catalogue : {error}',
+  'settings.modelPicker.localHint': 'Servi par le moteur local (lecture seule).',
+  'settings.modelPicker.loading': 'Chargement des modèles…',
+  'settings.modelPicker.noModels': 'Le serveur n’a listé aucun modèle.',
   'settings.keyStoredInCredentialManager': 'Clé enregistrée dans le magasin du système',
   'settings.credentialStoreUnavailable':
     'La clé n’a pas pu être enregistrée : le système n’a aucun magasin d’identifiants disponible. Sous Linux, installez gnome-keyring ou KWallet et créez un trousseau par défaut (par exemple avec l’application « Mots de passe et clés »), puis enregistrez à nouveau.',

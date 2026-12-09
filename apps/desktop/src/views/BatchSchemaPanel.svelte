@@ -12,6 +12,14 @@
     type ToolbarMenuItem,
   } from '@entropia/ui'
   import { t } from '$lib/i18n'
+  import { settingsGet, settingsSet } from '$lib/settings'
+  import { LOCAL_ML } from '$lib/capabilities'
+  import {
+    customKeyForSchema,
+    routeFor,
+    type EngineState,
+    type LlmModeSetting,
+  } from '$lib/model-fields'
   import {
     cellText,
     deleteSchema,
@@ -22,7 +30,7 @@
     type ExtractionRecordRow,
     type ExtractionSchema,
   } from '$lib/extraction-schemas'
-  import OpenrouterModelList from '../components/OpenrouterModelList.svelte'
+  import ModelPicker from '../components/ModelPicker.svelte'
 
   /**
    * Extraction with a user-defined schema (T-51), under the batch operations.
@@ -43,6 +51,59 @@
   let records = $state<ExtractionRecordRow[] | null>(null)
   let error = $state('')
   let busy = $state(false)
+
+  // Engine state for the schema route (S1): a custom URL moves the model
+  // field to the custom catalog. Each slot persists to its own keys: the
+  // OpenRouter id lives in the schema column, the custom-server id in
+  // `extraction_schema_model_custom_server:<id>`; switching never clears.
+  let llmMode = $state<LlmModeSetting>('openrouter')
+  let customUrl = $state('')
+  let editingCustomModel = $state('')
+  const schemaRoute = $derived(
+    routeFor('schema', {
+      variant: LOCAL_ML ? 'pro' : 'lite',
+      llmMode,
+      customUrl,
+    } satisfies EngineState)
+  )
+
+  async function loadEngine() {
+    try {
+      const [mode, url] = await Promise.all([
+        settingsGet('llm_mode'),
+        settingsGet('openai_compatible_base_url'),
+      ])
+      if (mode === 'local' || mode === 'openrouter' || mode === 'auto') llmMode = mode
+      customUrl = url?.trim() ?? ''
+    } catch {
+      // Without settings the field stays on the OpenRouter route.
+    }
+  }
+
+  $effect(() => {
+    loadEngine()
+  })
+
+  // Each schema keeps its own custom-server id; a new schema has none yet.
+  $effect(() => {
+    const id = editing?.id
+    editingCustomModel = ''
+    if (!id) return
+    let alive = true
+    settingsGet(customKeyForSchema(id))
+      .then((stored) => {
+        if (alive) editingCustomModel = stored?.trim() ?? ''
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  })
+
+  function chooseEditingModel(id: string) {
+    if (schemaRoute === 'custom') editingCustomModel = id
+    else if (editing) editing.model = id
+  }
 
   const current = $derived(schemas.find((schema) => schema.id === schemaId) ?? null)
 
@@ -112,6 +173,11 @@
         ...draft,
         fields: draft.fields.filter((field) => field.name.trim()),
       })
+      // The custom-server slot persists under the saved id; the OpenRouter
+      // slot already traveled in the schema column. Never clear the other slot.
+      if (schemaRoute === 'custom' && saved?.id) {
+        await settingsSet(customKeyForSchema(saved.id), editingCustomModel.trim()).catch(() => {})
+      }
       editing = null
       await reload()
       schemaId = saved.id
@@ -203,10 +269,14 @@
     <div class="schema-panel__editor">
       <div class="schema-panel__row">
         <Input bind:value={editing.name} label={t('batch.schemaName')} />
-        <OpenrouterModelList
-          selected={editing.model}
-          onchoose={(id) => editing && (editing.model = id)}
+        <ModelPicker
+          route={schemaRoute}
+          value={schemaRoute === 'custom' ? editingCustomModel : editing.model}
+          onchoose={chooseEditingModel}
           label={t('batch.schemaModel')}
+          hint={t('batch.schemaModelHint')}
+          {customUrl}
+          allowEmpty
           emptyLabel={t('batch.schemaModelPlaceholder')}
         />
       </div>
