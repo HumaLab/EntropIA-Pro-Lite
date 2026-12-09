@@ -1154,6 +1154,44 @@ mod tests {
         assert_eq!(items_titled(&dir, "f2"), 1);
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_help_chat_refuses_a_relative_path_through_a_link_that_leaves_the_root() {
+        let (_dir, bridge, approvals, access) = bridge_with_store().await;
+        let (_downloads, folder) = downloads(&[]);
+        let outside = tempfile::tempdir().expect("outside");
+        std::fs::write(outside.path().join("secreto.jpg"), b"jpg").expect("write");
+        let linked = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(folder.join("atajo"))
+            .arg(outside.path())
+            .output()
+            .is_ok_and(|output| output.status.success());
+        if !linked {
+            return;
+        }
+        access
+            .add_import_folder(&folder.to_string_lossy())
+            .expect("enable the folder");
+        access
+            .set_import_folder_recursive(&folder.to_string_lossy(), true)
+            .expect("include subfolders");
+        match bridge
+            .call_tool(
+                "documents_import",
+                json!({
+                    "collectionId": crate::automation::test_archive::ALFA,
+                    "files": ["atajo/secreto.jpg"],
+                }),
+            )
+            .await
+        {
+            ToolOutcome::Failed { .. } => {}
+            other => panic!("a link that leaves the root is refused: {other:?}"),
+        }
+        assert!(approvals.pending().is_empty(), "no dialog opens");
+    }
+
     #[tokio::test]
     async fn the_help_chat_refuses_a_missing_file_an_unsupported_one_and_the_archive_itself() {
         let (dir, bridge, _approvals, _access) = bridge_with_store().await;

@@ -119,6 +119,15 @@ fn inside_folder(real: &Path, folder: &ImportFolder) -> bool {
     real.parent().is_some_and(|parent| parent == folder_path)
 }
 
+/// Whether `path`, by its real location (links and `..` resolved), lies
+/// within `folder` under that folder's own rule: directly inside it, or
+/// anywhere below it when it includes its subfolders. A path that cannot be
+/// resolved is not within.
+pub fn within_folder(path: &Path, folder: &ImportFolder) -> bool {
+    std::fs::canonicalize(path)
+        .is_ok_and(|real| inside_folder(&crate::path_utils::normalize_windows_path(&real), folder))
+}
+
 pub fn check_source(
     path: &str,
     folders: &[ImportFolder],

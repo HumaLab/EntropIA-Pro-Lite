@@ -1226,11 +1226,16 @@ fn resolve_named_file(
     if entry.contains('/') || entry.contains('\\') {
         // A relative path below an enabled root: only a folder that includes
         // its subfolders can hold it, resolved by the same rules the listing
-        // names files with (D2). The existence check follows in the caller.
+        // names files with (D2), and kept only when its real path stays
+        // below that root: a link inside the folder must not lead outside.
         let matches: Vec<PathBuf> = folders
             .iter()
             .filter(|folder| folder.recursive)
-            .filter_map(|folder| crate::corpus::ingest::resolve_relative(folder, entry).ok())
+            .filter_map(|folder| {
+                crate::corpus::ingest::resolve_relative(folder, entry)
+                    .ok()
+                    .filter(|candidate| crate::corpus::ingest::within_folder(candidate, folder))
+            })
             .filter(|candidate| candidate.is_file())
             .collect();
         return match matches.len() {
