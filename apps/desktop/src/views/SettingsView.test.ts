@@ -1395,7 +1395,14 @@ describe('SettingsView', () => {
     expect(settingsSetMock).not.toHaveBeenCalledWith('llm_writing_agent_max_tokens', '500')
   })
 
-  it('rejects model param formats that the Rust parser cannot parse', async () => {
+  it('coerces number spellings the Rust parser cannot parse before validating', async () => {
+    // A NumberField is a real `type="number"`: Svelte coerces what is typed
+    // with unary plus before the draft sees it, so '12.0' arrives as 12,
+    // '1e3' as 1000 and '0x1' as 1. The save-side regexes
+    // (`validNumberText`, `validIntegerText`) are untouched and still reject
+    // those spellings wherever they can still arrive (an out-of-range value
+    // below, a legacy stored value falling back to the default on load);
+    // only the field itself can no longer produce them.
     render(SettingsView)
 
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
@@ -1403,15 +1410,6 @@ describe('SettingsView', () => {
 
     const maxTokensInput = screen.getAllByLabelText('maxTokens (1-16000)')[0]
     const temperatureInput = screen.getAllByLabelText('temperature (0-2)')[0]
-
-    // Number('12.0') es 12 para JS, pero "12.0".parse::<i32>() falla en Rust.
-    await fireEvent.input(maxTokensInput!, { target: { value: '12.0' } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
-
-    expect(
-      await screen.findAllByText('Parámetro inválido en OCR correction: maxTokens')
-    ).not.toHaveLength(0)
-    expect(settingsSetMock).not.toHaveBeenCalled()
 
     await fireEvent.input(maxTokensInput!, { target: { value: '16001' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
@@ -1421,20 +1419,23 @@ describe('SettingsView', () => {
     ).not.toHaveLength(0)
     expect(settingsSetMock).not.toHaveBeenCalled()
 
-    await fireEvent.input(maxTokensInput!, { target: { value: '1e3' } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
-
-    expect(settingsSetMock).not.toHaveBeenCalled()
-
-    // '0x1' vale 1 para Number() (en rango 0-2), pero parse::<f32> lo rechaza.
-    await fireEvent.input(maxTokensInput!, { target: { value: '8192' } })
+    // Out of range stays a save-side rejection; these spellings land in range.
+    await fireEvent.input(maxTokensInput!, { target: { value: '12.0' } })
     await fireEvent.input(temperatureInput!, { target: { value: '0x1' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
-    expect(
-      await screen.findAllByText('Parámetro inválido en OCR correction: temperature')
-    ).not.toHaveLength(0)
-    expect(settingsSetMock).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_max_tokens', '12')
+    )
+    expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_temperature', '1')
+
+    settingsSetMock.mockClear()
+    await fireEvent.input(maxTokensInput!, { target: { value: '1e3' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+    await waitFor(() =>
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_max_tokens', '1000')
+    )
   })
 
   it('normalizes model param text to plain numbers when saving', async () => {
@@ -1464,7 +1465,10 @@ describe('SettingsView', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'Model Params' }))
 
     const maxTokensInput = screen.getAllByLabelText('maxTokens (1-16000)')[0]
-    await fireEvent.input(maxTokensInput!, { target: { value: '12.0' } })
+    // '12.0' used to fail the save-side integer check; the stepper coerces it
+    // to 12 before validation, so the tab-switch case needs an out-of-range
+    // value to stay invalid.
+    await fireEvent.input(maxTokensInput!, { target: { value: '16001' } })
 
     // El error debe ser visible aunque el guardado se dispare desde otra tab.
     await fireEvent.click(screen.getByRole('tab', { name: 'Logs' }))
@@ -1487,17 +1491,17 @@ describe('SettingsView', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
     expect(screen.getByRole('heading', { name: 'RAG Params' })).toBeInTheDocument()
-    expect(screen.getByLabelText('topK (1-20)')).toHaveValue('6')
-    expect(screen.getByLabelText('minSimilarity (0-1, 0 = off)')).toHaveValue('0')
-    expect(screen.getByLabelText('candidatesPerLeg (4-200)')).toHaveValue('24')
-    expect(screen.getByLabelText('rrfK (1-500)')).toHaveValue('60')
-    expect(screen.getByLabelText('snippetMaxChars (200-8000)')).toHaveValue('1600')
-    expect(screen.getByLabelText('passageMaxChars (800-12000)')).toHaveValue('2400')
-    expect(screen.getByLabelText('contextMaxChars (1000-350000)')).toHaveValue('10000')
-    expect(screen.getByLabelText('historyTurns (0-20)')).toHaveValue('6')
-    expect(screen.getByLabelText('historyTurnMaxChars (100-4000)')).toHaveValue('500')
-    expect(screen.getByLabelText('temperature (0-2)')).toHaveValue('0.2')
-    expect(screen.getByLabelText('maxTokens (64-16000)')).toHaveValue('4096')
+    expect(screen.getByLabelText('topK (1-20)')).toHaveValue(6)
+    expect(screen.getByLabelText('minSimilarity (0-1, 0 = off)')).toHaveValue(0)
+    expect(screen.getByLabelText('candidatesPerLeg (4-200)')).toHaveValue(24)
+    expect(screen.getByLabelText('rrfK (1-500)')).toHaveValue(60)
+    expect(screen.getByLabelText('snippetMaxChars (200-8000)')).toHaveValue(1600)
+    expect(screen.getByLabelText('passageMaxChars (800-12000)')).toHaveValue(2400)
+    expect(screen.getByLabelText('contextMaxChars (1000-350000)')).toHaveValue(10000)
+    expect(screen.getByLabelText('historyTurns (0-20)')).toHaveValue(6)
+    expect(screen.getByLabelText('historyTurnMaxChars (100-4000)')).toHaveValue(500)
+    expect(screen.getByLabelText('temperature (0-2)')).toHaveValue(0.2)
+    expect(screen.getByLabelText('maxTokens (64-16000)')).toHaveValue(4096)
     expect(
       screen.getByText('Temperatura: gradúa la creatividad del modelo (0-2)')
     ).toBeInTheDocument()
@@ -1825,9 +1829,9 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
-    await waitFor(() => expect(screen.getByLabelText('topK (1-20)')).toHaveValue('12'))
-    expect(screen.getByLabelText('temperature (0-2)')).toHaveValue('0.7')
-    expect(screen.getByLabelText('rrfK (1-500)')).toHaveValue('60')
+    await waitFor(() => expect(screen.getByLabelText('topK (1-20)')).toHaveValue(12))
+    expect(screen.getByLabelText('temperature (0-2)')).toHaveValue(0.7)
+    expect(screen.getByLabelText('rrfK (1-500)')).toHaveValue(60)
   })
 
   it('edits and saves RAG params, persisting defaults for untouched fields', async () => {
@@ -1912,11 +1916,105 @@ describe('SettingsView', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
     await fireEvent.input(screen.getByLabelText('topK (1-20)'), { target: { value: '15' } })
-    expect(screen.getByLabelText('topK (1-20)')).toHaveValue('15')
+    expect(screen.getByLabelText('topK (1-20)')).toHaveValue(15)
 
     await fireEvent.click(screen.getByRole('button', { name: 'Restaurar defaults' }))
 
-    expect(screen.getByLabelText('topK (1-20)')).toHaveValue('6')
+    expect(screen.getByLabelText('topK (1-20)')).toHaveValue(6)
+  })
+
+  describe('numeric steppers', () => {
+    function stepper(field: HTMLElement) {
+      const buttons = within(field.closest('.number-field') as HTMLElement)
+      return {
+        field: field as HTMLInputElement,
+        decrease: buttons.getByRole('button', { name: 'Disminuir' }),
+        increase: buttons.getByRole('button', { name: 'Aumentar' }),
+      }
+    }
+
+    it('steps the OCR correction card within its bounds and saves canonical strings', async () => {
+      render(SettingsView)
+
+      await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
+      await fireEvent.click(screen.getByRole('tab', { name: 'Model Params' }))
+
+      // First card, first flow: temperature 0–2 step 0.1.
+      const temperature = stepper(
+        screen.getAllByRole('spinbutton', { name: 'temperature (0-2)' })[0]!
+      )
+      expect(temperature.field).toHaveAttribute('min', '0')
+      expect(temperature.field).toHaveAttribute('max', '2')
+      expect(temperature.field).toHaveAttribute('step', '0.1')
+      expect(temperature.field).toHaveValue(0.3)
+
+      await fireEvent.click(temperature.increase)
+      expect(temperature.field).toHaveValue(0.4)
+      await fireEvent.click(temperature.decrease)
+      await fireEvent.click(temperature.decrease)
+      expect(temperature.field).toHaveValue(0.2)
+
+      // The buttons stop at the limits without changing the value.
+      await fireEvent.input(temperature.field, { target: { value: '2' } })
+      expect(temperature.increase).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(temperature.increase)
+      expect(temperature.field).toHaveValue(2)
+      await fireEvent.input(temperature.field, { target: { value: '0' } })
+      expect(temperature.decrease).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(temperature.decrease)
+      expect(temperature.field).toHaveValue(0)
+
+      // Typed off-step values stay accepted when in range; the leading zero
+      // of a typed integer is canonicalized on save, as before.
+      await fireEvent.input(temperature.field, { target: { value: '0.15' } })
+      expect(temperature.field.value).toBe('0.15')
+      const maxTokens = stepper(
+        screen.getAllByRole('spinbutton', { name: 'maxTokens (1-16000)' })[0]!
+      )
+      expect(maxTokens.field).toHaveAttribute('step', '100')
+      await fireEvent.input(maxTokens.field, { target: { value: '0800' } })
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+      await waitFor(() =>
+        expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_temperature', '0.15')
+      )
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_max_tokens', '800')
+    })
+
+    it('steps a RAG field within its bounds and saves the canonical string', async () => {
+      render(SettingsView)
+
+      await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
+      await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
+
+      const topK = stepper(screen.getByRole('spinbutton', { name: 'topK (1-20)' }))
+      expect(topK.field).toHaveAttribute('min', '1')
+      expect(topK.field).toHaveAttribute('max', '20')
+      expect(topK.field).toHaveAttribute('step', '1')
+      expect(topK.field).toHaveValue(6)
+
+      await fireEvent.click(topK.increase)
+      expect(topK.field).toHaveValue(7)
+      await fireEvent.click(topK.decrease)
+      expect(topK.field).toHaveValue(6)
+
+      await fireEvent.input(topK.field, { target: { value: '20' } })
+      expect(topK.increase).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(topK.increase)
+      expect(topK.field).toHaveValue(20)
+      await fireEvent.input(topK.field, { target: { value: '1' } })
+      expect(topK.decrease).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(topK.decrease)
+      expect(topK.field).toHaveValue(1)
+
+      await fireEvent.input(topK.field, { target: { value: '9' } })
+      expect(topK.field).toHaveValue(9)
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+      await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('rag_top_k', '9'))
+      expect(settingsSetMock).toHaveBeenCalledWith('rag_temperature', '0.2')
+    })
   })
 
   it('blocks saving OCR and Summary prompts without the text placeholder', async () => {
