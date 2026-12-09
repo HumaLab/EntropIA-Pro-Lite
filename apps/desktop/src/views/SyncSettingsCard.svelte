@@ -93,7 +93,8 @@
 
   // ── Auto-sync ──
   let autoEnabled = $state(true)
-  let autoInterval = $state('5')
+  // The stepper writes numbers back (and null once cleared); normalize at use.
+  let autoInterval: string | number | null = $state('5')
 
   // ── Remote data ──
   let devices = $state<SyncDevice[]>([])
@@ -389,7 +390,10 @@
   async function handleAutoSyncChange() {
     busy = 'auto'
     feedback = null
-    const interval = Number(autoInterval.trim() || '5')
+    // A step or a cleared field writes a number or null back; an empty
+    // writeback falls back to the default instead of crashing on `.trim()`.
+    const raw = String(autoInterval ?? '').trim()
+    const interval = Number(raw || '5')
     try {
       await syncSetAuto(autoEnabled, Number.isFinite(interval) && interval >= 1 ? interval : 5)
     } catch (error) {

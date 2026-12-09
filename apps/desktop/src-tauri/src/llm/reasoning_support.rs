@@ -11,6 +11,10 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tauri::State;
+
+use crate::db::commands::run_blocking_db_task;
+use crate::db::state::AppDbState;
 
 const OPENROUTER_MODELS_URL: &str = "https://openrouter.ai/api/v1/models";
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -142,6 +146,139 @@ async fn openrouter_list() -> Option<serde_json::Value> {
     Some(body)
 }
 
+/// One entry of the model catalog the picker lists (engine-model-pickers
+/// contract). OpenRouter entries carry their own display name; a custom
+/// server usually sends ids only, so the name falls back to the id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ModelCatalogEntry {
+    pub id: String,
+    pub name: String,
+}
+
+/// Reads an OpenAI-compatible `/v1/models` body (`{data: [{id, name?}]}`),
+/// which is what Ollama serves. Entries without an id are skipped; a body
+/// with no usable list is `catalog_unreachable:`, never an empty success the
+/// picker would mistake for "this server has no models".
+pub(crate) fn parse_catalog_entries(
+    body: &serde_json::Value,
+) -> Result<Vec<ModelCatalogEntry>, String> {
+    let Some(items) = body.get("data").and_then(|data| data.as_array()) else {
+        return Err(
+            "catalog_unreachable: the server did not return an OpenAI-compatible model list"
+                .to_string(),
+        );
+    };
+    Ok(items
+        .iter()
+        .filter_map(|item| {
+            let id = item
+                .get("id")
+                .and_then(|id| id.as_str())
+                .map(str::trim)
+                .filter(|id| !id.is_empty())?;
+            let name = item
+                .get("name")
+                .and_then(|name| name.as_str())
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(id);
+            Some(ModelCatalogEntry {
+                id: id.to_string(),
+                name: name.to_string(),
+            })
+        })
+        .collect())
+}
+
+/// The OpenRouter catalog through the 10-minute cache shared with the
+/// reasoning lookup, so the picker and Model Params never download the large
+/// list twice in a row.
+async fn fetch_openrouter_catalog() -> Result<Vec<ModelCatalogEntry>, String> {
+    match openrouter_list().await {
+        Some(body) => parse_catalog_entries(&body),
+        None => Err("catalog_unreachable: could not reach the OpenRouter model list".to_string()),
+    }
+}
+
+fn custom_models_url(base_url: &str) -> Result<String, String> {
+    let base = base_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err("catalog_unreachable: the custom server URL is empty".to_string());
+    }
+    if base.contains(char::is_whitespace) {
+        return Err(format!(
+            "catalog_unreachable: invalid custom server URL: {base_url:?}"
+        ));
+    }
+    Ok(format!("{base}/v1/models"))
+}
+
+/// A custom server's own catalog: always live, never cached, 5 s timeout.
+async fn fetch_custom_catalog(base_url: &str) -> Result<Vec<ModelCatalogEntry>, String> {
+    let url = custom_models_url(base_url)?;
+    let client = http_client()
+        .ok_or_else(|| "catalog_unreachable: could not build an HTTP client".to_string())?;
+    let response = client.get(url).send().await.map_err(|error| {
+        format!("catalog_unreachable: the custom server did not answer ({error})")
+    })?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "catalog_unreachable: the custom server answered {}",
+            response.status()
+        ));
+    }
+    let body: serde_json::Value = response.json().await.map_err(|error| {
+        format!("catalog_unreachable: the custom server answer was not JSON ({error})")
+    })?;
+    parse_catalog_entries(&body)
+}
+
+/// The model catalog for the picker (engine-model-pickers contract):
+/// `"openrouter"` reads the public list with no key (cached 10 minutes),
+/// `"custom"` reads the server's own `GET <baseUrl>/v1/models` (uncached).
+/// Every failure starts with `catalog_unreachable:`.
+#[tauri::command]
+pub async fn llm_model_catalog(
+    source: String,
+    base_url: String,
+) -> Result<Vec<ModelCatalogEntry>, String> {
+    match source.trim() {
+        "openrouter" => fetch_openrouter_catalog().await,
+        "custom" => fetch_custom_catalog(&base_url).await,
+        other => Err(format!(
+            "catalog_unreachable: unknown model catalog source {other:?}"
+        )),
+    }
+}
+
+/// The model ids the local engine actually runs (engine-model-pickers
+/// contract): the configured Gemma GGUF for generation, the local Qwen
+/// corrector for OCR correction. Compiles in Lite too, where the Qwen side
+/// reports its default filename.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModelIds {
+    pub generation: String,
+    pub ocr_correction: String,
+}
+
+#[tauri::command]
+pub async fn llm_local_model_ids(db: State<'_, AppDbState>) -> Result<LocalModelIds, String> {
+    let db = db.inner().clone();
+    let generation = run_blocking_db_task(move || {
+        let conn = db
+            .ui_conn
+            .lock()
+            .map_err(|error| format!("DB lock error: {error}"))?;
+        Ok(super::resolve_local_model_filename(Some(&conn)))
+    })
+    .await?;
+    Ok(LocalModelIds {
+        generation,
+        ocr_correction: super::local_ocr_correction_model_id(),
+    })
+}
+
 /// Whether `model` reasons on the server Model Params will send it to: the
 /// custom endpoint typed in Settings when there is one, OpenRouter otherwise.
 /// Takes the base URL from the form, so an unsaved edit is answered too.
@@ -232,6 +369,46 @@ mod tests {
         assert_eq!(
             server_root("https://gw.example/openai/chat/completions"),
             "https://gw.example/openai"
+        );
+    }
+
+    #[test]
+    fn parses_an_openai_compatible_models_list() {
+        let body = json!({"data": [
+            {"id": "qwen3:8b"},
+            {"id": "llama3.1", "name": "Llama 3.1"},
+        ]});
+        assert_eq!(
+            parse_catalog_entries(&body).unwrap(),
+            vec![
+                ModelCatalogEntry {
+                    id: "qwen3:8b".to_string(),
+                    name: "qwen3:8b".to_string(),
+                },
+                ModelCatalogEntry {
+                    id: "llama3.1".to_string(),
+                    name: "Llama 3.1".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_a_models_list_with_no_usable_shape() {
+        let error = parse_catalog_entries(&json!({"models": []})).unwrap_err();
+        assert!(
+            error.starts_with("catalog_unreachable:"),
+            "unexpected: {error}"
+        );
+    }
+
+    #[test]
+    fn custom_catalog_reports_an_unreachable_server() {
+        let error =
+            tauri::async_runtime::block_on(fetch_custom_catalog("http://127.0.0.1:9")).unwrap_err();
+        assert!(
+            error.starts_with("catalog_unreachable:"),
+            "unexpected: {error}"
         );
     }
 }

@@ -4,6 +4,14 @@ use serde::Serialize;
 use crate::{llm::prompt, settings};
 
 pub const DEFAULT_NER_OPENROUTER_MODEL: &str = settings::DEFAULT_OPENROUTER_MODEL;
+/// Error code when a flow's remote request goes to the custom server but no
+/// custom-server model is configured for it. The custom route never falls
+/// back to the OpenRouter keys or defaults, so a missing custom model fails
+/// loudly instead of surprise-billing a cloud API.
+pub const NO_CUSTOM_SERVER_MODEL: &str = "no_custom_server_model";
+/// Shared custom-server fallback: used when the flow has no custom slot of
+/// its own. Mirrored in `settings.ts`.
+pub const CUSTOM_SERVER_MODEL_FALLBACK_KEY: &str = "openrouter_model_custom_server";
 const DEFAULT_TEMPERATURE: f32 = 0.3;
 const DEFAULT_TOP_P: f32 = 1.0;
 const DEFAULT_TOP_K: i32 = 0;
@@ -94,6 +102,8 @@ pub struct FlowGenerationConfig {
 struct FlowSettings {
     prompt: &'static str,
     model: &'static str,
+    /// The flow's own custom-server slot (`<model key>_custom_server`).
+    custom_model: &'static str,
     temperature: &'static str,
     max_tokens: &'static str,
     top_p: &'static str,
@@ -113,6 +123,7 @@ impl GenerationFlow {
             Self::OcrCorrection => FlowSettings {
                 prompt: "prompt_ocr_correction",
                 model: "llm_ocr_correction_model",
+                custom_model: "llm_ocr_correction_model_custom_server",
                 temperature: "llm_ocr_correction_temperature",
                 max_tokens: "llm_ocr_correction_max_tokens",
                 top_p: "llm_ocr_correction_top_p",
@@ -128,6 +139,7 @@ impl GenerationFlow {
             Self::Summary => FlowSettings {
                 prompt: "prompt_summary",
                 model: "llm_summary_model",
+                custom_model: "llm_summary_model_custom_server",
                 temperature: "llm_summary_temperature",
                 max_tokens: "llm_summary_max_tokens",
                 top_p: "llm_summary_top_p",
@@ -144,6 +156,7 @@ impl GenerationFlow {
                 prompt: "prompt_ner",
                 // Preserve the existing NER model key so current overrides keep working.
                 model: "openrouter_ner_model",
+                custom_model: "openrouter_ner_model_custom_server",
                 temperature: "llm_ner_temperature",
                 max_tokens: "llm_ner_max_tokens",
                 top_p: "llm_ner_top_p",
@@ -159,6 +172,7 @@ impl GenerationFlow {
             Self::Triplets => FlowSettings {
                 prompt: "prompt_triplets",
                 model: "llm_triplets_model",
+                custom_model: "llm_triplets_model_custom_server",
                 temperature: "llm_triplets_temperature",
                 max_tokens: "llm_triplets_max_tokens",
                 top_p: "llm_triplets_top_p",
@@ -332,6 +346,43 @@ fn non_empty_setting(conn: &Connection, key: &str) -> Option<String> {
     settings::get_setting(conn, key)
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
+}
+
+/// The model a remote request for `flow` sends to the custom server: the
+/// flow's own custom slot, then the shared custom fallback. Never the
+/// OpenRouter keys or defaults: a missing custom model is an error, so a
+/// custom URL with no custom model fails instead of billing OpenRouter.
+fn custom_server_model(conn: &Connection, flow: GenerationFlow) -> Result<String, String> {
+    let keys = flow.settings();
+    if let Some(model) = non_empty_setting(conn, keys.custom_model) {
+        return Ok(model);
+    }
+    if let Some(model) = non_empty_setting(conn, CUSTOM_SERVER_MODEL_FALLBACK_KEY) {
+        return Ok(model);
+    }
+    Err(format!(
+        "{NO_CUSTOM_SERVER_MODEL}: no model configured for the custom server \
+         (set {} or {CUSTOM_SERVER_MODEL_FALLBACK_KEY})",
+        keys.custom_model
+    ))
+}
+
+/// The model + params a remote request for `flow` actually sends: the custom
+/// slot when `openai_compatible_base_url` points at a server, the OpenRouter
+/// slot otherwise. An invalid custom URL fails loudly, never silently
+/// falling back to a billed API.
+pub fn generation_config_for_remote_request(
+    conn: &Connection,
+    flow: GenerationFlow,
+) -> Result<FlowGenerationConfig, String> {
+    match super::openrouter::resolve_custom_endpoint(conn)? {
+        Some(_) => {
+            let mut config = generation_config_from_settings(conn, flow);
+            config.model = custom_server_model(conn, flow)?;
+            Ok(config)
+        }
+        None => Ok(generation_config_from_settings(conn, flow)),
+    }
 }
 
 fn parse_i32_setting(conn: &Connection, key: &str, default: i32, min: i32, max: i32) -> i32 {
@@ -698,5 +749,88 @@ Texto:
             Some(ReasoningConfig::NONE)
         );
         assert_eq!(GenerationFlow::Summary.defaults().params.reasoning, None);
+    }
+
+    #[test]
+    fn custom_server_uses_the_flow_custom_slot_first() {
+        let conn = settings_conn();
+        settings::set_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        )
+        .unwrap();
+        settings::set_setting(&conn, "llm_summary_model", "openai/should-not-use").unwrap();
+        settings::set_setting(&conn, "openrouter_model", "openai/also-not-used").unwrap();
+        settings::set_setting(&conn, "llm_summary_model_custom_server", "custom/summary").unwrap();
+
+        let config = generation_config_for_remote_request(&conn, GenerationFlow::Summary).unwrap();
+        assert_eq!(config.model, "custom/summary");
+    }
+
+    #[test]
+    fn custom_server_falls_back_to_the_shared_custom_slot() {
+        let conn = settings_conn();
+        settings::set_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        )
+        .unwrap();
+        settings::set_setting(&conn, "openrouter_model_custom_server", "custom/shared").unwrap();
+
+        for flow in [
+            GenerationFlow::Summary,
+            GenerationFlow::Triplets,
+            GenerationFlow::OcrCorrection,
+            GenerationFlow::Ner,
+        ] {
+            let config = generation_config_for_remote_request(&conn, flow).unwrap();
+            assert_eq!(config.model, "custom/shared");
+        }
+    }
+
+    #[test]
+    fn custom_server_without_any_custom_model_errors_instead_of_falling_back() {
+        let conn = settings_conn();
+        settings::set_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        )
+        .unwrap();
+        settings::set_setting(&conn, "openrouter_model", "openai/gpt-6-luna").unwrap();
+        settings::set_setting(&conn, "llm_summary_model", "vendor/summary").unwrap();
+
+        let error =
+            generation_config_for_remote_request(&conn, GenerationFlow::Summary).unwrap_err();
+        assert!(
+            error.starts_with(NO_CUSTOM_SERVER_MODEL),
+            "unexpected: {error}"
+        );
+    }
+
+    #[test]
+    fn openrouter_route_ignores_custom_slots() {
+        let conn = settings_conn();
+        settings::set_setting(&conn, "llm_summary_model_custom_server", "custom/summary").unwrap();
+        settings::set_setting(&conn, "openrouter_model_custom_server", "custom/shared").unwrap();
+        settings::set_setting(&conn, "llm_summary_model", "vendor/summary").unwrap();
+
+        let config = generation_config_for_remote_request(&conn, GenerationFlow::Summary).unwrap();
+        assert_eq!(config.model, "vendor/summary");
+    }
+
+    #[test]
+    fn custom_server_rejects_a_garbage_base_url_loudly() {
+        let conn = settings_conn();
+        settings::set_setting(&conn, "openai_compatible_base_url", "http://").unwrap();
+
+        let error =
+            generation_config_for_remote_request(&conn, GenerationFlow::Summary).unwrap_err();
+        assert!(
+            error.contains("Invalid OpenAI-compatible base URL"),
+            "unexpected: {error}"
+        );
     }
 }

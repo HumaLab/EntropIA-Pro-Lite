@@ -836,12 +836,9 @@ pub async fn writing_agent_ask(
                     "Configura la credencial OpenRouter en Configuración",
                 )
             })?;
-        let model = super::agent_prompt::pick_model(
-            crate::settings::get_setting(&conn, "rag_model"),
-            crate::settings::get_setting(&conn, "openrouter_model"),
-            ClienteLlmOpenRouter::MODELO_DEFAULT,
-        );
-        let llm = ClienteLlmOpenRouter::new(key, model);
+        let (model, parametros) =
+            super::agent_prompt::agent_settings(|k| crate::settings::get_setting(&conn, k));
+        let llm = ClienteLlmOpenRouter::con_parametros(key, model, &parametros);
 
         let project_context =
             crate::llm::project_context::for_manuscript(&conn, &input.document_id);

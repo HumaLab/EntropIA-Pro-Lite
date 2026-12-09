@@ -2310,6 +2310,14 @@ const es = {
   'settings.modelList.openSettings': 'Ir a Configuración',
   'settings.modelList.moreMatches': '{count} más: seguí escribiendo para acotar',
   'settings.modelList.unknownModel': 'No está en el catálogo de OpenRouter: se valida al crear.',
+  'settings.modelPicker.autoNote':
+    'Modo automático: Gemma responde primero; este campo edita el modelo remoto.',
+  'settings.modelPicker.notInCatalog':
+    '«{id}» no está en el catálogo: se mantiene hasta que elijas otro.',
+  'settings.modelPicker.catalogError': 'No se pudo cargar el catálogo: {error}',
+  'settings.modelPicker.localHint': 'Lo ejecuta el motor local (solo lectura).',
+  'settings.modelPicker.loading': 'Cargando modelos…',
+  'settings.modelPicker.noModels': 'El servidor no listó ningún modelo.',
   'settings.promptsTab': 'Prompts',
   'settings.modelParamsTab': 'Model Params',
   'settings.dependenciesTab': 'Dependencias de IA',
@@ -2334,7 +2342,7 @@ const es = {
   'settings.modelParams.title': 'Model Params',
   'settings.modelParams.advancedLabel': 'Configuración avanzada.',
   'settings.modelParams.description':
-    'Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER y Triplets.',
+    'Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER, Triplets y el agente de escritura (Writing agent).',
   'settings.modelParams.hint.model': 'Modelo OpenRouter usado exclusivamente por este proceso',
   'settings.modelParams.hint.modelCustomServer':
     'Modelo de tu servidor propio que usa este proceso',
@@ -6257,6 +6265,14 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelList.moreMatches': '{count} more: keep typing to narrow it down',
   'settings.modelList.unknownModel':
     'Not in the OpenRouter catalog: it is validated when the request is created.',
+  'settings.modelPicker.autoNote':
+    'Auto mode: Gemma answers first; this field edits the remote model.',
+  'settings.modelPicker.notInCatalog':
+    '"{id}" is not in the catalog: it is kept until you pick another.',
+  'settings.modelPicker.catalogError': 'Could not load the catalog: {error}',
+  'settings.modelPicker.localHint': 'Served by the local engine (read-only).',
+  'settings.modelPicker.loading': 'Loading models…',
+  'settings.modelPicker.noModels': 'The server listed no models.',
   'settings.promptsTab': 'Prompts',
   'settings.modelParamsTab': 'Model Params',
   'settings.dependenciesTab': 'AI dependencies',
@@ -6281,7 +6297,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelParams.title': 'Model Params',
   'settings.modelParams.advancedLabel': 'Advanced configuration.',
   'settings.modelParams.description':
-    'The displayed values are the effective defaults sent to OpenRouter for OCR correction, Summary, NER, and Triplets.',
+    'The displayed values are the effective defaults sent to OpenRouter for OCR correction, Summary, NER, Triplets, and the writing agent.',
   'settings.modelParams.hint.model': 'OpenRouter model used exclusively by this process',
   'settings.modelParams.hint.modelCustomServer': 'Model on your own server that this process uses',
   'settings.modelParams.hint.temperature':

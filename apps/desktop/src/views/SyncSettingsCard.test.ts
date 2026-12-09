@@ -750,3 +750,81 @@ describe('SyncSettingsCard — isolated dev profile', () => {
     expect(screen.queryByText(/perfil de desarrollo/)).not.toBeInTheDocument()
   })
 })
+
+describe('SyncSettingsCard — auto-sync interval stepper', () => {
+  beforeEach(() => {
+    locale.set('es')
+    mockInvoke.mockReset()
+    setSyncState(status())
+    routeInvoke()
+  })
+
+  afterEach(() => {
+    mockInvoke.mockReset()
+    setSyncState(status())
+  })
+
+  function intervalStepper() {
+    const field = screen.getByRole('spinbutton', {
+      name: 'Intervalo (minutos)',
+    }) as HTMLInputElement
+    const buttons = within(field.closest('.number-field') as HTMLElement)
+    return {
+      field,
+      decrease: buttons.getByRole('button', { name: 'Disminuir' }),
+      increase: buttons.getByRole('button', { name: 'Aumentar' }),
+    }
+  }
+
+  it('steps the interval and saves the numeric writeback', async () => {
+    render(SyncSettingsCard)
+    const { field, increase } = await waitFor(() => intervalStepper())
+    await waitFor(() => expect(field).toHaveValue(5))
+
+    // The stepper writes a number back: the old `.trim()` on the raw value
+    // crashed there and the save never reached the backend.
+    await fireEvent.click(increase)
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith('sync_set_auto', {
+        enabled: true,
+        intervalMin: 6,
+      })
+    )
+    expect(field).toHaveValue(6)
+  })
+
+  it('falls back to the default when the field is cleared', async () => {
+    render(SyncSettingsCard)
+    const { field } = await waitFor(() => intervalStepper())
+    await waitFor(() => expect(field).toHaveValue(5))
+
+    await fireEvent.input(field, { target: { value: '' } })
+    await fireEvent.change(field)
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith('sync_set_auto', {
+        enabled: true,
+        intervalMin: 5,
+      })
+    )
+  })
+
+  it('keeps a typed value and disables the decrease at the one-minute minimum', async () => {
+    render(SyncSettingsCard)
+    const { field, decrease } = await waitFor(() => intervalStepper())
+    await waitFor(() => expect(field).toHaveValue(5))
+
+    await fireEvent.input(field, { target: { value: '15' } })
+    expect(field.value).toBe('15')
+    await fireEvent.change(field)
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith('sync_set_auto', {
+        enabled: true,
+        intervalMin: 15,
+      })
+    )
+
+    for (let i = 0; i < 14; i++) await fireEvent.click(decrease)
+    await waitFor(() => expect(field).toHaveValue(1))
+    await waitFor(() => expect(decrease).toHaveAttribute('aria-disabled', 'true'))
+  })
+})

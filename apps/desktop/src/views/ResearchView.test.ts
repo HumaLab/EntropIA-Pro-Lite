@@ -437,6 +437,7 @@ describe('ResearchView modelo de la investigación', () => {
         return null
       }
       if (command === 'test_openrouter_connection') return models
+      if (command === 'llm_model_catalog') return models
       if (command === 'research_request' && request?.op === 'create') return { job: jobFixture() }
       return listPayload()
     })

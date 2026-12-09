@@ -1,0 +1,328 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { locale } from '$lib/i18n'
+import type { ModelInfo } from '$lib/settings'
+
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }))
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: invokeMock,
+}))
+
+import ModelPicker from './ModelPicker.svelte'
+
+const SUGGESTED = [
+  'openai/gpt-6-luna',
+  'anthropic/claude-haiku-5.5',
+  'google/gemini-2.5-flash-lite',
+]
+const OTHER = 'qwen/qwen-2.5-7b'
+
+function catalog(): ModelInfo[] {
+  return [
+    { id: OTHER, name: 'Qwen 2.5 7B', context_length: 32768 },
+    { id: 'openai/gpt-6-luna', name: 'GPT Luna', context_length: 1048576 },
+    { id: 'anthropic/claude-haiku-5.5', name: 'Claude Haiku', context_length: 200000 },
+    { id: 'google/gemini-2.5-flash-lite', name: 'Gemini Flash Lite', context_length: 1048576 },
+    { id: 'acme/absent-1', name: 'Absent 1', context_length: 8000 },
+  ]
+}
+
+function openrouterPicker(props: Record<string, unknown> = {}) {
+  const onchoose = vi.fn()
+  render(ModelPicker, {
+    props: { route: 'openrouter', value: '', onchoose, label: 'Modelo', ...props },
+  })
+  return { onchoose }
+}
+
+function box(): HTMLInputElement {
+  return screen.getByRole('combobox', { name: 'Modelo' }) as HTMLInputElement
+}
+
+function optionNames(): string[] {
+  return screen.getAllByRole('option').map((option) => option.textContent?.trim() ?? '')
+}
+
+async function type(value: string) {
+  await fireEvent.input(box(), { target: { value } })
+}
+
+beforeEach(() => {
+  locale.set('es')
+  invokeMock.mockReset()
+  invokeMock.mockImplementation(async (command: string, args?: Record<string, string>) => {
+    if (command === 'llm_model_catalog') {
+      if (args?.source === 'custom' && args?.baseUrl === 'http://down') {
+        throw new Error('catalog_unreachable: connection refused')
+      }
+      return catalog()
+    }
+    if (command === 'llm_local_model_ids') {
+      return { generation: 'gemma-4-local', ocrCorrection: 'qwen-local' }
+    }
+    throw new Error(`unexpected invoke ${command}`)
+  })
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('ModelPicker openrouter route (S5, S6)', () => {
+  it('muestra el valor actual en el combobox', async () => {
+    openrouterPicker({ value: OTHER })
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+    expect(box().value).toBe(OTHER)
+  })
+
+  it('con la consulta vacía ofrece las sugerencias presentes primero y luego el resto', async () => {
+    openrouterPicker()
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    await fireEvent.focus(box())
+
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    const names = optionNames()
+    expect(names.slice(0, 3)).toEqual(SUGGESTED.map((id) => expect.stringContaining(id)))
+    // z-ai y minimax no están en este catálogo: no se inventan.
+    expect(names.some((name) => name.includes('z-ai'))).toBe(false)
+    // El resto del catálogo sigue después de las sugerencias.
+    expect(names[names.length - 1]).toContain('acme/absent-1')
+    expect(names.indexOf(names.find((name) => name.includes(OTHER))!)).toBeGreaterThan(2)
+  })
+
+  it('typing searches the whole catalog, not just the suggestions', async () => {
+    openrouterPicker()
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    await type('acme')
+    await waitFor(() => {
+      expect(optionNames()).toEqual(['acme/absent-1 · 8k'])
+    })
+
+    await type('qwen')
+    await waitFor(() => {
+      expect(optionNames()).toEqual([`${OTHER} · 32k`])
+    })
+  })
+
+  it('caps the list at fifty rows and announces the remainder', async () => {
+    const many: ModelInfo[] = Array.from({ length: 60 }, (_, index) => ({
+      id: `qwen/qwen-filler-${index + 1}`,
+      name: `Qwen Filler ${index + 1}`,
+      context_length: 32768,
+    }))
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') return many
+      throw new Error(`unexpected invoke ${command}`)
+    })
+    openrouterPicker()
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    await type('qwen')
+
+    expect(screen.getAllByRole('option')).toHaveLength(50)
+    expect(screen.getByText('10 más: seguí escribiendo para acotar')).toBeInTheDocument()
+  })
+
+  it('solo se pueden elegir entradas del catálogo: el texto libre no viaja', async () => {
+    const { onchoose } = openrouterPicker({ value: OTHER })
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    await type('acme/fantasma-1')
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+    await fireEvent.keyDown(box(), { key: 'Enter' })
+    await fireEvent.blur(box())
+
+    expect(onchoose).not.toHaveBeenCalled()
+    expect(box().value).toBe(OTHER)
+  })
+
+  it('Enter elige el primer resultado y el mouse el que se toca', async () => {
+    const { onchoose } = openrouterPicker()
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    await type('luna')
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    await fireEvent.keyDown(box(), { key: 'Enter' })
+
+    expect(onchoose).toHaveBeenCalledTimes(1)
+    expect(onchoose).toHaveBeenCalledWith('openai/gpt-6-luna')
+  })
+
+  it('avisa cuando el valor guardado no está en el catálogo y no lo reemplaza', async () => {
+    const { onchoose } = openrouterPicker({ value: 'retirado/fuera-1' })
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    expect(
+      screen.getByText(
+        '«retirado/fuera-1» no está en el catálogo: se mantiene hasta que elijas otro.'
+      )
+    ).toBeInTheDocument()
+    expect(box().value).toBe('retirado/fuera-1')
+    expect(onchoose).not.toHaveBeenCalled()
+  })
+
+  it('con allowEmpty la opción vacía hereda y Enter la elige', async () => {
+    const { onchoose } = openrouterPicker({
+      value: OTHER,
+      allowEmpty: true,
+      emptyLabel: 'Heredar general',
+    })
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    await fireEvent.focus(box())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    expect(optionNames()[0]).toBe('Heredar general')
+
+    await type('')
+    await fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(onchoose).toHaveBeenCalledWith('')
+  })
+
+  it('ante un error del catálogo lo informa y no acepta selección nueva', async () => {
+    invokeMock.mockRejectedValueOnce(new Error('catalog_unreachable: boom'))
+    const { onchoose } = openrouterPicker()
+    await waitFor(() => {
+      expect(
+        screen.getByText(/No se pudo cargar el catálogo: catalog_unreachable: boom/)
+      ).toBeInTheDocument()
+    })
+
+    expect(box()).toBeDisabled()
+    await fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(onchoose).not.toHaveBeenCalled()
+  })
+
+  it('muestra la nota de modo automático cuando se pide', async () => {
+    openrouterPicker({ autoNote: true })
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+    expect(
+      screen.getByText(
+        'Modo automático: Gemma responde primero; este campo edita el modelo remoto.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('mantiene el comportamiento de teclado: flechas, Escape y Tab', async () => {
+    const onchoose = vi.fn()
+    const view = render(ModelPicker, {
+      props: { route: 'openrouter', value: '', onchoose, label: 'Modelo' },
+    })
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    await type('luna')
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1))
+    await fireEvent.keyDown(box(), { key: 'ArrowDown' })
+    await fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(onchoose).toHaveBeenCalledWith('openai/gpt-6-luna')
+
+    // El padre adopta lo elegido y el campo lo sigue: Escape restaura ese valor.
+    await view.rerender({
+      route: 'openrouter',
+      value: 'openai/gpt-6-luna',
+      onchoose,
+      label: 'Modelo',
+    })
+    await type('otro-texto')
+    await fireEvent.keyDown(box(), { key: 'Escape' })
+    expect(box().value).toBe('openai/gpt-6-luna')
+    expect(onchoose).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('ModelPicker custom route (S4, S5)', () => {
+  function customPicker(props: Record<string, unknown> = {}) {
+    const onchoose = vi.fn()
+    render(ModelPicker, {
+      props: {
+        route: 'custom',
+        value: '',
+        onchoose,
+        label: 'Modelo',
+        customUrl: 'http://127.0.0.1:11434',
+        ...props,
+      },
+    })
+    return { onchoose }
+  }
+
+  it('lista todo el catálogo sin sugerencias', async () => {
+    customPicker()
+    await waitFor(() => expect(screen.getByRole('combobox')).toBeInTheDocument())
+    await fireEvent.focus(box())
+
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    // Sin sugerencias: el catálogo tal cual viene.
+    expect(optionNames()[0]).toContain(OTHER)
+  })
+
+  it('con un único modelo y el slot vacío lo selecciona automáticamente', async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') {
+        return [{ id: 'solo/unico', name: 'Único', context_length: 8000 }]
+      }
+      throw new Error(`unexpected invoke ${command}`)
+    })
+    const { onchoose } = customPicker()
+    await waitFor(() => expect(onchoose).toHaveBeenCalledWith('solo/unico'))
+  })
+
+  it('no reemplaza un valor guardado ausente del catálogo y lo reporta', async () => {
+    const { onchoose } = customPicker({ value: 'viejo/ausente' })
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    expect(
+      screen.getByText('«viejo/ausente» no está en el catálogo: se mantiene hasta que elijas otro.')
+    ).toBeInTheDocument()
+    expect(box().value).toBe('viejo/ausente')
+    expect(onchoose).not.toHaveBeenCalled()
+  })
+
+  it('el error del servidor se muestra y no deja elegir', async () => {
+    const { onchoose } = customPicker({ customUrl: 'http://down' })
+    await waitFor(() => {
+      expect(
+        screen.getByText(/No se pudo cargar el catálogo: catalog_unreachable: connection refused/)
+      ).toBeInTheDocument()
+    })
+    expect(box()).toBeDisabled()
+    expect(onchoose).not.toHaveBeenCalled()
+  })
+})
+
+describe('ModelPicker local route (S2)', () => {
+  it('muestra el id de generación en solo lectura, sin combobox', async () => {
+    render(ModelPicker, {
+      props: {
+        route: 'local',
+        value: 'openai/gpt-6-luna',
+        onchoose: vi.fn(),
+        label: 'Modelo',
+        localSlot: 'generation',
+      },
+    })
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('llm_local_model_ids'))
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.getByText('gemma-4-local')).toBeInTheDocument()
+    expect(screen.getByText('Lo ejecuta el motor local (solo lectura).')).toBeInTheDocument()
+  })
+
+  it('la corrección OCR muestra su propio id local', async () => {
+    render(ModelPicker, {
+      props: {
+        route: 'local',
+        value: '',
+        onchoose: vi.fn(),
+        label: 'Modelo',
+        localSlot: 'ocrCorrection',
+      },
+    })
+
+    await waitFor(() => expect(screen.getByText('qwen-local')).toBeInTheDocument())
+  })
+})

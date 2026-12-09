@@ -153,21 +153,21 @@ describe('SettingsView — solapa Agente', () => {
     expect(
       screen.getByRole('heading', { name: 'Parámetros del Agente de Investigación' })
     ).toBeInTheDocument()
-    expect(screen.getByLabelText(/max_tokens_salida/)).toHaveValue('16384')
-    expect(screen.getByLabelText(/temperatura/)).toHaveValue('0.3')
-    expect(screen.getByLabelText(/timeout_s/)).toHaveValue('180')
+    expect(screen.getByLabelText(/max_tokens_salida/)).toHaveValue(16384)
+    expect(screen.getByLabelText(/temperatura/)).toHaveValue(0.3)
+    expect(screen.getByLabelText(/timeout_s/)).toHaveValue(180)
     expect(screen.getByLabelText(/esperas_reintento_s/)).toHaveValue('2, 6')
     expect(screen.getByLabelText(/lotes_archivo_bytes/)).toHaveValue('48000, 24000, 12000')
-    expect(screen.getByLabelText(/fragmento_archivo_bytes/)).toHaveValue('8000')
-    expect(screen.getByLabelText(/ventana_cita/)).toHaveValue('600')
-    expect(screen.getByLabelText(/preguntas_minimas/)).toHaveValue('4')
-    expect(screen.getByLabelText(/rerank_depth/)).toHaveValue('16')
-    expect(screen.getByLabelText(/leg_k/)).toHaveValue('24')
-    expect(screen.getByLabelText(/rrf_k/)).toHaveValue('60')
-    expect(screen.getByLabelText(/snippet_max/)).toHaveValue('1600')
-    expect(screen.getByLabelText('general')).toHaveValue('20')
-    expect(screen.getByLabelText('trayectorias')).toHaveValue('30')
-    expect(screen.getByLabelText('cronologia')).toHaveValue('20')
+    expect(screen.getByLabelText(/fragmento_archivo_bytes/)).toHaveValue(8000)
+    expect(screen.getByLabelText(/ventana_cita/)).toHaveValue(600)
+    expect(screen.getByLabelText(/preguntas_minimas/)).toHaveValue(4)
+    expect(screen.getByLabelText(/rerank_depth/)).toHaveValue(16)
+    expect(screen.getByLabelText(/leg_k/)).toHaveValue(24)
+    expect(screen.getByLabelText(/rrf_k/)).toHaveValue(60)
+    expect(screen.getByLabelText(/snippet_max/)).toHaveValue(1600)
+    expect(screen.getByLabelText('general')).toHaveValue(20)
+    expect(screen.getByLabelText('trayectorias')).toHaveValue(30)
+    expect(screen.getByLabelText('cronologia')).toHaveValue(20)
     // Cada campo muestra su ayuda y su valor por defecto.
     expect(screen.getByText('Por defecto: 16384')).toBeInTheDocument()
     expect(
@@ -222,10 +222,10 @@ describe('SettingsView — solapa Agente', () => {
 
     await openAgentTab()
 
-    expect(screen.getByLabelText(/max_tokens_salida/)).toHaveValue('2048')
-    expect(screen.getByLabelText(/temperatura/)).toHaveValue('0.3')
-    expect(screen.getByLabelText('general')).toHaveValue('25')
-    expect(screen.getByLabelText('trayectorias')).toHaveValue('30')
+    expect(screen.getByLabelText(/max_tokens_salida/)).toHaveValue(2048)
+    expect(screen.getByLabelText(/temperatura/)).toHaveValue(0.3)
+    expect(screen.getByLabelText('general')).toHaveValue(25)
+    expect(screen.getByLabelText('trayectorias')).toHaveValue(30)
   })
 
   it('restaura los defaults del motor y borra la clave guardada', async () => {
@@ -238,12 +238,12 @@ describe('SettingsView — solapa Agente', () => {
     render(SettingsView)
 
     await openAgentTab()
-    expect(screen.getByLabelText(/max_tokens_salida/)).toHaveValue('2048')
+    expect(screen.getByLabelText(/max_tokens_salida/)).toHaveValue(2048)
 
     await fireEvent.click(screen.getByRole('button', { name: 'Restaurar valores por defecto' }))
 
-    expect(screen.getByLabelText(/max_tokens_salida/)).toHaveValue('16384')
-    expect(screen.getByLabelText(/temperatura/)).toHaveValue('0.3')
+    expect(screen.getByLabelText(/max_tokens_salida/)).toHaveValue(16384)
+    expect(screen.getByLabelText(/temperatura/)).toHaveValue(0.3)
     await waitFor(() =>
       expect(settingsDeleteMock).toHaveBeenCalledWith('research_agent_parameters')
     )

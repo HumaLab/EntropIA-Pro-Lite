@@ -1,10 +1,25 @@
-import { fireEvent, render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import HelpSettingsTab, {
   defaultHelpParams,
   type EditableHelpParams,
 } from './HelpSettingsTab.svelte'
 import { locale } from '$lib/i18n'
+import type { ModelInfo } from '$lib/settings'
+
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }))
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: invokeMock,
+}))
+
+function catalog(): ModelInfo[] {
+  return [
+    { id: 'vendor/general-model', name: 'General', context_length: 131072 },
+    { id: 'vendor/help-model', name: 'Help', context_length: 131072 },
+    { id: 'vendor/other-model', name: 'Other', context_length: 32768 },
+  ]
+}
 
 function renderTab(overrides: Partial<EditableHelpParams> = {}) {
   const form: EditableHelpParams = { ...defaultHelpParams('vendor/general-model'), ...overrides }
@@ -18,6 +33,14 @@ function renderTab(overrides: Partial<EditableHelpParams> = {}) {
 describe('HelpSettingsTab (S14)', () => {
   beforeEach(() => {
     locale.set('es')
+    invokeMock.mockReset()
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') return catalog()
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-local', ocrCorrection: 'qwen-local' }
+      }
+      throw new Error(`unexpected invoke ${command}`)
+    })
   })
 
   it('renders the model, budget and local-answer controls with their defaults', () => {
@@ -61,10 +84,17 @@ describe('HelpSettingsTab (S14)', () => {
 
   it('writes edits back to the bound form', async () => {
     const { form } = renderTab()
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('llm_model_catalog', {
+        source: 'openrouter',
+        baseUrl: '',
+      })
+    )
 
-    await fireEvent.input(screen.getByLabelText('Modelo'), {
-      target: { value: 'vendor/other-model' },
-    })
+    // The model only travels as a catalog entry: typing filters, Enter chooses.
+    const model = screen.getByRole('combobox', { name: 'Modelo' })
+    await fireEvent.input(model, { target: { value: 'other' } })
+    await fireEvent.keyDown(model, { key: 'Enter' })
     await fireEvent.input(screen.getByLabelText('Contexto del manual (caracteres)'), {
       target: { value: '8000' },
     })

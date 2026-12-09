@@ -1079,6 +1079,7 @@
 - «Error en la descarga»
 - «No se pudieron leer los parámetros del motor: {error}»
 - «No se pudo aplicar: {error}»
+- «No se pudo cargar el catálogo: {error}»
 - «No se pudo cargar la configuración guardada: {error}»
 - «No se pudo guardar: {error}»
 - «No se pudo leer el ajuste: {error}»
@@ -2892,7 +2893,7 @@
 - «Encendido»
 - «Este modelo no razona: no hay nada que ajustar.»
 - «Este modelo solo prende o apaga el razonamiento: no distingue niveles. Lo que piensa cuenta dentro de maxTokens.»
-- «Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER y Triplets.»
+- «Los valores mostrados son los defaults efectivos enviados a OpenRouter para OCR correction, Summary, NER, Triplets y el agente de escritura (Writing agent).»
 - «Medio»
 - «Model Params»
 - «Modelo OpenRouter usado exclusivamente por este proceso»
@@ -2912,6 +2913,14 @@
 - «Top P: limita opciones según probabilidad acumulada (0-1)»
 - «Una secuencia por línea»
 - «Verificando si este modelo razona…»
+
+### modelPicker
+
+- «Cargando modelos…»
+- «El servidor no listó ningún modelo.»
+- «Lo ejecuta el motor local (solo lectura).»
+- «Modo automático: Gemma responde primero; este campo edita el modelo remoto.»
+- ««{id}» no está en el catálogo: se mantiene hasta que elijas otro.»
 
 ### ocrhLocalEngine
 

@@ -633,6 +633,14 @@ export const pt: PartialDictionary = {
   'settings.modelList.moreMatches': 'Mais {count}: continue digitando para refinar',
   'settings.modelList.unknownModel':
     'Não está no catálogo do OpenRouter: é validado quando a solicitação é criada.',
+  'settings.modelPicker.autoNote':
+    'Modo automático: o Gemma responde primeiro; este campo edita o modelo remoto.',
+  'settings.modelPicker.notInCatalog':
+    '«{id}» não está no catálogo: é mantido até você escolher outro.',
+  'settings.modelPicker.catalogError': 'Não foi possível carregar o catálogo: {error}',
+  'settings.modelPicker.localHint': 'Servido pelo mecanismo local (somente leitura).',
+  'settings.modelPicker.loading': 'Carregando modelos…',
+  'settings.modelPicker.noModels': 'O servidor não listou nenhum modelo.',
   'settings.keyStoredInCredentialManager': 'Chave armazenada no repositório do sistema',
   'settings.credentialStoreUnavailable':
     'Não foi possível salvar a chave: o sistema não tem um repositório de credenciais disponível. No Linux, instale o gnome-keyring ou o KWallet e crie um chaveiro padrão (por exemplo, com o app "Senhas e chaves"), depois salve de novo.',
@@ -655,7 +663,7 @@ export const pt: PartialDictionary = {
   'settings.modelParams.title': 'Parâmetros do modelo',
   'settings.modelParams.advancedLabel': 'Configuração avançada.',
   'settings.modelParams.description':
-    'Os valores exibidos são os padrões efetivos enviados ao OpenRouter para correção de OCR, Resumo, NER e Triplas.',
+    'Os valores exibidos são os padrões efetivos enviados ao OpenRouter para correção de OCR, Resumo, NER, Triplas e o agente de escrita (Writing agent).',
   'settings.modelParams.hint.model': 'Modelo do OpenRouter usado exclusivamente por este processo',
   'settings.modelParams.hint.modelCustomServer':
     'Modelo do seu próprio servidor usado por este processo',

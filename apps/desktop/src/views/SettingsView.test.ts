@@ -16,7 +16,7 @@ import { locale } from '$lib/i18n'
 // confirm-discard handler — spy on the same store.
 import { workspace } from '$lib/workspace'
 import { setupKeyboardShortcuts } from '$lib/keyboard'
-import { DEFAULT_PROMPTS } from '$lib/settings'
+import { DEFAULT_PROMPTS, type ModelInfo } from '$lib/settings'
 import { LOCAL_ML } from '$lib/capabilities'
 import { PRODUCT_NAME } from '$lib/product'
 import { listen } from '@tauri-apps/api/event'
@@ -113,6 +113,35 @@ vi.mock('$lib/db', () => ({
   }),
 }))
 
+/**
+ * The catalog the model pickers read in these tests: the product defaults,
+ * the S6 suggestions and the ids the tests choose below.
+ */
+function settingsCatalog(): ModelInfo[] {
+  return [
+    { id: 'anthropic/claude-3.7-sonnet', name: 'Claude 3.7 Sonnet', context_length: 200000 },
+    { id: 'openai/gpt-6-luna', name: 'GPT Luna', context_length: 1048576 },
+    { id: 'google/gemini-2.5-flash-lite', name: 'Gemini Flash Lite', context_length: 1048576 },
+    { id: 'anthropic/claude-haiku-5.5', name: 'Claude Haiku', context_length: 200000 },
+    { id: 'openai/gpt-test', name: 'GPT Test', context_length: 8000 },
+    { id: 'openai/gpt-rag', name: 'GPT RAG', context_length: 8000 },
+    { id: 'vendor/rag-model', name: 'RAG', context_length: 8000 },
+    { id: 'vendor/help-model', name: 'Help', context_length: 8000 },
+    { id: 'vendor/other-model', name: 'Other', context_length: 8000 },
+  ]
+}
+
+/**
+ * Chooses a catalog entry in a ModelPicker the way a person does: the field
+ * only accepts catalog entries, never free text.
+ */
+async function chooseModel(box: HTMLElement, query: string) {
+  const input = box as HTMLInputElement
+  await waitFor(() => expect(input).toBeEnabled())
+  await fireEvent.input(input, { target: { value: query } })
+  await fireEvent.keyDown(input, { key: 'Enter' })
+}
+
 function applyDefaultSettingsBackend() {
   settingsGetMock.mockImplementation(async (key: string) => {
     if (key === 'openrouter_api_key') return 'sk-or-v1-test-key'
@@ -157,7 +186,14 @@ const DEFAULT_TAB = LOCAL_ML ? 'Motores' : 'APIs remotas'
 describe('SettingsView', () => {
   beforeEach(() => {
     locale.set('es')
-    invokeMock.mockReset().mockResolvedValue(undefined)
+    invokeMock.mockReset()
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') return settingsCatalog()
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-2.5-local' }
+      }
+      return undefined
+    })
     settingsGetMock.mockReset()
     settingsGetAllMock.mockReset().mockResolvedValue([])
     settingsSetMock.mockReset().mockResolvedValue(undefined)
@@ -868,9 +904,10 @@ describe('SettingsView', () => {
       expect(
         (await screen.findAllByText('Modelo de tu servidor propio que usa este proceso')).length
       ).toBeGreaterThan(0)
+      // Only the writing agent, which always talks to OpenRouter.
       expect(
-        screen.queryByText('Modelo OpenRouter usado exclusivamente por este proceso')
-      ).toBeNull()
+        screen.getAllByText('Modelo OpenRouter usado exclusivamente por este proceso')
+      ).toHaveLength(1)
     } finally {
       unmount()
     }
@@ -1085,7 +1122,7 @@ describe('SettingsView', () => {
     await fireEvent.input(ocrPrompt, { target: { value: 'Custom OCR {text}' } })
 
     await fireEvent.click(screen.getByRole('tab', { name: 'Model Params' }))
-    const modelInput = screen.getAllByLabelText('model')[0]
+    const modelInput = screen.getAllByRole('combobox', { name: 'model' })[0]
     const temperatureInput = screen.getAllByLabelText('temperature (0-2)')[0]
     const maxTokensInput = screen.getAllByLabelText('maxTokens (1-16000)')[0]
     expect(modelInput).toBeDefined()
@@ -1097,7 +1134,8 @@ describe('SettingsView', () => {
     expect(
       screen.getAllByText('Tokens máximos: limita la longitud de la respuesta generada (1-16000)')
     ).not.toHaveLength(0)
-    await fireEvent.input(modelInput!, { target: { value: 'openai/gpt-test' } })
+    // The model only travels as a catalog entry, never as free text.
+    await chooseModel(modelInput!, 'gpt-test')
     await fireEvent.input(temperatureInput!, { target: { value: '0.6' } })
     await fireEvent.input(maxTokensInput!, { target: { value: '1234' } })
 
@@ -1144,6 +1182,7 @@ describe('SettingsView', () => {
           'Por defecto del modelo',
           'Apagado',
           'Por defecto del modelo',
+          'Medio',
         ])
       )
     })
@@ -1157,7 +1196,7 @@ describe('SettingsView', () => {
         expect(trigger).toBeDisabled()
         expect(trigger).toHaveTextContent('No razona')
       }
-      expect(screen.getAllByText('Este modelo no razona: no hay nada que ajustar.')).toHaveLength(4)
+      expect(screen.getAllByText('Este modelo no razona: no hay nada que ajustar.')).toHaveLength(5)
     })
 
     it('offers only off and on for a model without levels', async () => {
@@ -1183,7 +1222,7 @@ describe('SettingsView', () => {
       await openModelParams()
 
       await waitFor(() =>
-        expect(screen.getAllByText(/No pude verificar si este modelo razona/)).toHaveLength(4)
+        expect(screen.getAllByText(/No pude verificar si este modelo razona/)).toHaveLength(5)
       )
       expect(reasoningTriggers()[0]).toBeEnabled()
     })
@@ -1212,7 +1251,7 @@ describe('SettingsView', () => {
     it('saves the level picked for each flow', async () => {
       reasoningSupport('levels')
       await openModelParams()
-      await waitFor(() => expect(reasoningTriggers()).toHaveLength(4))
+      await waitFor(() => expect(reasoningTriggers()).toHaveLength(5))
 
       await fireEvent.click(reasoningTriggers()[3]!)
       await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Alto' }))
@@ -1223,6 +1262,22 @@ describe('SettingsView', () => {
       )
       expect(settingsSetMock).toHaveBeenCalledWith('llm_ner_reasoning', 'none')
       expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_reasoning', 'model')
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_writing_agent_reasoning', 'medium')
+    })
+
+    it('asks OpenRouter about the writing agent model even with a custom server', async () => {
+      reasoningSupport('levels')
+      settingsGetMock.mockImplementation(async (key: string) =>
+        key === 'openai_compatible_base_url' ? 'http://127.0.0.1:11434' : null
+      )
+      await openModelParams()
+
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith('llm_model_reasoning_support', {
+          model: 'anthropic/claude-sonnet-5.5',
+          baseUrl: '',
+        })
+      )
     })
   })
 
@@ -1240,10 +1295,11 @@ describe('SettingsView', () => {
     )
   })
 
-  it('shows the effective model and numeric defaults for all four flows', async () => {
+  it('shows the effective model and numeric defaults for every flow', async () => {
     settingsGetMock.mockImplementation(async (key: string) => {
       if (key === 'openrouter_api_key') return 'sk-or-v1-test-key'
       if (key === 'language') return 'es'
+      if (key === 'llm_mode') return 'openrouter'
       return null
     })
     await renderLoadedSettingsView()
@@ -1257,12 +1313,18 @@ describe('SettingsView', () => {
       'openai/gpt-6-luna',
       'openai/gpt-6-luna',
       'openai/gpt-6-luna',
+      'anthropic/claude-sonnet-5.5',
     ])
     expect(
       screen
         .getAllByLabelText('maxTokens (1-16000)')
         .map((input) => (input as HTMLInputElement).value)
     ).toEqual(['8192', '1024', '4096', '4096'])
+    // The writing agent: its client's own range, and no sampling fields.
+    expect((screen.getByLabelText('maxTokens (1024-131072)') as HTMLInputElement).value).toBe(
+      '16384'
+    )
+    expect(screen.getAllByLabelText('temperature (0-2)')).toHaveLength(5)
     expect(
       screen.getAllByLabelText('topP (0-1)').map((input) => (input as HTMLInputElement).value)
     ).toEqual(['1', '1', '1', '1'])
@@ -1281,6 +1343,8 @@ describe('SettingsView', () => {
       { key: 'llm_ner_max_tokens', value: '4096' },
       { key: 'llm_triplets_model', value: 'vendor/triplets' },
       { key: 'llm_triplets_max_tokens', value: '1800' },
+      { key: 'llm_writing_agent_model', value: 'vendor/writer' },
+      { key: 'llm_writing_agent_max_tokens', value: '2048' },
     ])
     await renderLoadedSettingsView()
 
@@ -1288,15 +1352,57 @@ describe('SettingsView', () => {
 
     expect(
       screen.getAllByLabelText('model').map((input) => (input as HTMLInputElement).value)
-    ).toEqual(['vendor/ocr', 'vendor/summary', 'vendor/ner', 'vendor/triplets'])
+    ).toEqual(['vendor/ocr', 'vendor/summary', 'vendor/ner', 'vendor/triplets', 'vendor/writer'])
     expect(
       screen
         .getAllByLabelText('maxTokens (1-16000)')
         .map((input) => (input as HTMLInputElement).value)
     ).toEqual(['3000', '700', '4096', '1800'])
+    expect((screen.getByLabelText('maxTokens (1024-131072)') as HTMLInputElement).value).toBe(
+      '2048'
+    )
   })
 
-  it('rejects model param formats that the Rust parser cannot parse', async () => {
+  it('keeps the writing agent on its own model when a general model is set', async () => {
+    // The default fixture stores a general model, which the other flows inherit.
+    await renderLoadedSettingsView()
+
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Model Params' }))
+
+    const models = screen
+      .getAllByLabelText('model')
+      .map((input) => (input as HTMLInputElement).value)
+    expect(models.slice(1, 4)).toEqual([
+      'anthropic/claude-3.7-sonnet',
+      'anthropic/claude-3.7-sonnet',
+      'anthropic/claude-3.7-sonnet',
+    ])
+    expect(models[4]).toBe('anthropic/claude-sonnet-5.5')
+  })
+
+  it('rejects a writing agent maxTokens below its client range', async () => {
+    await renderLoadedSettingsView()
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Model Params' }))
+
+    await fireEvent.input(screen.getByLabelText('maxTokens (1024-131072)'), {
+      target: { value: '500' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+    expect(
+      await screen.findAllByText('Parámetro inválido en Writing agent: maxTokens')
+    ).not.toHaveLength(0)
+    expect(settingsSetMock).not.toHaveBeenCalledWith('llm_writing_agent_max_tokens', '500')
+  })
+
+  it('coerces number spellings the Rust parser cannot parse before validating', async () => {
+    // A NumberField is a real `type="number"`: Svelte coerces what is typed
+    // with unary plus before the draft sees it, so '12.0' arrives as 12,
+    // '1e3' as 1000 and '0x1' as 1. The save-side regexes
+    // (`validNumberText`, `validIntegerText`) are untouched and still reject
+    // those spellings wherever they can still arrive (an out-of-range value
+    // below, a legacy stored value falling back to the default on load);
+    // only the field itself can no longer produce them.
     render(SettingsView)
 
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
@@ -1304,15 +1410,6 @@ describe('SettingsView', () => {
 
     const maxTokensInput = screen.getAllByLabelText('maxTokens (1-16000)')[0]
     const temperatureInput = screen.getAllByLabelText('temperature (0-2)')[0]
-
-    // Number('12.0') es 12 para JS, pero "12.0".parse::<i32>() falla en Rust.
-    await fireEvent.input(maxTokensInput!, { target: { value: '12.0' } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
-
-    expect(
-      await screen.findAllByText('Parámetro inválido en OCR correction: maxTokens')
-    ).not.toHaveLength(0)
-    expect(settingsSetMock).not.toHaveBeenCalled()
 
     await fireEvent.input(maxTokensInput!, { target: { value: '16001' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
@@ -1322,20 +1419,23 @@ describe('SettingsView', () => {
     ).not.toHaveLength(0)
     expect(settingsSetMock).not.toHaveBeenCalled()
 
-    await fireEvent.input(maxTokensInput!, { target: { value: '1e3' } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
-
-    expect(settingsSetMock).not.toHaveBeenCalled()
-
-    // '0x1' vale 1 para Number() (en rango 0-2), pero parse::<f32> lo rechaza.
-    await fireEvent.input(maxTokensInput!, { target: { value: '8192' } })
+    // Out of range stays a save-side rejection; these spellings land in range.
+    await fireEvent.input(maxTokensInput!, { target: { value: '12.0' } })
     await fireEvent.input(temperatureInput!, { target: { value: '0x1' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
-    expect(
-      await screen.findAllByText('Parámetro inválido en OCR correction: temperature')
-    ).not.toHaveLength(0)
-    expect(settingsSetMock).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_max_tokens', '12')
+    )
+    expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_temperature', '1')
+
+    settingsSetMock.mockClear()
+    await fireEvent.input(maxTokensInput!, { target: { value: '1e3' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+    await waitFor(() =>
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_max_tokens', '1000')
+    )
   })
 
   it('normalizes model param text to plain numbers when saving', async () => {
@@ -1365,7 +1465,10 @@ describe('SettingsView', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'Model Params' }))
 
     const maxTokensInput = screen.getAllByLabelText('maxTokens (1-16000)')[0]
-    await fireEvent.input(maxTokensInput!, { target: { value: '12.0' } })
+    // '12.0' used to fail the save-side integer check; the stepper coerces it
+    // to 12 before validation, so the tab-switch case needs an out-of-range
+    // value to stay invalid.
+    await fireEvent.input(maxTokensInput!, { target: { value: '16001' } })
 
     // El error debe ser visible aunque el guardado se dispare desde otra tab.
     await fireEvent.click(screen.getByRole('tab', { name: 'Logs' }))
@@ -1388,17 +1491,17 @@ describe('SettingsView', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
     expect(screen.getByRole('heading', { name: 'RAG Params' })).toBeInTheDocument()
-    expect(screen.getByLabelText('topK (1-20)')).toHaveValue('6')
-    expect(screen.getByLabelText('minSimilarity (0-1, 0 = off)')).toHaveValue('0')
-    expect(screen.getByLabelText('candidatesPerLeg (4-200)')).toHaveValue('24')
-    expect(screen.getByLabelText('rrfK (1-500)')).toHaveValue('60')
-    expect(screen.getByLabelText('snippetMaxChars (200-8000)')).toHaveValue('1600')
-    expect(screen.getByLabelText('passageMaxChars (800-12000)')).toHaveValue('2400')
-    expect(screen.getByLabelText('contextMaxChars (1000-350000)')).toHaveValue('10000')
-    expect(screen.getByLabelText('historyTurns (0-20)')).toHaveValue('6')
-    expect(screen.getByLabelText('historyTurnMaxChars (100-4000)')).toHaveValue('500')
-    expect(screen.getByLabelText('temperature (0-2)')).toHaveValue('0.2')
-    expect(screen.getByLabelText('maxTokens (64-16000)')).toHaveValue('4096')
+    expect(screen.getByLabelText('topK (1-20)')).toHaveValue(6)
+    expect(screen.getByLabelText('minSimilarity (0-1, 0 = off)')).toHaveValue(0)
+    expect(screen.getByLabelText('candidatesPerLeg (4-200)')).toHaveValue(24)
+    expect(screen.getByLabelText('rrfK (1-500)')).toHaveValue(60)
+    expect(screen.getByLabelText('snippetMaxChars (200-8000)')).toHaveValue(1600)
+    expect(screen.getByLabelText('passageMaxChars (800-12000)')).toHaveValue(2400)
+    expect(screen.getByLabelText('contextMaxChars (1000-350000)')).toHaveValue(10000)
+    expect(screen.getByLabelText('historyTurns (0-20)')).toHaveValue(6)
+    expect(screen.getByLabelText('historyTurnMaxChars (100-4000)')).toHaveValue(500)
+    expect(screen.getByLabelText('temperature (0-2)')).toHaveValue(0.2)
+    expect(screen.getByLabelText('maxTokens (64-16000)')).toHaveValue(4096)
     expect(
       screen.getByText('Temperatura: gradúa la creatividad del modelo (0-2)')
     ).toBeInTheDocument()
@@ -1433,9 +1536,7 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
-    await fireEvent.input(screen.getByLabelText('model'), {
-      target: { value: '  vendor/rag-model  ' },
-    })
+    await chooseModel(screen.getByRole('combobox', { name: 'model' }), 'rag-model')
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
     await waitFor(() =>
@@ -1453,17 +1554,25 @@ describe('SettingsView', () => {
     await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('rag_model', ''))
   })
 
-  it('blocks saving an empty RAG model', async () => {
+  it('keeps the previous RAG model when typed text matches nothing', async () => {
     render(SettingsView)
 
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
-    await fireEvent.input(screen.getByLabelText('model'), { target: { value: '   ' } })
+    // Free text never travels: with no catalog match the field keeps its value.
+    const box = screen.getByRole('combobox', { name: 'model' }) as HTMLInputElement
+    await waitFor(() => expect(box).toBeEnabled())
+    await fireEvent.input(box, { target: { value: 'acme/fantasma-1' } })
+    await fireEvent.keyDown(box, { key: 'Enter' })
+    expect(box.value).toBe('anthropic/claude-3.7-sonnet')
+    await fireEvent.blur(box)
+    expect(box.value).toBe('anthropic/claude-3.7-sonnet')
+
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
-    expect(await screen.findAllByText('Parámetro RAG inválido: model')).not.toHaveLength(0)
-    expect(settingsSetMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('rag_model', ''))
+    expect(settingsSetMock).not.toHaveBeenCalledWith('rag_model', 'acme/fantasma-1')
   })
 
   it('restores the RAG model back to the inherited general model', async () => {
@@ -1472,12 +1581,15 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
-    await fireEvent.input(screen.getByLabelText('model'), { target: { value: 'vendor/other' } })
-    expect(screen.getByLabelText('model')).toHaveValue('vendor/other')
+    const box = screen.getByRole('combobox', { name: 'model' }) as HTMLInputElement
+    await chooseModel(box, 'other-model')
+    expect(box.value).toBe('vendor/other-model')
 
     await fireEvent.click(screen.getByRole('button', { name: 'Restaurar defaults' }))
 
-    expect(screen.getByLabelText('model')).toHaveValue('anthropic/claude-3.7-sonnet')
+    expect(screen.getByRole('combobox', { name: 'model' })).toHaveValue(
+      'anthropic/claude-3.7-sonnet'
+    )
   })
 
   it('shows the Ayuda tab with defaults inheriting the general model', async () => {
@@ -1547,9 +1659,7 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'Ayuda' }))
 
-    await fireEvent.input(screen.getByLabelText('Modelo'), {
-      target: { value: 'vendor/help-model' },
-    })
+    await chooseModel(screen.getByRole('combobox', { name: 'Modelo' }), 'help-model')
     await fireEvent.input(screen.getByLabelText('Contexto del manual (caracteres)'), {
       target: { value: '999999' },
     })
@@ -1612,12 +1722,15 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'Ayuda' }))
 
-    await fireEvent.input(screen.getByLabelText('Modelo'), { target: { value: 'vendor/other' } })
-    expect(screen.getByLabelText('Modelo')).toHaveValue('vendor/other')
+    const helpBox = screen.getByRole('combobox', { name: 'Modelo' }) as HTMLInputElement
+    await chooseModel(helpBox, 'other-model')
+    expect(helpBox.value).toBe('vendor/other-model')
 
     await fireEvent.click(screen.getByRole('button', { name: 'Restaurar defaults' }))
 
-    expect(screen.getByLabelText('Modelo')).toHaveValue('anthropic/claude-3.7-sonnet')
+    expect(screen.getByRole('combobox', { name: 'Modelo' })).toHaveValue(
+      'anthropic/claude-3.7-sonnet'
+    )
     expect(screen.getByLabelText('Contexto del manual (caracteres)')).toHaveValue(24000)
     expect(screen.getByLabelText('Vueltas máximas del agente')).toHaveValue(8)
     expect(screen.getByRole('checkbox', { name: 'Respuestas locales' })).toBeChecked()
@@ -1716,9 +1829,9 @@ describe('SettingsView', () => {
     await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
-    await waitFor(() => expect(screen.getByLabelText('topK (1-20)')).toHaveValue('12'))
-    expect(screen.getByLabelText('temperature (0-2)')).toHaveValue('0.7')
-    expect(screen.getByLabelText('rrfK (1-500)')).toHaveValue('60')
+    await waitFor(() => expect(screen.getByLabelText('topK (1-20)')).toHaveValue(12))
+    expect(screen.getByLabelText('temperature (0-2)')).toHaveValue(0.7)
+    expect(screen.getByLabelText('rrfK (1-500)')).toHaveValue(60)
   })
 
   it('edits and saves RAG params, persisting defaults for untouched fields', async () => {
@@ -1803,11 +1916,105 @@ describe('SettingsView', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
 
     await fireEvent.input(screen.getByLabelText('topK (1-20)'), { target: { value: '15' } })
-    expect(screen.getByLabelText('topK (1-20)')).toHaveValue('15')
+    expect(screen.getByLabelText('topK (1-20)')).toHaveValue(15)
 
     await fireEvent.click(screen.getByRole('button', { name: 'Restaurar defaults' }))
 
-    expect(screen.getByLabelText('topK (1-20)')).toHaveValue('6')
+    expect(screen.getByLabelText('topK (1-20)')).toHaveValue(6)
+  })
+
+  describe('numeric steppers', () => {
+    function stepper(field: HTMLElement) {
+      const buttons = within(field.closest('.number-field') as HTMLElement)
+      return {
+        field: field as HTMLInputElement,
+        decrease: buttons.getByRole('button', { name: 'Disminuir' }),
+        increase: buttons.getByRole('button', { name: 'Aumentar' }),
+      }
+    }
+
+    it('steps the OCR correction card within its bounds and saves canonical strings', async () => {
+      render(SettingsView)
+
+      await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
+      await fireEvent.click(screen.getByRole('tab', { name: 'Model Params' }))
+
+      // First card, first flow: temperature 0–2 step 0.1.
+      const temperature = stepper(
+        screen.getAllByRole('spinbutton', { name: 'temperature (0-2)' })[0]!
+      )
+      expect(temperature.field).toHaveAttribute('min', '0')
+      expect(temperature.field).toHaveAttribute('max', '2')
+      expect(temperature.field).toHaveAttribute('step', '0.1')
+      expect(temperature.field).toHaveValue(0.3)
+
+      await fireEvent.click(temperature.increase)
+      expect(temperature.field).toHaveValue(0.4)
+      await fireEvent.click(temperature.decrease)
+      await fireEvent.click(temperature.decrease)
+      expect(temperature.field).toHaveValue(0.2)
+
+      // The buttons stop at the limits without changing the value.
+      await fireEvent.input(temperature.field, { target: { value: '2' } })
+      expect(temperature.increase).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(temperature.increase)
+      expect(temperature.field).toHaveValue(2)
+      await fireEvent.input(temperature.field, { target: { value: '0' } })
+      expect(temperature.decrease).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(temperature.decrease)
+      expect(temperature.field).toHaveValue(0)
+
+      // Typed off-step values stay accepted when in range; the leading zero
+      // of a typed integer is canonicalized on save, as before.
+      await fireEvent.input(temperature.field, { target: { value: '0.15' } })
+      expect(temperature.field.value).toBe('0.15')
+      const maxTokens = stepper(
+        screen.getAllByRole('spinbutton', { name: 'maxTokens (1-16000)' })[0]!
+      )
+      expect(maxTokens.field).toHaveAttribute('step', '100')
+      await fireEvent.input(maxTokens.field, { target: { value: '0800' } })
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+      await waitFor(() =>
+        expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_temperature', '0.15')
+      )
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_max_tokens', '800')
+    })
+
+    it('steps a RAG field within its bounds and saves the canonical string', async () => {
+      render(SettingsView)
+
+      await screen.findByText(/sk-o\*\*\*\*\.\.\.\*\*\*\*-key/)
+      await fireEvent.click(screen.getByRole('tab', { name: 'RAG Params' }))
+
+      const topK = stepper(screen.getByRole('spinbutton', { name: 'topK (1-20)' }))
+      expect(topK.field).toHaveAttribute('min', '1')
+      expect(topK.field).toHaveAttribute('max', '20')
+      expect(topK.field).toHaveAttribute('step', '1')
+      expect(topK.field).toHaveValue(6)
+
+      await fireEvent.click(topK.increase)
+      expect(topK.field).toHaveValue(7)
+      await fireEvent.click(topK.decrease)
+      expect(topK.field).toHaveValue(6)
+
+      await fireEvent.input(topK.field, { target: { value: '20' } })
+      expect(topK.increase).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(topK.increase)
+      expect(topK.field).toHaveValue(20)
+      await fireEvent.input(topK.field, { target: { value: '1' } })
+      expect(topK.decrease).toHaveAttribute('aria-disabled', 'true')
+      await fireEvent.click(topK.decrease)
+      expect(topK.field).toHaveValue(1)
+
+      await fireEvent.input(topK.field, { target: { value: '9' } })
+      expect(topK.field).toHaveValue(9)
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+      await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('rag_top_k', '9'))
+      expect(settingsSetMock).toHaveBeenCalledWith('rag_temperature', '0.2')
+    })
   })
 
   it('blocks saving OCR and Summary prompts without the text placeholder', async () => {
@@ -1966,7 +2173,13 @@ describe('SettingsView', () => {
 
     expect(await screen.findByText('Conexión lista · 2 modelos disponibles.')).toBeInTheDocument()
     expect(testOpenrouterConnectionMock).toHaveBeenCalledWith('sk-or-v1-test-key')
-    expect(screen.getByText('Modelos sugeridos desde OpenRouter')).toBeInTheDocument()
+    // The general field is one picker: focusing it offers the S6 suggestions
+    // first, then the rest of the catalog.
+    const general = screen.getByRole('combobox', { name: 'Modelo generativo' })
+    await fireEvent.focus(general)
+    const listbox = await screen.findByRole('listbox')
+    expect(listbox).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /openai\/gpt-6-luna/ })).toBeInTheDocument()
 
     await fireEvent.click(assemblyaiTestButton!)
 
@@ -2937,7 +3150,14 @@ describe('settings dirty detection helpers', () => {
 describe('SettingsView Escape behavior', () => {
   beforeEach(() => {
     locale.set('es')
-    invokeMock.mockReset().mockResolvedValue(undefined)
+    invokeMock.mockReset()
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') return settingsCatalog()
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-2.5-local' }
+      }
+      return undefined
+    })
     settingsGetMock.mockReset()
     settingsGetAllMock.mockReset().mockResolvedValue([])
     settingsSetMock.mockReset().mockResolvedValue(undefined)
@@ -2948,6 +3168,7 @@ describe('SettingsView Escape behavior', () => {
       if (key === 'openrouter_model') return 'anthropic/claude-3.7-sonnet'
       if (key === 'openrouter_embedding_model') return 'baai/bge-m3'
       if (key === 'assemblyai_api_key') return 'aai-orig-test-1234'
+      if (key === 'llm_mode') return 'openrouter'
       return null
     })
   })
@@ -2981,9 +3202,7 @@ describe('SettingsView Escape behavior', () => {
     try {
       await renderLoadedSettings()
 
-      await fireEvent.input(screen.getByLabelText('Modelo generativo'), {
-        target: { value: 'openai/gpt-test' },
-      })
+      await chooseModel(screen.getByRole('combobox', { name: 'Modelo generativo' }), 'gpt-test')
 
       await fireEvent.keyDown(window, { key: 'Escape' })
 
@@ -3017,9 +3236,7 @@ describe('SettingsView Escape behavior', () => {
     navigation.navigate({ name: 'settings' })
     await renderLoadedSettings()
 
-    await fireEvent.input(screen.getByLabelText('Modelo generativo'), {
-      target: { value: 'openai/gpt-test' },
-    })
+    await chooseModel(screen.getByRole('combobox', { name: 'Modelo generativo' }), 'gpt-test')
     // The pending change is marked next to the save button.
     expect(screen.getByRole('status')).toHaveTextContent('Cambios sin guardar')
 
@@ -3043,9 +3260,7 @@ describe('SettingsView Escape behavior', () => {
     try {
       await renderLoadedSettings()
 
-      await fireEvent.input(screen.getByLabelText('Modelo generativo'), {
-        target: { value: 'openai/gpt-test' },
-      })
+      await chooseModel(screen.getByRole('combobox', { name: 'Modelo generativo' }), 'gpt-test')
       await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
       await screen.findByText(
         'Configuración guardada. Ya podés usar esta preferencia en toda la app.'

@@ -33,6 +33,9 @@
     nerPrompt: string
     tripletsPrompt: string
     modelParamsByFlow: Record<string, Record<string, string>>
+    /** Custom-server slot per field (S3): shown when the route is `custom`. */
+    modelCustom?: string
+    modelParamsCustomByFlow?: Record<string, string>
     ragModel: string
     ragRerankerModel: string
     ragParams: Record<string, string>
@@ -112,7 +115,6 @@
     type OcrlProfile,
     type SttLocalEngine,
     type SttMode,
-    type ModelInfo,
   } from '$lib/settings'
   import {
     llmLocalModelInfo,
@@ -211,6 +213,8 @@
   import BackupTab from './BackupTab.svelte'
   import AssistantsTab from './AssistantsTab.svelte'
   import HelpSettingsTab, { defaultHelpParams } from './HelpSettingsTab.svelte'
+  import ModelPicker from '../components/ModelPicker.svelte'
+  import { routeFor, type EngineState, type ModelFieldId, type ModelRoute } from '$lib/model-fields'
   import VercelFallbackCard from './VercelFallbackCard.svelte'
   import SyncSettingsCard from './SyncSettingsCard.svelte'
   import MaintenanceSettingsCard from './MaintenanceSettingsCard.svelte'
@@ -311,7 +315,7 @@
     nerPrompt: null,
     tripletsPrompt: null,
   })
-  type ModelParamFlow = 'ocrCorrection' | 'summary' | 'ner' | 'triplets'
+  type ModelParamFlow = 'ocrCorrection' | 'summary' | 'ner' | 'triplets' | 'writingAgent'
   type EditableModelParams = {
     model: string
     temperature: string
@@ -323,15 +327,40 @@
     stopSequences: string
     reasoning: ReasoningChoice
   }
-  const MODEL_PARAM_FLOWS: Array<{ id: ModelParamFlow; label: string }> = [
+  /* `agent`: the writing agent's client (entropia-agent) takes only model,
+     temperature, maxTokens and reasoning, always from OpenRouter, within its
+     own maxTokens range. */
+  const MODEL_PARAM_FLOWS: Array<{ id: ModelParamFlow; label: string; agent?: boolean }> = [
     { id: 'ocrCorrection', label: 'OCR correction' },
     { id: 'summary', label: 'Summary' },
     { id: 'ner', label: 'NER' },
     { id: 'triplets', label: 'Triplets' },
+    { id: 'writingAgent', label: 'Writing agent', agent: true },
   ]
-  const MODEL_PARAM_KEYS: Record<ModelParamFlow, Record<keyof EditableModelParams, string>> = {
+  type SamplingParam = 'topP' | 'topK' | 'presencePenalty' | 'frequencyPenalty' | 'stopSequences'
+  type ModelParamKeys = Record<Exclude<keyof EditableModelParams, SamplingParam>, string> &
+    Partial<Record<SamplingParam | 'custom', string>>
+  function maxTokensRange(flow: ModelParamFlow): [number, number] {
+    return flow === 'writingAgent' ? [1024, 131072] : [1, 16000]
+  }
+  /**
+   * Stepper bounds for the Model Params cards: the step only drives the
+   * «−»/«+» buttons and the arrow keys — anything typed in range stays
+   * accepted even off the step. The bounds mirror `validateModelParams`;
+   * maxTokens varies per flow through `maxTokensRange` (1000-step writing
+   * agent, 100-step the rest).
+   */
+  const MODEL_PARAM_RANGES = {
+    temperature: { min: 0, max: 2, step: 0.1 },
+    topP: { min: 0, max: 1, step: 0.05 },
+    topK: { min: 0, max: 1000, step: 1 },
+    presencePenalty: { min: -2, max: 2, step: 0.1 },
+    frequencyPenalty: { min: -2, max: 2, step: 0.1 },
+  } as const
+  const MODEL_PARAM_KEYS: Record<ModelParamFlow, ModelParamKeys> = {
     ocrCorrection: {
       model: SETTINGS_KEYS.LLM_OCR_CORRECTION_MODEL,
+      custom: SETTINGS_KEYS.LLM_OCR_CORRECTION_MODEL_CUSTOM_SERVER,
       temperature: SETTINGS_KEYS.LLM_OCR_CORRECTION_TEMPERATURE,
       maxTokens: SETTINGS_KEYS.LLM_OCR_CORRECTION_MAX_TOKENS,
       topP: SETTINGS_KEYS.LLM_OCR_CORRECTION_TOP_P,
@@ -343,6 +372,7 @@
     },
     summary: {
       model: SETTINGS_KEYS.LLM_SUMMARY_MODEL,
+      custom: SETTINGS_KEYS.LLM_SUMMARY_MODEL_CUSTOM_SERVER,
       temperature: SETTINGS_KEYS.LLM_SUMMARY_TEMPERATURE,
       maxTokens: SETTINGS_KEYS.LLM_SUMMARY_MAX_TOKENS,
       topP: SETTINGS_KEYS.LLM_SUMMARY_TOP_P,
@@ -354,6 +384,7 @@
     },
     ner: {
       model: SETTINGS_KEYS.LLM_NER_MODEL,
+      custom: SETTINGS_KEYS.LLM_NER_MODEL_CUSTOM_SERVER,
       temperature: SETTINGS_KEYS.LLM_NER_TEMPERATURE,
       maxTokens: SETTINGS_KEYS.LLM_NER_MAX_TOKENS,
       topP: SETTINGS_KEYS.LLM_NER_TOP_P,
@@ -365,6 +396,7 @@
     },
     triplets: {
       model: SETTINGS_KEYS.LLM_TRIPLETS_MODEL,
+      custom: SETTINGS_KEYS.LLM_TRIPLETS_MODEL_CUSTOM_SERVER,
       temperature: SETTINGS_KEYS.LLM_TRIPLETS_TEMPERATURE,
       maxTokens: SETTINGS_KEYS.LLM_TRIPLETS_MAX_TOKENS,
       topP: SETTINGS_KEYS.LLM_TRIPLETS_TOP_P,
@@ -374,14 +406,62 @@
       stopSequences: SETTINGS_KEYS.LLM_TRIPLETS_STOP_SEQUENCES,
       reasoning: SETTINGS_KEYS.LLM_TRIPLETS_REASONING,
     },
+    writingAgent: {
+      model: SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL,
+      temperature: SETTINGS_KEYS.LLM_WRITING_AGENT_TEMPERATURE,
+      maxTokens: SETTINGS_KEYS.LLM_WRITING_AGENT_MAX_TOKENS,
+      reasoning: SETTINGS_KEYS.LLM_WRITING_AGENT_REASONING,
+    },
   }
   let modelParamsByFlow = $state<Record<ModelParamFlow, EditableModelParams>>({
     ocrCorrection: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.ocrCorrection },
     summary: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.summary },
     ner: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.ner },
     triplets: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.triplets },
+    writingAgent: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.writingAgent },
   })
   let modelParamsError = $state<string | null>(null)
+  // Per-provider memory (S3): the custom-server slot per field, whatever the
+  // URL. Switching the engine only swaps which slot each picker shows; save
+  // writes each slot to its own keys and never clears the other one.
+  let modelCustom = $state('')
+  let modelParamsCustomByFlow = $state<Record<ModelParamFlow, string>>({
+    ocrCorrection: '',
+    summary: '',
+    ner: '',
+    triplets: '',
+    writingAgent: '',
+  })
+
+  // Engine → field routes (S1): computed from the draft llm_mode plus the
+  // custom URL. Switching either only swaps which slot each picker shows.
+  const engineState = $derived<EngineState>({
+    variant: LOCAL_ML ? 'pro' : 'lite',
+    llmMode,
+    customUrl: openaiCompatibleBaseUrl,
+  })
+  const generalRoute = $derived<ModelRoute>(routeFor('general', engineState))
+  const ragRoute = $derived<ModelRoute>(routeFor('rag', engineState))
+  const helpRoute = $derived<ModelRoute>(routeFor('help', engineState))
+  const showAutoNote = $derived(LOCAL_ML && llmMode === 'auto')
+  function flowRoute(flow: ModelParamFlow): ModelRoute {
+    return routeFor(flow as ModelFieldId, engineState)
+  }
+  /** The model the drafting picker shows: the custom slot under `custom`, else the OpenRouter slot. */
+  function flowModel(flow: ModelParamFlow): string {
+    return flowRoute(flow) === 'custom'
+      ? modelParamsCustomByFlow[flow]
+      : modelParamsByFlow[flow].model
+  }
+  function chooseFlowModel(flow: ModelParamFlow, id: string) {
+    if (flowRoute(flow) === 'custom') modelParamsCustomByFlow[flow] = id
+    else modelParamsByFlow[flow].model = id
+  }
+  const displayedGeneralModel = $derived(generalRoute === 'custom' ? modelCustom : model)
+  function chooseGeneralModel(id: string) {
+    if (generalRoute === 'custom') modelCustom = id
+    else model = id
+  }
 
   /* Whether each flow's model reasons, asked of the server the request will go
      to (the custom endpoint typed here, else OpenRouter). `null` while asking.
@@ -392,21 +472,23 @@
     summary: null,
     ner: null,
     triplets: null,
+    writingAgent: null,
   })
   $effect(() => {
     if (activeTab !== 'modelParams') return
     const baseUrl = openaiCompatibleBaseUrl
     const asked = MODEL_PARAM_FLOWS.map(
-      (flow) => [flow.id, modelParamsByFlow[flow.id].model.trim()] as const
+      (flow) => [flow.id, flowModel(flow.id).trim(), !!flow.agent] as const
     )
     const timer = setTimeout(() => {
-      for (const [flow, model] of asked) {
+      for (const [flow, model, agent] of asked) {
         reasoningSupportByFlow[flow] = null
-        llmModelReasoningSupport(model, baseUrl)
+        // The writing agent always asks OpenRouter, never the custom server.
+        llmModelReasoningSupport(model, agent ? '' : baseUrl)
           .catch((): ReasoningSupport => 'unknown')
           .then((support) => {
             // A later edit owns the answer: drop one for a model no longer typed.
-            const current = modelParamsByFlow[flow].model.trim()
+            const current = flowModel(flow).trim()
             if (current === model && openaiCompatibleBaseUrl === baseUrl) {
               reasoningSupportByFlow[flow] = support
             }
@@ -461,6 +543,29 @@
     historyTurnMaxChars: SETTINGS_KEYS.RAG_HISTORY_TURN_MAX_CHARS,
     temperature: SETTINGS_KEYS.RAG_TEMPERATURE,
     maxTokens: SETTINGS_KEYS.RAG_MAX_TOKENS,
+  }
+  /**
+   * Stepper bounds for the RAG Params card: the step only drives the «−»/«+»
+   * buttons and the arrow keys. Every bound mirrors `validateRagParams` and
+   * `readRagParamsFromSettings` exactly.
+   */
+  const RAG_PARAM_RANGES: Record<
+    keyof EditableRagParams,
+    { min: number; max: number; step: number }
+  > = {
+    topK: { min: 1, max: 20, step: 1 },
+    minSimilarity: { min: 0, max: 1, step: 0.05 },
+    candidatesPerLeg: { min: 4, max: 200, step: 1 },
+    fusionCandidateLimit: { min: 4, max: 200, step: 1 },
+    rerankDepth: { min: 1, max: 200, step: 1 },
+    rrfK: { min: 1, max: 500, step: 1 },
+    snippetMaxChars: { min: 200, max: 8000, step: 100 },
+    passageMaxChars: { min: 800, max: 12000, step: 100 },
+    contextMaxChars: { min: 1000, max: 350000, step: 1000 },
+    historyTurns: { min: 0, max: 20, step: 1 },
+    historyTurnMaxChars: { min: 100, max: 4000, step: 100 },
+    temperature: { min: 0, max: 2, step: 0.1 },
+    maxTokens: { min: 64, max: 16000, step: 100 },
   }
   let ragParams = $state<EditableRagParams>({ ...DEFAULT_RAG_PARAMS })
   // Modelo del chat RAG. Vive fuera de `ragParams` porque ese registro es
@@ -517,7 +622,6 @@
   let verifyingZotero = $state(false)
   let zoteroCheck = $state<ZoteroKeyCheck | null>(null)
   let zoteroError = $state<string | null>(null)
-  let availableModels = $state<ModelInfo[]>([])
   let loadSettingsError = $state<string | null>(null)
 
   // Stored-key removal: one confirmation shared by the four API key fields.
@@ -793,6 +897,8 @@
       ragParams,
       agentParams,
       helpParams,
+      modelCustom,
+      modelParamsCustomByFlow,
     })
   )
   const isDirty = $derived(hasUnsavedSettingsChanges(savedSnapshot, currentSnapshot))
@@ -1047,12 +1153,17 @@
       nerPrompt = storedNerPrompt?.trim() || DEFAULT_PROMPTS.nerPrompt
       tripletsPrompt = storedTripletsPrompt?.trim() || DEFAULT_PROMPTS.tripletsPrompt
       const effectiveGlobalModel = storedModel?.trim() || null
+      modelCustom = settingsMap.get(SETTINGS_KEYS.OPENROUTER_MODEL_CUSTOM_SERVER)?.trim() ?? ''
       for (const flow of MODEL_PARAM_FLOWS) {
         modelParamsByFlow[flow.id] = readModelParamsFromSettings(
           settingsMap,
           flow.id,
           effectiveGlobalModel
         )
+        const customKey = MODEL_PARAM_KEYS[flow.id].custom
+        modelParamsCustomByFlow[flow.id] = customKey
+          ? (settingsMap.get(customKey)?.trim() ?? '')
+          : ''
       }
       ragParams = readRagParamsFromSettings(settingsMap)
       ragModel = readRagModelFromSettings(settingsMap, effectiveGlobalModel)
@@ -1382,21 +1493,22 @@
   ): EditableModelParams {
     const keys = MODEL_PARAM_KEYS[flow]
     const defaults = DEFAULT_MODEL_PARAMS_BY_FLOW[flow]
+    const stored = (key: string | undefined) => (key ? (settingsMap.get(key) ?? null) : null)
+    const [minTokens, maxTokens] = maxTokensRange(flow)
+    // The writing agent has its own default model, not the general one.
+    const inheritedModel = flow === 'writingAgent' ? null : effectiveGlobalModel
     return {
-      model: settingsMap.get(keys.model)?.trim() || effectiveGlobalModel || defaults.model,
-      temperature:
-        validNumberText(settingsMap.get(keys.temperature) ?? null, 0, 2) ?? defaults.temperature,
+      model: settingsMap.get(keys.model)?.trim() || inheritedModel || defaults.model,
+      temperature: validNumberText(stored(keys.temperature), 0, 2) ?? defaults.temperature,
       maxTokens:
-        validIntegerText(settingsMap.get(keys.maxTokens) ?? null, 1, 16000) ?? defaults.maxTokens,
-      topP: validNumberText(settingsMap.get(keys.topP) ?? null, 0, 1) ?? defaults.topP,
-      topK: validIntegerText(settingsMap.get(keys.topK) ?? null, 0, 1000) ?? defaults.topK,
+        validIntegerText(stored(keys.maxTokens), minTokens, maxTokens) ?? defaults.maxTokens,
+      topP: validNumberText(stored(keys.topP), 0, 1) ?? defaults.topP,
+      topK: validIntegerText(stored(keys.topK), 0, 1000) ?? defaults.topK,
       presencePenalty:
-        validNumberText(settingsMap.get(keys.presencePenalty) ?? null, -2, 2) ??
-        defaults.presencePenalty,
+        validNumberText(stored(keys.presencePenalty), -2, 2) ?? defaults.presencePenalty,
       frequencyPenalty:
-        validNumberText(settingsMap.get(keys.frequencyPenalty) ?? null, -2, 2) ??
-        defaults.frequencyPenalty,
-      stopSequences: settingsMap.get(keys.stopSequences) ?? defaults.stopSequences,
+        validNumberText(stored(keys.frequencyPenalty), -2, 2) ?? defaults.frequencyPenalty,
+      stopSequences: stored(keys.stopSequences) ?? defaults.stopSequences,
       reasoning: (() => {
         const stored = settingsMap.get(keys.reasoning)?.trim()
         return isReasoningChoice(stored) ? stored : defaults.reasoning
@@ -1407,23 +1519,31 @@
   function validateModelParams(): string | null {
     for (const flow of MODEL_PARAM_FLOWS) {
       const params = modelParamsByFlow[flow.id]
+      const [minTokens, maxTokens] = maxTokensRange(flow.id)
       const checks: Array<[string, string, (value: string) => boolean]> = [
         ['model', params.model, (value) => value.trim().length > 0],
         ['temperature', params.temperature, (value) => validNumberText(value, 0, 2) !== null],
-        ['maxTokens', params.maxTokens, (value) => validIntegerText(value, 1, 16000) !== null],
-        ['topP', params.topP, (value) => validNumberText(value, 0, 1) !== null],
-        ['topK', params.topK, (value) => validIntegerText(value, 0, 1000) !== null],
         [
-          'presencePenalty',
-          params.presencePenalty,
-          (value) => validNumberText(value, -2, 2) !== null,
-        ],
-        [
-          'frequencyPenalty',
-          params.frequencyPenalty,
-          (value) => validNumberText(value, -2, 2) !== null,
+          'maxTokens',
+          params.maxTokens,
+          (value) => validIntegerText(value, minTokens, maxTokens) !== null,
         ],
       ]
+      if (!flow.agent)
+        checks.push(
+          ['topP', params.topP, (value) => validNumberText(value, 0, 1) !== null],
+          ['topK', params.topK, (value) => validIntegerText(value, 0, 1000) !== null],
+          [
+            'presencePenalty',
+            params.presencePenalty,
+            (value) => validNumberText(value, -2, 2) !== null,
+          ],
+          [
+            'frequencyPenalty',
+            params.frequencyPenalty,
+            (value) => validNumberText(value, -2, 2) !== null,
+          ]
+        )
       const invalid = checks.find(([_, value, isValid]) => !isValid(value))
       if (invalid)
         return t('settings.modelParams.invalidParam', { flow: flow.label, param: invalid[0] })
@@ -1431,7 +1551,7 @@
         .split('\n')
         .map((value) => value.trim())
         .filter(Boolean).length
-      if (stopSequenceCount > 4) {
+      if (!flow.agent && stopSequenceCount > 4) {
         return t('settings.modelParams.invalidParam', { flow: flow.label, param: 'stopSequences' })
       }
     }
@@ -1778,7 +1898,6 @@
     testResult = null
     try {
       const models = await testOpenrouterConnection(apiKey.trim())
-      availableModels = models
       testResult = {
         success: true,
         message: t('settings.connectionReady', { count: models.length }),
@@ -1884,7 +2003,6 @@
         maskedApiKey = ''
         showApiKey = false
         testResult = null
-        availableModels = []
         break
       case 'assemblyai':
         assemblyAiApiKey = ''
@@ -2005,6 +2123,7 @@
       normalizeRemoteModesForCapabilities()
       const writes: Promise<void>[] = [
         settingsSet(SETTINGS_KEYS.OPENROUTER_MODEL, model),
+        settingsSet(SETTINGS_KEYS.OPENROUTER_MODEL_CUSTOM_SERVER, modelCustom.trim()),
         settingsSet(
           SETTINGS_KEYS.OPENROUTER_EMBEDDING_MODEL,
           embeddingModel.trim() || DEFAULT_OPENROUTER_EMBEDDING_MODEL
@@ -2057,17 +2176,27 @@
       for (const flow of MODEL_PARAM_FLOWS) {
         const params = modelParamsByFlow[flow.id]
         const keys = MODEL_PARAM_KEYS[flow.id]
+        // Each slot persists to its own keys; the other slot is never cleared.
         writes.push(
           settingsSet(keys.model, params.model.trim()),
           settingsSet(keys.temperature, normalizedNumericText(params.temperature)),
           settingsSet(keys.maxTokens, normalizedNumericText(params.maxTokens)),
-          settingsSet(keys.topP, normalizedNumericText(params.topP)),
-          settingsSet(keys.topK, normalizedNumericText(params.topK)),
-          settingsSet(keys.presencePenalty, normalizedNumericText(params.presencePenalty)),
-          settingsSet(keys.frequencyPenalty, normalizedNumericText(params.frequencyPenalty)),
-          settingsSet(keys.stopSequences, params.stopSequences),
           settingsSet(keys.reasoning, params.reasoning)
         )
+        if (keys.custom) {
+          writes.push(settingsSet(keys.custom, modelParamsCustomByFlow[flow.id].trim()))
+        }
+        if (keys.topP) writes.push(settingsSet(keys.topP, normalizedNumericText(params.topP)))
+        if (keys.topK) writes.push(settingsSet(keys.topK, normalizedNumericText(params.topK)))
+        if (keys.presencePenalty)
+          writes.push(
+            settingsSet(keys.presencePenalty, normalizedNumericText(params.presencePenalty))
+          )
+        if (keys.frequencyPenalty)
+          writes.push(
+            settingsSet(keys.frequencyPenalty, normalizedNumericText(params.frequencyPenalty))
+          )
+        if (keys.stopSequences) writes.push(settingsSet(keys.stopSequences, params.stopSequences))
       }
       // El override RAG se persiste SOLO si difiere del modelo general: si
       // coincide, se guarda vacío para que la herencia siga viva y un cambio
@@ -2189,10 +2318,6 @@
     } finally {
       saving = false
     }
-  }
-
-  function handleModelSelect(modelId: string) {
-    model = modelId
   }
 
   function formatBytes(bytes: number | null): string {
@@ -3725,12 +3850,13 @@
                  share a row once the card is wide enough for both and fall
                  back to one column when it is not. -->
                 <div class="settings__model-fields">
-                  <Input
+                  <ModelPicker
+                    route={generalRoute}
+                    value={displayedGeneralModel}
+                    onchoose={chooseGeneralModel}
                     label={t('settings.model')}
-                    type="text"
-                    size="sm"
-                    bind:value={model}
                     placeholder={t('settings.modelPlaceholder')}
+                    autoNote={showAutoNote}
                   />
                   <Input
                     label={t('settings.embeddingProvider.model')}
@@ -3741,26 +3867,6 @@
                   />
                 </div>
 
-                {#if availableModels.length > 0}
-                  <div class="settings__model-list">
-                    <p class="settings__model-list-title">{t('settings.suggestedModels')}</p>
-                    {#each availableModels
-                      .filter((m) => m.id.includes('gemma') || m.id.includes('llama') || m.id.includes('mistral') || m.id.includes('qwen') || m.id.includes('claude') || m.id.includes('gpt'))
-                      .slice(0, 15) as m (m.id)}
-                      <button
-                        class="settings__model-option"
-                        type="button"
-                        class:selected={model === m.id}
-                        onclick={() => handleModelSelect(m.id)}
-                      >
-                        <span class="settings__model-id">{m.id}</span>
-                        <span class="settings__model-ctx">
-                          {Math.round(m.context_length / 1024)}k ctx
-                        </span>
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
                 <p class="settings__hint">{t('settings.embeddingProvider.modelHint')}</p>
               </div>
             </section>
@@ -4272,63 +4378,177 @@
                 <h3>{flow.label}</h3>
                 <div class="settings__param-card-grid">
                   <div class="settings__field--wide">
-                    <Input
+                    <ModelPicker
+                      route={flowRoute(flow.id)}
+                      value={flowModel(flow.id)}
+                      onchoose={(id) => chooseFlowModel(flow.id, id)}
                       label="model"
+                      localSlot={flow.id === 'ocrCorrection' ? 'ocrCorrection' : 'generation'}
                       hint={t(
-                        hasCustomServer
+                        hasCustomServer && !flow.agent
                           ? 'settings.modelParams.hint.modelCustomServer'
                           : 'settings.modelParams.hint.model'
                       )}
-                      type="text"
-                      bind:value={modelParamsByFlow[flow.id].model}
+                      autoNote={showAutoNote && !flow.agent}
                     />
                   </div>
-                  <Input
-                    label="temperature (0-2)"
-                    hint={t('settings.modelParams.hint.temperature')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].temperature}
-                  />
-                  <Input
-                    label="maxTokens (1-16000)"
-                    hint={t('settings.modelParams.hint.maxTokens')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].maxTokens}
-                  />
-                  <Input
-                    label="topP (0-1)"
-                    hint={t('settings.modelParams.hint.topP')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].topP}
-                  />
-                  <Input
-                    label="topK (0-1000)"
-                    hint={t('settings.modelParams.hint.topK')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].topK}
-                  />
-                  <Input
-                    label="presencePenalty (-2 a 2)"
-                    hint={t('settings.modelParams.hint.presencePenalty')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].presencePenalty}
-                  />
-                  <Input
-                    label="frequencyPenalty (-2 a 2)"
-                    hint={t('settings.modelParams.hint.frequencyPenalty')}
-                    type="text"
-                    bind:value={modelParamsByFlow[flow.id].frequencyPenalty}
-                  />
-                  <div class="settings__field--wide">
-                    <Textarea
-                      label="stopSequences"
-                      hint={t('settings.modelParams.hint.stopSequences')}
-                      font="mono"
-                      rows={3}
-                      bind:value={modelParamsByFlow[flow.id].stopSequences}
-                      placeholder={t('settings.modelParams.stopSequencesPlaceholder')}
+                  <!-- Numeric params keep travelling as text: the number↔string
+                       conversion lives at this binding edge, so validation, the
+                       dirty snapshot and the save path see the same strings. -->
+                  <div class="settings__field settings__field--stacked">
+                    <label
+                      class="settings__label number-field-label"
+                      for="model-param-temperature-{flow.id}-{paneId}"
+                    >
+                      temperature (0-2)
+                    </label>
+                    <NumberField
+                      id="model-param-temperature-{flow.id}-{paneId}"
+                      min={MODEL_PARAM_RANGES.temperature.min}
+                      max={MODEL_PARAM_RANGES.temperature.max}
+                      step={MODEL_PARAM_RANGES.temperature.step}
+                      bind:value={
+                        () => modelParamsByFlow[flow.id].temperature,
+                        (next) =>
+                          (modelParamsByFlow[flow.id].temperature =
+                            next === null || next === undefined ? '' : String(next))
+                      }
+                      decrementLabel={t('numberField.decrease')}
+                      incrementLabel={t('numberField.increase')}
                     />
+                    <p class="settings__hint">{t('settings.modelParams.hint.temperature')}</p>
                   </div>
+                  <div class="settings__field settings__field--stacked">
+                    <label
+                      class="settings__label number-field-label"
+                      for="model-param-maxTokens-{flow.id}-{paneId}"
+                    >
+                      maxTokens ({maxTokensRange(flow.id).join('-')})
+                    </label>
+                    <NumberField
+                      id="model-param-maxTokens-{flow.id}-{paneId}"
+                      min={maxTokensRange(flow.id)[0]}
+                      max={maxTokensRange(flow.id)[1]}
+                      step={flow.id === 'writingAgent' ? 1000 : 100}
+                      bind:value={
+                        () => modelParamsByFlow[flow.id].maxTokens,
+                        (next) =>
+                          (modelParamsByFlow[flow.id].maxTokens =
+                            next === null || next === undefined ? '' : String(next))
+                      }
+                      decrementLabel={t('numberField.decrease')}
+                      incrementLabel={t('numberField.increase')}
+                    />
+                    <p class="settings__hint">{t('settings.modelParams.hint.maxTokens')}</p>
+                  </div>
+                  {#if !flow.agent}
+                    <div class="settings__field settings__field--stacked">
+                      <label
+                        class="settings__label number-field-label"
+                        for="model-param-topP-{flow.id}-{paneId}"
+                      >
+                        topP (0-1)
+                      </label>
+                      <NumberField
+                        id="model-param-topP-{flow.id}-{paneId}"
+                        min={MODEL_PARAM_RANGES.topP.min}
+                        max={MODEL_PARAM_RANGES.topP.max}
+                        step={MODEL_PARAM_RANGES.topP.step}
+                        bind:value={
+                          () => modelParamsByFlow[flow.id].topP,
+                          (next) =>
+                            (modelParamsByFlow[flow.id].topP =
+                              next === null || next === undefined ? '' : String(next))
+                        }
+                        decrementLabel={t('numberField.decrease')}
+                        incrementLabel={t('numberField.increase')}
+                      />
+                      <p class="settings__hint">{t('settings.modelParams.hint.topP')}</p>
+                    </div>
+                    <div class="settings__field settings__field--stacked">
+                      <label
+                        class="settings__label number-field-label"
+                        for="model-param-topK-{flow.id}-{paneId}"
+                      >
+                        topK (0-1000)
+                      </label>
+                      <NumberField
+                        id="model-param-topK-{flow.id}-{paneId}"
+                        min={MODEL_PARAM_RANGES.topK.min}
+                        max={MODEL_PARAM_RANGES.topK.max}
+                        step={MODEL_PARAM_RANGES.topK.step}
+                        bind:value={
+                          () => modelParamsByFlow[flow.id].topK,
+                          (next) =>
+                            (modelParamsByFlow[flow.id].topK =
+                              next === null || next === undefined ? '' : String(next))
+                        }
+                        decrementLabel={t('numberField.decrease')}
+                        incrementLabel={t('numberField.increase')}
+                      />
+                      <p class="settings__hint">{t('settings.modelParams.hint.topK')}</p>
+                    </div>
+                    <div class="settings__field settings__field--stacked">
+                      <label
+                        class="settings__label number-field-label"
+                        for="model-param-presencePenalty-{flow.id}-{paneId}"
+                      >
+                        presencePenalty (-2 a 2)
+                      </label>
+                      <NumberField
+                        id="model-param-presencePenalty-{flow.id}-{paneId}"
+                        min={MODEL_PARAM_RANGES.presencePenalty.min}
+                        max={MODEL_PARAM_RANGES.presencePenalty.max}
+                        step={MODEL_PARAM_RANGES.presencePenalty.step}
+                        bind:value={
+                          () => modelParamsByFlow[flow.id].presencePenalty,
+                          (next) =>
+                            (modelParamsByFlow[flow.id].presencePenalty =
+                              next === null || next === undefined ? '' : String(next))
+                        }
+                        decrementLabel={t('numberField.decrease')}
+                        incrementLabel={t('numberField.increase')}
+                      />
+                      <p class="settings__hint">
+                        {t('settings.modelParams.hint.presencePenalty')}
+                      </p>
+                    </div>
+                    <div class="settings__field settings__field--stacked">
+                      <label
+                        class="settings__label number-field-label"
+                        for="model-param-frequencyPenalty-{flow.id}-{paneId}"
+                      >
+                        frequencyPenalty (-2 a 2)
+                      </label>
+                      <NumberField
+                        id="model-param-frequencyPenalty-{flow.id}-{paneId}"
+                        min={MODEL_PARAM_RANGES.frequencyPenalty.min}
+                        max={MODEL_PARAM_RANGES.frequencyPenalty.max}
+                        step={MODEL_PARAM_RANGES.frequencyPenalty.step}
+                        bind:value={
+                          () => modelParamsByFlow[flow.id].frequencyPenalty,
+                          (next) =>
+                            (modelParamsByFlow[flow.id].frequencyPenalty =
+                              next === null || next === undefined ? '' : String(next))
+                        }
+                        decrementLabel={t('numberField.decrease')}
+                        incrementLabel={t('numberField.increase')}
+                      />
+                      <p class="settings__hint">
+                        {t('settings.modelParams.hint.frequencyPenalty')}
+                      </p>
+                    </div>
+                    <div class="settings__field--wide">
+                      <Textarea
+                        label="stopSequences"
+                        hint={t('settings.modelParams.hint.stopSequences')}
+                        font="mono"
+                        rows={3}
+                        bind:value={modelParamsByFlow[flow.id].stopSequences}
+                        placeholder={t('settings.modelParams.stopSequencesPlaceholder')}
+                      />
+                    </div>
+                  {/if}
                   <div class="settings__field--wide settings__field settings__field--stacked">
                     <div class="settings__inline-field">
                       <span class="settings__label" id="reasoning-label-{flow.id}-{paneId}">
@@ -4390,11 +4610,12 @@
             <div class="settings__field settings__field--stacked settings__param-card">
               <div class="settings__param-card-grid">
                 <div class="settings__field--wide">
-                  <Input
+                  <ModelPicker
+                    route={ragRoute}
+                    value={ragModel}
+                    onchoose={(id) => (ragModel = id)}
                     label="model"
                     hint={t('settings.ragParams.hint.model')}
-                    type="text"
-                    bind:value={ragModel}
                     placeholder={inheritedRagModel()}
                   />
                 </div>
@@ -4409,84 +4630,303 @@
                     />
                   </div>
                 {/if}
-                <Input
-                  label="topK (1-20)"
-                  hint={t('settings.ragParams.hint.topK')}
-                  type="text"
-                  bind:value={ragParams.topK}
-                />
-                <Input
-                  label="minSimilarity (0-1, 0 = off)"
-                  hint={t('settings.ragParams.hint.minSimilarity')}
-                  type="text"
-                  bind:value={ragParams.minSimilarity}
-                />
-                <Input
-                  label="candidatesPerLeg (4-200)"
-                  hint={t('settings.ragParams.hint.candidatesPerLeg')}
-                  type="text"
-                  bind:value={ragParams.candidatesPerLeg}
-                />
-                <Input
-                  label="fusionCandidateLimit (4-200)"
-                  hint={t('settings.ragParams.hint.fusionCandidateLimit')}
-                  type="text"
-                  bind:value={ragParams.fusionCandidateLimit}
-                />
-                <Input
-                  label="rerankDepth (1-200)"
-                  hint={t('settings.ragParams.hint.rerankDepth')}
-                  type="text"
-                  bind:value={ragParams.rerankDepth}
-                />
-                <Input
-                  label="rrfK (1-500)"
-                  hint={t('settings.ragParams.hint.rrfK')}
-                  type="text"
-                  bind:value={ragParams.rrfK}
-                />
-                <Input
-                  label="snippetMaxChars (200-8000)"
-                  hint={t('settings.ragParams.hint.snippetMaxChars')}
-                  type="text"
-                  bind:value={ragParams.snippetMaxChars}
-                />
-                <Input
-                  label="passageMaxChars (800-12000)"
-                  hint={t('settings.ragParams.hint.passageMaxChars')}
-                  type="text"
-                  bind:value={ragParams.passageMaxChars}
-                />
-                <Input
-                  label="contextMaxChars (1000-350000)"
-                  hint={t('settings.ragParams.hint.contextMaxChars')}
-                  type="text"
-                  bind:value={ragParams.contextMaxChars}
-                />
-                <Input
-                  label="historyTurns (0-20)"
-                  hint={t('settings.ragParams.hint.historyTurns')}
-                  type="text"
-                  bind:value={ragParams.historyTurns}
-                />
-                <Input
-                  label="historyTurnMaxChars (100-4000)"
-                  hint={t('settings.ragParams.hint.historyTurnMaxChars')}
-                  type="text"
-                  bind:value={ragParams.historyTurnMaxChars}
-                />
-                <Input
-                  label="temperature (0-2)"
-                  hint={t('settings.ragParams.hint.temperature')}
-                  type="text"
-                  bind:value={ragParams.temperature}
-                />
-                <Input
-                  label="maxTokens (64-16000)"
-                  hint={t('settings.ragParams.hint.maxTokens')}
-                  type="text"
-                  bind:value={ragParams.maxTokens}
-                />
+                <!-- Same string-at-the-edge contract as the Model Params cards:
+                     the draft stays text for validation, snapshots and saving. -->
+                <div class="settings__field settings__field--stacked">
+                  <label class="settings__label number-field-label" for="rag-param-topK-{paneId}">
+                    topK (1-20)
+                  </label>
+                  <NumberField
+                    id="rag-param-topK-{paneId}"
+                    min={RAG_PARAM_RANGES.topK.min}
+                    max={RAG_PARAM_RANGES.topK.max}
+                    step={RAG_PARAM_RANGES.topK.step}
+                    bind:value={
+                      () => ragParams.topK,
+                      (next) =>
+                        (ragParams.topK = next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.topK')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-minSimilarity-{paneId}"
+                  >
+                    minSimilarity (0-1, 0 = off)
+                  </label>
+                  <NumberField
+                    id="rag-param-minSimilarity-{paneId}"
+                    min={RAG_PARAM_RANGES.minSimilarity.min}
+                    max={RAG_PARAM_RANGES.minSimilarity.max}
+                    step={RAG_PARAM_RANGES.minSimilarity.step}
+                    bind:value={
+                      () => ragParams.minSimilarity,
+                      (next) =>
+                        (ragParams.minSimilarity =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.minSimilarity')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-candidatesPerLeg-{paneId}"
+                  >
+                    candidatesPerLeg (4-200)
+                  </label>
+                  <NumberField
+                    id="rag-param-candidatesPerLeg-{paneId}"
+                    min={RAG_PARAM_RANGES.candidatesPerLeg.min}
+                    max={RAG_PARAM_RANGES.candidatesPerLeg.max}
+                    step={RAG_PARAM_RANGES.candidatesPerLeg.step}
+                    bind:value={
+                      () => ragParams.candidatesPerLeg,
+                      (next) =>
+                        (ragParams.candidatesPerLeg =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.candidatesPerLeg')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-fusionCandidateLimit-{paneId}"
+                  >
+                    fusionCandidateLimit (4-200)
+                  </label>
+                  <NumberField
+                    id="rag-param-fusionCandidateLimit-{paneId}"
+                    min={RAG_PARAM_RANGES.fusionCandidateLimit.min}
+                    max={RAG_PARAM_RANGES.fusionCandidateLimit.max}
+                    step={RAG_PARAM_RANGES.fusionCandidateLimit.step}
+                    bind:value={
+                      () => ragParams.fusionCandidateLimit,
+                      (next) =>
+                        (ragParams.fusionCandidateLimit =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">
+                    {t('settings.ragParams.hint.fusionCandidateLimit')}
+                  </p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-rerankDepth-{paneId}"
+                  >
+                    rerankDepth (1-200)
+                  </label>
+                  <NumberField
+                    id="rag-param-rerankDepth-{paneId}"
+                    min={RAG_PARAM_RANGES.rerankDepth.min}
+                    max={RAG_PARAM_RANGES.rerankDepth.max}
+                    step={RAG_PARAM_RANGES.rerankDepth.step}
+                    bind:value={
+                      () => ragParams.rerankDepth,
+                      (next) =>
+                        (ragParams.rerankDepth =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.rerankDepth')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label class="settings__label number-field-label" for="rag-param-rrfK-{paneId}">
+                    rrfK (1-500)
+                  </label>
+                  <NumberField
+                    id="rag-param-rrfK-{paneId}"
+                    min={RAG_PARAM_RANGES.rrfK.min}
+                    max={RAG_PARAM_RANGES.rrfK.max}
+                    step={RAG_PARAM_RANGES.rrfK.step}
+                    bind:value={
+                      () => ragParams.rrfK,
+                      (next) =>
+                        (ragParams.rrfK = next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.rrfK')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-snippetMaxChars-{paneId}"
+                  >
+                    snippetMaxChars (200-8000)
+                  </label>
+                  <NumberField
+                    id="rag-param-snippetMaxChars-{paneId}"
+                    min={RAG_PARAM_RANGES.snippetMaxChars.min}
+                    max={RAG_PARAM_RANGES.snippetMaxChars.max}
+                    step={RAG_PARAM_RANGES.snippetMaxChars.step}
+                    bind:value={
+                      () => ragParams.snippetMaxChars,
+                      (next) =>
+                        (ragParams.snippetMaxChars =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.snippetMaxChars')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-passageMaxChars-{paneId}"
+                  >
+                    passageMaxChars (800-12000)
+                  </label>
+                  <NumberField
+                    id="rag-param-passageMaxChars-{paneId}"
+                    min={RAG_PARAM_RANGES.passageMaxChars.min}
+                    max={RAG_PARAM_RANGES.passageMaxChars.max}
+                    step={RAG_PARAM_RANGES.passageMaxChars.step}
+                    bind:value={
+                      () => ragParams.passageMaxChars,
+                      (next) =>
+                        (ragParams.passageMaxChars =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.passageMaxChars')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-contextMaxChars-{paneId}"
+                  >
+                    contextMaxChars (1000-350000)
+                  </label>
+                  <NumberField
+                    id="rag-param-contextMaxChars-{paneId}"
+                    min={RAG_PARAM_RANGES.contextMaxChars.min}
+                    max={RAG_PARAM_RANGES.contextMaxChars.max}
+                    step={RAG_PARAM_RANGES.contextMaxChars.step}
+                    bind:value={
+                      () => ragParams.contextMaxChars,
+                      (next) =>
+                        (ragParams.contextMaxChars =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.contextMaxChars')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-historyTurns-{paneId}"
+                  >
+                    historyTurns (0-20)
+                  </label>
+                  <NumberField
+                    id="rag-param-historyTurns-{paneId}"
+                    min={RAG_PARAM_RANGES.historyTurns.min}
+                    max={RAG_PARAM_RANGES.historyTurns.max}
+                    step={RAG_PARAM_RANGES.historyTurns.step}
+                    bind:value={
+                      () => ragParams.historyTurns,
+                      (next) =>
+                        (ragParams.historyTurns =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.historyTurns')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-historyTurnMaxChars-{paneId}"
+                  >
+                    historyTurnMaxChars (100-4000)
+                  </label>
+                  <NumberField
+                    id="rag-param-historyTurnMaxChars-{paneId}"
+                    min={RAG_PARAM_RANGES.historyTurnMaxChars.min}
+                    max={RAG_PARAM_RANGES.historyTurnMaxChars.max}
+                    step={RAG_PARAM_RANGES.historyTurnMaxChars.step}
+                    bind:value={
+                      () => ragParams.historyTurnMaxChars,
+                      (next) =>
+                        (ragParams.historyTurnMaxChars =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">
+                    {t('settings.ragParams.hint.historyTurnMaxChars')}
+                  </p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-temperature-{paneId}"
+                  >
+                    temperature (0-2)
+                  </label>
+                  <NumberField
+                    id="rag-param-temperature-{paneId}"
+                    min={RAG_PARAM_RANGES.temperature.min}
+                    max={RAG_PARAM_RANGES.temperature.max}
+                    step={RAG_PARAM_RANGES.temperature.step}
+                    bind:value={
+                      () => ragParams.temperature,
+                      (next) =>
+                        (ragParams.temperature =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.temperature')}</p>
+                </div>
+                <div class="settings__field settings__field--stacked">
+                  <label
+                    class="settings__label number-field-label"
+                    for="rag-param-maxTokens-{paneId}"
+                  >
+                    maxTokens (64-16000)
+                  </label>
+                  <NumberField
+                    id="rag-param-maxTokens-{paneId}"
+                    min={RAG_PARAM_RANGES.maxTokens.min}
+                    max={RAG_PARAM_RANGES.maxTokens.max}
+                    step={RAG_PARAM_RANGES.maxTokens.step}
+                    bind:value={
+                      () => ragParams.maxTokens,
+                      (next) =>
+                        (ragParams.maxTokens =
+                          next === null || next === undefined ? '' : String(next))
+                    }
+                    decrementLabel={t('numberField.decrease')}
+                    incrementLabel={t('numberField.increase')}
+                  />
+                  <p class="settings__hint">{t('settings.ragParams.hint.maxTokens')}</p>
+                </div>
               </div>
               <div class="settings__field settings__field--stacked">
                 <div class="settings__inline-field">
@@ -4571,6 +5011,7 @@
       <HelpSettingsTab
         bind:form={helpParams}
         inheritedModel={inheritedHelpModel()}
+        route={helpRoute}
         error={helpParamsError}
         onrestore={resetHelpParams}
       />
@@ -5021,56 +5462,6 @@
     border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
     border-radius: var(--radius-surface);
     background: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface-glass));
-  }
-
-  .settings__model-list {
-    max-height: 240px;
-    overflow-y: auto;
-    border: 1px solid color-mix(in srgb, var(--color-hairline) 78%, transparent);
-    border-radius: var(--radius-surface);
-    background: color-mix(in srgb, var(--color-surface-glass) 72%, transparent);
-  }
-
-  .settings__model-list-title {
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
-    border-bottom: 1px solid color-mix(in srgb, var(--color-hairline) 72%, transparent);
-  }
-  .settings__model-option {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    border: none;
-    background: transparent;
-    cursor: pointer;
-    font-family: var(--font-ui);
-    font-size: var(--font-size-sm);
-    text-align: left;
-    transition: background-color var(--transition-smooth);
-  }
-  .settings__model-option:hover {
-    background: color-mix(in srgb, var(--color-surface-glass) 82%, transparent);
-  }
-
-  .settings__model-option.selected {
-    background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface-glass));
-    font-weight: var(--font-weight-medium);
-  }
-
-  .settings__model-option + .settings__model-option {
-    border-top: 1px solid var(--color-border-subtle);
-  }
-
-  .settings__model-id {
-    color: var(--color-text-primary);
-  }
-
-  .settings__model-ctx {
-    color: var(--color-text-secondary);
-    font-size: var(--font-size-xs);
   }
 
   .settings__local-model {

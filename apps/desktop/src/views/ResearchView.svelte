@@ -26,7 +26,7 @@
   import { DEFAULT_OPENROUTER_MODEL, SETTINGS_KEYS, settingsGet } from '$lib/settings'
 
   import { renderMarkdown } from '$lib/markdown'
-  import OpenrouterModelList from '../components/OpenrouterModelList.svelte'
+  import ModelPicker from '../components/ModelPicker.svelte'
   import {
     ActionIcon,
     Button,
@@ -547,15 +547,15 @@
             />
           </label>
 
-          <!-- El modelo del trabajo: el mismo campo y la misma lista de
-               sugerencias que Configuración («Modelos sugeridos desde
-               OpenRouter»). El valor viaja en el create y el motor lo congela
-               en el job. -->
+          <!-- El modelo del trabajo: siempre OpenRouter (S1); viaja en el
+               create y el motor lo congela en el job. -->
           <div class="research-form__field">
-            <OpenrouterModelList
-              selected={researchModel}
+            <ModelPicker
+              route="openrouter"
+              value={researchModel}
               onchoose={chooseModel}
               label={$currentLocale && t('research.modelLabel')}
+              allowEmpty
               emptyLabel={DEFAULT_OPENROUTER_MODEL}
             />
           </div>

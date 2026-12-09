@@ -1,46 +1,68 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte'
-  import { Button, Input } from '@entropia/ui'
+  import { tick } from 'svelte'
+  import { Input } from '@entropia/ui'
   import { locale, t } from '$lib/i18n'
-  import { testOpenrouterConnection, type ModelInfo } from '$lib/settings'
-  import { requestSettingsTab } from '$lib/settings-tab-request'
-  import { workspace } from '$lib/workspace'
+  import {
+    llmLocalModelIds,
+    llmModelCatalog,
+    type ModelCatalogSource,
+    type ModelInfo,
+  } from '$lib/settings'
+  import { OPENROUTER_SUGGESTIONS, type LocalModelSlot, type ModelRoute } from '$lib/model-fields'
 
   /**
-   * A model picker fed by the OpenRouter catalog, the same suggestions
-   * Configuración shows. It loads the catalog with the saved credential;
-   * without one, the field is replaced by a note pointing at Configuración.
-   *
-   * With a credential it is a combobox, not a menu: one text field that shows
-   * the chosen model, filters the whole catalog as you type (id or name) and
-   * still accepts an id the catalog does not list — the engine validates that
-   * when it builds the request, so a model published after this build is not
-   * out of reach.
+   * The single shared model picker (S5). Route-aware: `local` shows the id
+   * the local engine actually runs, read-only (S2); `openrouter` offers the
+   * OpenRouter catalog with the S6 suggestions first on an empty query;
+   * `custom` lists the whole custom-server catalog with no suggestions (S4).
+   * Only catalog entries can be chosen — never arbitrary free text — so the
+   * field can never hold a value its engine cannot serve. A stored value the
+   * catalog no longer lists is reported, never replaced.
    */
   let {
-    selected = '',
+    route,
+    value = '',
     onchoose,
     label,
-    emptyLabel,
+    hint,
+    placeholder = '',
+    allowEmpty = false,
+    emptyLabel = '',
+    customUrl = '',
+    localSlot = 'generation',
+    autoNote = false,
   }: {
-    selected?: string
+    route: ModelRoute
+    value?: string
     onchoose: (id: string) => void
-    /** Field label, shown above the input. */
+    /** Field label, shown above the control. */
     label: string
-    /** The "no model of its own" option (the general model applies). */
-    emptyLabel: string
+    hint?: string
+    placeholder?: string
+    /** Whether a blank option (inheritance) leads the empty-query list. */
+    allowEmpty?: boolean
+    /** Label of the blank option. */
+    emptyLabel?: string
+    /** Custom server base URL, read when the route is `custom`. */
+    customUrl?: string
+    /** Which local id a `local` route shows. */
+    localSlot?: LocalModelSlot
+    /** Whether to note that Gemma answers first (Pro auto mode). */
+    autoNote?: boolean
   } = $props()
 
   const currentLocale = locale
   let models = $state<ModelInfo[]>([])
-  let noKey = $state(false)
-  /** The catalog could not be loaded for a reason other than the key. */
-  let failed = $state(false)
+  /** The catalog failed to load; the field then accepts no new selection. */
+  let loadError = $state<string | null>(null)
+  let loaded = $state(false)
+  /** The local id a `local` route shows. */
+  let localId = $state<string | null>(null)
   let open = $state(false)
   let focused = $state(false)
   /**
    * Whether the field is filtering. Focusing a field that already shows the
-   * chosen model lists every suggestion; only what the user types narrows it.
+   * chosen model lists the suggestions; only what the user types narrows it.
    * A shown id is not a query until there is a keystroke behind it.
    */
   let typing = $state(false)
@@ -49,42 +71,85 @@
   // The field starts on the parent's value; from there the parent owns it and
   // the effect below follows it whenever the user is not typing.
   // svelte-ignore state_referenced_locally
-  let query = $state(selected)
-  /** The last id sent to the parent, so a Tab followed by its blur commits once. */
+  let query = $state(value)
+  /** The last id sent to the parent, so a Tab followed by its blur restores once. */
   // svelte-ignore state_referenced_locally
-  let lastEmitted = selected
-  const uid = `openrouter-model-${Math.random().toString(36).slice(2, 8)}`
+  let lastEmitted = value
+  /** The single-model auto-select fires once per catalog load. */
+  let autoDone = $state(false)
+  const uid = `model-picker-${Math.random().toString(36).slice(2, 8)}`
 
-  /** Today's suggestions, kept as they were; typing searches past them. */
-  const SUGGESTION_KEYWORDS = ['gemma', 'llama', 'mistral', 'qwen', 'claude', 'gpt']
   /** More than this is a wall of rows, not a list; the rest are announced. */
   const MAX_OPTIONS = 50
 
-  onMount(() => {
-    let alive = true
-    testOpenrouterConnection('')
+  // The live catalog follows the route: OpenRouter needs no key, the custom
+  // server is read from its URL. A new route closes the list and resyncs.
+  $effect(() => {
+    void route
+    void customUrl
+    void localSlot
+    open = false
+    highlight = -1
+    typing = false
+    autoDone = false
+    loadError = null
+    loaded = false
+    models = []
+    localId = null
+    const alive = { current: true }
+    if (route === 'local') {
+      llmLocalModelIds()
+        .then((ids) => {
+          if (!alive.current) return
+          localId = localSlot === 'ocrCorrection' ? ids.ocrCorrection : ids.generation
+          loaded = true
+        })
+        .catch((error: unknown) => {
+          if (!alive.current) return
+          loadError = error instanceof Error ? error.message : String(error)
+          loaded = true
+        })
+      return () => {
+        alive.current = false
+      }
+    }
+    const source: ModelCatalogSource = route === 'custom' ? 'custom' : 'openrouter'
+    const base = route === 'custom' ? customUrl : ''
+    llmModelCatalog(source, base)
       .then((list) => {
-        if (alive) models = Array.isArray(list) ? list : []
+        if (!alive.current) return
+        models = Array.isArray(list) ? list : []
+        loaded = true
       })
-      .catch((err: unknown) => {
-        if (!alive) return
-        // Only a missing credential hides the field. Any other failure leaves
-        // it as plain free text, which needs no catalog to be useful.
-        noKey = String(err).includes('No protected credential')
-        failed = !noKey
+      .catch((error: unknown) => {
+        if (!alive.current) return
+        loadError = error instanceof Error ? error.message : String(error)
+        loaded = true
       })
     return () => {
-      alive = false
+      alive.current = false
     }
   })
 
   $effect(() => {
-    // Configuración loads the model after mount: follow the parent while the
-    // field is at rest, never mid-typing. `selected === lastEmitted` is our
-    // own echo coming back.
-    if (selected === lastEmitted || focused) return
-    query = selected
-    lastEmitted = selected
+    // Follow the parent while the field is at rest, never mid-typing.
+    // `value === lastEmitted` is our own echo coming back. A route switch
+    // swaps which slot the parent shows, so the fetch effect above already
+    // reset the field for that case.
+    if (typing || focused) return
+    if (value === lastEmitted && query === value) return
+    query = value
+    lastEmitted = value
+  })
+
+  $effect(() => {
+    // A custom server with a single model fills an empty slot itself (S4).
+    if (route !== 'custom' || !loaded || loadError || autoDone) return
+    if (models.length === 1 && value.trim() === '' && models[0]) {
+      autoDone = true
+      lastEmitted = models[0].id
+      onchoose(models[0].id)
+    }
   })
 
   function labelFor(model: ModelInfo): string {
@@ -102,54 +167,62 @@
     )
   })
 
-  /** Without a query: the general model, then the usual suggestions. */
+  /** Without a query: the S6 suggestions first (only those present), then the
+   * rest in catalog order. A custom server has no suggestions: its whole
+   * catalog is listed. */
   const offered = $derived.by(() => {
     if (needle) return matches
-    const suggested = models.filter((model) =>
-      SUGGESTION_KEYWORDS.some((keyword) => model.id.includes(keyword))
+    if (route === 'custom') return models
+    const byId = new Map(models.map((model) => [model.id.toLowerCase(), model]))
+    const suggested = OPENROUTER_SUGGESTIONS.map((id) => byId.get(id.toLowerCase())).filter(
+      (model): model is ModelInfo => model !== undefined
     )
-    const chosen = models.find((model) => model.id === selected)
-    // A model chosen earlier outside the keyword list stays reachable.
-    if (chosen && !suggested.some((model) => model.id === chosen.id)) {
-      return [chosen, ...suggested]
-    }
-    return suggested
+    const suggestedIds = new Set(suggested.map((model) => model.id.toLowerCase()))
+    return [...suggested, ...models.filter((model) => !suggestedIds.has(model.id.toLowerCase()))]
   })
 
-  const shown = $derived(offered.slice(0, Math.max(0, needle ? MAX_OPTIONS : MAX_OPTIONS - 1)))
+  const shown = $derived(offered.slice(0, MAX_OPTIONS))
 
   const options = $derived([
-    ...(needle ? [] : [{ id: '', label: emptyLabel }]),
+    ...(allowEmpty && !needle ? [{ id: '', label: emptyLabel }] : []),
     ...shown.map((model) => ({ id: model.id, label: labelFor(model) })),
   ])
 
   const hidden = $derived(Math.max(0, offered.length - shown.length))
 
-  const listOpen = $derived(open && options.length > 0)
+  const fieldDisabled = $derived(loadError !== null)
 
-  const typed = $derived(query.trim())
+  const listOpen = $derived(open && !fieldDisabled && options.length > 0)
 
-  const unknown = $derived.by(() => {
-    if (!typed || noKey || failed) return false
-    if (models.some((model) => model.id.toLowerCase() === typed.toLowerCase())) return false
-    // While typing, the warning waits until nothing is matching any more: a
-    // partial id still on its way to a catalog model is not a mistake.
-    return !open || (typing && matches.length === 0)
-  })
+  const trimmedValue = $derived(value.trim())
+
+  const inCatalog = $derived(
+    models.some((model) => model.id.toLowerCase() === trimmedValue.toLowerCase())
+  )
+
+  /** A stored id the catalog no longer lists is reported, never replaced. */
+  const unknown = $derived(
+    loaded &&
+      !loadError &&
+      trimmedValue !== '' &&
+      !inCatalog &&
+      (needle === '' || matches.length === 0)
+  )
 
   /** The highlighted row when the list opens; typing highlights the first match. */
   function landHighlight() {
     if (!needle) {
       // Focusing lists the suggestions with the current model highlighted;
-      // clearing the text is asking for the general model.
-      highlight = typing ? 0 : options.findIndex((option) => option.id === selected)
+      // clearing the text lands on the first row (the blank option, when the
+      // field has one).
+      highlight = typing ? 0 : options.findIndex((option) => option.id === value)
       return
     }
     highlight = matches.length > 0 ? 0 : -1
   }
 
   function showList() {
-    if (failed) return
+    if (fieldDisabled) return
     open = true
     landHighlight()
   }
@@ -166,7 +239,7 @@
   function handleInput(event: Event) {
     query = (event.currentTarget as HTMLInputElement).value
     typing = true
-    open = !failed
+    open = !fieldDisabled
     landHighlight()
   }
 
@@ -191,19 +264,15 @@
     open = false
     highlight = -1
     reselect()
-    if (id === selected || id === lastEmitted) return
+    if (id === value || id === lastEmitted) return
     lastEmitted = id
     onchoose(id)
   }
 
-  /** Free text: an id the catalog does not list travels as typed (trimmed). */
-  function commit(typedValue: string) {
-    choose(typedValue.trim())
-  }
-
+  /** Free text never travels: without a catalog entry, the field keeps its value. */
   function restore() {
-    query = selected
-    lastEmitted = selected
+    query = value
+    lastEmitted = value
     typing = false
     open = false
     highlight = -1
@@ -224,44 +293,46 @@
           event.preventDefault()
           return choose(option.id)
         }
-        if (open || query !== selected) {
-          event.preventDefault()
-          return commit(query)
-        }
-        return
+        event.preventDefault()
+        return restore()
       }
       case 'Escape':
-        if (!open) return
+        if (!open && !typing) return
         event.preventDefault()
         return restore()
       case 'Tab':
-        // Tab commits what is typed and then moves on, like any text field.
-        return commit(query)
+        // Tab moves on, leaving the stored value behind, never a draft.
+        return restore()
     }
   }
 
   function handleBlur() {
     focused = false
-    commit(query)
+    restore()
     open = false
     highlight = -1
-  }
-
-  function openApiSettings() {
-    requestSettingsTab('api')
-    workspace.navigateActive({ name: 'settings' })
   }
 </script>
 
 <div class="model-picker">
   <span class="model-picker__label" id="{uid}-label">{label}</span>
-  {#if noKey}
-    <p class="model-picker__nokey">
-      {$currentLocale && t('settings.modelList.noKey')}
-      <Button variant="link" onclick={openApiSettings}>
-        {$currentLocale && t('settings.modelList.openSettings')}
-      </Button>
-    </p>
+  {#if route === 'local'}
+    {#if loadError}
+      <p class="model-picker__error" role="alert">
+        {$currentLocale && t('settings.modelPicker.catalogError', { error: loadError })}
+      </p>
+    {:else if !loaded}
+      <p class="model-picker__hint">{$currentLocale && t('settings.modelPicker.loading')}</p>
+    {:else}
+      <p class="model-picker__local" role="status">{localId}</p>
+    {/if}
+    {#if hint}
+      <p class="model-picker__hint">{hint}</p>
+    {:else}
+      <p class="model-picker__hint">
+        {$currentLocale && t('settings.modelPicker.localHint')}
+      </p>
+    {/if}
   {:else}
     <div class="model-picker__field">
       <Input
@@ -274,8 +345,9 @@
           ? `${uid}-option-${highlight}`
           : undefined}
         bind:element={inputEl}
-        placeholder={emptyLabel}
+        placeholder={placeholder || emptyLabel}
         value={query}
+        disabled={fieldDisabled}
         autocomplete="off"
         spellcheck="false"
         oninput={handleInput}
@@ -310,10 +382,24 @@
         </div>
       {/if}
     </div>
-    {#if unknown}
-      <p class="model-picker__hint" role="status">
-        {$currentLocale && t('settings.modelList.unknownModel')}
+    {#if loadError}
+      <p class="model-picker__error" role="alert">
+        {$currentLocale && t('settings.modelPicker.catalogError', { error: loadError })}
       </p>
+    {:else if !loaded}
+      <p class="model-picker__hint">{$currentLocale && t('settings.modelPicker.loading')}</p>
+    {:else if models.length === 0}
+      <p class="model-picker__hint">{$currentLocale && t('settings.modelPicker.noModels')}</p>
+    {:else if unknown}
+      <p class="model-picker__hint" role="status">
+        {$currentLocale && t('settings.modelPicker.notInCatalog', { id: value })}
+      </p>
+    {/if}
+    {#if hint}
+      <p class="model-picker__hint">{hint}</p>
+    {/if}
+    {#if autoNote && !loadError}
+      <p class="model-picker__hint">{$currentLocale && t('settings.modelPicker.autoNote')}</p>
     {/if}
   {/if}
 </div>
@@ -336,12 +422,6 @@
     font-weight: var(--font-weight-medium);
     color: var(--color-text-secondary);
     user-select: none;
-  }
-
-  .model-picker__nokey {
-    margin: 0;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
   }
 
   /* The field is Input, never a native <select>, whose popup the operating
@@ -414,5 +494,22 @@
     font-family: var(--font-ui);
     font-size: var(--font-size-xs);
     color: var(--color-text-secondary);
+  }
+
+  .model-picker__local {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .model-picker__error {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: var(--font-size-xs);
+    color: var(--color-danger);
   }
 </style>

@@ -126,6 +126,8 @@ export function verifyZoteroKey(apiKey: string): Promise<ZoteroKeyCheck> {
 export const SETTINGS_KEYS = {
   OPENROUTER_API_KEY: 'openrouter_api_key',
   OPENROUTER_MODEL: 'openrouter_model',
+  /** Custom-server slot for the general model (S3): one set, whatever the URL. */
+  OPENROUTER_MODEL_CUSTOM_SERVER: 'openrouter_model_custom_server',
   OPENAI_COMPATIBLE_BASE_URL: 'openai_compatible_base_url',
   OPENROUTER_EMBEDDING_MODEL: 'openrouter_embedding_model',
   LLM_MODE: 'llm_mode',
@@ -182,6 +184,7 @@ export const SETTINGS_KEYS = {
   LLM_FREQUENCY_PENALTY: 'llm_frequency_penalty',
   LLM_STOP_SEQUENCES: 'llm_stop_sequences',
   LLM_OCR_CORRECTION_MODEL: 'llm_ocr_correction_model',
+  LLM_OCR_CORRECTION_MODEL_CUSTOM_SERVER: 'llm_ocr_correction_model_custom_server',
   LLM_OCR_CORRECTION_TEMPERATURE: 'llm_ocr_correction_temperature',
   LLM_OCR_CORRECTION_MAX_TOKENS: 'llm_ocr_correction_max_tokens',
   LLM_OCR_CORRECTION_TOP_P: 'llm_ocr_correction_top_p',
@@ -191,6 +194,7 @@ export const SETTINGS_KEYS = {
   LLM_OCR_CORRECTION_STOP_SEQUENCES: 'llm_ocr_correction_stop_sequences',
   LLM_OCR_CORRECTION_REASONING: 'llm_ocr_correction_reasoning',
   LLM_SUMMARY_MODEL: 'llm_summary_model',
+  LLM_SUMMARY_MODEL_CUSTOM_SERVER: 'llm_summary_model_custom_server',
   LLM_SUMMARY_TEMPERATURE: 'llm_summary_temperature',
   LLM_SUMMARY_MAX_TOKENS: 'llm_summary_max_tokens',
   LLM_SUMMARY_TOP_P: 'llm_summary_top_p',
@@ -200,6 +204,7 @@ export const SETTINGS_KEYS = {
   LLM_SUMMARY_STOP_SEQUENCES: 'llm_summary_stop_sequences',
   LLM_SUMMARY_REASONING: 'llm_summary_reasoning',
   LLM_NER_MODEL: 'openrouter_ner_model',
+  LLM_NER_MODEL_CUSTOM_SERVER: 'openrouter_ner_model_custom_server',
   LLM_NER_TEMPERATURE: 'llm_ner_temperature',
   LLM_NER_MAX_TOKENS: 'llm_ner_max_tokens',
   LLM_NER_TOP_P: 'llm_ner_top_p',
@@ -209,6 +214,7 @@ export const SETTINGS_KEYS = {
   LLM_NER_STOP_SEQUENCES: 'llm_ner_stop_sequences',
   LLM_NER_REASONING: 'llm_ner_reasoning',
   LLM_TRIPLETS_MODEL: 'llm_triplets_model',
+  LLM_TRIPLETS_MODEL_CUSTOM_SERVER: 'llm_triplets_model_custom_server',
   LLM_TRIPLETS_TEMPERATURE: 'llm_triplets_temperature',
   LLM_TRIPLETS_MAX_TOKENS: 'llm_triplets_max_tokens',
   LLM_TRIPLETS_TOP_P: 'llm_triplets_top_p',
@@ -217,6 +223,11 @@ export const SETTINGS_KEYS = {
   LLM_TRIPLETS_FREQUENCY_PENALTY: 'llm_triplets_frequency_penalty',
   LLM_TRIPLETS_STOP_SEQUENCES: 'llm_triplets_stop_sequences',
   LLM_TRIPLETS_REASONING: 'llm_triplets_reasoning',
+  /** Writing agent (Escritura › Agente). Mirrors `writing/agent_prompt.rs`. */
+  LLM_WRITING_AGENT_MODEL: 'llm_writing_agent_model',
+  LLM_WRITING_AGENT_TEMPERATURE: 'llm_writing_agent_temperature',
+  LLM_WRITING_AGENT_MAX_TOKENS: 'llm_writing_agent_max_tokens',
+  LLM_WRITING_AGENT_REASONING: 'llm_writing_agent_reasoning',
   /**
    * Modelo del chat RAG. Vacío o ausente = hereda `openrouter_model` (el
    * modelo general de Configuración); el backend resuelve esa herencia.
@@ -279,6 +290,8 @@ export const DEFAULT_OPENROUTER_MODEL = 'openai/gpt-6-luna'
  *  `DEFAULT_OPENROUTER_MODEL`. Mirrors `generation.rs`. */
 export const DEFAULT_OPENROUTER_OCR_CORRECTION_MODEL = 'google/gemini-2.5-flash-lite'
 export const DEFAULT_OPENROUTER_NER_MODEL = DEFAULT_OPENROUTER_MODEL
+/** Mirrors `DEFAULT_MODEL` in `src-tauri/src/writing/agent_prompt.rs`. */
+export const DEFAULT_WRITING_AGENT_MODEL = 'anthropic/claude-sonnet-5.5'
 export const DEFAULT_OPENROUTER_EMBEDDING_MODEL = 'baai/bge-m3'
 /** Mirrors `DEFAULT_OPENROUTER_RERANK_MODEL` in `rag/reranker.rs` (Lite-only path). */
 export const DEFAULT_RAG_RERANKER_MODEL = 'cohere/rerank-4-fast'
@@ -423,6 +436,38 @@ export function llmModelReasoningSupport(
   return invoke<ReasoningSupport>('llm_model_reasoning_support', { model, baseUrl })
 }
 
+// ---------------------------------------------------------------------------
+// Model catalog + local model ids (odd/tasks/engine-model-pickers contract)
+// ---------------------------------------------------------------------------
+
+/** Which provider list `llm_model_catalog` reads. */
+export type ModelCatalogSource = 'openrouter' | 'custom'
+
+/**
+ * Live model catalog: OpenRouter's public list (no key, cached server-side)
+ * or the custom server's `GET <baseUrl>/v1/models`, uncached. Failures
+ * surface as `catalog_unreachable:…`; anything else shaped is rejected here
+ * so pickers never render a payload they cannot choose from.
+ */
+export async function llmModelCatalog(
+  source: ModelCatalogSource,
+  baseUrl: string
+): Promise<ModelInfo[]> {
+  const list: unknown = await invoke('llm_model_catalog', { source, baseUrl })
+  if (!Array.isArray(list)) throw new Error('catalog_unreachable: unexpected response')
+  return list as ModelInfo[]
+}
+
+/** The model ids the local engine actually runs (generation vs OCR). */
+export interface LocalModelIds {
+  generation: string
+  ocrCorrection: string
+}
+
+export function llmLocalModelIds(): Promise<LocalModelIds> {
+  return invoke<LocalModelIds>('llm_local_model_ids')
+}
+
 /** The research chat reasons at a medium effort unless the person chose
  * otherwise (mirrors `DEFAULT_REASONING` in `src-tauri/src/rag/params.rs`). */
 export const DEFAULT_RAG_REASONING: ReasoningChoice = 'medium'
@@ -437,6 +482,13 @@ export const DEFAULT_MODEL_PARAMS_BY_FLOW = {
   // NER answers one JSON array: it turned thinking off before the setting existed.
   ner: { ...DEFAULT_MODEL_PARAMS, model: DEFAULT_OPENROUTER_NER_MODEL, reasoning: 'none' },
   triplets: { ...DEFAULT_MODEL_PARAMS },
+  // The agent crate's own defaults (`ParametrosAgente`), with Sonnet 5.5.
+  writingAgent: {
+    ...DEFAULT_MODEL_PARAMS,
+    model: DEFAULT_WRITING_AGENT_MODEL,
+    maxTokens: '16384',
+    reasoning: 'medium',
+  },
 } as const
 
 export const DEFAULT_RAG_PARAMS = {

@@ -652,6 +652,14 @@ export const fr: PartialDictionary = {
   'settings.modelList.moreMatches': '{count} de plus : continuez à taper pour affiner',
   'settings.modelList.unknownModel':
     'Absent du catalogue OpenRouter : il est validé à la création de la requête.',
+  'settings.modelPicker.autoNote':
+    'Mode auto : Gemma répond en premier ; ce champ modifie le modèle distant.',
+  'settings.modelPicker.notInCatalog':
+    '« {id} » ne figure pas au catalogue : il est conservé jusqu’à votre prochain choix.',
+  'settings.modelPicker.catalogError': 'Impossible de charger le catalogue : {error}',
+  'settings.modelPicker.localHint': 'Servi par le moteur local (lecture seule).',
+  'settings.modelPicker.loading': 'Chargement des modèles…',
+  'settings.modelPicker.noModels': 'Le serveur n’a listé aucun modèle.',
   'settings.keyStoredInCredentialManager': 'Clé enregistrée dans le magasin du système',
   'settings.credentialStoreUnavailable':
     'La clé n’a pas pu être enregistrée : le système n’a aucun magasin d’identifiants disponible. Sous Linux, installez gnome-keyring ou KWallet et créez un trousseau par défaut (par exemple avec l’application « Mots de passe et clés »), puis enregistrez à nouveau.',
@@ -674,7 +682,7 @@ export const fr: PartialDictionary = {
   'settings.modelParams.title': 'Paramètres du modèle',
   'settings.modelParams.advancedLabel': 'Configuration avancée.',
   'settings.modelParams.description':
-    'Les valeurs affichées sont les valeurs par défaut effectivement envoyées à OpenRouter pour la correction OCR, le Résumé, NER et Triplets.',
+    'Les valeurs affichées sont les valeurs par défaut effectivement envoyées à OpenRouter pour la correction OCR, le Résumé, NER, Triplets et l’agent d’écriture (Writing agent).',
   'settings.modelParams.hint.model': 'Modèle OpenRouter utilisé exclusivement par ce processus',
   'settings.modelParams.hint.modelCustomServer':
     'Modèle de votre propre serveur utilisé par ce processus',
