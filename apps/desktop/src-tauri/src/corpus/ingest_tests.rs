@@ -1247,7 +1247,7 @@ fn link_dir(target: &Path, link: &Path) -> bool {
     }
     #[cfg(not(windows))]
     {
-        std::os::unix::fs::symlink_dir(target, link).is_ok()
+        std::os::unix::fs::symlink(target, link).is_ok()
     }
 }
 
