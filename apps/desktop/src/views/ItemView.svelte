@@ -4548,7 +4548,7 @@
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-input);
     font-size: var(--font-size-sm);
-    line-height: 1.45;
+    line-height: var(--line-height-base);
   }
 
   .error {
