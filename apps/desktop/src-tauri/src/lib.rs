@@ -1161,6 +1161,12 @@ pub fn run() {
 
             settings::migrate_legacy_default_openrouter_model(&ui_conn)
                 .map_err(|e| fail("No se pudo actualizar la configuración guardada.", e))?;
+            // One-time copy of the OpenRouter model slots into the
+            // custom-server slots (engine-model-pickers S4): runs after the
+            // legacy-default rename so the copy sees the final values, and
+            // only when a custom server URL is set.
+            db::repairs::migrate_custom_server_model_slots(&ui_conn)
+                .map_err(|e| fail("No se pudo migrar la configuración de modelos.", e))?;
             settings::log_renderer_written_backend_settings(&ui_conn);
             let secret_migration = settings::migrate_legacy_api_keys(&ui_conn);
             if secret_migration.migrated > 0 {
@@ -1920,6 +1926,8 @@ pub fn run() {
             llm::commands::test_openrouter_connection,
             llm::commands::test_vercel_connection,
             llm::reasoning_support::llm_model_reasoning_support,
+            llm::reasoning_support::llm_model_catalog,
+            llm::reasoning_support::llm_local_model_ids,
             deps::deps_check_all,
             deps::deps_get_cached_statuses,
             deps::deps_install_all,

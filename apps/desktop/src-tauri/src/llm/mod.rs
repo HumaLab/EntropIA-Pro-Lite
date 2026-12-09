@@ -38,8 +38,7 @@ use crate::settings;
 #[cfg(feature = "local-ml")]
 use self::engine::{FitFailure, LlmConfig, LlmEngine};
 use self::generation::{
-    generation_config_from_settings, render_prompt_from_settings, FlowGenerationConfig,
-    GenerationFlow, OpenRouterGenerationParams,
+    render_prompt_from_settings, FlowGenerationConfig, GenerationFlow, OpenRouterGenerationParams,
 };
 use self::openrouter::{resolve_custom_endpoint, OpenRouterClient, OpenRouterImage};
 
@@ -1448,19 +1447,32 @@ fn store_triples_for_asset(
 /// callers that already hold one (the batch queue commit).
 /// The history row of an LLM flow over one asset: the engine and model the
 /// settings select for that flow. Under `llm_mode = auto` (Pro) the engine is
-/// chosen per run, so the row names both candidates.
+/// chosen per run, so the row names both candidates. The model is the one the
+/// request resolver picks — the custom-server slot on a custom server — so a
+/// custom run never records the OpenRouter model. When the resolver fails
+/// (`no_custom_server_model`) the job has already failed, and the error
+/// propagates instead of a row.
 pub(crate) fn llm_history_event(
     conn: &rusqlite::Connection,
     asset_id: &str,
     process: &str,
     flow: generation::GenerationFlow,
-) -> crate::asset_history::ProcessEvent {
+) -> Result<crate::asset_history::ProcessEvent, String> {
     use crate::asset_history::ProcessEvent;
-    let remote = generation::generation_config_from_settings(conn, flow);
     let mode = if cfg!(feature = "local-ml") {
         settings::get_setting(conn, "llm_mode").unwrap_or_else(|| "local".to_string())
     } else {
         "openrouter".to_string()
+    };
+    // A remote run resolves its model exactly like its request did, so a
+    // custom server with no model fails here as the request already did. A
+    // local or auto run must not lose its result over a remote slot it may
+    // not have used: it falls back to the stored settings for the params.
+    let remote_request = generation::generation_config_for_remote_request(conn, flow);
+    let remote = match (&remote_request, mode.as_str()) {
+        (Err(error), "openrouter") => return Err(error.clone()),
+        (Ok(config), _) => config.clone(),
+        (Err(_), _) => generation::generation_config_from_settings(conn, flow),
     };
     let local_model = resolve_local_model_filename(Some(conn));
     let event = match mode.as_str() {
@@ -1472,7 +1484,12 @@ pub(crate) fn llm_history_event(
             process,
             "LLM local (llama.cpp) u OpenRouter API (auto)",
         )
-        .model(remote.model.clone()),
+        // Without a usable remote model, auto can only have run locally.
+        .model(if remote_request.is_ok() {
+            remote.model.clone()
+        } else {
+            local_model.clone()
+        }),
         _ => {
             ProcessEvent::new(asset_id, process, "LLM local (llama.cpp)").model(local_model.clone())
         }
@@ -1485,7 +1502,7 @@ pub(crate) fn llm_history_event(
     if mode == "auto" {
         params["localModel"] = serde_json::json!(local_model);
     }
-    event.params(params)
+    Ok(event.params(params))
 }
 
 /// The history row of one OCR correction, stamped from the engine that
@@ -1570,7 +1587,7 @@ pub(crate) fn replace_triples_for_asset(
         asset_id,
         crate::asset_history::PROCESS_TRIPLES,
         generation::GenerationFlow::Triplets,
-    );
+    )?;
     let mut params = event
         .params
         .clone()
@@ -1785,6 +1802,19 @@ pub struct OcrCorrectionEnginePreview {
     pub unavailable_reason: Option<&'static str>,
 }
 
+/// The remote engine the OCRC button would use: the custom-server slot when
+/// a custom server is set, the OpenRouter slot otherwise. A custom server
+/// with no custom model configured is not ready (`None`, reported as
+/// `remote_not_configured`), never ready with an OpenRouter model.
+fn remote_preview_engine(conn: &rusqlite::Connection, custom: bool) -> Option<CorrectionEngine> {
+    generation::generation_config_for_remote_request(
+        conn,
+        generation::GenerationFlow::OcrCorrection,
+    )
+    .ok()
+    .map(|config| CorrectionEngine::remote(config.model, custom))
+}
+
 pub(crate) fn preview_ocr_correction_engine(
     app_handle: &AppHandle,
     db_path: &std::path::Path,
@@ -1800,14 +1830,7 @@ pub(crate) fn preview_ocr_correction_engine(
     );
     let engine = match route {
         Ok(OcrCorrectionRoute::LocalQwen) => Some(CorrectionEngine::local_qwen(LOCAL_QWEN_MODEL)),
-        Ok(OcrCorrectionRoute::Remote) => Some(CorrectionEngine::remote(
-            generation::generation_config_from_settings(
-                &conn,
-                generation::GenerationFlow::OcrCorrection,
-            )
-            .model,
-            custom_endpoint,
-        )),
+        Ok(OcrCorrectionRoute::Remote) => remote_preview_engine(&conn, custom_endpoint),
         Err(_) => None,
     };
     let unavailable_reason = engine.is_none().then(|| {
@@ -1826,6 +1849,18 @@ pub(crate) fn preview_ocr_correction_engine(
 const LOCAL_QWEN_MODEL: &str = crate::ocr::qwen_local::MODEL_FILENAME;
 #[cfg(not(feature = "paddle-ocr"))]
 const LOCAL_QWEN_MODEL: &str = "";
+
+/// The model id the local OCR-correction route actually runs (Qwen, not
+/// Gemma). Without the local corrector compiled in there is no local OCR
+/// model, so that build reports the default Qwen filename instead of an
+/// empty string.
+pub(crate) fn local_ocr_correction_model_id() -> String {
+    if LOCAL_QWEN_MODEL.is_empty() {
+        "Qwen3VL-4B-Instruct-Q4_K_M.gguf".to_string()
+    } else {
+        LOCAL_QWEN_MODEL.to_string()
+    }
+}
 
 /// Runs one per-asset OCR correction: the single path behind the per-page
 /// button (through the LLM queue) and the batch executor, so both route by
@@ -1963,7 +1998,7 @@ pub(crate) fn persist_asset_summary(
             asset_id,
             crate::asset_history::PROCESS_SUMMARY,
             generation::GenerationFlow::Summary,
-        )
+        )?
         .output_text(summary),
     );
     Ok(())
@@ -3085,24 +3120,49 @@ fn generation_flow_for_job(job: &LlmJob) -> Option<GenerationFlow> {
 fn remote_generation_config_for_job(
     conn: &rusqlite::Connection,
     job: &LlmJob,
-) -> FlowGenerationConfig {
+) -> Result<FlowGenerationConfig, String> {
     if let Some(flow) = generation_flow_for_job(job) {
-        return generation_config_from_settings(conn, flow);
+        return generation::generation_config_for_remote_request(conn, flow);
     }
 
     let chosen = match job {
         LlmJob::ExtractSchemaAsset { model, .. } => model.clone(),
         _ => None,
     };
+    // A custom server never falls back to the OpenRouter keys: the schema
+    // executor already resolved the per-schema custom slot into `model`, so
+    // only the shared custom fallback remains before `no_custom_server_model`.
+    if resolve_custom_endpoint(conn)?.is_some() {
+        let model = chosen
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                settings::get_setting(conn, generation::CUSTOM_SERVER_MODEL_FALLBACK_KEY)
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+            })
+            .ok_or_else(|| {
+                format!(
+                    "{}: no model configured for the custom server \
+                     (set extraction_schema_model_custom_server:<schema id> or {})",
+                    generation::NO_CUSTOM_SERVER_MODEL,
+                    generation::CUSTOM_SERVER_MODEL_FALLBACK_KEY
+                )
+            })?;
+        return Ok(FlowGenerationConfig {
+            model,
+            params: OpenRouterGenerationParams::provider_defaults(max_tokens_for(job), 0.3),
+        });
+    }
     let model = chosen
         .or_else(|| settings::get_setting(conn, "openrouter_model"))
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| settings::DEFAULT_OPENROUTER_MODEL.to_string());
-    FlowGenerationConfig {
+    Ok(FlowGenerationConfig {
         model,
         params: OpenRouterGenerationParams::provider_defaults(max_tokens_for(job), 0.3),
-    }
+    })
 }
 
 pub(crate) struct RemoteJobRequest {
@@ -3210,7 +3270,7 @@ pub(crate) fn prepare_remote_job_request(
     n_ctx: u32,
     app_data_dir: &std::path::Path,
 ) -> Result<RemoteJobRequest, String> {
-    let generation = remote_generation_config_for_job(conn, job);
+    let generation = remote_generation_config_for_job(conn, job)?;
     let max_tokens = generation.params.max_tokens;
     let mut ocr_extraction_snapshot = None;
 
@@ -3537,6 +3597,109 @@ mod tests {
             Some("Qwen3VL-4B-Instruct-Q4_K_M.gguf")
         );
         assert_eq!(local.params.as_ref().unwrap()["local"], true);
+    }
+
+    fn history_settings_conn(pairs: &[(&str, &str)]) -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().expect("db");
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .expect("settings schema");
+        for (key, value) in pairs {
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (?1, ?2)",
+                rusqlite::params![key, value],
+            )
+            .expect("seed setting");
+        }
+        conn
+    }
+
+    #[test]
+    fn history_names_the_custom_server_model_when_one_is_set() {
+        let conn = history_settings_conn(&[
+            ("llm_mode", "openrouter"),
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("llm_summary_model", "vendor/should-not-use"),
+            ("openrouter_model", "openai/also-not-used"),
+            ("llm_summary_model_custom_server", "custom/summary"),
+        ]);
+        let event = llm_history_event(
+            &conn,
+            "a1",
+            crate::asset_history::PROCESS_SUMMARY,
+            GenerationFlow::Summary,
+        )
+        .unwrap();
+        assert_eq!(event.model.as_deref(), Some("custom/summary"));
+    }
+
+    /// A local or auto run on a custom server with no model never used that
+    /// slot: its history must not fail (that would discard a local result).
+    #[cfg(feature = "local-ml")]
+    #[test]
+    fn a_local_run_records_history_on_a_custom_server_without_a_model() {
+        for mode in ["local", "auto"] {
+            let conn = history_settings_conn(&[
+                ("llm_mode", mode),
+                ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ]);
+            let event = llm_history_event(
+                &conn,
+                "a1",
+                crate::asset_history::PROCESS_SUMMARY,
+                GenerationFlow::Summary,
+            )
+            .unwrap_or_else(|e| panic!("{mode}: {e}"));
+            assert_eq!(
+                event.model.as_deref(),
+                Some(resolve_local_model_filename(Some(&conn)).as_str()),
+                "{mode}"
+            );
+        }
+    }
+
+    #[test]
+    fn history_keeps_the_openrouter_model_without_a_custom_server() {
+        let conn = history_settings_conn(&[
+            ("llm_mode", "openrouter"),
+            ("llm_summary_model", "vendor/summary"),
+            ("llm_summary_model_custom_server", "custom/should-not-use"),
+            ("openrouter_model_custom_server", "custom/also-not-used"),
+        ]);
+        let event = llm_history_event(
+            &conn,
+            "a1",
+            crate::asset_history::PROCESS_SUMMARY,
+            GenerationFlow::Summary,
+        )
+        .unwrap();
+        assert_eq!(event.model.as_deref(), Some("vendor/summary"));
+    }
+
+    #[test]
+    fn remote_preview_engine_needs_a_custom_model_on_a_custom_server() {
+        let ready = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_model_custom_server", "custom/shared"),
+        ]);
+        let engine = remote_preview_engine(&ready, true).expect("custom model set");
+        assert_eq!(engine.model, "custom/shared");
+        assert!(!engine.local);
+
+        let missing =
+            history_settings_conn(&[("openai_compatible_base_url", "http://127.0.0.1:11434")]);
+        assert!(
+            remote_preview_engine(&missing, true).is_none(),
+            "a custom server with no custom model is not ready"
+        );
+    }
+
+    #[test]
+    fn remote_preview_engine_keeps_the_openrouter_model_without_a_custom_server() {
+        let conn = history_settings_conn(&[("llm_ocr_correction_model", "vendor/ocr")]);
+        let engine = remote_preview_engine(&conn, false).expect("openrouter model");
+        assert_eq!(engine.model, "vendor/ocr");
     }
 
     #[test]

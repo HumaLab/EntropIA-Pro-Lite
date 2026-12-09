@@ -339,6 +339,74 @@ fn ensure_app_settings_table(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// Marker guarding the one-time copy of the OpenRouter model slots into the
+/// custom-server slots (engine-model-pickers S4).
+const CUSTOM_SERVER_MODELS_MIGRATED_KEY: &str = "custom_server_models_migrated";
+
+/// One-time copy of every nonblank legacy model key into its absent
+/// custom-server slot, only when a custom server URL is set. Legacy keys are
+/// never modified or deleted. Without a custom URL this is a no-op that
+/// leaves the marker unset, so a URL added later still migrates; a second run
+/// with the marker set is a no-op too.
+pub(crate) fn migrate_custom_server_model_slots(conn: &Connection) -> Result<(), String> {
+    if crate::settings::get_setting(conn, CUSTOM_SERVER_MODELS_MIGRATED_KEY).as_deref() == Some("1")
+    {
+        return Ok(());
+    }
+    let custom_url =
+        crate::settings::get_setting(conn, crate::llm::openrouter::SETTING_CUSTOM_BASE_URL)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+    if custom_url.is_none() {
+        return Ok(());
+    }
+    const PAIRS: &[(&str, &str)] = &[
+        ("openrouter_model", "openrouter_model_custom_server"),
+        (
+            "llm_ocr_correction_model",
+            "llm_ocr_correction_model_custom_server",
+        ),
+        ("llm_summary_model", "llm_summary_model_custom_server"),
+        ("openrouter_ner_model", "openrouter_ner_model_custom_server"),
+        ("llm_triplets_model", "llm_triplets_model_custom_server"),
+    ];
+    let non_empty = |key: &str| {
+        crate::settings::get_setting(conn, key)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    for (legacy, custom) in PAIRS {
+        if non_empty(custom).is_none() {
+            if let Some(value) = non_empty(legacy) {
+                crate::settings::set_setting(conn, custom, &value)
+                    .map_err(|e| format!("Failed to migrate model setting {custom}: {e}"))?;
+            }
+        }
+    }
+    // Per-schema models live in `extraction_schemas`, not `app_settings`.
+    if table_exists(conn, "extraction_schemas") {
+        let mut stmt = conn
+            .prepare("SELECT id, model FROM extraction_schemas")
+            .map_err(|e| format!("Failed to read extraction schemas: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| format!("Failed to read extraction schemas: {e}"))?;
+        for row in rows {
+            let (id, model) = row.map_err(|e| format!("Failed to read extraction schemas: {e}"))?;
+            let key = format!("extraction_schema_model_custom_server:{id}");
+            if non_empty(&key).is_none() && !model.trim().is_empty() {
+                crate::settings::set_setting(conn, &key, model.trim())
+                    .map_err(|e| format!("Failed to migrate model setting {key}: {e}"))?;
+            }
+        }
+    }
+    crate::settings::set_setting(conn, CUSTOM_SERVER_MODELS_MIGRATED_KEY, "1")
+        .map_err(|e| format!("Failed to record custom-server model migration: {e}"))?;
+    Ok(())
+}
+
 /// Ensures the `layouts` table exists in its current shape and that one row per
 /// asset survives.
 ///
@@ -499,6 +567,143 @@ mod tests {
     fn total_changes(conn: &Connection) -> i64 {
         conn.query_row("SELECT total_changes()", [], |row| row.get(0))
             .expect("read total_changes()")
+    }
+
+    fn model_migration_conn() -> Connection {
+        let conn = Connection::open_in_memory().expect("in-memory db");
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE extraction_schemas (
+               id TEXT PRIMARY KEY,
+               name TEXT NOT NULL,
+               fields_json TEXT NOT NULL,
+               model TEXT NOT NULL
+             );",
+        )
+        .expect("migration schema");
+        conn
+    }
+
+    fn seed_setting(conn: &Connection, key: &str, value: &str) {
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?1, ?2)",
+            rusqlite::params![key, value],
+        )
+        .expect("seed setting");
+    }
+
+    fn read_setting(conn: &Connection, key: &str) -> Option<String> {
+        conn.query_row(
+            "SELECT value FROM app_settings WHERE key = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .ok()
+    }
+
+    #[test]
+    fn custom_server_migration_copies_only_absent_targets_and_sets_the_marker() {
+        let conn = model_migration_conn();
+        seed_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        );
+        seed_setting(&conn, "openrouter_model", "vendor/general");
+        seed_setting(&conn, "llm_ocr_correction_model", "vendor/ocr");
+        seed_setting(&conn, "llm_summary_model", "vendor/summary");
+        seed_setting(&conn, "openrouter_ner_model", "vendor/ner");
+        seed_setting(&conn, "llm_triplets_model", "vendor/triplets");
+        // A previous custom choice is never overwritten.
+        seed_setting(&conn, "openrouter_ner_model_custom_server", "custom/keep");
+        conn.execute(
+            "INSERT INTO extraction_schemas (id, name, fields_json, model) VALUES ('s-1', 'Barcos', '[]', 'vendor/schema')",
+            [],
+        )
+        .expect("seed schema");
+
+        migrate_custom_server_model_slots(&conn).expect("migration");
+
+        assert_eq!(
+            read_setting(&conn, "openrouter_model_custom_server").as_deref(),
+            Some("vendor/general")
+        );
+        assert_eq!(
+            read_setting(&conn, "llm_ocr_correction_model_custom_server").as_deref(),
+            Some("vendor/ocr")
+        );
+        assert_eq!(
+            read_setting(&conn, "llm_summary_model_custom_server").as_deref(),
+            Some("vendor/summary")
+        );
+        assert_eq!(
+            read_setting(&conn, "openrouter_ner_model_custom_server").as_deref(),
+            Some("custom/keep")
+        );
+        assert_eq!(
+            read_setting(&conn, "llm_triplets_model_custom_server").as_deref(),
+            Some("vendor/triplets")
+        );
+        assert_eq!(
+            read_setting(&conn, "extraction_schema_model_custom_server:s-1").as_deref(),
+            Some("vendor/schema")
+        );
+        // Legacy keys stay untouched.
+        assert_eq!(
+            read_setting(&conn, "openrouter_model").as_deref(),
+            Some("vendor/general")
+        );
+        assert_eq!(
+            read_setting(&conn, "openrouter_ner_model").as_deref(),
+            Some("vendor/ner")
+        );
+        assert_eq!(
+            read_setting(&conn, "custom_server_models_migrated").as_deref(),
+            Some("1")
+        );
+    }
+
+    #[test]
+    fn custom_server_migration_is_a_noop_without_a_custom_url() {
+        let conn = model_migration_conn();
+        seed_setting(&conn, "openrouter_model", "vendor/general");
+
+        migrate_custom_server_model_slots(&conn).expect("migration");
+
+        assert_eq!(read_setting(&conn, "openrouter_model_custom_server"), None);
+        assert_eq!(read_setting(&conn, "custom_server_models_migrated"), None);
+        assert_eq!(
+            read_setting(&conn, "openrouter_model").as_deref(),
+            Some("vendor/general")
+        );
+    }
+
+    #[test]
+    fn custom_server_migration_is_a_noop_on_second_run() {
+        let conn = model_migration_conn();
+        seed_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        );
+        seed_setting(&conn, "openrouter_model", "vendor/general");
+        migrate_custom_server_model_slots(&conn).expect("first run");
+
+        conn.execute(
+            "UPDATE app_settings SET value = 'vendor/changed' WHERE key = 'openrouter_model'",
+            [],
+        )
+        .expect("change the legacy key");
+        migrate_custom_server_model_slots(&conn).expect("second run");
+
+        assert_eq!(
+            read_setting(&conn, "openrouter_model_custom_server").as_deref(),
+            Some("vendor/general")
+        );
+        assert_eq!(
+            read_setting(&conn, "custom_server_models_migrated").as_deref(),
+            Some("1")
+        );
     }
 
     #[test]

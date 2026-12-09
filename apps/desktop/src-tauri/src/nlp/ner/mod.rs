@@ -33,7 +33,7 @@ pub struct OpenRouterExtractionInput {
 /// Where remote NER is sent and with what: the custom OpenAI-compatible
 /// server when Settings has one (every other generation task already goes
 /// there), OpenRouter otherwise.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct RemoteNerSettings {
     /// Empty when a custom server is set and no OpenRouter key is stored: a
     /// local server needs none.
@@ -402,10 +402,10 @@ pub(crate) fn openrouter_settings(conn: &Connection) -> Result<RemoteNerSettings
     Ok(RemoteNerSettings {
         api_key,
         custom_endpoint,
-        generation: crate::llm::generation::generation_config_from_settings(
+        generation: crate::llm::generation::generation_config_for_remote_request(
             conn,
             crate::llm::generation::GenerationFlow::Ner,
-        ),
+        )?,
         prompt_template: crate::llm::generation::prompt_template_from_settings(
             conn,
             crate::llm::generation::GenerationFlow::Ner,
@@ -623,13 +623,17 @@ mod tests {
     fn ner_goes_to_the_custom_server_without_an_openrouter_key() {
         // NER used to call OpenRouter even with a custom server set, so an
         // Ollama model name came back as "not a valid model ID".
-        let conn = settings_conn(&[("openai_compatible_base_url", "http://127.0.0.1:11434")]);
+        let conn = settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_model_custom_server", "custom/ner"),
+        ]);
         let remote = openrouter_settings(&conn).expect("a custom server needs no key");
         assert_eq!(
             remote.custom_endpoint.as_deref(),
             Some("http://127.0.0.1:11434/v1/chat/completions")
         );
         assert_eq!(remote.api_key, "");
+        assert_eq!(remote.generation.model, "custom/ner");
     }
 
     #[test]
@@ -640,6 +644,31 @@ mod tests {
         let remote = openrouter_settings(&keyed).expect("key present");
         assert_eq!(remote.custom_endpoint, None);
         assert_eq!(remote.api_key, "sk-or-v1-x");
+    }
+
+    #[test]
+    fn ner_on_a_custom_server_resolves_the_custom_model_slot() {
+        let conn = settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_model_custom_server", "custom/ner"),
+        ]);
+        let remote = openrouter_settings(&conn).expect("custom slot configured");
+        assert_eq!(remote.generation.model, "custom/ner");
+    }
+
+    #[test]
+    fn ner_on_a_custom_server_without_a_custom_model_errors() {
+        // The custom route never falls back to the OpenRouter keys: a custom
+        // URL with no custom model is `no_custom_server_model`, not a billed call.
+        let conn = settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_model", "openai/gpt-6-luna"),
+        ]);
+        let error = openrouter_settings(&conn).unwrap_err();
+        assert!(
+            error.starts_with("no_custom_server_model"),
+            "unexpected: {error}"
+        );
     }
 
     // ── Asset entity persistence contract ─────────────────────────────────────
