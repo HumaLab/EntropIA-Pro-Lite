@@ -21,6 +21,7 @@ Este índice reúne toda la documentación vigente en español de **EntropIA Pro
 | [manual/manual-usuario/mapa-de-pantallas.md](./manual/manual-usuario/mapa-de-pantallas.md) | Mapa de pantallas y etiquetas visibles de la interfaz. | **Autogenerado** desde la interfaz; no editar a mano (ver [CONTRIBUTING.md](./CONTRIBUTING.md)). |
 | [PRIVACY.md](./PRIVACY.md) | Política de privacidad, almacenamiento local, servicios externos y sincronización. | Aclara qué sale del equipo y qué permanece local. |
 | [integrations/agents/README.es.md](./integrations/agents/README.es.md) | Guía en español para emparejar asistentes externos por MCP (Claude Code, Codex, OpenCode, Pi y otros). | Incluye el catálogo completo de las 24 herramientas MCP y sus límites. |
+| [PROVEEDORES_LLM.md](./PROVEEDORES_LLM.md) | Proveedores LLM en coexistencia: OpenRouter y servidor OpenAI-compatible (interruptores, enrutamiento por flujo, migración y límites). | La edición en inglés es [PROVEEDORES_LLM.en.md](./PROVEEDORES_LLM.en.md). |
 
 ## Desarrollo y contribución
 
