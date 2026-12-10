@@ -164,6 +164,7 @@
     Button,
     ConfirmDialog,
     IconButton,
+    PageJump,
     Panel,
     TabButton,
     TabList,
@@ -238,6 +239,12 @@
       selectedAssetIndex = nextIndex
     }
     return true
+  }
+
+  /** The asset pager jumps straight to the target, like its arrows: the same
+      `selectedAssetIndex` the Documento, Texto extraído and side panels read. */
+  function goToAssetPage(target: number) {
+    selectedAssetIndex = Math.min(Math.max(target, 1), assets.length) - 1
   }
 
   function getSelectedAssetBreadcrumbLabel(asset: Asset) {
@@ -3934,9 +3941,12 @@
           >
             <ActionIcon name="chevron-left" size={14} />
           </IconButton>
-          <span class="pagination-info">
-            {selectedAssetIndex + 1} / {assets.length}
-          </span>
+          <PageJump
+            page={selectedAssetIndex + 1}
+            total={assets.length}
+            label={translate('paginator.pageInput')}
+            onNavigate={goToAssetPage}
+          />
           <IconButton
             size="sm"
             variant="secondary"
@@ -4528,13 +4538,6 @@
     justify-content: center;
     gap: var(--space-2);
     padding: var(--space-2) 0;
-  }
-  .pagination-info {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-secondary);
-    min-width: 60px;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
   }
   .status {
     color: var(--color-text-secondary);

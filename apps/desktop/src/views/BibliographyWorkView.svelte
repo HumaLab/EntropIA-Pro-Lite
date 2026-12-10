@@ -51,6 +51,7 @@
     type PdfMarkupDraft,
     type PdfMarkupGeometryChange,
     IconButton,
+    PageJump,
     SelectTrigger,
     StatusBadge,
     TabButton,
@@ -105,6 +106,10 @@
   /** The page shown and how many there are, as the viewer reports them. */
   let page = $state(1)
   let total = $state(1)
+
+  function goToPage(next: number) {
+    page = Math.min(Math.max(next, 1), total)
+  }
 
   const displayTitle = $derived(detail?.title || title)
   const metaLine = $derived(detail ? workLine({ authors: detail.authors, year: detail.year }) : '')
@@ -632,20 +637,23 @@
                 label={$currentLocale && t('item.previousPage')}
                 title={$currentLocale && t('item.previousPage')}
                 disabled={page <= 1}
-                onclick={() => (page = Math.max(1, page - 1))}
+                onclick={() => goToPage(page - 1)}
               >
                 <ActionIcon name="chevron-left" size={14} />
               </IconButton>
-              <span class="work-viewer-pager__count">
-                {$currentLocale && t('navegador.pdf.page', { page, total })}
-              </span>
+              <PageJump
+                {page}
+                {total}
+                label={$currentLocale && t('paginator.pageInput')}
+                onNavigate={goToPage}
+              />
               <IconButton
                 size="sm"
                 variant="ghost"
                 label={$currentLocale && t('item.nextPage')}
                 title={$currentLocale && t('item.nextPage')}
                 disabled={page >= total}
-                onclick={() => (page = Math.min(total, page + 1))}
+                onclick={() => goToPage(page + 1)}
               >
                 <ActionIcon name="chevron-right" size={14} />
               </IconButton>
@@ -973,11 +981,6 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-2);
-  }
-
-  .work-viewer-pager__count {
-    color: var(--color-text-secondary);
-    font-size: var(--font-size-xs);
   }
 
   .work-note {

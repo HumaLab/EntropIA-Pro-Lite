@@ -347,7 +347,43 @@ describe('a multi-page saved PDF', () => {
     expect(within(viewerRegion()).queryByRole('button', { name: 'Página siguiente' })).toBeNull()
     await fireEvent.click(within(viewerRegion()).getByRole('button', { name: 'Go to page 1' }))
     expect(within(viewerRegion()).getByRole('button', { name: 'Página siguiente' })).toBeEnabled()
-    expect(within(viewerRegion()).getByText('Página 1 de 2')).toBeInTheDocument()
+    expect(within(viewerRegion()).getByRole('textbox', { name: 'Ir a la página' })).toHaveValue('1')
+    expect(within(viewerRegion()).getByText('/ 2')).toBeInTheDocument()
+  })
+
+  it('jumps straight to the typed page on Enter and follows the arrows back', async () => {
+    await openViewer()
+    await fireEvent.click(within(viewerRegion()).getByRole('button', { name: 'Go to page 3' }))
+    expect(shownPage()).toBe('3')
+    const input = within(viewerRegion()).getByRole('textbox', { name: 'Ir a la página' })
+    expect(input).toHaveValue('3')
+
+    // Straight from 3 to 1, never stopping on 2.
+    await fireEvent.input(input, { target: { value: '1' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    expect(shownPage()).toBe('1')
+    expect(input).toHaveValue('1')
+
+    // The arrows keep moving the state the input follows.
+    await fireEvent.click(within(viewerRegion()).getByRole('button', { name: 'Página siguiente' }))
+    expect(shownPage()).toBe('2')
+    expect(input).toHaveValue('2')
+  })
+
+  it('puts the current page back on an invalid jump', async () => {
+    await openViewer()
+    await fireEvent.click(within(viewerRegion()).getByRole('button', { name: 'Go to page 3' }))
+    const input = within(viewerRegion()).getByRole('textbox', { name: 'Ir a la página' })
+
+    await fireEvent.input(input, { target: { value: '9' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    expect(shownPage()).toBe('3')
+    expect(input).toHaveValue('3')
+
+    await fireEvent.input(input, { target: { value: '' } })
+    await fireEvent.blur(input)
+    expect(input).toHaveValue('3')
+    expect(shownPage()).toBe('3')
   })
 
   it('moves between pages with the buttons and stops at both ends', async () => {

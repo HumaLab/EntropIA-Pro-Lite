@@ -261,8 +261,9 @@ describe('DbBrowserView', () => {
 
     await fireEvent.click(within(group).getByRole('button', { name: 'Siguiente' }))
     await waitFor(() => {
-      expect(screen.getByText('Página 2 de 6')).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'Ir a la página' })).toHaveValue('2')
     })
+    expect(screen.getByText('/ 6')).toBeInTheDocument()
     expect(within(group).getByRole('button', { name: 'Anterior' })).toBeEnabled()
   })
 
@@ -272,11 +273,39 @@ describe('DbBrowserView', () => {
     await fireEvent.click(within(group).getByRole('button', { name: 'Última' }))
 
     await waitFor(() => {
-      expect(screen.getByText('Página 6 de 6')).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'Ir a la página' })).toHaveValue('6')
     })
+    expect(screen.getByText('/ 6')).toBeInTheDocument()
     expect(within(group).getByRole('button', { name: 'Siguiente' })).toBeDisabled()
     expect(within(group).getByRole('button', { name: 'Última' })).toBeDisabled()
     expect(within(group).getByRole('button', { name: 'Primera' })).toBeEnabled()
+  })
+
+  it('jumps straight to the typed page on Enter without stepping through the middle', async () => {
+    await renderPagedView(130)
+
+    const input = screen.getByRole('textbox', { name: 'Ir a la página' })
+    expect(input).toHaveValue('1')
+    await fireEvent.input(input, { target: { value: '5' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => {
+      expect(queryRowsMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 5 }))
+    })
+    // The first load plus the jump: no page 2, 3 or 4 in between.
+    expect(queryRowsMock).toHaveBeenCalledTimes(2)
+    expect(input).toHaveValue('5')
+  })
+
+  it('puts the current page back on an invalid jump', async () => {
+    await renderPagedView(130)
+
+    const input = screen.getByRole('textbox', { name: 'Ir a la página' })
+    await fireEvent.input(input, { target: { value: '99' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(queryRowsMock).toHaveBeenCalledTimes(1)
+    expect(input).toHaveValue('1')
   })
 
   it('hides the pagination group when there is only one page', async () => {
@@ -930,7 +959,10 @@ describe('DbBrowserView', () => {
 
       // Sort descending on the only column.
       await fireEvent.click(screen.getByRole('button', { name: 'body' }))
-      await waitFor(() => expect(screen.getByText('Página 1 de 6')).toBeInTheDocument())
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Ir a la página' })).toHaveValue('1')
+      )
+      expect(screen.getByText('/ 6')).toBeInTheDocument()
 
       // Filter (applied immediately via Enter).
       const input = screen.getByRole('searchbox', { name: 'Filtro simple' })
@@ -942,7 +974,9 @@ describe('DbBrowserView', () => {
       // Page forward.
       const group = screen.getByRole('group', { name: 'Paginación de la tabla' })
       await fireEvent.click(within(group).getByRole('button', { name: 'Siguiente' }))
-      await waitFor(() => expect(screen.getByText('Página 2 de 6')).toBeInTheDocument())
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Ir a la página' })).toHaveValue('2')
+      )
 
       queryRowsMock.mockClear()
       listTablesMock.mockClear()

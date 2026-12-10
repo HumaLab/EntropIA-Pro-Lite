@@ -125,6 +125,9 @@
   <button type="button" aria-label="Go to page 2" onclick={() => onPageChange(2, 2)}>
     Go to page 2
   </button>
+  <button type="button" aria-label="Go to page 3" onclick={() => onPageChange(3, 3)}>
+    Go to page 3
+  </button>
   <button type="button" onclick={() => onPageChange(1, 2)}>Go to page 1</button>
   {#if !readOnly}
     <button type="button" onclick={() => onAnnotationToolChange('rectangle')}>
