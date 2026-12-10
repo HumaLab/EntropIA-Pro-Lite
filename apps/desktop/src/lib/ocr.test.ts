@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { OcrStore, extractText, formatElapsed } from './ocr'
+import { OcrStore, extractText, formatElapsed, nativeTextAvailable, restoreNativeText } from './ocr'
 
 // Mocks are set up in test-setup.ts:
 //   @tauri-apps/api/core  → invoke vi.fn()
@@ -412,5 +412,28 @@ describe('OcrStore', () => {
       textContent: 'aggregate GLM text',
       warning: 'failed to render PDF page 2',
     })
+  })
+})
+
+describe('native text restore client', () => {
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset()
+  })
+
+  it('asks the backend whether the stored PDF keeps a quality text layer', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(true)
+    await expect(nativeTextAvailable('page-1')).resolves.toBe(true)
+    expect(invoke).toHaveBeenCalledWith('native_text_available', { assetId: 'page-1' })
+  })
+
+  it('answers false when the layer probe fails, instead of hiding the panel', async () => {
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('gone'))
+    await expect(nativeTextAvailable('page-1')).resolves.toBe(false)
+  })
+
+  it('sends the restore through the new command', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce('restored')
+    await restoreNativeText('page-1')
+    expect(invoke).toHaveBeenCalledWith('restore_native_text', { assetId: 'page-1' })
   })
 })

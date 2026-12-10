@@ -996,6 +996,7 @@ export const pt: PartialDictionary = {
   'item.restoreOriginalOcrUnavailable': 'Disponível após corrigir o OCR',
   'item.restoreOriginalOcrWorking': 'Restaurando OCR original…',
   'item.error.restoreOriginalOcr': 'Não foi possível restaurar a versão original do OCR.',
+  'item.error.restoreNativeText': 'Não foi possível restaurar o texto nativo.',
   'item.downloadExtractedText': 'Baixar',
   'item.downloadExtractedTextAria': 'Baixar texto extraído',
   'item.downloadExtractedTextMenu': 'Formatos de download do texto extraído',
@@ -1151,7 +1152,12 @@ export const pt: PartialDictionary = {
   'item.ocrAllPagesFailed': '{read} de {total} lidas · {failed} com erro',
   'item.ocrAllPagesShowFailed': 'Ver detalhe',
   'item.ocrAllPagesSkipped':
-    'Ignoradas: {skipped} (já tinham texto, foram corrigidas à mão ou já estavam na fila).',
+    'Ignoradas: {skipped} (nativas: {native}, OCR anterior: {previousOcr}, corrigidas à mão: {edited}, na fila: {queued}, ilegíveis: {unreadable}).',
+  'item.ocrAllPagesForceNative': 'Forçar OCR em páginas com texto nativo',
+  'item.ocrAllPagesForceNativeTitle':
+    'Volta a ler com o motor escolhido as páginas que ainda têm o texto nativo do PDF',
+  'item.ocrRestoreNative': 'Restaurar texto nativo',
+  'item.ocrRestoreNativeTitle': 'Substitui o texto do OCR pelo texto nativo do PDF',
   'item.ocrAllPagesNothing': 'Todas as páginas já têm texto ou estão na fila.',
   'item.ocrAllPagesDismiss': 'Fechar aviso',
   'item.ocrCorrectAction': 'OCRC',

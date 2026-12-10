@@ -122,6 +122,8 @@
     extractText,
     extractionIsEditedByHand,
     localOcrhInfo,
+    nativeTextAvailable,
+    restoreNativeText,
     type OcrMode,
   } from '$lib/ocr'
   import {
@@ -345,8 +347,9 @@
   // waiting for the person to accept the wait (R17).
   let pendingCpuOcrh = $state<{ assetId: string; editedByHand: boolean } | null>(null)
   // "Every page" with OCRH on the CPU, waiting for the same acceptance — asked
-  // once for the whole document, not once per page.
-  let pendingCpuOcrhAllPages = $state(false)
+  // once for the whole document, not once per page. Keeps the engine and the
+  // forced-OCR opt-in the click carried.
+  let pendingCpuOcrhAllPages = $state<{ mode: OcrMode; forced: boolean } | null>(null)
   // The last "every page" request, followed live until it ends and is closed.
   let ocrAllPagesRun = $state<OcrAllPagesRun | null>(null)
   // The engine each page was last sent with, so only that button shows the
@@ -478,6 +481,7 @@
         }
         void reloadSelectedAssetPersistedState({ layout: true })
         void reloadTextVersionForAsset(selectedAsset)
+        void loadNativeRestoreAvailability(selectedAsset)
       }
     },
   })
@@ -861,6 +865,14 @@
   let ocrCorrectedAssets = $state(new Set<string>()) // asset IDs already OCR-corrected — hide OCRC (Pro-local idempotency)
   let ocrRestorableAssets = $state(new Set<string>())
   let restoringOriginalOcrAssetId = $state<string | null>(null)
+  // The open page holds OCR text while its PDF keeps a quality text layer:
+  // going back to it re-derives the text from the stored file, so no second
+  // copy is ever kept and no migration was needed (ENT-002, L8). Never true
+  // over a manual correction.
+  let nativeRestoreAvailable = $state(false)
+  // The page whose native text is being restored; edits on other pages go on.
+  let restoringNativeTextAssetId = $state<string | null>(null)
+  const nativeRestoreLoadGuard = new LatestRequestGuard()
   let correctingOcrAssetId = $state<string | null>(null)
   const llmStore = new LlmStore({
     onCorrectOcr: (id) => {
@@ -1096,6 +1108,69 @@
       if (restoringOriginalOcrAssetId === asset.id) {
         restoringOriginalOcrAssetId = null
       }
+    }
+  }
+
+  async function loadNativeRestoreAvailability(asset: Asset) {
+    const requestToken = nativeRestoreLoadGuard.next()
+    const settled = (available: boolean) => {
+      if (nativeRestoreLoadGuard.isCurrent(requestToken) && isCurrentSelectedAsset(asset)) {
+        nativeRestoreAvailable = available
+      }
+    }
+    try {
+      const state = ocrStore.getState(asset.id)
+      const method = state.method
+      if (asset.type !== 'pdf' || state.status !== 'done' || !method || method === 'native') {
+        settled(false)
+        return
+      }
+      // Not knowing is no reason to offer replacing corrections without asking.
+      const edited = await extractionIsEditedByHand(asset.id).catch(() => true)
+      settled(!edited && (await nativeTextAvailable(asset.id)))
+    } catch {
+      settled(false)
+    }
+  }
+
+  /**
+   * Re-derives the open page's text from its stored PDF's text layer and
+   * saves it as the current row with method `native`. The forced OCR that
+   * replaced it stays in the process history; a manual correction is never
+   * offered this and the backend refuses it too.
+   */
+  async function handleRestoreNativeText() {
+    const asset = selectedAsset
+    if (!asset || restoringNativeTextAssetId) return
+    if (isOcrProcessing(asset.id)) return
+
+    error = null
+    restoringNativeTextAssetId = asset.id
+    try {
+      await ocrTextPersistor.cancelAndWait(asset.id)
+      await restoreNativeText(asset.id)
+      const extraction = await getStore().extractions.findByAsset(asset.id)
+      if (extraction && isCurrentSelectedAsset(asset)) {
+        const nextEditedText = new Map(ocrEditedText)
+        nextEditedText.set(asset.id, extraction.textContent)
+        ocrEditedText = nextEditedText
+        ocrStore._updateState(asset.id, {
+          status: 'done',
+          progress: 100,
+          textLength: extraction.textContent.length,
+          method: extraction.method,
+          textContent: extraction.textContent,
+        })
+        ocrTick++
+      }
+      ocrTextEditedByHand.set(asset.id, false)
+      if (isCurrentSelectedAsset(asset)) nativeRestoreAvailable = false
+      scheduleAssetReanalysis(asset.id)
+    } catch (restoreError) {
+      console.error('[ItemView] restore native text failed:', restoreError)
+      error = translate('item.error.restoreNativeText')
+    } finally {
+      restoringNativeTextAssetId = null
     }
   }
 
@@ -2142,32 +2217,39 @@
   }
 
   /**
-   * OCR for every page of the document that has no text yet (ocr-all-pages.ts).
-   * Each page is admitted to the queue as its own button would admit it, so
-   * the queue runs them in turn and each page shows its own progress.
+   * OCR for every page of the document (ocr-all-pages.ts). Each page is
+   * admitted to the queue as its own button would admit it, so the queue runs
+   * them in turn and each page shows its own progress. `forced` is read once,
+   * from the click that starts the run.
    */
-  async function requestExtractAllPages(mode: OcrMode) {
+  async function requestExtractAllPages(mode: OcrMode, forced = false) {
     if (mode === 'high' && (await localOcrhInfo()).high_on_cpu) {
-      pendingCpuOcrhAllPages = true
+      pendingCpuOcrhAllPages = { mode, forced }
       return
     }
-    await extractAllPages(mode)
+    await extractAllPages(mode, forced)
   }
 
-  async function extractAllPages(mode: OcrMode) {
+  async function extractAllPages(mode: OcrMode, forced = false) {
     ocrAllPagesRun = null
     const store = getStore()
-    const plan = await planOcrAllPages(assets, {
-      hasText: async (assetId) =>
-        Boolean((await store.extractions.findByAsset(assetId))?.textContent.trim()),
-      editedByHand: (assetId) => extractionIsEditedByHand(assetId),
-      inQueue: async (assetId) => (await processingAssetActiveTask(assetId, 'ocr')) !== null,
-    })
+    const plan = await planOcrAllPages(
+      assets,
+      {
+        hasText: async (assetId) =>
+          Boolean((await store.extractions.findByAsset(assetId))?.textContent.trim()),
+        editedByHand: (assetId) => extractionIsEditedByHand(assetId),
+        inQueue: async (assetId) => (await processingAssetActiveTask(assetId, 'ocr')) !== null,
+        methodOf: async (assetId) => (await store.extractions.findByAsset(assetId))?.method ?? null,
+      },
+      { forceNative: forced, mode }
+    )
     for (const page of plan.queue) await handleExtractText(page, mode, true)
     ocrAllPagesRun = {
       mode,
       assetIds: plan.queue.map((page) => page.id),
       skipped: plan.skipped,
+      skippedByReason: plan.skippedByReason,
     }
   }
 
@@ -2190,9 +2272,11 @@
     return () => clearTimeout(timer)
   })
 
-  async function confirmCpuOcrhAllPages(mode: OcrMode) {
-    pendingCpuOcrhAllPages = false
-    await extractAllPages(mode)
+  async function confirmCpuOcrhAllPages(confirmed: OcrMode) {
+    const pending = pendingCpuOcrhAllPages
+    pendingCpuOcrhAllPages = null
+    if (!pending) return
+    await extractAllPages(confirmed, pending.forced)
   }
 
   async function confirmCpuOcrh() {
@@ -3503,6 +3587,8 @@
     void refreshNotesForAsset(asset)
 
     if (asset.type !== 'audio') loadOcrTextEditedByHand(asset.id)
+    // The restore button belongs to the previous page until the probe answers.
+    nativeRestoreAvailable = false
 
     // Load existing extraction text for this asset, and any OCR the queue is
     // still running for it: the OCR state lives in memory, so after leaving
@@ -3542,6 +3628,9 @@
         ocrStore._updateState(asset.id, { ...previous, status: 'done', progress: 100 })
       }
       ocrTick++
+      // The native-text restore is offered only while the file keeps a
+      // quality layer behind OCR text nobody corrected by hand.
+      void loadNativeRestoreAvailability(asset)
     })
 
     // Load existing transcription for audio assets
@@ -4218,6 +4307,7 @@
                 ? {
                     mode: ocrAllPagesRun.mode,
                     skipped: ocrAllPagesRun.skipped,
+                    skippedByReason: ocrAllPagesRun.skippedByReason,
                     progress: ocrAllPagesProgress,
                   }
                 : null}
@@ -4230,14 +4320,26 @@
                 ? (ocrSentByAllPages[selectedAsset.id] ?? false)
                 : false}
               onCorrectOcr={handleLlmCorrectOcr}
+              onRestoreNativeText={handleRestoreNativeText}
+              canRestoreNativeText={nativeRestoreAvailable &&
+                selectedAsset?.type === 'pdf' &&
+                !isOcrProcessing(selectedAsset?.id)}
+              restoringNativeText={restoringNativeTextAssetId !== null &&
+                restoringNativeTextAssetId === selectedAsset?.id}
               onSummarize={handleLlmSummarize}
               onTranscribeAudio={handleTranscribeAudio}
               onOcrTextInput={(assetId, value) => {
-                if (restoringOriginalOcrAssetId === assetId || correctingOcrAssetId === assetId)
+                if (
+                  restoringOriginalOcrAssetId === assetId ||
+                  restoringNativeTextAssetId === assetId ||
+                  correctingOcrAssetId === assetId
+                )
                   return
                 ocrEditedText.set(assetId, value)
                 ocrStore.setTextContent(assetId, value)
                 ocrTextEditedByHand.set(assetId, true)
+                // A hand edit releases the native-text restore for this page.
+                if (assetId === selectedAsset?.id) nativeRestoreAvailable = false
                 schedulePersist(assetId, value)
                 ocrTick++
               }}
@@ -4381,7 +4483,7 @@
       message={translate('item.ocrhCpuWarning')}
       cancelLabel={translate('collections.cancel')}
       confirmLabel={translate('item.ocrhCpuContinue')}
-      oncancel={() => (pendingCpuOcrhAllPages = false)}
+      oncancel={() => (pendingCpuOcrhAllPages = null)}
       onconfirm={() => confirmCpuOcrhAllPages('high')}
     >
       {#if LOCAL_ML}

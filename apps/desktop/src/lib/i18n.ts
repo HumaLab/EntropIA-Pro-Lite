@@ -2975,6 +2975,7 @@ const es = {
   'item.restoreOriginalOcrUnavailable': 'Disponible después de corregir el OCR',
   'item.restoreOriginalOcrWorking': 'Restaurando OCR original…',
   'item.error.restoreOriginalOcr': 'No se pudo restaurar la versión original del OCR.',
+  'item.error.restoreNativeText': 'No se pudo restaurar el texto nativo.',
   'item.downloadExtractedText': 'Descargar',
   'item.downloadExtractedTextAria': 'Descargar texto extraído',
   'item.downloadExtractedTextMenu': 'Formatos de descarga del texto extraído',
@@ -3130,7 +3131,12 @@ const es = {
   'item.ocrAllPagesFailed': '{read} de {total} leídas · {failed} con error',
   'item.ocrAllPagesShowFailed': 'Ver detalle',
   'item.ocrAllPagesSkipped':
-    'Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).',
+    'Salteadas: {skipped} (nativas: {native}, OCR previo: {previousOcr}, corregidas a mano: {edited}, en cola: {queued}, ilegibles: {unreadable}).',
+  'item.ocrAllPagesForceNative': 'Forzar OCR en páginas con texto nativo',
+  'item.ocrAllPagesForceNativeTitle':
+    'Vuelve a leer con el motor elegido las páginas que todavía tienen su texto nativo del PDF',
+  'item.ocrRestoreNative': 'Restaurar texto nativo',
+  'item.ocrRestoreNativeTitle': 'Reemplaza el texto del OCR por el texto nativo del PDF',
   'item.ocrAllPagesNothing': 'Todas las páginas ya tienen texto o están en cola.',
   'item.ocrAllPagesDismiss': 'Cerrar aviso',
   'item.ocrCorrectAction': 'OCRC',
@@ -6934,6 +6940,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.restoreOriginalOcrUnavailable': 'Available after correcting the OCR',
   'item.restoreOriginalOcrWorking': 'Restoring original OCR…',
   'item.error.restoreOriginalOcr': 'Could not restore the original OCR version.',
+  'item.error.restoreNativeText': 'Could not restore the native text.',
   'item.downloadExtractedText': 'Download',
   'item.downloadExtractedTextAria': 'Download extracted text',
   'item.downloadExtractedTextMenu': 'Extracted text download formats',
@@ -7088,7 +7095,12 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.ocrAllPagesFailed': '{read} of {total} read · {failed} failed',
   'item.ocrAllPagesShowFailed': 'Show details',
   'item.ocrAllPagesSkipped':
-    'Skipped: {skipped} (they already had text, were corrected by hand or were already queued).',
+    'Skipped: {skipped} (native: {native}, previous OCR: {previousOcr}, corrected by hand: {edited}, queued: {queued}, unreadable: {unreadable}).',
+  'item.ocrAllPagesForceNative': 'Force OCR on pages with native text',
+  'item.ocrAllPagesForceNativeTitle':
+    'Re-read with the chosen engine the pages that still hold their native PDF text',
+  'item.ocrRestoreNative': 'Restore native text',
+  'item.ocrRestoreNativeTitle': 'Replace the OCR text with the native text of the PDF',
   'item.ocrAllPagesNothing': 'Every page already has text or is queued.',
   'item.ocrAllPagesDismiss': 'Close notice',
   'item.ocrCorrectAction': 'OCRC',
