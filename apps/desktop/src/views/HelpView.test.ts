@@ -533,6 +533,20 @@ describe('HelpView', () => {
     expect(await screen.findByRole('button', { name: '¿Cómo importo un PDF?' })).toBeInTheDocument()
   })
 
+  it('«Ver input» comes after «Mis documentos», as the last option', async () => {
+    backend({ hasKey: true })
+    render(HelpView)
+    await composer()
+
+    const documents = screen.getByRole('checkbox', { name: 'Mis documentos' })
+    const toggle = screen.getByRole('button', { name: 'Ver input' })
+    expect(
+      documents.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    const row = toggle.closest('.help-view__optins') as HTMLElement
+    expect(row.lastElementChild).toBe(toggle)
+  })
+
   it('preview shows the exact diagnostic text', async () => {
     backend({ hasKey: true })
     render(HelpView)
@@ -1368,6 +1382,13 @@ describe('HelpView', () => {
       expect(option).toMatch(/flex-shrink:\s*0/)
       // The hint icon reads as a superscript, not a paragraph.
       expect(rule('.help-view__info')).toMatch(/vertical-align:\s*super/)
+      // ENT-005: the glyph sits right after the label's last letter. Its
+      // 24px target starts at the glyph and is pulled back over the
+      // checkbox's inline-end padding and the row gap.
+      expect(rule('.help-view__info')).toMatch(/justify-content:\s*flex-start/)
+      expect(rule('.help-view__info')).toMatch(
+        /margin-inline-start:\s*calc\(-1 \* \(var\(--space-3\) \+ var\(--space-1\)\)\)/
+      )
     })
   })
 
