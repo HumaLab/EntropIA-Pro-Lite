@@ -167,6 +167,25 @@ describe('SyncStatusIndicator', () => {
     expect(screen.getByText('2 conflictos sin resolver')).toHaveClass('status-badge--danger')
   })
 
+  it('names the oversized file and the server limit instead of going offline', async () => {
+    render(SyncStatusIndicator)
+    setSyncState(
+      status({
+        state: 'idle',
+        conflicts: 1,
+        oversized_blob: { file_name: 'CNE 1933.pdf', size_bytes: 261_000_000, limit_mb: 200 },
+      })
+    )
+    // The badge counts the rejection as a conflict — never "Sin conexión".
+    await waitFor(() => {
+      expect(screen.getByText('1 conflictos sin resolver')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('Sin conexión')).not.toBeInTheDocument()
+    const tooltip = screen.getByRole('button').getAttribute('data-tooltip') ?? ''
+    expect(tooltip).toContain('CNE 1933.pdf')
+    expect(tooltip).toContain('200')
+  })
+
   it('opens the sync settings section on click', async () => {
     render(SyncStatusIndicator)
     setSyncState(status({ state: 'idle' }))

@@ -1101,6 +1101,7 @@
 - «Revisá el reloj del dispositivo.»
 - «Tu cuenta está suspendida. Contactá al administrador para reactivarla.»
 - «Tu suscripción venció. Podés seguir descargando, pero no vas a poder subir cambios hasta renovarla.»
+- «Un archivo supera el tamaño máximo permitido por el servidor.»
 - «Ya existe una cuenta con ese email.»
 - «Ya tenés una solicitud de cambio de plan en revisión.»
 
@@ -3283,17 +3284,20 @@
 - «Tabla {table} · fila {row}»
 - «Todavía no se sincronizó»
 - «URL del servidor»
+- «Un archivo no se puede sincronizar»
 - «Usá una URL https (o http solo para localhost).»
 - «Ver detalle»
 - «Visto: {when}»
 - «Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos.»
 - «Zona de riesgo»
-- «https://sync.tu-dominio.com»
-- «tu@email.com»
 
 ### card (2/2)
 
+- «https://sync.tu-dominio.com»
+- «tu@email.com»
 - «{count} conflictos pendientes. El detalle se registró como advertencia en Logs.»
+- ««{file}» ({size}) fue rechazado por el servidor por exceder el tamaño máximo. Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
+- ««{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
 - «¿Rehacer la sincronización completa?»
 
 ### notif
@@ -3311,6 +3315,8 @@
 ### statusbar
 
 - «Abrir configuración de sincronización»
+- «Archivo demasiado grande para el servidor: {file} ({size})»
+- «Archivo demasiado grande para el servidor: {file} ({size}, límite {limit})»
 - «Archivos pendientes: {count}»
 - «Cambios pendientes: {count}»
 - «Conflictos: {count}»

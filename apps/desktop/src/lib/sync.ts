@@ -43,6 +43,22 @@ export interface SyncStatus {
   clock_warning: boolean
   /** Human message for the `error` state (426/clock_skew/507 mapping); optional. */
   message?: string
+  /**
+   * A file the server refuses as too large (413 `blob_too_large`): set aside,
+   * everything else keeps syncing. The UI names the file and the server limit
+   * from here instead of showing "offline". Absent while every file fits.
+   */
+  oversized_blob?: OversizedBlobNotice | null
+}
+
+/** One file set aside as too large for the server (Rust `OversizedBlobNotice`). */
+export interface OversizedBlobNotice {
+  /** Display name for the notice (basename of the file). */
+  file_name: string
+  /** File size in bytes. */
+  size_bytes: number
+  /** The advertised `max_blob_mb` seen at rejection; `null` when unknown. */
+  limit_mb: number | null
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -367,6 +383,7 @@ export function describeSyncError(error: unknown): string {
   // HTTP status / stable code mapping (DESIGN §11, PROTOCOL "Errores").
   if (lower.includes('426') || lower.includes('schema_upgrade_required')) return t('sync.error.426')
   if (lower.includes('507') || lower.includes('insufficient_storage')) return t('sync.error.507')
+  if (lower.includes('blob_too_large')) return t('sync.error.blobTooLarge')
   if (lower.includes('clock_skew')) return t('sync.error.clockSkew')
   if (lower.includes('account_suspended')) return t('sync.error.accountSuspended')
   if (lower.includes('subscription_expired')) return t('sync.error.subscriptionExpired')

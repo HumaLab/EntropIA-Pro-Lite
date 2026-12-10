@@ -1199,6 +1199,10 @@ const es = {
   'sync.statusbar.blobsPending': 'Archivos pendientes: {count}',
   'sync.statusbar.conflictsTooltip': 'Conflictos: {count}',
   'sync.statusbar.clockWarning': 'Revisá el reloj del dispositivo',
+  'sync.statusbar.blobTooLarge':
+    'Archivo demasiado grande para el servidor: {file} ({size}, límite {limit})',
+  'sync.statusbar.blobTooLargeUnknownLimit':
+    'Archivo demasiado grande para el servidor: {file} ({size})',
   'sync.card.title': 'Sincronización en la nube',
   'sync.card.description':
     'Sincronizá tus datos y archivos entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.',
@@ -1257,6 +1261,11 @@ const es = {
   'sync.card.conflictsSummary':
     '{count} conflictos pendientes. El detalle se registró como advertencia en Logs.',
   'sync.card.conflictLogMessage': 'Conflicto de sincronización: {reason} en {table} · {row}',
+  'sync.card.oversizedTitle': 'Un archivo no se puede sincronizar',
+  'sync.card.oversizedBody':
+    '«{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.',
+  'sync.card.oversizedBodyUnknownLimit':
+    '«{file}» ({size}) fue rechazado por el servidor por exceder el tamaño máximo. Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.',
   'sync.card.dangerTitle': 'Zona de riesgo',
   'sync.card.reverifyBlobs': 'Re-verificar archivos',
   'sync.card.reverifyBlobsHint':
@@ -1304,6 +1313,7 @@ const es = {
   'sync.error.credentialStoreUnavailable':
     'La sincronización necesita el llavero del sistema y no hay ninguno disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a iniciar sesión.',
   'sync.error.planRequestPending': 'Ya tenés una solicitud de cambio de plan en revisión.',
+  'sync.error.blobTooLarge': 'Un archivo supera el tamaño máximo permitido por el servidor.',
   'sync.notif.bellLabel': 'Notificaciones',
   'sync.notif.bellLabelCount': 'Notificaciones, {count} sin leer',
   'sync.notif.close': 'Cerrar',
@@ -5709,6 +5719,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.statusbar.blobsPending': 'Pending files: {count}',
   'sync.statusbar.conflictsTooltip': 'Conflicts: {count}',
   'sync.statusbar.clockWarning': 'Check the device clock',
+  'sync.statusbar.blobTooLarge': 'File too large for the server: {file} ({size}, limit {limit})',
+  'sync.statusbar.blobTooLargeUnknownLimit': 'File too large for the server: {file} ({size})',
   'sync.card.title': 'Cloud sync',
   'sync.card.description':
     'Sync your data and files across devices. Optional: if you do not enable it, nothing leaves your machine.',
@@ -5766,6 +5778,11 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.conflictsSummary':
     '{count} pending conflicts. Details were recorded as warnings in Logs.',
   'sync.card.conflictLogMessage': 'Sync conflict: {reason} in {table} · {row}',
+  'sync.card.oversizedTitle': 'A file can’t be synced',
+  'sync.card.oversizedBody':
+    '“{file}” ({size}) exceeds the server limit ({limit}). Ask the server admin to raise the limit or replace the file with a smaller one.',
+  'sync.card.oversizedBodyUnknownLimit':
+    '“{file}” ({size}) was rejected by the server for exceeding the maximum size. Ask the server admin to raise the limit or replace the file with a smaller one.',
   'sync.card.dangerTitle': 'Danger zone',
   'sync.card.reverifyBlobs': 'Re-verify files',
   'sync.card.reverifyBlobsHint':
@@ -5813,6 +5830,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.error.credentialStoreUnavailable':
     'Sync needs the system keyring and none is available. On Linux, install gnome-keyring or KWallet and create a default keyring (for example, with the "Passwords and Keys" app), then sign in again.',
   'sync.error.planRequestPending': 'You already have a plan change request under review.',
+  'sync.error.blobTooLarge': 'A file exceeds the maximum size allowed by the server.',
   'sync.notif.bellLabel': 'Notifications',
   'sync.notif.bellLabelCount': 'Notifications, {count} unread',
   'sync.notif.close': 'Close',

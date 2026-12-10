@@ -9,9 +9,9 @@
 
 use super::*;
 use crate::sync::capture::ensure_capture;
-use crate::sync::http::{PullResponse, PullRow};
+use crate::sync::http::{HealthLimits, PullResponse, PullRow};
 use crate::sync::session::{meta_get_i64, meta_set};
-use crate::sync::test_support::{new_synced_test_db, MockSyncApi};
+use crate::sync::test_support::{new_synced_test_db, MockBlobEvent, MockBlobFailure, MockSyncApi};
 
 use rusqlite::Connection;
 use serde_json::json;
@@ -842,4 +842,423 @@ fn a_dormant_engine_reports_disabled_with_a_reason_and_ignores_every_request() {
     }
     engine.shutdown();
     assert_eq!(engine.snapshot().state, SyncState::Disabled);
+}
+
+// ---------------------------------------------------------------------------
+// Oversized blob set-aside (S1-S3): a 413 `blob_too_large` is a permanent
+// per-file rejection, never an offline failure.
+// ---------------------------------------------------------------------------
+
+/// Seeds `items/{item_id}` + `assets/{asset_id}` with a real file under the
+/// temp app-data dir, so the push path hashes and uploads it like a real import.
+fn seed_item_with_asset_file(
+    conn: &Connection,
+    dir: &tempfile::TempDir,
+    item_id: &str,
+    asset_id: &str,
+    file_name: &str,
+    bytes: &[u8],
+) -> std::path::PathBuf {
+    conn.execute(
+        "INSERT INTO items(id,title,collection_id,created_at,updated_at) VALUES(?1,'T','c1',1,1)",
+        [item_id],
+    )
+    .expect("seed item");
+    let path = dir.path().join("assets").join(file_name);
+    std::fs::write(&path, bytes).expect("write asset file");
+    conn.execute(
+        "INSERT INTO assets(id,item_id,path,type,size,created_at) VALUES(?1,?2,?3,'document',?4,1)",
+        rusqlite::params![
+            asset_id,
+            item_id,
+            path.to_string_lossy(),
+            bytes.len() as i64
+        ],
+    )
+    .expect("seed asset");
+    path
+}
+
+fn blob_too_large_failure() -> MockBlobFailure {
+    MockBlobFailure::Api {
+        status: 413,
+        code: "blob_too_large".to_string(),
+        message: "el blob supera el tamaño máximo permitido".to_string(),
+    }
+}
+
+fn put_attempts(api: &MockSyncApi) -> usize {
+    api.blob_events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|event| matches!(event, MockBlobEvent::Put(..)))
+        .count()
+}
+
+fn oplog_for(conn: &Connection, table: &str, row_id: &str) -> i64 {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sync_oplog WHERE table_name = ?1 AND row_id = ?2",
+        rusqlite::params![table, row_id],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn oversized_blob_is_set_aside_without_failing_the_cycle() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    // A plain row (must keep syncing) plus a row whose file the server refuses.
+    conn.execute(
+        "INSERT INTO items(id,title,collection_id,created_at,updated_at) VALUES('i1','A','c1',1,1)",
+        [],
+    )
+    .expect("seed plain item");
+    seed_item_with_asset_file(&conn, &dir, "i2", "a2", "huge.pdf", b"0123456789");
+    let api = MockSyncApi::default();
+    *api.blob_put_failure.lock().unwrap() = Some(blob_too_large_failure());
+    let warn = no_warn();
+
+    // S1: the rejection must NOT surface as Offline (no backoff, no "Sin conexión").
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("an oversized blob must not fail the cycle");
+
+    // S2: everything else still pushes; only the row referencing the rejected
+    // blob waits, with its oplog entries intact (blob-before-row: the row goes
+    // out only once its blob is accepted).
+    let pushed: Vec<(String, String)> = api
+        .pushed
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|change| (change.table.clone(), change.row_id.clone()))
+        .collect();
+    assert!(
+        pushed.contains(&("items".to_string(), "i1".to_string())),
+        "plain rows keep syncing, pushed: {pushed:?}"
+    );
+    assert!(
+        pushed.contains(&("items".to_string(), "i2".to_string())),
+        "the item row itself still pushes, pushed: {pushed:?}"
+    );
+    assert!(
+        !pushed.iter().any(|(t, r)| t == "assets" && r == "a2"),
+        "the row referencing the rejected blob waits, pushed: {pushed:?}"
+    );
+    assert_eq!(
+        oplog_for(&conn, "assets", "a2"),
+        1,
+        "the waiting row keeps its oplog entry — it is skipped, not purged"
+    );
+
+    // S1: journaled as a per-file rejection naming the file — never apply_error.
+    let reason: String = conn
+        .query_row(
+            "SELECT reason FROM sync_conflicts WHERE id = 'blob_too_large-assets-a2'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("a blob_too_large conflict is journaled");
+    assert_eq!(reason, "blob_too_large");
+
+    // S1: the status carries the notice for the frontend (file + limit) while
+    // the cycle itself reports success, so the badge never says "Sin conexión".
+    let status = build_status(&conn, SyncState::Idle, None);
+    assert_eq!(status.conflicts, 1);
+    let notice = status
+        .oversized_blob
+        .expect("the frontend notice names the file and the limit");
+    assert_eq!(notice.file_name, "huge.pdf");
+    assert_eq!(notice.size_bytes, 10);
+}
+
+#[tokio::test]
+async fn set_aside_blob_is_not_retried_while_nothing_changed() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    seed_item_with_asset_file(&conn, &dir, "i2", "a2", "huge.pdf", b"0123456789");
+    let api = MockSyncApi::default();
+    *api.blob_put_failure.lock().unwrap() = Some(blob_too_large_failure());
+    let warn = no_warn();
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("first cycle sets the file aside");
+    assert_eq!(put_attempts(&api), 1, "one upload attempt, then set aside");
+
+    // S3: every later trigger (ticker, manual sync, editor auto-sync) runs a
+    // cheap cycle that skips the file silently — no re-upload, no warning, no
+    // backoff. The log line that used to repeat is gone.
+    for _ in 0..3 {
+        run_cycle(&api, "tok", &conn, dir.path(), &warn)
+            .await
+            .expect("later cycles stay successful");
+    }
+    assert_eq!(
+        put_attempts(&api),
+        1,
+        "no re-upload while the limit and the file are unchanged"
+    );
+    let conflicts: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sync_conflicts WHERE id = 'blob_too_large-assets-a2'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        conflicts, 1,
+        "the rejection is recorded once, not once per cycle"
+    );
+}
+
+#[tokio::test]
+async fn set_aside_blob_retries_once_the_advertised_limit_grows() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    seed_item_with_asset_file(&conn, &dir, "i2", "a2", "huge.pdf", b"0123456789");
+    let api = MockSyncApi::default();
+    *api.blob_put_failure.lock().unwrap() = Some(blob_too_large_failure());
+    let warn = no_warn();
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("first cycle sets the file aside");
+
+    // The server admin raises the cap (the Cloud-side fix): the next advertised
+    // limit is bigger, so the file gets exactly one more chance.
+    *api.health_limits.lock().unwrap() = HealthLimits {
+        max_push_bytes: 8 * 1024 * 1024,
+        max_blob_mb: 200,
+    };
+    *api.blob_put_failure.lock().unwrap() = None;
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("retry after the limit grows");
+    assert_eq!(
+        put_attempts(&api),
+        2,
+        "exactly one retry after the limit grows"
+    );
+    let pushed: Vec<(String, String)> = api
+        .pushed
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|change| (change.table.clone(), change.row_id.clone()))
+        .collect();
+    assert!(
+        pushed.iter().any(|(t, r)| t == "assets" && r == "a2"),
+        "the row goes out once its blob is accepted, pushed: {pushed:?}"
+    );
+    assert_eq!(oplog_for(&conn, "assets", "a2"), 0);
+    assert_eq!(
+        crate::sync::blobs::blob_rejected(&conn, "a2").expect("read"),
+        None,
+        "an accepted file leaves the set-aside"
+    );
+    let conflicts: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sync_conflicts WHERE id = 'blob_too_large-assets-a2'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(conflicts, 0, "resolving the file clears its conflict");
+}
+
+#[tokio::test]
+async fn set_aside_blob_retries_when_the_file_changes() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    let path = seed_item_with_asset_file(&conn, &dir, "i2", "a2", "huge.pdf", b"0123456789");
+    let api = MockSyncApi::default();
+    *api.blob_put_failure.lock().unwrap() = Some(blob_too_large_failure());
+    let warn = no_warn();
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("first cycle sets the file aside");
+    assert_eq!(put_attempts(&api), 1);
+
+    // The user replaces the file with a smaller one: new bytes, new mtime.
+    std::fs::write(&path, b"tiny").expect("replace the file");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .expect("open")
+        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60))
+        .expect("bump mtime");
+    *api.blob_put_failure.lock().unwrap() = None;
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("a changed file is retried");
+    assert_eq!(put_attempts(&api), 2, "a changed file gets a fresh upload");
+    assert!(
+        api.pushed
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|change| change.table == "assets" && change.row_id == "a2"),
+        "the row goes out once the smaller file is accepted"
+    );
+}
+
+#[tokio::test]
+async fn file_over_the_advertised_limit_never_reaches_the_server() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    // 2 MiB file against a 1 MiB advertised cap: the pre-check refuses it
+    // before any HEAD/PUT, so the 249 MB production file never even starts.
+    seed_item_with_asset_file(
+        &conn,
+        &dir,
+        "i2",
+        "a2",
+        "big.pdf",
+        &vec![0u8; 2 * 1024 * 1024],
+    );
+    let api = MockSyncApi::default();
+    *api.health_limits.lock().unwrap() = HealthLimits {
+        max_push_bytes: 8 * 1024 * 1024,
+        max_blob_mb: 1,
+    };
+    let warn = no_warn();
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("pre-check refusal must not fail the cycle");
+    assert_eq!(
+        put_attempts(&api),
+        0,
+        "a file over the advertised limit is never uploaded"
+    );
+    let stored = crate::sync::blobs::blob_rejected(&conn, "a2")
+        .expect("read")
+        .expect("set aside by the pre-check");
+    assert_eq!(stored.limit_mb, Some(1));
+    assert_eq!(stored.size, 2 * 1024 * 1024);
+}
+
+// R4-001: a blob the server already holds ignores the cap (uploaded before it
+// was lowered), so the row pushes with no PUT.
+#[tokio::test]
+async fn blob_already_on_server_pushes_despite_a_lower_advertised_cap() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    let path = seed_item_with_asset_file(
+        &conn,
+        &dir,
+        "i2",
+        "a2",
+        "big.pdf",
+        &vec![0u8; 2 * 1024 * 1024],
+    );
+    let digest = crate::sync::blobs::resolve_blob_digest(&conn, "a2", &path).expect("hash");
+    let api = MockSyncApi::default();
+    api.existing_blobs.lock().unwrap().insert(digest.sha256);
+    *api.health_limits.lock().unwrap() = HealthLimits {
+        max_push_bytes: 8 * 1024 * 1024,
+        max_blob_mb: 1,
+    };
+    run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+        .await
+        .expect("present blob pushes");
+    assert_eq!(
+        put_attempts(&api),
+        0,
+        "no PUT when the server holds the blob"
+    );
+    let pushed = api.pushed.lock().unwrap();
+    assert!(pushed
+        .iter()
+        .any(|c| c.table == "assets" && c.row_id == "a2"));
+    assert_eq!(
+        crate::sync::blobs::blob_rejected(&conn, "a2").expect("read"),
+        None
+    );
+    assert_eq!(oplog_for(&conn, "assets", "a2"), 0);
+}
+fn tombstone(table: &str, row_id: &str, server_seq: i64) -> PullRow {
+    PullRow {
+        table: table.to_string(),
+        row_id: row_id.to_string(),
+        server_seq,
+        deleted: true,
+        changed_at: 1,
+        device_id: "other".to_string(),
+        payload: None,
+    }
+}
+fn rejected_conflicts(conn: &Connection) -> i64 {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sync_conflicts WHERE id = 'blob_too_large-assets-a2'",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+// Deleting a rejected asset resolves its notice + conflict at push time: the
+// own-tombstone echo is apply-skipped, so the pull side never sees the delete.
+#[tokio::test]
+async fn deleting_a_rejected_asset_resolves_its_notice_and_conflict() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    seed_item_with_asset_file(&conn, &dir, "i2", "a2", "huge.pdf", b"0123456789");
+    let api = MockSyncApi::default();
+    *api.blob_put_failure.lock().unwrap() = Some(blob_too_large_failure());
+    run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+        .await
+        .expect("set aside");
+    assert!(crate::sync::blobs::blob_rejected(&conn, "a2")
+        .expect("read")
+        .is_some());
+    conn.execute("DELETE FROM assets WHERE id = 'a2'", [])
+        .expect("delete asset");
+    conn.execute("DELETE FROM items WHERE id = 'i2'", [])
+        .expect("delete item");
+    run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+        .await
+        .expect("tombstones push");
+    api.queue_pull_page(PullResponse {
+        rows: vec![tombstone("assets", "a2", 1), tombstone("items", "i2", 2)],
+        next_since: 100,
+        has_more: false,
+        schema_tag: String::new(),
+        server_epoch: api.server_epoch.clone(),
+        server_now_ms: api.server_now_ms,
+        capabilities: Vec::new(),
+    });
+    run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+        .await
+        .expect("echo cycle");
+    assert_eq!(
+        crate::sync::blobs::blob_rejected(&conn, "a2").expect("read"),
+        None
+    );
+    assert_eq!(rejected_conflicts(&conn), 0);
+    let status = build_status(&conn, SyncState::Idle, None);
+    assert!(status.oversized_blob.is_none());
+}
+// Pull-side removal of a rejected asset clears its set-aside and its conflict.
+#[test]
+fn pull_side_removal_of_a_rejected_asset_clears_both() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    seed_item_with_asset_file(&conn, &dir, "i2", "a2", "huge.pdf", b"0123456789");
+    crate::sync::blobs::record_blob_rejected(&conn, "a2", "abc", 10, Some(200), "huge.pdf")
+        .expect("record");
+    crate::sync::asset_files::queue_removal(&conn, "a2").expect("queue removal");
+    assert_eq!(
+        crate::sync::blobs::blob_rejected(&conn, "a2").expect("read"),
+        None
+    );
+    assert_eq!(rejected_conflicts(&conn), 0);
 }

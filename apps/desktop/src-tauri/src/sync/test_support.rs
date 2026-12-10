@@ -95,10 +95,10 @@ pub fn trg_sync_count(conn: &Connection) -> i64 {
 // ---------------------------------------------------------------------------
 
 use crate::sync::http::{
-    BlobExists, DeleteAccountRequest, DevicesResponse, HealthResponse, LoginRequest, LoginResponse,
-    NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse, PushChange,
-    PushRequest, PushResponse, PushResult, RegisterRequest, RegisterResponse, SyncApi, SyncError,
-    UsageResponse,
+    BlobExists, DeleteAccountRequest, DevicesResponse, HealthLimits, HealthResponse, LoginRequest,
+    LoginResponse, NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse,
+    PushChange, PushRequest, PushResponse, PushResult, RegisterRequest, RegisterResponse, SyncApi,
+    SyncError, UsageResponse,
 };
 use std::sync::Mutex;
 
@@ -160,6 +160,9 @@ pub struct MockSyncApi {
     /// Optional failure returned by every blob endpoint. `None` preserves the
     /// original mock behavior.
     pub blob_failure: Mutex<Option<MockBlobFailure>>,
+    /// Optional failure returned only by blob PUT uploads (HEAD/GET stay
+    /// clean), so tests can fail one upload with a 413 while proving.
+    pub blob_put_failure: Mutex<Option<MockBlobFailure>>,
     /// Ordered blob and explicit writing-push calls.
     pub sync_events: Mutex<Vec<MockSyncEvent>>,
     /// Optional failure returned by explicit writing pushes only.
@@ -199,6 +202,10 @@ pub struct MockSyncApi {
     /// Canned pull pages served in order on each `pull` call (queue popped from
     /// the front). When empty, `pull` returns an empty terminal page.
     pub pull_pages: Mutex<std::collections::VecDeque<PullResponse>>,
+    /// Canned limits served by `health`. Defaults to an unusable advertisement
+    /// (both zero), matching the historical mock: the pre-check then stays off
+    /// and tests opt into a cap explicitly.
+    pub health_limits: Mutex<HealthLimits>,
     /// Bytes the server serves for `blob_get`, keyed by sha256. A missing key
     /// produces a `404`.
     pub blob_bytes: Mutex<std::collections::HashMap<String, Vec<u8>>>,
@@ -233,6 +240,7 @@ impl Default for MockSyncApi {
             put_blobs: Mutex::new(Vec::new()),
             blob_events: Mutex::new(Vec::new()),
             blob_failure: Mutex::new(None),
+            blob_put_failure: Mutex::new(None),
             sync_events: Mutex::new(Vec::new()),
             writing_push_failure: Mutex::new(None),
             writing_push_response: Mutex::new(None),
@@ -271,6 +279,7 @@ impl Default for MockSyncApi {
             }),
             logged_out: Mutex::new(Vec::new()),
             logout_fails: Mutex::new(false),
+            health_limits: Mutex::new(HealthLimits::default()),
         }
     }
 }
@@ -494,7 +503,7 @@ impl SyncApi for MockSyncApi {
             version: "test".to_string(),
             epoch: self.server_epoch.clone(),
             server_now_ms: self.server_now_ms,
-            limits: Default::default(),
+            limits: self.health_limits.lock().unwrap().clone(),
         })
     }
 
@@ -619,6 +628,15 @@ impl SyncApi for MockSyncApi {
             .lock()
             .unwrap()
             .push(MockSyncEvent::BlobPut(sha256.to_string(), bytes.len()));
+        if let Some(error) = self
+            .blob_put_failure
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(MockBlobFailure::to_sync_error)
+        {
+            return Err(error);
+        }
         if let Some(error) = self.configured_blob_failure() {
             return Err(error);
         }

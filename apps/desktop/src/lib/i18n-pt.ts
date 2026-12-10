@@ -2442,6 +2442,10 @@ export const pt: PartialDictionary = {
   'sync.statusbar.blobsPending': 'Arquivos pendentes: {count}',
   'sync.statusbar.conflictsTooltip': 'Conflitos: {count}',
   'sync.statusbar.clockWarning': 'Verifique o relógio do dispositivo',
+  'sync.statusbar.blobTooLarge':
+    'Arquivo grande demais para o servidor: {file} ({size}, limite {limit})',
+  'sync.statusbar.blobTooLargeUnknownLimit':
+    'Arquivo grande demais para o servidor: {file} ({size})',
   'sync.card.title': 'Sincronização na nuvem',
   'sync.card.description':
     'Sincronize seus dados e arquivos entre dispositivos. Opcional: se você não ativá-la, nada sai do seu computador.',
@@ -2499,6 +2503,11 @@ export const pt: PartialDictionary = {
   'sync.card.conflictsSummary':
     '{count} conflitos pendentes. Os detalhes foram registrados como avisos em Logs.',
   'sync.card.conflictLogMessage': 'Conflito de sincronização: {reason} em {table} · {row}',
+  'sync.card.oversizedTitle': 'Um arquivo não pode ser sincronizado',
+  'sync.card.oversizedBody':
+    '«{file}» ({size}) excede o limite do servidor ({limit}). Peça ao administrador do servidor para aumentar o limite ou substitua o arquivo por um menor.',
+  'sync.card.oversizedBodyUnknownLimit':
+    '«{file}» ({size}) foi recusado pelo servidor por exceder o tamanho máximo. Peça ao administrador do servidor para aumentar o limite ou substitua o arquivo por um menor.',
   'sync.card.dangerTitle': 'Zona de perigo',
   'sync.card.reverifyBlobs': 'Reverificar arquivos',
   'sync.card.reverifyBlobsHint':
@@ -2546,6 +2555,7 @@ export const pt: PartialDictionary = {
   'sync.error.credentialStoreUnavailable':
     'A sincronização precisa do chaveiro do sistema e nenhum está disponível. No Linux, instale o gnome-keyring ou o KWallet e crie um chaveiro padrão (por exemplo, com o app “Senhas e chaves”), depois entre novamente.',
   'sync.error.planRequestPending': 'Você já tem uma solicitação de mudança de plano em análise.',
+  'sync.error.blobTooLarge': 'Um arquivo excede o tamanho máximo permitido pelo servidor.',
   'sync.notif.bellLabel': 'Notificações',
   'sync.notif.bellLabelCount': 'Notificações, {count} não lidas',
   'sync.notif.close': 'Fechar',

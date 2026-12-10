@@ -113,9 +113,16 @@ async fn sync_never_pushes_an_audio_without_cloud_consent() {
         base_seq: 0,
         payload: Some(serde_json::json!({ "id": audio, "path": path })),
     };
-    let outcome = prepare_asset_push(&api, "tok", &conn, dir.path(), &mut change)
-        .await
-        .unwrap();
+    let outcome = prepare_asset_push(
+        &api,
+        "tok",
+        &conn,
+        dir.path(),
+        &mut change,
+        &crate::sync::http::HealthLimits::default(),
+    )
+    .await
+    .unwrap();
     assert!(matches!(outcome, AssetPushOutcome::Skip(_)));
     assert!(
         api.blob_events.lock().unwrap().is_empty(),
