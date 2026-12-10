@@ -370,6 +370,8 @@ export interface ZoteroSnapshot {
   /** What the requested sync is really doing; null before any request. */
   bibliographyProgress: BibliographySyncProgress | null
   semanticStatus: SemanticSearchStatus
+  /** A remote search is in flight; the list keeps showing what it holds meanwhile. */
+  searching: boolean
   /** Whether close variants of the words are searched too (the shared preference). */
   fuzzy: boolean
 }
@@ -393,6 +395,7 @@ const EMPTY: ZoteroSnapshot = {
   bibliographySync: { ...EMPTY_BIBLIOGRAPHY_SYNC },
   bibliographyProgress: null,
   semanticStatus: 'idle',
+  searching: false,
   fuzzy: true,
 }
 
@@ -527,6 +530,12 @@ export class WritingZoteroStore {
   #selection: ZoteroLibrarySelection = { ...PERSONAL }
   /** Bumped on every effective selection change; late responses compare it. */
   #epoch = 0
+  /**
+   * Bumped on every dispatched remote search; late legs compare it. The query
+   * alone cannot retire a run: typing the same words again (ABA) must not let
+   * the older run win over the newer one answering them.
+   */
+  #searchGen = 0
   #prefs: SearchPreferences
   /** Read once, on the first search: after that the state is the truth. */
   #prefsLoaded: Promise<void> | null = null
@@ -604,6 +613,7 @@ export class WritingZoteroStore {
       bibliographySync: { ...EMPTY_BIBLIOGRAPHY_SYNC },
       bibliographyProgress: null,
       semanticStatus: 'idle',
+      searching: false,
     })
   }
 
@@ -858,11 +868,18 @@ export class WritingZoteroStore {
     this.#set({ query })
     const needle = query.trim()
     if (!needle) {
-      this.#set({ entries: this.#filtered(), semanticStatus: 'idle' })
+      this.#set({ entries: this.#filtered(), semanticStatus: 'idle', searching: false })
       return
     }
+    // A new remote search retires any in-flight one, even for the same words
+    // typed again: only this generation may write again.
+    this.#searchGen += 1
+    const generation = this.#searchGen
+    this.#set({ searching: true })
     // The saved switch decides how the held list is matched, so it is read first.
     await this.loadPreferences()
+    if (epoch !== this.#epoch || !this.#sameSelection(selection)) return
+    if (generation !== this.#searchGen) return
     if (this.#state.query !== query) return
 
     // Each leg shows as soon as it answers: a closed or slow Zotero never
@@ -871,7 +888,10 @@ export class WritingZoteroStore {
     let meaning: PromiseSettledResult<BibliographySearchResponse> | null = null
     let content: PromiseSettledResult<BibliographyPassagesResponse> | null = null
     const stale = () =>
-      epoch !== this.#epoch || !this.#sameSelection(selection) || this.#state.query !== query
+      epoch !== this.#epoch ||
+      !this.#sameSelection(selection) ||
+      generation !== this.#searchGen ||
+      this.#state.query !== query
     const show = () => {
       // The box moved on while they were answering, or the library did:
       // a late answer of another query or another selection changes nothing.
@@ -915,6 +935,9 @@ export class WritingZoteroStore {
         (result) => (content = result)
       ),
     ])
+    // Only the latest generation settles the flag: an older run's legs were
+    // all discarded above and must not clear a newer run's loading state.
+    if (generation === this.#searchGen) this.#set({ searching: false })
   }
 
   /** What the box shows given whichever of the two searches has answered. */
