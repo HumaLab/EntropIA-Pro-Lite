@@ -42,7 +42,6 @@
   import {
     countForFilter,
     pageCountFor,
-    pageWindow,
     splitIntoTables,
     tablesForWidth,
     TASKS_PER_PAGE,
@@ -54,6 +53,7 @@
     Card,
     Checkbox,
     ConfirmDialog,
+    PageJump,
     SelectTrigger,
     ToolbarMenu,
     type ToolbarMenuItem,
@@ -283,8 +283,6 @@
      query pick the column count independently would be the one way these two
      could disagree — three tracks drawn for two chunks of rows. */
   let taskTables = $derived(splitIntoTables(tasks, tableCount))
-
-  let pageItems = $derived(pageWindow(tasksPage, pageCount))
 
   function selectTaskFilter(state: string): void {
     if (state === taskStateFilter) return
@@ -1266,23 +1264,13 @@
             >
               <ActionIcon name="chevron-left" size={14} />
             </button>
-            {#each pageItems as item, index (index)}
-              {#if item === 'gap'}
-                <span class="batch-pager__gap" aria-hidden="true">…</span>
-              {:else}
-                <button
-                  type="button"
-                  class="batch-pager__page"
-                  class:batch-pager__page--current={item === tasksPage}
-                  aria-current={item === tasksPage ? 'page' : undefined}
-                  aria-label={t('batch.goToPage', { page: item })}
-                  disabled={tasksLoading}
-                  onclick={() => goToPage(item)}
-                >
-                  {item}
-                </button>
-              {/if}
-            {/each}
+            <PageJump
+              page={tasksPage}
+              total={pageCount}
+              label={t('paginator.pageInput')}
+              disabled={tasksLoading}
+              onNavigate={goToPage}
+            />
             <button
               type="button"
               class="batch-pager__step"
@@ -2178,8 +2166,7 @@
     margin-inline-start: auto;
   }
 
-  .batch-pager__step,
-  .batch-pager__page {
+  .batch-pager__step {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2199,34 +2186,19 @@
       color var(--transition-base);
   }
 
-  .batch-pager__step:hover:not(:disabled),
-  .batch-pager__page:hover:not(:disabled) {
+  .batch-pager__step:hover:not(:disabled) {
     background: var(--surface-toolbar);
     color: var(--color-text-primary);
   }
 
-  .batch-pager__step:focus-visible,
-  .batch-pager__page:focus-visible {
+  .batch-pager__step:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);
   }
 
-  .batch-pager__step:disabled,
-  .batch-pager__page:disabled {
+  .batch-pager__step:disabled {
     opacity: var(--opacity-disabled);
     cursor: not-allowed;
-  }
-
-  /* The page you are on reads as contrast, never as hue. */
-  .batch-pager__page--current {
-    background: var(--surface-input);
-    border-color: var(--border-panel);
-    color: var(--color-text-primary);
-  }
-
-  .batch-pager__gap {
-    padding: 0 var(--space-1);
-    color: var(--color-text-muted);
   }
 
   /* Header, subject and controls on one line; the subject is what shrinks. */
@@ -2302,7 +2274,6 @@
   @media (prefers-reduced-motion: reduce) {
     .batch-tab__progress-bar,
     .batch-pager__step,
-    .batch-pager__page,
     .batch-tab__batch-row {
       transition: none;
     }

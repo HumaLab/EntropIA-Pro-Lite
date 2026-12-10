@@ -120,6 +120,8 @@
     "allow-local-setup-install",
     "allow-update-extraction-text-cmd",
     "allow-extraction-is-edited-by-hand",
+    "allow-native-text-available",
+    "allow-restore-native-text",
     "allow-reocr-layout-block",
     "allow-asset-file-facts",
     "allow-list-image-versions",

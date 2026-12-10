@@ -846,13 +846,6 @@
                 ? t('help.diagnosticsHintLocal', { model: localModelName ?? '' })
                 : t('help.diagnosticsHint'))}
           </span>
-          <button
-            type="button"
-            class="help-view__preview-toggle"
-            onclick={() => void togglePreview()}
-          >
-            {$currentLocale && (previewOpen ? t('help.previewHide') : t('help.previewToggle'))}
-          </button>
         </div>
         <div class="help-view__optin">
           <Checkbox
@@ -881,6 +874,13 @@
                 : t('help.documentsNeedRemote', { model: localModelName ?? '' }))}
           </span>
         </div>
+        <button
+          type="button"
+          class="help-view__preview-toggle"
+          onclick={() => void togglePreview()}
+        >
+          {$currentLocale && (previewOpen ? t('help.previewHide') : t('help.previewToggle'))}
+        </button>
       </div>
       <div class="help-view__input-row">
         <div class="help-view__input">
@@ -1349,12 +1349,17 @@
      sentence lives on this button's tooltip, its accessible name and the
      description below. Inline, so it never forces the row to wrap. A button
      (no action on press) so keyboard focus reaches it and shows the
-     tooltip; the label beside it keeps the checkbox meaning. */
+     tooltip; the label beside it keeps the checkbox meaning.
+     ENT-005: the glyph touches the label's last letter. The 24px target
+     starts at the glyph and is pulled back over the checkbox's inline-end
+     padding (--space-3) and the row gap (--space-1); the rest of the target
+     extends after the glyph. */
   .help-view__info {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     flex-shrink: 0;
+    margin-inline-start: calc(-1 * (var(--space-3) + var(--space-1)));
     min-width: 24px;
     min-height: 24px;
     padding: 0;

@@ -6,6 +6,7 @@
     Button,
     Dialog,
     IconButton,
+    PageJump,
     SearchBar,
     SelectTrigger,
     ToolbarMenu,
@@ -790,7 +791,17 @@
       {/if}
 
       <div class="db-browser-pagination">
-        <span>{$currentLocale && translate('dbBrowser.pageStatus', { page, totalPages })}</span>
+        {#if totalPages > 1}
+          <PageJump
+            {page}
+            total={totalPages}
+            label={$currentLocale && translate('paginator.pageInput')}
+            disabled={loadingRows}
+            onNavigate={(next) => void goToPage(next)}
+          />
+        {:else}
+          <span>{$currentLocale && translate('dbBrowser.pageStatus', { page, totalPages })}</span>
+        {/if}
         {#if totalPages > 1}
           {@const atStart = loadingRows || page <= 1}
           {@const atEnd = loadingRows || page >= totalPages || total === 0}

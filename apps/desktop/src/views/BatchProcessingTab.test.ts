@@ -1174,6 +1174,41 @@ describe('the unit list is paged, not grown', () => {
     expect(screen.getByText('481–482 de 482')).toBeInTheDocument()
   })
 
+  it('jumps straight to the typed page on Enter without stepping through the middle', async () => {
+    await openPaged(482)
+
+    const input = screen.getByRole('textbox', { name: 'Ir a la página' })
+    expect(input).toHaveValue('1')
+    await fireEvent.input(input, { target: { value: '7' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    // Page 7 of 48-unit pages starts at offset 288.
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        'processing_list_tasks',
+        expect.objectContaining({ offset: 6 * 48, limit: 48 })
+      )
+    })
+    const offsets = mockInvoke.mock.calls
+      .filter(([command]) => command === 'processing_list_tasks')
+      .map(([, args]) => (args as { offset: number }).offset)
+    expect(offsets).toEqual([0, 6 * 48])
+    expect(input).toHaveValue('7')
+  })
+
+  it('puts the current page back on an invalid jump', async () => {
+    await openPaged(482)
+
+    const input = screen.getByRole('textbox', { name: 'Ir a la página' })
+    await fireEvent.input(input, { target: { value: '99' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(
+      mockInvoke.mock.calls.filter(([command]) => command === 'processing_list_tasks')
+    ).toHaveLength(1)
+    expect(input).toHaveValue('1')
+  })
+
   it('disables the way back on the first page and the way on at the end', async () => {
     await openPaged(482)
 

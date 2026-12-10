@@ -484,6 +484,12 @@ vi.mock('@entropia/ui', async () => {
   ).default
   const ActualTabList = (await import('../../../../packages/ui/src/components/Tabs/TabList.svelte'))
     .default
+  const ActualPageJump = (
+    await import('../../../../packages/ui/src/components/PageJump/PageJump.svelte')
+  ).default
+  const ActualCheckbox = (
+    await import('../../../../packages/ui/src/components/Checkbox/Checkbox.svelte')
+  ).default
   const MockButton = (await import('./__mocks__/MockButton.svelte')).default
   const MockCard = (await import('./__mocks__/MockCard.svelte')).default
   const MockMapViewer = (await import('./__mocks__/MockMapViewer.svelte')).default
@@ -513,6 +519,8 @@ vi.mock('@entropia/ui', async () => {
     Textarea: ActualTextarea,
     ToolbarMenu: ActualToolbarMenu,
     Panel: ActualPanel,
+    PageJump: ActualPageJump,
+    Checkbox: ActualCheckbox,
     StatusBadge: ActualStatusBadge,
     SearchClearButton: ActualSearchClearButton,
     SearchBar: ActualSearchBar,
@@ -621,6 +629,22 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
 })
+
+// The asset pager shows the current page in an editable input and the total as
+// plain text (PageJump): these helpers assert both halves at once.
+const assetPageInput = () =>
+  screen.getByRole('textbox', { name: 'Ir a la página' }) as HTMLInputElement
+
+function expectAssetPage(current: number, total: number) {
+  expect(assetPageInput()).toHaveValue(String(current))
+  expect(screen.getByText(`/ ${total}`)).toBeInTheDocument()
+}
+
+async function findAssetPage(current: number, total: number) {
+  const totalEl = await screen.findByText(`/ ${total}`)
+  expect(assetPageInput()).toHaveValue(String(current))
+  return totalEl
+}
 
 describe('ItemView multi-asset navigation', () => {
   const multiPageAssets = [
@@ -740,7 +764,7 @@ describe('ItemView multi-asset navigation', () => {
 
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
 
-    expect(await screen.findByText(/2\s*\/\s*3/)).toBeInTheDocument()
+    await findAssetPage(2, 3)
     expect(screen.getAllByText(/757-70_page_2\.png/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/11111111-1111-4111-8111-111111111111_/)).not.toBeInTheDocument()
   })
@@ -807,7 +831,7 @@ describe('ItemView multi-asset navigation', () => {
         'data-path',
         'docs/11111111-1111-4111-8111-111111111111_acta_c1.pdf'
       )
-      expect(await screen.findByText(/2\s*\/\s*4/)).toBeInTheDocument()
+      await findAssetPage(2, 4)
       expect(collectionChanges.at(-1)).toEqual({ collectionId: 'col-1', itemId: 'item-1' })
 
       await fireEvent.click(screen.getByRole('button', { name: /Página anterior|Previous page/i }))
@@ -902,7 +926,7 @@ describe('ItemView multi-asset navigation', () => {
         'docs/11111111-1111-4111-8111-111111111111_source_c1.pdf'
       )
     )
-    expect(screen.getByText(/2\s*\/\s*3/)).toBeInTheDocument()
+    expectAssetPage(2, 3)
 
     await fireEvent.click(screen.getByRole('button', { name: /Página anterior|Previous page/i }))
     await waitFor(() =>
@@ -1012,11 +1036,11 @@ describe('ItemView multi-asset navigation', () => {
 
       render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
 
-      expect(await screen.findByText(/1\s*\/\s*3/)).toBeInTheDocument()
+      await findAssetPage(1, 3)
 
       await fireEvent.click(screen.getByRole('button', { name: /Página siguiente|Next page/i }))
 
-      expect(await screen.findByText(/2\s*\/\s*3/)).toBeInTheDocument()
+      await findAssetPage(2, 3)
       expect(screen.getAllByText(/757-70_page_2\.png/).length).toBeGreaterThan(0)
       await waitFor(() => {
         expect(workspace.activeNavigation.current).toMatchObject({
@@ -1118,13 +1142,11 @@ describe('ItemView multi-asset navigation', () => {
       const { rerender } = render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
 
       if (sourceAssets.length > 1) {
-        await screen.findByText(new RegExp(`1\\s*/\\s*${sourceAssets.length}`))
+        await findAssetPage(1, sourceAssets.length)
         for (let index = 0; index < sourceIndex; index += 1) {
           await fireEvent.click(screen.getByRole('button', { name: /Página siguiente|Next page/i }))
         }
-        expect(
-          await screen.findByText(new RegExp(`${sourceIndex + 1}\\s*/\\s*${sourceAssets.length}`))
-        ).toBeInTheDocument()
+        await findAssetPage(sourceIndex + 1, sourceAssets.length)
       } else {
         await waitFor(() => {
           expect(screen.getByTestId('mock-document-viewer')).toHaveAttribute(
@@ -1155,7 +1177,7 @@ describe('ItemView multi-asset navigation', () => {
         })
       })
       if (targetAssets.length > 1) {
-        expect(screen.getByText(new RegExp(`1\\s*/\\s*${targetAssets.length}`))).toBeInTheDocument()
+        expectAssetPage(1, targetAssets.length)
       }
       expect(
         screen.queryByText('No hay páginas adjuntas a este documento.')
@@ -1196,7 +1218,7 @@ describe('ItemView multi-asset navigation', () => {
         'docs/zeta.jpg'
       )
     })
-    expect(screen.getByText(/2\s*\/\s*2/)).toBeInTheDocument()
+    expectAssetPage(2, 2)
 
     await fireEvent.click(screen.getByRole('button', { name: /Página anterior|Previous page/i }))
     await waitFor(() => {
@@ -1315,9 +1337,9 @@ describe('ItemView multi-asset navigation', () => {
     )
     storeRef.current = store
     const { rerender } = render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
-    await screen.findByText(/1\s*\/\s*3/)
+    await findAssetPage(1, 3)
     await fireEvent.click(screen.getByRole('button', { name: /Página siguiente|Next page/i }))
-    await screen.findByText(/2\s*\/\s*3/)
+    await findAssetPage(2, 3)
 
     workspace.activeNavigation.replace({
       name: 'item',
@@ -1327,11 +1349,11 @@ describe('ItemView multi-asset navigation', () => {
       itemTitle: 'Acta siguiente',
     })
     await rerender({ itemId: 'item-2', collectionId: 'col-1' })
-    expect(await screen.findByText(/1\s*\/\s*2/)).toBeInTheDocument()
+    await findAssetPage(1, 2)
 
     await fireEvent.click(screen.getByRole('button', { name: /Página siguiente|Next page/i }))
 
-    expect(await screen.findByText(/2\s*\/\s*2/)).toBeInTheDocument()
+    await findAssetPage(2, 2)
     expect(screen.getByTestId('mock-document-viewer')).toHaveAttribute(
       'data-path',
       targetAssets[1]!.path
@@ -1342,6 +1364,63 @@ describe('ItemView multi-asset navigation', () => {
         assetId: targetAssets[1]!.id,
       })
     })
+  })
+
+  it('jumps straight to the typed asset on Enter without stepping through the middle', async () => {
+    const store = createStore({
+      assetsRows: multiPageAssets,
+      itemsById: {
+        'item-1': {
+          id: 'item-1',
+          title: 'Acta histórica',
+          collectionId: 'col-1',
+          metadata: '{}',
+        },
+      },
+    })
+    store.assets.findByItem.mockImplementation(async () => multiPageAssets)
+    storeRef.current = store
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 3)
+
+    // Straight from the first to the last asset: the middle one never shows.
+    const input = assetPageInput()
+    await fireEvent.input(input, { target: { value: '3' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    await findAssetPage(3, 3)
+    expect(screen.getByTestId('mock-document-viewer')).toHaveAttribute(
+      'data-path',
+      multiPageAssets[2]!.path
+    )
+  })
+
+  it('puts the current asset back on an invalid jump', async () => {
+    const store = createStore({
+      assetsRows: multiPageAssets,
+      itemsById: {
+        'item-1': {
+          id: 'item-1',
+          title: 'Acta histórica',
+          collectionId: 'col-1',
+          metadata: '{}',
+        },
+      },
+    })
+    store.assets.findByItem.mockImplementation(async () => multiPageAssets)
+    storeRef.current = store
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 3)
+
+    const input = assetPageInput()
+    await fireEvent.input(input, { target: { value: '9' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    expectAssetPage(1, 3)
+    expect(screen.getByTestId('mock-document-viewer')).toHaveAttribute(
+      'data-path',
+      multiPageAssets[0]!.path
+    )
   })
 
   it('shows the empty state only after the target document loads with no assets', async () => {
@@ -1367,10 +1446,10 @@ describe('ItemView multi-asset navigation', () => {
     )
     storeRef.current = store
     const { rerender } = render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
-    await screen.findByText(/1\s*\/\s*3/)
+    await findAssetPage(1, 3)
     await fireEvent.click(screen.getByRole('button', { name: /Página siguiente|Next page/i }))
     await fireEvent.click(screen.getByRole('button', { name: /Página siguiente|Next page/i }))
-    await screen.findByText(/3\s*\/\s*3/)
+    await findAssetPage(3, 3)
 
     workspace.activeNavigation.replace({
       name: 'item',
@@ -1422,7 +1501,7 @@ describe('ItemView multi-asset navigation', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: /Página siguiente|Next page/i }))
 
-    expect(await screen.findByText(/2\s*\/\s*2/)).toBeInTheDocument()
+    await findAssetPage(2, 2)
     await waitFor(() => {
       expect(screen.getByRole('tab', { name: 'Documento' })).toHaveAttribute(
         'aria-selected',
@@ -1575,7 +1654,7 @@ describe('ItemView multi-asset navigation', () => {
       },
     ])
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
-    expect(await screen.findByText(/2\s*\/\s*3/)).toBeInTheDocument()
+    await findAssetPage(2, 3)
 
     window.dispatchEvent(
       new CustomEvent(DOCUMENT_ASSET_DELETED_EVENT, {
@@ -1583,7 +1662,7 @@ describe('ItemView multi-asset navigation', () => {
       })
     )
 
-    expect(await screen.findByText(/2\s*\/\s*2/)).toBeInTheDocument()
+    await findAssetPage(2, 2)
     expect(screen.getAllByText(/757-70_page_3\.png/).length).toBeGreaterThan(0)
   })
 
@@ -1635,7 +1714,7 @@ describe('ItemView multi-asset navigation', () => {
 
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
 
-    expect(await screen.findByText(/1\s*\/\s*2/)).toBeInTheDocument()
+    await findAssetPage(1, 2)
     const previousButton = screen.getByRole('button', {
       name: /Página anterior|Previous page/i,
     })
@@ -1648,7 +1727,7 @@ describe('ItemView multi-asset navigation', () => {
 
     await fireEvent.click(nextButton)
 
-    expect(await screen.findByText(/2\s*\/\s*2/)).toBeInTheDocument()
+    await findAssetPage(2, 2)
     expect(previousButton).toBeEnabled()
     expect(nextButton).toBeDisabled()
     expect(screen.getAllByText(/acta_page_2\.pdf/).length).toBeGreaterThan(0)
@@ -1675,7 +1754,7 @@ describe('ItemView multi-asset navigation', () => {
 
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
 
-    expect(await screen.findByText(/2\s*\/\s*3/)).toBeInTheDocument()
+    await findAssetPage(2, 3)
     await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
     nlpEventHandlers.get('ocr:complete')?.({
       payload: {
@@ -6950,13 +7029,13 @@ describe('ItemView right panel tab persistence', () => {
 
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
 
-    expect(await screen.findByText(/1\s*\/\s*2/)).toBeInTheDocument()
+    await findAssetPage(1, 2)
     await fireEvent.click(await screen.findByRole('tab', { name: /^Texto$/ }))
     expect(screen.getByRole('tab', { name: /^Texto$/ })).toHaveAttribute('aria-selected', 'true')
 
     await fireEvent.click(screen.getByRole('button', { name: /Página siguiente/i }))
 
-    expect(await screen.findByText(/2\s*\/\s*2/)).toBeInTheDocument()
+    await findAssetPage(2, 2)
     expect(screen.getByRole('tab', { name: /^Texto$/ })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: 'Notas' })).toHaveAttribute('aria-selected', 'false')
   })

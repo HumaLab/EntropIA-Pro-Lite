@@ -218,11 +218,28 @@ export async function extractText(
 }
 
 /**
- * Whether the asset's OCR text was last written by a manual correction. An OCR
+ * Whether an asset's OCR text was last written by a manual correction. An OCR
  * the person asks for replaces the text either way, so the item view asks first.
  */
 export async function extractionIsEditedByHand(assetId: string): Promise<boolean> {
   return invoke<boolean>('extraction_is_edited_by_hand', { assetId })
+}
+
+/**
+ * Whether the stored PDF of an asset still holds a quality text layer worth
+ * going back to. Never throws: not knowing means no restore button, as in Lite.
+ */
+export async function nativeTextAvailable(assetId: string): Promise<boolean> {
+  try {
+    return (await invoke<boolean>('native_text_available', { assetId })) === true
+  } catch {
+    return false
+  }
+}
+
+/** Re-derives an asset's text from its stored PDF's text layer as `native`. */
+export async function restoreNativeText(assetId: string): Promise<void> {
+  await invoke('restore_native_text', { assetId })
 }
 
 /** How OCRH would run right now (`ocr_local_high_info`). */

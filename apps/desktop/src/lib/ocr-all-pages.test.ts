@@ -15,6 +15,7 @@ function probe(state: {
   edited?: string[]
   queued?: string[]
   failing?: string[]
+  methods?: Record<string, string>
 }): PageOcrProbe {
   const has = (list: string[] | undefined, id: string) => list?.includes(id) ?? false
   const fail = (id: string) => {
@@ -24,6 +25,10 @@ function probe(state: {
     hasText: async (id) => (fail(id), has(state.text, id)),
     editedByHand: async (id) => (fail(id), has(state.edited, id)),
     inQueue: async (id) => (fail(id), has(state.queued, id)),
+    methodOf: async (id) => {
+      fail(id)
+      return state.methods?.[id] ?? null
+    },
   }
 }
 
@@ -58,12 +63,122 @@ describe('planning OCR for every page of a document', () => {
   it('queues nothing when every page already has text', async () => {
     const plan = await planOcrAllPages([page('p1'), page('p2')], probe({ text: ['p1', 'p2'] }))
 
-    expect(plan).toEqual({ queue: [], skipped: 2 })
+    expect(plan.queue).toEqual([])
+    expect(plan.skipped).toBe(2)
+    // Without a method probe the text cannot be told apart from previous
+    // OCR, so it counts there rather than as native.
+    expect(plan.skippedByReason).toMatchObject({ previousOcr: 2 })
   })
 })
 
+describe('forced OCR over pages with native text (ENT-002)', () => {
+  // p1 holds native text, p2 a previous OCRL result, p3 nothing yet.
+  const mixed = () => probe({ text: ['p1', 'p2'], methods: { p1: 'native', p2: 'paddle' } })
+
+  it('keeps today’s plan when forcing is off: native and previous OCR stay out', async () => {
+    const plan = await planOcrAllPages([page('p1'), page('p2'), page('p3')], mixed())
+
+    expect(plan.queue.map((asset) => asset.id)).toEqual(['p3'])
+    expect(plan.skipped).toBe(2)
+    expect(plan.skippedByReason).toEqual({
+      native: 1,
+      previousOcr: 1,
+      handEdited: 0,
+      queued: 0,
+      unreadable: 0,
+    })
+  })
+
+  it('includes native pages when forcing is on, in light mode', async () => {
+    const plan = await planOcrAllPages([page('p1'), page('p2'), page('p3')], mixed(), {
+      forceNative: true,
+      mode: 'light',
+    })
+
+    expect(plan.queue.map((asset) => asset.id)).toEqual(['p1', 'p3'])
+    expect(plan.skipped).toBe(1)
+    expect(plan.skippedByReason.previousOcr).toBe(1)
+  })
+
+  it('never includes hand-corrected or queued pages, even when forcing', async () => {
+    const plan = await planOcrAllPages(
+      [page('p1'), page('p2'), page('p3')],
+      probe({
+        text: ['p1', 'p2'],
+        methods: { p1: 'native', p2: 'native' },
+        edited: ['p1'],
+        queued: ['p2'],
+      }),
+      { forceNative: true, mode: 'high' }
+    )
+
+    expect(plan.queue.map((asset) => asset.id)).toEqual(['p3'])
+    expect(plan.skippedByReason).toMatchObject({ handEdited: 1, queued: 1 })
+  })
+
+  it('lets OCRH replace an OCRL result, but never a previous OCRH', async () => {
+    const plan = await planOcrAllPages(
+      [page('p1'), page('p2'), page('p3')],
+      probe({
+        text: ['p1', 'p2'],
+        methods: { p1: 'paddle', p2: 'glm_ocr' },
+      }),
+      { forceNative: true, mode: 'high' }
+    )
+
+    expect(plan.queue.map((asset) => asset.id)).toEqual(['p1', 'p3'])
+    expect(plan.skippedByReason).toMatchObject({ previousOcr: 1 })
+  })
+
+  it('keeps previous OCR out of a forced OCRL run', async () => {
+    const plan = await planOcrAllPages(
+      [page('p1'), page('p2')],
+      probe({ text: ['p1'], methods: { p1: 'paddle' } }),
+      { forceNative: true, mode: 'light' }
+    )
+
+    expect(plan.queue.map((asset) => asset.id)).toEqual(['p2'])
+    expect(plan.skipped).toBe(1)
+    expect(plan.skippedByReason).toMatchObject({ previousOcr: 1 })
+  })
+
+  it('counts every skipped page by reason', async () => {
+    const plan = await planOcrAllPages(
+      [page('p1'), page('p2'), page('p3'), page('p4'), page('p5'), page('p6')],
+      probe({
+        text: ['p1', 'p2', 'p3'],
+        methods: { p1: 'native', p2: 'paddle', p3: 'native' },
+        edited: ['p3'],
+        queued: ['p4'],
+        failing: ['p5'],
+      }),
+      { forceNative: true, mode: 'light' }
+    )
+
+    expect(plan.queue.map((asset) => asset.id)).toEqual(['p1', 'p6'])
+    expect(plan.skipped).toBe(4)
+    expect(plan.skippedByReason).toEqual({
+      native: 0,
+      previousOcr: 1,
+      handEdited: 1,
+      queued: 1,
+      unreadable: 1,
+    })
+  })
+})
 describe('the live state of an "every page" run', () => {
-  const run = (assetIds: string[], skipped = 0) => ({ mode: 'light' as const, assetIds, skipped })
+  const run = (assetIds: string[], skipped = 0) => ({
+    mode: 'light' as const,
+    assetIds,
+    skipped,
+    skippedByReason: {
+      native: 0,
+      previousOcr: 0,
+      handEdited: 0,
+      queued: 0,
+      unreadable: 0,
+    },
+  })
   const statuses =
     (map: Record<string, OcrStatus>) =>
     (id: string): OcrStatus | undefined =>

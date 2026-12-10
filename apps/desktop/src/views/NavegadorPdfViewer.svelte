@@ -11,7 +11,7 @@
    */
   import { onMount } from 'svelte'
   import { convertFileSrc } from '@tauri-apps/api/core'
-  import { ActionIcon, DocumentViewer, IconButton } from '@entropia/ui'
+  import { ActionIcon, DocumentViewer, IconButton, PageJump } from '@entropia/ui'
   import { locale, t } from '$lib/i18n'
   import { navegadorPdfFile, parseSourceError } from '$lib/navegador-sources'
 
@@ -100,7 +100,12 @@
       >
         <ActionIcon name="chevron-left" size={14} />
       </IconButton>
-      <span>{$currentLocale && t('navegador.pdf.page', { page, total })}</span>
+      <PageJump
+        {page}
+        {total}
+        label={$currentLocale && t('paginator.pageInput')}
+        onNavigate={goTo}
+      />
       <IconButton
         size="sm"
         variant="ghost"

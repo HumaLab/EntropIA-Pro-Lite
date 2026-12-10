@@ -1840,6 +1840,8 @@ pub fn run() {
             automation::models_setup::local_setup_install,
             ocr::commands::update_extraction_text_cmd,
             ocr::commands::extraction_is_edited_by_hand,
+            ocr::restore_native::native_text_available,
+            ocr::restore_native::restore_native_text,
             ocr::block_reocr::reocr_layout_block,
             derived_source::asset_file_facts,
             image_versions::list_image_versions,

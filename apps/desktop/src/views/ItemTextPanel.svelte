@@ -2,6 +2,7 @@
   import {
     ActionIcon,
     Button,
+    Checkbox,
     ConfirmDialog,
     Disclosure,
     IconButton,
@@ -9,6 +10,7 @@
     ProgressBar,
     StatusBadge,
     Textarea,
+    tooltip,
     type StatusBadgeVariant,
   } from '@entropia/ui'
   import type { I18nKey, I18nParams } from '$lib/i18n'
@@ -27,7 +29,7 @@
   import type { ItemLlmState, OcrCorrectionEngine } from '$lib/llm'
   import { getAssetPathLabel } from '$lib/item-metadata'
   import { isLlmSummaryJob } from '$lib/item-view-llm-orchestration'
-  import type { OcrAllPagesProgress } from '$lib/ocr-all-pages'
+  import type { OcrAllPagesProgress, OcrAllPagesSkipReasons } from '$lib/ocr-all-pages'
 
   let {
     selectedAsset,
@@ -54,6 +56,9 @@
     onShowOcrPage,
     ocrRequestedMode = null,
     ocrFromAllPages = false,
+    canRestoreNativeText = false,
+    restoringNativeText = false,
+    onRestoreNativeText,
     onCorrectOcr,
     onSummarize,
     onTranscribeAudio,
@@ -81,11 +86,18 @@
     onExtractText: (asset: Asset, mode: OcrMode) => void | Promise<void>
     /**
      * Sends every page of the document that has no text yet to the queue, with
-     * the engine chosen. Offered only for a document of several pages.
+     * the engine chosen. `forceNative` travels with the click, so toggling the
+     * checkbox later cannot touch the run it started. Offered only for a
+     * document of several pages.
      */
-    onExtractAllPages?: (mode: OcrMode) => void | Promise<void>
+    onExtractAllPages?: (mode: OcrMode, forceNative: boolean) => void | Promise<void>
     /** The last "every page" request, live, until it is closed. */
-    ocrAllPages?: { mode: OcrMode; skipped: number; progress: OcrAllPagesProgress } | null
+    ocrAllPages?: {
+      mode: OcrMode
+      skipped: number
+      skippedByReason: OcrAllPagesSkipReasons
+      progress: OcrAllPagesProgress
+    } | null
     onDismissOcrAllPagesNotice?: () => void
     /** Opens a page of the document, to see why its OCR failed. */
     onShowOcrPage?: (assetId: string) => void
@@ -94,6 +106,15 @@
     /** The open page is being read by an "all pages" run, not on its own: only
      *  that run's indicators show the work, never the page's own. */
     ocrFromAllPages?: boolean
+    /**
+     * The open page holds OCR text while its PDF keeps a quality text layer:
+     * offers going back to it. Never true over a manual correction.
+     */
+    canRestoreNativeText?: boolean
+    /** A native-text restore is running for the open page. */
+    restoringNativeText?: boolean
+    /** Re-derives the open page's text from the stored PDF's text layer. */
+    onRestoreNativeText?: () => void | Promise<void>
     onCorrectOcr: () => void | Promise<void>
     onSummarize: () => void | Promise<void>
     onTranscribeAudio: (asset: Asset) => void | Promise<void>
@@ -112,6 +133,9 @@
   const ocrCorrectionAvailable = $derived(ocrCorrectionEngine?.available ?? false)
   // One "every page" run at a time: the engine that runs shows it, the other waits.
   const allPagesRunning = $derived(ocrAllPages?.progress.phase === 'running')
+  // Forcing is off until the person asks: the checkbox travels with the
+  // click that starts the run and never touches a run already going.
+  let forceNative = $state(false)
   // What would make OCRC usable: installing Qwen does not help a GPU it does
   // not fit, and a build without the local engine can only go remote.
   const ocrCorrectionUnavailableText = $derived(
@@ -294,6 +318,19 @@
           >
             {translate('item.ocrHighAction')}
           </Button>
+          {#if canRestoreNativeText && onRestoreNativeText}
+            <Button
+              variant="secondary"
+              size="sm"
+              class="ocr-btn"
+              disabled={busy || restoringNativeText}
+              processing={restoringNativeText}
+              onclick={onRestoreNativeText}
+              title={translate('item.ocrRestoreNativeTitle')}
+            >
+              {translate('item.ocrRestoreNative')}
+            </Button>
+          {/if}
           {#if !isOcrCorrected}
             <Button
               variant="secondary"
@@ -350,7 +387,7 @@
                 class="ocr-btn"
                 disabled={allPagesRunning}
                 processing={allPagesRunning && ocrAllPages?.mode === 'light'}
-                onclick={() => onExtractAllPages('light')}
+                onclick={() => onExtractAllPages('light', forceNative)}
                 title={translate('item.ocrAllPagesFastTitle')}
               >
                 {translate('item.ocrFastAction')}
@@ -362,12 +399,25 @@
               class="ocr-btn"
               disabled={allPagesRunning}
               processing={allPagesRunning && ocrAllPages?.mode === 'high'}
-              onclick={() => onExtractAllPages('high')}
+              onclick={() => onExtractAllPages('high', forceNative)}
               title={translate('item.ocrAllPagesHighTitle')}
             >
               {translate('item.ocrHighAction')}
             </Button>
           </div>
+          <span
+            class="ocr-all-pages__force"
+            use:tooltip={translate('item.ocrAllPagesForceNativeTitle')}
+          >
+            <Checkbox
+              size="sm"
+              bind:checked={forceNative}
+              disabled={allPagesRunning}
+              label={translate('item.ocrAllPagesForceNative')}
+            >
+              {translate('item.ocrAllPagesForceNative')}
+            </Checkbox>
+          </span>
         </div>
         {#if ocrAllPages}
           {@const progress = ocrAllPages.progress}
@@ -436,7 +486,14 @@
             {/if}
             {#if ocrAllPages.skipped > 0 && progress.phase !== 'nothing'}
               <p class="ocr-all-pages__sub">
-                {translate('item.ocrAllPagesSkipped', { skipped: ocrAllPages.skipped })}
+                {translate('item.ocrAllPagesSkipped', {
+                  skipped: ocrAllPages.skipped,
+                  native: ocrAllPages.skippedByReason.native,
+                  previousOcr: ocrAllPages.skippedByReason.previousOcr,
+                  edited: ocrAllPages.skippedByReason.handEdited,
+                  queued: ocrAllPages.skippedByReason.queued,
+                  unreadable: ocrAllPages.skippedByReason.unreadable,
+                })}
               </p>
             {/if}
           </div>
@@ -821,6 +878,12 @@
   .ocr-all-pages__label {
     font-size: var(--font-size-xs);
     color: var(--color-text-secondary);
+  }
+
+  /* The forced-OCR opt-in sits on its own row: it qualifies both engines. */
+  .ocr-all-pages__force {
+    display: flex;
+    flex: 1 1 100%;
   }
 
   /* The run, live: which page goes, one segment per page, then how it ended. */

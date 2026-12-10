@@ -249,9 +249,9 @@ it('offers OCR of every page of a multi-page document, with the chosen engine', 
 
   const all = screen.getByRole('group', { name: 'Todas las páginas' })
   await fireEvent.click(within(all).getByRole('button', { name: 'OCRH' }))
-  expect(onExtractAllPages).toHaveBeenCalledWith('high')
+  expect(onExtractAllPages).toHaveBeenCalledWith('high', false)
   await fireEvent.click(within(all).getByRole('button', { name: 'OCRL' }))
-  expect(onExtractAllPages).toHaveBeenLastCalledWith('light')
+  expect(onExtractAllPages).toHaveBeenLastCalledWith('light', false)
 })
 
 it('offers only OCRH for every page when local OCR is not available', () => {
@@ -267,14 +267,130 @@ it('offers only OCRH for every page when local OCR is not available', () => {
   expect(within(all).getByRole('button', { name: 'OCRH' })).toBeInTheDocument()
 })
 
+it('offers forcing OCR over native text, off by default and captured at the start', async () => {
+  const onExtractAllPages = vi.fn()
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages,
+  })
+
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  const force = within(all).getByRole('checkbox', {
+    name: 'Forzar OCR en páginas con texto nativo',
+  })
+  expect(force).not.toBeChecked()
+  await fireEvent.click(within(all).getByRole('button', { name: 'OCRL' }))
+  expect(onExtractAllPages).toHaveBeenLastCalledWith('light', false)
+
+  await fireEvent.click(force)
+  expect(force).toBeChecked()
+  await fireEvent.click(within(all).getByRole('button', { name: 'OCRH' }))
+  // The value travels with the click: toggling later cannot touch the run.
+  expect(onExtractAllPages).toHaveBeenLastCalledWith('high', true)
+})
+
+it('disables the forced-OCR checkbox while a run is going', () => {
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    ocrAllPages: allPages({ a: 'done', b: 'running', c: 'pending' }),
+  })
+
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  expect(
+    within(all).getByRole('checkbox', { name: 'Forzar OCR en páginas con texto nativo' })
+  ).toBeDisabled()
+})
+
+it('breaks the skipped pages down by reason', () => {
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    ocrAllPages: allPages(
+      { a: 'done', b: 'running' },
+      {
+        skipped: 6,
+        skippedByReason: {
+          native: 2,
+          previousOcr: 1,
+          handEdited: 1,
+          queued: 1,
+          unreadable: 1,
+        },
+      }
+    ),
+  })
+
+  expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+    'Salteadas: 6 (nativas: 2, OCR previo: 1, corregidas a mano: 1, en cola: 1, ilegibles: 1).'
+  )
+})
+
+it('offers restoring the native text only when the page can go back to it', async () => {
+  const onRestoreNativeText = vi.fn()
+  setup(false, false, {
+    selectedAsset: { ...imageAsset, type: 'pdf' },
+    ocrState: ocrState('done'),
+    canRestoreNativeText: true,
+    onRestoreNativeText,
+  })
+
+  const restore = screen.getByRole('button', { name: 'Restaurar texto nativo' })
+  expect(restore).toBeEnabled()
+  await fireEvent.click(restore)
+  expect(onRestoreNativeText).toHaveBeenCalledTimes(1)
+})
+
+it('hides the native-text restore when there is nothing to restore, and locks it while it runs', () => {
+  setup(false, false, {
+    selectedAsset: { ...imageAsset, type: 'pdf' },
+    ocrState: ocrState('done'),
+  })
+  expect(screen.queryByRole('button', { name: 'Restaurar texto nativo' })).not.toBeInTheDocument()
+
+  cleanup()
+  setup(false, false, {
+    selectedAsset: { ...imageAsset, type: 'pdf' },
+    ocrState: ocrState('done'),
+    canRestoreNativeText: true,
+    restoringNativeText: true,
+    onRestoreNativeText: vi.fn(),
+  })
+  expect(screen.getByRole('button', { name: 'Restaurar texto nativo' })).toBeDisabled()
+})
+
 const allPages = (
   statuses: Record<string, OcrStatus>,
-  { mode = 'light', skipped = 1 }: { mode?: OcrMode; skipped?: number } = {}
+  {
+    mode = 'light',
+    skipped = 1,
+    skippedByReason = { native: 0, previousOcr: 0, handEdited: 0, queued: 0, unreadable: 0 },
+  }: {
+    mode?: OcrMode
+    skipped?: number
+    skippedByReason?: {
+      native: number
+      previousOcr: number
+      handEdited: number
+      queued: number
+      unreadable: number
+    }
+  } = {}
 ) => ({
   mode,
   skipped,
+  skippedByReason,
   progress: summarizeOcrAllPages(
-    { mode, assetIds: Object.keys(statuses), skipped },
+    { mode, assetIds: Object.keys(statuses), skipped, skippedByReason },
     (id) => statuses[id]
   ),
 })
@@ -287,12 +403,23 @@ it('follows an every-page run page by page, with the beam on the engine that run
     localOcrAvailable: true,
     onExtractAllPages: vi.fn(),
     onDismissOcrAllPagesNotice: vi.fn(),
-    ocrAllPages: allPages({ a: 'done', b: 'running', c: 'pending' }),
+    ocrAllPages: allPages(
+      { a: 'done', b: 'running', c: 'pending' },
+      {
+        skippedByReason: {
+          native: 1,
+          previousOcr: 0,
+          handEdited: 0,
+          queued: 0,
+          unreadable: 0,
+        },
+      }
+    ),
   })
 
   expect(screen.getByRole('status')).toHaveTextContent('Leyendo con OCRL · página 2 de 3')
   expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
-    'Salteadas: 1 (ya tenían texto, estaban corregidas a mano o ya estaban en cola).'
+    'Salteadas: 1 (nativas: 1, OCR previo: 0, corregidas a mano: 0, en cola: 0, ilegibles: 0).'
   )
   const all = screen.getByRole('group', { name: 'Todas las páginas' })
   const ocrl = within(all).getByRole('button', { name: 'OCRL' })

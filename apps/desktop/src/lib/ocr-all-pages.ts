@@ -18,6 +18,46 @@ export interface PageOcrProbe {
   hasText: (assetId: string) => Promise<boolean>
   editedByHand: (assetId: string) => Promise<boolean>
   inQueue: (assetId: string) => Promise<boolean>
+  /** The current `extractions.method` of a page with text, if it can be read. */
+  methodOf?: (assetId: string) => Promise<string | null>
+}
+
+/** Why pages stay out of an "every page" run, shown in the «Salteadas» line. */
+export interface OcrAllPagesSkipReasons {
+  native: number
+  previousOcr: number
+  handEdited: number
+  queued: number
+  unreadable: number
+}
+
+export function zeroSkipReasons(): OcrAllPagesSkipReasons {
+  return { native: 0, previousOcr: 0, handEdited: 0, queued: 0, unreadable: 0 }
+}
+
+/**
+ * How a stored extraction method reads for a forced run. `native` is the
+ * PDF's own text layer; `ocrl` is an unambiguous light-engine result
+ * (`paddle`, or the legacy `ocr` the first worker stored) that OCRH may
+ * replace. Anything else with text — a high-engine result (`glm_ocr`,
+ * `paddle_vl`, …), a merged multi-page `pdf_ocr`, or a method that cannot
+ * be read — stays out: replacing it could never be told apart from
+ * overwriting a better reading.
+ */
+export type OcrMethodKind = 'native' | 'ocrl' | 'previousOcr'
+
+export function ocrMethodKind(method: string | null | undefined): OcrMethodKind {
+  if (method === 'native') return 'native'
+  const normalized = (method ?? '').toLowerCase()
+  if (normalized === 'paddle' || normalized === 'ocr') return 'ocrl'
+  return 'previousOcr'
+}
+
+export interface PlanOcrAllPagesOptions {
+  /** Include pages whose current text is the native layer (off by default). */
+  forceNative?: boolean
+  /** The engine the run sends with; only `high` replaces an OCRL result. */
+  mode?: OcrMode
 }
 
 export interface OcrAllPagesPlan<T> {
@@ -25,15 +65,20 @@ export interface OcrAllPagesPlan<T> {
   queue: T[]
   /** Pages left out: with text, corrected by hand, queued, or unreadable. */
   skipped: number
+  /** The skipped pages, broken down by reason. */
+  skippedByReason: OcrAllPagesSkipReasons
 }
 
 export async function planOcrAllPages<T extends { id: string; type: string }>(
   assets: T[],
-  probe: PageOcrProbe
+  probe: PageOcrProbe,
+  options: PlanOcrAllPagesOptions = {}
 ): Promise<OcrAllPagesPlan<T>> {
+  const { forceNative = false, mode = 'light' } = options
   // Audio has a transcription, not an OCR.
   const pages = assets.filter((asset) => asset.type !== 'audio')
-  const needed = await Promise.all(
+  const skippedByReason = zeroSkipReasons()
+  const verdicts = await Promise.all(
     pages.map(async (asset) => {
       try {
         const [text, edited, queued] = await Promise.all([
@@ -41,14 +86,37 @@ export async function planOcrAllPages<T extends { id: string; type: string }>(
           probe.editedByHand(asset.id),
           probe.inQueue(asset.id),
         ])
-        return !text && !edited && !queued
+        if (queued) {
+          skippedByReason.queued += 1
+          return false
+        }
+        // A bulk action never overwrites corrections made by hand without
+        // the question the single-page button asks.
+        if (edited) {
+          skippedByReason.handEdited += 1
+          return false
+        }
+        if (!text) return true
+        let method: string | null = null
+        try {
+          method = (await probe.methodOf?.(asset.id)) ?? null
+        } catch {
+          skippedByReason.unreadable += 1
+          return false
+        }
+        const kind = ocrMethodKind(method)
+        if (kind === 'native' && forceNative) return true
+        if (kind === 'ocrl' && forceNative && mode === 'high') return true
+        skippedByReason[kind === 'native' ? 'native' : 'previousOcr'] += 1
+        return false
       } catch {
+        skippedByReason.unreadable += 1
         return false
       }
     })
   )
-  const queue = pages.filter((_, index) => needed[index])
-  return { queue, skipped: pages.length - queue.length }
+  const queue = pages.filter((_, index) => verdicts[index])
+  return { queue, skipped: pages.length - queue.length, skippedByReason }
 }
 
 /** One "every page" request, kept by the view while its pages run. */
@@ -57,6 +125,8 @@ export interface OcrAllPagesRun {
   /** The pages sent to the queue, in the document's order. */
   assetIds: string[]
   skipped: number
+  /** The skipped pages, broken down by reason. */
+  skippedByReason: OcrAllPagesSkipReasons
 }
 
 /** How one sent page stands: read, failed, being read, waiting, or taken off the queue. */

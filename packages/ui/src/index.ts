@@ -71,6 +71,9 @@ export type {
   StatusBadgeVariant,
 } from './components/StatusBadge/index'
 
+export { PageJump } from './components/PageJump/index'
+export type { PageJumpProps } from './components/PageJump/index'
+
 export { ConfirmDialog } from './components/ConfirmDialog/index'
 export type {
   ConfirmDialogProps,

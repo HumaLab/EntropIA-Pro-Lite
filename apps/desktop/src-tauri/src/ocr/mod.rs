@@ -33,6 +33,7 @@ pub mod ppocr_v6_local;
 #[cfg(feature = "paddle-ocr")]
 pub mod qwen_local;
 pub mod reading_order;
+pub mod restore_native;
 
 pub(crate) fn init_pdfium_for_ocr_correction(app_handle: &AppHandle) {
     pdf::init_pdfium_path(app_handle);
