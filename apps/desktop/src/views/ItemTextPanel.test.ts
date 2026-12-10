@@ -375,7 +375,7 @@ const allPages = (
     skipped = 1,
     skippedByReason = { native: 0, previousOcr: 0, handEdited: 0, queued: 0, unreadable: 0 },
   }: {
-    mode?: OcrMode
+    mode?: OcrMode | 'unknown'
     skipped?: number
     skippedByReason?: {
       native: number
@@ -554,4 +554,49 @@ it('does not offer every page for a single-page document', () => {
   })
 
   expect(screen.queryByRole('group', { name: 'Todas las páginas' })).not.toBeInTheDocument()
+})
+
+it('shows the notice and locks the buttons while the pages are still being sent', () => {
+  // The run starts at the click, not after every page is admitted: while the
+  // queue fills, the notice is already there and a second click cannot start
+  // another run.
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    ocrAllPagesStarting: 'high',
+  })
+
+  expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+    'Empezando a leer todas las páginas con OCRH…'
+  )
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  expect(within(all).getByRole('button', { name: 'OCRL' })).toBeDisabled()
+  expect(within(all).getByRole('button', { name: 'OCRH' })).toBeDisabled()
+  expect(
+    within(all).getByRole('checkbox', { name: 'Forzar OCR en páginas con texto nativo' })
+  ).toBeDisabled()
+})
+
+it('names a rebuilt run by a neutral engine when the queue cannot say which one reads', () => {
+  // After leaving and reopening the document the queue holds the work but
+  // not the engine it was sent with: the notice still follows the pages.
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    onDismissOcrAllPagesNotice: vi.fn(),
+    ocrAllPages: allPages({ a: 'running', b: 'pending' }, { mode: 'unknown' }),
+  })
+
+  expect(screen.getByRole('status')).toHaveTextContent('Leyendo con OCR · página 1 de 2')
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  expect(within(all).getByRole('button', { name: 'OCRL' })).toBeDisabled()
+  expect(within(all).getByRole('button', { name: 'OCRH' })).toBeDisabled()
+  expect(within(all).getByRole('button', { name: 'OCRL' })).not.toHaveClass('btn--processing')
+  expect(within(all).getByRole('button', { name: 'OCRH' })).not.toHaveClass('btn--processing')
 })

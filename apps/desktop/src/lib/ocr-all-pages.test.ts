@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { OcrStatus } from './ocr'
-import { planOcrAllPages, summarizeOcrAllPages, type PageOcrProbe } from './ocr-all-pages'
+import {
+  planOcrAllPages,
+  reconstructOcrAllPagesRun,
+  summarizeOcrAllPages,
+  type PageOcrProbe,
+} from './ocr-all-pages'
 
 /**
  * "OCR every page" in the Texto tab: which pages of the open document go to
@@ -239,5 +244,42 @@ describe('the live state of an "every page" run', () => {
 
   it('has nothing to show when no page was sent', () => {
     expect(summarizeOcrAllPages(run([], 3), statuses({})).phase).toBe('nothing')
+  })
+})
+
+describe('rebuilding an "every page" run from the live queue', () => {
+  it('returns null when no page of the document has an active task', () => {
+    expect(reconstructOcrAllPagesRun(['a', 'b'], new Set())).toBeNull()
+    expect(reconstructOcrAllPagesRun([], new Set(['a']))).toBeNull()
+  })
+
+  it('keeps the active pages in the document order, without a known engine', () => {
+    const rebuilt = reconstructOcrAllPagesRun(['a', 'b', 'c'], new Set(['c', 'a']))
+
+    expect(rebuilt).toMatchObject({
+      mode: 'unknown',
+      assetIds: ['a', 'c'],
+      skipped: 0,
+      skippedByReason: {
+        native: 0,
+        previousOcr: 0,
+        handEdited: 0,
+        queued: 0,
+        unreadable: 0,
+      },
+    })
+  })
+
+  it('follows the rebuilt pages live through their own states', () => {
+    const rebuilt = reconstructOcrAllPagesRun(['a', 'b'], ['b'])
+    expect(rebuilt).not.toBeNull()
+    const progress = summarizeOcrAllPages(
+      rebuilt!,
+      (id) => ({ a: 'idle', b: 'running' })[id] as OcrStatus | undefined
+    )
+    // Only the pages the queue still holds belong to the rebuilt run.
+    expect(progress.total).toBe(1)
+    expect(progress.phase).toBe('running')
+    expect(progress.segments).toEqual(['now'])
   })
 })

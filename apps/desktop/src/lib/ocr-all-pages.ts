@@ -121,7 +121,12 @@ export async function planOcrAllPages<T extends { id: string; type: string }>(
 
 /** One "every page" request, kept by the view while its pages run. */
 export interface OcrAllPagesRun {
-  mode: OcrMode
+  /**
+   * The engine the run was sent with, or `unknown` when the run was rebuilt
+   * from the live queue after leaving and reopening the document: the queue
+   * holds the work, not the engine it was sent with.
+   */
+  mode: OcrMode | 'unknown'
   /** The pages sent to the queue, in the document's order. */
   assetIds: string[]
   skipped: number
@@ -145,6 +150,25 @@ export interface OcrAllPagesProgress {
   /** The pages that failed, in the document's order. */
   failed: string[]
   segments: OcrAllPagesSegment[]
+}
+
+/**
+ * Rebuilds an "every page" run from the live queue, for a document opened
+ * while its pages are still being read. Only the pages the queue still holds
+ * belong to the rebuilt run: a page that ended before reopening cannot be
+ * told apart from one read long ago, and the live per-page states and events
+ * keep counting every page that ends after it. Returns null when no page of
+ * the document has an active OCR task, so a document with nothing running
+ * never grows a run notice.
+ */
+export function reconstructOcrAllPagesRun(
+  pageAssetIds: string[],
+  activeAssetIds: ReadonlySet<string> | string[]
+): OcrAllPagesRun | null {
+  const active = activeAssetIds instanceof Set ? activeAssetIds : new Set(activeAssetIds)
+  const assetIds = pageAssetIds.filter((assetId) => active.has(assetId))
+  if (assetIds.length === 0) return null
+  return { mode: 'unknown', assetIds, skipped: 0, skippedByReason: zeroSkipReasons() }
 }
 
 /**
