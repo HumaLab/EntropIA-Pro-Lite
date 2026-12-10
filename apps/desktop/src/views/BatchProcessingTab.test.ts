@@ -1543,14 +1543,20 @@ describe('batch OCR correction and page summaries', () => {
     expect(screen.queryByText(/1 páginas/)).not.toBeInTheDocument()
   })
 
-  it('never calls a custom server paid OpenRouter work', async () => {
+  it('marks only the flows pinned to OpenRouter as paid', async () => {
     await analyzeCorrectionAndSummary(
       { correction: 2, summary: 3 },
-      { openai_compatible_base_url: 'http://127.0.0.1:11434', llm_mode: 'openrouter' }
+      {
+        openai_compatible_base_url: 'http://127.0.0.1:11434',
+        ocrCorrection_provider: 'custom',
+        summary_provider: 'openrouter',
+        llm_mode: 'openrouter',
+      }
     )
 
     expect(await screen.findByText(/2 páginas pasan por la corrección de OCR/)).toBeInTheDocument()
-    expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+    // Correction runs on the custom server: only the summary bills OpenRouter.
+    expect(await screen.findAllByText(/consulta paga a OpenRouter/)).toHaveLength(1)
   })
 
   it.runIf(LOCAL_ML)('in Pro, local mode runs correction here, so nothing is paid', async () => {
@@ -1805,5 +1811,76 @@ describe('batch OCR correction and page summaries', () => {
     expect(screen.getByText('Resúmenes', { selector: cell })).toBeInTheDocument()
     expect(screen.queryByText('ocr_correction')).not.toBeInTheDocument()
     expect(screen.queryByText('summary')).not.toBeInTheDocument()
+  })
+})
+
+describe('batch per-flow providers (ENT-004b)', () => {
+  it('a custom pin skips the OpenRouter gate where the URL alone would not matter', async () => {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'settings_get') {
+        const key = String(args?.['key'])
+        // No key, no URL: only the explicit pin takes entities off OpenRouter.
+        if (key === 'ner_provider') return 'custom'
+        return null
+      }
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    await screen.findByText('Legajo 1')
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    // Free the button from embeddings first (Lite), then entities alone
+    // must not close it: the pin says they run on the custom server.
+    if (!LOCAL_ML) await fireEvent.click(screen.getByRole('checkbox', { name: 'Embeddings' }))
+    const analyze = screen.getByRole('button', { name: 'Analizar selección' })
+    await waitFor(() => expect(analyze).toBeEnabled())
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Entidades' }))
+    await waitFor(() => expect(analyze).toBeEnabled())
+  })
+
+  it('an explicit openrouter pin re-arms the gate even with a custom URL', async () => {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'settings_get') {
+        const key = String(args?.['key'])
+        if (key === 'openai_compatible_base_url') return 'http://127.0.0.1:11434'
+        if (key === 'ner_provider') return 'openrouter'
+        return null
+      }
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    await screen.findByText('Legajo 1')
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    if (!LOCAL_ML) await fireEvent.click(screen.getByRole('checkbox', { name: 'Embeddings' }))
+    const analyze = screen.getByRole('button', { name: 'Analizar selección' })
+    await waitFor(() => expect(analyze).toBeEnabled())
+    // The URL alone would take entities to the custom server; the pin
+    // keeps them on OpenRouter, so the missing key blocks again.
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Entidades' }))
+    await waitFor(() => expect(analyze).toBeDisabled())
+  })
+
+  it('shows the translated sentence for a routing failure instead of the raw code', async () => {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') {
+        throw new Error('provider_disabled: the custom provider is disabled')
+      }
+      if (command === 'settings_get')
+        return String(args?.['key']) === 'llm_mode' ? 'openrouter' : null
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    expect(
+      await screen.findByText(
+        'Proveedor deshabilitado: habilitalo en Configuración para volver a usarlo, sin perder tus modelos.'
+      )
+    ).toBeInTheDocument()
   })
 })

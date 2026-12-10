@@ -220,21 +220,33 @@ describe('SettingsView model pickers across engines (S8)', () => {
   })
 
   it('offers the S6 suggestions first on an empty dropdown, then the rest', async () => {
-    backend(baseStored())
+    // Pinned to OpenRouter with the URL set: both catalogs load and the
+    // OpenRouter suggestions still lead the merged list.
+    backend(baseStored({ openai_compatible_base_url: CUSTOM_URL, general_provider: 'openrouter' }))
     await renderLoadedSettingsView()
 
     await fireEvent.focus(generalBox())
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
 
+    // Every row carries its provenance badge; the OpenRouter suggestions
+    // still lead the merged list.
     const names = screen.getAllByRole('option').map((option) => option.textContent?.trim() ?? '')
-    expect(names.slice(0, 5)).toEqual([
+    for (const id of [
       'openai/gpt-6-luna · 1024k',
       'anthropic/claude-haiku-5.5 · 195k',
       'google/gemini-2.5-flash-lite · 1024k',
       'z-ai/glm-5.3-flash · 128k',
       'minimax/minimax-m3.1-flash · 128k',
-    ])
-    expect(names[names.length - 1]).toContain('acme/server-2')
+    ]) {
+      expect(
+        names.slice(0, 5).some((name) => name.includes(id) && name.includes('OpenRouter'))
+      ).toBe(true)
+    }
+    expect(names.some((name) => name.includes('acme/server-2'))).toBe(true)
+    // The custom rows carry their own badge even when OpenRouter leads.
+    expect(
+      names.some((name) => name.includes('acme/server-2') && name.includes('Servidor propio'))
+    ).toBe(true)
   })
 
   it('searches the full catalog once the user types', async () => {
@@ -247,7 +259,7 @@ describe('SettingsView model pickers across engines (S8)', () => {
   })
 
   it.runIf(LOCAL_ML)(
-    'switching to local shows the local ids and back restores the OpenRouter values',
+    'switching to local shows the engine id editable and back keeps the draft',
     async () => {
       backend(baseStored({ llm_ocr_correction_model: REMOTE_OCR }))
       await renderLoadedSettingsView()
@@ -258,15 +270,22 @@ describe('SettingsView model pickers across engines (S8)', () => {
       await fireEvent.click(within(llmGroup).getByRole('radio', { name: 'Local' }))
 
       await openTab('APIs remotas')
-      // The general field is read-only now: Gemma, not the remote id.
-      expect(screen.queryByRole('combobox', { name: 'Modelo generativo' })).toBeNull()
-      expect(screen.getByText('gemma-4-local')).toBeInTheDocument()
-      expect(screen.queryByText(REMOTE_GENERAL)).toBeNull()
+      // ENT-004b: the field stays a merged picker; the local engine id is
+      // the shown value and remote rows stay one keystroke away.
+      await waitFor(() => expect(generalBox()).toHaveValue('gemma-4-local'))
+      expect(generalBox()).toBeEnabled()
 
       await openTab('Model Params')
-      expect(screen.getByText('qwen-2.5-local')).toBeInTheDocument()
+      const ocr = (screen.getAllByRole('combobox', { name: 'model' }) as HTMLInputElement[])[0]!
+      expect(ocr.value).toBe('qwen-2.5-local')
 
-      // Back to OpenRouter: the stored values return, nothing incompatible lingers.
+      // Choosing a remote row from the local view writes the provider pin
+      // and the slot together, still unsaved.
+      await openTab('APIs remotas')
+      await chooseModel(generalBox(), 'luna')
+      expect(generalBox().value).toBe('openai/gpt-6-luna')
+
+      // Back to OpenRouter mode: the draft (pin + slot) persists.
       await openTab('Motores')
       await fireEvent.click(
         within(screen.getByRole('radiogroup', { name: 'Modo LLM' })).getByRole('radio', {
@@ -274,17 +293,13 @@ describe('SettingsView model pickers across engines (S8)', () => {
         })
       )
       await openTab('APIs remotas')
-      expect(generalBox()).toHaveValue(REMOTE_GENERAL)
+      expect(generalBox()).toHaveValue('openai/gpt-6-luna')
 
-      await openTab('Model Params')
-      expect(
-        (screen.getAllByRole('combobox', { name: 'model' }) as HTMLInputElement[])[0]!.value
-      ).toBe(REMOTE_OCR)
       expect(settingsSetMock).not.toHaveBeenCalled()
     }
   )
 
-  it('openrouter ↔ custom swaps the shown slot without losing either', async () => {
+  it('the URL no longer swaps the slot: picking writes provider and slot together', async () => {
     backend(
       baseStored({
         openai_compatible_base_url: CUSTOM_URL,
@@ -293,20 +308,40 @@ describe('SettingsView model pickers across engines (S8)', () => {
     )
     await renderLoadedSettingsView()
 
-    // Reload lands on the custom slot.
+    // Reload lands on the custom slot through the legacy route (no pin yet).
     expect(generalBox()).toHaveValue(CUSTOM_GENERAL)
 
-    // Dropping the URL shows the OpenRouter slot, untouched.
-    const url = screen.getByLabelText(/Servidor OpenAI-compatible/i)
+    // Picking an OpenRouter row writes the pin and the slot together.
+    await fireEvent.focus(generalBox())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    const openrouterRow = screen
+      .getAllByRole('option')
+      .find(
+        (option) =>
+          (option.textContent ?? '').includes('openai/gpt-6-luna') &&
+          (option.textContent ?? '').includes('OpenRouter')
+      )
+    expect(openrouterRow).toBeDefined()
+    await fireEvent.click(openrouterRow!)
+    expect(generalBox()).toHaveValue('openai/gpt-6-luna')
+
+    // With the pin written, editing the URL no longer swaps the slot.
+    const url = screen.getByRole('textbox', { name: /Servidor OpenAI-compatible/i })
     await fireEvent.input(url, { target: { value: '' } })
-    expect(generalBox()).toHaveValue(REMOTE_GENERAL)
-
-    // Setting it again brings the custom slot back.
+    expect(generalBox()).toHaveValue('openai/gpt-6-luna')
     await fireEvent.input(url, { target: { value: CUSTOM_URL } })
-    expect(generalBox()).toHaveValue(CUSTOM_GENERAL)
+    expect(generalBox()).toHaveValue('openai/gpt-6-luna')
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() =>
+      expect(settingsSetMock).toHaveBeenCalledWith('general_provider', 'openrouter')
+    )
+    expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model', 'openai/gpt-6-luna')
+    // The custom slot persists untouched.
+    expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model_custom_server', CUSTOM_GENERAL)
   })
 
-  it('save writes both slots without clearing the other', async () => {
+  it('save writes the picked provider with both slots without clearing the other', async () => {
     backend(
       baseStored({
         openai_compatible_base_url: CUSTOM_URL,
@@ -317,45 +352,61 @@ describe('SettingsView model pickers across engines (S8)', () => {
     )
     await renderLoadedSettingsView()
 
-    // Edit the OpenRouter slot: clear the URL first so the picker shows it.
-    await fireEvent.input(screen.getByLabelText(/Servidor OpenAI-compatible/i), {
-      target: { value: '' },
-    })
-    await chooseModel(generalBox(), 'gpt-6-luna')
-
-    // Edit the custom slot: set the URL again.
-    await fireEvent.input(screen.getByLabelText(/Servidor OpenAI-compatible/i), {
-      target: { value: CUSTOM_URL },
-    })
+    // Reload lands on the custom slot through the legacy route.
     expect(generalBox()).toHaveValue(CUSTOM_GENERAL)
-    await chooseModel(generalBox(), 'server-2')
+
+    // Edit the OpenRouter slot: pick its row from the merged list.
+    await fireEvent.focus(generalBox())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    const openrouterRow = screen
+      .getAllByRole('option')
+      .find(
+        (option) =>
+          (option.textContent ?? '').includes('openai/gpt-remote') &&
+          (option.textContent ?? '').includes('OpenRouter')
+      )
+    expect(openrouterRow).toBeDefined()
+    await fireEvent.click(openrouterRow!)
+    expect(generalBox()).toHaveValue(REMOTE_GENERAL)
 
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
+    // The pick wrote the provider pin and the OpenRouter slot together.
     await waitFor(() =>
-      expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model', 'openai/gpt-6-luna')
+      expect(settingsSetMock).toHaveBeenCalledWith('general_provider', 'openrouter')
     )
-    expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model_custom_server', 'acme/server-2')
+    expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model', REMOTE_GENERAL)
     // The untouched OpenRouter flow slot persists as stored.
     expect(settingsSetMock).toHaveBeenCalledWith('llm_ocr_correction_model', REMOTE_OCR)
     expect(settingsSetMock).toHaveBeenCalledWith(
       'llm_ocr_correction_model_custom_server',
       'acme/server-2'
     )
+    // The custom general slot persists untouched.
+    expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model_custom_server', CUSTOM_GENERAL)
   })
 
-  it('a custom server with a single model fills the empty slot itself', async () => {
-    backend(baseStored({ openai_compatible_base_url: CUSTOM_URL }), {
-      catalog: [{ id: 'solo/unico', name: 'Único', context_length: 8000 }],
-    })
+  it('a lone custom model fills the empty slot when OpenRouter is off', async () => {
+    backend(
+      baseStored({
+        openai_compatible_base_url: CUSTOM_URL,
+        openrouter_enabled: '0',
+      }),
+      {
+        catalog: [{ id: 'solo/unico', name: 'Único', context_length: 8000 }],
+      }
+    )
     await renderLoadedSettingsView()
 
+    // Only the custom catalog is listed, with a single row: it adopts the
+    // slot and the provider together.
     await waitFor(() => expect(generalBox()).toHaveValue('solo/unico'))
 
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
     await waitFor(() =>
       expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model_custom_server', 'solo/unico')
     )
+    expect(settingsSetMock).toHaveBeenCalledWith('general_provider', 'custom')
     expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model', REMOTE_GENERAL)
   })
 
@@ -415,7 +466,35 @@ describe('SettingsView model pickers across engines (S8)', () => {
     )
   })
 
-  it('a catalog failure reports the error and disables new selection', async () => {
+  it.runIf(LOCAL_ML)(
+    'a catalog failure reports the error but the local engine stays eligible',
+    async () => {
+      backend(baseStored({ openai_compatible_base_url: CUSTOM_URL }), {
+        catalogError: 'catalog_unreachable: connection refused',
+      })
+      await renderLoadedSettingsView()
+
+      // Both remote catalogs failed, so the error is loud; the field stays
+      // usable because the local engine answered.
+      expect(
+        screen.getByText(/No se pudo cargar el catálogo: catalog_unreachable: connection refused/)
+      ).toBeInTheDocument()
+      await waitFor(() => expect(generalBox()).toBeEnabled())
+
+      await fireEvent.focus(generalBox())
+      await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+      const localRow = screen
+        .getAllByRole('option')
+        .find((option) => (option.textContent ?? '').includes('gemma-4-local'))
+      expect(localRow?.textContent).toContain('Local')
+      await fireEvent.click(localRow!)
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+      await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('general_provider', 'local'))
+    }
+  )
+
+  it.runIf(!LOCAL_ML)('a catalog failure disables the field when no source answers', async () => {
     backend(baseStored({ openai_compatible_base_url: CUSTOM_URL }), {
       catalogError: 'catalog_unreachable: connection refused',
     })
@@ -427,24 +506,28 @@ describe('SettingsView model pickers across engines (S8)', () => {
     expect(generalBox()).toBeDisabled()
   })
 
-  it('rag and help never route to the custom server', async () => {
+  it('rag follows its provider pin; help answers locally but keeps the OpenRouter picker', async () => {
     backend(
       baseStored({
         openai_compatible_base_url: CUSTOM_URL,
         rag_model: 'openai/rag-remote',
         help_model: 'openai/help-remote',
+        rag_provider: 'custom',
+        rag_model_custom_server: 'acme/rag-server',
       })
     )
     await renderLoadedSettingsView()
 
+    // The rag pin selects the custom slot, even though the legacy rule
+    // would keep it on OpenRouter.
     await openTab('RAG Params')
-    expect(screen.getByRole('combobox', { name: 'model' })).toHaveValue('openai/rag-remote')
+    expect(screen.getByRole('combobox', { name: 'model' })).toHaveValue('acme/rag-server')
 
     await openTab('Ayuda')
     expect(screen.getByRole('combobox', { name: 'Modelo' })).toHaveValue('openai/help-remote')
   })
 
-  it.runIf(LOCAL_ML)('rag and help follow the local engine read-only', async () => {
+  it.runIf(LOCAL_ML)('rag shows the engine id in local mode and help stays read-only', async () => {
     backend(
       baseStored({
         llm_mode: 'local',
@@ -455,10 +538,107 @@ describe('SettingsView model pickers across engines (S8)', () => {
     await renderLoadedSettingsView()
 
     await openTab('RAG Params')
-    expect(screen.queryByRole('combobox', { name: 'model' })).toBeNull()
-    expect(screen.getByText('gemma-4-local')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'model' })).toHaveValue('gemma-4-local')
+    )
 
     await openTab('Ayuda')
     expect(screen.queryByRole('combobox', { name: 'Modelo' })).toBeNull()
+    expect(screen.getByText('gemma-4-local')).toBeInTheDocument()
+  })
+
+  it.runIf(!LOCAL_ML)('Lite never offers the local engine', async () => {
+    backend(baseStored({ openai_compatible_base_url: CUSTOM_URL }))
+    await renderLoadedSettingsView()
+
+    await fireEvent.focus(generalBox())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    const names = screen.getAllByRole('option').map((option) => option.textContent ?? '')
+    expect(names.some((name) => name.includes('Local'))).toBe(false)
+    expect(invokeMock.mock.calls.some(([command]) => command === 'llm_local_model_ids')).toBe(false)
+  })
+})
+
+describe('SettingsView provider coexistence (ENT-004b)', () => {
+  it('disabling the custom server keeps its URL and models, writing only the switch', async () => {
+    backend(
+      baseStored({
+        openai_compatible_base_url: CUSTOM_URL,
+        openrouter_model_custom_server: CUSTOM_GENERAL,
+      })
+    )
+    await renderLoadedSettingsView()
+
+    expect(generalBox()).toHaveValue(CUSTOM_GENERAL)
+
+    // Two independent provider blocks: OpenRouter first, the custom server second.
+    const switches = screen.getAllByRole('checkbox', { name: /Usar este proveedor/ })
+    expect(switches).toHaveLength(2)
+    await fireEvent.click(switches[1]!)
+
+    // Disabling never clears: the slot the picker shows is untouched.
+    expect(generalBox()).toHaveValue(CUSTOM_GENERAL)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() =>
+      expect(settingsSetMock).toHaveBeenCalledWith('openai_compatible_enabled', '0')
+    )
+    expect(settingsSetMock).toHaveBeenCalledWith('openai_compatible_base_url', CUSTOM_URL)
+    expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model_custom_server', CUSTOM_GENERAL)
+  })
+
+  it('disabling OpenRouter keeps its key and models, writing only the switch', async () => {
+    backend(baseStored())
+    await renderLoadedSettingsView()
+
+    const switches = screen.getAllByRole('checkbox', { name: /Usar este proveedor/ })
+    await fireEvent.click(switches[0]!)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('openrouter_enabled', '0'))
+    expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model', REMOTE_GENERAL)
+  })
+
+  it('two flows use different providers in the same run', async () => {
+    backend(
+      baseStored({
+        openai_compatible_base_url: CUSTOM_URL,
+        llm_ocr_correction_model: REMOTE_OCR,
+      })
+    )
+    await renderLoadedSettingsView()
+    await openTab('Model Params')
+
+    const flows = screen.getAllByRole('combobox', { name: 'model' }) as HTMLInputElement[]
+    // OCR correction takes the custom row that leads its merged list.
+    await fireEvent.input(flows[0]!, { target: { value: 'server-2' } })
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    await fireEvent.keyDown(flows[0]!, { key: 'Enter' })
+    expect(flows[0]!.value).toBe('acme/server-2')
+
+    // Summary takes an OpenRouter row instead.
+    await fireEvent.focus(flows[1]!)
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    const openrouterRow = screen
+      .getAllByRole('option')
+      .find(
+        (option) =>
+          (option.textContent ?? '').includes('openai/gpt-remote') &&
+          (option.textContent ?? '').includes('OpenRouter')
+      )
+    expect(openrouterRow).toBeDefined()
+    await fireEvent.click(openrouterRow!)
+    expect(flows[1]!.value).toBe(REMOTE_GENERAL)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() =>
+      expect(settingsSetMock).toHaveBeenCalledWith('ocrCorrection_provider', 'custom')
+    )
+    expect(settingsSetMock).toHaveBeenCalledWith(
+      'llm_ocr_correction_model_custom_server',
+      'acme/server-2'
+    )
+    expect(settingsSetMock).toHaveBeenCalledWith('summary_provider', 'openrouter')
+    expect(settingsSetMock).toHaveBeenCalledWith('llm_summary_model', REMOTE_GENERAL)
   })
 })

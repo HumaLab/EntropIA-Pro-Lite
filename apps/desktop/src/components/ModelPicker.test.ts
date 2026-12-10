@@ -357,3 +357,192 @@ describe('ModelPicker local route (S2)', () => {
     await waitFor(() => expect(screen.getByText('qwen-local')).toBeInTheDocument())
   })
 })
+
+describe('ModelPicker merged mode (ENT-004b)', () => {
+  function mergedPicker(props: Record<string, unknown> = {}) {
+    const onpick = vi.fn()
+    const onchoose = vi.fn()
+    render(ModelPicker, {
+      props: {
+        route: 'openrouter',
+        provider: 'openrouter',
+        enabledProviders: ['openrouter', 'custom'],
+        value: '',
+        onchoose,
+        onpick,
+        label: 'Modelo',
+        customUrl: 'http://127.0.0.1:11434',
+        ...props,
+      },
+    })
+    return { onpick, onchoose }
+  }
+
+  async function openList() {
+    await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
+    await fireEvent.focus(box())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+  }
+
+  it('fusiona los catálogos habilitados con insignia de procedencia', async () => {
+    mergedPicker()
+    await openList()
+
+    const options = screen.getAllByRole('option')
+    const texts = options.map((option) => option.textContent ?? '')
+    // OpenRouter suggestions first, then the rest; every row names its provider.
+    expect(texts.some((text) => text.includes(OTHER) && text.includes('OpenRouter'))).toBe(true)
+    expect(texts.some((text) => text.includes(OTHER) && text.includes('Servidor propio'))).toBe(
+      true
+    )
+    // Same id from both catalogs: two rows, one per provider — identity is
+    // the pair, never the bare string.
+    expect(texts.filter((text) => text.includes(OTHER))).toHaveLength(2)
+    expect(texts.filter((text) => text.includes('acme/absent-1'))).toHaveLength(2)
+  })
+
+  it('la fila del proveedor actual lidera cuando ambos catálogos listan el mismo id', async () => {
+    const { onpick } = mergedPicker({ provider: 'custom' })
+    await openList()
+
+    await type('luna')
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(2))
+    // Custom leads: Enter keeps editing the custom slot, not the OpenRouter one.
+    await fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(onpick).toHaveBeenCalledWith({
+      provider: 'custom',
+      modelId: 'openai/gpt-6-luna',
+    })
+  })
+
+  it('las filas del servidor propio llevan su insignia y escriben proveedor y modelo juntos', async () => {
+    invokeMock.mockImplementation(async (command: string, args?: Record<string, string>) => {
+      if (command === 'llm_model_catalog') {
+        if (args?.source === 'custom') return [{ id: 'acme/server-9', name: 'Server 9' }]
+        return catalog()
+      }
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-local' }
+      }
+      throw new Error(`unexpected invoke ${command}`)
+    })
+    const { onpick, onchoose } = mergedPicker()
+    await openList()
+
+    const options = screen.getAllByRole('option')
+    const custom = options.find((option) => (option.textContent ?? '').includes('acme/server-9'))
+    expect(custom?.textContent).toContain('Servidor propio')
+    await fireEvent.click(custom!)
+    expect(onpick).toHaveBeenCalledTimes(1)
+    expect(onpick).toHaveBeenCalledWith({ provider: 'custom', modelId: 'acme/server-9' })
+    // Legacy callback stays silent: one commit, one shape.
+    expect(onchoose).not.toHaveBeenCalled()
+  })
+
+  it('una fila OpenRouter escribe el proveedor openrouter con su slot', async () => {
+    const { onpick } = mergedPicker({ value: '' })
+    await openList()
+
+    await type('luna')
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(2))
+    // Both providers list it: the OpenRouter row comes first.
+    await fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(onpick).toHaveBeenCalledWith({
+      provider: 'openrouter',
+      modelId: 'openai/gpt-6-luna',
+    })
+  })
+
+  it('filtra por habilitados: sin el servidor propio no hay filas custom', async () => {
+    mergedPicker({ enabledProviders: ['openrouter'] })
+    await openList()
+
+    const calls = invokeMock.mock.calls.filter(([command]) => command === 'llm_model_catalog')
+    expect(calls.every(([, args]) => (args as Record<string, string>)?.source !== 'custom')).toBe(
+      true
+    )
+    const texts = screen.getAllByRole('option').map((option) => option.textContent ?? '')
+    expect(texts.some((text) => text.includes('Servidor propio'))).toBe(false)
+  })
+
+  it('un proveedor caído solo quita sus filas, el otro sigue elegible', async () => {
+    invokeMock.mockImplementation(async (command: string, args?: Record<string, string>) => {
+      if (command === 'llm_model_catalog') {
+        if (args?.source === 'custom') throw new Error('catalog_unreachable: down')
+        return catalog()
+      }
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-local' }
+      }
+      throw new Error(`unexpected invoke ${command}`)
+    })
+    const { onpick } = mergedPicker()
+    await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
+    await waitFor(() =>
+      expect(screen.getByText(/No se pudo cargar el catálogo/)).toBeInTheDocument()
+    )
+
+    await fireEvent.focus(box())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    await type('luna')
+    await fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(onpick).toHaveBeenCalledWith({
+      provider: 'openrouter',
+      modelId: 'openai/gpt-6-luna',
+    })
+  })
+
+  it('dos flujos eligen proveedores distintos sin mezclarse', async () => {
+    const first = mergedPicker({
+      provider: 'custom',
+      enabledProviders: ['openrouter', 'custom'],
+      value: 'acme/server-2',
+    })
+    expect(box().value).toBe('acme/server-2')
+    cleanup()
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'llm_model_catalog') return catalog()
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-local' }
+      }
+      throw new Error(`unexpected invoke ${command}`)
+    })
+    const second = mergedPicker({ provider: 'openrouter', value: OTHER })
+    expect(box().value).toBe(OTHER)
+    expect(first.onpick).not.toHaveBeenCalled()
+    expect(second.onpick).not.toHaveBeenCalled()
+  })
+
+  it('sin local ofrecido nunca aparece la insignia Local', async () => {
+    mergedPicker({ localOffered: false })
+    await openList()
+
+    const texts = screen.getAllByRole('option').map((option) => option.textContent ?? '')
+    expect(texts.some((text) => text.includes('Local'))).toBe(false)
+    expect(invokeMock.mock.calls.some(([command]) => command === 'llm_local_model_ids')).toBe(false)
+  })
+
+  it('con local ofrecido la fila local escribe el proveedor local', async () => {
+    const { onpick } = mergedPicker({ localOffered: true })
+    await openList()
+
+    const options = screen.getAllByRole('option')
+    const local = options.find((option) => (option.textContent ?? '').includes('gemma-4-local'))
+    expect(local?.textContent).toContain('Local')
+    await fireEvent.click(local!)
+    expect(onpick).toHaveBeenCalledWith({ provider: 'local', modelId: 'gemma-4-local' })
+  })
+
+  it('un valor guardado ausente del catálogo se reporta y no se reemplaza', async () => {
+    const { onpick } = mergedPicker({ provider: 'custom', value: 'viejo/ausente' })
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          '«viejo/ausente» no está en el catálogo: se mantiene hasta que elijas otro.'
+        )
+      ).toBeInTheDocument()
+    )
+    expect(box().value).toBe('viejo/ausente')
+    expect(onpick).not.toHaveBeenCalled()
+  })
+})

@@ -36,6 +36,13 @@
     /** Custom-server slot per field (S3): shown when the route is `custom`. */
     modelCustom?: string
     modelParamsCustomByFlow?: Record<string, string>
+    /** Custom-server slot of the RAG chat (ENT-004b). */
+    ragCustomModel?: string
+    /** Master switches (ENT-004b): absent means on. */
+    openrouterEnabled?: boolean
+    customServerEnabled?: boolean
+    /** Explicit per-flow provider pins (`<flow>_provider`; absent = legacy route). */
+    flowProviders?: Partial<Record<string, FlowProvider>>
     ragModel: string
     ragRerankerModel: string
     ragParams: Record<string, string>
@@ -75,6 +82,7 @@
     settingsSet,
     settingsDelete,
     describeSettingsError,
+    llmModelCatalog,
     testOpenrouterConnection,
     testAssemblyaiConnection,
     testGlmOcrConnection,
@@ -214,7 +222,16 @@
   import AssistantsTab from './AssistantsTab.svelte'
   import HelpSettingsTab, { defaultHelpParams } from './HelpSettingsTab.svelte'
   import ModelPicker from '../components/ModelPicker.svelte'
-  import { routeFor, type EngineState, type ModelFieldId, type ModelRoute } from '$lib/model-fields'
+  import {
+    MODEL_FIELDS,
+    parseFlowProvider,
+    providerKeyFor,
+    routeFor,
+    type EngineState,
+    type FlowProvider,
+    type ModelFieldId,
+    type ModelRoute,
+  } from '$lib/model-fields'
   import VercelFallbackCard from './VercelFallbackCard.svelte'
   import SyncSettingsCard from './SyncSettingsCard.svelte'
   import MaintenanceSettingsCard from './MaintenanceSettingsCard.svelte'
@@ -412,6 +429,7 @@
     },
     writingAgent: {
       model: SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL,
+      custom: SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL_CUSTOM_SERVER,
       temperature: SETTINGS_KEYS.LLM_WRITING_AGENT_TEMPERATURE,
       maxTokens: SETTINGS_KEYS.LLM_WRITING_AGENT_MAX_TOKENS,
       reasoning: SETTINGS_KEYS.LLM_WRITING_AGENT_REASONING,
@@ -437,34 +455,76 @@
     writingAgent: '',
   })
 
-  // Engine → field routes (S1): computed from the draft llm_mode plus the
-  // custom URL. Switching either only swaps which slot each picker shows.
+  // ENT-004b coexistence: two independent master switches and one
+  // explicit provider pin per flow. Absent switches mean on (the legacy
+  // behavior); only an explicit off word disables. Disabling keeps every
+  // key, URL and model row stored — nothing is ever cleared.
+  let openrouterEnabled = $state(true)
+  let customServerEnabled = $state(true)
+  let flowProviders = $state<Partial<Record<ModelFieldId, FlowProvider>>>({})
+  /** Whether a stored enable switch means on. Mirrors `is_provider_enabled`
+   * in `src-tauri/src/llm/route.rs`: absent or blank is on; only an
+   * explicit off word disables. */
+  function parseEnabledSwitch(raw: string | null | undefined): boolean {
+    const normalized = raw?.trim().toLowerCase()
+    if (!normalized) return true
+    return (
+      normalized !== '0' && normalized !== 'false' && normalized !== 'no' && normalized !== 'off'
+    )
+  }
+  // Engine → field routes (S1, ENT-004b): an explicit `<flow>_provider` pin
+  // wins; without one the legacy URL-presence rule applies, mirroring the
+  // backend resolver for databases the migration has not touched yet.
   const engineState = $derived<EngineState>({
     variant: LOCAL_ML ? 'pro' : 'lite',
     llmMode,
     customUrl: openaiCompatibleBaseUrl,
+    providers: { ...flowProviders },
   })
   const generalRoute = $derived<ModelRoute>(routeFor('general', engineState))
   const ragRoute = $derived<ModelRoute>(routeFor('rag', engineState))
   const helpRoute = $derived<ModelRoute>(routeFor('help', engineState))
   const showAutoNote = $derived(LOCAL_ML && llmMode === 'auto')
-  function flowRoute(flow: ModelParamFlow): ModelRoute {
+  /** Remote providers the pickers may list: only the enabled ones. Local
+   * is added per flow through `localOfferedFor`, only on Pro. */
+  const enabledProviders = $derived<ModelRoute[]>([
+    ...(openrouterEnabled ? (['openrouter'] as const) : []),
+    ...(customServerEnabled ? (['custom'] as const) : []),
+  ])
+  /** Whether a flow may list the local engine: Pro build and a flow the
+   * engine serves. Lite never offers it. */
+  function localOfferedFor(flow: ModelFieldId): boolean {
+    return LOCAL_ML && (MODEL_FIELDS[flow]?.localSlot ?? null) !== null
+  }
+  function flowRoute(flow: ModelParamFlow | 'general' | 'rag'): ModelRoute {
     return routeFor(flow as ModelFieldId, engineState)
   }
-  /** The model the drafting picker shows: the custom slot under `custom`, else the OpenRouter slot. */
+  /** The model the drafting picker shows: the slot of the selected provider.
+   * A `local` pick shows the engine id itself, so both slots stay untouched. */
   function flowModel(flow: ModelParamFlow): string {
-    return flowRoute(flow) === 'custom'
-      ? modelParamsCustomByFlow[flow]
-      : modelParamsByFlow[flow].model
+    const provider = flowRoute(flow)
+    if (provider === 'custom') return modelParamsCustomByFlow[flow]
+    if (provider === 'local') return ''
+    return modelParamsByFlow[flow].model
   }
-  function chooseFlowModel(flow: ModelParamFlow, id: string) {
-    if (flowRoute(flow) === 'custom') modelParamsCustomByFlow[flow] = id
-    else modelParamsByFlow[flow].model = id
+  /** A merged pick writes the provider key and the matching slot together:
+   * the pair is never split across saves. */
+  function chooseFlowModel(
+    flow: ModelParamFlow,
+    selection: { provider: ModelRoute; modelId: string }
+  ) {
+    flowProviders[flow as ModelFieldId] = selection.provider
+    if (selection.provider === 'custom') modelParamsCustomByFlow[flow] = selection.modelId
+    else if (selection.provider === 'openrouter') modelParamsByFlow[flow].model = selection.modelId
+    // local: the engine id is fixed; both slots stay exactly as stored.
   }
-  const displayedGeneralModel = $derived(generalRoute === 'custom' ? modelCustom : model)
-  function chooseGeneralModel(id: string) {
-    if (generalRoute === 'custom') modelCustom = id
-    else model = id
+  const displayedGeneralModel = $derived(
+    generalRoute === 'custom' ? modelCustom : generalRoute === 'local' ? '' : model
+  )
+  function chooseGeneralModel(selection: { provider: ModelRoute; modelId: string }) {
+    flowProviders.general = selection.provider
+    if (selection.provider === 'custom') modelCustom = selection.modelId
+    else if (selection.provider === 'openrouter') model = selection.modelId
   }
 
   /* Whether each flow's model reasons, asked of the server the request will go
@@ -482,18 +542,24 @@
     if (activeTab !== 'modelParams') return
     const baseUrl = openaiCompatibleBaseUrl
     const asked = MODEL_PARAM_FLOWS.map(
-      (flow) => [flow.id, flowModel(flow.id).trim(), !!flow.agent] as const
+      (flow) => [flow.id, flowModel(flow.id).trim(), flowRoute(flow.id)] as const
     )
     const timer = setTimeout(() => {
-      for (const [flow, model, agent] of asked) {
+      for (const [flow, model, route] of asked) {
         reasoningSupportByFlow[flow] = null
-        // The writing agent always asks OpenRouter, never the custom server.
-        llmModelReasoningSupport(model, agent ? '' : baseUrl)
+        // Ask the server the flow will use: the custom endpoint only for a
+        // flow pinned to it, OpenRouter otherwise (writing agent included).
+        const base = route === 'custom' ? baseUrl : ''
+        llmModelReasoningSupport(model, base)
           .catch((): ReasoningSupport => 'unknown')
           .then((support) => {
             // A later edit owns the answer: drop one for a model no longer typed.
             const current = flowModel(flow).trim()
-            if (current === model && openaiCompatibleBaseUrl === baseUrl) {
+            if (
+              current === model &&
+              flowRoute(flow) === route &&
+              openaiCompatibleBaseUrl === baseUrl
+            ) {
               reasoningSupportByFlow[flow] = support
             }
           })
@@ -576,26 +642,46 @@
   // numérico de punta a punta (validación por rango, canonicalización con
   // Number()); un id de modelo no pasa por ninguno de esos caminos.
   let ragModel = $state(DEFAULT_OPENROUTER_MODEL)
+  // Slot del servidor propio del chat RAG (ENT-004b): el picker fusionado
+  // escribe el proveedor y el slot que tocan juntos.
+  let ragCustomModel = $state('')
+  const displayedRagModel = $derived(
+    ragRoute === 'custom' ? ragCustomModel : ragRoute === 'local' ? '' : ragModel
+  )
+  function chooseRagModel(selection: { provider: ModelRoute; modelId: string }) {
+    flowProviders.rag = selection.provider
+    if (selection.provider === 'custom') ragCustomModel = selection.modelId
+    else if (selection.provider === 'openrouter') ragModel = selection.modelId
+    // local: the engine id is fixed; both slots stay exactly as stored.
+  }
   // Modelo del reranker Lite (rerank vía OpenRouter). No aplica a Pro: el
   // build local rerankea siempre con el cross-encoder ONNX del equipo, por
   // eso el campo se oculta bajo `LOCAL_ML` en vez de mostrarse inerte.
   let ragRerankerModel = $state(DEFAULT_RAG_RERANKER_MODEL)
   let ragParamsError = $state<string | null>(null)
   // Razonamiento del chat RAG: una elección, no un número, así que vive fuera
-  // de `ragParams` como el modelo. El chat solo habla con OpenRouter, así que
-  // se pregunta ahí si el modelo razona. El agente de investigación usa el
-  // mismo modelo, así que su solapa reusa esta respuesta.
+  // de `ragParams` como el modelo. Se pregunta en el servidor que el chat
+  // usará (el propio cuando el pin es `custom`); el agente de investigación
+  // usa el mismo modelo, así que su solapa reusa esta respuesta.
   let ragReasoning = $state<ReasoningChoice>(DEFAULT_RAG_REASONING)
   let ragReasoningSupport = $state<ReasoningSupport | null>(null)
   $effect(() => {
     if (activeTab !== 'ragParams' && activeTab !== 'agentParams') return
-    const model = ragModel.trim()
+    const route = ragRoute
+    const model = (route === 'custom' ? ragCustomModel : ragModel).trim()
+    const baseUrl = openaiCompatibleBaseUrl
+    const base = route === 'custom' ? baseUrl : ''
     const timer = setTimeout(() => {
       ragReasoningSupport = null
-      llmModelReasoningSupport(model, '')
+      llmModelReasoningSupport(model, base)
         .catch((): ReasoningSupport => 'unknown')
         .then((support) => {
-          if (ragModel.trim() === model) ragReasoningSupport = support
+          if (
+            (ragRoute === 'custom' ? ragCustomModel : ragModel).trim() === model &&
+            ragRoute === route &&
+            openaiCompatibleBaseUrl === baseUrl
+          )
+            ragReasoningSupport = support
         })
     }, 400)
     return () => clearTimeout(timer)
@@ -619,6 +705,9 @@
   // Test connection state
   let testing = $state(false)
   let testResult = $state<{ success: boolean; message: string } | null>(null)
+  // The custom server has its own connection test: its catalog is the probe.
+  let customTesting = $state(false)
+  let customTestResult = $state<{ success: boolean; message: string } | null>(null)
   let testingAssemblyAi = $state(false)
   let assemblyAiTestResult = $state<{ success: boolean; message: string } | null>(null)
   let testingGlmOcr = $state(false)
@@ -833,23 +922,14 @@
   let savedSnapshot = $state<string | null>(null)
   let showDiscardConfirm = $state(false)
 
-  // A custom server takes the remote side of these flows, so the remote
-  // sentences name it instead of OpenRouter (the chat stays on OpenRouter).
-  let hasCustomServer = $derived(openaiCompatibleBaseUrl.trim() !== '')
-  let currentModeDescription = $derived(
+  // A custom server no longer takes over any flow: each task names its own
+  // provider, so the mode sentences name the engine only.
+  const currentModeDescription = $derived(
     LOCAL_ML && llmMode === 'local'
       ? t('settings.llmMode.local.summary')
       : LOCAL_ML && llmMode === 'auto'
-        ? t(
-            hasCustomServer
-              ? 'settings.llmMode.autoCustomServer.summary'
-              : 'settings.llmMode.auto.summary'
-          )
-        : t(
-            hasCustomServer
-              ? 'settings.llmMode.customServer.summary'
-              : 'settings.llmMode.openrouter.summary'
-          )
+        ? t('settings.llmMode.auto.summary')
+        : t('settings.llmMode.openrouter.summary')
   )
 
   let currentSttModeDescription = $derived(
@@ -903,6 +983,10 @@
       helpParams,
       modelCustom,
       modelParamsCustomByFlow,
+      ragCustomModel,
+      openrouterEnabled,
+      customServerEnabled,
+      flowProviders,
     })
   )
   // Phase-1 stored engines values (see loadInitialSettings): the dirty
@@ -1060,6 +1144,8 @@
         SETTINGS_KEYS.OPENROUTER_EMBEDDING_MODEL,
         SETTINGS_KEYS.LOCAL_EMBEDDING_MODEL_DIR,
         SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL,
+        SETTINGS_KEYS.OPENROUTER_ENABLED,
+        SETTINGS_KEYS.OPENAI_COMPATIBLE_ENABLED,
         SETTINGS_KEYS.LLM_MODE,
         SETTINGS_KEYS.STT_MODE,
         SETTINGS_KEYS.STT_LOCAL_ENGINE,
@@ -1076,6 +1162,8 @@
         SETTINGS_KEYS.SUMMARY_PROMPT,
         SETTINGS_KEYS.NER_PROMPT,
         SETTINGS_KEYS.TRIPLETS_PROMPT,
+        // ENT-004b: one explicit provider pin per flow.
+        ...(Object.keys(MODEL_FIELDS) as ModelFieldId[]).map((flow) => providerKeyFor(flow)),
       ])
       const storedKey = stored[SETTINGS_KEYS.OPENROUTER_API_KEY] ?? null
       const storedModel = stored[SETTINGS_KEYS.OPENROUTER_MODEL] ?? null
@@ -1099,6 +1187,15 @@
       const storedSummaryPrompt = stored[SETTINGS_KEYS.SUMMARY_PROMPT] ?? null
       const storedNerPrompt = stored[SETTINGS_KEYS.NER_PROMPT] ?? null
       const storedTripletsPrompt = stored[SETTINGS_KEYS.TRIPLETS_PROMPT] ?? null
+      // ENT-004b: the two master switches (absent means on) and the stored
+      // per-flow pins. A flow without a pin keeps the legacy URL rule.
+      openrouterEnabled = parseEnabledSwitch(stored[SETTINGS_KEYS.OPENROUTER_ENABLED])
+      customServerEnabled = parseEnabledSwitch(stored[SETTINGS_KEYS.OPENAI_COMPATIBLE_ENABLED])
+      flowProviders = {}
+      for (const flow of Object.keys(MODEL_FIELDS) as ModelFieldId[]) {
+        const pin = parseFlowProvider(stored[providerKeyFor(flow)] ?? null)
+        if (pin) flowProviders[flow] = pin
+      }
       // S1: the engines panel's values come from the bulk read alone — apply
       // them here so Motores renders before the model probes below resolve.
       // Save, dirty tracking and badges still wait for `savedSnapshot`, so
@@ -1257,6 +1354,7 @@
       }
       ragParams = readRagParamsFromSettings(settingsMap)
       ragModel = readRagModelFromSettings(settingsMap, effectiveGlobalModel)
+      ragCustomModel = settingsMap.get(SETTINGS_KEYS.RAG_MODEL_CUSTOM_SERVER)?.trim() ?? ''
       {
         const stored = settingsMap.get(SETTINGS_KEYS.RAG_REASONING)?.trim()
         ragReasoning = isReasoningChoice(stored) ? stored : DEFAULT_RAG_REASONING
@@ -2012,6 +2110,31 @@
     }
   }
 
+  /** Probes the custom server by listing its catalog: the count is the receipt. */
+  async function handleTestCustomServer() {
+    const url = openaiCompatibleBaseUrl.trim()
+    if (!url) {
+      customTestResult = { success: false, message: t('settings.customServer.noUrl') }
+      return
+    }
+    customTesting = true
+    customTestResult = null
+    try {
+      const models = await llmModelCatalog('custom', url)
+      customTestResult = {
+        success: true,
+        message: t('settings.customServer.connectionReady', { count: models.length }),
+      }
+    } catch (e) {
+      customTestResult = {
+        success: false,
+        message: e instanceof Error ? e.message : String(e),
+      }
+    } finally {
+      customTesting = false
+    }
+  }
+
   async function handleTestAssemblyAiConnection() {
     if (!hasAssemblyAiCredential) {
       assemblyAiTestResult = { success: false, message: t('settings.enterAssemblyAiApiKey') }
@@ -2224,6 +2347,14 @@
       const writes: Promise<void>[] = [
         settingsSet(SETTINGS_KEYS.OPENROUTER_MODEL, model),
         settingsSet(SETTINGS_KEYS.OPENROUTER_MODEL_CUSTOM_SERVER, modelCustom.trim()),
+        // ENT-004b: the two master switches and the explicit per-flow pins.
+        // Disabling a provider never clears its key, URL or models.
+        settingsSet(SETTINGS_KEYS.OPENROUTER_ENABLED, openrouterEnabled ? '1' : '0'),
+        settingsSet(SETTINGS_KEYS.OPENAI_COMPATIBLE_ENABLED, customServerEnabled ? '1' : '0'),
+        ...Object.entries(flowProviders).map(([flow, provider]) =>
+          settingsSet(providerKeyFor(flow as ModelFieldId), provider)
+        ),
+        settingsSet(SETTINGS_KEYS.RAG_MODEL_CUSTOM_SERVER, ragCustomModel.trim()),
         settingsSet(
           SETTINGS_KEYS.OPENROUTER_EMBEDDING_MODEL,
           embeddingModel.trim() || DEFAULT_OPENROUTER_EMBEDDING_MODEL
@@ -3863,6 +3994,16 @@
                 <p>{t('settings.openrouter.description')}</p>
               </div>
               {@render apiSwitch('openrouter')}
+              <!-- ENT-004b: the provider switch is independent from the key
+               switch above. Disabling keeps the key and every model row. -->
+              <Checkbox bind:checked={openrouterEnabled}>
+                <strong>{t('settings.provider.enabled')}</strong>
+                <span class="settings__check-desc">
+                  {openrouterEnabled
+                    ? t('settings.provider.enabledOn', { service: 'OpenRouter' })
+                    : t('settings.provider.enabledOff', { service: 'OpenRouter' })}
+                </span>
+              </Checkbox>
 
               <div class="settings__field settings__field--stacked">
                 <label class="settings__label" for="api-key-{paneId}">{t('settings.apiKey')}</label>
@@ -3936,33 +4077,18 @@
               </div>
 
               <div class="settings__field settings__field--stacked">
-                <label class="settings__label" for="openai-base-url-{paneId}">
-                  {t('settings.openaiCompatibleBaseUrl.label')}
-                </label>
-                <Input
-                  id="openai-base-url-{paneId}"
-                  size="sm"
-                  font="mono"
-                  bind:value={openaiCompatibleBaseUrl}
-                  placeholder="http://127.0.0.1:11434"
-                />
-                <p class="settings__hint">{t('settings.openaiCompatibleBaseUrl.description')}</p>
-                <div>
-                  <Button variant="secondary" size="sm" onclick={() => (activeTab = 'modelParams')}>
-                    {t('settings.openaiCompatibleBaseUrl.openModelParams')}
-                  </Button>
-                </div>
-              </div>
-              <div class="settings__field settings__field--stacked">
                 <!-- The two model names are short and belong together, so they
                  share a row once the card is wide enough for both and fall
                  back to one column when it is not. -->
                 <div class="settings__model-fields">
                   <ModelPicker
+                    provider={generalRoute}
+                    {enabledProviders}
+                    localOffered={localOfferedFor('general')}
                     route={generalRoute}
                     customUrl={openaiCompatibleBaseUrl}
                     value={displayedGeneralModel}
-                    onchoose={chooseGeneralModel}
+                    onpick={chooseGeneralModel}
                     label={t('settings.model')}
                     placeholder={t('settings.modelPlaceholder')}
                     autoNote={showAutoNote}
@@ -3977,6 +4103,75 @@
                 </div>
 
                 <p class="settings__hint">{t('settings.embeddingProvider.modelHint')}</p>
+              </div>
+            </section>
+          </Card>
+
+          <Card>
+            <section class="settings-card-section">
+              <div class="settings-card-section__copy">
+                <div class="settings-card-section__head">
+                  <h2>{t('settings.customServer.title')}</h2>
+                </div>
+                <p>{t('settings.customServer.description')}</p>
+              </div>
+              <!-- ENT-004b: independent from OpenRouter. Disabling keeps the
+               URL and every model row; the URL alone never switches a flow. -->
+              <Checkbox bind:checked={customServerEnabled}>
+                <strong>{t('settings.provider.enabled')}</strong>
+                <span class="settings__check-desc">
+                  {customServerEnabled
+                    ? t('settings.provider.enabledOn', {
+                        service: t('settings.customServer.title'),
+                      })
+                    : t('settings.provider.enabledOff', {
+                        service: t('settings.customServer.title'),
+                      })}
+                </span>
+              </Checkbox>
+
+              <div class="settings__field settings__field--stacked">
+                <label class="settings__label" for="openai-base-url-{paneId}">
+                  {t('settings.openaiCompatibleBaseUrl.label')}
+                </label>
+                <div class="settings__input-row">
+                  <div class="settings__key-field">
+                    <Input
+                      id="openai-base-url-{paneId}"
+                      size="sm"
+                      font="mono"
+                      bind:value={openaiCompatibleBaseUrl}
+                      placeholder="http://127.0.0.1:11434"
+                    />
+                  </div>
+                  <div class="settings__key-action">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onclick={handleTestCustomServer}
+                      disabled={customTesting}
+                    >
+                      {customTesting
+                        ? t('settings.customServer.testingConnection')
+                        : t('settings.customServer.testConnection')}
+                    </Button>
+                  </div>
+                </div>
+                <p class="settings__hint">{t('settings.openaiCompatibleBaseUrl.description')}</p>
+                {#if customTestResult}
+                  <p
+                    class="surface-message settings__feedback"
+                    class:surface-message--success={customTestResult.success}
+                    class:surface-message--error={!customTestResult.success}
+                  >
+                    {customTestResult.message}
+                  </p>
+                {/if}
+                <div>
+                  <Button variant="secondary" size="sm" onclick={() => (activeTab = 'modelParams')}>
+                    {t('settings.openaiCompatibleBaseUrl.openModelParams')}
+                  </Button>
+                </div>
               </div>
             </section>
           </Card>
@@ -4488,17 +4683,16 @@
                 <div class="settings__param-card-grid">
                   <div class="settings__field--wide">
                     <ModelPicker
+                      provider={flowRoute(flow.id)}
+                      {enabledProviders}
+                      localOffered={localOfferedFor(flow.id)}
                       route={flowRoute(flow.id)}
                       customUrl={openaiCompatibleBaseUrl}
                       value={flowModel(flow.id)}
-                      onchoose={(id) => chooseFlowModel(flow.id, id)}
+                      onpick={(selection) => chooseFlowModel(flow.id, selection)}
                       label="model"
                       localSlot={flow.id === 'ocrCorrection' ? 'ocrCorrection' : 'generation'}
-                      hint={t(
-                        hasCustomServer && !flow.agent
-                          ? 'settings.modelParams.hint.modelCustomServer'
-                          : 'settings.modelParams.hint.model'
-                      )}
+                      hint={t('settings.modelParams.hint.model')}
                       autoNote={showAutoNote && !flow.agent}
                     />
                   </div>
@@ -4721,10 +4915,13 @@
               <div class="settings__param-card-grid">
                 <div class="settings__field--wide">
                   <ModelPicker
+                    provider={ragRoute}
+                    {enabledProviders}
+                    localOffered={localOfferedFor('rag')}
                     route={ragRoute}
                     customUrl={openaiCompatibleBaseUrl}
-                    value={ragModel}
-                    onchoose={(id) => (ragModel = id)}
+                    value={displayedRagModel}
+                    onpick={chooseRagModel}
                     label="model"
                     hint={t('settings.ragParams.hint.model')}
                     placeholder={inheritedRagModel()}

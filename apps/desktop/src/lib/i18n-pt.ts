@@ -385,10 +385,6 @@ export const pt: PartialDictionary = {
   'settings.llmMode.auto.label': 'Automático',
   'settings.llmMode.auto.summary':
     'Priorizar o motor local e recorrer ao OpenRouter quando necessário.',
-  'settings.llmMode.customServer.summary':
-    'Usa seu próprio servidor para correção de OCR, entidades, triplas e resumos, sem chave de API. O chat e o agente continuam usando o OpenRouter.',
-  'settings.llmMode.autoCustomServer.summary':
-    'Prioriza o motor local e usa seu próprio servidor quando necessário.',
   'settings.llmMode.local.description': 'Motor LLM local via llama.cpp. Não requer internet.',
   'settings.llmMode.openrouter.description':
     'API remota. Requer chave de API e conexão com a internet.',
@@ -559,9 +555,30 @@ export const pt: PartialDictionary = {
   'settings.openrouter.title': 'OpenRouter',
   'settings.openrouter.description':
     'Configure a conta remota, valide o acesso e escolha os modelos generativo e de embeddings.',
+  'settings.provider.enabled': 'Usar este provedor',
+  'settings.provider.enabledOn': 'O EntropIA usa {service} nas tarefas que o escolhem.',
+  'settings.provider.enabledOff':
+    'Desabilitado: nada é enviado a {service}. O endereço, a chave e os modelos ficam guardados.',
+  'settings.customServer.title': 'Servidor compatível com OpenAI',
+  'settings.customServer.description':
+    'Seu próprio servidor (Ollama, vLLM, gateway próprio) convivendo com o OpenRouter: cada tarefa escolhe seu provedor no catálogo de modelos. Sem chave: ideal para um servidor local.',
+  'settings.customServer.testConnection': 'Testar conexão',
+  'settings.customServer.testingConnection': 'Testando…',
+  'settings.customServer.connectionReady': 'Conexão pronta · {count} modelos disponíveis.',
+  'settings.customServer.noUrl': 'Informe a URL base do servidor antes de testar a conexão.',
+  'settings.providerError.provider_disabled':
+    'Provedor desabilitado: habilite-o em Configurações para voltar a usá-lo, sem perder seus modelos.',
+  'settings.providerError.provider_unavailable':
+    'Provedor indisponível aqui: revise a URL do servidor próprio ou escolha outro provedor para esta tarefa.',
+  'settings.providerError.no_model_for_provider':
+    'Esta tarefa não tem modelo nesse provedor: escolha um em Model Params.',
+  'settings.providerError.invalid_custom_server':
+    'A URL do servidor próprio não responde: revise-a em Configurações.',
+  'settings.providerError.openrouter_key_missing':
+    'Falta a chave de API do OpenRouter: adicione-a em Configurações.',
   'settings.openaiCompatibleBaseUrl.label': 'Servidor compatível com OpenAI (opcional)',
   'settings.openaiCompatibleBaseUrl.description':
-    'Quando definido, a geração remota vai para esse servidor (vLLM, Ollama, gateway próprio) em vez do OpenRouter. Sem chave: ideal para um servidor local. Atenção: cada tarefa envia o modelo definido em Model Params (correção de OCR, resumo, NER, triplas), então coloque ali os nomes de modelo do seu servidor, por exemplo qwen2.5vl:7b no Ollama.',
+    'Endereço do seu próprio servidor (vLLM, Ollama, gateway próprio). Cada tarefa envia o modelo definido em Model Params, então coloque ali os nomes de modelo do seu servidor, por exemplo qwen2.5vl:7b no Ollama.',
   'settings.openaiCompatibleBaseUrl.openModelParams': 'Ver modelos por tarefa',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
@@ -638,6 +655,9 @@ export const pt: PartialDictionary = {
   'settings.modelPicker.notInCatalog':
     '«{id}» não está no catálogo: é mantido até você escolher outro.',
   'settings.modelPicker.catalogError': 'Não foi possível carregar o catálogo: {error}',
+  'settings.modelPicker.provider.openrouter': 'OpenRouter',
+  'settings.modelPicker.provider.custom': 'Servidor próprio',
+  'settings.modelPicker.provider.local': 'Local',
   'settings.modelPicker.localHint': 'Servido pelo mecanismo local (somente leitura).',
   'settings.modelPicker.loading': 'Carregando modelos…',
   'settings.modelPicker.noModels': 'O servidor não listou nenhum modelo.',
@@ -669,9 +689,7 @@ export const pt: PartialDictionary = {
   'settings.modelParams.flow.ner': 'Entidades (NER)',
   'settings.modelParams.flow.triplets': 'Triplas',
   'settings.modelParams.flow.writingAgent': 'Agente de escrita',
-  'settings.modelParams.hint.model': 'Modelo do OpenRouter usado exclusivamente por este processo',
-  'settings.modelParams.hint.modelCustomServer':
-    'Modelo do seu próprio servidor usado por este processo',
+  'settings.modelParams.hint.model': 'Modelo deste processo, do provedor escolhido no catálogo',
   'settings.modelParams.hint.temperature':
     'Temperatura: controla a criatividade da resposta gerada (0-2)',
   'settings.modelParams.hint.maxTokens':

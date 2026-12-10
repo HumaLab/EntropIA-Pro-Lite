@@ -17,6 +17,8 @@
     type ApiKeyState,
   } from '$lib/settings'
   import { localOcrhInfo, type LocalOcrhInfo } from '$lib/ocr'
+  import { describeLlmError, llmErrorCode } from '$lib/llm-errors'
+  import { providerKeyFor, type FlowProvider, type ModelFieldId } from '$lib/model-fields'
   import {
     batchProgress,
     batchStore,
@@ -104,30 +106,61 @@
   // A user-defined schema (T-51) the batch also runs; '' runs none.
   let schemaId = $state('')
   // Under Lite, embeddings, entities, triples, summaries and schemas are
-  // OpenRouter calls: without the key «Analizar selección» could only fail
-  // later, out of sight. Correction is gated in both variants: in Pro it
-  // still goes remote when Qwen is missing. A custom OpenAI-compatible server
-  // (Ollama, vLLM) takes correction, entities, triples and summaries without
-  // a key; embeddings and schemas stay on OpenRouter.
-  // Unknown until read (and when the read answers nothing) means not blocked.
+  // OpenRouter calls when their flow resolves to it: without the key that
+  // run could only fail later, out of sight. A flow pinned to the custom
+  // server (Ollama, vLLM) needs no key; embeddings always stay on OpenRouter.
+  // Correction is gated in both variants: in Pro it still goes remote when
+  // Qwen is missing. Unknown until read (and when the read answers nothing)
+  // means not blocked.
   let openrouterKey = $state<ApiKeyState>('usable')
   let llmMode = $state<string>(DEFAULT_LLM_MODE)
-  let customServer = $state(false)
+  // ENT-004b: every batch flow names its own provider (`<flow>_provider`).
+  // Without a pin the legacy URL rule applies, mirroring the backend.
+  let customUrl = $state('')
+  let flowProviders = $state<Partial<Record<ModelFieldId, FlowProvider>>>({})
+  type BatchFlowId = 'ocrCorrection' | 'summary' | 'ner' | 'triplets' | 'schema'
+  /** Whether the flow bills OpenRouter: the explicit pin wins, otherwise
+   * the legacy custom-URL rule. Correction has no local path in the batch,
+   * so even a `local` legacy route stays remote (the pre-ENT-004b rule). */
+  function batchNeedsOpenrouterKey(flow: BatchFlowId): boolean {
+    const pin = flowProviders[flow]
+    if (pin) return pin === 'openrouter'
+    return !customUrl.trim()
+  }
   const missingOpenrouterKey = $derived(
     openrouterKey !== 'usable' &&
-      ((!customServer && runOcrCorrection) ||
-        (!LOCAL_ML &&
-          (runEmbeddings ||
-            Boolean(schemaId) ||
-            (!customServer && (runNer || runTriples || runSummary)))))
+      ((batchNeedsOpenrouterKey('ocrCorrection') && runOcrCorrection) ||
+        (LOCAL_ML
+          ? // Pro runs these flows locally unless an explicit pin sends
+            // one of them to OpenRouter.
+            (flowProviders.ner === 'openrouter' && runNer) ||
+            (flowProviders.triplets === 'openrouter' && runTriples) ||
+            (flowProviders.summary === 'openrouter' && runSummary) ||
+            (flowProviders.schema === 'openrouter' && Boolean(schemaId))
+          : runEmbeddings ||
+            (Boolean(schemaId) && batchNeedsOpenrouterKey('schema')) ||
+            (batchNeedsOpenrouterKey('ner') && runNer) ||
+            (batchNeedsOpenrouterKey('triplets') && runTriples) ||
+            (batchNeedsOpenrouterKey('summary') && runSummary)))
   )
   /**
-   * Whether an operation's calls are billed by OpenRouter: never with a
-   * custom server; in Pro only correction and summaries, and only in
-   * `openrouter` mode (any other mode runs them on this machine).
+   * Whether an operation's calls are billed by OpenRouter: the explicit
+   * pin wins, otherwise the exact pre-ENT-004b rule (never with a custom
+   * URL; in Lite every flow; in Pro only correction and summaries, and
+   * only in `openrouter` mode).
    */
+  const BATCH_KIND_FLOWS: Record<string, BatchFlowId> = {
+    ocr_correction: 'ocrCorrection',
+    summary: 'summary',
+    ner: 'ner',
+    triples: 'triplets',
+  }
   function paidOnOpenrouter(kind: string): boolean {
-    if (customServer) return false
+    const flow = BATCH_KIND_FLOWS[kind]
+    if (!flow) return false
+    const pin = flowProviders[flow]
+    if (pin) return pin === 'openrouter'
+    if (customUrl.trim()) return false
     if (!LOCAL_ML) return true
     return (kind === 'ocr_correction' || kind === 'summary') && llmMode === 'openrouter'
   }
@@ -309,11 +342,19 @@
 
   function fail(error: unknown, fallback: string): void {
     const message = error instanceof Error ? error.message : String(error)
+    // Routing failures (`provider_disabled`, `no_model_for_provider`, …)
+    // speak their translated sentence; anything else keeps the wrapped raw
+    // detail, exactly like before.
+    const routed = llmErrorCode(error)
+      ? describeLlmError(
+          error,
+          (key) => t(key),
+          () => ''
+        )
+      : t('batch.error', { error: message || fallback })
     feedback = {
       tone: 'error',
-      text: message.includes('schema_not_ready')
-        ? t('batch.schemaNotReady')
-        : t('batch.error', { error: message || fallback }),
+      text: message.includes('schema_not_ready') ? t('batch.schemaNotReady') : routed,
     }
   }
 
@@ -795,8 +836,21 @@
       })
       .catch(() => {})
     settingsGet(SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL)
-      .then((url) => (customServer = Boolean(url?.trim())))
+      .then((url) => {
+        customUrl = url?.trim() ?? ''
+      })
       .catch(() => {})
+    // ENT-004b: the batch gates on each flow's provider, not on URL
+    // presence. A flow without a pin keeps the legacy URL rule.
+    for (const flow of ['ocrCorrection', 'summary', 'ner', 'triplets', 'schema'] as const) {
+      settingsGet(providerKeyFor(flow))
+        .then((pin) => {
+          if (pin === 'openrouter' || pin === 'custom' || pin === 'local') {
+            flowProviders = { ...flowProviders, [flow]: pin }
+          }
+        })
+        .catch(() => {})
+    }
     if (LOCAL_ML) void localOcrhInfo().then((info) => (ocrhInfo = info))
     const unsubscribeStore = batchStore.subscribe((summary) => {
       const init = summary.init
@@ -1427,7 +1481,9 @@
                 draft.tasksByKind.find((kind) => kind.name === 'schema_extract')?.count ?? 0}
               <p>
                 {count === 1 ? t('batch.schemaCount.one') : t('batch.schemaCount', { count })}
-                {#if !LOCAL_ML && count > 0}{t('batch.extractionPaidNotice')}{/if}
+                {#if !LOCAL_ML && count > 0 && batchNeedsOpenrouterKey('schema')}{t(
+                    'batch.extractionPaidNotice'
+                  )}{/if}
               </p>
             {/if}
             {#each extractionCounts as extraction (extraction.kind)}

@@ -2737,6 +2737,15 @@
 - «ninguna todavía»
 - «Última copia:»
 
+### customServer
+
+- «Conexión lista · {count} modelos disponibles.»
+- «Ingresá la URL base del servidor antes de probar la conexión.»
+- «Probando…»
+- «Probar conexión»
+- «Servidor OpenAI-compatible»
+- «Tu propio servidor (Ollama, vLLM, pasarela propia) conviviendo con OpenRouter: cada tarea elige su proveedor en el catálogo de modelos. Sin clave: ideal para un servidor local.»
+
 ### embeddingProvider
 
 - «API OpenRouter»
@@ -2809,10 +2818,8 @@
 - «OpenRouter»
 - «Prioriza el motor local y cae a OpenRouter cuando haga falta.»
 - «Prioriza el motor local y usa OpenRouter sólo como respaldo.»
-- «Prioriza el motor local y, cuando haga falta, usa tu servidor propio.»
 - «Procesa con el motor LLM local disponible en este equipo.»
 - «Usa exclusivamente tu cuenta remota de OpenRouter.»
-- «Usa tu servidor propio para corrección de OCR, entidades, tripletes y resúmenes, sin API key. El chat y el agente siguen usando OpenRouter.»
 
 ### localModel
 
@@ -2910,8 +2917,7 @@
 - «Los valores mostrados son los defaults efectivos enviados a OpenRouter para la corrección OCR, el resumen, las entidades (NER), las tripletas y el agente de escritura.»
 - «Medio»
 - «Model Params»
-- «Modelo OpenRouter usado exclusivamente por este proceso»
-- «Modelo de tu servidor propio que usa este proceso»
+- «Modelo de este proceso, del proveedor elegido en el catálogo»
 - «No pude verificar si este modelo razona. Si no razona, la app reintenta el pedido sin este ajuste.»
 - «No razona»
 - «Parámetro inválido en {flow}: {param}»
@@ -2935,7 +2941,10 @@
 - «Cargando modelos…»
 - «El servidor no listó ningún modelo.»
 - «Lo ejecuta el motor local (solo lectura).»
+- «Local»
 - «Modo automático: el modelo local ({model}) responde primero; este campo edita el modelo remoto.»
+- «OpenRouter»
+- «Servidor propio»
 - ««{id}» no está en el catálogo: se mantiene hasta que elijas otro.»
 
 ### ocrhLocalEngine
@@ -2995,6 +3004,14 @@
 - «Restaurar default»
 - «Validar cambios»
 - «para insertar el texto activo.»
+
+### providerError
+
+- «Esta tarea no tiene modelo en ese proveedor: elegí uno en Model Params.»
+- «Falta la API key de OpenRouter: agregala en Configuración.»
+- «La URL del servidor propio no responde: revisala en Configuración.»
+- «Proveedor deshabilitado: habilitalo en Configuración para volver a usarlo, sin perder tus modelos.»
+- «Proveedor no disponible acá: revisá la URL del servidor propio o elegí otro proveedor para esta tarea.»
 
 ### qwenCorrectLocal
 
@@ -3133,11 +3150,13 @@
 - «Descargar modelos (~1,8 GB)» `settings.paddleVlLocal.download`
 - «Descartar» `settings.discardConfirm`
 - «Descartar cambios» `settings.discardTitle`
-- «Detección de diseño de página» `settings.layoutThreshold.title`
-- «Detectar hablantes» `settings.sttLocalDiarize.label`
 
 ### Varios (2/4)
 
+- «Deshabilitado: nada se envía a {service}. La dirección, la clave y los modelos quedan guardados.» `settings.provider.enabledOff`
+- «Detección de diseño de página» `settings.layoutThreshold.title`
+- «Detectar hablantes» `settings.sttLocalDiarize.label`
+- «Dirección de tu servidor (vLLM, Ollama, pasarela propia). Cada tarea manda el modelo que tiene en Model Params, así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.» `settings.openaiCompatibleBaseUrl.description`
 - «Disponible» `settings.badge.available`
 - «El índice de búsqueda se actualiza en segundo plano.» `settings.searchIndex.rebuilding`
 - «Elegí el idioma de la UI. El contenido del usuario no se traduce.» `settings.languageDescription`
@@ -3145,6 +3164,7 @@
 - «English» `settings.languageOptionEn`
 - «Entre 0,1 y 0,9; recomendado {value}. Más bajo encuentra más cajas, también ruido de los márgenes; más alto puede perder títulos.» `settings.layoutThreshold.hint`
 - «EntropIA usa {service} cuando una función lo necesita.» `settings.apiSwitch.on`
+- «EntropIA usa {service} en las tareas que lo eligen.» `settings.provider.enabledOn`
 - «Español» `settings.languageOptionEs`
 - «Etiqueta cada segmento con Hablante A, B… (máximo 4, solo Parakeet). Requiere descargar el modelo de diarización (~400 MB).» `settings.sttLocalDiarize.description`
 - «Français» `settings.languageOptionFr`
@@ -3168,6 +3188,9 @@
 - «Modelos locales» `settings.localModelsTab`
 - «Modelos sugeridos desde OpenRouter» `settings.suggestedModels`
 - «Modo LLM» `settings.llmModeTitle`
+
+### Varios (3/4)
+
 - «Modo OCRH» `settings.ocrhModeTitle`
 - «Modo STT» `settings.sttModeTitle`
 - «Mostrar API key» `settings.showApiKey`
@@ -3175,9 +3198,6 @@
 - «No está en el catálogo de OpenRouter: se valida al crear.» `settings.modelList.unknownModel`
 - «No se pudo guardar la clave: el sistema no tiene un llavero disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a guardar.» `settings.credentialStoreUnavailable`
 - «Obtener API key» `settings.getApiKeyShort`
-
-### Varios (3/4)
-
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
@@ -3197,7 +3217,6 @@
 - «Secciones de configuración» `settings.tabsAria`
 - «Seguir editando» `settings.discardCancel`
 - «Servidor OpenAI-compatible (opcional)» `settings.openaiCompatibleBaseUrl.label`
-- «Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter. Sin clave: ideal para un servidor local. Ojo: cada tarea manda el modelo que tiene en Model Params (corrección de OCR, resumen, NER, triples), así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.» `settings.openaiCompatibleBaseUrl.description`
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
@@ -3205,16 +3224,17 @@
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
 - «Usar esta API» `settings.apiSwitch.label`
+- «Usar este proveedor» `settings.provider.enabled`
 - «Ver modelos por tarea» `settings.openaiCompatibleBaseUrl.openModelParams`
 - «aai-...» `settings.assemblyAiApiKeyPlaceholder`
 - «openai/gpt-6-luna» `settings.modelPlaceholder`
+
+### Varios (4/4)
+
 - «sk-or-v1-...» `settings.apiKeyPlaceholder`
 - «zai-... / sk-...» `settings.glmOcrApiKeyPlaceholder`
 - «{count} más: seguí escribiendo para acotar» `settings.modelList.moreMatches`
 - «¿Quitar la clave de {service}?» `settings.clearKeyTitle`
-
-### Varios (4/4)
-
 - «Índice de búsqueda» `settings.searchIndex.title`
 
 ## Actualizaciones
