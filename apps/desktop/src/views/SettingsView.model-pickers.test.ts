@@ -9,6 +9,7 @@ import { requestSettingsTab } from '$lib/settings-tab-request'
 const {
   invokeMock,
   settingsGetMock,
+  settingsGetManyMock,
   settingsGetAllMock,
   settingsSetMock,
   settingsDeleteMock,
@@ -22,6 +23,7 @@ const {
 } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
   settingsGetMock: vi.fn(),
+  settingsGetManyMock: vi.fn(),
   settingsGetAllMock: vi.fn(),
   settingsSetMock: vi.fn(),
   settingsDeleteMock: vi.fn(),
@@ -43,6 +45,7 @@ vi.mock('$lib/settings', async () => {
   return {
     ...actual,
     settingsGet: settingsGetMock,
+    settingsGetMany: settingsGetManyMock,
     settingsGetAll: settingsGetAllMock,
     settingsSet: settingsSetMock,
     settingsDelete: settingsDeleteMock,
@@ -168,6 +171,13 @@ describe('SettingsView model pickers across engines (S8)', () => {
     invokeMock.mockReset()
     settingsGetMock.mockReset()
     settingsGetAllMock.mockReset().mockResolvedValue([])
+    // S2: the view reads its settings through one bulk call; answer it from
+    // the same per-key backend `backend()` installs on `settingsGetMock`.
+    settingsGetManyMock.mockReset().mockImplementation(async (keys: string[]) => {
+      const out: Record<string, string | null> = {}
+      for (const key of keys) out[key] = await settingsGetMock(key)
+      return out
+    })
     settingsSetMock.mockReset().mockResolvedValue(undefined)
     settingsDeleteMock.mockReset().mockResolvedValue(undefined)
     testOpenrouterConnectionMock.mockReset()

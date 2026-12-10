@@ -211,6 +211,7 @@
     "allow-erase-region",
     "allow-delete-asset-files",
     "allow-settings-get",
+    "allow-settings-get-many",
     "allow-settings-set",
     "allow-settings-get-all",
     "allow-settings-delete",

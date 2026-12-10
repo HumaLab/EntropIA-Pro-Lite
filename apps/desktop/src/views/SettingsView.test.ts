@@ -26,6 +26,7 @@ import { batchStore } from '$lib/batch-processing'
 const {
   invokeMock,
   settingsGetMock,
+  settingsGetManyMock,
   settingsGetAllMock,
   settingsSetMock,
   settingsDeleteMock,
@@ -45,6 +46,7 @@ const {
 } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
   settingsGetMock: vi.fn(),
+  settingsGetManyMock: vi.fn(),
   settingsGetAllMock: vi.fn(),
   settingsSetMock: vi.fn(),
   settingsDeleteMock: vi.fn(),
@@ -72,6 +74,7 @@ vi.mock('$lib/settings', async () => {
   return {
     ...actual,
     settingsGet: settingsGetMock,
+    settingsGetMany: settingsGetManyMock,
     settingsGetAll: settingsGetAllMock,
     settingsSet: settingsSetMock,
     settingsDelete: settingsDeleteMock,
@@ -195,6 +198,13 @@ describe('SettingsView', () => {
       return undefined
     })
     settingsGetMock.mockReset()
+    // S2: the view reads its 22 settings through one bulk call; the tests
+    // answer it from the same per-key backend as `settingsGetMock`.
+    settingsGetManyMock.mockReset().mockImplementation(async (keys: string[]) => {
+      const out: Record<string, string | null> = {}
+      for (const key of keys) out[key] = await settingsGetMock(key)
+      return out
+    })
     settingsGetAllMock.mockReset().mockResolvedValue([])
     settingsSetMock.mockReset().mockResolvedValue(undefined)
     settingsDeleteMock.mockReset().mockResolvedValue(undefined)
@@ -2674,6 +2684,168 @@ describe('SettingsView', () => {
     })
   })
 
+  // S1/S2: Motores renders from the single bulk read while the model
+  // probes are still pending; Save, dirty tracking and badges wait for the
+  // full load, and the values shown never flip from a default.
+  describe.runIf(LOCAL_ML)('engines tab progressive load', () => {
+    function holdProbes() {
+      let release!: () => void
+      const gate = new Promise<null>((resolve) => {
+        release = () => resolve(null)
+      })
+      llmLocalModelInfoMock.mockImplementation(() => gate)
+      return release
+    }
+
+    it('renders the stored engines values while probes hang; Save stays off and nothing is dirty', async () => {
+      settingsGetMock.mockImplementation(async (key: string) => {
+        if (key === 'llm_mode') return 'auto'
+        if (key === 'stt_mode') return 'local'
+        if (key === 'stt_local_engine') return 'whisper'
+        if (key === 'ocrh_mode') return 'local'
+        if (key === 'ocrh_local_engine') return 'paddle_vl'
+        if (key === 'ocrl_profile') return 'v6_tiny'
+        if (key === 'ocr_layout_threshold') return '0.35'
+        return null
+      })
+      const releaseProbes = holdProbes()
+      try {
+        render(SettingsView)
+        await openTab('Motores')
+
+        // One bulk read, not 22 serialized single reads.
+        await waitFor(() => expect(settingsGetManyMock).toHaveBeenCalledTimes(1))
+        const bulkKeys = settingsGetManyMock.mock.calls[0]?.[0]
+        expect(bulkKeys).toHaveLength(22)
+        expect(bulkKeys).toEqual(
+          expect.arrayContaining(['llm_mode', 'ocr_layout_threshold', 'stt_local_engine'])
+        )
+
+        // The panel renders from the bulk read alone: stored values, no
+        // loading veil, no probe badge yet (neither found nor missing).
+        expect(
+          await screen.findByRole('spinbutton', { name: 'Umbral de detección de cajas' })
+        ).toHaveValue(0.35)
+        expect(screen.getByRole('radio', { name: 'Whisper' })).toBeChecked()
+        expect(screen.queryByText('Cargando la configuración…')).not.toBeInTheDocument()
+        expect(screen.queryByText('Modelo no encontrado')).not.toBeInTheDocument()
+        expect(screen.queryByText('Disponible')).not.toBeInTheDocument()
+
+        // Saving stays off until the full load lands.
+        const save = screen.getByRole('button', { name: 'Guardar cambios' })
+        expect(save).toBeDisabled()
+        await fireEvent.click(save)
+        expect(settingsSetMock).not.toHaveBeenCalled()
+
+        releaseProbes()
+
+        // The full load lands without flipping a value and without marking
+        // the early render as an edit.
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(
+          screen.getByRole('spinbutton', { name: 'Umbral de detección de cajas' })
+        ).toHaveValue(0.35)
+        expect(screen.getByRole('radio', { name: 'Whisper' })).toBeChecked()
+        expect(screen.queryByText('Cargando la configuración…')).not.toBeInTheDocument()
+        expect(screen.queryByText('Cambios sin guardar')).not.toBeInTheDocument()
+        expect(settingsSetMock).not.toHaveBeenCalled()
+      } finally {
+        releaseProbes()
+      }
+    })
+
+    it('keeps an edit made while probes hang out of the saved baseline', async () => {
+      settingsGetMock.mockImplementation(async (key: string) => {
+        if (key === 'llm_mode') return 'openrouter'
+        if (key === 'ocr_layout_threshold') return '0.4'
+        return null
+      })
+      const releaseProbes = holdProbes()
+      try {
+        render(SettingsView)
+        await openTab('Motores')
+
+        // Edit the stored values while the probes are still pending.
+        const threshold = await screen.findByRole('spinbutton', {
+          name: 'Umbral de detección de cajas',
+        })
+        const llmGroup = screen.getByRole('radiogroup', { name: 'Modo LLM' })
+        await fireEvent.click(within(llmGroup).getByRole('radio', { name: 'Local' }))
+        await fireEvent.input(threshold, { target: { value: '0.5' } })
+
+        releaseProbes()
+
+        // The in-flight edit reads as an edit, never as already saved.
+        const save = screen.getByRole('button', { name: 'Guardar cambios' })
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(await screen.findByText('Cambios sin guardar')).toBeInTheDocument()
+
+        // …and saving persists the edited values, not the stored ones.
+        await fireEvent.click(save)
+        await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('llm_mode', 'local'))
+        expect(settingsSetMock).toHaveBeenCalledWith('ocr_layout_threshold', '0.5')
+      } finally {
+        releaseProbes()
+      }
+    })
+
+    it('prompts before leaving when an engine value changed while probes hang', async () => {
+      settingsGetMock.mockImplementation(async (key: string) => {
+        if (key === 'llm_mode') return 'openrouter'
+        return null
+      })
+      const releaseProbes = holdProbes()
+      const backSpy = vi.spyOn(workspace.activeNavigation, 'back').mockImplementation(() => {})
+      const cleanupKeyboard = setupKeyboardShortcuts()
+      try {
+        render(SettingsView)
+        await openTab('Motores')
+        await screen.findByRole('spinbutton', { name: 'Umbral de detección de cajas' })
+
+        // No edit yet: leaving goes straight back, with no prompt.
+        await fireEvent.keyDown(window, { key: 'Escape' })
+        expect(backSpy).toHaveBeenCalledTimes(1)
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+        // An edit during phase 2 counts as dirty, so leaving prompts
+        // instead of silently discarding it.
+        const llmGroup = screen.getByRole('radiogroup', { name: 'Modo LLM' })
+        await fireEvent.click(within(llmGroup).getByRole('radio', { name: 'Local' }))
+        expect(await screen.findByText('Cambios sin guardar')).toBeInTheDocument()
+
+        await fireEvent.keyDown(window, { key: 'Escape' })
+        expect(backSpy).toHaveBeenCalledTimes(1)
+        expect(await screen.findByRole('dialog')).toBeInTheDocument()
+      } finally {
+        cleanupKeyboard()
+        backSpy.mockRestore()
+        releaseProbes()
+      }
+    })
+    it('is clean again after saving an engine change made once loaded', async () => {
+      settingsGetMock.mockImplementation(async (key: string) => {
+        if (key === 'llm_mode') return 'openrouter'
+        return null
+      })
+      render(SettingsView)
+      await openTab('Motores')
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeInTheDocument()
+      )
+      // Full load done: the phase-1 baseline must no longer count edits.
+      const llmGroup = await screen.findByRole('radiogroup', { name: 'Modo LLM' })
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled()
+      )
+      await fireEvent.click(within(llmGroup).getByRole('radio', { name: 'Local' }))
+      expect(await screen.findByText('Cambios sin guardar')).toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+      await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('llm_mode', 'local'))
+      await waitFor(() => expect(screen.queryByText('Cambios sin guardar')).toBeNull())
+    })
+  })
+
   describe('Zotero Web API key card', () => {
     const FULL_ACCESS = {
       state: 'valid',
@@ -3182,6 +3354,11 @@ describe('SettingsView Escape behavior', () => {
       return undefined
     })
     settingsGetMock.mockReset()
+    settingsGetManyMock.mockReset().mockImplementation(async (keys: string[]) => {
+      const out: Record<string, string | null> = {}
+      for (const key of keys) out[key] = await settingsGetMock(key)
+      return out
+    })
     settingsGetAllMock.mockReset().mockResolvedValue([])
     settingsSetMock.mockReset().mockResolvedValue(undefined)
     llmLocalModelInfoMock.mockReset().mockResolvedValue(null)

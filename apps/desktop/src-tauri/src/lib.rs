@@ -1244,6 +1244,17 @@ pub fn run() {
                     }
                 });
             }
+            // Warm the GPU probe off the critical path (settings-load-latency
+            // S3): the first Settings visit reads it through the
+            // `*_local_info` commands, and priming the `OnceLock` here
+            // means those reads never pay the `nvidia-smi`/DXGI cost.
+            // Paddle-gated like `llama_gpu` itself, so Lite still compiles.
+            #[cfg(feature = "paddle-ocr")]
+            {
+                std::thread::spawn(|| {
+                    crate::ocr::llama_gpu::detected();
+                });
+            }
 
             // Dependency manager: tracks Python-package availability (OCR, embeddings, etc.)
             app.manage(deps::DepsState::new());
@@ -1920,6 +1931,7 @@ pub fn run() {
             image_edit::erase_region,
             image_edit::delete_asset_files,
             settings::settings_get,
+            settings::settings_get_many,
             settings::settings_set,
             settings::settings_get_all,
             settings::settings_delete,

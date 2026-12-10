@@ -14,6 +14,7 @@ import { locale } from '$lib/i18n'
 const {
   invokeMock,
   settingsGetMock,
+  settingsGetManyMock,
   settingsGetAllMock,
   settingsSetMock,
   settingsDeleteMock,
@@ -30,6 +31,7 @@ const {
 } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
   settingsGetMock: vi.fn(),
+  settingsGetManyMock: vi.fn(),
   settingsGetAllMock: vi.fn(),
   settingsSetMock: vi.fn(),
   settingsDeleteMock: vi.fn(),
@@ -54,6 +56,7 @@ vi.mock('$lib/settings', async () => {
   return {
     ...actual,
     settingsGet: settingsGetMock,
+    settingsGetMany: settingsGetManyMock,
     settingsGetAll: settingsGetAllMock,
     settingsSet: settingsSetMock,
     settingsDelete: settingsDeleteMock,
@@ -120,6 +123,11 @@ beforeEach(() => {
     return null
   })
   settingsGetAllMock.mockReset().mockResolvedValue([])
+  settingsGetManyMock.mockReset().mockImplementation(async (keys: string[]) => {
+    const out: Record<string, string | null> = {}
+    for (const key of keys) out[key] = await settingsGetMock(key)
+    return out
+  })
   settingsSetMock.mockReset().mockResolvedValue(undefined)
   settingsDeleteMock.mockReset().mockResolvedValue(undefined)
   researchParametersDefaultsMock.mockReset().mockResolvedValue(ENGINE_DEFAULTS)

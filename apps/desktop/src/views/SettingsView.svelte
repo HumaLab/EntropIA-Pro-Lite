@@ -70,7 +70,7 @@
   import { registerEscapeInterceptor } from '$lib/keyboard'
   import { openExternalUrlFromClick } from '$lib/external-links'
   import {
-    settingsGet,
+    settingsGetMany,
     settingsGetAll,
     settingsSet,
     settingsDelete,
@@ -905,12 +905,52 @@
       modelParamsCustomByFlow,
     })
   )
-  const isDirty = $derived(hasUnsavedSettingsChanges(savedSnapshot, currentSnapshot))
-  // The snapshot exists only once the saved values have loaded. Until then
-  // every field holds its default, so these tabs stay hidden and saving stays
-  // off: a badge read before the load said "Modelo no encontrado" for a model
-  // that was there, and a save would have written the defaults over the user's
-  // settings.
+  // Phase-1 stored engines values (see loadInitialSettings): the dirty
+  // baseline while the full load is pending, and the engines fields of the
+  // saved snapshot once it lands.
+  let storedEnginesBaseline: Pick<
+    SettingsSnapshotInput,
+    | 'embeddingProvider'
+    | 'llmMode'
+    | 'sttMode'
+    | 'sttLocalEngine'
+    | 'sttLocalDiarize'
+    | 'ocrhMode'
+    | 'ocrhLocalEngine'
+    | 'ocrlProfile'
+    | 'ocrLayoutThreshold'
+  > | null = $state(null)
+  // While the full load is pending (`savedSnapshot === null`) the engines
+  // panel is already interactive, so an edit there must count as dirty —
+  // otherwise leaving Settings before the load completes would discard it
+  // silently. The phase-1 stored values are the baseline until the real one
+  // lands; afterwards the saved snapshot (built with those same values)
+  // agrees with this check, so it adds nothing and contradicts nothing.
+  const enginesDirtyBeforeLoad = $derived.by(() => {
+    const baseline = storedEnginesBaseline
+    // Only while the full load is pending: afterwards the saved snapshot owns
+    // dirtiness, and this stale baseline would keep a saved change dirty.
+    if (baseline === null || savedSnapshot !== null) return false
+    return (
+      embeddingProvider !== baseline.embeddingProvider ||
+      llmMode !== baseline.llmMode ||
+      sttMode !== baseline.sttMode ||
+      sttLocalEngine !== baseline.sttLocalEngine ||
+      sttLocalDiarize !== baseline.sttLocalDiarize ||
+      ocrhMode !== baseline.ocrhMode ||
+      ocrhLocalEngine !== baseline.ocrhLocalEngine ||
+      ocrlProfile !== baseline.ocrlProfile ||
+      normalizeLayoutThreshold(ocrLayoutThreshold) !== baseline.ocrLayoutThreshold
+    )
+  })
+  const isDirty = $derived(
+    hasUnsavedSettingsChanges(savedSnapshot, currentSnapshot) || enginesDirtyBeforeLoad
+  )
+  // S1: the engines panel renders from the bulk settings read alone,
+  // before the model probes below land. Save, dirty tracking and badges
+  // still wait for the full load (`settingsLoaded`), so nothing is saved
+  // or marked dirty from defaults and no badge flips from a probe default.
+  let enginesSettingsReady = $state(false)
   const settingsLoaded = $derived(savedSnapshot !== null)
   const SETTINGS_BACKED_TABS: readonly SettingsTab[] = [
     'api',
@@ -921,7 +961,16 @@
     'ragParams',
     'agentParams',
   ]
-  const waitingForSettings = $derived(!settingsLoaded && SETTINGS_BACKED_TABS.includes(activeTab))
+  // The snapshot exists only once the saved values have loaded. Until then
+  // every field holds its default, so settings-backed tabs stay hidden and
+  // saving stays off — except the engines tab, which renders once the bulk
+  // read applied its values (see above): a badge read before the load said
+  // "Modelo no encontrado" for a model that was there, and a save would
+  // have written the defaults over the user's settings.
+  const waitingForSettings = $derived(
+    SETTINGS_BACKED_TABS.includes(activeTab) &&
+      (activeTab === 'engines' ? !enginesSettingsReady : !settingsLoaded)
+  )
 
   const activeLocale = $derived($locale)
 
@@ -997,31 +1046,108 @@
 
   async function loadInitialSettings() {
     loadSettingsError = null
+    enginesSettingsReady = false
+    storedEnginesBaseline = null
 
     try {
+      // S2: one bulk read replaces the 22 serialized `settingsGet` calls —
+      // one IPC round trip and one backend connection acquisition, with the
+      // same values, defaults handling and secret markers per key.
+      const stored = await settingsGetMany([
+        SETTINGS_KEYS.OPENROUTER_API_KEY,
+        SETTINGS_KEYS.OPENROUTER_MODEL,
+        SETTINGS_KEYS.EMBEDDING_PROVIDER,
+        SETTINGS_KEYS.OPENROUTER_EMBEDDING_MODEL,
+        SETTINGS_KEYS.LOCAL_EMBEDDING_MODEL_DIR,
+        SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL,
+        SETTINGS_KEYS.LLM_MODE,
+        SETTINGS_KEYS.STT_MODE,
+        SETTINGS_KEYS.STT_LOCAL_ENGINE,
+        SETTINGS_KEYS.STT_LOCAL_DIARIZE,
+        SETTINGS_KEYS.OCRH_MODE,
+        SETTINGS_KEYS.OCRH_LOCAL_ENGINE,
+        SETTINGS_KEYS.OCRL_PROFILE,
+        SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD,
+        SETTINGS_KEYS.ASSEMBLYAI_API_KEY,
+        SETTINGS_KEYS.ASSEMBLYAI_SPEAKER_LABELS,
+        SETTINGS_KEYS.GLM_OCR_API_KEY,
+        SETTINGS_KEYS.ZOTERO_API_KEY,
+        SETTINGS_KEYS.OCR_CORRECTION_PROMPT,
+        SETTINGS_KEYS.SUMMARY_PROMPT,
+        SETTINGS_KEYS.NER_PROMPT,
+        SETTINGS_KEYS.TRIPLETS_PROMPT,
+      ])
+      const storedKey = stored[SETTINGS_KEYS.OPENROUTER_API_KEY] ?? null
+      const storedModel = stored[SETTINGS_KEYS.OPENROUTER_MODEL] ?? null
+      const storedEmbeddingProvider = stored[SETTINGS_KEYS.EMBEDDING_PROVIDER] ?? null
+      const storedEmbeddingModel = stored[SETTINGS_KEYS.OPENROUTER_EMBEDDING_MODEL] ?? null
+      const storedLocalEmbeddingModelDir = stored[SETTINGS_KEYS.LOCAL_EMBEDDING_MODEL_DIR] ?? null
+      const storedOpenaiCompatibleBaseUrl = stored[SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL] ?? null
+      const storedMode = stored[SETTINGS_KEYS.LLM_MODE] ?? null
+      const storedSttMode = stored[SETTINGS_KEYS.STT_MODE] ?? null
+      const storedSttLocalEngine = stored[SETTINGS_KEYS.STT_LOCAL_ENGINE] ?? null
+      const storedSttLocalDiarize = stored[SETTINGS_KEYS.STT_LOCAL_DIARIZE] ?? null
+      const storedOcrhMode = stored[SETTINGS_KEYS.OCRH_MODE] ?? null
+      const storedOcrhLocalEngine = stored[SETTINGS_KEYS.OCRH_LOCAL_ENGINE] ?? null
+      const storedOcrlProfile = stored[SETTINGS_KEYS.OCRL_PROFILE] ?? null
+      const storedOcrLayoutThreshold = stored[SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD] ?? null
+      const storedAssemblyAiKey = stored[SETTINGS_KEYS.ASSEMBLYAI_API_KEY] ?? null
+      const storedAssemblyAiSpeakerLabels = stored[SETTINGS_KEYS.ASSEMBLYAI_SPEAKER_LABELS] ?? null
+      const storedGlmOcrKey = stored[SETTINGS_KEYS.GLM_OCR_API_KEY] ?? null
+      const storedZoteroKey = stored[SETTINGS_KEYS.ZOTERO_API_KEY] ?? null
+      const storedOcrCorrectionPrompt = stored[SETTINGS_KEYS.OCR_CORRECTION_PROMPT] ?? null
+      const storedSummaryPrompt = stored[SETTINGS_KEYS.SUMMARY_PROMPT] ?? null
+      const storedNerPrompt = stored[SETTINGS_KEYS.NER_PROMPT] ?? null
+      const storedTripletsPrompt = stored[SETTINGS_KEYS.TRIPLETS_PROMPT] ?? null
+      // S1: the engines panel's values come from the bulk read alone — apply
+      // them here so Motores renders before the model probes below resolve.
+      // Save, dirty tracking and badges still wait for `savedSnapshot`, so
+      // an edit made in the meantime is applied on top of stored values and
+      // never silently absorbed into the baseline.
+      if (storedOpenaiCompatibleBaseUrl) openaiCompatibleBaseUrl = storedOpenaiCompatibleBaseUrl
+      if (storedEmbeddingProvider === 'api' || storedEmbeddingProvider === 'local') {
+        embeddingProvider = storedEmbeddingProvider
+      }
+      if (storedMode) llmMode = storedMode as LlmMode
+      if (storedSttMode) sttMode = storedSttMode as SttMode
+      if (storedSttLocalEngine === 'parakeet' || storedSttLocalEngine === 'whisper') {
+        sttLocalEngine = storedSttLocalEngine
+      }
+      sttLocalDiarize = storedSttLocalDiarize === 'true'
+      if (storedOcrhMode) ocrhMode = storedOcrhMode as OcrhMode
+      if (
+        storedOcrhLocalEngine === 'auto' ||
+        storedOcrhLocalEngine === 'glm_ocr' ||
+        storedOcrhLocalEngine === 'paddle_vl'
+      ) {
+        ocrhLocalEngine = storedOcrhLocalEngine
+      }
+      if (storedOcrlProfile === 'v5_latin' || storedOcrlProfile === 'v6_tiny') {
+        ocrlProfile = storedOcrlProfile
+      }
+      ocrLayoutThreshold = normalizeLayoutThreshold(storedOcrLayoutThreshold)
+      // The Lite normalization only rewrites state, so it can run here:
+      // nothing between this point and its old place at the end of the load
+      // reads these values, and the engines baseline below must capture the
+      // normalized values, not the raw stored ones.
+      normalizeRemoteModesForCapabilities()
+      // Dirty-baseline for S1: the stored engines values, captured
+      // synchronously before any user edit can interleave. The saved
+      // snapshot is built with these, so an edit made while the probes are
+      // pending reads as dirty instead of being absorbed into the baseline.
+      storedEnginesBaseline = {
+        embeddingProvider,
+        llmMode,
+        sttMode,
+        sttLocalEngine,
+        sttLocalDiarize,
+        ocrhMode,
+        ocrhLocalEngine,
+        ocrlProfile,
+        ocrLayoutThreshold: normalizeLayoutThreshold(ocrLayoutThreshold),
+      }
+      enginesSettingsReady = true
       const [
-        storedKey,
-        storedModel,
-        storedEmbeddingProvider,
-        storedEmbeddingModel,
-        storedLocalEmbeddingModelDir,
-        storedOpenaiCompatibleBaseUrl,
-        storedMode,
-        storedSttMode,
-        storedSttLocalEngine,
-        storedSttLocalDiarize,
-        storedOcrhMode,
-        storedOcrhLocalEngine,
-        storedOcrlProfile,
-        storedOcrLayoutThreshold,
-        storedAssemblyAiKey,
-        storedAssemblyAiSpeakerLabels,
-        storedGlmOcrKey,
-        storedZoteroKey,
-        storedOcrCorrectionPrompt,
-        storedSummaryPrompt,
-        storedNerPrompt,
-        storedTripletsPrompt,
         modelInfo,
         embeddingModelInfo,
         rerankerModelInfo,
@@ -1031,28 +1157,6 @@
         qwenModelInfo,
         parakeetInfo,
       ] = await Promise.all([
-        settingsGet(SETTINGS_KEYS.OPENROUTER_API_KEY),
-        settingsGet(SETTINGS_KEYS.OPENROUTER_MODEL),
-        settingsGet(SETTINGS_KEYS.EMBEDDING_PROVIDER),
-        settingsGet(SETTINGS_KEYS.OPENROUTER_EMBEDDING_MODEL),
-        settingsGet(SETTINGS_KEYS.LOCAL_EMBEDDING_MODEL_DIR),
-        settingsGet(SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL),
-        settingsGet(SETTINGS_KEYS.LLM_MODE),
-        settingsGet(SETTINGS_KEYS.STT_MODE),
-        settingsGet(SETTINGS_KEYS.STT_LOCAL_ENGINE),
-        settingsGet(SETTINGS_KEYS.STT_LOCAL_DIARIZE),
-        settingsGet(SETTINGS_KEYS.OCRH_MODE),
-        settingsGet(SETTINGS_KEYS.OCRH_LOCAL_ENGINE),
-        settingsGet(SETTINGS_KEYS.OCRL_PROFILE),
-        settingsGet(SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD),
-        settingsGet(SETTINGS_KEYS.ASSEMBLYAI_API_KEY),
-        settingsGet(SETTINGS_KEYS.ASSEMBLYAI_SPEAKER_LABELS),
-        settingsGet(SETTINGS_KEYS.GLM_OCR_API_KEY),
-        settingsGet(SETTINGS_KEYS.ZOTERO_API_KEY),
-        settingsGet(SETTINGS_KEYS.OCR_CORRECTION_PROMPT),
-        settingsGet(SETTINGS_KEYS.SUMMARY_PROMPT),
-        settingsGet(SETTINGS_KEYS.NER_PROMPT),
-        settingsGet(SETTINGS_KEYS.TRIPLETS_PROMPT),
         llmLocalModelInfo().catch(() => null),
         embeddingLocalModelInfo().catch(() => null),
         rerankerLocalModelInfo().catch(() => null),
@@ -1075,9 +1179,6 @@
         maskedApiKey = maskKey(storedKey)
       }
       if (storedModel) model = storedModel
-      if (storedEmbeddingProvider === 'api' || storedEmbeddingProvider === 'local') {
-        embeddingProvider = storedEmbeddingProvider
-      }
       if (storedEmbeddingModel) embeddingModel = storedEmbeddingModel
       if (
         storedLocalEmbeddingModelDir &&
@@ -1085,25 +1186,10 @@
       ) {
         localEmbeddingModelDir = storedLocalEmbeddingModelDir
       }
-      if (storedOpenaiCompatibleBaseUrl) openaiCompatibleBaseUrl = storedOpenaiCompatibleBaseUrl
-      if (storedMode) llmMode = storedMode as LlmMode
-      if (storedSttMode) sttMode = storedSttMode as SttMode
-      if (storedSttLocalEngine === 'parakeet' || storedSttLocalEngine === 'whisper') {
-        sttLocalEngine = storedSttLocalEngine
-      }
-      sttLocalDiarize = storedSttLocalDiarize === 'true'
-      if (storedOcrhMode) ocrhMode = storedOcrhMode as OcrhMode
-      if (
-        storedOcrhLocalEngine === 'auto' ||
-        storedOcrhLocalEngine === 'glm_ocr' ||
-        storedOcrhLocalEngine === 'paddle_vl'
-      ) {
-        ocrhLocalEngine = storedOcrhLocalEngine
-      }
-      if (storedOcrlProfile === 'v5_latin' || storedOcrlProfile === 'v6_tiny') {
-        ocrlProfile = storedOcrlProfile
-      }
-      ocrLayoutThreshold = normalizeLayoutThreshold(storedOcrLayoutThreshold)
+      // S1: the engines values (llm/stt/ocrh modes, ocrl profile, layout
+      // threshold) were already applied from the bulk read before the
+      // probes, so Motores could render early — they are not re-applied
+      // here and an edit made in the meantime is never clobbered.
       if (storedAssemblyAiKey?.startsWith(SECRET_REF_PREFIX)) {
         assemblyAiApiKey = ''
         maskedAssemblyAiApiKey = t('settings.keyStoredInCredentialManager')
@@ -1179,12 +1265,16 @@
         settingsMap.get(SETTINGS_KEYS.RAG_RERANKER_MODEL)?.trim() || DEFAULT_RAG_RERANKER_MODEL
       helpParams = readHelpParamsFromSettings(settingsMap, effectiveGlobalModel)
       await loadAgentParameters(settingsMap)
-      normalizeRemoteModesForCapabilities()
       for (const provider of Object.keys(enabledApis) as ClearableKey[]) {
         enabledApis[provider] = settingsMap.get(disabledApiSetting(provider)) !== '1'
       }
       savedEnabledApis = { ...enabledApis }
-      savedSnapshot = currentSnapshot
+      // The baseline reflects the stored values: an edit made while the
+      // probes were pending must read as dirty, never as already saved.
+      savedSnapshot = buildSettingsSnapshot({
+        ...(JSON.parse(currentSnapshot) as SettingsSnapshotInput),
+        ...storedEnginesBaseline,
+      })
     } catch (e) {
       loadSettingsError = e instanceof Error ? e.message : String(e)
     }
@@ -2791,18 +2881,22 @@
                   >
                     {#snippet description()}
                       {t('settings.llmMode.local.description')}
-                      {#if localModel?.exists}
-                        <StatusBadge variant="success" size="xs">
-                          {t('settings.badge.available')}
-                        </StatusBadge>
-                      {:else if localModel?.can_auto_download || localAvailable}
-                        <StatusBadge variant="warning" size="xs">
-                          {t('settings.badge.downloadable')}
-                        </StatusBadge>
-                      {:else}
-                        <StatusBadge variant="warning" size="xs">
-                          {t('settings.badge.notFound')}
-                        </StatusBadge>
+                      {#if settingsLoaded}
+                        {#if localModel?.exists}
+                          <StatusBadge variant="success" size="xs">
+                            {t('settings.badge.available')}
+                          </StatusBadge>
+                        {:else if localModel?.can_auto_download || localAvailable}
+                          <StatusBadge variant="warning" size="xs">
+                            {t('settings.badge.downloadable')}
+                          </StatusBadge>
+                        {:else}
+                          <StatusBadge variant="warning" size="xs">
+                            {t('settings.badge.notFound')}
+                          </StatusBadge>
+                        {/if}
+                        <!-- S1: no badge while the probes are pending — a
+                             "not found" here would flip once they land. -->
                       {/if}
                     {/snippet}
                   </RadioCard>
