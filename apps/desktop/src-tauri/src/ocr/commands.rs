@@ -381,11 +381,16 @@ pub async fn glm_ocr_local_info(
     app_handle: AppHandle,
 ) -> Result<super::glm_ocr_local::GlmOcrLocalInfo, String> {
     use tauri::Manager;
+    // The install check shells out to `nvidia-smi` and walks DXGI/sysfs, so
+    // it runs on the blocking pool: the first Settings visit must not stall
+    // the async runtime on it (settings-load-latency S3).
+    let db_path = db.db_path.clone();
     let resource_dir = app_handle.path().resource_dir().ok();
-    Ok(super::glm_ocr_local::local_info(
-        &db.db_path,
-        resource_dir.as_deref(),
-    ))
+    tokio::task::spawn_blocking(move || {
+        super::glm_ocr_local::local_info(&db_path, resource_dir.as_deref())
+    })
+    .await
+    .map_err(|error| format!("GLM-OCR info task panicked: {error}"))
 }
 
 /// Without `local-ml` there is no local engine to feed, so the command stays
@@ -540,11 +545,15 @@ pub async fn paddle_vl_local_info(
     app_handle: AppHandle,
 ) -> Result<super::paddle_vl_local::PaddleVlLocalInfo, String> {
     use tauri::Manager;
+    // Blocking GPU/filesystem probe: keep it off the async runtime, as
+    // above (settings-load-latency S3).
+    let db_path = db.db_path.clone();
     let resource_dir = app_handle.path().resource_dir().ok();
-    Ok(super::paddle_vl_local::local_info(
-        &db.db_path,
-        resource_dir.as_deref(),
-    ))
+    tokio::task::spawn_blocking(move || {
+        super::paddle_vl_local::local_info(&db_path, resource_dir.as_deref())
+    })
+    .await
+    .map_err(|error| format!("PaddleOCR-VL info task panicked: {error}"))
 }
 
 #[cfg(not(feature = "local-ml"))]
@@ -834,11 +843,15 @@ pub async fn qwen_correction_local_info(
     app_handle: AppHandle,
 ) -> Result<super::qwen_local::QwenLocalInfo, String> {
     use tauri::Manager;
+    // Blocking GPU/filesystem probe: keep it off the async runtime, as
+    // above (settings-load-latency S3).
+    let db_path = db.db_path.clone();
     let resource_dir = app_handle.path().resource_dir().ok();
-    Ok(super::qwen_local::local_info(
-        &db.db_path,
-        resource_dir.as_deref(),
-    ))
+    tokio::task::spawn_blocking(move || {
+        super::qwen_local::local_info(&db_path, resource_dir.as_deref())
+    })
+    .await
+    .map_err(|error| format!("Qwen correction info task panicked: {error}"))
 }
 
 /// Without `local-ml` there is no local engine to feed, so the command stays

@@ -33,6 +33,16 @@ export function settingsGetAll(): Promise<SettingEntry[]> {
   return invoke<SettingEntry[]>('settings_get_all')
 }
 
+/**
+ * One IPC round trip for every setting the view needs at load (S2): the
+ * backend reads them under a single connection acquisition with the same
+ * redaction and secret/keyring semantics as `settingsGet`. Missing keys
+ * read as `null`, exactly like `settingsGet`.
+ */
+export function settingsGetMany(keys: string[]): Promise<Record<string, string | null>> {
+  return invoke<Record<string, string | null>>('settings_get_many', { keys })
+}
+
 export function settingsDelete(key: string): Promise<void> {
   return invoke<void>('settings_delete', { key })
 }

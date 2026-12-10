@@ -219,6 +219,7 @@ const APP_COMMANDS: &[&str] = &[
     "erase_region",
     "delete_asset_files",
     "settings_get",
+    "settings_get_many",
     "settings_set",
     "settings_get_all",
     "settings_delete",

@@ -11,6 +11,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { LOCAL_ML } from './capabilities'
 import {
   settingsGet,
+  settingsGetMany,
   settingsSet,
   settingsGetAll,
   settingsDelete,
@@ -81,6 +82,15 @@ describe('settings', () => {
       const result = await settingsGetAll()
       expect(mockInvoke).toHaveBeenCalledWith('settings_get_all')
       expect(result).toEqual(mockSettings)
+    })
+  })
+
+  describe('settingsGetMany', () => {
+    it('reads every key in one bulk command', async () => {
+      mockInvoke.mockResolvedValueOnce({ a: '1', b: null })
+      const result = await settingsGetMany(['a', 'b'])
+      expect(mockInvoke).toHaveBeenCalledWith('settings_get_many', { keys: ['a', 'b'] })
+      expect(result).toEqual({ a: '1', b: null })
     })
   })
 

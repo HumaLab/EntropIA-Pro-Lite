@@ -244,6 +244,20 @@ pub async fn settings_get(
     run_blocking_db_task(move || read_setting_for_ipc(&db.ui_conn, &key, &KeyringSecretStore)).await
 }
 
+/// Bulk form of [`settings_get`]: every requested key in one IPC round trip
+/// and one `ui_conn` acquisition, with the same stored markers, redaction
+/// and missing-entry logging per key, so the Settings load replaces its N
+/// serialized `settings_get` calls without changing what the renderer sees.
+#[tauri::command]
+pub async fn settings_get_many(
+    keys: Vec<String>,
+    db: State<'_, AppDbState>,
+) -> Result<HashMap<String, Option<String>>, String> {
+    let db = db.inner().clone();
+    run_blocking_db_task(move || read_settings_for_ipc(&db.ui_conn, &keys, &KeyringSecretStore))
+        .await
+}
+
 #[tauri::command]
 pub async fn settings_set(
     key: String,
@@ -792,6 +806,52 @@ fn read_setting_for_ipc(
     Ok(reference
         .stored_value()
         .map(|value| ipc_setting_value(key, value)))
+}
+
+/// The whole [`settings_get_many`] sequence: the secret keys' per-key locks
+/// first, one `ui_conn` acquisition for every reference, then the
+/// credential-store verification after that connection is released. Each
+/// entry reads exactly like [`read_setting_for_ipc`], so the bulk call is
+/// one round trip with no change in markers, redaction or logging.
+fn read_settings_for_ipc(
+    ui_conn: &Mutex<rusqlite::Connection>,
+    keys: &[String],
+    store: &dyn SecretStore,
+) -> Result<HashMap<String, Option<String>>, String> {
+    let borrowed: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let _key_guards = lock_setting_keys(&borrowed);
+    let references: Vec<SettingRef> = {
+        let conn = ui_conn.lock().map_err(|e| format!("DB lock error: {e}"))?;
+        borrowed
+            .iter()
+            .map(|key| read_setting_ref(&conn, key))
+            .collect()
+    };
+    let mut out = HashMap::with_capacity(keys.len());
+    for (key, reference) in keys.iter().zip(references.iter()) {
+        if matches!(reference, SettingRef::Secret { .. }) {
+            match resolve_setting_ref(reference, store) {
+                Ok(Some(_)) => {}
+                Ok(None) => log_unresolvable_secret(
+                    key,
+                    format_args!(
+                        "Protected setting '{key}' references a missing credential store entry"
+                    ),
+                ),
+                Err(error) => log_unresolvable_secret(
+                    key,
+                    format_args!("Failed to resolve protected setting '{key}': {error}"),
+                ),
+            }
+        }
+        out.insert(
+            key.clone(),
+            reference
+                .stored_value()
+                .map(|value| ipc_setting_value(key, value)),
+        );
+    }
+    Ok(out)
 }
 
 /// Read a setting value directly from a rusqlite connection.
@@ -2684,6 +2744,93 @@ mod tests {
         assert_eq!(store.reads.load(Ordering::SeqCst), 0);
     }
 
+    /// S2's bulk read returns exactly what `settings_get` returns, key by
+    /// key: plain values, the `secret_ref:` marker for a stored secret, the
+    /// `legacy_ref:` marker for legacy plaintext, `None` for a missing key,
+    /// and the stored marker even for a switched-off key (the renderer
+    /// decides what "disabled" means, from the `_disabled` flag). One
+    /// `ui_conn` acquisition serves every key.
+    #[test]
+    fn settings_get_many_matches_settings_get_key_by_key() {
+        let conn = shared_settings_db();
+        {
+            let guard = conn.lock().expect("conn");
+            set_setting(&guard, "ui_theme", "dark").expect("seed plain");
+            set_setting(&guard, OPENROUTER_API_KEY, "secret_ref:openrouter_api_key")
+                .expect("seed secret");
+            set_setting(&guard, ASSEMBLYAI_API_KEY, "legacy-plaintext-key").expect("seed legacy");
+            set_setting(&guard, GLM_OCR_API_KEY, "secret_ref:glm_ocr_api_key")
+                .expect("seed disabled secret");
+            set_setting(&guard, &format!("{GLM_OCR_API_KEY}_disabled"), "1")
+                .expect("seed disabled flag");
+        }
+        let store = InMemorySecretStore::with_secret(OPENROUTER_API_KEY, "sk-protected");
+        let keys = vec![
+            "ui_theme".to_string(),
+            OPENROUTER_API_KEY.to_string(),
+            ASSEMBLYAI_API_KEY.to_string(),
+            GLM_OCR_API_KEY.to_string(),
+            "missing_key".to_string(),
+        ];
+
+        let bulk = read_settings_for_ipc(&conn, &keys, &store).expect("bulk read");
+
+        for key in &keys {
+            let single = read_setting_for_ipc(&conn, key, &store).expect("single read");
+            assert_eq!(
+                bulk.get(key),
+                Some(&single),
+                "the bulk read must match settings_get for '{key}'"
+            );
+        }
+        assert_eq!(bulk["ui_theme"].as_deref(), Some("dark"));
+        assert_eq!(
+            bulk[OPENROUTER_API_KEY].as_deref(),
+            Some("secret_ref:openrouter_api_key")
+        );
+        assert_eq!(
+            bulk[ASSEMBLYAI_API_KEY].as_deref(),
+            Some("legacy_ref:assemblyai_api_key")
+        );
+        assert_eq!(bulk.get("missing_key"), Some(&None));
+        assert_eq!(
+            bulk[GLM_OCR_API_KEY].as_deref(),
+            Some("secret_ref:glm_ocr_api_key")
+        );
+    }
+
+    /// The bulk read resolves the credential store only after releasing
+    /// `ui_conn`, exactly like `settings_get`.
+    #[test]
+    fn settings_get_many_resolves_the_keyring_after_releasing_the_connection() {
+        let conn = shared_settings_db();
+        set_setting(
+            &conn.lock().expect("conn"),
+            OPENROUTER_API_KEY,
+            "secret_ref:openrouter_api_key",
+        )
+        .expect("seed reference");
+        let store = UnlockedReadStore {
+            conn: &conn,
+            secret: Some("sk-protected".to_string()),
+            reads: AtomicUsize::new(0),
+        };
+
+        let bulk = read_settings_for_ipc(&conn, &[OPENROUTER_API_KEY.to_string()], &store)
+            .expect("bulk read");
+
+        assert_eq!(
+            bulk[OPENROUTER_API_KEY].as_deref(),
+            Some("secret_ref:openrouter_api_key"),
+            "the renderer keeps seeing the stored marker, never the secret"
+        );
+        assert_eq!(
+            store.reads.load(Ordering::SeqCst),
+            1,
+            "a secret reference must resolve through the credential store"
+        );
+    }
+
     /// A-05b's reader for command callers: the credential store must be read
     /// with `ui_conn` already released, exactly like `read_setting_for_ipc`.
     #[test]
@@ -2772,10 +2919,12 @@ mod tests {
         const SOURCE: &str = include_str!("settings.rs");
         for signature in [
             "pub async fn settings_get(",
+            "pub async fn settings_get_many(",
             "pub async fn settings_set(",
             "pub async fn settings_get_all(",
             "pub async fn settings_delete(",
             "fn read_setting_for_ipc(",
+            "fn read_settings_for_ipc(",
             "fn set_setting_with_store(",
             "fn delete_setting_with_store(",
         ] {
