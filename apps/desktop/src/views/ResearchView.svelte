@@ -23,7 +23,13 @@
   } from '$lib/bibliography-search'
   import { libraryChoiceKey, selectedLibrariesAfterToggle } from '$lib/rag-scope'
   import type { RagLibraryRef } from '$lib/rag'
-  import { SETTINGS_KEYS, settingsGet } from '$lib/settings'
+  import { SETTINGS_KEYS, settingsGet, settingsSet } from '$lib/settings'
+  import {
+    providerKeyFor,
+    parseFlowProvider,
+    type FlowProvider,
+    type ModelRoute,
+  } from '$lib/model-fields'
 
   import { renderMarkdown } from '$lib/markdown'
   import ModelPicker from '../components/ModelPicker.svelte'
@@ -87,24 +93,79 @@
 
   // ── Modelo del trabajo ─────────────────────────────────────────────────
   // El modelo se elige al crear y el motor lo congela en el job: es lo que
-  // permite comparar gemma contra luna sin tocar Configuración.
+  // permite comparar gemma contra luna sin tocar Configuración. El picker
+  // fusionado (ENT-004b) lista los catálogos de los proveedores habilitados
+  // y el pin `research_provider` decide la ruta del backend; el id viaja en
+  // el create y se congela en el job. Research no tiene motor local (el
+  // backend responde `provider_unavailable`), así que nunca se ofrece.
   let researchModel = $state('')
+  let researchProvider = $state<FlowProvider>('openrouter')
+  let openrouterEnabled = $state(true)
+  let customServerEnabled = $state(true)
+  let customUrl = $state('')
 
-  /** El modelo efectivo de Investigación: el ajuste del chat RAG manda y el
-   *  modelo general de OpenRouter lo cubre — el mismo orden con el que el
-   *  backend arma el cliente. Lo que el investigador ya escribió no se pisa. */
-  async function loadResearchModel() {
-    const [ragModel, openrouterModel] = await Promise.all([
-      settingsGet(SETTINGS_KEYS.RAG_MODEL).catch(() => null),
-      settingsGet(SETTINGS_KEYS.OPENROUTER_MODEL).catch(() => null),
-    ])
-    if (!mounted || researchModel.trim()) return
-    researchModel = ragModel?.trim() || openrouterModel?.trim() || ''
+  /** Remote providers the picker may list: only the enabled ones. */
+  const researchProviders = $derived<ModelRoute[]>([
+    ...(openrouterEnabled ? (['openrouter'] as const) : []),
+    ...(customServerEnabled ? (['custom'] as const) : []),
+  ])
+
+  /** Absent or blank means on; only an explicit off word disables. */
+  function providerSwitchOff(raw: string | null): boolean {
+    return !!raw?.trim() && ['0', 'false', 'no', 'off'].includes(raw.trim().toLowerCase())
   }
 
-  function chooseModel(id: string) {
-    researchModel = id
+  /** El modelo efectivo de Investigación: el slot del proveedor con pin y,
+   *  sin pin, el ajuste del chat RAG que el backend hereda — el mismo orden
+   *  con el que el backend arma el cliente. Los embeddings quedan siempre
+   *  en OpenRouter (decisión D1, lado motor). Lo que el investigador ya
+   *  escribió no se pisa. */
+  async function loadResearchModel() {
+    const [
+      pin,
+      openrouterOn,
+      customOn,
+      url,
+      ragModel,
+      openrouterModel,
+      ragCustomModel,
+      openrouterCustomModel,
+    ] = await Promise.all([
+      settingsGet(providerKeyFor('research')).catch(() => null),
+      settingsGet(SETTINGS_KEYS.OPENROUTER_ENABLED).catch(() => null),
+      settingsGet(SETTINGS_KEYS.OPENAI_COMPATIBLE_ENABLED).catch(() => null),
+      settingsGet(SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL).catch(() => null),
+      settingsGet(SETTINGS_KEYS.RAG_MODEL).catch(() => null),
+      settingsGet(SETTINGS_KEYS.OPENROUTER_MODEL).catch(() => null),
+      settingsGet(SETTINGS_KEYS.RAG_MODEL_CUSTOM_SERVER).catch(() => null),
+      settingsGet(SETTINGS_KEYS.OPENROUTER_MODEL_CUSTOM_SERVER).catch(() => null),
+    ])
+    if (!mounted) return
+    openrouterEnabled = !providerSwitchOff(openrouterOn)
+    customServerEnabled = !providerSwitchOff(customOn)
+    customUrl = url?.trim() ?? ''
+    // Sin pin la ruta legacy de research es siempre OpenRouter.
+    const provider = parseFlowProvider(pin) ?? 'openrouter'
+    researchProvider = provider
+    if (researchModel.trim()) return
+    researchModel =
+      provider === 'custom'
+        ? ragCustomModel?.trim() || openrouterCustomModel?.trim() || ''
+        : ragModel?.trim() || openrouterModel?.trim() || ''
+  }
+
+  /**
+   * A merged pick writes the provider pin and keeps the id for the create
+   * payload together. The pin is the only settings write: the id rides
+   * `modelo` and freezes in the job, so the shared RAG slots keep serving
+   * the chat untouched. A `local` pick can never arrive (never offered).
+   */
+  function chooseResearchModel(selection: { provider: ModelRoute; modelId: string }) {
+    if (selection.provider === 'local') return
+    researchProvider = selection.provider
+    researchModel = selection.modelId
     submitError = null
+    settingsSet(providerKeyFor('research'), selection.provider).catch(() => {})
   }
 
   // ── Alcance de la evidencia: Corpus / Biblioteca / Ambos ─────────────────
@@ -547,15 +608,23 @@
             />
           </label>
 
-          <!-- El modelo del trabajo: siempre OpenRouter (S1); viaja en el
-               create y el motor lo congela en el job. -->
+          <!-- El modelo del trabajo: catálogo fusionado (ENT-004b); el pin
+               `research_provider` decide la ruta del backend y el id viaja
+               en el create, donde el motor lo congela en el job. La fila en
+               blanco hereda el general solo en OpenRouter; en el servidor
+               propio un vacío lo resuelve el backend con sus slots (o falla
+               explícito). Los embeddings quedan en OpenRouter (D1). -->
           <div class="research-form__field">
             <ModelPicker
-              route="openrouter"
+              route={researchProvider}
+              provider={researchProvider}
+              enabledProviders={researchProviders}
+              localOffered={false}
+              {customUrl}
               value={researchModel}
-              onchoose={chooseModel}
+              onpick={chooseResearchModel}
               label={$currentLocale && t('research.modelLabel')}
-              allowEmpty
+              allowEmpty={researchProvider === 'openrouter'}
               emptyLabel={$currentLocale && t('research.modelInherit')}
             />
           </div>

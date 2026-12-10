@@ -552,14 +552,260 @@ describe('ResearchView modelo de la investigación', () => {
     await fireEvent.focus(modelBox())
     await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3))
     const options = screen.getAllByRole('option').map((o) => o.textContent?.trim())
+    // Merged rows carry their provenance badge after the label.
     expect(options).toEqual([
-      'El modelo general de Configuración',
-      'meta/llama-3.3-70b · 128k',
-      'qwen/qwen-2.5-7b · 32k',
+      expect.stringContaining('El modelo general de Configuración'),
+      expect.stringContaining('meta/llama-3.3-70b · 128k'),
+      expect.stringContaining('qwen/qwen-2.5-7b · 32k'),
     ])
+    expect(options.slice(1).every((o) => o?.includes('OpenRouter'))).toBe(true)
 
     await typeModel('qwen')
     await fireEvent.click(screen.getByRole('option', { name: /qwen\/qwen-2.5-7b/ }))
     expect(modelValue()).toBe('qwen/qwen-2.5-7b')
+  })
+})
+
+describe('ResearchView provider coexistence (ENT-004b)', () => {
+  const CUSTOM_URL = 'http://127.0.0.1:11434'
+
+  interface ProviderStored {
+    settings?: Record<string, string | null>
+    openrouter?: Array<{ id: string; name: string; context_length: number }>
+    custom?: Array<{ id: string; name: string; context_length: number }>
+  }
+
+  /** Backend with per-key settings and per-provider catalogs. */
+  function providerBackend({ settings = {}, openrouter = [], custom = [] }: ProviderStored = {}) {
+    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      const request = (args as { request?: { op?: string } } | undefined)?.request
+      if (command === 'settings_get') {
+        const key = (args as { key?: string } | undefined)?.key ?? ''
+        return settings[key] ?? null
+      }
+      if (command === 'settings_set') return undefined
+      if (command === 'llm_model_catalog') {
+        const source = (args as { source?: string } | undefined)?.source
+        const baseUrl = (args as { baseUrl?: string } | undefined)?.baseUrl ?? ''
+        if (source === 'custom') {
+          if (!baseUrl.trim())
+            throw new Error('catalog_unreachable: the custom server URL is empty')
+          return custom
+        }
+        return openrouter
+      }
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-local', ocrCorrection: 'qwen-local' }
+      }
+      if (command === 'research_request' && request?.op === 'create') return { job: jobFixture() }
+      return listPayload()
+    })
+  }
+
+  function providerModelBox(): HTMLInputElement {
+    return screen.getByRole('combobox', { name: 'Modelo' }) as HTMLInputElement
+  }
+
+  async function providerWriteQuestion() {
+    await fireEvent.input(screen.getByPlaceholderText('¿Qué querés investigar?'), {
+      target: { value: '¿Qué pasó en el plenario?' },
+    })
+  }
+
+  function providerCreateCalls() {
+    return invokeMock.mock.calls.filter(
+      ([command, args]) =>
+        command === 'research_request' &&
+        (args as { request?: { op?: string } } | undefined)?.request?.op === 'create'
+    )
+  }
+
+  function providerSettingsSets() {
+    return invokeMock.mock.calls.filter(([command]) => command === 'settings_set')
+  }
+
+  beforeEach(() => {
+    locale.set('es')
+    invokeMock.mockReset()
+    navigateMock.mockReset()
+  })
+
+  it('lists both enabled providers with badges and persists the pin on pick', async () => {
+    providerBackend({
+      settings: {
+        rag_model: 'google/gemma-4-26b-a4b-it',
+        openai_compatible_base_url: CUSTOM_URL,
+      },
+      openrouter: [{ id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 }],
+      custom: [{ id: 'acme/research-9', name: 'Research 9', context_length: 32768 }],
+    })
+    render(ResearchView)
+    await waitFor(() => expect(providerModelBox().value).toBe('google/gemma-4-26b-a4b-it'))
+
+    await fireEvent.focus(providerModelBox())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    const names = screen.getAllByRole('option').map((o) => o.textContent ?? '')
+    expect(names.some((n) => n.includes('acme/research-9') && n.includes('Servidor propio'))).toBe(
+      true
+    )
+    expect(
+      names.some((n) => n.includes('google/gemma-4-26b-a4b-it') && n.includes('OpenRouter'))
+    ).toBe(true)
+
+    // Picking the custom row writes the research pin and keeps the id for
+    // the create payload; the shared RAG slots are never touched.
+    await fireEvent.input(providerModelBox(), { target: { value: 'research-9' } })
+    await fireEvent.keyDown(providerModelBox(), { key: 'Enter' })
+    expect(providerModelBox().value).toBe('acme/research-9')
+    await waitFor(() =>
+      expect(providerSettingsSets()).toContainEqual([
+        'settings_set',
+        { key: 'research_provider', value: 'custom' },
+      ])
+    )
+    expect(
+      providerSettingsSets().some(
+        ([, args]) =>
+          (args as { key?: string }).key === 'rag_model' ||
+          (args as { key?: string }).key === 'rag_model_custom_server'
+      )
+    ).toBe(false)
+
+    await providerWriteQuestion()
+    await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))
+    await waitFor(() => expect(providerCreateCalls()).toHaveLength(1))
+    expect(providerCreateCalls()[0]![1]).toEqual({
+      request: expect.objectContaining({ op: 'create', modelo: 'acme/research-9' }),
+    })
+  })
+
+  it('a custom pin resolves the default from the custom slots', async () => {
+    providerBackend({
+      settings: {
+        research_provider: 'custom',
+        rag_model_custom_server: 'acme/research-9',
+        openai_compatible_base_url: CUSTOM_URL,
+      },
+      openrouter: [{ id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 }],
+      custom: [{ id: 'acme/research-9', name: 'Research 9', context_length: 32768 }],
+    })
+    render(ResearchView)
+    await waitFor(() => expect(providerModelBox().value).toBe('acme/research-9'))
+
+    await providerWriteQuestion()
+    await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))
+    await waitFor(() => expect(providerCreateCalls()).toHaveLength(1))
+    expect(providerCreateCalls()[0]![1]).toEqual({
+      request: expect.objectContaining({ op: 'create', modelo: 'acme/research-9' }),
+    })
+  })
+
+  it('an empty custom slot sends no model and the backend resolves or fails loudly', async () => {
+    providerBackend({
+      settings: {
+        research_provider: 'custom',
+        openai_compatible_base_url: CUSTOM_URL,
+      },
+      openrouter: [
+        // Two rows: with a single remote row the picker would adopt it with
+        // its provider (S4), which is not what this case exercises.
+        { id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 },
+        { id: 'meta/llama-3.3-70b', name: 'Llama', context_length: 131072 },
+      ],
+      custom: [],
+    })
+    render(ResearchView)
+    await waitFor(() => expect(screen.getByText('Conflicto SOIP 1965-66')).toBeInTheDocument())
+    expect(providerModelBox().value).toBe('')
+
+    await providerWriteQuestion()
+    await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))
+    await waitFor(() => expect(providerCreateCalls()).toHaveLength(1))
+    expect(providerCreateCalls()[0]![1]).toEqual({
+      request: expect.not.objectContaining({ modelo: expect.anything() }),
+    })
+  })
+
+  it('an OpenRouter pick from a custom pin writes the pin back and sends the id', async () => {
+    providerBackend({
+      settings: {
+        research_provider: 'custom',
+        rag_model: 'google/gemma-4-26b-a4b-it',
+        openai_compatible_base_url: CUSTOM_URL,
+      },
+      openrouter: [{ id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 }],
+      custom: [{ id: 'acme/research-9', name: 'Research 9', context_length: 32768 }],
+    })
+    render(ResearchView)
+    await waitFor(() => expect(screen.getByText('Conflicto SOIP 1965-66')).toBeInTheDocument())
+
+    // The merged catalogs load after mount; typing before they land would
+    // restore the field instead of picking. Focusing waits for the list.
+    await fireEvent.focus(providerModelBox())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    await fireEvent.input(providerModelBox(), { target: { value: 'gemma-4' } })
+    await fireEvent.keyDown(providerModelBox(), { key: 'Enter' })
+    expect(providerModelBox().value).toBe('google/gemma-4-26b-a4b-it')
+    await waitFor(() =>
+      expect(providerSettingsSets()).toContainEqual([
+        'settings_set',
+        { key: 'research_provider', value: 'openrouter' },
+      ])
+    )
+
+    await providerWriteQuestion()
+    await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))
+    await waitFor(() => expect(providerCreateCalls()).toHaveLength(1))
+    expect(providerCreateCalls()[0]![1]).toEqual({
+      request: expect.objectContaining({ op: 'create', modelo: 'google/gemma-4-26b-a4b-it' }),
+    })
+  })
+
+  it('con pin custom, modelo vacío y un solo row OpenRouter no escribe el pin y el pick deliberado sigue permitido', async () => {
+    providerBackend({
+      settings: {
+        research_provider: 'custom',
+        openai_compatible_base_url: CUSTOM_URL,
+      },
+      openrouter: [{ id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 }],
+      custom: [],
+    })
+    render(ResearchView)
+    await waitFor(() => expect(screen.getByText('Conflicto SOIP 1965-66')).toBeInTheDocument())
+    expect(providerModelBox().value).toBe('')
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([command]) => command === 'llm_model_catalog').length
+      ).toBeGreaterThanOrEqual(2)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    // El auto-adopt no cambia el proveedor asignado: el pin custom queda
+    // intacto y el slot vacío viaja sin modelo.
+    expect(providerModelBox().value).toBe('')
+    expect(
+      providerSettingsSets().filter(
+        ([, args]) => (args as { key?: string }).key === 'research_provider'
+      )
+    ).toHaveLength(0)
+
+    await providerWriteQuestion()
+    await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))
+    await waitFor(() => expect(providerCreateCalls()).toHaveLength(1))
+    expect(providerCreateCalls()[0]![1]).toEqual({
+      request: expect.not.objectContaining({ modelo: expect.anything() }),
+    })
+
+    // Un pick deliberado sigue permitido: escribir y Enter sí escribe el pin.
+    await fireEvent.focus(providerModelBox())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    await fireEvent.input(providerModelBox(), { target: { value: 'gemma' } })
+    await fireEvent.keyDown(providerModelBox(), { key: 'Enter' })
+    expect(providerModelBox().value).toBe('google/gemma-4-26b-a4b-it')
+    await waitFor(() =>
+      expect(providerSettingsSets()).toContainEqual([
+        'settings_set',
+        { key: 'research_provider', value: 'openrouter' },
+      ])
+    )
   })
 })

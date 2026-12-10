@@ -138,6 +138,64 @@ describe('BatchSchemaPanel custom-server slot (S3, S4)', () => {
         LUNA
       )
     )
+    // The pick wrote the provider pin together with the slot.
+    expect(settingsSetMock).toHaveBeenCalledWith('schema_provider', 'custom')
+  })
+
+  it('picking an OpenRouter row pins the flow back and keeps the column', async () => {
+    customBackend()
+    render(BatchSchemaPanel)
+
+    await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
+
+    const model = screen.getByRole('combobox', { name: 'Modelo' }) as HTMLInputElement
+    await waitFor(() => expect(model).toBeEnabled())
+    // The legacy route is custom, so its rows lead; scroll past them to the
+    // OpenRouter row with the same id and choose that one instead.
+    await fireEvent.focus(model)
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    const openrouterRow = screen
+      .getAllByRole('option')
+      .find(
+        (option) =>
+          (option.textContent ?? '').includes(LUNA) &&
+          (option.textContent ?? '').includes('OpenRouter')
+      )
+    expect(openrouterRow).toBeDefined()
+    await fireEvent.click(openrouterRow!)
+    expect(model.value).toBe(LUNA)
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Nombre del esquema' }), {
+      target: { value: 'Ficha de barco' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+
+    // The column carries the id; the pin names OpenRouter.
+    await waitFor(() => expect(saveSchemaMock).toHaveBeenCalledTimes(1))
+    expect(saveSchemaMock).toHaveBeenCalledWith(expect.objectContaining({ model: LUNA }))
+    await waitFor(() =>
+      expect(settingsSetMock).toHaveBeenCalledWith('schema_provider', 'openrouter')
+    )
+  })
+
+  it('shows the translated sentence for a routing failure', async () => {
+    customBackend()
+    saveSchemaMock.mockRejectedValueOnce(
+      new Error('provider_disabled: the custom provider is disabled')
+    )
+    render(BatchSchemaPanel)
+
+    await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Nombre del esquema' }), {
+      target: { value: 'Ficha de barco' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+
+    expect(
+      await screen.findByText(
+        'Proveedor deshabilitado: habilitalo en Configuración para volver a usarlo, sin perder tus modelos.'
+      )
+    ).toBeInTheDocument()
   })
 
   it('muestra el slot propio guardado y avisa si ya no está en el servidor', async () => {

@@ -18,6 +18,15 @@
    * Only catalog entries can be chosen — never arbitrary free text — so the
    * field can never hold a value its engine cannot serve. A stored value the
    * catalog no longer lists is reported, never replaced.
+   *
+   * Merged mode (ENT-004b): when `onpick` is given, the picker lists the
+   * catalogs of every `enabledProviders` entry together, each row carrying
+   * its provenance badge (OpenRouter / Servidor propio / Local), and
+   * choosing a row reports `{ provider, modelId }` so the caller writes the
+   * provider key and the matching slot together. Identity in memory is that
+   * struct, never a concatenated string; the listbox key combines both only
+   * to tell two providers apart. Without `onpick` the picker behaves exactly
+   * as the legacy single-route field above, so older callers are untouched.
    */
   let {
     route,
@@ -31,10 +40,16 @@
     customUrl = '',
     localSlot = 'generation',
     autoNote = false,
+    provider = route,
+    enabledProviders,
+    onpick,
+    localOffered = false,
   }: {
     route: ModelRoute
     value?: string
-    onchoose: (id: string) => void
+    /** Legacy single-route commit. Required without `onpick`; unused in
+     * merged mode, where the pair travels through `onpick` instead. */
+    onchoose?: (id: string) => void
     /** Field label, shown above the control. */
     label: string
     hint?: string
@@ -49,7 +64,37 @@
     localSlot?: LocalModelSlot
     /** Whether to note that the local model answers first (Pro auto mode). */
     autoNote?: boolean
+    /** Currently selected provider; the shown value belongs to its slot. */
+    provider?: ModelRoute
+    /** Catalogs the merged list draws from (remote entries plus `local`
+     * only when `localOffered`). Defaults to the single legacy route. */
+    enabledProviders?: ModelRoute[]
+    /** Merged-mode commit: the provider and model id chosen together. */
+    onpick?: (selection: { provider: ModelRoute; modelId: string }) => void
+    /** Whether the merged list offers the local engine as a choice. The
+     * caller gates this (Pro build and a flow the engine serves); Lite
+     * never offers it. */
+    localOffered?: boolean
   } = $props()
+
+  /** Merged mode lists several providers; legacy mode lists one route. */
+  const merged = $derived(onpick !== undefined)
+  /** Remote providers the merged list draws from. */
+  const mergedSources = $derived<readonly ModelRoute[]>(
+    merged ? (enabledProviders ?? [route]).filter((entry) => entry !== 'local') : [route]
+  )
+  const offersLocal = $derived(merged && localOffered)
+
+  /** One merged row: the provider is the identity, the id is its model. */
+  interface MergedOption {
+    provider: ModelRoute
+    id: string
+    label: string
+  }
+
+  function providerBadge(entry: ModelRoute): string {
+    return t(`settings.modelPicker.provider.${entry}`)
+  }
 
   const currentLocale = locale
   let models = $state<ModelInfo[]>([])
@@ -104,7 +149,10 @@
 
   // The live catalog follows the route: OpenRouter needs no key, the custom
   // server is read from its URL. A new route closes the list and resyncs.
+  // Merged mode has its own fetch below; the legacy field stays exactly as
+  // older callers (Help, Research) rely on it.
   $effect(() => {
+    if (merged) return
     void route
     void customUrl
     void localSlot
@@ -155,20 +203,172 @@
     // Follow the parent while the field is at rest, never mid-typing.
     // `value === lastEmitted` is our own echo coming back. A route switch
     // swaps which slot the parent shows, so the fetch effect above already
-    // reset the field for that case.
+    // reset the field for that case. In merged mode the shown text follows
+    // the selected provider: the local engine id for a `local` pick, the
+    // slot value otherwise.
     if (typing || focused) return
+    if (merged) {
+      const shown = provider === 'local' ? (mergedLocalId ?? '') : value
+      if (query === shown) return
+      query = shown
+      lastEmitted = value
+      return
+    }
     if (value === lastEmitted && query === value) return
     query = value
     lastEmitted = value
   })
 
+  // Merged mode (ENT-004b): one catalog per enabled remote provider,
+  // fetched together. A provider that fails only drops its own rows, so a
+  // downed custom server never blocks the OpenRouter catalog. The local
+  // engine id loads alongside when the caller offers it.
+  let mergedByProvider = $state<Record<'openrouter' | 'custom', ModelInfo[]>>({
+    openrouter: [],
+    custom: [],
+  })
+  let mergedFailures = $state<string[]>([])
+  let mergedLoaded = $state(false)
+  let mergedLocalId = $state<string | null>(null)
+  /** Identity of the last merged pick, so our own echo is not re-applied. */
+  let lastPicked = $state('')
+
+  $effect(() => {
+    if (!merged) return
+    void mergedSources
+    void customUrl
+    void localSlot
+    void offersLocal
+    open = false
+    highlight = -1
+    typing = false
+    autoDone = false
+    mergedByProvider = { openrouter: [], custom: [] }
+    mergedFailures = []
+    mergedLoaded = false
+    mergedLocalId = null
+    lastPicked = ''
+    const alive = { current: true }
+    const remote = mergedSources.filter(
+      (entry): entry is 'openrouter' | 'custom' => entry === 'openrouter' || entry === 'custom'
+    )
+    // A custom catalog is read from its URL: without one there is nothing
+    // to fetch and no failure to report (the empty-URL probe would only
+    // paint an error the user never asked about).
+    const fetchable = remote.filter((entry) => entry === 'openrouter' || customUrl.trim() !== '')
+    type MergedRead =
+      | { entry: 'openrouter' | 'custom'; list: ModelInfo[]; failure?: string }
+      | { entry: 'local'; list: ModelInfo[]; localId?: string; failure?: string }
+    const reads: Array<Promise<MergedRead>> = fetchable.map((entry) => {
+      const source: ModelCatalogSource = entry === 'custom' ? 'custom' : 'openrouter'
+      const base = entry === 'custom' ? customUrl : ''
+      return llmModelCatalog(source, base).then(
+        (list): MergedRead => ({ entry, list: Array.isArray(list) ? list : [] }),
+        (error: unknown): MergedRead => ({
+          entry,
+          list: [],
+          failure: error instanceof Error ? error.message : String(error),
+        })
+      )
+    })
+    if (offersLocal) {
+      reads.push(
+        llmLocalModelIds().then(
+          (ids): MergedRead => {
+            const localId = localSlot === 'ocrCorrection' ? ids?.ocrCorrection : ids?.generation
+            if (!localId) {
+              return { entry: 'local', list: [], failure: 'llm_local_model_ids: empty response' }
+            }
+            return { entry: 'local', list: [], localId }
+          },
+          (error: unknown): MergedRead => ({
+            entry: 'local',
+            list: [],
+            failure: error instanceof Error ? error.message : String(error),
+          })
+        )
+      )
+    }
+    void Promise.all(reads).then((results) => {
+      if (!alive.current) return
+      const next: Record<'openrouter' | 'custom', ModelInfo[]> = {
+        openrouter: [],
+        custom: [],
+      }
+      const failures: string[] = []
+      for (const result of results) {
+        if ('localId' in result && result.localId) mergedLocalId = result.localId
+        else if (result.entry === 'openrouter' || result.entry === 'custom') {
+          next[result.entry] = result.list
+        }
+        if ('failure' in result && result.failure) failures.push(result.failure)
+      }
+      mergedByProvider = next
+      mergedFailures = failures
+      mergedLoaded = true
+      if (offersLocal && mergedLocalId) query = provider === 'local' ? mergedLocalId : value
+      else query = value
+      lastEmitted = value
+    })
+    return () => {
+      alive.current = false
+    }
+  })
+
+  /** Every merged row: remote catalog entries plus the local engine id. */
+  const mergedAll = $derived.by((): MergedOption[] => {
+    if (!merged) return []
+    const rows: MergedOption[] = []
+    for (const entry of mergedSources) {
+      if (entry !== 'openrouter' && entry !== 'custom') continue
+      for (const model of mergedByProvider[entry]) {
+        rows.push({ provider: entry, id: model.id, label: labelFor(model) })
+      }
+    }
+    if (offersLocal && mergedLocalId) {
+      rows.push({ provider: 'local', id: mergedLocalId, label: mergedLocalId })
+    }
+    return rows
+  })
+
+  /** A provider whose catalog failed is reported; the field stays usable
+   * while at least one source answered. Merged list rows needing `needle`
+   * live below, after its declaration. */
+  const mergedError = $derived(
+    mergedLoaded && mergedFailures.length > 0 ? (mergedFailures[0] ?? null) : null
+  )
+  const mergedEmpty = $derived(mergedLoaded && mergedAll.length === 0)
+  const mergedDisabled = $derived(mergedLoaded && mergedError !== null && mergedAll.length === 0)
+
+  $effect(() => {
+    // With a single remote row and an empty slot, adopt it with its
+    // provider (S4 generalized): choosing writes both keys together. The
+    // local row stays listed, so the engine remains one click away.
+    // Never switch the assigned provider implicitly: only a row from the
+    // selected provider may fill its own slot. A blank with allowEmpty is
+    // an intentional inheritance, never a gap to fill.
+    if (!merged || !mergedLoaded || mergedError || autoDone) return
+    if (allowEmpty) return
+    const rows = mergedAll.filter((row) => row.provider !== 'local')
+    if (rows.length === 1 && value.trim() === '' && rows[0] && rows[0].provider === provider) {
+      autoDone = true
+      const pick = { provider: rows[0].provider, modelId: rows[0].id }
+      lastPicked = `${pick.provider}:${pick.modelId}`
+      lastEmitted = pick.modelId
+      query = pick.modelId
+      onpick?.(pick)
+    }
+  })
+
   $effect(() => {
     // A custom server with a single model fills an empty slot itself (S4).
+    // A blank with allowEmpty is an intentional inheritance, never a gap.
     if (route !== 'custom' || !loaded || loadError || autoDone) return
+    if (allowEmpty) return
     if (models.length === 1 && value.trim() === '' && models[0]) {
       autoDone = true
       lastEmitted = models[0].id
-      onchoose(models[0].id)
+      onchoose?.(models[0].id)
     }
   })
 
@@ -217,7 +417,73 @@
 
   const fieldDisabled = $derived(loadError !== null)
 
-  const listOpen = $derived(open && !fieldDisabled && options.length > 0)
+  const mergedMatches = $derived.by((): MergedOption[] => {
+    if (!merged || !needle) return []
+    const rows = mergedAll.filter((row) => row.id.toLowerCase().includes(needle))
+    // The selected provider's rows lead, so Enter keeps the current slot
+    // when both catalogs list the same id.
+    const mine = rows.filter((row) => row.provider === provider)
+    const rest = rows.filter((row) => row.provider !== provider)
+    return [...mine, ...rest]
+  })
+
+  /** Empty query: the S6 OpenRouter suggestions first, then the rest in
+   * catalog order (OpenRouter rows, custom rows), the local engine last.
+   * When the selected provider is `custom`, its rows lead instead, so the
+   * field keeps editing the custom slot. */
+  const mergedOffered = $derived.by((): MergedOption[] => {
+    if (needle) return mergedMatches
+    const openrouter = mergedAll.filter((row) => row.provider === 'openrouter')
+    const byId = new Map(openrouter.map((row) => [row.id.toLowerCase(), row]))
+    const suggested = OPENROUTER_SUGGESTIONS.map((id) => byId.get(id.toLowerCase())).filter(
+      (row): row is MergedOption => row !== undefined
+    )
+    const suggestedIds = new Set(suggested.map((row) => row.id.toLowerCase()))
+    const openrouterRest = openrouter.filter((row) => !suggestedIds.has(row.id.toLowerCase()))
+    const custom = mergedAll.filter((row) => row.provider === 'custom')
+    const local = mergedAll.filter((row) => row.provider === 'local')
+    return provider === 'custom'
+      ? [...custom, ...suggested, ...openrouterRest, ...local]
+      : [...suggested, ...openrouterRest, ...custom, ...local]
+  })
+
+  const mergedShown = $derived(mergedOffered.slice(0, MAX_OPTIONS))
+
+  const mergedOptions = $derived([
+    // The blank row inherits the general model on the OpenRouter route.
+    ...(allowEmpty && !needle
+      ? [{ key: 'openrouter:', provider: 'openrouter' as const, id: '', label: emptyLabel }]
+      : []),
+    ...mergedShown.map((row) => ({
+      key: `${row.provider}:${row.id}`,
+      provider: row.provider,
+      id: row.id,
+      label: row.label,
+    })),
+  ])
+
+  const mergedHidden = $derived(Math.max(0, mergedOffered.length - mergedShown.length))
+
+  /** A stored id the selected provider no longer lists is reported, never replaced. */
+  const mergedUnknown = $derived.by(() => {
+    if (!mergedLoaded || mergedError !== null || provider === 'local') return false
+    if (provider !== 'openrouter' && provider !== 'custom') return false
+    if (value.trim() === '') return false
+    const listed = mergedByProvider[provider].some(
+      (model) => model.id.toLowerCase() === value.trim().toLowerCase()
+    )
+    return !listed && (needle === '' || mergedMatches.length === 0)
+  })
+
+  /** The list the template renders: one route in legacy mode, every
+   * enabled provider in merged mode. */
+  const listOptions = $derived<
+    Array<{ key: string; provider?: ModelRoute; id: string; label: string }>
+  >(merged ? mergedOptions : options.map((option) => ({ ...option, key: option.id })))
+  const listHidden = $derived(merged ? mergedHidden : hidden)
+  const listDisabled = $derived(merged ? mergedDisabled : fieldDisabled)
+
+  const listOpen = $derived(open && !listDisabled && listOptions.length > 0)
 
   const trimmedValue = $derived(value.trim())
 
@@ -240,14 +506,21 @@
       // Focusing lists the suggestions with the current model highlighted;
       // clearing the text lands on the first row (the blank option, when the
       // field has one).
-      highlight = typing ? 0 : options.findIndex((option) => option.id === value)
+      highlight = typing
+        ? 0
+        : listOptions.findIndex((option) =>
+            merged
+              ? option.id === (provider === 'local' ? (mergedLocalId ?? '') : value) &&
+                (option.provider ?? route) === (provider === 'local' ? 'local' : provider)
+              : option.id === value
+          )
       return
     }
-    highlight = matches.length > 0 ? 0 : -1
+    highlight = (merged ? mergedMatches.length : matches.length) > 0 ? 0 : -1
   }
 
   function showList() {
-    if (fieldDisabled) return
+    if (listDisabled) return
     open = true
     landHighlight()
   }
@@ -264,15 +537,15 @@
   function handleInput(event: Event) {
     query = (event.currentTarget as HTMLInputElement).value
     typing = true
-    open = !fieldDisabled
+    open = !listDisabled
     landHighlight()
   }
 
   function move(delta: number) {
     if (!open) return showList()
-    if (options.length === 0) return
+    if (listOptions.length === 0) return
     const from = highlight < 0 ? (delta > 0 ? -1 : 0) : highlight
-    highlight = Math.min(Math.max(from + delta, 0), options.length - 1)
+    highlight = Math.min(Math.max(from + delta, 0), listOptions.length - 1)
   }
 
   /** Selects the whole value, so the next keystroke replaces the id. */
@@ -291,12 +564,28 @@
     reselect()
     if (id === value || id === lastEmitted) return
     lastEmitted = id
-    onchoose(id)
+    onchoose?.(id)
+  }
+
+  /** Adopts a merged row: the provider and the model id travel together,
+   * so the caller writes both keys and never splits the pair. */
+  function pickMerged(option: { provider?: ModelRoute; id: string }) {
+    const picked = option.provider ?? route
+    query = option.id
+    typing = false
+    open = false
+    highlight = -1
+    reselect()
+    const identity = `${picked}:${option.id}`
+    if (identity === lastPicked) return
+    lastPicked = identity
+    lastEmitted = option.id
+    onpick?.({ provider: picked, modelId: option.id })
   }
 
   /** Free text never travels: without a catalog entry, the field keeps its value. */
   function restore() {
-    query = value
+    query = merged && provider === 'local' ? (mergedLocalId ?? '') : value
     lastEmitted = value
     typing = false
     open = false
@@ -313,10 +602,10 @@
         event.preventDefault()
         return move(-1)
       case 'Enter': {
-        const option = highlight >= 0 ? options[highlight] : undefined
+        const option = highlight >= 0 ? listOptions[highlight] : undefined
         if (open && option) {
           event.preventDefault()
-          return choose(option.id)
+          return merged ? pickMerged(option) : choose(option.id)
         }
         event.preventDefault()
         return restore()
@@ -341,7 +630,7 @@
 
 <div class="model-picker">
   <span class="model-picker__label" id="{uid}-label">{label}</span>
-  {#if route === 'local'}
+  {#if route === 'local' && !merged}
     {#if loadError}
       <p class="model-picker__error" role="alert">
         {$currentLocale && t('settings.modelPicker.catalogError', { error: loadError })}
@@ -372,7 +661,7 @@
         bind:element={inputEl}
         placeholder={placeholder || emptyLabel}
         value={query}
-        disabled={fieldDisabled}
+        disabled={listDisabled}
         autocomplete="off"
         spellcheck="false"
         oninput={handleInput}
@@ -383,7 +672,7 @@
       {#if listOpen}
         <div class="model-picker__dropdown">
           <div class="model-picker__list" id="{uid}-listbox" role="listbox" aria-label={label}>
-            {#each options as option, index (option.id)}
+            {#each listOptions as option, index (option.key)}
               <button
                 type="button"
                 class="model-picker__option"
@@ -393,21 +682,45 @@
                 aria-selected={index === highlight}
                 tabindex="-1"
                 onmousedown={(event) => event.preventDefault()}
-                onclick={() => choose(option.id)}
+                onclick={() => (merged ? pickMerged(option) : choose(option.id))}
               >
-                {option.label}
+                <span class="model-picker__option-label">{option.label}</span>
+                {#if merged && option.provider}
+                  <span class="model-picker__badge">{providerBadge(option.provider)}</span>
+                {/if}
               </button>
             {/each}
           </div>
-          {#if hidden > 0}
+          {#if listHidden > 0}
             <p class="model-picker__more">
-              {$currentLocale && t('settings.modelList.moreMatches', { count: hidden })}
+              {$currentLocale && t('settings.modelList.moreMatches', { count: listHidden })}
             </p>
           {/if}
         </div>
       {/if}
     </div>
-    {#if loadError}
+    {#if merged}
+      {#if mergedError && mergedAll.length === 0}
+        <p class="model-picker__error" role="alert">
+          {$currentLocale && t('settings.modelPicker.catalogError', { error: mergedError })}
+        </p>
+      {:else if !mergedLoaded}
+        <p class="model-picker__hint">{$currentLocale && t('settings.modelPicker.loading')}</p>
+      {:else}
+        {#if mergedError}
+          <p class="model-picker__error" role="alert">
+            {$currentLocale && t('settings.modelPicker.catalogError', { error: mergedError })}
+          </p>
+        {/if}
+        {#if mergedEmpty}
+          <p class="model-picker__hint">{$currentLocale && t('settings.modelPicker.noModels')}</p>
+        {:else if mergedUnknown}
+          <p class="model-picker__hint" role="status">
+            {$currentLocale && t('settings.modelPicker.notInCatalog', { id: value })}
+          </p>
+        {/if}
+      {/if}
+    {:else if loadError}
       <p class="model-picker__error" role="alert">
         {$currentLocale && t('settings.modelPicker.catalogError', { error: loadError })}
       </p>
@@ -423,7 +736,7 @@
     {#if hint}
       <p class="model-picker__hint">{hint}</p>
     {/if}
-    {#if autoNote && !loadError && autoLocalId}
+    {#if autoNote && !listDisabled && autoLocalId}
       <p class="model-picker__hint">
         {$currentLocale && t('settings.modelPicker.autoNote', { model: autoLocalId })}
       </p>
@@ -484,7 +797,9 @@
   }
 
   .model-picker__option {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     width: 100%;
     min-height: var(--control-height-xs);
     padding: var(--space-1) var(--space-2);
@@ -496,10 +811,28 @@
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
     text-align: start;
+    cursor: pointer;
+  }
+
+  /* The id keeps the row's ellipsis; the badge never shrinks. */
+  .model-picker__option-label {
+    flex: 1 1 auto;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    cursor: pointer;
+  }
+
+  /* Provenance of a merged row: which provider serves this model. */
+  .model-picker__badge {
+    flex: none;
+    padding: 0 var(--space-1);
+    border: 1px solid var(--border-panel);
+    border-radius: var(--radius-control);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
   }
 
   .model-picker__option:hover,

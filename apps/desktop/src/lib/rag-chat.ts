@@ -27,6 +27,13 @@ export interface UiMessage {
   role: 'user' | 'assistant'
   content: string
   sources?: RagSource[]
+  /**
+   * The engine that answered this message (`openrouter`/`custom`/`local`,
+   * from `RagAnswer.engineUsed`). Absent on rehydrated history and on
+   * answers from before the backend reported it: the view then shows no
+   * engine note, exactly like before.
+   */
+  engine?: string | null
   /** Why the Biblioteca leg found nothing for this answer, when it did not run. */
   bibliographyNotice?: string | null
   /** The short cause behind a `failed` / `embedding_unavailable` notice. */
@@ -265,6 +272,9 @@ export class RagChatStore {
           role: 'assistant',
           content: response.answer,
           sources: response.sources,
+          // The engine that actually ran (ENT-004b D3): only when the
+          // backend reported one, so older payloads keep no `engine` key.
+          ...(response.engineUsed ? { engine: response.engineUsed } : {}),
           ...(response.bibliographyNotice
             ? { bibliographyNotice: response.bibliographyNotice }
             : {}),

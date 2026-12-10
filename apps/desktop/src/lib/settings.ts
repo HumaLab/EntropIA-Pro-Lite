@@ -140,6 +140,14 @@ export const SETTINGS_KEYS = {
   /** Custom-server slot for the general model (S3): one set, whatever the URL. */
   OPENROUTER_MODEL_CUSTOM_SERVER: 'openrouter_model_custom_server',
   OPENAI_COMPATIBLE_BASE_URL: 'openai_compatible_base_url',
+  /** Master switch of the OpenRouter provider (`"1"` on, `"0"` off).
+   * Disabling keeps the key and every model row; absent or blank means on.
+   * Mirrors `OPENROUTER_ENABLED_KEY` in `src-tauri/src/llm/route.rs`. */
+  OPENROUTER_ENABLED: 'openrouter_enabled',
+  /** Master switch of the user-pointed OpenAI-compatible server.
+   * Disabling keeps the URL and every model row; absent or blank means on.
+   * Mirrors `CUSTOM_ENABLED_KEY` in `src-tauri/src/llm/route.rs`. */
+  OPENAI_COMPATIBLE_ENABLED: 'openai_compatible_enabled',
   OPENROUTER_EMBEDDING_MODEL: 'openrouter_embedding_model',
   LLM_MODE: 'llm_mode',
   EMBEDDING_PROVIDER: 'embedding_provider',
@@ -236,6 +244,9 @@ export const SETTINGS_KEYS = {
   LLM_TRIPLETS_REASONING: 'llm_triplets_reasoning',
   /** Writing agent (Escritura › Agente). Mirrors `writing/agent_prompt.rs`. */
   LLM_WRITING_AGENT_MODEL: 'llm_writing_agent_model',
+  /** Custom-server slot of the writing agent (ENT-004b). Mirrors
+   * `WRITING_AGENT_MODEL_CUSTOM_SERVER_KEY` in `src-tauri/src/llm/route.rs`. */
+  LLM_WRITING_AGENT_MODEL_CUSTOM_SERVER: 'llm_writing_agent_model_custom_server',
   LLM_WRITING_AGENT_TEMPERATURE: 'llm_writing_agent_temperature',
   LLM_WRITING_AGENT_MAX_TOKENS: 'llm_writing_agent_max_tokens',
   LLM_WRITING_AGENT_REASONING: 'llm_writing_agent_reasoning',
@@ -244,6 +255,10 @@ export const SETTINGS_KEYS = {
    * modelo general de Configuración); el backend resuelve esa herencia.
    */
   RAG_MODEL: 'rag_model',
+  /** Custom-server slot shared by the RAG chat and the research agent
+   * (ENT-004b; research inherits the RAG chain on both sides). Mirrors
+   * `RAG_MODEL_CUSTOM_SERVER_KEY` in `src-tauri/src/llm/route.rs`. */
+  RAG_MODEL_CUSTOM_SERVER: 'rag_model_custom_server',
   RAG_TOP_K: 'rag_top_k',
   RAG_MIN_SIMILARITY: 'rag_min_similarity',
   RAG_CANDIDATES_PER_LEG: 'rag_candidates_per_leg',
@@ -276,6 +291,9 @@ export const SETTINGS_KEYS = {
    * herencia y aplica clamps y defaults.
    */
   HELP_MODEL: 'help_model',
+  /** Custom-server slot of the help assistant (ENT-004b). Mirrors
+   * `HELP_MODEL_CUSTOM_SERVER_KEY` in `src-tauri/src/llm/route.rs`. */
+  HELP_MODEL_CUSTOM_SERVER: 'help_model_custom_server',
   HELP_CONTEXT_CHARS: 'help_context_chars',
   HELP_MAX_TOKENS: 'help_max_tokens',
   HELP_TEMPERATURE: 'help_temperature',

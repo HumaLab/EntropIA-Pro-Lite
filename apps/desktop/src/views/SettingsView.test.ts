@@ -198,8 +198,9 @@ describe('SettingsView', () => {
       return undefined
     })
     settingsGetMock.mockReset()
-    // S2: the view reads its 22 settings through one bulk call; the tests
-    // answer it from the same per-key backend as `settingsGetMock`.
+    // S2: the view reads its settings through one bulk call (34 keys with
+    // the ENT-004b coexistence pins); the tests answer it from the same
+    // per-key backend as `settingsGetMock`.
     settingsGetManyMock.mockReset().mockImplementation(async (keys: string[]) => {
       const out: Record<string, string | null> = {}
       for (const key of keys) out[key] = await settingsGetMock(key)
@@ -893,7 +894,7 @@ describe('SettingsView', () => {
     }
   })
 
-  it('names the custom server, not OpenRouter, once one is set', async () => {
+  it('keeps naming OpenRouter once a custom server is set: the URL no longer replaces it', async () => {
     const stored: Record<string, string> = {
       openai_compatible_base_url: 'http://127.0.0.1:11434',
       llm_mode: 'openrouter',
@@ -904,20 +905,21 @@ describe('SettingsView', () => {
       await openTab(DEFAULT_TAB)
       // The LLM mode block exists only where a local model can run.
       if (LOCAL_ML) {
+        // ENT-004b: a set URL no longer diverts the mode sentences to the
+        // custom server; every mode names OpenRouter.
         expect(
-          await screen.findByText(/Usa tu servidor propio para corrección de OCR/)
+          await screen.findByText('Usa exclusivamente tu cuenta remota de OpenRouter.')
         ).toBeInTheDocument()
-        expect(screen.queryByText('Usa exclusivamente tu cuenta remota de OpenRouter.')).toBeNull()
+        expect(screen.queryByText(/Usa tu servidor propio para/)).toBeNull()
       }
 
       await fireEvent.click(screen.getByRole('tab', { name: 'Model Params' }))
+      // Every flow names its provider in the catalog now: one shared hint.
       expect(
-        (await screen.findAllByText('Modelo de tu servidor propio que usa este proceso')).length
-      ).toBeGreaterThan(0)
-      // Only the writing agent, which always talks to OpenRouter.
-      expect(
-        screen.getAllByText('Modelo OpenRouter usado exclusivamente por este proceso')
-      ).toHaveLength(1)
+        (await screen.findAllByText('Modelo de este proceso, del proveedor elegido en el catálogo'))
+          .length
+      ).toBe(5)
+      expect(screen.queryByText('Modelo de tu servidor propio que usa este proceso')).toBeNull()
     } finally {
       unmount()
     }
@@ -943,7 +945,10 @@ describe('SettingsView', () => {
     settingsGetMock.mockImplementation(async () => null)
     const { unmount } = render(SettingsView)
     try {
-      const input = await screen.findByLabelText(/Servidor OpenAI-compatible/i)
+      // The label is shared with the provider checkbox: target the URL field.
+      const input = await screen.findByRole('textbox', {
+        name: /Servidor OpenAI-compatible/,
+      })
       await fireEvent.input(input, { target: { value: 'http://127.0.0.1:11434' } })
       await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
       await waitFor(() =>
@@ -1294,9 +1299,7 @@ describe('SettingsView', () => {
   it('points the custom server at the per-task models it will receive', async () => {
     await renderLoadedSettingsView()
 
-    expect(
-      screen.getByText(/cada tarea manda el modelo que tiene en Model Params/)
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Dirección de tu servidor/)).toBeInTheDocument()
     await fireEvent.click(screen.getByRole('button', { name: 'Ver modelos por tarea' }))
 
     expect(screen.getByRole('tab', { name: 'Model Params' })).toHaveAttribute(
@@ -2169,12 +2172,15 @@ describe('SettingsView', () => {
     render(SettingsView)
 
     const testButtons = await screen.findAllByRole('button', { name: 'Probar conexión' })
-    expect(testButtons).toHaveLength(3)
+    // OpenRouter, the custom server, AssemblyAI, GLM OCR.
+    expect(testButtons).toHaveLength(4)
 
     const openrouterTestButton = testButtons[0]
-    const assemblyaiTestButton = testButtons[1]
-    const glmOcrTestButton = testButtons[2]
+    const customTestButton = testButtons[1]
+    const assemblyaiTestButton = testButtons[2]
+    const glmOcrTestButton = testButtons[3]
     expect(openrouterTestButton).toBeDefined()
+    expect(customTestButton).toBeDefined()
     expect(assemblyaiTestButton).toBeDefined()
     expect(glmOcrTestButton).toBeDefined()
 
@@ -2183,13 +2189,22 @@ describe('SettingsView', () => {
 
     expect(await screen.findByText('Conexión lista · 2 modelos disponibles.')).toBeInTheDocument()
     expect(testOpenrouterConnectionMock).toHaveBeenCalledWith('sk-or-v1-test-key')
+    // The custom server probes its own catalog: point it at a URL first.
+    await fireEvent.input(screen.getByRole('textbox', { name: /Servidor OpenAI-compatible/ }), {
+      target: { value: 'http://127.0.0.1:11434' },
+    })
+    await fireEvent.click(customTestButton!)
+    expect(await screen.findByText('Conexión lista · 9 modelos disponibles.')).toBeInTheDocument()
     // The general field is one picker: focusing it offers the S6 suggestions
     // first, then the rest of the catalog.
     const general = screen.getByRole('combobox', { name: 'Modelo generativo' })
     await fireEvent.focus(general)
     const listbox = await screen.findByRole('listbox')
     expect(listbox).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: /openai\/gpt-6-luna/ })).toBeInTheDocument()
+    // Both providers list it; the accessible name carries the badge.
+    expect(
+      screen.getByRole('option', { name: /openai\/gpt-6-luna.*OpenRouter/ })
+    ).toBeInTheDocument()
 
     await fireEvent.click(assemblyaiTestButton!)
 
@@ -2317,16 +2332,18 @@ describe('SettingsView', () => {
     render(SettingsView)
 
     const testButtons = await screen.findAllByRole('button', { name: 'Probar conexión' })
-    expect(testButtons).toHaveLength(3)
+    // OpenRouter, the custom server, AssemblyAI, GLM OCR.
+    expect(testButtons).toHaveLength(4)
     await waitFor(() => {
       expect(testButtons[0]).toBeEnabled()
       expect(testButtons[1]).toBeEnabled()
       expect(testButtons[2]).toBeEnabled()
+      expect(testButtons[3]).toBeEnabled()
     })
 
     await fireEvent.click(testButtons[0]!)
-    await fireEvent.click(testButtons[1]!)
     await fireEvent.click(testButtons[2]!)
+    await fireEvent.click(testButtons[3]!)
 
     expect(testOpenrouterConnectionMock).toHaveBeenCalledWith('')
     expect(testAssemblyaiConnectionMock).toHaveBeenCalledWith('')
@@ -2716,7 +2733,9 @@ describe('SettingsView', () => {
         // One bulk read, not 22 serialized single reads.
         await waitFor(() => expect(settingsGetManyMock).toHaveBeenCalledTimes(1))
         const bulkKeys = settingsGetManyMock.mock.calls[0]?.[0]
-        expect(bulkKeys).toHaveLength(22)
+        // 22 base keys plus the ENT-004b coexistence keys (two switches, one
+        // pin per flow).
+        expect(bulkKeys).toHaveLength(34)
         expect(bulkKeys).toEqual(
           expect.arrayContaining(['llm_mode', 'ocr_layout_threshold', 'stt_local_engine'])
         )

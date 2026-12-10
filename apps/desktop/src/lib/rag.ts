@@ -64,6 +64,14 @@ export interface RagAnswer {
   sources: RagSource[]
   model: string
   /**
+   * The engine that actually answered: `openrouter`, `custom` or `local`
+   * (ENT-004b D3). `llm_mode=auto` may fall back to the local Gemma when
+   * no remote provider is usable, so the UI reads what ran here instead
+   * of inferring it from the settings. Wire name `engineUsed`.
+   * Optional: answers from before the backend reported it carry none.
+   */
+  engineUsed?: string | null
+  /**
    * Id real de la conversación persistida. `null` cuando la persistencia
    * falló después de una respuesta exitosa del LLM: la respuesta vale,
    * pero no hay id que adoptar.
