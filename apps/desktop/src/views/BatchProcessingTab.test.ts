@@ -1840,7 +1840,7 @@ describe('batch per-flow providers (ENT-004b)', () => {
     await waitFor(() => expect(analyze).toBeEnabled())
   })
 
-  it('an explicit openrouter pin re-arms the gate even with a custom URL', async () => {
+  it('an explicit openrouter pin re-arms the gate in remote mode even with a custom URL', async () => {
     mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
       const args = rest[0] as Record<string, unknown> | undefined
       if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
@@ -1848,6 +1848,10 @@ describe('batch per-flow providers (ENT-004b)', () => {
         const key = String(args?.['key'])
         if (key === 'openai_compatible_base_url') return 'http://127.0.0.1:11434'
         if (key === 'ner_provider') return 'openrouter'
+        // The pin alone does not force remote: the backend (`nlp/mod.rs`
+        // `ner_fallback_config`) routes `llm_mode=local` to the local
+        // engine, so this gate needs the explicit remote mode.
+        if (key === 'llm_mode') return 'openrouter'
         return null
       }
       return undefined
@@ -1864,6 +1868,48 @@ describe('batch per-flow providers (ENT-004b)', () => {
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Entidades' }))
     await waitFor(() => expect(analyze).toBeDisabled())
   })
+
+  it.runIf(LOCAL_ML)(
+    'in Pro, local mode runs pinned entities locally without a key or billing hint',
+    async () => {
+      mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+        const args = rest[0] as Record<string, unknown> | undefined
+        if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+        if (command === 'settings_get') {
+          const key = String(args?.['key'])
+          if (key === 'ner_provider') return 'openrouter'
+          if (key === 'llm_mode') return 'local'
+          return null
+        }
+        if (command === 'processing_prepare')
+          return { batchId: 'b-draft', created: true, members: 4 }
+        if (command === 'processing_get_batch')
+          return {
+            ...draftSnapshot(),
+            operations: ['embeddings', 'ner', 'ocr'],
+            planningDone: true,
+            tasksByKind: [{ name: 'ner', count: 2 }],
+          }
+        return undefined
+      })
+      render(BatchProcessingTab)
+
+      await screen.findByText('Legajo 1')
+      await fireEvent.click(screen.getByText('Legajo 1'))
+      // The backend (`nlp/mod.rs` `ner_fallback_config`) routes
+      // `llm_mode=local` to the local engine regardless of the pin, so
+      // the missing OpenRouter key must not block the batch.
+      await fireEvent.click(screen.getByRole('checkbox', { name: 'Entidades' }))
+      const analyze = screen.getByRole('button', { name: 'Analizar selección' })
+      await waitFor(() => expect(analyze).toBeEnabled())
+      await fireEvent.click(analyze)
+
+      expect(
+        await screen.findByText(/2 documentos pasan por la búsqueda de entidades\./)
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+    }
+  )
 
   it('shows the translated sentence for a routing failure instead of the raw code', async () => {
     mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {

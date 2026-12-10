@@ -132,8 +132,12 @@
       ((batchNeedsOpenrouterKey('ocrCorrection') && runOcrCorrection) ||
         (LOCAL_ML
           ? // Pro runs these flows locally unless an explicit pin sends
-            // one of them to OpenRouter.
-            (flowProviders.ner === 'openrouter' && runNer) ||
+            // one of them to OpenRouter. NER additionally needs
+            // `llm_mode` to ask for remote: the backend (`nlp/mod.rs`
+            // `ner_fallback_config`) routes `llm_mode=local` to the local
+            // engine regardless of the pin, so an openrouter pin alone
+            // must not block without a key.
+            (flowProviders.ner === 'openrouter' && llmMode !== 'local' && runNer) ||
             (flowProviders.triplets === 'openrouter' && runTriples) ||
             (flowProviders.summary === 'openrouter' && runSummary) ||
             (flowProviders.schema === 'openrouter' && Boolean(schemaId))
@@ -159,7 +163,14 @@
     const flow = BATCH_KIND_FLOWS[kind]
     if (!flow) return false
     const pin = flowProviders[flow]
-    if (pin) return pin === 'openrouter'
+    if (pin) {
+      // Pro NER with `llm_mode=local` runs on the local engine
+      // (`nlp/mod.rs` `ner_fallback_config`), so an openrouter pin bills
+      // nothing. Other flows keep the pin-wins rule (verified root is NER
+      // only; correction/triplets/summary/auto untouched).
+      if (LOCAL_ML && flow === 'ner' && llmMode === 'local') return false
+      return pin === 'openrouter'
+    }
     if (customUrl.trim()) return false
     if (!LOCAL_ML) return true
     return (kind === 'ocr_correction' || kind === 'summary') && llmMode === 'openrouter'
