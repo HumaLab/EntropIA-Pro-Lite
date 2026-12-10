@@ -130,6 +130,8 @@ const APP_COMMANDS: &[&str] = &[
     "stt_parakeet_download_model",
     "update_extraction_text_cmd",
     "extraction_is_edited_by_hand",
+    "native_text_available",
+    "restore_native_text",
     "reocr_layout_block",
     "asset_file_facts",
     "list_image_versions",

@@ -487,6 +487,9 @@ vi.mock('@entropia/ui', async () => {
   const ActualPageJump = (
     await import('../../../../packages/ui/src/components/PageJump/PageJump.svelte')
   ).default
+  const ActualCheckbox = (
+    await import('../../../../packages/ui/src/components/Checkbox/Checkbox.svelte')
+  ).default
   const MockButton = (await import('./__mocks__/MockButton.svelte')).default
   const MockCard = (await import('./__mocks__/MockCard.svelte')).default
   const MockMapViewer = (await import('./__mocks__/MockMapViewer.svelte')).default
@@ -517,6 +520,7 @@ vi.mock('@entropia/ui', async () => {
     ToolbarMenu: ActualToolbarMenu,
     Panel: ActualPanel,
     PageJump: ActualPageJump,
+    Checkbox: ActualCheckbox,
     StatusBadge: ActualStatusBadge,
     SearchClearButton: ActualSearchClearButton,
     SearchBar: ActualSearchBar,
