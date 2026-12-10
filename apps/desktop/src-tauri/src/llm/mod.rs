@@ -16,6 +16,7 @@ pub mod prompt;
 #[cfg(feature = "paddle-ocr")]
 pub(crate) mod qwen_correction;
 pub mod reasoning_support;
+pub(crate) mod route;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -1450,8 +1451,8 @@ fn store_triples_for_asset(
 /// chosen per run, so the row names both candidates. The model is the one the
 /// request resolver picks — the custom-server slot on a custom server — so a
 /// custom run never records the OpenRouter model. When the resolver fails
-/// (`no_custom_server_model`) the job has already failed, and the error
-/// propagates instead of a row.
+/// (`no_model_for_provider` and the other typed route errors) the job has
+/// already failed, and the error propagates instead of a row.
 pub(crate) fn llm_history_event(
     conn: &rusqlite::Connection,
     asset_id: &str,
@@ -1800,17 +1801,19 @@ pub struct OcrCorrectionEnginePreview {
     pub unavailable_reason: Option<&'static str>,
 }
 
-/// The remote engine the OCRC button would use: the custom-server slot when
-/// a custom server is set, the OpenRouter slot otherwise. A custom server
-/// with no custom model configured is not ready (`None`, reported as
-/// `remote_not_configured`), never ready with an OpenRouter model.
-fn remote_preview_engine(conn: &rusqlite::Connection, custom: bool) -> Option<CorrectionEngine> {
-    generation::generation_config_for_remote_request(
-        conn,
-        generation::GenerationFlow::OcrCorrection,
-    )
-    .ok()
-    .map(|config| CorrectionEngine::remote(config.model, custom))
+/// The remote engine the OCRC button would use: the provider the OCR
+/// correction flow resolves to, with the model from that provider's own
+/// slot. A flow with no usable provider is not ready (`None`, reported as
+/// `remote_not_configured`), never ready with another provider's model.
+fn remote_preview_engine(conn: &rusqlite::Connection) -> Option<CorrectionEngine> {
+    let route = route::resolve_flow_route(conn, route::Flow::OcrCorrection).ok()?;
+    if route.provider == route::FlowProvider::Local {
+        return None;
+    }
+    Some(CorrectionEngine::remote(
+        route.model,
+        route.provider == route::FlowProvider::Custom,
+    ))
 }
 
 pub(crate) fn preview_ocr_correction_engine(
@@ -1828,7 +1831,7 @@ pub(crate) fn preview_ocr_correction_engine(
     );
     let engine = match route {
         Ok(OcrCorrectionRoute::LocalQwen) => Some(CorrectionEngine::local_qwen(LOCAL_QWEN_MODEL)),
-        Ok(OcrCorrectionRoute::Remote) => remote_preview_engine(&conn, custom_endpoint),
+        Ok(OcrCorrectionRoute::Remote) => remote_preview_engine(&conn),
         Err(_) => None,
     };
     let unavailable_reason = engine.is_none().then(|| {
@@ -1938,19 +1941,24 @@ fn correct_ocr_for_asset_once(
         params.temperature = (params.temperature + RETRY_TEMPERATURE_STEP).min(1.0);
     }
     let saw_image = request.visual_source_path.is_some();
-    let engine =
-        CorrectionEngine::remote(request.generation.model.clone(), custom_endpoint.is_some());
+    // The engine names the provider the request actually resolved to: a
+    // `<flow>_provider` pin can disagree with the custom URL presence, so
+    // the request's own route decides, not the separately read endpoint.
+    let engine = CorrectionEngine::remote(
+        request.generation.model.clone(),
+        request.route.provider == route::FlowProvider::Custom,
+    );
     log::info!(
         target: "llm",
         "OCRC {asset_id}: {} ({})",
         engine.tool,
         engine.model
     );
-    let client = OpenRouterClient::new(
-        api_key.unwrap_or_default(),
-        request.generation.model.clone(),
-    )
-    .with_custom_endpoint(custom_endpoint);
+    // The client goes where the model came from: the request's resolved
+    // route carries that provider's endpoint and credentials, so a pin that
+    // disagrees with the custom URL presence cannot send one provider's
+    // model to the other's endpoint.
+    let client = request.route.client();
     let generated =
         tauri::async_runtime::block_on(execute_remote_job_request(&client, &request, app_handle))?;
     Ok(AssetCorrectionRun {
@@ -2058,8 +2066,9 @@ fn run_asset_job_blocking(
             .unwrap_or_else(|| std::path::Path::new(".")),
     )?;
     drop(conn);
-    let client = OpenRouterClient::new(api_key, request.generation.model.clone())
-        .with_custom_endpoint(custom_endpoint);
+    // Same rule as the OCR path above: the client matches the resolved
+    // route, never a separately re-read URL/key pair.
+    let client = request.route.client();
     let generated =
         tauri::async_runtime::block_on(execute_remote_job_request(&client, &request, app_handle))?;
     Ok((generated.output, LLM_CLOUD_PREFIX))
@@ -2285,11 +2294,11 @@ impl LlmQueue {
                                 .unwrap_or_else(|| std::path::Path::new(".")),
                         ) {
                             Ok(request) => {
-                                let client = OpenRouterClient::new(
-                                    api_key.clone(),
-                                    request.generation.model.clone(),
-                                )
-                                .with_custom_endpoint(custom_endpoint);
+                                // The client matches the resolved route: a pin
+                                // that disagrees with the custom URL presence
+                                // cannot divert one provider's model to the
+                                // other's endpoint.
+                                let client = request.route.client();
                                 execute_remote_job_request(&client, &request, &app_handle).await
                             }
                             Err(e) => Err(e),
@@ -2385,11 +2394,9 @@ impl LlmQueue {
                                             .unwrap_or_else(|| std::path::Path::new(".")),
                                     ) {
                                         Ok(request) => {
-                                            let client = OpenRouterClient::new(
-                                                api_key.clone(),
-                                                request.generation.model.clone(),
-                                            )
-                                            .with_custom_endpoint(custom_endpoint);
+                                            // Same rule as the direct remote path:
+                                            // the client matches the resolved route.
+                                            let client = request.route.client();
                                             execute_remote_job_request(
                                                 &client,
                                                 &request,
@@ -3113,55 +3120,47 @@ fn generation_flow_for_job(job: &LlmJob) -> Option<GenerationFlow> {
 fn remote_generation_config_for_job(
     conn: &rusqlite::Connection,
     job: &LlmJob,
-) -> Result<FlowGenerationConfig, String> {
+) -> Result<(FlowGenerationConfig, route::FlowRoute), String> {
     if let Some(flow) = generation_flow_for_job(job) {
-        return generation::generation_config_for_remote_request(conn, flow);
+        return generation::generation_config_and_route_for_remote_request(conn, flow);
     }
 
-    let chosen = match job {
-        LlmJob::ExtractSchemaAsset { model, .. } => model.clone(),
-        _ => None,
+    // Classify and Ask never had their own slots: they follow the general
+    // flow's provider pin (or the legacy URL-presence route when unpinned),
+    // exactly like the pre-ENT-004b code. The schema job carries the
+    // executor-resolved per-schema value (`model_override`); the resolver
+    // applies the schema flow's pin with the shared custom fallback.
+    let route = match job {
+        LlmJob::ExtractSchemaAsset { model, .. } => {
+            route::resolve_schema_job_route(conn, model.as_deref())
+                .map_err(|error| error.to_string())?
+        }
+        _ => route::resolve_flow_route(conn, route::Flow::General)
+            .map_err(|error| error.to_string())?,
     };
-    // A custom server never falls back to the OpenRouter keys: the schema
-    // executor already resolved the per-schema custom slot into `model`, so
-    // only the shared custom fallback remains before `no_custom_server_model`.
-    if resolve_custom_endpoint(conn)?.is_some() {
-        let model = chosen
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-            .or_else(|| {
-                settings::get_setting(conn, generation::CUSTOM_SERVER_MODEL_FALLBACK_KEY)
-                    .map(|value| value.trim().to_string())
-                    .filter(|value| !value.is_empty())
-            })
-            .ok_or_else(|| {
-                format!(
-                    "{}: no model configured for the custom server \
-                     (set extraction_schema_model_custom_server:<schema id> or {})",
-                    generation::NO_CUSTOM_SERVER_MODEL,
-                    generation::CUSTOM_SERVER_MODEL_FALLBACK_KEY
-                )
-            })?;
-        return Ok(FlowGenerationConfig {
-            model,
-            params: OpenRouterGenerationParams::provider_defaults(max_tokens_for(job), 0.3),
-        });
+    if route.provider == route::FlowProvider::Local {
+        return Err(format!(
+            "{}: this job is pinned to the local provider, which has no remote request",
+            route::PROVIDER_UNAVAILABLE
+        ));
     }
-    let model = chosen
-        .or_else(|| settings::get_setting(conn, "openrouter_model"))
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| settings::DEFAULT_OPENROUTER_MODEL.to_string());
-    Ok(FlowGenerationConfig {
-        model,
-        params: OpenRouterGenerationParams::provider_defaults(max_tokens_for(job), 0.3),
-    })
+    Ok((
+        FlowGenerationConfig {
+            model: route.model.clone(),
+            params: OpenRouterGenerationParams::provider_defaults(max_tokens_for(job), 0.3),
+        },
+        route,
+    ))
 }
 
 pub(crate) struct RemoteJobRequest {
     pub(crate) prompt: String,
     pub(crate) visual_source_path: Option<std::path::PathBuf>,
     pub(crate) generation: FlowGenerationConfig,
+    /// The resolved provider, endpoint and credentials the model came from:
+    /// clients are built from this, never from a separately re-read URL/key
+    /// pair that a `<flow>_provider` pin could disagree with.
+    pub(crate) route: route::FlowRoute,
     pub(crate) truncate_to_sentence_boundary: bool,
     pub(crate) ocr_extraction_snapshot: Option<String>,
 }
@@ -3263,7 +3262,7 @@ pub(crate) fn prepare_remote_job_request(
     n_ctx: u32,
     app_data_dir: &std::path::Path,
 ) -> Result<RemoteJobRequest, String> {
-    let generation = remote_generation_config_for_job(conn, job)?;
+    let (generation, route) = remote_generation_config_for_job(conn, job)?;
     let max_tokens = generation.params.max_tokens;
     let mut ocr_extraction_snapshot = None;
 
@@ -3464,6 +3463,7 @@ pub(crate) fn prepare_remote_job_request(
         prompt,
         visual_source_path,
         generation,
+        route,
         truncate_to_sentence_boundary: prepared.truncate_to_sentence_boundary,
         ocr_extraction_snapshot,
     })
@@ -3712,23 +3712,141 @@ mod tests {
             ("openai_compatible_base_url", "http://127.0.0.1:11434"),
             ("openrouter_model_custom_server", "custom/shared"),
         ]);
-        let engine = remote_preview_engine(&ready, true).expect("custom model set");
+        let engine = remote_preview_engine(&ready).expect("custom model set");
         assert_eq!(engine.model, "custom/shared");
         assert!(!engine.local);
 
         let missing =
             history_settings_conn(&[("openai_compatible_base_url", "http://127.0.0.1:11434")]);
         assert!(
-            remote_preview_engine(&missing, true).is_none(),
+            remote_preview_engine(&missing).is_none(),
             "a custom server with no custom model is not ready"
         );
     }
 
     #[test]
     fn remote_preview_engine_keeps_the_openrouter_model_without_a_custom_server() {
-        let conn = history_settings_conn(&[("llm_ocr_correction_model", "vendor/ocr")]);
-        let engine = remote_preview_engine(&conn, false).expect("openrouter model");
+        let conn = history_settings_conn(&[
+            ("openrouter_api_key", "sk-or-test"),
+            ("llm_ocr_correction_model", "vendor/ocr"),
+        ]);
+        let engine = remote_preview_engine(&conn).expect("openrouter model");
         assert_eq!(engine.model, "vendor/ocr");
+    }
+
+    /// ENT-004b: the preview follows the `<flow>_provider` pin, not the URL.
+    /// A set custom URL must not repaint the preview when the flow is pinned
+    /// to OpenRouter, and a custom pin must repaint it even without a key.
+    #[test]
+    fn remote_preview_engine_follows_the_provider_pin() {
+        let openrouter_pinned = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_api_key", "sk-or-test"),
+            ("ocrCorrection_provider", "openrouter"),
+            ("llm_ocr_correction_model", "vendor/ocr"),
+            ("llm_ocr_correction_model_custom_server", "custom/ocr"),
+        ]);
+        let engine = remote_preview_engine(&openrouter_pinned).expect("openrouter pin");
+        assert_eq!(engine.model, "vendor/ocr");
+        assert_eq!(engine.tool, CorrectionEngine::TOOL_OPENROUTER);
+
+        let custom_pinned = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("ocrCorrection_provider", "custom"),
+            ("llm_ocr_correction_model_custom_server", "custom/ocr"),
+        ]);
+        let engine = remote_preview_engine(&custom_pinned).expect("custom pin needs no key");
+        assert_eq!(engine.model, "custom/ocr");
+        assert_eq!(engine.tool, CorrectionEngine::TOOL_CUSTOM_ENDPOINT);
+    }
+
+    fn schema_job(model: Option<&str>) -> LlmJob {
+        LlmJob::ExtractSchemaAsset {
+            asset_id: "a1".to_string(),
+            fields: Vec::new(),
+            model: model.map(str::to_string),
+        }
+    }
+
+    /// ENT-004b: the schema queue job follows the schema pin with the
+    /// executor-resolved override — never another provider's slot.
+    #[test]
+    fn schema_job_applies_the_override_for_the_pinned_provider() {
+        let custom = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_model", "vendor/should-not-bill"),
+            ("schema_provider", "custom"),
+        ]);
+        let (config, route) =
+            remote_generation_config_for_job(&custom, &schema_job(Some("custom/schema")))
+                .expect("custom override");
+        assert_eq!(config.model, "custom/schema");
+        assert_eq!(route.provider, route::FlowProvider::Custom);
+        assert_eq!(
+            route.endpoint.as_deref(),
+            Some("http://127.0.0.1:11434/v1/chat/completions")
+        );
+
+        let openrouter = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_api_key", "sk-or-test"),
+            ("schema_provider", "openrouter"),
+            ("openrouter_model", "vendor/general"),
+        ]);
+        let (config, route) =
+            remote_generation_config_for_job(&openrouter, &schema_job(Some("vendor/schema")))
+                .expect("openrouter override");
+        assert_eq!(config.model, "vendor/schema");
+        assert_eq!(route.provider, route::FlowProvider::OpenRouter);
+        assert_eq!(route.endpoint, None);
+    }
+
+    /// ENT-004b: a custom-pinned schema job with no usable custom model
+    /// fails loudly instead of billing OpenRouter.
+    #[test]
+    fn schema_job_without_any_custom_model_errors_instead_of_falling_back() {
+        let conn = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_model", "vendor/should-not-bill"),
+            ("schema_provider", "custom"),
+        ]);
+        let error = remote_generation_config_for_job(&conn, &schema_job(None)).unwrap_err();
+        assert!(
+            error.starts_with(route::NO_MODEL_FOR_PROVIDER),
+            "unexpected: {error}"
+        );
+    }
+
+    /// ENT-004b: Classify/Ask follow the general flow's pin, so one custom
+    /// URL cannot silently divert them once the general flow is pinned to
+    /// OpenRouter — and vice versa.
+    #[test]
+    fn classify_follows_the_general_provider_pin() {
+        let job = LlmJob::Classify {
+            item_id: "i1".to_string(),
+            categories: vec!["a".to_string()],
+        };
+        let openrouter = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_api_key", "sk-or-test"),
+            ("general_provider", "openrouter"),
+            ("openrouter_model", "vendor/general"),
+            ("openrouter_model_custom_server", "custom/should-not-use"),
+        ]);
+        let (config, route) =
+            remote_generation_config_for_job(&openrouter, &job).expect("general pin openrouter");
+        assert_eq!(config.model, "vendor/general");
+        assert_eq!(route.provider, route::FlowProvider::OpenRouter);
+
+        let custom = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("general_provider", "custom"),
+            ("openrouter_model_custom_server", "custom/general"),
+        ]);
+        let (config, route) = remote_generation_config_for_job(&custom, &job)
+            .expect("general pin custom needs no key");
+        assert_eq!(config.model, "custom/general");
+        assert_eq!(route.provider, route::FlowProvider::Custom);
     }
 
     #[test]
@@ -4561,6 +4679,13 @@ mod tests {
             params!["asset-1", image_path.to_string_lossy().as_ref()],
         )
         .unwrap();
+        // The request resolves the OpenRouter route: these tests assemble the
+        // visual prompt, so they store a key instead of testing auth.
+        conn.execute(
+            "INSERT INTO app_settings(key, value) VALUES ('openrouter_api_key', 'sk-or-test')",
+            [],
+        )
+        .unwrap();
         let image_reference = "![](page=1,bbox=[10,20,30,40])";
         let ocr_text = format!("borrador OCR\n\n{image_reference}\n\ntexto final");
         let expected_extraction = ocr_text.clone();
@@ -4645,6 +4770,14 @@ mod tests {
         conn.execute(
             "INSERT INTO assets(id, path, type) VALUES (?1, ?2, 'image')",
             params!["asset-1", image_path.to_string_lossy().as_ref()],
+        )
+        .unwrap();
+        // The request resolves the OpenRouter route: this test assembles the
+        // prompt under the production token budget, so it stores a key
+        // instead of testing auth.
+        conn.execute(
+            "INSERT INTO app_settings(key, value) VALUES ('openrouter_api_key', 'sk-or-test')",
+            [],
         )
         .unwrap();
         let final_sentence =
@@ -4737,6 +4870,13 @@ mod tests {
         conn.execute(
             "INSERT INTO assets(id, path, type) VALUES (?1, ?2, 'pdf')",
             params!["asset-1", pdf_path.to_string_lossy().as_ref()],
+        )
+        .unwrap();
+        // The request resolves the OpenRouter route: this test assembles the
+        // native-PDF visual prompt, so it stores a key instead of testing auth.
+        conn.execute(
+            "INSERT INTO app_settings(key, value) VALUES ('openrouter_api_key', 'sk-or-test')",
+            [],
         )
         .unwrap();
         conn.execute(
