@@ -83,6 +83,16 @@
   let total = $state(0)
   let loadingTables = $state(true)
   let loadingRows = $state(false)
+  // First rows read still swaps the grid for a loading line; every later
+  // read keeps the grid (or its empty message) on screen and only flips
+  // `aria-busy`, so a background refresh never unmounts the scroll wrapper
+  // nor shifts the pager underneath it.
+  let hasLoadedRows = $state(false)
+  // A table switch keeps the old snapshot (rows with their original
+  // columns) until the new table's describe + first page both resolve. While
+  // true the pager and sorting act on an obsolete context, so they stay
+  // disabled; background refreshes never set it and stay interactive.
+  let switchingTable = $state(false)
   let error = $state<string | null>(null)
   let copyFeedback = $state<CopyFeedback | null>(null)
   let expandedCell = $state<ExpandedCell | null>(null)
@@ -212,6 +222,11 @@
       const availableTables = await listDbBrowserTables()
       tables = availableTables
 
+      // A user table switch already in flight owns the snapshot: keep its
+      // generation current and let it commit, instead of reloading the old
+      // table underneath it.
+      if (switchingTable) return
+
       if (availableTables.length === 0) {
         selectedTable = ''
         columns = []
@@ -239,19 +254,16 @@
   }
 
   async function initializeTable(table: string) {
+    const requestId = ++rowsRequestId
+    switchingTable = true
     loadingRows = true
     error = null
 
     try {
       const nextColumns = await describeDbBrowserTable(table)
-      columns = nextColumns
-      selectedTable = table
-      page = 1
+      if (requestId !== rowsRequestId) return
 
       const defaultSort = pickDefaultSortColumn(nextColumns)
-      sortColumn = defaultSort
-      sortDirection = 'asc'
-
       const response = await queryDbBrowserRows({
         table,
         page: 1,
@@ -260,22 +272,44 @@
         sortDirection: 'asc',
         search: undefined,
       })
+      if (requestId !== rowsRequestId) return
 
+      // Commit the new snapshot atomically: columns, selection, sort, page
+      // and rows land together, so the old rows never render under the new
+      // columns (or vice versa).
+      columns = nextColumns
+      selectedTable = table
+      page = 1
+      sortColumn = defaultSort
+      sortDirection = 'asc'
+      searchDraft = ''
+      searchTerm = ''
       rows = response.rows
       total = response.total
     } catch (err) {
+      if (requestId !== rowsRequestId) return
       error = err instanceof Error ? err.message : String(err)
-      rows = []
-      total = 0
+      // A failed switch keeps the old snapshot on screen; only the very
+      // first load (with nothing to keep) falls back to empty.
+      if (!hasLoadedRows) {
+        rows = []
+        total = 0
+      }
     } finally {
-      loadingRows = false
+      if (requestId === rowsRequestId) {
+        loadingRows = false
+        hasLoadedRows = true
+        switchingTable = false
+      }
     }
   }
 
   /** Re-reads the columns of the open table, keeping page, sort and filter. */
   async function reloadTableSchema(table: string) {
+    const requestId = ++rowsRequestId
     try {
       const nextColumns = await describeDbBrowserTable(table)
+      if (requestId !== rowsRequestId || switchingTable) return
       columns = nextColumns
       selectedTable = table
       if (!nextColumns.some((column) => column.name === sortColumn)) {
@@ -283,13 +317,18 @@
         sortDirection = 'asc'
       }
     } catch (err) {
+      if (requestId !== rowsRequestId || switchingTable) return
       error = err instanceof Error ? err.message : String(err)
       return
     }
+    if (requestId !== rowsRequestId || switchingTable) return
     await loadRows()
   }
 
   async function refreshSchema() {
+    // An explicit switch already fetches the newest snapshot; a background
+    // refresh firing mid-switch must not steal its generation.
+    if (switchingTable) return
     await loadTables(selectedTable)
   }
 
@@ -300,6 +339,9 @@
    * the most recent request in flight when it resolves.
    */
   async function loadRows() {
+    // A table switch owns the snapshot while pending: paging, sorting or
+    // filtering against the obsolete table must not steal its generation.
+    if (switchingTable) return
     if (!selectedTable || columns.length === 0) return
 
     const requestId = ++rowsRequestId
@@ -325,7 +367,10 @@
       rows = []
       total = 0
     } finally {
-      if (requestId === rowsRequestId) loadingRows = false
+      if (requestId === rowsRequestId) {
+        loadingRows = false
+        hasLoadedRows = true
+      }
     }
   }
 
@@ -334,11 +379,9 @@
   }
 
   async function handleTableChange(name: string) {
-    searchDraft = ''
-    searchTerm = ''
-    // The select this replaces bound its value before the handler ran, so the
-    // header names the picked table immediately, before its schema resolves.
-    selectedTable = name
+    // The new snapshot commits atomically in initializeTable: selection,
+    // columns, sort, page and rows land together, so the old rows stay with
+    // their original columns until the new table is ready.
     await initializeTable(name)
   }
 
@@ -351,6 +394,7 @@
 
   /** Resets to page 1 and applies `term` as the active filter. */
   async function applyFilter(term: string) {
+    if (switchingTable) return
     page = 1
     searchTerm = term
     await loadRows()
@@ -386,6 +430,7 @@
   }
 
   async function handleSort(columnName: string) {
+    if (switchingTable) return
     if (sortColumn === columnName) {
       sortDirection = sortDirection === 'asc' ? 'desc' : 'asc'
     } else {
@@ -398,6 +443,7 @@
   }
 
   async function goToPage(nextPage: number) {
+    if (switchingTable) return
     if (nextPage < 1 || nextPage > totalPages || nextPage === page) return
     page = nextPage
     await loadRows()
@@ -465,6 +511,7 @@
   }
 
   async function handlePageSizeChange(nextPageSize: number) {
+    if (switchingTable) return
     if (!Number.isFinite(nextPageSize) || nextPageSize <= 0 || nextPageSize === pageSize) {
       return
     }
@@ -698,7 +745,7 @@
         </div>
       </div>
 
-      {#if loadingRows}
+      {#if loadingRows && !hasLoadedRows}
         <p class="surface-message surface-message--center">
           {$currentLocale && translate('dbBrowser.loadingRows')}
         </p>
@@ -709,7 +756,7 @@
           </p>
         </div>
       {:else}
-        <div class="db-browser-table-wrap">
+        <div class="db-browser-table-wrap" aria-busy={loadingRows ? 'true' : 'false'}>
           <table class="db-browser-table">
             <thead>
               <tr>
@@ -718,6 +765,7 @@
                     <button
                       type="button"
                       class="db-browser-table__sort"
+                      disabled={switchingTable}
                       onclick={() => handleSort(column.name)}
                     >
                       <span>{column.name}</span>
@@ -796,15 +844,15 @@
             {page}
             total={totalPages}
             label={$currentLocale && translate('paginator.pageInput')}
-            disabled={loadingRows}
+            disabled={switchingTable}
             onNavigate={(next) => void goToPage(next)}
           />
         {:else}
           <span>{$currentLocale && translate('dbBrowser.pageStatus', { page, totalPages })}</span>
         {/if}
         {#if totalPages > 1}
-          {@const atStart = loadingRows || page <= 1}
-          {@const atEnd = loadingRows || page >= totalPages || total === 0}
+          {@const atStart = switchingTable || page <= 1}
+          {@const atEnd = switchingTable || page >= totalPages || total === 0}
           <div
             class="db-browser-pagination__actions"
             role="group"
