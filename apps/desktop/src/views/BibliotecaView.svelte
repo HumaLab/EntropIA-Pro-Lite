@@ -15,6 +15,12 @@
     type BibliotecaSort,
     type BibliographyWorkRow,
   } from '$lib/bibliography-library'
+  import {
+    BIBLIOTECA_PAGE_SIZE,
+    BIBLIOTECA_SENTINEL_ROOT_MARGIN,
+    appendBibliotecaWorks,
+    hasMoreBibliotecaWorks,
+  } from '$lib/biblioteca-pagination'
   import { workLine } from '$lib/rag-scope'
   import {
     ActionIcon,
@@ -37,7 +43,16 @@
   const navigation = getNavigation()
   const currentLocale = locale
 
-  const PAGE_SIZE = 50
+  /**
+   * Progressive loading (ENT-003): the list grows block by block as the
+   * sentinel below it scrolls into view, the way the image collections
+   * fetch their next page before the viewport arrives. Every block comes
+   * from the catalog — search and order run server-side over the whole
+   * library, never as a filter over the loaded rows — and appending never
+   * moves the scroll position. A Zotero sync only changes what the next
+   * block (or a scope change) reads: rows are deduplicated by their stable
+   * id and the total is recounted on every block.
+   */
 
   type LibraryRef = { libraryType: 'user' | 'group'; libraryId: string }
 
@@ -60,6 +75,14 @@
   let loading = $state(true)
   let loadingMore = $state(false)
   let loadError = $state(false)
+  /** A block that failed while earlier blocks stay on screen; the retry
+      resumes from the same offset instead of skipping it. */
+  let pageError = $state(false)
+  /** Every fresh scope (library, order, search) moves this forward so a
+      block that arrives late cannot append rows nobody asked for. */
+  let requestSeq = 0
+  let sentinelEl: HTMLDivElement | undefined = $state()
+  let ioAvailable = $state(typeof IntersectionObserver !== 'undefined')
   let query = $state('')
   let searchHits = $state<DisplayRow[] | null>(null)
   let searchFailed = $state(false)
@@ -89,7 +112,20 @@
       )?.name ?? t('biblioteca.libraryAll')
     )
   })
-  const showLoadMore = $derived(searchHits === null && !loading && works.length < total)
+  const showSentinel = $derived(
+    ioAvailable &&
+      searchHits === null &&
+      !loading &&
+      !loadError &&
+      hasMoreBibliotecaWorks(works.length, total)
+  )
+  const showFallbackMore = $derived(
+    !ioAvailable &&
+      searchHits === null &&
+      !loading &&
+      !loadError &&
+      hasMoreBibliotecaWorks(works.length, total)
+  )
   const libraryItems = $derived<ToolbarMenuItem[]>([
     {
       kind: 'radio',
@@ -136,30 +172,54 @@
 
   async function loadPage(reset: boolean): Promise<void> {
     if (reset) {
+      requestSeq += 1
       loading = true
+      loadingMore = false
       loadError = false
+      pageError = false
     } else {
+      // One block at a time: the sentinel stays visible while its block is
+      // in flight, and a fast scroll would otherwise request the same rows
+      // twice. The retry clears `pageError` before calling back here.
+      if (loading || loadingMore || loadError || pageError || searchHits !== null) return
+      if (!hasMoreBibliotecaWorks(works.length, total)) return
       loadingMore = true
+      pageError = false
     }
+    const seq = requestSeq
+    const offset = reset ? 0 : works.length
     try {
       const page = await bibliographyListWorks({
         library: selected,
         sort,
-        offset: reset ? 0 : works.length,
-        limit: PAGE_SIZE,
+        offset,
+        limit: BIBLIOTECA_PAGE_SIZE,
       })
-      works = reset ? page.works : [...works, ...page.works]
+      if (seq !== requestSeq) return
+      works = reset ? page.works : appendBibliotecaWorks(works, page.works)
       total = page.total
     } catch {
+      if (seq !== requestSeq) return
       if (reset) {
         works = []
         total = 0
         loadError = true
+      } else {
+        // The loaded rows survive: the retry resumes from this same offset.
+        pageError = true
       }
     } finally {
-      loading = false
-      loadingMore = false
+      if (seq === requestSeq) {
+        loading = false
+        loadingMore = false
+      }
     }
+  }
+
+  /** The continuation retry: same block, not the next one. */
+  function retryContinuation(): void {
+    pageError = false
+    void loadPage(false)
   }
 
   async function bootstrap(): Promise<void> {
@@ -216,6 +276,13 @@
 
   async function runSearch(text: string): Promise<void> {
     const trimmed = text.trim()
+    // A new search (or clearing it) cancels whatever the list was doing:
+    // a late browse block must not append under the hits, nor a late
+    // search under the cleared list.
+    requestSeq += 1
+    const seq = requestSeq
+    loadingMore = false
+    pageError = false
     if (!trimmed) {
       searchHits = null
       searchFailed = false
@@ -227,6 +294,7 @@
         topK: 50,
         ...(selected ? { zoteroLibrary: selected } : {}),
       })
+      if (seq !== requestSeq) return
       searchHits = answer.hits.map((hit) => ({
         itemId: hit.itemId,
         itemKey: hit.itemKey,
@@ -237,6 +305,7 @@
         libraryName: hit.libraryName,
       }))
     } catch {
+      if (seq !== requestSeq) return
       searchHits = null
       searchFailed = true
     }
@@ -247,6 +316,29 @@
     searchHits = null
     searchFailed = false
   }
+
+  // The sentinel below the rows asks for the next block shortly before it
+  // becomes visible (rootMargin), so a steady scroll never waits on the
+  // network. Re-observe whenever the sentinel element itself changes: a
+  // finished list unmounts it, and the next scope mounts a new one.
+  $effect(() => {
+    const target = sentinelEl
+    if (!target || typeof IntersectionObserver === 'undefined') {
+      ioAvailable = typeof IntersectionObserver !== 'undefined'
+      return
+    }
+    ioAvailable = true
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) void loadPage(false)
+        }
+      },
+      { rootMargin: BIBLIOTECA_SENTINEL_ROOT_MARGIN, threshold: 0 }
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  })
 
   function openWork(row: DisplayRow): void {
     navigation.navigate({
@@ -375,7 +467,17 @@
       {/each}
     </ul>
     <p class="biblioteca__counts">{$currentLocale && countsLabel}</p>
-    {#if showLoadMore}
+    {#if showSentinel}
+      <div
+        bind:this={sentinelEl}
+        class="biblioteca__sentinel"
+        data-testid="biblioteca-sentinel"
+        aria-hidden="true"
+      ></div>
+    {/if}
+    {#if showFallbackMore}
+      <!-- Only where IntersectionObserver is missing entirely: the sentinel
+           above can never fire there, so the manual block stays available. -->
       <div class="page-continuation">
         <Button
           variant="secondary"
@@ -384,6 +486,19 @@
           onclick={() => void loadPage(false)}
         >
           {$currentLocale && t('biblioteca.loadMore')}
+        </Button>
+      </div>
+    {/if}
+    {#if pageError}
+      <div class="page-continuation page-continuation--error" role="alert">
+        <p class="biblioteca__page-error">{$currentLocale && t('biblioteca.error')}</p>
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="biblioteca-page-retry"
+          onclick={retryContinuation}
+        >
+          {$currentLocale && t('biblioteca.retry')}
         </Button>
       </div>
     {/if}
@@ -497,6 +612,17 @@
     color: var(--color-text-secondary);
     font-size: var(--font-size-xs);
     text-align: center;
+  }
+
+  /* The progressive-loading trigger: a zero-height marker is never
+     guaranteed an intersection, so it keeps a token height. */
+  .biblioteca__sentinel {
+    min-height: 1px;
+  }
+
+  .biblioteca__page-error {
+    margin: 0;
+    color: inherit;
   }
 
   .biblioteca__hint {

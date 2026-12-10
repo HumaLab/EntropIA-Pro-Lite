@@ -20,6 +20,35 @@ vi.mock('$lib/workspace', () => ({
   workspace: workspaceRef,
 }))
 
+/** A controllable IntersectionObserver: tests decide when the sentinel shows. */
+const observerRef = vi.hoisted(() => ({
+  callbacks: [] as Array<(entries: Array<{ isIntersecting: boolean }>) => void>,
+}))
+
+function installObserverStub() {
+  observerRef.callbacks.length = 0
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      callback: (entries: Array<{ isIntersecting: boolean }>) => void
+      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        this.callback = callback
+        observerRef.callbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+}
+
+/** Fires every live sentinel as visible, like a scroll past the list end. */
+function revealSentinel() {
+  for (const callback of observerRef.callbacks) {
+    callback([{ isIntersecting: true }])
+  }
+}
+
 function work(over: Record<string, unknown> = {}) {
   return {
     itemId: 'item-1',
@@ -117,6 +146,7 @@ beforeEach(() => {
   workspaceRef.navigateActive.mockReset()
   localStorage.clear()
   locale.set('es')
+  installObserverStub()
 })
 
 describe('BibliotecaView', () => {
@@ -221,7 +251,7 @@ describe('BibliotecaView', () => {
     expect(await screen.findByText('La sociedad')).toBeInTheDocument()
   })
 
-  it('loads the next page of works on demand', async () => {
+  it('loads the next block of works when the sentinel scrolls into view', async () => {
     backend({
       page: (offset) =>
         offset === 0
@@ -231,10 +261,10 @@ describe('BibliotecaView', () => {
     render(BibliotecaView)
 
     await screen.findByText('El oficio de historiador')
-    await fireEvent.click(screen.getByRole('button', { name: 'Cargar más obras' }))
+    revealSentinel()
 
     expect(await screen.findByText('La sociedad')).toBeInTheDocument()
-    // The next page starts after the works already listed.
+    // The next block starts after the works already listed.
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith('bibliography_list_works', {
         request: {
