@@ -71,6 +71,15 @@ pub(crate) fn queue_removal(conn: &Connection, asset_id: &str) -> Result<(), Str
             .map_err(|e| format!("[sync] failed to drop pending blob of {id}: {e}"))?;
         conn.execute("DELETE FROM sync_blob_index WHERE asset_id = ?1", [&id])
             .map_err(|e| format!("[sync] failed to drop blob index of {id}: {e}"))?;
+        // A deleted asset is gone: its too-large set-aside and conflict go with
+        // it, so no stale rejection outlives the row it names.
+        conn.execute("DELETE FROM sync_blob_rejected WHERE asset_id = ?1", [&id])
+            .map_err(|e| format!("[sync] failed to drop blob rejection of {id}: {e}"))?;
+        conn.execute(
+            "DELETE FROM sync_conflicts WHERE id = ?1",
+            [format!("blob_too_large-assets-{id}")],
+        )
+        .map_err(|e| format!("[sync] failed to drop blob rejection conflict of {id}: {e}"))?;
 
         let mut stmt = conn
             .prepare("SELECT id FROM assets WHERE parent_asset_id = ?1")

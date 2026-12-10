@@ -816,6 +816,28 @@
         </div>
       </div>
 
+      <!-- ── Oversized file: the server refuses one file as too large (S1) ── -->
+      {#if status.oversized_blob}
+        {@const oversized = status.oversized_blob}
+        <div class="sync-card__conflict-summary" data-testid="sync-oversized-notice">
+          <div>
+            <strong>{t('sync.card.oversizedTitle')}</strong>
+            <p class="settings__hint">
+              {oversized.limit_mb === null || oversized.limit_mb === undefined
+                ? t('sync.card.oversizedBodyUnknownLimit', {
+                    file: oversized.file_name,
+                    size: formatBytes(oversized.size_bytes),
+                  })
+                : t('sync.card.oversizedBody', {
+                    file: oversized.file_name,
+                    size: formatBytes(oversized.size_bytes),
+                    limit: `${oversized.limit_mb} MB`,
+                  })}
+            </p>
+          </div>
+        </div>
+      {/if}
+
       <!-- ── Danger zone ── -->
       <div class="sync-card__block sync-card__block--danger">
         <h3>{t('sync.card.dangerTitle')}</h3>

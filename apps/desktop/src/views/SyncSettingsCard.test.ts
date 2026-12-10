@@ -383,6 +383,51 @@ describe('SyncSettingsCard — conflicts summary', () => {
   })
 })
 
+describe('SyncSettingsCard — oversized file notice (S1)', () => {
+  beforeEach(() => {
+    locale.set('es')
+    mockInvoke.mockReset()
+    setSyncState(
+      status({
+        conflicts: 1,
+        oversized_blob: {
+          file_name: 'CNE 1933.pdf',
+          size_bytes: 261_000_000,
+          limit_mb: 200,
+        },
+      })
+    )
+    routeInvoke()
+  })
+
+  afterEach(() => {
+    mockInvoke.mockReset()
+    setSyncState(status())
+  })
+
+  it('names the file and the server limit and tells what to do', async () => {
+    render(SyncSettingsCard)
+
+    expect(await screen.findByText('Un archivo no se puede sincronizar')).toBeInTheDocument()
+    expect(screen.getByText(/CNE 1933\.pdf/)).toBeInTheDocument()
+    expect(screen.getByText(/200 MB/)).toBeInTheDocument()
+    expect(screen.getByText(/administrador del servidor/)).toBeInTheDocument()
+  })
+
+  it('explains an unknown server limit without naming a number', async () => {
+    setSyncState(
+      status({
+        conflicts: 1,
+        oversized_blob: { file_name: 'CNE 1933.pdf', size_bytes: 261_000_000, limit_mb: null },
+      })
+    )
+    render(SyncSettingsCard)
+
+    expect(await screen.findByText('Un archivo no se puede sincronizar')).toBeInTheDocument()
+    expect(screen.getByText(/CNE 1933\.pdf/)).toBeInTheDocument()
+  })
+})
+
 describe('SyncSettingsCard — device list deduping', () => {
   beforeEach(() => {
     locale.set('es')

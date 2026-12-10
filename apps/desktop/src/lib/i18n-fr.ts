@@ -2492,6 +2492,10 @@ export const fr: PartialDictionary = {
   'sync.statusbar.blobsPending': 'Fichiers en attente : {count}',
   'sync.statusbar.conflictsTooltip': 'Conflits : {count}',
   'sync.statusbar.clockWarning': 'Vérifiez l’horloge de l’appareil',
+  'sync.statusbar.blobTooLarge':
+    'Fichier trop volumineux pour le serveur : {file} ({size}, limite {limit})',
+  'sync.statusbar.blobTooLargeUnknownLimit':
+    'Fichier trop volumineux pour le serveur : {file} ({size})',
   'sync.card.title': 'Synchronisation cloud',
   'sync.card.description':
     'Synchronisez vos données et fichiers entre appareils. Facultatif : si vous ne l’activez pas, rien ne quitte votre machine.',
@@ -2549,6 +2553,11 @@ export const fr: PartialDictionary = {
   'sync.card.conflictsSummary':
     '{count} conflits en attente. Les détails ont été enregistrés comme avertissements dans les journaux.',
   'sync.card.conflictLogMessage': 'Conflit de synchronisation : {reason} dans {table} · {row}',
+  'sync.card.oversizedTitle': 'Un fichier ne peut pas être synchronisé',
+  'sync.card.oversizedBody':
+    '« {file} » ({size}) dépasse la limite du serveur ({limit}). Demandez à l’administrateur du serveur d’augmenter la limite ou remplacez le fichier par un plus petit.',
+  'sync.card.oversizedBodyUnknownLimit':
+    '« {file} » ({size}) a été refusé par le serveur car il dépasse la taille maximale. Demandez à l’administrateur du serveur d’augmenter la limite ou remplacez le fichier par un plus petit.',
   'sync.card.dangerTitle': 'Zone de danger',
   'sync.card.reverifyBlobs': 'Revérifier les fichiers',
   'sync.card.reverifyBlobsHint':
@@ -2598,6 +2607,8 @@ export const fr: PartialDictionary = {
     'La synchronisation a besoin du trousseau du système et aucun n’est disponible. Sous Linux, installez gnome-keyring ou KWallet et créez un trousseau par défaut (par exemple, avec l’application « Mots de passe et clés »), puis reconnectez-vous.',
   'sync.error.planRequestPending':
     'Vous avez déjà une demande de changement de formule en cours d’examen.',
+  'sync.error.blobTooLarge':
+    'Un fichier dépasse la taille maximale autorisée par le serveur.',
   'sync.notif.bellLabel': 'Notifications',
   'sync.notif.bellLabelCount': 'Notifications, {count} non lues',
   'sync.notif.close': 'Fermer',

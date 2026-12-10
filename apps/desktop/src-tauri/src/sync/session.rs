@@ -263,6 +263,7 @@ pub(crate) const SESSION_STATE_TABLES: &[&str] = &[
     "sync_web_pending_blobs",
     "sync_pending_fts",
     "sync_topic_aliases",
+    "sync_blob_rejected",
 ];
 
 /// Wipes ALL local sync state per DESIGN §6.3, in one transaction:

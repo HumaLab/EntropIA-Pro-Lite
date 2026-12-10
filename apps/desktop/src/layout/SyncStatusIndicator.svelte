@@ -56,6 +56,31 @@
     }
   })
 
+  /**
+   * Names the file the server refuses as too large plus the server limit, so
+   * the tooltip says what is wrong instead of "Sin conexión" (S1). The size
+   * formats like the Settings card's byte counts.
+   */
+  function describeOversized(notice: NonNullable<SyncStatus['oversized_blob']>): string {
+    const size = formatBytes(notice.size_bytes)
+    if (notice.limit_mb === null || notice.limit_mb === undefined) {
+      return t('sync.statusbar.blobTooLargeUnknownLimit', { file: notice.file_name, size })
+    }
+    return t('sync.statusbar.blobTooLarge', {
+      file: notice.file_name,
+      size,
+      limit: `${notice.limit_mb} MB`,
+    })
+  }
+
+  function formatBytes(bytes: number): string {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+    const units = ['B', 'KB', 'MB', 'GB', 'TB']
+    const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+    const value = bytes / 1024 ** exp
+    return `${value.toFixed(exp === 0 ? 0 : 1)} ${units[exp]}`
+  }
+
   const statusTooltip = $derived.by(() => {
     $currentLocale
     const lines: string[] = []
@@ -69,6 +94,7 @@
       lines.push(t('sync.statusbar.blobsPending', { count: status.blobs_pending }))
     if (status.conflicts > 0)
       lines.push(t('sync.statusbar.conflictsTooltip', { count: status.conflicts }))
+    if (status.oversized_blob) lines.push(describeOversized(status.oversized_blob))
     if (status.message) lines.push(describeSyncError(status.message))
     if (status.clock_warning) lines.push(t('sync.statusbar.clockWarning'))
     return lines.join('\n')

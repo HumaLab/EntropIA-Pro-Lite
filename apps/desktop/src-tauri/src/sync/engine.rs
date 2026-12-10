@@ -36,7 +36,7 @@ use tokio::sync::mpsc;
 
 use crate::sync::apply::{retry_pending_rows, ApplyContext};
 use crate::sync::blobs::{drain_pending_blobs, prepare_asset_push, AssetPushOutcome};
-use crate::sync::http::{HttpSyncApi, SyncApi, SyncError};
+use crate::sync::http::{HealthLimits, HttpSyncApi, SyncApi, SyncError};
 use crate::sync::pull::{pull_loop, seed_account};
 use crate::sync::push::{
     apply_push_results, batching, build_changes, clock_offset, coalesce_ops, drop_sample_ops,
@@ -82,6 +82,21 @@ pub enum SyncState {
     Error,
 }
 
+/// One file the server refuses as too large (413 `blob_too_large`,
+/// PROTOCOL): set aside, everything else keeps syncing. The frontend names
+/// the file and the server limit from here and tells the user what to do
+/// (ask the server admin to raise the limit, or replace the file). It is
+/// `None` while no file is set aside.
+#[derive(Debug, Clone, Serialize)]
+pub struct OversizedBlobNotice {
+    pub file_name: String,
+    pub size_bytes: i64,
+    /// The advertised `max_blob_mb` seen at rejection; `None` when the
+    /// server never advertised a usable limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_mb: Option<i64>,
+}
+
 /// The full `sync:status` payload (DESIGN §11, PROTOCOL step 9). Emitted on every
 /// transition and at the end of every cycle. Also returned verbatim by the
 /// `sync_status` command for UI bootstrap.
@@ -110,6 +125,11 @@ pub struct SyncStatus {
     /// Human message for the `Error` state (426/clock_skew/507 mapping, DESIGN §11).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// A file set aside as too large for the server (S1): `None` while every
+    /// file fits. The conflicts count already surfaces it on the badge; this
+    /// carries the file name + limit for the localized frontend notice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oversized_blob: Option<OversizedBlobNotice>,
 }
 
 impl SyncStatus {
@@ -123,6 +143,7 @@ impl SyncStatus {
             conflicts: 0,
             clock_warning: false,
             message: None,
+            oversized_blob: None,
         }
     }
 }
@@ -705,7 +726,16 @@ pub async fn run_cycle<A: SyncApi>(
         .map_err(|e| CycleError::Fatal { message: e })?;
     let aliases_known_before = crate::sync::entity_aliases::supports_entity_aliases(conn)
         .map_err(|e| CycleError::Fatal { message: e })?;
-    push_cycle(api, token, &schema_tag, conn, app_data_dir, warn).await?;
+    push_cycle(
+        api,
+        token,
+        &schema_tag,
+        conn,
+        app_data_dir,
+        &health.limits,
+        warn,
+    )
+    .await?;
 
     // 6-8. Pull loop (paginated apply + parked-row retries + blob/FTS drains).
     pull_loop(api, token, &schema_tag, conn, app_data_dir)
@@ -722,7 +752,16 @@ pub async fn run_cycle<A: SyncApi>(
         && crate::sync::web_capture::supports_web_capture(conn)
             .map_err(|e| CycleError::Fatal { message: e })?
     {
-        push_cycle(api, token, &schema_tag, conn, app_data_dir, warn).await?;
+        push_cycle(
+            api,
+            token,
+            &schema_tag,
+            conn,
+            app_data_dir,
+            &health.limits,
+            warn,
+        )
+        .await?;
     }
 
     // 8a'. Entity aliases: the one-time since-zero catch-up for rows a legacy
@@ -735,7 +774,16 @@ pub async fn run_cycle<A: SyncApi>(
         && crate::sync::entity_aliases::supports_entity_aliases(conn)
             .map_err(|e| CycleError::Fatal { message: e })?
     {
-        push_cycle(api, token, &schema_tag, conn, app_data_dir, warn).await?;
+        push_cycle(
+            api,
+            token,
+            &schema_tag,
+            conn,
+            app_data_dir,
+            &health.limits,
+            warn,
+        )
+        .await?;
     }
 
     // 8b. Bounded writing sync (W-ENGINE activation, PROTOCOL "Negociación de
@@ -801,6 +849,7 @@ async fn push_cycle<A: SyncApi>(
     schema_tag: &str,
     conn: &Connection,
     app_data_dir: &std::path::Path,
+    limits: &HealthLimits,
     warn: &(dyn Fn(String) + Sync),
 ) -> Result<(), CycleError> {
     let snapshot = snapshot_oplog(conn).map_err(|e| CycleError::Fatal { message: e })?;
@@ -832,12 +881,23 @@ async fn push_cycle<A: SyncApi>(
 
     // Asset rows: blob BEFORE row (DESIGN §7). For each asset upsert, hash → HEAD
     // → PUT, then rewrite the payload to the wire shape; a row whose blob can't be
-    // made available is journaled + purged and dropped from the batch.
+    // made available is journaled + purged and dropped from the batch — EXCEPT a
+    // file the server refused as too large (413 `blob_too_large`): that row is
+    // set aside with its oplog entries intact and skips this cycle's push while
+    // every other row proceeds (blob-before-row: the row may only travel once
+    // its blob is accepted, and purging it would lose the reference). The
+    // set-aside is retried only when the advertised limit grows or the file
+    // changes — never in a loop, never as offline.
     let mut ready = Vec::with_capacity(changes.len());
     for mut change in changes.drain(..) {
         if change.table == "assets" && change.op == "upsert" {
-            match prepare_asset_push(api, token, conn, app_data_dir, &mut change).await {
+            match prepare_asset_push(api, token, conn, app_data_dir, &mut change, limits).await {
                 Ok(AssetPushOutcome::Ready) => ready.push(change),
+                Ok(AssetPushOutcome::SetAside) => {
+                    // Kept aside: oplog entries stay, the row skips this push.
+                    // Silent by design — the rejection was recorded (and warned
+                    // about) once; every later trigger must not log again.
+                }
                 Ok(AssetPushOutcome::Skip(reason)) => {
                     warn(format!(
                         "Asset {} omitido del push: {reason}",
@@ -1004,6 +1064,13 @@ fn conflicts_count(conn: &Connection) -> i64 {
 pub fn build_status(conn: &Connection, state: SyncState, message: Option<String>) -> SyncStatus {
     let last_sync_at = meta_get_i64(conn, "last_sync_at").ok().filter(|v| *v > 0);
     let offset = clock_offset(conn).unwrap_or(0);
+    let oversized_blob = crate::sync::blobs::latest_rejected_blob(conn)
+        .unwrap_or(None)
+        .map(|rejected| OversizedBlobNotice {
+            file_name: rejected.file_name,
+            size_bytes: rejected.size,
+            limit_mb: rejected.limit_mb,
+        });
     SyncStatus {
         state,
         last_sync_at,
@@ -1013,6 +1080,7 @@ pub fn build_status(conn: &Connection, state: SyncState, message: Option<String>
         conflicts: conflicts_count(conn),
         clock_warning: offset.abs() > CLOCK_WARNING_MS,
         message,
+        oversized_blob,
     }
 }
 
@@ -1162,6 +1230,7 @@ mod close_tests {
             conflicts: 0,
             clock_warning: false,
             message: None,
+            oversized_blob: None,
         }
     }
 

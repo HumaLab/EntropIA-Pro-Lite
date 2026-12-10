@@ -26,6 +26,8 @@ use std::time::SystemTime;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
+use crate::sync::http::{HealthLimits, SyncError};
+
 /// Lowercase hex encoding of raw bytes (mirrors `audio_preview::hex_lower`; kept
 /// local to avoid a cross-module dependency on a private helper).
 fn hex_lower(bytes: &[u8]) -> String {
@@ -214,7 +216,7 @@ pub fn asset_payload_to_wire(
 // ---------------------------------------------------------------------------
 
 /// What to do with an asset `upsert` change after the blob step (DESIGN §7).
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum AssetPushOutcome {
     /// The blob is present on the server (HEAD/PUT confirmed); the change's
     /// payload was rewritten to the wire shape (`rel_path`/`sha256`/`size`).
@@ -223,6 +225,197 @@ pub enum AssetPushOutcome {
     /// uploaded, or path outside the app-data dir). The caller journals
     /// `apply_error`, purges the oplog entry, and skips the row.
     Skip(String),
+    /// The server refused the file as too large (413 `blob_too_large`,
+    /// PROTOCOL) or the advertised `max_blob_mb` already refuses it. The row
+    /// stays out of this cycle's push with its oplog entries INTACT (the row
+    /// is skipped, never purged: blob-before-row means it may only travel
+    /// once its blob is accepted, and purging would lose the reference).
+    /// The caller must NOT journal `apply_error` and must NOT schedule any
+    /// retry: the rejection is persisted by [`record_blob_rejected`] and the
+    /// row is retried only when the advertised limit grows or the file
+    /// changes. Never an offline state.
+    SetAside,
+}
+
+/// MiB factor for the server-advertised `max_blob_mb` limit (PROTOCOL `GET
+/// /v1/health` → `limits`).
+const BYTES_PER_MIB: u64 = 1024 * 1024;
+
+/// The stable id of the conflict journal entry for a rejected file
+/// (`sync_conflicts.id`): one per asset, refreshed on every rejection.
+fn rejected_conflict_id(asset_id: &str) -> String {
+    format!("blob_too_large-assets-{asset_id}")
+}
+
+/// True only for the stable `413 blob_too_large` rejection (PROTOCOL): the
+/// file exceeds the server's `SYNC_MAX_BLOB_MB`. Every other error — including
+/// other 413s such as `payload_too_large` — keeps its existing handling.
+pub fn is_blob_too_large(error: &SyncError) -> bool {
+    matches!(error, SyncError::Api { status: 413, code, .. } if code == "blob_too_large")
+}
+
+/// The advertised `max_blob_mb` limit as bytes. Zero, negative or overflowing
+/// advertisements fail closed to `None` (unknown): the caller then learns the
+/// limit from the server's 413 instead of enforcing a bogus local cap (same
+/// fail-closed shape as the writing/research blob paths).
+pub fn advertised_blob_bytes(limits: &HealthLimits) -> Option<u64> {
+    u64::try_from(limits.max_blob_mb)
+        .ok()
+        .filter(|value| *value > 0)?
+        .checked_mul(BYTES_PER_MIB)
+}
+
+/// One file the server refused as too large: kept aside so every other change
+/// keeps syncing, retried only when the advertised limit grows or the file
+/// changes — never in a loop (S2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RejectedBlob {
+    pub sha256: String,
+    pub size: i64,
+    /// The advertised `max_blob_mb` seen at rejection; `None` when the server
+    /// never advertised a usable limit.
+    pub limit_mb: Option<i64>,
+    /// Display name for the frontend notice (basename of the `rel_path`).
+    pub file_name: String,
+    pub rejected_at: i64,
+}
+
+/// Reads the set-aside record for an asset, if any.
+pub fn blob_rejected(conn: &Connection, asset_id: &str) -> Result<Option<RejectedBlob>, String> {
+    conn.query_row(
+        "SELECT sha256, size, limit_mb, file_name, rejected_at FROM sync_blob_rejected WHERE asset_id = ?1",
+        [asset_id],
+        |row| {
+            Ok(RejectedBlob {
+                sha256: row.get(0)?,
+                size: row.get(1)?,
+                limit_mb: row.get(2)?,
+                file_name: row.get(3)?,
+                rejected_at: row.get(4)?,
+            })
+        },
+    )
+    .map(Some)
+    .or_else(|error| match error {
+        rusqlite::Error::QueryReturnedNoRows => Ok(None),
+        other => Err(format!("[sync] failed to read blob rejection for {asset_id}: {other}")),
+    })
+}
+
+/// The most recently rejected file, for the `sync:status` frontend notice (S1).
+/// The conflicts count already covers the rest.
+pub fn latest_rejected_blob(conn: &Connection) -> Result<Option<RejectedBlob>, String> {
+    conn.query_row(
+        "SELECT sha256, size, limit_mb, file_name, rejected_at FROM sync_blob_rejected
+         ORDER BY rejected_at DESC, asset_id ASC LIMIT 1",
+        [],
+        |row| {
+            Ok(RejectedBlob {
+                sha256: row.get(0)?,
+                size: row.get(1)?,
+                limit_mb: row.get(2)?,
+                file_name: row.get(3)?,
+                rejected_at: row.get(4)?,
+            })
+        },
+    )
+    .map(Some)
+    .or_else(|error| match error {
+        rusqlite::Error::QueryReturnedNoRows => Ok(None),
+        other => Err(format!(
+            "[sync] failed to read latest blob rejection: {other}"
+        )),
+    })
+}
+
+/// Records (or refreshes) the set-aside for an asset and journals the
+/// `blob_too_large` conflict the status badge counts (S1). Idempotent per
+/// asset: a repeated rejection refreshes the row and the journal detail
+/// instead of duplicating them.
+///
+/// This is the ONLY writer of the rejection state; the retry gate in
+/// [`prepare_asset_push`] and the status notice both read it back.
+pub fn record_blob_rejected(
+    conn: &Connection,
+    asset_id: &str,
+    sha256: &str,
+    size: i64,
+    limit_mb: Option<i64>,
+    file_name: &str,
+) -> Result<(), String> {
+    let now = now_ms();
+    conn.execute(
+        "INSERT INTO sync_blob_rejected(asset_id, sha256, size, limit_mb, file_name, rejected_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(asset_id) DO UPDATE SET
+           sha256 = excluded.sha256, size = excluded.size, limit_mb = excluded.limit_mb,
+           file_name = excluded.file_name, rejected_at = excluded.rejected_at",
+        rusqlite::params![asset_id, sha256, size, limit_mb, file_name, now],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to record blob rejection for {asset_id}: {e}"))?;
+    let detail = match limit_mb {
+        Some(limit) => format!(
+            "{file_name} ({size} bytes) supera el límite del servidor ({limit} MB): \
+             pedí al administrador que suba el límite o reemplazá el archivo por uno más chico"
+        ),
+        None => format!(
+            "{file_name} ({size} bytes) fue rechazado por el servidor por exceder el tamaño máximo"
+        ),
+    };
+    conn.execute(
+        "INSERT INTO sync_conflicts(id, table_name, row_id, reason, loser_payload, winner_summary, created_at, acknowledged)
+         VALUES (?1, 'assets', ?2, 'blob_too_large', NULL, ?3, ?4, 0)
+         ON CONFLICT(id) DO UPDATE SET winner_summary = excluded.winner_summary, created_at = excluded.created_at",
+        rusqlite::params![rejected_conflict_id(asset_id), asset_id, detail, now],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to journal blob_too_large for {asset_id}: {e}"))
+}
+
+/// Drops the set-aside for an asset and resolves its `blob_too_large` conflict
+/// (the file was accepted, replaced, or deleted): no stale badge, no stale
+/// journal. Keeps any OTHER conflict on the asset untouched.
+pub fn clear_blob_rejected(conn: &Connection, asset_id: &str) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM sync_blob_rejected WHERE asset_id = ?1",
+        [asset_id],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to clear blob rejection for {asset_id}: {e}"))?;
+    conn.execute(
+        "DELETE FROM sync_conflicts WHERE id = ?1",
+        [rejected_conflict_id(asset_id)],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to resolve blob_too_large conflict for {asset_id}: {e}"))
+}
+
+/// How a blob upload failed: a permanent per-file rejection vs. everything
+/// else (transient). The engine maps only the latter to its offline backoff.
+#[derive(Debug)]
+enum BlobUploadError {
+    /// `413 blob_too_large`: the file exceeds the server's cap for the
+    /// advertised (or observed) limit. Set the file aside, never back off.
+    TooLarge,
+    /// Network, other API, or local IO failure: the cycle backs off as before.
+    Transient(String),
+}
+
+impl From<BlobUploadError> for String {
+    fn from(error: BlobUploadError) -> Self {
+        match error {
+            BlobUploadError::TooLarge => "blob_too_large".to_string(),
+            BlobUploadError::Transient(detail) => detail,
+        }
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 /// Prepares one asset `upsert` [`PushChange`](crate::sync::http::PushChange) for
@@ -231,8 +424,15 @@ pub enum AssetPushOutcome {
 ///
 /// 1. Read the absolute `path` from the raw payload; derive `rel_path` (a path
 ///    outside the app-data dir ⇒ [`AssetPushOutcome::Skip`]).
-/// 2. If the local file exists: hash (mtime cache), HEAD the server, PUT if
-///    missing, mark `uploaded=1`, then rewrite the payload to the wire shape.
+/// 2. If the local file exists: hash (mtime cache), then consult the set-aside
+///    (a previous 413 for the same bytes and limit ⇒ [`AssetPushOutcome::SetAside`]
+///    with no network at all) and the advertised `max_blob_mb` (a bigger file
+///    is set aside before any HEAD/PUT). Otherwise HEAD the server, PUT if
+///    missing (a 413 `blob_too_large` records the set-aside and returns
+///    [`AssetPushOutcome::SetAside`], never an error), mark `uploaded=1`, then
+///    rewrite the payload to the wire shape. A retried file (limit grew or
+///    bytes changed) goes through HEAD/PUT again and resolves its conflict on
+///    success.
 /// 3. If the local file is MISSING: only push when `uploaded=1` is confirmed by
 ///    a fresh HEAD (a HEAD 404 resets `uploaded=0`); otherwise skip (the row
 ///    would reference a blob no device can fetch).
@@ -244,6 +444,7 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
     conn: &Connection,
     app_data_dir: &Path,
     change: &mut crate::sync::http::PushChange,
+    limits: &HealthLimits,
 ) -> Result<AssetPushOutcome, String> {
     let Some(payload) = change.payload.as_ref() else {
         return Ok(AssetPushOutcome::Skip(
@@ -277,9 +478,81 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
 
     let local_path = resolved.as_path();
     if local_path.is_file() {
-        // File present: hash (cache), ensure the blob is on the server.
+        // File present: hash (cache), then decide upload vs. set-aside.
         let digest = resolve_blob_digest(conn, &asset_id, local_path)?;
-        ensure_blob_on_server(api, token, conn, &asset_id, &digest, local_path).await?;
+        let max_blob_bytes = advertised_blob_bytes(limits);
+        let limit_mb = u64_to_i64_opt(limits.max_blob_mb);
+        let file_name = rel_path.rsplit('/').next().unwrap_or(&rel_path).to_string();
+        // A previous rejection for the SAME bytes decides without any network:
+        // an unchanged limit (or a still-unknown one) skips the file silently —
+        // this is what ends the retry loop. The file is retried only when the
+        // advertised limit grows (or becomes known) or the bytes change.
+        match blob_rejected(conn, &asset_id)? {
+            Some(prior) if prior.sha256 == digest.sha256 && prior.size == digest.size => {
+                if limit_mb == prior.limit_mb {
+                    // Nothing changed: silent skip, no writes, no log line.
+                    return Ok(AssetPushOutcome::SetAside);
+                }
+                let grew = match (limit_mb, prior.limit_mb) {
+                    (Some(current), Some(stored)) => current > stored,
+                    (Some(_), None) => true,
+                    _ => false,
+                };
+                if grew {
+                    // The server raised its cap: one fresh attempt below. The
+                    // old record goes first so a success resolves cleanly
+                    // and a fresh 413 re-records with the new limit.
+                    clear_blob_rejected(conn, &asset_id)?;
+                } else {
+                    // The cap shrank or went unknown: refresh the record so
+                    // the notice names the current conditions, keep waiting.
+                    record_blob_rejected(
+                        conn,
+                        &asset_id,
+                        &digest.sha256,
+                        digest.size,
+                        limit_mb,
+                        &file_name,
+                    )?;
+                    return Ok(AssetPushOutcome::SetAside);
+                }
+            }
+            Some(_) => {
+                // The bytes changed: one fresh attempt below. The old record
+                // goes first so a success resolves cleanly.
+                clear_blob_rejected(conn, &asset_id)?;
+            }
+            None => {}
+        }
+        // No usable set-aside: a file bigger than the advertised cap never
+        // reaches the server — the PUT would only come back 413. Record the
+        // rejection so the row keeps its oplog entry and the notice is fresh.
+        if max_blob_bytes.is_some_and(|max| digest.size as u64 > max) {
+            record_blob_rejected(
+                conn,
+                &asset_id,
+                &digest.sha256,
+                digest.size,
+                limit_mb,
+                &file_name,
+            )?;
+            return Ok(AssetPushOutcome::SetAside);
+        }
+        match ensure_blob_on_server(api, token, conn, &asset_id, &digest, local_path).await {
+            Ok(()) => {}
+            Err(BlobUploadError::TooLarge) => {
+                record_blob_rejected(
+                    conn,
+                    &asset_id,
+                    &digest.sha256,
+                    digest.size,
+                    limit_mb,
+                    &file_name,
+                )?;
+                return Ok(AssetPushOutcome::SetAside);
+            }
+            Err(BlobUploadError::Transient(detail)) => return Err(detail),
+        }
         let wire = asset_payload_to_wire(
             change.payload.take().unwrap_or(serde_json::Value::Null),
             &rel_path,
@@ -330,6 +603,9 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
 /// HEAD → PUT the blob for `digest` if the server does not already have it, then
 /// mark `uploaded=1` (DESIGN §7). `uploaded=1` is always re-confirmed by the
 /// HEAD here, so a server restore that dropped the blob triggers a fresh PUT.
+/// A `413 blob_too_large` surfaces as [`BlobUploadError::TooLarge`] (permanent
+/// for this file+limit: the caller sets it aside); everything else is
+/// [`BlobUploadError::Transient`] and keeps the cycle's offline backoff.
 async fn ensure_blob_on_server<A: crate::sync::http::SyncApi>(
     api: &A,
     token: &str,
@@ -337,20 +613,35 @@ async fn ensure_blob_on_server<A: crate::sync::http::SyncApi>(
     asset_id: &str,
     digest: &BlobDigest,
     local_path: &Path,
-) -> Result<(), String> {
+) -> Result<(), BlobUploadError> {
     let exists = api
         .blob_head(token, &digest.sha256)
         .await
-        .map_err(String::from)?;
+        .map_err(|error| BlobUploadError::Transient(error.to_string()))?;
     if !exists {
-        let bytes = std::fs::read(local_path)
-            .map_err(|e| format!("[sync] failed to read blob {}: {e}", local_path.display()))?;
+        let bytes = std::fs::read(local_path).map_err(|e| {
+            BlobUploadError::Transient(format!(
+                "[sync] failed to read blob {}: {e}",
+                local_path.display()
+            ))
+        })?;
         api.blob_put(token, &digest.sha256, bytes)
             .await
-            .map_err(String::from)?;
+            .map_err(|error| {
+                if is_blob_too_large(&error) {
+                    BlobUploadError::TooLarge
+                } else {
+                    BlobUploadError::Transient(error.to_string())
+                }
+            })?;
     }
-    mark_blob_uploaded(conn, asset_id)?;
+    mark_blob_uploaded(conn, asset_id).map_err(BlobUploadError::Transient)?;
     Ok(())
+}
+
+/// A positive `i64` advertisement as an `Option` (`None` = unknown).
+fn u64_to_i64_opt(value: i64) -> Option<i64> {
+    (value > 0).then_some(value)
 }
 
 // ---------------------------------------------------------------------------
@@ -689,6 +980,7 @@ pub fn reverify_all_blobs(conn: &Connection) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sync::http::{HealthLimits, SyncError};
     use crate::sync::test_support::new_synced_test_db;
     use std::path::PathBuf;
     use std::time::Duration;
@@ -1114,5 +1406,98 @@ mod tests {
             )
             .unwrap();
         assert_eq!(any_uploaded, 0, "all flags reset, hashes retained");
+    }
+
+    // ---- oversized blob set-aside (S1-S3) ----
+
+    fn api_too_large() -> SyncError {
+        SyncError::Api {
+            status: 413,
+            code: "blob_too_large".to_string(),
+            message: "el blob supera el tamaño máximo permitido".to_string(),
+        }
+    }
+
+    #[test]
+    fn blob_too_large_matches_only_the_stable_413_rejection() {
+        assert!(is_blob_too_large(&api_too_large()));
+        // Another 413 (push batch too big) keeps its existing handling.
+        assert!(!is_blob_too_large(&SyncError::Api {
+            status: 413,
+            code: "payload_too_large".to_string(),
+            message: "batch too large".to_string(),
+        }));
+        assert!(!is_blob_too_large(&SyncError::Network("down".to_string())));
+    }
+
+    #[test]
+    fn advertised_blob_bytes_converts_mb_and_fails_closed() {
+        assert_eq!(
+            advertised_blob_bytes(&HealthLimits {
+                max_push_bytes: 1,
+                max_blob_mb: 200
+            }),
+            Some(200 * 1024 * 1024)
+        );
+        // Zero, negative or overflowing advertisements are unknown, never a cap.
+        for max_blob_mb in [0, -1, i64::MIN, i64::MAX] {
+            assert_eq!(
+                advertised_blob_bytes(&HealthLimits {
+                    max_push_bytes: 1,
+                    max_blob_mb
+                }),
+                None,
+                "max_blob_mb={max_blob_mb} must be unknown"
+            );
+        }
+    }
+
+    #[test]
+    fn rejected_blob_roundtrip_and_clear() {
+        let conn = new_synced_test_db();
+        assert_eq!(blob_rejected(&conn, "a1").expect("read"), None);
+        record_blob_rejected(&conn, "a1", "abc", 261_000_000, Some(200), "huge.pdf")
+            .expect("record");
+        let stored = blob_rejected(&conn, "a1").expect("read").expect("stored");
+        assert_eq!(stored.sha256, "abc");
+        assert_eq!(stored.size, 261_000_000);
+        assert_eq!(stored.limit_mb, Some(200));
+        assert_eq!(stored.file_name, "huge.pdf");
+        // Re-recording refreshes the row instead of duplicating it.
+        record_blob_rejected(&conn, "a1", "def", 262_000_000, Some(200), "huge.pdf")
+            .expect("re-record");
+        let stored = blob_rejected(&conn, "a1").expect("read").expect("stored");
+        assert_eq!(stored.sha256, "def");
+        clear_blob_rejected(&conn, "a1").expect("clear");
+        assert_eq!(blob_rejected(&conn, "a1").expect("read"), None);
+    }
+
+    #[test]
+    fn recording_a_rejection_journals_a_blob_too_large_conflict() {
+        let conn = new_synced_test_db();
+        record_blob_rejected(&conn, "a1", "abc", 261_000_000, Some(200), "huge.pdf")
+            .expect("record");
+        let (reason, summary): (String, String) = conn
+            .query_row(
+                "SELECT reason, winner_summary FROM sync_conflicts WHERE id = 'blob_too_large-assets-a1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("conflict journaled");
+        assert_eq!(reason, "blob_too_large");
+        assert!(
+            summary.contains("huge.pdf") && summary.contains("200"),
+            "the journal names the file and the server limit, got: {summary}"
+        );
+        // Clearing the set-aside resolves its conflict too: no stale badge.
+        clear_blob_rejected(&conn, "a1").expect("clear");
+        let left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sync_conflicts WHERE id = 'blob_too_large-assets-a1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0, "resolving the file clears its conflict");
     }
 }

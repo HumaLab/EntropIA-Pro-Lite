@@ -89,6 +89,22 @@ CREATE TABLE IF NOT EXISTS sync_blob_index (
   uploaded INTEGER NOT NULL DEFAULT 0
 );
 
+-- Files the server refused as too large (413 `blob_too_large`, PROTOCOL): set
+-- aside per file so every other change keeps syncing. A row here means "skip
+-- this asset's upload AND its row push until the advertised `max_blob_mb`
+-- grows or the file changes" — never a retry loop, never an offline state.
+-- The row's oplog entries stay intact while it waits (blob-before-row), so no
+-- referencing row is ever lost. Cleared when the file is accepted, replaced, or
+-- deleted, and wiped on logout with the rest of the per-session state.
+CREATE TABLE IF NOT EXISTS sync_blob_rejected (
+  asset_id TEXT PRIMARY KEY,
+  sha256 TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  limit_mb INTEGER,
+  file_name TEXT NOT NULL,
+  rejected_at INTEGER NOT NULL
+);
+
 -- Derived cache of paid Bibliography results (plan-sync-bibliografia-derivada
 -- §2.2). Created here, next to the other `sync_*` tables, so the archive's
 -- schema_tag does not move: no JS migration owns these. Account semantics (the
@@ -144,6 +160,7 @@ pub const SYNC_TABLES: &[&str] = &[
     "sync_pending_fts",
     "sync_topic_aliases",
     "sync_blob_index",
+    "sync_blob_rejected",
     "sync_derived_vectors",
     "sync_derived_ocr_pages",
     "sync_derived_contracts",

@@ -258,6 +258,9 @@ describe('describeSyncError', () => {
     expect(describeSyncError('api error 403 (subscription_expired): lapsed')).toBe(
       'Tu suscripción venció. Podés seguir descargando, pero no vas a poder subir cambios hasta renovarla.'
     )
+    expect(
+      describeSyncError('api error 413 (blob_too_large): el blob supera el tamaño máximo permitido')
+    ).toBe('Un archivo supera el tamaño máximo permitido por el servidor.')
   })
 
   it('maps in English too', () => {
