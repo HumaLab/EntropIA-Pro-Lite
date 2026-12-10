@@ -1099,10 +1099,7 @@ describe('unified Zotero search box', () => {
       render(WritingZoteroTab, { props: {} })
 
       // The legs have not answered: loading, not "no matches" yet.
-      expect(await screen.findByText('Buscando…')).toHaveAttribute(
-        'role',
-        'status'
-      )
+      expect(await screen.findByText('Buscando…')).toHaveAttribute('role', 'status')
       expect(screen.queryByText('Ninguna referencia coincide con esa búsqueda.')).toBeNull()
     } finally {
       restore(prev)

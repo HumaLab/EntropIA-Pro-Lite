@@ -113,9 +113,7 @@ function publish() {
     targets: [...snapshot.targets],
     scope: [...snapshot.scope],
   }
-  notesStore.subscribe.mock.calls.forEach(([run]) =>
-    (run as (value: NotesSnapshot) => void)(value)
-  )
+  notesStore.subscribe.mock.calls.forEach(([run]) => (run as (value: NotesSnapshot) => void)(value))
 }
 
 beforeEach(() => {
@@ -259,8 +257,9 @@ describe('WritingNotesTab unified search', () => {
 
     expect(screen.getByRole('searchbox')).toHaveValue('')
     expect(notesStore.search).toHaveBeenLastCalledWith('')
-    expect(await screen.findByText('Buscá entre tus notas para citarlas o vincularlas.'))
-      .toBeInTheDocument()
+    expect(
+      await screen.findByText('Buscá entre tus notas para citarlas o vincularlas.')
+    ).toBeInTheDocument()
     expect(screen.queryByText('nota sobre filet')).not.toBeInTheDocument()
   })
 
@@ -398,9 +397,7 @@ describe('WritingNotesTab unified search', () => {
 describe('WritingNotesTab target picker', () => {
   async function openPicker() {
     render(WritingNotesTab, { props: { selection: () => 'pasaje del manuscrito' } })
-    await fireEvent.click(
-      screen.getByRole('button', { name: 'Guardar la selección como nota' })
-    )
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar la selección como nota' }))
     return screen.getByPlaceholderText('Buscá el documento al que pertenece la nota')
   }
 
