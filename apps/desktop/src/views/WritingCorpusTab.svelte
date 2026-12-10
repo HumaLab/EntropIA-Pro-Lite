@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { ActionIcon, Button, SearchBar } from '@entropia/ui'
+  import WritingSearchStatus from './WritingSearchStatus.svelte'
   import SearchFuzzyToggle from '../components/SearchFuzzyToggle.svelte'
   import SearchMatchLine from '../components/SearchMatchLine.svelte'
   import { t } from '$lib/i18n'
@@ -44,6 +45,7 @@
   void store.loadPreferences()
 
   const controller = new FtsSearchController({
+    debounceMs: 300,
     getQuery: () => snapshot.query,
     setQuery: () => {},
     reset: () => void store.search(''),
@@ -53,6 +55,9 @@
   onDestroy(() => {
     unsubscribe()
     controller.cancel()
+    // A pending debounce dies with the tab; a search it retired must not
+    // strand the loading flag forever.
+    store.abandonRetiredSearch()
   })
 
   const HIGHLIGHT = 'corpus-match'
@@ -72,6 +77,16 @@
   /** Something is selected in the rendered text but cannot be anchored. */
   let unmapped = $state(false)
   let inserted = $state(false)
+
+  const corpusStatus = $derived.by(() => {
+    if (snapshot.error) return { message: snapshot.error, error: true }
+    // An open item replaces the list: only an error travels with it.
+    if (snapshot.openItem) return { message: '', error: false }
+    if (snapshot.searching) return { message: t('writing.corpusSearching'), error: false }
+    if (snapshot.results.length > 0) return { message: '', error: false }
+    if (snapshot.query.trim()) return { message: t('writing.corpusEmpty'), error: false }
+    return { message: t('writing.corpusStart'), error: false }
+  })
 
   const openPage = $derived(snapshot.pages.find((page) => page.assetId === snapshot.openPageId))
 
@@ -207,12 +222,20 @@
 <div class="corpus">
   <SearchBar
     value={snapshot.query}
-    debounceMs={0}
+    debounceMs={300}
     emitSearch={false}
     ariaLabel={t('writing.corpusSearch')}
     placeholder={t('writing.corpusSearch')}
-    onvaluechange={(query) => controller.handleInput(query)}
+    clearAriaLabel={t('topbar.searchClear')}
+    onvaluechange={(query) => {
+      store.invalidateInflightSearch()
+      controller.handleInput(query)
+    }}
     onkeydown={(event) => controller.handleKeydown(event)}
+    onclear={() => {
+      store.invalidateInflightSearch()
+      controller.handleInput('')
+    }}
   />
 
   <!-- One switch for every search in the app (search-preferences.ts). -->
@@ -221,9 +244,7 @@
     onchange={(checked) => void store.setFuzzy(checked)}
   />
 
-  {#if snapshot.error}
-    <p class="corpus__error" role="alert">{snapshot.error}</p>
-  {/if}
+  <WritingSearchStatus message={corpusStatus.message} error={corpusStatus.error} />
 
   {#if snapshot.openItem}
     <div class="corpus__open">
@@ -311,8 +332,6 @@
         <p class="corpus__notice">{t('writing.corpusNoText')}</p>
       {/if}
     {/if}
-  {:else if snapshot.searching}
-    <p class="corpus__notice" role="status">{t('writing.corpusSearching')}</p>
   {:else if snapshot.results.length > 0}
     <ul class="corpus__list">
       {#each snapshot.results as hit (hit.itemId)}
@@ -339,10 +358,6 @@
         </li>
       {/each}
     </ul>
-  {:else if snapshot.query.trim()}
-    <p class="corpus__notice">{t('writing.corpusEmpty')}</p>
-  {:else}
-    <p class="corpus__notice">{t('writing.corpusStart')}</p>
   {/if}
 </div>
 
@@ -490,18 +505,10 @@
     flex-wrap: wrap;
   }
 
-  .corpus__notice,
-  .corpus__error {
+  .corpus__notice {
     margin: 0;
     font-size: var(--font-size-xs);
     line-height: var(--line-height-base);
-  }
-
-  .corpus__notice {
     color: var(--color-text-muted);
-  }
-
-  .corpus__error {
-    color: var(--color-danger);
   }
 </style>

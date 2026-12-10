@@ -200,6 +200,116 @@ describe('searching', () => {
     expect(store.snapshot.results.map((row) => row.title)).toEqual(['titulo de nuevo'])
   })
 
+  /**
+   * The debounce gap: a keystroke retires the in-flight search before the
+   * next search is even dispatched. Incrementing the token only at dispatch
+   * leaves that gap unguarded, so a slow search answering the previous query
+   * would commit while the box already shows the next one.
+   */
+  it('discards a search the query already moved past before dispatch', async () => {
+    let releaseSlow: (value: unknown) => void = () => {}
+    search.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseSlow = resolve
+        })
+    )
+    const store = makeStore()
+    const slow = store.search('molino')
+    // Let the dispatched search reach the index, so releasing below really
+    // releases it instead of a not-yet-assigned noop.
+    await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(1))
+
+    // The next keystroke lands during the gap: nothing is dispatched yet,
+    // but the in-flight search is already answering another query.
+    store.invalidateInflightSearch()
+    releaseSlow([{ itemId: 'it1', rank: -1.2 }])
+    await slow
+
+    expect(store.snapshot.results).toEqual([])
+
+    // The replacement search still goes through afterwards.
+    await store.search('molinero')
+    expect(store.snapshot.results.map((row) => row.itemId)).toEqual(['it1'])
+  })
+
+  it('keeps a cleared search cleared when the retired search lands', async () => {
+    let releaseSlow: (value: unknown) => void = () => {}
+    search.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseSlow = resolve
+        })
+    )
+    const store = makeStore()
+    const slow = store.search('molino')
+    await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(1))
+
+    // Clearing the box retires the in-flight search and empties the panel.
+    await store.search('')
+    expect(store.snapshot.query).toBe('')
+    expect(store.snapshot.results).toEqual([])
+
+    releaseSlow([{ itemId: 'it1', rank: -1.2 }])
+    await slow
+
+    expect(store.snapshot.query).toBe('')
+    expect(store.snapshot.results).toEqual([])
+    expect(store.snapshot.searching).toBe(false)
+  })
+
+  /**
+   * Unmounting with debounced input still pending drops that dispatch, so a
+   * search retired by the gap touch would strand the loading flag forever.
+   * Abandoning settles it; the late completion is still discarded.
+   */
+  it('settles a loading flag stranded by unmount during the invalidated gap', async () => {
+    let releaseSlow: (value: unknown) => void = () => {}
+    search.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseSlow = resolve
+        })
+    )
+    const store = makeStore()
+    const slow = store.search('molino')
+    await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(1))
+
+    // A keystroke during the gap, then the tab unmounts before the debounce.
+    store.invalidateInflightSearch()
+    store.abandonRetiredSearch()
+    expect(store.snapshot.searching).toBe(false)
+
+    releaseSlow([{ itemId: 'it1', rank: -1.2 }])
+    await slow
+
+    expect(store.snapshot.searching).toBe(false)
+    expect(store.snapshot.results).toEqual([])
+  })
+
+  it('leaves a live search alone when nothing was retired', async () => {
+    let releaseSlow: (value: unknown) => void = () => {}
+    search.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseSlow = resolve
+        })
+    )
+    const store = makeStore()
+    const slow = store.search('molino')
+    await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(1))
+
+    // No newer input: the in-flight search still owns the flag.
+    store.abandonRetiredSearch()
+    expect(store.snapshot.searching).toBe(true)
+
+    releaseSlow([{ itemId: 'it1', rank: -1.2 }])
+    await slow
+
+    expect(store.snapshot.results).toHaveLength(1)
+    expect(store.snapshot.searching).toBe(false)
+  })
+
   it('reports a failure instead of leaving the panel spinning', async () => {
     search.mockRejectedValue(new Error('fts is not ready'))
     const store = makeStore()

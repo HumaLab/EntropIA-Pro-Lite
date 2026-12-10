@@ -122,6 +122,127 @@ describe('searching notes for a manuscript', () => {
   })
 })
 
+describe('invalidated searches', () => {
+  it('drops a slow answer once a keystroke invalidated it', async () => {
+    let releaseFirst!: (value: unknown) => void
+    search
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseFirst = resolve
+          })
+      )
+      .mockResolvedValueOnce([{ ...HIT, id: 'nuevo' }])
+
+    const store = makeStore()
+    const published: string[][] = []
+    store.subscribe((value) => published.push(value.results.map((note) => note.id)))
+    const slow = store.search('filet')
+    store.cancelSearch()
+    await store.search('molino')
+    releaseFirst([{ ...HIT, id: 'viejo' }])
+    await slow
+
+    expect(store.snapshot.results.map((note) => note.id)).toEqual(['nuevo'])
+    expect(published.flat()).not.toContain('viejo')
+    expect(search).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops a slow failure once a keystroke invalidated it', async () => {
+    let rejectFirst!: (reason: unknown) => void
+    search
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectFirst = reject
+          })
+      )
+      .mockResolvedValueOnce([{ ...HIT, id: 'nuevo' }])
+
+    const store = makeStore()
+    const slow = store.search('filet')
+    store.cancelSearch()
+    await store.search('molino')
+    rejectFirst(new Error('database is locked'))
+    await slow
+
+    expect(store.snapshot.error).toBeNull()
+    expect(store.snapshot.results.map((note) => note.id)).toEqual(['nuevo'])
+  })
+
+  it('invalidating alone publishes nothing', async () => {
+    const store = makeStore()
+    const run = vi.fn()
+    store.subscribe(run)
+    run.mockClear()
+
+    store.cancelSearch()
+    store.cancelTargets()
+
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('settles a retired search on unmount instead of loading forever', async () => {
+    let releaseFirst!: (value: unknown) => void
+    search.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseFirst = resolve
+        })
+    )
+
+    const store = makeStore()
+    const searchingStates: boolean[] = []
+    store.subscribe((value) => searchingStates.push(value.searching))
+    const slow = store.search('filet')
+    // A keystroke retires the in-flight search; unmounting drops the
+    // debounced replacement before it dispatches.
+    store.cancelSearch()
+    store.settleRetiredSearch()
+    releaseFirst([{ ...HIT, id: 'viejo' }])
+    await slow
+
+    expect(store.snapshot.searching).toBe(false)
+    expect(store.snapshot.results).toEqual([])
+    expect(searchingStates.at(-1)).toBe(false)
+    expect(search).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a live search alone on unmount settle', async () => {
+    let releaseFirst!: (value: unknown) => void
+    search.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseFirst = resolve
+        })
+    )
+
+    const store = makeStore()
+    const slow = store.search('filet')
+    store.settleRetiredSearch()
+
+    expect(store.snapshot.searching).toBe(true)
+    releaseFirst([{ ...HIT, id: 'nuevo' }])
+    await slow
+
+    expect(store.snapshot.searching).toBe(false)
+    expect(store.snapshot.results.map((note) => note.id)).toEqual(['nuevo'])
+  })
+
+  it('settling with nothing retired publishes nothing', async () => {
+    const store = makeStore()
+    await store.search('filet')
+    const run = vi.fn()
+    const stop = store.subscribe(run)
+    run.mockClear()
+
+    store.settleRetiredSearch()
+
+    expect(run).not.toHaveBeenCalled()
+    stop()
+  })
+})
+
 describe('reading a note back', () => {
   it('reports the note as it stands now', async () => {
     const store = makeStore()
@@ -339,5 +460,51 @@ describe('choosing where a new note goes', () => {
 
     expect(searchGlobal).not.toHaveBeenCalled()
     expect(store.snapshot.targets).toEqual([])
+  })
+
+  it('drops slow offers once input invalidated them', async () => {
+    let releaseFirst!: (value: unknown) => void
+    searchGlobal
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseFirst = resolve
+          })
+      )
+      .mockResolvedValueOnce([{ id: 'it2', title: 'Molino', collectionId: 'col1' }])
+
+    const store = makeStore()
+    const published: string[][] = []
+    store.subscribe((value) => published.push(value.targets.map((item) => item.id)))
+    const slow = store.findTargets('filet')
+    store.cancelTargets()
+    await store.findTargets('molino')
+    releaseFirst([{ id: 'it1', title: 'Viejo', collectionId: 'col1' }])
+    await slow
+
+    expect(store.snapshot.targets.map((item) => item.id)).toEqual(['it2'])
+    expect(published.flat()).not.toContain('it1')
+    expect(searchGlobal).toHaveBeenCalledTimes(2)
+  })
+
+  it('clearing the destination drops the in-flight offers', async () => {
+    let releaseFirst!: (value: unknown) => void
+    searchGlobal.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseFirst = resolve
+        })
+    )
+
+    const store = makeStore()
+    const slow = store.findTargets('filet')
+    await store.findTargets('')
+
+    expect(store.snapshot.targets).toEqual([])
+    releaseFirst([{ id: 'it1', title: 'Viejo', collectionId: 'col1' }])
+    await slow
+
+    expect(store.snapshot.targets).toEqual([])
+    expect(searchGlobal).toHaveBeenCalledTimes(1)
   })
 })

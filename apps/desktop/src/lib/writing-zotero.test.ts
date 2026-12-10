@@ -1224,6 +1224,101 @@ describe('searching Zotero', () => {
 })
 
 /**
+ * Generations, loading and the box: the same words typed again (ABA) must
+ * not let an older run win, and a remote still out is loading — not empty.
+ */
+describe('remote search generations', () => {
+  const csl = (title: string) => JSON.stringify({ id: title, type: 'book', title })
+  const remoteItem = (key: string, title: string) => ({
+    key,
+    itemVersion: 1,
+    libraryType: 'user',
+    libraryId: '0',
+    cslJson: csl(title),
+  })
+  const emptyLegs = {
+    bibliography_search_works: {
+      hits: [],
+      vectorAvailable: true,
+      activeGenerationId: null,
+      contractHash: null,
+      librarySynced: true,
+    },
+    bibliography_search_passages: { passages: [], notice: null },
+  }
+
+  async function searchingStore() {
+    answer({
+      writing_zotero_cached: NO_COPY,
+      writing_zotero_probe: { state: 'endpoint_unavailable' },
+    })
+    const store = new WritingZoteroStore()
+    await store.connect()
+    mockInvoke.mockClear()
+    return store
+  }
+
+  function legsReturning(items: unknown[], deferFirst = false) {
+    // Note: mockReturnValueOnce cannot stage the deferred leg: the prefs
+    // lookup invokes settings_get first and would consume the queue. A flag
+    // on the zotero command itself defers exactly the intended call.
+    let deferNextSearch = deferFirst
+    let releaseFirst: (value: unknown) => void = () => {}
+    const release = (value: unknown) => releaseFirst(value)
+    mockInvoke.mockImplementation(((cmd: string) => {
+      if (cmd === 'writing_zotero_search' && deferNextSearch) {
+        deferNextSearch = false
+        return new Promise((resolve) => {
+          releaseFirst = resolve
+        }) as never
+      }
+      if (cmd === 'writing_zotero_search')
+        return Promise.resolve({ items, version: 1, total: items.length, has_more: false })
+      if (cmd in emptyLegs) return Promise.resolve(emptyLegs[cmd as keyof typeof emptyLegs])
+      if (cmd === 'settings_get') return Promise.resolve(null)
+      return Promise.reject(new Error(`unexpected ${cmd}`))
+    }) as never)
+    return { release }
+  }
+
+  it('retires an older run answering the same words typed again', async () => {
+    const store = await searchingStore()
+    const { release } = legsReturning([remoteItem('B', 'Obra nueva')], true)
+
+    const first = store.searchLibrary('misma')
+    await vi.waitFor(() => expect(calls('writing_zotero_search')).toHaveLength(1))
+    const second = store.searchLibrary('misma')
+    await second
+    release({
+      items: [remoteItem('A', 'Obra vieja')],
+      version: 1,
+      total: 1,
+      has_more: false,
+    })
+    await first
+
+    expect(store.snapshot.entries.map((entry) => entry.title)).toEqual(['Obra nueva'])
+    expect(store.snapshot.searching).toBe(false)
+  })
+
+  it('reports a remote search in flight instead of an empty list', async () => {
+    const store = await searchingStore()
+    const { release } = legsReturning([], true)
+
+    const searching = store.searchLibrary('forma')
+    await vi.waitFor(() => expect(calls('writing_zotero_search')).toHaveLength(1))
+
+    expect(store.snapshot.searching).toBe(true)
+
+    release({ items: [], version: 1, total: 0, has_more: false })
+    await searching
+
+    expect(store.snapshot.searching).toBe(false)
+    expect(store.snapshot.entries).toEqual([])
+  })
+})
+
+/**
  * B2: the same box also finds works by meaning, through the bibliography's
  * own hybrid search. Its scores never meet Zotero's: semantic-only works are
  * appended after every text match, in the order the bibliography ranked them.
