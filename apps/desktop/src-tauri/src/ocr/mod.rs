@@ -864,7 +864,11 @@ pub(crate) async fn process_with_glm_ocr_provider(
     let (payload, margin) = glm_ocr_payload(bytes)?;
     let client = glm_ocr::GlmOcrClient::new(api_key.to_string());
     emit_progress(app_handle, asset_id, 75, "waiting_glm_ocr");
-    let mut response = client.parse_file(&payload).await?;
+    let mut response = if bytes.starts_with(b"%PDF-") {
+        glm_pdf_single_file_response_with_1214_retry(&client, bytes, &payload, None).await?
+    } else {
+        client.parse_file(&payload).await?
+    };
     if let Some(margin) = margin {
         glm_margin::unpad_response(&mut response, &margin);
     }
@@ -973,6 +977,49 @@ pub(crate) async fn glm_recognize_pdf_window(
     glm_window_page_outputs(&response, expected, method)
 }
 
+/// Single-file GLM-OCR request with one scaled retry for oversized pages.
+///
+/// Sends `pdf_bytes` as-is first. If the provider rejects it with HTTP 400
+/// business code 1214 (page image too large), asks [`pdf::scaled_glm_page`]
+/// for a proportionally scaled copy and, when it returns one, submits that
+/// copy once. Any other error, a missing scaled copy, or a retry failure
+/// returns the ORIGINAL error; images, range requests, auth failures, and
+/// over-limit files never retry.
+async fn glm_pdf_single_file_response_with_1214_retry(
+    client: &glm_ocr::GlmOcrClient,
+    pdf_bytes: &[u8],
+    payload: &str,
+    range: Option<(u32, u32)>,
+) -> Result<glm_ocr::GlmOcrResponse, String> {
+    let original_error = match client.parse_file_pages(payload, range).await {
+        Ok(response) => return Ok(response),
+        Err(error) => error,
+    };
+    if range.is_some() {
+        return Err(original_error);
+    }
+    if !pdf_bytes.starts_with(b"%PDF-") {
+        return Err(original_error);
+    }
+    if pdf_bytes.len() > MAX_GLM_PDF_REQUEST_BYTES {
+        return Err(original_error);
+    }
+    if !glm_ocr::is_glm_page_too_large_error(&original_error) {
+        return Err(original_error);
+    }
+    let Some(scaled) = pdf::scaled_glm_page(pdf_bytes) else {
+        return Err(original_error);
+    };
+    let scaled_payload = match encode_bytes_for_glm_ocr(&scaled) {
+        Ok(payload) => payload,
+        Err(_) => return Err(original_error),
+    };
+    match client.parse_file_pages(&scaled_payload, range).await {
+        Ok(response) => Ok(response),
+        Err(_) => Err(original_error),
+    }
+}
+
 /// The GLM-OCR answer for pages `first_page..=last_page` of a PDF, and how
 /// many pages it must hold. The whole file goes up as is (no page rendering);
 /// a window that is not the whole document is selected with the API's
@@ -1006,7 +1053,8 @@ async fn glm_pdf_range_response(
         Some((first_page, last_page))
     };
     let payload = encode_bytes_for_glm_ocr(pdf_bytes)?;
-    let response = client.parse_file_pages(&payload, range).await?;
+    let response =
+        glm_pdf_single_file_response_with_1214_retry(client, pdf_bytes, &payload, range).await?;
     Ok((response, expected))
 }
 
@@ -4346,5 +4394,395 @@ mod tests {
 
         assert_eq!(resolved, None);
         assert_eq!(calls.into_inner(), vec!["ensure_ready"]);
+    }
+
+    // ── GLM 1214 single-file scaled retry ──────────────────────────────
+    //
+    // Controlled HTTP through the existing client mock endpoint
+    // (`GlmOcrClient::with_endpoint`): a local TCP server answers with
+    // canned statuses so the first request (original bytes) and the optional
+    // second request (scaled copy) are both observed. Numeric and string
+    // 1214 codes must both trigger the retry; anything else must leave the
+    // single request standing.
+
+    fn serve_glm_replies(
+        replies: Vec<(u16, &'static str, &'static str)>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let endpoint = format!("http://{}/layout_parsing", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let mut raws = Vec::new();
+            for (index, (status, reason, body)) in replies.into_iter().enumerate() {
+                if index > 0 {
+                    listener.set_nonblocking(true).expect("nonblocking");
+                    let deadline =
+                        std::time::Instant::now() + std::time::Duration::from_millis(800);
+                    let stream = loop {
+                        match listener.accept() {
+                            Ok((stream, _)) => break Some(stream),
+                            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                                if std::time::Instant::now() >= deadline {
+                                    break None;
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(10));
+                            }
+                            Err(error) => panic!("accept: {error}"),
+                        }
+                    };
+                    let Some(mut stream) = stream else {
+                        break;
+                    };
+                    stream.set_nonblocking(false).expect("back to blocking");
+                    raws.push(read_glm_request(&mut stream));
+                    let response = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    stream.write_all(response.as_bytes()).expect("write");
+                } else {
+                    let (mut stream, _) = listener.accept().expect("accept");
+                    raws.push(read_glm_request(&mut stream));
+                    let response = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    stream.write_all(response.as_bytes()).expect("write");
+                }
+            }
+            raws
+        });
+        (endpoint, handle)
+    }
+
+    fn read_glm_request(stream: &mut std::net::TcpStream) -> String {
+        use std::io::Read;
+        let mut raw = Vec::new();
+        let mut chunk = [0u8; 8192];
+        loop {
+            let read = stream.read(&mut chunk).expect("read");
+            raw.extend_from_slice(&chunk[..read]);
+            let text = String::from_utf8_lossy(&raw).to_string();
+            if let Some(split) = text.find("\r\n\r\n") {
+                let length: usize = text[..split]
+                    .lines()
+                    .find_map(|line| {
+                        line.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|value| value.trim().parse().unwrap())
+                    })
+                    .unwrap_or(0);
+                if raw.len() >= split + 4 + length {
+                    break;
+                }
+            }
+            if read == 0 {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&raw).to_string()
+    }
+
+    fn glm_request_json(raw: &str) -> serde_json::Value {
+        let body = raw.split("\r\n\r\n").nth(1).expect("body");
+        serde_json::from_str(body).expect("json body")
+    }
+
+    fn decode_glm_file_payload(file: &str) -> Vec<u8> {
+        use base64::Engine;
+        let prefix = "data:application/pdf;base64,";
+        let encoded = file.strip_prefix(prefix).expect("pdf data url");
+        base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("base64 pdf")
+    }
+
+    fn test_single_page_pdf(width: i64, height: i64) -> Vec<u8> {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut document = Document::with_version("1.5");
+        let content_id = document.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 10 10 Td (x) Tj ET".to_vec(),
+        ));
+        let pages_id = document.new_object_id();
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), Object::Integer(width), Object::Integer(height)],
+            "Contents" => content_id,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![Object::Reference(page_id)],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).expect("serialize test pdf");
+        bytes
+    }
+
+    fn test_two_page_pdf() -> Vec<u8> {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut document = Document::with_version("1.5");
+        let pages_id = document.new_object_id();
+        let mut kids = Vec::new();
+        for _ in 0..2 {
+            let content_id = document.add_object(Stream::new(
+                dictionary! {},
+                b"BT /F1 12 Tf 10 10 Td (x) Tj ET".to_vec(),
+            ));
+            let page_id = document.add_object(dictionary! {
+                "Type" => "Page",
+                "Parent" => pages_id,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+                "Contents" => content_id,
+            });
+            kids.push(Object::Reference(page_id));
+        }
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => kids,
+                "Count" => 2,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).expect("serialize test pdf");
+        bytes
+    }
+
+    const GLM_SUCCESS: &str =
+        r#"{"md_results":"hola","layout_details":[],"data_info":{"num_pages":1}}"#;
+
+    #[test]
+    fn glm_1214_retry_sends_original_first_then_scaled_once() {
+        let original = test_single_page_pdf(3488, 4960);
+        let scaled = crate::ocr::pdf::scaled_glm_page(&original).expect("scales");
+        assert_ne!(original, scaled, "the retry must send different bytes");
+        let first_error = r#"{"error":{"code":1214,"message":"page image too large original"}}"#;
+        let (endpoint, server) = serve_glm_replies(vec![
+            (400, "Bad Request", first_error),
+            (200, "OK", GLM_SUCCESS),
+        ]);
+        let client = glm_ocr::GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        let (response, expected) =
+            tauri::async_runtime::block_on(glm_pdf_range_response(&client, &original, 1, 1))
+                .expect("retry succeeds");
+
+        assert_eq!(expected, 1);
+        assert_eq!(response.md_results, "hola");
+        let raws = server.join().expect("server");
+        assert_eq!(raws.len(), 2, "original plus exactly one scaled retry");
+        let first_json = glm_request_json(&raws[0]);
+        let second_json = glm_request_json(&raws[1]);
+        assert_eq!(first_json["model"], "glm-ocr");
+        assert!(
+            first_json.get("start_page_id").is_none() && first_json.get("end_page_id").is_none(),
+            "single-file requests carry no page fields"
+        );
+        assert_eq!(
+            decode_glm_file_payload(first_json["file"].as_str().expect("file")),
+            original,
+            "the 1st payload is the original bytes, unchanged"
+        );
+        assert_eq!(
+            decode_glm_file_payload(second_json["file"].as_str().expect("file")),
+            scaled,
+            "the 2nd payload is the scaled copy"
+        );
+    }
+
+    #[test]
+    fn glm_1214_string_code_retries_once() {
+        let original = test_single_page_pdf(3488, 4960);
+        let scaled = crate::ocr::pdf::scaled_glm_page(&original).expect("scales");
+        let (endpoint, server) = serve_glm_replies(vec![
+            (
+                400,
+                "Bad Request",
+                r#"{"error":{"code":"1214","message":"page image too large"}}"#,
+            ),
+            (200, "OK", GLM_SUCCESS),
+        ]);
+        let client = glm_ocr::GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        tauri::async_runtime::block_on(glm_pdf_range_response(&client, &original, 1, 1))
+            .expect("string 1214 retries");
+
+        let raws = server.join().expect("server");
+        assert_eq!(raws.len(), 2);
+        assert_eq!(
+            decode_glm_file_payload(glm_request_json(&raws[0])["file"].as_str().expect("file")),
+            original
+        );
+        assert_eq!(
+            decode_glm_file_payload(glm_request_json(&raws[1])["file"].as_str().expect("file")),
+            scaled
+        );
+    }
+
+    #[test]
+    fn glm_1214_retry_failure_preserves_the_original_error() {
+        let original = test_single_page_pdf(3488, 4960);
+        let (endpoint, server) = serve_glm_replies(vec![
+            (
+                400,
+                "Bad Request",
+                r#"{"error":{"code":1214,"message":"original-too-large"}}"#,
+            ),
+            (
+                400,
+                "Bad Request",
+                r#"{"error":{"code":"1214","message":"scaled-also-too-large"}}"#,
+            ),
+        ]);
+        let client = glm_ocr::GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        let error =
+            tauri::async_runtime::block_on(glm_pdf_range_response(&client, &original, 1, 1))
+                .expect_err("both attempts fail");
+
+        assert!(error.contains("original-too-large"), "{error}");
+        assert!(!error.contains("scaled-also-too-large"), "{error}");
+        let raws = server.join().expect("server");
+        assert_eq!(raws.len(), 2, "no loop: exactly one retry, then stop");
+    }
+
+    #[test]
+    fn glm_range_requests_never_retry_on_1214() {
+        let two = test_two_page_pdf();
+        let (endpoint, server) = serve_glm_replies(vec![
+            (
+                400,
+                "Bad Request",
+                r#"{"error":{"code":1214,"message":"page image too large"}}"#,
+            ),
+            (200, "OK", GLM_SUCCESS),
+        ]);
+        let client = glm_ocr::GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        let error = tauri::async_runtime::block_on(glm_pdf_range_response(&client, &two, 1, 1))
+            .expect_err("range 1214 must fail");
+
+        assert!(error.contains("1214"), "{error}");
+        let raws = server.join().expect("server");
+        assert_eq!(raws.len(), 1, "range requests send no further requests");
+        let json = glm_request_json(&raws[0]);
+        assert_eq!(json["start_page_id"], 1);
+        assert_eq!(json["end_page_id"], 1);
+    }
+
+    #[test]
+    fn glm_non_1214_errors_never_retry() {
+        let small = test_single_page_pdf(595, 842);
+        let (endpoint, server) = serve_glm_replies(vec![
+            (
+                400,
+                "Bad Request",
+                r#"{"error":{"code":"1001","message":"bad file"}}"#,
+            ),
+            (200, "OK", GLM_SUCCESS),
+        ]);
+        let client = glm_ocr::GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        let error = tauri::async_runtime::block_on(glm_pdf_range_response(&client, &small, 1, 1))
+            .expect_err("non-1214 must fail");
+
+        assert!(!glm_ocr::is_glm_page_too_large_error(&error), "{error}");
+        let raws = server.join().expect("server");
+        assert_eq!(raws.len(), 1, "other errors send no further requests");
+    }
+
+    #[test]
+    fn glm_1214_without_scalable_geometry_does_not_retry() {
+        let small = test_single_page_pdf(595, 842);
+        assert_eq!(
+            crate::ocr::pdf::scaled_glm_page(&small),
+            None,
+            "a letter page has nothing to scale"
+        );
+        let (endpoint, server) = serve_glm_replies(vec![
+            (
+                400,
+                "Bad Request",
+                r#"{"error":{"code":1214,"message":"page image too large"}}"#,
+            ),
+            (200, "OK", GLM_SUCCESS),
+        ]);
+        let client = glm_ocr::GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        let error = tauri::async_runtime::block_on(glm_pdf_range_response(&client, &small, 1, 1))
+            .expect_err("helper None must fail");
+
+        assert!(error.contains("1214"), "{error}");
+        let raws = server.join().expect("server");
+        assert_eq!(raws.len(), 1, "helper None sends no further requests");
+    }
+
+    #[test]
+    fn glm_1214_multi_page_whole_file_does_not_retry_when_helper_refuses() {
+        let two = test_two_page_pdf();
+        assert_eq!(
+            crate::ocr::pdf::scaled_glm_page(&two),
+            None,
+            "only single pages scale"
+        );
+        let (endpoint, server) = serve_glm_replies(vec![
+            (
+                400,
+                "Bad Request",
+                r#"{"error":{"code":1214,"message":"page image too large"}}"#,
+            ),
+            (200, "OK", GLM_SUCCESS),
+        ]);
+        let client = glm_ocr::GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        let error = tauri::async_runtime::block_on(glm_pdf_range_response(&client, &two, 1, 2))
+            .expect_err("multi-page helper None must fail");
+
+        assert!(error.contains("1214"), "{error}");
+        let raws = server.join().expect("server");
+        assert_eq!(raws.len(), 1, "helper None sends no further requests");
+    }
+
+    #[test]
+    fn glm_non_pdf_bytes_skip_without_any_request() {
+        let client = glm_ocr::GlmOcrClient::new("test-key".to_string())
+            .with_endpoint("http://127.0.0.1:1/layout_parsing".to_string());
+
+        let error =
+            tauri::async_runtime::block_on(glm_pdf_range_response(&client, b"not a pdf", 1, 1))
+                .expect_err("non-PDF cannot count pages");
+
+        assert!(error.contains("cannot count PDF pages"), "{error}");
+    }
+
+    #[test]
+    fn glm_over_limit_pdfs_skip_without_any_request() {
+        let mut oversized = vec![0u8; MAX_GLM_PDF_REQUEST_BYTES + 1];
+        oversized[..5].copy_from_slice(b"%PDF-");
+        let client = glm_ocr::GlmOcrClient::new("test-key".to_string())
+            .with_endpoint("http://127.0.0.1:1/layout_parsing".to_string());
+
+        let error =
+            tauri::async_runtime::block_on(glm_pdf_range_response(&client, &oversized, 1, 1))
+                .expect_err("over-limit must fail before any request");
+
+        assert!(error.contains("over the GLM-OCR 50 MB"), "{error}");
     }
 }

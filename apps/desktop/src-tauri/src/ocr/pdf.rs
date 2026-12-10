@@ -2150,6 +2150,237 @@ pub fn split_pdf_to_files(
     Ok(written)
 }
 
+/// GLM-OCR fallback for a single oversized scanned page.
+///
+/// A controlled A/B showed the same scanned content rejected as HTTP 400
+/// business code 1214 at 3488x4960pt and accepted at the proportional
+/// 436x620pt size (577 characters back). The provider never named a page-size
+/// limit, so the guards below are heuristics, not provider limits: only a
+/// single page whose longest side exceeds 1440pt is touched, and it is
+/// normalized so its longest side becomes 620pt.
+///
+/// Narrow support on purpose: a directly-described scanned page (a direct
+/// `MediaBox` array on the page, an optional direct `CropBox`, no
+/// `ArtBox`/`BleedBox`/`TrimBox`, no `Annots`, no `Rotate`, no unusual
+/// `UserUnit`). Anything else returns `None` — the caller keeps the original
+/// bytes and its existing error path.
+///
+/// The visual content is preserved by geometry alone: `MediaBox` (and
+/// `CropBox` when present) are scaled by the same factor as a `q s 0 0 s 0 0
+/// cm` ... `Q` wrapper placed around the EXISTING content streams. Two new
+/// streams hold the wrapper so the original streams — and every image
+/// `XObject` they paint — stay byte-identical: no recompression, no text
+/// removal, coordinate proportions unchanged.
+///
+/// Pure and isolated: bytes in, bytes out, no I/O, no network, no telemetry.
+pub(super) fn scaled_glm_page(bytes: &[u8]) -> Option<Vec<u8>> {
+    const LARGE_LONGEST_SIDE_PT: f64 = 1440.0;
+    const SCALED_LONGEST_SIDE_PT: f64 = 620.0;
+
+    let mut document = Document::load_mem(bytes).ok()?;
+    let pages = document.get_pages();
+    if pages.len() != 1 {
+        return None;
+    }
+    let page_id = *pages.values().next()?;
+    let page = document.get_dictionary(page_id).ok()?.clone();
+
+    // No annotations: widget or markup annotations carry their own rects and
+    // appearances that the content-matrix wrapper would move off-register.
+    if let Ok(annots) = page.get(b"Annots") {
+        match annots {
+            Object::Array(items) if items.is_empty() => {}
+            _ => return None,
+        }
+    }
+
+    // `Rotate` and `UserUnit` are inheritable: walk the page tree. Any
+    // rotation would compose with the wrapper matrix, and any unit other
+    // than 1.0 would compose with the box scaling, so both fall outside the
+    // narrow support.
+    {
+        let mut current = page_id;
+        for _ in 0..32 {
+            let dictionary = document.get_dictionary(current).ok()?;
+            if let Ok(rotate) = dictionary.get(b"Rotate") {
+                match rotate {
+                    Object::Integer(0) => {}
+                    _ => return None,
+                }
+            }
+            if let Ok(unit) = dictionary.get(b"UserUnit") {
+                let standard = match unit {
+                    Object::Integer(value) => *value == 1,
+                    Object::Real(value) => (*value - 1.0).abs() < f32::EPSILON,
+                    _ => false,
+                };
+                if !standard {
+                    return None;
+                }
+            }
+            match dictionary.get(b"Parent").and_then(Object::as_reference) {
+                Ok(parent) if parent != current => current = parent,
+                _ => break,
+            }
+        }
+    }
+
+    // Boxes this fallback does not model stay a refusal.
+    for key in [
+        b"ArtBox".as_slice(),
+        b"BleedBox".as_slice(),
+        b"TrimBox".as_slice(),
+    ] {
+        if page.has(key) {
+            return None;
+        }
+    }
+
+    // Direct page geometry only: the boxes must sit on the page itself as
+    // four-number arrays. An inherited box lives on an ancestor the wrapper
+    // does not touch, so scaling the page alone would misrepresent it.
+    let media_objects = match page.get(b"MediaBox") {
+        Ok(Object::Array(items)) => items.clone(),
+        _ => return None,
+    };
+    let media = pdf_rect_numbers(&media_objects)?;
+    let crop = match page.get(b"CropBox") {
+        Err(_) => None,
+        Ok(Object::Array(items)) => Some(pdf_rect_numbers(&items.clone())?),
+        Ok(_) => return None,
+    };
+    if crop.is_none() {
+        let mut ancestor = page.get(b"Parent").and_then(Object::as_reference).ok();
+        for _ in 0..32 {
+            let parent_id = match ancestor {
+                Some(id) => id,
+                None => break,
+            };
+            let dictionary = document.get_dictionary(parent_id).ok()?;
+            for key in [
+                b"CropBox".as_slice(),
+                b"ArtBox".as_slice(),
+                b"BleedBox".as_slice(),
+                b"TrimBox".as_slice(),
+            ] {
+                if dictionary.has(key) {
+                    return None;
+                }
+            }
+            ancestor = dictionary
+                .get(b"Parent")
+                .and_then(Object::as_reference)
+                .ok();
+        }
+    }
+
+    let (width, height) = pdf_rect_size(media)?;
+    let longest = width.max(height);
+    if !(longest > LARGE_LONGEST_SIDE_PT) {
+        return None;
+    }
+    let scale = SCALED_LONGEST_SIDE_PT / longest;
+    if !scale.is_finite() || !(scale > 0.0) || !(scale < 1.0) {
+        return None;
+    }
+
+    // The wrapped streams: every `Contents` entry must be an indirect
+    // reference to a stream, so the wrapper can surround them without
+    // decoding or rewriting a single original byte.
+    let content_ids: Vec<ObjectId> = match page.get(b"Contents") {
+        Ok(Object::Reference(id)) => vec![*id],
+        Ok(Object::Array(items)) => {
+            if items.is_empty() {
+                return None;
+            }
+            let mut ids = Vec::with_capacity(items.len());
+            for item in items {
+                ids.push(item.as_reference().ok()?);
+            }
+            ids
+        }
+        _ => return None,
+    };
+    for id in &content_ids {
+        document.get_object(*id).and_then(Object::as_stream).ok()?;
+    }
+
+    let prefix = format!("q {scale} 0 0 {scale} 0 0 cm\n");
+    let prefix_id = document.add_object(Object::Stream(lopdf::Stream::new(
+        dictionary! {},
+        prefix.into_bytes(),
+    )));
+    let suffix_id = document.add_object(Object::Stream(lopdf::Stream::new(
+        dictionary! {},
+        b"\nQ\n".to_vec(),
+    )));
+    let mut contents = Vec::with_capacity(content_ids.len() + 2);
+    contents.push(Object::Reference(prefix_id));
+    contents.extend(content_ids.into_iter().map(Object::Reference));
+    contents.push(Object::Reference(suffix_id));
+
+    if let Ok(dictionary) = document.get_dictionary_mut(page_id) {
+        dictionary.set("Contents", Object::Array(contents));
+        dictionary.set("MediaBox", scaled_rect_object(media, scale));
+        if let Some(crop_rect) = crop {
+            dictionary.set("CropBox", scaled_rect_object(crop_rect, scale));
+        }
+    } else {
+        return None;
+    }
+
+    let mut scaled = Vec::new();
+    document.save_to(&mut scaled).ok()?;
+    Some(scaled)
+}
+
+/// Four finite numbers of a direct box array, or `None` for any other shape.
+fn pdf_rect_numbers(objects: &[Object]) -> Option<[f64; 4]> {
+    if objects.len() != 4 {
+        return None;
+    }
+    let mut rect = [0.0; 4];
+    for (index, object) in objects.iter().enumerate() {
+        rect[index] = match object {
+            Object::Integer(value) => *value as f64,
+            Object::Real(value) => *value as f64,
+            _ => return None,
+        };
+        if !rect[index].is_finite() {
+            return None;
+        }
+    }
+    Some(rect)
+}
+
+/// Positive `(width, height)` of a `[x0 y0 x1 y1]` rect, or `None` when the
+/// rect is empty or inverted.
+fn pdf_rect_size(rect: [f64; 4]) -> Option<(f64, f64)> {
+    let width = rect[2] - rect[0];
+    let height = rect[3] - rect[1];
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    Some((width, height))
+}
+
+/// A box array scaled by `scale`, keeping integer-valued coordinates as
+/// integers so the reported 3488x4960pt page normalizes to exactly 436x620pt.
+fn scaled_rect_object(rect: [f64; 4], scale: f64) -> Object {
+    Object::Array(
+        rect.iter()
+            .map(|value| {
+                let scaled = *value * scale;
+                if (scaled - scaled.round()).abs() < 1e-6 {
+                    Object::Integer(scaled.round() as i64)
+                } else {
+                    Object::Real(scaled as f32)
+                }
+            })
+            .collect(),
+    )
+}
+
 /// Attributes a page inherits from the page tree when it does not carry its own.
 ///
 /// The extracted page loses its ancestors, so whatever it was inheriting has to
@@ -5509,5 +5740,343 @@ stderr:
     #[test]
     fn render_pdf_pages_with_exposes_the_borrowed_visitor_wrapper() {
         let _: RenderPdfPagesWithSignature = render_pdf_pages_with;
+    }
+
+    // ── scaled_glm_page: oversized single-page fallback (GLM 1214) ─────────
+    //
+    // Deterministic in-memory fixtures only: no stored files are written or
+    // mutated. The large fixture mirrors the controlled A/B (3488x4960pt
+    // rejected, proportional 436x620pt accepted) without touching the network.
+
+    /// A simple scanned page: one page, a direct MediaBox, one content stream
+    /// painting an image XObject plus a text line, and the image bytes it
+    /// painted. Returns `(pdf, original_content, image_bytes)`.
+    fn large_scanned_page_fixture() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        use lopdf::Stream;
+        let mut document = Document::with_version("1.5");
+        let image_bytes = vec![0xABu8; 2048];
+        let image_id = document.add_object(Object::Stream(Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Image",
+                "Width" => 100_i64,
+                "Height" => 100_i64,
+                "ColorSpace" => "DeviceGray",
+                "BitsPerComponent" => 8_i64,
+            },
+            image_bytes.clone(),
+        )));
+        let resources_id = document.add_object(dictionary! {
+            "XObject" => dictionary! { "Im1" => image_id },
+        });
+        let content =
+            b"q 3488 0 0 4960 0 0 cm /Im1 Do Q\nBT /F1 12 Tf 100 100 Td (Escaneo) Tj ET".to_vec();
+        let content_id = document.add_object(Stream::new(dictionary! {}, content.clone()));
+        let pages_id = document.new_object_id();
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 3488.into(), 4960.into()],
+            "Resources" => resources_id,
+            "Contents" => content_id,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![Object::Reference(page_id)],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document
+            .save_to(&mut bytes)
+            .expect("serialize large fixture");
+        (bytes, content, image_bytes)
+    }
+
+    fn scaled_page_rect(bytes: &[u8], key: &[u8]) -> [f64; 4] {
+        let document = Document::load_mem(bytes).expect("parse scaled PDF");
+        assert_eq!(
+            document.get_pages().len(),
+            1,
+            "scaled PDF stays single-page"
+        );
+        let page_id = *document.get_pages().values().next().expect("page id");
+        let items = document
+            .get_dictionary(page_id)
+            .expect("page dict")
+            .get(key)
+            .expect("box")
+            .as_array()
+            .expect("box array")
+            .clone();
+        let numbers = pdf_rect_numbers(&items).expect("four numbers");
+        numbers
+    }
+
+    fn scaled_page_contents(document: &Document, page_id: ObjectId) -> Vec<ObjectId> {
+        match document
+            .get_dictionary(page_id)
+            .expect("page dict")
+            .get(b"Contents")
+            .expect("contents")
+            .clone()
+        {
+            Object::Reference(id) => vec![id],
+            Object::Array(items) => items
+                .iter()
+                .map(|item| item.as_reference().expect("contents are references"))
+                .collect(),
+            other => panic!("unexpected Contents shape: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn scaled_glm_page_normalizes_a_large_scanned_page_to_620pt_max() {
+        let (bytes, original_content, _) = large_scanned_page_fixture();
+
+        let scaled = scaled_glm_page(&bytes).expect("a 3488x4960pt scan scales");
+
+        // Dimensions: longest side becomes exactly 620pt, proportions kept.
+        assert_eq!(
+            scaled_page_rect(&scaled, b"MediaBox"),
+            [0.0, 0.0, 436.0, 620.0]
+        );
+        let scaled_doc = Document::load_mem(&scaled).expect("parse scaled PDF");
+        let page_id = *scaled_doc.get_pages().values().next().expect("page id");
+
+        // Visual equivalence: the wrapper surrounds the untouched original.
+        let ids = scaled_page_contents(&scaled_doc, page_id);
+        assert_eq!(ids.len(), 3, "prefix + original + suffix, nothing else");
+        let prefix = scaled_doc
+            .get_object(ids[0])
+            .and_then(Object::as_stream)
+            .expect("prefix stream");
+        let prefix_text = String::from_utf8(prefix.content.clone()).expect("ascii prefix");
+        assert!(
+            prefix_text.contains("0.125"),
+            "the wrapper scales by 620/4960: {prefix_text:?}"
+        );
+        assert!(prefix_text.trim_start().starts_with('q'), "{prefix_text:?}");
+        let middle = scaled_doc
+            .get_object(ids[1])
+            .and_then(Object::as_stream)
+            .expect("original stream");
+        assert_eq!(
+            middle.content, original_content,
+            "the original content stream stays byte-identical"
+        );
+        let suffix = scaled_doc
+            .get_object(ids[2])
+            .and_then(Object::as_stream)
+            .expect("suffix stream");
+        assert_eq!(
+            suffix.content, b"\nQ\n",
+            "the wrapper closes the graphics state"
+        );
+        let joined = scaled_doc.get_page_content(page_id);
+        let joined_text = String::from_utf8_lossy(&joined);
+        assert!(
+            joined_text.contains("Escaneo"),
+            "no text is removed: {joined_text:?}"
+        );
+        assert!(
+            joined_text.contains("/Im1 Do"),
+            "the image paint stays: {joined_text:?}"
+        );
+    }
+
+    #[test]
+    fn scaled_glm_page_keeps_the_image_xobject_byte_identical() {
+        let (bytes, _, image_bytes) = large_scanned_page_fixture();
+
+        let scaled = scaled_glm_page(&bytes).expect("scales");
+        let scaled_doc = Document::load_mem(&scaled).expect("parse scaled PDF");
+        let page_id = *scaled_doc.get_pages().values().next().expect("page id");
+        let resources = scaled_doc
+            .get_dictionary(page_id)
+            .expect("page dict")
+            .get(b"Resources")
+            .and_then(Object::as_reference)
+            .expect("resources reference");
+        let xobjects = scaled_doc
+            .get_dictionary(resources)
+            .expect("resources")
+            .get(b"XObject")
+            .and_then(Object::as_dict)
+            .expect("xobjects")
+            .clone();
+        let image_id = xobjects
+            .get(b"Im1")
+            .and_then(Object::as_reference)
+            .expect("Im1");
+        let image = scaled_doc
+            .get_object(image_id)
+            .and_then(Object::as_stream)
+            .expect("image stream");
+
+        assert_eq!(
+            image.content, image_bytes,
+            "image bytes are never recompressed"
+        );
+    }
+
+    #[test]
+    fn scaled_glm_page_leaves_small_pages_untouched() {
+        let small = one_page_pdf_bytes(595, 842);
+        assert_eq!(
+            scaled_glm_page(&small),
+            None,
+            "a letter page is far below the 1440pt guard"
+        );
+        // Exactly at the guard: not genuinely large, still untouched.
+        let at_guard = one_page_pdf_bytes(1000, 1440);
+        assert_eq!(scaled_glm_page(&at_guard), None);
+    }
+
+    #[test]
+    fn scaled_glm_page_skips_multi_page_documents() {
+        let two = many_page_pdf_bytes(2);
+        assert_eq!(scaled_glm_page(&two), None, "only single pages scale");
+    }
+
+    #[test]
+    fn scaled_glm_page_skips_annots_rotation_or_userunit() {
+        let (bytes, _, _) = large_scanned_page_fixture();
+        let mut annotated = Document::load_mem(&bytes).expect("parse fixture");
+        let page_id = *annotated.get_pages().values().next().expect("page id");
+        annotated
+            .get_dictionary_mut(page_id)
+            .expect("page dict")
+            .set(
+                "Annots",
+                Object::Array(vec![Object::Dictionary(dictionary! {
+                    "Type" => "Annot",
+                    "Subtype" => "Text",
+                    "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+                })]),
+            );
+        let mut annotated_bytes = Vec::new();
+        annotated.save_to(&mut annotated_bytes).expect("serialize");
+        assert_eq!(
+            scaled_glm_page(&annotated_bytes),
+            None,
+            "annotations move off-register under the wrapper"
+        );
+
+        let mut rotated = Document::load_mem(&bytes).expect("parse fixture");
+        let page_id = *rotated.get_pages().values().next().expect("page id");
+        rotated
+            .get_dictionary_mut(page_id)
+            .expect("page dict")
+            .set("Rotate", Object::Integer(90));
+        let mut rotated_bytes = Vec::new();
+        rotated.save_to(&mut rotated_bytes).expect("serialize");
+        assert_eq!(scaled_glm_page(&rotated_bytes), None);
+
+        let mut unit = Document::load_mem(&bytes).expect("parse fixture");
+        let page_id = *unit.get_pages().values().next().expect("page id");
+        unit.get_dictionary_mut(page_id)
+            .expect("page dict")
+            .set("UserUnit", Object::Real(2.0));
+        let mut unit_bytes = Vec::new();
+        unit.save_to(&mut unit_bytes).expect("serialize");
+        assert_eq!(scaled_glm_page(&unit_bytes), None);
+    }
+
+    #[test]
+    fn scaled_glm_page_scales_cropbox_with_the_page() {
+        use lopdf::Stream;
+        let mut document = Document::with_version("1.5");
+        let content_id = document.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 10 10 Td (x) Tj ET".to_vec(),
+        ));
+        let pages_id = document.new_object_id();
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 3488.into(), 4960.into()],
+            "CropBox" => vec![0.into(), 0.into(), 1744.into(), 2480.into()],
+            "Contents" => content_id,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![Object::Reference(page_id)],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document
+            .save_to(&mut bytes)
+            .expect("serialize crop fixture");
+
+        let scaled = scaled_glm_page(&bytes).expect("a cropped large page scales");
+        assert_eq!(
+            scaled_page_rect(&scaled, b"MediaBox"),
+            [0.0, 0.0, 436.0, 620.0]
+        );
+        assert_eq!(
+            scaled_page_rect(&scaled, b"CropBox"),
+            [0.0, 0.0, 218.0, 310.0]
+        );
+    }
+
+    #[test]
+    fn scaled_glm_page_skips_indirect_geometry() {
+        let mut document = Document::with_version("1.5");
+        let rect_id = document.add_object(Object::Array(vec![
+            0.into(),
+            0.into(),
+            3488.into(),
+            4960.into(),
+        ]));
+        let content_id = document.add_object(lopdf::Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 10 10 Td (x) Tj ET".to_vec(),
+        ));
+        let pages_id = document.new_object_id();
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => rect_id,
+            "Contents" => content_id,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![Object::Reference(page_id)],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document
+            .save_to(&mut bytes)
+            .expect("serialize indirect fixture");
+
+        assert_eq!(
+            scaled_glm_page(&bytes),
+            None,
+            "an indirect MediaBox is outside the narrow support"
+        );
     }
 }
