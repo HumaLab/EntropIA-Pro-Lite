@@ -2607,8 +2607,7 @@ export const fr: PartialDictionary = {
     'La synchronisation a besoin du trousseau du système et aucun n’est disponible. Sous Linux, installez gnome-keyring ou KWallet et créez un trousseau par défaut (par exemple, avec l’application « Mots de passe et clés »), puis reconnectez-vous.',
   'sync.error.planRequestPending':
     'Vous avez déjà une demande de changement de formule en cours d’examen.',
-  'sync.error.blobTooLarge':
-    'Un fichier dépasse la taille maximale autorisée par le serveur.',
+  'sync.error.blobTooLarge': 'Un fichier dépasse la taille maximale autorisée par le serveur.',
   'sync.notif.bellLabel': 'Notifications',
   'sync.notif.bellLabelCount': 'Notifications, {count} non lues',
   'sync.notif.close': 'Fermer',
