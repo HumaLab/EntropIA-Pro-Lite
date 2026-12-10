@@ -289,7 +289,6 @@
 - «Puede repetirse» `batch.schemaFieldRepeatable`
 - «Página anterior» `batch.prevPage`
 - «Página siguiente» `batch.nextPage`
-- «Página {page}» `batch.goToPage`
 - «Quitar el campo» `batch.schemaFieldRemove`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
 - «Reanudar» `batch.resume, batch.resumeSelected`
@@ -300,10 +299,10 @@
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Seleccionar todas» `batch.selectAll`
+- «Sin actividad» `batch.statusIdle`
 
 ### Varios (4/4)
 
-- «Sin actividad» `batch.statusIdle`
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
@@ -988,6 +987,7 @@
 - «No se pudo guardar la ubicación.»
 - «No se pudo reconocer la caja: {error}»
 - «No se pudo renderizar la página»
+- «No se pudo restaurar el texto nativo.»
 - «No se pudo restaurar la versión original del OCR.»
 - «No se pudo restaurar la versión: {error}»
 - «No se pudo transcribir el audio.»
@@ -2015,6 +2015,7 @@
 - «FTS Debug (solo dev)» `item.ftsDebugTitle`
 - «Filtrar bloques por tipo» `item.layoutFilterGroup`
 - «Formatos de descarga del texto extraído» `item.downloadExtractedTextMenu`
+- «Forzar OCR en páginas con texto nativo» `item.ocrAllPagesForceNative`
 - «Generando exportación…» `item.exportExtractedTextWorking`
 - «Generando resumen…» `item.generatingSummary`
 - «Generar resumen» `item.summaryTitle`
@@ -2124,6 +2125,7 @@
 - «Recargar» `item.processHistoryReload`
 - «Reconocer texto de la caja» `item.layoutBoxEditApply`
 - «Reconociendo…» `item.layoutBoxEditApplying`
+- «Reemplaza el texto del OCR por el texto nativo del PDF» `item.ocrRestoreNativeTitle`
 - «Reemplazada el {date} · {model} · {count} caracteres» `item.transcriptVersionMeta`
 - «Región a borrar» `item.viewerEraseRegion`
 - «Región de layout {label}» `item.viewerLayoutRegion`
@@ -2133,19 +2135,20 @@
 - «Restaurando OCR original…» `item.restoreOriginalOcrWorking`
 - «Restaurar» `item.transcriptVersionRestore`
 - «Restaurar OCR original» `item.restoreOriginalOcr`
+- «Restaurar texto nativo» `item.ocrRestoreNative`
 - «Restaurar versión original del OCR» `item.restoreOriginalOcrAria`
 - «Resumen» `item.summary, item.summaryAudioAction`
 - «Retroceder 5 segundos» `item.audioSkipBack`
 - «STT» `item.transcribeShortAction`
 - «STTR» `item.transcribeBusyAction`
 - «Salida (SHA-256)» `item.processHistoryOutput`
-- «Salteadas: {skipped} (ya tenían texto, estaban corregidas a mano o ya estaban en cola).» `item.ocrAllPagesSkipped`
+- «Salteadas: {skipped} (nativas: {native}, OCR previo: {previousOcr}, corregidas a mano: {edited}, en cola: {queued}, ilegibles: {unreadable}).» `item.ocrAllPagesSkipped`
 - «Seleccionar anotación {id}» `item.viewerAnnotation`
-- «Seleccionar página del layout» `item.layoutPageSelect`
-- «Seleccioná un bloque para ver label, orden, página, bbox, source y texto completo.» `item.layoutEmptyInspector`
 
 ### Varios (6/7)
 
+- «Seleccionar página del layout» `item.layoutPageSelect`
+- «Seleccioná un bloque para ver label, orden, página, bbox, source y texto completo.» `item.layoutEmptyInspector`
 - «Seleccioná una página antes de generar embeddings y similitud a nivel página.» `item.analysisNeedAsset`
 - «Seleccioná una página para ver resultados de similitud por página.» `item.similarAssetsNeedSelection`
 - «Si GLM-OCR cortó o no detectó texto, ajustá la caja sobre el documento y volvé a reconocerla. El bloque conserva su lugar en el orden de lectura.» `item.layoutBoxEditHelp`
@@ -2181,12 +2184,12 @@
 - «Transcribir de nuevo» `item.retranscribeAction`
 - «Transcribir este archivo de audio» `item.transcribeTitle`
 - «Transcripción» `item.transcription`
-- «Transcripción de audio» `item.audioTranscription`
-- «Transcripción en progreso…» `item.transcribeBusyTitle`
-- «Tripletas semánticas» `item.semanticTriples`
 
 ### Varios (7/7)
 
+- «Transcripción de audio» `item.audioTranscription`
+- «Transcripción en progreso…» `item.transcribeBusyTitle`
+- «Tripletas semánticas» `item.semanticTriples`
 - «Tópicos» `item.topics`
 - «Usar OCRL» `item.ocrhCpuUseOcrl`
 - «Usar esta versión» `item.imageVersionUse`
@@ -2198,6 +2201,7 @@
 - «Volumen» `item.audioVolume`
 - «Volver a correr el OCR» `item.textRerun`
 - «Volver a correr el layout» `item.layoutRerun`
+- «Vuelve a leer con el motor elegido las páginas que todavía tienen su texto nativo del PDF» `item.ocrAllPagesForceNativeTitle`
 - «Word (.docx)» `item.exportExtractedTextDocx`
 - «corre en este equipo con {model}» `item.ocrCorrectEngineLocal`
 - «desconocido» `item.ocrMethodUnknown`
@@ -2466,7 +2470,6 @@
 - «Escribe una dirección o una búsqueda, o elige un sitio.» `navegador.idle`
 - «Navegador» `navegador.title`
 - «PDF guardado» `navegador.pdf.region`
-- «Página {page} de {total}» `navegador.pdf.page`
 - «Recargar» `navegador.reload`
 - «Área de la página web» `navegador.pageArea`
 
@@ -2496,6 +2499,12 @@
 - «Siguiente» `occurrence.next`
 - «Sujeto» `occurrence.subject`
 - «Vínculo» `occurrence.predicate`
+
+## paginator
+
+### Varios
+
+- «Ir a la página» `paginator.pageInput`
 
 ## Frases
 

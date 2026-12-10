@@ -2,6 +2,7 @@
   import {
     ActionIcon,
     Button,
+    Checkbox,
     ConfirmDialog,
     Disclosure,
     IconButton,
@@ -9,6 +10,7 @@
     ProgressBar,
     StatusBadge,
     Textarea,
+    tooltip,
     type StatusBadgeVariant,
   } from '@entropia/ui'
   import type { I18nKey, I18nParams } from '$lib/i18n'
@@ -403,10 +405,19 @@
               {translate('item.ocrHighAction')}
             </Button>
           </div>
-          <label class="ocr-all-pages__force" title={translate('item.ocrAllPagesForceNativeTitle')}>
-            <input type="checkbox" bind:checked={forceNative} disabled={allPagesRunning} />
-            <span>{translate('item.ocrAllPagesForceNative')}</span>
-          </label>
+          <span
+            class="ocr-all-pages__force"
+            use:tooltip={translate('item.ocrAllPagesForceNativeTitle')}
+          >
+            <Checkbox
+              size="sm"
+              bind:checked={forceNative}
+              disabled={allPagesRunning}
+              label={translate('item.ocrAllPagesForceNative')}
+            >
+              {translate('item.ocrAllPagesForceNative')}
+            </Checkbox>
+          </span>
         </div>
         {#if ocrAllPages}
           {@const progress = ocrAllPages.progress}
@@ -872,17 +883,7 @@
   /* The forced-OCR opt-in sits on its own row: it qualifies both engines. */
   .ocr-all-pages__force {
     display: flex;
-    align-items: center;
-    gap: var(--space-1);
     flex: 1 1 100%;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
-    cursor: pointer;
-  }
-
-  .ocr-all-pages__force:has(input:disabled) {
-    cursor: default;
-    opacity: 0.6;
   }
 
   /* The run, live: which page goes, one segment per page, then how it ended. */

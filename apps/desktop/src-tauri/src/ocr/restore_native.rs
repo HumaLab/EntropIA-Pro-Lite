@@ -120,11 +120,9 @@ pub async fn native_text_available(
     })
     .await
     .map_err(|e| format!("PDF read task panicked: {e}"))??;
-    Ok(
-        tokio::task::spawn_blocking(move || native_layer_available_in(&bytes))
-            .await
-            .map_err(|e| format!("Native layer probe panicked: {e}"))?,
-    )
+    tokio::task::spawn_blocking(move || native_layer_available_in(&bytes))
+        .await
+        .map_err(|e| format!("Native layer probe panicked: {e}"))
 }
 
 /// Re-derives the text of one PDF page from its stored file and saves it as
