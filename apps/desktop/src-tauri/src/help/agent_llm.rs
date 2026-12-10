@@ -349,9 +349,13 @@ pub(crate) fn parse_chat_response(body: &str) -> Result<ChatResponse, String> {
 /// The reqwest OpenRouter transport (D13): `Authorization: Bearer <key>`,
 /// model, messages, tools, `tool_choice`, `max_tokens`, `temperature`.
 /// Wired into `help_ask` since T22; tests use the scripted mock below.
+/// ENT-004b D1: `with_endpoint` points the loop at the user's own
+/// OpenAI-compatible server instead — one attempt, no auth headers (those
+/// servers run without keys by default), never another provider's URL.
 pub(crate) struct OpenRouterChatTransport {
     client: reqwest::Client,
     api_key: String,
+    endpoint: Option<String>,
 }
 
 impl OpenRouterChatTransport {
@@ -362,26 +366,55 @@ impl OpenRouterChatTransport {
             .connect_timeout(CONNECT_TIMEOUT)
             .build()
             .expect("Failed to build help reqwest client");
-        Self { client, api_key }
+        Self {
+            client,
+            api_key,
+            endpoint: None,
+        }
+    }
+
+    /// Route the agent loop through a custom OpenAI-compatible server
+    /// instead of OpenRouter (mirrors
+    /// `OpenRouterClient::with_custom_endpoint`).
+    pub(crate) fn with_endpoint(mut self, endpoint: Option<String>) -> Self {
+        self.endpoint = endpoint;
+        self
+    }
+
+    fn endpoint_url(&self) -> &str {
+        self.endpoint.as_deref().unwrap_or(OPENROUTER_CHAT_URL)
     }
 }
 
 impl ChatTransport for OpenRouterChatTransport {
     async fn send(&self, request: ChatRequest) -> Result<ChatResponse, String> {
         let body = chat_request_body(&request);
-        let response = self
-            .client
-            .post(OPENROUTER_CHAT_URL)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("HTTP-Referer", "https://hlab.com.ar/")
-            .header("X-Title", "EntropIA")
-            .json(&body)
-            .send()
-            .await
-            .map_err(|error| format!("No se pudo contactar a OpenRouter: {error}"))?;
+        // A user-pointed server (local vLLM/Ollama) runs without keys by
+        // default: no auth headers, and its own status wording — a failure
+        // must never surprise-bill OpenRouter.
+        let mut call = self.client.post(self.endpoint_url());
+        if self.endpoint.is_none() {
+            call = call
+                .header("Authorization", format!("Bearer {}", self.api_key))
+                .header("HTTP-Referer", "https://hlab.com.ar/")
+                .header("X-Title", "EntropIA");
+        }
+        let response = call.json(&body).send().await.map_err(|error| {
+            if self.endpoint.is_some() {
+                format!("No se pudo contactar al servidor personalizado: {error}")
+            } else {
+                format!("No se pudo contactar a OpenRouter: {error}")
+            }
+        })?;
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
+            if self.endpoint.is_some() {
+                return Err(format!(
+                    "El servidor personalizado devolvió el estado {}: {text}",
+                    status.as_u16()
+                ));
+            }
             return Err(openrouter_status_message(status.as_u16(), &text));
         }
         let text = response
@@ -993,6 +1026,25 @@ mod tests {
         assert_eq!(
             body.get("model").and_then(|value| value.as_str()),
             Some("vendor/modelo")
+        );
+    }
+
+    /// ENT-004b D1: the transport follows the pinned provider — the custom
+    /// server URL replaces the OpenRouter endpoint instead of mixing one
+    /// provider's model with the other's URL.
+    #[test]
+    fn custom_endpoint_replaces_the_openrouter_url() {
+        let openrouter = OpenRouterChatTransport::new("sk-or-x".to_string());
+        assert_eq!(
+            openrouter.endpoint_url(),
+            "https://openrouter.ai/api/v1/chat/completions"
+        );
+        let custom = OpenRouterChatTransport::new("sk-or-x".to_string()).with_endpoint(Some(
+            "http://127.0.0.1:11434/v1/chat/completions".to_string(),
+        ));
+        assert_eq!(
+            custom.endpoint_url(),
+            "http://127.0.0.1:11434/v1/chat/completions"
         );
     }
 

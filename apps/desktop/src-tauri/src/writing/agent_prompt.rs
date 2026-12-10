@@ -73,6 +73,12 @@ fuente que no recibiste, decilo en la justificación en vez de suponerla.
 
 /// Settings of the writing agent's card in Configuración › Model Params.
 pub const MODEL_KEY: &str = "llm_writing_agent_model";
+/// Custom-server slot of the writing agent's card (ENT-004b D1): the
+/// provider pin `writingAgent_provider = custom` reads this slot, never the
+/// card's. Must stay identical to `WRITING_AGENT_MODEL_CUSTOM_SERVER_KEY`
+/// in `llm::route` (checked by `custom_slot_matches_the_routing_table`) and
+/// to `LLM_WRITING_AGENT_MODEL_CUSTOM_SERVER` in the frontend settings.
+pub const MODEL_CUSTOM_SERVER_KEY: &str = "llm_writing_agent_model_custom_server";
 pub const TEMPERATURE_KEY: &str = "llm_writing_agent_temperature";
 pub const MAX_TOKENS_KEY: &str = "llm_writing_agent_max_tokens";
 pub const REASONING_KEY: &str = "llm_writing_agent_reasoning";
@@ -378,6 +384,15 @@ mod model_tests {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
         move |key| map.get(key).cloned()
+    }
+
+    /// ENT-004b D1: the slot the pin reads is the slot the router resolves.
+    #[test]
+    fn custom_slot_matches_the_routing_table() {
+        assert_eq!(
+            MODEL_CUSTOM_SERVER_KEY,
+            crate::llm::route::WRITING_AGENT_MODEL_CUSTOM_SERVER_KEY
+        );
     }
 
     #[test]

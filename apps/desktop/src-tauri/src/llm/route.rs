@@ -182,11 +182,14 @@ impl Flow {
     }
 
     /// Install default when no OpenRouter slot is set. Research keeps the
-    /// engine crate's own default (it never used the desktop default).
+    /// engine crate's own default (it never used the desktop default); the
+    /// writing agent keeps its card default (`agent_prompt::DEFAULT_MODEL`),
+    /// not the product-wide one.
     pub fn openrouter_default(self) -> &'static str {
         match self {
             Self::OcrCorrection => settings::DEFAULT_OCR_CORRECTION_OPENROUTER_MODEL,
             Self::Research => entropia_agent::cliente_llm::ClienteLlmOpenRouter::MODELO_DEFAULT,
+            Self::WritingAgent => crate::writing::agent_prompt::DEFAULT_MODEL,
             _ => settings::DEFAULT_OPENROUTER_MODEL,
         }
     }
@@ -872,6 +875,18 @@ mod tests {
         seed(&conn, "summary_provider", "local");
         let error = resolve_flow_route(&conn, Flow::Summary).unwrap_err();
         assert_eq!(error.code(), PROVIDER_UNAVAILABLE);
+    }
+
+    /// ENT-004b D1: the writing agent keeps its card default
+    /// (`agent_prompt::DEFAULT_MODEL`), not the product-wide OpenRouter
+    /// default, when its slot names no model.
+    #[test]
+    fn writing_agent_openrouter_default_keeps_the_card_default() {
+        let conn = settings_conn();
+        seed(&conn, "openrouter_api_key", "sk-or-x");
+        seed(&conn, "writingAgent_provider", "openrouter");
+        let route = resolve_flow_route(&conn, Flow::WritingAgent).unwrap();
+        assert_eq!(route.model, crate::writing::agent_prompt::DEFAULT_MODEL);
     }
 
     #[test]

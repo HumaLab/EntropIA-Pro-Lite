@@ -47,9 +47,25 @@ pub(crate) fn map_ner_error(error: &str) -> ExecOutput {
 
 /// The same mapping for every remote-flow kind: one gate, one wording, and a
 /// kind-specific fatal code so a failed summary never reads as a failed NER.
+///
+/// Every loud provider-routing failure (`provider_disabled`,
+/// `provider_unavailable`, `no_model_for_provider`, `invalid_custom_server`,
+/// `openrouter_key_missing` from `llm::route`) parks the job for
+/// configuration, exactly like a missing key does.
 pub(crate) fn map_remote_llm_error(error: &str, fatal_code: &str) -> ExecOutput {
+    use crate::llm::route::{
+        INVALID_CUSTOM_SERVER, NO_MODEL_FOR_PROVIDER, OPENROUTER_KEY_MISSING, PROVIDER_DISABLED,
+        PROVIDER_UNAVAILABLE,
+    };
     let lower = error.to_lowercase();
-    if lower.contains("unavailable") || lower.contains("api key") {
+    if lower.contains("unavailable")
+        || lower.contains("api key")
+        || error.contains(PROVIDER_DISABLED)
+        || error.contains(PROVIDER_UNAVAILABLE)
+        || error.contains(NO_MODEL_FOR_PROVIDER)
+        || error.contains(INVALID_CUSTOM_SERVER)
+        || error.contains(OPENROUTER_KEY_MISSING)
+    {
         return ExecOutput::Blocked {
             code: "configuration_required".to_string(),
             message: error.to_string(),
@@ -177,6 +193,27 @@ mod tests {
             map_ner_error("NER extraction failed: bad json"),
             ExecOutput::Fatal { code, .. } if code == "ner_failed"
         ));
+    }
+
+    /// ENT-004b: every loud routing failure parks the batch job for
+    /// configuration, exactly like a missing key does — never a retry
+    /// loop and never a per-asset fatal.
+    #[test]
+    fn provider_routing_failures_park_jobs_for_configuration() {
+        for code in [
+            crate::llm::route::PROVIDER_DISABLED,
+            crate::llm::route::PROVIDER_UNAVAILABLE,
+            crate::llm::route::NO_MODEL_FOR_PROVIDER,
+            crate::llm::route::INVALID_CUSTOM_SERVER,
+            crate::llm::route::OPENROUTER_KEY_MISSING,
+        ] {
+            match map_remote_llm_error(&format!("{code}: detail"), "ner_failed") {
+                ExecOutput::Blocked { code, .. } => {
+                    assert_eq!(code, "configuration_required")
+                }
+                other => panic!("{code} must park for configuration, got {other:?}"),
+            }
+        }
     }
 
     /// What the executor sees for a given OpenRouter client failure.

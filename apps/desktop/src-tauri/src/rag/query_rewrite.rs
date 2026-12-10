@@ -10,6 +10,9 @@ pub(crate) enum RewriteProvider<'a> {
     OpenRouter {
         api_key: &'a str,
         model: &'a str,
+        /// Custom `/chat/completions` URL when the `rag` flow is pinned to
+        /// the custom server; `None` on the OpenRouter route (ENT-004b D1).
+        endpoint: Option<&'a str>,
     },
     #[cfg(feature = "local-ml")]
     Local {
@@ -54,11 +57,16 @@ pub(crate) async fn rewrite_query(
     };
 
     let generated = match provider {
-        RewriteProvider::OpenRouter { api_key, model } => {
+        RewriteProvider::OpenRouter {
+            api_key,
+            model,
+            endpoint,
+        } => {
             let client = crate::llm::openrouter::OpenRouterClient::new(
                 api_key.to_string(),
                 model.to_string(),
-            );
+            )
+            .with_custom_endpoint(endpoint.map(str::to_string));
             let params =
                 crate::llm::generation::OpenRouterGenerationParams::provider_defaults(128, 0.0);
             client.generate(&request.prompt, &params).await

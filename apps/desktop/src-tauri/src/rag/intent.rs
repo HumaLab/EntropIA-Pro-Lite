@@ -129,6 +129,9 @@ pub(crate) enum IntentProvider<'a> {
     OpenRouter {
         api_key: &'a str,
         model: &'a str,
+        /// Custom `/chat/completions` URL when the `rag` flow is pinned to
+        /// the custom server; `None` on the OpenRouter route (ENT-004b D1).
+        endpoint: Option<&'a str>,
     },
     #[cfg(feature = "local-ml")]
     Local {
@@ -146,11 +149,16 @@ pub(crate) async fn classify_intent(
 ) -> IntentRoute {
     let prompt = build_intent_prompt(question, history, max_turns, turn_max_chars);
     let generated = match provider {
-        IntentProvider::OpenRouter { api_key, model } => {
+        IntentProvider::OpenRouter {
+            api_key,
+            model,
+            endpoint,
+        } => {
             let client = crate::llm::openrouter::OpenRouterClient::new(
                 api_key.to_string(),
                 model.to_string(),
-            );
+            )
+            .with_custom_endpoint(endpoint.map(str::to_string));
             let params =
                 crate::llm::generation::OpenRouterGenerationParams::provider_defaults(128, 0.0);
             client.generate(&prompt, &params).await

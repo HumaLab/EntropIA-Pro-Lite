@@ -803,6 +803,51 @@ pub struct AgentAsk {
 /// setting and the panel can say which one.
 pub const NO_CREDENTIAL: &str = "agent_no_credential";
 
+/// Maps the resolved `writingAgent` flow route to the client inputs
+/// (ENT-004b D1): the model and endpoint come from the pinned provider's
+/// own slot, never mixed across providers. A missing OpenRouter key keeps
+/// the credential prompt (`agent_no_credential`, which the panel branches
+/// on); a `local` pin is a loud `agent_unavailable` (the agent has no local
+/// engine); every other routing failure travels with its code up front. On
+/// a custom pin the client key stays empty: the agent client always sends a
+/// Bearer header, and an empty one keeps the OpenRouter key from leaving
+/// this machine.
+fn writing_llm_route(
+    route: Result<crate::llm::route::FlowRoute, crate::llm::route::RouteError>,
+) -> WritingResult<(
+    crate::llm::route::FlowProvider,
+    String,
+    String,
+    Option<String>,
+)> {
+    let resolved = match route {
+        Ok(resolved) => resolved,
+        Err(error) if error.code == crate::llm::route::OPENROUTER_KEY_MISSING => {
+            return Err(WritingError::new(
+                NO_CREDENTIAL,
+                "Configura la credencial OpenRouter en Configuración",
+            ));
+        }
+        Err(error) => {
+            return Err(WritingError::new("agent_unavailable", error.to_string()));
+        }
+    };
+    if resolved.provider == crate::llm::route::FlowProvider::Local {
+        return Err(WritingError::new(
+            "agent_unavailable",
+            format!(
+                "{}: the writing agent has no local engine",
+                crate::llm::route::PROVIDER_UNAVAILABLE
+            ),
+        ));
+    }
+    let key = match resolved.provider {
+        crate::llm::route::FlowProvider::Custom => String::new(),
+        _ => resolved.api_key,
+    };
+    Ok((resolved.provider, key, resolved.model, resolved.endpoint))
+}
+
 /// Asks the model, and records what it answered as a pending proposal (§14).
 ///
 /// # Why this ends in a record and not in the manuscript
@@ -828,17 +873,24 @@ pub async fn writing_agent_ask(
     tokio::task::spawn_blocking(move || {
         let conn = open(&db_path)?;
 
-        let key = crate::settings::get_setting(&conn, crate::settings::OPENROUTER_API_KEY)
-            .filter(|value| !value.trim().is_empty())
-            .ok_or_else(|| {
-                WritingError::new(
-                    NO_CREDENTIAL,
-                    "Configura la credencial OpenRouter en Configuración",
-                )
-            })?;
-        let (model, parametros) =
+        // ENT-004b D1: provider, credential, model and endpoint come from
+        // the `writingAgent` flow's pin (or the legacy route when
+        // unpinned). A missing OpenRouter key keeps the credential prompt
+        // (`agent_no_credential`); every other routing failure is explicit.
+        let route =
+            crate::llm::route::resolve_flow_route(&conn, crate::llm::route::Flow::WritingAgent);
+        let (provider, llm_key, model, endpoint) = writing_llm_route(route)?;
+        let (_, parametros) =
             super::agent_prompt::agent_settings(|k| crate::settings::get_setting(&conn, k));
-        let llm = ClienteLlmOpenRouter::con_parametros(key, model, &parametros);
+        let llm = match provider {
+            crate::llm::route::FlowProvider::Custom => ClienteLlmOpenRouter::con_parametros_en(
+                llm_key,
+                model,
+                endpoint.unwrap_or_default(),
+                &parametros,
+            ),
+            _ => ClienteLlmOpenRouter::con_parametros(llm_key, model, &parametros),
+        };
 
         let project_context =
             crate::llm::project_context::for_manuscript(&conn, &input.document_id);
@@ -893,7 +945,7 @@ pub async fn writing_agent_ask(
                 suggested_text: Some(proposal.suggested_text),
                 rationale: proposal.rationale,
                 evidence_json: input.evidence_json,
-                provider: Some("openrouter".into()),
+                provider: Some(provider.as_str().into()),
                 // Asked of the client rather than of the settings, so the record
                 // names the model that actually answered.
                 model: Some(llm.modelo().to_string()),
@@ -1023,6 +1075,65 @@ pub async fn writing_duplicate_document(
 mod tests {
     use super::*;
     use crate::writing::zotero::mirror::{Mirror, MirrorItem};
+
+    /// ENT-004b D1: the route error for a missing OpenRouter key keeps the
+    /// credential prompt (`agent_no_credential`); every other routing
+    /// failure is an explicit `agent_unavailable` with its code up front.
+    #[test]
+    fn writing_route_keeps_the_credential_prompt_for_a_missing_key() {
+        use crate::llm::route::{
+            FlowProvider, FlowRoute, RouteError, NO_MODEL_FOR_PROVIDER, OPENROUTER_KEY_MISSING,
+        };
+        let missing = writing_llm_route(Err(RouteError {
+            code: OPENROUTER_KEY_MISSING,
+            message: "detail".to_string(),
+        }));
+        assert_eq!(missing.expect_err("missing key").code, NO_CREDENTIAL);
+
+        let no_model = writing_llm_route(Err(RouteError {
+            code: NO_MODEL_FOR_PROVIDER,
+            message: "detail".to_string(),
+        }))
+        .expect_err("no model");
+        assert_eq!(no_model.code, "agent_unavailable");
+        assert!(no_model.message.starts_with(NO_MODEL_FOR_PROVIDER));
+
+        // A custom route never carries the OpenRouter credential: the agent
+        // client always sends a Bearer header, and an empty one keeps the
+        // key from leaving this machine.
+        let (provider, key, model, endpoint) = writing_llm_route(Ok(FlowRoute {
+            provider: FlowProvider::Custom,
+            model: "custom/writing".to_string(),
+            endpoint: Some("http://127.0.0.1:11434/v1/chat/completions".to_string()),
+            api_key: "sk-or-should-not-travel".to_string(),
+        }))
+        .expect("custom route");
+        assert_eq!(provider, FlowProvider::Custom);
+        assert!(key.is_empty());
+        assert_eq!(model, "custom/writing");
+        assert_eq!(
+            endpoint.as_deref(),
+            Some("http://127.0.0.1:11434/v1/chat/completions")
+        );
+    }
+
+    /// ENT-004b D1: the writing agent has no local engine, so an explicit
+    /// `local` pin is a loud error, not a silent fallback.
+    #[test]
+    fn writing_route_rejects_the_local_pin() {
+        use crate::llm::route::{FlowProvider, FlowRoute};
+        let error = writing_llm_route(Ok(FlowRoute {
+            provider: FlowProvider::Local,
+            model: "local-model".to_string(),
+            endpoint: None,
+            api_key: String::new(),
+        }))
+        .expect_err("local pin");
+        assert_eq!(error.code, "agent_unavailable");
+        assert!(error
+            .message
+            .starts_with(crate::llm::route::PROVIDER_UNAVAILABLE));
+    }
     use std::path::{Path, PathBuf};
 
     fn saved_mirror(dir: &Path) -> (PathBuf, Mirror) {

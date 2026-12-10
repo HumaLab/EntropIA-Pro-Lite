@@ -45,6 +45,11 @@ pub struct RagAnswer {
     pub answer: String,
     pub sources: Vec<RagSource>,
     pub model: String,
+    /// The engine that actually answered: `openrouter`, `custom` or `local`
+    /// (ENT-004b D3). `llm_mode=auto` may fall back to the local Gemma when
+    /// no remote provider is usable, so the UI reads what ran here instead
+    /// of inferring it from the settings. Wire name `engineUsed`.
+    pub engine_used: String,
     pub conversation_id: Option<String>,
     /// Why the Biblioteca leg contributed nothing (`no_library_synced`,
     /// `no_embeddings`, `embedding_unavailable`, `failed`); `None` when the
@@ -198,6 +203,7 @@ mod tests {
             answer: String::new(),
             sources: Vec::new(),
             model: "modelo".to_string(),
+            engine_used: "local".to_string(),
             conversation_id: None,
             bibliography_notice: None,
             bibliography_notice_detail: None,
@@ -216,5 +222,7 @@ mod tests {
                 "detail": "Proveedor de embeddings no soportado: mystery."
             }])
         );
+        // ENT-004b D3: the answer reports the engine that ran it.
+        assert_eq!(json["engineUsed"], serde_json::json!("local"));
     }
 }
