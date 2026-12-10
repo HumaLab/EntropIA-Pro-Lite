@@ -424,15 +424,15 @@ fn now_ms() -> i64 {
 ///
 /// 1. Read the absolute `path` from the raw payload; derive `rel_path` (a path
 ///    outside the app-data dir ⇒ [`AssetPushOutcome::Skip`]).
-/// 2. If the local file exists: hash (mtime cache), then consult the set-aside
-///    (a previous 413 for the same bytes and limit ⇒ [`AssetPushOutcome::SetAside`]
-///    with no network at all) and the advertised `max_blob_mb` (a bigger file
-///    is set aside before any HEAD/PUT). Otherwise HEAD the server, PUT if
-///    missing (a 413 `blob_too_large` records the set-aside and returns
-///    [`AssetPushOutcome::SetAside`], never an error), mark `uploaded=1`, then
-///    rewrite the payload to the wire shape. A retried file (limit grew or
-///    bytes changed) goes through HEAD/PUT again and resolves its conflict on
-///    success.
+/// 2. If the local file exists: hash (mtime cache), then HEAD the server
+///    first — a blob it already holds pushes with no PUT and no cap check
+///    (R4-001), resolving any previous rejection. Otherwise consult the
+///    set-aside (a previous 413 for the same bytes and limit ⇒
+///    [`AssetPushOutcome::SetAside`], no upload) and the advertised
+///    `max_blob_mb` (a bigger file is set aside before any PUT). Only then
+///    PUT (a 413 `blob_too_large` records the set-aside, never an error),
+///    mark `uploaded=1`, then rewrite the payload to the wire shape. A retried
+///    file (limit grew or bytes changed) PUTs again, resolving its conflict.
 /// 3. If the local file is MISSING: only push when `uploaded=1` is confirmed by
 ///    a fresh HEAD (a HEAD 404 resets `uploaded=0`); otherwise skip (the row
 ///    would reference a blob no device can fetch).
@@ -483,7 +483,31 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
         let max_blob_bytes = advertised_blob_bytes(limits);
         let limit_mb = u64_to_i64_opt(limits.max_blob_mb);
         let file_name = rel_path.rsplit('/').next().unwrap_or(&rel_path).to_string();
-        // A previous rejection for the SAME bytes decides without any network:
+        // R4-001: existence first. A blob the server already holds (uploaded
+        // before the cap was lowered, or by another device) needs no PUT, so
+        // the advertised cap never applies to it and the row pushes as before.
+        // The set-aside gate and the cap below only matter when a PUT would
+        // actually be needed.
+        if api
+            .blob_head(token, &digest.sha256)
+            .await
+            .map_err(|error| error.to_string())?
+        {
+            // Whatever was rejected before is resolved: the bytes are on the server.
+            if blob_rejected(conn, &asset_id)?.is_some() {
+                clear_blob_rejected(conn, &asset_id)?;
+            }
+            mark_blob_uploaded(conn, &asset_id)?;
+            let wire = asset_payload_to_wire(
+                change.payload.take().unwrap_or(serde_json::Value::Null),
+                &rel_path,
+                &digest.sha256,
+                digest.size,
+            );
+            change.payload = Some(wire);
+            return Ok(AssetPushOutcome::Ready);
+        }
+        // A previous rejection for the SAME bytes decides without any upload:
         // an unchanged limit (or a still-unknown one) skips the file silently —
         // this is what ends the retry loop. The file is retried only when the
         // advertised limit grows (or becomes known) or the bytes change.

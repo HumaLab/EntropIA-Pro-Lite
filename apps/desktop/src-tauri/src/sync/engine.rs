@@ -35,7 +35,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 
 use crate::sync::apply::{retry_pending_rows, ApplyContext};
-use crate::sync::blobs::{drain_pending_blobs, prepare_asset_push, AssetPushOutcome};
+use crate::sync::blobs::{
+    blob_rejected, clear_blob_rejected, drain_pending_blobs, prepare_asset_push, AssetPushOutcome,
+};
 use crate::sync::http::{HealthLimits, HttpSyncApi, SyncApi, SyncError};
 use crate::sync::pull::{pull_loop, seed_account};
 use crate::sync::push::{
@@ -934,6 +936,18 @@ async fn push_cycle<A: SyncApi>(
                 }
                 Err(error) => return Err(CycleError::Offline(error)),
             }
+        } else if change.table == "assets" && change.op == "delete" {
+            // The local file is gone with the row: a set-aside for it is resolved
+            // here, at push time (the own-tombstone echo is apply-skipped, so the
+            // pull-side cleanup never runs for own deletes).
+            if blob_rejected(conn, &change.row_id)
+                .map_err(|e| CycleError::Fatal { message: e })?
+                .is_some()
+            {
+                clear_blob_rejected(conn, &change.row_id)
+                    .map_err(|e| CycleError::Fatal { message: e })?;
+            }
+            ready.push(change);
         } else {
             ready.push(change);
         }

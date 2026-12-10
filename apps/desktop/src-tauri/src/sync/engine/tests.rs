@@ -1142,3 +1142,123 @@ async fn file_over_the_advertised_limit_never_reaches_the_server() {
     assert_eq!(stored.limit_mb, Some(1));
     assert_eq!(stored.size, 2 * 1024 * 1024);
 }
+
+// R4-001: a blob the server already holds ignores the cap (uploaded before it
+// was lowered), so the row pushes with no PUT.
+#[tokio::test]
+async fn blob_already_on_server_pushes_despite_a_lower_advertised_cap() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    let path = seed_item_with_asset_file(
+        &conn,
+        &dir,
+        "i2",
+        "a2",
+        "big.pdf",
+        &vec![0u8; 2 * 1024 * 1024],
+    );
+    let digest = crate::sync::blobs::resolve_blob_digest(&conn, "a2", &path).expect("hash");
+    let api = MockSyncApi::default();
+    api.existing_blobs.lock().unwrap().insert(digest.sha256);
+    *api.health_limits.lock().unwrap() = HealthLimits {
+        max_push_bytes: 8 * 1024 * 1024,
+        max_blob_mb: 1,
+    };
+    run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+        .await
+        .expect("present blob pushes");
+    assert_eq!(
+        put_attempts(&api),
+        0,
+        "no PUT when the server holds the blob"
+    );
+    let pushed = api.pushed.lock().unwrap();
+    assert!(pushed
+        .iter()
+        .any(|c| c.table == "assets" && c.row_id == "a2"));
+    assert_eq!(
+        crate::sync::blobs::blob_rejected(&conn, "a2").expect("read"),
+        None
+    );
+    assert_eq!(oplog_for(&conn, "assets", "a2"), 0);
+}
+fn tombstone(table: &str, row_id: &str, server_seq: i64) -> PullRow {
+    PullRow {
+        table: table.to_string(),
+        row_id: row_id.to_string(),
+        server_seq,
+        deleted: true,
+        changed_at: 1,
+        device_id: "other".to_string(),
+        payload: None,
+    }
+}
+fn rejected_conflicts(conn: &Connection) -> i64 {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sync_conflicts WHERE id = 'blob_too_large-assets-a2'",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+// Deleting a rejected asset resolves its notice + conflict at push time: the
+// own-tombstone echo is apply-skipped, so the pull side never sees the delete.
+#[tokio::test]
+async fn deleting_a_rejected_asset_resolves_its_notice_and_conflict() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    seed_item_with_asset_file(&conn, &dir, "i2", "a2", "huge.pdf", b"0123456789");
+    let api = MockSyncApi::default();
+    *api.blob_put_failure.lock().unwrap() = Some(blob_too_large_failure());
+    run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+        .await
+        .expect("set aside");
+    assert!(crate::sync::blobs::blob_rejected(&conn, "a2")
+        .expect("read")
+        .is_some());
+    conn.execute("DELETE FROM assets WHERE id = 'a2'", [])
+        .expect("delete asset");
+    conn.execute("DELETE FROM items WHERE id = 'i2'", [])
+        .expect("delete item");
+    run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+        .await
+        .expect("tombstones push");
+    api.queue_pull_page(PullResponse {
+        rows: vec![tombstone("assets", "a2", 1), tombstone("items", "i2", 2)],
+        next_since: 100,
+        has_more: false,
+        schema_tag: String::new(),
+        server_epoch: api.server_epoch.clone(),
+        server_now_ms: api.server_now_ms,
+        capabilities: Vec::new(),
+    });
+    run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+        .await
+        .expect("echo cycle");
+    assert_eq!(
+        crate::sync::blobs::blob_rejected(&conn, "a2").expect("read"),
+        None
+    );
+    assert_eq!(rejected_conflicts(&conn), 0);
+    let status = build_status(&conn, SyncState::Idle, None);
+    assert!(status.oversized_blob.is_none());
+}
+// Pull-side removal of a rejected asset clears its set-aside and its conflict.
+#[test]
+fn pull_side_removal_of_a_rejected_asset_clears_both() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    seed_item_with_asset_file(&conn, &dir, "i2", "a2", "huge.pdf", b"0123456789");
+    crate::sync::blobs::record_blob_rejected(&conn, "a2", "abc", 10, Some(200), "huge.pdf")
+        .expect("record");
+    crate::sync::asset_files::queue_removal(&conn, "a2").expect("queue removal");
+    assert_eq!(
+        crate::sync::blobs::blob_rejected(&conn, "a2").expect("read"),
+        None
+    );
+    assert_eq!(rejected_conflicts(&conn), 0);
+}
