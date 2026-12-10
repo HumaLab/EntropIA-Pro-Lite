@@ -38,6 +38,9 @@
     modelParamsCustomByFlow?: Record<string, string>
     /** Custom-server slot of the RAG chat (ENT-004b). */
     ragCustomModel?: string
+    /** Custom-server slot of the help answers (ENT-004b): the picker shows
+     * this slot when the help route is `custom`, like the RAG chat. */
+    helpCustomModel?: string
     /** Master switches (ENT-004b): absent means on. */
     openrouterEnabled?: boolean
     customServerEnabled?: boolean
@@ -692,6 +695,18 @@
   // hereda el general y los numéricos viajan como texto.
   let helpParams = $state<EditableHelpParams>(defaultHelpParams(DEFAULT_OPENROUTER_MODEL))
   let helpParamsError = $state<string | null>(null)
+  // Slot del servidor propio de la ayuda (ENT-004b): el picker fusionado
+  // escribe el proveedor y el slot que tocan juntos, igual que el chat RAG.
+  let helpCustomModel = $state('')
+  const displayedHelpModel = $derived(
+    helpRoute === 'custom' ? helpCustomModel : helpRoute === 'local' ? '' : helpParams.model
+  )
+  function chooseHelpModel(selection: { provider: ModelRoute; modelId: string }) {
+    flowProviders.help = selection.provider
+    if (selection.provider === 'custom') helpCustomModel = selection.modelId
+    else if (selection.provider === 'openrouter') helpParams.model = selection.modelId
+    // local: the engine id is fixed; both slots stay exactly as stored.
+  }
 
   // Solapa «Agente»: los parámetros del motor de investigación. El formulario
   // arranca vacío y lo llena la respuesta de defaults del motor
@@ -984,6 +999,7 @@
       modelCustom,
       modelParamsCustomByFlow,
       ragCustomModel,
+      helpCustomModel,
       openrouterEnabled,
       customServerEnabled,
       flowProviders,
@@ -1362,6 +1378,7 @@
       ragRerankerModel =
         settingsMap.get(SETTINGS_KEYS.RAG_RERANKER_MODEL)?.trim() || DEFAULT_RAG_RERANKER_MODEL
       helpParams = readHelpParamsFromSettings(settingsMap, effectiveGlobalModel)
+      helpCustomModel = settingsMap.get(SETTINGS_KEYS.HELP_MODEL_CUSTOM_SERVER)?.trim() ?? ''
       await loadAgentParameters(settingsMap)
       for (const provider of Object.keys(enabledApis) as ClearableKey[]) {
         enabledApis[provider] = settingsMap.get(disabledApiSetting(provider)) !== '1'
@@ -2355,6 +2372,7 @@
           settingsSet(providerKeyFor(flow as ModelFieldId), provider)
         ),
         settingsSet(SETTINGS_KEYS.RAG_MODEL_CUSTOM_SERVER, ragCustomModel.trim()),
+        settingsSet(SETTINGS_KEYS.HELP_MODEL_CUSTOM_SERVER, helpCustomModel.trim()),
         settingsSet(
           SETTINGS_KEYS.OPENROUTER_EMBEDDING_MODEL,
           embeddingModel.trim() || DEFAULT_OPENROUTER_EMBEDDING_MODEL
@@ -5320,7 +5338,12 @@
         bind:form={helpParams}
         inheritedModel={inheritedHelpModel()}
         route={helpRoute}
+        customUrl={openaiCompatibleBaseUrl}
+        {enabledProviders}
+        localOffered={localOfferedFor('help')}
+        displayedModel={displayedHelpModel}
         error={helpParamsError}
+        onpick={chooseHelpModel}
         onrestore={resetHelpParams}
       />
     {:else if activeTab === 'logs'}

@@ -641,4 +641,81 @@ describe('SettingsView provider coexistence (ENT-004b)', () => {
     expect(settingsSetMock).toHaveBeenCalledWith('summary_provider', 'openrouter')
     expect(settingsSetMock).toHaveBeenCalledWith('llm_summary_model', REMOTE_GENERAL)
   })
+
+  it('a help pick survives the global save and a reload', async () => {
+    const stored = baseStored({
+      openai_compatible_base_url: CUSTOM_URL,
+      help_provider: 'openrouter',
+      help_model: 'vendor/help-model',
+    })
+    backend(stored)
+    // The bulk-read mock lives in the sibling describe's beforeEach, so a
+    // filtered run would load nothing: answer it from the per-key backend.
+    settingsGetManyMock.mockImplementation(async (keys: string[]) => {
+      const out: Record<string, string | null> = {}
+      for (const key of keys) out[key] = await settingsGetMock(key)
+      return out
+    })
+    // Same for the local-model probes: without a resolved value the load
+    // throws on `undefined.catch` and the save button never enables.
+    llmLocalModelInfoMock.mockReset().mockResolvedValue(null)
+    embeddingLocalModelInfoMock.mockReset().mockResolvedValue(null)
+    rerankerLocalModelInfoMock.mockReset().mockResolvedValue(null)
+    settingsSetMock.mockReset().mockResolvedValue(undefined)
+    // Split the catalogs per provider: the custom server alone lists the
+    // Help row, so typing it can only match the custom slot. The shared
+    // `backend()` answers both catalogs identically, where the OpenRouter
+    // row always wins and the custom path stays unexercised.
+    invokeMock.mockImplementation(async (command: string, args?: Record<string, string>) => {
+      if (command === 'llm_model_catalog') {
+        if (args?.source === 'custom') {
+          if (!args?.baseUrl?.trim())
+            throw new Error('catalog_unreachable: the custom server URL is empty')
+          return [{ id: 'acme/help-9', name: 'Help 9', context_length: 32768 }]
+        }
+        return catalog()
+      }
+      if (command === 'llm_local_model_ids') return { ...LOCAL_IDS }
+      return undefined
+    })
+    const first = render(SettingsView)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled()
+    )
+
+    await openTab('Ayuda')
+    const helpBox = screen.getByRole('combobox', { name: 'Modelo' }) as HTMLInputElement
+    expect(helpBox).toHaveValue('vendor/help-model')
+    // Scope the write assertions to this test: earlier tests saved already.
+    settingsSetMock.mockClear()
+
+    // Pick the custom-server row: a draft until the global save lands.
+    await fireEvent.focus(helpBox)
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    await fireEvent.input(helpBox, { target: { value: 'help-9' } })
+    await fireEvent.keyDown(helpBox, { key: 'Enter' })
+    expect(helpBox.value).toBe('acme/help-9')
+    // One persistence path: the pick alone writes nothing.
+    expect(settingsSetMock).not.toHaveBeenCalled()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('help_provider', 'custom'))
+    expect(settingsSetMock).toHaveBeenCalledWith('help_model_custom_server', 'acme/help-9')
+    // The OpenRouter slot persists untouched.
+    expect(settingsSetMock).toHaveBeenCalledWith('help_model', 'vendor/help-model')
+    // No stale snapshot overwrite: the load-time pin never comes back.
+    expect(settingsSetMock).not.toHaveBeenCalledWith('help_provider', 'openrouter')
+
+    // Reopening with the saved rows shows the pick, not the stale snapshot.
+    for (const [key, value] of settingsSetMock.mock.calls) stored[key as string] = value as string
+    settingsSetMock.mockClear()
+    first.unmount()
+    backend(stored)
+    await renderLoadedSettingsView()
+
+    await openTab('Ayuda')
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Modelo' })).toHaveValue('acme/help-9')
+    )
+  })
 })

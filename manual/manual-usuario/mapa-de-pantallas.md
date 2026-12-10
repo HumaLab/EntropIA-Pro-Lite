@@ -2573,6 +2573,7 @@
 ### Varios (2/2)
 
 - «Limpiar búsqueda» `ragChat.searchClear`
+- «Motor: {engine}» `ragChat.engineNote`
 - «Ninguna colección» `ragChat.collectionsNone`
 - «No encontré contenido relevante en la base de conocimiento para esa pregunta.» `ragChat.noResults`
 - «No se buscó en la Biblioteca: no hay ninguna de las bibliotecas elegidas sincronizada en EntropIA.» `ragChat.biblioNotice.noLibrarySynced`

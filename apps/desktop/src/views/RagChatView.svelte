@@ -3,7 +3,7 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import { listen } from '@tauri-apps/api/event'
   import { getNavigation, getPaneId } from '$lib/pane-context'
-  import { locale, t, type Locale } from '$lib/i18n'
+  import { locale, t, type I18nKey, type Locale } from '$lib/i18n'
   import {
     bibliographyLibraryStatus,
     type BibliographyLibraryStatus,
@@ -431,6 +431,23 @@
       : null
   }
 
+  /**
+   * The provider badge label of the engine that answered (`engineUsed`,
+   * ENT-004b D3): the same provenance words the model picker shows. An
+   * unknown value renders raw instead of guessing; a message without an
+   * engine (rehydrated history, older cached data) renders no note at all.
+   */
+  const ENGINE_LABEL_KEYS: Record<string, I18nKey> = {
+    openrouter: 'settings.modelPicker.provider.openrouter',
+    custom: 'settings.modelPicker.provider.custom',
+    local: 'settings.modelPicker.provider.local',
+  }
+
+  function engineLabel(engine: string): string {
+    const key = ENGINE_LABEL_KEYS[engine]
+    return key ? t(key) : engine
+  }
+
   // ── Passage reader (Biblioteca sources) ──────────────────────────────────
   // A bibliography source opens in the shared passage reader (see
   // PassageReaderDialog), never the item viewer: Zotero's storage is outside
@@ -853,6 +870,13 @@
               {#if message.role === 'assistant' && noticeText(message)}
                 <p class="rag-chat__notice" role="status">
                   {$currentLocale && noticeText(message)}
+                </p>
+              {/if}
+
+              {#if message.role === 'assistant' && message.engine}
+                <p class="rag-chat__engine-note" role="status">
+                  {$currentLocale &&
+                    t('ragChat.engineNote', { engine: engineLabel(message.engine) })}
                 </p>
               {/if}
 
@@ -1695,6 +1719,15 @@
   .rag-chat__notice {
     margin: 0;
     color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+  }
+
+  /* Which engine answered (`engineUsed`, ENT-004b D3): the same muted
+     status line as the bibliography notice, so an auto fallback to local
+     reads as what it is instead of looking like the configured route. */
+  .rag-chat__engine-note {
+    margin: 0;
+    color: var(--color-text-muted);
     font-size: var(--font-size-xs);
   }
 

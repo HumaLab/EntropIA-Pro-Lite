@@ -300,6 +300,40 @@ describe('RagChatStore.send', () => {
     })
   })
 
+  it('carries the reported engine into the assistant message', async () => {
+    const state = setupBackend()
+    state.ask = () => ({ ...answer('conv-new'), engineUsed: 'custom' })
+    const store = new RagChatStore()
+    await store.initialize()
+
+    await store.send('¿Cuándo comenzó la huelga?')
+
+    const snapshot = snapshotOf(store)
+    expect(snapshot.messages.at(-1)).toEqual({
+      role: 'assistant',
+      content: 'La huelga comenzó en 1966 [1].',
+      sources: [],
+      engine: 'custom',
+    })
+  })
+
+  it('leaves answers without an engine untouched (older cached data)', async () => {
+    const state = setupBackend()
+    state.ask = () => answer('conv-new')
+    const store = new RagChatStore()
+    await store.initialize()
+
+    await store.send('¿Cuándo comenzó la huelga?')
+
+    const last = snapshotOf(store).messages.at(-1)
+    expect(last).toEqual({
+      role: 'assistant',
+      content: 'La huelga comenzó en 1966 [1].',
+      sources: [],
+    })
+    expect(last).not.toHaveProperty('engine')
+  })
+
   it('keeps sequential answer sources isolated per assistant message', async () => {
     const citedSource: RagAnswer['sources'][number] = {
       index: 1,

@@ -344,9 +344,13 @@
     // With a single remote row and an empty slot, adopt it with its
     // provider (S4 generalized): choosing writes both keys together. The
     // local row stays listed, so the engine remains one click away.
+    // Never switch the assigned provider implicitly: only a row from the
+    // selected provider may fill its own slot. A blank with allowEmpty is
+    // an intentional inheritance, never a gap to fill.
     if (!merged || !mergedLoaded || mergedError || autoDone) return
+    if (allowEmpty) return
     const rows = mergedAll.filter((row) => row.provider !== 'local')
-    if (rows.length === 1 && value.trim() === '' && rows[0]) {
+    if (rows.length === 1 && value.trim() === '' && rows[0] && rows[0].provider === provider) {
       autoDone = true
       const pick = { provider: rows[0].provider, modelId: rows[0].id }
       lastPicked = `${pick.provider}:${pick.modelId}`
@@ -358,7 +362,9 @@
 
   $effect(() => {
     // A custom server with a single model fills an empty slot itself (S4).
+    // A blank with allowEmpty is an intentional inheritance, never a gap.
     if (route !== 'custom' || !loaded || loadError || autoDone) return
+    if (allowEmpty) return
     if (models.length === 1 && value.trim() === '' && models[0]) {
       autoDone = true
       lastEmitted = models[0].id

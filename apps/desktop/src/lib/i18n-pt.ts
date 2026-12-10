@@ -2727,6 +2727,7 @@ export const pt: PartialDictionary = {
   'ragChat.copyResponse': 'Copiar resposta',
   'ragChat.copiedResponse': 'Copiada',
   'ragChat.copyResponseError': 'Não foi possível copiar a resposta.',
+  'ragChat.engineNote': 'Motor: {engine}',
   'ragChat.searchConversations': 'Buscar conversas',
   'ragChat.searchClear': 'Limpar busca',
   'ragChat.searchConversationsPlaceholder': 'Buscar por título ou conteúdo…',

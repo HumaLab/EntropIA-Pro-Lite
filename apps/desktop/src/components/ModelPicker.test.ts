@@ -545,4 +545,83 @@ describe('ModelPicker merged mode (ENT-004b)', () => {
     expect(box().value).toBe('viejo/ausente')
     expect(onpick).not.toHaveBeenCalled()
   })
+
+  it('no cambia de proveedor implícitamente: con pin custom y un solo row OpenRouter no adopta', async () => {
+    invokeMock.mockImplementation(async (command: string, args?: Record<string, string>) => {
+      if (command === 'llm_model_catalog') {
+        if (args?.source === 'custom') return []
+        return [{ id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 }]
+      }
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-local' }
+      }
+      throw new Error(`unexpected invoke ${command}`)
+    })
+    const { onpick } = mergedPicker({ route: 'custom', provider: 'custom', value: '' })
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([command]) => command === 'llm_model_catalog').length
+      ).toBeGreaterThanOrEqual(2)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(box().value).toBe('')
+    expect(onpick).not.toHaveBeenCalled()
+    // Un pick deliberado sigue permitido: escribir y Enter sí viaja.
+    await fireEvent.focus(box())
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
+    await type('gemma')
+    await waitFor(() => expect(screen.getByRole('option', { name: /gemma/ })).toBeInTheDocument())
+    await fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(onpick).toHaveBeenCalledWith({
+      provider: 'openrouter',
+      modelId: 'google/gemma-4-26b-a4b-it',
+    })
+  })
+
+  it('con allowEmpty el vacío intencional no se rellena aunque haya un solo row', async () => {
+    invokeMock.mockImplementation(async (command: string, args?: Record<string, string>) => {
+      if (command === 'llm_model_catalog') {
+        if (args?.source === 'custom') return []
+        return [{ id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 }]
+      }
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-local' }
+      }
+      throw new Error(`unexpected invoke ${command}`)
+    })
+    const { onpick } = mergedPicker({
+      provider: 'openrouter',
+      value: '',
+      allowEmpty: true,
+      emptyLabel: 'Heredar general',
+    })
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([command]) => command === 'llm_model_catalog').length
+      ).toBeGreaterThanOrEqual(2)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(box().value).toBe('')
+    expect(onpick).not.toHaveBeenCalled()
+  })
+
+  it('con el único row del proveedor asignado y sin allowEmpty sí adopta', async () => {
+    invokeMock.mockImplementation(async (command: string, args?: Record<string, string>) => {
+      if (command === 'llm_model_catalog') {
+        if (args?.source === 'custom') return []
+        return [{ id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 }]
+      }
+      if (command === 'llm_local_model_ids') {
+        return { generation: 'gemma-4-local', ocrCorrection: 'qwen-local' }
+      }
+      throw new Error(`unexpected invoke ${command}`)
+    })
+    const { onpick } = mergedPicker({ provider: 'openrouter', value: '' })
+    await waitFor(() =>
+      expect(onpick).toHaveBeenCalledWith({
+        provider: 'openrouter',
+        modelId: 'google/gemma-4-26b-a4b-it',
+      })
+    )
+  })
 })
