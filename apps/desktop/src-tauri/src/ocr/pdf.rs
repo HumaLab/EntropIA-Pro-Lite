@@ -2161,9 +2161,14 @@ pub fn split_pdf_to_files(
 ///
 /// Narrow support on purpose: a directly-described scanned page (a direct
 /// `MediaBox` array on the page, an optional direct `CropBox`, no
-/// `ArtBox`/`BleedBox`/`TrimBox`, no `Annots`, no `Rotate`, no unusual
-/// `UserUnit`). Anything else returns `None` — the caller keeps the original
-/// bytes and its existing error path.
+/// `ArtBox`/`BleedBox`/`TrimBox`, no `Rotate`, no unusual `UserUnit`).
+/// Anything else returns `None` — the caller keeps the original bytes and
+/// its existing error path.
+///
+/// Annotations are dropped from this retry-only copy (never the stored file):
+/// popups and markup appearances are not page text, and their page-space
+/// `Rect`s would move off-register under the content-matrix wrapper below.
+/// Their objects and appearance streams are deleted so the retry stays minimal.
 ///
 /// The visual content is preserved by geometry alone: `MediaBox` (and
 /// `CropBox` when present) are scaled by the same factor as a `q s 0 0 s 0 0
@@ -2185,14 +2190,13 @@ pub(super) fn scaled_glm_page(bytes: &[u8]) -> Option<Vec<u8>> {
     let page_id = *pages.values().next()?;
     let page = document.get_dictionary(page_id).ok()?.clone();
 
-    // No annotations: widget or markup annotations carry their own rects and
-    // appearances that the content-matrix wrapper would move off-register.
-    if let Ok(annots) = page.get(b"Annots") {
-        match annots {
-            Object::Array(items) if items.is_empty() => {}
-            _ => return None,
-        }
-    }
+    // Drop annotations from this retry-only copy: popups and markup
+    // appearances are not page text, and their page-space `Rect`s would move
+    // off-register under the content-matrix wrapper below. The stored file
+    // and the first (original) request are untouched — only these in-memory
+    // retry bytes lose `/Annots`. Their objects are deleted below so the
+    // retry stays minimal.
+    let annots_value = document.get_dictionary_mut(page_id).ok()?.remove(b"Annots");
 
     // `Rotate` and `UserUnit` are inheritable: walk the page tree. Any
     // rotation would compose with the wrapper matrix, and any unit other
@@ -2305,6 +2309,24 @@ pub(super) fn scaled_glm_page(bytes: &[u8]) -> Option<Vec<u8>> {
         document.get_object(*id).and_then(Object::as_stream).ok()?;
     }
 
+    // Delete the dropped annotation subtree: anything reachable only from
+    // `/Annots` (annotation dictionaries, `/AP` appearance streams) leaves
+    // with it. Objects still reachable from the page (shared resources, the
+    // page itself via `/P`) stay.
+    if let Some(annots_object) = annots_value {
+        let annot_ids = collect_referenced_ids(&document, vec![annots_object]);
+        if !annot_ids.is_empty() {
+            if let Ok(root) = document.trailer.get(b"Root").cloned() {
+                let live = collect_referenced_ids(&document, vec![root]);
+                for id in annot_ids {
+                    if !live.contains(&id) {
+                        document.objects.remove(&id);
+                    }
+                }
+            }
+        }
+    }
+
     let prefix = format!("q {scale} 0 0 {scale} 0 0 cm\n");
     let prefix_id = document.add_object(Object::Stream(lopdf::Stream::new(
         dictionary! {},
@@ -2332,6 +2354,37 @@ pub(super) fn scaled_glm_page(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut scaled = Vec::new();
     document.save_to(&mut scaled).ok()?;
     Some(scaled)
+}
+
+/// Every indirect object transitively reachable from `roots`.
+///
+/// Follows `Reference`s through arrays, dictionaries and stream dictionaries
+/// (never stream content). Cycles — a Popup's `/Parent` naming its Ink while
+/// the Ink is also listed in `/Annots` — stop at the first visit.
+fn collect_referenced_ids(document: &Document, roots: Vec<Object>) -> BTreeSet<ObjectId> {
+    let mut seen = BTreeSet::new();
+    let mut stack = roots;
+    while let Some(object) = stack.pop() {
+        match object {
+            Object::Reference(id) => {
+                if !seen.insert(id) {
+                    continue;
+                }
+                if let Ok(target) = document.get_object(id) {
+                    stack.push(target.clone());
+                }
+            }
+            Object::Array(items) => stack.extend(items),
+            Object::Dictionary(dictionary) => {
+                stack.extend(dictionary.iter().map(|(_, object)| object.clone()));
+            }
+            Object::Stream(stream) => {
+                stack.extend(stream.dict.iter().map(|(_, object)| object.clone()));
+            }
+            _ => {}
+        }
+    }
+    seen
 }
 
 /// Four finite numbers of a direct box array, or `None` for any other shape.
@@ -6329,29 +6382,139 @@ stderr:
     }
 
     #[test]
-    fn scaled_glm_page_skips_annots_rotation_or_userunit() {
-        let (bytes, _, _) = large_scanned_page_fixture();
+    fn scaled_glm_page_drops_annots_but_keeps_content() {
+        use lopdf::Stream;
+        let (bytes, original_content, image_bytes) = large_scanned_page_fixture();
         let mut annotated = Document::load_mem(&bytes).expect("parse fixture");
         let page_id = *annotated.get_pages().values().next().expect("page id");
+        // Mirror the observed page 10: Ink annotations with /AP appearances
+        // plus Popups parented to them, with Rects partly outside the MediaBox.
+        let appearance_content = b"APPEARANCE-MARKER-12345".to_vec();
+        let appearance_id = annotated.add_object(Object::Stream(Stream::new(
+            dictionary! {},
+            appearance_content.clone(),
+        )));
+        let ink_id = annotated.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Ink",
+            "Rect" => vec![3000.into(), 4900.into(), 4000.into(), 5500.into()],
+            "InkList" => vec![Object::Array(vec![0.into(), 0.into(), 50.into(), 50.into()])],
+            "AP" => dictionary! { "N" => appearance_id },
+            "P" => page_id,
+        });
+        let popup_id = annotated.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Popup",
+            "Rect" => vec![3100.into(), 4950.into(), 4100.into(), 5600.into()],
+            "Parent" => ink_id,
+            "P" => page_id,
+        });
         annotated
             .get_dictionary_mut(page_id)
             .expect("page dict")
             .set(
                 "Annots",
-                Object::Array(vec![Object::Dictionary(dictionary! {
-                    "Type" => "Annot",
-                    "Subtype" => "Text",
-                    "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
-                })]),
+                Object::Array(vec![Object::Reference(ink_id), Object::Reference(popup_id)]),
             );
         let mut annotated_bytes = Vec::new();
         annotated.save_to(&mut annotated_bytes).expect("serialize");
-        assert_eq!(
-            scaled_glm_page(&annotated_bytes),
-            None,
-            "annotations move off-register under the wrapper"
-        );
 
+        let scaled = scaled_glm_page(&annotated_bytes).expect("annotated large page still scales");
+
+        // MediaBox normalized to 620pt max, proportions kept.
+        assert_eq!(
+            scaled_page_rect(&scaled, b"MediaBox"),
+            [0.0, 0.0, 436.0, 620.0]
+        );
+        let scaled_doc = Document::load_mem(&scaled).expect("parse scaled PDF");
+        let scaled_page_id = *scaled_doc.get_pages().values().next().expect("page id");
+        // The retry-only copy carries no annotations.
+        assert!(
+            scaled_doc
+                .get_dictionary(scaled_page_id)
+                .expect("page dict")
+                .get(b"Annots")
+                .is_err(),
+            "the scaled retry copy must not carry /Annots"
+        );
+        // The dropped annotation objects and their appearance streams are not
+        // left behind as orphans.
+        assert!(
+            !scaled_doc.objects.contains_key(&ink_id),
+            "the Ink annotation must be gone"
+        );
+        assert!(
+            !scaled_doc.objects.contains_key(&popup_id),
+            "the Popup annotation must be gone"
+        );
+        assert!(
+            !scaled_doc.objects.contains_key(&appearance_id),
+            "the appearance stream must be gone"
+        );
+        assert!(
+            !scaled_doc.objects.values().any(|object| {
+                let dictionary = match object {
+                    Object::Dictionary(dictionary) => dictionary,
+                    Object::Stream(stream) => &stream.dict,
+                    _ => return false,
+                };
+                matches!(
+                    dictionary.get(b"Subtype").ok(),
+                    Some(Object::Name(name))
+                        if name.as_slice() == b"Ink" || name.as_slice() == b"Popup"
+                )
+            }),
+            "no Ink/Popup annotation object may survive"
+        );
+        assert!(
+            !scaled_doc.objects.values().any(|object| matches!(
+                object,
+                Object::Stream(stream) if stream.content == appearance_content
+            )),
+            "no appearance stream content may survive"
+        );
+        // The visual content is preserved: the wrapper surrounds the untouched
+        // original stream and the image XObject stays byte-identical.
+        let ids = scaled_page_contents(&scaled_doc, scaled_page_id);
+        assert_eq!(ids.len(), 3, "prefix + original + suffix, nothing else");
+        let middle = scaled_doc
+            .get_object(ids[1])
+            .and_then(Object::as_stream)
+            .expect("original stream");
+        assert_eq!(
+            middle.content, original_content,
+            "the original content stream stays byte-identical"
+        );
+        let resources = scaled_doc
+            .get_dictionary(scaled_page_id)
+            .expect("page dict")
+            .get(b"Resources")
+            .and_then(Object::as_reference)
+            .expect("resources reference");
+        let xobjects = scaled_doc
+            .get_dictionary(resources)
+            .expect("resources")
+            .get(b"XObject")
+            .and_then(Object::as_dict)
+            .expect("xobjects")
+            .clone();
+        let image_id = xobjects
+            .get(b"Im1")
+            .and_then(Object::as_reference)
+            .expect("Im1");
+        let image = scaled_doc
+            .get_object(image_id)
+            .and_then(Object::as_stream)
+            .expect("image stream");
+        assert_eq!(
+            image.content, image_bytes,
+            "image bytes are never recompressed"
+        );
+    }
+
+    #[test]
+    fn scaled_glm_page_still_skips_rotation_or_userunit() {
+        let (bytes, _, _) = large_scanned_page_fixture();
         let mut rotated = Document::load_mem(&bytes).expect("parse fixture");
         let page_id = *rotated.get_pages().values().next().expect("page id");
         rotated
