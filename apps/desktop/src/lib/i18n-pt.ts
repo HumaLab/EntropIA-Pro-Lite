@@ -1005,6 +1005,8 @@ export const pt: PartialDictionary = {
   'item.extractionStarting': 'Iniciando extração…',
   'item.extractionFailed': 'Falha na extração: {error}',
   'item.extractedText': 'Texto extraído',
+  'item.ocrNoText':
+    'Nenhum texto foi detectado nesta página (página em branco ou sem texto legível).',
   'item.copyExtractedText': 'Copiar',
   'item.copyExtractedTextAria': 'Copiar texto extraído',
   'item.copyExtractedTextSuccess': 'Texto extraído copiado',

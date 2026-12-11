@@ -2076,6 +2076,7 @@
 - «No hay metadatos cargados para este documento.» `item.metadataEmpty`
 - «No hay páginas adjuntas a este documento.» `item.noAssets`
 - «No hay resultados para esa búsqueda.» `item.ftsNoResults`
+- «No se detectó texto en esta página (página en blanco o sin texto legible).» `item.ocrNoText`
 - «Nota vacía» `item.noteEmptyPreview`
 - «Notas» `item.notes, item.notesTab`
 - «Nueva caja a continuación» `item.layoutBoxEditInsert`
@@ -2089,11 +2090,11 @@
 - «OCRL» `item.ocrFastAction`
 - «OCRR» `item.summaryAction, item.summaryPdfAction`
 - «Objeto de la nueva tripleta» `item.newTripleObjectAria`
-- «Objeto de la tripleta» `item.tripleObjectAria`
-- «Ocultar» `item.renameSpeakersHide`
 
 ### Varios (5/7)
 
+- «Objeto de la tripleta» `item.tripleObjectAria`
+- «Ocultar» `item.renameSpeakersHide`
 - «Ocultar overlay» `item.layoutToggleHide`
 - «Ocultar versiones anteriores» `item.transcriptVersionsHide`
 - «OpenRouter no configurado» `item.summaryUnavailable, item.triplesUnavailable`
@@ -2142,11 +2143,11 @@
 - «Resumen» `item.summary, item.summaryAudioAction`
 - «Retroceder 5 segundos» `item.audioSkipBack`
 - «STT» `item.transcribeShortAction`
-- «STTR» `item.transcribeBusyAction`
-- «Salida (SHA-256)» `item.processHistoryOutput`
 
 ### Varios (6/7)
 
+- «STTR» `item.transcribeBusyAction`
+- «Salida (SHA-256)» `item.processHistoryOutput`
 - «Salteadas: {skipped} (nativas: {native}, OCR previo: {previousOcr}, corregidas a mano: {edited}, en cola: {queued}, ilegibles: {unreadable}).» `item.ocrAllPagesSkipped`
 - «Seleccionar anotación {id}» `item.viewerAnnotation`
 - «Seleccionar página del layout» `item.layoutPageSelect`
@@ -2180,10 +2181,10 @@
 - «Todavía no hay páginas similares. Generá embeddings para esta página y compararla contra el resto.» `item.similarAssetsEmpty`
 - «Todavía no hay texto extraído para este documento.» `item.noExtractedText`
 - «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
-- «Transcribiendo…» `item.transcribing`
 
 ### Varios (7/7)
 
+- «Transcribiendo…» `item.transcribing`
 - «Transcribiendo… {progress}%» `item.transcriptionRunning`
 - «Transcribir» `item.transcribeAction`
 - «Transcribir de nuevo» `item.retranscribeAction`

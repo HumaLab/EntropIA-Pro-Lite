@@ -812,10 +812,12 @@ pub(super) fn ensure_selected_cloud_key_unlocked(
     Ok(())
 }
 
-/// The error [`process_with_glm_ocr_provider`] raises when GLM-OCR answers
-/// with no useful content for an asset. Whole-asset corpus OCR keeps this a
-/// failure (the user re-runs the asset); the bibliography page path maps it
-/// to an empty page — the provider answered, there was simply no text.
+/// The error the bibliography page path used to raise when GLM-OCR answered
+/// with no useful content for an asset. Whole-asset corpus OCR now keeps a
+/// well-formed empty answer as a success (blank page, outcome `no_text`);
+/// the bibliography page path maps it to an empty page all the same — the
+/// provider answered, there was simply no text. Kept for the page path's
+/// `is_empty_ocr_page_response` check and for already-stored receipts.
 pub const GLM_OCR_EMPTY_RESPONSE_MESSAGE: &str =
     "GLM-OCR devolvió una respuesta vacía para este asset.";
 
@@ -878,8 +880,17 @@ pub(crate) async fn process_with_glm_ocr_provider(
         let _ = debug_viz::save_glm_ocr_response_debug(&response, method, asset_id);
     }
 
+    // A well-formed answer with empty/whitespace-only content is a blank
+    // page (cover, separator, verso), not a failure: publish it as an empty
+    // success so the task completes with outcome `no_text` — no retries, no
+    // error row, eligibility `AlreadyDone`, never re-admitted. Transport,
+    // HTTP and malformed-shape errors already returned above and still
+    // fail/retry exactly as before.
     if !glm_response_has_useful_content(&response) {
-        return Err(GLM_OCR_EMPTY_RESPONSE_MESSAGE.to_string());
+        log::info!(
+            target: "OCR",
+            "GLM-OCR returned no text for {asset_id}: blank page, publishing an empty success"
+        );
     }
 
     emit_progress(app_handle, asset_id, 92, "parsing_glm_ocr");
@@ -4244,6 +4255,29 @@ mod tests {
 
         assert!(!glm_response_has_useful_content(&empty));
         assert!(glm_response_has_useful_content(&useful));
+    }
+
+    #[test]
+    fn a_well_formed_empty_response_converts_to_an_empty_success() {
+        // The batch path publishes this as outcome `no_text`: the task
+        // completes (no retry), the batch counts it resolved, eligibility
+        // reads it as done, and it is never re-admitted.
+        for md in ["", "   ", "\n\t  \n"] {
+            let response = GlmOcrResponse {
+                id: None,
+                created: None,
+                model: Some("glm-ocr".to_string()),
+                md_results: md.to_string(),
+                layout_details: vec![vec![]],
+                data_info: None,
+                request_id: None,
+            };
+            assert!(!glm_response_has_useful_content(&response));
+            let output =
+                glm_response_to_processed_output(&response, "glm_ocr").expect("empty success");
+            assert!(output.ocr.text.trim().is_empty());
+            assert!(output.layout.is_none());
+        }
     }
 
     #[cfg(feature = "paddle-ocr")]
