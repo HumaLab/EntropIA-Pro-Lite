@@ -222,7 +222,6 @@
     RadioGroup,
     SelectTrigger,
     StatusBadge,
-    Textarea,
     TabButton,
     TabList,
     ToolbarMenu,
@@ -236,6 +235,7 @@
   import HelpSettingsTab, { defaultHelpParams } from './HelpSettingsTab.svelte'
   import ModelPicker from '../components/ModelPicker.svelte'
   import ModelParamsCard from '../components/ModelParamsCard.svelte'
+  import PromptCard from '../components/PromptCard.svelte'
   import {
     DECIMAL_TEXT_PATTERN,
     INTEGER_TEXT_PATTERN,
@@ -4494,127 +4494,46 @@
           </div>
 
           <div class="settings__prompt-grid">
-            <div class="settings__field settings__field--stacked settings__prompt-card">
-              <Textarea
-                label="OCR correction prompt"
-                font="mono"
-                rows={14}
-                bind:value={ocrCorrectionPrompt}
-              />
-              {#if ocrCorrectionPrompt !== DEFAULT_PROMPTS.ocrCorrectionPrompt}
-                <p class="settings__modified" data-testid="modified-ocrCorrectionPrompt">
-                  {t('settings.prompts.modified')}
-                </p>
-              {/if}
-              {#if promptValidationFeedback.ocrCorrectionPrompt}
-                <p
-                  class="settings__validation"
-                  class:settings__validation--error={promptValidationFeedback.ocrCorrectionPrompt
-                    .tone === 'error'}
-                >
-                  {promptValidationFeedback.ocrCorrectionPrompt.text}
-                </p>
-              {/if}
-              <div class="settings__button-row">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onclick={() => validatePrompt('ocrCorrectionPrompt')}
-                >
-                  {t('settings.prompts.validate')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onclick={() => resetPrompt('ocrCorrectionPrompt')}
-                >
-                  {t('settings.prompts.restoreDefault')}
-                </Button>
-              </div>
-            </div>
-            <div class="settings__field settings__field--stacked settings__prompt-card">
-              <Textarea label="Summary prompt" font="mono" rows={14} bind:value={summaryPrompt} />
-              {#if summaryPrompt !== DEFAULT_PROMPTS.summaryPrompt}
-                <p class="settings__modified" data-testid="modified-summaryPrompt">
-                  {t('settings.prompts.modified')}
-                </p>
-              {/if}
-              {#if promptValidationFeedback.summaryPrompt}
-                <p
-                  class="settings__validation"
-                  class:settings__validation--error={promptValidationFeedback.summaryPrompt.tone ===
-                    'error'}
-                >
-                  {promptValidationFeedback.summaryPrompt.text}
-                </p>
-              {/if}
-              <div class="settings__button-row">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onclick={() => validatePrompt('summaryPrompt')}
-                >
-                  {t('settings.prompts.validate')}
-                </Button>
-                <Button variant="secondary" size="sm" onclick={() => resetPrompt('summaryPrompt')}>
-                  {t('settings.prompts.restoreDefault')}
-                </Button>
-              </div>
-            </div>
-            <div class="settings__field settings__field--stacked settings__prompt-card">
-              <Textarea label="NER prompt" font="mono" rows={14} bind:value={nerPrompt} />
-              {#if nerPrompt !== DEFAULT_PROMPTS.nerPrompt}
-                <p class="settings__modified" data-testid="modified-nerPrompt">
-                  {t('settings.prompts.modified')}
-                </p>
-              {/if}
-              {#if promptValidationFeedback.nerPrompt}
-                <p
-                  class="settings__validation"
-                  class:settings__validation--error={promptValidationFeedback.nerPrompt.tone ===
-                    'error'}
-                >
-                  {promptValidationFeedback.nerPrompt.text}
-                </p>
-              {/if}
-              <div class="settings__button-row">
-                <Button variant="secondary" size="sm" onclick={() => validatePrompt('nerPrompt')}>
-                  {t('settings.prompts.validate')}
-                </Button>
-                <Button variant="secondary" size="sm" onclick={() => resetPrompt('nerPrompt')}>
-                  {t('settings.prompts.restoreDefault')}
-                </Button>
-              </div>
-            </div>
-            <div class="settings__field settings__field--stacked settings__prompt-card">
-              <Textarea label="Triplets prompt" font="mono" rows={14} bind:value={tripletsPrompt} />
-              {#if tripletsPrompt !== DEFAULT_PROMPTS.tripletsPrompt}
-                <p class="settings__modified" data-testid="modified-tripletsPrompt">
-                  {t('settings.prompts.modified')}
-                </p>
-              {/if}
-              {#if promptValidationFeedback.tripletsPrompt}
-                <p
-                  class="settings__validation"
-                  class:settings__validation--error={promptValidationFeedback.tripletsPrompt
-                    .tone === 'error'}
-                >
-                  {promptValidationFeedback.tripletsPrompt.text}
-                </p>
-              {/if}
-              <div class="settings__button-row">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onclick={() => validatePrompt('tripletsPrompt')}
-                >
-                  {t('settings.prompts.validate')}
-                </Button>
-                <Button variant="secondary" size="sm" onclick={() => resetPrompt('tripletsPrompt')}>
-                  {t('settings.prompts.restoreDefault')}
-                </Button>
-              </div>
-            </div>
+            <PromptCard
+              label="OCR correction prompt"
+              bind:value={ocrCorrectionPrompt}
+              rows={14}
+              modified={ocrCorrectionPrompt !== DEFAULT_PROMPTS.ocrCorrectionPrompt}
+              modifiedTestId="modified-ocrCorrectionPrompt"
+              validation={promptValidationFeedback.ocrCorrectionPrompt}
+              onValidate={() => validatePrompt('ocrCorrectionPrompt')}
+              onReset={() => resetPrompt('ocrCorrectionPrompt')}
+            />
+            <PromptCard
+              label="Summary prompt"
+              bind:value={summaryPrompt}
+              rows={14}
+              modified={summaryPrompt !== DEFAULT_PROMPTS.summaryPrompt}
+              modifiedTestId="modified-summaryPrompt"
+              validation={promptValidationFeedback.summaryPrompt}
+              onValidate={() => validatePrompt('summaryPrompt')}
+              onReset={() => resetPrompt('summaryPrompt')}
+            />
+            <PromptCard
+              label="NER prompt"
+              bind:value={nerPrompt}
+              rows={14}
+              modified={nerPrompt !== DEFAULT_PROMPTS.nerPrompt}
+              modifiedTestId="modified-nerPrompt"
+              validation={promptValidationFeedback.nerPrompt}
+              onValidate={() => validatePrompt('nerPrompt')}
+              onReset={() => resetPrompt('nerPrompt')}
+            />
+            <PromptCard
+              label="Triplets prompt"
+              bind:value={tripletsPrompt}
+              rows={14}
+              modified={tripletsPrompt !== DEFAULT_PROMPTS.tripletsPrompt}
+              modifiedTestId="modified-tripletsPrompt"
+              validation={promptValidationFeedback.tripletsPrompt}
+              onValidate={() => validatePrompt('tripletsPrompt')}
+              onReset={() => resetPrompt('tripletsPrompt')}
+            />
           </div>
 
           <SettingsPromptsWritingAgent
@@ -5433,34 +5352,6 @@
   .settings__params-grid--flows {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
-  }
-
-  .settings__prompt-card {
-    min-height: 430px;
-    margin-bottom: 0;
-    padding: var(--space-4);
-    border: 1px solid color-mix(in srgb, var(--color-hairline) 72%, transparent);
-    border-radius: var(--radius-surface);
-    background: color-mix(in srgb, var(--color-surface-glass) 70%, transparent);
-  }
-
-  .settings__button-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: var(--space-2);
-    margin-top: auto;
-  }
-
-  .settings__validation {
-    margin: 0;
-    color: var(--color-success);
-    font-size: var(--font-size-sm);
-    line-height: var(--line-height-base);
-  }
-
-  .settings__validation--error {
-    color: var(--color-danger);
   }
 
   .settings__param-card {

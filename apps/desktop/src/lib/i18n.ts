@@ -2450,7 +2450,7 @@ const es = {
   'settings.prompts.modified': 'Modificado',
   'settings.prompts.writingAgent.title': 'Agente de escritura',
   'settings.prompts.writingAgent.description':
-    'Las instrucciones detrás de cada botón del Agente. Se guardan con el botón global y valen para todas las acciones.',
+    'Instrucciones de cada acción del agente de escritura; valen para todas las acciones.',
   'settings.prompts.writingAgent.rulesLabel': 'Reglas del agente',
   'settings.prompts.writingAgent.outputFormatNote':
     'Formato fijo que siempre se agrega al final (no editable, para no romper el análisis):',
@@ -6528,7 +6528,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.prompts.modified': 'Modified',
   'settings.prompts.writingAgent.title': 'Writing agent',
   'settings.prompts.writingAgent.description':
-    'The instructions behind each Agent button. They save with the global button and apply to every action.',
+    'Instructions for each Writing agent action; they apply to every action.',
   'settings.prompts.writingAgent.rulesLabel': 'Agent rules',
   'settings.prompts.writingAgent.outputFormatNote':
     'Fixed format always appended at the end (read-only, so parsing never breaks):',

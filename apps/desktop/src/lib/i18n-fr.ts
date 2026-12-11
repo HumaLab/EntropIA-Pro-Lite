@@ -718,7 +718,7 @@ export const fr: PartialDictionary = {
   'settings.prompts.modified': 'Modifié',
   'settings.prompts.writingAgent.title': 'Agent d’écriture',
   'settings.prompts.writingAgent.description':
-    'Les instructions derrière chaque bouton de l’Agent. Elles s’enregistrent avec le bouton global et valent pour toutes les actions.',
+    'Instructions de chaque action de l’agent d’écriture ; elles valent pour toutes les actions.',
   'settings.prompts.writingAgent.rulesLabel': 'Règles de l’agent',
   'settings.prompts.writingAgent.outputFormatNote':
     'Format fixe toujours ajouté à la fin (en lecture seule, pour ne jamais casser l’analyse) :',

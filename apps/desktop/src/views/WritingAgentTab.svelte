@@ -1430,6 +1430,9 @@
 
   .agent__params-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
+    align-items: stretch;
+    gap: var(--space-2);
   }
 </style>

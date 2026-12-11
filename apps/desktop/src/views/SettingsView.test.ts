@@ -2185,6 +2185,24 @@ describe('SettingsView', () => {
     expect(shortenBox).toHaveValue(DEFAULT_WRITING_AGENT_INSTRUCTIONS.shorten)
   })
 
+  it('renders existing and writing-agent prompts through the shared PromptCard', async () => {
+    // One card component for Resumen/NER/etc. and the 15 agent prompts.
+    expect(settingsViewSource).toContain('PromptCard')
+    await renderLoadedSettingsView()
+
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Prompts' }))
+    const ocrPrompt = screen.getByLabelText('OCR correction prompt')
+    expect(ocrPrompt.closest('.settings__prompt-card')).not.toBeNull()
+    const section = await screen.findByTestId('prompts-writing-agent')
+    expect(section).toHaveAttribute('id', 'prompts-writing-agent')
+    for (const box of within(section as HTMLElement).getAllByRole('textbox')) {
+      expect(box.closest('.settings__prompt-card')).not.toBeNull()
+    }
+    const note = screen.getByTestId('writing-agent-output-format')
+    expect(section.contains(note)).toBe(true)
+    expect(note).toHaveClass('surface-message')
+  })
+
   it('opens provider API key links through the desktop bridge', async () => {
     render(SettingsView)
 

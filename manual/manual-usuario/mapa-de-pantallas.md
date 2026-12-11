@@ -3063,7 +3063,7 @@
 - «Agente de escritura»
 - «Estos templates son la fuente real usada en runtime. Usá»
 - «Formato fijo que siempre se agrega al final (no editable, para no romper el análisis):»
-- «Las instrucciones detrás de cada botón del Agente. Se guardan con el botón global y valen para todas las acciones.»
+- «Instrucciones de cada acción del agente de escritura; valen para todas las acciones.»
 - «Modificado»
 - «Prompts»
 - «Reglas del agente»

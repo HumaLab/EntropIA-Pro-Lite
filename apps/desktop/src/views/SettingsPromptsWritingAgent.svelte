@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { Button, Textarea } from '@entropia/ui'
   import { t, type I18nKey } from '$lib/i18n'
   import {
     DEFAULT_WRITING_AGENT_INSTRUCTIONS,
@@ -8,6 +7,7 @@
     WRITING_AGENT_OUTPUT_FORMAT,
     type WritingAgentActionId,
   } from '$lib/prompts'
+  import PromptCard from '../components/PromptCard.svelte'
 
   type ValidationFeedback = { tone: 'success' | 'error'; text: string } | null
 
@@ -40,78 +40,38 @@
   <div class="settings-card-section__copy">
     <h3>{t('settings.prompts.writingAgent.title')}</h3>
     <p>{t('settings.prompts.writingAgent.description')}</p>
-    <p class="settings__hint" data-testid="writing-agent-output-format">
-      {t('settings.prompts.writingAgent.outputFormatNote')}
+    <p class="surface-message writing-agent__format" data-testid="writing-agent-output-format">
+      <span>{t('settings.prompts.writingAgent.outputFormatNote')}</span>
       <code>{WRITING_AGENT_OUTPUT_FORMAT}</code>
     </p>
   </div>
 
   <div class="settings__prompt-grid">
-    <div class="settings__field settings__field--stacked settings__prompt-card">
-      <Textarea
-        label={t('settings.prompts.writingAgent.rulesLabel')}
-        font="mono"
-        rows={10}
-        bind:value={rules}
-      />
-      {#if isModified(rules, DEFAULT_WRITING_AGENT_RULES)}
-        <p class="settings__modified" data-testid="modified-writingAgentRules">
-          {t('settings.prompts.modified')}
-        </p>
-      {/if}
-      {#if validation['writingAgentRules']}
-        <p
-          class="settings__validation"
-          class:settings__validation--error={validation['writingAgentRules']?.tone === 'error'}
-        >
-          {validation['writingAgentRules']?.text}
-        </p>
-      {/if}
-      <div class="settings__button-row">
-        <Button variant="secondary" size="sm" onclick={() => onValidate('writingAgentRules')}>
-          {t('settings.prompts.validate')}
-        </Button>
-        <Button variant="secondary" size="sm" onclick={() => onReset('writingAgentRules')}>
-          {t('settings.prompts.restoreDefault')}
-        </Button>
-      </div>
-    </div>
+    <PromptCard
+      label={t('settings.prompts.writingAgent.rulesLabel')}
+      bind:value={rules}
+      rows={14}
+      modified={isModified(rules, DEFAULT_WRITING_AGENT_RULES)}
+      modifiedTestId="modified-writingAgentRules"
+      validation={validation['writingAgentRules']}
+      onValidate={() => onValidate('writingAgentRules')}
+      onReset={() => onReset('writingAgentRules')}
+    />
 
     {#each WRITING_AGENT_ACTION_IDS as actionId (actionId)}
-      <div class="settings__field settings__field--stacked settings__prompt-card">
-        <Textarea
-          label={t(`writing.agentActionShort.${actionId}` as I18nKey)}
-          font="mono"
-          rows={4}
-          bind:value={instructions[actionId]}
-        />
-        {#if isModified(instructions[actionId] ?? '', DEFAULT_WRITING_AGENT_INSTRUCTIONS[actionId])}
-          <p class="settings__modified" data-testid={`modified-writingAgent-${actionId}`}>
-            {t('settings.prompts.modified')}
-          </p>
-        {/if}
-        {#if validation[`writingAgent-${actionId}`]}
-          <p
-            class="settings__validation"
-            class:settings__validation--error={validation[`writingAgent-${actionId}`]?.tone ===
-              'error'}
-          >
-            {validation[`writingAgent-${actionId}`]?.text}
-          </p>
-        {/if}
-        <div class="settings__button-row">
-          <Button
-            variant="secondary"
-            size="sm"
-            onclick={() => onValidate(`writingAgent-${actionId}`)}
-          >
-            {t('settings.prompts.validate')}
-          </Button>
-          <Button variant="secondary" size="sm" onclick={() => onReset(`writingAgent-${actionId}`)}>
-            {t('settings.prompts.restoreDefault')}
-          </Button>
-        </div>
-      </div>
+      <PromptCard
+        label={t(`writing.agentActionShort.${actionId}` as I18nKey)}
+        bind:value={instructions[actionId]}
+        rows={14}
+        modified={isModified(
+          instructions[actionId] ?? '',
+          DEFAULT_WRITING_AGENT_INSTRUCTIONS[actionId]
+        )}
+        modifiedTestId={`modified-writingAgent-${actionId}`}
+        validation={validation[`writingAgent-${actionId}`]}
+        onValidate={() => onValidate(`writingAgent-${actionId}`)}
+        onReset={() => onReset(`writingAgent-${actionId}`)}
+      />
     {/each}
   </div>
 </section>
@@ -124,9 +84,49 @@
     margin-top: var(--space-4);
   }
 
-  .settings__modified {
+  .settings-card-section__copy {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .settings-card-section__copy h3 {
     margin: 0;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .settings-card-section__copy p {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+    line-height: var(--line-height-reading);
+    margin: 0;
+  }
+
+  .writing-agent__format {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .writing-agent__format code {
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
-    color: var(--color-warning);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .settings__prompt-grid {
+    display: grid;
+    gap: var(--space-4);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  @container pane (max-width: 760px) {
+    .settings__prompt-grid {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

@@ -46,6 +46,7 @@
   import IconCircleX from '@tabler/icons-svelte-runes/icons/circle-x'
   import IconClearFormatting from '@tabler/icons-svelte-runes/icons/clear-formatting'
   import IconCode from '@tabler/icons-svelte-runes/icons/code'
+  import IconCommand from '@tabler/icons-svelte-runes/icons/command'
   import IconContrast from '@tabler/icons-svelte-runes/icons/contrast'
   import IconCopy from '@tabler/icons-svelte-runes/icons/copy'
   import IconCrop from '@tabler/icons-svelte-runes/icons/crop'
@@ -215,6 +216,7 @@
     'circle-x': IconCircleX,
     close: IconX,
     code: IconCode,
+    command: IconCommand,
     copy: IconCopy,
     crop: IconCrop,
     database: IconDatabase,
