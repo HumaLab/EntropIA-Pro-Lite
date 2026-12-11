@@ -7691,7 +7691,7 @@ describe('ItemView every-page OCR run notice', () => {
     const notice = await screen.findByTestId('ocr-all-pages-notice')
     expect(notice).toHaveTextContent('Empezando a leer todas las páginas con OCRH…')
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
-    expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
 
     // Paging to another page keeps the notice, with the buttons still locked.
     await goToPage(2)
@@ -7718,7 +7718,7 @@ describe('ItemView every-page OCR run notice', () => {
       'Leyendo con OCRH · página 1 de 3'
     )
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
-    expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
     // The page left behind still shows its own queued state.
     expect(screen.getByText('Iniciando extracción…')).toBeInTheDocument()
   })
@@ -7764,7 +7764,7 @@ describe('ItemView every-page OCR run notice', () => {
     const notice = await screen.findByTestId('ocr-all-pages-notice')
     expect(notice).toHaveTextContent('Leyendo con OCR · página 1 de 2')
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
-    expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
 
     // The queued page shows its queue state when opened.
     await goToPage(2)
@@ -7843,7 +7843,7 @@ describe('ItemView every-page OCR run notice', () => {
     const notice = await screen.findByTestId('ocr-all-pages-notice')
     expect(notice).toHaveTextContent('Leyendo con OCRH · página 2 de 3')
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
-    expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
   })
 
   it('counts pages finished while the view was closed as read or failed', async () => {
