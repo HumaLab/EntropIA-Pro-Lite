@@ -696,6 +696,13 @@ export const pt: PartialDictionary = {
   'settings.promptValidation.tripletsMissingText': 'As triplas devem incluir o marcador {text}.',
   'settings.promptValidation.tripletsMissingKeys': 'As triplas devem manter estas chaves: {keys}.',
   'settings.promptValidation.valid': 'O prompt é válido.',
+  'settings.prompts.modified': 'Modificado',
+  'settings.prompts.writingAgent.title': 'Agente de escrita',
+  'settings.prompts.writingAgent.description':
+    'Instruções de cada ação do agente de escrita; valem para todas as ações.',
+  'settings.prompts.writingAgent.rulesLabel': 'Regras do agente',
+  'settings.prompts.writingAgent.outputFormatNote':
+    'Formato fixo sempre adicionado ao final (somente leitura, para nunca quebrar a análise):',
   'settings.modelParams.title': 'Parâmetros do modelo',
   'settings.modelParams.advancedLabel': 'Configuração avançada.',
   'settings.modelParams.description':
@@ -1966,6 +1973,7 @@ export const pt: PartialDictionary = {
   'writing.agentInsertBelow': 'Inserir abaixo',
   'writing.agentDiscard': 'Descartar',
   'writing.agentModelParams': 'Parâmetros do modelo',
+  'writing.agentEditPrompts': 'Ver e editar os prompts',
   'writing.agentEchoRepeat': 'A proposta repete a passagem',
   'writing.agentTargetChanged':
     'O texto sobre o qual esta proposta foi feita mudou desde então. Revise-o de novo antes de aplicar; você também pode descartá-la.',
@@ -2192,6 +2200,8 @@ export const pt: PartialDictionary = {
   'batch.schemaFieldTypeBoolean': 'Booleano',
   'batch.schemaFieldRequired': 'Obrigatório',
   'batch.schemaFieldAllowed': 'Valores permitidos (separados por vírgulas)',
+  'batch.schemaFieldAllowedPlaceholder': 'Valores permitidos, p. ex.: greve, paralisação, ocupação',
+  'batch.schemaFieldAllowedHint': 'Separados por vírgula; deixe vazio para aceitar qualquer valor',
   'batch.schemaIssues': 'Problemas',
   'batch.schemaIssue_invalid_number': 'número inválido',
   'batch.schemaIssue_invalid_date': 'data inválida',

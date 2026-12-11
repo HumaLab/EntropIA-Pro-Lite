@@ -651,6 +651,8 @@ const es = {
   'batch.schemaFieldTypeBoolean': 'Booleano',
   'batch.schemaFieldRequired': 'Obligatorio',
   'batch.schemaFieldAllowed': 'Valores permitidos (separados por comas)',
+  'batch.schemaFieldAllowedPlaceholder': 'Valores permitidos, p. ej.: huelga, paro, toma',
+  'batch.schemaFieldAllowedHint': 'Separados por comas; dejalo vacío para aceptar cualquier valor',
   'batch.schemaIssues': 'Problemas',
   'batch.schemaIssue_invalid_number': 'número inválido',
   'batch.schemaIssue_invalid_date': 'fecha inválida',
@@ -2126,6 +2128,7 @@ const es = {
   'writing.agentInsertBelow': 'Insertar debajo',
   'writing.agentDiscard': 'Descartar',
   'writing.agentModelParams': 'Parámetros del modelo',
+  'writing.agentEditPrompts': 'Ver y editar los prompts',
   'writing.agentEchoRepeat': 'La propuesta repite el pasaje',
   'writing.agentTargetChanged':
     'El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.',
@@ -2450,6 +2453,13 @@ const es = {
   'settings.promptValidation.tripletsMissingText': 'Triplets debe incluir el placeholder {text}.',
   'settings.promptValidation.tripletsMissingKeys': 'Triplets debe conservar estas claves: {keys}.',
   'settings.promptValidation.valid': 'Prompt válido.',
+  'settings.prompts.modified': 'Modificado',
+  'settings.prompts.writingAgent.title': 'Agente de escritura',
+  'settings.prompts.writingAgent.description':
+    'Instrucciones de cada acción del agente de escritura; valen para todas las acciones.',
+  'settings.prompts.writingAgent.rulesLabel': 'Reglas del agente',
+  'settings.prompts.writingAgent.outputFormatNote':
+    'Formato fijo que siempre se agrega al final (no editable, para no romper el análisis):',
   'settings.modelParams.title': 'Model Params',
   'settings.modelParams.advancedLabel': 'Configuración avanzada.',
   'settings.modelParams.description':
@@ -4849,6 +4859,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.agentInsertBelow': 'Insert below',
   'writing.agentDiscard': 'Discard',
   'writing.agentModelParams': 'Model parameters',
+  'writing.agentEditPrompts': 'View and edit prompts',
   'writing.agentEchoRepeat': 'The proposal repeats the passage',
   'writing.agentTargetChanged':
     'The text this proposal was made about has changed since. Review it again before applying; you can also discard it.',
@@ -5306,6 +5317,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.schemaFieldTypeBoolean': 'Boolean',
   'batch.schemaFieldRequired': 'Required',
   'batch.schemaFieldAllowed': 'Allowed values (comma-separated)',
+  'batch.schemaFieldAllowedPlaceholder': 'Allowed values, e.g.: strike, walkout, takeover',
+  'batch.schemaFieldAllowedHint': 'Comma-separated; leave it empty to accept any value',
   'batch.schemaIssues': 'Issues',
   'batch.schemaIssue_invalid_number': 'invalid number',
   'batch.schemaIssue_invalid_date': 'invalid date',
@@ -6524,6 +6537,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.promptValidation.tripletsMissingText': 'Triplets must include the {text} placeholder.',
   'settings.promptValidation.tripletsMissingKeys': 'Triplets must keep these keys: {keys}.',
   'settings.promptValidation.valid': 'Prompt is valid.',
+  'settings.prompts.modified': 'Modified',
+  'settings.prompts.writingAgent.title': 'Writing agent',
+  'settings.prompts.writingAgent.description':
+    'Instructions for each Writing agent action; they apply to every action.',
+  'settings.prompts.writingAgent.rulesLabel': 'Agent rules',
+  'settings.prompts.writingAgent.outputFormatNote':
+    'Fixed format always appended at the end (read-only, so parsing never breaks):',
   'settings.modelParams.title': 'Model Params',
   'settings.modelParams.advancedLabel': 'Advanced configuration.',
   'settings.modelParams.description':

@@ -33,6 +33,7 @@
     type ExtractionSchema,
     type SchemaFieldDraft,
   } from '$lib/extraction-schemas'
+  import { landingSlot, slotFromPointerY } from '$lib/pointer-reorder'
   import ModelPicker from '../components/ModelPicker.svelte'
   import SchemaResultsExplorer from './SchemaResultsExplorer.svelte'
   import SchemaFieldCard from './SchemaFieldCard.svelte'
@@ -66,12 +67,10 @@
   let editorRoot = $state<HTMLDivElement | null>(null)
   /** Polite announcement of the last reorder (field moves only). */
   let announcement = $state('')
-  /** The key of the field being dragged, if any. */
+  /** The key of the field being dragged with the pointer, if any. */
   let draggingKey = $state<string | null>(null)
-  /** The card currently under the dragged field, if any. */
-  let dropTargetKey = $state<string | null>(null)
-  /** Where the dragged field would land relative to the drop target. */
-  let dropPosition = $state<'before' | 'after' | null>(null)
+  /** The list slot (0..fields.length) the pointer hovers over, if any. */
+  let dropSlot = $state<number | null>(null)
 
   // Engine state for the schema route (S1, ENT-004b): the explicit
   // `schema_provider` pin wins; without one the legacy URL rule applies.
@@ -219,8 +218,7 @@
     void editing
     allowedDrafts = {}
     draggingKey = null
-    dropTargetKey = null
-    dropPosition = null
+    dropSlot = null
   })
 
   function allowedText(field: SchemaFieldDraft): string {
@@ -301,73 +299,66 @@
     void focusFieldControl(next.key, null)
   }
 
-  // Drag and drop reorders through the same keyed fields as the buttons:
-  // no existing list in the app drags to reorder (CollectionView only
-  // highlights file drops, TabStrip has no DnD), so the cards use native
-  // HTML5 DnD on the handle, with the buttons as the keyboard path.
-  function handleDragStart(event: DragEvent, key: string) {
+  // Pointer reordering through the same keyed fields as the buttons: the
+  // cards used native HTML5 DnD on the handle, but Tauri v2 windows leave
+  // `dragDropEnabled` on by default (neither tauri.conf.json nor
+  // tauri.lite.conf.json sets it) so CollectionView keeps its working file
+  // drop — and on Windows WebView2 that default hijacks the drag before
+  // `dragstart`/`dragover`/`drop` ever fire in the webview. The handle
+  // captures the pointer instead (see pointer-reorder.ts) and the panel
+  // maps its height to a list slot from the card midpoints; the buttons
+  // stay as the keyboard path, joined by ArrowUp/ArrowDown on the handle.
+  function cardMidpoints(): number[] {
+    const cards = editorRoot?.querySelectorAll<HTMLElement>('[data-field-key]')
+    if (!cards) return []
+    return Array.from(cards, (card) => {
+      const rect = card.getBoundingClientRect()
+      return rect.top + rect.height / 2
+    })
+  }
+
+  function handleReorderStart(key: string, event: PointerEvent) {
+    if (!editing) return
     draggingKey = key
-    dropTargetKey = null
-    dropPosition = null
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = 'move'
-      try {
-        event.dataTransfer.setData('text/plain', key)
-      } catch {
-        // A test double without setData still drags by key state.
-      }
-    }
+    dropSlot = slotFromPointerY(cardMidpoints(), event.clientY)
   }
 
-  function handleDragOver(event: DragEvent, key: string) {
-    // Without preventDefault the drop never fires.
+  function handleReorderMove(key: string, event: PointerEvent) {
+    if (!editing || draggingKey !== key) return
     event.preventDefault()
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-    const draft = editing
-    if (!draft || !draggingKey || draggingKey === key) {
-      dropTargetKey = null
-      dropPosition = null
-      return
-    }
-    const from = draft.fields.findIndex((field) => field.key === draggingKey)
-    const to = draft.fields.findIndex((field) => field.key === key)
-    if (from < 0 || to < 0) return
-    dropTargetKey = key
-    dropPosition = from < to ? 'after' : 'before'
+    dropSlot = slotFromPointerY(cardMidpoints(), event.clientY)
   }
 
-  function handleDragLeave(event: DragEvent) {
-    // Dragleave fires on every child hop: only clear when truly outside.
-    const current = event.currentTarget as HTMLElement | null
-    const related = event.relatedTarget as Node | null
-    if (current && related && current.contains(related)) return
-    dropTargetKey = null
-    dropPosition = null
-  }
-
-  function clearDragState() {
+  function handleReorderCancel() {
     draggingKey = null
-    dropTargetKey = null
-    dropPosition = null
+    dropSlot = null
   }
 
-  function handleDrop(event: DragEvent, key: string) {
-    event.preventDefault()
+  function handleReorderEnd(key: string) {
     const draft = editing
     const dragged = draggingKey
-    clearDragState()
-    if (!draft || !dragged || dragged === key) return
+    const slot = dropSlot
+    handleReorderCancel()
+    if (!draft || !dragged || dragged !== key || slot === null) return
     const from = draft.fields.findIndex((field) => field.key === dragged)
-    const to = draft.fields.findIndex((field) => field.key === key)
-    if (from < 0 || to < 0) return
+    const landed =
+      from < 0 ? null : landingSlot({ from, rawSlot: slot, count: draft.fields.length })
+    // Dropping on the field's own slot is a no-op: no move, no announce.
+    if (landed === null) return
     const [moved] = draft.fields.splice(from, 1)
-    // Dropping on a card below takes the slot after it, on one above the
-    // slot before it, so adjacent cards swap like the buttons do.
-    const targetNow = draft.fields.findIndex((field) => field.key === key)
-    const landed = targetNow + (from < to ? 1 : 0)
     draft.fields.splice(landed, 0, moved!)
     announceMove(moved!, landed + 1, draft.fields.length)
     void focusFieldControl(dragged, '[data-handle]')
+  }
+
+  /** The drop indicator for one card: a hovered slot lights the card it
+      precedes (`before`), or the last card when the slot is the very end. */
+  function dropIndicatorFor(index: number): 'before' | 'after' | null {
+    if (draggingKey === null || dropSlot === null) return null
+    const count = editing?.fields.length ?? 0
+    if (dropSlot === index) return 'before'
+    if (dropSlot === count && index === count - 1) return 'after'
+    return null
   }
 
   /** An edit session normalizes legacy fields (no type/required/allowed
@@ -547,31 +538,32 @@
           emptyLabel={t('batch.schemaModelPlaceholder')}
         />
       </div>
-      {#each editing.fields as field, index (field.key)}
-        <SchemaFieldCard
-          {field}
-          {index}
-          total={editing.fields.length}
-          allowedText={allowedText(field)}
-          typeLabel={typeLabel(field.type ?? 'text')}
-          typeItems={typeItems(field)}
-          dropTarget={dropTargetKey === field.key}
-          dropPosition={dropTargetKey === field.key ? dropPosition : null}
-          onmoveup={() => moveField(field.key, -1)}
-          onmovedown={() => moveField(field.key, 1)}
-          oninsertbelow={() => insertBelow(field.key)}
-          onduplicate={() => duplicateField(field.key)}
-          onremove={() => removeField(field.key)}
-          onallowedinput={(text) => {
-            allowedDrafts[field.key] = text
-          }}
-          onfielddragstart={(event) => handleDragStart(event, field.key)}
-          onfielddragover={(event) => handleDragOver(event, field.key)}
-          onfielddragleave={handleDragLeave}
-          onfielddrop={(event) => handleDrop(event, field.key)}
-          onfielddragend={clearDragState}
-        />
-      {/each}
+      <div class="schema-panel__fields">
+        {#each editing.fields as field, index (field.key)}
+          <SchemaFieldCard
+            {field}
+            {index}
+            total={editing.fields.length}
+            allowedText={allowedText(field)}
+            typeLabel={typeLabel(field.type ?? 'text')}
+            typeItems={typeItems(field)}
+            dragging={draggingKey === field.key}
+            dropIndicator={dropIndicatorFor(index)}
+            onmoveup={() => moveField(field.key, -1)}
+            onmovedown={() => moveField(field.key, 1)}
+            oninsertbelow={() => insertBelow(field.key)}
+            onduplicate={() => duplicateField(field.key)}
+            onremove={() => removeField(field.key)}
+            onallowedinput={(text) => {
+              allowedDrafts[field.key] = text
+            }}
+            onreorderstart={(event) => handleReorderStart(field.key, event)}
+            onreordermove={(event) => handleReorderMove(field.key, event)}
+            onreorderend={() => handleReorderEnd(field.key)}
+            onreordercancel={handleReorderCancel}
+          />
+        {/each}
+      </div>
       <div class="schema-panel__row">
         <Button variant="ghost" size="sm" onclick={() => insertBelow(null)}>
           <ActionIcon name="add" size={14} />
@@ -614,6 +606,16 @@
     padding: var(--space-3);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-surface);
+  }
+
+  /* The card list is the container the cards query: their rows wrap
+     against the panel width (a split pane is rarely the window's
+     width), not the viewport. Gaps between cards stay tight. */
+  .schema-panel__fields {
+    display: grid;
+    gap: var(--space-1);
+    container-type: inline-size;
+    container-name: schema-fields;
   }
 
   .schema-panel__hint {

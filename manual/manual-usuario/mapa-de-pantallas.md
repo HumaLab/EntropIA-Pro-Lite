@@ -320,6 +320,7 @@
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
 - «Seleccionar todas» `batch.selectAll`
+- «Separados por comas; dejalo vacío para aceptar cualquier valor» `batch.schemaFieldAllowedHint`
 - «Sin actividad» `batch.statusIdle`
 - «Sin nombre» `batch.schemaFieldUnnamed`
 - «Sin resultados para este filtro» `batch.noFilterResults`
@@ -339,6 +340,7 @@
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
 - «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
+- «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
 - «Ver resultados» `batch.schemaResults`
@@ -355,6 +357,9 @@
 ### Varios (5/5)
 
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
+
+### Varios (5/5)
+
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
 - «{count} filas» `batch.schemaResultCount`
 - «{count} intentos» `batch.attempts`
@@ -3063,8 +3068,13 @@
 
 ### Prompts
 
+- «Agente de escritura»
 - «Estos templates son la fuente real usada en runtime. Usá»
+- «Formato fijo que siempre se agrega al final (no editable, para no romper el análisis):»
+- «Instrucciones de cada acción del agente de escritura; valen para todas las acciones.»
+- «Modificado»
 - «Prompts»
+- «Reglas del agente»
 - «Restaurar default»
 - «Validar cambios»
 - «para insertar el texto activo.»
@@ -4014,6 +4024,7 @@
 - «Una nota siempre pertenece a un documento real del corpus. Elegí cuál.» `writing.noteCreateWhy`
 - «Usuario» `writing.zoteroLibraryTypeUser`
 - «Ver ficha» `writing.zoteroDetails`
+- «Ver y editar los prompts» `writing.agentEditPrompts`
 - «Versión guardada» `writing.historyOther`
 - «Volumen» `writing.locatorVolume`
 - «Volver a las notas» `writing.notesBack`
@@ -4024,10 +4035,10 @@
 - «Ya nombré al autor en mi frase» `writing.citeSuppress`
 - «Zotero contestó algo que esta versión no sabe leer: {detail}» `writing.zoteroStateInvalid`
 - «Zotero está ahí, pero su API local está apagada. Activala en Zotero: Editar → Configuración → Avanzado → «Permitir que otras aplicaciones se comuniquen con Zotero».» `writing.zoteroStateDisabled`
-- «Zotero responde y la biblioteca está accesible.» `writing.zoteroStateAvailable`
 
 ### Varios (8/8)
 
+- «Zotero responde y la biblioteca está accesible.» `writing.zoteroStateAvailable`
 - «Zotero tardó demasiado en responder. Está ahí, pero no llegó a contestar a tiempo.» `writing.zoteroStateTimeout`
 - «configurá GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonOcr`
 - «configurá OpenRouter en Configuración» `writing.zoteroBlockedReasonEmbedding`

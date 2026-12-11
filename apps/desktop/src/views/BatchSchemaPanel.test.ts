@@ -544,20 +544,43 @@ describe('BatchSchemaPanel field cards (reorder)', () => {
     expect(document.activeElement).toBe(prev)
   })
 
-  it('reordena con arrastrar y soltar igual que con los botones', async () => {
+  function mockCardRows(tops: number[], height = 40) {
+    // jsdom no maqueta: cada tarjeta informa su banda vertical para que el
+    // hueco de destino se calcule desde los puntos medios reales.
+    const cards = screen
+      .getAllByRole('group')
+      .filter((element) => element.hasAttribute('data-field-key'))
+    expect(cards).toHaveLength(tops.length)
+    for (let index = 0; index < cards.length; index += 1) {
+      const top = tops[index]!
+      vi.spyOn(cards[index]!, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: top,
+        width: 400,
+        height,
+        top,
+        right: 400,
+        bottom: top + height,
+        left: 0,
+        toJSON: () => ({}),
+      } as DOMRect)
+    }
+  }
+
+  it('reordena con arrastre de puntero igual que con los botones', async () => {
     await openEditorWith(['sujeto', 'carga'])
+    mockCardRows([0, 100])
     const source = card('Campo 1: sujeto')
-    const target = card('Campo 2: carga')
-    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' }
     const sourceHandle = within(source).getByRole('button', {
       name: 'Arrastrar para reordenar',
     })
-    await fireEvent.dragStart(sourceHandle, {
-      dataTransfer,
-    })
-    await fireEvent.dragOver(target, { dataTransfer })
+    await fireEvent.pointerDown(sourceHandle, { clientY: 20 })
+    await fireEvent.pointerMove(sourceHandle, { clientY: 130 })
+    // El indicador marca el hueco: después de la última tarjeta.
+    const target = card('Campo 2: carga')
     expect(target.classList.contains('schema-field-card--drop-target')).toBe(true)
-    await fireEvent.drop(target, { dataTransfer })
+    expect(target.classList.contains('schema-field-card--drop-after')).toBe(true)
+    await fireEvent.pointerUp(sourceHandle, { clientY: 130 })
     expect(card('Campo 1: carga')).toBeInTheDocument()
     expect(card('Campo 2: sujeto')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('sujeto movido a la posición 2 de 2')
@@ -565,6 +588,69 @@ describe('BatchSchemaPanel field cards (reorder)', () => {
       name: 'Arrastrar para reordenar',
     })
     expect(document.activeElement).toBe(movedHandle)
+  })
+
+  it('el asa mueve el campo con el teclado (ArrowUp/ArrowDown)', async () => {
+    await openEditorWith(['a', 'b'])
+    const handle = within(card('Campo 2: b')).getByRole('button', {
+      name: 'Arrastrar para reordenar',
+    })
+    await fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(card('Campo 1: b')).toBeInTheDocument()
+    expect(card('Campo 2: a')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('b movido a la posición 1 de 2')
+  })
+
+  it('Escape y pointercancel abortan el arrastre sin reordenar ni anunciar', async () => {
+    await openEditorWith(['sujeto', 'carga'])
+    mockCardRows([0, 100])
+    const sourceHandle = within(card('Campo 1: sujeto')).getByRole('button', {
+      name: 'Arrastrar para reordenar',
+    })
+    await fireEvent.pointerDown(sourceHandle, { clientY: 20 })
+    await fireEvent.pointerMove(sourceHandle, { clientY: 130 })
+    await fireEvent.keyDown(sourceHandle, { key: 'Escape' })
+    await fireEvent.pointerUp(sourceHandle, { clientY: 130 })
+    expect(card('Campo 1: sujeto')).toBeInTheDocument()
+    expect(card('Campo 2: carga')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('')
+    cleanup()
+
+    await openEditorWith(['sujeto', 'carga'])
+    mockCardRows([0, 100])
+    const retryHandle = within(card('Campo 1: sujeto')).getByRole('button', {
+      name: 'Arrastrar para reordenar',
+    })
+    await fireEvent.pointerDown(retryHandle, { clientY: 20 })
+    await fireEvent.pointerMove(retryHandle, { clientY: 130 })
+    await fireEvent.pointerCancel(retryHandle)
+    await fireEvent.pointerUp(retryHandle, { clientY: 130 })
+    expect(card('Campo 1: sujeto')).toBeInTheDocument()
+    expect(card('Campo 2: carga')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('')
+  })
+
+  it('soltar en el mismo hueco no reordena ni anuncia', async () => {
+    await openEditorWith(['sujeto', 'carga'])
+    mockCardRows([0, 100])
+    const sourceHandle = within(card('Campo 1: sujeto')).getByRole('button', {
+      name: 'Arrastrar para reordenar',
+    })
+    await fireEvent.pointerDown(sourceHandle, { clientY: 20 })
+    await fireEvent.pointerMove(sourceHandle, { clientY: 10 })
+    await fireEvent.pointerUp(sourceHandle, { clientY: 10 })
+    expect(card('Campo 1: sujeto')).toBeInTheDocument()
+    expect(card('Campo 2: carga')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('')
+  })
+
+  it('las tarjetas compactas no muestran la cabecera «Campo N:» como texto', async () => {
+    await openEditorWith(['sujeto'])
+    // El grupo conserva el nombre accesible (posición + nombre)…
+    expect(card('Campo 1: sujeto')).toBeInTheDocument()
+    // …pero ya no hay una línea visible redundante con el nombre del input.
+    expect(screen.queryByText('Campo 1: sujeto')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Campo' })).toHaveValue('sujeto')
   })
 
   it('guarda sin claves de cliente y en el orden nuevo', async () => {
