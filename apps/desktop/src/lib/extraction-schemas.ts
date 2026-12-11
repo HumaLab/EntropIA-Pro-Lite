@@ -59,13 +59,19 @@ export function cellText(value: string | string[] | null | undefined): string {
 /**
  * One row per record, the document title first. Quoted per RFC 4180 and
  * opened with a BOM so a spreadsheet reads the accents.
+ *
+ * Cells that open with `=`, `+`, `-`, `@`, TAB or CR get a leading `'`
+ * (the spreadsheet text marker) before quoting, so they cannot run as a
+ * formula (OWASP CSV injection). Plain negative numbers like `-12` take
+ * the prefix too: telling them apart from `-2+2` is not worth the risk.
  */
 export function recordsCsv(
   schema: ExtractionSchema,
   rows: ExtractionRecordRow[],
   documentHeading: string
 ): string {
-  const quote = (text: string) => `"${text.replaceAll('"', '""')}"`
+  const neutralize = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text)
+  const quote = (text: string) => `"${neutralize(text).replaceAll('"', '""')}"`
   const header = [documentHeading, ...schema.fields.map((field) => field.name)]
   const lines = rows.map((row) =>
     [row.item_title, ...schema.fields.map((field) => cellText(row.record[field.name]))]

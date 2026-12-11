@@ -105,16 +105,28 @@ fn resolve_schema_model(
 /// Keeps the objects of the first JSON array in `raw`, each reduced to the
 /// schema's keys: a repeatable field always becomes a list, any other field
 /// a string or null. Records with every field empty are dropped.
+///
+/// The model wraps the array in prose, so the first balanced top-level
+/// array of objects wins: a `]` in trailing prose (or a `[` in leading
+/// prose, which parses as an array but never of objects) no longer glues
+/// itself onto the array. When no balanced span parses as objects, the
+/// legacy first-`[`/last-`]` slice is tried, so anything that parses today
+/// keeps parsing.
 pub fn parse_records(raw: &str, fields: &[SchemaField]) -> Vec<Value> {
-    let (Some(start), Some(end)) = (raw.find('['), raw.rfind(']')) else {
-        return Vec::new();
+    let balanced = crate::llm::extract_json_arrays(raw)
+        .into_iter()
+        .find_map(|slice| serde_json::from_str::<Vec<Map<String, Value>>>(&slice).ok())
+        .map(|objects| objects.into_iter().map(Value::Object).collect::<Vec<_>>());
+    let legacy = || {
+        let (Some(start), Some(end)) = (raw.find('['), raw.rfind(']')) else {
+            return None;
+        };
+        if end < start {
+            return None;
+        }
+        serde_json::from_str::<Vec<Value>>(&raw[start..=end]).ok()
     };
-    if end < start {
-        return Vec::new();
-    }
-    let Ok(items) = serde_json::from_str::<Vec<Value>>(&raw[start..=end]) else {
-        return Vec::new();
-    };
+    let items = balanced.or_else(legacy).unwrap_or_default();
     let text_of = |value: &Value| match value {
         Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
         Value::Number(n) => Some(n.to_string()),
@@ -487,6 +499,42 @@ mod tests {
             ]
         );
         assert!(parse_records("no hay nada", &fields()).is_empty());
+    }
+
+    #[test]
+    fn parsing_ignores_a_trailing_bracket_in_prose() {
+        // The prose after the array holds a `]`; the legacy first-`[`/last-`]`
+        // slice glued it onto the array and the whole parse failed.
+        let raw = r#"[{"barco": "La Esperanza", "carga": ["cueros"]}] y sigue ] ver anexo"#;
+        let records = parse_records(raw, &fields());
+        assert_eq!(
+            records,
+            vec![serde_json::json!({"barco": "La Esperanza", "carga": ["cueros"]})]
+        );
+    }
+
+    #[test]
+    fn parsing_skips_leading_prose_and_brackets_inside_strings() {
+        // The `[3]` in the prose is not the array, and the `[` inside the
+        // quoted value must not move the bracket matching.
+        let raw = r#"ver nota [3]: [{"barco": "La [Esperanza]", "carga": ["yerba"]}]"#;
+        let records = parse_records(raw, &fields());
+        assert_eq!(
+            records,
+            vec![serde_json::json!({"barco": "La [Esperanza]", "carga": ["yerba"]})]
+        );
+    }
+
+    #[test]
+    fn parsing_keeps_nested_arrays_balanced() {
+        // The nested list closes inside the value; only its plain strings
+        // survive the repeatable cleaning.
+        let raw = r#"Datos: [{"barco": "X", "carga": ["a", ["b", "c"], "d"]}] fin"#;
+        let records = parse_records(raw, &fields());
+        assert_eq!(
+            records,
+            vec![serde_json::json!({"barco": "X", "carga": ["a", "d"]})]
+        );
     }
 
     #[test]
