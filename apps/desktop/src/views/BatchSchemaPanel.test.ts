@@ -5,13 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { locale } from '$lib/i18n'
 import type { ModelInfo } from '$lib/settings'
 
-const { listSchemasMock, saveSchemaMock, listRecordsMock, testOpenrouterConnectionMock } =
-  vi.hoisted(() => ({
-    listSchemasMock: vi.fn(),
-    saveSchemaMock: vi.fn(),
-    listRecordsMock: vi.fn(),
-    testOpenrouterConnectionMock: vi.fn(),
-  }))
+const {
+  listSchemasMock,
+  saveSchemaMock,
+  pageRecordsMock,
+  listVersionsMock,
+  testOpenrouterConnectionMock,
+} = vi.hoisted(() => ({
+  listSchemasMock: vi.fn(),
+  saveSchemaMock: vi.fn(),
+  pageRecordsMock: vi.fn(),
+  listVersionsMock: vi.fn(),
+  testOpenrouterConnectionMock: vi.fn(),
+}))
 
 const { invokeMock, settingsGetMock, settingsSetMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -31,7 +37,8 @@ vi.mock('$lib/extraction-schemas', async () => {
     listSchemas: listSchemasMock,
     saveSchema: saveSchemaMock,
     deleteSchema: vi.fn(),
-    listRecords: listRecordsMock,
+    pageRecords: pageRecordsMock,
+    listVersions: listVersionsMock,
   }
 })
 
@@ -73,8 +80,10 @@ beforeEach(() => {
   }))
   testOpenrouterConnectionMock.mockReset()
   testOpenrouterConnectionMock.mockResolvedValue(catalog())
-  listRecordsMock.mockReset()
-  listRecordsMock.mockResolvedValue([])
+  pageRecordsMock.mockReset()
+  pageRecordsMock.mockResolvedValue({ records: [], total: 0 })
+  listVersionsMock.mockReset()
+  listVersionsMock.mockResolvedValue([])
   settingsGetMock.mockReset().mockResolvedValue(null)
   settingsSetMock.mockReset().mockResolvedValue(undefined)
   invokeMock.mockReset()
@@ -325,24 +334,27 @@ describe('BatchSchemaPanel record issues (S-avisos)', () => {
         ],
       },
     ])
-    listRecordsMock.mockResolvedValue([
-      {
-        item_id: 'i1',
-        item_title: 'Parte',
-        asset_id: 'a1',
-        record: {
-          barco: 'X',
-          carga: ['mal'],
-          _issues: [{ field: 'carga', code: 'invalid_number' }],
+    pageRecordsMock.mockResolvedValue({
+      records: [
+        {
+          item_id: 'i1',
+          item_title: 'Parte',
+          asset_id: 'a1',
+          record: {
+            barco: 'X',
+            carga: ['mal'],
+            _issues: [{ field: 'carga', code: 'invalid_number' }],
+          },
         },
-      },
-      {
-        item_id: 'i2',
-        item_title: 'Otra',
-        asset_id: 'a2',
-        record: { barco: 'Y', carga: [] },
-      },
-    ])
+        {
+          item_id: 'i2',
+          item_title: 'Otra',
+          asset_id: 'a2',
+          record: { barco: 'Y', carga: [] },
+        },
+      ],
+      total: 2,
+    })
     render(BatchSchemaPanel, { props: { schemaId: 'schema-1' } })
 
     await fireEvent.click(await screen.findByRole('button', { name: /Ver resultados/ }))

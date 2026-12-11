@@ -819,14 +819,215 @@ pub async fn extraction_schema_delete(
         .map_err(|e| format!("Failed to delete schema: {e}"))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ExtractionRecordRow {
     pub item_id: String,
     pub item_title: String,
     pub asset_id: String,
     pub record: Value,
+    /// The content version the run executed, NULL for pre-0067 rows.
+    pub version_no: Option<i64>,
+    /// When the run that produced the record executed, NULL when unknown.
+    pub run_created_at: Option<i64>,
 }
 
+/// Filters for the results explorer. `version` carries a version id, or
+/// `legacy` for the pre-0067 rows whose provenance is unknown (NULL).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RecordsFilter {
+    #[serde(default)]
+    pub issues_only: bool,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub query: Option<String>,
+}
+
+/// One page of records plus the total the current filters match.
+#[derive(Debug, Serialize)]
+pub struct RecordsPage {
+    pub records: Vec<ExtractionRecordRow>,
+    pub total: i64,
+}
+
+/// One immutable content version of a schema plus how many stored records
+/// were produced while it was current.
+#[derive(Debug, Serialize)]
+pub struct SchemaVersionRow {
+    pub id: String,
+    pub version_no: i64,
+    pub created_at: i64,
+    pub record_count: i64,
+}
+
+/// Page bounds for the explorer: `limit` clamps to 1..=200 (50 by
+/// default), `offset` never goes below zero.
+pub(crate) fn clamp_page(offset: Option<i64>, limit: Option<i64>) -> (i64, i64) {
+    let limit = limit.unwrap_or(50).clamp(1, 200);
+    (offset.unwrap_or(0).max(0), limit)
+}
+
+/// The shared WHERE over records plus the values for `?1…`, in order:
+/// schema first, then one placeholder per active filter. LIKE wildcards in
+/// the query (`%`, `_` and the escape itself) match literally, and both
+/// sides fold to lowercase so the search is case-insensitive.
+fn records_where(schema_id: &str, filter: &RecordsFilter) -> (String, Vec<rusqlite::types::Value>) {
+    let mut conds = vec!["r.schema_id = ?1".to_string()];
+    let mut values: Vec<rusqlite::types::Value> =
+        vec![rusqlite::types::Value::Text(schema_id.to_string())];
+    if filter.issues_only {
+        conds.push(
+            "json_type(r.record_json, '$._issues') = 'array' \
+             AND json_array_length(r.record_json, '$._issues') > 0"
+                .to_string(),
+        );
+    }
+    if let Some(version) = filter.version.as_deref() {
+        if version == "legacy" {
+            conds.push("r.schema_version_id IS NULL".to_string());
+        } else {
+            values.push(rusqlite::types::Value::Text(version.to_string()));
+            conds.push(format!("r.schema_version_id = ?{}", values.len()));
+        }
+    }
+    if let Some(query) = filter.query.as_deref() {
+        let trimmed = query.trim();
+        if !trimmed.is_empty() {
+            let mut escaped = String::with_capacity(trimmed.len());
+            for c in trimmed.chars() {
+                if c == '\\' || c == '%' || c == '_' {
+                    escaped.push('\\');
+                }
+                escaped.push(c);
+            }
+            let pattern = format!("%{}%", escaped.to_lowercase());
+            values.push(rusqlite::types::Value::Text(pattern.clone()));
+            let first = values.len();
+            values.push(rusqlite::types::Value::Text(pattern));
+            let second = values.len();
+            conds.push(format!(
+                "(lower(r.record_json) LIKE ?{first} ESCAPE '\\' \
+                  OR lower(COALESCE(i.title, '')) LIKE ?{second} ESCAPE '\\')"
+            ));
+        }
+    }
+    (conds.join(" AND "), values)
+}
+
+fn read_record_row(row: &rusqlite::Row) -> rusqlite::Result<ExtractionRecordRow> {
+    let json: String = row.get(3)?;
+    Ok(ExtractionRecordRow {
+        item_id: row.get(0)?,
+        item_title: row.get(1)?,
+        asset_id: row.get(2)?,
+        record: serde_json::from_str(&json).unwrap_or(Value::Null),
+        version_no: row.get(4)?,
+        run_created_at: row.get(5)?,
+    })
+}
+
+/// One page of a schema's records in list order (document title, asset,
+/// creation) plus the total the filters match.
+pub(crate) fn page_records(
+    conn: &Connection,
+    schema_id: &str,
+    offset: Option<i64>,
+    limit: Option<i64>,
+    filter: &RecordsFilter,
+) -> Result<RecordsPage, String> {
+    let (offset, limit) = clamp_page(offset, limit);
+    let (where_sql, mut values) = records_where(schema_id, filter);
+    let total: i64 = conn
+        .query_row(
+            &format!(
+                "SELECT COUNT(*) FROM extraction_records r \
+                 LEFT JOIN items i ON i.id = r.item_id WHERE {where_sql}"
+            ),
+            rusqlite::params_from_iter(values.iter()),
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to count records: {e}"))?;
+    values.push(rusqlite::types::Value::Integer(limit));
+    let at_limit = values.len();
+    values.push(rusqlite::types::Value::Integer(offset));
+    let at_offset = values.len();
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT r.item_id, COALESCE(i.title, ''), r.asset_id, r.record_json, \
+                    v.version_no, run.created_at
+               FROM extraction_records r
+               LEFT JOIN items i ON i.id = r.item_id
+               LEFT JOIN extraction_schema_versions v ON v.id = r.schema_version_id
+               LEFT JOIN extraction_runs run ON run.id = r.run_id
+              WHERE {where_sql}
+              ORDER BY i.title COLLATE NOCASE, r.asset_id, r.created_at
+              LIMIT ?{at_limit} OFFSET ?{at_offset}"
+        ))
+        .map_err(|e| format!("Failed to page records: {e}"))?;
+    let records = stmt
+        .query_map(rusqlite::params_from_iter(values.iter()), read_record_row)
+        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+        .map_err(|e| format!("Failed to page records: {e}"))?;
+    Ok(RecordsPage { records, total })
+}
+
+/// Every version of a schema, oldest first, with the records each one
+/// produced. Legacy rows (NULL version) belong to no version.
+pub(crate) fn list_versions(
+    conn: &Connection,
+    schema_id: &str,
+) -> Result<Vec<SchemaVersionRow>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT v.id, v.version_no, v.created_at, COUNT(r.id)
+               FROM extraction_schema_versions v
+               LEFT JOIN extraction_records r ON r.schema_version_id = v.id
+              WHERE v.schema_id = ?1
+              GROUP BY v.id
+              ORDER BY v.version_no",
+        )
+        .map_err(|e| format!("Failed to list versions: {e}"))?;
+    stmt.query_map([schema_id], |row| {
+        Ok(SchemaVersionRow {
+            id: row.get(0)?,
+            version_no: row.get(1)?,
+            created_at: row.get(2)?,
+            record_count: row.get(3)?,
+        })
+    })
+    .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+    .map_err(|e| format!("Failed to list versions: {e}"))
+}
+
+#[tauri::command]
+pub async fn extraction_records_page(
+    schema_id: String,
+    offset: Option<i64>,
+    limit: Option<i64>,
+    filter: Option<RecordsFilter>,
+    db: State<'_, AppDbState>,
+) -> Result<RecordsPage, String> {
+    let conn = open(&db)?;
+    page_records(
+        &conn,
+        &schema_id,
+        offset,
+        limit,
+        &filter.unwrap_or_default(),
+    )
+}
+
+#[tauri::command]
+pub async fn extraction_schema_versions_list(
+    schema_id: String,
+    db: State<'_, AppDbState>,
+) -> Result<Vec<SchemaVersionRow>, String> {
+    let conn = open(&db)?;
+    list_versions(&conn, &schema_id)
+}
+
+/// Every record of a schema in document order, with version and run date:
+/// the export path, which filters client-side when it needs to.
 #[tauri::command]
 pub async fn extraction_records_list(
     schema_id: String,
@@ -835,34 +1036,19 @@ pub async fn extraction_records_list(
     let conn = open(&db)?;
     let mut stmt = conn
         .prepare(
-            "SELECT r.item_id, COALESCE(i.title, ''), r.asset_id, r.record_json
-               FROM extraction_records r LEFT JOIN items i ON i.id = r.item_id
+            "SELECT r.item_id, COALESCE(i.title, ''), r.asset_id, r.record_json, \
+                    v.version_no, run.created_at
+               FROM extraction_records r
+               LEFT JOIN items i ON i.id = r.item_id
+               LEFT JOIN extraction_schema_versions v ON v.id = r.schema_version_id
+               LEFT JOIN extraction_runs run ON run.id = r.run_id
               WHERE r.schema_id = ?1
               ORDER BY i.title COLLATE NOCASE, r.asset_id, r.created_at",
         )
         .map_err(|e| format!("Failed to list records: {e}"))?;
-    let rows = stmt
-        .query_map([&schema_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })
+    stmt.query_map([&schema_id], read_record_row)
         .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
-        .map_err(|e| format!("Failed to list records: {e}"))?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(item_id, item_title, asset_id, json)| ExtractionRecordRow {
-                item_id,
-                item_title,
-                asset_id,
-                record: serde_json::from_str(&json).unwrap_or(Value::Null),
-            },
-        )
-        .collect())
+        .map_err(|e| format!("Failed to list records: {e}"))
 }
 
 #[cfg(test)]
@@ -1505,5 +1691,283 @@ mod tests {
             )
             .expect("read the count");
         assert_eq!(count, 1);
+    }
+
+    // ---- paged, filtered results explorer ----
+
+    /// Four records across two titles, two versions and one legacy row:
+    /// order is title (NOCASE), asset, created: r2, r4, r1, r3.
+    fn page_fixture() -> (Connection, String, String) {
+        let conn = migrated_conn();
+        store_schema_versioned(&conn, &versioned_schema("s-1"), 100).expect("v1");
+        let v1: String = conn
+            .query_row(
+                "SELECT id FROM extraction_schema_versions WHERE schema_id = 's-1' AND version_no = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read v1");
+        let mut changed = versioned_schema("s-1");
+        changed.fields[0].description = "el nombre".to_string();
+        store_schema_versioned(&conn, &changed, 200).expect("v2");
+        let v2: String = conn
+            .query_row(
+                "SELECT id FROM extraction_schema_versions WHERE schema_id = 's-1' AND version_no = 2",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read v2");
+        conn.execute(
+            "INSERT INTO items (id, title, collection_id, created_at, updated_at)
+             VALUES ('i2', 'alfa', 'c1', 1, 1)",
+            [],
+        )
+        .expect("seed a second item");
+        conn.execute("UPDATE items SET title = 'Beta' WHERE id = 'i1'", [])
+            .expect("rename the first item");
+        conn.execute(
+            "INSERT INTO assets (id, item_id, path, type, created_at)
+             VALUES ('a2', 'i2', 'b.pdf', 'pdf', 1)",
+            [],
+        )
+        .expect("seed a second asset");
+        for (id, version, asset, created) in
+            [("run-1", &v1, "a1", 1000), ("run-2", &v2, "a2", 2000)]
+        {
+            conn.execute(
+                "INSERT INTO extraction_runs
+                   (id, schema_id, schema_version_id, asset_id, provider, model_id, record_count, created_at)
+                 VALUES (?1, 's-1', ?2, ?3, 'openrouter', 'm', 2, ?4)",
+                params![id, version, asset, created],
+            )
+            .expect("seed a run");
+        }
+        for (id, asset, item, json, created, run, version) in [
+            (
+                "r1",
+                "a1",
+                "i1",
+                "{\"barco\":\"X\"}",
+                10,
+                Some("run-1"),
+                Some(&v1),
+            ),
+            (
+                "r2",
+                "a2",
+                "i2",
+                "{\"barco\":\"Y\",\"_issues\":[{\"field\":\"barco\",\"code\":\"not_allowed\"}]}",
+                20,
+                Some("run-2"),
+                Some(&v2),
+            ),
+            (
+                "r3",
+                "a1",
+                "i1",
+                "{\"barco\":\"100% puro_humo\\\\fin\"}",
+                30,
+                Some("run-1"),
+                Some(&v1),
+            ),
+            ("r4", "a2", "i2", "{\"barco\":\"Z\"}", 40, None, None),
+        ] {
+            conn.execute(
+                "INSERT INTO extraction_records
+                   (id, schema_id, asset_id, item_id, record_json, created_at, run_id, schema_version_id)
+                 VALUES (?1, 's-1', ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, asset, item, json, created, run, version],
+            )
+            .expect("seed a record");
+        }
+        (conn, v1, v2)
+    }
+
+    fn no_filter() -> RecordsFilter {
+        RecordsFilter::default()
+    }
+
+    fn page_ids(page: &RecordsPage) -> Vec<&str> {
+        page.records
+            .iter()
+            .map(|row| row.asset_id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn records_page_paginates_in_list_order_with_total() {
+        let (conn, _v1, _v2) = page_fixture();
+        let first = page_records(&conn, "s-1", Some(0), Some(2), &no_filter()).expect("first page");
+        assert_eq!(first.total, 4);
+        assert_eq!(page_ids(&first), vec!["a2", "a2"]);
+        assert_eq!(first.records[0].item_title, "alfa");
+        let second =
+            page_records(&conn, "s-1", Some(2), Some(2), &no_filter()).expect("second page");
+        assert_eq!(second.total, 4);
+        assert_eq!(page_ids(&second), vec!["a1", "a1"]);
+        assert_eq!(second.records[0].item_title, "Beta");
+        // Each row carries its version number and its run date when known.
+        assert_eq!(first.records[0].version_no, Some(2));
+        assert_eq!(first.records[0].run_created_at, Some(2000));
+        assert_eq!(first.records[1].version_no, None);
+        assert_eq!(first.records[1].run_created_at, None);
+    }
+
+    #[test]
+    fn records_page_clamps_limit_and_offset() {
+        let (conn, _v1, _v2) = page_fixture();
+        let clamped =
+            page_records(&conn, "s-1", Some(-5), Some(0), &no_filter()).expect("clamped page");
+        assert_eq!(clamped.records.len(), 1, "limit 0 clamps to 1");
+        let huge = page_records(&conn, "s-1", None, Some(1000), &no_filter()).expect("huge limit");
+        assert_eq!(huge.records.len(), 4, "limit clamps to 200");
+        let defaulted = page_records(&conn, "s-1", None, None, &no_filter()).expect("default page");
+        assert_eq!(
+            defaulted.records.len(),
+            4,
+            "default limit 50 holds all four"
+        );
+    }
+
+    #[test]
+    fn records_page_filters_issues_only() {
+        let (conn, _v1, _v2) = page_fixture();
+        let page = page_records(
+            &conn,
+            "s-1",
+            None,
+            None,
+            &RecordsFilter {
+                issues_only: true,
+                ..Default::default()
+            },
+        )
+        .expect("issues page");
+        assert_eq!(page.total, 1);
+        assert_eq!(page.records[0].record["barco"], serde_json::json!("Y"));
+    }
+
+    #[test]
+    fn records_page_filters_version_and_legacy() {
+        let (conn, v1, v2) = page_fixture();
+        let first = page_records(
+            &conn,
+            "s-1",
+            None,
+            None,
+            &RecordsFilter {
+                version: Some(v1),
+                ..Default::default()
+            },
+        )
+        .expect("v1 page");
+        assert_eq!(first.total, 2);
+        let second = page_records(
+            &conn,
+            "s-1",
+            None,
+            None,
+            &RecordsFilter {
+                version: Some(v2),
+                ..Default::default()
+            },
+        )
+        .expect("v2 page");
+        assert_eq!(second.total, 1);
+        let legacy = page_records(
+            &conn,
+            "s-1",
+            None,
+            None,
+            &RecordsFilter {
+                version: Some("legacy".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("legacy page");
+        assert_eq!(legacy.total, 1);
+        assert_eq!(legacy.records[0].record["barco"], serde_json::json!("Z"));
+    }
+
+    #[test]
+    fn records_page_query_matches_title_and_json_case_insensitively() {
+        let (conn, _v1, _v2) = page_fixture();
+        let by_title = page_records(
+            &conn,
+            "s-1",
+            None,
+            None,
+            &RecordsFilter {
+                query: Some("ALFA".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("title query");
+        assert_eq!(by_title.total, 2);
+        let by_json = page_records(
+            &conn,
+            "s-1",
+            None,
+            None,
+            &RecordsFilter {
+                query: Some("puro".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("json query");
+        assert_eq!(by_json.total, 1);
+        assert_eq!(
+            by_json.records[0].record["barco"],
+            serde_json::json!("100% puro_humo\\fin")
+        );
+    }
+
+    #[test]
+    fn records_page_query_escapes_like_wildcards() {
+        let (conn, _v1, _v2) = page_fixture();
+        // Unescaped, `%` and `_` would match every row; escaped they match
+        // literally. `_` hits two rows: r3 (`puro_humo`) and r2 (`_issues`).
+        for (query, expected) in [("%", 1), ("_", 2), ("\\", 1)] {
+            let page = page_records(
+                &conn,
+                "s-1",
+                None,
+                None,
+                &RecordsFilter {
+                    query: Some(query.to_string()),
+                    ..Default::default()
+                },
+            )
+            .expect("wildcard query");
+            assert_eq!(page.total, expected, "query {query:?} must match literally");
+        }
+        // Blank queries filter nothing.
+        let blank = page_records(
+            &conn,
+            "s-1",
+            None,
+            None,
+            &RecordsFilter {
+                query: Some("   ".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("blank query");
+        assert_eq!(blank.total, 4);
+    }
+
+    #[test]
+    fn schema_versions_list_returns_versions_with_record_counts() {
+        let (conn, v1, v2) = page_fixture();
+        let versions = list_versions(&conn, "s-1").expect("versions");
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions[0].id, v1);
+        assert_eq!(versions[0].version_no, 1);
+        assert_eq!(versions[0].record_count, 2);
+        assert_eq!(versions[1].id, v2);
+        assert_eq!(versions[1].version_no, 2);
+        assert_eq!(versions[1].record_count, 1);
+        // Legacy rows belong to no version, so they are not counted twice.
+        assert!(versions.iter().all(|version| version.id != "legacy"));
     }
 }

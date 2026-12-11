@@ -1748,6 +1748,8 @@ pub fn run() {
             processing::schema_extract::extraction_schema_save,
             processing::schema_extract::extraction_schema_delete,
             processing::schema_extract::extraction_records_list,
+            processing::schema_extract::extraction_records_page,
+            processing::schema_extract::extraction_schema_versions_list,
             processing::commands::processing_start,
             processing::commands::processing_control,
             processing::commands::processing_set_priority,

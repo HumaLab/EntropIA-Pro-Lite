@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { save } from '@tauri-apps/plugin-dialog'
-  import { writeFile } from '@tauri-apps/plugin-fs'
   import {
     ActionIcon,
     Button,
@@ -9,7 +7,6 @@
     Input,
     SelectTrigger,
     ToolbarMenu,
-    tooltip,
     type ToolbarMenuItem,
   } from '@entropia/ui'
   import { t } from '$lib/i18n'
@@ -26,26 +23,20 @@
     type ModelRoute,
   } from '$lib/model-fields'
   import {
-    cellText,
     deleteSchema,
-    listRecords,
     listSchemas,
-    recordCell,
-    recordIssues,
-    recordsCsv,
     saveSchema,
-    type ExtractionRecordRow,
     type ExtractionSchema,
-    type FieldIssue,
     type SchemaField,
   } from '$lib/extraction-schemas'
   import ModelPicker from '../components/ModelPicker.svelte'
+  import SchemaResultsExplorer from './SchemaResultsExplorer.svelte'
 
   /**
    * Extraction with a user-defined schema (T-51), under the batch operations.
    *
    * Pick the schema the next batch runs (or none), write a new one, and look
-   * at what earlier batches extracted with it, as a table or a CSV file.
+   * at what earlier batches extracted with it, in the results explorer.
    */
 
   interface Props {
@@ -57,7 +48,7 @@
 
   let schemas = $state<ExtractionSchema[]>([])
   let editing = $state<ExtractionSchema | null>(null)
-  let records = $state<ExtractionRecordRow[] | null>(null)
+  let showResults = $state(false)
   let error = $state('')
   let busy = $state(false)
 
@@ -168,10 +159,10 @@
     reload()
   })
 
-  // A different schema shows its own records, after "Ver resultados".
+  // A different schema hides the explorer until "Ver resultados" again.
   $effect(() => {
     void schemaId
-    records = null
+    showResults = false
   })
 
   function blankSchema(): ExtractionSchema {
@@ -262,32 +253,6 @@
     }))
   }
 
-  function issueName(code: string): string {
-    switch (code) {
-      case 'invalid_number':
-        return t('batch.schemaIssue_invalid_number')
-      case 'invalid_date':
-        return t('batch.schemaIssue_invalid_date')
-      case 'invalid_boolean':
-        return t('batch.schemaIssue_invalid_boolean')
-      case 'not_allowed':
-        return t('batch.schemaIssue_not_allowed')
-      case 'missing_required':
-        return t('batch.schemaIssue_missing_required')
-      default:
-        // A newer backend may flag codes this frontend does not name yet.
-        return code
-    }
-  }
-
-  /** Accessible name and tooltip of the row marker: `field: localized
-      issue` pairs, the way the CSV's issues column lists `field:code`. */
-  function issueLabel(problems: FieldIssue[]): string {
-    return t('batch.schemaRecordIssues', {
-      issues: problems.map((problem) => `${problem.field}: ${issueName(problem.code)}`).join('; '),
-    })
-  }
-
   async function run(action: () => Promise<void>) {
     if (busy) return
     busy = true
@@ -356,26 +321,7 @@
   }
 
   function showRecords() {
-    const target = current
-    if (!target) return
-    return run(async () => {
-      records = await listRecords(target.id)
-    })
-  }
-
-  function downloadCsv() {
-    const target = current
-    if (!target || !records) return
-    const rows = records
-    return run(async () => {
-      const path = await save({
-        defaultPath: `${target.name}.csv`,
-        filters: [{ name: 'CSV', extensions: ['csv'] }],
-      })
-      if (!path) return
-      const csv = recordsCsv(target, rows, t('batch.schemaDocument'), t('batch.schemaIssues'))
-      await writeFile(path, new TextEncoder().encode(csv))
-    })
+    if (current) showResults = true
   }
 </script>
 
@@ -517,52 +463,8 @@
     </div>
   {/if}
 
-  {#if records && current}
-    {#if records.length === 0}
-      <p class="schema-panel__hint">{t('batch.schemaNoResults')}</p>
-    {:else}
-      <div class="schema-panel__row">
-        <span>{t('batch.schemaResultCount', { count: String(records.length) })}</span>
-        <Button variant="ghost" size="sm" disabled={busy} onclick={downloadCsv}>
-          <ActionIcon name="download" size={14} />
-          {t('batch.schemaDownload')}
-        </Button>
-      </div>
-      <div class="schema-panel__table">
-        <table class="schema-panel__records">
-          <thead>
-            <tr>
-              <th>{t('batch.schemaDocument')}</th>
-              {#each current.fields as field (field.name)}<th>{field.name}</th>{/each}
-            </tr>
-          </thead>
-          <tbody>
-            {#each records as row, index (index)}
-              {@const problems = recordIssues(row.record)}
-              <tr>
-                <td>
-                  {row.item_title}
-                  {#if problems.length > 0}
-                    {@const label = issueLabel(problems)}
-                    <span
-                      class="schema-panel__issue"
-                      role="img"
-                      aria-label={label}
-                      use:tooltip={label}
-                    >
-                      <ActionIcon name="triangle-alert" size={14} />
-                    </span>
-                  {/if}
-                </td>
-                {#each current.fields as field (field.name)}
-                  <td>{cellText(recordCell(row.record, field.name))}</td>
-                {/each}
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
+  {#if showResults && current}
+    <SchemaResultsExplorer schema={current} />
   {/if}
 
   {#if error}<p class="schema-panel__error" role="alert">{error}</p>{/if}
@@ -596,48 +498,12 @@
     font-size: var(--font-size-xs);
   }
 
-  .schema-panel__table {
-    max-height: 320px;
-    overflow: auto;
-  }
-
-  /* Compact warning marker for rows whose record carries `_issues`: the
-     accessible name and the tooltip list every `field: issue` pair. */
-  .schema-panel__issue {
-    display: inline-flex;
-    margin-left: var(--space-1);
-    color: var(--color-warning);
-    vertical-align: text-bottom;
-  }
-
   .schema-panel__type-label {
     font-family: var(--font-ui);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
     color: var(--color-text-secondary);
     user-select: none;
-  }
-
-  /* Same table as the batch tab's tasks and history: small tabular figures,
-     muted header, one hairline under each row and no outer frame. */
-  .schema-panel__records {
-    border-collapse: collapse;
-    width: 100%;
-    font-size: var(--font-size-xs);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .schema-panel__records th,
-  .schema-panel__records td {
-    padding: var(--space-1) var(--space-2);
-    border-bottom: 1px solid var(--border-subtle);
-    text-align: left;
-    vertical-align: top;
-  }
-
-  .schema-panel__records th {
-    color: var(--color-text-muted);
-    font-weight: var(--font-weight-medium);
   }
 
   .schema-panel__error {

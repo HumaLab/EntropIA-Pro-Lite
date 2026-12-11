@@ -163,7 +163,7 @@
 
 ## Lotes
 
-### Varios (1/4)
+### Varios (1/5)
 
 - «1 documento pasa por el esquema propio.» `batch.schemaCount.one`
 - «1 documento pasa por la búsqueda de entidades.» `batch.nerCount.one`
@@ -191,6 +191,7 @@
 - «Borrar el esquema y sus resultados» `batch.schemaDelete`
 - «Borrar este flujo» `batch.flowDelete`
 - «Busca personas, lugares y organizaciones en cada documento con texto. Saltea los que ya tienen entidades.» `batch.opNerHint`
+- «Buscar en los resultados» `batch.schemaResultsSearch, batch.schemaResultsSearchLabel`
 - «Campo» `batch.schemaFieldName`
 - «Cancelado» `batch.attemptCancelled, batch.batchStateCancelled`
 - «Cancelados» `batch.stateCancelled`
@@ -206,7 +207,7 @@
 - «Completado con errores» `batch.batchStateCompletedWithErrors`
 - «Completados» `batch.stateSucceeded`
 
-### Varios (2/4)
+### Varios (2/5)
 
 - «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Corrección OCR» `batch.opOcrCorrection`
@@ -214,6 +215,8 @@
 - «Código de error» `batch.colErrorCode`
 - «Definí los campos que querés sacar de cada documento (por ejemplo barco, carga, destino) y el lote arma una tabla con una fila por caso.» `batch.schemaHint`
 - «Descargar CSV» `batch.schemaDownload`
+- «Descargar JSON» `batch.schemaDownloadJson`
+- «Descargar JSONL» `batch.schemaDownloadJsonl`
 - «Descartar borrador» `batch.discard`
 - «Detalle del lote» `batch.detail`
 - «Documento» `batch.colDocument, batch.schemaDocument`
@@ -249,16 +252,19 @@
 - «Interrumpido» `batch.attemptInterrupted, batch.batchStateInterrupted`
 - «Interrumpidos» `batch.stateInterrupted`
 - «La base todavía está migrando. Reintentá en un momento.» `batch.schemaNotReady`
+- «Limpiar filtros» `batch.schemaClearFilters`
+
+### Varios (3/5)
+
+- «Limpiar la búsqueda» `batch.schemaResultsSearchClear`
 - «Listo» `batch.batchStateReady`
 - «Lote» `batch.colBatch`
 - «Lotes activos y recuperados» `batch.active`
-
-### Varios (3/4)
-
 - «Mantener pausados» `batch.keepPaused`
 - «Mensaje» `batch.colMessage`
 - «Modelo» `batch.schemaModel`
 - «Ninguno» `batch.schemaNone`
+- «Ningún resultado coincide con los filtros: ajustalos o limpialos.» `batch.schemaNoResultsFiltered`
 - «No incluida» `batch.opNotIncluded`
 - «Nombre del esquema» `batch.schemaName`
 - «Nombre del flujo» `batch.flowName`
@@ -299,21 +305,24 @@
 - «Registro con observaciones: {issues}» `batch.schemaRecordIssues`
 - «Reintentando…» `batch.retrying`
 - «Reintentar» `batch.retry`
+
+### Varios (4/5)
+
 - «Resueltos» `batch.summarySettled`
 - «Resúmenes» `batch.opSummary`
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
-
-### Varios (4/4)
-
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Seleccionar todas» `batch.selectAll`
 - «Sin actividad» `batch.statusIdle`
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
+- «Sin versión (legado)» `batch.schemaVersionLegacy`
+- «Solo con problemas» `batch.schemaIssuesOnly`
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
 - «Tareas del lote» `batch.tasksTable`
 - «Texto» `batch.schemaFieldTypeText`
 - «Tipo» `batch.schemaFieldType`
+- «Todas las versiones» `batch.schemaVersionAll`
 - «Todavía no hay resultados con este esquema: corré un lote con él.» `batch.schemaNoResults`
 - «Todos» `batch.filterAll`
 - «Total» `batch.colTotal, batch.summaryTotal`
@@ -324,6 +333,7 @@
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
 - «Ver resultados» `batch.schemaResults`
+- «Versión» `batch.schemaVersionColumn, batch.schemaVersionFilter`
 - «falta un valor obligatorio» `batch.schemaIssue_missing_required`
 - «fecha inválida» `batch.schemaIssue_invalid_date`
 - «número inválido» `batch.schemaIssue_invalid_number`
@@ -341,6 +351,9 @@
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
+
+### Varios (5/5)
+
 - «{count} seleccionadas» `batch.selectedCount`
 - «{count} ya procesados» `batch.planDone.other`
 - «{done} de {total} páginas o fragmentos procesados» `batch.unitsOf`
