@@ -688,10 +688,11 @@ pub enum LlmJob {
     ExtractTriplesAsset {
         asset_id: String,
     },
-    /// Batch-only (T-51): fields are `(name, description, repeatable)`.
+    /// Batch-only (T-51): the schema's fields as the prompt sees them
+    /// (name, description, repeatable plus type/required/allowed values).
     ExtractSchemaAsset {
         asset_id: String,
-        fields: Vec<(String, String, bool)>,
+        fields: Vec<prompt::SchemaPromptField>,
         /// OpenRouter model chosen for the schema (T-26); None uses the general one.
         model: Option<String>,
     },
@@ -1618,7 +1619,7 @@ pub(crate) fn extract_schema_for_asset_blocking(
     app_handle: &AppHandle,
     db_path: &std::path::Path,
     asset_id: &str,
-    fields: Vec<(String, String, bool)>,
+    fields: Vec<prompt::SchemaPromptField>,
     model: Option<String>,
 ) -> Result<String, String> {
     let job = LlmJob::ExtractSchemaAsset {

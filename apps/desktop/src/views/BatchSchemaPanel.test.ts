@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { locale } from '$lib/i18n'
 import type { ModelInfo } from '$lib/settings'
 
-const { listSchemasMock, saveSchemaMock, testOpenrouterConnectionMock } = vi.hoisted(() => ({
-  listSchemasMock: vi.fn(),
-  saveSchemaMock: vi.fn(),
-  testOpenrouterConnectionMock: vi.fn(),
-}))
+const { listSchemasMock, saveSchemaMock, listRecordsMock, testOpenrouterConnectionMock } =
+  vi.hoisted(() => ({
+    listSchemasMock: vi.fn(),
+    saveSchemaMock: vi.fn(),
+    listRecordsMock: vi.fn(),
+    testOpenrouterConnectionMock: vi.fn(),
+  }))
 
 const { invokeMock, settingsGetMock, settingsSetMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -21,14 +23,17 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: invokeMock,
 }))
 
-vi.mock('$lib/extraction-schemas', () => ({
-  listSchemas: listSchemasMock,
-  saveSchema: saveSchemaMock,
-  deleteSchema: vi.fn(),
-  listRecords: vi.fn(),
-  cellText: vi.fn(() => ''),
-  recordsCsv: vi.fn(() => ''),
-}))
+vi.mock('$lib/extraction-schemas', async () => {
+  const actual =
+    await vi.importActual<typeof import('$lib/extraction-schemas')>('$lib/extraction-schemas')
+  return {
+    ...actual,
+    listSchemas: listSchemasMock,
+    saveSchema: saveSchemaMock,
+    deleteSchema: vi.fn(),
+    listRecords: listRecordsMock,
+  }
+})
 
 vi.mock('$lib/settings', async () => {
   const actual = await vi.importActual<typeof import('$lib/settings')>('$lib/settings')
@@ -68,6 +73,8 @@ beforeEach(() => {
   }))
   testOpenrouterConnectionMock.mockReset()
   testOpenrouterConnectionMock.mockResolvedValue(catalog())
+  listRecordsMock.mockReset()
+  listRecordsMock.mockResolvedValue([])
   settingsGetMock.mockReset().mockResolvedValue(null)
   settingsSetMock.mockReset().mockResolvedValue(undefined)
   invokeMock.mockReset()
@@ -243,5 +250,108 @@ describe('BatchSchemaPanel model field', () => {
     expect(saveSchemaMock).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Ficha de barco', model: LUNA })
     )
+  })
+})
+
+describe('BatchSchemaPanel field types (S-tipos)', () => {
+  it('edita tipo, obligatoriedad y valores permitidos, y los guarda normalizados', async () => {
+    render(BatchSchemaPanel)
+
+    await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
+
+    // One type select per field, defaulting to text.
+    const typeSelect = await screen.findByRole('button', { name: 'Tipo Texto' })
+    expect(typeSelect).toBeInTheDocument()
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Campo' }), {
+      target: { value: 'puerto' },
+    })
+    await fireEvent.input(
+      screen.getByRole('textbox', { name: 'Valores permitidos (separados por comas)' }),
+      { target: { value: ' Montevideo, Colonia,, ' } }
+    )
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Obligatorio' }))
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Nombre del esquema' }), {
+      target: { value: 'Ficha' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+
+    await waitFor(() => expect(saveSchemaMock).toHaveBeenCalledTimes(1))
+    expect(saveSchemaMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fields: [
+          expect.objectContaining({
+            name: 'puerto',
+            type: 'text',
+            required: true,
+            allowed_values: ['Montevideo', 'Colonia'],
+          }),
+        ],
+      })
+    )
+  })
+
+  it('muestra los valores permitidos solo para campos de texto', async () => {
+    listSchemasMock.mockResolvedValue([
+      {
+        id: 'schema-1',
+        name: 'Ficha',
+        model: '',
+        fields: [{ name: 'cantidad', description: '', repeatable: false, type: 'number' }],
+      },
+    ])
+    render(BatchSchemaPanel, { props: { schemaId: 'schema-1' } })
+
+    await fireEvent.click(await screen.findByRole('button', { name: /Editar/ }))
+
+    expect(screen.getByRole('button', { name: 'Tipo Número' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('textbox', { name: 'Valores permitidos (separados por comas)' })
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe('BatchSchemaPanel record issues (S-avisos)', () => {
+  it('marca la fila con un aviso accesible que nombra cada problema', async () => {
+    listSchemasMock.mockResolvedValue([
+      {
+        id: 'schema-1',
+        name: 'Ficha',
+        model: '',
+        fields: [
+          { name: 'barco', description: '', repeatable: false },
+          { name: 'carga', description: '', repeatable: true },
+        ],
+      },
+    ])
+    listRecordsMock.mockResolvedValue([
+      {
+        item_id: 'i1',
+        item_title: 'Parte',
+        asset_id: 'a1',
+        record: {
+          barco: 'X',
+          carga: ['mal'],
+          _issues: [{ field: 'carga', code: 'invalid_number' }],
+        },
+      },
+      {
+        item_id: 'i2',
+        item_title: 'Otra',
+        asset_id: 'a2',
+        record: { barco: 'Y', carga: [] },
+      },
+    ])
+    render(BatchSchemaPanel, { props: { schemaId: 'schema-1' } })
+
+    await fireEvent.click(await screen.findByRole('button', { name: /Ver resultados/ }))
+
+    const marker = await screen.findByRole('img', {
+      name: 'Registro con observaciones: carga: número inválido',
+    })
+    expect(marker).toBeInTheDocument()
+    // The clean row carries no marker.
+    expect(screen.queryAllByRole('img')).toHaveLength(1)
   })
 })
