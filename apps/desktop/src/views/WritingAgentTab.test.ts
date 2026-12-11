@@ -40,6 +40,17 @@ vi.mock('$lib/settings', async () => {
   }
 })
 
+const { requestSettingsTabMock, navigateActiveMock } = vi.hoisted(() => ({
+  requestSettingsTabMock: vi.fn(),
+  navigateActiveMock: vi.fn(),
+}))
+vi.mock('$lib/settings-tab-request', () => ({
+  requestSettingsTab: requestSettingsTabMock,
+}))
+vi.mock('$lib/workspace', () => ({
+  workspace: { navigateActive: navigateActiveMock },
+}))
+
 const mockInvoke = vi.mocked(invoke)
 
 const NOTE_HIT = {
@@ -1016,6 +1027,25 @@ describe('the insert-below echo', () => {
       await vi.waitFor(() => expect(onapply).toHaveBeenCalled())
       expect(onapply.mock.calls[0]![1]).toBe('el parrafo ampliado')
       expect(onapply.mock.calls[0]![2]).toBe(false)
+    } finally {
+      unmount()
+    }
+  })
+})
+
+describe('the prompts link', () => {
+  it('requests the Prompts tab with the writing-agent section and navigates to Settings', async () => {
+    requestSettingsTabMock.mockClear()
+    navigateActiveMock.mockClear()
+    const { unmount } = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => 'el parrafo' },
+    })
+    try {
+      await fireEvent.click(await screen.findByRole('button', { name: 'Parámetros del modelo' }))
+      await screen.findByText('Agente de escritura')
+      await fireEvent.click(await screen.findByRole('button', { name: 'Ver y editar los prompts' }))
+      expect(requestSettingsTabMock).toHaveBeenCalledWith('prompts', 'writing-agent')
+      expect(navigateActiveMock).toHaveBeenCalledWith({ name: 'settings' })
     } finally {
       unmount()
     }

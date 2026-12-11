@@ -645,7 +645,7 @@
       onclick={requestPaletteOpen}
       title={paletteTitle}
     >
-      <ActionIcon name="circle-play" size={16} />
+      <ActionIcon name="command" size={16} />
     </IconButton>
 
     <IconButton

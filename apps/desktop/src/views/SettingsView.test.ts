@@ -17,6 +17,11 @@ import { locale } from '$lib/i18n'
 import { workspace } from '$lib/workspace'
 import { setupKeyboardShortcuts } from '$lib/keyboard'
 import { DEFAULT_PROMPTS, type ModelInfo } from '$lib/settings'
+import {
+  DEFAULT_WRITING_AGENT_INSTRUCTIONS,
+  DEFAULT_WRITING_AGENT_RULES,
+  WRITING_AGENT_ACTION_KEYS,
+} from '$lib/prompts'
 import { LOCAL_ML } from '$lib/capabilities'
 import { PRODUCT_NAME } from '$lib/product'
 import { listen } from '@tauri-apps/api/event'
@@ -2145,6 +2150,59 @@ describe('SettingsView', () => {
     )
   })
 
+  it('renders the writing-agent section with 15 prompts, modificado, edit, reset and save', async () => {
+    await renderLoadedSettingsView()
+
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Prompts' }))
+    const section = await screen.findByTestId('prompts-writing-agent')
+    expect(section).toBeInTheDocument()
+    // Rules + 14 actions.
+    const boxes = within(section as HTMLElement).getAllByRole('textbox')
+    expect(boxes).toHaveLength(15)
+    expect(screen.getByLabelText('Reglas del agente')).toHaveValue(DEFAULT_WRITING_AGENT_RULES)
+    // Fixed output format is shown read-only.
+    expect(screen.getByTestId('writing-agent-output-format')).toBeInTheDocument()
+    // No modificado before any edit.
+    expect(screen.queryByTestId('modified-writingAgent-shorten')).toBeNull()
+
+    const shortenKey = WRITING_AGENT_ACTION_KEYS.shorten
+    const shortenBox = screen.getByDisplayValue(DEFAULT_WRITING_AGENT_INSTRUCTIONS.shorten)
+    await fireEvent.input(shortenBox, { target: { value: 'Acorta a la mitad.' } })
+    expect(screen.getByTestId('modified-writingAgent-shorten')).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(settingsSetMock).toHaveBeenCalledWith(shortenKey, 'Acorta a la mitad.')
+    expect(settingsSetMock).toHaveBeenCalledWith(
+      'prompt_writing_agent_rules',
+      DEFAULT_WRITING_AGENT_RULES
+    )
+
+    // Reset restores the default locally.
+    const card = shortenBox.closest('.settings__prompt-card')
+    await fireEvent.click(
+      within(card as HTMLElement).getByRole('button', { name: 'Restaurar default' })
+    )
+    expect(shortenBox).toHaveValue(DEFAULT_WRITING_AGENT_INSTRUCTIONS.shorten)
+  })
+
+  it('renders existing and writing-agent prompts through the shared PromptCard', async () => {
+    // One card component for Resumen/NER/etc. and the 15 agent prompts.
+    expect(settingsViewSource).toContain('PromptCard')
+    await renderLoadedSettingsView()
+
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Prompts' }))
+    const ocrPrompt = screen.getByLabelText('OCR correction prompt')
+    expect(ocrPrompt.closest('.settings__prompt-card')).not.toBeNull()
+    const section = await screen.findByTestId('prompts-writing-agent')
+    expect(section).toHaveAttribute('id', 'prompts-writing-agent')
+    for (const box of within(section as HTMLElement).getAllByRole('textbox')) {
+      expect(box.closest('.settings__prompt-card')).not.toBeNull()
+    }
+    const note = screen.getByTestId('writing-agent-output-format')
+    expect(section.contains(note)).toBe(true)
+    expect(note).toHaveClass('surface-message')
+  })
+
   it('opens provider API key links through the desktop bridge', async () => {
     render(SettingsView)
 
@@ -2734,8 +2792,8 @@ describe('SettingsView', () => {
         await waitFor(() => expect(settingsGetManyMock).toHaveBeenCalledTimes(1))
         const bulkKeys = settingsGetManyMock.mock.calls[0]?.[0]
         // 22 base keys plus the ENT-004b coexistence keys (two switches, one
-        // pin per flow).
-        expect(bulkKeys).toHaveLength(34)
+        // pin per flow) plus the 15 writing-agent prompt keys.
+        expect(bulkKeys).toHaveLength(49)
         expect(bulkKeys).toEqual(
           expect.arrayContaining(['llm_mode', 'ocr_layout_threshold', 'stt_local_engine'])
         )
@@ -3274,6 +3332,8 @@ describe('settings dirty detection helpers', () => {
     summaryPrompt: 'Summarize {text}',
     nerPrompt: 'NER {text}',
     tripletsPrompt: 'Triples {text}',
+    writingAgentRules: 'Rules',
+    writingAgentInstructions: { shorten: 'Shorten' },
     modelParamsByFlow: {
       summary: { temperature: '0.2', maxTokens: '' },
     },

@@ -32,6 +32,8 @@
     summaryPrompt: string
     nerPrompt: string
     tripletsPrompt: string
+    writingAgentRules: string
+    writingAgentInstructions: Record<string, string>
     modelParamsByFlow: Record<string, Record<string, string>>
     /** Custom-server slot per field (S3): shown when the route is `custom`. */
     modelCustom?: string
@@ -128,6 +130,14 @@
     type SttMode,
   } from '$lib/settings'
   import {
+    DEFAULT_WRITING_AGENT_INSTRUCTIONS,
+    DEFAULT_WRITING_AGENT_RULES,
+    WRITING_AGENT_ACTION_IDS,
+    WRITING_AGENT_ACTION_KEYS,
+    type WritingAgentActionId,
+  } from '$lib/prompts'
+  import SettingsPromptsWritingAgent from './SettingsPromptsWritingAgent.svelte'
+  import {
     llmLocalModelInfo,
     llmOpenModelsDir,
     llmDownloadModel,
@@ -212,7 +222,6 @@
     RadioGroup,
     SelectTrigger,
     StatusBadge,
-    Textarea,
     TabButton,
     TabList,
     ToolbarMenu,
@@ -226,6 +235,7 @@
   import HelpSettingsTab, { defaultHelpParams } from './HelpSettingsTab.svelte'
   import ModelPicker from '../components/ModelPicker.svelte'
   import ModelParamsCard from '../components/ModelParamsCard.svelte'
+  import PromptCard from '../components/PromptCard.svelte'
   import {
     DECIMAL_TEXT_PATTERN,
     INTEGER_TEXT_PATTERN,
@@ -341,6 +351,11 @@
   let summaryPrompt = $state<string>(DEFAULT_PROMPTS.summaryPrompt)
   let nerPrompt = $state<string>(DEFAULT_PROMPTS.nerPrompt)
   let tripletsPrompt = $state<string>(DEFAULT_PROMPTS.tripletsPrompt)
+  let writingAgentRules = $state<string>(DEFAULT_WRITING_AGENT_RULES)
+  let writingAgentInstructions = $state<Record<WritingAgentActionId, string>>({
+    ...DEFAULT_WRITING_AGENT_INSTRUCTIONS,
+  })
+  let writingAgentValidation = $state<Record<string, ValidationFeedback>>({})
   type PromptKey = keyof typeof DEFAULT_PROMPTS
   type ValidationFeedback = { tone: 'success' | 'error'; text: string } | null
   let promptValidationFeedback = $state<Record<PromptKey, ValidationFeedback>>({
@@ -889,6 +904,8 @@
       summaryPrompt,
       nerPrompt,
       tripletsPrompt,
+      writingAgentRules,
+      writingAgentInstructions,
       modelParamsByFlow,
       ragModel,
       ragRerankerModel,
@@ -995,8 +1012,19 @@
     // without touching saved preferences. The request is consumed once, so a
     // later plain visit opens the default tab; the batch to open travels
     // separately through `batchStore.requestFocus` to the batch tab.
-    const unsubscribeTabRequest = onSettingsTabRequest((tab) => {
-      activeTab = tab
+    const unsubscribeTabRequest = onSettingsTabRequest((tab, section) => {
+      activeTab = tab as SettingsTab
+      if (section) {
+        // The tab renders after the settings load; scrolling waits for it.
+        const target = section === 'writing-agent' ? 'prompts-writing-agent' : section
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            document.getElementById(target)?.scrollIntoView({ block: 'start' })
+            const focusable = document.getElementById(target)
+            focusable?.focus({ preventScroll: true })
+          })
+        })
+      }
     })
     // Escape must not silently discard unsaved edits: when dirty, ask for
     // confirmation instead of navigating back.
@@ -1077,6 +1105,21 @@
         SETTINGS_KEYS.SUMMARY_PROMPT,
         SETTINGS_KEYS.NER_PROMPT,
         SETTINGS_KEYS.TRIPLETS_PROMPT,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_RULES,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_FIX_SPELLING,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_REVIEW_WORDING,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_IMPROVE_CLARITY,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_IMPROVE_ARGUMENT,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_SHORTEN,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_EXPAND,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_SUMMARISE,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_REPHRASE,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_DETECT_REPETITION,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_DETECT_CONTRADICTION,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_RECALL_NOTES,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_FIND_EVIDENCE,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_FIND_COUNTER_EVIDENCE,
+        SETTINGS_KEYS.PROMPT_WRITING_AGENT_FIND_COUNTEREXAMPLES,
         // ENT-004b: one explicit provider pin per flow.
         ...(Object.keys(MODEL_FIELDS) as ModelFieldId[]).map((flow) => providerKeyFor(flow)),
       ])
@@ -1254,6 +1297,15 @@
       summaryPrompt = storedSummaryPrompt?.trim() || DEFAULT_PROMPTS.summaryPrompt
       nerPrompt = storedNerPrompt?.trim() || DEFAULT_PROMPTS.nerPrompt
       tripletsPrompt = storedTripletsPrompt?.trim() || DEFAULT_PROMPTS.tripletsPrompt
+      writingAgentRules =
+        stored[SETTINGS_KEYS.PROMPT_WRITING_AGENT_RULES]?.trim() || DEFAULT_WRITING_AGENT_RULES
+      writingAgentInstructions = { ...DEFAULT_WRITING_AGENT_INSTRUCTIONS }
+      for (const id of WRITING_AGENT_ACTION_IDS) {
+        const key = WRITING_AGENT_ACTION_KEYS[id]
+        const storedValue = stored[key]?.trim()
+        if (storedValue) writingAgentInstructions[id] = storedValue
+      }
+      writingAgentValidation = {}
       const effectiveGlobalModel = storedModel?.trim() || null
       modelCustom = settingsMap.get(SETTINGS_KEYS.OPENROUTER_MODEL_CUSTOM_SERVER)?.trim() ?? ''
       for (const flow of MODEL_PARAM_FLOWS) {
@@ -1911,6 +1963,59 @@
     return 'Triplets prompt'
   }
 
+  function writingAgentPromptValue(key: string): string {
+    if (key === 'writingAgentRules') return writingAgentRules
+    if (key.startsWith('writingAgent-')) {
+      const id = key.slice('writingAgent-'.length) as WritingAgentActionId
+      return writingAgentInstructions[id] ?? ''
+    }
+    return ''
+  }
+
+  function validateWritingAgentContract(
+    key: string,
+    value = writingAgentPromptValue(key)
+  ): string | null {
+    if (!value.trim()) return t('settings.promptValidation.empty')
+    return null
+  }
+
+  function validateWritingAgentPrompt(key: string): boolean {
+    const error = validateWritingAgentContract(key)
+    writingAgentValidation[key] = error
+      ? { tone: 'error', text: error }
+      : { tone: 'success', text: t('settings.promptValidation.valid') }
+    return !error
+  }
+
+  function validateAllWritingAgentPrompts(): string | null {
+    const keys = [
+      'writingAgentRules',
+      ...WRITING_AGENT_ACTION_IDS.map((id) => `writingAgent-${id}`),
+    ]
+    for (const key of keys) {
+      const error = validateWritingAgentContract(key)
+      if (error) {
+        writingAgentValidation[key] = { tone: 'error', text: error }
+        return `${key}: ${error}`
+      }
+      writingAgentValidation[key] = {
+        tone: 'success',
+        text: t('settings.promptValidation.valid'),
+      }
+    }
+    return null
+  }
+
+  function resetWritingAgentPrompt(key: string): void {
+    if (key === 'writingAgentRules') writingAgentRules = DEFAULT_WRITING_AGENT_RULES
+    else if (key.startsWith('writingAgent-')) {
+      const id = key.slice('writingAgent-'.length) as WritingAgentActionId
+      writingAgentInstructions[id] = DEFAULT_WRITING_AGENT_INSTRUCTIONS[id]
+    }
+    writingAgentValidation[key] = null
+  }
+
   async function handleTestConnection() {
     if (!hasOpenRouterCredential) {
       testResult = { success: false, message: t('settings.enterApiKey') }
@@ -2131,6 +2236,13 @@
       activeTab = 'prompts'
       return
     }
+    const writingAgentError = validateAllWritingAgentPrompts()
+    if (writingAgentError) {
+      saving = false
+      saveFeedback = { tone: 'error', text: writingAgentError }
+      activeTab = 'prompts'
+      return
+    }
     modelParamsError = validateModelParams()
     if (modelParamsError) {
       saving = false
@@ -2201,6 +2313,16 @@
         settingsSet(
           SETTINGS_KEYS.TRIPLETS_PROMPT,
           tripletsPrompt.trim() || DEFAULT_PROMPTS.tripletsPrompt
+        ),
+        settingsSet(
+          SETTINGS_KEYS.PROMPT_WRITING_AGENT_RULES,
+          writingAgentRules.trim() || DEFAULT_WRITING_AGENT_RULES
+        ),
+        ...WRITING_AGENT_ACTION_IDS.map((id) =>
+          settingsSet(
+            WRITING_AGENT_ACTION_KEYS[id],
+            (writingAgentInstructions[id] ?? '').trim() || DEFAULT_WRITING_AGENT_INSTRUCTIONS[id]
+          )
         ),
       ]
       // Pro is local-first: persist the user-selected modes, not hardcoded
@@ -4372,108 +4494,55 @@
           </div>
 
           <div class="settings__prompt-grid">
-            <div class="settings__field settings__field--stacked settings__prompt-card">
-              <Textarea
-                label="OCR correction prompt"
-                font="mono"
-                rows={14}
-                bind:value={ocrCorrectionPrompt}
-              />
-              {#if promptValidationFeedback.ocrCorrectionPrompt}
-                <p
-                  class="settings__validation"
-                  class:settings__validation--error={promptValidationFeedback.ocrCorrectionPrompt
-                    .tone === 'error'}
-                >
-                  {promptValidationFeedback.ocrCorrectionPrompt.text}
-                </p>
-              {/if}
-              <div class="settings__button-row">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onclick={() => validatePrompt('ocrCorrectionPrompt')}
-                >
-                  {t('settings.prompts.validate')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onclick={() => resetPrompt('ocrCorrectionPrompt')}
-                >
-                  {t('settings.prompts.restoreDefault')}
-                </Button>
-              </div>
-            </div>
-            <div class="settings__field settings__field--stacked settings__prompt-card">
-              <Textarea label="Summary prompt" font="mono" rows={14} bind:value={summaryPrompt} />
-              {#if promptValidationFeedback.summaryPrompt}
-                <p
-                  class="settings__validation"
-                  class:settings__validation--error={promptValidationFeedback.summaryPrompt.tone ===
-                    'error'}
-                >
-                  {promptValidationFeedback.summaryPrompt.text}
-                </p>
-              {/if}
-              <div class="settings__button-row">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onclick={() => validatePrompt('summaryPrompt')}
-                >
-                  {t('settings.prompts.validate')}
-                </Button>
-                <Button variant="secondary" size="sm" onclick={() => resetPrompt('summaryPrompt')}>
-                  {t('settings.prompts.restoreDefault')}
-                </Button>
-              </div>
-            </div>
-            <div class="settings__field settings__field--stacked settings__prompt-card">
-              <Textarea label="NER prompt" font="mono" rows={14} bind:value={nerPrompt} />
-              {#if promptValidationFeedback.nerPrompt}
-                <p
-                  class="settings__validation"
-                  class:settings__validation--error={promptValidationFeedback.nerPrompt.tone ===
-                    'error'}
-                >
-                  {promptValidationFeedback.nerPrompt.text}
-                </p>
-              {/if}
-              <div class="settings__button-row">
-                <Button variant="secondary" size="sm" onclick={() => validatePrompt('nerPrompt')}>
-                  {t('settings.prompts.validate')}
-                </Button>
-                <Button variant="secondary" size="sm" onclick={() => resetPrompt('nerPrompt')}>
-                  {t('settings.prompts.restoreDefault')}
-                </Button>
-              </div>
-            </div>
-            <div class="settings__field settings__field--stacked settings__prompt-card">
-              <Textarea label="Triplets prompt" font="mono" rows={14} bind:value={tripletsPrompt} />
-              {#if promptValidationFeedback.tripletsPrompt}
-                <p
-                  class="settings__validation"
-                  class:settings__validation--error={promptValidationFeedback.tripletsPrompt
-                    .tone === 'error'}
-                >
-                  {promptValidationFeedback.tripletsPrompt.text}
-                </p>
-              {/if}
-              <div class="settings__button-row">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onclick={() => validatePrompt('tripletsPrompt')}
-                >
-                  {t('settings.prompts.validate')}
-                </Button>
-                <Button variant="secondary" size="sm" onclick={() => resetPrompt('tripletsPrompt')}>
-                  {t('settings.prompts.restoreDefault')}
-                </Button>
-              </div>
-            </div>
+            <PromptCard
+              label="OCR correction prompt"
+              bind:value={ocrCorrectionPrompt}
+              rows={14}
+              modified={ocrCorrectionPrompt !== DEFAULT_PROMPTS.ocrCorrectionPrompt}
+              modifiedTestId="modified-ocrCorrectionPrompt"
+              validation={promptValidationFeedback.ocrCorrectionPrompt}
+              onValidate={() => validatePrompt('ocrCorrectionPrompt')}
+              onReset={() => resetPrompt('ocrCorrectionPrompt')}
+            />
+            <PromptCard
+              label="Summary prompt"
+              bind:value={summaryPrompt}
+              rows={14}
+              modified={summaryPrompt !== DEFAULT_PROMPTS.summaryPrompt}
+              modifiedTestId="modified-summaryPrompt"
+              validation={promptValidationFeedback.summaryPrompt}
+              onValidate={() => validatePrompt('summaryPrompt')}
+              onReset={() => resetPrompt('summaryPrompt')}
+            />
+            <PromptCard
+              label="NER prompt"
+              bind:value={nerPrompt}
+              rows={14}
+              modified={nerPrompt !== DEFAULT_PROMPTS.nerPrompt}
+              modifiedTestId="modified-nerPrompt"
+              validation={promptValidationFeedback.nerPrompt}
+              onValidate={() => validatePrompt('nerPrompt')}
+              onReset={() => resetPrompt('nerPrompt')}
+            />
+            <PromptCard
+              label="Triplets prompt"
+              bind:value={tripletsPrompt}
+              rows={14}
+              modified={tripletsPrompt !== DEFAULT_PROMPTS.tripletsPrompt}
+              modifiedTestId="modified-tripletsPrompt"
+              validation={promptValidationFeedback.tripletsPrompt}
+              onValidate={() => validatePrompt('tripletsPrompt')}
+              onReset={() => resetPrompt('tripletsPrompt')}
+            />
           </div>
+
+          <SettingsPromptsWritingAgent
+            bind:rules={writingAgentRules}
+            bind:instructions={writingAgentInstructions}
+            validation={writingAgentValidation}
+            onValidate={validateWritingAgentPrompt}
+            onReset={resetWritingAgentPrompt}
+          />
         </section>
       </Card>
     {:else if activeTab === 'modelParams'}
@@ -5283,34 +5352,6 @@
   .settings__params-grid--flows {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
-  }
-
-  .settings__prompt-card {
-    min-height: 430px;
-    margin-bottom: 0;
-    padding: var(--space-4);
-    border: 1px solid color-mix(in srgb, var(--color-hairline) 72%, transparent);
-    border-radius: var(--radius-surface);
-    background: color-mix(in srgb, var(--color-surface-glass) 70%, transparent);
-  }
-
-  .settings__button-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: var(--space-2);
-    margin-top: auto;
-  }
-
-  .settings__validation {
-    margin: 0;
-    color: var(--color-success);
-    font-size: var(--font-size-sm);
-    line-height: var(--line-height-base);
-  }
-
-  .settings__validation--error {
-    color: var(--color-danger);
   }
 
   .settings__param-card {

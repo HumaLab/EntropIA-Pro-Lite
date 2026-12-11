@@ -57,6 +57,7 @@ export const ACTION_ICON_NAMES = [
   'circle-x',
   'close',
   'code',
+  'command',
   'copy',
   'crop',
   'database',

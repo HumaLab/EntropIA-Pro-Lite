@@ -31,4 +31,20 @@ describe('settings tab request', () => {
     expect(received).toEqual(['sync'])
     stop()
   })
+
+  it('carries an optional section anchor for the prompts tab', () => {
+    requestSettingsTab('prompts', 'writing-agent')
+    const received: Array<{ tab: string; section?: string }> = []
+    const stop = onSettingsTabRequest((tab, section) => received.push({ tab, section }))
+    expect(received).toEqual([{ tab: 'prompts', section: 'writing-agent' }])
+    stop()
+  })
+
+  it('delivers a section to an already-open Settings view', () => {
+    const received: Array<{ tab: string; section?: string }> = []
+    const stop = onSettingsTabRequest((tab, section) => received.push({ tab, section }))
+    requestSettingsTab('prompts', 'writing-agent')
+    expect(received).toEqual([{ tab: 'prompts', section: 'writing-agent' }])
+    stop()
+  })
 })
