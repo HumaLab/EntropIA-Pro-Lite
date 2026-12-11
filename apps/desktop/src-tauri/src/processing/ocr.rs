@@ -1258,6 +1258,41 @@ mod tests {
         ));
     }
 
+    fn empty_processed_output(text: &str) -> ocr::ProcessedOcrOutput {
+        ocr::ProcessedOcrOutput {
+            ocr: ocr::provider::OcrOutput {
+                text: text.to_string(),
+                regions: Vec::new(),
+                method: "glm_ocr".to_string(),
+            },
+            layout: None,
+            degradation_reason: None,
+        }
+    }
+
+    #[test]
+    fn an_empty_glm_answer_completes_as_no_text_without_retry() {
+        for text in ["", "   ", "\n\t  \n"] {
+            let output =
+                to_compute_output(empty_processed_output(text), "glm", &[], "image", 1, None)
+                    .expect("empty publishes");
+            assert_eq!(output.outcome, "no_text");
+            assert!(output.text.trim().is_empty());
+        }
+        let output =
+            to_compute_output(empty_processed_output("hola"), "glm", &[], "image", 1, None)
+                .expect("text publishes");
+        assert_eq!(output.outcome, "text");
+    }
+
+    #[test]
+    fn a_malformed_glm_body_stays_a_fatal_error() {
+        assert!(matches!(
+            map_ocr_error("provider_error: failed to parse GLM-OCR response: missing md_results and layout_details"),
+            ExecOutput::Fatal { code, .. } if code == "ocr_failed"
+        ));
+    }
+
     #[test]
     fn batch_mode_defaults_to_light_and_honors_saved_settings() {
         let conn = Connection::open_in_memory().expect("memory db");

@@ -153,6 +153,17 @@ it('shows a running OCR as moving work with its stage and elapsed time, not a pe
   }
 })
 
+it('says plainly when a finished OCR found no text instead of leaving an empty field', () => {
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    ocrState: ocrState('done'),
+    ocrEditedText: '   ',
+  })
+  expect(screen.getByTestId('ocr-empty-notice')).toHaveTextContent(
+    'No se detectó texto en esta página'
+  )
+})
+
 it('names a running OCR without a known stage plainly', () => {
   setup(false, false, { selectedAsset: imageAsset, ocrState: ocrState('running', 40) })
   expect(screen.getByTestId('ocr-running-status')).toHaveTextContent('Ejecutando…')

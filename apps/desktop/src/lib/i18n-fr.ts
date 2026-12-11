@@ -1045,6 +1045,7 @@ export const fr: PartialDictionary = {
   'item.extractionStarting': 'Démarrage de l’extraction…',
   'item.extractionFailed': 'Échec de l’extraction : {error}',
   'item.extractedText': 'Texte extrait',
+  'item.ocrNoText': 'Aucun texte détecté sur cette page (page blanche ou sans texte lisible).',
   'item.copyExtractedText': 'Copier',
   'item.copyExtractedTextAria': 'Copier le texte extrait',
   'item.copyExtractedTextSuccess': 'Texte extrait copié',

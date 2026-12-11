@@ -575,6 +575,13 @@
         {#if ocrState.warning}
           <p class="ocr-warning">{ocrState.warning}</p>
         {/if}
+        {#if !ocrEditedText.trim()}
+          <!-- A blank page (cover, separator, verso) completes with empty text:
+               name it plainly instead of leaving an empty field. -->
+          <p class="ocr-status-text" data-testid="ocr-empty-notice" role="note">
+            {translate('item.ocrNoText')}
+          </p>
+        {/if}
         {@const displayLength = ocrEditedText.length}
         <Disclosure summary={translate('item.extractedText')}>
           {#snippet meta()}

@@ -79,6 +79,20 @@ describe('planning OCR for every page of a document', () => {
     // OCR, so it counts there rather than as native.
     expect(plan.skippedByReason).toMatchObject({ previousOcr: 2 })
   })
+
+  it('does not re-queue a blank page the engine already read as empty', async () => {
+    // p1 was OCRed and came back with no text (cover/separator/verso): the
+    // extraction row exists with empty text, so the probe reports no text
+    // but a method. Re-queueing it would re-pay every blank page on each run.
+    const plan = await planOcrAllPages(
+      [page('p1'), page('p2')],
+      probe({ methods: { p1: 'glm_ocr' } })
+    )
+
+    expect(plan.queue.map((asset) => asset.id)).toEqual(['p2'])
+    expect(plan.skipped).toBe(1)
+    expect(plan.skippedByReason).toMatchObject({ previousOcr: 1 })
+  })
 })
 
 describe('forced OCR over pages with native text (ENT-002)', () => {

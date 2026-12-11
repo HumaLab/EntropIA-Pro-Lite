@@ -191,10 +191,29 @@ impl GlmOcrClient {
             .await
             .map_err(|e| classify_glm_transport_error(&e))?;
 
-        Self::ensure_success(response)
-            .await?
-            .json()
+        let response = Self::ensure_success(response).await?;
+        let body = response
+            .text()
             .await
+            .map_err(|e| format!("provider_error: failed to read GLM-OCR response: {e}"))?;
+        let value: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|e| format!("provider_error: failed to parse GLM-OCR response: {e}"))?;
+        // A well-formed answer always carries its text fields (`md_results`
+        // and/or `layout_details`). Anything else — an `{"foo": …}` shape,
+        // an empty object — parsed into an empty success through the old
+        // `#[serde(default)]` fields and hid a real problem as a blank page.
+        // Only a response with its text fields counts as "no text"; an
+        // unrecognized shape stays an error, exactly like malformed JSON.
+        let has_text_fields = value.as_object().is_some_and(|obj| {
+            obj.contains_key("md_results") || obj.contains_key("layout_details")
+        });
+        if !has_text_fields {
+            return Err(
+                "provider_error: failed to parse GLM-OCR response: missing md_results and layout_details"
+                    .to_string(),
+            );
+        }
+        serde_json::from_value(value)
             .map_err(|e| format!("provider_error: failed to parse GLM-OCR response: {e}"))
     }
 
@@ -418,6 +437,41 @@ mod tests {
 
         assert!(!is_glm_page_too_large_error(&error), "{error}");
         server.join().expect("server");
+    }
+
+    #[test]
+    fn a_well_formed_empty_answer_parses_as_a_blank_page() {
+        // A blank page (cover, separator, verso): the provider answered
+        // successfully but found no text. Must parse so the caller can
+        // publish it as an empty success, never as an error.
+        for reply in [
+            r#"{"md_results":"","layout_details":[[]]}"#,
+            r#"{"md_results":"   ","layout_details":[[{"index":1,"label":"image","content":"x"}]]}"#,
+        ] {
+            let (endpoint, server) = serve_once(reply);
+            let client = GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+            let response =
+                tauri::async_runtime::block_on(client.parse_file("data:image/png;base64,AAAA"))
+                    .expect("well-formed empty must parse");
+            assert!(response.md_results.trim().is_empty(), "{reply}");
+            server.join().expect("server");
+        }
+    }
+
+    #[test]
+    fn a_response_without_text_fields_is_malformed_not_blank() {
+        // `{"foo": …}` used to parse into an empty success through
+        // `#[serde(default)]` and hide a real problem as a blank page.
+        // Only a response carrying its text fields counts as "no text".
+        for reply in [r#"{"foo":"bar"}"#, r#"{}"#, r#"[]"#] {
+            let (endpoint, server) = serve_once(reply);
+            let client = GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+            let error =
+                tauri::async_runtime::block_on(client.parse_file("data:image/png;base64,AAAA"))
+                    .expect_err("a shape without text fields must fail");
+            assert!(error.starts_with("provider_error:"), "{error}");
+            server.join().expect("server");
+        }
     }
 
     #[test]

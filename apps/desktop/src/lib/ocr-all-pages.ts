@@ -96,7 +96,25 @@ export async function planOcrAllPages<T extends { id: string; type: string }>(
           skippedByReason.handEdited += 1
           return false
         }
-        if (!text) return true
+        if (!text) {
+          // No text yet — unless an extraction row already exists (a blank
+          // page the engine read as empty, stored with empty text). The
+          // batch eligibility treats any extraction row as done, even empty;
+          // re-queueing it here would re-pay every blank page on each run.
+          let method: string | null = null
+          try {
+            method = (await probe.methodOf?.(asset.id)) ?? null
+          } catch {
+            skippedByReason.unreadable += 1
+            return false
+          }
+          if (method !== null) {
+            const kind = ocrMethodKind(method)
+            skippedByReason[kind === 'native' ? 'native' : 'previousOcr'] += 1
+            return false
+          }
+          return true
+        }
         let method: string | null = null
         try {
           method = (await probe.methodOf?.(asset.id)) ?? null
