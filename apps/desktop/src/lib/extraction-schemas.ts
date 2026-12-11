@@ -22,6 +22,51 @@ export interface SchemaField {
   allowed_values?: string[]
 }
 
+/**
+ * A schema field being edited, with a client-only stable key. The key lets
+ * field state (drafts, focus, DnD) follow the field instead of its array
+ * index, so moving/inserting/duplicating/deleting never mixes fields up.
+ * Never sent to the backend: strip it before saving (see stripFieldKeys).
+ */
+export interface SchemaFieldDraft extends SchemaField {
+  key: string
+}
+
+let fieldKeySeed = 0
+
+/** A fresh client-only key for one draft field (unique per session). */
+export function newFieldKey(): string {
+  fieldKeySeed += 1
+  return `field-${fieldKeySeed}`
+}
+
+/** Attach fresh client keys to a field list when an edit session starts. */
+export function toFieldDrafts(fields: SchemaField[]): SchemaFieldDraft[] {
+  return fields.map((field) => ({ ...field, key: newFieldKey() }))
+}
+
+/** An empty draft field for insert-below and append. */
+export function blankFieldDraft(): SchemaFieldDraft {
+  return {
+    name: '',
+    description: '',
+    repeatable: false,
+    type: 'text',
+    required: false,
+    allowed_values: [],
+    key: newFieldKey(),
+  }
+}
+
+/**
+ * Drop the client-only keys before saving, so `fields_json` keeps exactly
+ * its old shape (and the reorder still lands as a new schema version,
+ * which is intended: order already feeds the prompt, the CSV and the hash).
+ */
+export function stripFieldKeys(fields: SchemaFieldDraft[]): SchemaField[] {
+  return fields.map(({ key: _key, ...field }) => field)
+}
+
 export interface ExtractionSchema {
   /** Empty for a schema not saved yet. */
   id: string

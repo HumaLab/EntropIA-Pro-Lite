@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { locale } from '$lib/i18n'
 import type { ModelInfo } from '$lib/settings'
@@ -365,5 +365,251 @@ describe('BatchSchemaPanel record issues (S-avisos)', () => {
     expect(marker).toBeInTheDocument()
     // The clean row carries no marker.
     expect(screen.queryAllByRole('img')).toHaveLength(1)
+  })
+})
+
+describe('BatchSchemaPanel field cards (reorder)', () => {
+  async function openEditorWith(names: string[]) {
+    render(BatchSchemaPanel)
+    await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
+    for (let index = 1; index < names.length; index += 1) {
+      await fireEvent.click(screen.getByRole('button', { name: /Agregar campo/ }))
+    }
+    const inputs = screen.getAllByRole('textbox', { name: 'Campo' })
+    expect(inputs).toHaveLength(names.length)
+    for (let index = 0; index < names.length; index += 1) {
+      await fireEvent.input(inputs[index]!, { target: { value: names[index]! } })
+    }
+  }
+
+  function card(name: string) {
+    return screen.getByRole('group', { name })
+  }
+
+  it('mueve un campo hacia abajo con todos sus atributos y anuncia la posición', async () => {
+    await openEditorWith(['sujeto', 'carga', 'destino'])
+
+    const descriptions = screen.getAllByRole('textbox', { name: 'Qué es (ayuda al modelo)' })
+    await fireEvent.input(descriptions[0]!, { target: { value: 'quién' } })
+    await fireEvent.input(descriptions[1]!, { target: { value: 'qué' } })
+    const required = screen.getAllByRole('checkbox', { name: 'Obligatorio' })
+    await fireEvent.click(required[0]!)
+    const repeatable = screen.getAllByRole('checkbox', { name: 'Puede repetirse' })
+    await fireEvent.click(repeatable[1]!)
+    const allowed = screen.getAllByRole('textbox', {
+      name: 'Valores permitidos (separados por comas)',
+    })
+    await fireEvent.input(allowed[0]!, { target: { value: 'x, y' } })
+    await fireEvent.input(allowed[1]!, { target: { value: 'z' } })
+
+    const first = card('Campo 1: sujeto')
+    await fireEvent.click(within(first).getByRole('button', { name: 'Bajar' }))
+
+    // Order swapped, attributes traveled with their field.
+    expect(card('Campo 1: carga')).toBeInTheDocument()
+    expect(card('Campo 2: sujeto')).toBeInTheDocument()
+    expect(card('Campo 3: destino')).toBeInTheDocument()
+    const moved = card('Campo 2: sujeto')
+    expect(within(moved).getByRole('textbox', { name: 'Qué es (ayuda al modelo)' })).toHaveValue(
+      'quién'
+    )
+    expect(within(moved).getByRole('checkbox', { name: 'Obligatorio' })).toBeChecked()
+    expect(within(moved).getByRole('checkbox', { name: 'Puede repetirse' })).not.toBeChecked()
+    expect(
+      within(moved).getByRole('textbox', { name: 'Valores permitidos (separados por comas)' })
+    ).toHaveValue('x, y')
+    const other = card('Campo 1: carga')
+    expect(
+      within(other).getByRole('textbox', { name: 'Valores permitidos (separados por comas)' })
+    ).toHaveValue('z')
+
+    // The moved card keeps focus on the same button, still enabled here.
+    expect(document.activeElement).toBe(within(moved).getByRole('button', { name: 'Bajar' }))
+    expect(screen.getByRole('status')).toHaveTextContent('sujeto movido a la posición 2 de 3')
+  })
+
+  it('mueve un campo hacia arriba y enfoca la tarjeta cuando el botón queda deshabilitado', async () => {
+    await openEditorWith(['a', 'b'])
+    const second = card('Campo 2: b')
+    await fireEvent.click(within(second).getByRole('button', { name: 'Subir' }))
+    const moved = card('Campo 1: b')
+    expect(moved).toBeInTheDocument()
+    expect(card('Campo 2: a')).toBeInTheDocument()
+    // «Subir» is now disabled on the moved card: focus falls back to the card.
+    expect(within(moved).getByRole('button', { name: 'Subir' })).toBeDisabled()
+    expect(document.activeElement).toBe(moved)
+    expect(screen.getByRole('status')).toHaveTextContent('b movido a la posición 1 de 2')
+  })
+
+  it('deshabilita Subir en la primera, Bajar en la última y Eliminar con un solo campo', async () => {
+    await openEditorWith(['solo'])
+    const only = card('Campo 1: solo')
+    expect(within(only).getByRole('button', { name: 'Subir' })).toBeDisabled()
+    expect(within(only).getByRole('button', { name: 'Bajar' })).toBeDisabled()
+    expect(within(only).getByRole('button', { name: 'Eliminar campo' })).toBeDisabled()
+    cleanup()
+
+    await openEditorWith(['a', 'b'])
+    const first = card('Campo 1: a')
+    const second = card('Campo 2: b')
+    expect(within(first).getByRole('button', { name: 'Subir' })).toBeDisabled()
+    expect(within(first).getByRole('button', { name: 'Bajar' })).toBeEnabled()
+    expect(within(second).getByRole('button', { name: 'Subir' })).toBeEnabled()
+    expect(within(second).getByRole('button', { name: 'Bajar' })).toBeDisabled()
+    expect(within(first).getByRole('button', { name: 'Eliminar campo' })).toBeEnabled()
+  })
+
+  it('mueve el tipo junto con el campo (número y texto)', async () => {
+    listSchemasMock.mockResolvedValue([
+      {
+        id: 'schema-1',
+        name: 'Ficha',
+        model: '',
+        fields: [
+          { name: 'cantidad', description: '', repeatable: false, type: 'number' },
+          { name: 'puerto', description: '', repeatable: false, type: 'text' },
+        ],
+      },
+    ])
+    render(BatchSchemaPanel, { props: { schemaId: 'schema-1' } })
+    await fireEvent.click(await screen.findByRole('button', { name: /Editar/ }))
+    await fireEvent.click(within(card('Campo 1: cantidad')).getByRole('button', { name: 'Bajar' }))
+    const labels = screen
+      .getAllByRole('button', { name: /Tipo/ })
+      .map((button) => button.textContent?.trim())
+    expect(card('Campo 1: puerto')).toBeInTheDocument()
+    expect(card('Campo 2: cantidad')).toBeInTheDocument()
+    expect(labels).toEqual(['Texto', 'Número'])
+  })
+
+  it('inserta un campo vacío debajo y enfoca su nombre', async () => {
+    await openEditorWith(['a', 'b'])
+    await fireEvent.click(
+      within(card('Campo 1: a')).getByRole('button', { name: 'Insertar campo debajo' })
+    )
+    expect(card('Campo 1: a')).toBeInTheDocument()
+    expect(card('Campo 2: Sin nombre')).toBeInTheDocument()
+    expect(card('Campo 3: b')).toBeInTheDocument()
+    const names = screen.getAllByRole('textbox', { name: 'Campo' })
+    expect(names).toHaveLength(3)
+    expect(names[1]).toHaveValue('')
+    expect(document.activeElement).toBe(names[1])
+  })
+
+  it('agrega al final con foco en el nombre del campo nuevo', async () => {
+    await openEditorWith(['a'])
+    await fireEvent.click(screen.getByRole('button', { name: /Agregar campo/ }))
+    const names = screen.getAllByRole('textbox', { name: 'Campo' })
+    expect(names).toHaveLength(2)
+    expect(document.activeElement).toBe(names[1])
+  })
+
+  it('duplica con el sufijo «(copia)» copiando todos los atributos', async () => {
+    await openEditorWith(['sujeto'])
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Qué es (ayuda al modelo)' }), {
+      target: { value: 'quién' },
+    })
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Obligatorio' }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Puede repetirse' }))
+    await fireEvent.input(
+      screen.getByRole('textbox', { name: 'Valores permitidos (separados por comas)' }),
+      { target: { value: 'x, y' } }
+    )
+    await fireEvent.click(within(card('Campo 1: sujeto')).getByRole('button', { name: 'Duplicar' }))
+    const copy = card('Campo 2: sujeto (copia)')
+    expect(copy).toBeInTheDocument()
+    expect(within(copy).getByRole('textbox', { name: 'Campo' })).toHaveValue('sujeto (copia)')
+    expect(within(copy).getByRole('textbox', { name: 'Qué es (ayuda al modelo)' })).toHaveValue(
+      'quién'
+    )
+    expect(within(copy).getByRole('checkbox', { name: 'Obligatorio' })).toBeChecked()
+    expect(within(copy).getByRole('checkbox', { name: 'Puede repetirse' })).toBeChecked()
+    expect(
+      within(copy).getByRole('textbox', { name: 'Valores permitidos (separados por comas)' })
+    ).toHaveValue('x, y')
+    expect(document.activeElement).toBe(within(copy).getByRole('textbox', { name: 'Campo' }))
+  })
+
+  it('elimina con foco en la tarjeta siguiente, o en la anterior si era la última', async () => {
+    await openEditorWith(['a', 'b', 'c'])
+    await fireEvent.click(
+      within(card('Campo 2: b')).getByRole('button', { name: 'Eliminar campo' })
+    )
+    expect(screen.queryByRole('group', { name: 'Campo 2: b' })).not.toBeInTheDocument()
+    const next = card('Campo 2: c')
+    expect(document.activeElement).toBe(next)
+    await fireEvent.click(within(next).getByRole('button', { name: 'Eliminar campo' }))
+    const prev = card('Campo 1: a')
+    expect(screen.queryByRole('group', { name: /c/ })).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(prev)
+  })
+
+  it('reordena con arrastrar y soltar igual que con los botones', async () => {
+    await openEditorWith(['sujeto', 'carga'])
+    const source = card('Campo 1: sujeto')
+    const target = card('Campo 2: carga')
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' }
+    const sourceHandle = within(source).getByRole('button', {
+      name: 'Arrastrar para reordenar',
+    })
+    await fireEvent.dragStart(sourceHandle, {
+      dataTransfer,
+    })
+    await fireEvent.dragOver(target, { dataTransfer })
+    expect(target.classList.contains('schema-field-card--drop-target')).toBe(true)
+    await fireEvent.drop(target, { dataTransfer })
+    expect(card('Campo 1: carga')).toBeInTheDocument()
+    expect(card('Campo 2: sujeto')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('sujeto movido a la posición 2 de 2')
+    const movedHandle = within(card('Campo 2: sujeto')).getByRole('button', {
+      name: 'Arrastrar para reordenar',
+    })
+    expect(document.activeElement).toBe(movedHandle)
+  })
+
+  it('guarda sin claves de cliente y en el orden nuevo', async () => {
+    await openEditorWith(['sujeto', 'carga'])
+    await fireEvent.input(
+      screen.getAllByRole('textbox', { name: 'Valores permitidos (separados por comas)' })[0]!,
+      { target: { value: 'x' } }
+    )
+    await fireEvent.click(within(card('Campo 1: sujeto')).getByRole('button', { name: 'Bajar' }))
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Nombre del esquema' }), {
+      target: { value: 'Ficha' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+    await waitFor(() => expect(saveSchemaMock).toHaveBeenCalledTimes(1))
+    const payload = saveSchemaMock.mock.calls[0]![0] as { fields: unknown[] }
+    expect(payload.fields).toEqual([
+      expect.objectContaining({ name: 'carga', allowed_values: [] }),
+      expect.objectContaining({ name: 'sujeto', allowed_values: ['x'] }),
+    ])
+    for (const field of payload.fields as Array<Record<string, unknown>>) {
+      expect('key' in field).toBe(false)
+    }
+  })
+
+  it('muestra las acciones en inglés con su etiqueta traducida', async () => {
+    locale.set('en')
+    try {
+      render(BatchSchemaPanel)
+      await fireEvent.click(screen.getByRole('button', { name: /New schema/ }))
+      expect(screen.getByRole('group', { name: 'Field 1: Unnamed' })).toBeInTheDocument()
+      for (const name of [
+        'Move up',
+        'Move down',
+        'Insert field below',
+        'Duplicate',
+        'Delete field',
+      ]) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+      expect(screen.getByRole('button', { name: 'Drag to reorder' })).toHaveAttribute(
+        'data-tooltip',
+        'Drag to reorder'
+      )
+    } finally {
+      locale.set('es')
+    }
   })
 })

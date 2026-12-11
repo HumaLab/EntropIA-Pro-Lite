@@ -1,16 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import {
+  blankFieldDraft,
   fetchAllRecords,
   issuesText,
+  newFieldKey,
   recordCell,
   recordIssues,
   recordsCsv,
   recordsJson,
   recordsJsonl,
+  stripFieldKeys,
+  toFieldDrafts,
   type ExtractionRecordRow,
   type ExtractionRecord,
   type ExtractionSchema,
+  type SchemaField,
 } from './extraction-schemas'
 
 describe('recordsCsv', () => {
@@ -275,5 +280,48 @@ describe('fetchAllRecords', () => {
       limit: 200,
       filter: { issues_only: true },
     })
+  })
+})
+
+describe('schema field drafts (client keys)', () => {
+  function fields(): SchemaField[] {
+    return [
+      { name: 'a', description: 'first', repeatable: false, type: 'text' },
+      { name: 'b', description: 'second', repeatable: true, type: 'number' },
+    ]
+  }
+
+  it('hands out a fresh key on every call', () => {
+    expect(newFieldKey()).not.toBe(newFieldKey())
+  })
+
+  it('attaches a stable key per field, keeping every attribute', () => {
+    const drafts = toFieldDrafts(fields())
+    expect(drafts).toHaveLength(2)
+    expect(drafts[0]).toMatchObject({ name: 'a', description: 'first', type: 'text' })
+    expect(typeof drafts[0]!.key).toBe('string')
+    expect(drafts[0]!.key).not.toBe(drafts[1]!.key)
+  })
+
+  it('builds an empty draft with the editor defaults', () => {
+    const draft = blankFieldDraft()
+    expect(draft).toMatchObject({
+      name: '',
+      description: '',
+      repeatable: false,
+      type: 'text',
+      required: false,
+      allowed_values: [],
+    })
+    expect(typeof draft.key).toBe('string')
+    expect(draft.key).not.toBe(blankFieldDraft().key)
+  })
+
+  it('strips the client keys, keeping the order and the shape', () => {
+    const stripped = stripFieldKeys(toFieldDrafts(fields()))
+    expect(stripped).toEqual(fields())
+    for (const field of stripped) {
+      expect(Object.keys(field)).not.toContain('key')
+    }
   })
 })
