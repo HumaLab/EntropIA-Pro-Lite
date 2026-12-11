@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { recordsCsv, type ExtractionSchema } from './extraction-schemas'
+import {
+  issuesText,
+  recordCell,
+  recordIssues,
+  recordsCsv,
+  type ExtractionRecord,
+  type ExtractionSchema,
+} from './extraction-schemas'
 
 describe('recordsCsv', () => {
   it('writes one row per record, joins lists and escapes quotes', () => {
@@ -75,5 +82,86 @@ describe('recordsCsv', () => {
         `"'@mention","'-12",""\r\n` +
         `"'\tindented","'\rret"," = spaced"\r\n`
     )
+  })
+})
+
+describe('recordIssues', () => {
+  it('reads the _issues entries and ignores anything else', () => {
+    const record = {
+      barco: 'X',
+      _issues: [{ field: 'carga', code: 'missing_required' }],
+      _other: 'ignored',
+    } as unknown as ExtractionRecord
+    expect(recordIssues(record)).toEqual([{ field: 'carga', code: 'missing_required' }])
+    expect(recordCell(record, 'barco')).toBe('X')
+    // Underscore keys are never data columns: they read as empty.
+    expect(recordCell(record, '_issues')).toBeNull()
+    expect(recordCell(record, '_other')).toBeNull()
+  })
+
+  it('reads an empty list when the record carries no issues', () => {
+    expect(recordIssues({ barco: 'X' })).toEqual([])
+  })
+})
+
+describe('issuesText', () => {
+  it('joins field:code pairs the way the CSV cell shows them', () => {
+    expect(
+      issuesText({
+        _issues: [
+          { field: 'carga', code: 'invalid_number' },
+          { field: 'fecha', code: 'missing_required' },
+        ],
+      })
+    ).toBe('carga:invalid_number; fecha:missing_required')
+    expect(issuesText({ barco: 'X' })).toBe('')
+  })
+})
+
+describe('recordsCsv with validation issues', () => {
+  const schema: ExtractionSchema = {
+    id: 's1',
+    name: 'Barcos',
+    model: '',
+    fields: [
+      { name: 'barco', description: '', repeatable: false, type: 'text' },
+      { name: 'carga', description: '', repeatable: true, type: 'number' },
+    ],
+  }
+
+  it('appends one trailing issues column only when a record has issues', () => {
+    const csv = recordsCsv(
+      schema,
+      [
+        {
+          item_id: 'i1',
+          item_title: 'Parte',
+          asset_id: 'a1',
+          record: {
+            barco: 'La Esperanza',
+            carga: ['cueros', 'mal'],
+            _issues: [{ field: 'carga', code: 'invalid_number' }],
+          },
+        },
+        { item_id: 'i2', item_title: 'Otra', asset_id: 'a2', record: { barco: 'Y', carga: [] } },
+      ],
+      'Documento',
+      'Problemas'
+    )
+    expect(csv).toBe(
+      '﻿"Documento","barco","carga","Problemas"\r\n' +
+        '"Parte","La Esperanza","cueros; mal","carga:invalid_number"\r\n' +
+        '"Otra","Y","",""\r\n'
+    )
+  })
+
+  it('adds no issues column when every record is clean', () => {
+    const csv = recordsCsv(
+      schema,
+      [{ item_id: 'i1', item_title: 'Parte', asset_id: 'a1', record: { barco: 'X', carga: [] } }],
+      'Documento',
+      'Problemas'
+    )
+    expect(csv).toBe('﻿"Documento","barco","carga"\r\n"Parte","X",""\r\n')
   })
 })
