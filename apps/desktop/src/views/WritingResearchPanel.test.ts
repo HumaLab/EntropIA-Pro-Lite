@@ -222,3 +222,22 @@ describe('the tab row fits the column', () => {
     expect(block).toMatch(/\.research__tabs > button\)\s*\{[^}]*min-width:\s*max-content/)
   })
 })
+
+/**
+ * Owner report (a): the agent tab's chips follow the editor selection through
+ * a version the editor bumps. This panel is the middle of that chain: it
+ * takes the count from the view and hands it to the tab.
+ */
+describe('the agent tab follows the editor selection', () => {
+  it('forwards the selection version to the agent tab', () => {
+    const SOURCE = readFileSync(
+      resolve(import.meta.dirname, 'WritingResearchPanel.svelte'),
+      'utf-8'
+    )
+    const at = SOURCE.indexOf('<WritingAgentTab')
+    expect(at, 'the agent tab is no longer rendered here').toBeGreaterThan(-1)
+    const tag = SOURCE.slice(at, SOURCE.indexOf('/>', at))
+
+    expect(tag).toContain('{selectionVersion}')
+  })
+})

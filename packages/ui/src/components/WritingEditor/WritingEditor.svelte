@@ -58,6 +58,7 @@
     oncitation,
     onnotelink,
     onzoterocitation,
+    onselectionchange,
     placeholder = '',
     resolveImage,
     importImage,
@@ -230,6 +231,9 @@
         lastEmitted = serialized
         onchange?.(next)
       },
+      // Selection moves are not edits: they never touch `lastEmitted`, and
+      // the host is told through its own callback rather than `onchange`.
+      onSelectionUpdate: () => onselectionchange?.(),
       onTransaction: () => refreshActive(),
     })
   }

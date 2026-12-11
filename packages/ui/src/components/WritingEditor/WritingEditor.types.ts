@@ -19,6 +19,14 @@ export interface WritingEditorProps {
   onnotelink?: (attrs: Record<string, unknown>) => void
   /** Fires when a bibliographic citation is clicked, to adjust it (§11.5). */
   onzoterocitation?: (attrs: Record<string, unknown>) => void
+  /**
+   * Fires on every selection change that reaches the editor — caret moves,
+   * collapsed or ranged — so a host panel can follow what is selected
+   * without polling. A pure notification: it carries no range, because a
+   * stored range points at different words by the time it is read (spike
+   * S2); the host re-reads the text itself when it needs it.
+   */
+  onselectionchange?: () => void
   editable?: boolean
   /** Show the formatting toolbar. */
   toolbar?: boolean

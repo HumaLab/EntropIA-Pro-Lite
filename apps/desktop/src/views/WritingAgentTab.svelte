@@ -49,8 +49,20 @@
     hasChat?: boolean
     /** Whether corpus retrieval works here. A question about the agent crate. */
     hasRetrieval?: boolean
-    /** The passage the agent would be asked about. */
+    /**
+     * The passage the agent would be asked about: a pull function the view
+     * reads from the editor, through no store and no event.
+     */
     selection?: () => string
+    /**
+     * Bumped by the editor on every selection change, so the chips follow the
+     * current selection without any typing or focus in this panel.
+     *
+     * A new `selection` closure would not do: the view passes one stable
+     * function, and recomputing from a value whose identity never changes
+     * while its answer does is not something Svelte can see.
+     */
+    selectionVersion?: number
     /** The revision the proposal is made against, recorded with it. */
     sourceRevision?: number
     /**
@@ -69,6 +81,7 @@
     hasChat = false,
     hasRetrieval = false,
     selection,
+    selectionVersion = 0,
     sourceRevision = 0,
     passagePresent,
     onapply,
@@ -162,14 +175,18 @@
    * whatever × removed — through the same builder and the same identity the
    * send uses, so the chips above the input cannot describe anything else.
    *
-   * The selection is read fresh on every recompute, but nothing tracks the
-   * editor: the preview refreshes when the writer types, attaches, removes,
-   * focuses the input, or a send settles — not on every keystroke elsewhere.
+   * The selection is read fresh on every recompute, and the editor reports
+   * its changes through the version it bumps: the preview refreshes when the
+   * writer types, attaches, removes, focuses the input, settles a send, or
+   * moves the selection — not on every keystroke elsewhere.
    */
   function explicitPieces(): ContextPiece[] {
-    // A dependency with no other use: focusing the input and settling a send
-    // both recompute the preview without the writer changing the text.
+    // Dependencies with no other use: focusing the input and settling a send
+    // both recompute the preview without the writer changing the text, and
+    // the version is the editor's own word — it moves on every selection
+    // change, which neither typing here nor focusing this panel can report.
     void refreshToken
+    void selectionVersion
     const pieces: ContextPiece[] = []
     const directive = instruction.trim()
     if (directive) {
@@ -295,8 +312,11 @@
       if (!('id' in out)) asked = out.code
     } finally {
       // One send, one explicit context: attachments and removals applied to
-      // the request that just settled, whichever way it settled.
+      // the request that just settled, whichever way it settled — and the
+      // instruction with them, so the next send starts from a clean input
+      // instead of repeating an order that was already carried out.
       resetExplicit()
+      instruction = ''
     }
   }
 
@@ -330,6 +350,10 @@
     } else if (!out.apply) {
       trouble = { id: row.id, code: 'suggestion_already_resolved' }
     }
+    // Applying moves the caret and discarding answers the proposal: either way
+    // the editor selection is not what it was, so the chips reread it instead
+    // of standing on the passage the send was about.
+    refreshToken += 1
   }
   /**
    * What @ can attach (F05): the two kinds the contract models that this
@@ -386,7 +410,11 @@
       // typing narrows both.
       const retrieved = query.trim() ? await retrievePassages(query, 5) : []
       const corpus: MentionOption[] = evidencePieces(retrieved).map((piece, index) => ({
-        key: `corpus:${piece.sourceId}`,
+        // The fragment, not the asset: two slices of one asset share the
+        // asset id, and keying by it alone throws each_key_duplicate the
+        // moment both reach the list. The start offset tells them apart;
+        // the rank keeps the key unique when the backend sends none.
+        key: `corpus:${piece.sourceId}:${retrieved[index]?.start_char ?? index}`,
         group: 'corpus' as const,
         label: piece.label,
         detail: piece.text.slice(0, 80),
@@ -711,7 +739,7 @@
       <ul class="agent__context">
         {#each snapshot.context.pieces as piece (piece.kind + piece.label + piece.text)}
           <li class="agent__piece">
-            <span class="agent__piece-kind">{piece.kind}</span>
+            <span class="agent__piece-kind">{piece.label}</span>
             <span class="agent__piece-text">{piece.text}</span>
           </li>
         {/each}

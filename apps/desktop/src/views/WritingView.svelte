@@ -1088,6 +1088,14 @@
   let researchTab = $state<ResearchTab>('corpus')
 
   /**
+   * Ticked by the editor on every selection change, so the agent tab's chips
+   * follow the current selection. A counter rather than the text: the text
+   * is read through `selection` at recompute time, and what the tab needs is
+   * to know that it moved.
+   */
+  let agentSelectionVersion = $state(0)
+
+  /**
    * The Writing view's own rendered width — never the split ratio and never
    * the window's, both of which a split pane routinely disagrees with (see
    * writing-layout.ts). `Infinity` until the first measurement lands, so a
@@ -1514,6 +1522,9 @@
             ondictate={transcribeDictation}
             ondictationlog={logDictation}
             ondictationhelp={dictationHelp}
+            onselectionchange={() => {
+              agentSelectionVersion += 1
+            }}
             labels={editorLabels}
           />
         {:else if snapshot.refusal}
@@ -1547,6 +1558,7 @@
             oncopynote={copyNoteText}
             onlinknote={linkNote}
             selection={() => editorRef?.selectedText() ?? ''}
+            selectionVersion={agentSelectionVersion}
             oncitezotero={citeZotero}
             citationDraft={editingCitation}
             oncitationdraftchange={changeCitationDraft}

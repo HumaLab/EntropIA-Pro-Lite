@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { buildContext, type ContextPiece } from '$lib/agent-context'
+import { writingAgent } from '$lib/writing-agent'
 import WritingAgentTab from './WritingAgentTab.svelte'
 
 /**
@@ -109,6 +112,10 @@ beforeEach(() => {
   searchNotes.mockResolvedValue([NOTE_HIT])
   relatedNotes.mockResolvedValue([])
   backend()
+  // The store is a module singleton: a previous test's send leaves its
+  // record behind, and since the record now carries the same chip labels
+  // the chips show, an uncleared record would make every label ambiguous.
+  writingAgent.prepare([])
 })
 
 describe('the chips are the payload, not a caption of it', () => {
@@ -530,8 +537,225 @@ describe('after a send', () => {
 
     await pressClarity()
 
-    // The next preview is the selection alone again.
-    await vi.waitFor(() => expect(screen.queryByText('Acta del gremio')).toBeNull())
-    expect(screen.getByText('Lo seleccionado')).toBeInTheDocument()
+    // The next preview is the selection alone again: the record below keeps
+    // the labels of what was sent, but no chip promises them for the next
+    // send — so the assertion reads the chips, not the whole panel.
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /Quitar Acta/ })).toBeNull())
+    expect(screen.getByRole('button', { name: 'Quitar Lo seleccionado' })).toBeInTheDocument()
+  })
+})
+
+/**
+ * Owner report (a): the editor selection is lost once the writer touches the
+ * agent panel, yet the proposal must still target what was selected when the
+ * action was pressed — and the chips must follow the selection as it changes.
+ *
+ * The tab learns the selection through no store and no event: `selection` is
+ * a pull function the view reads from the editor (`() =>
+ * editorRef?.selectedText() ?? ''`), and the preview recomputes only when the
+ * writer types, attaches, removes, focuses the input, or settles a send.
+ */
+describe('the passage an action is about', () => {
+  it('sends the passage captured when the action was pressed, even if the selection collapses mid-flight', async () => {
+    let sel = 'el parrafo'
+    render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => sel },
+    })
+    await screen.findByText('Lo seleccionado')
+
+    // The handler reads the selection synchronously on press; what happens
+    // afterwards — the blur hiding the paint, the caret moving — is too late.
+    const clicked = fireEvent.click(await screen.findByRole('button', { name: 'Claridad' }))
+    sel = ''
+    await clicked
+    await vi.waitFor(() => expect(sentPayloads()).toHaveLength(1))
+
+    const payload = sentPayloads()[0]! as {
+      input: { selection: string; context: ContextPiece[] }
+    }
+    expect(payload.input.selection).toBe('el parrafo')
+    expect(payload.input.context.map((piece) => piece.kind)).toEqual(['selection'])
+  })
+
+  /**
+   * The tab learns the selection through no store and no event — `selection`
+   * is a pull function — so the preview needs a version the editor bumps on
+   * every selection change. Source-level: the test harness refreshes every
+   * prop on `rerender`, which would hide the very staleness this pins.
+   */
+  it('declares the selection version the editor bumps', () => {
+    const source = readFileSync(resolve(import.meta.dirname, 'WritingAgentTab.svelte'), 'utf-8')
+
+    expect(source).toContain('selectionVersion')
+  })
+
+  it('recomputes the preview from the version, not from a new closure', () => {
+    const source = readFileSync(resolve(import.meta.dirname, 'WritingAgentTab.svelte'), 'utf-8')
+    const at = source.indexOf('function explicitPieces')
+    expect(at).toBeGreaterThan(-1)
+    const body = source.slice(at, source.indexOf('\n  }', at))
+
+    // Beside the existing refresh token: same preview, same send.
+    expect(body).toContain('selectionVersion')
+  })
+})
+
+/**
+ * Owner report (c): after the action settles the chips still show
+ * "Lo seleccionado" although nothing is selected, and the instruction stays
+ * in the input. The explicit context resets attachments and removals, but it
+ * never touched the instruction — and nothing rereads the selection after a
+ * proposal resolves.
+ */
+describe('after the action settles, nothing of the last send lingers', () => {
+  it('clears the typed instruction when the send succeeds', async () => {
+    renderTab()
+    const input = instructionInput()
+    await fireEvent.input(input, { target: { value: 'acortá a la mitad' } })
+    expect(input.value).toBe('acortá a la mitad')
+
+    await pressClarity()
+
+    await vi.waitFor(() => expect(instructionInput().value).toBe(''))
+  })
+
+  it('clears the typed instruction when the send fails too', async () => {
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation((...call: Parameters<typeof invoke>) =>
+      call[0] === 'writing_agent_ask'
+        ? Promise.reject({ code: 'agent_no_credential', message: 'falta la credencial' })
+        : base(...call)
+    )
+    renderTab()
+    const input = instructionInput()
+    await fireEvent.input(input, { target: { value: 'acortá a la mitad' } })
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Claridad' }))
+    await screen.findByText(/falta la credencial|No hay un modelo/)
+
+    await vi.waitFor(() => expect(instructionInput().value).toBe(''))
+  })
+
+  it('rereads the selection after a proposal resolves, so no stale chip survives the apply', async () => {
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation((...call: Parameters<typeof invoke>) =>
+      call[0] === 'writing_agent_resolve'
+        ? Promise.resolve({
+            apply: true,
+            status: 'accepted',
+            suggested_text: 'el texto propuesto',
+          })
+        : base(...call)
+    )
+    let sel = 'el parrafo'
+    const view = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => sel },
+    })
+    const chips = () => view.container.querySelector('.agent-context__chips')?.textContent ?? ''
+    await screen.findByText('Lo seleccionado')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Claridad' }))
+    await vi.waitFor(() => expect(sentPayloads()).toHaveLength(1))
+
+    // Applying moves the caret: the editor holds no selection anymore.
+    sel = ''
+    const buttons = screen.getAllByRole('button', { name: 'Reemplazar' })
+    await fireEvent.click(buttons[buttons.length - 1]!)
+
+    await vi.waitFor(() => expect(chips()).not.toContain('Lo seleccionado'))
+  })
+})
+
+/**
+ * Owner report (d): "Esto es lo que se envió" shows raw kind ids
+ * ("instruction", "selection", "corpus") instead of localized labels.
+ * The record iterates the very pieces the chips preview, which already carry
+ * their chip labels — it just renders `kind` where the chips render `label`.
+ */
+describe('the record of what was sent', () => {
+  it('names sent pieces with their chip labels, never with raw kind ids', async () => {
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation((...call: Parameters<typeof invoke>) =>
+      call[0] === 'writing_corpus_retrieve'
+        ? Promise.resolve([
+            {
+              asset_id: 'as9',
+              item_id: 'it1',
+              item_title: 'La Capital, 31 de marzo de 1965 — fileteros',
+              collection_id: 'col1',
+              collection_name: 'Prensa',
+              text: 'los fileteros pararon el puerto',
+              start_char: 120,
+            },
+          ])
+        : base(...call)
+    )
+    const view = renderTab()
+    const kinds = () =>
+      [...view.container.querySelectorAll('.agent__piece-kind')].map(
+        (element) => element.textContent
+      )
+    const record = () => view.container.querySelector('.agent__context')?.textContent ?? ''
+
+    // An instruction, the selection, a note and a corpus fragment: one piece
+    // per kind the owner saw raw in the screenshot. Each @ attach is typed
+    // alone, exactly as the mention picker expects it — a query followed by
+    // more prose is not a query at the caret.
+    await fireEvent.input(instructionInput(), { target: { value: '@acta' } })
+    await screen.findByRole('listbox')
+    await fireEvent.click(await screen.findByRole('option', { name: /Acta del gremio/ }))
+    await fireEvent.input(instructionInput(), { target: { value: '@fileteros' } })
+    await screen.findByRole('listbox')
+    await fireEvent.click(await screen.findByRole('option', { name: /fileteros/ }))
+    await fireEvent.input(instructionInput(), {
+      target: { value: 'qué dice sobre los fileteros' },
+    })
+
+    await pressClarity()
+    await vi.waitFor(() => expect(kinds().length).toBeGreaterThan(0))
+
+    expect(record()).toContain('Lo seleccionado')
+    expect(record()).toContain('Instrucción para el agente')
+    expect(record()).toContain('Acta del gremio')
+    expect(kinds()).not.toContain('selection')
+    expect(kinds()).not.toContain('instruction')
+    expect(kinds()).not.toContain('note')
+    expect(kinds()).not.toContain('corpus')
+  })
+})
+
+/**
+ * Owner report (follow-up): the dev app logged `each_key_duplicate` for
+ * `corpus:<assetId>` — two fragments of the SAME asset reach the @ mention
+ * list, and the option key is the asset id alone, so both options share one
+ * key. Svelte throws on the duplicate; the list never opens.
+ */
+describe('fragments of one asset in the mention list', () => {
+  const FRAGMENTS = [120, 480].map((start_char, index) => ({
+    asset_id: 'as9',
+    item_id: 'it1',
+    item_title: 'La Capital, 31 de marzo de 1965 — fileteros',
+    collection_id: 'col1',
+    collection_name: 'Prensa',
+    text: `los fileteros pararon el puerto, parte ${index + 1}`,
+    start_char,
+  }))
+
+  it('offers both fragments instead of throwing on a duplicate key', async () => {
+    searchNotes.mockResolvedValue([])
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation((...call: Parameters<typeof invoke>) =>
+      call[0] === 'writing_corpus_retrieve' ? Promise.resolve(FRAGMENTS) : base(...call)
+    )
+    renderTab()
+
+    await fireEvent.input(instructionInput(), { target: { value: '@fileteros' } })
+    await screen.findByRole('listbox')
+
+    // Same asset twice, two options: the key carries the fragment, not just
+    // the asset, so the keyed each never sees `corpus:as9` twice.
+    const options = await screen.findAllByRole('option', { name: /fileteros/ })
+    expect(options).toHaveLength(2)
+    expect(screen.getByRole('option', { name: /parte 1/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /parte 2/ })).toBeInTheDocument()
   })
 })

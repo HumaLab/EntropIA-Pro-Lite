@@ -187,3 +187,48 @@ describe('replacing a passage with a proposal', () => {
     expect(bodyOf(instance)).toEqual(['el propuesto'])
   })
 })
+
+/**
+ * Owner report (b): after accepting, "Los fileteros de pescado" appeared
+ * twice, followed by the generated paragraphs.
+ *
+ * What the app itself does, in both directions, is exactly once: replacing
+ * swaps the located passage for the proposal's blocks, and inserting below
+ * keeps the original and adds only the proposal's paragraphs after it. The
+ * duplicate in the report is the proposal's own text — a model that echoes
+ * the passage at the start of an insert-below proposal — inserted verbatim
+ * below the untouched original. That echo is model output, not an app
+ * re-insertion, and it is deliberately not stripped heuristically: these
+ * tests pin the app's half of the contract instead.
+ */
+describe('the fileteros case: accepting never duplicates the passage itself', () => {
+  it('replacing swaps the passage for the proposal, each exactly once', () => {
+    const instance = mount([p('Los fileteros de pescado'), p('lo que sigue')])
+
+    const done = applySuggestion(
+      instance,
+      'Los fileteros de pescado',
+      'Los fileteros de pescado, fritos y dorados.\n\nSe los vende en el puerto.'
+    )
+
+    expect(done).toBe(true)
+    expect(bodyOf(instance)).toEqual([
+      'Los fileteros de pescado, fritos y dorados.',
+      'Se los vende en el puerto.',
+      'lo que sigue',
+    ])
+  })
+
+  it('inserting below keeps the original once and adds only the proposal', () => {
+    const instance = mount([p('Los fileteros de pescado'), p('lo que sigue')])
+
+    const done = insertBelow(instance, 'Los fileteros de pescado', 'Párrafo generado.')
+
+    expect(done).toBe(true)
+    expect(bodyOf(instance)).toEqual([
+      'Los fileteros de pescado',
+      'Párrafo generado.',
+      'lo que sigue',
+    ])
+  })
+})
