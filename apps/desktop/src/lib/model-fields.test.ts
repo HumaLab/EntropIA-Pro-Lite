@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  FLOW_IDS,
   MODEL_FIELDS,
   OPENROUTER_SUGGESTIONS,
   customKeyForSchema,
+  parseFlowProvider,
+  providerKeyFor,
   routeFor,
   type EngineState,
   type ModelFieldId,
@@ -51,15 +54,20 @@ describe('model-fields registry (S1, S3, S7)', () => {
     expect(MODEL_FIELDS.triplets.openrouterKey).toBe(SETTINGS_KEYS.LLM_TRIPLETS_MODEL)
     expect(MODEL_FIELDS.triplets.customKey).toBe('llm_triplets_model_custom_server')
     expect(MODEL_FIELDS.writingAgent.openrouterKey).toBe(SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL)
-    expect(MODEL_FIELDS.writingAgent.customKey).toBeNull()
+    // ENT-004b: rag, help, research and the writing agent may now use the
+    // custom server, so they own a custom slot (research shares the RAG one).
+    expect(MODEL_FIELDS.writingAgent.customKey).toBe(
+      SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL_CUSTOM_SERVER
+    )
     expect(MODEL_FIELDS.rag.openrouterKey).toBe(SETTINGS_KEYS.RAG_MODEL)
-    expect(MODEL_FIELDS.rag.customKey).toBeNull()
+    expect(MODEL_FIELDS.rag.customKey).toBe(SETTINGS_KEYS.RAG_MODEL_CUSTOM_SERVER)
     expect(MODEL_FIELDS.help.openrouterKey).toBe(SETTINGS_KEYS.HELP_MODEL)
-    expect(MODEL_FIELDS.help.customKey).toBeNull()
+    expect(MODEL_FIELDS.help.customKey).toBe(SETTINGS_KEYS.HELP_MODEL_CUSTOM_SERVER)
     // The schema keeps the OpenRouter id in its own column, never in app_settings.
     expect(MODEL_FIELDS.schema.openrouterKey).toBeNull()
     expect(MODEL_FIELDS.research.openrouterKey).toBeNull()
-    expect(MODEL_FIELDS.research.customKey).toBeNull()
+    // Research shares the RAG custom slot (its backend chain reads it too).
+    expect(MODEL_FIELDS.research.customKey).toBe(SETTINGS_KEYS.RAG_MODEL_CUSTOM_SERVER)
   })
 
   it('routes only OCR correction to its own local id (S2)', () => {
@@ -127,5 +135,56 @@ describe('model-fields registry (S1, S3, S7)', () => {
       'z-ai/glm-5.3-flash',
       'minimax/minimax-m3.1-flash',
     ])
+  })
+})
+
+describe('model-fields provider coexistence (ENT-004b)', () => {
+  it('names every generative flow with its provider key', () => {
+    expect(FLOW_IDS).toHaveLength(10)
+    for (const flow of FLOW_IDS) {
+      expect(providerKeyFor(flow)).toBe(`${flow}_provider`)
+    }
+  })
+
+  it('parses stored provider pins, rejecting unknown values', () => {
+    expect(parseFlowProvider('openrouter')).toBe('openrouter')
+    expect(parseFlowProvider(' Custom ')).toBe('custom')
+    expect(parseFlowProvider('LOCAL')).toBe('local')
+    expect(parseFlowProvider(null)).toBeNull()
+    expect(parseFlowProvider('')).toBeNull()
+    expect(parseFlowProvider('ollama')).toBeNull()
+  })
+
+  it('an explicit pin beats URL presence, even for legacy-remote flows', () => {
+    // A set custom URL no longer diverts a flow pinned to OpenRouter.
+    expect(routeFor('summary', { ...PRO_CUSTOM, providers: { summary: 'openrouter' } })).toBe(
+      'openrouter'
+    )
+    // rag/help/research/writingAgent may now use the custom server.
+    for (const field of ['rag', 'help', 'research', 'writingAgent'] as const) {
+      expect(routeFor(field, { ...PRO_OPENROUTER, providers: { [field]: 'custom' } })).toBe(
+        'custom'
+      )
+    }
+  })
+
+  it('two flows route to different providers in the same run', () => {
+    const engine: EngineState = {
+      ...PRO_CUSTOM,
+      providers: { summary: 'custom', ner: 'openrouter' },
+    }
+    expect(routeFor('summary', engine)).toBe('custom')
+    expect(routeFor('ner', engine)).toBe('openrouter')
+  })
+
+  it('an unknown pin falls back to the legacy URL rule', () => {
+    expect(routeFor('summary', { ...PRO_CUSTOM, providers: { summary: 'ollama' } })).toBe('custom')
+    expect(routeFor('summary', { ...PRO_OPENROUTER, providers: { summary: 'ollama' } })).toBe(
+      'openrouter'
+    )
+  })
+
+  it('a local pin on Lite still returns local so the backend fails loudly', () => {
+    expect(routeFor('summary', { ...LITE, providers: { summary: 'local' } })).toBe('local')
   })
 })

@@ -1504,6 +1504,7 @@ async fn rag_baseline() -> Result<(), String> {
             super::query_rewrite::RewriteProvider::OpenRouter {
                 api_key: &rewrite_api_key,
                 model: &rewrite_model,
+                endpoint: None,
             },
             &case.question,
             &history,

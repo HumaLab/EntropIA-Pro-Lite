@@ -432,6 +432,52 @@ describe('RagChatView', () => {
     expect(sourcedBubble.querySelector('[aria-label="Fuentes"]')).toBeInTheDocument()
     expect(sourceLessBubble.querySelector('[aria-label="Fuentes"]')).not.toBeInTheDocument()
   })
+  it('names the engine that answered when the backend reports it', async () => {
+    setupBackend({
+      ask: () => ({ ...answerWithSources, engineUsed: 'local' }),
+    })
+
+    render(RagChatView)
+    await sendQuestion('¿Cuándo comenzó la huelga?')
+    await waitFor(() => {
+      expect(screen.getByText('La huelga comenzó en junio de 1966 [1].')).toBeInTheDocument()
+    })
+
+    // The engine that actually ran, not the one the settings asked for:
+    // llm_mode=auto falls back to local and the note says so.
+    const bubble = screen.getByText('La huelga comenzó en junio de 1966 [1].').closest('article')
+    expect(bubble?.textContent).toContain('Motor: Local')
+  })
+
+  it('names a custom server answer with its provider badge label', async () => {
+    setupBackend({
+      ask: () => ({ ...answerWithSources, engineUsed: 'custom' }),
+    })
+
+    render(RagChatView)
+    await sendQuestion('¿Cuándo comenzó la huelga?')
+    await waitFor(() => {
+      expect(screen.getByText('La huelga comenzó en junio de 1966 [1].')).toBeInTheDocument()
+    })
+
+    const bubble = screen.getByText('La huelga comenzó en junio de 1966 [1].').closest('article')
+    expect(bubble?.textContent).toContain('Motor: Servidor propio')
+  })
+
+  it('shows no engine note for answers without one (older cached data)', async () => {
+    setupBackend({
+      ask: () => answerWithSources,
+    })
+
+    render(RagChatView)
+    await sendQuestion('¿Cuándo comenzó la huelga?')
+    await waitFor(() => {
+      expect(screen.getByText('La huelga comenzó en junio de 1966 [1].')).toBeInTheDocument()
+    })
+
+    const bubble = screen.getByText('La huelga comenzó en junio de 1966 [1].').closest('article')
+    expect(bubble?.textContent).not.toContain('Motor:')
+  })
   it('copies only assistant content and shows transient feedback', async () => {
     const answerWithMultipleSources: RagAnswer = {
       ...answerWithSources,

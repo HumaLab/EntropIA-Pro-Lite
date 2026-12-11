@@ -967,10 +967,6 @@ const es = {
   'settings.llmMode.openrouter.summary': 'Usa exclusivamente tu cuenta remota de OpenRouter.',
   'settings.llmMode.auto.label': 'Automático',
   'settings.llmMode.auto.summary': 'Prioriza el motor local y cae a OpenRouter cuando haga falta.',
-  'settings.llmMode.customServer.summary':
-    'Usa tu servidor propio para corrección de OCR, entidades, tripletes y resúmenes, sin API key. El chat y el agente siguen usando OpenRouter.',
-  'settings.llmMode.autoCustomServer.summary':
-    'Prioriza el motor local y, cuando haga falta, usa tu servidor propio.',
   'settings.llmMode.local.description': 'Motor LLM local vía llama.cpp. Sin conexión a internet.',
   'settings.llmMode.openrouter.description': 'API remota. Requiere API key y conexión a internet.',
   'settings.llmMode.auto.description':
@@ -1136,9 +1132,30 @@ const es = {
   'settings.openrouter.title': 'OpenRouter',
   'settings.openrouter.description':
     'Configurá la cuenta remota, validá el acceso y elegí los modelos de generación y embeddings.',
+  'settings.provider.enabled': 'Usar este proveedor',
+  'settings.provider.enabledOn': 'EntropIA usa {service} en las tareas que lo eligen.',
+  'settings.provider.enabledOff':
+    'Deshabilitado: nada se envía a {service}. La dirección, la clave y los modelos quedan guardados.',
+  'settings.customServer.title': 'Servidor OpenAI-compatible',
+  'settings.customServer.description':
+    'Tu propio servidor (Ollama, vLLM, pasarela propia) conviviendo con OpenRouter: cada tarea elige su proveedor en el catálogo de modelos. Sin clave: ideal para un servidor local.',
+  'settings.customServer.testConnection': 'Probar conexión',
+  'settings.customServer.testingConnection': 'Probando…',
+  'settings.customServer.connectionReady': 'Conexión lista · {count} modelos disponibles.',
+  'settings.customServer.noUrl': 'Ingresá la URL base del servidor antes de probar la conexión.',
+  'settings.providerError.provider_disabled':
+    'Proveedor deshabilitado: habilitalo en Configuración para volver a usarlo, sin perder tus modelos.',
+  'settings.providerError.provider_unavailable':
+    'Proveedor no disponible acá: revisá la URL del servidor propio o elegí otro proveedor para esta tarea.',
+  'settings.providerError.no_model_for_provider':
+    'Esta tarea no tiene modelo en ese proveedor: elegí uno en Model Params.',
+  'settings.providerError.invalid_custom_server':
+    'La URL del servidor propio no responde: revisala en Configuración.',
+  'settings.providerError.openrouter_key_missing':
+    'Falta la API key de OpenRouter: agregala en Configuración.',
   'settings.openaiCompatibleBaseUrl.label': 'Servidor OpenAI-compatible (opcional)',
   'settings.openaiCompatibleBaseUrl.description':
-    'Si lo completás, la generación remota va a ese servidor (vLLM, Ollama, pasarela propia) en vez de OpenRouter. Sin clave: ideal para un servidor local. Ojo: cada tarea manda el modelo que tiene en Model Params (corrección de OCR, resumen, NER, triples), así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.',
+    'Dirección de tu servidor (vLLM, Ollama, pasarela propia). Cada tarea manda el modelo que tiene en Model Params, así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.',
   'settings.openaiCompatibleBaseUrl.openModelParams': 'Ver modelos por tarea',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
@@ -1461,6 +1478,7 @@ const es = {
   'ragChat.copyResponse': 'Copiar respuesta',
   'ragChat.copiedResponse': 'Copiado',
   'ragChat.copyResponseError': 'No se pudo copiar la respuesta.',
+  'ragChat.engineNote': 'Motor: {engine}',
   'ragChat.searchConversations': 'Buscar conversaciones',
   'ragChat.searchClear': 'Limpiar búsqueda',
   'ragChat.searchConversationsPlaceholder': 'Buscar por título o contenido…',
@@ -2326,6 +2344,9 @@ const es = {
   'settings.modelPicker.notInCatalog':
     '«{id}» no está en el catálogo: se mantiene hasta que elijas otro.',
   'settings.modelPicker.catalogError': 'No se pudo cargar el catálogo: {error}',
+  'settings.modelPicker.provider.openrouter': 'OpenRouter',
+  'settings.modelPicker.provider.custom': 'Servidor propio',
+  'settings.modelPicker.provider.local': 'Local',
   'settings.modelPicker.localHint': 'Lo ejecuta el motor local (solo lectura).',
   'settings.modelPicker.loading': 'Cargando modelos…',
   'settings.modelPicker.noModels': 'El servidor no listó ningún modelo.',
@@ -2359,9 +2380,7 @@ const es = {
   'settings.modelParams.flow.ner': 'Entidades (NER)',
   'settings.modelParams.flow.triplets': 'Tripletas',
   'settings.modelParams.flow.writingAgent': 'Agente de escritura',
-  'settings.modelParams.hint.model': 'Modelo OpenRouter usado exclusivamente por este proceso',
-  'settings.modelParams.hint.modelCustomServer':
-    'Modelo de tu servidor propio que usa este proceso',
+  'settings.modelParams.hint.model': 'Modelo de este proceso, del proveedor elegido en el catálogo',
   'settings.modelParams.hint.temperature':
     'Temperatura: gradúa la creatividad de la respuesta generada (0-2)',
   'settings.modelParams.hint.maxTokens':
@@ -5491,10 +5510,6 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.llmMode.auto.label': 'Automatic',
   'settings.llmMode.auto.summary':
     'Prioritize the local engine and fall back to OpenRouter when needed.',
-  'settings.llmMode.customServer.summary':
-    'Uses your own server for OCR correction, entities, triples and summaries, with no API key. Chat and the agent still use OpenRouter.',
-  'settings.llmMode.autoCustomServer.summary':
-    'Prefers the local engine and uses your own server when needed.',
   'settings.llmMode.local.description': 'Local LLM engine via llama.cpp. No internet required.',
   'settings.llmMode.openrouter.description':
     'Remote API. Requires an API key and internet connection.',
@@ -5663,9 +5678,30 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.openrouter.title': 'OpenRouter',
   'settings.openrouter.description':
     'Configure the remote account, validate access, and choose the generative and embedding models.',
+  'settings.provider.enabled': 'Use this provider',
+  'settings.provider.enabledOn': 'EntropIA uses {service} in the tasks that choose it.',
+  'settings.provider.enabledOff':
+    'Disabled: nothing is sent to {service}. The address, key and models stay stored.',
+  'settings.customServer.title': 'OpenAI-compatible server',
+  'settings.customServer.description':
+    'Your own server (Ollama, vLLM, own gateway) alongside OpenRouter: each task picks its provider in the model catalog. No key needed: ideal for a local server.',
+  'settings.customServer.testConnection': 'Test connection',
+  'settings.customServer.testingConnection': 'Testing…',
+  'settings.customServer.connectionReady': 'Connection ready · {count} models available.',
+  'settings.customServer.noUrl': 'Enter the server base URL before testing the connection.',
+  'settings.providerError.provider_disabled':
+    'Provider disabled: enable it in Settings to use it again, without losing your models.',
+  'settings.providerError.provider_unavailable':
+    'Provider not available here: check your own server URL or pick another provider for this task.',
+  'settings.providerError.no_model_for_provider':
+    'This task has no model on that provider: pick one in Model Params.',
+  'settings.providerError.invalid_custom_server':
+    'Your own server URL is not answering: check it in Settings.',
+  'settings.providerError.openrouter_key_missing':
+    'OpenRouter API key is missing: add it in Settings.',
   'settings.openaiCompatibleBaseUrl.label': 'OpenAI-compatible server (optional)',
   'settings.openaiCompatibleBaseUrl.description':
-    'When set, remote generation goes to that server (vLLM, Ollama, own gateway) instead of OpenRouter. No key: ideal for a local server. Note: each task sends the model set in Model Params (OCR correction, summary, NER, triples), so put your server’s model names there, for example qwen2.5vl:7b on Ollama.',
+    'Address of your own server (vLLM, Ollama, own gateway). Each task sends the model set in Model Params, so put your server’s model names there, for example qwen2.5vl:7b on Ollama.',
   'settings.openaiCompatibleBaseUrl.openModelParams': 'See models per task',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
@@ -5982,6 +6018,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'ragChat.copyResponse': 'Copy response',
   'ragChat.copiedResponse': 'Copied',
   'ragChat.copyResponseError': 'The response could not be copied.',
+  'ragChat.engineNote': 'Engine: {engine}',
   'ragChat.searchConversations': 'Search conversations',
   'ragChat.searchClear': 'Clear search',
   'ragChat.searchConversationsPlaceholder': 'Search by title or content…',
@@ -6300,6 +6337,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelPicker.notInCatalog':
     '"{id}" is not in the catalog: it is kept until you pick another.',
   'settings.modelPicker.catalogError': 'Could not load the catalog: {error}',
+  'settings.modelPicker.provider.openrouter': 'OpenRouter',
+  'settings.modelPicker.provider.custom': 'Own server',
+  'settings.modelPicker.provider.local': 'Local',
   'settings.modelPicker.localHint': 'Served by the local engine (read-only).',
   'settings.modelPicker.loading': 'Loading models…',
   'settings.modelPicker.noModels': 'The server listed no models.',
@@ -6333,8 +6373,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.modelParams.flow.ner': 'Entities (NER)',
   'settings.modelParams.flow.triplets': 'Triples',
   'settings.modelParams.flow.writingAgent': 'Writing agent',
-  'settings.modelParams.hint.model': 'OpenRouter model used exclusively by this process',
-  'settings.modelParams.hint.modelCustomServer': 'Model on your own server that this process uses',
+  'settings.modelParams.hint.model':
+    'Model for this process, from the provider chosen in the catalog',
   'settings.modelParams.hint.temperature':
     'Temperature: controls creativity in the generated response (0-2)',
   'settings.modelParams.hint.maxTokens':

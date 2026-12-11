@@ -1555,6 +1555,56 @@ mod tests {
         );
     }
 
+    // ENT-004b: the coexistence keys round-trip through the existing get/set
+    // commands with no allowlist change — and, as plain (non-secret) keys,
+    // they never reach the credential store.
+    #[test]
+    fn the_renderer_round_trips_the_provider_coexistence_keys() {
+        let conn = Mutex::new(in_memory_settings_db());
+        let keys = [
+            ("openrouter_enabled", "1"),
+            ("openai_compatible_enabled", "1"),
+            ("general_provider", "openrouter"),
+            ("ocrCorrection_provider", "custom"),
+            ("summary_provider", "custom"),
+            ("ner_provider", "openrouter"),
+            ("triplets_provider", "openrouter"),
+            ("schema_provider", "custom"),
+            ("rag_provider", "openrouter"),
+            ("help_provider", "openrouter"),
+            ("research_provider", "openrouter"),
+            ("writingAgent_provider", "openrouter"),
+        ];
+        for (key, value) in keys {
+            assert!(
+                is_renderer_writable_setting(key),
+                "{key} must stay renderer-writable"
+            );
+            set_setting_with_store(&conn, key, value, &UnreachableSecretStore)
+                .unwrap_or_else(|error| panic!("{key}: {error}"));
+        }
+        let names: Vec<String> = keys.iter().map(|(key, _)| key.to_string()).collect();
+        let bulk =
+            read_settings_for_ipc(&conn, &names, &UnreachableSecretStore).expect("bulk read");
+        for (key, value) in keys {
+            assert_eq!(bulk.get(key).and_then(Option::as_deref), Some(value));
+            assert_eq!(
+                read_setting_for_ipc(&conn, key, &UnreachableSecretStore).expect("single read"),
+                Some(value.to_string())
+            );
+        }
+        // Visible in the bulk dump, not hidden as internal state, not redacted.
+        let visible: std::collections::HashMap<_, _> =
+            read_visible_settings(&conn.lock().expect("conn"))
+                .expect("visible settings")
+                .into_iter()
+                .map(|entry| (entry.key, entry.value))
+                .collect();
+        for (key, value) in keys {
+            assert_eq!(visible.get(key).map(String::as_str), Some(value));
+        }
+    }
+
     #[cfg(feature = "local-ml")]
     #[test]
     fn the_builtin_runtime_bootstrap_source_wins_when_settings_may_not_override_it() {

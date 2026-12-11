@@ -447,7 +447,7 @@ describe('i18n', () => {
       'Temperatura: gradúa la creatividad de la respuesta generada (0-2)'
     )
     expect(t('settings.modelParams.hint.model')).toBe(
-      'Modelo OpenRouter usado exclusivamente por este proceso'
+      'Modelo de este proceso, del proveedor elegido en el catálogo'
     )
     expect(t('settings.modelParams.hint.stopSequences')).toBe(
       'Secuencias de parada: hasta 4 coincidencias exactas, una por línea'
@@ -533,7 +533,7 @@ describe('i18n', () => {
       'Temperature: controls creativity in the generated response (0-2)'
     )
     expect(t('settings.modelParams.hint.model')).toBe(
-      'OpenRouter model used exclusively by this process'
+      'Model for this process, from the provider chosen in the catalog'
     )
     expect(t('settings.modelParams.hint.stopSequences')).toBe(
       'Stop sequences: up to 4 exact matches, one per line'

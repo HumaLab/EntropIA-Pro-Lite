@@ -408,24 +408,31 @@ fn load_protected_entities(conn: &Connection, item_id: &str) -> Result<Vec<Entit
         .map_err(|e| format!("Failed to collect protected entities: {e}"))
 }
 
+/// Where remote NER is sent and with what: the provider the NER flow's
+/// `<flow>_provider` pin names (or the legacy URL-presence route when
+/// unpinned), with the endpoint, credentials and model from that provider's
+/// own slot. A flow without a usable provider fails loudly here — no silent
+/// custom↔OpenRouter fallback — so a custom URL with no custom model never
+/// bills OpenRouter and an OpenRouter pin without a key never touches the
+/// custom server.
 pub(crate) fn openrouter_settings(conn: &Connection) -> Result<RemoteNerSettings, String> {
-    let custom_endpoint = crate::llm::openrouter::resolve_custom_endpoint(conn)?;
-    let api_key = crate::settings::get_setting(conn, "openrouter_api_key")
-        .map(|value| value.trim().to_string())
-        .unwrap_or_default();
-    if api_key.is_empty() && custom_endpoint.is_none() {
-        return Err(openrouter::openrouter_ner_unavailable(
-            "OpenRouter API key no configurada",
+    let route = crate::llm::route::resolve_flow_route(conn, crate::llm::route::Flow::Ner)
+        .map_err(|error| error.to_string())?;
+    if route.provider == crate::llm::route::FlowProvider::Local {
+        return Err(format!(
+            "{}: the ner flow is pinned to the local provider, which has no remote request",
+            crate::llm::route::PROVIDER_UNAVAILABLE
         ));
     }
-
+    let mut generation = crate::llm::generation::generation_config_from_settings(
+        conn,
+        crate::llm::generation::GenerationFlow::Ner,
+    );
+    generation.model = route.model.clone();
     Ok(RemoteNerSettings {
-        api_key,
-        custom_endpoint,
-        generation: crate::llm::generation::generation_config_for_remote_request(
-            conn,
-            crate::llm::generation::GenerationFlow::Ner,
-        )?,
+        api_key: route.api_key,
+        custom_endpoint: route.endpoint,
+        generation,
         prompt_template: crate::llm::generation::prompt_template_from_settings(
             conn,
             crate::llm::generation::GenerationFlow::Ner,
@@ -692,15 +699,100 @@ mod tests {
     #[test]
     fn ner_on_a_custom_server_without_a_custom_model_errors() {
         // The custom route never falls back to the OpenRouter keys: a custom
-        // URL with no custom model is `no_custom_server_model`, not a billed call.
+        // URL with no custom model is `no_model_for_provider`, not a billed call.
         let conn = settings_conn(&[
             ("openai_compatible_base_url", "http://127.0.0.1:11434"),
             ("openrouter_model", "openai/gpt-6-luna"),
         ]);
         let error = openrouter_settings(&conn).unwrap_err();
         assert!(
-            error.starts_with("no_custom_server_model"),
+            error.starts_with("no_model_for_provider"),
             "unexpected: {error}"
+        );
+    }
+
+    /// ENT-004b: the NER pin beats URL presence. A set custom URL must not
+    /// divert the flow when it is pinned to OpenRouter — and an OpenRouter
+    /// pin without a key fails loudly instead of touching the custom server.
+    #[test]
+    fn ner_provider_pin_beats_the_custom_url() {
+        let conn = settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_api_key", "sk-or-v1-x"),
+            ("ner_provider", "openrouter"),
+            ("openrouter_ner_model", "vendor/ner"),
+            (
+                "openrouter_ner_model_custom_server",
+                "custom/should-not-use",
+            ),
+        ]);
+        let remote = openrouter_settings(&conn).expect("openrouter pin");
+        assert_eq!(remote.custom_endpoint, None);
+        assert_eq!(remote.generation.model, "vendor/ner");
+        assert_eq!(remote.api_key, "sk-or-v1-x");
+
+        let keyless = settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("ner_provider", "openrouter"),
+            (
+                "openrouter_ner_model_custom_server",
+                "custom/should-not-use",
+            ),
+        ]);
+        let error = openrouter_settings(&keyless).unwrap_err();
+        assert!(
+            error.starts_with("openrouter_key_missing"),
+            "unexpected: {error}"
+        );
+    }
+
+    /// ENT-004b: an explicit custom pin with no usable custom server fails
+    /// loudly instead of silently falling back to OpenRouter.
+    #[test]
+    fn ner_custom_pin_without_a_custom_server_errors() {
+        let conn = settings_conn(&[
+            ("openrouter_api_key", "sk-or-v1-x"),
+            ("ner_provider", "custom"),
+            ("openrouter_ner_model", "vendor/should-not-use"),
+        ]);
+        let error = openrouter_settings(&conn).unwrap_err();
+        assert!(
+            error.starts_with("provider_unavailable"),
+            "unexpected: {error}"
+        );
+    }
+
+    /// ENT-004b: disabling the pinned provider keeps every row but fails the
+    /// resolution loudly.
+    #[test]
+    fn ner_disabled_provider_keeps_every_row() {
+        let conn = settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_ner_model_custom_server", "custom/ner"),
+            ("ner_provider", "custom"),
+            ("openai_compatible_enabled", "0"),
+        ]);
+        let error = openrouter_settings(&conn).unwrap_err();
+        assert!(
+            error.starts_with("provider_disabled"),
+            "unexpected: {error}"
+        );
+        // Disabling keeps the URL, key and model rows for re-enabling.
+        let read = |key: &str| {
+            conn.query_row(
+                "SELECT value FROM app_settings WHERE key = ?1",
+                rusqlite::params![key],
+                |row| row.get::<_, String>(0),
+            )
+            .ok()
+        };
+        assert_eq!(
+            read("openai_compatible_base_url").as_deref(),
+            Some("http://127.0.0.1:11434")
+        );
+        assert_eq!(
+            read("openrouter_ner_model_custom_server").as_deref(),
+            Some("custom/ner")
         );
     }
 

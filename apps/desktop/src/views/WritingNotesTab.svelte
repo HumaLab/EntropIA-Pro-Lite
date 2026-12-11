@@ -6,6 +6,7 @@
   import { FtsSearchController } from '$lib/item-view-search'
   import { writingNotes } from '$lib/writing-notes'
   import { buildNoteLink } from '$lib/note-link'
+  import WritingSearchStatus from './WritingSearchStatus.svelte'
 
   /**
    * The Notas tab of the research panel (plan-editor.md §6.3, §13).
@@ -71,16 +72,67 @@
   }
 
   const controller = new FtsSearchController({
+    debounceMs: 300,
     getQuery: () => snapshot.query,
     setQuery: () => {},
     reset: () => void store.search(''),
     search: (query) => store.search(query),
   })
 
+  // Target picker: the same 300ms quiet period. Keystrokes invalidate the
+  // in-flight offers at the store boundary, so a slow answer is dropped
+  // instead of published.
+  let targetTimer: ReturnType<typeof setTimeout> | null = null
+
+  function handleTargetInput(value: string): void {
+    targetQuery = value
+    store.cancelTargets()
+    if (targetTimer) {
+      clearTimeout(targetTimer)
+      targetTimer = null
+    }
+    if (!value.trim()) {
+      void store.findTargets('')
+      return
+    }
+    targetTimer = setTimeout(() => {
+      targetTimer = null
+      void store.findTargets(value)
+    }, 300)
+  }
+
+  function handleTargetClear(): void {
+    if (targetTimer) {
+      clearTimeout(targetTimer)
+      targetTimer = null
+    }
+    store.cancelTargets()
+    targetQuery = ''
+    void store.findTargets('')
+  }
+
   onDestroy(() => {
     unsubscribe()
     controller.cancel()
+    if (targetTimer) {
+      clearTimeout(targetTimer)
+      targetTimer = null
+    }
+    // A search retired by a keystroke whose replacement never dispatched
+    // would otherwise report loading forever on remount.
+    store.settleRetiredSearch()
   })
+
+  // A failure shows even with a note open, since acting on it can be what failed.
+  let statusMessage = $derived.by(() => {
+    if (snapshot.searching) return t('writing.notesSearching')
+    if (snapshot.error) return snapshot.error
+    if (snapshot.open) return ''
+    if (snapshot.results.length > 0) return ''
+    if (snapshot.query.trim()) return t('writing.notesEmpty')
+    return t('writing.notesStart')
+  })
+  let statusError = $derived(!!snapshot.error && !snapshot.searching)
 
   function copyNote() {
     const note = snapshot.open
@@ -109,17 +161,20 @@
     emitSearch={false}
     ariaLabel={t('writing.notesSearch')}
     placeholder={t('writing.notesSearch')}
-    onvaluechange={(query) => controller.handleInput(query)}
+    clearAriaLabel={t('topbar.searchClear')}
+    onvaluechange={(query) => {
+      store.cancelSearch()
+      controller.handleInput(query)
+    }}
     onkeydown={(event) => controller.handleKeydown(event)}
+    onclear={() => controller.handleInput('')}
   />
 
   {#if snapshot.scope.length > 0}
     <p class="notes__scope">{t('writing.notesScoped')}</p>
   {/if}
 
-  {#if snapshot.error}
-    <p class="notes__error" role="alert">{snapshot.error}</p>
-  {/if}
+  <WritingSearchStatus message={statusMessage} error={statusError} />
 
   {#if snapshot.open}
     <div class="notes__open">
@@ -158,8 +213,6 @@
         {t('writing.notesNoDocument')}
       {/if}
     </p>
-  {:else if snapshot.searching}
-    <p class="notes__notice" role="status">{t('writing.notesSearching')}</p>
   {:else if snapshot.results.length > 0}
     <ul class="notes__list">
       {#each snapshot.results as note (note.id)}
@@ -172,10 +225,6 @@
         </li>
       {/each}
     </ul>
-  {:else if snapshot.query.trim()}
-    <p class="notes__notice">{t('writing.notesEmpty')}</p>
-  {:else}
-    <p class="notes__notice">{t('writing.notesStart')}</p>
   {/if}
 
   {#if creating}
@@ -184,14 +233,13 @@
       <p class="notes__help">{t('writing.noteCreateWhy')}</p>
       <SearchBar
         value={targetQuery}
-        debounceMs={200}
+        debounceMs={0}
         emitSearch={false}
         ariaLabel={t('writing.noteCreateTarget')}
         placeholder={t('writing.noteCreateTarget')}
-        onvaluechange={(query) => {
-          targetQuery = query
-          void store.findTargets(query)
-        }}
+        clearAriaLabel={t('topbar.searchClear')}
+        onvaluechange={handleTargetInput}
+        onclear={handleTargetClear}
       />
       {#if snapshot.targets.length > 0}
         <ul class="notes__list">
@@ -346,8 +394,7 @@
   }
 
   .notes__scope,
-  .notes__notice,
-  .notes__error {
+  .notes__notice {
     margin: 0;
     font-size: var(--font-size-xs);
     line-height: var(--line-height-base);
@@ -356,9 +403,5 @@
   .notes__scope,
   .notes__notice {
     color: var(--color-text-muted);
-  }
-
-  .notes__error {
-    color: var(--color-danger);
   }
 </style>

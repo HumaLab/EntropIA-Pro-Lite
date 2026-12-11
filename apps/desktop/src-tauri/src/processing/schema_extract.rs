@@ -81,43 +81,25 @@ fn load_schema(conn: &Connection, schema_id: &str) -> Result<Option<ExtractionSc
     .transpose()
 }
 
-/// The model override a schema run sends: on a custom server the per-schema
-/// custom slot, then the shared custom fallback, then `no_custom_server_model`
-/// (never the OpenRouter keys); on OpenRouter the schema's own model, which
-/// may be empty to use the general one.
+/// The model override a schema run sends: the schema's own model resolved
+/// through its `<flow>_provider` pin — the per-schema custom slot (then the
+/// shared custom fallback) on a custom server, the schema's own model (or
+/// the general one when empty) on OpenRouter. A custom server with no custom
+/// model is `no_model_for_provider`, never the OpenRouter keys.
 fn resolve_schema_model(
     conn: &Connection,
     schema: &ExtractionSchema,
 ) -> Result<Option<String>, (&'static str, String)> {
-    let custom_endpoint = crate::llm::openrouter::resolve_custom_endpoint(conn)
-        .map_err(|error| ("invalid_custom_server", error))?;
-    if custom_endpoint.is_none() {
-        return Ok(Some(schema.model.clone())
-            .map(|model| model.trim().to_string())
-            .filter(|model| !model.is_empty()));
+    let route = crate::llm::route::resolve_schema_route(conn, &schema.id, &schema.model)
+        .map_err(|error| (error.code, error.to_string()))?;
+    // No override on OpenRouter when the schema names no model: the queued
+    // request applies the general slot then, exactly as before.
+    if route.provider == crate::llm::route::FlowProvider::OpenRouter
+        && schema.model.trim().is_empty()
+    {
+        return Ok(None);
     }
-    let non_empty = |key: &str| {
-        crate::settings::get_setting(conn, key)
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-    };
-    if let Some(model) = non_empty(&format!(
-        "extraction_schema_model_custom_server:{}",
-        schema.id
-    )) {
-        return Ok(Some(model));
-    }
-    if let Some(model) = non_empty(crate::llm::generation::CUSTOM_SERVER_MODEL_FALLBACK_KEY) {
-        return Ok(Some(model));
-    }
-    Err((
-        "no_custom_server_model",
-        format!(
-            "{}: schema {} has no model configured for the custom server",
-            crate::llm::generation::NO_CUSTOM_SERVER_MODEL,
-            schema.id
-        ),
-    ))
+    Ok(Some(route.model))
 }
 
 /// Keeps the objects of the first JSON array in `raw`, each reduced to the
@@ -563,16 +545,16 @@ mod tests {
         ]);
         let (code, message) =
             resolve_schema_model(&conn, &bare_schema("s-1", "vendor/schema")).unwrap_err();
-        assert_eq!(code, "no_custom_server_model");
+        assert_eq!(code, "no_model_for_provider");
         assert!(
-            message.starts_with("no_custom_server_model"),
+            message.starts_with("no_model_for_provider"),
             "unexpected: {message}"
         );
     }
 
     #[test]
     fn schema_run_on_openrouter_keeps_the_schema_model() {
-        let conn = model_settings_conn(&[]);
+        let conn = model_settings_conn(&[("openrouter_api_key", "sk-or-test")]);
         assert_eq!(
             resolve_schema_model(&conn, &bare_schema("s-1", "vendor/schema")).unwrap(),
             Some("vendor/schema".to_string())
@@ -581,5 +563,40 @@ mod tests {
             resolve_schema_model(&conn, &bare_schema("s-1", "  ")).unwrap(),
             None
         );
+    }
+
+    /// ENT-004b: the schema pin beats URL presence in both directions.
+    #[test]
+    fn schema_run_follows_the_schema_provider_pin() {
+        let openrouter_pinned = model_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openai_compatible_enabled", "1"),
+            ("openrouter_api_key", "sk-or-test"),
+            ("schema_provider", "openrouter"),
+            (
+                "extraction_schema_model_custom_server:s-1",
+                "custom/should-not-use",
+            ),
+        ]);
+        assert_eq!(
+            resolve_schema_model(&openrouter_pinned, &bare_schema("s-1", "vendor/schema")).unwrap(),
+            Some("vendor/schema".to_string())
+        );
+
+        let custom_pinned = model_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("schema_provider", "custom"),
+            ("extraction_schema_model_custom_server:s-9", "custom/schema"),
+        ]);
+        assert_eq!(
+            resolve_schema_model(&custom_pinned, &bare_schema("s-9", "vendor/should-not-use"))
+                .unwrap(),
+            Some("custom/schema".to_string())
+        );
+
+        let custom_no_url = model_settings_conn(&[("schema_provider", "custom")]);
+        let (code, _) =
+            resolve_schema_model(&custom_no_url, &bare_schema("s-1", "vendor/schema")).unwrap_err();
+        assert_eq!(code, "provider_unavailable");
     }
 }

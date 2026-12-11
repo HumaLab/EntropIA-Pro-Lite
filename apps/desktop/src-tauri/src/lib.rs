@@ -1167,6 +1167,11 @@ pub fn run() {
             // only when a custom server URL is set.
             db::repairs::migrate_custom_server_model_slots(&ui_conn)
                 .map_err(|e| fail("No se pudo migrar la configuración de modelos.", e))?;
+            // Provider coexistence (ENT-004b, alternative A): pin every flow
+            // to what it routed to before, next to the slot copy so both see
+            // the same legacy values. Absent-only writes; legacy keys stay.
+            db::repairs::migrate_provider_coexistence(&ui_conn)
+                .map_err(|e| fail("No se pudo migrar la configuración de proveedores.", e))?;
             settings::log_renderer_written_backend_settings(&ui_conn);
             let secret_migration = settings::migrate_legacy_api_keys(&ui_conn);
             if secret_migration.migrated > 0 {

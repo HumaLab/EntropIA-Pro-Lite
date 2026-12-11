@@ -398,10 +398,6 @@ export const fr: PartialDictionary = {
   'settings.llmMode.auto.label': 'Automatique',
   'settings.llmMode.auto.summary':
     'Privilégier le moteur local et basculer sur OpenRouter si nécessaire.',
-  'settings.llmMode.customServer.summary':
-    'Utilise votre propre serveur pour la correction de l’OCR, les entités, les triplets et les résumés, sans clé API. Le chat et l’agent utilisent toujours OpenRouter.',
-  'settings.llmMode.autoCustomServer.summary':
-    'Privilégie le moteur local et utilise votre propre serveur si nécessaire.',
   'settings.llmMode.local.description':
     'Moteur LLM local via llama.cpp. Aucune connexion Internet requise.',
   'settings.llmMode.openrouter.description':
@@ -576,9 +572,30 @@ export const fr: PartialDictionary = {
   'settings.openrouter.title': 'OpenRouter',
   'settings.openrouter.description':
     'Configurez le compte distant, validez l’accès et choisissez les modèles génératif et d’embeddings.',
+  'settings.provider.enabled': 'Utiliser ce fournisseur',
+  'settings.provider.enabledOn': 'EntropIA utilise {service} dans les tâches qui le choisissent.',
+  'settings.provider.enabledOff':
+    'Désactivé : rien n’est envoyé à {service}. L’adresse, la clé et les modèles restent enregistrés.',
+  'settings.customServer.title': 'Serveur compatible OpenAI',
+  'settings.customServer.description':
+    'Votre propre serveur (Ollama, vLLM, passerelle propre) aux côtés d’OpenRouter : chaque tâche choisit son fournisseur dans le catalogue de modèles. Sans clé : idéal pour un serveur local.',
+  'settings.customServer.testConnection': 'Tester la connexion',
+  'settings.customServer.testingConnection': 'Test en cours…',
+  'settings.customServer.connectionReady': 'Connexion prête · {count} modèles disponibles.',
+  'settings.customServer.noUrl': 'Saisissez l’URL de base du serveur avant de tester la connexion.',
+  'settings.providerError.provider_disabled':
+    'Fournisseur désactivé : réactivez-le dans les Réglages pour le réutiliser, sans perdre vos modèles.',
+  'settings.providerError.provider_unavailable':
+    'Fournisseur indisponible ici : vérifiez l’URL de votre serveur ou choisissez un autre fournisseur pour cette tâche.',
+  'settings.providerError.no_model_for_provider':
+    'Cette tâche n’a pas de modèle chez ce fournisseur : choisissez-en un dans Model Params.',
+  'settings.providerError.invalid_custom_server':
+    'L’URL de votre serveur ne répond pas : vérifiez-la dans les Réglages.',
+  'settings.providerError.openrouter_key_missing':
+    'Clé API OpenRouter manquante : ajoutez-la dans les Réglages.',
   'settings.openaiCompatibleBaseUrl.label': 'Serveur compatible OpenAI (facultatif)',
   'settings.openaiCompatibleBaseUrl.description':
-    'S’il est défini, la génération distante passe par ce serveur (vLLM, Ollama, passerelle propre) au lieu d’OpenRouter. Sans clé : idéal pour un serveur local. Attention : chaque tâche envoie le modèle défini dans Model Params (correction OCR, résumé, NER, triplets) ; indiquez-y donc les noms de modèle de votre serveur, par exemple qwen2.5vl:7b sur Ollama.',
+    'Adresse de votre propre serveur (vLLM, Ollama, passerelle propre). Chaque tâche envoie le modèle défini dans Model Params ; indiquez-y donc les noms de modèle de votre serveur, par exemple qwen2.5vl:7b sur Ollama.',
   'settings.openaiCompatibleBaseUrl.openModelParams': 'Voir les modèles par tâche',
   'settings.assemblyai.title': 'AssemblyAI',
   'settings.assemblyai.description':
@@ -657,6 +674,9 @@ export const fr: PartialDictionary = {
   'settings.modelPicker.notInCatalog':
     '« {id} » ne figure pas au catalogue : il est conservé jusqu’à votre prochain choix.',
   'settings.modelPicker.catalogError': 'Impossible de charger le catalogue : {error}',
+  'settings.modelPicker.provider.openrouter': 'OpenRouter',
+  'settings.modelPicker.provider.custom': 'Serveur propre',
+  'settings.modelPicker.provider.local': 'Local',
   'settings.modelPicker.localHint': 'Servi par le moteur local (lecture seule).',
   'settings.modelPicker.loading': 'Chargement des modèles…',
   'settings.modelPicker.noModels': 'Le serveur n’a listé aucun modèle.',
@@ -688,9 +708,8 @@ export const fr: PartialDictionary = {
   'settings.modelParams.flow.ner': 'Entités (NER)',
   'settings.modelParams.flow.triplets': 'Triplets',
   'settings.modelParams.flow.writingAgent': 'Agent d’écriture',
-  'settings.modelParams.hint.model': 'Modèle OpenRouter utilisé exclusivement par ce processus',
-  'settings.modelParams.hint.modelCustomServer':
-    'Modèle de votre propre serveur utilisé par ce processus',
+  'settings.modelParams.hint.model':
+    'Modèle de ce processus, du fournisseur choisi dans le catalogue',
   'settings.modelParams.hint.temperature':
     'Température : contrôle la créativité de la réponse générée (0-2)',
   'settings.modelParams.hint.maxTokens':
@@ -2765,6 +2784,7 @@ export const fr: PartialDictionary = {
   'ragChat.copyResponse': 'Copier la réponse',
   'ragChat.copiedResponse': 'Copiée',
   'ragChat.copyResponseError': 'Impossible de copier la réponse.',
+  'ragChat.engineNote': 'Moteur : {engine}',
   'ragChat.searchConversations': 'Rechercher des conversations',
   'ragChat.searchClear': 'Effacer la recherche',
   'ragChat.searchConversationsPlaceholder': 'Rechercher par titre ou contenu…',

@@ -4,11 +4,6 @@ use serde::Serialize;
 use crate::{llm::prompt, settings};
 
 pub const DEFAULT_NER_OPENROUTER_MODEL: &str = settings::DEFAULT_OPENROUTER_MODEL;
-/// Error code when a flow's remote request goes to the custom server but no
-/// custom-server model is configured for it. The custom route never falls
-/// back to the OpenRouter keys or defaults, so a missing custom model fails
-/// loudly instead of surprise-billing a cloud API.
-pub const NO_CUSTOM_SERVER_MODEL: &str = "no_custom_server_model";
 /// Shared custom-server fallback: used when the flow has no custom slot of
 /// its own. Mirrored in `settings.ts`.
 pub const CUSTOM_SERVER_MODEL_FALLBACK_KEY: &str = "openrouter_model_custom_server";
@@ -102,8 +97,6 @@ pub struct FlowGenerationConfig {
 struct FlowSettings {
     prompt: &'static str,
     model: &'static str,
-    /// The flow's own custom-server slot (`<model key>_custom_server`).
-    custom_model: &'static str,
     temperature: &'static str,
     max_tokens: &'static str,
     top_p: &'static str,
@@ -123,7 +116,6 @@ impl GenerationFlow {
             Self::OcrCorrection => FlowSettings {
                 prompt: "prompt_ocr_correction",
                 model: "llm_ocr_correction_model",
-                custom_model: "llm_ocr_correction_model_custom_server",
                 temperature: "llm_ocr_correction_temperature",
                 max_tokens: "llm_ocr_correction_max_tokens",
                 top_p: "llm_ocr_correction_top_p",
@@ -139,7 +131,6 @@ impl GenerationFlow {
             Self::Summary => FlowSettings {
                 prompt: "prompt_summary",
                 model: "llm_summary_model",
-                custom_model: "llm_summary_model_custom_server",
                 temperature: "llm_summary_temperature",
                 max_tokens: "llm_summary_max_tokens",
                 top_p: "llm_summary_top_p",
@@ -156,7 +147,6 @@ impl GenerationFlow {
                 prompt: "prompt_ner",
                 // Preserve the existing NER model key so current overrides keep working.
                 model: "openrouter_ner_model",
-                custom_model: "openrouter_ner_model_custom_server",
                 temperature: "llm_ner_temperature",
                 max_tokens: "llm_ner_max_tokens",
                 top_p: "llm_ner_top_p",
@@ -172,7 +162,6 @@ impl GenerationFlow {
             Self::Triplets => FlowSettings {
                 prompt: "prompt_triplets",
                 model: "llm_triplets_model",
-                custom_model: "llm_triplets_model_custom_server",
                 temperature: "llm_triplets_temperature",
                 max_tokens: "llm_triplets_max_tokens",
                 top_p: "llm_triplets_top_p",
@@ -352,37 +341,53 @@ fn non_empty_setting(conn: &Connection, key: &str) -> Option<String> {
 /// flow's own custom slot, then the shared custom fallback. Never the
 /// OpenRouter keys or defaults: a missing custom model is an error, so a
 /// custom URL with no custom model fails instead of billing OpenRouter.
-fn custom_server_model(conn: &Connection, flow: GenerationFlow) -> Result<String, String> {
-    let keys = flow.settings();
-    if let Some(model) = non_empty_setting(conn, keys.custom_model) {
-        return Ok(model);
+/// Maps the four queue flows onto the resolver's flow ids.
+fn route_flow(flow: GenerationFlow) -> super::route::Flow {
+    match flow {
+        GenerationFlow::OcrCorrection => super::route::Flow::OcrCorrection,
+        GenerationFlow::Summary => super::route::Flow::Summary,
+        GenerationFlow::Ner => super::route::Flow::Ner,
+        GenerationFlow::Triplets => super::route::Flow::Triplets,
     }
-    if let Some(model) = non_empty_setting(conn, CUSTOM_SERVER_MODEL_FALLBACK_KEY) {
-        return Ok(model);
-    }
-    Err(format!(
-        "{NO_CUSTOM_SERVER_MODEL}: no model configured for the custom server \
-         (set {} or {CUSTOM_SERVER_MODEL_FALLBACK_KEY})",
-        keys.custom_model
-    ))
 }
 
-/// The model + params a remote request for `flow` actually sends: the custom
-/// slot when `openai_compatible_base_url` points at a server, the OpenRouter
-/// slot otherwise. An invalid custom URL fails loudly, never silently
-/// falling back to a billed API.
+/// The model + params a remote request for `flow` actually sends, resolved
+/// by [`super::route::resolve_flow_route`]: the provider the flow's
+/// `<flow>_provider` pin names (or the legacy URL-presence route when
+/// unpinned) with the model from that provider's own slot. A remote flow
+/// without a usable provider fails loudly (`provider_disabled`,
+/// `provider_unavailable`, `no_model_for_provider`, `invalid_custom_server`
+/// or `openrouter_key_missing`), never silently falling back to another
+/// provider. An explicit `local` pin is not a remote config: it errors here
+/// and the caller runs the local engine instead.
 pub fn generation_config_for_remote_request(
     conn: &Connection,
     flow: GenerationFlow,
 ) -> Result<FlowGenerationConfig, String> {
-    match super::openrouter::resolve_custom_endpoint(conn)? {
-        Some(_) => {
-            let mut config = generation_config_from_settings(conn, flow);
-            config.model = custom_server_model(conn, flow)?;
-            Ok(config)
-        }
-        None => Ok(generation_config_from_settings(conn, flow)),
+    generation_config_and_route_for_remote_request(conn, flow).map(|(config, _)| config)
+}
+
+/// [`generation_config_for_remote_request`] plus the resolved route, so the
+/// caller builds the client from the same endpoint and credentials the model
+/// came from instead of re-reading the URL and key separately (a pin that
+/// disagrees with the URL would otherwise send one provider's model to the
+/// other's endpoint).
+pub fn generation_config_and_route_for_remote_request(
+    conn: &Connection,
+    flow: GenerationFlow,
+) -> Result<(FlowGenerationConfig, super::route::FlowRoute), String> {
+    let route = super::route::resolve_flow_route(conn, route_flow(flow))
+        .map_err(|error| error.to_string())?;
+    if route.provider == super::route::FlowProvider::Local {
+        return Err(format!(
+            "{}: the {} flow is pinned to the local provider, which has no remote request",
+            super::route::PROVIDER_UNAVAILABLE,
+            route_flow(flow).id()
+        ));
     }
+    let mut config = generation_config_from_settings(conn, flow);
+    config.model = route.model.clone();
+    Ok((config, route))
 }
 
 fn parse_i32_setting(conn: &Connection, key: &str, default: i32, min: i32, max: i32) -> i32 {
@@ -805,7 +810,7 @@ Texto:
         let error =
             generation_config_for_remote_request(&conn, GenerationFlow::Summary).unwrap_err();
         assert!(
-            error.starts_with(NO_CUSTOM_SERVER_MODEL),
+            error.starts_with(super::super::route::NO_MODEL_FOR_PROVIDER),
             "unexpected: {error}"
         );
     }
@@ -813,6 +818,7 @@ Texto:
     #[test]
     fn openrouter_route_ignores_custom_slots() {
         let conn = settings_conn();
+        settings::set_setting(&conn, "openrouter_api_key", "sk-or-test").unwrap();
         settings::set_setting(&conn, "llm_summary_model_custom_server", "custom/summary").unwrap();
         settings::set_setting(&conn, "openrouter_model_custom_server", "custom/shared").unwrap();
         settings::set_setting(&conn, "llm_summary_model", "vendor/summary").unwrap();
@@ -830,6 +836,60 @@ Texto:
             generation_config_for_remote_request(&conn, GenerationFlow::Summary).unwrap_err();
         assert!(
             error.contains("Invalid OpenAI-compatible base URL"),
+            "unexpected: {error}"
+        );
+    }
+
+    /// ENT-004b RED: the per-flow provider pin must beat URL presence. With
+    /// `summary_provider=openrouter` a set custom URL must not divert the
+    /// flow to the custom slot.
+    #[test]
+    fn per_flow_provider_pin_beats_the_custom_url() {
+        let conn = settings_conn();
+        settings::set_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        )
+        .unwrap();
+        settings::set_setting(&conn, "summary_provider", "openrouter").unwrap();
+        settings::set_setting(&conn, "openrouter_api_key", "sk-or-test").unwrap();
+        settings::set_setting(&conn, "llm_summary_model", "vendor/summary").unwrap();
+        settings::set_setting(&conn, "llm_summary_model_custom_server", "custom/summary").unwrap();
+
+        let config = generation_config_for_remote_request(&conn, GenerationFlow::Summary).unwrap();
+        assert_eq!(config.model, "vendor/summary");
+    }
+
+    /// ENT-004b: an explicit custom pin with no usable custom server must
+    /// fail loudly instead of silently falling back to OpenRouter.
+    #[test]
+    fn explicit_custom_pin_without_a_custom_server_errors() {
+        let conn = settings_conn();
+        settings::set_setting(&conn, "summary_provider", "custom").unwrap();
+        settings::set_setting(&conn, "llm_summary_model", "vendor/summary").unwrap();
+
+        let error =
+            generation_config_for_remote_request(&conn, GenerationFlow::Summary).unwrap_err();
+        assert!(
+            error.starts_with(super::super::route::PROVIDER_UNAVAILABLE),
+            "unexpected: {error}"
+        );
+    }
+
+    /// ENT-004b: an explicit local pin is not a remote config, on either
+    /// variant: the queue's remote path must fail loudly instead of sending
+    /// a request anywhere.
+    #[test]
+    fn explicit_local_pin_is_not_a_remote_config() {
+        let conn = settings_conn();
+        settings::set_setting(&conn, "summary_provider", "local").unwrap();
+        settings::set_setting(&conn, "llm_summary_model", "vendor/summary").unwrap();
+
+        let error =
+            generation_config_for_remote_request(&conn, GenerationFlow::Summary).unwrap_err();
+        assert!(
+            error.starts_with(super::super::route::PROVIDER_UNAVAILABLE),
             "unexpected: {error}"
         );
     }

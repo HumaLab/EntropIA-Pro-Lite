@@ -364,6 +364,48 @@ fn modelo_del_trabajo(
         .unwrap_or_else(|| ClienteLlmOpenRouter::MODELO_DEFAULT.into())
 }
 
+/// El modelo con el que este pedido habla con el servidor personalizado
+/// (ENT-004b D1): el mismo orden que `modelo_del_trabajo` (plan congelado,
+/// `modelo` del create, slots), pero leyendo los slots custom
+/// (`rag_model_custom_server`, después el fallback compartido
+/// `openrouter_model_custom_server`). Sin ninguno el error es explícito
+/// (`no_model_for_provider`): nunca el id de OpenRouter contra el endpoint
+/// personalizado.
+fn research_custom_model(
+    op: &str,
+    request: &Value,
+    plan_json: Option<&str>,
+    get: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, String> {
+    let no_vacio = |m: &str| !m.trim().is_empty();
+    if op != "create" {
+        let congelado = plan_json
+            .and_then(|plan| serde_json::from_str::<Value>(plan).ok())
+            .and_then(|plan| plan["model"].as_str().map(str::to_string))
+            .filter(|modelo| no_vacio(modelo));
+        if let Some(modelo) = congelado {
+            return Ok(modelo);
+        }
+    }
+    if let Some(modelo) = request["modelo"]
+        .as_str()
+        .map(str::to_string)
+        .filter(|modelo| no_vacio(modelo))
+    {
+        return Ok(modelo);
+    }
+    if let Some(modelo) = get("rag_model_custom_server").filter(|m| no_vacio(m)) {
+        return Ok(modelo.trim().to_string());
+    }
+    if let Some(modelo) = get("openrouter_model_custom_server").filter(|m| no_vacio(m)) {
+        return Ok(modelo.trim().to_string());
+    }
+    Err(format!(
+        "{}: no model configured for the custom server (set rag_model_custom_server)",
+        crate::llm::route::NO_MODEL_FOR_PROVIDER
+    ))
+}
+
 /// La fuente bibliográfica que este pedido necesita, o `None` cuando el
 /// alcance del trabajo es solo corpus. Es `procesar_con` el único que la
 /// recibe: con `None` el motor declara la degradación si el alcance la pedía.
@@ -482,51 +524,102 @@ impl ResearchState {
                 )
                 .map_err(|e| e.to_string())?;
                 let op = request["op"].as_str().unwrap_or("");
-                let key = crate::settings::get_setting(&conn, crate::settings::OPENROUTER_API_KEY)
-                    .filter(|s| !s.trim().is_empty())
-                    .ok_or("Configura la credencial OpenRouter en Configuración")?;
-                let model = {
-                    // El modelo de este pedido: el que el trabajo congeló, el
-                    // que el create eligió, o el ajuste de siempre.
-                    let plan = if op == "create" {
-                        None
-                    } else {
-                        plan_json_del_job(&inner.state, request["job_id"].as_str().unwrap_or(""))
-                    };
-                    modelo_del_trabajo(
+                // ENT-004b D1: provider and endpoint from the `research`
+                // flow's pin (or the legacy route when unpinned). The model
+                // keeps the frozen-plan/request/slot order; only the slots
+                // change with the provider. Research has no local engine, so
+                // an explicit `local` pin is a loud error, not a fallback.
+                let route =
+                    crate::llm::route::resolve_flow_route(&conn, crate::llm::route::Flow::Research)
+                        .map_err(|error| error.to_string())?;
+                if route.provider == crate::llm::route::FlowProvider::Local {
+                    return Err(format!(
+                        "{}: research has no local engine; pin the flow to openrouter or custom",
+                        crate::llm::route::PROVIDER_UNAVAILABLE
+                    ));
+                }
+                // El modelo de este pedido: el que el trabajo congeló, el
+                // que el create eligió, o el ajuste de siempre — del slot
+                // del proveedor que atiende.
+                let plan = if op == "create" {
+                    None
+                } else {
+                    plan_json_del_job(&inner.state, request["job_id"].as_str().unwrap_or(""))
+                };
+                let model = match route.provider {
+                    crate::llm::route::FlowProvider::Custom => {
+                        research_custom_model(op, &request, plan.as_deref(), &|key| {
+                            crate::settings::get_setting(&conn, key)
+                        })?
+                    }
+                    _ => modelo_del_trabajo(
                         op,
                         &request,
                         plan.as_deref(),
                         crate::settings::get_setting(&conn, "rag_model"),
                         crate::settings::get_setting(&conn, "openrouter_model"),
-                    )
+                    ),
                 };
                 // El cliente habla con el tope de salida y la temperatura de este
                 // trabajo: en create los del pedido, después los congelados en su
-                // artefacto `parameters`.
+                // artefacto `parameters`. On a custom pin the request goes to
+                // the user's server with an empty credential: the agent
+                // client always sends a Bearer header, and an empty one
+                // keeps the OpenRouter key from leaving this machine.
+                // OpenRouter keeps the key the route resolved.
                 let congelados =
                     parametros_json_del_job(&inner.state, request["job_id"].as_str().unwrap_or(""));
+                let custom_endpoint = route.endpoint.clone();
+                // The route already guarantees a non-empty key on the
+                // OpenRouter provider; on custom it may be absent (embeddings
+                // below then fall back to lexical, see below).
+                let openrouter_key = route.api_key.clone();
                 let llm = match parametros_del_trabajo(op, &request, congelados.as_deref()) {
-                    Some(parametros) => {
-                        ClienteLlmOpenRouter::con_parametros(key.clone(), model, &parametros)
-                    }
-                    None => ClienteLlmOpenRouter::new(key.clone(), model),
+                    Some(parametros) => match route.provider {
+                        crate::llm::route::FlowProvider::Custom => {
+                            ClienteLlmOpenRouter::con_parametros_en(
+                                String::new(),
+                                model,
+                                custom_endpoint.unwrap_or_default(),
+                                &parametros,
+                            )
+                        }
+                        _ => ClienteLlmOpenRouter::con_parametros(
+                            openrouter_key.clone(),
+                            model,
+                            &parametros,
+                        ),
+                    },
+                    None => match route.provider {
+                        crate::llm::route::FlowProvider::Custom => {
+                            ClienteLlmOpenRouter::con_parametros_en(
+                                String::new(),
+                                model,
+                                custom_endpoint.unwrap_or_default(),
+                                &ParametrosAgente::default(),
+                            )
+                        }
+                        _ => ClienteLlmOpenRouter::new(openrouter_key.clone(), model),
+                    },
                 };
-                // Same credential drives embeddings and rerank. Without it the
-                // engine falls back to lexical search and says so in the report.
+                // Embeddings and rerank stay on OpenRouter (ENT-004b D1).
+                // Without its credential the engine falls back to lexical
+                // search and says so in the report — a custom LLM pin
+                // without an OpenRouter key still researches, only without
+                // vector legs.
                 let recuperador = {
                     let mut slot = inner
                         .retrieval
                         .lock()
                         .map_err(|_| "Recuperación no disponible".to_string())?;
                     match slot.as_ref() {
-                        Some((actual, rec)) if actual == &key => rec.clone(),
+                        Some((actual, rec)) if actual == &openrouter_key => rec.clone(),
                         _ => {
                             let rec = Arc::new(Recuperador::new(
-                                ClienteEmbeddings::new(key.clone()),
-                                ClienteRerank::new(key.clone()),
+                                ClienteEmbeddings::new(openrouter_key.clone()),
+                                ClienteRerank::new(openrouter_key.clone()),
                             ));
-                            *slot = Some((key, rec.clone()));
+                            *slot = Some((openrouter_key, rec.clone()));
                             rec
                         }
                     }
@@ -830,7 +923,8 @@ mod tests {
         bibliotecas_del_trabajo, capture_terminal_job, colecciones_de_contexto,
         colecciones_del_pedido, con_contexto_del_proyecto, modelo_del_trabajo, parametros_defaults,
         parametros_del_trabajo, parametros_json_del_job, pasaje_del_hallazgo, pedido_del_motor,
-        plan_json_del_job, ref_de_biblioteca, terminal_job_id, uses_model, validar_parametros,
+        plan_json_del_job, ref_de_biblioteca, research_custom_model, terminal_job_id, uses_model,
+        validar_parametros,
     };
     use crate::rag::scope::PassageResult;
     use crate::rag::RagBibliographyLocation;
@@ -1129,6 +1223,57 @@ mod tests {
                 Some("".into())
             ),
             entropia_agent::cliente_llm::ClienteLlmOpenRouter::MODELO_DEFAULT
+        );
+    }
+
+    /// ENT-004b D1: on a `custom` pin the research model comes from the
+    /// custom slots (`rag_model_custom_server`, then the shared
+    /// `openrouter_model_custom_server` fallback) — never from another
+    /// provider's slot. The frozen plan and the explicit `create` modelo
+    /// keep winning exactly like on OpenRouter.
+    #[test]
+    fn el_modelo_custom_sale_de_los_slots_custom() {
+        let get = |key: &str| match key {
+            "rag_model_custom_server" => Some("custom/rag".to_string()),
+            "openrouter_model_custom_server" => Some("custom/shared".to_string()),
+            _ => None,
+        };
+        // El create explícito manda, como en OpenRouter.
+        assert_eq!(
+            research_custom_model(
+                "create",
+                &json!({"op":"create","modelo":"custom/picked"}),
+                None,
+                &get
+            )
+            .expect("explicit modelo"),
+            "custom/picked"
+        );
+        // Si no, el slot custom del RAG…
+        assert_eq!(
+            research_custom_model("create", &json!({"op":"create"}), None, &get)
+                .expect("rag custom slot"),
+            "custom/rag"
+        );
+        // …y el plan congelado manda fuera del create.
+        assert_eq!(
+            research_custom_model(
+                "advance",
+                &json!({"op":"advance","job_id":"j"}),
+                Some(r#"{"model":"custom/frozen"}"#),
+                &get
+            )
+            .expect("frozen plan"),
+            "custom/frozen"
+        );
+        // Sin ningún slot custom el error es explícito: nunca el modelo de
+        // OpenRouter contra el endpoint personalizado.
+        let empty = |_: &str| None;
+        let error = research_custom_model("create", &json!({"op":"create"}), None, &empty)
+            .expect_err("missing custom model");
+        assert!(
+            error.starts_with(crate::llm::route::NO_MODEL_FOR_PROVIDER),
+            "unexpected: {error}"
         );
     }
 

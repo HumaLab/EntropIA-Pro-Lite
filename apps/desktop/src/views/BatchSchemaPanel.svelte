@@ -12,13 +12,17 @@
     type ToolbarMenuItem,
   } from '@entropia/ui'
   import { t } from '$lib/i18n'
-  import { settingsGet, settingsSet } from '$lib/settings'
+  import { describeLlmError, llmErrorCode } from '$lib/llm-errors'
+  import { settingsGet, settingsSet, SETTINGS_KEYS } from '$lib/settings'
   import { LOCAL_ML } from '$lib/capabilities'
   import {
     customKeyForSchema,
+    MODEL_FIELDS,
+    providerKeyFor,
     routeFor,
     type EngineState,
     type LlmModeSetting,
+    type ModelRoute,
   } from '$lib/model-fields'
   import {
     cellText,
@@ -52,29 +56,48 @@
   let error = $state('')
   let busy = $state(false)
 
-  // Engine state for the schema route (S1): a custom URL moves the model
-  // field to the custom catalog. Each slot persists to its own keys: the
-  // OpenRouter id lives in the schema column, the custom-server id in
+  // Engine state for the schema route (S1, ENT-004b): the explicit
+  // `schema_provider` pin wins; without one the legacy URL rule applies.
+  // Each slot persists to its own keys: the OpenRouter id lives in the
+  // schema column, the custom-server id in
   // `extraction_schema_model_custom_server:<id>`; switching never clears.
   let llmMode = $state<LlmModeSetting>('openrouter')
   let customUrl = $state('')
+  let schemaProvider = $state<ModelRoute | null>(null)
+  let openrouterEnabled = $state(true)
+  let customServerEnabled = $state(true)
   let editingCustomModel = $state('')
   const schemaRoute = $derived(
     routeFor('schema', {
       variant: LOCAL_ML ? 'pro' : 'lite',
       llmMode,
       customUrl,
+      providers: schemaProvider ? { schema: schemaProvider } : {},
     } satisfies EngineState)
   )
+  /** Remote providers the picker may list: only the enabled ones. */
+  const schemaProviders = $derived<ModelRoute[]>([
+    ...(openrouterEnabled ? (['openrouter'] as const) : []),
+    ...(customServerEnabled ? (['custom'] as const) : []),
+  ])
 
   async function loadEngine() {
     try {
-      const [mode, url] = await Promise.all([
+      const [mode, url, pin, openrouterOn, customOn] = await Promise.all([
         settingsGet('llm_mode'),
         settingsGet('openai_compatible_base_url'),
+        settingsGet(providerKeyFor('schema')),
+        settingsGet(SETTINGS_KEYS.OPENROUTER_ENABLED),
+        settingsGet(SETTINGS_KEYS.OPENAI_COMPATIBLE_ENABLED),
       ])
       if (mode === 'local' || mode === 'openrouter' || mode === 'auto') llmMode = mode
       customUrl = url?.trim() ?? ''
+      schemaProvider = pin === 'openrouter' || pin === 'custom' || pin === 'local' ? pin : null
+      // Absent or blank means on; only an explicit off word disables.
+      const off = (raw: string | null) =>
+        !!raw?.trim() && ['0', 'false', 'no', 'off'].includes(raw.trim().toLowerCase())
+      openrouterEnabled = !off(openrouterOn)
+      customServerEnabled = !off(customOn)
     } catch {
       // Without settings the field stays on the OpenRouter route.
     }
@@ -100,9 +123,12 @@
     }
   })
 
-  function chooseEditingModel(id: string) {
-    if (schemaRoute === 'custom') editingCustomModel = id
-    else if (editing) editing.model = id
+  /** A merged pick writes the provider pin and the matching slot together. */
+  function chooseEditingModel(selection: { provider: ModelRoute; modelId: string }) {
+    schemaProvider = selection.provider
+    if (selection.provider === 'custom') editingCustomModel = selection.modelId
+    else if (selection.provider === 'openrouter' && editing) editing.model = selection.modelId
+    // local: the engine id is fixed; both slots stay exactly as stored.
   }
 
   const current = $derived(schemas.find((schema) => schema.id === schemaId) ?? null)
@@ -159,7 +185,16 @@
     try {
       await action()
     } catch (failure) {
-      error = failure instanceof Error ? failure.message : String(failure)
+      // Routing failures speak their translated sentence, like the batch tab.
+      error = llmErrorCode(failure)
+        ? describeLlmError(
+            failure,
+            (key) => t(key),
+            () => ''
+          )
+        : failure instanceof Error
+          ? failure.message
+          : String(failure)
     } finally {
       busy = false
     }
@@ -173,10 +208,16 @@
         ...draft,
         fields: draft.fields.filter((field) => field.name.trim()),
       })
-      // The custom-server slot persists under the saved id; the OpenRouter
-      // slot already traveled in the schema column. Never clear the other slot.
-      if (schemaRoute === 'custom' && saved?.id) {
-        await settingsSet(customKeyForSchema(saved.id), editingCustomModel.trim()).catch(() => {})
+      // The provider pin and the custom-server slot persist under the saved
+      // id; the OpenRouter slot already traveled in the schema column.
+      // Never clear the other slot.
+      if (saved?.id) {
+        if (schemaProvider) {
+          await settingsSet(providerKeyFor('schema'), schemaProvider).catch(() => {})
+        }
+        if (schemaRoute === 'custom' || editingCustomModel.trim()) {
+          await settingsSet(customKeyForSchema(saved.id), editingCustomModel.trim()).catch(() => {})
+        }
       }
       editing = null
       await reload()
@@ -270,9 +311,12 @@
       <div class="schema-panel__row">
         <Input bind:value={editing.name} label={t('batch.schemaName')} />
         <ModelPicker
+          provider={schemaRoute}
+          enabledProviders={schemaProviders}
+          localOffered={LOCAL_ML && (MODEL_FIELDS.schema.localSlot ?? null) !== null}
           route={schemaRoute}
           value={schemaRoute === 'custom' ? editingCustomModel : editing.model}
-          onchoose={chooseEditingModel}
+          onpick={chooseEditingModel}
           label={t('batch.schemaModel')}
           hint={t('batch.schemaModelHint')}
           {customUrl}

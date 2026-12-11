@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from '$lib/i18n'
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import {
     bibliographySearchPassages,
     bibliographyTab,
@@ -13,11 +13,13 @@
     passagesNoticeKey,
     withNoticeDetail,
   } from '$lib/rag-scope'
+  import { FtsSearchController } from '$lib/item-view-search'
   import { searchPreferences } from '$lib/search-preferences'
   import PassageReaderDialog from '../components/PassageReaderDialog.svelte'
   import SearchFuzzyToggle from '../components/SearchFuzzyToggle.svelte'
   import SearchMatchLine from '../components/SearchMatchLine.svelte'
-  import { ActionIcon, Button, Card, IconButton, SearchBar } from '@entropia/ui'
+  import { ActionIcon, Button, IconButton, SearchBar } from '@entropia/ui'
+  import WritingSearchStatus from './WritingSearchStatus.svelte'
 
   // The tab's state lives in a store so it survives leaving the tab.
   const kept = bibliographyTab.state
@@ -32,6 +34,14 @@
   let fuzzy = $state(true)
   void searchPreferences.fuzzyEnabled().then((enabled) => (fuzzy = enabled))
 
+  // Latest request wins: bumped on every keystroke and dispatch, so a slow
+  // answer can neither paint nor persist over newer input or unmount.
+  let searchToken = 0
+  // Query of the last dispatched search; the empty sentence shows only for it.
+  let dispatchedQuery = $state(kept.query)
+  // Query the visible answer belongs to; restored on unmount mid-flight.
+  let answeredQuery = kept.query
+
   async function setFuzzy(enabled: boolean): Promise<void> {
     fuzzy = enabled
     try {
@@ -39,7 +49,10 @@
     } catch {
       // The switch still applies to this session; only remembering it failed.
     }
-    if (query.trim()) await runSearch(query.trim())
+    if (query.trim()) {
+      searchController.cancel()
+      await runSearch(query.trim())
+    }
   }
 
   interface Props {
@@ -66,12 +79,41 @@
   })
 
   function clearSearch(): void {
+    searchToken += 1
     query = ''
+    dispatchedQuery = ''
     passageAnswer = null
     passagesFailed = false
     cited = false
+    searching = false
+    selectionEmpty = false
     bibliographyTab.reset()
   }
+
+  function handleClear(): void {
+    searchController.cancel()
+    clearSearch()
+  }
+
+  // Shared search interaction: the SearchBar reports every keystroke and the
+  // controller waits out a 300ms quiet period. Only dispatches persist.
+  const searchController = new FtsSearchController({
+    debounceMs: 300,
+    getQuery: () => query,
+    setQuery: (value) => {
+      query = value
+      selectionEmpty = false
+      searchToken += 1
+    },
+    reset: () => clearSearch(),
+    search: (value) => void runSearch(value.trim()),
+  })
+
+  onDestroy(() => {
+    searchController.cancel()
+    searchToken += 1
+    if (searching) bibliographyTab.patch({ query: answeredQuery })
+  })
 
   /** Passages grouped under their work, in the order each work first appears. */
   let passageGroups = $derived.by(() => {
@@ -96,24 +138,42 @@
     return withNoticeDetail(text, passageAnswer?.notice, passageAnswer?.noticeDetail)
   }
 
-  async function handleSearch(event?: Event): Promise<void> {
-    event?.preventDefault()
-    await runSearch(query.trim())
-  }
+  // Previous results stay mounted while the replacement loads; the empty
+  // sentence appears only once the visible query was actually searched.
+  let statusMessage = $derived.by(() => {
+    if (selectionEmpty) return t('bibliography.searchSelectionEmpty')
+    if (searching) return t('writing.corpusSearching')
+    if (passagesFailed) return passagesNoticeText()
+    if (passagesNotice) return passagesNoticeText()
+    if (passageGroups.length === 0 && query.trim() && query.trim() === dispatchedQuery)
+      return t('bibliography.passagesEmpty')
+    return ''
+  })
+  let statusError = $derived(selectionEmpty || passagesFailed)
 
   async function runSearch(text: string): Promise<void> {
-    if (!text || searching) return
+    const trimmed = text.trim()
+    if (!trimmed) return
+    searchToken += 1
+    const token = searchToken
+    dispatchedQuery = trimmed
     searching = true
     cited = false
+    selectionEmpty = false
     passagesFailed = false
+    bibliographyTab.patch({ query: trimmed })
     try {
-      passageAnswer = await bibliographySearchPassages(text, { fuzzy })
+      const answer = await bibliographySearchPassages(trimmed, { fuzzy })
+      if (token !== searchToken) return
+      passageAnswer = answer
     } catch {
-      passageAnswer = null
+      if (token !== searchToken) return
       passagesFailed = true
     }
-    bibliographyTab.patch({ query: text, passageAnswer, passagesFailed })
+    if (token !== searchToken) return
     searching = false
+    answeredQuery = trimmed
+    bibliographyTab.patch({ query: trimmed, passageAnswer, passagesFailed })
   }
 
   // E6a: anchored search. The manuscript selection becomes the query
@@ -126,6 +186,7 @@
       return
     }
     selectionEmpty = false
+    searchController.cancel()
     query = selected.trim()
     await runSearch(query)
   }
@@ -147,118 +208,95 @@
   }
 </script>
 
-<div bind:this={root}>
-  <Card>
-    <h3>{t('bibliography.searchTitle')}</h3>
-    <p>{t('bibliography.searchHint')}</p>
-    <form class="bib-search__form" onsubmit={handleSearch}>
-      <label class="bib-search__label" for="bib-search-query">
-        {t('bibliography.searchLabel')}
-      </label>
-      <div class="bib-search__field">
-        <SearchBar
-          id="bib-search-query"
-          value={query}
-          placeholder={t('bibliography.searchPlaceholder')}
-          ariaLabel={t('bibliography.searchLabel')}
-          clearAriaLabel={t('topbar.searchClear')}
-          disabled={searching}
-          emitSearch={false}
-          onvaluechange={(next) => {
-            query = next
-            bibliographyTab.patch({ query: next })
-          }}
-          onclear={clearSearch}
-        />
-      </div>
-      <Button variant="secondary" size="sm" type="submit" loading={searching}>
-        {t('bibliography.searchAction')}
+<div class="bib-search" bind:this={root}>
+  <h3 class="bib-search__title">{t('bibliography.searchTitle')}</h3>
+  <p class="bib-search__hint">{t('bibliography.searchHint')}</p>
+  <div class="bib-search__form">
+    <div class="bib-search__field">
+      <SearchBar
+        value={query}
+        placeholder={t('bibliography.searchPlaceholder')}
+        ariaLabel={t('bibliography.searchLabel')}
+        clearAriaLabel={t('topbar.searchClear')}
+        debounceMs={0}
+        emitSearch={false}
+        onvaluechange={(next) => searchController.handleInput(next)}
+        onkeydown={(event) => searchController.handleKeydown(event)}
+        onclear={handleClear}
+      />
+    </div>
+    {#if getSelection}
+      <Button variant="ghost" size="sm" type="button" onclick={handleSearchSelection}>
+        {t('bibliography.searchFromSelection')}
       </Button>
-      {#if getSelection}
-        <Button
-          variant="ghost"
-          size="sm"
-          type="button"
-          disabled={searching}
-          onclick={handleSearchSelection}
-        >
-          {t('bibliography.searchFromSelection')}
-        </Button>
-      {/if}
-    </form>
-    <!-- One switch for every search in the app (search-preferences.ts). -->
-    <SearchFuzzyToggle checked={fuzzy} onchange={(checked) => void setFuzzy(checked)} />
-    <p class="bib-search__consent">{t('bibliography.searchConsent')}</p>
-    {#if selectionEmpty}
-      <p class="bib-search__error" role="alert">{t('bibliography.searchSelectionEmpty')}</p>
     {/if}
+  </div>
+  <!-- One switch for every search in the app (search-preferences.ts). -->
+  <SearchFuzzyToggle checked={fuzzy} onchange={(checked) => void setFuzzy(checked)} />
+  <p class="bib-search__consent">{t('bibliography.searchConsent')}</p>
+  <WritingSearchStatus message={statusMessage} error={statusError} />
 
-    {#if passageAnswer || passagesFailed}
-      <h4 class="bib-search__section">{t('bibliography.passagesTitle')}</h4>
-      {#if passagesNotice}
-        <p class="bib-search__notice" role="status">{passagesNoticeText()}</p>
-      {:else if passageGroups.length === 0}
-        <p>{t('bibliography.passagesEmpty')}</p>
-      {:else}
-        <div class="bib-search__groups">
-          {#each passageGroups as group (group.first.itemId)}
-            <div class="bib-search__group" role="group" aria-label={group.first.title}>
-              <div class="bib-search__group-head">
-                <span class="bib-search__group-title">{group.first.title}</span>
-                <span class="bib-search__meta">
-                  {passageHeading(
-                    {
-                      authors: group.first.authors,
-                      year: group.first.year,
-                      libraryName: group.first.libraryName,
-                    },
-                    null
-                  )}
-                </span>
-              </div>
-              <ul class="bib-search__passages">
-                {#each group.passages as passage (passage.chunkId)}
-                  <li class="bib-search__passage">
-                    <span class="bib-search__passage-body">
-                      <span class="bib-search__snippet">{passage.snippet}</span>
-                      {#if passage.location}
-                        <span class="bib-search__meta">{locationText(passage.location)}</span>
-                      {/if}
-                      <SearchMatchLine kind={passage.matchKind} terms={passage.matchTerms} />
-                    </span>
-                    <span class="bib-search__row-actions">
-                      <IconButton
-                        size="sm"
-                        label={t('bibliography.passageOpen')}
-                        onclick={() => (openedPassage = passage)}
-                      >
-                        <ActionIcon name="eye" size={14} />
-                      </IconButton>
-                      <IconButton
-                        size="sm"
-                        label={t('bibliography.passageCite')}
-                        disabled={!oncite || !passage.cslJson}
-                        onclick={() => citePassage(passage)}
-                      >
-                        <ActionIcon name="text-quote" size={14} />
-                      </IconButton>
-                    </span>
-                  </li>
-                {/each}
-              </ul>
+  {#if passageAnswer || passagesFailed}
+    <h4 class="bib-search__section">{t('bibliography.passagesTitle')}</h4>
+    {#if passageGroups.length > 0}
+      <div class="bib-search__groups">
+        {#each passageGroups as group (group.first.itemId)}
+          <div class="bib-search__group" role="group" aria-label={group.first.title}>
+            <div class="bib-search__group-head">
+              <span class="bib-search__group-title">{group.first.title}</span>
+              <span class="bib-search__meta">
+                {passageHeading(
+                  {
+                    authors: group.first.authors,
+                    year: group.first.year,
+                    libraryName: group.first.libraryName,
+                  },
+                  null
+                )}
+              </span>
             </div>
-          {/each}
-        </div>
-        <p class="bib-search__notice" role="status">
-          {#if cited}
-            {t('writing.zoteroCited')}
-          {:else if !oncite}
-            {t('writing.zoteroNoDocument')}
-          {/if}
-        </p>
-      {/if}
+            <ul class="bib-search__passages">
+              {#each group.passages as passage (passage.chunkId)}
+                <li class="bib-search__passage">
+                  <span class="bib-search__passage-body">
+                    <span class="bib-search__snippet">{passage.snippet}</span>
+                    {#if passage.location}
+                      <span class="bib-search__meta">{locationText(passage.location)}</span>
+                    {/if}
+                    <SearchMatchLine kind={passage.matchKind} terms={passage.matchTerms} />
+                  </span>
+                  <span class="bib-search__row-actions">
+                    <IconButton
+                      size="sm"
+                      label={t('bibliography.passageOpen')}
+                      onclick={() => (openedPassage = passage)}
+                    >
+                      <ActionIcon name="eye" size={14} />
+                    </IconButton>
+                    <IconButton
+                      size="sm"
+                      label={t('bibliography.passageCite')}
+                      disabled={!oncite || !passage.cslJson}
+                      onclick={() => citePassage(passage)}
+                    >
+                      <ActionIcon name="text-quote" size={14} />
+                    </IconButton>
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/each}
+      </div>
+      <p class="bib-search__notice" role="status">
+        {#if cited}
+          {t('writing.zoteroCited')}
+        {:else if !oncite}
+          {t('writing.zoteroNoDocument')}
+        {/if}
+      </p>
     {/if}
-  </Card>
+  {/if}
 </div>
 
 {#if openedPassage}
@@ -274,22 +312,24 @@
 {/if}
 
 <style>
-  /* Label, search, Buscar and Buscar desde la selección need about 520px on
-     one line, and this form lives in the Writing research panel (240-560px)
-     as well as in full-width views: without wrapping it ran up to 200px past
-     the card, cutting both buttons off. The field keeps a usable basis and
-     takes its own line when that basis no longer fits beside the label. */
+  .bib-search {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: 0;
+  }
+
+  .bib-search__title,
+  .bib-search__hint,
+  .bib-search__consent {
+    margin: 0;
+  }
+
   .bib-search__form {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    align-items: end;
-    margin-bottom: var(--space-3);
-  }
-
-  .bib-search__label {
-    display: block;
-    margin-bottom: var(--space-1);
+    align-items: center;
   }
 
   .bib-search__field {
@@ -297,8 +337,10 @@
     min-width: 0;
   }
 
-  .bib-search__error {
-    color: var(--color-danger);
+  .bib-search__consent {
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-2xs);
+    line-height: var(--line-height-base);
   }
 
   .bib-search__notice {

@@ -12,6 +12,7 @@
     type ToolbarMenuItem,
   } from '@entropia/ui'
   import { locale, t } from '$lib/i18n'
+  import { FtsSearchController } from '$lib/item-view-search'
   import {
     bibliographyDerivedProgress,
     formatEtaMs,
@@ -29,6 +30,7 @@
     type CitationDraft,
     type CitationEditSession,
   } from './WritingCitationEditor.svelte'
+  import WritingSearchStatus from './WritingSearchStatus.svelte'
   import WritingZoteroDetails from './WritingZoteroDetails.svelte'
   import SearchFuzzyToggle from '../components/SearchFuzzyToggle.svelte'
   import SearchMatchLine from '../components/SearchMatchLine.svelte'
@@ -206,7 +208,31 @@
     })
   })
 
-  onDestroy(unsubscribe)
+  onDestroy(() => {
+    unsubscribe()
+    remoteSearch.cancel()
+  })
+
+  /**
+   * The remote leg of the box, on the same controller the Corpus tab uses.
+   *
+   * The box must filter instantly AND search remotely on debounce, and the
+   * SearchBar cannot own that debounce: the store echoes every keystroke into
+   * `value` at once, and the echo cancels a SearchBar-owned timer before it
+   * ever fires. The controller's own timer survives the echo, so typing
+   * filters the held list now (store.search) and asks Zotero 300ms later.
+   * Enter searches at once, Escape clears both legs — like the Corpus box.
+   */
+  const remoteSearch = new FtsSearchController({
+    debounceMs: 300,
+    getQuery: () => snapshot.query,
+    setQuery: () => {},
+    reset: () => {
+      store.search('')
+      void store.searchLibrary('')
+    },
+    search: (query) => store.searchLibrary(query),
+  })
 
   /** The sentence for a state, with nothing added that was not observed. */
   function say(status: ZoteroState): string {
@@ -352,6 +378,26 @@
   const syncActive = $derived(
     ['pending', 'running'].includes(snapshot.bibliographyProgress?.status?.state ?? '')
   )
+
+  /**
+   * The search area's single status line: loading, empty and error share one
+   * always-mounted sentence, and an empty string while results are shown — so
+   * replacing them never moves the list. Only existing messages travel here.
+   */
+  const searchStatus = $derived.by(() => {
+    $currentLocale
+    if (snapshot.error) return { message: snapshot.error, error: true }
+    // Old results stay mounted during a replacement: no sentence while they show.
+    if (snapshot.entries.length > 0) return { message: '', error: false }
+    // The actions line already owns the library-loading sentence; repeating
+    // it here would print it twice.
+    if (snapshot.loading) return { message: '', error: false }
+    // A remote search is still out: not empty, loading. Only once the legs
+    // settle does the box earn the right to say nothing matches.
+    if (snapshot.searching) return { message: t('writing.corpusSearching'), error: false }
+    if (snapshot.query.trim()) return { message: t('writing.zoteroEmpty'), error: false }
+    return { message: t('writing.zoteroStart'), error: false }
+  })
 
   /**
    * The derived unit running right now, said out loud. A book of 1500 pages
@@ -582,13 +628,10 @@
       </p>
     {/if}
 
-    {#if snapshot.error}
-      <p class="zotero__error" role="alert">{snapshot.error}</p>
-    {/if}
-
     {#if detailsEntry}
       <!-- The ficha reads one work; the list underneath stays exactly as it
          was. Opening it selects nothing and cites nothing. -->
+      <WritingSearchStatus message={snapshot.error ?? ''} error={!!snapshot.error} />
       <WritingZoteroDetails entry={detailsEntry} onclose={() => (detailsEntry = null)} />
     {:else}
       <div class="zotero__actions">
@@ -615,12 +658,17 @@
       {#if snapshot.loaded > 0}
         <SearchBar
           value={snapshot.query}
-          debounceMs={350}
+          debounceMs={300}
+          emitSearch={false}
           ariaLabel={t('writing.zoteroSearch')}
           placeholder={t('writing.zoteroSearch')}
-          onvaluechange={(query) => store.search(query)}
-          onsearch={(query) => void store.searchLibrary(query)}
-          emitSearch={true}
+          clearAriaLabel={t('topbar.searchClear')}
+          onvaluechange={(query) => {
+            store.search(query)
+            remoteSearch.handleInput(query)
+          }}
+          onkeydown={(event) => remoteSearch.handleKeydown(event)}
+          onclear={() => remoteSearch.handleInput('')}
         />
         <!-- One switch for every search in the app (search-preferences.ts). -->
         <SearchFuzzyToggle
@@ -641,6 +689,8 @@
           )}
         </p>
       {/if}
+
+      <WritingSearchStatus message={searchStatus.message} error={searchStatus.error} />
 
       {#if snapshot.entries.length > 0}
         <ul class="zotero__list">
@@ -691,10 +741,6 @@
             </li>
           {/each}
         </ul>
-      {:else if snapshot.query.trim() && snapshot.loaded > 0}
-        <p class="zotero__notice">{t('writing.zoteroEmpty')}</p>
-      {:else if snapshot.loaded === 0 && !snapshot.loading && !snapshot.error}
-        <p class="zotero__notice">{t('writing.zoteroStart')}</p>
       {/if}
     {/if}
 

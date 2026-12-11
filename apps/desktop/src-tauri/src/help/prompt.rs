@@ -23,7 +23,8 @@ pub(crate) const MAX_RANKED_SECTIONS: usize = 4;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HelpStatus {
     pub has_openrouter_key: bool,
-    /// The OpenRouter model the agent runs on.
+    /// The model the agent runs on: the pinned provider's slot
+    /// (`help_model` on OpenRouter, `help_model_custom_server` on custom).
     pub model: String,
     pub local_engine: bool,
     pub local_model_ready: bool,

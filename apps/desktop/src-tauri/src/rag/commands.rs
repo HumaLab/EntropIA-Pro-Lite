@@ -7,14 +7,17 @@
 //! híbrida (en `spawn_blocking` con la conexión worker) → prompt de
 //! fragmentos numerados → LLM LOCAL (Gemma) → persistencia del intercambio.
 //!
-//! Pro es 100% LOCAL: tanto el embedding de la consulta como la generación de
-//! la respuesta corren en el equipo del usuario. El embedding usa el proveedor
-//! local (BGE-M3 ONNX) vía `crate::nlp::embeddings`; la respuesta usa el motor
-//! Gemma local (`crate::llm::get_or_init_local_gemma_engine` +
+//! Pro es 100% LOCAL por defecto: tanto el embedding de la consulta como la
+//! generación de la respuesta corren en el equipo del usuario. El embedding
+//! usa el proveedor local (BGE-M3 ONNX) vía `crate::nlp::embeddings`; la
+//! respuesta usa el motor Gemma local (`crate::llm::get_or_init_local_gemma_engine` +
 //! `LlmEngine::generate`), siguiendo el MISMO patrón que `run_local_gemma_ner`.
-//! El branch OpenRouter existe solo cuando `llm_mode` es `openrouter`/`auto` Y
-//! hay API key configurada; si no, SIEMPRE cae al motor local. El camino por
-//! defecto funciona sin ninguna API key.
+//! El branch remoto existe cuando `llm_mode` es `openrouter`/`auto`: el
+//! proveedor, el modelo y el endpoint los resuelve el flujo `rag`
+//! (`llm::route`), con su propio slot del servidor personalizado. Sin
+//! proveedor usable, `openrouter` falla con un error explícito y `auto` cae
+//! al motor local (fallback elegido por la persona, informado en
+//! `engine_used`). El camino por defecto funciona sin ninguna API key.
 
 #[cfg(feature = "local-ml")]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,16 +63,41 @@ const TITLE_SEED_ANSWER_MAX_CHARS: usize = 600;
 static LOCAL_RERANKER_DOWNLOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Modo de generación de la respuesta del chat RAG. El camino por defecto es
-/// `Local` (Gemma en el equipo); `OpenRouter` solo se selecciona cuando
-/// `llm_mode` lo pide explícitamente Y hay credenciales (mismo idioma que
-/// `ner_fallback_config`).
+/// `Local` (Gemma en el equipo); `OpenRouter` cubre ambas rutas remotas
+/// (ENT-004b D1): OpenRouter con `endpoint: None`, el servidor
+/// personalizado con su `/chat/completions` en `endpoint` (mismo idioma que
+/// `ner_fallback_config`, más el pin `<flow>_provider`).
+/// See `RagAnswerMode` below: `Debug` only serves the `expect_*` test helpers.
+#[derive(Debug)]
 enum RagAnswerMode {
     #[cfg(feature = "local-ml")]
     Local,
     OpenRouter {
         api_key: String,
         model: String,
+        /// Custom-server `/chat/completions` URL when the `rag` flow is
+        /// pinned to `custom`; `None` on the OpenRouter route.
+        endpoint: Option<String>,
     },
+}
+
+impl RagAnswerMode {
+    /// The engine that actually answers, for `RagAnswer::engine_used`
+    /// (ENT-004b D3): `llm_mode=auto` may fall back to local, and the UI
+    /// must show what ran, not what the settings asked for.
+    fn engine_used(&self) -> &'static str {
+        match self {
+            #[cfg(feature = "local-ml")]
+            RagAnswerMode::Local => crate::llm::route::FlowProvider::Local.as_str(),
+            RagAnswerMode::OpenRouter { endpoint, .. } => {
+                if endpoint.is_some() {
+                    crate::llm::route::FlowProvider::Custom.as_str()
+                } else {
+                    crate::llm::route::FlowProvider::OpenRouter.as_str()
+                }
+            }
+        }
+    }
 }
 
 /// Resultado de la fase bloqueante (settings + historial + recuperación).
@@ -334,7 +362,7 @@ pub async fn rag_ask(
         let settings_started = std::time::Instant::now();
         let conn = conn_arc.lock().map_err(|e| e.to_string())?;
         let trace = rag_trace_from_settings(&conn);
-        let (mode, model) = resolve_answer_mode(&conn);
+        let (mode, model) = resolve_answer_mode(&conn)?;
         #[cfg(not(feature = "local-ml"))]
         let reranker_model = super::reranker::resolve_reranker_model(&conn);
         #[cfg(feature = "local-ml")]
@@ -370,9 +398,15 @@ pub async fn rag_ask(
     emit_progress(&app_handle, RagProgressStage::Understanding);
     let intent_started = std::time::Instant::now();
     let intent_provider = match &phase.mode {
-        RagAnswerMode::OpenRouter { api_key, model } => {
-            IntentProvider::OpenRouter { api_key, model }
-        }
+        RagAnswerMode::OpenRouter {
+            api_key,
+            model,
+            endpoint,
+        } => IntentProvider::OpenRouter {
+            api_key,
+            model,
+            endpoint: endpoint.as_deref(),
+        },
         #[cfg(feature = "local-ml")]
         RagAnswerMode::Local => IntentProvider::Local {
             app_handle: &app_handle,
@@ -439,6 +473,7 @@ pub async fn rag_ask(
             answer,
             sources: Vec::new(),
             model: phase.model,
+            engine_used: phase.mode.engine_used().to_string(),
             conversation_id,
             bibliography_notice: None,
             bibliography_notice_detail: None,
@@ -451,9 +486,15 @@ pub async fn rag_ask(
     emit_progress(&app_handle, RagProgressStage::Searching);
     let rewrite_started = std::time::Instant::now();
     let rewrite_provider = match &phase.mode {
-        RagAnswerMode::OpenRouter { api_key, model } => {
-            super::query_rewrite::RewriteProvider::OpenRouter { api_key, model }
-        }
+        RagAnswerMode::OpenRouter {
+            api_key,
+            model,
+            endpoint,
+        } => super::query_rewrite::RewriteProvider::OpenRouter {
+            api_key,
+            model,
+            endpoint: endpoint.as_deref(),
+        },
         #[cfg(feature = "local-ml")]
         RagAnswerMode::Local => super::query_rewrite::RewriteProvider::Local {
             app_handle: &app_handle,
@@ -775,7 +816,11 @@ pub async fn rag_ask(
             phase.model.clone(),
         )
         .await;
-        let mut answer = empty_answer(phase.model, conversation_id);
+        let mut answer = empty_answer(
+            phase.model,
+            phase.mode.engine_used().to_string(),
+            conversation_id,
+        );
         answer.bibliography_notice = bibliography_notice;
         answer.bibliography_notice_detail = bibliography_notice_detail;
         answer.retrieval_degradation = retrieval_degradation;
@@ -830,6 +875,7 @@ pub async fn rag_ask(
         answer,
         sources,
         model: phase.model,
+        engine_used: phase.mode.engine_used().to_string(),
         conversation_id,
         bibliography_notice,
         bibliography_notice_detail,
@@ -859,9 +905,13 @@ async fn generate_answer(
     params: &RagParams,
 ) -> Result<String, String> {
     match mode {
-        RagAnswerMode::OpenRouter { api_key, model } => {
-            // Branch opcional gateado por `llm_mode`. El prompt remoto usa el
-            // texto crudo (sin wrapping Gemma).
+        RagAnswerMode::OpenRouter {
+            api_key,
+            model,
+            endpoint,
+        } => {
+            // Branch remoto gateado por `llm_mode` + el pin del flujo `rag`.
+            // El prompt remoto usa el texto crudo (sin wrapping Gemma).
             let context = format_fragments(sources);
             let history_block =
                 format_history(history, params.history_turns, params.history_turn_max_chars);
@@ -872,7 +922,8 @@ async fn generate_answer(
                 &history_block,
             );
             let client =
-                crate::llm::openrouter::OpenRouterClient::new(api_key.clone(), model.clone());
+                crate::llm::openrouter::OpenRouterClient::new(api_key.clone(), model.clone())
+                    .with_custom_endpoint(endpoint.clone());
             let mut generation =
                 crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
                     params.max_tokens,
@@ -951,12 +1002,17 @@ async fn generate_direct_answer(
     params: &RagParams,
 ) -> Result<String, String> {
     match mode {
-        RagAnswerMode::OpenRouter { api_key, model } => {
+        RagAnswerMode::OpenRouter {
+            api_key,
+            model,
+            endpoint,
+        } => {
             let history =
                 format_history(history, params.history_turns, params.history_turn_max_chars);
             let prompt = crate::llm::prompt::raw_direct_chat_answer(question, &history);
             let client =
-                crate::llm::openrouter::OpenRouterClient::new(api_key.clone(), model.clone());
+                crate::llm::openrouter::OpenRouterClient::new(api_key.clone(), model.clone())
+                    .with_custom_endpoint(endpoint.clone());
             let mut generation =
                 crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
                     params.max_tokens,
@@ -1170,7 +1226,7 @@ pub async fn rag_generate_conversation_title(
                 return Ok(None);
             }
             Ok(Some(TitleGenerationPhase {
-                mode: resolve_answer_mode(&conn).0,
+                mode: resolve_answer_mode(&conn).map(|(mode, _)| mode)?,
                 seed,
             }))
         })
@@ -1182,8 +1238,12 @@ pub async fn rag_generate_conversation_title(
     };
     let TitleGenerationPhase { mode, seed } = phase;
 
-    let (api_key, model) = match mode {
-        RagAnswerMode::OpenRouter { api_key, model } => (api_key, model),
+    let (api_key, model, endpoint) = match mode {
+        RagAnswerMode::OpenRouter {
+            api_key,
+            model,
+            endpoint,
+        } => (api_key, model, endpoint),
         // Build Pro con motor local: el titulado automático es una capacidad
         // de OpenRouter, así que ahí simplemente queda el título default.
         #[cfg(feature = "local-ml")]
@@ -1198,7 +1258,8 @@ pub async fn rag_generate_conversation_title(
         &truncate_title_seed(&seed.answer, TITLE_SEED_ANSWER_MAX_CHARS),
     );
     let params = title_generation_params();
-    let client = crate::llm::openrouter::OpenRouterClient::new(api_key, model);
+    let client = crate::llm::openrouter::OpenRouterClient::new(api_key, model)
+        .with_custom_endpoint(endpoint);
 
     // Presupuesto propio, mucho más corto que el de una respuesta: el usuario
     // ya tiene lo que pidió y este camino nunca debe hacerlo esperar.
@@ -1431,64 +1492,96 @@ fn embed_query_local(db_path: &std::path::Path, question: &str) -> Option<Vec<f3
     }
 }
 
-/// Resuelve el modo de generación de la respuesta desde `llm_mode` (mismo
-/// idioma que `ner_fallback_config`). Por defecto `Local`. `openrouter`/`auto`
-/// piden OpenRouter, pero SOLO si hay clave configurada; si falta, se degrada
-/// a `Local` para que el chat siga funcionando sin la nube.
+/// Resuelve el modo de generación de la respuesta (ENT-004b D1/D3): el
+/// `llm_mode` decide entre el motor local y la ruta remota, y la ruta remota
+/// la resuelve el proveedor del flujo `rag` (`llm::route::resolve_flow_route`),
+/// con el modelo y el endpoint de su propio slot (mismo idioma que
+/// `ner_fallback_config`).
+///
+/// - `local` (default en Pro): siempre el Gemma local, sin red.
+/// - `openrouter`: la ruta `rag`; sin proveedor usable falla con un error
+///   explícito (`provider_disabled`, `provider_unavailable`,
+///   `no_model_for_provider`, `openrouter_key_missing`) en vez de caer al
+///   local en silencio.
+/// - `auto` (o cualquier otro valor): la ruta cuando sirve, el Gemma local
+///   cuando no — el fallback lo eligió la persona, y `engine_used` dice qué
+///   motor respondió.
 ///
 /// Devuelve `(modo, model_string)`: el `model_string` es el que se persiste y
 /// se devuelve al frontend (filename local o id del modelo remoto).
 ///
-/// Sin el feature `local-ml` no hay motor local: el chat RAG es solo OpenRouter
-/// (igual que EntropIA Lite). Devuelve siempre `OpenRouter`; una api key vacía
-/// la captura aguas abajo `OpenRouterClient` con un error claro.
+/// Sin el feature `local-ml` no hay motor local: el chat RAG siempre resuelve
+/// la ruta `rag` y cualquier fallo es un error explícito (igual que EntropIA
+/// Lite, que nunca tuvo Gemma local).
 #[cfg(not(feature = "local-ml"))]
-fn resolve_answer_mode(conn: &Connection) -> (RagAnswerMode, String) {
-    let api_key = crate::settings::get_setting(conn, "openrouter_api_key")
-        .map(|v| v.trim().to_string())
-        .unwrap_or_default();
-    let model = resolve_answer_model(conn);
-    (
+fn resolve_answer_mode(conn: &Connection) -> Result<(RagAnswerMode, String), String> {
+    let route = crate::llm::route::resolve_flow_route(conn, crate::llm::route::Flow::Rag)
+        .map_err(|error| error.to_string())?;
+    // Lite has no local engine: a `local` pin already failed inside the
+    // resolver with `provider_unavailable`, so this is always remote.
+    let model = route.model.clone();
+    Ok((
         RagAnswerMode::OpenRouter {
-            api_key,
+            // The resolver returns the stored row verbatim; the request
+            // trims accidental whitespace exactly like the pre-ENT-004b key
+            // read did.
+            api_key: route.api_key.trim().to_string(),
             model: model.clone(),
+            endpoint: route.endpoint,
         },
         model,
-    )
+    ))
 }
 
 /// Devuelve `(modo, model_string)`: el `model_string` es el que se persiste y
 /// se devuelve al frontend (filename local o id del modelo remoto).
 #[cfg(feature = "local-ml")]
-fn resolve_answer_mode(conn: &Connection) -> (RagAnswerMode, String) {
-    let wants_openrouter = matches!(
-        crate::settings::get_setting(conn, "llm_mode")
-            .unwrap_or_else(|| "local".to_string())
-            .as_str(),
-        "openrouter" | "auto"
-    );
-
-    if wants_openrouter {
-        if let Some(api_key) = crate::settings::get_setting(conn, "openrouter_api_key")
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-        {
-            let model = resolve_answer_model(conn);
-            return (
-                RagAnswerMode::OpenRouter {
-                    api_key,
-                    model: model.clone(),
-                },
-                model,
+fn resolve_answer_mode(conn: &Connection) -> Result<(RagAnswerMode, String), String> {
+    use crate::llm::route::{Flow, FlowProvider};
+    let llm_mode = crate::settings::get_setting(conn, "llm_mode")
+        .map(|value| value.trim().to_lowercase())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "local".to_string());
+    if llm_mode != "openrouter" && llm_mode != "auto" {
+        if llm_mode != "local" {
+            log::warn!(
+                target: "rag",
+                "llm_mode desconocido ({llm_mode}); usando el motor Gemma local"
             );
         }
-        log::warn!(
-            target: "rag",
-            "llm_mode pide OpenRouter pero no hay API key; usando el motor Gemma local"
-        );
+        return Ok((RagAnswerMode::Local, crate::llm::MODEL_FILENAME.to_string()));
     }
-
-    (RagAnswerMode::Local, crate::llm::MODEL_FILENAME.to_string())
+    match crate::llm::route::resolve_flow_route(conn, Flow::Rag) {
+        Ok(route) => match route.provider {
+            // An explicit `local` pin answers locally even when `llm_mode`
+            // asked for remote: the pin is the newer, more specific choice.
+            FlowProvider::Local => {
+                Ok((RagAnswerMode::Local, crate::llm::MODEL_FILENAME.to_string()))
+            }
+            FlowProvider::OpenRouter | FlowProvider::Custom => {
+                let model = route.model.clone();
+                Ok((
+                    RagAnswerMode::OpenRouter {
+                        // The resolver returns the stored row verbatim; the
+                        // request trims accidental whitespace exactly like the
+                        // pre-ENT-004b key read did.
+                        api_key: route.api_key.trim().to_string(),
+                        model: model.clone(),
+                        endpoint: route.endpoint,
+                    },
+                    model,
+                ))
+            }
+        },
+        Err(error) if llm_mode == "auto" => {
+            log::warn!(
+                target: "rag",
+                "RAG remote provider unusable ({error}); using the local Gemma fallback"
+            );
+            Ok((RagAnswerMode::Local, crate::llm::MODEL_FILENAME.to_string()))
+        }
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 /// Modelo OpenRouter del chat RAG, con herencia explícita en tres niveles:
@@ -1501,6 +1594,11 @@ fn resolve_answer_mode(conn: &Connection) -> (RagAnswerMode, String) {
 /// Valores vacíos o solo-espacios en cualquiera de los dos settings NO cuentan
 /// como elección: caen al nivel siguiente. Por eso borrar el campo en la UI
 /// vuelve a heredar el modelo general en vez de mandar un id vacío al proveedor.
+///
+/// Solo lo usa el harness dorado de `baseline` (los caminos productivos leen
+/// el modelo de la ruta `rag` resuelta): vive bajo `cfg(test)` para que el
+/// binario no cargue una cadena de herencia paralela.
+#[cfg(test)]
 pub(super) fn resolve_answer_model(conn: &Connection) -> String {
     ["rag_model", "openrouter_model"]
         .into_iter()
@@ -1559,11 +1657,12 @@ fn resolve_top_k(requested: Option<u8>, settings_top_k: usize) -> usize {
 
 /// Respuesta vacía cuando la recuperación no encontró fuentes (sin LLM).
 /// `conversation_id` es `None` si la persistencia del intercambio falló.
-fn empty_answer(model: String, conversation_id: Option<String>) -> RagAnswer {
+fn empty_answer(model: String, engine_used: String, conversation_id: Option<String>) -> RagAnswer {
     RagAnswer {
         answer: String::new(),
         sources: Vec::new(),
         model,
+        engine_used,
         conversation_id,
         bibliography_notice: None,
         bibliography_notice_detail: None,
@@ -2014,7 +2113,7 @@ mod tests {
     fn resolve_answer_mode_defaults_to_local_without_settings() {
         // Sin `llm_mode`: camino LOCAL, model = filename del modelo Gemma.
         let conn = conn_with_settings(&[]);
-        let (mode, model) = resolve_answer_mode(&conn);
+        let (mode, model) = resolve_answer_mode(&conn).expect("answer mode resolves");
         assert!(matches!(mode, RagAnswerMode::Local));
         assert_eq!(model, crate::llm::MODEL_FILENAME);
     }
@@ -2023,23 +2122,21 @@ mod tests {
     #[test]
     fn resolve_answer_mode_local_is_default_explicit() {
         let conn = conn_with_settings(&[("llm_mode", "local")]);
-        let (mode, model) = resolve_answer_mode(&conn);
+        let (mode, model) = resolve_answer_mode(&conn).expect("answer mode resolves");
         assert!(matches!(mode, RagAnswerMode::Local));
         assert_eq!(model, crate::llm::MODEL_FILENAME);
     }
 
-    #[cfg(feature = "local-ml")]
+    /// ENT-004b D3: `llm_mode=openrouter` without a usable remote provider is
+    /// an explicit error — it never drops to the local Gemma in silence.
     #[test]
-    fn resolve_answer_mode_openrouter_without_key_degrades_to_local() {
-        // `llm_mode=openrouter` pero SIN api key: debe degradar a LOCAL,
-        // nunca fallar ni mandar requests con clave vacía.
+    fn resolve_answer_mode_openrouter_without_key_errors_instead_of_local() {
         let conn = conn_with_settings(&[("llm_mode", "openrouter")]);
-        let (mode, model) = resolve_answer_mode(&conn);
+        let error = resolve_answer_mode(&conn).expect_err("no usable remote provider");
         assert!(
-            matches!(mode, RagAnswerMode::Local),
-            "missing key must fall back to local"
+            error.contains(crate::llm::route::OPENROUTER_KEY_MISSING),
+            "unexpected: {error}"
         );
-        assert_eq!(model, crate::llm::MODEL_FILENAME);
     }
 
     #[test]
@@ -2049,9 +2146,11 @@ mod tests {
             ("openrouter_api_key", "  sk-or-123  "),
             ("openrouter_model", "  vendor/model-x  "),
         ]);
-        let (mode, model) = resolve_answer_mode(&conn);
+        let (mode, model) = resolve_answer_mode(&conn).expect("answer mode resolves");
         match mode {
-            RagAnswerMode::OpenRouter { api_key, model: m } => {
+            RagAnswerMode::OpenRouter {
+                api_key, model: m, ..
+            } => {
                 assert_eq!(api_key, "sk-or-123", "api key is trimmed");
                 assert_eq!(m, "vendor/model-x", "model is trimmed");
             }
@@ -2067,7 +2166,7 @@ mod tests {
             ("llm_mode", "openrouter"),
             ("openrouter_api_key", "sk-or-999"),
         ]);
-        let (mode, model) = resolve_answer_mode(&conn);
+        let (mode, model) = resolve_answer_mode(&conn).expect("answer mode resolves");
         assert!(matches!(mode, RagAnswerMode::OpenRouter { .. }));
         assert_eq!(model, crate::settings::DEFAULT_OPENROUTER_MODEL);
     }
@@ -2111,13 +2210,111 @@ mod tests {
             ("openrouter_model", "vendor/general"),
             ("rag_model", "vendor/rag-only"),
         ]);
-        let (mode, model) = resolve_answer_mode(&conn);
+        let (mode, model) = resolve_answer_mode(&conn).expect("answer mode resolves");
         match mode {
             RagAnswerMode::OpenRouter { model: m, .. } => assert_eq!(m, "vendor/rag-only"),
             #[cfg(feature = "local-ml")]
             RagAnswerMode::Local => panic!("configured OpenRouter mode must be selected"),
         }
         assert_eq!(model, "vendor/rag-only");
+    }
+
+    /// ENT-004b D1: a `custom` pin sends the RAG pipeline to the custom
+    /// server with its own slot — never the OpenRouter model.
+    #[test]
+    fn resolve_answer_mode_custom_pin_uses_the_custom_endpoint() {
+        let conn = conn_with_settings(&[
+            ("llm_mode", "openrouter"),
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("rag_provider", "custom"),
+            ("rag_model_custom_server", "custom/rag"),
+            ("rag_model", "vendor/should-not-use"),
+        ]);
+        let (mode, model) = resolve_answer_mode(&conn).expect("custom route");
+        match &mode {
+            RagAnswerMode::OpenRouter {
+                endpoint, model: m, ..
+            } => {
+                assert_eq!(m, "custom/rag");
+                assert_eq!(
+                    endpoint.as_deref(),
+                    Some("http://127.0.0.1:11434/v1/chat/completions")
+                );
+            }
+            #[cfg(feature = "local-ml")]
+            RagAnswerMode::Local => panic!("custom pin must stay remote"),
+        }
+        assert_eq!(model, "custom/rag");
+        assert_eq!(mode.engine_used(), "custom");
+    }
+
+    /// ENT-004b D1 + migration: a flow the step-1 migration pinned to
+    /// `openrouter` keeps routing exactly as before, even with a custom URL
+    /// and a custom slot set — the pin beats URL presence, and the
+    /// OpenRouter slot (not the custom one) is billed.
+    #[test]
+    fn resolve_answer_mode_pinned_openrouter_beats_the_custom_url() {
+        let conn = conn_with_settings(&[
+            ("llm_mode", "openrouter"),
+            ("openrouter_api_key", "sk-or-x"),
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("rag_provider", "openrouter"),
+            ("rag_model", "vendor/rag"),
+            ("rag_model_custom_server", "custom/should-not-use"),
+        ]);
+        let (mode, model) = resolve_answer_mode(&conn).expect("pinned route");
+        match &mode {
+            RagAnswerMode::OpenRouter {
+                endpoint, model: m, ..
+            } => {
+                assert_eq!(m, "vendor/rag");
+                assert!(endpoint.is_none());
+            }
+            #[cfg(feature = "local-ml")]
+            RagAnswerMode::Local => panic!("pinned openrouter must stay remote"),
+        }
+        assert_eq!(model, "vendor/rag");
+        assert_eq!(mode.engine_used(), "openrouter");
+    }
+
+    /// ENT-004b D3: `llm_mode=auto` without a usable remote provider keeps
+    /// the user-chosen local fallback, and the mode reports `local` so the
+    /// answer says what ran.
+    #[cfg(feature = "local-ml")]
+    #[test]
+    fn resolve_answer_mode_auto_without_provider_falls_back_to_local() {
+        let conn = conn_with_settings(&[("llm_mode", "auto")]);
+        let (mode, model) = resolve_answer_mode(&conn).expect("auto falls back");
+        assert!(matches!(mode, RagAnswerMode::Local));
+        assert_eq!(model, crate::llm::MODEL_FILENAME);
+        assert_eq!(mode.engine_used(), "local");
+    }
+
+    /// ENT-004b D3: disabling the pinned provider fails `openrouter` loudly
+    /// but still falls back under `auto`.
+    #[cfg(feature = "local-ml")]
+    #[test]
+    fn resolve_answer_mode_disabled_provider_errors_or_falls_back() {
+        let strict = conn_with_settings(&[
+            ("llm_mode", "openrouter"),
+            ("openrouter_api_key", "sk-or-x"),
+            ("rag_provider", "openrouter"),
+            ("openrouter_enabled", "0"),
+        ]);
+        let error = resolve_answer_mode(&strict).expect_err("disabled provider");
+        assert!(
+            error.contains(crate::llm::route::PROVIDER_DISABLED),
+            "unexpected: {error}"
+        );
+
+        let fallback = conn_with_settings(&[
+            ("llm_mode", "auto"),
+            ("openrouter_api_key", "sk-or-x"),
+            ("rag_provider", "openrouter"),
+            ("openrouter_enabled", "0"),
+        ]);
+        let (mode, _) = resolve_answer_mode(&fallback).expect("auto falls back");
+        assert!(matches!(mode, RagAnswerMode::Local));
     }
 
     #[test]
@@ -2377,10 +2574,15 @@ mod tests {
 
     #[test]
     fn empty_answer_skips_llm_and_returns_empty_payload() {
-        let answer = empty_answer("modelo-x".to_string(), Some("conv-1".to_string()));
+        let answer = empty_answer(
+            "modelo-x".to_string(),
+            "openrouter".to_string(),
+            Some("conv-1".to_string()),
+        );
         assert!(answer.answer.is_empty());
         assert!(answer.sources.is_empty());
         assert_eq!(answer.model, "modelo-x");
+        assert_eq!(answer.engine_used, "openrouter");
         assert_eq!(answer.conversation_id.as_deref(), Some("conv-1"));
     }
 
@@ -2427,18 +2629,19 @@ mod tests {
 
     #[test]
     fn answer_serializes_the_bibliography_notice() {
-        let mut answer = empty_answer("m".to_string(), None);
+        let mut answer = empty_answer("m".to_string(), "local".to_string(), None);
         answer.bibliography_notice = Some("no_embeddings".to_string());
         let json = serde_json::to_value(&answer).expect("serialize");
         assert_eq!(json["bibliographyNotice"], "no_embeddings");
-        let plain = serde_json::to_value(empty_answer("m".to_string(), None)).unwrap();
+        let plain =
+            serde_json::to_value(empty_answer("m".to_string(), "local".to_string(), None)).unwrap();
         assert!(plain["bibliographyNotice"].is_null());
         assert!(plain["bibliographyNoticeDetail"].is_null());
     }
 
     #[test]
     fn answer_serializes_the_notice_detail() {
-        let mut answer = empty_answer("m".to_string(), None);
+        let mut answer = empty_answer("m".to_string(), "custom".to_string(), None);
         answer.bibliography_notice = Some("failed".to_string());
         answer.bibliography_notice_detail = Some("sql_error: algo".to_string());
         let json = serde_json::to_value(&answer).expect("serialize");
@@ -2447,7 +2650,7 @@ mod tests {
 
     #[test]
     fn empty_answer_carries_none_when_persistence_failed() {
-        let answer = empty_answer("modelo-x".to_string(), None);
+        let answer = empty_answer("modelo-x".to_string(), "local".to_string(), None);
         assert!(answer.answer.is_empty());
         assert_eq!(answer.conversation_id, None);
     }

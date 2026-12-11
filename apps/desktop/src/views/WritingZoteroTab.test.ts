@@ -33,6 +33,7 @@ const { zoteroStore } = vi.hoisted(() => {
     error: null,
     selection: { libraryType: 'user', libraryId: '0' },
     fuzzy: true,
+    searching: false,
     bibliographyProgress: null as unknown,
     bibliographySync: {
       loading: false,
@@ -67,7 +68,13 @@ const { zoteroStore } = vi.hoisted(() => {
       connect: vi.fn(async () => {}),
       sync: vi.fn(async () => {}),
       requestBibliographySync: vi.fn(async () => {}),
-      search: vi.fn(),
+      // Like the real subscription: the query echoes into the box at once.
+      // With a SearchBar-owned debounce that echo cancels the pending
+      // remote search, so it never runs. (Failing first, fixed below.)
+      search: vi.fn((query: string) => {
+        snapshot.query = query
+        emit()
+      }),
       searchLibrary: vi.fn(async () => {}),
       setFuzzy: vi.fn(async () => {}),
       select: vi.fn((libraryType: string, libraryId: string) => {
@@ -981,5 +988,158 @@ describe('B2 search by meaning in the Zotero tab', () => {
     expect(await screen.findByText('Obra sin CSL')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Citar/i })).toBeDisabled()
     expect(screen.getByRole('button', { name: /Ver ficha|Ficha|Detalles/i })).toBeEnabled()
+  })
+})
+
+describe('unified Zotero search box', () => {
+  type Mutable = typeof zoteroStore.snapshot & { semanticStatus?: string }
+
+  function save() {
+    const snap = zoteroStore.snapshot as Mutable
+    return {
+      query: snap.query,
+      entries: snap.entries,
+      loaded: snap.loaded,
+      loading: snap.loading,
+      searching: snap.searching,
+      error: snap.error,
+      semanticStatus: snap.semanticStatus,
+    }
+  }
+
+  function restore(prev: ReturnType<typeof save>) {
+    const snap = zoteroStore.snapshot as Mutable
+    snap.query = prev.query
+    snap.entries = prev.entries
+    snap.loaded = prev.loaded
+    snap.loading = prev.loading
+    snap.searching = prev.searching
+    snap.error = prev.error
+    snap.semanticStatus = prev.semanticStatus
+  }
+
+  it('debounces the library search by 300ms while filtering at once', async () => {
+    vi.useFakeTimers()
+    const snap = zoteroStore.snapshot as Mutable
+    const prevQuery = snap.query
+    try {
+      answerKnownLibraries([PERSONAL])
+      render(WritingZoteroTab, { props: {} })
+
+      const box = screen.getByRole('searchbox', {
+        name: 'Buscar en tu biblioteca de Zotero',
+      })
+      await fireEvent.input(box, { target: { value: 'revoluciones' } })
+
+      expect(zoteroStore.search).toHaveBeenCalledWith('revoluciones')
+      expect(zoteroStore.searchLibrary).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(300)
+      expect(zoteroStore.searchLibrary).toHaveBeenCalledWith('revoluciones')
+    } finally {
+      snap.query = prevQuery
+      vi.useRealTimers()
+    }
+  })
+
+  it('reports no matches through the shared status line', async () => {
+    answerKnownLibraries([PERSONAL])
+    const snap = zoteroStore.snapshot as Mutable
+    const prev = save()
+    snap.query = 'zzz sin nada'
+    snap.entries = []
+    snap.semanticStatus = 'idle'
+    snap.loading = false
+    snap.error = null
+    snap.loaded = 1
+    try {
+      render(WritingZoteroTab, { props: {} })
+
+      expect(
+        await screen.findByText('Ninguna referencia coincide con esa búsqueda.')
+      ).toHaveAttribute('role', 'status')
+    } finally {
+      restore(prev)
+    }
+  })
+
+  it('reports the untouched library through the shared status line', async () => {
+    answerKnownLibraries([PERSONAL])
+    const snap = zoteroStore.snapshot as Mutable
+    const prev = save()
+    snap.loaded = 0
+    snap.entries = []
+    snap.query = ''
+    snap.loading = false
+    snap.error = null
+    snap.semanticStatus = 'idle'
+    try {
+      render(WritingZoteroTab, { props: {} })
+
+      expect(
+        await screen.findByText('Tu biblioteca aparece acá cuando Zotero responde.')
+      ).toHaveAttribute('role', 'status')
+    } finally {
+      restore(prev)
+    }
+  })
+
+  it('says loading while the remote legs are out, not empty yet', async () => {
+    answerKnownLibraries([PERSONAL])
+    const snap = zoteroStore.snapshot as Mutable
+    const prev = save()
+    snap.query = 'zzz sin nada'
+    snap.entries = []
+    snap.semanticStatus = 'idle'
+    snap.loading = false
+    snap.searching = true
+    snap.error = null
+    snap.loaded = 1
+    try {
+      render(WritingZoteroTab, { props: {} })
+
+      // The legs have not answered: loading, not "no matches" yet.
+      expect(await screen.findByText('Buscando…')).toHaveAttribute('role', 'status')
+      expect(screen.queryByText('Ninguna referencia coincide con esa búsqueda.')).toBeNull()
+    } finally {
+      restore(prev)
+    }
+  })
+
+  it('never prints the loading sentence twice while everything loads', async () => {
+    answerKnownLibraries([PERSONAL])
+    const snap = zoteroStore.snapshot as Mutable
+    const prev = save()
+    snap.query = 'zzz sin nada'
+    snap.entries = []
+    snap.semanticStatus = 'idle'
+    snap.loading = true
+    snap.searching = true
+    snap.error = null
+    snap.loaded = 1
+    try {
+      render(WritingZoteroTab, { props: {} })
+
+      // The actions line owns the library sentence; the status stays quiet.
+      expect(screen.getAllByText('Buscando cambios en Zotero…')).toHaveLength(1)
+    } finally {
+      restore(prev)
+    }
+  })
+
+  it('clears the query through the shared clear action', async () => {
+    answerKnownLibraries([PERSONAL])
+    const snap = zoteroStore.snapshot as Mutable
+    const prev = save()
+    snap.query = 'revoluciones'
+    try {
+      render(WritingZoteroTab, { props: {} })
+
+      await fireEvent.click(screen.getByTestId('search-clear'))
+
+      expect(zoteroStore.search).toHaveBeenCalledWith('')
+    } finally {
+      restore(prev)
+    }
   })
 })

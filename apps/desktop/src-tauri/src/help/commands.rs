@@ -443,10 +443,16 @@ pub async fn help_status(
         let help = super::settings::resolve_help_settings(&|key| {
             crate::settings::get_setting(&guard, key)
         });
+        // ENT-004b D1: the status names the model that would actually run —
+        // the pinned provider's slot, not always the OpenRouter one.
+        let local_engine = help.local_engine;
+        let model = crate::llm::route::resolve_flow_route(&guard, crate::llm::route::Flow::Help)
+            .map(|route| route.model)
+            .unwrap_or(help.model);
         Ok(HelpStatus {
             has_openrouter_key: present,
-            model: help.model,
-            local_engine: help.local_engine,
+            model,
+            local_engine,
             local_model_ready: local_model_ready(&guard, &db_path),
         })
     })
@@ -466,6 +472,35 @@ fn local_model_ready(conn: &rusqlite::Connection, db_path: &std::path::Path) -> 
         let _ = (conn, db_path);
         false
     }
+}
+
+/// Maps the resolved `help` flow route to the credentials the agent loop
+/// and the no-tools fallback use (ENT-004b D1): the model and endpoint come
+/// from the pinned provider's own slot, never mixed across providers. A
+/// missing OpenRouter key keeps the frontend's fixed no-key page
+/// (`help_no_openrouter_key`, S6); every other routing failure travels with
+/// its code up front for `llm-errors.ts`.
+fn help_remote_parts(
+    route: Result<crate::llm::route::FlowRoute, crate::llm::route::RouteError>,
+) -> Result<(String, String, Option<String>), String> {
+    match route {
+        Ok(resolved) => Ok((resolved.api_key, resolved.model, resolved.endpoint)),
+        Err(error) if error.code == crate::llm::route::OPENROUTER_KEY_MISSING => {
+            Err("help_no_openrouter_key".to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Whether this question runs on the local Gemma (ENT-004b D1, R22): an
+/// explicit `local` pin always means local; otherwise the `llm_mode` rule
+/// (`local` in Pro, bypassed by the per-question `remote` flag) decides.
+fn use_local_help_engine(
+    local_engine: bool,
+    remote: bool,
+    provider: Option<crate::llm::route::FlowProvider>,
+) -> bool {
+    provider == Some(crate::llm::route::FlowProvider::Local) || (local_engine && !remote)
 }
 
 /// The exact diagnostic text `help_ask` would send (D3, S5): the user previews
@@ -605,15 +640,17 @@ pub async fn help_ask(
     // stays below the local answer, so it is attempted here but only
     // unwrapped once the question is known to need the model.
     let conn = db.ui_conn.clone();
-    let (key_result, help) = tokio::task::spawn_blocking(move || {
+    let (route_result, help) = tokio::task::spawn_blocking(move || {
         let guard = conn.lock().map_err(|e| e.to_string())?;
         let help = super::settings::resolve_help_settings(&|key| {
             crate::settings::get_setting(&guard, key)
         });
-        // The frontend shows its fixed no-key page on exactly this string (S6).
-        let api_key = crate::llm::require_openrouter_key(&guard)
-            .map_err(|_| "help_no_openrouter_key".to_string());
-        Ok::<_, String>((api_key, help))
+        // ENT-004b D1: the model, endpoint and credentials come from the
+        // `help` flow's provider pin (or the legacy route when unpinned).
+        // The frontend shows its fixed no-key page on exactly
+        // `help_no_openrouter_key` (S6); `help_remote_parts` keeps it.
+        let route = crate::llm::route::resolve_flow_route(&guard, crate::llm::route::Flow::Help);
+        Ok::<_, String>((route, help))
     })
     .await
     .map_err(|e| format!("help settings task panicked: {e}"))??;
@@ -663,8 +700,12 @@ pub async fn help_ask(
             .map_err(|error| format!("help index lock poisoned: {error}"))?;
         pick_sections_with_budget(&index, &question, with_diagnostics, help.context_chars)
     };
-    // R22: before the key gate, so the local Gemma needs no key at all.
-    if help.local_engine && !remote.unwrap_or(false) {
+    // R22: before the remote gate, so the local Gemma needs no key at all.
+    // ENT-004b D1: an explicit `local` pin answers locally even when
+    // `llm_mode` asked for remote; otherwise the `llm_mode` rule (bypassed
+    // by the per-question `remote` flag) decides.
+    let provider = route_result.as_ref().ok().map(|route| route.provider);
+    if use_local_help_engine(help.local_engine, remote.unwrap_or(false), provider) {
         // Documents reach the model only through the CONTENT tools (D16),
         // which the local engine cannot drive. The UI does not offer the
         // box here; this guards older clients.
@@ -704,7 +745,7 @@ pub async fn help_ask(
             },
         ));
     }
-    let api_key = key_result?;
+    let (api_key, model, remote_endpoint) = help_remote_parts(route_result)?;
     // The agent system prompt (T22, S22): the local date and time plus
     // diagnostics when opted in. Manual excerpts travel only through
     // `manual_search` (D19). Document text is never injected here (D16):
@@ -733,7 +774,8 @@ pub async fn help_ask(
     // conversation on a first question); the answer is added at the end.
     let question_stored =
         super::history::begin_history_turn(&app, conversation_id.as_deref(), &question);
-    let transport = OpenRouterChatTransport::new(api_key.clone());
+    let transport =
+        OpenRouterChatTransport::new(api_key.clone()).with_endpoint(remote_endpoint.clone());
     // «Detener» (T24): the run registers its stop flag under the
     // frontend's id; `help_stop` flips it, the agent loop checks it before
     // every request and every tool call, and a pending inline approval for
@@ -766,7 +808,7 @@ pub async fn help_ask(
         system,
         history: history.clone(),
         question: question.clone(),
-        model: help.model.clone(),
+        model: model.clone(),
         max_tokens: help.max_tokens,
         temperature: help.temperature,
         max_rounds: help.max_rounds,
@@ -913,7 +955,8 @@ pub async fn help_ask(
                 help.max_tokens,
                 help.temperature,
             );
-            let answer = crate::llm::openrouter::OpenRouterClient::new(api_key, help.model)
+            let answer = crate::llm::openrouter::OpenRouterClient::new(api_key, model)
+                .with_custom_endpoint(remote_endpoint)
                 .generate(&prompt, &params)
                 .await?;
             Ok(HelpAnswer {
@@ -990,6 +1033,70 @@ mod tests {
     };
     use super::*;
     use std::collections::VecDeque;
+
+    /// ENT-004b D1: the route error for a missing OpenRouter key keeps the
+    /// frontend's fixed no-key page; every other routing failure travels
+    /// with its code up front for `llm-errors.ts`.
+    #[test]
+    fn help_remote_parts_preserves_the_no_key_page() {
+        use crate::llm::route::{
+            FlowProvider, FlowRoute, RouteError, OPENROUTER_KEY_MISSING, PROVIDER_DISABLED,
+        };
+        let missing = help_remote_parts(Err(RouteError {
+            code: OPENROUTER_KEY_MISSING,
+            message: "detail".to_string(),
+        }));
+        assert_eq!(missing, Err("help_no_openrouter_key".to_string()));
+
+        let disabled = help_remote_parts(Err(RouteError {
+            code: PROVIDER_DISABLED,
+            message: "detail".to_string(),
+        }));
+        assert!(
+            disabled
+                .expect_err("disabled")
+                .starts_with(PROVIDER_DISABLED),
+            "must keep the routing code"
+        );
+
+        let custom = help_remote_parts(Ok(FlowRoute {
+            provider: FlowProvider::Custom,
+            model: "custom/help".to_string(),
+            endpoint: Some("http://127.0.0.1:11434/v1/chat/completions".to_string()),
+            api_key: String::new(),
+        }))
+        .expect("custom route");
+        assert_eq!(custom.1, "custom/help");
+        assert_eq!(
+            custom.2.as_deref(),
+            Some("http://127.0.0.1:11434/v1/chat/completions")
+        );
+    }
+
+    /// ENT-004b D1: an explicit `local` pin answers locally; otherwise the
+    /// `llm_mode` rule (bypassed by the per-question `remote` flag) decides.
+    #[test]
+    fn use_local_help_engine_prefers_the_explicit_pin() {
+        use crate::llm::route::FlowProvider;
+        assert!(use_local_help_engine(
+            false,
+            false,
+            Some(FlowProvider::Local)
+        ));
+        assert!(use_local_help_engine(
+            false,
+            true,
+            Some(FlowProvider::Local)
+        ));
+        assert!(use_local_help_engine(true, false, None));
+        assert!(!use_local_help_engine(true, true, None));
+        assert!(!use_local_help_engine(
+            false,
+            false,
+            Some(FlowProvider::OpenRouter)
+        ));
+        assert!(!use_local_help_engine(false, false, None));
+    }
 
     /// One scripted OpenRouter round-trip: records every request, answers
     /// from the queue.

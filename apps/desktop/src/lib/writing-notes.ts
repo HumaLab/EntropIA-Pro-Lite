@@ -53,6 +53,8 @@ export class WritingNotesStore {
   #subscribers = new Set<Subscriber>()
   #store: () => ReturnType<typeof getStore>
   #searchToken = 0
+  #dispatchedSearch = 0
+  #targetsToken = 0
 
   constructor(store: () => ReturnType<typeof getStore> = getStore) {
     this.#store = store
@@ -74,6 +76,23 @@ export class WritingNotesStore {
   }
 
   /**
+   * A keystroke landed: the in-flight search no longer answers anything, so
+   * its answer is dropped instead of published. The backend work itself
+   * cannot be recalled; only its commit is withheld.
+   */
+  cancelSearch(): void {
+    this.#searchToken += 1
+  }
+
+  /**
+   * A keystroke landed in the destination picker: the in-flight offers no
+   * longer answer anything, so they are dropped instead of published.
+   */
+  cancelTargets(): void {
+    this.#targetsToken += 1
+  }
+
+  /**
    * Narrows future searches to the manuscript's collections.
    *
    * An empty list means the whole corpus rather than nothing, which is the
@@ -89,6 +108,7 @@ export class WritingNotesStore {
     const query = rawQuery.trim()
     this.#searchToken += 1
     const token = this.#searchToken
+    this.#dispatchedSearch = token
 
     this.#set({ query: rawQuery, searching: true, error: null })
     try {
@@ -105,6 +125,18 @@ export class WritingNotesStore {
   }
 
   /**
+   * The tab unmounted while a search retired by a later keystroke was still
+   * unresolved: nothing will ever commit for it, so stop reporting it as
+   * loading. A still-live dispatch is left alone — its answer lands on the
+   * singleton for the remount.
+   */
+  settleRetiredSearch(): void {
+    if (this.#dispatchedSearch === this.#searchToken) return
+    if (!this.#state.searching) return
+    this.#set({ searching: false })
+  }
+
+  /**
    * Items a new note could belong to (§13.1).
    *
    * `notes.item_id` is `NOT NULL` and stays that way: §13.1 forbids relaxing it
@@ -113,6 +145,8 @@ export class WritingNotesStore {
    * offers them.
    */
   async findTargets(query: string): Promise<void> {
+    this.#targetsToken += 1
+    const token = this.#targetsToken
     const trimmed = query.trim()
     if (!trimmed) {
       this.#set({ targets: [] })
@@ -120,6 +154,7 @@ export class WritingNotesStore {
     }
     try {
       const found = await this.#store().items.searchGlobal(trimmed, 20)
+      if (token !== this.#targetsToken) return
       // The manuscript's collections narrow the list without replacing the
       // item's identity, which is exactly the role §13.1 gives them.
       const scope = this.#state.scope
@@ -129,6 +164,7 @@ export class WritingNotesStore {
         error: null,
       })
     } catch (error) {
+      if (token !== this.#targetsToken) return
       this.#set({ targets: [], error: message(error) })
     }
   }

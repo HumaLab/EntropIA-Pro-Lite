@@ -48,17 +48,33 @@
     form: EditableHelpParams
     /** Modelo general vigente: lo que se usa cuando el campo queda vacío. */
     inheritedModel: string
-    /** Dónde se ejecuta la ayuda (S1): `local` muestra el id local en solo lectura. */
-    route?: ModelRoute
+    /** Proveedor elegido, dueño del padre (== helpRoute): decide el slot. */
+    route: ModelRoute
+    /** URL del servidor propio, dueña del padre. */
+    customUrl: string
+    /** Proveedores remotos que el picker puede listar, dueños del padre. */
+    enabledProviders: ModelRoute[]
+    /** Si el picker fusionado ofrece el motor local (Pro y flujo local). */
+    localOffered: boolean
+    /** El slot del proveedor elegido, dueño del padre. */
+    displayedModel: string
     error?: string | null
+    /** Commit fusionado: proveedor y modelo viajan juntos al padre, que es
+     * la única vía de persistencia (el botón global de Configuración). */
+    onpick: (selection: { provider: ModelRoute; modelId: string }) => void
     onrestore: () => void
   }
 
   let {
     form = $bindable(),
     inheritedModel,
-    route = 'openrouter',
+    route,
+    customUrl,
+    enabledProviders,
+    localOffered,
+    displayedModel,
     error = null,
+    onpick,
     onrestore,
   }: Props = $props()
 
@@ -80,14 +96,29 @@
       <div class="settings__field settings__field--stacked settings__param-card">
         <div class="settings__param-card-grid">
           <div class="settings__field--wide">
-            <ModelPicker
-              {route}
-              value={form.model}
-              onchoose={(id) => (form.model = id)}
-              label={t('settings.help.label.model')}
-              hint={t('settings.help.hint.model')}
-              placeholder={inheritedModel}
-            />
+            {#if route === 'local'}
+              <!-- Pro local answers in this engine: the id is read-only (S2
+                   legacy), exactly like the pre-coexistence picker. -->
+              <ModelPicker
+                route="local"
+                label={t('settings.help.label.model')}
+                hint={t('settings.help.hint.model')}
+                placeholder={inheritedModel}
+              />
+            {:else}
+              <ModelPicker
+                {route}
+                provider={route}
+                {enabledProviders}
+                {localOffered}
+                {customUrl}
+                value={displayedModel}
+                {onpick}
+                label={t('settings.help.label.model')}
+                hint={t('settings.help.hint.model')}
+                placeholder={inheritedModel}
+              />
+            {/if}
           </div>
           <label class="help-settings-tab__field">
             <span class="help-settings-tab__label number-field-label">

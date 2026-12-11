@@ -140,6 +140,12 @@ export class WritingCorpusStore {
    * already moved on from.
    */
   #searchToken = 0
+  /**
+   * The token of the last dispatched search. A newer input bumps #searchToken
+   * without dispatching (the debounce gap), so a live token below it means
+   * the in-flight search was retired and will never land.
+   */
+  #liveToken = 0
   #prefs: SearchPreferences
   /** Read once, on the first search: after that the state is the truth. */
   #prefsLoaded: Promise<void> | null = null
@@ -189,9 +195,38 @@ export class WritingCorpusStore {
     return this.#state
   }
 
+  /**
+   * Retires the in-flight search the moment the query moves on.
+   *
+   * The controller debounces keystrokes, so a new input arrives long before
+   * its search is dispatched — and incrementing the token only at dispatch
+   * leaves that gap unguarded: a slow search answering the previous query
+   * would still commit while the box already shows the next one. Bumping the
+   * token here, and nothing else, makes that late completion land on a
+   * retired token and get discarded. The next dispatched search bumps again
+   * and proceeds normally; clearing does too, so a cleared panel stays empty.
+   */
+  invalidateInflightSearch(): void {
+    this.#searchToken += 1
+  }
+
+  /**
+   * Settles a loading flag whose search can no longer land: the tab unmounted
+   * with debounced input still pending, so the pending dispatch was dropped
+   * and the retired in-flight search was discarded. A no-op unless the last
+   * dispatch was retired after it — a live search still owns the flag and a
+   * settled panel has nothing to settle.
+   */
+  abandonRetiredSearch(): void {
+    if (!this.#state.searching) return
+    if (this.#liveToken === this.#searchToken) return
+    this.#set({ searching: false })
+  }
+
   async search(rawQuery: string): Promise<void> {
     const query = rawQuery.trim()
     this.#searchToken += 1
+    this.#liveToken = this.#searchToken
     const token = this.#searchToken
 
     if (!query) {

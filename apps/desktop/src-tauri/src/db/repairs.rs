@@ -343,6 +343,67 @@ fn ensure_app_settings_table(conn: &Connection) -> Result<(), String> {
 /// custom-server slots (engine-model-pickers S4).
 const CUSTOM_SERVER_MODELS_MIGRATED_KEY: &str = "custom_server_models_migrated";
 
+/// Marker guarding the one-time capture of the pre-coexistence routing
+/// (ENT-004b, alternative A of `odd/plans/ent-004-provider-coexistence.md`).
+/// Next to the custom-server slot copy above; runs right after it at startup.
+const PROVIDER_COEXISTENCE_MIGRATED_KEY: &str = "provider_coexistence_migrated";
+
+/// One-time capture of how every flow routed before provider coexistence:
+/// `openai_compatible_enabled` when a custom server URL is set,
+/// `openrouter_enabled` when an OpenRouter key is stored and switched on,
+/// and each flow's `<flow>_provider` pin (a custom-capable flow goes
+/// `custom` when the URL is set, every other flow keeps today's route).
+/// Only absent keys are written — an explicit choice is never overwritten —
+/// and legacy keys are never modified or deleted.
+///
+/// The migration only ever writes `"1"` and pins, never `"0"`: a missing
+/// provider stays absent (which reads as enabled, exactly like the legacy
+/// code), so every resolution before the migration resolves the same after
+/// it — including the key-missing error the batch queue parks on
+/// (`configuration_required`). Switching a provider off is an explicit,
+/// post-migration user action.
+pub(crate) fn migrate_provider_coexistence(conn: &Connection) -> Result<(), String> {
+    if crate::settings::get_setting(conn, PROVIDER_COEXISTENCE_MIGRATED_KEY).as_deref() == Some("1")
+    {
+        return Ok(());
+    }
+    let custom_url =
+        crate::settings::get_setting(conn, crate::llm::openrouter::SETTING_CUSTOM_BASE_URL)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+    // The raw row (not the keyring-resolved value) plus the disable switch:
+    // migration must not depend on credential-store I/O.
+    let openrouter_usable = crate::settings::get_raw_setting(conn, "openrouter_api_key")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .is_some()
+        && !crate::settings::api_key_disabled(conn, "openrouter_api_key");
+    let absent = |key: &str| crate::settings::get_raw_setting(conn, key).is_none();
+    if custom_url.is_some() && absent(crate::llm::route::CUSTOM_ENABLED_KEY) {
+        crate::settings::set_setting(conn, crate::llm::route::CUSTOM_ENABLED_KEY, "1")
+            .map_err(|e| format!("Failed to migrate provider setting: {e}"))?;
+    }
+    if openrouter_usable && absent(crate::llm::route::OPENROUTER_ENABLED_KEY) {
+        crate::settings::set_setting(conn, crate::llm::route::OPENROUTER_ENABLED_KEY, "1")
+            .map_err(|e| format!("Failed to migrate provider setting: {e}"))?;
+    }
+    for flow in crate::llm::route::Flow::ALL {
+        let key = flow.provider_key();
+        if absent(&key) {
+            let provider = if custom_url.is_some() && flow.legacy_custom_capable() {
+                "custom"
+            } else {
+                "openrouter"
+            };
+            crate::settings::set_setting(conn, &key, provider)
+                .map_err(|e| format!("Failed to migrate provider setting {key}: {e}"))?;
+        }
+    }
+    crate::settings::set_setting(conn, PROVIDER_COEXISTENCE_MIGRATED_KEY, "1")
+        .map_err(|e| format!("Failed to record provider coexistence migration: {e}"))?;
+    Ok(())
+}
+
 /// One-time copy of every nonblank legacy model key into its absent
 /// custom-server slot, only when a custom server URL is set. Legacy keys are
 /// never modified or deleted. Without a custom URL this is a no-op that
@@ -733,6 +794,234 @@ mod tests {
         assert_eq!(
             read_setting(&conn, "custom_server_models_migrated").as_deref(),
             Some("1")
+        );
+    }
+
+    /// ENT-004b: with a custom URL and an OpenRouter key the migration
+    /// enables both providers and pins every flow to what it routed to
+    /// before — custom-capable flows to `custom`, the rest to `openrouter`.
+    #[test]
+    fn provider_coexistence_migration_captures_today_routing() {
+        let conn = model_migration_conn();
+        seed_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        );
+        seed_setting(&conn, "openrouter_api_key", "sk-or-x");
+        seed_setting(&conn, "openrouter_model", "vendor/general");
+        seed_setting(&conn, "llm_summary_model", "vendor/summary");
+        seed_setting(&conn, "llm_summary_model_custom_server", "custom/summary");
+        seed_setting(&conn, "rag_model", "vendor/rag");
+
+        migrate_provider_coexistence(&conn).expect("migration");
+
+        assert_eq!(
+            read_setting(&conn, "openai_compatible_enabled").as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            read_setting(&conn, "openrouter_enabled").as_deref(),
+            Some("1")
+        );
+        for flow in [
+            "general",
+            "ocrCorrection",
+            "summary",
+            "ner",
+            "triplets",
+            "schema",
+        ] {
+            assert_eq!(
+                read_setting(&conn, &format!("{flow}_provider")).as_deref(),
+                Some("custom"),
+                "{flow} rode the custom URL before"
+            );
+        }
+        for flow in ["rag", "help", "research", "writingAgent"] {
+            assert_eq!(
+                read_setting(&conn, &format!("{flow}_provider")).as_deref(),
+                Some("openrouter"),
+                "{flow} never rode the custom URL"
+            );
+        }
+        assert_eq!(
+            read_setting(&conn, "provider_coexistence_migrated").as_deref(),
+            Some("1")
+        );
+        // Legacy keys stay untouched.
+        assert_eq!(
+            read_setting(&conn, "openai_compatible_base_url").as_deref(),
+            Some("http://127.0.0.1:11434")
+        );
+        assert_eq!(
+            read_setting(&conn, "openrouter_model").as_deref(),
+            Some("vendor/general")
+        );
+    }
+
+    /// ENT-004b: without a custom URL every flow stays pinned to OpenRouter
+    /// and no `"0"` flag is written — absent reads as enabled, exactly like
+    /// the legacy code, so the key-missing error the batch parks on survives.
+    #[test]
+    fn provider_coexistence_migration_without_a_custom_url_pins_everything_openrouter() {
+        let conn = model_migration_conn();
+        seed_setting(&conn, "openrouter_api_key", "sk-or-x");
+
+        migrate_provider_coexistence(&conn).expect("migration");
+
+        assert_eq!(read_setting(&conn, "openai_compatible_enabled"), None);
+        assert_eq!(
+            read_setting(&conn, "openrouter_enabled").as_deref(),
+            Some("1")
+        );
+        for flow in crate::llm::route::Flow::ALL {
+            assert_eq!(
+                read_setting(&conn, &flow.provider_key()).as_deref(),
+                Some("openrouter"),
+                "{flow:?}"
+            );
+        }
+        assert_eq!(
+            read_setting(&conn, "provider_coexistence_migrated").as_deref(),
+            Some("1")
+        );
+    }
+
+    /// ENT-004b: without a key (or with a switched-off key) the OpenRouter
+    /// flag stays absent rather than `"0"`: `provider_disabled` would fail
+    /// the batch where the key-missing error parks it.
+    #[test]
+    fn provider_coexistence_migration_without_a_key_leaves_openrouter_absent() {
+        let conn = model_migration_conn();
+        seed_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        );
+        migrate_provider_coexistence(&conn).expect("migration without a key");
+        assert_eq!(
+            read_setting(&conn, "openai_compatible_enabled").as_deref(),
+            Some("1")
+        );
+        assert_eq!(read_setting(&conn, "openrouter_enabled"), None);
+
+        let switched_off = model_migration_conn();
+        seed_setting(
+            &switched_off,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        );
+        seed_setting(&switched_off, "openrouter_api_key", "sk-or-x");
+        seed_setting(&switched_off, "openrouter_api_key_disabled", "1");
+        migrate_provider_coexistence(&switched_off).expect("migration with a switched-off key");
+        assert_eq!(read_setting(&switched_off, "openrouter_enabled"), None);
+    }
+
+    /// ENT-004b: an explicit choice is never overwritten — absent-only writes.
+    #[test]
+    fn provider_coexistence_migration_never_overwrites_an_explicit_choice() {
+        let conn = model_migration_conn();
+        seed_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        );
+        seed_setting(&conn, "openrouter_api_key", "sk-or-x");
+        seed_setting(&conn, "openrouter_enabled", "0");
+        seed_setting(&conn, "summary_provider", "openrouter");
+
+        migrate_provider_coexistence(&conn).expect("migration");
+
+        assert_eq!(
+            read_setting(&conn, "openrouter_enabled").as_deref(),
+            Some("0")
+        );
+        assert_eq!(
+            read_setting(&conn, "summary_provider").as_deref(),
+            Some("openrouter")
+        );
+        // Absent keys are still filled around the explicit ones.
+        assert_eq!(
+            read_setting(&conn, "openai_compatible_enabled").as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            read_setting(&conn, "ner_provider").as_deref(),
+            Some("custom")
+        );
+    }
+
+    /// ENT-004b: the marker makes the second run a no-op, even when the
+    /// settings changed since (a removed URL must not rewrite the pins).
+    #[test]
+    fn provider_coexistence_migration_is_a_noop_on_second_run() {
+        let conn = model_migration_conn();
+        seed_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        );
+        seed_setting(&conn, "openrouter_api_key", "sk-or-x");
+        migrate_provider_coexistence(&conn).expect("first run");
+        assert_eq!(
+            read_setting(&conn, "summary_provider").as_deref(),
+            Some("custom")
+        );
+
+        conn.execute(
+            "DELETE FROM app_settings WHERE key = 'openai_compatible_base_url'",
+            [],
+        )
+        .expect("remove the URL");
+        migrate_provider_coexistence(&conn).expect("second run");
+
+        assert_eq!(
+            read_setting(&conn, "summary_provider").as_deref(),
+            Some("custom"),
+            "the marker protects the first run's pins"
+        );
+    }
+
+    /// ENT-004b: after the migration every flow resolves exactly as before
+    /// it — same provider and model on the success path, same error string
+    /// when no provider is usable.
+    #[test]
+    fn provider_coexistence_migration_keeps_routing_identical() {
+        use crate::llm::route::{resolve_flow_route, Flow};
+
+        let conn = model_migration_conn();
+        seed_setting(
+            &conn,
+            "openai_compatible_base_url",
+            "http://127.0.0.1:11434",
+        );
+        seed_setting(&conn, "openrouter_api_key", "sk-or-x");
+        seed_setting(&conn, "llm_summary_model_custom_server", "custom/summary");
+        seed_setting(&conn, "rag_model", "vendor/rag");
+
+        let summary_before = resolve_flow_route(&conn, Flow::Summary).expect("custom route before");
+        let rag_before = resolve_flow_route(&conn, Flow::Rag).expect("openrouter route before");
+        migrate_provider_coexistence(&conn).expect("migration");
+        let summary_after = resolve_flow_route(&conn, Flow::Summary).expect("custom route after");
+        let rag_after = resolve_flow_route(&conn, Flow::Rag).expect("openrouter route after");
+        assert_eq!(summary_before, summary_after);
+        assert_eq!(rag_before, rag_after);
+        assert_eq!(summary_after.model, "custom/summary");
+        assert_eq!(rag_after.model, "vendor/rag");
+
+        // Error path: no key and no URL fails with the same string before
+        // and after, so the batch parks it exactly like it used to.
+        let bare = model_migration_conn();
+        let error_before = resolve_flow_route(&bare, Flow::Summary).unwrap_err();
+        migrate_provider_coexistence(&bare).expect("bare migration");
+        let error_after = resolve_flow_route(&bare, Flow::Summary).unwrap_err();
+        assert_eq!(error_before.to_string(), error_after.to_string());
+        assert!(
+            error_after
+                .to_string()
+                .starts_with("openrouter_key_missing"),
+            "unexpected: {error_after}"
         );
     }
 

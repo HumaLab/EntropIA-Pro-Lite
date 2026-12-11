@@ -205,6 +205,16 @@ describe('settings', () => {
       expect(SETTINGS_KEYS.LLM_TRIPLETS_MODEL).toBe('llm_triplets_model')
     })
 
+    it('exports the ENT-004b provider coexistence keys', () => {
+      expect(SETTINGS_KEYS.OPENROUTER_ENABLED).toBe('openrouter_enabled')
+      expect(SETTINGS_KEYS.OPENAI_COMPATIBLE_ENABLED).toBe('openai_compatible_enabled')
+      expect(SETTINGS_KEYS.RAG_MODEL_CUSTOM_SERVER).toBe('rag_model_custom_server')
+      expect(SETTINGS_KEYS.HELP_MODEL_CUSTOM_SERVER).toBe('help_model_custom_server')
+      expect(SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL_CUSTOM_SERVER).toBe(
+        'llm_writing_agent_model_custom_server'
+      )
+    })
+
     it('has correct defaults', () => {
       expect(DEFAULT_OPENROUTER_MODEL).toBe('openai/gpt-6-luna')
       expect(DEFAULT_OPENROUTER_OCR_CORRECTION_MODEL).toBe('google/gemini-2.5-flash-lite')
