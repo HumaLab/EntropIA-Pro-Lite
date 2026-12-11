@@ -144,3 +144,38 @@ describe('the agent tab follows the editor selection', () => {
     expect(option).not.toContain('lastEmitted')
   })
 })
+
+describe('the insert-below echo strip', () => {
+  const VIEW = readFileSync(resolve(import.meta.dirname, 'WritingView.svelte'), 'utf-8')
+  const APPLY = readFileSync(
+    resolve(
+      import.meta.dirname,
+      '../../../../packages/ui/src/components/WritingEditor/apply-suggestion.ts'
+    ),
+    'utf-8'
+  )
+
+  it('routes insert-below through the editor, where the strip lives', () => {
+    // WritingView applies through the editor ref: below goes to
+    // insertSuggestionBelow (which strips a leading echo), replace to
+    // replaceWithSuggestion (verbatim). The notice for a full echo lives
+    // in the agent tab, next to the actions that produced it.
+    expect(VIEW).toContain('insertSuggestionBelow(passage, text)')
+    expect(VIEW).toContain('replaceWithSuggestion(passage, text)')
+  })
+
+  it('the editor strips an exact leading echo and inserts nothing on a full repeat', () => {
+    expect(APPLY).toContain('stripLeadingEcho')
+    expect(APPLY).toContain('blocksOf(stripLeadingEcho(passage, proposal))')
+  })
+
+  it('names the full-echo notice in every locale', async () => {
+    const { t } = await import('$lib/i18n')
+    const { locale } = await import('$lib/i18n')
+    for (const lang of ['es', 'en', 'pt', 'fr'] as const) {
+      locale.set(lang)
+      expect(t('writing.agentEchoRepeat')).not.toBe('writing.agentEchoRepeat')
+    }
+    locale.set('es')
+  })
+})

@@ -1,7 +1,7 @@
 import { Editor } from '@tiptap/core'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createWritingExtensions } from './extensions'
-import { applySuggestion, insertBelow, locateText } from './apply-suggestion'
+import { applySuggestion, insertBelow, locateText, stripLeadingEcho } from './apply-suggestion'
 
 /**
  * Putting an agent's proposal into the manuscript (plan-editor.md §14.2).
@@ -192,14 +192,15 @@ describe('replacing a passage with a proposal', () => {
  * Owner report (b): after accepting, "Los fileteros de pescado" appeared
  * twice, followed by the generated paragraphs.
  *
- * What the app itself does, in both directions, is exactly once: replacing
- * swaps the located passage for the proposal's blocks, and inserting below
- * keeps the original and adds only the proposal's paragraphs after it. The
- * duplicate in the report is the proposal's own text — a model that echoes
- * the passage at the start of an insert-below proposal — inserted verbatim
- * below the untouched original. That echo is model output, not an app
- * re-insertion, and it is deliberately not stripped heuristically: these
- * tests pin the app's half of the contract instead.
+ * What the app itself does is exactly once per direction: replacing swaps
+ * the located passage for the proposal's blocks, and inserting below keeps
+ * the original and adds only the proposal's paragraphs after it — minus a
+ * leading echo. The duplicate in the report is the proposal's own text: a
+ * model that echoes the passage at the start of an insert-below proposal.
+ * That echo is model output, not an app re-insertion, and insert-below
+ * strips exactly it (see `stripLeadingEcho`): the remainder is inserted,
+ * and a proposal that only repeats the passage inserts nothing. Replacing
+ * stays verbatim: it swaps the passage for the whole proposal.
  */
 describe('the fileteros case: accepting never duplicates the passage itself', () => {
   it('replacing swaps the passage for the proposal, each exactly once', () => {
@@ -230,5 +231,54 @@ describe('the fileteros case: accepting never duplicates the passage itself', ()
       'Párrafo generado.',
       'lo que sigue',
     ])
+  })
+})
+
+describe('the leading echo: insert-below strips a repeated passage', () => {
+  it('strips the exact leading passage and inserts only the remainder', () => {
+    expect(stripLeadingEcho('el original', 'el original\n\nla continuación')).toBe(
+      'la continuación'
+    )
+  })
+
+  it('ignores leading whitespace before the echo', () => {
+    expect(stripLeadingEcho('  el original  ', '  \n  el original\n\nla continuación')).toBe(
+      'la continuación'
+    )
+  })
+
+  it('returns an empty remainder when the proposal only repeats the passage', () => {
+    expect(stripLeadingEcho('el original', '  el original  \n  ')).toBe('')
+  })
+
+  it('leaves a non-echo proposal untouched', () => {
+    expect(stripLeadingEcho('el original', 'otra cosa')).toBe('otra cosa')
+  })
+
+  it('leaves replacing untouched: only insert-below strips', () => {
+    const instance = mount([p('el original')])
+
+    const done = applySuggestion(instance, 'el original', 'el original ampliado')
+
+    expect(done).toBe(true)
+    expect(bodyOf(instance)).toEqual(['el original ampliado'])
+  })
+
+  it('inserts only the remainder below, keeping the original once', () => {
+    const instance = mount([p('el original'), p('lo que sigue')])
+
+    const done = insertBelow(instance, 'el original', 'el original\n\nla continuación')
+
+    expect(done).toBe(true)
+    expect(bodyOf(instance)).toEqual(['el original', 'la continuación', 'lo que sigue'])
+  })
+
+  it('inserts nothing when the proposal only repeats the passage', () => {
+    const instance = mount([p('el original'), p('lo que sigue')])
+
+    const done = insertBelow(instance, 'el original', '  el original  ')
+
+    expect(done).toBe(false)
+    expect(bodyOf(instance)).toEqual(['el original', 'lo que sigue'])
   })
 })

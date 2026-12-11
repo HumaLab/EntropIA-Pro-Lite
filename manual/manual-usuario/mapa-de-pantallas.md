@@ -3889,6 +3889,7 @@
 - «La nota cambió desde que la vinculaste» `writing.noteChangedTitle`
 - «La nota vinculada ya no está» `writing.noteMissingTitle`
 - «La otra persona lo recibe en su próxima sincronización y los cambios de cada uno le llegan al otro.» `writing.shareHint`
+- «La propuesta repite el pasaje» `writing.agentEchoRepeat`
 - «La sincronización se canceló.» `writing.zoteroBibliographySyncCancelled`
 - «Las citas no se pudieron volver a generar: {message}. El archivo se exportó igual, con lo último que cada cita mostraba.» `writing.exportTrouble`
 - «Leyendo la biblioteca…» `writing.zoteroLoading`
@@ -3907,10 +3908,10 @@
 - «Mostrar u ocultar el panel de investigación» `writing.toggleResearch`
 - «Motivo: {reason}» `writing.zoteroDetailReason`
 - «Nada responde en el puerto local de Zotero. No sabemos si está cerrado, si no está instalado o si algo bloquea el puerto: solo que no contesta.» `writing.zoteroStateUnavailable`
-- «Ninguna de tus notas comparte palabras con este pasaje, así que no se consultó al modelo.» `writing.agentNoRelatedNotes`
 
 ### Varios (5/8)
 
+- «Ninguna de tus notas comparte palabras con este pasaje, así que no se consultó al modelo.» `writing.agentNoRelatedNotes`
 - «Ninguna referencia coincide con esa búsqueda.» `writing.zoteroEmpty`
 - «Ninguna versión cambió este apartado.» `writing.historySectionEmpty`
 - «Ningún documento coincide con esa búsqueda.» `writing.noteCreateNoTargets`
@@ -3933,6 +3934,7 @@
 - «Otra ventana guardó este documento mientras escribías, así que reintentar pisaría ese trabajo. Lo que escribiste sigue acá y en el registro de recuperación: copialo antes de volver a abrir el documento.» `writing.saveConflict`
 - «Para compartir hace falta tener la sincronización activa.» `writing.shareNeedsSync`
 - «Para sincronizar, Zotero tiene que estar respondiendo en el puerto local.» `writing.zoteroBibliographySyncNeedsZotero`
+- «Parámetros del modelo» `writing.agentModelParams`
 - «Pedirle al agente» `writing.agentAsk`
 - «Por contenido» `writing.zoteroContentTag`
 - «Por qué» `writing.agentRationale`
@@ -3941,13 +3943,13 @@
 - «Procesando «{title}» · ~{eta} restantes» `writing.zoteroBibliographyCurrentEta`
 - «Procesando «{title}»: página {done} de {total}» `writing.zoteroBibliographyCurrentPages`
 - «Procesando «{title}»: página {done} de {total} · ~{eta} restantes» `writing.zoteroBibliographyCurrentPagesEta`
+
+### Varios (6/8)
+
 - «Publicación» `writing.zoteroDetailPublication`
 - «Página» `writing.locatorPage`
 - «Página {page}» `writing.corpusPage`
 - «Párrafo» `writing.locatorParagraph`
-
-### Varios (6/8)
-
 - «Queda afuera: {count} pieza(s), por límite o por estar repetida(s).» `writing.agentOmitted`
 - «Quita el autor de la cita y conserva el año y la página.» `writing.citeSuppressHelp`
 - «Quitar» `writing.shareRemove`
@@ -3982,10 +3984,10 @@
 - «Sincronizando…» `writing.zoteroBibliographySyncRunning`
 - «Sincronizando… {done} de {total} obras» `writing.zoteroBibliographySyncRunningOf`
 - «Sincronizar biblioteca» `writing.zoteroBibliographySync`
-- «Sobre qué se apoya» `writing.agentEvidence`
 
 ### Varios (7/8)
 
+- «Sobre qué se apoya» `writing.agentEvidence`
 - «Solicita la sincronización del catálogo bibliográfico seleccionado en segundo plano. «Actualizar» solo renueva esta lista desde Zotero.» `writing.zoteroBibliographySyncHelp`
 - «Solicitando la sincronización…» `writing.zoteroBibliographySyncRequesting`
 - «Solicitud aceptada. Consultando el estado…» `writing.zoteroBibliographySyncRequested`

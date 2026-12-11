@@ -1965,6 +1965,8 @@ export const pt: PartialDictionary = {
   'writing.agentReplace': 'Substituir',
   'writing.agentInsertBelow': 'Inserir abaixo',
   'writing.agentDiscard': 'Descartar',
+  'writing.agentModelParams': 'Parâmetros do modelo',
+  'writing.agentEchoRepeat': 'A proposta repete a passagem',
   'writing.agentTargetChanged':
     'O texto sobre o qual esta proposta foi feita mudou desde então. Revise-o de novo antes de aplicar; você também pode descartá-la.',
   'writing.agentAlreadyResolved':

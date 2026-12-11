@@ -2121,6 +2121,8 @@ const es = {
   'writing.agentReplace': 'Reemplazar',
   'writing.agentInsertBelow': 'Insertar debajo',
   'writing.agentDiscard': 'Descartar',
+  'writing.agentModelParams': 'Parámetros del modelo',
+  'writing.agentEchoRepeat': 'La propuesta repite el pasaje',
   'writing.agentTargetChanged':
     'El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.',
   'writing.agentAlreadyResolved':
@@ -4842,6 +4844,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.agentReplace': 'Replace',
   'writing.agentInsertBelow': 'Insert below',
   'writing.agentDiscard': 'Discard',
+  'writing.agentModelParams': 'Model parameters',
+  'writing.agentEchoRepeat': 'The proposal repeats the passage',
   'writing.agentTargetChanged':
     'The text this proposal was made about has changed since. Review it again before applying; you can also discard it.',
   'writing.agentAlreadyResolved':
