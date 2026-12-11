@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
-  import { tooltip, Button, Panel } from '@entropia/ui'
+  import { onDestroy, onMount, tick } from 'svelte'
+  import { tooltip, Button, Input, Panel } from '@entropia/ui'
   import { t, type I18nKey } from '$lib/i18n'
   import { writingAgent, isResolution, type SuggestionRow } from '$lib/writing-agent'
   import { hashSourceText } from '$lib/source-selection'
@@ -13,7 +13,15 @@
     retrievePassages,
   } from '$lib/writing-retrieval'
   import { writingNotes } from '$lib/writing-notes'
-  import type { ContextPiece } from '$lib/agent-context'
+  import { getStore } from '$lib/db'
+  import { foldText } from '$lib/text-fold'
+  import {
+    buildContext,
+    pieceIdentity,
+    type BuiltContext,
+    type ContextPiece,
+  } from '$lib/agent-context'
+  import WritingAgentContextChips from './WritingAgentContextChips.svelte'
 
   /**
    * The Agente tab of the research panel (plan-editor.md §6.3, §14).
@@ -80,6 +88,42 @@
   let searching = $state<'corpus' | 'notes' | null>(null)
 
   /**
+   * The explicit context (F05): what the writer typed, attached and kept.
+   *
+   * The selection is automatic, the instruction is typed, and @ attaches
+   * notes and corpus passages. A removed piece stays removed for the next
+   * send only — both lists reset when the send settles — because the
+   * auto-retrieved evidence below is re-derived per request and would
+   * otherwise linger beside pieces that are gone.
+   */
+  let instruction = $state('')
+  let attached: ContextPiece[] = $state([])
+  let removedKeys: string[] = $state([])
+  /** Bumped to recompute the preview without the writer changing anything. */
+  let refreshToken = $state(0)
+  let inputEl: HTMLInputElement | undefined = $state()
+
+  /** The @ mention picker: open state, query, and where the @ sits. */
+  let mentionOpen = $state(false)
+  let mentionQuery = $state('')
+  let mentionAnchor = $state(0)
+  let mentionHighlight = $state(-1)
+  let mentionLoading = $state(false)
+  let mentionOptions: MentionOption[] = $state([])
+  /** An IME commit is text, not a shortcut: while it lasts, @ stays shut. */
+  let composing = $state(false)
+  let mentionTimer: ReturnType<typeof setTimeout> | undefined
+  let mentionToken = 0
+
+  interface MentionOption {
+    key: string
+    group: 'note' | 'corpus'
+    label: string
+    detail: string
+    piece: ContextPiece
+  }
+
+  /**
    * The matrix is loaded whenever the answers change, not once on mount.
    *
    * Both come from a settings read the view starts asynchronously, so a panel
@@ -95,7 +139,10 @@
     if (documentId) void store.loadPending(documentId)
   })
 
-  onDestroy(unsubscribe)
+  onDestroy(() => {
+    unsubscribe()
+    if (mentionTimer) clearTimeout(mentionTimer)
+  })
 
   function evidenceOfRow(row: SuggestionRow): string {
     try {
@@ -107,6 +154,52 @@
     } catch {
       return ''
     }
+  }
+
+  /**
+   * The pieces the next send will carry from explicit context: the typed
+   * instruction, the current selection, and whatever @ attached, minus
+   * whatever × removed — through the same builder and the same identity the
+   * send uses, so the chips above the input cannot describe anything else.
+   *
+   * The selection is read fresh on every recompute, but nothing tracks the
+   * editor: the preview refreshes when the writer types, attaches, removes,
+   * focuses the input, or a send settles — not on every keystroke elsewhere.
+   */
+  function explicitPieces(): ContextPiece[] {
+    // A dependency with no other use: focusing the input and settling a send
+    // both recompute the preview without the writer changing the text.
+    void refreshToken
+    const pieces: ContextPiece[] = []
+    const directive = instruction.trim()
+    if (directive) {
+      pieces.push({
+        kind: 'instruction',
+        label: t('writing.agentContext.inputLabel'),
+        text: directive,
+      })
+    }
+    const passage = selection?.() ?? ''
+    if (passage.trim()) {
+      pieces.push({ kind: 'selection', label: t('writing.agentWillSend'), text: passage })
+    }
+    pieces.push(...attached)
+    if (removedKeys.length === 0) return pieces
+    const removed = new Set(removedKeys)
+    return pieces.filter((piece) => !removed.has(pieceIdentity(piece)))
+  }
+
+  /** The preview, built — never a second count beside the send. */
+  let preview: BuiltContext = $derived(buildContext(explicitPieces()))
+
+  function resetExplicit(): void {
+    attached = []
+    removedKeys = []
+    refreshToken += 1
+  }
+
+  function removeExplicit(piece: ContextPiece): void {
+    removedKeys = [...removedKeys, pieceIdentity(piece)]
   }
 
   /**
@@ -123,56 +216,64 @@
     const passage = selection?.() ?? ''
     if (!passage.trim()) {
       store.prepare([])
+      resetExplicit()
       return
     }
 
-    const pieces: ContextPiece[] = [
-      { kind: 'selection', label: t('writing.agentWillSend'), text: passage },
-    ]
+    // The same list the chips preview: instruction, selection and attached,
+    // minus removals. What the evidence actions add below is re-derived per
+    // request, which is why only the explicit part is previewed and reset.
+    const pieces: ContextPiece[] = explicitPieces()
 
-    // The three corpus evidence actions of §14.1 are the only ones that reach
-    // into the corpus. The rest are about the passage itself, and retrieving
-    // for them would send the writer's sources to a provider for no purpose.
-    if (needsEvidence(actionId)) {
-      searching = 'corpus'
-      try {
-        pieces.push(...evidencePieces(await retrievePassages(passage)))
-      } finally {
-        searching = null
-      }
-    }
-
-    // Relating a passage to notes needs notes. With none to give, the model
-    // would invent the relation, so it is not asked at all.
-    if (needsNotes(actionId)) {
-      const scope = writingNotes.snapshot.scope
-      searching = 'notes'
-      try {
-        const notes = await retrieveNotes(passage, scope.length > 0 ? scope : undefined)
-        if (notes.length === 0) {
-          asked = 'agent_no_related_notes'
-          return
+    try {
+      // The three corpus evidence actions of §14.1 are the only ones that reach
+      // into the corpus. The rest are about the passage itself, and retrieving
+      // for them would send the writer's sources to a provider for no purpose.
+      if (needsEvidence(actionId)) {
+        searching = 'corpus'
+        try {
+          pieces.push(...evidencePieces(await retrievePassages(passage)))
+        } finally {
+          searching = null
         }
-        pieces.push(...notePieces(notes))
-      } catch (error) {
-        asked = error instanceof Error ? error.message : String(error)
-        return
-      } finally {
-        searching = null
       }
-    }
 
-    const out = await store.ask(pieces, {
-      documentId,
-      actionType: actionId,
-      selection: passage,
-      selectionAnchorJson: null,
-      sourceRevision,
-      // The same hash function that will be used to check the target when
-      // the proposal is resolved, so the two comparisons are of like values.
-      selectedContentHash: (await hashSourceText(passage)) ?? '',
-    })
-    if (!('id' in out)) asked = out.code
+      // Relating a passage to notes needs notes. With none to give, the model
+      // would invent the relation, so it is not asked at all.
+      if (needsNotes(actionId)) {
+        const scope = writingNotes.snapshot.scope
+        searching = 'notes'
+        try {
+          const notes = await retrieveNotes(passage, scope.length > 0 ? scope : undefined)
+          if (notes.length === 0) {
+            asked = 'agent_no_related_notes'
+            return
+          }
+          pieces.push(...notePieces(notes))
+        } catch (error) {
+          asked = error instanceof Error ? error.message : String(error)
+          return
+        } finally {
+          searching = null
+        }
+      }
+
+      const out = await store.ask(pieces, {
+        documentId,
+        actionType: actionId,
+        selection: passage,
+        selectionAnchorJson: null,
+        sourceRevision,
+        // The same hash function that will be used to check the target when
+        // the proposal is resolved, so the two comparisons are of like values.
+        selectedContentHash: (await hashSourceText(passage)) ?? '',
+      })
+      if (!('id' in out)) asked = out.code
+    } finally {
+      // One send, one explicit context: attachments and removals applied to
+      // the request that just settled, whichever way it settled.
+      resetExplicit()
+    }
   }
 
   /**
@@ -207,6 +308,183 @@
     }
   }
   /**
+   * What @ can attach (F05): the two kinds the contract models that this
+   * tab can already reach — notes through the existing notes store, corpus
+   * passages through the existing retrieval command. Citations and Zotero
+   * metadata have no piece builder and no data in reach without new wiring,
+   * so they stay out rather than arrive half-modelled.
+   */
+  function closeMention(): void {
+    if (mentionTimer) clearTimeout(mentionTimer)
+    mentionTimer = undefined
+    mentionOpen = false
+    mentionHighlight = -1
+    mentionLoading = false
+    mentionOptions = []
+  }
+
+  async function loadMentionOptions(query: string): Promise<void> {
+    const token = (mentionToken += 1)
+    try {
+      const scope = writingNotes.snapshot.scope
+      const hits = await getStore().notes.search({
+        query: query || undefined,
+        collectionIds: scope.length > 0 ? scope : undefined,
+        limit: 8,
+      })
+      if (token !== mentionToken) return
+      // Accent-insensitive, over label and text: «prod» finds «Producción».
+      // Notes are the writer's own words, so a substring over what is already
+      // in memory is the whole filter — no second backend pass.
+      const folded = foldText(query).trim()
+      // notePieces only reads id, title and content; the matched count below
+      // orders the recall flow and never reaches the piece.
+      const notes: MentionOption[] = notePieces(hits.map((hit) => ({ ...hit, matchedTerms: 1 })))
+        .filter(
+          (piece) =>
+            !folded ||
+            foldText(piece.label).includes(folded) ||
+            foldText(piece.text).includes(folded)
+        )
+        .map((piece) => ({
+          key: `note:${piece.sourceId}`,
+          group: 'note' as const,
+          label: piece.label,
+          detail: piece.text.slice(0, 80),
+          piece,
+        }))
+      // Corpus passages arrive ranked by the retrieval itself; refiltering
+      // them by substring would hide exactly the semantic hits they are for.
+      // An empty query lists no corpus: the button seeds with notes and
+      // typing narrows both.
+      const corpus: MentionOption[] = query.trim()
+        ? evidencePieces(await retrievePassages(query, 5)).map((piece) => ({
+            key: `corpus:${piece.sourceId}`,
+            group: 'corpus' as const,
+            label: piece.label,
+            detail: piece.text.slice(0, 80),
+            piece,
+          }))
+        : []
+      if (token !== mentionToken) return
+      mentionOptions = [...notes, ...corpus]
+    } catch {
+      // Best effort: attaching is optional, and a failed search must read as
+      // "nothing found", never as a broken input.
+      if (token !== mentionToken) return
+      mentionOptions = []
+    } finally {
+      if (token === mentionToken) mentionLoading = false
+    }
+  }
+
+  function openMention(query: string, anchor: number): void {
+    mentionAnchor = anchor
+    mentionQuery = query
+    mentionOpen = true
+    mentionHighlight = -1
+    mentionLoading = true
+    if (mentionTimer) clearTimeout(mentionTimer)
+    mentionTimer = setTimeout(() => void loadMentionOptions(query), 120)
+  }
+
+  /**
+   * The @ query before the caret, if the caret sits in one. The match is
+   * anchored at the caret rather than anywhere in the line, so an @ in
+   * already-written prose never opens the list from afar.
+   */
+  function mentionAt(value: string, cursor: number): { query: string; anchor: number } | null {
+    const match = value.slice(0, cursor).match(/@([^\s@]*)$/)
+    if (!match) return null
+    return { query: match[1] ?? '', anchor: cursor - match[0].length }
+  }
+
+  function onInstructionInput(event: Event): void {
+    const el = event.currentTarget as HTMLInputElement
+    instruction = el.value
+    // An IME commit is text, not a shortcut: while it lasts, @ stays shut.
+    if (composing) {
+      closeMention()
+      return
+    }
+    const found = mentionAt(el.value, el.selectionStart ?? el.value.length)
+    if (!found) {
+      closeMention()
+      return
+    }
+    openMention(found.query, found.anchor)
+  }
+
+  function moveMention(delta: 1 | -1): void {
+    if (mentionOptions.length === 0) return
+    const next = mentionHighlight + delta
+    mentionHighlight = (next + mentionOptions.length) % mentionOptions.length
+  }
+
+  function onInstructionKeydown(event: KeyboardEvent): void {
+    // isComposing is the browser's word; `composing` is this input's, kept
+    // because the synthetic events tests dispatch do not always carry the flag.
+    if (event.isComposing || composing || !mentionOpen) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      moveMention(1)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      moveMention(-1)
+    } else if (event.key === 'Enter') {
+      // Enter picks the highlighted option, never the first by surprise. With
+      // nothing highlighted it only closes the list; the text stays.
+      event.preventDefault()
+      const option = mentionHighlight >= 0 ? mentionOptions[mentionHighlight] : undefined
+      if (option) chooseMention(option)
+      else closeMention()
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      closeMention()
+      inputEl?.focus()
+    }
+  }
+
+  /**
+   * Selecting inserts a chip, not text: the @query is removed and the rest
+   * of the instruction stays where it was, with the caret where the query
+   * was. Attaching twice attaches once — the builder would dedupe it
+   * anyway, and the chips should not promise two pieces.
+   */
+  function chooseMention(option: MentionOption): void {
+    const identity = pieceIdentity(option.piece)
+    if (!attached.some((piece) => pieceIdentity(piece) === identity)) {
+      attached = [...attached, option.piece]
+    }
+    const before = instruction.slice(0, mentionAnchor)
+    const after = instruction.slice(mentionAnchor + 1 + mentionQuery.length)
+    instruction = `${before}${after}`
+    closeMention()
+    inputEl?.focus()
+    const caret = before.length
+    const el = inputEl
+    if (el) void tick().then(() => el.setSelectionRange(caret, caret))
+  }
+
+  /**
+   * The mouse equivalent of typing @: the list opens seeded with the
+   * writer's notes, and typing from there narrows both sources alike.
+   */
+  function openMentionFromButton(): void {
+    const el = inputEl
+    if (!el) {
+      openMention('', instruction.length)
+      return
+    }
+    el.focus()
+    const cursor = el.selectionStart ?? instruction.length
+    mentionAnchor = cursor
+    instruction = `${instruction.slice(0, cursor)}@${instruction.slice(cursor)}`
+    void tick().then(() => el.setSelectionRange(cursor + 1, cursor + 1))
+    openMention('', cursor)
+  }
+
+  /**
    * The button shows a one-word face; the full phrasing is what a writer reads
    * on hover. An unavailable action says so there too, because a disabled
    * button receives no pointer events and cannot carry its own title.
@@ -232,6 +510,88 @@
   {#if snapshot.error}
     <p class="agent__error" role="alert">{snapshot.error}</p>
   {/if}
+
+  <!-- F05: the explicit context, above the input it qualifies. The chips are
+       the preview — the pieces of the same buildContext output the next send
+       will carry — and the input takes an optional instruction plus @ for
+       attaching sources. What the model actually received stays below, in
+       the record section, which is a different moment and stays untouched. -->
+  <div class="agent__context-edit">
+    <WritingAgentContextChips
+      built={preview}
+      onremove={removeExplicit}
+      onempty={() => inputEl?.focus()}
+    />
+    <div class="agent__input-row">
+      <div class="agent__input-field">
+        <Input
+          bind:element={inputEl}
+          value={instruction}
+          label={t('writing.agentContext.inputLabel')}
+          placeholder={t('writing.agentContext.inputPlaceholder')}
+          role="combobox"
+          aria-expanded={mentionOpen}
+          aria-controls="writing-agent-mention-listbox"
+          aria-autocomplete="list"
+          aria-activedescendant={mentionOpen && mentionHighlight >= 0
+            ? `writing-agent-mention-option-${mentionHighlight}`
+            : undefined}
+          oninput={onInstructionInput}
+          onkeydown={onInstructionKeydown}
+          oncompositionstart={() => {
+            composing = true
+            closeMention()
+          }}
+          oncompositionend={() => {
+            composing = false
+          }}
+          onfocus={() => {
+            refreshToken += 1
+          }}
+        />
+      </div>
+      <Button variant="secondary" size="sm" onclick={openMentionFromButton}>
+        {t('writing.agentContext.attach')}
+      </Button>
+    </div>
+    {#if mentionOpen}
+      <div class="agent__mention">
+        <div
+          id="writing-agent-mention-listbox"
+          role="listbox"
+          aria-label={t('writing.agentContext.sources')}
+        >
+          {#each mentionOptions as option, index (option.key)}
+            <button
+              type="button"
+              role="option"
+              id="writing-agent-mention-option-{index}"
+              aria-selected={index === mentionHighlight}
+              class="agent__mention-option"
+              class:agent__mention-option--active={index === mentionHighlight}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => chooseMention(option)}
+            >
+              <span class="agent__mention-kind">
+                {option.group === 'note'
+                  ? t('writing.agentContext.sourceNotes')
+                  : t('writing.agentContext.sourceCorpus')}
+              </span>
+              <span class="agent__mention-label">{option.label}</span>
+              <span class="agent__mention-detail">{option.detail}</span>
+            </button>
+          {/each}
+        </div>
+        {#if !mentionLoading && mentionOptions.length === 0}
+          <p class="agent__notice">
+            {mentionQuery
+              ? t('writing.agentContext.noMatches', { query: mentionQuery })
+              : t('writing.agentContext.typeToFilter')}
+          </p>
+        {/if}
+      </div>
+    {/if}
+  </div>
 
   {#if snapshot.actions.length > 0}
     <p class="agent__label">{t('writing.agentActions')}</p>
@@ -483,6 +843,85 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* F05: the explicit context editor. Chips above, instruction input with @
+     below them, actions after — the order the send is assembled in. Local
+     chrome only, tokens only, no motion of its own. */
+  .agent__context-edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .agent__input-row {
+    display: flex;
+    gap: var(--space-2);
+    align-items: end;
+  }
+
+  .agent__input-field {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .agent__mention {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--surface-overlay);
+    max-height: 12rem;
+    overflow-y: auto;
+    padding: var(--space-1);
+  }
+
+  .agent__mention-option {
+    display: flex;
+    gap: var(--space-2);
+    align-items: baseline;
+    width: 100%;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+    line-height: var(--line-height-base);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .agent__mention-option--active {
+    background: var(--surface-card);
+    color: var(--color-text-primary);
+  }
+
+  .agent__mention-option:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  .agent__mention-kind {
+    flex: 0 0 auto;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-2xs);
+    text-transform: uppercase;
+    letter-spacing: var(--letter-spacing-caps);
+  }
+
+  .agent__mention-label {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .agent__mention-detail {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-muted);
   }
 
   .agent__suggestion {

@@ -94,9 +94,20 @@ function rank(kind: ContextKind): number {
   return at === -1 ? PRIORITY.length : at
 }
 
+/**
+ * What identifies a piece for the purpose of not sending it twice.
+ *
+ * Exported for the tab, which filters removed pieces before building: using
+ * anything else would be a second notion of "the same piece" that drifts
+ * from the one the builder deduplicates on.
+ */
+export function pieceIdentity(piece: ContextPiece): string {
+  return piece.sourceId ? `${piece.kind}:${piece.sourceId}` : `${piece.kind}:${piece.text}`
+}
+
 /** What identifies a piece for the purpose of not sending it twice. */
 function identityOf(piece: ContextPiece): string {
-  return piece.sourceId ? `${piece.kind}:${piece.sourceId}` : `${piece.kind}:${piece.text}`
+  return pieceIdentity(piece)
 }
 
 /**

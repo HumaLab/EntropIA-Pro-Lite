@@ -1988,6 +1988,23 @@ export const fr: PartialDictionary = {
     'Le texte visé par cette proposition a changé depuis. Revoyez-le avant de l’appliquer ; vous pouvez aussi l’ignorer.',
   'writing.agentAlreadyResolved':
     'Cette suggestion a déjà été traitée, elle n’a donc pas été appliquée à nouveau.',
+  // F05 : contexte explicite de l’agent d’écriture. Un seul bloc, pour que les
+  // branches parallèles fusionnent sans disperser les clés.
+  'writing.agentContext.title': 'Contexte',
+  'writing.agentContext.inputLabel': 'Consigne pour l’agent',
+  'writing.agentContext.inputPlaceholder': 'Écrivez votre demande ; @ joint une source…',
+  'writing.agentContext.attach': 'Joindre du contexte',
+  'writing.agentContext.remove': 'Retirer {label}',
+  'writing.agentContext.budget':
+    '{chars} / {maxChars} caractères · {pieces} / {maxPieces} fragments',
+  'writing.agentContext.omitted': 'Laissés de côté : {items}',
+  'writing.agentContext.omittedReason.duplicate': 'répété',
+  'writing.agentContext.omittedReason.over_budget': 'hors limite',
+  'writing.agentContext.sources': 'Sources à joindre',
+  'writing.agentContext.sourceNotes': 'Notes',
+  'writing.agentContext.sourceCorpus': 'Corpus',
+  'writing.agentContext.noMatches': 'Rien ne correspond à « {query} ».',
+  'writing.agentContext.typeToFilter': 'Écrivez pour filtrer…',
   'writing.citePreview': 'Aperçu',
   'writing.citeStyle': 'Style de citation',
   'writing.citeRenderFailed': 'Rendu impossible : {message}',

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildContext, evidenceOf, sentRecord, type ContextPiece } from './agent-context'
+import {
+  buildContext,
+  evidenceOf,
+  pieceIdentity,
+  sentRecord,
+  type ContextPiece,
+} from './agent-context'
 
 /**
  * What the agent is told (plan-editor.md §14.3, §14.4).
@@ -214,5 +220,27 @@ describe('what the proposal rests on', () => {
 
     expect(evidenceOf(built).corpus).toEqual([])
     expect(evidenceOf(built).consultedText).toBe(false)
+  })
+})
+
+/**
+ * F05: the tab filters removed pieces before building, so it needs the same
+ * identity the builder deduplicates on — not a second notion of "same piece".
+ */
+describe('the identity a piece is deduplicated on', () => {
+  it('is the kind plus the source when the piece has one', () => {
+    expect(pieceIdentity(piece({ kind: 'note', sourceId: 'n1' }))).toBe('note:n1')
+  })
+
+  it('falls back to the kind plus the text when it has none', () => {
+    expect(pieceIdentity(piece({ kind: 'selection', text: 'el parrafo' }))).toBe(
+      'selection:el parrafo'
+    )
+  })
+
+  it('keeps kinds apart even for the same source', () => {
+    expect(pieceIdentity(piece({ kind: 'corpus', sourceId: 'as1' }))).not.toBe(
+      pieceIdentity(piece({ kind: 'note', sourceId: 'as1' }))
+    )
   })
 })
