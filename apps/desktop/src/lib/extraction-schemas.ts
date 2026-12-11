@@ -6,11 +6,20 @@ import { invoke } from '@tauri-apps/api/core'
  * runs as a batch operation `schema:<id>`; its records are read back here.
  */
 
+export type SchemaFieldType = 'text' | 'number' | 'date' | 'boolean'
+
 export interface SchemaField {
   name: string
   description: string
   /** One ship, many cargoes: the field holds a list. */
   repeatable: boolean
+  /** Validation and prompt hint; absent (legacy schemas) means 'text'. */
+  type?: SchemaFieldType
+  /** Empty values are flagged `missing_required` instead of passing silent. */
+  required?: boolean
+  /** Canonical values; absent or empty means any. Matched case- and
+      accent-insensitively by the backend, stored in canonical form. */
+  allowed_values?: string[]
 }
 
 export interface ExtractionSchema {
@@ -22,11 +31,20 @@ export interface ExtractionSchema {
   model: string
 }
 
+export interface FieldIssue {
+  field: string
+  code: string
+}
+
+/** A stored record: declared fields plus, when validation flagged
+    something, `_issues`. Keys starting with `_` are never data columns. */
+export type ExtractionRecord = Record<string, string | string[] | null | FieldIssue[]>
+
 export interface ExtractionRecordRow {
   item_id: string
   item_title: string
   asset_id: string
-  record: Record<string, string | string[] | null>
+  record: ExtractionRecord
 }
 
 export function listSchemas(): Promise<ExtractionSchema[]> {
@@ -56,6 +74,32 @@ export function cellText(value: string | string[] | null | undefined): string {
   return value ?? ''
 }
 
+/** The validation findings of a record (`_issues`), or an empty list when
+    the backend found nothing. Any other `_`-prefixed key is ignored. */
+export function recordIssues(record: ExtractionRecord): FieldIssue[] {
+  const issues = record._issues
+  if (!Array.isArray(issues)) return []
+  if (!issues.every((entry) => typeof entry === 'object' && entry !== null)) return []
+  return issues as FieldIssue[]
+}
+
+/** The value of a declared field for display; `_`-prefixed keys and
+    unexpected shapes read as empty (they are never data columns). */
+export function recordCell(record: ExtractionRecord, name: string): string | string[] | null {
+  if (name.startsWith('_')) return null
+  const value = record[name]
+  if (typeof value === 'string' || value === null || value === undefined) return value ?? null
+  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) return value
+  return null
+}
+
+/** `field:code` pairs for one record, joined the way the CSV cell shows them. */
+export function issuesText(record: ExtractionRecord): string {
+  return recordIssues(record)
+    .map((issue) => `${issue.field}:${issue.code}`)
+    .join('; ')
+}
+
 /**
  * One row per record, the document title first. Quoted per RFC 4180 and
  * opened with a BOM so a spreadsheet reads the accents.
@@ -68,13 +112,25 @@ export function cellText(value: string | string[] | null | undefined): string {
 export function recordsCsv(
   schema: ExtractionSchema,
   rows: ExtractionRecordRow[],
-  documentHeading: string
+  documentHeading: string,
+  issuesHeading = 'issues'
 ): string {
   const neutralize = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text)
   const quote = (text: string) => `"${neutralize(text).replaceAll('"', '""')}"`
-  const header = [documentHeading, ...schema.fields.map((field) => field.name)]
+  // `_issues` is metadata, never a data column; it collapses into one
+  // trailing column listing `field:code` pairs, only when needed.
+  const withIssues = rows.some((row) => recordIssues(row.record).length > 0)
+  const header = [
+    documentHeading,
+    ...schema.fields.map((field) => field.name),
+    ...(withIssues ? [issuesHeading] : []),
+  ]
   const lines = rows.map((row) =>
-    [row.item_title, ...schema.fields.map((field) => cellText(row.record[field.name]))]
+    [
+      row.item_title,
+      ...schema.fields.map((field) => cellText(recordCell(row.record, field.name))),
+      ...(withIssues ? [issuesText(row.record)] : []),
+    ]
       .map(quote)
       .join(',')
   )

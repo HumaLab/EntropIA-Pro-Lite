@@ -9,6 +9,7 @@
     Input,
     SelectTrigger,
     ToolbarMenu,
+    tooltip,
     type ToolbarMenuItem,
   } from '@entropia/ui'
   import { t } from '$lib/i18n'
@@ -29,10 +30,14 @@
     deleteSchema,
     listRecords,
     listSchemas,
+    recordCell,
+    recordIssues,
     recordsCsv,
     saveSchema,
     type ExtractionRecordRow,
     type ExtractionSchema,
+    type FieldIssue,
+    type SchemaField,
   } from '$lib/extraction-schemas'
   import ModelPicker from '../components/ModelPicker.svelte'
 
@@ -174,8 +179,113 @@
       id: '',
       name: '',
       model: '',
-      fields: [{ name: '', description: '', repeatable: false }],
+      fields: [
+        {
+          name: '',
+          description: '',
+          repeatable: false,
+          type: 'text',
+          required: false,
+          allowed_values: [],
+        },
+      ],
     }
+  }
+
+  /** Comma-separated allowed values, trimmed with empty entries dropped. */
+  function parseAllowed(text: string): string[] {
+    return text
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part !== '')
+  }
+
+  // The allowed-values inputs edit plain text; the field holds the parsed
+  // list. Drafts live outside the schema so typing never mutates saved data.
+  let allowedDrafts = $state<Record<number, string>>({})
+  // A new edit session drops the previous session's drafts; typing in the
+  // editor keeps the `editing` reference, so its own drafts survive it.
+  $effect(() => {
+    void editing
+    allowedDrafts = {}
+  })
+
+  function allowedText(field: SchemaField, index: number): string {
+    return allowedDrafts[index] ?? (field.allowed_values ?? []).join(', ')
+  }
+
+  function removeField(index: number) {
+    editing?.fields.splice(index, 1)
+    const next: Record<number, string> = {}
+    for (const [key, value] of Object.entries(allowedDrafts)) {
+      const at = Number(key)
+      if (at < index) next[at] = value
+      else if (at > index) next[at - 1] = value
+    }
+    allowedDrafts = next
+  }
+
+  /** An edit session normalizes legacy fields (no type/required/allowed
+      keys) to their defaults, so the editor binds to defined values. */
+  function startEditing(schema: ExtractionSchema) {
+    const draft = structuredClone($state.snapshot(schema))
+    for (const field of draft.fields) {
+      field.type ??= 'text'
+      field.required ??= false
+      field.allowed_values ??= []
+    }
+    editing = draft
+  }
+
+  function typeLabel(value: string): string {
+    switch (value) {
+      case 'number':
+        return t('batch.schemaFieldTypeNumber')
+      case 'date':
+        return t('batch.schemaFieldTypeDate')
+      case 'boolean':
+        return t('batch.schemaFieldTypeBoolean')
+      default:
+        return t('batch.schemaFieldTypeText')
+    }
+  }
+
+  function typeItems(field: SchemaField): ToolbarMenuItem[] {
+    return (['text', 'number', 'date', 'boolean'] as const).map((value) => ({
+      kind: 'radio' as const,
+      id: value,
+      label: typeLabel(value),
+      checked: (field.type ?? 'text') === value,
+      onselect: () => {
+        field.type = value
+      },
+    }))
+  }
+
+  function issueName(code: string): string {
+    switch (code) {
+      case 'invalid_number':
+        return t('batch.schemaIssue_invalid_number')
+      case 'invalid_date':
+        return t('batch.schemaIssue_invalid_date')
+      case 'invalid_boolean':
+        return t('batch.schemaIssue_invalid_boolean')
+      case 'not_allowed':
+        return t('batch.schemaIssue_not_allowed')
+      case 'missing_required':
+        return t('batch.schemaIssue_missing_required')
+      default:
+        // A newer backend may flag codes this frontend does not name yet.
+        return code
+    }
+  }
+
+  /** Accessible name and tooltip of the row marker: `field: localized
+      issue` pairs, the way the CSV's issues column lists `field:code`. */
+  function issueLabel(problems: FieldIssue[]): string {
+    return t('batch.schemaRecordIssues', {
+      issues: problems.map((problem) => `${problem.field}: ${issueName(problem.code)}`).join('; '),
+    })
   }
 
   async function run(action: () => Promise<void>) {
@@ -206,7 +316,17 @@
     return run(async () => {
       const saved = await saveSchema({
         ...draft,
-        fields: draft.fields.filter((field) => field.name.trim()),
+        // Draft texts parse here, on the pre-filter indices; then empty
+        // names drop out. The backend trims and drops empties again.
+        fields: draft.fields
+          .map((field, index) => ({
+            ...field,
+            required: field.required ?? false,
+            allowed_values: parseAllowed(
+              allowedDrafts[index] ?? (field.allowed_values ?? []).join(', ')
+            ),
+          }))
+          .filter((field) => field.name.trim()),
       })
       // The provider pin and the custom-server slot persist under the saved
       // id; the OpenRouter slot already traveled in the schema column.
@@ -253,7 +373,7 @@
         filters: [{ name: 'CSV', extensions: ['csv'] }],
       })
       if (!path) return
-      const csv = recordsCsv(target, rows, t('batch.schemaDocument'))
+      const csv = recordsCsv(target, rows, t('batch.schemaDocument'), t('batch.schemaIssues'))
       await writeFile(path, new TextEncoder().encode(csv))
     })
   }
@@ -284,7 +404,7 @@
         variant="ghost"
         size="sm"
         disabled={busy}
-        onclick={() => (editing = structuredClone($state.snapshot(current)))}
+        onclick={() => current && startEditing(current)}
       >
         <ActionIcon name="edit" size={14} />
         {t('batch.schemaEdit')}
@@ -328,12 +448,42 @@
         <div class="schema-panel__field">
           <Input bind:value={field.name} label={t('batch.schemaFieldName')} />
           <Input bind:value={field.description} label={t('batch.schemaFieldDescription')} />
+          <div class="schema-panel__type">
+            <span class="schema-panel__type-label" id="schema-field-{index}-type-label">
+              {t('batch.schemaFieldType')}
+            </span>
+            <ToolbarMenu label={t('batch.schemaFieldType')} items={typeItems(field)}>
+              {#snippet trigger(props, { open })}
+                <!-- Named by its label, then by itself: the current choice. -->
+                <SelectTrigger
+                  {...props}
+                  id="schema-field-{index}-type"
+                  size="sm"
+                  {open}
+                  label={typeLabel(field.type ?? 'text')}
+                  aria-labelledby="schema-field-{index}-type-label schema-field-{index}-type"
+                />
+              {/snippet}
+            </ToolbarMenu>
+          </div>
+          <Checkbox checked={field.required ?? false} onchange={(next) => (field.required = next)}>
+            {t('batch.schemaFieldRequired')}
+          </Checkbox>
           <Checkbox bind:checked={field.repeatable}>{t('batch.schemaFieldRepeatable')}</Checkbox>
+          {#if (field.type ?? 'text') === 'text'}
+            <Input
+              value={allowedText(field, index)}
+              oninput={(event) => {
+                allowedDrafts[index] = event.currentTarget.value
+              }}
+              label={t('batch.schemaFieldAllowed')}
+            />
+          {/if}
           <IconButton
             size="sm"
             variant="ghost"
             label={t('batch.schemaFieldRemove')}
-            onclick={() => editing && editing.fields.splice(index, 1)}
+            onclick={() => removeField(index)}
           >
             <ActionIcon name="close" size={14} />
           </IconButton>
@@ -344,7 +494,15 @@
           variant="ghost"
           size="sm"
           onclick={() =>
-            editing && editing.fields.push({ name: '', description: '', repeatable: false })}
+            editing &&
+            editing.fields.push({
+              name: '',
+              description: '',
+              repeatable: false,
+              type: 'text',
+              required: false,
+              allowed_values: [],
+            })}
         >
           <ActionIcon name="add" size={14} />
           {t('batch.schemaFieldAdd')}
@@ -380,10 +538,24 @@
           </thead>
           <tbody>
             {#each records as row, index (index)}
+              {@const problems = recordIssues(row.record)}
               <tr>
-                <td>{row.item_title}</td>
+                <td>
+                  {row.item_title}
+                  {#if problems.length > 0}
+                    {@const label = issueLabel(problems)}
+                    <span
+                      class="schema-panel__issue"
+                      role="img"
+                      aria-label={label}
+                      use:tooltip={label}
+                    >
+                      <ActionIcon name="triangle-alert" size={14} />
+                    </span>
+                  {/if}
+                </td>
                 {#each current.fields as field (field.name)}
-                  <td>{cellText(row.record[field.name])}</td>
+                  <td>{cellText(recordCell(row.record, field.name))}</td>
                 {/each}
               </tr>
             {/each}
@@ -427,6 +599,23 @@
   .schema-panel__table {
     max-height: 320px;
     overflow: auto;
+  }
+
+  /* Compact warning marker for rows whose record carries `_issues`: the
+     accessible name and the tooltip list every `field: issue` pair. */
+  .schema-panel__issue {
+    display: inline-flex;
+    margin-left: var(--space-1);
+    color: var(--color-warning);
+    vertical-align: text-bottom;
+  }
+
+  .schema-panel__type-label {
+    font-family: var(--font-ui);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text-secondary);
+    user-select: none;
   }
 
   /* Same table as the batch tab's tasks and history: small tabular figures,
