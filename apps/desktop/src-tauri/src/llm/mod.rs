@@ -1233,17 +1233,6 @@ fn normalize_jsonish(text: &str) -> String {
         .into_owned()
 }
 
-fn preview_for_log(text: &str, max_chars: usize) -> String {
-    let sanitized = text.replace('\r', "\\r").replace('\n', "\\n");
-    let mut chars = sanitized.chars();
-    let preview: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{preview}…")
-    } else {
-        preview
-    }
-}
-
 /// Balanced `{...}` spans of a model output, in order. Lets strict parsers
 /// (intent classifier, schema extraction) tolerate prose around the JSON.
 pub(crate) fn extract_json_objects(text: &str) -> Vec<String> {
@@ -1365,17 +1354,17 @@ fn parse_triples_json(raw: &str, log_prefix: &str) -> Vec<LlmTriple> {
                 );
                 log::debug!(
                     target: log_target(&format!("{log_prefix}[triples]")),
-                    "normalized_preview=\"{}\", candidate_preview=\"{}\"",
-                    preview_for_log(&normalized_content, 220),
-                    preview_for_log(&json_candidate, 220),
+                    "normalized_len={}, candidate_len={}",
+                    normalized_content.chars().count(),
+                    json_candidate.chars().count(),
                 );
             } else {
                 log::debug!(
                     target: log_target(&format!("{log_prefix}[triples]")),
-                    "parse fallback ok: parsed={}, object_candidates={}, candidate_preview=\"{}\"",
+                    "parse fallback ok: parsed={}, object_candidates={}, candidate_len={}",
                     valid_triples.len(),
                     normalized_content.matches('{').count(),
-                    preview_for_log(&json_candidate, 220),
+                    json_candidate.chars().count(),
                 );
             }
 
