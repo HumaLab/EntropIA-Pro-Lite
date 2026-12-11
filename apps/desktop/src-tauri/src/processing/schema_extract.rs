@@ -56,6 +56,12 @@ pub struct ExtractionSchema {
 pub struct SchemaComputeOutput {
     pub item_id: String,
     pub schema_id: String,
+    /// The version row the run executed, if the schema had one. Recorded
+    /// on the run and stamped on its records.
+    pub schema_version_id: Option<String>,
+    /// What the route resolved at execution time; NULL when it did not.
+    pub provider: Option<String>,
+    pub model_id: Option<String>,
     pub records: Vec<Value>,
 }
 
@@ -81,25 +87,148 @@ fn load_schema(conn: &Connection, schema_id: &str) -> Result<Option<ExtractionSc
     .transpose()
 }
 
-/// The model override a schema run sends: the schema's own model resolved
-/// through its `<flow>_provider` pin — the per-schema custom slot (then the
-/// shared custom fallback) on a custom server, the schema's own model (or
-/// the general one when empty) on OpenRouter. A custom server with no custom
-/// model is `no_model_for_provider`, never the OpenRouter keys.
-fn resolve_schema_model(
+/// Stable identity of a schema's executable content: the fields in order
+/// (name, description, repeatable) plus the model. Field/record separators
+/// keep the concatenation unambiguous; hex SHA-256 via the crate's
+/// existing helper.
+pub fn protocol_hash(fields: &[SchemaField], model: &str) -> String {
+    let mut canonical = String::new();
+    for field in fields {
+        canonical.push_str(&field.name);
+        canonical.push('\u{1f}');
+        canonical.push_str(&field.description);
+        canonical.push('\u{1f}');
+        canonical.push_str(if field.repeatable { "1" } else { "0" });
+        canonical.push('\u{1e}');
+    }
+    canonical.push_str("model:");
+    canonical.push_str(model);
+    crate::asset_history::sha256_hex(canonical.as_bytes())
+}
+
+/// One immutable content version of a schema: what the saver stored when
+/// that version became current.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SchemaVersion {
+    pub id: String,
+    pub version_no: i64,
+    pub fields_json: String,
+    pub model: String,
+}
+
+/// The newest version row of a schema, if any. Every saver path writes v1
+/// on create and the 0067 backfill wrote one per legacy row, so `None`
+/// only survives on hand-built databases that inserted the schema row
+/// directly.
+pub(crate) fn latest_schema_version(
+    conn: &Connection,
+    schema_id: &str,
+) -> Result<Option<SchemaVersion>, String> {
+    conn.query_row(
+        "SELECT id, version_no, fields_json, COALESCE(model, '') FROM extraction_schema_versions
+          WHERE schema_id = ?1 ORDER BY version_no DESC LIMIT 1",
+        [schema_id],
+        |row| {
+            Ok(SchemaVersion {
+                id: row.get(0)?,
+                version_no: row.get(1)?,
+                fields_json: row.get(2)?,
+                model: row.get(3)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| format!("Failed to read versions of schema {schema_id}: {e}"))
+}
+
+/// Stores the schema row and, in the same transaction, appends an immutable
+/// version row exactly when the executable content changed: `version_no` is
+/// max + 1 carrying the fresh `protocol_hash`. Saving unchanged content
+/// writes no version.
+///
+/// The change detector recomputes the latest version's hash from its stored
+/// fields instead of trusting the stored hash: the 0067 backfill could not
+/// compute SHA-256 in SQL and left the sentinel '', and recomputing keeps
+/// the first post-upgrade save of unchanged content version-free.
+pub(crate) fn store_schema_versioned(
     conn: &Connection,
     schema: &ExtractionSchema,
-) -> Result<Option<String>, (&'static str, String)> {
+    now: i64,
+) -> Result<(), String> {
+    let fields_json = serde_json::to_string(&schema.fields).map_err(|e| e.to_string())?;
+    let new_hash = protocol_hash(&schema.fields, &schema.model);
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
+    let stored = (|| -> Result<(), String> {
+        conn.execute(
+            "INSERT INTO extraction_schemas (id, name, fields_json, model, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, fields_json = excluded.fields_json,
+               model = excluded.model, updated_at = excluded.updated_at",
+            params![schema.id, schema.name, fields_json, schema.model, now],
+        )
+        .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
+        let latest = latest_schema_version(conn, &schema.id)?;
+        let changed = match &latest {
+            None => true,
+            Some(version) => match serde_json::from_str::<Vec<SchemaField>>(&version.fields_json) {
+                Ok(old_fields) => protocol_hash(&old_fields, &version.model) != new_hash,
+                Err(_) => true,
+            },
+        };
+        if changed {
+            let next_no = latest.map(|version| version.version_no + 1).unwrap_or(1);
+            conn.execute(
+                "INSERT INTO extraction_schema_versions
+                   (id, schema_id, version_no, fields_json, model, protocol_hash, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    schema.id,
+                    next_no,
+                    fields_json,
+                    schema.model,
+                    new_hash,
+                    now
+                ],
+            )
+            .map_err(|e| format!("Failed to version schema {}: {e}", schema.id))?;
+        }
+        Ok(())
+    })();
+    match stored {
+        Ok(()) => conn
+            .execute_batch("COMMIT")
+            .map_err(|e| format!("Failed to save schema {}: {e}", schema.id)),
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+/// What one schema run sends and records: the resolved provider and model,
+/// plus the override the queued request applies — the per-schema custom slot
+/// (then the shared custom fallback) on a custom server, the schema's own
+/// model on OpenRouter. No override on OpenRouter when the schema names no
+/// model: the queued request applies the general slot then, exactly as
+/// before. A custom server with no custom model is `no_model_for_provider`,
+/// never the OpenRouter keys.
+fn resolve_schema_route_info(
+    conn: &Connection,
+    schema: &ExtractionSchema,
+) -> Result<(String, String, Option<String>), (&'static str, String)> {
     let route = crate::llm::route::resolve_schema_route(conn, &schema.id, &schema.model)
         .map_err(|error| (error.code, error.to_string()))?;
-    // No override on OpenRouter when the schema names no model: the queued
-    // request applies the general slot then, exactly as before.
-    if route.provider == crate::llm::route::FlowProvider::OpenRouter
+    let provider = route.provider.as_str().to_string();
+    let model_override = if route.provider == crate::llm::route::FlowProvider::OpenRouter
         && schema.model.trim().is_empty()
     {
-        return Ok(None);
-    }
-    Ok(Some(route.model))
+        None
+    } else {
+        Some(route.model.clone())
+    };
+    Ok((provider, route.model, model_override))
 }
 
 /// Keeps the objects of the first JSON array in `raw`, each reduced to the
@@ -168,14 +297,33 @@ pub fn parse_records(raw: &str, fields: &[SchemaField]) -> Vec<Value> {
         .collect()
 }
 
-/// Replaces the asset's records of the schema inside the commit transaction.
-/// An empty result writes nothing: a reply without records must never wipe an
-/// earlier run.
+/// Records one run per executed task and replaces the asset's records of the
+/// schema, all inside the commit transaction. An empty result still records
+/// its run (count 0) but writes no records: a reply without records must
+/// never wipe an earlier run.
 pub fn publish_schema_output(
     conn: &Connection,
     asset_id: &str,
     output: &SchemaComputeOutput,
 ) -> Result<(), String> {
+    let now = super::repository::now_ms();
+    let run_id = uuid::Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO extraction_runs
+           (id, schema_id, schema_version_id, asset_id, provider, model_id, record_count, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            run_id,
+            output.schema_id,
+            output.schema_version_id,
+            asset_id,
+            output.provider,
+            output.model_id,
+            output.records.len() as i64,
+            now
+        ],
+    )
+    .map_err(|e| format!("Failed to record extraction run: {e}"))?;
     if output.records.is_empty() {
         return Ok(());
     }
@@ -184,18 +332,20 @@ pub fn publish_schema_output(
         params![output.schema_id, asset_id],
     )
     .map_err(|e| format!("Failed to clear extraction records: {e}"))?;
-    let now = super::repository::now_ms();
     for record in &output.records {
         conn.execute(
-            "INSERT INTO extraction_records (id, schema_id, asset_id, item_id, record_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO extraction_records
+               (id, schema_id, asset_id, item_id, record_json, created_at, run_id, schema_version_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 uuid::Uuid::new_v4().to_string(),
                 output.schema_id,
                 asset_id,
                 output.item_id,
                 record.to_string(),
-                now
+                now,
+                run_id,
+                output.schema_version_id
             ],
         )
         .map_err(|e| format!("Failed to store extraction record: {e}"))?;
@@ -269,13 +419,26 @@ impl Executor for SchemaExtractExecutor {
             Ok(text) => text,
             Err(error) => return fatal("storage_unavailable", error),
         };
+        // Which content version this run executes: the latest row, matching
+        // the current definition loaded above. Recorded on the run and its
+        // records, so a later edit never rewrites this run's provenance.
+        let schema_version_id = match latest_schema_version(&conn, schema_id) {
+            Ok(version) => version.map(|version| version.id),
+            Err(error) => return fatal("storage_unavailable", error),
+        };
         // The model override the request sends: the per-schema custom slot on
         // a custom server, the schema's own model on OpenRouter. Resolved
         // here because the connection is dropped below. An unresolvable
         // custom slot is not fatal here: a text-less asset or a local run
         // needs no remote model, and a remote request resolves the shared
         // custom fallback itself and fails with `no_custom_server_model`.
-        let model_override = resolve_schema_model(&conn, &schema).unwrap_or(None);
+        // The resolved provider and model travel with the output so the
+        // publisher records what this run used; both stay NULL when the
+        // route did not resolve.
+        let (provider, model_id, model_override) = match resolve_schema_route_info(&conn, &schema) {
+            Ok((provider, model, model_override)) => (Some(provider), Some(model), model_override),
+            Err(_) => (None, None, None),
+        };
         drop(conn);
         if text.trim().is_empty() {
             return done(
@@ -312,6 +475,9 @@ impl Executor for SchemaExtractExecutor {
                     Some(SchemaComputeOutput {
                         item_id,
                         schema_id: schema.id,
+                        schema_version_id,
+                        provider,
+                        model_id,
                         records,
                     }),
                 )
@@ -392,17 +558,8 @@ pub async fn extraction_schema_save(
     if schema.id.is_empty() {
         schema.id = uuid::Uuid::new_v4().to_string();
     }
-    let fields_json = serde_json::to_string(&schema.fields).map_err(|e| e.to_string())?;
-    let now = super::repository::now_ms();
-    open(&db)?
-        .execute(
-            "INSERT INTO extraction_schemas (id, name, fields_json, model, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name, fields_json = excluded.fields_json,
-               model = excluded.model, updated_at = excluded.updated_at",
-            params![schema.id, schema.name, fields_json, schema.model, now],
-        )
-        .map_err(|e| format!("Failed to save schema: {e}"))?;
+    let conn = open(&db)?;
+    store_schema_versioned(&conn, &schema, super::repository::now_ms())?;
     Ok(schema)
 }
 
@@ -576,12 +733,20 @@ mod tests {
             ("openrouter_model_custom_server", "custom/shared"),
         ]);
         assert_eq!(
-            resolve_schema_model(&conn, &bare_schema("s-1", "vendor/openrouter")).unwrap(),
-            Some("custom/schema".to_string())
+            resolve_schema_route_info(&conn, &bare_schema("s-1", "vendor/openrouter")).unwrap(),
+            (
+                "custom".to_string(),
+                "custom/schema".to_string(),
+                Some("custom/schema".to_string())
+            )
         );
         assert_eq!(
-            resolve_schema_model(&conn, &bare_schema("s-2", "vendor/openrouter")).unwrap(),
-            Some("custom/shared".to_string())
+            resolve_schema_route_info(&conn, &bare_schema("s-2", "vendor/openrouter")).unwrap(),
+            (
+                "custom".to_string(),
+                "custom/shared".to_string(),
+                Some("custom/shared".to_string())
+            )
         );
     }
 
@@ -592,7 +757,7 @@ mod tests {
             ("openrouter_model", "openai/gpt-6-luna"),
         ]);
         let (code, message) =
-            resolve_schema_model(&conn, &bare_schema("s-1", "vendor/schema")).unwrap_err();
+            resolve_schema_route_info(&conn, &bare_schema("s-1", "vendor/schema")).unwrap_err();
         assert_eq!(code, "no_model_for_provider");
         assert!(
             message.starts_with("no_model_for_provider"),
@@ -604,13 +769,17 @@ mod tests {
     fn schema_run_on_openrouter_keeps_the_schema_model() {
         let conn = model_settings_conn(&[("openrouter_api_key", "sk-or-test")]);
         assert_eq!(
-            resolve_schema_model(&conn, &bare_schema("s-1", "vendor/schema")).unwrap(),
-            Some("vendor/schema".to_string())
+            resolve_schema_route_info(&conn, &bare_schema("s-1", "vendor/schema")).unwrap(),
+            (
+                "openrouter".to_string(),
+                "vendor/schema".to_string(),
+                Some("vendor/schema".to_string())
+            )
         );
-        assert_eq!(
-            resolve_schema_model(&conn, &bare_schema("s-1", "  ")).unwrap(),
-            None
-        );
+        let (provider, _model, model_override) =
+            resolve_schema_route_info(&conn, &bare_schema("s-1", "  ")).unwrap();
+        assert_eq!(provider, "openrouter");
+        assert_eq!(model_override, None);
     }
 
     /// ENT-004b: the schema pin beats URL presence in both directions.
@@ -627,8 +796,13 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            resolve_schema_model(&openrouter_pinned, &bare_schema("s-1", "vendor/schema")).unwrap(),
-            Some("vendor/schema".to_string())
+            resolve_schema_route_info(&openrouter_pinned, &bare_schema("s-1", "vendor/schema"))
+                .unwrap(),
+            (
+                "openrouter".to_string(),
+                "vendor/schema".to_string(),
+                Some("vendor/schema".to_string())
+            )
         );
 
         let custom_pinned = model_settings_conn(&[
@@ -637,14 +811,215 @@ mod tests {
             ("extraction_schema_model_custom_server:s-9", "custom/schema"),
         ]);
         assert_eq!(
-            resolve_schema_model(&custom_pinned, &bare_schema("s-9", "vendor/should-not-use"))
+            resolve_schema_route_info(&custom_pinned, &bare_schema("s-9", "vendor/should-not-use"))
                 .unwrap(),
-            Some("custom/schema".to_string())
+            (
+                "custom".to_string(),
+                "custom/schema".to_string(),
+                Some("custom/schema".to_string())
+            )
         );
 
         let custom_no_url = model_settings_conn(&[("schema_provider", "custom")]);
         let (code, _) =
-            resolve_schema_model(&custom_no_url, &bare_schema("s-1", "vendor/schema")).unwrap_err();
+            resolve_schema_route_info(&custom_no_url, &bare_schema("s-1", "vendor/schema"))
+                .unwrap_err();
         assert_eq!(code, "provider_unavailable");
+    }
+
+    // ---- 0067 versioned schemas + recorded runs ----
+
+    /// Archive migrated through the real registry, so the tables under test
+    /// are the ones the app ships — never a hand copy of the DDL.
+    fn migrated_conn() -> Connection {
+        let mut conn = Connection::open_in_memory().expect("in-memory db");
+        conn.execute_batch("PRAGMA foreign_keys=ON;")
+            .expect("enable foreign keys");
+        crate::db::migrations::apply_migrations(&mut conn).expect("apply everything");
+        conn.execute_batch(
+            "INSERT INTO collections (id, name, created_at, updated_at) VALUES ('c1', 'C', 1, 1);
+             INSERT INTO items (id, title, collection_id, created_at, updated_at) VALUES ('i1', 'I', 'c1', 1, 1);
+             INSERT INTO assets (id, item_id, path, type, created_at) VALUES ('a1', 'i1', 'a.pdf', 'pdf', 1);",
+        )
+        .expect("seed parents");
+        conn
+    }
+
+    fn versioned_schema(id: &str) -> ExtractionSchema {
+        ExtractionSchema {
+            id: id.to_string(),
+            name: "Ficha".to_string(),
+            fields: fields(),
+            model: "vendor/model".to_string(),
+        }
+    }
+
+    fn version_rows(conn: &Connection, schema_id: &str) -> Vec<(i64, String, String)> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT version_no, fields_json, protocol_hash FROM extraction_schema_versions
+                  WHERE schema_id = ?1 ORDER BY version_no",
+            )
+            .expect("prepare versions");
+        stmt.query_map([schema_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .expect("query versions")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("collect versions")
+    }
+
+    #[test]
+    fn protocol_hash_is_stable_and_covers_fields_and_model() {
+        let first = protocol_hash(&fields(), "vendor/model");
+        assert_eq!(first, protocol_hash(&fields(), "vendor/model"));
+        assert_eq!(first.len(), 64, "hex SHA-256");
+        assert_ne!(first, protocol_hash(&fields(), "other/model"));
+        let mut renamed = fields();
+        renamed[0].name = "buque".to_string();
+        assert_ne!(first, protocol_hash(&renamed, "vendor/model"));
+        let mut flipped = fields();
+        flipped[1].repeatable = false;
+        assert_ne!(first, protocol_hash(&flipped, "vendor/model"));
+    }
+
+    #[test]
+    fn versioned_save_creates_versions_only_on_change() {
+        let conn = migrated_conn();
+        let schema = versioned_schema("s-1");
+        let fields_json = serde_json::to_string(&schema.fields).expect("fields json");
+
+        store_schema_versioned(&conn, &schema, 100).expect("create the schema");
+        let created = version_rows(&conn, "s-1");
+        assert_eq!(created.len(), 1);
+        assert_eq!(created[0].0, 1);
+        assert_eq!(created[0].1, fields_json);
+        assert_eq!(created[0].2, protocol_hash(&schema.fields, &schema.model));
+
+        // Saving the same content again creates no version.
+        store_schema_versioned(&conn, &schema, 200).expect("re-save unchanged");
+        assert_eq!(version_rows(&conn, "s-1").len(), 1);
+
+        // Changing a field records v2 with a different hash.
+        let mut changed = schema.clone();
+        changed.fields[0].description = "el nombre del barco".to_string();
+        store_schema_versioned(&conn, &changed, 300).expect("save changed");
+        let versions = version_rows(&conn, "s-1");
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions[1].0, 2);
+        assert_ne!(versions[0].2, versions[1].2);
+        assert_eq!(
+            versions[1].2,
+            protocol_hash(&changed.fields, &changed.model)
+        );
+    }
+
+    #[test]
+    fn publish_with_zero_records_records_the_run_and_keeps_old_rows() {
+        let conn = migrated_conn();
+        let schema = versioned_schema("s-1");
+        store_schema_versioned(&conn, &schema, 100).expect("create the schema");
+        let version_id: String = conn
+            .query_row(
+                "SELECT id FROM extraction_schema_versions WHERE schema_id = 's-1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read v1");
+        // An earlier run left records behind.
+        conn.execute(
+            "INSERT INTO extraction_records (id, schema_id, asset_id, item_id, record_json, created_at)
+             VALUES ('old-1', 's-1', 'a1', 'i1', '{\"barco\":\"Viejo\"}', 50)",
+            [],
+        )
+        .expect("seed an old record");
+
+        publish_schema_output(
+            &conn,
+            "a1",
+            &SchemaComputeOutput {
+                item_id: "i1".to_string(),
+                schema_id: "s-1".to_string(),
+                schema_version_id: Some(version_id.clone()),
+                provider: Some("openrouter".to_string()),
+                model_id: Some("vendor/model".to_string()),
+                records: Vec::new(),
+            },
+        )
+        .expect("publish zero records");
+
+        let run: (String, Option<String>, Option<String>, i64) = conn
+            .query_row(
+                "SELECT schema_id, schema_version_id, model_id, record_count FROM extraction_runs",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("read the run");
+        assert_eq!(
+            run,
+            (
+                "s-1".to_string(),
+                Some(version_id),
+                Some("vendor/model".to_string()),
+                0
+            )
+        );
+        let kept: String = conn
+            .query_row(
+                "SELECT record_json FROM extraction_records WHERE id = 'old-1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the old record survives");
+        assert_eq!(kept, "{\"barco\":\"Viejo\"}");
+    }
+
+    #[test]
+    fn publish_with_records_stamps_run_and_version_on_each_record() {
+        let conn = migrated_conn();
+        let schema = versioned_schema("s-1");
+        store_schema_versioned(&conn, &schema, 100).expect("create the schema");
+        let version_id: String = conn
+            .query_row(
+                "SELECT id FROM extraction_schema_versions WHERE schema_id = 's-1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read v1");
+
+        publish_schema_output(
+            &conn,
+            "a1",
+            &SchemaComputeOutput {
+                item_id: "i1".to_string(),
+                schema_id: "s-1".to_string(),
+                schema_version_id: Some(version_id.clone()),
+                provider: Some("custom".to_string()),
+                model_id: Some("custom/model".to_string()),
+                records: vec![serde_json::json!({"barco": "X", "carga": []})],
+            },
+        )
+        .expect("publish one record");
+
+        let stamped: (String, String) = conn
+            .query_row(
+                "SELECT run_id, schema_version_id FROM extraction_records",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read the stamped record");
+        let run_id: String = conn
+            .query_row("SELECT id FROM extraction_runs", [], |row| row.get(0))
+            .expect("read the run");
+        assert_eq!(stamped.0, run_id);
+        assert_eq!(stamped.1, version_id);
+        let count: i64 = conn
+            .query_row(
+                "SELECT record_count FROM extraction_runs WHERE id = ?1",
+                [run_id],
+                |row| row.get(0),
+            )
+            .expect("read the count");
+        assert_eq!(count, 1);
     }
 }
