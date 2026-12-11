@@ -160,8 +160,12 @@
   import { GeoStore, geocodeEntity } from '$lib/geo'
   import { processingAssetActiveTask } from '$lib/batch-processing'
   import {
+    clearOcrAllPagesRun,
+    loadOcrAllPagesRun,
     planOcrAllPages,
     reconstructOcrAllPagesRun,
+    restoreRememberedOcrAllPagesRun,
+    saveOcrAllPagesRun,
     summarizeOcrAllPages,
     type OcrAllPagesRun,
   } from '$lib/ocr-all-pages'
@@ -2280,6 +2284,9 @@
         skipped: plan.skipped,
         skippedByReason: plan.skippedByReason,
       }
+      // Durable per document: leaving it, switching tabs or restarting the
+      // app restores the full total and the engine until the run ends.
+      saveOcrAllPagesRun(startedForItem, ocrAllPagesRun)
       for (const page of plan.queue) await handleExtractText(page, mode, true)
     } finally {
       if (itemId === startedForItem) ocrAllPagesStarting = null
@@ -2287,12 +2294,18 @@
   }
 
   /**
-   * Rebuilds the "every page" notice from the live queue, for a document
-   * opened while its pages are still being read: leaving and coming back, or
+   * Rebuilds the "every page" notice for a document opened while its pages
+   * are still being read: leaving and coming back, switching tabs, or
    * another pane remounting this view, wipes the component state but not the
-   * queue. Probes each page once, never polls: the live OCR events keep every
-   * page current from there on. A run started here owns the notice, so this
-   * only fills the gap when nothing tracks the queue yet.
+   * queue. A run remembered when it started restores its full total and
+   * engine; pages that ended while the view was closed count through their
+   * stored text (read) or their missing one (failed), never as waiting. With
+   * no usable memory of the run — started before this build, ended while
+   * closed, or gone from the document — the notice falls back to the live
+   * queue alone, with its neutral engine. Probes each page once, never
+   * polls: the live OCR events keep every page current from there on. A run
+   * started here owns the notice, so this only fills the gap when nothing
+   * tracks the queue yet.
    */
   async function restoreOcrAllPagesRun(
     pages: Asset[],
@@ -2316,10 +2329,77 @@
     ) {
       return
     }
-    const rebuilt = reconstructOcrAllPagesRun(
-      pages.map((page) => page.id),
-      pages.filter((_, index) => probed[index] !== null).map((page) => page.id)
+    const pageIds = pages.map((page) => page.id)
+    const activeIds = pages.filter((_, index) => probed[index] !== null).map((page) => page.id)
+    const remembered = restoreRememberedOcrAllPagesRun(
+      loadOcrAllPagesRun(startedForItem),
+      pageIds,
+      activeIds
     )
+    if (remembered) {
+      const active = new Set(activeIds)
+      const storedTextById = new Map(
+        await Promise.all(
+          remembered.assetIds
+            .filter((assetId) => !active.has(assetId))
+            .map(async (assetId) => {
+              const extraction = await getStore()
+                .extractions.findByAsset(assetId)
+                .catch(() => null)
+              return [assetId, extraction] as const
+            })
+        )
+      )
+      if (
+        !itemLoadGuard.isCurrent(requestToken) ||
+        itemId !== startedForItem ||
+        ocrAllPagesStarting !== null ||
+        ocrAllPagesRun !== null
+      ) {
+        return
+      }
+      // The notice reads each page's own state: reflect the queue now for the
+      // pages still in it, and the stored text for the ones that ended while
+      // the view was closed, with the same mapping the open page gets above,
+      // so the segments and the page badges agree until the events take over.
+      pages.forEach((page, index) => {
+        if (!remembered.assetIds.includes(page.id)) return
+        const activeOcr = probed[index]
+        if (activeOcr) {
+          const running = activeOcr.state === 'running'
+          ocrStore._updateState(page.id, {
+            status: running ? 'running' : 'pending',
+            progress:
+              running && activeOcr.progressTotal
+                ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
+                : 0,
+            stage: running ? 'running' : 'queued',
+            startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
+          })
+          return
+        }
+        const extraction = storedTextById.get(page.id)
+        if (extraction?.textContent.trim()) {
+          ocrStore._updateState(page.id, {
+            status: 'done',
+            progress: 100,
+            textLength: extraction.textContent.length,
+            method: extraction.method,
+            textContent: extraction.textContent,
+          })
+        } else {
+          // Left the queue with no text: it failed, it is not waiting.
+          ocrStore._updateState(page.id, { status: 'error', stage: 'error', progress: 0 })
+        }
+      })
+      ocrTick++
+      ocrAllPagesRun = remembered
+      return
+    }
+    // No usable memory of the run: forget the stale entry, if any, and fall
+    // back to the live queue alone.
+    clearOcrAllPagesRun(startedForItem)
+    const rebuilt = reconstructOcrAllPagesRun(pageIds, activeIds)
     if (!rebuilt) return
     // The notice reads each page's own state: reflect the queue now, with the
     // same mapping the open page gets above, so the segments and the page
@@ -2354,12 +2434,21 @@
   $effect(() => {
     const phase = ocrAllPagesProgress?.phase
     if (phase !== 'done' && phase !== 'nothing') return
+    // The run ended: forget it now, so reopening the document finds nothing
+    // to restore. The notice itself lingers a moment longer, then closes.
+    clearOcrAllPagesRun(itemId)
     const run = ocrAllPagesRun
     const timer = setTimeout(() => {
       if (ocrAllPagesRun === run) ocrAllPagesRun = null
     }, OCR_ALL_PAGES_CLOSE_MS)
     return () => clearTimeout(timer)
   })
+
+  /** Closes a run notice that stays until closed, and forgets its run. */
+  function dismissOcrAllPagesNotice() {
+    clearOcrAllPagesRun(itemId)
+    ocrAllPagesRun = null
+  }
 
   async function confirmCpuOcrhAllPages(confirmed: OcrMode) {
     const pending = pendingCpuOcrhAllPages
@@ -4413,7 +4502,7 @@
                   }
                 : null}
               {ocrAllPagesStarting}
-              onDismissOcrAllPagesNotice={() => (ocrAllPagesRun = null)}
+              onDismissOcrAllPagesNotice={dismissOcrAllPagesNotice}
               onShowOcrPage={(assetId) => selectAssetById(assetId)}
               ocrRequestedMode={selectedAsset
                 ? (ocrRequestedModes[selectedAsset.id] ?? null)

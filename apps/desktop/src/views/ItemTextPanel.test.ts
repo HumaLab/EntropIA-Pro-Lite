@@ -600,3 +600,28 @@ it('names a rebuilt run by a neutral engine when the queue cannot say which one 
   expect(within(all).getByRole('button', { name: 'OCRL' })).not.toHaveClass('btn--processing')
   expect(within(all).getByRole('button', { name: 'OCRH' })).not.toHaveClass('btn--processing')
 })
+
+it('keeps the remembered total, engine and beam when reopening a high run', () => {
+  // A run remembered when it started is restored with its full total and
+  // its engine: pages read while the view was closed count as read, the
+  // notice names the original total, and OCRH keeps its processing beam.
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 6,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    onDismissOcrAllPagesNotice: vi.fn(),
+    ocrAllPages: allPages(
+      { a: 'done', b: 'done', c: 'error', d: 'running', e: 'pending' },
+      { mode: 'high', skipped: 0 }
+    ),
+  })
+
+  expect(screen.getByRole('status')).toHaveTextContent('Leyendo con OCRH · página 4 de 5')
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  expect(within(all).getByRole('button', { name: 'OCRH' })).toHaveClass('btn--processing')
+  expect(within(all).getByRole('button', { name: 'OCRH' })).toBeDisabled()
+  expect(within(all).getByRole('button', { name: 'OCRL' })).not.toHaveClass('btn--processing')
+  expect(within(all).getByRole('button', { name: 'OCRL' })).toBeDisabled()
+})

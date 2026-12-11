@@ -134,6 +134,169 @@ export interface OcrAllPagesRun {
   skippedByReason: OcrAllPagesSkipReasons
 }
 
+/**
+ * Where the "every page" run of one document is remembered: one entry per
+ * document in localStorage, like the other per-item UI state, so the run
+ * survives leaving the document, switching tabs and restarting the app. The
+ * entry is rewritten whenever a run starts and removed when the run ends or
+ * is dismissed, so at most one small entry per document with a run exists.
+ */
+const OCR_ALL_PAGES_STORAGE_PREFIX = 'entropia-ocr-all-pages:'
+
+export function ocrAllPagesStorageKey(itemId: string): string {
+  return `${OCR_ALL_PAGES_STORAGE_PREFIX}${itemId}`
+}
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+function normalizeSkipReasons(value: unknown): OcrAllPagesSkipReasons {
+  const reasons = zeroSkipReasons()
+  if (typeof value !== 'object' || value === null) return reasons
+  const record = value as Record<string, unknown>
+  for (const field of Object.keys(reasons) as (keyof OcrAllPagesSkipReasons)[]) {
+    const count = record[field]
+    reasons[field] = typeof count === 'number' && Number.isInteger(count) && count >= 0 ? count : 0
+  }
+  return reasons
+}
+
+/** Strict on what identifies the run, forgiving on the counts. */
+function normalizeStoredRun(value: unknown): OcrAllPagesRun | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  if (record['mode'] !== 'light' && record['mode'] !== 'high') return null
+  if (!Array.isArray(record['assetIds'])) return null
+  const seen = new Set<string>()
+  const assetIds: string[] = []
+  for (const assetId of record['assetIds']) {
+    if (typeof assetId !== 'string' || assetId.length === 0 || seen.has(assetId)) continue
+    seen.add(assetId)
+    assetIds.push(assetId)
+  }
+  if (assetIds.length === 0) return null
+  const skipped =
+    typeof record['skipped'] === 'number' &&
+    Number.isInteger(record['skipped']) &&
+    (record['skipped'] as number) >= 0
+      ? (record['skipped'] as number)
+      : 0
+  return {
+    mode: record['mode'],
+    assetIds,
+    skipped,
+    skippedByReason: normalizeSkipReasons(record['skippedByReason']),
+  }
+}
+
+/**
+ * Remembers the run when it starts, so reopening the document restores its
+ * full total and engine. Never persists the queue-only fallback
+ * (`unknown`): without an engine the reopen keeps the neutral
+ * reconstruction instead of a stale total. Best effort, like every
+ * localStorage write: when storage is unavailable the run stays session-only.
+ */
+export function saveOcrAllPagesRun(itemId: string, run: OcrAllPagesRun): void {
+  const store = storage()
+  if (!store) return
+  if (run.mode !== 'light' && run.mode !== 'high') return
+  try {
+    if (run.assetIds.length === 0) {
+      store.removeItem(ocrAllPagesStorageKey(itemId))
+      return
+    }
+    store.setItem(
+      ocrAllPagesStorageKey(itemId),
+      JSON.stringify({
+        mode: run.mode,
+        assetIds: run.assetIds,
+        skipped: run.skipped,
+        skippedByReason: run.skippedByReason,
+      })
+    )
+  } catch {
+    // Storage unavailable or full: the run stays session-only.
+  }
+}
+
+/**
+ * Reads the remembered run of a document, or null when nothing usable was
+ * remembered. A malformed entry is discarded on the spot, so the next
+ * reopen does not read it again.
+ */
+export function loadOcrAllPagesRun(itemId: string): OcrAllPagesRun | null {
+  const store = storage()
+  if (!store) return null
+  let raw: string | null
+  try {
+    raw = store.getItem(ocrAllPagesStorageKey(itemId))
+  } catch {
+    return null
+  }
+  if (raw === null) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    parsed = null
+  }
+  const run = normalizeStoredRun(parsed)
+  if (!run) {
+    try {
+      store.removeItem(ocrAllPagesStorageKey(itemId))
+    } catch {
+      // Storage unavailable: the malformed entry stays unread.
+    }
+    return null
+  }
+  return run
+}
+
+/** Forgets the run of a document: when it ends or its notice is dismissed. */
+export function clearOcrAllPagesRun(itemId: string): void {
+  try {
+    storage()?.removeItem(ocrAllPagesStorageKey(itemId))
+  } catch {
+    // Storage unavailable: nothing durable to forget.
+  }
+}
+
+/**
+ * Restores a remembered run for a document opened while its pages are still
+ * being read, with its full total and engine. Pages that ended while the
+ * view was closed stay members: the view counts them through their stored
+ * text, so only pages still in the document and still active keep the run
+ * alive. Returns null when nothing of the run is left to follow — no page
+ * still active, or no page still in the document — so the caller falls back
+ * to the live queue alone and forgets the stale entry.
+ */
+export function restoreRememberedOcrAllPagesRun(
+  remembered: OcrAllPagesRun | null,
+  pageAssetIds: string[],
+  activeAssetIds: ReadonlySet<string> | string[]
+): OcrAllPagesRun | null {
+  if (!remembered) return null
+  if (remembered.mode !== 'light' && remembered.mode !== 'high') return null
+  const active = activeAssetIds instanceof Set ? activeAssetIds : new Set(activeAssetIds)
+  const wanted = new Set(remembered.assetIds)
+  // Today's document order: a reorder keeps the current order, a deletion
+  // drops the pages that are gone.
+  const assetIds = pageAssetIds.filter((assetId) => wanted.has(assetId))
+  if (assetIds.length === 0) return null
+  if (!assetIds.some((assetId) => active.has(assetId))) return null
+  return {
+    mode: remembered.mode,
+    assetIds,
+    skipped: remembered.skipped,
+    skippedByReason: remembered.skippedByReason,
+  }
+}
+
 /** How one sent page stands: read, failed, being read, waiting, or taken off the queue. */
 export type OcrAllPagesSegment = 'ok' | 'err' | 'now' | 'waiting' | 'off'
 
