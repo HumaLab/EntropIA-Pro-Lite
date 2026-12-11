@@ -42,6 +42,8 @@
   import { writingNotes } from '$lib/writing-notes'
   import { getStore } from '$lib/db'
   import { foldText } from '$lib/text-fold'
+  import { requestSettingsTab } from '$lib/settings-tab-request'
+  import { workspace } from '$lib/workspace'
   import {
     buildContext,
     pieceIdentity,
@@ -164,6 +166,11 @@
 
   function toggleParams(): void {
     paramsOpen = !paramsOpen
+  }
+
+  function openWritingAgentPrompts(): void {
+    requestSettingsTab('prompts', 'writing-agent')
+    workspace.navigateActive({ name: 'settings' })
   }
 
   /**
@@ -878,6 +885,9 @@
             onclick={() => void saveAgentParams()}
           >
             {t('settings.save')}
+          </Button>
+          <Button variant="secondary" size="sm" onclick={openWritingAgentPrompts}>
+            {t('writing.agentEditPrompts')}
           </Button>
         </div>
       {/if}

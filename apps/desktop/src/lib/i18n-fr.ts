@@ -715,6 +715,13 @@ export const fr: PartialDictionary = {
   'settings.promptValidation.tripletsMissingText': 'Triplets doit inclure l’espace réservé {text}.',
   'settings.promptValidation.tripletsMissingKeys': 'Triplets doit conserver ces clés : {keys}.',
   'settings.promptValidation.valid': 'Le prompt est valide.',
+  'settings.prompts.modified': 'Modifié',
+  'settings.prompts.writingAgent.title': 'Agent d’écriture',
+  'settings.prompts.writingAgent.description':
+    'Les instructions derrière chaque bouton de l’Agent. Elles s’enregistrent avec le bouton global et valent pour toutes les actions.',
+  'settings.prompts.writingAgent.rulesLabel': 'Règles de l’agent',
+  'settings.prompts.writingAgent.outputFormatNote':
+    'Format fixe toujours ajouté à la fin (en lecture seule, pour ne jamais casser l’analyse) :',
   'settings.modelParams.title': 'Paramètres du modèle',
   'settings.modelParams.advancedLabel': 'Configuration avancée.',
   'settings.modelParams.description':
@@ -2002,6 +2009,7 @@ export const fr: PartialDictionary = {
   'writing.agentInsertBelow': 'Insérer en dessous',
   'writing.agentDiscard': 'Ignorer',
   'writing.agentModelParams': 'Paramètres du modèle',
+  'writing.agentEditPrompts': 'Voir et modifier les prompts',
   'writing.agentEchoRepeat': 'La proposition répète le passage',
   'writing.agentTargetChanged':
     'Le texte visé par cette proposition a changé depuis. Revoyez-le avant de l’appliquer ; vous pouvez aussi l’ignorer.',

@@ -2122,6 +2122,7 @@ const es = {
   'writing.agentInsertBelow': 'Insertar debajo',
   'writing.agentDiscard': 'Descartar',
   'writing.agentModelParams': 'Parámetros del modelo',
+  'writing.agentEditPrompts': 'Ver y editar los prompts',
   'writing.agentEchoRepeat': 'La propuesta repite el pasaje',
   'writing.agentTargetChanged':
     'El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.',
@@ -2446,6 +2447,13 @@ const es = {
   'settings.promptValidation.tripletsMissingText': 'Triplets debe incluir el placeholder {text}.',
   'settings.promptValidation.tripletsMissingKeys': 'Triplets debe conservar estas claves: {keys}.',
   'settings.promptValidation.valid': 'Prompt válido.',
+  'settings.prompts.modified': 'Modificado',
+  'settings.prompts.writingAgent.title': 'Agente de escritura',
+  'settings.prompts.writingAgent.description':
+    'Las instrucciones detrás de cada botón del Agente. Se guardan con el botón global y valen para todas las acciones.',
+  'settings.prompts.writingAgent.rulesLabel': 'Reglas del agente',
+  'settings.prompts.writingAgent.outputFormatNote':
+    'Formato fijo que siempre se agrega al final (no editable, para no romper el análisis):',
   'settings.modelParams.title': 'Model Params',
   'settings.modelParams.advancedLabel': 'Configuración avanzada.',
   'settings.modelParams.description':
@@ -4845,6 +4853,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.agentInsertBelow': 'Insert below',
   'writing.agentDiscard': 'Discard',
   'writing.agentModelParams': 'Model parameters',
+  'writing.agentEditPrompts': 'View and edit prompts',
   'writing.agentEchoRepeat': 'The proposal repeats the passage',
   'writing.agentTargetChanged':
     'The text this proposal was made about has changed since. Review it again before applying; you can also discard it.',
@@ -6516,6 +6525,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.promptValidation.tripletsMissingText': 'Triplets must include the {text} placeholder.',
   'settings.promptValidation.tripletsMissingKeys': 'Triplets must keep these keys: {keys}.',
   'settings.promptValidation.valid': 'Prompt is valid.',
+  'settings.prompts.modified': 'Modified',
+  'settings.prompts.writingAgent.title': 'Writing agent',
+  'settings.prompts.writingAgent.description':
+    'The instructions behind each Agent button. They save with the global button and apply to every action.',
+  'settings.prompts.writingAgent.rulesLabel': 'Agent rules',
+  'settings.prompts.writingAgent.outputFormatNote':
+    'Fixed format always appended at the end (read-only, so parsing never breaks):',
   'settings.modelParams.title': 'Model Params',
   'settings.modelParams.advancedLabel': 'Advanced configuration.',
   'settings.modelParams.description':
