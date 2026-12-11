@@ -614,9 +614,13 @@ pub fn triples_decision(conn: &Connection, asset_id: &str) -> Result<ExtractionD
 }
 
 /// Same rule for a user-defined schema: done once the asset holds records of
-/// that schema.
-// ponytail: an asset where the schema found nothing has no records and is
-// admitted again on every batch; store an empty marker if that costs too much.
+/// that schema, or once the schema already ran on the asset for its current
+/// content version — even when that run found nothing (`record_count = 0`).
+/// A zero-result run for an older version does not count: the schema changed
+/// since, so the asset is eligible again. Reuses `AlreadyDone`, so batch
+/// counts keep reporting the skip as "Salteadas" with no UI/i18n change.
+// ponytail: version-pinned since 0067 recorded every run; legacy assets
+// with no run rows stay eligible exactly as before.
 pub fn schema_decision(
     conn: &Connection,
     asset_id: &str,
@@ -627,7 +631,10 @@ pub fn schema_decision(
         conn,
         asset_id,
         &format!(
-            "SELECT COUNT(*) FROM extraction_records WHERE asset_id = ?1 AND schema_id = '{quoted}'"
+            "SELECT (EXISTS(SELECT 1 FROM extraction_records WHERE asset_id = ?1 AND schema_id = '{quoted}') \
+              OR EXISTS(SELECT 1 FROM extraction_runs WHERE asset_id = ?1 AND schema_id = '{quoted}' \
+              AND schema_version_id = (SELECT id FROM extraction_schema_versions \
+               WHERE schema_id = '{quoted}' ORDER BY version_no DESC LIMIT 1)))"
         ),
     )
 }
@@ -736,6 +743,114 @@ mod tests {
             resolve_effective_embedding_contract(&conn).is_err(),
             "an unknown provider fails closed"
         );
+    }
+
+    #[test]
+    fn schema_decision_skips_a_zero_record_run_on_the_latest_version() {
+        let conn = schema_run_db();
+        assert_eq!(
+            schema_decision(&conn, "a_zero", "s-1").expect("decide"),
+            ExtractionDecision::AlreadyDone,
+            "a run with record_count 0 on the current version must not pay for the model again"
+        );
+    }
+
+    #[test]
+    fn schema_decision_readmits_a_zero_record_run_after_a_schema_edit() {
+        let conn = schema_run_db();
+        assert_eq!(
+            schema_decision(&conn, "a_old", "s-1").expect("decide"),
+            ExtractionDecision::Eligible,
+            "a zero-result run for an older version is a new protocol, fair to retry"
+        );
+    }
+
+    #[test]
+    fn schema_decision_admits_legacy_assets_without_runs_or_records() {
+        let conn = schema_run_db();
+        assert_eq!(
+            schema_decision(&conn, "a_fresh", "s-1").expect("decide"),
+            ExtractionDecision::Eligible,
+            "pre-0067 assets with no run rows keep today's behavior"
+        );
+    }
+
+    #[test]
+    fn schema_decision_skips_assets_with_records() {
+        let conn = schema_run_db();
+        assert_eq!(
+            schema_decision(&conn, "a_done", "s-1").expect("decide"),
+            ExtractionDecision::AlreadyDone,
+            "records still mark the asset done"
+        );
+    }
+
+    #[test]
+    fn schema_decision_keeps_records_done_across_schema_edits() {
+        let conn = schema_run_db();
+        assert_eq!(
+            schema_decision(&conn, "a_stale_records", "s-1").expect("decide"),
+            ExtractionDecision::AlreadyDone,
+            "records keep today's behavior even when the only run is for an older version"
+        );
+    }
+
+    /// Minimal tables touched by [`schema_decision`]: text sources plus the
+    /// 0067 version/run/record tables. Schema `s-1` has two versions (`v-1`,
+    /// then current `v-2`); every asset carries text so only the done rule
+    /// varies.
+    fn schema_run_db() -> Connection {
+        let conn = Connection::open_in_memory().expect("db");
+        conn.execute_batch(
+            "CREATE TABLE extractions(id TEXT PRIMARY KEY, asset_id TEXT NOT NULL, text_content TEXT NOT NULL);\n             CREATE TABLE transcriptions(id TEXT PRIMARY KEY, asset_id TEXT NOT NULL, text_content TEXT NOT NULL);\n             CREATE TABLE extraction_schemas(id TEXT PRIMARY KEY, name TEXT NOT NULL);\n             CREATE TABLE extraction_schema_versions(id TEXT PRIMARY KEY, schema_id TEXT NOT NULL,\n               version_no INTEGER NOT NULL, fields_json TEXT NOT NULL DEFAULT '[]',\n               model TEXT NOT NULL DEFAULT '', protocol_hash TEXT NOT NULL DEFAULT '',\n               created_at INTEGER NOT NULL DEFAULT 0, UNIQUE(schema_id, version_no));\n             CREATE TABLE extraction_records(id TEXT PRIMARY KEY, schema_id TEXT NOT NULL,\n               asset_id TEXT NOT NULL, item_id TEXT NOT NULL DEFAULT 'i-1',\n               record_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL DEFAULT 0);\n             CREATE TABLE extraction_runs(id TEXT PRIMARY KEY, schema_id TEXT NOT NULL,\n               schema_version_id TEXT, asset_id TEXT NOT NULL, provider TEXT, model_id TEXT,\n               record_count INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0);",
+        )
+        .expect("schema tables");
+        for asset in ["a_zero", "a_old", "a_fresh", "a_done", "a_stale_records"] {
+            conn.execute(
+                "INSERT INTO extractions (id, asset_id, text_content) VALUES (?1, ?2, 'texto con contenido')",
+                [format!("e-{asset}"), asset.to_string()],
+            )
+            .expect("text");
+        }
+        conn.execute(
+            "INSERT INTO extraction_schemas (id, name) VALUES ('s-1', 'Ficha')",
+            [],
+        )
+        .expect("schema");
+        conn.execute(
+            "INSERT INTO extraction_schema_versions (id, schema_id, version_no) VALUES ('v-1', 's-1', 1), ('v-2', 's-1', 2)",
+            [],
+        )
+        .expect("versions");
+        // Zero records on the current version: billed once, must not run again.
+        conn.execute(
+            "INSERT INTO extraction_runs (id, schema_id, schema_version_id, asset_id, record_count)\n             VALUES ('r-zero', 's-1', 'v-2', 'a_zero', 0)",
+            [],
+        )
+        .expect("current zero-result run");
+        // Zero records on an older version: the schema changed since.
+        conn.execute(
+            "INSERT INTO extraction_runs (id, schema_id, schema_version_id, asset_id, record_count)\n             VALUES ('r-old', 's-1', 'v-1', 'a_old', 0)",
+            [],
+        )
+        .expect("older zero-result run");
+        // Records: done, with and without a current-version run.
+        conn.execute(
+            "INSERT INTO extraction_records (id, schema_id, asset_id) VALUES ('rec-1', 's-1', 'a_done')",
+            [],
+        )
+        .expect("record");
+        conn.execute(
+            "INSERT INTO extraction_records (id, schema_id, asset_id) VALUES ('rec-2', 's-1', 'a_stale_records')",
+            [],
+        )
+        .expect("stale record");
+        conn.execute(
+            "INSERT INTO extraction_runs (id, schema_id, schema_version_id, asset_id, record_count)\n             VALUES ('r-stale', 's-1', 'v-1', 'a_stale_records', 2)",
+            [],
+        )
+        .expect("older run with records");
+        conn
     }
 
     #[test]
