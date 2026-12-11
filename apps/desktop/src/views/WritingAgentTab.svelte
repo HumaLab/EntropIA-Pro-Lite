@@ -203,6 +203,21 @@
   }
 
   /**
+   * Which document a retrieved piece belongs to, for the builder's `covered`
+   * rule: a note arrives whole, a corpus hit arrives as one slice. The piece
+   * builders in writing-retrieval cannot say it — they keep only the identity
+   * the record needs — so the tab, which holds the raw hits, tags it here,
+   * at every site that turns a hit into a piece.
+   */
+  function withDocument(
+    piece: ContextPiece,
+    documentId: string | null,
+    span: 'whole' | 'fragment'
+  ): ContextPiece {
+    return { ...piece, documentId, span }
+  }
+
+  /**
    * Asks the agent for one action over the current selection (§14).
    *
    * The context is assembled and sent in one step, and stays on screen
@@ -232,7 +247,12 @@
       if (needsEvidence(actionId)) {
         searching = 'corpus'
         try {
-          pieces.push(...evidencePieces(await retrievePassages(passage)))
+          const found = await retrievePassages(passage)
+          pieces.push(
+            ...evidencePieces(found).map((piece, index) =>
+              withDocument(piece, found[index]?.item_id ?? null, 'fragment')
+            )
+          )
         } finally {
           searching = null
         }
@@ -249,7 +269,11 @@
             asked = 'agent_no_related_notes'
             return
           }
-          pieces.push(...notePieces(notes))
+          pieces.push(
+            ...notePieces(notes).map((piece, index) =>
+              withDocument(piece, notes[index]?.itemId ?? null, 'whole')
+            )
+          )
         } catch (error) {
           asked = error instanceof Error ? error.message : String(error)
           return
@@ -339,33 +363,35 @@
       const folded = foldText(query).trim()
       // notePieces only reads id, title and content; the matched count below
       // orders the recall flow and never reaches the piece.
-      const notes: MentionOption[] = notePieces(hits.map((hit) => ({ ...hit, matchedTerms: 1 })))
+      const blanks = hits.map((hit) => ({ ...hit, matchedTerms: 1 }))
+      const found = notePieces(blanks)
+      const notes: MentionOption[] = found
+        .map((piece, index) => ({ piece, hit: hits[index] }))
         .filter(
-          (piece) =>
+          ({ piece }) =>
             !folded ||
             foldText(piece.label).includes(folded) ||
             foldText(piece.text).includes(folded)
         )
-        .map((piece) => ({
+        .map(({ piece, hit }) => ({
           key: `note:${piece.sourceId}`,
           group: 'note' as const,
           label: piece.label,
           detail: piece.text.slice(0, 80),
-          piece,
+          piece: withDocument(piece, hit?.itemId ?? null, 'whole'),
         }))
       // Corpus passages arrive ranked by the retrieval itself; refiltering
       // them by substring would hide exactly the semantic hits they are for.
       // An empty query lists no corpus: the button seeds with notes and
       // typing narrows both.
-      const corpus: MentionOption[] = query.trim()
-        ? evidencePieces(await retrievePassages(query, 5)).map((piece) => ({
-            key: `corpus:${piece.sourceId}`,
-            group: 'corpus' as const,
-            label: piece.label,
-            detail: piece.text.slice(0, 80),
-            piece,
-          }))
-        : []
+      const retrieved = query.trim() ? await retrievePassages(query, 5) : []
+      const corpus: MentionOption[] = evidencePieces(retrieved).map((piece, index) => ({
+        key: `corpus:${piece.sourceId}`,
+        group: 'corpus' as const,
+        label: piece.label,
+        detail: piece.text.slice(0, 80),
+        piece: withDocument(piece, retrieved[index]?.item_id ?? null, 'fragment'),
+      }))
       if (token !== mentionToken) return
       mentionOptions = [...notes, ...corpus]
     } catch {
@@ -424,24 +450,48 @@
   function onInstructionKeydown(event: KeyboardEvent): void {
     // isComposing is the browser's word; `composing` is this input's, kept
     // because the synthetic events tests dispatch do not always carry the flag.
-    if (event.isComposing || composing || !mentionOpen) return
-    if (event.key === 'ArrowDown') {
+    // Either way an IME commit is text, not a shortcut: Enter stays a commit.
+    if (event.isComposing || composing) return
+    if (mentionOpen) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        moveMention(1)
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        moveMention(-1)
+      } else if (event.key === 'Enter') {
+        // Enter picks the highlighted option, never the first by surprise. With
+        // nothing highlighted it only closes the list; the text stays.
+        event.preventDefault()
+        const option = mentionHighlight >= 0 ? mentionOptions[mentionHighlight] : undefined
+        if (option) chooseMention(option)
+        else closeMention()
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        closeMention()
+        inputEl?.focus()
+      }
+      return
+    }
+    /**
+     * The list is closed: Enter moves focus to the first action that can run.
+     *
+     * The input takes an optional instruction, never an order — there is no
+     * send button and the agent returns a proposal, not an answer. So Enter
+     * must not silently do nothing, and must never run an action by surprise:
+     * it puts focus where the choice is made. With nothing runnable (no
+     * model, no document) there is nowhere to go, and the notice above
+     * already says why — focus stays in the input.
+     */
+    if (event.key === 'Enter') {
       event.preventDefault()
-      moveMention(1)
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      moveMention(-1)
-    } else if (event.key === 'Enter') {
-      // Enter picks the highlighted option, never the first by surprise. With
-      // nothing highlighted it only closes the list; the text stays.
-      event.preventDefault()
-      const option = mentionHighlight >= 0 ? mentionOptions[mentionHighlight] : undefined
-      if (option) chooseMention(option)
-      else closeMention()
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      closeMention()
-      inputEl?.focus()
+      const buttons = inputEl?.closest('.agent')?.querySelectorAll('.agent__actions button') ?? []
+      for (const button of buttons) {
+        if (button instanceof HTMLButtonElement && !button.disabled) {
+          button.focus()
+          return
+        }
+      }
     }
   }
 
@@ -594,6 +644,9 @@
   </div>
 
   {#if snapshot.actions.length > 0}
+    <!-- The model in one line, under the input it qualifies and above the
+         buttons it sends to: the input only instructs, an action asks. -->
+    <p class="agent__hint">{t('writing.agentContext.actionHint')}</p>
     <p class="agent__label">{t('writing.agentActions')}</p>
     <!-- Listed whether or not they can run. What cannot is disabled and says
          so, rather than hidden: a writer who loses a feature without being told
@@ -974,10 +1027,17 @@
 
   .agent__notice,
   .agent__warning,
-  .agent__error {
+  .agent__error,
+  .agent__hint {
     margin: 0;
     font-size: var(--font-size-xs);
     line-height: var(--line-height-base);
+  }
+
+  /* The interaction model in one line: the input instructs, the buttons ask.
+     Muted like a notice, because it is chrome, not content. */
+  .agent__hint {
+    color: var(--color-text-muted);
   }
 
   .agent__notice {

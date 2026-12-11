@@ -3552,16 +3552,20 @@
 - «Afuera: {items}»
 - «Contexto»
 - «Corpus»
+- «Elegí una acción para pedir una propuesta sobre el pasaje seleccionado.»
 - «Escribí para filtrar…»
-- «Escribí qué pedir; @ adjunta una fuente…»
 - «Fuentes para adjuntar»
+- «Instrucción opcional para la acción; @ adjunta una fuente…»
 - «Instrucción para el agente»
 - «Nada coincide con «{query}».»
 - «Notas»
 - «Quitar {label}»
 - «fuera del límite»
 - «repetida»
+- «ya está adjunto el documento completo»
 - «{chars} / {maxChars} caracteres · {pieces} / {maxPieces} piezas»
+- «{count} car.»
+- «{count} caracteres que se envían al agente»
 
 ### color
 

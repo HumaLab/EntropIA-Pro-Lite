@@ -25,7 +25,9 @@
    *
    * A piece the budget left behind is reported in the secondary line with its
    * localized reason, because a chip with a remove button would promise a
-   * removal that changes nothing: the piece was never going to be sent.
+   * removal that changes nothing: the piece was never going to be sent. The
+   * instruction is no chip either: it is payload, counted in the budget line,
+   * but it is shown — and removed — in the input, not here.
    */
 
   interface Props {
@@ -59,7 +61,33 @@
 
   let root: HTMLDivElement | undefined = $state()
 
-  function reasonOf(reason: 'duplicate' | 'over_budget'): string {
+  /**
+   * What the chips render: the pieces of the build, minus the instruction.
+   *
+   * The instruction is already visible in the input it was typed in, and it
+   * cannot meaningfully be removed — clearing the input removes it. It still
+   * counts in the budget line below, which reads the whole build: chips plus
+   * the instruction is what the next send carries.
+   */
+  let shown: ContextPiece[] = $derived(built.pieces.filter((piece) => piece.kind !== 'instruction'))
+
+  /**
+   * How big the chip is, in characters going out — a bare number says nothing
+   * about what it counts, and a chip that hides its cost is not a preview.
+   */
+  function sizeOf(piece: ContextPiece): string {
+    return t('writing.agentContext.sizeShort', { count: String(piece.text.length) })
+  }
+
+  /**
+   * What the chip sends: the single tooltip system carries it as the
+   * accessible description, replacing the raw text the chip used to preview.
+   */
+  function hintOf(piece: ContextPiece): string {
+    return t('writing.agentContext.chipHint', { count: String(piece.text.length) })
+  }
+
+  function reasonOf(reason: 'duplicate' | 'over_budget' | 'covered'): string {
     return t(`writing.agentContext.omittedReason.${reason}`)
   }
 
@@ -69,7 +97,7 @@
    * sensible (the input), because `body` is where a keyboard user gets lost.
    */
   async function removeAt(index: number): Promise<void> {
-    const piece = built.pieces[index]
+    const piece = shown[index]
     if (!piece) return
     onremove?.(piece)
     await tick()
@@ -82,13 +110,13 @@
 
 <div class="agent-context" bind:this={root}>
   <p class="agent-context__title">{t('writing.agentContext.title')}</p>
-  {#if built.pieces.length > 0}
+  {#if shown.length > 0}
     <ul class="agent-context__chips">
-      {#each built.pieces as piece, index (piece.kind + piece.label + piece.text)}
-        <li class="agent-context__chip" use:tooltip={piece.text}>
+      {#each shown as piece, index (piece.kind + piece.label + piece.text)}
+        <li class="agent-context__chip" use:tooltip={hintOf(piece)}>
           <ActionIcon name={KIND_ICON[piece.kind]} size={12} />
           <span class="agent-context__label">{piece.label}</span>
-          <span class="agent-context__size">{piece.text.length}</span>
+          <span class="agent-context__size">{sizeOf(piece)}</span>
           <IconButton
             variant="ghost"
             size="xs"

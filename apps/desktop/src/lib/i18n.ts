@@ -2121,13 +2121,19 @@ const es = {
   // branch adding keys here merges without scattering them.
   'writing.agentContext.title': 'Contexto',
   'writing.agentContext.inputLabel': 'Instrucción para el agente',
-  'writing.agentContext.inputPlaceholder': 'Escribí qué pedir; @ adjunta una fuente…',
+  'writing.agentContext.inputPlaceholder':
+    'Instrucción opcional para la acción; @ adjunta una fuente…',
+  'writing.agentContext.actionHint':
+    'Elegí una acción para pedir una propuesta sobre el pasaje seleccionado.',
   'writing.agentContext.attach': 'Adjuntar contexto',
   'writing.agentContext.remove': 'Quitar {label}',
+  'writing.agentContext.sizeShort': '{count} car.',
+  'writing.agentContext.chipHint': '{count} caracteres que se envían al agente',
   'writing.agentContext.budget': '{chars} / {maxChars} caracteres · {pieces} / {maxPieces} piezas',
   'writing.agentContext.omitted': 'Afuera: {items}',
   'writing.agentContext.omittedReason.duplicate': 'repetida',
   'writing.agentContext.omittedReason.over_budget': 'fuera del límite',
+  'writing.agentContext.omittedReason.covered': 'ya está adjunto el documento completo',
   'writing.agentContext.sources': 'Fuentes para adjuntar',
   'writing.agentContext.sourceNotes': 'Notas',
   'writing.agentContext.sourceCorpus': 'Corpus',
@@ -4836,13 +4842,19 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   // branch adding keys here merges without scattering them.
   'writing.agentContext.title': 'Context',
   'writing.agentContext.inputLabel': 'Instruction for the agent',
-  'writing.agentContext.inputPlaceholder': 'Write what to ask for; @ attaches a source…',
+  'writing.agentContext.inputPlaceholder':
+    'Optional instruction for the action; @ attaches a source…',
+  'writing.agentContext.actionHint':
+    'Choose an action to request a proposal about the selected passage.',
   'writing.agentContext.attach': 'Attach context',
   'writing.agentContext.remove': 'Remove {label}',
+  'writing.agentContext.sizeShort': '{count} chars',
+  'writing.agentContext.chipHint': '{count} characters sent to the agent',
   'writing.agentContext.budget': '{chars} / {maxChars} characters · {pieces} / {maxPieces} pieces',
   'writing.agentContext.omitted': 'Left out: {items}',
   'writing.agentContext.omittedReason.duplicate': 'duplicate',
   'writing.agentContext.omittedReason.over_budget': 'over budget',
+  'writing.agentContext.omittedReason.covered': 'the full document is already attached',
   'writing.agentContext.sources': 'Sources to attach',
   'writing.agentContext.sourceNotes': 'Notes',
   'writing.agentContext.sourceCorpus': 'Corpus',
