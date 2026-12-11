@@ -279,6 +279,246 @@ describe('what did not fit', () => {
   })
 })
 
+describe('the instruction is payload, not a chip', () => {
+  it('counts a typed instruction in the payload and the budget without a chip', async () => {
+    renderTab()
+    await screen.findByText('Lo seleccionado')
+    await fireEvent.input(instructionInput(), { target: { value: 'acortá' } })
+
+    // No new chip: still only the selection's remove button.
+    expect(screen.getAllByRole('button', { name: /Quitar/ })).toHaveLength(1)
+    const built = buildContext([
+      { kind: 'instruction', label: 'Instrucción para el agente', text: 'acortá' },
+      selectionPiece(),
+    ])
+    expect(
+      screen.getByText(`${built.chars} / 12000 caracteres · 2 / 24 piezas`)
+    ).toBeInTheDocument()
+
+    const context = await pressClarity()
+    expect(context).toEqual(built.pieces)
+  })
+})
+
+describe('the interaction model: the buttons act, the input only instructs', () => {
+  it('explains itself under the input, above the actions', async () => {
+    renderTab()
+
+    expect(instructionInput().placeholder).toBe(
+      'Instrucción opcional para la acción; @ adjunta una fuente…'
+    )
+    expect(
+      await screen.findByText(
+        'Elegí una acción para pedir una propuesta sobre el pasaje seleccionado.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('moves focus to the first runnable action on Enter, and never runs one', async () => {
+    renderTab()
+    const input = instructionInput()
+    await screen.findByText('Lo seleccionado')
+    input.focus()
+
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    // Focus moves so the writer can choose — a press, not a run.
+    expect(document.activeElement).toBe(await screen.findByRole('button', { name: 'Claridad' }))
+    expect(sentPayloads()).toEqual([])
+  })
+
+  it('keeps focus in the input when no action can run', async () => {
+    mockInvoke.mockImplementation(async (command: string) => {
+      switch (command) {
+        case 'writing_agent_actions':
+          return [
+            {
+              id: 'improve_clarity',
+              requires: 'chat',
+              available: false,
+              unavailable_reason: 'no_credential',
+            },
+          ]
+        case 'writing_agent_pending':
+          return []
+        default:
+          throw new Error(`unexpected command ${command}`)
+      }
+    })
+    render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: false, selection: () => 'el parrafo' },
+    })
+    const input = instructionInput()
+    input.focus()
+    // The store is shared: the previous test's enabled actions render until
+    // this mount's loadActions(false) lands. Wait for the disabled state the
+    // test is about before pressing Enter.
+    const clarity = await screen.findByRole('button', { name: 'Claridad' })
+    await vi.waitFor(() => expect(clarity).toBeDisabled())
+
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    // Nowhere to go: the notice above already says why.
+    expect(document.activeElement).toBe(input)
+    expect(screen.getByText(/No hay un modelo de chat configurado/)).toBeInTheDocument()
+    expect(sentPayloads()).toEqual([])
+  })
+
+  it('ignores Enter while an IME composition is in flight', async () => {
+    renderTab()
+    const input = instructionInput()
+    await screen.findByText('Lo seleccionado')
+    input.focus()
+
+    await fireEvent.compositionStart(input)
+    await fireEvent.keyDown(input, { key: 'Enter' })
+
+    // An IME commit is text, not a shortcut: focus stays where the text goes.
+    expect(document.activeElement).toBe(input)
+    expect(sentPayloads()).toEqual([])
+    await fireEvent.compositionEnd(input)
+  })
+})
+
+describe('a fragment of the attached document', () => {
+  const fragment = {
+    asset_id: 'as9',
+    item_id: 'it1',
+    item_title: 'La Capital, 31 de marzo de 1965 — fileteros',
+    collection_id: 'col1',
+    collection_name: 'Prensa',
+    text: 'los fileteros pararon el puerto',
+    start_char: 120,
+  }
+
+  /** Retrieval answers with the given passages; every other command as usual. */
+  function withRetrieval(passages: unknown[]): void {
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation((...call: Parameters<typeof invoke>) =>
+      call[0] === 'writing_corpus_retrieve' ? Promise.resolve(passages) : base(...call)
+    )
+  }
+
+  async function attachNote(): Promise<void> {
+    const input = instructionInput()
+    await fireEvent.input(input, { target: { value: '@acta' } })
+    await screen.findByRole('listbox')
+    await vi.waitFor(() => expect(searchNotes).toHaveBeenCalled())
+    await fireEvent.click(await screen.findByRole('option', { name: /Acta del gremio/ }))
+    expect(await screen.findByText('Acta del gremio')).toBeInTheDocument()
+  }
+
+  async function attachFragment(): Promise<void> {
+    const input = instructionInput()
+    await fireEvent.input(input, { target: { value: '@fileteros' } })
+    await screen.findByRole('listbox')
+    await fireEvent.click(await screen.findByRole('option', { name: /fileteros/ }))
+  }
+
+  it('is not sent while the whole document is attached, and says so', async () => {
+    withRetrieval([fragment])
+    renderTab()
+    await screen.findByText('Lo seleccionado')
+    await attachNote()
+    await attachFragment()
+
+    // No chip for the fragment: the omitted line says the document it comes
+    // from is already attached whole.
+    await screen.findByText(/ya está adjunto el documento completo/)
+    expect(screen.getAllByRole('button', { name: /Quitar/ })).toHaveLength(2)
+
+    const context = await pressClarity()
+    expect(context.map((piece) => piece.kind)).toEqual(['selection', 'note'])
+  })
+
+  it('replaces attached fragments when the whole document is attached after them', async () => {
+    searchNotes.mockResolvedValueOnce([])
+    withRetrieval([fragment])
+    renderTab()
+    await screen.findByText('Lo seleccionado')
+    await attachFragment()
+    expect(await screen.findByText(/fileteros · Prensa/)).toBeInTheDocument()
+
+    await attachNote()
+
+    await screen.findByText(/ya está adjunto el documento completo/)
+    // The fragment's chip is gone — only the selection and the note remain —
+    // while its label lives on in the omitted line, which is why the count
+    // (not the text) proves the replacement.
+    expect(screen.getAllByRole('button', { name: /Quitar/ })).toHaveLength(2)
+
+    const context = await pressClarity()
+    expect(context.map((piece) => piece.kind)).toEqual(['selection', 'note'])
+  })
+
+  it('keeps a fragment of another document beside the attached whole', async () => {
+    withRetrieval([{ ...fragment, item_id: 'it2', asset_id: 'as10' }])
+    renderTab()
+    await screen.findByText('Lo seleccionado')
+    await attachNote()
+    await attachFragment()
+
+    // Different documents: three chips, nothing omitted.
+    expect(screen.getAllByRole('button', { name: /Quitar/ })).toHaveLength(3)
+    expect(screen.queryByText(/ya está adjunto el documento completo/)).toBeNull()
+
+    const context = await pressClarity()
+    expect(context.map((piece) => piece.kind)).toEqual(['selection', 'corpus', 'note'])
+  })
+
+  it('leaves auto-retrieved evidence out when the whole document is attached', async () => {
+    mockInvoke.mockImplementation(async (command: string) => {
+      if (command === 'writing_agent_actions') {
+        return [
+          { id: 'find_evidence', requires: 'retrieval', available: true, unavailable_reason: '' },
+        ]
+      }
+      if (command === 'writing_corpus_retrieve')
+        return [{ ...fragment, text: 'evidencia automática' }]
+      if (command === 'writing_agent_pending') return []
+      if (command === 'writing_agent_ask') {
+        return {
+          id: 's1',
+          document_id: 'doc1',
+          selection_anchor_json: null,
+          source_revision: 1,
+          selected_content_hash: 'h',
+          action_type: 'find_evidence',
+          original_text: 'el parrafo',
+          suggested_text: 'propuesta',
+          rationale: null,
+          evidence_json: '{}',
+          status: 'pending',
+          provider: 'p',
+          model: 'm',
+          created_at: 0,
+          resolved_at: null,
+        }
+      }
+      throw new Error(`unexpected command ${command}`)
+    })
+    render(WritingAgentTab, {
+      props: {
+        documentId: 'doc1',
+        hasChat: true,
+        hasRetrieval: true,
+        selection: () => 'el parrafo',
+      },
+    })
+    await screen.findByText('Lo seleccionado')
+    await attachNote()
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Evidencia' }))
+    await vi.waitFor(() => expect(sentPayloads()).toHaveLength(1))
+
+    // The automatic fragment comes from the attached document: covered.
+    expect(sentPayloads()[0]!.input.context.map((piece) => piece.kind)).toEqual([
+      'selection',
+      'note',
+    ])
+  })
+})
+
 describe('after a send', () => {
   it('the explicit context resets: attachments and removals applied to one send only', async () => {
     renderTab()

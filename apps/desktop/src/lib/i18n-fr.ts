@@ -2009,14 +2009,20 @@ export const fr: PartialDictionary = {
   // branches parallèles fusionnent sans disperser les clés.
   'writing.agentContext.title': 'Contexte',
   'writing.agentContext.inputLabel': 'Consigne pour l’agent',
-  'writing.agentContext.inputPlaceholder': 'Écrivez votre demande ; @ joint une source…',
+  'writing.agentContext.inputPlaceholder':
+    'Consigne facultative pour l’action ; @ joint une source…',
+  'writing.agentContext.actionHint':
+    'Choisissez une action pour demander une proposition sur le passage sélectionné.',
   'writing.agentContext.attach': 'Joindre du contexte',
   'writing.agentContext.remove': 'Retirer {label}',
+  'writing.agentContext.sizeShort': '{count} car.',
+  'writing.agentContext.chipHint': '{count} caractères envoyés à l’agent',
   'writing.agentContext.budget':
     '{chars} / {maxChars} caractères · {pieces} / {maxPieces} fragments',
   'writing.agentContext.omitted': 'Laissés de côté : {items}',
   'writing.agentContext.omittedReason.duplicate': 'répété',
   'writing.agentContext.omittedReason.over_budget': 'hors limite',
+  'writing.agentContext.omittedReason.covered': 'le document complet est déjà joint',
   'writing.agentContext.sources': 'Sources à joindre',
   'writing.agentContext.sourceNotes': 'Notes',
   'writing.agentContext.sourceCorpus': 'Corpus',

@@ -49,6 +49,21 @@ export interface ContextPiece {
    * pulled in both as corpus evidence and as a linked citation is one fragment.
    */
   sourceId?: string | null
+  /**
+   * Which document the piece belongs to, when known — a corpus item id, the
+   * item id of the note's own document.
+   *
+   * Advisory only: it never changes what a piece *is*, so `pieceIdentity`
+   * ignores it. What it tells is whether a fragment is already here whole,
+   * which is the `covered` rule in `buildContext`.
+   */
+  documentId?: string | null
+  /**
+   * How much of that document the piece carries: a note arrives whole, a
+   * corpus hit arrives as one slice. Only a `whole` piece covers `fragment`s;
+   * two fragments of the same document are still two pieces of evidence.
+   */
+  span?: 'whole' | 'fragment' | null
 }
 
 export interface ContextBudget {
@@ -64,7 +79,7 @@ export interface BuiltContext {
   /** Exactly what will be sent, in order. The preview shows this. */
   pieces: ContextPiece[]
   /** Pieces left out, and why — never silently dropped. */
-  omitted: { piece: ContextPiece; reason: 'duplicate' | 'over_budget' }[]
+  omitted: { piece: ContextPiece; reason: 'duplicate' | 'over_budget' | 'covered' }[]
   chars: number
 }
 
@@ -149,6 +164,35 @@ export function buildContext(
     }
     kept.push(piece)
     chars += cost
+  }
+
+  /**
+   * A fragment of a document that is already here whole is redundant: the
+   * writer saw the same document twice and would pay for it twice. It is
+   * reported as covered, whichever order the pieces arrived in — attaching
+   * the whole after its fragments replaces them, attaching a fragment after
+   * its whole never adds it.
+   *
+   * After the budget on purpose: only a whole that was actually kept covers
+   * anything. A whole left out over budget covers nothing, and its fragments
+   * still go.
+   */
+  const wholeDocs = new Set<string>()
+  for (const piece of kept) {
+    if (piece.span === 'whole' && piece.documentId) wholeDocs.add(piece.documentId)
+  }
+  if (wholeDocs.size > 0) {
+    const final: ContextPiece[] = []
+    let keptChars = 0
+    for (const piece of kept) {
+      if (piece.span === 'fragment' && piece.documentId && wholeDocs.has(piece.documentId)) {
+        omitted.push({ piece, reason: 'covered' })
+        continue
+      }
+      final.push(piece)
+      keptChars += piece.text.length
+    }
+    return { pieces: final, omitted, chars: keptChars }
   }
 
   return { pieces: kept, omitted, chars }

@@ -223,6 +223,83 @@ describe('what the proposal rests on', () => {
   })
 })
 
+describe('a fragment covered by the whole document', () => {
+  /**
+   * The owner saw the same document twice: once whole (a note carrying its
+   * document, 1592 chars) and once as a retrieval slice (148 chars). The
+   * slice adds nothing the whole does not already carry, so it is reported
+   * as covered — whichever order the pieces arrived in.
+   */
+  const whole = (over: Partial<ContextPiece> = {}): ContextPiece => ({
+    kind: 'note',
+    label: 'La Capital, 31 de marzo de 1965 — fileteros',
+    text: 'x'.repeat(40),
+    sourceId: 'n1',
+    documentId: 'it1',
+    span: 'whole',
+    ...over,
+  })
+  const fragment = (over: Partial<ContextPiece> = {}): ContextPiece => ({
+    kind: 'corpus',
+    label: 'La Capital, 31 de marzo de 1965 — fileteros · Prensa',
+    text: 'y'.repeat(20),
+    sourceId: 'as9',
+    documentId: 'it1',
+    span: 'fragment',
+    ...over,
+  })
+
+  it('omits a fragment whose document is already attached whole', () => {
+    const built = buildContext([whole(), fragment()])
+
+    expect(built.pieces).toEqual([expect.objectContaining({ kind: 'note' })])
+    expect(built.omitted).toEqual([expect.objectContaining({ reason: 'covered' })])
+    expect(built.omitted[0]!.piece).toMatchObject({ kind: 'corpus' })
+    expect(built.chars).toBe(40)
+  })
+
+  it('replaces attached fragments when the whole document arrives after them', () => {
+    const built = buildContext([fragment(), whole()])
+
+    expect(built.pieces).toEqual([expect.objectContaining({ kind: 'note' })])
+    expect(built.omitted).toEqual([expect.objectContaining({ reason: 'covered' })])
+  })
+
+  it('keeps fragments of a document with no whole attached', () => {
+    const built = buildContext([fragment(), fragment({ sourceId: 'as10', text: 'z'.repeat(20) })])
+
+    expect(built.pieces).toHaveLength(2)
+    expect(built.omitted).toEqual([])
+  })
+
+  it('keeps a fragment of another document beside the attached whole', () => {
+    const built = buildContext([whole(), fragment({ documentId: 'it2', sourceId: 'as10' })])
+
+    expect(built.pieces).toHaveLength(2)
+    expect(built.omitted).toEqual([])
+  })
+
+  it('does not cover a fragment for a whole that did not fit the budget', () => {
+    const built = buildContext([whole({ text: 'x'.repeat(200) }), fragment()], {
+      maxChars: 100,
+      maxPieces: 10,
+    })
+
+    // The corpus fragment ranks above the note, so it is kept and the whole
+    // is the one reported over budget. A whole that was never sent covers
+    // nothing.
+    expect(built.pieces).toEqual([expect.objectContaining({ kind: 'corpus' })])
+    expect(built.omitted).toEqual([expect.objectContaining({ reason: 'over_budget' })])
+  })
+
+  it('a duplicate is still a duplicate, not a covered piece', () => {
+    const built = buildContext([whole(), whole({ label: 'La misma nota' })])
+
+    expect(built.pieces).toHaveLength(1)
+    expect(built.omitted).toEqual([expect.objectContaining({ reason: 'duplicate' })])
+  })
+})
+
 /**
  * F05: the tab filters removed pieces before building, so it needs the same
  * identity the builder deduplicates on — not a second notion of "same piece".
