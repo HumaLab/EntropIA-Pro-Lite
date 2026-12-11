@@ -1145,7 +1145,7 @@
 - «No se pudo borrar la investigación.» `research.deleteError`
 - «No se pudo cargar el explorador» `explorer.loadError`
 - «No se pudo cargar la obra.» `bibliographyWork.error`
-- «No se pudo completar la búsqueda. Probá de nuevo.» `topbar.searchError`
+- «No se pudo completar la búsqueda. Probá de nuevo.» `palette.searchError, topbar.searchError`
 - «No se pudo completar la operación: {reason}» `bibliography.reprocess.error`
 - «No se pudo copiar el valor.» `dbBrowser.copyError`
 - «No se pudo copiar la instrucción para {name}: {error}. El cliente sigue en la lista; podés revocarlo o copiar sus comandos.» `assistants.instruction.failed`
@@ -2507,6 +2507,29 @@
 ### Varios
 
 - «Ir a la página» `paginator.pageInput`
+
+## palette
+
+### group
+
+- «Acciones»
+- «Configuración»
+- «Documentos»
+- «Navegación»
+- «Recientes»
+
+### Varios
+
+- «Abrir paleta de comandos» `palette.open`
+- «Buscando...» `palette.searching`
+- «Cambiar tema» `palette.action.cycleTheme`
+- «Cerrar paleta» `palette.close`
+- «Escribí un comando o buscá documentos...» `palette.placeholder`
+- «Nuevo documento de Escritura» `palette.action.newWritingDocument`
+- «Paleta de comandos» `palette.title`
+- «Paleta de comandos (Ctrl+K)» `palette.openTitle`
+- «Sin resultados para "{query}"» `palette.noResults`
+- «Solo disponible en EntropIA Pro» `palette.unavailable.proOnly`
 
 ## Frases
 
