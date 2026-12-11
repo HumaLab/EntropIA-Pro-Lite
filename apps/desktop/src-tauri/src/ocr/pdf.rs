@@ -2280,11 +2280,11 @@ pub(super) fn scaled_glm_page(bytes: &[u8]) -> Option<Vec<u8>> {
 
     let (width, height) = pdf_rect_size(media)?;
     let longest = width.max(height);
-    if !(longest > LARGE_LONGEST_SIDE_PT) {
+    if longest.is_nan() || longest <= LARGE_LONGEST_SIDE_PT {
         return None;
     }
     let scale = SCALED_LONGEST_SIDE_PT / longest;
-    if !scale.is_finite() || !(scale > 0.0) || !(scale < 1.0) {
+    if !scale.is_finite() || scale <= 0.0 || scale >= 1.0 {
         return None;
     }
 
@@ -6251,8 +6251,7 @@ stderr:
             .as_array()
             .expect("box array")
             .clone();
-        let numbers = pdf_rect_numbers(&items).expect("four numbers");
-        numbers
+        pdf_rect_numbers(&items).expect("four numbers")
     }
 
     fn scaled_page_contents(document: &Document, page_id: ObjectId) -> Vec<ObjectId> {
