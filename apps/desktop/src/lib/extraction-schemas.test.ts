@@ -10,6 +10,7 @@ import {
   recordsCsv,
   recordsJson,
   recordsJsonl,
+  revalidateRecords,
   stripFieldKeys,
   toFieldDrafts,
   type ExtractionRecordRow,
@@ -280,6 +281,15 @@ describe('fetchAllRecords', () => {
       limit: 200,
       filter: { issues_only: true },
     })
+  })
+})
+
+describe('revalidateRecords', () => {
+  it('calls the revalidate command with the schema id and returns the counts', async () => {
+    invokeMock.mockResolvedValueOnce({ checked: 3, with_issues: 1 })
+
+    await expect(revalidateRecords('s1')).resolves.toEqual({ checked: 3, with_issues: 1 })
+    expect(invokeMock).toHaveBeenCalledWith('extraction_records_revalidate', { schemaId: 's1' })
   })
 })
 

@@ -32,6 +32,7 @@ const APP_COMMANDS: &[&str] = &[
     "extraction_schema_delete",
     "extraction_records_list",
     "extraction_records_page",
+    "extraction_records_revalidate",
     "extraction_schema_versions_list",
     "processing_start",
     "processing_control",

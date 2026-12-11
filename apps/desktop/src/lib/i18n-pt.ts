@@ -2228,6 +2228,10 @@ export const pt: PartialDictionary = {
   'batch.schemaClearFilters': 'Limpar filtros',
   'batch.schemaDownloadJson': 'Baixar JSON',
   'batch.schemaDownloadJsonl': 'Baixar JSONL',
+  'batch.schemaRevalidate': 'Revalidar com as regras atuais',
+  'batch.schemaRevalidateHint':
+    'Revê os resultados guardados com as regras da versão atual, sem usar o modelo',
+  'batch.schemaRevalidated': '{checked} linhas verificadas; {with_issues} com problemas',
   'batch.schemaCount': '{count} documentos passam pelo esquema personalizado.',
   'batch.schemaCount.one': '1 documento passa pelo esquema personalizado.',
   'batch.extractionPaidNotice': 'Nesta versão, cada um é uma solicitação paga ao OpenRouter.',

@@ -151,6 +151,21 @@ export function listVersions(schemaId: string): Promise<SchemaVersionRow[]> {
   return invoke<SchemaVersionRow[]>('extraction_schema_versions_list', { schemaId })
 }
 
+/** Counts from a revalidation pass: rows re-checked and rows carrying issues now. */
+export interface RevalidateSummary {
+  checked: number
+  with_issues: number
+}
+
+/**
+ * Re-checks every stored record of a schema against its current rules, in
+ * the backend, without calling any model. Values are never rewritten, only
+ * `_issues` is recomputed.
+ */
+export function revalidateRecords(schemaId: string): Promise<RevalidateSummary> {
+  return invoke<RevalidateSummary>('extraction_records_revalidate', { schemaId })
+}
+
 /**
  * Every record matching the filters, oldest page first: the backend pages
  * at most 200 rows, so exports loop until a short page arrives. Filtered

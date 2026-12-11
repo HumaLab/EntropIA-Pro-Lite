@@ -27,6 +27,7 @@
     recordsCsv,
     recordsJson,
     recordsJsonl,
+    revalidateRecords,
     type ExtractionRecordRow,
     type ExtractionSchema,
     type FieldIssue,
@@ -59,6 +60,8 @@
   let versionSel = $state<string>('all')
   let loading = $state(false)
   let exporting = $state(false)
+  let revalidating = $state(false)
+  let notice = $state('')
   let error = $state('')
   let requestId = $state(0)
 
@@ -112,6 +115,7 @@
 
   function refilter() {
     page = 1
+    notice = ''
     void load(1)
   }
 
@@ -127,6 +131,7 @@
       versionSel = 'all'
       rows = []
       total = 0
+      notice = ''
       void load(1)
     })
   })
@@ -203,6 +208,28 @@
     issuesOnly = false
     versionSel = 'all'
     refilter()
+  }
+
+  async function runRevalidate() {
+    if (revalidating) return
+    revalidating = true
+    error = ''
+    notice = ''
+    try {
+      const summary = await revalidateRecords(schema.id)
+      notice = t('batch.schemaRevalidated', {
+        checked: String(summary.checked),
+        with_issues: String(summary.with_issues),
+      })
+      // The row count cannot move (revalidation rewrites no values, adds
+      // no rows), but the issues behind the filters can: reload the
+      // current page so «Solo con problemas» reflects the new findings.
+      await load(safePage)
+    } catch (failure) {
+      error = failure instanceof Error ? failure.message : String(failure)
+    } finally {
+      revalidating = false
+    }
   }
 
   async function runExport(kind: 'csv' | 'json' | 'jsonl') {
@@ -282,6 +309,17 @@
     <Button
       variant="ghost"
       size="sm"
+      disabled={exporting || revalidating || total === 0}
+      loading={revalidating}
+      title={t('batch.schemaRevalidateHint')}
+      onclick={runRevalidate}
+    >
+      <ActionIcon name="check-check" size={14} />
+      {t('batch.schemaRevalidate')}
+    </Button>
+    <Button
+      variant="ghost"
+      size="sm"
       disabled={exporting || total === 0}
       onclick={() => runExport('csv')}
     >
@@ -307,6 +345,8 @@
       {t('batch.schemaDownloadJsonl')}
     </Button>
   </div>
+
+  {#if notice}<p class="results-explorer__notice" role="status">{notice}</p>{/if}
 
   {#if total === 0 && !loading}
     {#if hasActiveFilters}
@@ -420,6 +460,14 @@
   }
 
   .results-explorer__hint {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+  }
+
+  /* Polite confirmation of the last revalidation pass (role=status
+     announces it without moving focus). */
+  .results-explorer__notice {
     margin: 0;
     color: var(--color-text-secondary);
     font-size: var(--font-size-xs);
