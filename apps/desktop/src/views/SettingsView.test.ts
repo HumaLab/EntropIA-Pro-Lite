@@ -3647,3 +3647,26 @@ describe('toolbars stretch at the pane width, not the window width', () => {
     expect(block).toMatch(/width:\s*100%/)
   })
 })
+
+describe('Model Params extraction', () => {
+  it('renders every flow through the shared ModelParamsCard', async () => {
+    const source = settingsViewSource
+    expect(source).toContain('ModelParamsCard')
+    expect(source).toContain('MODEL_PARAM_FLOWS')
+    // One card per flow, bound to the same state the save path writes.
+    expect(source).toContain('bind:params={modelParamsByFlow[flow.id]}')
+    expect(source).toContain('onReset={() => resetModelParams(flow.id)}')
+    // The shared helpers live in lib, not in the view.
+    expect(source).toContain("from '$lib/model-params'")
+  })
+
+  it('keeps the writing-agent flow on its own keys and range', async () => {
+    const { MODEL_PARAM_KEYS, maxTokensRange } = await import('../lib/model-params')
+    const { SETTINGS_KEYS } = await import('$lib/settings')
+    expect(MODEL_PARAM_KEYS.writingAgent.model).toBe(SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL)
+    expect(MODEL_PARAM_KEYS.writingAgent.temperature).toBe(
+      SETTINGS_KEYS.LLM_WRITING_AGENT_TEMPERATURE
+    )
+    expect(maxTokensRange('writingAgent')).toEqual([1024, 131072])
+  })
+})

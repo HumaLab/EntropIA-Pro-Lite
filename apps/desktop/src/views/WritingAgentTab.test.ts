@@ -25,6 +25,21 @@ vi.mock('$lib/db', () => ({
   getStore: () => ({ notes: { search: searchNotes, related: relatedNotes } }),
 }))
 
+const { settingsGetManyMock, settingsSetMock, reasoningSupportMock } = vi.hoisted(() => ({
+  settingsGetManyMock: vi.fn(),
+  settingsSetMock: vi.fn(),
+  reasoningSupportMock: vi.fn(),
+}))
+vi.mock('$lib/settings', async () => {
+  const actual = await vi.importActual<typeof import('$lib/settings')>('$lib/settings')
+  return {
+    ...actual,
+    settingsGetMany: settingsGetManyMock,
+    settingsSet: settingsSetMock,
+    llmModelReasoningSupport: reasoningSupportMock,
+  }
+})
+
 const mockInvoke = vi.mocked(invoke)
 
 const NOTE_HIT = {
@@ -112,6 +127,12 @@ beforeEach(() => {
   searchNotes.mockResolvedValue([NOTE_HIT])
   relatedNotes.mockResolvedValue([])
   backend()
+  settingsGetManyMock.mockReset()
+  settingsSetMock.mockReset()
+  reasoningSupportMock.mockReset()
+  settingsGetManyMock.mockResolvedValue({})
+  settingsSetMock.mockResolvedValue(undefined)
+  reasoningSupportMock.mockResolvedValue('levels')
   // The store is a module singleton: a previous test's send leaves its
   // record behind, and since the record now carries the same chip labels
   // the chips show, an uncleared record would make every label ambiguous.
@@ -624,7 +645,7 @@ describe('after the action settles, nothing of the last send lingers', () => {
     mockInvoke.mockImplementation((...call: Parameters<typeof invoke>) =>
       call[0] === 'writing_agent_ask'
         ? Promise.reject({ code: 'agent_no_credential', message: 'falta la credencial' })
-        : base(...call)
+        : base!(...call)
     )
     renderTab()
     const input = instructionInput()
@@ -645,7 +666,7 @@ describe('after the action settles, nothing of the last send lingers', () => {
             status: 'accepted',
             suggested_text: 'el texto propuesto',
           })
-        : base(...call)
+        : base!(...call)
     )
     let sel = 'el parrafo'
     const view = render(WritingAgentTab, {
@@ -687,7 +708,7 @@ describe('the record of what was sent', () => {
               start_char: 120,
             },
           ])
-        : base(...call)
+        : base!(...call)
     )
     const view = renderTab()
     const kinds = () =>
@@ -757,5 +778,246 @@ describe('fragments of one asset in the mention list', () => {
     expect(options).toHaveLength(2)
     expect(screen.getByRole('option', { name: /parte 1/ })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /parte 2/ })).toBeInTheDocument()
+  })
+})
+
+describe('the inline Model Params panel', () => {
+  it('toggles an inline disclosure with aria-expanded and aria-controls', async () => {
+    const { unmount } = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => 'el parrafo' },
+    })
+    try {
+      const gear = await screen.findByRole('button', { name: 'Parámetros del modelo' })
+      expect(gear.getAttribute('aria-expanded')).toBe('false')
+      expect(gear.getAttribute('aria-controls')).toBe('writing-agent-params-panel')
+      expect(screen.queryByText('Agente de escritura')).toBeNull()
+
+      await fireEvent.click(gear)
+
+      expect(gear.getAttribute('aria-expanded')).toBe('true')
+      expect(await screen.findByText('Agente de escritura')).toBeInTheDocument()
+
+      await fireEvent.click(gear)
+      expect(gear.getAttribute('aria-expanded')).toBe('false')
+    } finally {
+      unmount()
+    }
+  })
+
+  it('reads the current values through the settings API', async () => {
+    settingsGetManyMock.mockResolvedValue({
+      llm_writing_agent_model: 'anthropic/claude-test',
+      llm_writing_agent_temperature: '0.7',
+      llm_writing_agent_max_tokens: '20000',
+      llm_writing_agent_reasoning: 'low',
+    })
+    const { unmount } = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => 'el parrafo' },
+    })
+    try {
+      await fireEvent.click(await screen.findByRole('button', { name: 'Parámetros del modelo' }))
+      await screen.findByText('Agente de escritura')
+      await vi.waitFor(() => expect(settingsGetManyMock).toHaveBeenCalled())
+      const keys = settingsGetManyMock.mock.calls[0]?.[0] as string[]
+      expect(keys).toContain('llm_writing_agent_model')
+      expect(keys).toContain('llm_writing_agent_temperature')
+      expect(await screen.findByDisplayValue('anthropic/claude-test')).toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('writes a value through the same settings key the Settings card uses', async () => {
+    const { unmount } = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => 'el parrafo' },
+    })
+    try {
+      await fireEvent.click(await screen.findByRole('button', { name: 'Parámetros del modelo' }))
+      await screen.findByText('Agente de escritura')
+      await vi.waitFor(() => expect(settingsGetManyMock).toHaveBeenCalled())
+
+      const temp = document.getElementById('model-param-temperature-writingAgent-agent')
+      expect(temp).not.toBeNull()
+      await fireEvent.input(temp!, { target: { value: '0.9' } })
+
+      const save = await screen.findByRole('button', { name: 'Guardar cambios' })
+      await vi.waitFor(() => expect(save).not.toBeDisabled())
+      await fireEvent.click(save)
+
+      await vi.waitFor(() =>
+        expect(settingsSetMock).toHaveBeenCalledWith('llm_writing_agent_temperature', '0.9')
+      )
+      expect(settingsSetMock).toHaveBeenCalledWith('llm_writing_agent_model', expect.any(String))
+    } finally {
+      unmount()
+    }
+  })
+
+  it('restores defaults for this flow only', async () => {
+    settingsGetManyMock.mockResolvedValue({
+      llm_writing_agent_model: 'anthropic/claude-test',
+      llm_writing_agent_temperature: '0.9',
+      llm_writing_agent_max_tokens: '20000',
+    })
+    const { unmount } = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => 'el parrafo' },
+    })
+    try {
+      await fireEvent.click(await screen.findByRole('button', { name: 'Parámetros del modelo' }))
+      await screen.findByText('Agente de escritura')
+      await screen.findByDisplayValue('anthropic/claude-test')
+
+      await fireEvent.click(await screen.findByRole('button', { name: /Restaurar/ }))
+      await screen.findByDisplayValue('anthropic/claude-sonnet-5.5')
+
+      await fireEvent.click(await screen.findByRole('button', { name: 'Guardar cambios' }))
+      await vi.waitFor(() =>
+        expect(settingsSetMock).toHaveBeenCalledWith(
+          'llm_writing_agent_model',
+          'anthropic/claude-sonnet-5.5'
+        )
+      )
+      // Only the writing-agent keys travel: the OCR correction model is untouched.
+      expect(settingsSetMock).not.toHaveBeenCalledWith(
+        expect.stringContaining('ocr_correction'),
+        expect.anything()
+      )
+    } finally {
+      unmount()
+    }
+  })
+})
+
+describe('the no-model state', () => {
+  it('shows an attention dot and opens the panel automatically, once per session', async () => {
+    const { __resetAgentParamsAutoOpenForTests } = await import('./WritingAgentTab.svelte')
+    __resetAgentParamsAutoOpenForTests()
+    const first = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: false, selection: () => 'el parrafo' },
+    })
+    try {
+      expect(await screen.findByTestId('agent-params-dot')).toBeInTheDocument()
+      expect(await screen.findByText('Agente de escritura')).toBeInTheDocument()
+    } finally {
+      first.unmount()
+    }
+
+    const second = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: false, selection: () => 'el parrafo' },
+    })
+    try {
+      expect(await screen.findByTestId('agent-params-dot')).toBeInTheDocument()
+      // Second mount in the same session: no automatic second opening.
+      expect(screen.queryByText('Agente de escritura')).toBeNull()
+    } finally {
+      second.unmount()
+    }
+    const { __resetAgentParamsAutoOpenForTests: reset } = await import('./WritingAgentTab.svelte')
+    reset()
+  })
+
+  it('enables the actions after a valid model is saved, without reloading', async () => {
+    const { __resetAgentParamsAutoOpenForTests } = await import('./WritingAgentTab.svelte')
+    __resetAgentParamsAutoOpenForTests()
+    const { unmount } = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: false, selection: () => 'el parrafo' },
+    })
+    try {
+      // The panel opens on its own; editing makes the explicit Save available.
+      await screen.findByText('Agente de escritura')
+      await vi.waitFor(() => expect(settingsGetManyMock).toHaveBeenCalled())
+      const temp = document.getElementById('model-param-temperature-writingAgent-agent')
+      await fireEvent.input(temp!, { target: { value: '0.9' } })
+      const save = await screen.findByRole('button', { name: 'Guardar cambios' })
+      await vi.waitFor(() => expect(save).not.toBeDisabled())
+      await fireEvent.click(save)
+      await vi.waitFor(() =>
+        expect(settingsSetMock).toHaveBeenCalledWith('llm_writing_agent_model', expect.any(String))
+      )
+
+      // The availability the tab computes refreshes: the action runs now.
+      const clarity = await screen.findByRole('button', { name: 'Claridad' })
+      await vi.waitFor(() => expect(clarity).not.toBeDisabled())
+    } finally {
+      unmount()
+    }
+  })
+})
+
+describe('the insert-below echo', () => {
+  async function resolveWith(proposal: string) {
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation((...call) =>
+      call[0] === 'writing_agent_resolve'
+        ? Promise.resolve({ apply: true, status: 'inserted_below', suggested_text: proposal })
+        : base!(...call)
+    )
+  }
+
+  it('inserts only the remainder when the proposal echoes the passage', async () => {
+    const onapply = vi.fn()
+    await resolveWith('el parrafo\n\nla continuación')
+    const { unmount } = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => 'el parrafo', onapply },
+    })
+    try {
+      await screen.findByText('Lo seleccionado')
+      await fireEvent.click(await screen.findByRole('button', { name: 'Claridad' }))
+      const insert = (await screen.findAllByRole('button', { name: 'Insertar debajo' })).pop()!
+      await fireEvent.click(insert)
+      await vi.waitFor(() => expect(onapply).toHaveBeenCalled())
+      expect(onapply.mock.calls[0]![1]).toBe('la continuación')
+      expect(onapply.mock.calls[0]![2]).toBe(true)
+    } finally {
+      unmount()
+    }
+  })
+
+  it('inserts nothing and says so when the proposal only repeats the passage', async () => {
+    const onapply = vi.fn()
+    await resolveWith('  el parrafo  ')
+    const { unmount } = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => 'el parrafo', onapply },
+    })
+    try {
+      await screen.findByText('Lo seleccionado')
+      await fireEvent.click(await screen.findByRole('button', { name: 'Claridad' }))
+      const insert = (await screen.findAllByRole('button', { name: 'Insertar debajo' })).pop()!
+      await fireEvent.click(insert)
+      await vi.waitFor(() =>
+        expect(screen.getByText('La propuesta repite el pasaje')).toBeInTheDocument()
+      )
+      expect(onapply).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('leaves replace verbatim, echo and all', async () => {
+    const onapply = vi.fn()
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation((...call) =>
+      call[0] === 'writing_agent_resolve'
+        ? Promise.resolve({
+            apply: true,
+            status: 'accepted',
+            suggested_text: 'el parrafo ampliado',
+          })
+        : base!(...call)
+    )
+    const { unmount } = render(WritingAgentTab, {
+      props: { documentId: 'doc1', hasChat: true, selection: () => 'el parrafo', onapply },
+    })
+    try {
+      await screen.findByText('Lo seleccionado')
+      await fireEvent.click(await screen.findByRole('button', { name: 'Claridad' }))
+      const replace = (await screen.findAllByRole('button', { name: 'Reemplazar' })).pop()!
+      await fireEvent.click(replace)
+      await vi.waitFor(() => expect(onapply).toHaveBeenCalled())
+      expect(onapply.mock.calls[0]![1]).toBe('el parrafo ampliado')
+      expect(onapply.mock.calls[0]![2]).toBe(false)
+    } finally {
+      unmount()
+    }
   })
 })

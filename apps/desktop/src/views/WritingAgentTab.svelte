@@ -1,8 +1,35 @@
+<script module lang="ts">
+  /** Auto-opens the params panel once per session when configuration is needed. */
+  let paramsAutoOpened = false
+
+  /** Test-only reset for the once-per-session auto-open. */
+  export function __resetAgentParamsAutoOpenForTests(): void {
+    paramsAutoOpened = false
+  }
+</script>
+
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte'
-  import { tooltip, Button, Input, Panel } from '@entropia/ui'
+  import { tooltip, ActionIcon, Button, IconButton, Input, Panel } from '@entropia/ui'
   import { t, type I18nKey } from '$lib/i18n'
   import { writingAgent, isResolution, type SuggestionRow } from '$lib/writing-agent'
+  import ModelParamsCard from '../components/ModelParamsCard.svelte'
+  import {
+    MODEL_PARAM_KEYS,
+    normalizedNumericText,
+    readModelParamsFromSettings,
+    validateModelParamsForFlow,
+    type EditableModelParams,
+  } from '$lib/model-params'
+  import {
+    DEFAULT_MODEL_PARAMS_BY_FLOW,
+    SETTINGS_KEYS,
+    llmModelReasoningSupport,
+    settingsGetMany,
+    settingsSet,
+    type ReasoningSupport,
+  } from '$lib/settings'
+  import { parseFlowProvider, providerKeyFor, type ModelRoute } from '$lib/model-fields'
   import { hashSourceText } from '$lib/source-selection'
   import {
     evidencePieces,
@@ -95,10 +122,176 @@
 
   /** A failure that belongs to one suggestion, shown beside it. */
   let trouble = $state<{ id: string; code: string } | null>(null)
+  /** A proposal that only repeats the passage: nothing was inserted. */
+  let echoRow = $state<string | null>(null)
   /** Why the last request produced no proposal, if it produced none. */
   let asked = $state<string | null>(null)
   /** Where evidence is being looked for, before the model is asked anything. */
   let searching = $state<'corpus' | 'notes' | null>(null)
+
+  /**
+   * The writing-agent Model Params, inline (no modal, no navigation).
+   *
+   * The same card Settings shows last under Model Params, reading and
+   * writing the same keys through the settings API — a change in one
+   * place shows in the other. Settings saves everything with its global
+   * Save; here the panel owns an explicit Save with dirty state.
+   */
+  let paramsOpen = $state(false)
+  let paramsLoading = $state(true)
+  let paramsError = $state<string | null>(null)
+  let agentParams = $state<EditableModelParams>({
+    ...DEFAULT_MODEL_PARAMS_BY_FLOW.writingAgent,
+  })
+  let agentCustom = $state('')
+  let agentProvider = $state<ModelRoute>('openrouter')
+  let agentEnabledProviders = $state<ModelRoute[]>(['openrouter', 'custom'])
+  let agentCustomUrl = $state('')
+  let agentReasoningSupport = $state<ReasoningSupport | null>(null)
+  let paramsBaseline = $state<string | null>(null)
+  let savingParams = $state(false)
+  let paramsFeedback = $state<{ tone: 'success' | 'error'; text: string } | null>(null)
+  /** Set once a valid model is saved here, so the actions enable without a reload. */
+  let savedValidModel = $state(false)
+  /** Effective availability: the prop, or a model just saved in this panel. */
+  const effectiveChat = $derived(hasChat || savedValidModel)
+  const needsConfig = $derived(!effectiveChat)
+  const paramsDirty = $derived(
+    paramsBaseline !== null &&
+      paramsBaseline !==
+        JSON.stringify({ params: agentParams, custom: agentCustom, provider: agentProvider })
+  )
+
+  function toggleParams(): void {
+    paramsOpen = !paramsOpen
+  }
+
+  /**
+   * The remainder of an insert-below proposal after a leading echo.
+   *
+   * Mirrors `stripLeadingEcho` in `apply-suggestion.ts` (the canonical
+   * strip, applied where the text is written): a proposal that starts
+   * with the exact original passage, after trimming whitespace, carries
+   * only its remainder as new text. Kept local because the UI package
+   * barrel does not export the helper and this tab must decide the
+   * «repite el pasaje» notice before calling `onapply`.
+   */
+  function echoRemainder(passage: string, proposal: string): string {
+    const clean = passage.trim()
+    if (!clean) return proposal
+    const rest = proposal.replace(/^\s+/, '')
+    if (!rest.startsWith(clean)) return proposal
+    return rest.slice(clean.length).trim()
+  }
+
+  function parseEnabledSwitch(raw: string | null | undefined): boolean {
+    const normalized = raw?.trim().toLowerCase()
+    if (!normalized) return true
+    return (
+      normalized !== '0' && normalized !== 'false' && normalized !== 'no' && normalized !== 'off'
+    )
+  }
+
+  async function loadAgentParams(): Promise<void> {
+    paramsLoading = true
+    paramsError = null
+    try {
+      const stored = await settingsGetMany([
+        SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL,
+        SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL_CUSTOM_SERVER,
+        SETTINGS_KEYS.LLM_WRITING_AGENT_TEMPERATURE,
+        SETTINGS_KEYS.LLM_WRITING_AGENT_MAX_TOKENS,
+        SETTINGS_KEYS.LLM_WRITING_AGENT_REASONING,
+        providerKeyFor('writingAgent'),
+        SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL,
+        SETTINGS_KEYS.OPENROUTER_ENABLED,
+        SETTINGS_KEYS.OPENAI_COMPATIBLE_ENABLED,
+      ])
+      const map = new Map(
+        Object.entries(stored ?? {}).filter((entry): entry is [string, string] => entry[1] != null)
+      )
+      agentParams = readModelParamsFromSettings(map, 'writingAgent', null)
+      agentCustom = map.get(SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL_CUSTOM_SERVER)?.trim() ?? ''
+      agentProvider =
+        parseFlowProvider(map.get(providerKeyFor('writingAgent')) ?? null) ?? 'openrouter'
+      agentCustomUrl = map.get(SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL)?.trim() ?? ''
+      const next: ModelRoute[] = [
+        ...(parseEnabledSwitch(map.get(SETTINGS_KEYS.OPENROUTER_ENABLED) ?? null)
+          ? (['openrouter'] as const)
+          : []),
+        ...(parseEnabledSwitch(map.get(SETTINGS_KEYS.OPENAI_COMPATIBLE_ENABLED) ?? null)
+          ? (['custom'] as const)
+          : []),
+      ]
+      agentEnabledProviders = next.length > 0 ? next : ['openrouter']
+      paramsBaseline = JSON.stringify({
+        params: agentParams,
+        custom: agentCustom,
+        provider: agentProvider,
+      })
+      // No-model state: open the panel once per session so the model can
+      // be configured right here instead of navigating to Settings.
+      if (!paramsAutoOpened && !hasChat && !savedValidModel) {
+        paramsAutoOpened = true
+        paramsOpen = true
+      }
+    } catch (error) {
+      paramsError = error instanceof Error ? error.message : String(error)
+    } finally {
+      paramsLoading = false
+    }
+  }
+
+  function chooseAgentModel(selection: { provider: ModelRoute; modelId: string }): void {
+    agentProvider = selection.provider
+    if (selection.provider === 'custom') agentCustom = selection.modelId
+    else if (selection.provider === 'openrouter') agentParams.model = selection.modelId
+  }
+
+  function resetAgentParams(): void {
+    agentParams = { ...DEFAULT_MODEL_PARAMS_BY_FLOW.writingAgent }
+    paramsFeedback = null
+  }
+
+  async function saveAgentParams(): Promise<void> {
+    if (savingParams) return
+    savingParams = true
+    paramsFeedback = null
+    try {
+      const invalid = validateModelParamsForFlow('writingAgent', agentParams)
+      if (invalid) {
+        paramsFeedback = {
+          tone: 'error',
+          text: t('settings.modelParams.invalidParam', {
+            flow: t('settings.modelParams.flow.writingAgent'),
+            param: invalid,
+          }),
+        }
+        return
+      }
+      const keys = MODEL_PARAM_KEYS.writingAgent
+      await settingsSet(keys.model, agentParams.model.trim())
+      await settingsSet(keys.temperature, normalizedNumericText(agentParams.temperature))
+      await settingsSet(keys.maxTokens, normalizedNumericText(agentParams.maxTokens))
+      await settingsSet(keys.reasoning, agentParams.reasoning)
+      if (keys.custom) await settingsSet(keys.custom, agentCustom.trim())
+      await settingsSet(providerKeyFor('writingAgent'), agentProvider)
+      paramsBaseline = JSON.stringify({
+        params: agentParams,
+        custom: agentCustom,
+        provider: agentProvider,
+      })
+      paramsFeedback = { tone: 'success', text: t('settings.saved') }
+      if (agentParams.model.trim()) savedValidModel = true
+    } catch (error) {
+      paramsFeedback = {
+        tone: 'error',
+        text: error instanceof Error ? error.message : String(error),
+      }
+    } finally {
+      savingParams = false
+    }
+  }
 
   /**
    * The explicit context (F05): what the writer typed, attached and kept.
@@ -145,11 +338,35 @@
    * silent and looks exactly like a build without a credential.
    */
   $effect(() => {
-    void store.loadActions(hasChat, hasRetrieval)
+    void store.loadActions(effectiveChat, hasRetrieval)
+  })
+
+  // The reasoning badge of the panel's ModelPicker, asked of the server
+  // the writing agent will use (the custom endpoint only when pinned to
+  // it, OpenRouter otherwise). Debounced like the Settings card.
+  $effect(() => {
+    if (!paramsOpen) return
+    const model = (agentProvider === 'custom' ? agentCustom : agentParams.model).trim()
+    const base = agentProvider === 'custom' ? agentCustomUrl : ''
+    const timer = setTimeout(() => {
+      agentReasoningSupport = null
+      llmModelReasoningSupport(model, base)
+        .catch((): ReasoningSupport => 'unknown')
+        .then((support) => {
+          if (
+            (agentProvider === 'custom' ? agentCustom : agentParams.model).trim() === model &&
+            (agentProvider === 'custom' ? agentCustomUrl : '') === base
+          ) {
+            agentReasoningSupport = support
+          }
+        })
+    }, 400)
+    return () => clearTimeout(timer)
   })
 
   onMount(() => {
     if (documentId) void store.loadPending(documentId)
+    void loadAgentParams()
   })
 
   onDestroy(() => {
@@ -336,6 +553,7 @@
 
   async function resolve(row: SuggestionRow, status: 'accepted' | 'inserted_below' | 'discarded') {
     trouble = null
+    echoRow = null
     const current = status === 'discarded' ? null : await currentHashOf(row)
     const out = await store.resolve(row.id, status, current)
 
@@ -346,7 +564,21 @@
     // Only the resolution that actually changed the status carries text, which
     // is what keeps a second click from inserting the paragraph twice.
     if (out.apply && out.suggested_text) {
-      onapply?.(row, out.suggested_text, status === 'inserted_below')
+      if (status === 'inserted_below') {
+        // «Insertar debajo» keeps the original: a proposal that starts with
+        // the exact passage would duplicate it on screen, so only the
+        // remainder is inserted — and a proposal that only repeats the
+        // passage inserts nothing, saying so in the notice style.
+        // «Aceptar/Reemplazar» stays verbatim: it swaps the passage.
+        const remainder = echoRemainder(row.original_text ?? '', out.suggested_text)
+        if (!remainder.trim()) {
+          echoRow = row.id
+        } else {
+          onapply?.(row, remainder, true)
+        }
+      } else {
+        onapply?.(row, out.suggested_text, false)
+      }
     } else if (!out.apply) {
       trouble = { id: row.id, code: 'suggestion_already_resolved' }
     }
@@ -579,7 +811,80 @@
 </script>
 
 <div class="agent">
-  {#if !hasChat}
+  <!-- Model Params, inline: the gear toggles the writing-agent card from
+       Configuración › Model Params, in place. No modal, no navigation. -->
+  <div class="agent__topbar">
+    <span class="agent__gear">
+      <IconButton
+        size="sm"
+        variant="ghost"
+        label={t('writing.agentModelParams')}
+        title={t('writing.agentModelParams')}
+        active={paramsOpen}
+        aria-expanded={paramsOpen}
+        aria-controls="writing-agent-params-panel"
+        onclick={toggleParams}
+      >
+        <ActionIcon name="settings" size={14} />
+      </IconButton>
+      {#if needsConfig}
+        <span class="agent__dot" data-testid="agent-params-dot" aria-hidden="true"></span>
+      {/if}
+    </span>
+  </div>
+
+  {#if paramsOpen}
+    <section
+      id="writing-agent-params-panel"
+      class="agent__params"
+      aria-label={t('writing.agentModelParams')}
+    >
+      {#if paramsLoading}
+        <p class="agent__notice" role="status">{t('settings.loading')}</p>
+      {:else}
+        {#if paramsError}
+          <p class="agent__warning" role="alert">
+            {t('settings.loadError', { error: paramsError })}
+          </p>
+        {/if}
+        <ModelParamsCard
+          flow="writingAgent"
+          bind:params={agentParams}
+          bind:custom={agentCustom}
+          provider={agentProvider}
+          enabledProviders={agentEnabledProviders}
+          localOffered={false}
+          customUrl={agentCustomUrl}
+          showAutoNote={false}
+          reasoningSupport={agentReasoningSupport}
+          idSuffix="agent"
+          onModelPick={chooseAgentModel}
+          onReset={resetAgentParams}
+        />
+        {#if paramsFeedback}
+          <p
+            class="agent__notice"
+            class:agent__warning={paramsFeedback.tone === 'error'}
+            role={paramsFeedback.tone === 'error' ? 'alert' : 'status'}
+          >
+            {paramsFeedback.text}
+          </p>
+        {/if}
+        <div class="agent__params-actions">
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={!paramsDirty || savingParams || paramsLoading}
+            onclick={() => void saveAgentParams()}
+          >
+            {t('settings.save')}
+          </Button>
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  {#if !effectiveChat}
     <p class="agent__notice" role="status">{t('writing.agentNoModel')}</p>
   {:else if !hasRetrieval}
     <p class="agent__notice" role="status">{t('writing.agentNoRetrieval')}</p>
@@ -759,6 +1064,9 @@
   {/if}
 
   <p class="agent__label">{t('writing.agentPending')}</p>
+  {#if echoRow}
+    <p class="agent__notice" role="status">{t('writing.agentEchoRepeat')}</p>
+  {/if}
   {#if snapshot.pending.length === 0}
     <p class="agent__notice">{t('writing.agentNonePending')}</p>
   {:else}
@@ -1078,5 +1386,40 @@
 
   .agent__error {
     color: var(--color-danger);
+  }
+
+  /* Model Params, inline: the gear sits at the head of the tab, above the
+     context it qualifies. Tokens only, no motion of its own. */
+  .agent__topbar {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .agent__gear {
+    position: relative;
+    display: inline-flex;
+  }
+
+  /* Attention dot: configuration is needed before the agent can propose. */
+  .agent__dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-warning);
+    pointer-events: none;
+  }
+
+  .agent__params {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .agent__params-actions {
+    display: flex;
+    justify-content: flex-end;
   }
 </style>

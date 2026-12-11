@@ -100,6 +100,27 @@ export function applySuggestion(editor: Editor, passage: string, proposal: strin
 }
 
 /**
+ * The proposal's leading echo of the passage, if any.
+ *
+ * A model asked to continue a passage sometimes repeats it verbatim at the
+ * start of an insert-below proposal. Inserting that verbatim below the
+ * untouched original duplicates the passage on screen. When the proposal
+ * starts with the exact original passage (after trimming whitespace),
+ * only the remainder is new text: callers insert that. A remainder that is
+ * empty (or whitespace only) means there is nothing to insert.
+ *
+ * Replacing is untouched: it swaps the passage for the proposal, echo or
+ * not, so stripping there would change what «Aceptar/Reemplazar» writes.
+ */
+export function stripLeadingEcho(passage: string, proposal: string): string {
+  const clean = passage.trim()
+  if (!clean) return proposal
+  const rest = proposal.replace(/^\s+/, '')
+  if (!rest.startsWith(clean)) return proposal
+  return rest.slice(clean.length).trim()
+}
+
+/**
  * Puts the proposal after the passage, leaving the original in place.
  *
  * The difference from replacing has to be real: §14.2 offers both so that a
@@ -107,7 +128,7 @@ export function applySuggestion(editor: Editor, passage: string, proposal: strin
  */
 export function insertBelow(editor: Editor, passage: string, proposal: string): boolean {
   const at = locateText(editor, passage)
-  const content = paragraphs(blocksOf(proposal))
+  const content = paragraphs(blocksOf(stripLeadingEcho(passage, proposal)))
   if (!at || content.length === 0) return false
 
   // After the block the passage ends in, so the proposal is its own paragraph

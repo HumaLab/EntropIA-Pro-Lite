@@ -2001,6 +2001,8 @@ export const fr: PartialDictionary = {
   'writing.agentReplace': 'Remplacer',
   'writing.agentInsertBelow': 'Insérer en dessous',
   'writing.agentDiscard': 'Ignorer',
+  'writing.agentModelParams': 'Paramètres du modèle',
+  'writing.agentEchoRepeat': 'La proposition répète le passage',
   'writing.agentTargetChanged':
     'Le texte visé par cette proposition a changé depuis. Revoyez-le avant de l’appliquer ; vous pouvez aussi l’ignorer.',
   'writing.agentAlreadyResolved':
