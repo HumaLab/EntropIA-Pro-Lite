@@ -101,3 +101,46 @@ describe('WritingView wires the guard into its lifecycle', () => {
     )
   })
 })
+
+/**
+ * Owner report (a): the agent tab learns the editor selection through a pull
+ * function and nothing else, so its chips stand on whatever the selection was
+ * the last time the preview recomputed. The view wires the push side: the
+ * editor reports every selection change, the view counts them, and the
+ * research panel forwards the count to the agent tab.
+ *
+ * Rendering WritingView needs the whole store and Tauri behind it (same
+ * reason the guard above stays at the source level), so the chain is pinned
+ * here as source, and its far end — chips following the version — in
+ * WritingAgentTab.test.ts.
+ */
+describe('the agent tab follows the editor selection', () => {
+  const VIEW = readFileSync(resolve(import.meta.dirname, 'WritingView.svelte'), 'utf-8')
+  const EDITOR = readFileSync(
+    resolve(
+      import.meta.dirname,
+      '../../../../packages/ui/src/components/WritingEditor/WritingEditor.svelte'
+    ),
+    'utf-8'
+  )
+
+  it('asks the editor to report every selection change', () => {
+    expect(VIEW).toContain('onselectionchange=')
+  })
+
+  it('forwards the ticking version to the research panel', () => {
+    expect(VIEW).toContain('selectionVersion={agentSelectionVersion}')
+  })
+
+  it('the editor reports selection moves through that callback, not through an edit', () => {
+    const at = EDITOR.indexOf('onSelectionUpdate')
+    expect(at, 'the editor no longer reports selection changes').toBeGreaterThan(-1)
+    const option = EDITOR.slice(at, EDITOR.indexOf(',', at))
+
+    expect(option).toContain('onselectionchange')
+    // A move is not an edit: reporting it must not emit a document through
+    // the `onchange` prop nor touch what it guards as the last emission.
+    expect(option).not.toContain('onchange?.(next)')
+    expect(option).not.toContain('lastEmitted')
+  })
+})

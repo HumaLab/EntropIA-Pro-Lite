@@ -39,6 +39,11 @@
     onlinknote?: (attrs: Record<string, unknown>) => string | null
     /** The passage selected in the manuscript, for writing it down (§13.1). */
     selection?: () => string
+    /**
+     * Bumped by the editor on every selection change; forwarded to the agent
+     * tab so its chips follow the current selection.
+     */
+    selectionVersion?: number
     /** Raised to put a bibliographic citation in (§11.5). */
     oncitezotero?: (attrs: Record<string, unknown>) => string | null
     /** Draft shown inside Zotero while one citation is being adjusted. */
@@ -72,6 +77,7 @@
     oncopynote,
     onlinknote,
     selection,
+    selectionVersion = 0,
     oncitezotero,
     citationDraft = null,
     oncitationdraftchange,
@@ -146,6 +152,7 @@
         <WritingAgentTab
           {documentId}
           {selection}
+          {selectionVersion}
           {hasChat}
           {hasRetrieval}
           {sourceRevision}
