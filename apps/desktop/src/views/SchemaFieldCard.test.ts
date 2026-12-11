@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { locale } from '$lib/i18n'
 import type { SchemaFieldDraft } from '$lib/extraction-schemas'
@@ -230,5 +232,84 @@ describe('SchemaFieldCard', () => {
     expect(
       screen.queryByRole('textbox', { name: 'Valores permitidos (separados por comas)' })
     ).not.toBeInTheDocument()
+  })
+
+  it('muestra un ejemplo en el marcador de valores permitidos', () => {
+    const { props: cardProps } = props()
+    const { container } = render(SchemaFieldCard, { props: cardProps })
+    expect(container.querySelector('[data-field="allowed"]')).toHaveAttribute(
+      'placeholder',
+      'Valores permitidos, p. ej.: huelga, paro, toma'
+    )
+  })
+
+  it.each([
+    [
+      'en',
+      'Allowed values, e.g.: strike, walkout, takeover',
+      'Comma-separated; leave it empty to accept any value',
+    ],
+    [
+      'fr',
+      'Valeurs autorisées, p. ex. : grève, débrayage, occupation',
+      'Séparés par des virgules ; laissez vide pour accepter toute valeur',
+    ],
+    [
+      'pt',
+      'Valores permitidos, p. ex.: greve, paralisação, ocupação',
+      'Separados por vírgula; deixe vazio para aceitar qualquer valor',
+    ],
+  ] as const)(
+    'localiza el ejemplo y la ayuda de valores permitidos en %s',
+    (lang, placeholder, hint) => {
+      locale.set(lang)
+      try {
+        const { props: cardProps } = props()
+        const { container } = render(SchemaFieldCard, { props: cardProps })
+        expect(container.querySelector('[data-field="allowed"]')).toHaveAttribute(
+          'placeholder',
+          placeholder
+        )
+        expect(container.querySelector('.schema-field-card__allowed')).toHaveAttribute(
+          'data-tooltip',
+          hint
+        )
+      } finally {
+        locale.set('es')
+      }
+    }
+  )
+
+  it('expone la ayuda de valores permitidos como ayuda emergente', () => {
+    const { props: cardProps } = props()
+    const { container } = render(SchemaFieldCard, { props: cardProps })
+    // The app tooltip layer traces itself as `data-tooltip` for tests.
+    expect(container.querySelector('.schema-field-card__allowed')).toHaveAttribute(
+      'data-tooltip',
+      'Separados por comas; dejalo vacío para aceptar cualquier valor'
+    )
+  })
+
+  it('no usa la variante tarjeta en las casillas', () => {
+    const { props: cardProps } = props()
+    const { container } = render(SchemaFieldCard, { props: cardProps })
+    const boxes = container.querySelectorAll('.schema-field-card__check .checkbox')
+    expect(boxes).toHaveLength(2)
+    for (const box of boxes) {
+      expect(box.classList.contains('checkbox--card')).toBe(false)
+    }
+  })
+
+  it('iguala las casillas marcadas y sin marcar con una regla del alcance de la tarjeta', () => {
+    // The checked chip (background + border on `:has(input:checked)`) lives
+    // in the child Checkbox component, out of reach of the card's scoped CSS
+    // without `:global`; the card neutralizes it here so both states share
+    // the plain inline look. Never a global component change.
+    const cardSource = readFileSync(resolve(import.meta.dirname, 'SchemaFieldCard.svelte'), 'utf-8')
+    const selector = '.schema-field-card__check :global(.checkbox:has(input:checked))'
+    expect(cardSource).toContain(selector)
+    const rule = cardSource.slice(cardSource.indexOf(selector))
+    expect(rule.slice(0, rule.indexOf('}'))).toMatch(/background:\s*transparent/)
+    expect(rule.slice(0, rule.indexOf('}'))).toMatch(/border-color:\s*transparent/)
   })
 })

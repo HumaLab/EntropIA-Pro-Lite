@@ -2200,6 +2200,8 @@ export const pt: PartialDictionary = {
   'batch.schemaFieldTypeBoolean': 'Booleano',
   'batch.schemaFieldRequired': 'Obrigatório',
   'batch.schemaFieldAllowed': 'Valores permitidos (separados por vírgulas)',
+  'batch.schemaFieldAllowedPlaceholder': 'Valores permitidos, p. ex.: greve, paralisação, ocupação',
+  'batch.schemaFieldAllowedHint': 'Separados por vírgula; deixe vazio para aceitar qualquer valor',
   'batch.schemaIssues': 'Problemas',
   'batch.schemaIssue_invalid_number': 'número inválido',
   'batch.schemaIssue_invalid_date': 'data inválida',
