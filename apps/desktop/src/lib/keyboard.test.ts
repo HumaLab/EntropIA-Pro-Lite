@@ -15,7 +15,7 @@ vi.mock('./workspace', () => {
     navigate: vi.fn(),
   }
   return {
-    workspace: { activeNavigation },
+    workspace: { activeNavigation, activeTabId: 'tab-7' },
   }
 })
 
@@ -227,5 +227,102 @@ describe('zoom shortcuts', () => {
     cleanup()
     press('=', { ctrlKey: true })
     expect(zoomIn).not.toHaveBeenCalled()
+  })
+})
+
+describe('command palette shortcut', () => {
+  let cleanup: () => void
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    cleanup = setupKeyboardShortcuts()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  /** The palette listens on `window` like CommandPalette does in AppShell. */
+  function listenForPalette() {
+    const received: CustomEvent[] = []
+    const handler = (event: Event) => received.push(event as CustomEvent)
+    window.addEventListener('entropia:open-palette', handler)
+    return {
+      received,
+      stop: () => window.removeEventListener('entropia:open-palette', handler),
+    }
+  }
+
+  function pressPalette(init: KeyboardEventInit = {}, target?: Element) {
+    const event = new KeyboardEvent('keydown', {
+      key: 'k',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    })
+    ;(target ?? window.document.body).dispatchEvent(event)
+    return event
+  }
+
+  it('dispatches the open event on Ctrl+K with the active tab captured', async () => {
+    const { workspace } = await import('./workspace')
+    const listener = listenForPalette()
+
+    const event = pressPalette()
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(listener.received).toHaveLength(1)
+    expect(listener.received[0]!.detail).toMatchObject({ paneId: 'tab-7' })
+    expect(listener.received[0]!.detail.navigation).toBe(workspace.activeNavigation)
+    expect(listener.received[0]!.detail.variant).toBe(
+      (await import('./capabilities')).LOCAL_ML ? 'pro' : 'lite'
+    )
+    listener.stop()
+  })
+
+  it('opens on Cmd+K', () => {
+    const listener = listenForPalette()
+
+    pressPalette({ ctrlKey: false, metaKey: true })
+
+    expect(listener.received).toHaveLength(1)
+    listener.stop()
+  })
+
+  it('does not steal Ctrl+K from text inputs, textareas or the writing editor', () => {
+    const listener = listenForPalette()
+
+    for (const element of [document.createElement('input'), document.createElement('textarea')]) {
+      document.body.appendChild(element)
+      pressPalette({}, element)
+      element.remove()
+    }
+    const editor = document.createElement('div')
+    editor.setAttribute('contenteditable', 'true')
+    document.body.appendChild(editor)
+    pressPalette({}, editor)
+    editor.remove()
+
+    expect(listener.received).toHaveLength(0)
+    listener.stop()
+  })
+
+  it('never opens mid-IME-composition', () => {
+    const listener = listenForPalette()
+
+    pressPalette({ isComposing: true } as KeyboardEventInit)
+
+    expect(listener.received).toHaveLength(0)
+    listener.stop()
+  })
+
+  it('ignores a bare k without modifiers', () => {
+    const listener = listenForPalette()
+
+    pressPalette({ ctrlKey: false })
+
+    expect(listener.received).toHaveLength(0)
+    listener.stop()
   })
 })

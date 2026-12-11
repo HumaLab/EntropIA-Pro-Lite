@@ -255,6 +255,19 @@ describe('TopBar', () => {
     expect(navigateActiveMock).not.toHaveBeenCalledWith({ name: 'help' })
   })
 
+  it('opens the command palette from its icon-only header button', async () => {
+    render(TopBar)
+
+    const button = screen.getByRole('button', { name: 'Abrir paleta de comandos' })
+    expect(button).toHaveAttribute('data-tooltip', 'Paleta de comandos (Ctrl+K)')
+    const opened: Event[] = []
+    const handleOpen = (event: Event) => opened.push(event)
+    window.addEventListener('entropia:open-palette', handleOpen)
+    await fireEvent.click(button)
+    window.removeEventListener('entropia:open-palette', handleOpen)
+    expect(opened).toHaveLength(1)
+  })
+
   it('opens the research agent from its section icon', async () => {
     render(TopBar)
 
