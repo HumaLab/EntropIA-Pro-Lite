@@ -111,9 +111,14 @@ fn resolve_target<'a>(target: &'a str, module_path: Option<&'a str>) -> &'a str 
     }
 }
 
-/// The stderr shape, byte-identical to the old hand-written diagnostics.
+/// The stderr shape of the old hand-written diagnostics, with the same
+/// credential redaction the persisted app log applies: the console (and the
+/// stderr files CI keeps as artifacts) must never show a key or token either.
 fn format_stderr_line(target: &str, message: &str) -> String {
-    format!("[{target}] {message}")
+    format!(
+        "[{target}] {}",
+        crate::app_logs::redact_sensitive(message.to_string())
+    )
 }
 
 /// The app-log level a record is persisted under, or `None` when it stays
@@ -232,6 +237,28 @@ mod tests {
                 .args(format_args!("{message}"))
                 .build(),
         );
+    }
+
+    #[test]
+    fn stderr_line_redacts_credentials_like_the_app_log() {
+        let sink = CaptureSink::default();
+        let key = "sk-or-v1-9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddcc";
+        let bearer = "eyJhbGciOiJIUzI1NiJ9abcdefghijklmnopqrstuvwxyz012345";
+        log_line(
+            &sink,
+            log::Level::Warn,
+            "llm",
+            &format!("request failed api_key={key} Authorization: Bearer {bearer}"),
+        );
+        let stderr = sink.stderr_lines().join("\n");
+        assert!(stderr.starts_with("[llm] request failed"), "{stderr}");
+        assert!(!stderr.contains(key), "stderr leaked the API key: {stderr}");
+        assert!(
+            !stderr.contains(bearer),
+            "stderr leaked the bearer token: {stderr}"
+        );
+        let app = sink.app_entries();
+        assert_eq!(app.len(), 1);
     }
 
     #[test]
