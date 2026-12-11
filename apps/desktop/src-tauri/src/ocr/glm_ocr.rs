@@ -18,8 +18,32 @@ struct GlmOcrApiErrorEnvelope {
 
 #[derive(Deserialize)]
 struct GlmOcrApiError {
+    #[serde(default, deserialize_with = "deserialize_code")]
     code: Option<String>,
     message: Option<String>,
+}
+
+/// Business codes arrive as `"1214"` or `1214`: both decode to `"1214"`.
+fn deserialize_code<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|code| match code {
+        serde_json::Value::String(text) => Some(text),
+        serde_json::Value::Number(number) => Some(number.to_string()),
+        serde_json::Value::Null => None,
+        other => Some(other.to_string()),
+    }))
+}
+
+/// Whether `err` is the oversized-page rejection the scaled retry recovers
+/// from: a provider 400 carrying business code 1214. Other prefixes (rate
+/// limits, 5xx, auth, transport) never qualify, even when they mention 1214.
+/// (`ensure_success` formats the status as `(400 Bad Request)`, so the check
+/// looks for `400`, not the bare `(400)`.)
+pub(crate) fn is_glm_page_too_large_error(err: &str) -> bool {
+    err.starts_with("provider_error:") && err.contains("400") && err.contains("1214")
 }
 
 #[derive(Serialize)]
@@ -248,6 +272,16 @@ mod tests {
     /// One-shot HTTP server: answers the first request with `reply` and
     /// hands back the raw request it received.
     fn serve_once(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        serve_once_with_status(200, "OK", reply)
+    }
+
+    /// `serve_once` with an explicit HTTP status: controlled 400/401/429
+    /// bodies for the 1214 decoding tests below.
+    fn serve_once_with_status(
+        status: u16,
+        reason: &'static str,
+        reply: &'static str,
+    ) -> (String, std::thread::JoinHandle<String>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let endpoint = format!("http://{}/layout_parsing", listener.local_addr().unwrap());
@@ -277,7 +311,7 @@ mod tests {
                 }
             }
             let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
                 reply.len()
             );
             stream.write_all(response.as_bytes()).expect("write");
@@ -338,5 +372,84 @@ mod tests {
         let date = httpdate::fmt_http_date(now + std::time::Duration::from_secs(45));
         assert_eq!(retry_after_ms(Some(&date), now), Some(45_000));
         assert_eq!(retry_after_ms(Some("invalid"), now), None);
+    }
+
+    #[test]
+    fn numeric_1214_code_decodes_as_page_too_large() {
+        let reply = r#"{"error":{"code":1214,"message":"page image too large"}}"#;
+        let (endpoint, server) = serve_once_with_status(400, "Bad Request", reply);
+        let client = GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        let error =
+            tauri::async_runtime::block_on(client.parse_file("data:application/pdf;base64,AAAA"))
+                .expect_err("400 with numeric 1214 must fail");
+
+        assert!(error.contains("400"), "{error}");
+        assert!(error.contains("1214"), "{error}");
+        assert!(is_glm_page_too_large_error(&error), "{error}");
+        server.join().expect("server");
+    }
+
+    #[test]
+    fn string_1214_code_decodes_as_page_too_large() {
+        let reply = r#"{"error":{"code":"1214","message":"page image too large"}}"#;
+        let (endpoint, server) = serve_once_with_status(400, "Bad Request", reply);
+        let client = GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        let error =
+            tauri::async_runtime::block_on(client.parse_file("data:application/pdf;base64,AAAA"))
+                .expect_err("400 with string 1214 must fail");
+
+        assert!(error.contains("400"), "{error}");
+        assert!(error.contains("1214"), "{error}");
+        assert!(is_glm_page_too_large_error(&error), "{error}");
+        server.join().expect("server");
+    }
+
+    #[test]
+    fn other_400_codes_are_not_page_too_large() {
+        let reply = r#"{"error":{"code":"1001","message":"bad file"}}"#;
+        let (endpoint, server) = serve_once_with_status(400, "Bad Request", reply);
+        let client = GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+
+        let error =
+            tauri::async_runtime::block_on(client.parse_file("data:application/pdf;base64,AAAA"))
+                .expect_err("400 with another code must fail");
+
+        assert!(!is_glm_page_too_large_error(&error), "{error}");
+        server.join().expect("server");
+    }
+
+    #[test]
+    fn auth_and_rate_limit_errors_are_not_page_too_large() {
+        for (status, reason, reply) in [
+            (
+                401,
+                "Unauthorized",
+                r#"{"error":{"code":"1214","message":"page image too large"}}"#,
+            ),
+            (
+                429,
+                "Too Many Requests",
+                r#"{"error":{"code":"1214","message":"page image too large"}}"#,
+            ),
+            (
+                500,
+                "Internal Server Error",
+                r#"{"error":{"code":"1214","message":"page image too large"}}"#,
+            ),
+        ] {
+            let (endpoint, server) = serve_once_with_status(status, reason, reply);
+            let client = GlmOcrClient::new("test-key".to_string()).with_endpoint(endpoint);
+            let error = tauri::async_runtime::block_on(
+                client.parse_file("data:application/pdf;base64,AAAA"),
+            )
+            .expect_err("non-400 must fail");
+            assert!(
+                !is_glm_page_too_large_error(&error),
+                "status {status}: {error}"
+            );
+            server.join().expect("server");
+        }
     }
 }

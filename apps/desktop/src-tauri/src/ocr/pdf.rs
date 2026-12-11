@@ -2150,6 +2150,290 @@ pub fn split_pdf_to_files(
     Ok(written)
 }
 
+/// GLM-OCR fallback for a single oversized scanned page.
+///
+/// A controlled A/B showed the same scanned content rejected as HTTP 400
+/// business code 1214 at 3488x4960pt and accepted at the proportional
+/// 436x620pt size (577 characters back). The provider never named a page-size
+/// limit, so the guards below are heuristics, not provider limits: only a
+/// single page whose longest side exceeds 1440pt is touched, and it is
+/// normalized so its longest side becomes 620pt.
+///
+/// Narrow support on purpose: a directly-described scanned page (a direct
+/// `MediaBox` array on the page, an optional direct `CropBox`, no
+/// `ArtBox`/`BleedBox`/`TrimBox`, no `Rotate`, no unusual `UserUnit`).
+/// Anything else returns `None` — the caller keeps the original bytes and
+/// its existing error path.
+///
+/// Annotations are dropped from this retry-only copy (never the stored file):
+/// popups and markup appearances are not page text, and their page-space
+/// `Rect`s would move off-register under the content-matrix wrapper below.
+/// Their objects and appearance streams are deleted so the retry stays minimal.
+///
+/// The visual content is preserved by geometry alone: `MediaBox` (and
+/// `CropBox` when present) are scaled by the same factor as a `q s 0 0 s 0 0
+/// cm` ... `Q` wrapper placed around the EXISTING content streams. Two new
+/// streams hold the wrapper so the original streams — and every image
+/// `XObject` they paint — stay byte-identical: no recompression, no text
+/// removal, coordinate proportions unchanged.
+///
+/// Pure and isolated: bytes in, bytes out, no I/O, no network, no telemetry.
+pub(super) fn scaled_glm_page(bytes: &[u8]) -> Option<Vec<u8>> {
+    const LARGE_LONGEST_SIDE_PT: f64 = 1440.0;
+    const SCALED_LONGEST_SIDE_PT: f64 = 620.0;
+
+    let mut document = Document::load_mem(bytes).ok()?;
+    let pages = document.get_pages();
+    if pages.len() != 1 {
+        return None;
+    }
+    let page_id = *pages.values().next()?;
+    let page = document.get_dictionary(page_id).ok()?.clone();
+
+    // Drop annotations from this retry-only copy: popups and markup
+    // appearances are not page text, and their page-space `Rect`s would move
+    // off-register under the content-matrix wrapper below. The stored file
+    // and the first (original) request are untouched — only these in-memory
+    // retry bytes lose `/Annots`. Their objects are deleted below so the
+    // retry stays minimal.
+    let annots_value = document.get_dictionary_mut(page_id).ok()?.remove(b"Annots");
+
+    // `Rotate` and `UserUnit` are inheritable: walk the page tree. Any
+    // rotation would compose with the wrapper matrix, and any unit other
+    // than 1.0 would compose with the box scaling, so both fall outside the
+    // narrow support.
+    {
+        let mut current = page_id;
+        for _ in 0..32 {
+            let dictionary = document.get_dictionary(current).ok()?;
+            if let Ok(rotate) = dictionary.get(b"Rotate") {
+                match rotate {
+                    Object::Integer(0) => {}
+                    _ => return None,
+                }
+            }
+            if let Ok(unit) = dictionary.get(b"UserUnit") {
+                let standard = match unit {
+                    Object::Integer(value) => *value == 1,
+                    Object::Real(value) => (*value - 1.0).abs() < f32::EPSILON,
+                    _ => false,
+                };
+                if !standard {
+                    return None;
+                }
+            }
+            match dictionary.get(b"Parent").and_then(Object::as_reference) {
+                Ok(parent) if parent != current => current = parent,
+                _ => break,
+            }
+        }
+    }
+
+    // Boxes this fallback does not model stay a refusal.
+    for key in [
+        b"ArtBox".as_slice(),
+        b"BleedBox".as_slice(),
+        b"TrimBox".as_slice(),
+    ] {
+        if page.has(key) {
+            return None;
+        }
+    }
+
+    // Direct page geometry only: the boxes must sit on the page itself as
+    // four-number arrays. An inherited box lives on an ancestor the wrapper
+    // does not touch, so scaling the page alone would misrepresent it.
+    let media_objects = match page.get(b"MediaBox") {
+        Ok(Object::Array(items)) => items.clone(),
+        _ => return None,
+    };
+    let media = pdf_rect_numbers(&media_objects)?;
+    let crop = match page.get(b"CropBox") {
+        Err(_) => None,
+        Ok(Object::Array(items)) => Some(pdf_rect_numbers(&items.clone())?),
+        Ok(_) => return None,
+    };
+    if crop.is_none() {
+        let mut ancestor = page.get(b"Parent").and_then(Object::as_reference).ok();
+        for _ in 0..32 {
+            let parent_id = match ancestor {
+                Some(id) => id,
+                None => break,
+            };
+            let dictionary = document.get_dictionary(parent_id).ok()?;
+            for key in [
+                b"CropBox".as_slice(),
+                b"ArtBox".as_slice(),
+                b"BleedBox".as_slice(),
+                b"TrimBox".as_slice(),
+            ] {
+                if dictionary.has(key) {
+                    return None;
+                }
+            }
+            ancestor = dictionary
+                .get(b"Parent")
+                .and_then(Object::as_reference)
+                .ok();
+        }
+    }
+
+    let (width, height) = pdf_rect_size(media)?;
+    let longest = width.max(height);
+    if longest.is_nan() || longest <= LARGE_LONGEST_SIDE_PT {
+        return None;
+    }
+    let scale = SCALED_LONGEST_SIDE_PT / longest;
+    if !scale.is_finite() || scale <= 0.0 || scale >= 1.0 {
+        return None;
+    }
+
+    // The wrapped streams: every `Contents` entry must be an indirect
+    // reference to a stream, so the wrapper can surround them without
+    // decoding or rewriting a single original byte.
+    let content_ids: Vec<ObjectId> = match page.get(b"Contents") {
+        Ok(Object::Reference(id)) => vec![*id],
+        Ok(Object::Array(items)) => {
+            if items.is_empty() {
+                return None;
+            }
+            let mut ids = Vec::with_capacity(items.len());
+            for item in items {
+                ids.push(item.as_reference().ok()?);
+            }
+            ids
+        }
+        _ => return None,
+    };
+    for id in &content_ids {
+        document.get_object(*id).and_then(Object::as_stream).ok()?;
+    }
+
+    // Delete the dropped annotation subtree: anything reachable only from
+    // `/Annots` (annotation dictionaries, `/AP` appearance streams) leaves
+    // with it. Objects still reachable from the page (shared resources, the
+    // page itself via `/P`) stay.
+    if let Some(annots_object) = annots_value {
+        let annot_ids = collect_referenced_ids(&document, vec![annots_object]);
+        if !annot_ids.is_empty() {
+            if let Ok(root) = document.trailer.get(b"Root").cloned() {
+                let live = collect_referenced_ids(&document, vec![root]);
+                for id in annot_ids {
+                    if !live.contains(&id) {
+                        document.objects.remove(&id);
+                    }
+                }
+            }
+        }
+    }
+
+    let prefix = format!("q {scale} 0 0 {scale} 0 0 cm\n");
+    let prefix_id = document.add_object(Object::Stream(lopdf::Stream::new(
+        dictionary! {},
+        prefix.into_bytes(),
+    )));
+    let suffix_id = document.add_object(Object::Stream(lopdf::Stream::new(
+        dictionary! {},
+        b"\nQ\n".to_vec(),
+    )));
+    let mut contents = Vec::with_capacity(content_ids.len() + 2);
+    contents.push(Object::Reference(prefix_id));
+    contents.extend(content_ids.into_iter().map(Object::Reference));
+    contents.push(Object::Reference(suffix_id));
+
+    if let Ok(dictionary) = document.get_dictionary_mut(page_id) {
+        dictionary.set("Contents", Object::Array(contents));
+        dictionary.set("MediaBox", scaled_rect_object(media, scale));
+        if let Some(crop_rect) = crop {
+            dictionary.set("CropBox", scaled_rect_object(crop_rect, scale));
+        }
+    } else {
+        return None;
+    }
+
+    let mut scaled = Vec::new();
+    document.save_to(&mut scaled).ok()?;
+    Some(scaled)
+}
+
+/// Every indirect object transitively reachable from `roots`.
+///
+/// Follows `Reference`s through arrays, dictionaries and stream dictionaries
+/// (never stream content). Cycles — a Popup's `/Parent` naming its Ink while
+/// the Ink is also listed in `/Annots` — stop at the first visit.
+fn collect_referenced_ids(document: &Document, roots: Vec<Object>) -> BTreeSet<ObjectId> {
+    let mut seen = BTreeSet::new();
+    let mut stack = roots;
+    while let Some(object) = stack.pop() {
+        match object {
+            Object::Reference(id) => {
+                if !seen.insert(id) {
+                    continue;
+                }
+                if let Ok(target) = document.get_object(id) {
+                    stack.push(target.clone());
+                }
+            }
+            Object::Array(items) => stack.extend(items),
+            Object::Dictionary(dictionary) => {
+                stack.extend(dictionary.iter().map(|(_, object)| object.clone()));
+            }
+            Object::Stream(stream) => {
+                stack.extend(stream.dict.iter().map(|(_, object)| object.clone()));
+            }
+            _ => {}
+        }
+    }
+    seen
+}
+
+/// Four finite numbers of a direct box array, or `None` for any other shape.
+fn pdf_rect_numbers(objects: &[Object]) -> Option<[f64; 4]> {
+    if objects.len() != 4 {
+        return None;
+    }
+    let mut rect = [0.0; 4];
+    for (index, object) in objects.iter().enumerate() {
+        rect[index] = match object {
+            Object::Integer(value) => *value as f64,
+            Object::Real(value) => *value as f64,
+            _ => return None,
+        };
+        if !rect[index].is_finite() {
+            return None;
+        }
+    }
+    Some(rect)
+}
+
+/// Positive `(width, height)` of a `[x0 y0 x1 y1]` rect, or `None` when the
+/// rect is empty or inverted.
+fn pdf_rect_size(rect: [f64; 4]) -> Option<(f64, f64)> {
+    let width = rect[2] - rect[0];
+    let height = rect[3] - rect[1];
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    Some((width, height))
+}
+
+/// A box array scaled by `scale`, keeping integer-valued coordinates as
+/// integers so the reported 3488x4960pt page normalizes to exactly 436x620pt.
+fn scaled_rect_object(rect: [f64; 4], scale: f64) -> Object {
+    Object::Array(
+        rect.iter()
+            .map(|value| {
+                let scaled = *value * scale;
+                if (scaled - scaled.round()).abs() < 1e-6 {
+                    Object::Integer(scaled.round() as i64)
+                } else {
+                    Object::Real(scaled as f32)
+                }
+            })
+            .collect(),
+    )
+}
+
 /// Attributes a page inherits from the page tree when it does not carry its own.
 ///
 /// The extracted page loses its ancestors, so whatever it was inheriting has to
@@ -2184,7 +2468,7 @@ fn extract_single_page(source: &lopdf::Document, page_id: ObjectId) -> Result<Do
 
     let mut target = Document::with_version(source.version.clone());
     let mut copied = BTreeSet::new();
-    copy_referenced_objects(source, &mut target, &page_dict, &mut copied)?;
+    copy_referenced_objects(source, &mut target, page_id, &page_dict, &mut copied)?;
     // Copied objects keep their source ids, but `add_object` numbers new ones
     // from `max_id`, which is still 0. Without this the page, page tree and
     // catalog below take ids 1-3 and overwrite whatever was copied there —
@@ -2201,6 +2485,10 @@ fn extract_single_page(source: &lopdf::Document, page_id: ObjectId) -> Result<Do
     if let Ok(dictionary) = target.get_dictionary_mut(new_page_id) {
         dictionary.set("Parent", pages_id);
     }
+    // Annotations name their page through `/P`: in the source that is the
+    // original page object, deliberately left behind with the page tree, so
+    // every such reference would dangle. Point them at the new page instead.
+    repoint_annotation_page_refs(&mut target, new_page_id);
     let catalog_id = target.add_object(dictionary! {
         "Type" => "Catalog",
         "Pages" => pages_id,
@@ -2231,13 +2519,80 @@ fn inherited_page_attribute(
     None
 }
 
+/// Whether the dictionary itself is a page-tree node (`/Type /Page` or
+/// `/Type /Pages`), inline or referenced. Following one climbs back into the
+/// tree the extracted page was cut from.
+fn is_page_tree_dictionary(dictionary: &Dictionary) -> bool {
+    matches!(
+        dictionary.get(b"Type").ok(),
+        Some(Object::Name(name)) if name.as_slice() == b"Page" || name.as_slice() == b"Pages"
+    )
+}
+
+/// Whether following this reference would climb back into the page tree: the
+/// extracted page itself (annotations name it through `/P`) or a page-tree
+/// node (`/Type /Page` or `/Type /Pages`, reached through an annotation's
+/// `/P` and its `/Parent`). Copying either drags every sibling page — with
+/// its images — into the "single" page, which is the bloat this split exists
+/// to avoid. The page's own content is seeded from its dictionary, and
+/// annotation `/P` entries are re-pointed at the new page afterwards, so
+/// nothing the single page needs is lost.
+fn is_page_tree_object(object: &Object, id: ObjectId, page_id: ObjectId) -> bool {
+    if id == page_id {
+        // The extracted page itself, named back through annotation `/P`
+        // entries: it travels as the new page object, never as a copy.
+        return true;
+    }
+    match object {
+        Object::Dictionary(dictionary) => is_page_tree_dictionary(dictionary),
+        Object::Stream(stream) => is_page_tree_dictionary(&stream.dict),
+        _ => false,
+    }
+}
+
+/// Re-points annotation `/P` entries left dangling by the page-tree skip at
+/// the page this extraction built. An annotation's `/P` names the page it
+/// belongs to — in the source that is the original page object, deliberately
+/// not copied — so point every such reference at the new page instead of
+/// leaving a dangling one behind. Anything already pointing inside the new
+/// document (a Popup's `/Parent` pointing at its Ink, appearances, XObjects)
+/// is untouched.
+fn repoint_annotation_page_refs(target: &mut Document, new_page_id: ObjectId) {
+    let dangling: Vec<ObjectId> = target
+        .objects
+        .iter()
+        .filter_map(|(id, object)| {
+            let dictionary = match object {
+                Object::Dictionary(dictionary) => dictionary,
+                Object::Stream(stream) => &stream.dict,
+                _ => return None,
+            };
+            match dictionary.get(b"P") {
+                Ok(Object::Reference(target_id)) if !target.objects.contains_key(target_id) => {
+                    Some(*id)
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    for id in dangling {
+        if let Ok(dictionary) = target.get_dictionary_mut(id) {
+            dictionary.set("P", Object::Reference(new_page_id));
+        } else if let Ok(stream) = target.get_object_mut(id).and_then(Object::as_stream_mut) {
+            stream.dict.set("P", Object::Reference(new_page_id));
+        }
+    }
+}
+
 /// Copies every object the value transitively references, preserving object ids.
 ///
 /// Ids are kept as they are in the source so the references inside the copied
-/// objects stay valid without a renumbering pass.
+/// objects stay valid without a renumbering pass. Page-tree objects are never
+/// followed: see [`is_page_tree_object`].
 fn copy_referenced_objects(
     source: &lopdf::Document,
     target: &mut Document,
+    page_id: ObjectId,
     value: &Dictionary,
     copied: &mut BTreeSet<ObjectId>,
 ) -> Result<(), String> {
@@ -2246,7 +2601,7 @@ fn copy_referenced_objects(
     while let Some(object) = pending.pop() {
         match object {
             Object::Reference(id) => {
-                if !copied.insert(id) {
+                if copied.contains(&id) {
                     continue;
                 }
                 let referenced = match source.get_object(id) {
@@ -2255,14 +2610,27 @@ fn copy_referenced_objects(
                     // to fail the whole split: the page still renders without it.
                     Err(_) => continue,
                 };
+                if is_page_tree_object(&referenced, id, page_id) {
+                    continue;
+                }
+                copied.insert(id);
                 pending.push(referenced.clone());
                 target.objects.insert(id, referenced);
             }
             Object::Array(items) => pending.extend(items),
             Object::Dictionary(dictionary) => {
+                // A page-tree node inlined instead of referenced (never
+                // emitted, but legal enough to guard): its values lead back
+                // into the tree the same way `/P` does.
+                if is_page_tree_dictionary(&dictionary) {
+                    continue;
+                }
                 pending.extend(dictionary.iter().map(|(_, object)| object.clone()))
             }
             Object::Stream(stream) => {
+                if is_page_tree_dictionary(&stream.dict) {
+                    continue;
+                }
                 pending.extend(stream.dict.iter().map(|(_, object)| object.clone()))
             }
             _ => {}
@@ -3389,6 +3757,304 @@ mod tests {
                 "page {number} lost its content"
             );
         }
+    }
+
+    /// The marker filling page 2's stream: distinct from anything on page 1,
+    /// so its absence in a split page 1 proves the sibling was not dragged in.
+    const PAGE_TWO_MARKER: &[u8] = b"PAGE_TWO_UNIQUE_STREAM_MARKER_9f2c";
+
+    fn contains_page_two_marker(bytes: &[u8]) -> bool {
+        bytes
+            .windows(PAGE_TWO_MARKER.len())
+            .any(|window| window == PAGE_TWO_MARKER)
+    }
+
+    /// Page 1 of the reported GLM-OCR shape: an Ink annotation (with an
+    /// appearance) whose `/P` points back at the original page 1 object, plus
+    /// a Popup parented to the Ink — while page 2 holds a large distinct
+    /// stream. Splitting page 1 must not pull page 2's stream along through
+    /// the annotation's `/P` -> page `/Parent` -> page-tree chain.
+    fn annotated_two_page_pdf_bytes() -> Vec<u8> {
+        use lopdf::Stream;
+        let mut document = Document::with_version("1.7");
+        let pages_id = document.new_object_id();
+
+        let appearance_id = document.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Form",
+                "BBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+            },
+            b"q 1 0 0 1 0 0 cm /Fm0 Do Q".to_vec(),
+        ));
+        let page_one_content = document.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 20 100 Td (Page one) Tj ET".to_vec(),
+        ));
+        let page_one_id = document.new_object_id();
+        let ink_id = document.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Ink",
+            "Rect" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+            "InkList" => vec![Object::Array(vec![0.into(), 0.into(), 50.into(), 50.into()])],
+            "P" => page_one_id,
+            "AP" => dictionary! { "N" => appearance_id },
+        });
+        let popup_id = document.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Popup",
+            "Rect" => vec![10.into(), 10.into(), 200.into(), 100.into()],
+            "Parent" => ink_id,
+        });
+        document.objects.insert(
+            page_one_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Page",
+                "Parent" => pages_id,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+                "Contents" => page_one_content,
+                "Annots" => vec![Object::Reference(ink_id), Object::Reference(popup_id)],
+            }),
+        );
+
+        let mut page_two_content = b"BT /F1 12 Tf 20 100 Td (Page two) Tj ET\n".to_vec();
+        while page_two_content.len() < 1024 * 1024 {
+            page_two_content.extend_from_slice(PAGE_TWO_MARKER);
+            page_two_content.extend_from_slice(b"\n");
+        }
+        let page_two_stream = document.add_object(Stream::new(dictionary! {}, page_two_content));
+        let page_two_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => page_two_stream,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![Object::Reference(page_one_id), Object::Reference(page_two_id)],
+                "Count" => 2,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document
+            .save_to(&mut bytes)
+            .expect("serialize annotated fixture");
+        bytes
+    }
+
+    #[test]
+    fn splitting_an_annotated_page_does_not_drag_sibling_pages() {
+        // The observed production case: a 146-page scanned PDF split into
+        // one-PDF-per-page assets, where the one annotated page weighed as
+        // much as the whole original and GLM-OCR rejected it with
+        // `Request size exceeds the limit`. The Ink annotation's `/P`
+        // pointed at the original page object, whose `/Parent` reached the
+        // page tree and dragged every sibling page — with its image — into
+        // the "single" page.
+        let source = annotated_two_page_pdf_bytes();
+        let pages = split_pdf_to_single_page_bytes(&source).expect("splits");
+        assert_eq!(pages.len(), 2);
+        let (_, page_one) = &pages[0];
+
+        assert!(
+            !contains_page_two_marker(page_one),
+            "page 1 must not contain page 2's stream ({} bytes)",
+            page_one.len(),
+        );
+        assert!(
+            page_one.len() < 32 * 1024,
+            "page 1 weighs {} bytes without its sibling's stream",
+            page_one.len(),
+        );
+
+        let single = Document::load_mem(page_one).expect("parse split page");
+        assert_eq!(single.get_pages().len(), 1);
+        let new_page_id = *single.get_pages().values().next().expect("page id");
+
+        // The split renders the same page content it was given.
+        let source_document = Document::load_mem(&source).expect("parse source");
+        let source_page_one = *source_document.get_pages().get(&1).expect("source page 1");
+        assert_eq!(
+            single.get_page_content(new_page_id),
+            source_document.get_page_content(source_page_one),
+        );
+
+        // The annotation appearance travels with the page.
+        assert!(
+            single.objects.values().any(|object| matches!(
+                object,
+                Object::Stream(stream) if stream.content == b"q 1 0 0 1 0 0 cm /Fm0 Do Q".to_vec()
+            )),
+            "the Ink appearance must survive the split"
+        );
+
+        // Both annotations are kept: the Ink's `/P` points at the new page
+        // (not the original object, which stays behind with the page tree)
+        // and the Popup stays parented to the Ink.
+        let annots = single
+            .get_dictionary(new_page_id)
+            .expect("page dictionary")
+            .get(b"Annots")
+            .expect("annots")
+            .as_array()
+            .expect("annots array")
+            .clone();
+        assert_eq!(annots.len(), 2, "both annotations must survive");
+        let ink_id = annots[0].as_reference().expect("ink reference");
+        let popup_id = annots[1].as_reference().expect("popup reference");
+        let ink = single.get_dictionary(ink_id).expect("ink annotation");
+        assert_eq!(
+            ink.get(b"P").expect("/P"),
+            &Object::Reference(new_page_id),
+            "the Ink /P must point at the new page"
+        );
+        let popup = single.get_dictionary(popup_id).expect("popup annotation");
+        assert_eq!(
+            popup.get(b"Parent").expect("popup parent"),
+            &Object::Reference(ink_id),
+            "the Popup must stay parented to the Ink"
+        );
+    }
+
+    /// A stored page as the old splitter left it: a one-page tree whose
+    /// annotation's `/P` still names the ORIGINAL page object, which keeps
+    /// its `/Parent` into the full two-page tree — so the sibling's stream
+    /// is reachable from (and weighed into) the "single" page file.
+    fn bloated_stored_page_bytes() -> Vec<u8> {
+        use lopdf::Stream;
+        let mut document = Document::with_version("1.7");
+
+        // The full original tree, still reachable through the annotation.
+        let old_tree_id = document.new_object_id();
+        let mut page_two_content = b"BT /F1 12 Tf 20 100 Td (Page two) Tj ET\n".to_vec();
+        while page_two_content.len() < 1024 * 1024 {
+            page_two_content.extend_from_slice(PAGE_TWO_MARKER);
+            page_two_content.extend_from_slice(b"\n");
+        }
+        let page_two_stream = document.add_object(Stream::new(dictionary! {}, page_two_content));
+        let old_page_two_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => old_tree_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => page_two_stream,
+        });
+        let old_page_one_id = document.new_object_id();
+        let ink_id = document.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Ink",
+            "Rect" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+            "InkList" => vec![Object::Array(vec![0.into(), 0.into(), 50.into(), 50.into()])],
+            "P" => old_page_one_id,
+        });
+        let popup_id = document.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Popup",
+            "Rect" => vec![10.into(), 10.into(), 200.into(), 100.into()],
+            "Parent" => ink_id,
+        });
+        let page_one_content = document.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 20 100 Td (Page one) Tj ET".to_vec(),
+        ));
+        // The stored "single" page the old code wrote: Parent-less, but its
+        // annotation reaches the original page object below.
+        let stored_page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => page_one_content,
+            "Annots" => vec![Object::Reference(ink_id), Object::Reference(popup_id)],
+        });
+        // The original page 1 object the annotation still names.
+        document.objects.insert(
+            old_page_one_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Page",
+                "Parent" => old_tree_id,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+                "Contents" => page_one_content,
+                "Annots" => vec![Object::Reference(ink_id), Object::Reference(popup_id)],
+            }),
+        );
+        document.objects.insert(
+            old_tree_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![Object::Reference(old_page_one_id), Object::Reference(old_page_two_id)],
+                "Count" => 2,
+            }),
+        );
+        // The stored file's own tree: exactly one page.
+        let pages_id = document.add_object(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![Object::Reference(stored_page_id)],
+            "Count" => 1,
+        });
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document
+            .save_to(&mut bytes)
+            .expect("serialize bloated fixture");
+        bytes
+    }
+
+    #[test]
+    fn resplitting_a_bloated_stored_page_shrinks_it() {
+        // Already-stored bloated pages are re-serialized through the same
+        // splitter when the OCR worker reads them (processing/ocr.rs): the
+        // resplit must drop the sibling's stream instead of copying the
+        // bloat forward.
+        let bloated = bloated_stored_page_bytes();
+        assert_eq!(pdf_page_count(&bloated).expect("stored page count"), 1);
+        assert!(
+            contains_page_two_marker(&bloated),
+            "the fixture must carry the sibling stream ({} bytes)",
+            bloated.len(),
+        );
+
+        let pages = split_pdf_to_single_page_bytes(&bloated).expect("resplits");
+        assert_eq!(pages.len(), 1);
+        let (_, shrunk) = &pages[0];
+        assert!(
+            !contains_page_two_marker(shrunk),
+            "the resplit must drop the sibling stream ({} bytes)",
+            shrunk.len(),
+        );
+        assert!(
+            shrunk.len() < 32 * 1024,
+            "the resplit weighs {} bytes, was {} bytes",
+            shrunk.len(),
+            bloated.len(),
+        );
+        let single = Document::load_mem(shrunk).expect("parse resplit page");
+        assert_eq!(single.get_pages().len(), 1);
+        let new_page_id = *single.get_pages().values().next().expect("page id");
+        let annots = single
+            .get_dictionary(new_page_id)
+            .expect("page dictionary")
+            .get(b"Annots")
+            .expect("annots")
+            .as_array()
+            .expect("annots array")
+            .clone();
+        assert_eq!(annots.len(), 2, "both annotations must survive");
+        let ink_id = annots[0].as_reference().expect("ink reference");
+        let ink = single.get_dictionary(ink_id).expect("ink annotation");
+        assert_eq!(
+            ink.get(b"P").expect("/P"),
+            &Object::Reference(new_page_id),
+            "the Ink /P must point at the new page"
+        );
     }
 
     #[test]
@@ -5509,5 +6175,452 @@ stderr:
     #[test]
     fn render_pdf_pages_with_exposes_the_borrowed_visitor_wrapper() {
         let _: RenderPdfPagesWithSignature = render_pdf_pages_with;
+    }
+
+    // ── scaled_glm_page: oversized single-page fallback (GLM 1214) ─────────
+    //
+    // Deterministic in-memory fixtures only: no stored files are written or
+    // mutated. The large fixture mirrors the controlled A/B (3488x4960pt
+    // rejected, proportional 436x620pt accepted) without touching the network.
+
+    /// A simple scanned page: one page, a direct MediaBox, one content stream
+    /// painting an image XObject plus a text line, and the image bytes it
+    /// painted. Returns `(pdf, original_content, image_bytes)`.
+    fn large_scanned_page_fixture() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        use lopdf::Stream;
+        let mut document = Document::with_version("1.5");
+        let image_bytes = vec![0xABu8; 2048];
+        let image_id = document.add_object(Object::Stream(Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Image",
+                "Width" => 100_i64,
+                "Height" => 100_i64,
+                "ColorSpace" => "DeviceGray",
+                "BitsPerComponent" => 8_i64,
+            },
+            image_bytes.clone(),
+        )));
+        let resources_id = document.add_object(dictionary! {
+            "XObject" => dictionary! { "Im1" => image_id },
+        });
+        let content =
+            b"q 3488 0 0 4960 0 0 cm /Im1 Do Q\nBT /F1 12 Tf 100 100 Td (Escaneo) Tj ET".to_vec();
+        let content_id = document.add_object(Stream::new(dictionary! {}, content.clone()));
+        let pages_id = document.new_object_id();
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 3488.into(), 4960.into()],
+            "Resources" => resources_id,
+            "Contents" => content_id,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![Object::Reference(page_id)],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document
+            .save_to(&mut bytes)
+            .expect("serialize large fixture");
+        (bytes, content, image_bytes)
+    }
+
+    fn scaled_page_rect(bytes: &[u8], key: &[u8]) -> [f64; 4] {
+        let document = Document::load_mem(bytes).expect("parse scaled PDF");
+        assert_eq!(
+            document.get_pages().len(),
+            1,
+            "scaled PDF stays single-page"
+        );
+        let page_id = *document.get_pages().values().next().expect("page id");
+        let items = document
+            .get_dictionary(page_id)
+            .expect("page dict")
+            .get(key)
+            .expect("box")
+            .as_array()
+            .expect("box array")
+            .clone();
+        pdf_rect_numbers(&items).expect("four numbers")
+    }
+
+    fn scaled_page_contents(document: &Document, page_id: ObjectId) -> Vec<ObjectId> {
+        match document
+            .get_dictionary(page_id)
+            .expect("page dict")
+            .get(b"Contents")
+            .expect("contents")
+            .clone()
+        {
+            Object::Reference(id) => vec![id],
+            Object::Array(items) => items
+                .iter()
+                .map(|item| item.as_reference().expect("contents are references"))
+                .collect(),
+            other => panic!("unexpected Contents shape: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn scaled_glm_page_normalizes_a_large_scanned_page_to_620pt_max() {
+        let (bytes, original_content, _) = large_scanned_page_fixture();
+
+        let scaled = scaled_glm_page(&bytes).expect("a 3488x4960pt scan scales");
+
+        // Dimensions: longest side becomes exactly 620pt, proportions kept.
+        assert_eq!(
+            scaled_page_rect(&scaled, b"MediaBox"),
+            [0.0, 0.0, 436.0, 620.0]
+        );
+        let scaled_doc = Document::load_mem(&scaled).expect("parse scaled PDF");
+        let page_id = *scaled_doc.get_pages().values().next().expect("page id");
+
+        // Visual equivalence: the wrapper surrounds the untouched original.
+        let ids = scaled_page_contents(&scaled_doc, page_id);
+        assert_eq!(ids.len(), 3, "prefix + original + suffix, nothing else");
+        let prefix = scaled_doc
+            .get_object(ids[0])
+            .and_then(Object::as_stream)
+            .expect("prefix stream");
+        let prefix_text = String::from_utf8(prefix.content.clone()).expect("ascii prefix");
+        assert!(
+            prefix_text.contains("0.125"),
+            "the wrapper scales by 620/4960: {prefix_text:?}"
+        );
+        assert!(prefix_text.trim_start().starts_with('q'), "{prefix_text:?}");
+        let middle = scaled_doc
+            .get_object(ids[1])
+            .and_then(Object::as_stream)
+            .expect("original stream");
+        assert_eq!(
+            middle.content, original_content,
+            "the original content stream stays byte-identical"
+        );
+        let suffix = scaled_doc
+            .get_object(ids[2])
+            .and_then(Object::as_stream)
+            .expect("suffix stream");
+        assert_eq!(
+            suffix.content, b"\nQ\n",
+            "the wrapper closes the graphics state"
+        );
+        let joined = scaled_doc.get_page_content(page_id);
+        let joined_text = String::from_utf8_lossy(&joined);
+        assert!(
+            joined_text.contains("Escaneo"),
+            "no text is removed: {joined_text:?}"
+        );
+        assert!(
+            joined_text.contains("/Im1 Do"),
+            "the image paint stays: {joined_text:?}"
+        );
+    }
+
+    #[test]
+    fn scaled_glm_page_keeps_the_image_xobject_byte_identical() {
+        let (bytes, _, image_bytes) = large_scanned_page_fixture();
+
+        let scaled = scaled_glm_page(&bytes).expect("scales");
+        let scaled_doc = Document::load_mem(&scaled).expect("parse scaled PDF");
+        let page_id = *scaled_doc.get_pages().values().next().expect("page id");
+        let resources = scaled_doc
+            .get_dictionary(page_id)
+            .expect("page dict")
+            .get(b"Resources")
+            .and_then(Object::as_reference)
+            .expect("resources reference");
+        let xobjects = scaled_doc
+            .get_dictionary(resources)
+            .expect("resources")
+            .get(b"XObject")
+            .and_then(Object::as_dict)
+            .expect("xobjects")
+            .clone();
+        let image_id = xobjects
+            .get(b"Im1")
+            .and_then(Object::as_reference)
+            .expect("Im1");
+        let image = scaled_doc
+            .get_object(image_id)
+            .and_then(Object::as_stream)
+            .expect("image stream");
+
+        assert_eq!(
+            image.content, image_bytes,
+            "image bytes are never recompressed"
+        );
+    }
+
+    #[test]
+    fn scaled_glm_page_leaves_small_pages_untouched() {
+        let small = one_page_pdf_bytes(595, 842);
+        assert_eq!(
+            scaled_glm_page(&small),
+            None,
+            "a letter page is far below the 1440pt guard"
+        );
+        // Exactly at the guard: not genuinely large, still untouched.
+        let at_guard = one_page_pdf_bytes(1000, 1440);
+        assert_eq!(scaled_glm_page(&at_guard), None);
+    }
+
+    #[test]
+    fn scaled_glm_page_skips_multi_page_documents() {
+        let two = many_page_pdf_bytes(2);
+        assert_eq!(scaled_glm_page(&two), None, "only single pages scale");
+    }
+
+    #[test]
+    fn scaled_glm_page_drops_annots_but_keeps_content() {
+        use lopdf::Stream;
+        let (bytes, original_content, image_bytes) = large_scanned_page_fixture();
+        let mut annotated = Document::load_mem(&bytes).expect("parse fixture");
+        let page_id = *annotated.get_pages().values().next().expect("page id");
+        // Mirror the observed page 10: Ink annotations with /AP appearances
+        // plus Popups parented to them, with Rects partly outside the MediaBox.
+        let appearance_content = b"APPEARANCE-MARKER-12345".to_vec();
+        let appearance_id = annotated.add_object(Object::Stream(Stream::new(
+            dictionary! {},
+            appearance_content.clone(),
+        )));
+        let ink_id = annotated.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Ink",
+            "Rect" => vec![3000.into(), 4900.into(), 4000.into(), 5500.into()],
+            "InkList" => vec![Object::Array(vec![0.into(), 0.into(), 50.into(), 50.into()])],
+            "AP" => dictionary! { "N" => appearance_id },
+            "P" => page_id,
+        });
+        let popup_id = annotated.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Popup",
+            "Rect" => vec![3100.into(), 4950.into(), 4100.into(), 5600.into()],
+            "Parent" => ink_id,
+            "P" => page_id,
+        });
+        annotated
+            .get_dictionary_mut(page_id)
+            .expect("page dict")
+            .set(
+                "Annots",
+                Object::Array(vec![Object::Reference(ink_id), Object::Reference(popup_id)]),
+            );
+        let mut annotated_bytes = Vec::new();
+        annotated.save_to(&mut annotated_bytes).expect("serialize");
+
+        let scaled = scaled_glm_page(&annotated_bytes).expect("annotated large page still scales");
+
+        // MediaBox normalized to 620pt max, proportions kept.
+        assert_eq!(
+            scaled_page_rect(&scaled, b"MediaBox"),
+            [0.0, 0.0, 436.0, 620.0]
+        );
+        let scaled_doc = Document::load_mem(&scaled).expect("parse scaled PDF");
+        let scaled_page_id = *scaled_doc.get_pages().values().next().expect("page id");
+        // The retry-only copy carries no annotations.
+        assert!(
+            scaled_doc
+                .get_dictionary(scaled_page_id)
+                .expect("page dict")
+                .get(b"Annots")
+                .is_err(),
+            "the scaled retry copy must not carry /Annots"
+        );
+        // The dropped annotation objects and their appearance streams are not
+        // left behind as orphans.
+        assert!(
+            !scaled_doc.objects.contains_key(&ink_id),
+            "the Ink annotation must be gone"
+        );
+        assert!(
+            !scaled_doc.objects.contains_key(&popup_id),
+            "the Popup annotation must be gone"
+        );
+        assert!(
+            !scaled_doc.objects.contains_key(&appearance_id),
+            "the appearance stream must be gone"
+        );
+        assert!(
+            !scaled_doc.objects.values().any(|object| {
+                let dictionary = match object {
+                    Object::Dictionary(dictionary) => dictionary,
+                    Object::Stream(stream) => &stream.dict,
+                    _ => return false,
+                };
+                matches!(
+                    dictionary.get(b"Subtype").ok(),
+                    Some(Object::Name(name))
+                        if name.as_slice() == b"Ink" || name.as_slice() == b"Popup"
+                )
+            }),
+            "no Ink/Popup annotation object may survive"
+        );
+        assert!(
+            !scaled_doc.objects.values().any(|object| matches!(
+                object,
+                Object::Stream(stream) if stream.content == appearance_content
+            )),
+            "no appearance stream content may survive"
+        );
+        // The visual content is preserved: the wrapper surrounds the untouched
+        // original stream and the image XObject stays byte-identical.
+        let ids = scaled_page_contents(&scaled_doc, scaled_page_id);
+        assert_eq!(ids.len(), 3, "prefix + original + suffix, nothing else");
+        let middle = scaled_doc
+            .get_object(ids[1])
+            .and_then(Object::as_stream)
+            .expect("original stream");
+        assert_eq!(
+            middle.content, original_content,
+            "the original content stream stays byte-identical"
+        );
+        let resources = scaled_doc
+            .get_dictionary(scaled_page_id)
+            .expect("page dict")
+            .get(b"Resources")
+            .and_then(Object::as_reference)
+            .expect("resources reference");
+        let xobjects = scaled_doc
+            .get_dictionary(resources)
+            .expect("resources")
+            .get(b"XObject")
+            .and_then(Object::as_dict)
+            .expect("xobjects")
+            .clone();
+        let image_id = xobjects
+            .get(b"Im1")
+            .and_then(Object::as_reference)
+            .expect("Im1");
+        let image = scaled_doc
+            .get_object(image_id)
+            .and_then(Object::as_stream)
+            .expect("image stream");
+        assert_eq!(
+            image.content, image_bytes,
+            "image bytes are never recompressed"
+        );
+    }
+
+    #[test]
+    fn scaled_glm_page_still_skips_rotation_or_userunit() {
+        let (bytes, _, _) = large_scanned_page_fixture();
+        let mut rotated = Document::load_mem(&bytes).expect("parse fixture");
+        let page_id = *rotated.get_pages().values().next().expect("page id");
+        rotated
+            .get_dictionary_mut(page_id)
+            .expect("page dict")
+            .set("Rotate", Object::Integer(90));
+        let mut rotated_bytes = Vec::new();
+        rotated.save_to(&mut rotated_bytes).expect("serialize");
+        assert_eq!(scaled_glm_page(&rotated_bytes), None);
+
+        let mut unit = Document::load_mem(&bytes).expect("parse fixture");
+        let page_id = *unit.get_pages().values().next().expect("page id");
+        unit.get_dictionary_mut(page_id)
+            .expect("page dict")
+            .set("UserUnit", Object::Real(2.0));
+        let mut unit_bytes = Vec::new();
+        unit.save_to(&mut unit_bytes).expect("serialize");
+        assert_eq!(scaled_glm_page(&unit_bytes), None);
+    }
+
+    #[test]
+    fn scaled_glm_page_scales_cropbox_with_the_page() {
+        use lopdf::Stream;
+        let mut document = Document::with_version("1.5");
+        let content_id = document.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 10 10 Td (x) Tj ET".to_vec(),
+        ));
+        let pages_id = document.new_object_id();
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 3488.into(), 4960.into()],
+            "CropBox" => vec![0.into(), 0.into(), 1744.into(), 2480.into()],
+            "Contents" => content_id,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![Object::Reference(page_id)],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document
+            .save_to(&mut bytes)
+            .expect("serialize crop fixture");
+
+        let scaled = scaled_glm_page(&bytes).expect("a cropped large page scales");
+        assert_eq!(
+            scaled_page_rect(&scaled, b"MediaBox"),
+            [0.0, 0.0, 436.0, 620.0]
+        );
+        assert_eq!(
+            scaled_page_rect(&scaled, b"CropBox"),
+            [0.0, 0.0, 218.0, 310.0]
+        );
+    }
+
+    #[test]
+    fn scaled_glm_page_skips_indirect_geometry() {
+        let mut document = Document::with_version("1.5");
+        let rect_id = document.add_object(Object::Array(vec![
+            0.into(),
+            0.into(),
+            3488.into(),
+            4960.into(),
+        ]));
+        let content_id = document.add_object(lopdf::Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 10 10 Td (x) Tj ET".to_vec(),
+        ));
+        let pages_id = document.new_object_id();
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => rect_id,
+            "Contents" => content_id,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![Object::Reference(page_id)],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        document
+            .save_to(&mut bytes)
+            .expect("serialize indirect fixture");
+
+        assert_eq!(
+            scaled_glm_page(&bytes),
+            None,
+            "an indirect MediaBox is outside the narrow support"
+        );
     }
 }
