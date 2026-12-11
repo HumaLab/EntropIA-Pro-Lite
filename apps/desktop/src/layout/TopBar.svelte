@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { workspace } from '$lib/workspace'
-  import { getStore } from '$lib/db'
+  import { capturePaletteContext } from '$lib/command-palette/registry'
   import { locale, t } from '$lib/i18n'
   import { isCriticalMissing, onCriticalMissingChange } from '$lib/deps'
   import { LOCAL_ML } from '$lib/capabilities'
@@ -11,7 +11,12 @@
   // the 'e', so as a mask it paints a full circle.
   import appMark from '../assets/entropia-mark.png'
   import { ActionIcon, IconButton, SearchBar, StatusBadge } from '@entropia/ui'
-  import type { Collection, Item } from '@entropia/store'
+  import type { Item } from '@entropia/store'
+  import {
+    BIBLIOGRAPHY_LIMIT,
+    searchCatalogDocuments,
+    type CatalogDocumentHit,
+  } from '$lib/top-bar-search'
   import { bibliographySearchWorks, type BibliographySearchHit } from '$lib/bibliography-search'
   import type { LibraryEntry } from '$lib/writing-zotero'
   import WritingZoteroDetails from '../views/WritingZoteroDetails.svelte'
@@ -30,12 +35,8 @@
 
   interface SearchResult {
     item: Item
-    collection: Collection
+    collection: CatalogDocumentHit['collection']
   }
-
-  // How many bibliography works the dropdown offers. The corpus keeps its own
-  // 20: the two groups are separate lists with unrelated score scales.
-  const BIBLIOGRAPHY_LIMIT = 5
 
   let searchQuery = $state('')
   let searchResults = $state<SearchResult[]>([])
@@ -124,6 +125,24 @@
   )
   const writingTitle = $derived($currentLocale ? translate('topbar.writingTitle') : 'Escritura')
   const writingAria = $derived($currentLocale ? translate('topbar.writingAria') : 'Abrir Escritura')
+  const paletteTitle = $derived(
+    $currentLocale ? translate('palette.openTitle') : 'Paleta de comandos (Ctrl+K)'
+  )
+  const paletteAria = $derived(
+    $currentLocale ? translate('palette.open') : 'Abrir paleta de comandos'
+  )
+
+  // The palette itself lives in AppShell, next to this bar, and listens for
+  // this event with the captured context in `detail` (see
+  // OPEN_PALETTE_EVENT in `$lib/command-palette/registry`). A CustomEvent
+  // rather than an imported `openPalette`: `$lib/keyboard` is mocked
+  // without the palette exports in App.test.ts, so importing it here would
+  // break the shell suite.
+  function requestPaletteOpen() {
+    window.dispatchEvent(
+      new CustomEvent('entropia:open-palette', { detail: capturePaletteContext() })
+    )
+  }
   const settingsTitle = $derived(
     hasDepsWarning
       ? $currentLocale
@@ -239,27 +258,10 @@
     // slow (embedding) bibliography leg never holds the corpus results back.
     void searchBibliography(query, requestId)
     try {
-      const store = getStore()
-      const matchedItems = await store.items.searchGlobal(query, 20)
+      const hits = await searchCatalogDocuments(query, 20, isCurrentRequest)
       if (!isCurrentRequest()) return
 
-      const results: SearchResult[] = []
-
-      // Cache collections to avoid repeated lookups
-      const collectionCache = new Map<string, Collection>()
-      for (const item of matchedItems) {
-        let collection = collectionCache.get(item.collectionId)
-        if (!collection) {
-          const found = await store.collections.findById(item.collectionId)
-          if (!isCurrentRequest()) return
-          if (!found) continue
-          collection = found
-          collectionCache.set(item.collectionId, collection)
-        }
-        results.push({ item, collection })
-      }
-
-      searchResults = results
+      searchResults = hits ?? []
       searchError = ''
       activeResultIndex = -1
       showResults = true
@@ -633,6 +635,17 @@
       title={dbBrowserTitle}
     >
       <ActionIcon name="database" size={16} />
+    </IconButton>
+
+    <IconButton
+      class="topbar__icon-btn"
+      size="md"
+      variant="secondary"
+      label={paletteAria}
+      onclick={requestPaletteOpen}
+      title={paletteTitle}
+    >
+      <ActionIcon name="circle-play" size={16} />
     </IconButton>
 
     <IconButton

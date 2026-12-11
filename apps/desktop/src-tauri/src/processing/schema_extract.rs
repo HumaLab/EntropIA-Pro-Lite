@@ -32,6 +32,17 @@ pub(crate) fn schema_id_from_contract(contract: &str) -> Option<&str> {
     contract.strip_prefix(CONTRACT_PREFIX)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldType {
+    /// Free text, the historical behaviour of every legacy field.
+    #[default]
+    Text,
+    Number,
+    Date,
+    Boolean,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchemaField {
     pub name: String,
@@ -40,6 +51,16 @@ pub struct SchemaField {
     /// One ship, many cargoes: the field holds a list.
     #[serde(default)]
     pub repeatable: bool,
+    /// Validation and prompt hint; `text` is the legacy default.
+    #[serde(default, rename = "type")]
+    pub field_type: FieldType,
+    /// Empty values are flagged `missing_required` instead of passing silent.
+    #[serde(default)]
+    pub required: bool,
+    /// Canonical values; empty means any. Matched case- and
+    /// accent-insensitively, stored in canonical form.
+    #[serde(default)]
+    pub allowed_values: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,6 +112,11 @@ fn load_schema(conn: &Connection, schema_id: &str) -> Result<Option<ExtractionSc
 /// (name, description, repeatable) plus the model. Field/record separators
 /// keep the concatenation unambiguous; hex SHA-256 via the crate's
 /// existing helper.
+///
+/// The newer attributes (`type`, `required`, `allowed_values`) join the
+/// canonical string only when non-default, so a legacy field hashes exactly
+/// as it did before them: saving an untouched schema creates no version.
+/// (`type` serializes lowercase: text/number/date/boolean.)
 pub fn protocol_hash(fields: &[SchemaField], model: &str) -> String {
     let mut canonical = String::new();
     for field in fields {
@@ -99,6 +125,19 @@ pub fn protocol_hash(fields: &[SchemaField], model: &str) -> String {
         canonical.push_str(&field.description);
         canonical.push('\u{1f}');
         canonical.push_str(if field.repeatable { "1" } else { "0" });
+        match field.field_type {
+            FieldType::Text => {}
+            FieldType::Number => canonical.push_str("\u{1f}number"),
+            FieldType::Date => canonical.push_str("\u{1f}date"),
+            FieldType::Boolean => canonical.push_str("\u{1f}boolean"),
+        }
+        if field.required {
+            canonical.push_str("\u{1f}required");
+        }
+        for allowed in &field.allowed_values {
+            canonical.push('\u{1f}');
+            canonical.push_str(allowed);
+        }
         canonical.push('\u{1e}');
     }
     canonical.push_str("model:");
@@ -231,9 +270,192 @@ fn resolve_schema_route_info(
     Ok((provider, route.model, model_override))
 }
 
+/// Reserved record key holding validation findings: an array of
+/// `{"field", "code"}` objects, present only when non-empty. Values are
+/// never dropped (the researcher sees what the model said); a code only
+/// annotates them. Codes: `invalid_number`, `invalid_date`,
+/// `invalid_boolean`, `not_allowed`, `missing_required`.
+const ISSUES_KEY: &str = "_issues";
+
+/// Lowercase with diacritics folded for `allowed_values` matching: NFD
+/// splits base letters from combining marks, which are then dropped. `ñ`/`Ñ`
+/// are masked first: the tilde there is a distinct letter, not an accent, so
+/// "año" must never match "ano".
+fn fold_search(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    const ENIE_LOWER: char = '\u{E000}';
+    const ENIE_UPPER: char = '\u{E001}';
+    let masked: String = text
+        .chars()
+        .map(|c| match c {
+            'ñ' => ENIE_LOWER,
+            'Ñ' => ENIE_UPPER,
+            other => other,
+        })
+        .collect();
+    masked
+        .nfd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .collect::<String>()
+        .replace([ENIE_LOWER, ENIE_UPPER], "ñ")
+        .to_lowercase()
+}
+
+/// A JSON number or a string reading as one; comma decimals (`12,5`)
+/// normalize to the dot form (`12.5`). Anything else keeps the raw text.
+fn normalize_number(text: &str) -> Option<String> {
+    let dotted = text.trim().replace(',', ".");
+    if dotted.is_empty() {
+        return None;
+    }
+    dotted.parse::<f64>().ok().map(|_| dotted)
+}
+
+fn valid_month(part: &str) -> bool {
+    part.len() == 2
+        && part.bytes().all(|b| b.is_ascii_digit())
+        && (1..=12).contains(&part.parse::<u32>().unwrap_or(0))
+}
+
+/// YYYY, YYYY-MM or YYYY-MM-DD with month/day ranges checked (leap years
+/// included). The raw text is kept: normalization would invent precision.
+fn valid_date(text: &str) -> bool {
+    let parts: Vec<&str> = text.trim().split('-').collect();
+    let year = |part: &str| part.len() == 4 && part.bytes().all(|b| b.is_ascii_digit());
+    match parts.as_slice() {
+        [y] => year(y),
+        [y, m] => year(y) && valid_month(m),
+        [y, m, d] => {
+            if !year(y) || !valid_month(m) || d.len() != 2 || !d.bytes().all(|b| b.is_ascii_digit())
+            {
+                return false;
+            }
+            let day = d.parse::<u32>().unwrap_or(0);
+            let leap = {
+                let y = y.parse::<i32>().unwrap_or(0);
+                y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+            };
+            let max = match m.parse::<u32>().unwrap_or(0) {
+                2 if leap => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            };
+            (1..=max).contains(&day)
+        }
+        _ => false,
+    }
+}
+
+/// true/false plus Spanish and English words, case-insensitively.
+fn normalize_boolean(text: &str) -> Option<&'static str> {
+    match text.trim().to_lowercase().as_str() {
+        "true" | "sí" | "si" | "yes" => Some("true"),
+        "false" | "no" => Some("false"),
+        _ => None,
+    }
+}
+
+fn match_allowed<'a>(value: &str, allowed: &'a [String]) -> Option<&'a str> {
+    let folded = fold_search(value);
+    allowed
+        .iter()
+        .find(|candidate| fold_search(candidate) == folded)
+        .map(String::as_str)
+}
+
+/// Validates one non-empty value: type normalization first, then the
+/// `allowed_values` match on the normalized form. Returns the stored text
+/// (raw when it fails a check) and the issue codes it raised.
+fn validate_single(field: &SchemaField, text: &str) -> (String, Vec<&'static str>) {
+    let mut codes = Vec::new();
+    let mut stored = text.to_string();
+    match field.field_type {
+        FieldType::Text => {}
+        FieldType::Number => match normalize_number(text) {
+            Some(normalized) => stored = normalized,
+            None => codes.push("invalid_number"),
+        },
+        FieldType::Date => {
+            if !valid_date(text) {
+                codes.push("invalid_date");
+            }
+        }
+        FieldType::Boolean => match normalize_boolean(text) {
+            Some(normalized) => stored = normalized.to_string(),
+            None => codes.push("invalid_boolean"),
+        },
+    }
+    if !field.allowed_values.is_empty() {
+        match match_allowed(&stored, &field.allowed_values) {
+            Some(canonical) => stored = canonical.to_string(),
+            None => codes.push("not_allowed"),
+        }
+    }
+    (stored, codes)
+}
+
+/// Deterministic validation after the reduction to declared keys: type
+/// checks, `allowed_values` mapping and `required` flags. Findings go under
+/// [`ISSUES_KEY`], present only when non-empty; values are never dropped.
+fn validate_record(fields: &[SchemaField], record: &mut Map<String, Value>) {
+    let mut issues = Vec::new();
+    for field in fields {
+        let value = record.get(&field.name).cloned().unwrap_or(Value::Null);
+        if field.repeatable {
+            let items = match value {
+                Value::Array(items) => items,
+                _ => Vec::new(),
+            };
+            if items.is_empty() {
+                if field.required {
+                    issues
+                        .push(serde_json::json!({"field": field.name, "code": "missing_required"}));
+                }
+                record.insert(field.name.clone(), Value::Array(Vec::new()));
+                continue;
+            }
+            let mut cleaned = Vec::with_capacity(items.len());
+            for item in items {
+                let Value::String(text) = item else {
+                    continue;
+                };
+                let (stored, codes) = validate_single(field, &text);
+                for code in codes {
+                    issues.push(serde_json::json!({"field": field.name, "code": code}));
+                }
+                cleaned.push(Value::String(stored));
+            }
+            record.insert(field.name.clone(), Value::Array(cleaned));
+        } else {
+            match value {
+                Value::String(text) if !text.is_empty() => {
+                    let (stored, codes) = validate_single(field, &text);
+                    for code in codes {
+                        issues.push(serde_json::json!({"field": field.name, "code": code}));
+                    }
+                    record.insert(field.name.clone(), Value::String(stored));
+                }
+                _ => {
+                    if field.required {
+                        issues.push(
+                            serde_json::json!({"field": field.name, "code": "missing_required"}),
+                        );
+                    }
+                    record.insert(field.name.clone(), Value::Null);
+                }
+            }
+        }
+    }
+    if !issues.is_empty() {
+        record.insert(ISSUES_KEY.to_string(), Value::Array(issues));
+    }
+}
+
 /// Keeps the objects of the first JSON array in `raw`, each reduced to the
-/// schema's keys: a repeatable field always becomes a list, any other field
-/// a string or null. Records with every field empty are dropped.
+/// schema's keys and validated (see [`validate_record`]): a repeatable
+/// field always becomes a list, any other field a string or null. Records
+/// with every field empty are dropped.
 ///
 /// The model wraps the array in prose, so the first balanced top-level
 /// array of objects wins: a `]` in trailing prose (or a `[` in leading
@@ -292,7 +514,11 @@ pub fn parse_records(raw: &str, fields: &[SchemaField]) -> Vec<Value> {
                 };
                 record.insert(field.name.clone(), cleaned);
             }
-            filled.then_some(Value::Object(record))
+            filled.then(|| {
+                let mut validated = record;
+                validate_record(fields, &mut validated);
+                Value::Object(validated)
+            })
         })
         .collect()
 }
@@ -452,10 +678,23 @@ impl Executor for SchemaExtractExecutor {
         if stop.stopped() {
             return done(ExecOutput::Stopped, None);
         }
-        let fields = schema
+        let fields: Vec<crate::llm::prompt::SchemaPromptField> = schema
             .fields
             .iter()
-            .map(|f| (f.name.clone(), f.description.clone(), f.repeatable))
+            .map(|f| crate::llm::prompt::SchemaPromptField {
+                name: f.name.clone(),
+                description: f.description.clone(),
+                repeatable: f.repeatable,
+                field_type: match f.field_type {
+                    FieldType::Text => "text",
+                    FieldType::Number => "number",
+                    FieldType::Date => "date",
+                    FieldType::Boolean => "boolean",
+                }
+                .to_string(),
+                required: f.required,
+                allowed_values: f.allowed_values.clone(),
+            })
             .collect();
         match crate::llm::extract_schema_for_asset_blocking(
             &self.app,
@@ -551,6 +790,11 @@ pub async fn extraction_schema_save(
     for field in &mut schema.fields {
         field.name = field.name.trim().to_string();
         field.description = field.description.trim().to_string();
+        field.allowed_values = std::mem::take(&mut field.allowed_values)
+            .into_iter()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect();
     }
     schema.name = schema.name.trim().to_string();
     schema.model = schema.model.trim().to_string();
@@ -631,11 +875,17 @@ mod tests {
                 name: "barco".into(),
                 description: String::new(),
                 repeatable: false,
+                field_type: FieldType::Text,
+                required: false,
+                allowed_values: Vec::new(),
             },
             SchemaField {
                 name: "carga".into(),
                 description: String::new(),
                 repeatable: true,
+                field_type: FieldType::Text,
+                required: false,
+                allowed_values: Vec::new(),
             },
         ]
     }
@@ -692,6 +942,240 @@ mod tests {
             records,
             vec![serde_json::json!({"barco": "X", "carga": ["a", "d"]})]
         );
+    }
+
+    fn typed_field(
+        name: &str,
+        field_type: FieldType,
+        required: bool,
+        allowed_values: &[&str],
+    ) -> SchemaField {
+        SchemaField {
+            name: name.to_string(),
+            description: String::new(),
+            repeatable: false,
+            field_type,
+            required,
+            allowed_values: allowed_values.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    fn issues_of(record: &Value) -> Vec<(String, String)> {
+        record
+            .get("_issues")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| {
+                (
+                    entry
+                        .get("field")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    entry
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn legacy_fields_json_loads_with_defaults_and_keeps_the_legacy_hash() {
+        // fields_json written before the new attributes carries none of the
+        // new keys; serde fills the defaults and the hash must equal the one
+        // the old formula produced, or every untouched schema would version.
+        let legacy: Vec<SchemaField> =
+            serde_json::from_str(r#"[{"name":"barco","description":"d","repeatable":true}]"#)
+                .expect("legacy fields load");
+        assert_eq!(legacy[0].field_type, FieldType::Text);
+        assert!(!legacy[0].required);
+        assert!(legacy[0].allowed_values.is_empty());
+        let mut canonical = String::new();
+        canonical.push_str("barco");
+        canonical.push('\u{1f}');
+        canonical.push('d');
+        canonical.push('\u{1f}');
+        canonical.push('1');
+        canonical.push('\u{1e}');
+        canonical.push_str("model:");
+        canonical.push('m');
+        assert_eq!(
+            protocol_hash(&legacy, "m"),
+            crate::asset_history::sha256_hex(canonical.as_bytes())
+        );
+    }
+
+    #[test]
+    fn non_default_attributes_change_the_hash() {
+        let base = typed_field("cantidad", FieldType::Text, false, &[]);
+        let hash = protocol_hash(std::slice::from_ref(&base), "m");
+        for variant in [
+            SchemaField {
+                field_type: FieldType::Number,
+                ..base.clone()
+            },
+            SchemaField {
+                required: true,
+                ..base.clone()
+            },
+            SchemaField {
+                allowed_values: vec!["x".to_string()],
+                ..base.clone()
+            },
+        ] {
+            assert_ne!(protocol_hash(&[variant], "m"), hash);
+        }
+    }
+
+    #[test]
+    fn number_fields_accept_plain_and_comma_decimals() {
+        let fields = vec![typed_field("cantidad", FieldType::Number, false, &[])];
+        let records = parse_records(
+            r#"[{"cantidad": "12,5"}, {"cantidad": 3}, {"cantidad": " 7.25 "}, {"cantidad": "doce"}]"#,
+            &fields,
+        );
+        assert_eq!(records.len(), 4);
+        assert_eq!(records[0]["cantidad"], serde_json::json!("12.5"));
+        assert_eq!(records[1]["cantidad"], serde_json::json!("3"));
+        assert_eq!(records[2]["cantidad"], serde_json::json!("7.25"));
+        assert_eq!(records[3]["cantidad"], serde_json::json!("doce"));
+        assert!(issues_of(&records[0]).is_empty());
+        assert!(issues_of(&records[1]).is_empty());
+        assert_eq!(
+            issues_of(&records[3]),
+            vec![("cantidad".to_string(), "invalid_number".to_string())]
+        );
+    }
+
+    #[test]
+    fn date_fields_validate_ranges_and_keep_the_raw_text() {
+        let fields = vec![typed_field("fecha", FieldType::Date, false, &[])];
+        let records = parse_records(
+            r#"[{"fecha": "1871"}, {"fecha": "1871-05"}, {"fecha": "1871-05-17"}, {"fecha": "1871-13"}, {"fecha": "1871-02-30"}, {"fecha": "17/05/1871"}]"#,
+            &fields,
+        );
+        assert_eq!(records.len(), 6);
+        for (index, expected) in ["1871", "1871-05", "1871-05-17"].iter().enumerate() {
+            assert_eq!(records[index]["fecha"], serde_json::json!(*expected));
+            assert!(issues_of(&records[index]).is_empty());
+        }
+        assert_eq!(records[3]["fecha"], serde_json::json!("1871-13"));
+        assert_eq!(records[4]["fecha"], serde_json::json!("1871-02-30"));
+        assert_eq!(records[5]["fecha"], serde_json::json!("17/05/1871"));
+        for record in records.iter().take(6).skip(3) {
+            assert_eq!(
+                issues_of(record),
+                vec![("fecha".to_string(), "invalid_date".to_string())]
+            );
+        }
+    }
+
+    #[test]
+    fn boolean_fields_map_spanish_and_english_words() {
+        let fields = vec![typed_field("original", FieldType::Boolean, false, &[])];
+        let records = parse_records(
+            r#"[{"original": true}, {"original": "SÍ"}, {"original": "si"}, {"original": "no"}, {"original": "Yes"}, {"original": "tal vez"}]"#,
+            &fields,
+        );
+        assert_eq!(records.len(), 6);
+        for (index, expected) in ["true", "true", "true", "false", "true"].iter().enumerate() {
+            assert_eq!(records[index]["original"], serde_json::json!(*expected));
+            assert!(issues_of(&records[index]).is_empty());
+        }
+        assert_eq!(records[5]["original"], serde_json::json!("tal vez"));
+        assert_eq!(
+            issues_of(&records[5]),
+            vec![("original".to_string(), "invalid_boolean".to_string())]
+        );
+    }
+
+    #[test]
+    fn allowed_values_match_case_and_accent_insensitively_but_keep_enie() {
+        let fields = vec![typed_field(
+            "puerto",
+            FieldType::Text,
+            false,
+            &["Montevideo", "Colón"],
+        )]
+        .into_iter()
+        .map(|mut field| {
+            field.repeatable = false;
+            field
+        })
+        .collect::<Vec<_>>();
+        let records = parse_records(
+            r#"[{"puerto": "montevideo"}, {"puerto": "COLON"}, {"puerto": "Colonia"}]"#,
+            &fields,
+        );
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[0]["puerto"], serde_json::json!("Montevideo"));
+        assert_eq!(records[1]["puerto"], serde_json::json!("Colón"));
+        assert!(issues_of(&records[0]).is_empty());
+        assert!(issues_of(&records[1]).is_empty());
+        // "Colonia" is not in the list: the raw text stays, flagged.
+        assert_eq!(records[2]["puerto"], serde_json::json!("Colonia"));
+        assert_eq!(
+            issues_of(&records[2]),
+            vec![("puerto".to_string(), "not_allowed".to_string())]
+        );
+    }
+
+    #[test]
+    fn enie_is_a_letter_not_an_accent() {
+        let fields = vec![typed_field("palabra", FieldType::Text, false, &["año"])]
+            .into_iter()
+            .map(|mut field| {
+                field.repeatable = false;
+                field
+            })
+            .collect::<Vec<_>>();
+        let records = parse_records(r#"[{"palabra": "ano"}]"#, &fields);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["palabra"], serde_json::json!("ano"));
+        assert_eq!(
+            issues_of(&records[0]),
+            vec![("palabra".to_string(), "not_allowed".to_string())]
+        );
+    }
+
+    #[test]
+    fn required_fields_flag_empty_values_and_repeatables_validate_each_item() {
+        let mut id = typed_field("id", FieldType::Text, true, &[]);
+        id.repeatable = false;
+        let mut cargas = typed_field("carga", FieldType::Number, false, &[]);
+        cargas.repeatable = true;
+        let fields = vec![id, cargas];
+        let records = parse_records(
+            r#"[{"id": null, "carga": ["1", "mal"]}, {"id": "", "carga": ["5"]}, {"id": "A-1", "carga": []}]"#,
+            &fields,
+        );
+        assert_eq!(records.len(), 3);
+        assert_eq!(
+            issues_of(&records[0]),
+            vec![
+                ("id".to_string(), "missing_required".to_string()),
+                ("carga".to_string(), "invalid_number".to_string()),
+            ]
+        );
+        // The bad element stays in the list: nothing is ever dropped.
+        assert_eq!(records[0]["carga"], serde_json::json!(["1", "mal"]));
+        assert_eq!(
+            issues_of(&records[1]),
+            vec![("id".to_string(), "missing_required".to_string())]
+        );
+        assert!(issues_of(&records[2]).is_empty());
+    }
+
+    #[test]
+    fn clean_records_carry_no_issues_key() {
+        let records = parse_records(r#"[{"barco": "X", "carga": ["yerba"]}]"#, &fields());
+        assert_eq!(records.len(), 1);
+        assert!(records[0].get("_issues").is_none());
     }
 
     #[test]

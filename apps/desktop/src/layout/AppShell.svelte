@@ -48,6 +48,7 @@
   } from '@entropia/ui'
   import DocumentExplorer from './DocumentExplorer.svelte'
   import TopBar from './TopBar.svelte'
+  import CommandPalette from './CommandPalette.svelte'
   import EntropicConstellation from './EntropicConstellation.svelte'
   import SyncStatusIndicator from './SyncStatusIndicator.svelte'
   import BatchStatusIndicator from './BatchStatusIndicator.svelte'
@@ -697,6 +698,11 @@
   {/if}
 
   <TopBar splitAvailable={splitFits} />
+
+  <!-- Command palette (F03): one instance for the whole shell, opened from
+       Ctrl/Cmd+K or its TopBar button. Its Dialog portals into the overlay
+       root above, which is also what hides the Navegador's native page. -->
+  <CommandPalette />
 
   <div class="workspace" class:workspace--home={$activeNav.current.name === 'home'}>
     <!-- Sidebar: only mounted inside the Collections hierarchy, so the root

@@ -187,6 +187,7 @@
 - «Bibliografía: fichas {worksDone}/{worksTotal} · pasajes {passagesDone}/{passagesTotal} · {blocked} en espera» `batch.statusBibliographyWaiting`
 - «Bibliografía: {blocked} en espera: {reason}» `batch.statusBibliographyBlocked`
 - «Bloqueados» `batch.stateBlocked`
+- «Booleano» `batch.schemaFieldTypeBoolean`
 - «Borrar el esquema y sus resultados» `batch.schemaDelete`
 - «Borrar este flujo» `batch.flowDelete`
 - «Busca personas, lugares y organizaciones en cada documento con texto. Saltea los que ya tienen entidades.» `batch.opNerHint`
@@ -231,7 +232,7 @@
 - «Estado» `batch.colState, batch.filterState`
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página.» `batch.ocrhCpuNotice`
 - «Extrae relaciones sujeto-verbo-objeto de cada documento con texto. Saltea los que ya tienen tripletes.» `batch.opTriplesHint`
-- «Fecha» `batch.colDate`
+- «Fecha» `batch.colDate, batch.schemaFieldTypeDate`
 - «Flujo guardado» `batch.flow`
 - «Fondo» `batch.priorityBackground`
 - «Genera embeddings cuando el OCR produzca texto. Si lo destildás, esas páginas no se vectorizan solas y quedan fuera de la búsqueda semántica hasta que las vectorices.» `batch.opEmbeddingsHint`
@@ -251,10 +252,10 @@
 - «Listo» `batch.batchStateReady`
 - «Lote» `batch.colBatch`
 - «Lotes activos y recuperados» `batch.active`
-- «Mantener pausados» `batch.keepPaused`
 
 ### Varios (3/4)
 
+- «Mantener pausados» `batch.keepPaused`
 - «Mensaje» `batch.colMessage`
 - «Modelo» `batch.schemaModel`
 - «Ninguno» `batch.schemaNone`
@@ -263,8 +264,10 @@
 - «Nombre del flujo» `batch.flowName`
 - «Nuevo esquema» `batch.schemaNew`
 - «Nuevo lote» `batch.newBatch`
+- «Número» `batch.schemaFieldTypeNumber`
 - «OCR» `batch.colOcrShort, batch.opOcr`
 - «OCRH local» `batch.opOcrLocalHigh`
+- «Obligatorio» `batch.schemaFieldRequired`
 - «Omitidos» `batch.stateSkipped`
 - «Opcional. Un modelo de OpenRouter solo para este esquema, por ejemplo anthropic/claude-sonnet-4.5.» `batch.schemaModelHint`
 - «OpenRouter está desactivada en Configuración → APIs remotas («Usar esta API»). Activala para pedir embeddings, entidades, tripletes, correcciones o esquemas.» `batch.openrouterDisabled`
@@ -281,6 +284,7 @@
 - «Primera página» `batch.firstPage`
 - «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
 - «Prioridad» `batch.priority`
+- «Problemas» `batch.schemaIssues`
 - «Procesamiento por lote» `batch.title`
 - «Procesando {count}» `batch.statusRunning`
 - «Procesá colecciones enteras en segundo plano: OCR, embeddings, entidades, tripletes, corrección de OCR y resúmenes. Si se interrumpe, retoma donde quedó.» `batch.subtitle`
@@ -292,30 +296,39 @@
 - «Quitar el campo» `batch.schemaFieldRemove`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
 - «Reanudar» `batch.resume, batch.resumeSelected`
+- «Registro con observaciones: {issues}» `batch.schemaRecordIssues`
 - «Reintentando…» `batch.retrying`
 - «Reintentar» `batch.retry`
 - «Resueltos» `batch.summarySettled`
 - «Resúmenes» `batch.opSummary`
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
-- «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
-- «Seleccionar todas» `batch.selectAll`
-- «Sin actividad» `batch.statusIdle`
 
 ### Varios (4/4)
 
+- «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
+- «Seleccionar todas» `batch.selectAll`
+- «Sin actividad» `batch.statusIdle`
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
 - «Tareas del lote» `batch.tasksTable`
+- «Texto» `batch.schemaFieldTypeText`
+- «Tipo» `batch.schemaFieldType`
 - «Todavía no hay resultados con este esquema: corré un lote con él.» `batch.schemaNoResults`
 - «Todos» `batch.filterAll`
 - «Total» `batch.colTotal, batch.summaryTotal`
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
+- «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
 - «Ver resultados» `batch.schemaResults`
+- «falta un valor obligatorio» `batch.schemaIssue_missing_required`
+- «fecha inválida» `batch.schemaIssue_invalid_date`
+- «número inválido» `batch.schemaIssue_invalid_number`
+- «valor no permitido» `batch.schemaIssue_not_allowed`
+- «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
@@ -1145,7 +1158,7 @@
 - «No se pudo borrar la investigación.» `research.deleteError`
 - «No se pudo cargar el explorador» `explorer.loadError`
 - «No se pudo cargar la obra.» `bibliographyWork.error`
-- «No se pudo completar la búsqueda. Probá de nuevo.» `topbar.searchError`
+- «No se pudo completar la búsqueda. Probá de nuevo.» `palette.searchError, topbar.searchError`
 - «No se pudo completar la operación: {reason}» `bibliography.reprocess.error`
 - «No se pudo copiar el valor.» `dbBrowser.copyError`
 - «No se pudo copiar la instrucción para {name}: {error}. El cliente sigue en la lista; podés revocarlo o copiar sus comandos.» `assistants.instruction.failed`
@@ -2508,6 +2521,29 @@
 ### Varios
 
 - «Ir a la página» `paginator.pageInput`
+
+## palette
+
+### group
+
+- «Acciones»
+- «Configuración»
+- «Documentos»
+- «Navegación»
+- «Recientes»
+
+### Varios
+
+- «Abrir paleta de comandos» `palette.open`
+- «Buscando...» `palette.searching`
+- «Cambiar tema» `palette.action.cycleTheme`
+- «Cerrar paleta» `palette.close`
+- «Escribí un comando o buscá documentos...» `palette.placeholder`
+- «Nuevo documento de Escritura» `palette.action.newWritingDocument`
+- «Paleta de comandos» `palette.title`
+- «Paleta de comandos (Ctrl+K)» `palette.openTitle`
+- «Sin resultados para "{query}"» `palette.noResults`
+- «Solo disponible en EntropIA Pro» `palette.unavailable.proOnly`
 
 ## Frases
 
