@@ -127,17 +127,6 @@ pub struct LlmEngine {
 }
 
 impl LlmEngine {
-    fn preview_for_log(text: &str, max_chars: usize) -> String {
-        let sanitized = text.replace('\r', "\\r").replace('\n', "\\n");
-        let mut chars = sanitized.chars();
-        let preview: String = chars.by_ref().take(max_chars).collect();
-        if chars.next().is_some() {
-            format!("{preview}…")
-        } else {
-            preview
-        }
-    }
-
     pub(crate) fn sanitize_text_output(raw: &str) -> String {
         let mut text = raw.trim();
 
@@ -576,11 +565,9 @@ impl LlmEngine {
         if raw.trim() != sanitized {
             log::debug!(
                 target: super::log_target("[llm-local][correction]"),
-                "sanitized model output: raw_len={}, sanitized_len={}, raw_preview=\"{}\", sanitized_preview=\"{}\"",
+                "sanitized model output: raw_len={}, sanitized_len={}",
                 raw.chars().count(),
                 sanitized.chars().count(),
-                Self::preview_for_log(&raw, 220),
-                Self::preview_for_log(&sanitized, 220),
             );
         }
 
@@ -613,11 +600,9 @@ impl LlmEngine {
         if raw.trim() != sanitized {
             log::debug!(
                 target: super::log_target("[llm-local][triples]"),
-                "sanitized model output: raw_len={}, sanitized_len={}, raw_preview=\"{}\", sanitized_preview=\"{}\"",
+                "sanitized model output: raw_len={}, sanitized_len={}",
                 raw.chars().count(),
                 sanitized.chars().count(),
-                Self::preview_for_log(&raw, 220),
-                Self::preview_for_log(&sanitized, 220),
             );
         }
 

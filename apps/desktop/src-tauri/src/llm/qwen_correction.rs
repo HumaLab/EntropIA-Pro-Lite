@@ -488,23 +488,14 @@ fn chat_completion(
             .pointer("/choices/0/message/content")
             .and_then(|value| value.as_str())
             .unwrap_or("");
-        let preview: String = partial.chars().take(120).collect();
-        let tail: String = partial
-            .chars()
-            .rev()
-            .take(120)
-            .collect::<String>()
-            .chars()
-            .rev()
-            .collect();
-        let out_chars = partial.chars().count();
         // Distinguish a degeneration loop (same block over and over) from a
         // genuinely long answer: the loop is the model's failure, length alone
         // may just need smaller chunks.
         let looped = check_no_repetition_loops(&strip_correction_preamble(partial, "")).is_err();
         log::warn!(
             target: "llm-local",
-            "local Qwen correction hit the {max_tokens}-token output budget ({out_chars} chars, loop={looped}); head: {preview:?} tail: {tail:?}"
+            "{}",
+            budget_hit_warning(max_tokens, partial, looped)
         );
         if looped {
             return Err(LOOP_ERROR.to_string());
@@ -520,9 +511,35 @@ fn chat_completion(
         .ok_or_else(|| "Local Qwen correction returned no text".to_string())
 }
 
+/// The warning logged when a correction runs out of output budget. It carries
+/// only sizes and the loop flag: the partial text is the document's own text
+/// and must never reach a log sink.
+fn budget_hit_warning(max_tokens: impl std::fmt::Display, partial: &str, looped: bool) -> String {
+    let out_chars = partial.chars().count();
+    format!(
+        "local Qwen correction hit the {max_tokens}-token output budget ({out_chars} chars, loop={looped})"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn budget_hit_warning_never_carries_the_page_text() {
+        let page = "Acta del Cabildo, 14 de mayo de 1810. CANARIO-INICIO ".repeat(40)
+            + "CANARIO-FINAL del documento.";
+        let warning = budget_hit_warning(2048, &page, false);
+        assert!(warning.contains("2048-token"), "{warning}");
+        assert!(
+            warning.contains(&format!("{} chars", page.chars().count())),
+            "{warning}"
+        );
+        assert!(warning.contains("loop=false"), "{warning}");
+        for canary in ["CANARIO-INICIO", "CANARIO-FINAL", "Cabildo"] {
+            assert!(!warning.contains(canary), "page text leaked: {warning}");
+        }
+    }
 
     fn page_of_paragraphs(total_chars: usize) -> String {
         let paragraph =

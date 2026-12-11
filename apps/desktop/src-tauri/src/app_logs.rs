@@ -384,7 +384,7 @@ fn part_is_high_entropy(part: &str) -> bool {
 /// FOLLOWS a marker part, or (c) is a high-entropy ≥32-char token is replaced
 /// with `[redactado]`. Lines without a marker are returned untouched so ordinary
 /// diagnostics stay readable. Tokens, Bearer headers and passwords never survive.
-fn redact_sensitive(value: String) -> String {
+pub(crate) fn redact_sensitive(value: String) -> String {
     let lower = value.to_ascii_lowercase();
     if !SENSITIVE_MARKERS
         .iter()
