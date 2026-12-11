@@ -1244,10 +1244,12 @@ fn preview_for_log(text: &str, max_chars: usize) -> String {
     }
 }
 
-/// Balanced `{...}` spans of a model output, in order. Lets strict parsers
+/// Balanced `open...close` spans of a model output, in order. Lets strict parsers
 /// (intent classifier, schema extraction) tolerate prose around the JSON.
-pub(crate) fn extract_json_objects(text: &str) -> Vec<String> {
-    let mut objects = Vec::new();
+/// Delimiters inside JSON strings (with `\` escapes) never open, close, or
+/// end a span.
+fn extract_balanced_spans(text: &str, open: char, close: char) -> Vec<String> {
+    let mut spans = Vec::new();
     let mut depth = 0usize;
     let mut start = None;
     let mut in_string = false;
@@ -1268,30 +1270,40 @@ pub(crate) fn extract_json_objects(text: &str) -> Vec<String> {
             continue;
         }
 
-        match ch {
-            '"' => in_string = true,
-            '{' => {
-                if depth == 0 {
-                    start = Some(i);
-                }
-                depth += 1;
+        if ch == '"' {
+            in_string = true;
+        } else if ch == open {
+            if depth == 0 {
+                start = Some(i);
             }
-            '}' => {
-                if depth == 0 {
-                    continue;
-                }
-                depth -= 1;
-                if depth == 0 {
-                    if let Some(obj_start) = start.take() {
-                        objects.push(text[obj_start..=i].to_string());
-                    }
+            depth += 1;
+        } else if ch == close {
+            if depth == 0 {
+                continue;
+            }
+            depth -= 1;
+            if depth == 0 {
+                if let Some(span_start) = start.take() {
+                    spans.push(text[span_start..=i].to_string());
                 }
             }
-            _ => {}
         }
     }
 
-    objects
+    spans
+}
+
+/// Balanced `{...}` spans of a model output, in order. Lets strict parsers
+/// (intent classifier, schema extraction) tolerate prose around the JSON.
+pub(crate) fn extract_json_objects(text: &str) -> Vec<String> {
+    extract_balanced_spans(text, '{', '}')
+}
+
+/// Balanced top-level `[...]` spans of a model output, in order — the array
+/// twin of [`extract_json_objects`]. Schema extraction parses the first span
+/// that parses, so prose holding a `]` cannot glue itself onto the array.
+pub(crate) fn extract_json_arrays(text: &str) -> Vec<String> {
+    extract_balanced_spans(text, '[', ']')
 }
 
 fn parse_single_triple(raw: &str) -> Option<LlmTriple> {

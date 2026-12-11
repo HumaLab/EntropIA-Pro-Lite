@@ -31,4 +31,49 @@ describe('recordsCsv', () => {
         '"Parte","",""\r\n'
     )
   })
+
+  it('neutralizes cells that open with a formula trigger (OWASP CSV injection)', () => {
+    const schema: ExtractionSchema = {
+      id: 's2',
+      name: 'Peligro',
+      model: '',
+      fields: [
+        { name: '=cmd', description: '', repeatable: false },
+        { name: 'normal', description: '', repeatable: false },
+      ],
+    }
+    const csv = recordsCsv(
+      schema,
+      [
+        {
+          item_id: 'i1',
+          item_title: '=HYPERLINK("x")',
+          asset_id: 'a1',
+          record: { '=cmd': '+2+2', normal: 'hola' },
+        },
+        {
+          item_id: 'i2',
+          item_title: '@mention',
+          asset_id: 'a2',
+          record: { '=cmd': '-12', normal: '' },
+        },
+        {
+          item_id: 'i3',
+          item_title: '\tindented',
+          asset_id: 'a3',
+          record: { '=cmd': '\rret', normal: ' = spaced' },
+        },
+      ],
+      '=Doc'
+    )
+    // A leading `'`, the spreadsheet text marker, keeps `=`, `+`, `-`, `@`,
+    // TAB and CR from running as a formula. Plain `-12` takes the prefix too.
+    expect(csv).toBe(
+      '﻿' +
+        `"'=Doc","'=cmd","normal"\r\n` +
+        `"'=HYPERLINK(""x"")","'+2+2","hola"\r\n` +
+        `"'@mention","'-12",""\r\n` +
+        `"'\tindented","'\rret"," = spaced"\r\n`
+    )
+  })
 })
