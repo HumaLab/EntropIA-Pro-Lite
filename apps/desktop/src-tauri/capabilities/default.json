@@ -23,6 +23,8 @@
     "allow-extraction-schema-save",
     "allow-extraction-schema-delete",
     "allow-extraction-records-list",
+    "allow-extraction-records-page",
+    "allow-extraction-schema-versions-list",
     "allow-processing-start",
     "allow-processing-control",
     "allow-processing-set-priority",

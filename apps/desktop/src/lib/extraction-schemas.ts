@@ -45,7 +45,37 @@ export interface ExtractionRecordRow {
   item_title: string
   asset_id: string
   record: ExtractionRecord
+  /** The content version the run executed; null for pre-0067 rows. */
+  version_no?: number | null
+  /** When the producing run executed; null when unknown. */
+  run_created_at?: number | null
 }
+
+/** Filters for the paged results explorer; `version` carries a version id
+    or `'legacy'` for the pre-0067 rows whose provenance is unknown. */
+export interface RecordsFilter {
+  issues_only?: boolean
+  version?: string
+  query?: string
+}
+
+export interface RecordsPage {
+  records: ExtractionRecordRow[]
+  total: number
+}
+
+export interface SchemaVersionRow {
+  id: string
+  version_no: number
+  created_at: number
+  record_count: number
+}
+
+/** The stable version id for rows whose version is unknown. */
+export const LEGACY_VERSION = 'legacy'
+
+/** Page size of the results explorer table. */
+export const RESULTS_PAGE_SIZE = 50
 
 export function listSchemas(): Promise<ExtractionSchema[]> {
   return invoke<ExtractionSchema[]>('extraction_schemas_list')
@@ -61,6 +91,37 @@ export function deleteSchema(schemaId: string): Promise<void> {
 
 export function listRecords(schemaId: string): Promise<ExtractionRecordRow[]> {
   return invoke<ExtractionRecordRow[]>('extraction_records_list', { schemaId })
+}
+
+export function pageRecords(
+  schemaId: string,
+  offset: number,
+  limit: number,
+  filter: RecordsFilter
+): Promise<RecordsPage> {
+  return invoke<RecordsPage>('extraction_records_page', { schemaId, offset, limit, filter })
+}
+
+export function listVersions(schemaId: string): Promise<SchemaVersionRow[]> {
+  return invoke<SchemaVersionRow[]>('extraction_schema_versions_list', { schemaId })
+}
+
+/**
+ * Every record matching the filters, oldest page first: the backend pages
+ * at most 200 rows, so exports loop until a short page arrives. Filtered
+ * server-side, so exports respect exactly what the table shows.
+ */
+export async function fetchAllRecords(
+  schemaId: string,
+  filter: RecordsFilter
+): Promise<ExtractionRecordRow[]> {
+  const all: ExtractionRecordRow[] = []
+  for (;;) {
+    const page = await pageRecords(schemaId, all.length, 200, filter)
+    all.push(...page.records)
+    if (page.records.length < 200) break
+  }
+  return all
 }
 
 /** The batch operation that runs `schemaId`. */
@@ -98,6 +159,41 @@ export function issuesText(record: ExtractionRecord): string {
   return recordIssues(record)
     .map((issue) => `${issue.field}:${issue.code}`)
     .join('; ')
+}
+
+/**
+ * One export entry per record: the document title, the content version (or
+ * null for legacy rows) and the record whole, `_issues` included — in
+ * JSON/JSONL `_issues` is data, not a display annotation.
+ */
+export interface RecordsExportEntry {
+  document: string
+  version_no: number | null
+  record: ExtractionRecord
+}
+
+export function exportEntries(rows: ExtractionRecordRow[]): RecordsExportEntry[] {
+  return rows.map((row) => ({
+    document: row.item_title,
+    version_no: row.version_no ?? null,
+    record: row.record,
+  }))
+}
+
+/** Pretty array: one entry per record, readable in an editor. */
+export function recordsJson(rows: ExtractionRecordRow[]): string {
+  return JSON.stringify(exportEntries(rows), null, 2)
+}
+
+/** One compact object per line, with a trailing newline; empty when there
+    is nothing to write. */
+export function recordsJsonl(rows: ExtractionRecordRow[]): string {
+  if (rows.length === 0) return ''
+  return (
+    exportEntries(rows)
+      .map((entry) => JSON.stringify(entry))
+      .join('\n') + '\n'
+  )
 }
 
 /**

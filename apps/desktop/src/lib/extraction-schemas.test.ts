@@ -1,9 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
 import {
+  fetchAllRecords,
   issuesText,
   recordCell,
   recordIssues,
   recordsCsv,
+  recordsJson,
+  recordsJsonl,
+  type ExtractionRecordRow,
   type ExtractionRecord,
   type ExtractionSchema,
 } from './extraction-schemas'
@@ -163,5 +168,112 @@ describe('recordsCsv with validation issues', () => {
       'Problemas'
     )
     expect(csv).toBe('﻿"Documento","barco","carga"\r\n"Parte","X",""\r\n')
+  })
+})
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+
+const invokeMock = vi.mocked(invoke)
+
+function rows(): ExtractionRecordRow[] {
+  return [
+    {
+      item_id: 'i1',
+      item_title: 'Parte',
+      asset_id: 'a1',
+      record: {
+        barco: 'La Esperanza',
+        carga: ['cueros', 'mal'],
+        _issues: [{ field: 'carga', code: 'invalid_number' }],
+      },
+      version_no: 2,
+      run_created_at: 1000,
+    },
+    {
+      item_id: 'i2',
+      item_title: 'Otra',
+      asset_id: 'a2',
+      record: { barco: 'Y', carga: [] },
+      version_no: null,
+      run_created_at: null,
+    },
+  ]
+}
+
+describe('recordsJson', () => {
+  it('writes a pretty array keeping _issues as-is and naming the version', () => {
+    expect(recordsJson(rows())).toBe(
+      JSON.stringify(
+        [
+          {
+            document: 'Parte',
+            version_no: 2,
+            record: {
+              barco: 'La Esperanza',
+              carga: ['cueros', 'mal'],
+              _issues: [{ field: 'carga', code: 'invalid_number' }],
+            },
+          },
+          { document: 'Otra', version_no: null, record: { barco: 'Y', carga: [] } },
+        ],
+        null,
+        2
+      )
+    )
+  })
+})
+
+describe('recordsJsonl', () => {
+  it('writes one compact object per line with a trailing newline', () => {
+    const lines = recordsJsonl(rows()).split('\n')
+    expect(lines).toHaveLength(3)
+    expect(lines[2]).toBe('')
+    expect(JSON.parse(lines[0]!)).toEqual({
+      document: 'Parte',
+      version_no: 2,
+      record: {
+        barco: 'La Esperanza',
+        carga: ['cueros', 'mal'],
+        _issues: [{ field: 'carga', code: 'invalid_number' }],
+      },
+    })
+    expect(JSON.parse(lines[1]!)).toEqual({
+      document: 'Otra',
+      version_no: null,
+      record: { barco: 'Y', carga: [] },
+    })
+  })
+
+  it('writes an empty string when there are no rows', () => {
+    expect(recordsJsonl([])).toBe('')
+  })
+})
+
+describe('fetchAllRecords', () => {
+  it('pages through the backend until a short page arrives', async () => {
+    const full = Array.from({ length: 200 }, (_, index) => ({
+      ...rows()[0],
+      item_id: `i-full-${index}`,
+    }))
+    const last = [rows()[1]]
+    invokeMock.mockResolvedValueOnce({ records: full, total: 201 })
+    invokeMock.mockResolvedValueOnce({ records: last, total: 201 })
+
+    const all = await fetchAllRecords('s1', { issues_only: true })
+
+    expect(all).toEqual([...full, ...last])
+    expect(invokeMock).toHaveBeenCalledTimes(2)
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'extraction_records_page', {
+      schemaId: 's1',
+      offset: 0,
+      limit: 200,
+      filter: { issues_only: true },
+    })
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'extraction_records_page', {
+      schemaId: 's1',
+      offset: 200,
+      limit: 200,
+      filter: { issues_only: true },
+    })
   })
 })
