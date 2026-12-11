@@ -165,6 +165,7 @@
 
 ### Varios (1/5)
 
+- « (copia)» `batch.schemaFieldCopySuffix`
 - «1 documento pasa por el esquema propio.» `batch.schemaCount.one`
 - «1 documento pasa por la búsqueda de entidades.» `batch.nerCount.one`
 - «1 documento pasa por la extracción de tripletes.» `batch.triplesCount.one`
@@ -180,6 +181,8 @@
 - «Analizar selección» `batch.analyze`
 - «Análisis listo: no hay nada que procesar.» `batch.planNothing`
 - «Análisis listo: {parts}.» `batch.planReady`
+- «Arrastrar para reordenar» `batch.schemaFieldDragHandle`
+- «Bajar» `batch.schemaFieldMoveDown`
 - «Bibliografía: esperando resultados de tus otros dispositivos…» `batch.statusBibliographyWaitingSync`
 - «Bibliografía: fichas {worksDone}/{worksTotal} · pasajes {passagesDone}/{passagesTotal}» `batch.statusBibliography`
 - «Bibliografía: fichas {worksDone}/{worksTotal} · pasajes {passagesDone}/{passagesTotal} · OCR {pagesDone}/{pagesTotal}» `batch.statusBibliographyOcr`
@@ -203,12 +206,12 @@
 - «Ciclo de reintento {n}» `batch.cycle`
 - «Colecciones» `batch.collections`
 - «Compartida con {ids}» `batch.sharedWith`
-- «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
-- «Completado con errores» `batch.batchStateCompletedWithErrors`
-- «Completados» `batch.stateSucceeded`
 
 ### Varios (2/5)
 
+- «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
+- «Completado con errores» `batch.batchStateCompletedWithErrors`
+- «Completados» `batch.stateSucceeded`
 - «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Corrección OCR» `batch.opOcrCorrection`
 - «Corrige el texto OCR de cada página con el modelo de Prompts; guarda el original.» `batch.opOcrCorrectionHint`
@@ -220,9 +223,11 @@
 - «Descartar borrador» `batch.discard`
 - «Detalle del lote» `batch.detail`
 - «Documento» `batch.colDocument, batch.schemaDocument`
+- «Duplicar» `batch.schemaFieldDuplicate`
 - «Editar» `batch.schemaEdit`
 - «El modelo general» `batch.schemaModelPlaceholder`
 - «Elegir a mano» `batch.flowNone`
+- «Eliminar campo» `batch.schemaFieldRemove`
 - «Emb.» `batch.colEmbeddingsShort`
 - «Embeddings» `batch.opEmbeddings`
 - «En curso» `batch.attemptRunning`
@@ -247,15 +252,16 @@
 - «Incluida» `batch.opIncluded`
 - «Incluir texto nativo» `batch.opOcrIncludeNative`
 - «Iniciar lote» `batch.start`
+- «Insertar campo debajo» `batch.schemaFieldInsertBelow`
+
+### Varios (3/5)
+
 - «Intentos» `batch.colAttempts`
 - «Interactiva» `batch.priorityInteractive`
 - «Interrumpido» `batch.attemptInterrupted, batch.batchStateInterrupted`
 - «Interrumpidos» `batch.stateInterrupted`
 - «La base todavía está migrando. Reintentá en un momento.» `batch.schemaNotReady`
 - «Limpiar filtros» `batch.schemaClearFilters`
-
-### Varios (3/5)
-
 - «Limpiar la búsqueda» `batch.schemaResultsSearchClear`
 - «Listo» `batch.batchStateReady`
 - «Lote» `batch.colBatch`
@@ -298,26 +304,27 @@
 - «Próximo reintento: {when}» `batch.nextRetry`
 - «Puede repetirse» `batch.schemaFieldRepeatable`
 - «Página anterior» `batch.prevPage`
+
+### Varios (4/5)
+
 - «Página siguiente» `batch.nextPage`
-- «Quitar el campo» `batch.schemaFieldRemove`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
 - «Reanudar» `batch.resume, batch.resumeSelected`
 - «Registro con observaciones: {issues}» `batch.schemaRecordIssues`
 - «Reintentando…» `batch.retrying`
 - «Reintentar» `batch.retry`
-
-### Varios (4/5)
-
 - «Resueltos» `batch.summarySettled`
 - «Resúmenes» `batch.opSummary`
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Seleccionar todas» `batch.selectAll`
 - «Sin actividad» `batch.statusIdle`
+- «Sin nombre» `batch.schemaFieldUnnamed`
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
 - «Solo con problemas» `batch.schemaIssuesOnly`
+- «Subir» `batch.schemaFieldMoveUp`
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
 - «Tareas del lote» `batch.tasksTable`
 - «Texto» `batch.schemaFieldTypeText`
@@ -346,14 +353,14 @@
 - «{count} filas» `batch.schemaResultCount`
 - «{count} intentos» `batch.attempts`
 - «{count} omitidos» `batch.planSkipped.other`
+
+### Varios (5/5)
+
 - «{count} para procesar» `batch.planAdmitted`
 - «{count} páginas pasan por la corrección de OCR. Las que ya están corregidas se saltean.» `batch.ocrCorrectionCount`
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
-
-### Varios (5/5)
-
 - «{count} seleccionadas» `batch.selectedCount`
 - «{count} ya procesados» `batch.planDone.other`
 - «{done} de {total} páginas o fragmentos procesados» `batch.unitsOf`
@@ -361,6 +368,7 @@
 - «{done} de {total} resueltos» `batch.resolvedOf`
 - «{done} registros sincronizados; total remoto desconocido» `batch.bibliographyProgressUnknown`
 - «{from}–{to} de {total}» `batch.pageRange`
+- «{name} movido a la posición {position} de {total}» `batch.schemaFieldMoved`
 - «Última página» `batch.lastPage`
 
 ## Bibliografía
