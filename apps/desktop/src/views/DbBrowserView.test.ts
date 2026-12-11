@@ -1030,6 +1030,206 @@ describe('DbBrowserView', () => {
       await vi.advanceTimersByTimeAsync(0)
     })
 
+    it('an automatic reload keeps the rows and the pager in place while the rows are re-read', async () => {
+      queryRowsMock.mockResolvedValue({
+        table: 'documents',
+        page: 1,
+        pageSize: 25,
+        total: 60,
+        rows: [{ body: 'fila visible' }],
+      })
+      await renderAndWaitForInitialLoad()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.getByText('fila visible')).toBeInTheDocument()
+      const next = screen.getByRole('button', { name: 'Siguiente' })
+      expect(next).not.toBeDisabled()
+
+      const pendingRows = createDeferred<{
+        table: string
+        page: number
+        pageSize: number
+        total: number
+        rows: Array<Record<string, unknown>>
+      }>()
+      queryRowsMock.mockReturnValueOnce(pendingRows.promise)
+      batchStoreMock.emit({ active: [{ id: 'batch-1' }] })
+      await vi.advanceTimersByTimeAsync(600)
+      expect(queryRowsMock).toHaveBeenCalledTimes(2)
+
+      // The rows query is in flight: the grid stays, nothing swaps to a
+      // loading line, and the pager keeps its place and stays usable.
+      expect(screen.getByText('fila visible')).toBeInTheDocument()
+      expect(screen.queryByText('Consultando filas...')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Siguiente' })).not.toBeDisabled()
+      const wrap = document.querySelector('.db-browser-table-wrap') as HTMLElement
+      expect(wrap).toHaveAttribute('aria-busy', 'true')
+
+      pendingRows.resolve({
+        table: 'documents',
+        page: 1,
+        pageSize: 25,
+        total: 60,
+        rows: [{ body: 'fila nueva' }],
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.getByText('fila nueva')).toBeInTheDocument()
+      expect(wrap).toHaveAttribute('aria-busy', 'false')
+    })
+
+    it('a page change keeps the current rows on screen until the next page arrives', async () => {
+      queryRowsMock.mockResolvedValue({
+        table: 'documents',
+        page: 1,
+        pageSize: 25,
+        total: 60,
+        rows: [{ body: 'pagina uno' }],
+      })
+      await renderAndWaitForInitialLoad()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.getByText('pagina uno')).toBeInTheDocument()
+
+      const pendingRows = createDeferred<{
+        table: string
+        page: number
+        pageSize: number
+        total: number
+        rows: Array<Record<string, unknown>>
+      }>()
+      queryRowsMock.mockReturnValueOnce(pendingRows.promise)
+      await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+
+      expect(screen.getByText('pagina uno')).toBeInTheDocument()
+      expect(screen.queryByText('Consultando filas...')).not.toBeInTheDocument()
+
+      pendingRows.resolve({
+        table: 'documents',
+        page: 2,
+        pageSize: 25,
+        total: 60,
+        rows: [{ body: 'pagina dos' }],
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.getByText('pagina dos')).toBeInTheDocument()
+    })
+
+    it('a table switch keeps the old snapshot and blocks paging until the new table lands', async () => {
+      queryRowsMock.mockResolvedValue({
+        table: 'documents',
+        page: 1,
+        pageSize: 25,
+        total: 60,
+        rows: [{ body: 'doc uno' }],
+      })
+      await renderAndWaitForInitialLoad()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.getByText('doc uno')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'body' })).toBeInTheDocument()
+
+      const pendingDescribe =
+        createDeferred<
+          Array<{ name: string; dataType: string; nullable: boolean; isPrimaryKey: boolean }>
+        >()
+      describeTableMock.mockReturnValueOnce(pendingDescribe.promise)
+
+      await chooseTable('archives')
+      expect(describeTableMock).toHaveBeenCalledWith('archives')
+
+      // The archives schema is still pending: the documents snapshot stays
+      // intact and the pager cannot act on the obsolete total.
+      expect(screen.getByText('doc uno')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'body' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'title' })).not.toBeInTheDocument()
+      const next = screen.getByRole('button', { name: 'Siguiente' })
+      expect(next).toBeDisabled()
+      expect(screen.getByRole('textbox', { name: 'Ir a la página' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'body' })).toBeDisabled()
+
+      const callsBefore = queryRowsMock.mock.calls.length
+      await fireEvent.click(next)
+      expect(queryRowsMock.mock.calls.length).toBe(callsBefore)
+
+      // The schema lands but the rows are still pending: still the old
+      // snapshot, never new columns over old rows.
+      const pendingQuery = createDeferred<DbBrowserQueryResponse>()
+      queryRowsMock.mockReturnValueOnce(pendingQuery.promise)
+      pendingDescribe.resolve([
+        { name: 'title', dataType: 'TEXT', nullable: true, isPrimaryKey: false },
+      ])
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(queryRowsMock.mock.calls.length).toBe(callsBefore + 1)
+      expect(screen.getByText('doc uno')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'body' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'title' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled()
+
+      pendingQuery.resolve({
+        table: 'archives',
+        page: 1,
+        pageSize: 25,
+        total: 60,
+        rows: [{ title: 'arch uno' }],
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      await waitFor(() => {
+        expect(screen.getByText('arch uno')).toBeInTheDocument()
+      })
+      expect(screen.queryByText('doc uno')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'title' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Siguiente' })).toBeEnabled()
+    })
+
+    it('a stale documents response cannot overwrite the archives snapshot', async () => {
+      queryRowsMock.mockResolvedValue({
+        table: 'documents',
+        page: 1,
+        pageSize: 25,
+        total: 60,
+        rows: [{ body: 'doc uno' }],
+      })
+      await renderAndWaitForInitialLoad()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.getByText('doc uno')).toBeInTheDocument()
+
+      const pendingDocsPage2 = createDeferred<DbBrowserQueryResponse>()
+      queryRowsMock.mockReturnValueOnce(pendingDocsPage2.promise)
+      await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+      expect(queryRowsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ table: 'documents', page: 2 })
+      )
+      expect(screen.getByText('doc uno')).toBeInTheDocument()
+
+      describeTableMock.mockResolvedValue([
+        { name: 'title', dataType: 'TEXT', nullable: true, isPrimaryKey: false },
+      ])
+      queryRowsMock.mockResolvedValue({
+        table: 'archives',
+        page: 1,
+        pageSize: 25,
+        total: 60,
+        rows: [{ title: 'arch uno' }],
+      })
+      await chooseTable('archives')
+      await waitFor(() => {
+        expect(screen.getByText('arch uno')).toBeInTheDocument()
+      })
+      expect(screen.getByRole('textbox', { name: 'Ir a la página' })).toHaveValue('1')
+
+      pendingDocsPage2.resolve({
+        table: 'documents',
+        page: 2,
+        pageSize: 25,
+        total: 60,
+        rows: [{ body: 'doc dos' }],
+      })
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(screen.getByText('arch uno')).toBeInTheDocument()
+      expect(screen.queryByText('doc dos')).not.toBeInTheDocument()
+      expect(screen.queryByText('doc uno')).not.toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'Ir a la página' })).toHaveValue('1')
+    })
+
     it('an automatic reload re-reads the schema, lists new tables and keeps the selected one', async () => {
       await renderAndWaitForInitialLoad()
 
