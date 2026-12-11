@@ -247,14 +247,14 @@
       />
     </span>
     {#if isText}
-      <span class="schema-field-card__allowed">
+      <span class="schema-field-card__allowed" use:tooltip={t('batch.schemaFieldAllowedHint')}>
         <Input
           size="sm"
           value={allowedText}
           oninput={(event) => {
             onallowedinput(event.currentTarget.value)
           }}
-          placeholder={t('batch.schemaFieldAllowed')}
+          placeholder={t('batch.schemaFieldAllowedPlaceholder')}
           aria-label={t('batch.schemaFieldAllowed')}
           data-field="allowed"
         />
@@ -375,6 +375,19 @@
     min-height: var(--control-height-sm);
     font-size: var(--font-size-xs);
     white-space: nowrap;
+  }
+
+  /* The checked row paints a bordered chip inside the child Checkbox
+     (background + border on `:has(input:checked)`), which the card's scoped
+     CSS cannot reach without `:global`. Neutralize it here — in this card
+     only, never in the shared component — so both toggles keep the same
+     plain inline look whether checked or not. The child's own focus ring
+     and reduced-motion rules still apply. */
+  .schema-field-card__check :global(.checkbox),
+  .schema-field-card__check :global(.checkbox:hover),
+  .schema-field-card__check :global(.checkbox:has(input:checked)) {
+    background: transparent;
+    border-color: transparent;
   }
 
   .schema-field-card__actions {

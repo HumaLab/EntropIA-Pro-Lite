@@ -318,6 +318,7 @@
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Seleccionar todas» `batch.selectAll`
+- «Separados por comas; dejalo vacío para aceptar cualquier valor» `batch.schemaFieldAllowedHint`
 - «Sin actividad» `batch.statusIdle`
 - «Sin nombre» `batch.schemaFieldUnnamed`
 - «Sin resultados para este filtro» `batch.noFilterResults`
@@ -337,6 +338,7 @@
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
 - «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
+- «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
 - «Ver resultados» `batch.schemaResults`
@@ -349,13 +351,13 @@
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
+
+### Varios (5/5)
+
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
 - «{count} filas» `batch.schemaResultCount`
 - «{count} intentos» `batch.attempts`
 - «{count} omitidos» `batch.planSkipped.other`
-
-### Varios (5/5)
-
 - «{count} para procesar» `batch.planAdmitted`
 - «{count} páginas pasan por la corrección de OCR. Las que ya están corregidas se saltean.» `batch.ocrCorrectionCount`
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`

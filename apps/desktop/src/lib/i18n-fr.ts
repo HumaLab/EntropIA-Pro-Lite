@@ -2235,6 +2235,10 @@ export const fr: PartialDictionary = {
   'batch.schemaFieldTypeBoolean': 'Booléen',
   'batch.schemaFieldRequired': 'Obligatoire',
   'batch.schemaFieldAllowed': 'Valeurs autorisées (séparées par des virgules)',
+  'batch.schemaFieldAllowedPlaceholder':
+    'Valeurs autorisées, p. ex. : grève, débrayage, occupation',
+  'batch.schemaFieldAllowedHint':
+    'Séparés par des virgules ; laissez vide pour accepter toute valeur',
   'batch.schemaIssues': 'Problèmes',
   'batch.schemaIssue_invalid_number': 'nombre invalide',
   'batch.schemaIssue_invalid_date': 'date invalide',
