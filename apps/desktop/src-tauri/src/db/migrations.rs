@@ -208,6 +208,7 @@ static REGISTRY: &[Migration] = &[
     migration!("0064_derived_source_path", Atomic),
     migration!("0065_entity_aliases", Atomic),
     migration!("0066_transcription_versions", Atomic),
+    migration!("0067_extraction_schema_versions", Atomic),
 ];
 
 // ---------------------------------------------------------------------------
@@ -697,8 +698,8 @@ mod tests {
         );
         assert_eq!(
             from_registry.len(),
-            66,
-            "the Phase 4 shell must keep all 66 migrations"
+            67,
+            "the Phase 4 shell must keep all 67 migrations"
         );
     }
 
@@ -721,7 +722,7 @@ mod tests {
         );
         assert_eq!(
             expected.len(),
-            35,
+            36,
             "the TS atomic condition changed shape; re-check the extractor"
         );
     }
@@ -733,7 +734,7 @@ mod tests {
             apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply everything");
         assert_eq!(
             report.applied.len(),
-            66,
+            67,
             "every registry migration must run once"
         );
         assert_matches_canonical_fixture(
@@ -868,7 +869,8 @@ mod tests {
             vec![
                 "0064_derived_source_path",
                 "0065_entity_aliases",
-                "0066_transcription_versions"
+                "0066_transcription_versions",
+                "0067_extraction_schema_versions"
             ]
         );
 
@@ -948,7 +950,11 @@ mod tests {
             apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply 0065");
         assert_eq!(
             report.applied,
-            vec!["0065_entity_aliases", "0066_transcription_versions"]
+            vec![
+                "0065_entity_aliases",
+                "0066_transcription_versions",
+                "0067_extraction_schema_versions"
+            ]
         );
         assert!(table_exists(&conn, "entity_aliases"));
 
@@ -1322,5 +1328,157 @@ mod tests {
             .expect("read applied_at");
         assert_eq!(applied_at, FIXED_CLOCK_MS / 1000);
         assert_eq!(applied_at, 1_700_000_000);
+    }
+
+    #[test]
+    fn extraction_schema_versions_backfill_legacy_schemas_without_inventing_runs() {
+        let mut conn = test_connection();
+        let index = registry_index_after("0066_transcription_versions");
+        apply_migrations_with(&mut conn, &REGISTRY[..=index], &fixed_clock())
+            .expect("build the archive at 0066");
+        assert!(
+            !table_exists(&conn, "extraction_schema_versions"),
+            "0066 must not know the version table"
+        );
+        assert!(
+            !table_exists(&conn, "extraction_runs"),
+            "0066 must not know the runs table"
+        );
+        conn.execute_batch(
+            "INSERT INTO collections (id, name, created_at, updated_at) VALUES ('collection-1', 'Collection', 0, 0);
+             INSERT INTO items (id, title, collection_id, created_at, updated_at) VALUES ('item-1', 'Item', 'collection-1', 0, 0);
+             INSERT INTO assets (id, item_id, path, type, created_at) VALUES ('asset-1', 'item-1', 'assets/a.pdf', 'pdf', 0);
+             INSERT INTO extraction_schemas (id, name, fields_json, model, created_at, updated_at)
+               VALUES ('schema-1', 'Ficha', '[{\"name\":\"barco\",\"description\":\"\",\"repeatable\":false}]', 'vendor/model', 10, 20);
+             INSERT INTO extraction_records (id, schema_id, asset_id, item_id, record_json, created_at)
+               VALUES ('record-1', 'schema-1', 'asset-1', 'item-1', '{\"barco\":\"La Esperanza\"}', 30);",
+        )
+        .expect("seed a legacy schema and one record");
+
+        let report =
+            apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply 0067");
+        assert_eq!(report.applied, vec!["0067_extraction_schema_versions"]);
+        assert!(table_exists(&conn, "extraction_schema_versions"));
+        assert!(table_exists(&conn, "extraction_runs"));
+
+        // One version per legacy schema, copying the current definition. The
+        // hash is the backfill sentinel: SQL cannot compute SHA-256, so the
+        // first save recomputes it from the stored fields instead of trusting
+        // it (see `store_schema`).
+        let version: (String, i64, String, String, String, i64) = conn
+            .query_row(
+                "SELECT schema_id, version_no, fields_json, model, protocol_hash, created_at
+                   FROM extraction_schema_versions WHERE schema_id = 'schema-1'",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
+            )
+            .expect("read the backfilled version");
+        assert_eq!(
+            version,
+            (
+                "schema-1".to_string(),
+                1,
+                "[{\"name\":\"barco\",\"description\":\"\",\"repeatable\":false}]".to_string(),
+                "vendor/model".to_string(),
+                String::new(),
+                20,
+            )
+        );
+        let version_id: String = conn
+            .query_row(
+                "SELECT id FROM extraction_schema_versions WHERE schema_id = 'schema-1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read the backfilled version id");
+
+        // Legacy records keep NULL provenance and byte-identical JSON: no
+        // runs are invented for work nobody recorded.
+        let record_columns: Vec<String> = {
+            let mut statement = conn
+                .prepare("PRAGMA table_info(extraction_records)")
+                .expect("prepare table_info");
+            statement
+                .query_map([], |row| row.get(1))
+                .expect("query table_info")
+                .collect::<Result<Vec<_>, _>>()
+                .expect("collect table_info")
+        };
+        assert!(
+            record_columns.contains(&"run_id".to_string()),
+            "records must gain run_id, got {record_columns:?}"
+        );
+        assert!(
+            record_columns.contains(&"schema_version_id".to_string()),
+            "records must gain schema_version_id, got {record_columns:?}"
+        );
+        let record: (String, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT record_json, run_id, schema_version_id FROM extraction_records WHERE id = 'record-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read the legacy record");
+        assert_eq!(
+            record,
+            ("{\"barco\":\"La Esperanza\"}".to_string(), None, None)
+        );
+        let fk_violations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .expect("foreign_key_check");
+        assert_eq!(fk_violations, 0, "the backfill must be FK-clean");
+
+        // A recorded run survives the schema delete while its version does
+        // not: versions cascade with the schema, runs keep their history
+        // with the version reference nulled.
+        conn.execute(
+            "INSERT INTO extraction_runs
+               (id, schema_id, schema_version_id, asset_id, provider, model_id, record_count, created_at)
+             VALUES ('run-1', 'schema-1', ?1, 'asset-1', 'openrouter', 'vendor/model', 1, 40)",
+            [version_id],
+        )
+        .expect("record a run");
+        conn.execute("DELETE FROM extraction_schemas WHERE id = 'schema-1'", [])
+            .expect("delete the schema");
+        let versions_left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM extraction_schema_versions",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count versions");
+        assert_eq!(versions_left, 0, "versions cascade with their schema");
+        let run: (String, Option<String>) = conn
+            .query_row(
+                "SELECT schema_id, schema_version_id FROM extraction_runs WHERE id = 'run-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read the surviving run");
+        assert_eq!(run, ("schema-1".to_string(), None));
+        let records_left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM extraction_records", [], |row| {
+                row.get(0)
+            })
+            .expect("count records");
+        assert_eq!(records_left, 0, "records still cascade with their schema");
+
+        let second =
+            apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("second run");
+        assert!(
+            second.applied.is_empty(),
+            "0067 must be skipped once its registry row exists"
+        );
     }
 }

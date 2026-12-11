@@ -208,3 +208,20 @@ model, language, duration, `transcribed_at` (the replaced row's
 and restores one by swapping it with the current transcript. `asset_id`
 cascades on asset delete. Local to the device: the table is not synced. The
 first push from an updated device raises the account schema_tag.
+
+## 0067_extraction_schema_versions
+
+Immutable content versions per extraction schema plus one recorded run per
+executed extraction task. `extraction_schema_versions` holds one row per
+saved content (fields_json + model) with `version_no` 1, 2, ... per schema;
+`protocol_hash` is the SHA-256 the Rust writer computes over the canonical
+serialization (fields in order, then the model) and saving unchanged content
+creates no version. `extraction_runs` holds one row per executed task
+(record_count 0 when the output held no records) with the resolved provider
+and model when one was resolved. `extraction_records` gains nullable
+`run_id` and `schema_version_id` with no FKs (see the file header for why);
+legacy rows keep NULL. The backfill writes version 1 per schema with
+protocol_hash '' because SQL cannot hash: the saver recomputes instead of
+trusting it. Schema delete cascades versions and nulls the runs'
+references; runs and versions are local-only, never in the sync allowlist.
+The first push from an updated device raises the account schema_tag.
