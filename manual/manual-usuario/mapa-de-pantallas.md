@@ -3496,6 +3496,23 @@
 - «Reiteraciones»
 - «Resumir»
 
+### agentContext
+
+- «Adjuntar contexto»
+- «Afuera: {items}»
+- «Contexto»
+- «Corpus»
+- «Escribí para filtrar…»
+- «Escribí qué pedir; @ adjunta una fuente…»
+- «Fuentes para adjuntar»
+- «Instrucción para el agente»
+- «Nada coincide con «{query}».»
+- «Notas»
+- «Quitar {label}»
+- «fuera del límite»
+- «repetida»
+- «{chars} / {maxChars} caracteres · {pieces} / {maxPieces} piezas»
+
 ### color
 
 - «Amarillo»

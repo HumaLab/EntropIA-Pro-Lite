@@ -1951,6 +1951,22 @@ export const pt: PartialDictionary = {
     'O texto sobre o qual esta proposta foi feita mudou desde então. Revise-o de novo antes de aplicar; você também pode descartá-la.',
   'writing.agentAlreadyResolved':
     'Esta sugestão já foi resolvida, por isso não foi aplicada de novo.',
+  // F05: contexto explícito do agente de escrita. Um bloco só, para que ramos
+  // paralelos mesclem sem espalhar as chaves.
+  'writing.agentContext.title': 'Contexto',
+  'writing.agentContext.inputLabel': 'Instrução para o agente',
+  'writing.agentContext.inputPlaceholder': 'Escreva o que pedir; @ anexa uma fonte…',
+  'writing.agentContext.attach': 'Anexar contexto',
+  'writing.agentContext.remove': 'Remover {label}',
+  'writing.agentContext.budget': '{chars} / {maxChars} caracteres · {pieces} / {maxPieces} trechos',
+  'writing.agentContext.omitted': 'De fora: {items}',
+  'writing.agentContext.omittedReason.duplicate': 'repetido',
+  'writing.agentContext.omittedReason.over_budget': 'acima do limite',
+  'writing.agentContext.sources': 'Fontes para anexar',
+  'writing.agentContext.sourceNotes': 'Notas',
+  'writing.agentContext.sourceCorpus': 'Corpus',
+  'writing.agentContext.noMatches': 'Nada corresponde a «{query}».',
+  'writing.agentContext.typeToFilter': 'Escreva para filtrar…',
   'writing.citePreview': 'Como fica',
   'writing.citeStyle': 'Estilo de citação',
   'writing.citeRenderFailed': 'Não foi possível renderizar: {message}',
