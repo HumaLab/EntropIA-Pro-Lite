@@ -1984,6 +1984,7 @@
 - «Eliminar nota» `item.deleteNote, item.deleteNoteTitle`
 - «Eliminar tripleta» `item.tripleDeleteTitle`
 - «Eliminar tripleta {subject}» `item.tripleDeleteAria`
+- «Empezando a leer todas las páginas con {engine}…» `item.ocrAllPagesStarting`
 - «Entidad {value}» `item.entityAria`
 - «Entidades» `item.entities`
 - «Entrada (SHA-256)» `item.processHistoryInput`
@@ -1999,10 +2000,10 @@
 - «Este audio ya tiene una transcripción. Si lo volvés a transcribir, se reemplaza; la actual, con sus nombres de hablante, queda en «Versiones anteriores» y la podés restaurar. ¿Continuar?» `item.retranscribeExistingWarning`
 - «Este equipo no tiene una GPU que alcance para el corrector local (NVIDIA, o AMD, Intel o Apple con 6 GB). Configurá OpenRouter para corregir con un modelo remoto.» `item.ocrCorrectUnavailableHardware`
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página. OCRL tarda segundos.» `item.ocrhCpuWarning`
-- «Este layout corresponde a otra versión de la imagen ({width}×{height}); la actual mide {currentWidth}×{currentHeight}.» `item.layoutOtherVersionSized`
 
 ### Varios (3/7)
 
+- «Este layout corresponde a otra versión de la imagen ({width}×{height}); la actual mide {currentWidth}×{currentHeight}.» `item.layoutOtherVersionSized`
 - «Este layout corresponde a otra versión de la imagen.» `item.layoutOtherVersion`
 - «Este texto se extrajo de otra versión de la imagen. Puede no coincidir con lo que ves.» `item.textOtherVersion`
 - «Exportar JSON» `item.processHistoryExport`
@@ -2043,11 +2044,11 @@
 - «La corrección agregó texto que no está en el OCR y no vio la imagen; se conservó el original.» `item.ocrCorrectionRejected.grew`
 - «La corrección borró buena parte del texto; se conservó el original.» `item.ocrCorrectionRejected.deleted`
 - «La corrección devolvió el texto repetido; se conservó el original.» `item.ocrCorrectionRejected.repeated`
-- «La corrección se quedó repitiendo el mismo párrafo; se conservó el original.» `item.ocrCorrectionRejected.loop`
-- «La similitud semántica requiere OpenRouter configurado en Configuración.» `item.searchReadiness.openRouterNeeded`
 
 ### Varios (4/7)
 
+- «La corrección se quedó repitiendo el mismo párrafo; se conservó el original.» `item.ocrCorrectionRejected.loop`
+- «La similitud semántica requiere OpenRouter configurado en Configuración.» `item.searchReadiness.openRouterNeeded`
 - «La transcripción tiene correcciones hechas a mano. Si la volvés a transcribir, se reemplaza; la versión corregida queda en «Versiones anteriores». ¿Continuar?» `item.retranscribeWarning`
 - «Label» `item.layoutLabel`
 - «Layout» `item.layoutTab`
@@ -2080,6 +2081,7 @@
 - «Nueva caja a continuación» `item.layoutBoxEditInsert`
 - «Nuevo tipo de entidad» `item.newEntityType`
 - «Nuevo valor de entidad» `item.newEntityValue`
+- «OCR» `item.ocrAllPagesEngineUnknown`
 - «OCR de alta precisión» `item.ocrHighTitle`
 - «OCRC» `item.ocrCorrectAction, item.pdfCorrectAction`
 - «OCRH» `item.ocrHighAction`
@@ -2089,14 +2091,14 @@
 - «Objeto de la nueva tripleta» `item.newTripleObjectAria`
 - «Objeto de la tripleta» `item.tripleObjectAria`
 - «Ocultar» `item.renameSpeakersHide`
+
+### Varios (5/7)
+
 - «Ocultar overlay» `item.layoutToggleHide`
 - «Ocultar versiones anteriores» `item.transcriptVersionsHide`
 - «OpenRouter no configurado» `item.summaryUnavailable, item.triplesUnavailable`
 - «Orden» `item.layoutOrder`
 - «Original» `item.imageVersionOriginal`
-
-### Varios (5/7)
-
 - «Overlay de anotaciones de imagen» `item.viewerImageOverlay`
 - «Overlay de layout del documento» `item.viewerLayoutOverlay`
 - «Overlay source» `item.layoutOverlaySource`
@@ -2142,11 +2144,11 @@
 - «STT» `item.transcribeShortAction`
 - «STTR» `item.transcribeBusyAction`
 - «Salida (SHA-256)» `item.processHistoryOutput`
-- «Salteadas: {skipped} (nativas: {native}, OCR previo: {previousOcr}, corregidas a mano: {edited}, en cola: {queued}, ilegibles: {unreadable}).» `item.ocrAllPagesSkipped`
-- «Seleccionar anotación {id}» `item.viewerAnnotation`
 
 ### Varios (6/7)
 
+- «Salteadas: {skipped} (nativas: {native}, OCR previo: {previousOcr}, corregidas a mano: {edited}, en cola: {queued}, ilegibles: {unreadable}).» `item.ocrAllPagesSkipped`
+- «Seleccionar anotación {id}» `item.viewerAnnotation`
 - «Seleccionar página del layout» `item.layoutPageSelect`
 - «Seleccioná un bloque para ver label, orden, página, bbox, source y texto completo.» `item.layoutEmptyInspector`
 - «Seleccioná una página antes de generar embeddings y similitud a nivel página.» `item.analysisNeedAsset`
@@ -2179,14 +2181,14 @@
 - «Todavía no hay texto extraído para este documento.» `item.noExtractedText`
 - «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
 - «Transcribiendo…» `item.transcribing`
+
+### Varios (7/7)
+
 - «Transcribiendo… {progress}%» `item.transcriptionRunning`
 - «Transcribir» `item.transcribeAction`
 - «Transcribir de nuevo» `item.retranscribeAction`
 - «Transcribir este archivo de audio» `item.transcribeTitle`
 - «Transcripción» `item.transcription`
-
-### Varios (7/7)
-
 - «Transcripción de audio» `item.audioTranscription`
 - «Transcripción en progreso…» `item.transcribeBusyTitle`
 - «Tripletas semánticas» `item.semanticTriples`

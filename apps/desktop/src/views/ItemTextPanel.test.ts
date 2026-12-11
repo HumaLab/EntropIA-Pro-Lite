@@ -375,7 +375,7 @@ const allPages = (
     skipped = 1,
     skippedByReason = { native: 0, previousOcr: 0, handEdited: 0, queued: 0, unreadable: 0 },
   }: {
-    mode?: OcrMode
+    mode?: OcrMode | 'unknown'
     skipped?: number
     skippedByReason?: {
       native: number
@@ -554,4 +554,74 @@ it('does not offer every page for a single-page document', () => {
   })
 
   expect(screen.queryByRole('group', { name: 'Todas las páginas' })).not.toBeInTheDocument()
+})
+
+it('shows the notice and locks the buttons while the pages are still being sent', () => {
+  // The run starts at the click, not after every page is admitted: while the
+  // queue fills, the notice is already there and a second click cannot start
+  // another run.
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    ocrAllPagesStarting: 'high',
+  })
+
+  expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+    'Empezando a leer todas las páginas con OCRH…'
+  )
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  expect(within(all).getByRole('button', { name: 'OCRL' })).toBeDisabled()
+  expect(within(all).getByRole('button', { name: 'OCRH' })).toBeDisabled()
+  expect(
+    within(all).getByRole('checkbox', { name: 'Forzar OCR en páginas con texto nativo' })
+  ).toBeDisabled()
+})
+
+it('names a rebuilt run by a neutral engine when the queue cannot say which one reads', () => {
+  // After leaving and reopening the document the queue holds the work but
+  // not the engine it was sent with: the notice still follows the pages.
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    onDismissOcrAllPagesNotice: vi.fn(),
+    ocrAllPages: allPages({ a: 'running', b: 'pending' }, { mode: 'unknown' }),
+  })
+
+  expect(screen.getByRole('status')).toHaveTextContent('Leyendo con OCR · página 1 de 2')
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  expect(within(all).getByRole('button', { name: 'OCRL' })).toBeDisabled()
+  expect(within(all).getByRole('button', { name: 'OCRH' })).toBeDisabled()
+  expect(within(all).getByRole('button', { name: 'OCRL' })).not.toHaveClass('btn--processing')
+  expect(within(all).getByRole('button', { name: 'OCRH' })).not.toHaveClass('btn--processing')
+})
+
+it('keeps the remembered total, engine and beam when reopening a high run', () => {
+  // A run remembered when it started is restored with its full total and
+  // its engine: pages read while the view was closed count as read, the
+  // notice names the original total, and OCRH keeps its processing beam.
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 6,
+    ocrState: ocrState('done'),
+    localOcrAvailable: true,
+    onExtractAllPages: vi.fn(),
+    onDismissOcrAllPagesNotice: vi.fn(),
+    ocrAllPages: allPages(
+      { a: 'done', b: 'done', c: 'error', d: 'running', e: 'pending' },
+      { mode: 'high', skipped: 0 }
+    ),
+  })
+
+  expect(screen.getByRole('status')).toHaveTextContent('Leyendo con OCRH · página 4 de 5')
+  const all = screen.getByRole('group', { name: 'Todas las páginas' })
+  expect(within(all).getByRole('button', { name: 'OCRH' })).toHaveClass('btn--processing')
+  expect(within(all).getByRole('button', { name: 'OCRH' })).toBeDisabled()
+  expect(within(all).getByRole('button', { name: 'OCRL' })).not.toHaveClass('btn--processing')
+  expect(within(all).getByRole('button', { name: 'OCRL' })).toBeDisabled()
 })

@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, beforeEach } from 'vitest'
 import type { OcrStatus } from './ocr'
-import { planOcrAllPages, summarizeOcrAllPages, type PageOcrProbe } from './ocr-all-pages'
+import {
+  clearOcrAllPagesRun,
+  loadOcrAllPagesRun,
+  planOcrAllPages,
+  reconstructOcrAllPagesRun,
+  restoreRememberedOcrAllPagesRun,
+  saveOcrAllPagesRun,
+  summarizeOcrAllPages,
+  type OcrAllPagesRun,
+  type PageOcrProbe,
+} from './ocr-all-pages'
 
 /**
  * "OCR every page" in the Texto tab: which pages of the open document go to
@@ -239,5 +249,154 @@ describe('the live state of an "every page" run', () => {
 
   it('has nothing to show when no page was sent', () => {
     expect(summarizeOcrAllPages(run([], 3), statuses({})).phase).toBe('nothing')
+  })
+})
+
+describe('rebuilding an "every page" run from the live queue', () => {
+  it('returns null when no page of the document has an active task', () => {
+    expect(reconstructOcrAllPagesRun(['a', 'b'], new Set())).toBeNull()
+    expect(reconstructOcrAllPagesRun([], new Set(['a']))).toBeNull()
+  })
+
+  it('keeps the active pages in the document order, without a known engine', () => {
+    const rebuilt = reconstructOcrAllPagesRun(['a', 'b', 'c'], new Set(['c', 'a']))
+
+    expect(rebuilt).toMatchObject({
+      mode: 'unknown',
+      assetIds: ['a', 'c'],
+      skipped: 0,
+      skippedByReason: {
+        native: 0,
+        previousOcr: 0,
+        handEdited: 0,
+        queued: 0,
+        unreadable: 0,
+      },
+    })
+  })
+
+  it('follows the rebuilt pages live through their own states', () => {
+    const rebuilt = reconstructOcrAllPagesRun(['a', 'b'], ['b'])
+    expect(rebuilt).not.toBeNull()
+    const progress = summarizeOcrAllPages(
+      rebuilt!,
+      (id) => ({ a: 'idle', b: 'running' })[id] as OcrStatus | undefined
+    )
+    // Only the pages the queue still holds belong to the rebuilt run.
+    expect(progress.total).toBe(1)
+    expect(progress.phase).toBe('running')
+    expect(progress.segments).toEqual(['now'])
+  })
+})
+
+describe('remembering an "every page" run across reopening the document', () => {
+  const storedRun = (): OcrAllPagesRun => ({
+    mode: 'high',
+    assetIds: ['a', 'b', 'c', 'd', 'e'],
+    skipped: 1,
+    skippedByReason: {
+      native: 1,
+      previousOcr: 0,
+      handEdited: 0,
+      queued: 0,
+      unreadable: 0,
+    },
+  })
+
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  it('round-trips the run started here: mode, ordered pages, skipped', () => {
+    saveOcrAllPagesRun('item-1', storedRun())
+
+    expect(loadOcrAllPagesRun('item-1')).toEqual(storedRun())
+  })
+
+  it('returns null when nothing was remembered, without touching storage', () => {
+    expect(loadOcrAllPagesRun('item-1')).toBeNull()
+  })
+
+  it('discards a malformed entry instead of rebuilding from it', () => {
+    localStorage.setItem('entropia-ocr-all-pages:item-1', 'not json at all')
+
+    expect(loadOcrAllPagesRun('item-1')).toBeNull()
+    expect(localStorage.getItem('entropia-ocr-all-pages:item-1')).toBeNull()
+  })
+
+  it('discards an entry without a known engine', () => {
+    saveOcrAllPagesRun('item-1', { ...storedRun(), mode: 'unknown' } as OcrAllPagesRun)
+
+    // A queue-only fallback is never persisted: without an engine the reopen
+    // keeps the neutral reconstruction below instead of a stale total.
+    expect(loadOcrAllPagesRun('item-1')).toBeNull()
+  })
+
+  it('keeps the run of another document apart', () => {
+    saveOcrAllPagesRun('item-1', storedRun())
+
+    expect(loadOcrAllPagesRun('item-2')).toBeNull()
+    expect(loadOcrAllPagesRun('item-1')).toEqual(storedRun())
+  })
+
+  it('forgets the entry when the run ends or is dismissed', () => {
+    saveOcrAllPagesRun('item-1', storedRun())
+    clearOcrAllPagesRun('item-1')
+
+    expect(loadOcrAllPagesRun('item-1')).toBeNull()
+  })
+
+  it('keeps the full total and the engine while pages are still active', () => {
+    const restored = restoreRememberedOcrAllPagesRun(
+      storedRun(),
+      ['a', 'b', 'c', 'd', 'e'],
+      new Set(['d', 'e'])
+    )
+
+    // Pages a-c ended while the view was closed, but the total stays the
+    // original five and the engine stays the one the run was sent with.
+    expect(restored).toMatchObject({ mode: 'high', assetIds: ['a', 'b', 'c', 'd', 'e'] })
+  })
+
+  it('counts finished-while-closed pages as read or failed, never waiting', () => {
+    const restored = restoreRememberedOcrAllPagesRun(
+      storedRun(),
+      ['a', 'b', 'c', 'd', 'e'],
+      new Set(['e'])
+    )
+    expect(restored).not.toBeNull()
+    const progress = summarizeOcrAllPages(
+      restored!,
+      (id) =>
+        ({
+          a: 'done',
+          b: 'error',
+          c: 'done',
+          d: 'done',
+          e: 'running',
+        })[id] as OcrStatus | undefined
+    )
+    expect(progress.total).toBe(5)
+    expect(progress.phase).toBe('running')
+    expect(progress.current).toBe(5)
+    expect(progress.read).toBe(3)
+    expect(progress.failed).toEqual(['b'])
+    expect(progress.segments).toEqual(['ok', 'err', 'ok', 'ok', 'now'])
+  })
+
+  it('restores nothing when no page of the run is still active', () => {
+    expect(
+      restoreRememberedOcrAllPagesRun(storedRun(), ['a', 'b', 'c', 'd', 'e'], new Set())
+    ).toBeNull()
+  })
+
+  it('ignores pages that are no longer in the document', () => {
+    const restored = restoreRememberedOcrAllPagesRun(storedRun(), ['b', 'c', 'd'], new Set(['d']))
+
+    expect(restored).toMatchObject({ mode: 'high', assetIds: ['b', 'c', 'd'] })
+  })
+
+  it('restores nothing when no page of the run is left in the document', () => {
+    expect(restoreRememberedOcrAllPagesRun(storedRun(), ['x', 'y'], new Set(['x']))).toBeNull()
   })
 })

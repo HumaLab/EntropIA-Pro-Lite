@@ -52,6 +52,7 @@
     onExtractText,
     onExtractAllPages,
     ocrAllPages = null,
+    ocrAllPagesStarting = null,
     onDismissOcrAllPagesNotice,
     onShowOcrPage,
     ocrRequestedMode = null,
@@ -93,11 +94,17 @@
     onExtractAllPages?: (mode: OcrMode, forceNative: boolean) => void | Promise<void>
     /** The last "every page" request, live, until it is closed. */
     ocrAllPages?: {
-      mode: OcrMode
+      mode: OcrMode | 'unknown'
       skipped: number
       skippedByReason: OcrAllPagesSkipReasons
       progress: OcrAllPagesProgress
     } | null
+    /**
+     * A run being planned and admitted right now, before its pages are
+     * known: shows the notice and locks the buttons from the click, so the
+     * queue filling up never looks like nothing happening.
+     */
+    ocrAllPagesStarting?: OcrMode | null
     onDismissOcrAllPagesNotice?: () => void
     /** Opens a page of the document, to see why its OCR failed. */
     onShowOcrPage?: (assetId: string) => void
@@ -133,6 +140,8 @@
   const ocrCorrectionAvailable = $derived(ocrCorrectionEngine?.available ?? false)
   // One "every page" run at a time: the engine that runs shows it, the other waits.
   const allPagesRunning = $derived(ocrAllPages?.progress.phase === 'running')
+  // Before its pages are known the run still locks the panel from the click.
+  const allPagesLocked = $derived(allPagesRunning || ocrAllPagesStarting !== null)
   // Forcing is off until the person asks: the checkbox travels with the
   // click that starts the run and never touches a run already going.
   let forceNative = $state(false)
@@ -385,8 +394,9 @@
                 variant="secondary"
                 size="sm"
                 class="ocr-btn"
-                disabled={allPagesRunning}
-                processing={allPagesRunning && ocrAllPages?.mode === 'light'}
+                disabled={allPagesLocked}
+                processing={(allPagesRunning && ocrAllPages?.mode === 'light') ||
+                  ocrAllPagesStarting === 'light'}
                 onclick={() => onExtractAllPages('light', forceNative)}
                 title={translate('item.ocrAllPagesFastTitle')}
               >
@@ -397,8 +407,9 @@
               variant="secondary"
               size="sm"
               class="ocr-btn"
-              disabled={allPagesRunning}
-              processing={allPagesRunning && ocrAllPages?.mode === 'high'}
+              disabled={allPagesLocked}
+              processing={(allPagesRunning && ocrAllPages?.mode === 'high') ||
+                ocrAllPagesStarting === 'high'}
               onclick={() => onExtractAllPages('high', forceNative)}
               title={translate('item.ocrAllPagesHighTitle')}
             >
@@ -412,7 +423,7 @@
             <Checkbox
               size="sm"
               bind:checked={forceNative}
-              disabled={allPagesRunning}
+              disabled={allPagesLocked}
               label={translate('item.ocrAllPagesForceNative')}
             >
               {translate('item.ocrAllPagesForceNative')}
@@ -422,7 +433,11 @@
         {#if ocrAllPages}
           {@const progress = ocrAllPages.progress}
           {@const engine = translate(
-            ocrAllPages.mode === 'light' ? 'item.ocrFastAction' : 'item.ocrHighAction'
+            ocrAllPages.mode === 'light'
+              ? 'item.ocrFastAction'
+              : ocrAllPages.mode === 'high'
+                ? 'item.ocrHighAction'
+                : 'item.ocrAllPagesEngineUnknown'
           )}
           <div
             class="ocr-all-pages__notice"
@@ -496,6 +511,19 @@
                 })}
               </p>
             {/if}
+          </div>
+        {:else if ocrAllPagesStarting}
+          <!-- The run started at the click: its pages are still being planned
+               and admitted, so there is nothing to count yet, only the engine
+               the click carried. -->
+          <div class="ocr-all-pages__notice" data-testid="ocr-all-pages-notice">
+            <p class="ocr-all-pages__main" role="status">
+              {translate('item.ocrAllPagesStarting', {
+                engine: translate(
+                  ocrAllPagesStarting === 'light' ? 'item.ocrFastAction' : 'item.ocrHighAction'
+                ),
+              })}
+            </p>
           </div>
         {/if}
       {/if}

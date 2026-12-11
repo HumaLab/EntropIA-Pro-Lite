@@ -7619,3 +7619,461 @@ describe('ItemView on the same asset in two panes', () => {
     expect(viewerOf(first)).toHaveAttribute('data-path', 'docs/photo-a_v3.jpg')
   })
 })
+
+describe('ItemView every-page OCR run notice', () => {
+  const runAssets = [
+    {
+      id: 'asset-page-1',
+      itemId: 'item-1',
+      path: 'docs/run_page_1.png',
+      type: 'image' as const,
+      createdAt: 1,
+    },
+    {
+      id: 'asset-page-2',
+      itemId: 'item-1',
+      path: 'docs/run_page_2.png',
+      type: 'image' as const,
+      createdAt: 2,
+    },
+    {
+      id: 'asset-page-3',
+      itemId: 'item-1',
+      path: 'docs/run_page_3.png',
+      type: 'image' as const,
+      createdAt: 3,
+    },
+  ]
+
+  beforeEach(() => {
+    nlpEventHandlers.clear()
+    embedAssetMock.mockReset().mockResolvedValue(undefined)
+    similarAssetsMock.mockReset().mockResolvedValue([])
+    indexFtsMock.mockReset().mockResolvedValue(undefined)
+    extractTextMock.mockReset().mockResolvedValue(undefined)
+    storeRef.current = createStore({ assetsRows: runAssets })
+    // The run outlives the view through localStorage: never let one test's
+    // remembered run rebuild the notice of the next test's document.
+    localStorage.clear()
+  })
+
+  async function openAllPagesGroup() {
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 3)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+    return screen.getByRole('group', { name: 'Todas las páginas' })
+  }
+
+  function allPagesButtons() {
+    return within(screen.getByRole('group', { name: 'Todas las páginas' }))
+  }
+
+  async function goToPage(page: number) {
+    const input = assetPageInput()
+    await fireEvent.input(input, { target: { value: String(page) } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await findAssetPage(page, 3)
+  }
+
+  it('shows the notice from the click, even while planning stalls and across pages', async () => {
+    cleanup()
+    // Planning never answers: the "in queue" probe hangs for every page.
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+      command === 'processing_asset_active_task'
+        ? new Promise<null>(() => {})
+        : fallback?.(command, args)
+    )
+    const group = await openAllPagesGroup()
+    await fireEvent.click(within(group).getByRole('button', { name: 'OCRH' }))
+
+    // The run starts at the click, not after every page is admitted.
+    const notice = await screen.findByTestId('ocr-all-pages-notice')
+    expect(notice).toHaveTextContent('Empezando a leer todas las páginas con OCRH…')
+    expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
+    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+
+    // Paging to another page keeps the notice, with the buttons still locked.
+    await goToPage(2)
+    expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Empezando a leer todas las páginas con OCRH…'
+    )
+    expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
+    expect(extractTextMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps the run notice and its progress when paging through the document', async () => {
+    cleanup()
+    const group = await openAllPagesGroup()
+    await fireEvent.click(within(group).getByRole('button', { name: 'OCRH' }))
+
+    await waitFor(() => expect(extractTextMock).toHaveBeenCalledTimes(3))
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCRH · página 1 de 3'
+    )
+
+    // Paging does not lose the run: same progress, buttons still locked.
+    await goToPage(2)
+    expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCRH · página 1 de 3'
+    )
+    expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
+    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    // The page left behind still shows its own queued state.
+    expect(screen.getByText('Iniciando extracción…')).toBeInTheDocument()
+  })
+
+  it('rebuilds the run notice from the queue when the document is reopened', async () => {
+    cleanup()
+    const fallback = invokeMock.getMockImplementation()
+    const activeByAsset: Record<string, unknown> = {
+      'asset-page-1': {
+        taskId: 'ocr-1',
+        state: 'running',
+        progressDone: 2,
+        progressTotal: 5,
+        queuedAt: 1,
+        startedAt: Date.now() - 65_000,
+      },
+      'asset-page-2': {
+        taskId: 'ocr-2',
+        state: 'pending',
+        progressDone: 0,
+        progressTotal: null,
+        queuedAt: 2,
+      },
+    }
+    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+      command === 'processing_asset_active_task'
+        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
+        : fallback?.(command, args)
+    )
+    storeRef.current = createStore({
+      assetsRows: runAssets,
+      extractionsByAsset: {
+        // Read long before this run: not its member, so it stays out of the count.
+        'asset-page-3': { textContent: 'texto anterior', method: 'paddle' },
+      },
+    })
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 3)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+
+    // The queue holds the work but not the engine: neutral label, live count.
+    const notice = await screen.findByTestId('ocr-all-pages-notice')
+    expect(notice).toHaveTextContent('Leyendo con OCR · página 1 de 2')
+    expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
+    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+
+    // The queued page shows its queue state when opened.
+    await goToPage(2)
+    expect(screen.getByText('Iniciando extracción…')).toBeInTheDocument()
+
+    // Pages that finish after reopening count through the live events.
+    nlpEventHandlers.get('ocr:complete')?.({
+      payload: { asset_id: 'asset-page-1', method: 'paddle', text_content: 'texto uno' },
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+        'Leyendo con OCR · página 2 de 2'
+      )
+    )
+    nlpEventHandlers.get('ocr:error')?.({
+      payload: { asset_id: 'asset-page-2', error: 'boom' },
+    })
+    await screen.findByText('1 de 2 leídas · 1 con error')
+  })
+
+  it('reopens a remembered high run with its full total and engine', async () => {
+    cleanup()
+    // Started before leaving the document: three pages sent with OCRH.
+    localStorage.setItem(
+      'entropia-ocr-all-pages:item-1',
+      JSON.stringify({
+        mode: 'high',
+        assetIds: ['asset-page-1', 'asset-page-2', 'asset-page-3'],
+        skipped: 2,
+        skippedByReason: {
+          native: 1,
+          previousOcr: 1,
+          handEdited: 0,
+          queued: 0,
+          unreadable: 0,
+        },
+      })
+    )
+    const fallback = invokeMock.getMockImplementation()
+    const activeByAsset: Record<string, unknown> = {
+      'asset-page-2': {
+        taskId: 'ocr-2',
+        state: 'running',
+        progressDone: 1,
+        progressTotal: 4,
+        queuedAt: 2,
+        startedAt: Date.now() - 30_000,
+      },
+      'asset-page-3': {
+        taskId: 'ocr-3',
+        state: 'pending',
+        progressDone: 0,
+        progressTotal: null,
+        queuedAt: 3,
+      },
+    }
+    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+      command === 'processing_asset_active_task'
+        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
+        : fallback?.(command, args)
+    )
+    storeRef.current = createStore({
+      assetsRows: runAssets,
+      extractionsByAsset: {
+        // Read while the view was closed: counts as read, keeps the total.
+        'asset-page-1': { textContent: 'texto uno', method: 'glm_ocr' },
+      },
+    })
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 3)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+
+    // The original three pages, not the two still queued — and the engine
+    // stays OCRH, so its button keeps the processing beam.
+    const notice = await screen.findByTestId('ocr-all-pages-notice')
+    expect(notice).toHaveTextContent('Leyendo con OCRH · página 2 de 3')
+    expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
+    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+  })
+
+  it('counts pages finished while the view was closed as read or failed', async () => {
+    cleanup()
+    localStorage.setItem(
+      'entropia-ocr-all-pages:item-1',
+      JSON.stringify({
+        mode: 'high',
+        assetIds: ['asset-page-1', 'asset-page-2', 'asset-page-3'],
+        skipped: 0,
+        skippedByReason: {
+          native: 0,
+          previousOcr: 0,
+          handEdited: 0,
+          queued: 0,
+          unreadable: 0,
+        },
+      })
+    )
+    const fallback = invokeMock.getMockImplementation()
+    const activeByAsset: Record<string, unknown> = {
+      'asset-page-3': {
+        taskId: 'ocr-3',
+        state: 'pending',
+        progressDone: 0,
+        progressTotal: null,
+        queuedAt: 3,
+      },
+    }
+    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+      command === 'processing_asset_active_task'
+        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
+        : fallback?.(command, args)
+    )
+    storeRef.current = createStore({
+      assetsRows: runAssets,
+      extractionsByAsset: {
+        // Page 1 was read while the view was closed; page 2 left the queue
+        // with no text, so it failed rather than waiting.
+        'asset-page-1': { textContent: 'texto uno', method: 'glm_ocr' },
+      },
+    })
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 3)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCRH · página 3 de 3'
+    )
+
+    nlpEventHandlers.get('ocr:error')?.({
+      payload: { asset_id: 'asset-page-3', error: 'boom' },
+    })
+    await screen.findByText('1 de 3 leídas · 2 con error')
+  })
+
+  it('falls back to the neutral queue notice when the remembered entry is malformed', async () => {
+    cleanup()
+    localStorage.setItem('entropia-ocr-all-pages:item-1', 'not json at all')
+    const fallback = invokeMock.getMockImplementation()
+    const activeByAsset: Record<string, unknown> = {
+      'asset-page-1': {
+        taskId: 'ocr-1',
+        state: 'running',
+        progressDone: 2,
+        progressTotal: 5,
+        queuedAt: 1,
+        startedAt: Date.now() - 65_000,
+      },
+      'asset-page-2': {
+        taskId: 'ocr-2',
+        state: 'pending',
+        progressDone: 0,
+        progressTotal: null,
+        queuedAt: 2,
+      },
+    }
+    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+      command === 'processing_asset_active_task'
+        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
+        : fallback?.(command, args)
+    )
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 3)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+
+    // Nothing usable was remembered: the queue still rebuilds the notice,
+    // without an engine, and the garbage entry is discarded.
+    const notice = await screen.findByTestId('ocr-all-pages-notice')
+    expect(notice).toHaveTextContent('Leyendo con OCR · página 1 de 2')
+    expect(localStorage.getItem('entropia-ocr-all-pages:item-1')).toBeNull()
+  })
+
+  it('ignores a remembered run whose pages are no longer in the document', async () => {
+    cleanup()
+    localStorage.setItem(
+      'entropia-ocr-all-pages:item-1',
+      JSON.stringify({
+        mode: 'high',
+        assetIds: ['ghost-1', 'ghost-2'],
+        skipped: 0,
+        skippedByReason: {
+          native: 0,
+          previousOcr: 0,
+          handEdited: 0,
+          queued: 0,
+          unreadable: 0,
+        },
+      })
+    )
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 3)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+
+    // Nothing of the run is left in the document: no notice, and the stale
+    // entry is gone so the next reopen does not read it again.
+    await waitFor(() => expect(localStorage.getItem('entropia-ocr-all-pages:item-1')).toBeNull())
+    expect(screen.queryByTestId('ocr-all-pages-notice')).not.toBeInTheDocument()
+    expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeEnabled()
+  })
+
+  it('remembers the run when it starts and forgets it when it ends', async () => {
+    cleanup()
+    const group = await openAllPagesGroup()
+    await fireEvent.click(within(group).getByRole('button', { name: 'OCRH' }))
+
+    await waitFor(() => expect(extractTextMock).toHaveBeenCalledTimes(3))
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCRH · página 1 de 3'
+    )
+    // Durable per document: the engine and the pages survive leaving it.
+    expect(JSON.parse(localStorage.getItem('entropia-ocr-all-pages:item-1')!)).toMatchObject({
+      mode: 'high',
+      assetIds: ['asset-page-1', 'asset-page-2', 'asset-page-3'],
+    })
+
+    for (const assetId of ['asset-page-1', 'asset-page-2', 'asset-page-3']) {
+      nlpEventHandlers.get('ocr:complete')?.({
+        payload: { asset_id: assetId, method: 'glm_ocr', text_content: `texto ${assetId}` },
+      })
+    }
+    await screen.findByText('Listo: 3 páginas leídas con OCRH')
+    // The run ended: reopening the document finds nothing to restore.
+    await waitFor(() => expect(localStorage.getItem('entropia-ocr-all-pages:item-1')).toBeNull())
+  })
+
+  it('forgets the remembered run when its notice is dismissed', async () => {
+    cleanup()
+    const group = await openAllPagesGroup()
+    await fireEvent.click(within(group).getByRole('button', { name: 'OCRH' }))
+
+    await waitFor(() => expect(extractTextMock).toHaveBeenCalledTimes(3))
+    expect(localStorage.getItem('entropia-ocr-all-pages:item-1')).not.toBeNull()
+
+    nlpEventHandlers.get('ocr:complete')?.({
+      payload: { asset_id: 'asset-page-1', method: 'glm_ocr', text_content: 'texto uno' },
+    })
+    nlpEventHandlers.get('ocr:error')?.({
+      payload: { asset_id: 'asset-page-2', error: 'boom' },
+    })
+    nlpEventHandlers.get('ocr:complete')?.({
+      payload: { asset_id: 'asset-page-3', method: 'glm_ocr', text_content: 'texto tres' },
+    })
+    await screen.findByText('2 de 3 leídas · 1 con error')
+    // A failed run stays until closed, remembered until then.
+    expect(localStorage.getItem('entropia-ocr-all-pages:item-1')).not.toBeNull()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
+    await waitFor(() =>
+      expect(screen.queryByTestId('ocr-all-pages-notice')).not.toBeInTheDocument()
+    )
+    expect(localStorage.getItem('entropia-ocr-all-pages:item-1')).toBeNull()
+  })
+
+  it('does not leak the run notice into another document', async () => {
+    cleanup()
+    const item2Assets = runAssets.map((asset, index) => ({
+      ...asset,
+      id: `asset-other-${index + 1}`,
+      itemId: 'item-2',
+      path: `docs/other_${index + 1}.png`,
+    }))
+    const store = createStore({
+      assetsRows: runAssets,
+      itemsById: {
+        'item-1': {
+          id: 'item-1',
+          title: 'Acta uno',
+          collectionId: 'col-1',
+          metadata: '{}',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        'item-2': {
+          id: 'item-2',
+          title: 'Acta dos',
+          collectionId: 'col-1',
+          metadata: '{}',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    })
+    store.assets.findByItem.mockImplementation(async (nextItemId: string) =>
+      nextItemId === 'item-1' ? runAssets : item2Assets
+    )
+    storeRef.current = store
+
+    const { rerender } = render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 3)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+    const group = screen.getByRole('group', { name: 'Todas las páginas' })
+    await fireEvent.click(within(group).getByRole('button', { name: 'OCRH' }))
+    await screen.findByTestId('ocr-all-pages-notice')
+
+    await rerender({ itemId: 'item-2', collectionId: 'col-1' })
+    await waitFor(() =>
+      expect(screen.getByTestId('mock-document-viewer')).toHaveAttribute(
+        'data-path',
+        'docs/other_1.png'
+      )
+    )
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+    // The other document has no active queue: no notice, buttons free.
+    await waitFor(() =>
+      expect(screen.queryByTestId('ocr-all-pages-notice')).not.toBeInTheDocument()
+    )
+    expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeEnabled()
+  })
+})

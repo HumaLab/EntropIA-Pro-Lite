@@ -1177,6 +1177,8 @@ export const pt: PartialDictionary = {
   'item.ocrRestoreNative': 'Restaurar texto nativo',
   'item.ocrRestoreNativeTitle': 'Substitui o texto do OCR pelo texto nativo do PDF',
   'item.ocrAllPagesNothing': 'Todas as páginas já têm texto ou estão na fila.',
+  'item.ocrAllPagesStarting': 'A começar a ler todas as páginas com {engine}…',
+  'item.ocrAllPagesEngineUnknown': 'OCR',
   'item.ocrAllPagesDismiss': 'Fechar aviso',
   'item.ocrCorrectAction': 'OCRC',
   'item.summaryAction': 'OCRR',
