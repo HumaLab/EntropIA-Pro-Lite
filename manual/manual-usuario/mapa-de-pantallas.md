@@ -350,16 +350,13 @@
 - «fecha inválida» `batch.schemaIssue_invalid_date`
 - «número inválido» `batch.schemaIssue_invalid_number`
 - «valor no permitido» `batch.schemaIssue_not_allowed`
+
+### Varios (5/5)
+
 - «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
-
-### Varios (5/5)
-
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
-
-### Varios (5/5)
-
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
 - «{count} filas» `batch.schemaResultCount`
 - «{count} intentos» `batch.attempts`
