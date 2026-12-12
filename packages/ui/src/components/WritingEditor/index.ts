@@ -28,6 +28,16 @@ export type { WritingColor } from './writing-colors'
 export { citeWork, worksOf } from './citation-cluster'
 export { findMatches } from './search'
 export type { SearchMatch, SearchOptions } from './search'
+export {
+  PASSAGE_BLOCK_SEPARATOR,
+  applySuggestion,
+  insertBelow,
+  locateText,
+  passageBlocks,
+  serializeBlocks,
+  serializeSelection,
+  stripLeadingEcho,
+} from './apply-suggestion'
 export type { DocumentCitationRow, ZoteroCitationRow } from './citations'
 export type { OutlineEntry } from './outline'
 export {

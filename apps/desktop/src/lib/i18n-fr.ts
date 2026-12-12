@@ -2004,6 +2004,8 @@ export const fr: PartialDictionary = {
   'writing.agentRationale': 'Pourquoi',
   'writing.agentEvidence': 'Sur quoi cela s’appuie',
   'writing.agentNoEvidence': 'Aucune preuve : c’est la prose du modèle lui-même.',
+  'writing.agentSentCount.one': '1 pièce de contexte envoyée',
+  'writing.agentSentCount.other': '{count} pièces de contexte envoyées',
   'writing.agentModel': '{provider} · {model}',
   'writing.agentReplace': 'Remplacer',
   'writing.agentInsertBelow': 'Insérer en dessous',

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import DocumentViewer from '../DocumentViewer.svelte'
 import documentViewerSource from '../DocumentViewer.svelte?raw'
 import DocumentViewerPagingTestHost from './DocumentViewerPagingTestHost.svelte'
+import { makePdfScrollerMeasurable } from './measurable'
 
 type ResizeObserverCallback = globalThis.ResizeObserverCallback
 
@@ -211,6 +212,14 @@ describe('DocumentViewer', () => {
   async function triggerResizeObservers(target: Element) {
     MockResizeObserver.instances.forEach((obs) => obs.trigger(target))
     await flushRaf()
+  }
+
+  function renderWithMeasurablePdfScroller(...args: Parameters<typeof render>) {
+    const view = render(...args)
+    makePdfScrollerMeasurable((scroller) => {
+      void triggerResizeObservers(scroller)
+    })
+    return view
   }
 
   /**
@@ -1826,7 +1835,7 @@ describe('DocumentViewer', () => {
       const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
       getContext.mockReturnValue(stubCanvasContext())
 
-      render(DocumentViewer, {
+      renderWithMeasurablePdfScroller(DocumentViewer, {
         props: {
           path: '/path/to/doc.pdf',
           type: 'pdf',
@@ -1859,11 +1868,12 @@ describe('DocumentViewer', () => {
       getContext.mockRestore()
     })
 
-    it('without pauseWhenHidden, a 0x0 resize notification still renders', async () => {
+    it('without pauseWhenHidden, a 0x0 resize keeps the previous bitmap', async () => {
       const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-      getContext.mockReturnValue(stubCanvasContext())
+      const drawImage = vi.fn()
+      getContext.mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D)
 
-      render(DocumentViewer, {
+      renderWithMeasurablePdfScroller(DocumentViewer, {
         props: {
           path: '/path/to/doc.pdf',
           type: 'pdf',
@@ -1876,13 +1886,17 @@ describe('DocumentViewer', () => {
       })
 
       await waitFor(() => expect(pdfMock.mockPage.render).toHaveBeenCalledTimes(1))
-
       const scrollContainer = screen.getByTestId('pdf-scroll-container')
+      const canvas = screen.getByTestId('pdf-canvas') as HTMLCanvasElement
+      const previousBitmap = { width: canvas.width, height: canvas.height }
+
       setupContainer(scrollContainer, 0, 0)
       await triggerResizeObservers(scrollContainer)
-      await waitFor(() => expect(pdfMock.mockPage.render).toHaveBeenCalledTimes(2))
       await settleRenderWork()
-      expect(pdfMock.mockPage.render).toHaveBeenCalledTimes(2)
+      expect(pdfMock.mockPage.render).toHaveBeenCalledTimes(1)
+      expect(drawImage).toHaveBeenCalledTimes(1)
+      expect(canvas.width).toBe(previousBitmap.width)
+      expect(canvas.height).toBe(previousBitmap.height)
 
       getContext.mockRestore()
     })
@@ -1932,7 +1946,7 @@ describe('DocumentViewer', () => {
     it('renders the requested page when currentPage changes after the pdf loads', async () => {
       vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(stubCanvasContext())
       const onPageChange = vi.fn()
-      render(DocumentViewerPagingTestHost, { props: { onPageChange } })
+      renderWithMeasurablePdfScroller(DocumentViewerPagingTestHost, { props: { onPageChange } })
 
       await waitFor(() => expect(onPageChange).toHaveBeenLastCalledWith(1, 3))
       const loads = pdfMock.getDocument.mock.calls.length
@@ -1960,7 +1974,7 @@ describe('DocumentViewer', () => {
         .mockReturnValueOnce(stalePageRequest.promise)
         .mockResolvedValueOnce(latestPage)
 
-      render(DocumentViewer, {
+      renderWithMeasurablePdfScroller(DocumentViewer, {
         props: {
           path: '/path/to/doc.pdf',
           type: 'pdf',
@@ -1999,7 +2013,7 @@ describe('DocumentViewer', () => {
       )
       const onPageChange = vi.fn()
 
-      render(DocumentViewerPagingTestHost, { props: { onPageChange } })
+      renderWithMeasurablePdfScroller(DocumentViewerPagingTestHost, { props: { onPageChange } })
       await waitFor(() => expect(firstPage.render).toHaveBeenCalledTimes(1))
 
       await fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
@@ -2026,7 +2040,7 @@ describe('DocumentViewer', () => {
       })
       const onPageChange = vi.fn()
 
-      render(DocumentViewerPagingTestHost, { props: { onPageChange } })
+      renderWithMeasurablePdfScroller(DocumentViewerPagingTestHost, { props: { onPageChange } })
       await waitFor(() => expect(onPageChange).toHaveBeenLastCalledWith(1, 3))
 
       await fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
@@ -2049,7 +2063,7 @@ describe('DocumentViewer', () => {
       )
       const onPageChange = vi.fn()
 
-      render(DocumentViewerPagingTestHost, { props: { onPageChange } })
+      renderWithMeasurablePdfScroller(DocumentViewerPagingTestHost, { props: { onPageChange } })
       await waitFor(() => expect(onPageChange).toHaveBeenLastCalledWith(1, 3))
 
       await fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
@@ -2075,11 +2089,12 @@ describe('DocumentViewer', () => {
       )
       const onPageChange = vi.fn()
 
-      render(DocumentViewerPagingTestHost, { props: { onPageChange } })
+      renderWithMeasurablePdfScroller(DocumentViewerPagingTestHost, { props: { onPageChange } })
       await waitFor(() => {
         const canvas = screen.getByTestId('pdf-canvas') as HTMLCanvasElement
         expect(canvas.width).toBe(800)
       })
+      setupContainer(screen.getByTestId('pdf-scroll-container'), 400, 300)
 
       await fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
       await waitFor(() => expect(slowSecondPage.render).toHaveBeenCalledTimes(1))
@@ -2104,7 +2119,9 @@ describe('DocumentViewer', () => {
       const brokenPage = pdfMock.createPage(800, 600, { slow: true })
       pdfMock.mockDocument.getPage.mockImplementation(() => Promise.resolve(brokenPage))
 
-      render(DocumentViewerPagingTestHost, { props: { onPageChange: vi.fn() } })
+      renderWithMeasurablePdfScroller(DocumentViewerPagingTestHost, {
+        props: { onPageChange: vi.fn() },
+      })
       await waitFor(() => expect(brokenPage.render).toHaveBeenCalledTimes(1))
 
       brokenPage.render.mock.results[0]!.value.fail(new Error('broken image stream'))
@@ -2135,7 +2152,7 @@ describe('DocumentViewer', () => {
       const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
       getContext.mockReturnValue(stubCanvasContext())
 
-      render(DocumentViewer, {
+      renderWithMeasurablePdfScroller(DocumentViewer, {
         props: {
           path: '/path/to/doc.pdf',
           type: 'pdf',
@@ -2176,7 +2193,7 @@ describe('DocumentViewer', () => {
       getContext.mockReturnValue(stubCanvasContext())
       const now = 10
 
-      render(DocumentViewer, {
+      renderWithMeasurablePdfScroller(DocumentViewer, {
         props: {
           path: '/path/to/doc.pdf',
           type: 'pdf',
@@ -2253,7 +2270,7 @@ describe('DocumentViewer', () => {
       const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
       getContext.mockReturnValue(stubCanvasContext())
 
-      render(DocumentViewer, {
+      renderWithMeasurablePdfScroller(DocumentViewer, {
         props: {
           path: '/path/to/doc.pdf',
           type: 'pdf',
@@ -2344,7 +2361,7 @@ describe('DocumentViewer', () => {
       getContext.mockReturnValue(stubCanvasContext())
       const nextDocument = deferred<typeof pdfMock.mockDocument>()
 
-      const view = render(DocumentViewer, {
+      const view = renderWithMeasurablePdfScroller(DocumentViewer, {
         props: {
           path: '/path/to/doc-a.pdf',
           type: 'pdf',

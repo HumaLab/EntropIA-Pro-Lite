@@ -174,7 +174,12 @@ describe('App startup', () => {
     await vi.waitFor(() => expect(handoverOrder).toContain('reveal'))
     // Linux shows the window before its first frame; a window still carrying
     // the webview's default white would flash on a dark theme.
-    expect(handoverOrder.slice(0, 2)).toEqual(['background', 'reveal'])
+    // applyTheme repaints too (theme changes must reach the native layer), so
+    // the startup may paint more than once; every step before the reveal is
+    // a paint, and there is at least one.
+    const reveal = handoverOrder.indexOf('reveal')
+    expect(reveal).toBeGreaterThan(0)
+    expect(new Set(handoverOrder.slice(0, reveal))).toEqual(new Set(['background']))
   })
 
   it('shows a recoverable startup error and retries initialization without duplicate keyboard setup', async () => {

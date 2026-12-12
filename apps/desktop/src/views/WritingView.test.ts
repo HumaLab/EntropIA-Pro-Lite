@@ -179,3 +179,74 @@ describe('the insert-below echo strip', () => {
     locale.set('es')
   })
 })
+
+/**
+ * Owner bug: a multi-paragraph selection showed the stale notice on Reemplazar
+ * and did nothing on Insertar debajo, without any edit — while a single
+ * paragraph worked. Capture and locate now share one canonical serializer, the
+ * card keeps line breaks, and `sent` reads as words rather than `sent: 1`.
+ */
+describe('the multi-block agent passage (owner report)', () => {
+  const TAB = readFileSync(resolve(import.meta.dirname, 'WritingAgentTab.svelte'), 'utf-8')
+  const EDITOR = readFileSync(
+    resolve(
+      import.meta.dirname,
+      '../../../../packages/ui/src/components/WritingEditor/WritingEditor.svelte'
+    ),
+    'utf-8'
+  )
+  const APPLY = readFileSync(
+    resolve(
+      import.meta.dirname,
+      '../../../../packages/ui/src/components/WritingEditor/apply-suggestion.ts'
+    ),
+    'utf-8'
+  )
+
+  it('captures through the shared canonical serializer the locator uses', () => {
+    expect(APPLY).toContain('PASSAGE_BLOCK_SEPARATOR')
+    expect(APPLY).toContain('export function serializeSelection')
+    expect(APPLY).toContain('export function passageBlocks')
+    expect(EDITOR).toContain('serializeSelection')
+    expect(EDITOR).toContain('serializeSelection(editor.state.doc, from, to)')
+  })
+
+  it('renders the original passage with its paragraph breaks', () => {
+    expect(TAB).toContain('agent__quote')
+    expect(TAB).toContain('pre-wrap')
+  })
+
+  it('keeps the sent-record label on one line beside its text', () => {
+    expect(TAB).toContain('max-content')
+    expect(TAB).toContain('agent__piece-kind')
+  })
+
+  it('names the sent count in words in every locale, never as `sent:`', () => {
+    expect(TAB).toContain('agentSentCount.one')
+    expect(TAB).toContain('agentSentCount.other')
+    expect(TAB).toContain("key === 'sent'")
+  })
+
+  it('localizes the sent count in every locale', async () => {
+    const { t } = await import('$lib/i18n')
+    const { locale } = await import('$lib/i18n')
+    for (const lang of ['es', 'en', 'pt', 'fr'] as const) {
+      locale.set(lang)
+      expect(t('writing.agentSentCount.one')).not.toBe('writing.agentSentCount.one')
+      expect(t('writing.agentSentCount.other', { count: '2' })).not.toBe(
+        'writing.agentSentCount.other'
+      )
+      expect(t('writing.agentSentCount.other', { count: '2' })).toContain('2')
+    }
+    locale.set('es')
+  })
+
+  it('still refuses an unchanged multi-paragraph target only when it really changed', () => {
+    // Staleness is the locator answering null (gone or ambiguous): the tab
+    // hashes the stored passage when present and sends empty when absent, and
+    // the backend refuses the empty hash as `suggestion_target_changed`.
+    expect(TAB).toContain('passagePresent?.(passage)')
+    expect(TAB).toContain('suggestion_target_changed')
+    expect(APPLY).toContain('locateBlocksTolerant')
+  })
+})
