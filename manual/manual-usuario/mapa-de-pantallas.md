@@ -3749,6 +3749,7 @@
 ### Varios (1/8)
 
 - «(sin verificar)» `writing.zoteroLibraryUnverified`
+- «1 pieza de contexto enviada» `writing.agentSentCount.one`
 - «45, 45-50, 3…» `writing.citeLocatorPlaceholder`
 - «<1 min» `writing.zoteroEtaUnderMinute`
 - «Abrir en Zotero» `writing.zoteroDetailOpenInZotero`
@@ -4046,6 +4047,7 @@
 - «y ss., passim…» `writing.citeSuffixPlaceholder`
 - «{chars} caracteres en {pieces} pieza(s).» `writing.agentChars`
 - «{count} documento(s)» `writing.documentCount`
+- «{count} piezas de contexto enviadas» `writing.agentSentCount.other`
 - «{count} referencia(s) leída(s).» `writing.zoteroLoaded`
 - «{element}: {count} caso(s) no se pueden representar en este formato.» `writing.exportDropped`
 - «{element}: {count} caso(s) van representados de otra manera.» `writing.exportSubstituted`
