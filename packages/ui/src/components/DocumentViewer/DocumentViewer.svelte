@@ -9,6 +9,12 @@
   import type { DocumentViewerLabels, DocumentViewerProps } from './DocumentViewer.types'
   import type { AnnotationTool, EditTool, ViewerAnnotation } from './DocumentViewer.types'
   import { pdfDocumentOptions } from '../../lib/pdf-document-options'
+  import {
+    isPdfContentSizeEqual,
+    measurePdfContentBox,
+    pdfFitScaleForBox,
+    type PdfContentBox,
+  } from './pdf-fit'
   import PdfMarkupLayer from '../PdfMarkup/PdfMarkupLayer.svelte'
   import {
     DEFAULT_MARKUP_LABELS,
@@ -377,6 +383,16 @@
   let pdfCanvasW = $state(0)
   let pdfCanvasH = $state(0)
   let renderRequestId = 0
+  let pdfSizeGeneration = 0
+  let lastObservedPdfSize: PdfContentBox | null = null
+  let lastAppliedPdfRender: {
+    size: PdfContentBox
+    page: number
+    zoom: number
+    fit: typeof pdfFit
+    gutter: number
+  } | null = null
+  let pdfRenderCanvas: HTMLCanvasElement | null = null
   let activeRenderTask: RenderTask | null = null
   // Resolves when the most recently started render task settles (its
   // rejection swallowed). pdf.js registers a canvas as "in rendering" until
@@ -605,27 +621,13 @@
     return source > 0 ? (value / source) * target : value
   }
 
-  /** Scale that fits a PDF page inside its scroll container (mirrors image fit). */
-  function pdfFitScale(pageW: number, pageH: number) {
-    if (!pdfScrollEl || pageW <= 0 || pageH <= 0) return 1
-    const style = getComputedStyle(pdfScrollEl)
-    const rect = pdfScrollEl.getBoundingClientRect()
-    const width = Math.max(
-      0,
-      Number((rect.width - readPx(style.paddingLeft) - readPx(style.paddingRight)).toFixed(2))
-    )
-    const height = Math.max(
-      0,
-      Number((rect.height - readPx(style.paddingTop) - readPx(style.paddingBottom)).toFixed(2))
-    )
-    if (width <= 0 || height <= 0) return 1
-    if (pdfFit === 'width') {
-      // Room for the toolbar column on the right, mirrored on the left so the
-      // page stays centered.
-      const readable = Math.max(1, width - 2 * pdfGutter)
-      return Math.min(readable / pageW, PDF_WIDTH_FIT_MAX_SCALE)
-    }
-    return Math.min(width / pageW, height / pageH)
+  /** Scale that fits a PDF page inside its measured scroll-container content box. */
+  function pdfFitScale(pageW: number, pageH: number, box: PdfContentBox): number | null {
+    return pdfFitScaleForBox(pageW, pageH, box.width, box.height, {
+      pdfFit,
+      gutter: pdfGutter,
+      maxScale: PDF_WIDTH_FIT_MAX_SCALE,
+    })
   }
 
   /** True while the PDF scroll container has no box at all (hidden panel/tab). */
@@ -1178,6 +1180,7 @@
     textLayers.clear()
     markupViewport = null
     markupPageProxy = null
+    lastAppliedPdfRender = null
     renderRequestId++
     loadRequestId++
     cancelActiveRenderTask()
@@ -1233,6 +1236,28 @@
     }
   }
 
+  function schedulePdfRender() {
+    if (pdfResizeFrame !== null) return
+    pdfResizeFrame = requestAnimationFrame(() => {
+      pdfResizeFrame = null
+      if (!pdfDoc || (pauseWhenHidden && pdfContainerIsEmpty())) return
+      const size = measurePdfContentBox(pdfScrollEl)
+      if (!size) return
+      const last = lastAppliedPdfRender
+      if (
+        last &&
+        isPdfContentSizeEqual(last.size, size) &&
+        last.page === pdfPage &&
+        last.zoom === pdfZoom &&
+        last.fit === pdfFit &&
+        last.gutter === pdfGutter
+      ) {
+        return
+      }
+      void renderPage()
+    })
+  }
+
   async function renderPage() {
     if (!pdfDoc || !canvasEl) return
     const requestId = ++renderRequestId
@@ -1254,18 +1279,18 @@
       const page = await pdfDoc.getPage(requestedPage)
       if (requestId !== renderRequestId) return
 
+      const renderGeneration = pdfSizeGeneration
+      const renderSize = measurePdfContentBox(pdfScrollEl)
+      if (!renderSize) return
       const naturalViewport = page.getViewport({ scale: 1 })
-      // Fit the page to the container (like images), then apply the manual
-      // zoom multiplier on top — a crop result becomes the full-page asset
-      // at the same visual scale as an image crop.
-      const viewport = page.getViewport({
-        scale: requestedZoom * pdfFitScale(naturalViewport.width, naturalViewport.height),
-      })
+      // Fit the page to the content box, then apply manual zoom on top.
+      const fitScale = pdfFitScale(naturalViewport.width, naturalViewport.height, renderSize)
+      if (fitScale === null) return
+      const viewport = page.getViewport({ scale: requestedZoom * fitScale })
 
-      // Render into a fresh offscreen canvas and copy on success, so the
-      // visible canvas keeps showing the previous page until the new one is
-      // ready: a slow or failed render can never leave the page black.
-      const target = document.createElement('canvas')
+      // Reuse one offscreen canvas; the visible canvas remains untouched until
+      // this complete raster has passed the generation and size checks.
+      const target = (pdfRenderCanvas ??= document.createElement('canvas'))
       target.width = Math.max(1, Math.round(viewport.width))
       target.height = Math.max(1, Math.round(viewport.height))
       const context = target.getContext('2d')
@@ -1280,21 +1305,41 @@
       await renderTask.promise
       if (requestId !== renderRequestId) return
 
+      const currentSize = measurePdfContentBox(pdfScrollEl)
+      if (
+        renderGeneration !== pdfSizeGeneration ||
+        !isPdfContentSizeEqual(renderSize, currentSize)
+      ) {
+        schedulePdfRender()
+        return
+      }
+
       const visibleContext = canvasEl.getContext('2d')
       if (!visibleContext) return
       canvasEl.width = target.width
       canvasEl.height = target.height
+      canvasEl.style.width = `${target.width}px`
+      canvasEl.style.height = `${target.height}px`
       visibleContext.drawImage(target, 0, 0)
       pdfCanvasW = target.width
       pdfCanvasH = target.height
       naturalW = naturalViewport.width
       naturalH = naturalViewport.height
+      if (markupsEnabled || textSelection) {
+        markupViewport = viewport as unknown as MarkupViewport
+      }
+      lastAppliedPdfRender = {
+        size: renderSize,
+        page: requestedPage,
+        zoom: requestedZoom,
+        fit: pdfFit,
+        gutter: pdfGutter,
+      }
       onDimensionsChange({ width: naturalViewport.width, height: naturalViewport.height })
       if (markupsEnabled || textSelection) {
         markupPageProxy = page
         markupPageNumber = requestedPage
         markupZoom = requestedZoom
-        markupViewport = viewport as unknown as MarkupViewport
         syncTextLayer(requestId)
       }
       onPageChange(requestedPage, totalPages)
@@ -1362,14 +1407,11 @@
     const obs = new ResizeObserver(() => {
       scheduleContainerMeasure()
       if (type === 'pdf') {
-        if (pdfResizeFrame !== null) cancelAnimationFrame(pdfResizeFrame)
-        pdfResizeFrame = requestAnimationFrame(() => {
-          pdfResizeFrame = null
-          // Checked at draw time, not notification time: a pending draw whose
-          // container was hidden meanwhile must not fire either.
-          if (pauseWhenHidden && pdfContainerIsEmpty()) return
-          void renderPage()
-        })
+        pdfSizeGeneration++
+        const nextSize = measurePdfContentBox(pdfScrollEl)
+        const changed = !isPdfContentSizeEqual(lastObservedPdfSize, nextSize)
+        lastObservedPdfSize = nextSize
+        if (changed) schedulePdfRender()
       }
     })
     // border-box: a scrollbar appearing or disappearing changes the content

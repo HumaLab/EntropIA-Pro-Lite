@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DocumentViewer from '../DocumentViewer.svelte'
 import { createMarkupViewport } from '../../PdfMarkup/geometry'
 import type { PdfMarkup } from '../../PdfMarkup/types'
+import { makePdfScrollerMeasurable } from './measurable'
 
 class MockResizeObserver {
   static instances: MockResizeObserver[] = []
@@ -92,6 +93,19 @@ function baseProps(overrides: Record<string, unknown> = {}) {
   }
 }
 
+function renderWithMeasurablePdfScroller(
+  component: Parameters<typeof render>[0],
+  options: NonNullable<Parameters<typeof render>[1]>,
+  onMeasured?: (scroller: HTMLElement) => void
+) {
+  const view = render(component, options)
+  makePdfScrollerMeasurable((scroller) => {
+    onMeasured?.(scroller)
+    MockResizeObserver.instances.forEach((observer) => observer.trigger())
+  })
+  return view
+}
+
 describe('DocumentViewer markups', () => {
   let getContext: ReturnType<typeof vi.spyOn>
 
@@ -116,7 +130,7 @@ describe('DocumentViewer markups', () => {
   })
 
   it('offers only the allowed markup tools, never crop, erase or rotate', async () => {
-    render(DocumentViewer, {
+    renderWithMeasurablePdfScroller(DocumentViewer, {
       props: baseProps({ markups: [], allowedTools: BIBLIOTECA_TOOLS }),
     })
     // One toolbar, as in Collections: the markup tools live in the
@@ -135,7 +149,7 @@ describe('DocumentViewer markups', () => {
   })
 
   it('hides tools left out of allowedTools', async () => {
-    render(DocumentViewer, {
+    renderWithMeasurablePdfScroller(DocumentViewer, {
       props: baseProps({ markups: [], allowedTools: ['select', 'highlight'] }),
     })
     await screen.findByTestId('pdf-markup-layer')
@@ -144,7 +158,9 @@ describe('DocumentViewer markups', () => {
   })
 
   it('draws every rect of one markup and its continuation on the next page', async () => {
-    const view = render(DocumentViewer, { props: baseProps({ markups }) })
+    const view = renderWithMeasurablePdfScroller(DocumentViewer, {
+      props: baseProps({ markups }),
+    })
     await waitFor(() => expect(screen.getAllByTestId('pdf-markup')).toHaveLength(1))
     const highlight = screen.getByTestId('pdf-markup')
     expect(highlight.getAttribute('data-markup-id')).toBe('HIGH2345')
@@ -165,7 +181,9 @@ describe('DocumentViewer markups', () => {
 
   it('selects a markup when any of its rects is clicked', async () => {
     const onMarkupSelect = vi.fn()
-    render(DocumentViewer, { props: baseProps({ markups, onMarkupSelect }) })
+    renderWithMeasurablePdfScroller(DocumentViewer, {
+      props: baseProps({ markups, onMarkupSelect }),
+    })
     const highlight = await screen.findByTestId('pdf-markup')
     const second = highlight.querySelectorAll('.pdf-markup__highlight')[1] as Element
     await fireEvent.pointerDown(second, { button: 0 })
@@ -174,7 +192,7 @@ describe('DocumentViewer markups', () => {
 
   it('creates a 22 pt note where the note tool clicks', async () => {
     const onMarkupCreate = vi.fn()
-    render(DocumentViewer, {
+    renderWithMeasurablePdfScroller(DocumentViewer, {
       props: baseProps({ markups: [], markupTool: 'note', markupColor: '#2ea8e5', onMarkupCreate }),
     })
     const overlay = await screen.findByTestId('pdf-markup-overlay')
@@ -191,7 +209,9 @@ describe('DocumentViewer markups', () => {
   })
 
   it('builds the text layer for the page and rebuilds it on a same-size page change', async () => {
-    const view = render(DocumentViewer, { props: baseProps({ markups: [], textSelection: true }) })
+    const view = renderWithMeasurablePdfScroller(DocumentViewer, {
+      props: baseProps({ markups: [], textSelection: true }),
+    })
     await waitFor(() => expect(pdf.textLayers).toHaveLength(1))
     const first = pdf.textLayers[0]
     await view.rerender(baseProps({ markups: [], textSelection: true, currentPage: 2 }))
@@ -200,7 +220,9 @@ describe('DocumentViewer markups', () => {
   })
 
   it('rebuilds the text layer when the attachment changes', async () => {
-    const view = render(DocumentViewer, { props: baseProps({ markups: [], textSelection: true }) })
+    const view = renderWithMeasurablePdfScroller(DocumentViewer, {
+      props: baseProps({ markups: [], textSelection: true }),
+    })
     await waitFor(() => expect(pdf.textLayers).toHaveLength(1))
     await view.rerender(
       baseProps({ markups: [], textSelection: true, assetUrl: 'asset://localhost/other.pdf' })
@@ -209,26 +231,50 @@ describe('DocumentViewer markups', () => {
   })
 
   it('builds no text layer unless asked', async () => {
-    render(DocumentViewer, { props: baseProps({ markups: [] }) })
+    renderWithMeasurablePdfScroller(DocumentViewer, { props: baseProps({ markups: [] }) })
     await screen.findByTestId('pdf-markup-layer')
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(pdf.textLayers).toHaveLength(0)
   })
 
   it('builds no text layer while pauseWhenHidden reports the tab hidden', async () => {
-    render(DocumentViewer, {
-      props: baseProps({ markups: [], textSelection: true, pauseWhenHidden: true }),
-    })
+    let scroller: HTMLElement | undefined
+    getContext.mockReturnValue({
+      drawImage: vi.fn(() => {
+        if (!scroller) return
+        Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: 0 })
+        Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 0 })
+        scroller.getBoundingClientRect = () => ({
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+          toJSON: () => ({}),
+        })
+        MockResizeObserver.instances.forEach((observer) => observer.trigger())
+      }),
+    } as unknown as CanvasRenderingContext2D)
+    renderWithMeasurablePdfScroller(
+      DocumentViewer,
+      { props: baseProps({ markups: [], textSelection: true, pauseWhenHidden: true }) },
+      (measuredScroller) => {
+        scroller = measuredScroller
+      }
+    )
     await screen.findByTestId('pdf-markup-layer')
     await new Promise((resolve) => setTimeout(resolve, 0))
-    // happy-dom lays nothing out: the scroll container measures 0x0, i.e. hidden.
+    // Hide the measurable fixture as the raster completes, before text-layer sync.
     expect(pdf.textLayers).toHaveLength(0)
   })
 
   it('offers Zotero colors and deletes the selected markup from the same toolbar', async () => {
     const onMarkupDelete = vi.fn()
     const onMarkupColorChange = vi.fn()
-    render(DocumentViewer, {
+    renderWithMeasurablePdfScroller(DocumentViewer, {
       props: baseProps({
         markups,
         selectedMarkupId: 'HIGH2345',
@@ -247,7 +293,9 @@ describe('DocumentViewer markups', () => {
   it('keeps the text of a layer when the page re-renders at the same page and scale', async () => {
     // A resize that lands on the same scale keeps the current layer; that
     // layer must not then remove its own text as if it were stale.
-    render(DocumentViewer, { props: baseProps({ markups: [], textSelection: true }) })
+    renderWithMeasurablePdfScroller(DocumentViewer, {
+      props: baseProps({ markups: [], textSelection: true }),
+    })
     await waitFor(() => expect(pdf.textLayers).toHaveLength(1))
     const layer = screen.getByTestId('pdf-text-layer')
     // The resize lands while the layer is still streaming its text.
