@@ -188,9 +188,10 @@
     ctx?.setTransform(deviceScale, 0, 0, deviceScale, 0, 0)
 
     if (motionMode) {
-      // The loop's own tick redraws at the new size; reduced motion has no
-      // loop, so its single frame needs a manual redraw here.
-      if (reducedMotion) drawMotionFrame()
+      // Assigning width/height cleared this opaque (`alpha: false`) canvas to
+      // black. Repaint in this same task: waiting for the loop's next tick
+      // leaves a black frame on screen right after a maximize or restore.
+      drawMotionFrame()
     } else {
       nodes = generateNodes(width, height)
       renderConstellation()
