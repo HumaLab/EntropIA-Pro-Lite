@@ -1968,6 +1968,8 @@ export const pt: PartialDictionary = {
   'writing.agentRationale': 'Por quê',
   'writing.agentEvidence': 'Em que se apoia',
   'writing.agentNoEvidence': 'Sem evidências: esta é a prosa do próprio modelo.',
+  'writing.agentSentCount.one': '1 peça de contexto enviada',
+  'writing.agentSentCount.other': '{count} peças de contexto enviadas',
   'writing.agentModel': '{provider} · {model}',
   'writing.agentReplace': 'Substituir',
   'writing.agentInsertBelow': 'Inserir abaixo',
