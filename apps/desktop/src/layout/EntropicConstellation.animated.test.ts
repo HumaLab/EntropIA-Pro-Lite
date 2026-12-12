@@ -120,6 +120,26 @@ describe('EntropicConstellation animated mode (Inicio only)', () => {
     expect(window.requestAnimationFrame).toHaveBeenCalledTimes(2)
   })
 
+  it('repaints the background in the same task that resizes the canvas, so no black frame shows', () => {
+    // The canvas is opaque (`alpha: false`): assigning `width` clears it to
+    // black. Waiting for the loop's next tick leaves that black canvas on
+    // screen for a frame, right after a maximize or restore.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const context = mockContext()
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(
+      context as unknown as CanvasRenderingContext2D
+    )
+    render(EntropicConstellation, { animated: true })
+    context.fillRect.mockClear()
+    vi.mocked(window.requestAnimationFrame).mockClear()
+
+    window.dispatchEvent(new Event('resize'))
+    vi.advanceTimersByTime(200)
+
+    expect(context.fillRect).toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
   it('draws one frame and schedules no loop under prefers-reduced-motion', () => {
     stubMatchMedia(true)
     render(EntropicConstellation, { animated: true })
