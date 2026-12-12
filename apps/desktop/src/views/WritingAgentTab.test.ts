@@ -291,6 +291,39 @@ describe('the @ mention picker', () => {
     expect(await screen.findByText('Acta del gremio')).toBeInTheDocument()
   })
 
+  it('portals the mention list outside its input row, scrolls its active option, and closes outside', async () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+
+    try {
+      renderTab()
+      const input = instructionInput()
+      await fireEvent.input(input, { target: { value: '@acta' } })
+      const listbox = await screen.findByRole('listbox')
+      await screen.findByRole('option', { name: /Acta del gremio/ })
+      const popup = listbox.closest('.agent__mention') as HTMLElement
+
+      expect(popup.closest('.agent__context-edit')).toBeNull()
+      expect(popup.style.position).toBe('fixed')
+      expect(input).toHaveAttribute('aria-controls', listbox.id)
+
+      input.focus()
+      await fireEvent.keyDown(input, { key: 'ArrowDown' })
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+      expect(document.activeElement).toBe(input)
+
+      await fireEvent.pointerDown(document.body)
+      expect(screen.queryByRole('listbox')).toBeNull()
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+  })
+
   it('says when nothing matches, in words', async () => {
     searchNotes.mockResolvedValue([])
     renderTab()

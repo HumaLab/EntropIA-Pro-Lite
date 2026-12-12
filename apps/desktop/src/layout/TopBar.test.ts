@@ -640,6 +640,53 @@ describe('TopBar', () => {
     expect(screen.getByRole('option', { name: /Acta fundacional/i })).toBeInTheDocument()
   })
 
+  it('portals global search results outside the topbar with fixed viewport geometry', async () => {
+    storeRef.current.items.searchGlobal.mockResolvedValueOnce([
+      { id: 'item-1', title: 'Acta fundacional', collectionId: 'col-1' },
+    ])
+    storeRef.current.collections.findById.mockResolvedValueOnce({ id: 'col-1', name: 'Archivo' })
+    render(TopBar)
+
+    const input = screen.getByRole('combobox', { name: 'Buscar documentos por nombre o texto' })
+    await fireEvent.input(input, { target: { value: 'acta' } })
+    await vi.advanceTimersByTimeAsync(300)
+    const listbox = await screen.findByRole('listbox', {
+      name: 'Buscar documentos por nombre o texto',
+    })
+
+    expect(document.querySelector('.topbar')?.contains(listbox)).toBe(false)
+    expect(listbox).toHaveStyle({ position: 'fixed' })
+    expect(input).toHaveAttribute('aria-controls', listbox.id)
+  })
+
+  it('scrolls the keyboard-active global-search result into view', async () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    storeRef.current.items.searchGlobal.mockResolvedValueOnce([
+      { id: 'item-1', title: 'Acta fundacional', collectionId: 'col-1' },
+    ])
+    storeRef.current.collections.findById.mockResolvedValueOnce({ id: 'col-1', name: 'Archivo' })
+
+    try {
+      render(TopBar)
+      const input = screen.getByRole('combobox', {
+        name: 'Buscar documentos por nombre o texto',
+      })
+      await fireEvent.input(input, { target: { value: 'acta' } })
+      await vi.advanceTimersByTimeAsync(300)
+      await screen.findByRole('listbox')
+      await fireEvent.keyDown(input, { key: 'ArrowDown' })
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+  })
+
   it('navigates global search results with arrow keys and selects with Enter', async () => {
     storeRef.current.items.searchGlobal.mockResolvedValueOnce([
       { id: 'item-1', title: 'Acta fundacional', collectionId: 'col-1' },

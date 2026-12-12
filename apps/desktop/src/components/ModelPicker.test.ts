@@ -69,6 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  document.querySelectorAll('[data-model-picker-test-card]').forEach((card) => card.remove())
 })
 
 describe('ModelPicker openrouter route (S5, S6)', () => {
@@ -92,6 +93,63 @@ describe('ModelPicker openrouter route (S5, S6)', () => {
     // El resto del catálogo sigue después de las sugerencias.
     expect(names[names.length - 1]).toContain('acme/absent-1')
     expect(names.indexOf(names.find((name) => name.includes(OTHER))!)).toBeGreaterThan(2)
+  })
+
+  it('portals the list outside a clipping card and applies fixed viewport geometry', async () => {
+    const card = document.createElement('div')
+    card.className = 'card'
+    card.dataset.modelPickerTestCard = ''
+    document.body.append(card)
+    render(ModelPicker, {
+      target: card,
+      props: { route: 'openrouter', value: '', onchoose: vi.fn(), label: 'Modelo' },
+    })
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+    await fireEvent.focus(box())
+
+    const popup = await screen
+      .findByRole('listbox')
+      .then((listbox) => listbox.closest('.model-picker__dropdown') as HTMLElement | null)
+    expect(popup).not.toBeNull()
+    expect(card.contains(popup)).toBe(false)
+    expect(popup).toHaveStyle({ position: 'fixed' })
+    expect(popup?.style.maxHeight).toMatch(/px$/)
+    expect(popup?.style.width).toMatch(/px$/)
+  })
+
+  it('closes the portalled list on an outside pointer press', async () => {
+    openrouterPicker()
+    await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+    await fireEvent.focus(box())
+    await screen.findByRole('listbox')
+
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    await fireEvent.pointerDown(outside)
+
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    outside.remove()
+  })
+
+  it('scrolls the keyboard-active option into view', async () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+
+    try {
+      openrouterPicker()
+      await waitFor(() => expect(invokeMock).toHaveBeenCalled())
+      await fireEvent.focus(box())
+      await screen.findByRole('listbox')
+      await fireEvent.keyDown(box(), { key: 'ArrowDown' })
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
   })
 
   it('typing searches the whole catalog, not just the suggestions', async () => {
