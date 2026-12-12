@@ -395,6 +395,57 @@ fn validate_single(field: &SchemaField, text: &str) -> (String, Vec<&'static str
     (stored, codes)
 }
 
+/// One field's rules over one value: the stored form plus the `{"field",
+/// "code"}` issue entries it raised. This is the single source of the
+/// `invalid_*` / `not_allowed` / `missing_required` codes: extraction stores
+/// the form and files the issues, revalidation files the issues and leaves
+/// the stored form alone, so the codes cannot drift between the two paths
+/// (see [`validate_single`], which owns the per-value predicates).
+fn check_field(field: &SchemaField, value: &Value) -> (Value, Vec<Value>) {
+    let mut codes = Vec::new();
+    if field.repeatable {
+        let items = match value {
+            Value::Array(items) => items.clone(),
+            _ => Vec::new(),
+        };
+        if items.is_empty() {
+            if field.required {
+                codes.push(serde_json::json!({"field": field.name, "code": "missing_required"}));
+            }
+            return (Value::Array(Vec::new()), codes);
+        }
+        let mut cleaned = Vec::with_capacity(items.len());
+        for item in items {
+            let Value::String(text) = item else {
+                continue;
+            };
+            let (stored, item_codes) = validate_single(field, &text);
+            for code in item_codes {
+                codes.push(serde_json::json!({"field": field.name, "code": code}));
+            }
+            cleaned.push(Value::String(stored));
+        }
+        (Value::Array(cleaned), codes)
+    } else {
+        match value {
+            Value::String(text) if !text.is_empty() => {
+                let (stored, field_codes) = validate_single(field, text);
+                for code in field_codes {
+                    codes.push(serde_json::json!({"field": field.name, "code": code}));
+                }
+                (Value::String(stored), codes)
+            }
+            _ => {
+                if field.required {
+                    codes
+                        .push(serde_json::json!({"field": field.name, "code": "missing_required"}));
+                }
+                (Value::Null, codes)
+            }
+        }
+    }
+}
+
 /// Deterministic validation after the reduction to declared keys: type
 /// checks, `allowed_values` mapping and `required` flags. Findings go under
 /// [`ISSUES_KEY`], present only when non-empty; values are never dropped.
@@ -402,54 +453,35 @@ fn validate_record(fields: &[SchemaField], record: &mut Map<String, Value>) {
     let mut issues = Vec::new();
     for field in fields {
         let value = record.get(&field.name).cloned().unwrap_or(Value::Null);
-        if field.repeatable {
-            let items = match value {
-                Value::Array(items) => items,
-                _ => Vec::new(),
-            };
-            if items.is_empty() {
-                if field.required {
-                    issues
-                        .push(serde_json::json!({"field": field.name, "code": "missing_required"}));
-                }
-                record.insert(field.name.clone(), Value::Array(Vec::new()));
-                continue;
-            }
-            let mut cleaned = Vec::with_capacity(items.len());
-            for item in items {
-                let Value::String(text) = item else {
-                    continue;
-                };
-                let (stored, codes) = validate_single(field, &text);
-                for code in codes {
-                    issues.push(serde_json::json!({"field": field.name, "code": code}));
-                }
-                cleaned.push(Value::String(stored));
-            }
-            record.insert(field.name.clone(), Value::Array(cleaned));
-        } else {
-            match value {
-                Value::String(text) if !text.is_empty() => {
-                    let (stored, codes) = validate_single(field, &text);
-                    for code in codes {
-                        issues.push(serde_json::json!({"field": field.name, "code": code}));
-                    }
-                    record.insert(field.name.clone(), Value::String(stored));
-                }
-                _ => {
-                    if field.required {
-                        issues.push(
-                            serde_json::json!({"field": field.name, "code": "missing_required"}),
-                        );
-                    }
-                    record.insert(field.name.clone(), Value::Null);
-                }
-            }
-        }
+        let (stored, codes) = check_field(field, &value);
+        record.insert(field.name.clone(), stored);
+        issues.extend(codes);
     }
     if !issues.is_empty() {
         record.insert(ISSUES_KEY.to_string(), Value::Array(issues));
     }
+}
+
+/// Re-checks one stored record against the current rules without touching
+/// its values: the clone keeps every key (including fields the schema no
+/// longer declares) in place, only [`ISSUES_KEY`] is removed and, when the
+/// record now has findings, re-inserted — so it lands where extraction puts
+/// it. Stored values are already the fixpoint of [`validate_single`]
+/// (normalization maps them to themselves), so the recomputed codes match
+/// what extraction would file today.
+fn revalidated_record(fields: &[SchemaField], stored: &Map<String, Value>) -> Map<String, Value> {
+    let mut record = stored.clone();
+    record.remove(ISSUES_KEY);
+    let mut issues = Vec::new();
+    for field in fields {
+        let value = record.get(&field.name).cloned().unwrap_or(Value::Null);
+        let (_, codes) = check_field(field, &value);
+        issues.extend(codes);
+    }
+    if !issues.is_empty() {
+        record.insert(ISSUES_KEY.to_string(), Value::Array(issues));
+    }
+    record
 }
 
 /// Keeps the objects of the first JSON array in `raw`, each reduced to the
@@ -1024,6 +1056,97 @@ pub async fn extraction_schema_versions_list(
 ) -> Result<Vec<SchemaVersionRow>, String> {
     let conn = open(&db)?;
     list_versions(&conn, &schema_id)
+}
+
+/// How many stored rows a revalidation pass re-checked and how many of
+/// them carry issues now.
+#[derive(Debug, Serialize)]
+pub struct RevalidateSummary {
+    pub checked: i64,
+    pub with_issues: i64,
+}
+
+/// Re-checks every stored record of a schema against the CURRENT version's
+/// field rules, without calling any model (instant, free): validation only
+/// ran at extraction before, so records stored before a rule existed never
+/// showed issues.
+///
+/// Only `_issues` is recomputed — the stored values are what the model
+/// returned, normalized at extraction, and are never rewritten — and neither
+/// `run_id` nor `schema_version_id` is touched: provenance still names the
+/// run that produced each record. Fields the record holds but the schema no
+/// longer declares are ignored; fields the schema requires but the record
+/// lacks flag `missing_required`. The whole pass runs in ONE transaction,
+/// so a failure re-checks nothing.
+pub(crate) fn revalidate_schema_records(
+    conn: &Connection,
+    schema_id: &str,
+) -> Result<RevalidateSummary, String> {
+    let fields: Vec<SchemaField> = match latest_schema_version(conn, schema_id)? {
+        Some(version) => serde_json::from_str(&version.fields_json)
+            .map_err(|e| format!("Schema {schema_id} has invalid version fields: {e}"))?,
+        // No version row survives only on hand-built databases that inserted
+        // the schema row directly: fall back to its live definition.
+        None => match load_schema(conn, schema_id)? {
+            Some(schema) => schema.fields,
+            None => {
+                return Err(format!(
+                    "Failed to revalidate records: schema {schema_id} not found"
+                ))
+            }
+        },
+    };
+    let mut stmt = conn
+        .prepare("SELECT id, record_json FROM extraction_records WHERE schema_id = ?1")
+        .map_err(|e| format!("Failed to revalidate records: {e}"))?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map([schema_id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+        .map_err(|e| format!("Failed to revalidate records: {e}"))?;
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|e| format!("Failed to revalidate records: {e}"))?;
+    let outcome = (|| -> Result<RevalidateSummary, String> {
+        let mut summary = RevalidateSummary {
+            checked: 0,
+            with_issues: 0,
+        };
+        for (id, json) in &rows {
+            let stored: Map<String, Value> = serde_json::from_str(json)
+                .map_err(|e| format!("Record {id} has invalid JSON: {e}"))?;
+            let record = revalidated_record(&fields, &stored);
+            if record.contains_key(ISSUES_KEY) {
+                summary.with_issues += 1;
+            }
+            summary.checked += 1;
+            if record != stored {
+                conn.execute(
+                    "UPDATE extraction_records SET record_json = ?1 WHERE id = ?2",
+                    params![Value::Object(record).to_string(), id],
+                )
+                .map_err(|e| format!("Failed to revalidate record {id}: {e}"))?;
+            }
+        }
+        Ok(summary)
+    })();
+    match outcome {
+        Ok(summary) => conn
+            .execute_batch("COMMIT")
+            .map_err(|e| format!("Failed to revalidate records: {e}"))
+            .map(|_| summary),
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn extraction_records_revalidate(
+    schema_id: String,
+    db: State<'_, AppDbState>,
+) -> Result<RevalidateSummary, String> {
+    let conn = open(&db)?;
+    revalidate_schema_records(&conn, &schema_id)
 }
 
 /// Every record of a schema in document order, with version and run date:
@@ -1969,5 +2092,292 @@ mod tests {
         assert_eq!(versions[1].record_count, 1);
         // Legacy rows belong to no version, so they are not counted twice.
         assert!(versions.iter().all(|version| version.id != "legacy"));
+    }
+
+    // ---- extraction_records_revalidate ----
+
+    fn revalidate_v1() -> Vec<SchemaField> {
+        vec![
+            SchemaField {
+                name: "barco".into(),
+                description: String::new(),
+                repeatable: false,
+                field_type: FieldType::Text,
+                required: false,
+                allowed_values: Vec::new(),
+            },
+            SchemaField {
+                name: "cantidad".into(),
+                description: String::new(),
+                repeatable: false,
+                field_type: FieldType::Number,
+                required: false,
+                allowed_values: Vec::new(),
+            },
+        ]
+    }
+
+    fn revalidate_v2() -> Vec<SchemaField> {
+        vec![
+            SchemaField {
+                name: "barco".into(),
+                description: String::new(),
+                repeatable: false,
+                field_type: FieldType::Text,
+                required: true,
+                allowed_values: Vec::new(),
+            },
+            SchemaField {
+                name: "cantidad".into(),
+                description: String::new(),
+                repeatable: false,
+                field_type: FieldType::Number,
+                required: false,
+                allowed_values: Vec::new(),
+            },
+            SchemaField {
+                name: "fecha".into(),
+                description: String::new(),
+                repeatable: false,
+                field_type: FieldType::Date,
+                required: false,
+                allowed_values: Vec::new(),
+            },
+            SchemaField {
+                name: "puerto".into(),
+                description: String::new(),
+                repeatable: false,
+                field_type: FieldType::Text,
+                required: false,
+                allowed_values: vec!["Montevideo".to_string(), "Colonia".to_string()],
+            },
+        ]
+    }
+
+    /// Schema s-1 saved first with the legacy rules (v1) and then with the
+    /// current ones (v2); its three records were stored under v1, so none
+    /// carries `_issues` for the v2 rules yet. r1 breaks three v2 rules, r2
+    /// carries stale `_issues` that no longer apply, r3 misses the newly
+    /// required field. Schema s-2 is the untouched neighbor. Returns the
+    /// connection and the v1 version id the records point at.
+    fn revalidate_fixture() -> (Connection, String) {
+        let conn = migrated_conn();
+        let legacy = ExtractionSchema {
+            id: "s-1".to_string(),
+            name: "Ficha".to_string(),
+            fields: revalidate_v1(),
+            model: "m".to_string(),
+        };
+        store_schema_versioned(&conn, &legacy, 100).expect("save v1");
+        let current = ExtractionSchema {
+            fields: revalidate_v2(),
+            ..legacy
+        };
+        store_schema_versioned(&conn, &current, 200).expect("save v2");
+        let version_id: String = conn
+            .query_row(
+                "SELECT id FROM extraction_schema_versions WHERE schema_id = 's-1' AND version_no = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read v1");
+        conn.execute(
+            "INSERT INTO extraction_runs
+               (id, schema_id, schema_version_id, asset_id, provider, model_id, record_count, created_at)
+             VALUES ('run-1', 's-1', ?1, 'a1', 'openrouter', 'm', 3, 1000)",
+            [&version_id],
+        )
+        .expect("seed a run");
+        // Keys in sorted order, so the stored text is already what a
+        // re-serialization produces: the byte-stability assertions below
+        // only pass when revalidation rewrites nothing but `_issues`.
+        for (id, json) in [
+            (
+                "r1",
+                r#"{"barco":"X","cantidad":"doce","extra":"se queda","fecha":"1871-13","puerto":"ColoniaX"}"#,
+            ),
+            (
+                "r2",
+                r#"{"_issues":[{"field":"barco","code":"missing_required"}],"barco":"Y","cantidad":"3","fecha":"1871-05","puerto":"montevideo"}"#,
+            ),
+            ("r3", r#"{"cantidad":"7","puerto":"colonia"}"#),
+        ] {
+            conn.execute(
+                "INSERT INTO extraction_records
+                   (id, schema_id, asset_id, item_id, record_json, created_at, run_id, schema_version_id)
+                 VALUES (?1, 's-1', 'a1', 'i1', ?2, 300, 'run-1', ?3)",
+                params![id, json, &version_id],
+            )
+            .expect("seed a record");
+        }
+        // The neighbor schema: revalidating s-1 must not touch it.
+        let other = ExtractionSchema {
+            id: "s-2".to_string(),
+            name: "Otra".to_string(),
+            fields: revalidate_v1(),
+            model: "m".to_string(),
+        };
+        store_schema_versioned(&conn, &other, 100).expect("save the other schema");
+        conn.execute(
+            "INSERT INTO extraction_records (id, schema_id, asset_id, item_id, record_json, created_at)
+             VALUES ('other-1', 's-2', 'a1', 'i1', '{\"barco\":\"Z\",\"cantidad\":\"mal\"}', 300)",
+            [],
+        )
+        .expect("seed the other record");
+        (conn, version_id)
+    }
+
+    fn stored_json(conn: &Connection, id: &str) -> String {
+        conn.query_row(
+            "SELECT record_json FROM extraction_records WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .expect("read the record")
+    }
+
+    /// The record text with `_issues` removed, re-serialized: equal to the
+    /// stored text only when revalidation rewrote nothing but `_issues`.
+    fn stripped(json: &str) -> String {
+        let mut value: Value = serde_json::from_str(json).expect("valid record JSON");
+        value
+            .as_object_mut()
+            .expect("the record is an object")
+            .remove("_issues");
+        value.to_string()
+    }
+
+    #[test]
+    fn revalidate_rechecks_stored_records_against_the_current_rules() {
+        let (conn, v1) = revalidate_fixture();
+        let summary = revalidate_schema_records(&conn, "s-1").expect("revalidate");
+        assert_eq!((summary.checked, summary.with_issues), (3, 2));
+
+        // r1 breaks the new number, date and allowed-values rules; the
+        // unknown `extra` key is kept but never flagged.
+        let r1 = stored_json(&conn, "r1");
+        let r1_value: Value = serde_json::from_str(&r1).expect("r1 stays valid JSON");
+        assert_eq!(
+            issues_of(&r1_value),
+            vec![
+                ("cantidad".to_string(), "invalid_number".to_string()),
+                ("fecha".to_string(), "invalid_date".to_string()),
+                ("puerto".to_string(), "not_allowed".to_string()),
+            ]
+        );
+        assert_eq!(r1_value["extra"], serde_json::json!("se queda"));
+        // Values and key order survive byte-for-byte: only `_issues` changed.
+        assert_eq!(
+            stripped(&r1),
+            r#"{"barco":"X","cantidad":"doce","extra":"se queda","fecha":"1871-13","puerto":"ColoniaX"}"#
+        );
+
+        // r2's stale `_issues` are gone; the stored values were NOT
+        // renormalized (`montevideo` keeps its stored spelling instead of
+        // the canonical `Montevideo` extraction would store today).
+        let r2 = stored_json(&conn, "r2");
+        let r2_value: Value = serde_json::from_str(&r2).expect("r2 stays valid JSON");
+        assert!(issues_of(&r2_value).is_empty());
+        assert_eq!(r2_value["puerto"], serde_json::json!("montevideo"));
+        assert_eq!(
+            stripped(&r2),
+            r#"{"barco":"Y","cantidad":"3","fecha":"1871-05","puerto":"montevideo"}"#
+        );
+
+        // r3 misses the newly required field; the allowed value matches
+        // case-insensitively, so only the missing field is flagged, and the
+        // stored lowercase spelling is kept.
+        let r3 = stored_json(&conn, "r3");
+        let r3_value: Value = serde_json::from_str(&r3).expect("r3 stays valid JSON");
+        assert_eq!(
+            issues_of(&r3_value),
+            vec![("barco".to_string(), "missing_required".to_string())]
+        );
+        assert_eq!(r3_value["puerto"], serde_json::json!("colonia"));
+        assert_eq!(stripped(&r3), r#"{"cantidad":"7","puerto":"colonia"}"#);
+
+        // Provenance still names the run that produced each record: neither
+        // `run_id` nor `schema_version_id` moves.
+        for id in ["r1", "r2", "r3"] {
+            let (run, version): (Option<String>, Option<String>) = conn
+                .query_row(
+                    "SELECT run_id, schema_version_id FROM extraction_records WHERE id = ?1",
+                    [id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .expect("read provenance");
+            assert_eq!(run.as_deref(), Some("run-1"), "{id} keeps its run");
+            assert_eq!(
+                version.as_deref(),
+                Some(v1.as_str()),
+                "{id} keeps its version"
+            );
+        }
+
+        // The neighbor schema is untouched, byte-for-byte.
+        assert_eq!(
+            stored_json(&conn, "other-1"),
+            "{\"barco\":\"Z\",\"cantidad\":\"mal\"}"
+        );
+
+        // A second pass is a fixpoint: same counts, zero bytes changed.
+        let again = revalidate_schema_records(&conn, "s-1").expect("revalidate again");
+        assert_eq!((again.checked, again.with_issues), (3, 2));
+        assert_eq!(stored_json(&conn, "r1"), r1);
+        assert_eq!(stored_json(&conn, "r2"), r2);
+        assert_eq!(stored_json(&conn, "r3"), r3);
+    }
+
+    #[test]
+    fn revalidate_rejects_unknown_schemas_and_counts_empty_ones_as_zero() {
+        let (conn, _v1) = revalidate_fixture();
+        let missing = revalidate_schema_records(&conn, "nope").expect_err("unknown schema fails");
+        assert!(missing.contains("not found"), "unexpected: {missing}");
+        let empty = ExtractionSchema {
+            id: "s-3".to_string(),
+            name: "Vacía".to_string(),
+            fields: revalidate_v1(),
+            model: "m".to_string(),
+        };
+        store_schema_versioned(&conn, &empty, 100).expect("save an empty schema");
+        let summary = revalidate_schema_records(&conn, "s-3").expect("empty schema revalidates");
+        assert_eq!((summary.checked, summary.with_issues), (0, 0));
+    }
+
+    #[test]
+    fn revalidate_rolls_everything_back_when_a_row_breaks() {
+        let conn = migrated_conn();
+        let schema = ExtractionSchema {
+            id: "s-1".to_string(),
+            name: "Ficha".to_string(),
+            fields: revalidate_v2(),
+            model: "m".to_string(),
+        };
+        store_schema_versioned(&conn, &schema, 100).expect("save the schema");
+        for (id, json) in [
+            ("good-1", r#"{"barco":"X"}"#),
+            ("bad", "not json"),
+            ("good-2", r#"{"barco":"Y"}"#),
+        ] {
+            conn.execute(
+                "INSERT INTO extraction_records (id, schema_id, asset_id, item_id, record_json, created_at)
+                 VALUES (?1, 's-1', 'a1', 'i1', ?2, 300)",
+                params![id, json],
+            )
+            .expect("seed a record");
+        }
+        let snapshot = || -> Vec<(String, String)> {
+            let mut stmt = conn
+                .prepare("SELECT id, record_json FROM extraction_records ORDER BY id")
+                .expect("prepare the snapshot");
+            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+                .expect("read the snapshot")
+        };
+        let before = snapshot();
+        let error =
+            revalidate_schema_records(&conn, "s-1").expect_err("a broken row fails the pass");
+        assert!(error.contains("bad"), "unexpected: {error}");
+        assert_eq!(snapshot(), before, "the failed pass changed nothing");
     }
 }

@@ -689,6 +689,10 @@ const es = {
   'batch.schemaClearFilters': 'Limpiar filtros',
   'batch.schemaDownloadJson': 'Descargar JSON',
   'batch.schemaDownloadJsonl': 'Descargar JSONL',
+  'batch.schemaRevalidate': 'Revalidar con las reglas actuales',
+  'batch.schemaRevalidateHint':
+    'Vuelve a revisar los resultados guardados con las reglas de la versión actual, sin usar el modelo',
+  'batch.schemaRevalidated': 'Se revisaron {checked} filas; {with_issues} con problemas',
   'batch.schemaCount': '{count} documentos pasan por el esquema propio.',
   'batch.schemaCount.one': '1 documento pasa por el esquema propio.',
   'batch.extractionPaidNotice': 'En esta versión cada uno es una consulta paga a OpenRouter.',
@@ -5350,6 +5354,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.schemaClearFilters': 'Clear filters',
   'batch.schemaDownloadJson': 'Download JSON',
   'batch.schemaDownloadJsonl': 'Download JSONL',
+  'batch.schemaRevalidate': 'Revalidate with the current rules',
+  'batch.schemaRevalidateHint':
+    'Re-check the stored results against the current version rules, without using the model',
+  'batch.schemaRevalidated': 'Checked {checked} rows; {with_issues} with issues',
   'batch.schemaCount': '{count} documents go through the custom schema.',
   'batch.schemaCount.one': '1 document goes through the custom schema.',
   'batch.extractionPaidNotice': 'In this version each one is a paid OpenRouter request.',

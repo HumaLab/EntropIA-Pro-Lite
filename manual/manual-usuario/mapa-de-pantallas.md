@@ -315,8 +315,10 @@
 - «Reintentar» `batch.retry`
 - «Resueltos» `batch.summarySettled`
 - «Resúmenes» `batch.opSummary`
+- «Revalidar con las reglas actuales» `batch.schemaRevalidate`
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
+- «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
 - «Seleccionar todas» `batch.selectAll`
 - «Separados por comas; dejalo vacío para aceptar cualquier valor» `batch.schemaFieldAllowedHint`
 - «Sin actividad» `batch.statusIdle`
@@ -343,17 +345,18 @@
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
 - «Ver resultados» `batch.schemaResults`
 - «Versión» `batch.schemaVersionColumn, batch.schemaVersionFilter`
+- «Vuelve a revisar los resultados guardados con las reglas de la versión actual, sin usar el modelo» `batch.schemaRevalidateHint`
 - «falta un valor obligatorio» `batch.schemaIssue_missing_required`
 - «fecha inválida» `batch.schemaIssue_invalid_date`
 - «número inválido» `batch.schemaIssue_invalid_number`
 - «valor no permitido» `batch.schemaIssue_not_allowed`
+
+### Varios (5/5)
+
 - «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
-
-### Varios (5/5)
-
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
 - «{count} filas» `batch.schemaResultCount`
 - «{count} intentos» `batch.attempts`
