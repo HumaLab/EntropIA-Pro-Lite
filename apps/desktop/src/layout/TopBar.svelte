@@ -10,7 +10,14 @@
   // Black on transparent, the 'e' only: hlab-mark.png is a white disc behind
   // the 'e', so as a mask it paints a full circle.
   import appMark from '../assets/entropia-mark.png'
-  import { ActionIcon, IconButton, SearchBar, StatusBadge } from '@entropia/ui'
+  import {
+    ActionIcon,
+    floatingPopup,
+    IconButton,
+    scrollOptionIntoView,
+    SearchBar,
+    StatusBadge,
+  } from '@entropia/ui'
   import type { Item } from '@entropia/store'
   import {
     BIBLIOGRAPHY_LIMIT,
@@ -54,8 +61,14 @@
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let searchInputEl: HTMLInputElement | undefined = $state()
   let searchContainerEl: HTMLDivElement | undefined = $state()
+  let searchDropdownEl: HTMLDivElement | undefined = $state()
   let activeResultIndex = $state(-1)
   const searchListboxId = 'topbar-global-search-listbox'
+  const searchPopupOptions = {
+    anchor: () => searchContainerEl ?? null,
+    maxHeight: 320,
+    onOutside: closeResults,
+  }
   const currentLocale = locale
   const translate = (key: string, params?: Record<string, string | number>) =>
     t(key as never, params)
@@ -373,6 +386,9 @@
       } else {
         activeResultIndex = activeResultIndex <= 0 ? lastIndex : activeResultIndex - 1
       }
+      scrollOptionIntoView(
+        document.getElementById(`${searchListboxId}-option-${activeResultIndex}`)
+      )
       return
     }
 
@@ -385,12 +401,21 @@
     }
   }
 
-  function handleFocusOut(event: FocusEvent) {
-    const nextFocused = event.relatedTarget
-    if (nextFocused instanceof Node && searchContainerEl?.contains(nextFocused)) return
+  function closeResults() {
     showResults = false
     activeResultIndex = -1
     detailsEntry = null
+  }
+
+  function handleFocusOut(event: FocusEvent) {
+    const nextFocused = event.relatedTarget
+    if (
+      nextFocused instanceof Node &&
+      (searchContainerEl?.contains(nextFocused) || searchDropdownEl?.contains(nextFocused))
+    ) {
+      return
+    }
+    closeResults()
   }
 
   function handleFocus() {
@@ -443,6 +468,8 @@
 
     {#if showResults}
       <div
+        bind:this={searchDropdownEl}
+        use:floatingPopup={searchPopupOptions}
         class="global-search__dropdown"
         id={searchListboxId}
         role={detailsEntry ? 'group' : hasResultOptions ? 'listbox' : 'status'}
@@ -846,11 +873,9 @@
   }
 
   .global-search__dropdown {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    margin-top: var(--space-1);
+    width: max-content;
+    box-sizing: border-box;
+    max-width: calc(100vw - 2 * var(--space-2));
     background: color-mix(in srgb, var(--color-surface-elevated) 96%, var(--color-bg));
     border: 1px solid var(--border-panel);
     border-radius: var(--radius-dialog);

@@ -37,6 +37,19 @@ export type { TabButtonProps, TabListProps } from './components/Tabs/index'
 export { TooltipLayer, tooltip } from './components/Tooltip/index'
 export { OVERLAY_ROOT_ATTRIBUTE, portal } from './components/Portal/index'
 export type { TooltipAnchor, TooltipState } from './components/Tooltip/index'
+export {
+  floatingPopup,
+  placeFloatingPopup,
+  scrollOptionIntoView,
+} from './components/FloatingPopup/floating-popup'
+export type {
+  FloatingAlign,
+  FloatingPopupOptions,
+  FloatingPopupPlacement,
+  FloatingPopupPlacementInput,
+  FloatingRect,
+  FloatingSize,
+} from './components/FloatingPopup/floating-popup'
 
 export { IconButton } from './components/IconButton/index'
 export type {

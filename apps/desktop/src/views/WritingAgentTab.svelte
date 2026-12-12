@@ -10,7 +10,16 @@
 
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte'
-  import { tooltip, ActionIcon, Button, IconButton, Input, Panel } from '@entropia/ui'
+  import {
+    floatingPopup,
+    scrollOptionIntoView,
+    tooltip,
+    ActionIcon,
+    Button,
+    IconButton,
+    Input,
+    Panel,
+  } from '@entropia/ui'
   import { t, type I18nKey } from '$lib/i18n'
   import { writingAgent, isResolution, type SuggestionRow } from '$lib/writing-agent'
   import ModelParamsCard from '../components/ModelParamsCard.svelte'
@@ -319,6 +328,12 @@
   /** The @ mention picker: open state, query, and where the @ sits. */
   let mentionOpen = $state(false)
   let mentionQuery = $state('')
+  let mentionAnchorEl = $state<HTMLDivElement | undefined>()
+  const mentionPopupOptions = {
+    anchor: () => mentionAnchorEl ?? null,
+    maxHeight: 192,
+    onOutside: closeMention,
+  }
   let mentionAnchor = $state(0)
   let mentionHighlight = $state(-1)
   let mentionLoading = $state(false)
@@ -712,6 +727,9 @@
     if (mentionOptions.length === 0) return
     const next = mentionHighlight + delta
     mentionHighlight = (next + mentionOptions.length) % mentionOptions.length
+    scrollOptionIntoView(
+      document.getElementById(`writing-agent-mention-option-${mentionHighlight}`)
+    )
   }
 
   function onInstructionKeydown(event: KeyboardEvent): void {
@@ -915,7 +933,7 @@
       onremove={removeExplicit}
       onempty={() => inputEl?.focus()}
     />
-    <div class="agent__input-row">
+    <div class="agent__input-row" bind:this={mentionAnchorEl}>
       <div class="agent__input-field">
         <Input
           bind:element={inputEl}
@@ -948,7 +966,7 @@
       </Button>
     </div>
     {#if mentionOpen}
-      <div class="agent__mention">
+      <div class="agent__mention" use:floatingPopup={mentionPopupOptions}>
         <div
           id="writing-agent-mention-listbox"
           role="listbox"
@@ -1265,6 +1283,9 @@
   }
 
   .agent__mention {
+    z-index: var(--z-dropdown);
+    box-sizing: border-box;
+    width: max-content;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
     background: var(--surface-overlay);

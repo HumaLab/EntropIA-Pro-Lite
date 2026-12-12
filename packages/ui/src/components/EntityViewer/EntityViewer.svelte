@@ -2,6 +2,7 @@
   import { tooltip } from '../Tooltip/tooltip'
   import { tick } from 'svelte'
   import { ActionIcon } from '../Button'
+  import { floatingPopup, scrollOptionIntoView } from '../FloatingPopup/floating-popup'
   import type { Entity, EntityType, EntityViewerLabels } from './EntityViewer.types'
   import { ENTITY_TYPE_TAGS } from './EntityViewer.types'
 
@@ -144,13 +145,20 @@
   // sistema operativo, con fondo claro y tipografía ajena, y no hay CSS que lo
   // alcance. Este es el mismo mecanismo (elegir uno de una lista) pintado con
   // los tokens de la app.
+  const uid = $props.id()
   let typeMenuOpen = $state(false)
   let typeMenuFor = $state<'new' | 'edit'>('new')
   let typeMenuIndex = $state(0)
+  const typeMenuId = `${uid}-entity-type-listbox`
   let typeTrigger = $state<HTMLButtonElement | null>(null)
   let typeMenu = $state<HTMLDivElement | null>(null)
   let typeWrap = $state<HTMLDivElement | null>(null)
   let editTypeWrap = $state<HTMLDivElement | null>(null)
+  const typePopupOptions = {
+    anchor: () => (typeMenuFor === 'edit' ? editTypeWrap : typeWrap),
+    maxHeight: 240,
+    onOutside: closeTypeMenuFromOutside,
+  }
 
   const menuType = $derived(typeMenuFor === 'edit' ? editingType : draftType)
 
@@ -187,17 +195,24 @@
     }
   }
 
+  function scrollActiveTypeOption() {
+    const type = creatableTypes[typeMenuIndex]
+    if (type) scrollOptionIntoView(document.getElementById(`${typeMenuId}-option-${type}`))
+  }
+
   function handleTypeMenuKeydown(event: KeyboardEvent) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
       typeMenuIndex = (typeMenuIndex + step + creatableTypes.length) % creatableTypes.length
+      scrollActiveTypeOption()
       return
     }
 
     if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
       typeMenuIndex = event.key === 'Home' ? 0 : creatableTypes.length - 1
+      scrollActiveTypeOption()
       return
     }
 
@@ -216,11 +231,19 @@
     }
   }
 
+  function closeTypeMenuFromOutside() {
+    typeMenuOpen = false
+  }
+
   function handleWindowMouseDown(event: MouseEvent) {
     if (!typeMenuOpen) return
     const target = event.target
-    if (target instanceof Node && (typeWrap?.contains(target) || editTypeWrap?.contains(target)))
+    if (
+      target instanceof Node &&
+      (typeMenu?.contains(target) || typeWrap?.contains(target) || editTypeWrap?.contains(target))
+    ) {
       return
+    }
     typeMenuOpen = false
   }
 
@@ -259,7 +282,12 @@
     // blur handler resolve the edit before their own click does.
     const nextTarget = event.relatedTarget
     const chip = (event.currentTarget as HTMLElement | null)?.closest('.entity-viewer__chip')
-    if (nextTarget instanceof Node && chip?.contains(nextTarget)) return
+    if (
+      nextTarget instanceof Node &&
+      (chip?.contains(nextTarget) || typeMenu?.contains(nextTarget))
+    ) {
+      return
+    }
 
     await tick()
     if (shouldSaveOnBlur(entity, editingValue)) {
@@ -369,6 +397,7 @@
   $effect(() => {
     if (typeMenuOpen && typeMenu) {
       typeMenu.focus()
+      scrollActiveTypeOption()
     }
   })
 
@@ -385,16 +414,18 @@
   <div
     bind:this={typeMenu}
     class="entity-viewer__type-menu"
+    use:floatingPopup={typePopupOptions}
+    id={typeMenuId}
     role="listbox"
     tabindex="-1"
     aria-label={ariaLabel}
-    aria-activedescendant={`entity-type-option-${creatableTypes[typeMenuIndex]}`}
+    aria-activedescendant={`${typeMenuId}-option-${creatableTypes[typeMenuIndex]}`}
     data-testid={menuTestId}
     onkeydown={handleTypeMenuKeydown}
   >
     {#each creatableTypes as type, index (type)}
       <button
-        id={`entity-type-option-${type}`}
+        id={`${typeMenuId}-option-${type}`}
         type="button"
         class="entity-viewer__type-option entity-viewer__type-option--{type}"
         class:entity-viewer__type-option--active={index === typeMenuIndex}
@@ -460,6 +491,7 @@
                 aria-label={labels.editEntityTypeAria}
                 aria-haspopup="listbox"
                 aria-expanded={typeMenuOpen && typeMenuFor === 'edit'}
+                aria-controls={typeMenuOpen && typeMenuFor === 'edit' ? typeMenuId : undefined}
                 data-menu-owner="edit"
                 data-testid={`entity-edit-type-${entity.id}`}
                 onclick={() =>
@@ -619,6 +651,7 @@
               aria-haspopup="listbox"
               data-testid="entity-new-type"
               aria-expanded={typeMenuOpen && typeMenuFor === 'new'}
+              aria-controls={typeMenuOpen && typeMenuFor === 'new' ? typeMenuId : undefined}
               onclick={() =>
                 typeMenuOpen && typeMenuFor === 'new' ? closeTypeMenu(false) : openTypeMenu('new')}
               onkeydown={handleTypeTriggerKeydown}
@@ -805,14 +838,13 @@
   }
 
   .entity-viewer__type-menu {
-    position: absolute;
-    inset-inline-start: 0;
-    top: calc(100% + var(--space-1));
-    z-index: var(--z-popover);
+    z-index: var(--z-dropdown);
     display: flex;
     flex-direction: column;
     gap: var(--space-0-5);
     min-width: 5.5rem;
+    max-height: 15rem;
+    overflow-y: auto;
     padding: var(--space-0-5);
     border: 1px solid var(--color-hairline);
     border-radius: var(--radius-sm);

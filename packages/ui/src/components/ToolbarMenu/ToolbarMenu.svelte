@@ -7,9 +7,9 @@
    *
    * Toolbars clip (the writing toolbar is `overflow: hidden` so it can never
    * spill out of its panel), and so do the panels around them. The menu is
-   * moved to the end of <body> and positioned `fixed` from the trigger's box,
-   * which is what lets it escape every clipping ancestor and keep itself inside
-   * the window. The theme tokens live on <html>, so it paints the same there.
+   * moved to the shared overlay layer and positioned `fixed` from the trigger's
+   * box, which lets it escape clipping ancestors and keep itself inside the
+   * window. The theme tokens live on <html>, so it paints the same there.
    *
    * # Keyboard
    *
@@ -23,7 +23,7 @@
    * on the same surface, border, radius and shadow.
    */
   import ToolbarMenuList from './ToolbarMenuList.svelte'
-  import { placeMenu, type MenuPlacement } from './menu-placement'
+  import { floatingPopup } from '../FloatingPopup/floating-popup'
   import type {
     ToolbarMenuCloseReason,
     ToolbarMenuEntry,
@@ -48,7 +48,6 @@
 
   let triggerEl: HTMLSpanElement | undefined = $state()
   let menuEl: HTMLDivElement | undefined = $state()
-  let placement = $state<MenuPlacement>({ top: 0, left: 0, maxHeight: 0 })
   /** Where the focus lands when the menu next opens. */
   let landing: 'first' | 'last' = 'first'
 
@@ -89,43 +88,30 @@
     })
   }
 
-  function place() {
-    if (!menuEl || !triggerEl) return
-    const box = menuEl.getBoundingClientRect()
-    placement = placeMenu({
-      anchor: triggerEl.getBoundingClientRect(),
-      menu: { width: box.width, height: Math.max(box.height, menuEl.scrollHeight) },
-      viewport: { width: window.innerWidth, height: window.innerHeight },
-      align,
-    })
+  function closeFromOutside() {
+    close('outside')
   }
 
-  /** Moves the menu to the end of <body>; see the header. */
-  function portal(node: HTMLElement) {
-    document.body.appendChild(node)
-    return () => node.remove()
+  function handleWindowKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    close('escape', true)
   }
+
+  const popupOptions = $derived({
+    anchor: () => triggerEl ?? null,
+    align,
+    onOutside: closeFromOutside,
+  })
 
   $effect(() => {
     if (!open || !menuEl) return
-    place()
     const list = enabledItems()
     const target = landing === 'last' ? list.at(-1) : list[0]
     ;(target ?? menuEl).focus()
 
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null
-      if (target && (menuEl?.contains(target) || triggerEl?.contains(target))) return
-      close('outside')
-    }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
-    }
+    window.addEventListener('keydown', handleWindowKeydown)
+    return () => window.removeEventListener('keydown', handleWindowKeydown)
   })
 
   function onMenuKeydown(event: KeyboardEvent) {
@@ -133,7 +119,8 @@
     const at = list.indexOf(document.activeElement as HTMLElement)
     const focusAt = (index: number) => {
       event.preventDefault()
-      list[(index + list.length) % list.length]?.focus()
+      const target = list[(index + list.length) % list.length]
+      target?.focus()
     }
 
     switch (event.key) {
@@ -200,16 +187,12 @@
 {#if open}
   <div
     bind:this={menuEl}
-    {@attach portal}
+    use:floatingPopup={popupOptions}
     id={menuId}
     class="toolbar-menu"
     role="menu"
     aria-label={label}
     tabindex="-1"
-    style:position="fixed"
-    style:top="{placement.top}px"
-    style:left="{placement.left}px"
-    style:max-height={placement.maxHeight > 0 ? `${placement.maxHeight}px` : undefined}
     onkeydown={onMenuKeydown}
     onfocusout={onMenuFocusOut}
     onmousedown={onMenuMouseDown}

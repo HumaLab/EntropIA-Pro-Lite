@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ActionIcon } from '../Button'
+  import { floatingPopup } from '../FloatingPopup/floating-popup'
   import StatusBadge from '../StatusBadge/StatusBadge.svelte'
   import type { TopicEditorProps } from './TopicEditor.types'
 
@@ -16,6 +17,11 @@
   let showSuggestions = $state(false)
   let inputEl: HTMLInputElement | undefined = $state(undefined)
   let containerEl: HTMLDivElement | undefined = $state(undefined)
+  const popupOptions = {
+    anchor: () => containerEl ?? null,
+    maxHeight: 180,
+    onOutside: closeSuggestionsFromOutside,
+  }
 
   // Filter suggestions to exclude already-added topics and match input
   let filteredSuggestions = $derived.by(() => {
@@ -89,6 +95,10 @@
     showSuggestions = true
   }
 
+  function closeSuggestionsFromOutside() {
+    showSuggestions = false
+  }
+
   function handleInput(e: Event) {
     const target = e.target as HTMLInputElement
     inputText = target.value
@@ -125,7 +135,7 @@
   </div>
 
   {#if showSuggestions && filteredSuggestions.length > 0}
-    <ul class="topic-editor__suggestions">
+    <ul class="topic-editor__suggestions" use:floatingPopup={popupOptions}>
       {#each filteredSuggestions as suggestion (suggestion)}
         <li>
           <button
@@ -142,10 +152,6 @@
 </div>
 
 <style>
-  .topic-editor {
-    position: relative;
-  }
-
   .topic-editor__input-area {
     display: flex;
     flex-wrap: wrap;
@@ -213,12 +219,8 @@
   }
 
   .topic-editor__suggestions {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
     z-index: var(--z-floating);
-    margin-top: var(--space-0-5);
+    box-sizing: border-box;
     padding: var(--space-1) 0;
     max-height: 180px;
     overflow-y: auto;

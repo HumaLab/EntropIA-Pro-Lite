@@ -70,6 +70,20 @@ describe('TopicEditor', () => {
     expect(chip).toHaveClass('status-badge', 'status-badge--neutral')
   })
 
+  it('portals suggestions outside their editor and fixes them to the editor geometry', async () => {
+    const { container } = render(TopicEditor, {
+      props: { topics: [], suggestions: ['ARCHIVE', 'LETTER'] },
+    })
+    const input = screen.getByPlaceholderText('Escribí un tópico...')
+    await fireEvent.focus(input)
+
+    const popup = document.querySelector('.topic-editor__suggestions') as HTMLElement
+    expect(popup).not.toBeNull()
+    expect(container.contains(popup)).toBe(false)
+    expect(popup.style.position).toBe('fixed')
+    expect(popup.style.maxHeight).toMatch(/px$/)
+  })
+
   it('marks a hovered suggestion by contrast and takes layers and motion from tokens', () => {
     const styles = topicEditorSource.slice(topicEditorSource.indexOf('<style>'))
     expect(styles).not.toMatch(/background(-color)?:\s*var\(--color-accent\)/)

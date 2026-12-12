@@ -94,6 +94,35 @@ describe('CommandPalette', () => {
     expect(untouched.current.name).toBe('home')
   })
 
+  it('scrolls the keyboard-active option into view in a long result list', async () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    vi.spyOn(registryModule, 'buildPaletteActions').mockReturnValue(
+      Array.from({ length: 24 }, (_, index) => ({
+        id: `scroll-test-${index}`,
+        titleKey: 'palette.action.cycleTheme',
+        aliases: [],
+        category: 'action' as const,
+        availability: () => ({ allowed: true }),
+        run: vi.fn(),
+      }))
+    )
+
+    try {
+      await openWith()
+      const input = await screen.findByRole('combobox')
+      await fireEvent.keyDown(input, { key: 'ArrowDown' })
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+  })
+
   it('closes on Escape and returns focus to the previously focused element', async () => {
     const outside = document.createElement('button')
     outside.textContent = 'fuera'

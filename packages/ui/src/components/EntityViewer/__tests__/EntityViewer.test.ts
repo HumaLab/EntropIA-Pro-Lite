@@ -529,6 +529,30 @@ describe('EntityViewer', () => {
     expect(screen.getByRole('option', { name: /ORG/ })).toHaveAttribute('aria-selected', 'false')
   })
 
+  it('portals the type listbox out of its clipping panel and controls its id', async () => {
+    const clippingPanel = document.createElement('div')
+    clippingPanel.className = 'analysis-panel'
+    document.body.append(clippingPanel)
+    const view = render(EntityViewer, {
+      target: clippingPanel,
+      props: { entities: [], creatableTypes: creatable },
+    })
+
+    try {
+      await fireEvent.click(screen.getByTestId('entity-add'))
+      const trigger = screen.getByTestId('entity-new-type')
+      await fireEvent.click(trigger)
+      const menu = screen.getByRole('listbox')
+
+      expect(clippingPanel.contains(menu)).toBe(false)
+      expect(menu).toHaveStyle({ position: 'fixed' })
+      expect(trigger).toHaveAttribute('aria-controls', menu.id)
+    } finally {
+      view.unmount()
+      clippingPanel.remove()
+    }
+  })
+
   it('walks the tag list with the arrow keys and commits on Enter', async () => {
     const onnewentitytypechange = vi.fn()
     render(EntityViewer, {
@@ -540,15 +564,38 @@ describe('EntityViewer', () => {
 
     const listbox = screen.getByRole('listbox')
     // Abre parado sobre el tipo vigente, que por defecto es el primero.
-    expect(listbox).toHaveAttribute('aria-activedescendant', 'entity-type-option-person')
+    expect(listbox).toHaveAttribute('aria-activedescendant', `${listbox.id}-option-person`)
 
     await fireEvent.keyDown(listbox, { key: 'ArrowDown' })
-    expect(listbox).toHaveAttribute('aria-activedescendant', 'entity-type-option-organization')
+    expect(listbox).toHaveAttribute('aria-activedescendant', `${listbox.id}-option-organization`)
 
     await fireEvent.keyDown(listbox, { key: 'Enter' })
 
     expect(onnewentitytypechange).toHaveBeenCalledWith('organization')
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  })
+
+  it('scrolls the active type into view while navigating the listbox', async () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+
+    try {
+      render(EntityViewer, { props: { entities: [], creatableTypes: creatable } })
+      await fireEvent.click(screen.getByTestId('entity-add'))
+      await fireEvent.click(screen.getByTestId('entity-new-type'))
+      const listbox = screen.getByRole('listbox')
+      await fireEvent.keyDown(listbox, { key: 'ArrowDown' })
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+      expect(document.activeElement).toBe(listbox)
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
   })
 
   it('closes the tag list on Escape without discarding the draft', async () => {
@@ -885,6 +932,6 @@ describe('EntityViewer style contract', () => {
   })
 
   it('stacks the type menu on the popover layer, above the sticky page header', () => {
-    expect(ruleBody('.entity-viewer__type-menu')).toMatch(/z-index:\s*var\(--z-popover\)/)
+    expect(ruleBody('.entity-viewer__type-menu')).toMatch(/z-index:\s*var\(--z-dropdown\)/)
   })
 })

@@ -338,6 +338,21 @@ describe('CollectionView consumer compatibility', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('keeps the text-export menu outside the collection scroll container', async () => {
+    render(CollectionView, { collectionId: 'col-1' })
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(0)
+
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Descargar el texto de la colección' })
+    )
+    const menu = screen.getByRole('menu')
+    const scroller = document.querySelector('[data-testid="collection-scroll"]')
+
+    expect(scroller?.contains(menu)).toBe(false)
+    expect(menu).toHaveStyle({ position: 'fixed' })
+  })
+
   it('tells the user when the collection has no extracted text to export', async () => {
     const { CollectionOcrExportEmptyError } = await import('$lib/collection-ocr-export')
     vi.mocked(exportCollectionOcrText).mockRejectedValueOnce(new CollectionOcrExportEmptyError())

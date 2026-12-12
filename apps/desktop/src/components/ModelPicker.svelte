@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import { Input } from '@entropia/ui'
+  import { floatingPopup, Input, scrollOptionIntoView } from '@entropia/ui'
   import { locale, t } from '$lib/i18n'
   import {
     llmLocalModelIds,
@@ -143,6 +143,13 @@
   /** The single-model auto-select fires once per catalog load. */
   let autoDone = $state(false)
   const uid = `model-picker-${Math.random().toString(36).slice(2, 8)}`
+  const popupOptions = {
+    anchor: () => inputEl ?? null,
+    minWidth: 320,
+    maxWidth: 560,
+    maxHeight: 240,
+    onOutside: closeListFromOutside,
+  }
 
   /** More than this is a wall of rows, not a list; the rest are announced. */
   const MAX_OPTIONS = 50
@@ -514,9 +521,10 @@
                 (option.provider ?? route) === (provider === 'local' ? 'local' : provider)
               : option.id === value
           )
-      return
+    } else {
+      highlight = (merged ? mergedMatches.length : matches.length) > 0 ? 0 : -1
     }
-    highlight = (merged ? mergedMatches.length : matches.length) > 0 ? 0 : -1
+    scrollHighlightIntoView()
   }
 
   function showList() {
@@ -541,11 +549,24 @@
     landHighlight()
   }
 
+  function scrollHighlightIntoView() {
+    if (highlight < 0) return
+    const option = () => document.getElementById(`${uid}-option-${highlight}`)
+    const current = option()
+    if (current) scrollOptionIntoView(current)
+    else void tick().then(() => scrollOptionIntoView(option()))
+  }
+
   function move(delta: number) {
-    if (!open) return showList()
+    if (!open) {
+      showList()
+      scrollHighlightIntoView()
+      return
+    }
     if (listOptions.length === 0) return
     const from = highlight < 0 ? (delta > 0 ? -1 : 0) : highlight
     highlight = Math.min(Math.max(from + delta, 0), listOptions.length - 1)
+    scrollHighlightIntoView()
   }
 
   /** Selects the whole value, so the next keystroke replaces the id. */
@@ -591,6 +612,10 @@
     open = false
     highlight = -1
     reselect()
+  }
+
+  function closeListFromOutside() {
+    restore()
   }
 
   function handleKeydown(event: KeyboardEvent) {
@@ -670,7 +695,7 @@
         onblur={handleBlur}
       />
       {#if listOpen}
-        <div class="model-picker__dropdown">
+        <div class="model-picker__dropdown" use:floatingPopup={popupOptions}>
           <div class="model-picker__list" id="{uid}-listbox" role="listbox" aria-label={label}>
             {#each listOptions as option, index (option.key)}
               <button
@@ -774,12 +799,13 @@
   /* The list floats over the form below it: the column is narrow and the rows
      are longer than it, so it may not push anything down. */
   .model-picker__dropdown {
-    position: absolute;
-    top: calc(100% + var(--space-1));
-    left: 0;
-    right: 0;
-    z-index: var(--z-popover);
+    z-index: var(--z-dropdown);
     display: flex;
+    width: max-content;
+    min-width: min(20rem, calc(100vw - 2 * var(--space-2)));
+    max-width: calc(100vw - 2 * var(--space-2));
+    box-sizing: border-box;
+    overflow-y: auto;
     flex-direction: column;
     gap: var(--space-1);
     padding: var(--space-1);
@@ -792,15 +818,16 @@
   .model-picker__list {
     display: flex;
     flex-direction: column;
-    max-height: 240px;
-    overflow-y: auto;
   }
 
   .model-picker__option {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    width: 100%;
+    width: max-content;
+    min-width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     min-height: var(--control-height-xs);
     padding: var(--space-1) var(--space-2);
     border: none;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Dialog, SearchBar } from '@entropia/ui'
+  import { Dialog, scrollOptionIntoView, SearchBar } from '@entropia/ui'
   import { locale, t } from '$lib/i18n'
   import {
     buildPaletteActions,
@@ -305,6 +305,7 @@
           : activeIndex <= 0
             ? lastIndex
             : activeIndex - 1
+      scrollOptionIntoView(document.getElementById(`${listboxId}-option-${activeIndex}`))
       return
     }
 
