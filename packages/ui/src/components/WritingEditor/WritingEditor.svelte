@@ -36,7 +36,7 @@
   import { sectionWeight, type SectionWeight } from './sections'
   import { newCitationId } from './unique-citation-ids'
   import { citeWork } from './citation-cluster'
-  import { applySuggestion, insertBelow, locateText } from './apply-suggestion'
+  import { applySuggestion, insertBelow, locateText, serializeSelection } from './apply-suggestion'
   import {
     WRITING_SCHEMA_VERSION,
     validateCanonical,
@@ -460,12 +460,14 @@
    *
    * Paragraphs stay apart, separated by a blank line: joined with a space, a
    * passage spanning paragraphs is text that is not on the page, and an agent
-   * proposal made about it could never be located to be applied.
+   * proposal made about it could never be located to be applied. Serialized
+   * through the shared canonical serializer (`serializeSelection`), so capture
+   * and locate normalize the same way.
    */
   export function selectedText(): string {
     if (!editor) return ''
     const { from, to } = editor.state.selection
-    return editor.state.doc.textBetween(from, to, '\n\n').trim()
+    return serializeSelection(editor.state.doc, from, to)
   }
 
   /**

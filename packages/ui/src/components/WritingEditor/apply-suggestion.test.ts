@@ -34,6 +34,11 @@ afterEach(() => {
 
 const text = (value: string) => ({ type: 'text', text: value })
 const p = (body: string) => ({ type: 'paragraph', content: [text(body)] })
+const h = (body: string, level = 1) => ({
+  type: 'heading',
+  attrs: { level },
+  content: [text(body)],
+})
 
 function mount(content: unknown[]) {
   const element = document.createElement('div')
@@ -280,5 +285,111 @@ describe('the leading echo: insert-below strips a repeated passage', () => {
 
     expect(done).toBe(false)
     expect(bodyOf(instance)).toEqual(['el original', 'lo que sigue'])
+  })
+})
+
+/**
+ * Owner bug: a selection spanning several paragraphs/headings ("Hola",
+ * "Fileteros del pescado", long paragraphs) showed the stale notice on
+ * Reemplazar and did nothing on Insertar debajo, without any edit.
+ * Single-paragraph replace works, so the failure is specific to multi-block.
+ */
+describe('multi-block passages with headings (owner report)', () => {
+  it('locates a passage spanning a heading and two paragraphs', () => {
+    const instance = mount([
+      p('antes'),
+      h('Hola'),
+      p('Fileteros del pescado'),
+      p('Los fileteros de pescado'),
+      p('despues'),
+    ])
+
+    const at = locateText(instance, 'Hola\n\nFileteros del pescado\n\nLos fileteros de pescado')
+
+    expect(at).not.toBeNull()
+    expect(instance.state.doc.textBetween(at!.from, at!.to, '\n\n')).toBe(
+      'Hola\n\nFileteros del pescado\n\nLos fileteros de pescado'
+    )
+  })
+
+  it('replaces the selected range of blocks with the proposal paragraphs in place', () => {
+    const instance = mount([p('antes'), h('Hola'), p('Fileteros del pescado'), p('despues')])
+
+    const done = applySuggestion(
+      instance,
+      'Hola\n\nFileteros del pescado',
+      'Hola, mundo\n\nFileteros frescos'
+    )
+
+    expect(done).toBe(true)
+    expect(bodyOf(instance)).toEqual(['antes', 'Hola, mundo', 'Fileteros frescos', 'despues'])
+  })
+
+  it('replacing across block types becomes paragraphs and undoes in one step', () => {
+    const instance = mount([h('Hola'), p('Fileteros del pescado'), p('fin')])
+
+    const done = applySuggestion(instance, 'Hola\n\nFileteros del pescado', 'Primero\n\nSegundo')
+
+    expect(done).toBe(true)
+    expect(bodyOf(instance)).toEqual(['Primero', 'Segundo', 'fin'])
+    // One transaction: a single undo restores the heading and the paragraph.
+    instance.commands.undo()
+    expect(bodyOf(instance)).toEqual(['Hola', 'Fileteros del pescado', 'fin'])
+  })
+
+  it('inserts below after the last block of the selected passage', () => {
+    const instance = mount([p('antes'), h('Hola'), p('Fileteros del pescado'), p('despues')])
+
+    const done = insertBelow(instance, 'Hola\n\nFileteros del pescado', 'El propuesto')
+
+    expect(done).toBe(true)
+    expect(bodyOf(instance)).toEqual([
+      'antes',
+      'Hola',
+      'Fileteros del pescado',
+      'El propuesto',
+      'despues',
+    ])
+  })
+
+  it('refuses a duplicated multi-block passage rather than guessing', () => {
+    const instance = mount([
+      h('Hola'),
+      p('Fileteros del pescado'),
+      p('otra cosa'),
+      h('Hola'),
+      p('Fileteros del pescado'),
+    ])
+
+    expect(locateText(instance, 'Hola\n\nFileteros del pescado')).toBeNull()
+    expect(applySuggestion(instance, 'Hola\n\nFileteros del pescado', 'Propuesto')).toBe(false)
+    expect(insertBelow(instance, 'Hola\n\nFileteros del pescado', 'Propuesto')).toBe(false)
+  })
+
+  it('tolerates trailing whitespace differences per block', () => {
+    const instance = mount([p('uno   '), p('dos\t'), p('despues')])
+
+    const at = locateText(instance, 'uno\n\ndos')
+
+    expect(at).not.toBeNull()
+    expect(applySuggestion(instance, 'uno\n\ndos', 'nuevo')).toBe(true)
+    expect(bodyOf(instance)).toEqual(['nuevo', 'despues'])
+  })
+
+  it('builds paragraphs from single line breaks in the proposal too', () => {
+    const instance = mount([p('el original')])
+
+    applySuggestion(instance, 'el original', 'primero\nsegundo')
+
+    expect(bodyOf(instance)).toEqual(['primero', 'segundo'])
+  })
+
+  it('strips a multi-block leading echo on insert-below', () => {
+    expect(
+      stripLeadingEcho(
+        'Hola\n\nFileteros del pescado',
+        'Hola\n\nFileteros del pescado\n\nLa continuación'
+      )
+    ).toBe('La continuación')
   })
 })

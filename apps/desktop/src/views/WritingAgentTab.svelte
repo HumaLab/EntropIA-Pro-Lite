@@ -177,18 +177,29 @@
    * The remainder of an insert-below proposal after a leading echo.
    *
    * Mirrors `stripLeadingEcho` in `apply-suggestion.ts` (the canonical
-   * strip, applied where the text is written): a proposal that starts
-   * with the exact original passage, after trimming whitespace, carries
-   * only its remainder as new text. Kept local because the UI package
-   * barrel does not export the helper and this tab must decide the
-   * «repite el pasaje» notice before calling `onapply`.
+   * strip, applied where the text is written), compared block-wise through the
+   * same canonical blocks as capture and locate: a multi-block echo with
+   * different line-break runs or trailing spaces per block still strips.
+   * Kept local because the UI package barrel does not export the helper and
+   * this tab must decide the «repite el pasaje» notice before calling `onapply`.
    */
   function echoRemainder(passage: string, proposal: string): string {
-    const clean = passage.trim()
-    if (!clean) return proposal
-    const rest = proposal.replace(/^\s+/, '')
-    if (!rest.startsWith(clean)) return proposal
-    return rest.slice(clean.length).trim()
+    const passageParts = passage
+      .trim()
+      .split(/[^\S\n]*\n+[^\S\n]*/)
+      .map((block) => block.trimEnd())
+      .filter(Boolean)
+    if (passageParts.length === 0) return proposal
+    const proposalParts = proposal
+      .trim()
+      .split(/[^\S\n]*\n+[^\S\n]*/)
+      .map((block) => block.trimEnd())
+      .filter(Boolean)
+    if (proposalParts.length < passageParts.length) return proposal
+    for (let i = 0; i < passageParts.length; i += 1) {
+      if (proposalParts[i] !== passageParts[i]) return proposal
+    }
+    return proposalParts.slice(passageParts.length).join('\n\n')
   }
 
   function parseEnabledSwitch(raw: string | null | undefined): boolean {
@@ -383,11 +394,25 @@
 
   function evidenceOfRow(row: SuggestionRow): string {
     try {
-      const evidence = JSON.parse(row.evidence_json) as Record<string, unknown[]>
-      const counts = Object.entries(evidence)
-        .filter(([, value]) => Array.isArray(value) && value.length > 0)
-        .map(([key, value]) => `${key}: ${(value as unknown[]).length}`)
-      return counts.join(' · ')
+      const evidence = JSON.parse(row.evidence_json) as Record<string, unknown>
+      const parts: string[] = []
+      for (const [key, value] of Object.entries(evidence)) {
+        if (!Array.isArray(value) || value.length === 0) continue
+        // `sent` is the record of what was actually sent (§14.3), not evidence
+        // the proposal rests on: it reads as a localized phrase, never as raw
+        // `sent: N`.
+        if (key === 'sent') {
+          const count = value.length
+          parts.push(
+            count === 1
+              ? t('writing.agentSentCount.one')
+              : t('writing.agentSentCount.other', { count: String(count) })
+          )
+        } else {
+          parts.push(`${key}: ${value.length}`)
+        }
+      }
+      return parts.join(' · ')
     } catch {
       return ''
     }
@@ -1225,7 +1250,8 @@
   }
 
   .agent__piece {
-    display: flex;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
     gap: var(--space-2);
     padding: 2px var(--space-2);
     font-size: var(--font-size-2xs);
@@ -1234,7 +1260,7 @@
 
   .agent__piece-kind {
     color: var(--color-text-muted);
-    flex: 0 0 8ch;
+    white-space: nowrap;
   }
 
   .agent__piece-text {
@@ -1334,6 +1360,10 @@
     padding-left: var(--space-3);
     border-left: 2px solid var(--border-subtle);
     color: var(--color-text-secondary);
+    /* The captured passage keeps its paragraph breaks (canonical `\n\n`):
+       without pre-wrap the card collapses them into one run-on paragraph,
+       which is exactly the owner report. */
+    white-space: pre-wrap;
     /* Larger than the chrome around it, and deliberately so. Everything else in
        this panel is a label to be glanced at; these two blocks are prose to be
        read word by word and compared against each other, which is the whole
