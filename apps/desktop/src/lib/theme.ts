@@ -8,6 +8,7 @@
  */
 
 import type { I18nKey } from './i18n'
+import { matchWindowBackground } from './window-background'
 
 export type AppTheme = 'dark' | 'dim' | 'light' | 'lite' | 'paper' | 'forest' | 'vivid'
 
@@ -74,6 +75,11 @@ export function applyTheme(theme: AppTheme): void {
     // Storage can be unavailable outright. The theme still applies for this
     // session; it just will not be remembered.
   }
+
+  // The native window and its webview keep their own background, shown for
+  // any frame WebView2 has not painted yet (a maximize/restore on Windows).
+  // Repaint it with the new theme, or that frame keeps the previous one.
+  void matchWindowBackground().catch(() => {})
 }
 
 /** Applies the stored theme, or the default, and returns which one it was. */
