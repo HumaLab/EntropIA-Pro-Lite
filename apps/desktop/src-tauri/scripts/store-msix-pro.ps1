@@ -30,6 +30,15 @@ $script:ProStoreMsixAssetSizes = [ordered]@{
   "Wide310x150Logo.png"   = @(310, 150)
 }
 
+# Scale qualifiers for every manifest logo, matching the Lite package
+# (scale-100 is the base size; 125/150/200/400 round half away from zero).
+$script:ProStoreMsixScaleFactors = @(100, 125, 150, 200, 400)
+
+# Target sizes for the Square44x44Logo taskbar set. Each size ships plated
+# and _altform-unplated; without the unplated variants Windows draws the
+# taskbar/Start icon small on the accent-color plate.
+$script:ProStoreMsixTargetSizes = @(16, 24, 32, 48, 256)
+
 function Find-StoreMsixMakeAppx {
   <#
   .SYNOPSIS
@@ -45,6 +54,24 @@ function Find-StoreMsixMakeAppx {
       Select-Object -ExpandProperty FullName
   )
   $candidates += @("C:\Program Files (x86)\Windows Kits\10\App Certification Kit\makeappx.exe")
+
+  return $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+}
+
+function Find-StoreMsixMakePri {
+  <#
+  .SYNOPSIS
+    Locate the newest x64 makepri.exe from the Windows SDK; $null when absent.
+  #>
+  [CmdletBinding()]
+  param()
+
+  $candidates = @(
+    Get-ChildItem -LiteralPath "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "makepri.exe" -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -match '\\x64\\makepri\.exe$' } |
+      Sort-Object FullName -Descending |
+      Select-Object -ExpandProperty FullName
+  )
 
   return $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 }
@@ -155,6 +182,28 @@ function New-ProStoreMsixAssets {
     finally { $bitmap.Dispose() }
   }
 
+  # Lite-style qualified variants. The manifest keeps the unqualified
+  # references (Assets\Square44x44Logo.png, ...); Windows resolves the
+  # qualifiers through Resources.pri.
+  foreach ($asset in $script:ProStoreMsixAssetSizes.GetEnumerator()) {
+    $base = [System.IO.Path]::GetFileNameWithoutExtension($asset.Key)
+    foreach ($scale in $script:ProStoreMsixScaleFactors) {
+      $width = [int][Math]::Round($asset.Value[0] * $scale / 100.0, [System.MidpointRounding]::AwayFromZero)
+      $height = [int][Math]::Round($asset.Value[1] * $scale / 100.0, [System.MidpointRounding]::AwayFromZero)
+      $bitmap = New-Object System.Drawing.Bitmap($width, $height)
+      try { $bitmap.Save((Join-Path $AssetsDirectory "$base.scale-$scale.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
+      finally { $bitmap.Dispose() }
+    }
+  }
+
+  foreach ($size in $script:ProStoreMsixTargetSizes) {
+    foreach ($suffix in @("", "_altform-unplated")) {
+      $bitmap = New-Object System.Drawing.Bitmap($size, $size)
+      try { $bitmap.Save((Join-Path $AssetsDirectory "Square44x44Logo.targetsize-$size$suffix.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
+      finally { $bitmap.Dispose() }
+    }
+  }
+
   Update-StoreMsixIconAssets -SourceIcon $SourceIcon -AssetsDirectory $AssetsDirectory
 }
 
@@ -199,6 +248,92 @@ function Expand-ProStoreMsixMsiLayout {
   return $executables[0].DirectoryName
 }
 
+function New-ProStoreMsixResourcesPri {
+  <#
+  .SYNOPSIS
+    Index the staged layout's qualified Assets into Resources.pri with makepri.
+
+  .DESCRIPTION
+    The manifest references unqualified logos (Assets\Square44x44Logo.png);
+    the qualified variants (scale-*, targetsize-*, *-unplated) only resolve
+    through Resources.pri. The config lives outside the layout so makeappx
+    does not pack it; its <packaging> autoResourcePackage entries are
+    removed so makepri emits one Resources.pri (like Lite) instead of
+    bundle split packs (Resources.scale-*.pri) that a flat MSIX never loads.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$ProjectRoot,
+
+    [Parameter(Mandatory = $true)]
+    [string]$ManifestPath,
+
+    [Parameter(Mandatory = $true)]
+    [string]$MakePri
+  )
+
+  if (-not (Test-Path -LiteralPath $MakePri -PathType Leaf)) {
+    throw "makepri.exe not found: $MakePri. Install the Windows SDK or the App Certification Kit."
+  }
+
+  $configPath = Join-Path ([System.IO.Path]::GetTempPath()) ("entropia-pro-store-msix-priconfig-" + [System.Guid]::NewGuid().ToString("N") + ".xml")
+  try {
+    & $MakePri createconfig /cf "$configPath" /dq en-US /pv 10.0.0 /o | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+      throw "makepri createconfig failed with exit code $LASTEXITCODE"
+    }
+    # createconfig targets app bundles: its <packaging> autoResourcePackage
+    # entries split scale candidates into Resources.scale-*.pri, which a flat
+    # MSIX never loads. Drop the whole element so a single Resources.pri
+    # indexes every qualifier (Scale, TargetSize, AlternateForm).
+    [xml]$priconfig = Get-Content -LiteralPath $configPath
+    $packaging = $priconfig.SelectSingleNode("//*[local-name()='packaging']")
+    if ($packaging -ne $null) {
+      [void]$packaging.ParentNode.RemoveChild($packaging)
+      $priconfig.Save($configPath)
+    }
+    $priPath = Join-Path $ProjectRoot "Resources.pri"
+    & $MakePri new /pr "$ProjectRoot" /cf "$configPath" /mn "$ManifestPath" /of "$priPath" /o | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+      throw "makepri new failed with exit code $LASTEXITCODE"
+    }
+    if (-not (Test-Path -LiteralPath $priPath -PathType Leaf)) {
+      throw "makepri did not produce Resources.pri at $priPath"
+    }
+    return $priPath
+  }
+  finally {
+    Remove-Item -LiteralPath $configPath -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Assert-StoreMsixResourcesPriInArchive {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$ArchivePath
+  )
+
+  if (-not (Test-Path -LiteralPath $ArchivePath -PathType Leaf)) {
+    throw "MSIX archive not found: $ArchivePath"
+  }
+
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $ArchivePath).Path)
+  try {
+    $entry = $archive.Entries | Where-Object { $_.FullName -eq "Resources.pri" } | Select-Object -First 1
+    if (-not $entry) {
+      throw "Packed MSIX is missing Resources.pri; the taskbar icon falls back to the plated asset"
+    }
+    $splits = @($archive.Entries | Where-Object { $_.FullName -like "Resources.*.pri" } | ForEach-Object { $_.FullName })
+    if ($splits.Count -gt 0) {
+      throw "Packed MSIX has bundle split packs ($($splits -join ', ')); one Resources.pri must index every qualifier"
+    }
+  }
+  finally {
+    $archive.Dispose()
+  }
+}
+
 function New-ProStoreMsixPackage {
   <#
   .SYNOPSIS
@@ -234,6 +369,8 @@ function New-ProStoreMsixPackage {
     [Parameter(Mandatory = $true)]
     [string]$MakeAppx,
 
+    [string]$MakePri = "",
+
     [Parameter(Mandatory = $true)]
     [string]$SourceIcon
   )
@@ -249,6 +386,13 @@ function New-ProStoreMsixPackage {
 
   if (-not (Test-Path -LiteralPath $MakeAppx -PathType Leaf)) {
     throw "makeappx.exe not found: $MakeAppx"
+  }
+
+  if (-not $MakePri) {
+    $MakePri = Find-StoreMsixMakePri
+  }
+  if (-not $MakePri) {
+    throw "makepri.exe not found on host. Install the Windows SDK or the App Certification Kit."
   }
 
   New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
@@ -288,12 +432,15 @@ function New-ProStoreMsixPackage {
     -ExpectedVersion $StoreVersion
   Assert-StoreMsixConnectorAlias -Manifest $staged -PayloadDirectory $workDir -ConnectorFileName $script:ProStoreMsixConnectorFileName
 
+  New-ProStoreMsixResourcesPri -ProjectRoot $workDir -ManifestPath $manifestPath -MakePri $MakePri | Out-Null
+
   & $MakeAppx pack /d $workDir /p $output /o | Out-Host
   if ($LASTEXITCODE -ne 0) {
     throw "makeappx pack failed with exit code $LASTEXITCODE"
   }
 
   Assert-StoreMsixIconAssetsInArchive -ArchivePath $output -AssetsDirectory $assetsDirectory
+  Assert-StoreMsixResourcesPriInArchive -ArchivePath $output
   Assert-StoreMsixShortcutHygieneInArchive -ArchivePath $output
   Assert-StoreMsixPdfiumInArchive -ArchivePath $output -PdfiumPath (Join-Path $PayloadDirectory $script:StoreMsixPdfiumRelativePath)
   Assert-StoreMsixConnectorInArchive -ArchivePath $output -ConnectorPath (Join-Path $PayloadDirectory $script:ProStoreMsixConnectorFileName) -ConnectorFileName $script:ProStoreMsixConnectorFileName
