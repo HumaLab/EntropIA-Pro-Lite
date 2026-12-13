@@ -10,6 +10,8 @@ mod audio_preview;
 mod exit_watchdog;
 #[cfg(windows)]
 mod webview2_check;
+#[cfg(windows)]
+mod window_transitions;
 // `pub` so the assistant endpoint's surface is real crate API between tasks
 // instead of dead code: T3 adds tools to it and T4's commands drive its state
 // (the same reason `sync` and `writing` are `pub`).
@@ -1689,6 +1691,8 @@ pub fn run() {
             attach_close_orchestration(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 crash_trace::watch_webview_processes(&window);
+                #[cfg(windows)]
+                window_transitions::disable_dwm_transitions(&window);
             }
 
             // On Linux, WebKitGTK denies media-device permission requests by default.
