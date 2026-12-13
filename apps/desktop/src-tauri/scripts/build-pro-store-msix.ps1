@@ -66,6 +66,11 @@ if (-not $makeappx) {
   throw "makeappx.exe not found on host. Install the Windows SDK or the App Certification Kit."
 }
 
+$makepri = Find-StoreMsixMakePri
+if (-not $makepri) {
+  throw "makepri.exe not found on host. Install the Windows SDK or the App Certification Kit."
+}
+
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 
@@ -79,4 +84,5 @@ New-ProStoreMsixPackage `
   -PublisherDisplayName $PublisherDisplayName `
   -StoreVersion $StoreVersion `
   -MakeAppx $makeappx `
+  -MakePri $makepri `
   -SourceIcon (Join-Path $PSScriptRoot "../icons/icon.png")

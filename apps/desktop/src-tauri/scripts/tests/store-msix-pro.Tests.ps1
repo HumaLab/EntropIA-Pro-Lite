@@ -19,6 +19,7 @@ Describe "Pro Store MSIX" {
     }
     $script:SourceIcon = (Resolve-Path (Join-Path $script:TestRoot "../../icons/icon.png")).Path
     $script:MakeAppx = Find-StoreMsixMakeAppx -ErrorAction SilentlyContinue
+    $script:MakePri = Find-StoreMsixMakePri -ErrorAction SilentlyContinue
 
     function New-FakeProLayout {
       param([Parameter(Mandatory = $true)][string]$Path)
@@ -110,6 +111,38 @@ Describe "Pro Store MSIX" {
         finally { $bitmap.Dispose() }
       }
     }
+
+    It "creates the Lite-style qualified icon set (targetsize, altform-unplated and scale)" {
+      $assets = Join-Path $TestDrive "AssetsQualified"
+      New-ProStoreMsixAssets -SourceIcon $script:SourceIcon -AssetsDirectory $assets
+
+      foreach ($size in @(16, 24, 32, 48, 256)) {
+        foreach ($suffix in @("", "_altform-unplated")) {
+          $name = "Square44x44Logo.targetsize-$size$suffix.png"
+          Test-Path -LiteralPath (Join-Path $assets $name) | Should -BeTrue -Because $name
+          $bitmap = New-Object System.Drawing.Bitmap((Join-Path $assets $name))
+          try {
+            "$($bitmap.Width)x$($bitmap.Height)" | Should -BeExactly "${size}x${size}" -Because $name
+          }
+          finally { $bitmap.Dispose() }
+        }
+      }
+
+      foreach ($asset in $script:ProStoreMsixAssetSizes.GetEnumerator()) {
+        $base = [System.IO.Path]::GetFileNameWithoutExtension($asset.Key)
+        foreach ($scale in @(100, 125, 150, 200, 400)) {
+          $name = "$base.scale-$scale.png"
+          Test-Path -LiteralPath (Join-Path $assets $name) | Should -BeTrue -Because $name
+          $expectedWidth = [int][Math]::Round($asset.Value[0] * $scale / 100.0, [System.MidpointRounding]::AwayFromZero)
+          $expectedHeight = [int][Math]::Round($asset.Value[1] * $scale / 100.0, [System.MidpointRounding]::AwayFromZero)
+          $bitmap = New-Object System.Drawing.Bitmap((Join-Path $assets $name))
+          try {
+            "$($bitmap.Width)x$($bitmap.Height)" | Should -BeExactly "${expectedWidth}x${expectedHeight}" -Because $name
+          }
+          finally { $bitmap.Dispose() }
+        }
+      }
+    }
   }
 
   Context "connector alias" {
@@ -169,6 +202,27 @@ Describe "Pro Store MSIX" {
 
       # The source layout is never modified: the .lnk is dropped from a copy.
       Test-Path -LiteralPath (Join-Path $payload "Uninstall EntropIA Pro.lnk") | Should -BeTrue
+    }
+
+    It "packs Resources.pri and the qualified icon set into the MSIX" {
+      if (-not $script:MakeAppx -or -not $script:MakePri) { Set-ItResult -Skipped -Because "makeappx.exe or makepri.exe (Windows SDK) is not installed"; return }
+
+      $payload = New-FakeProLayout -Path (Join-Path $TestDrive "layout-pri")
+      $result = New-ProStoreMsixPackage -PayloadDirectory $payload -OutDir (Join-Path $TestDrive "out-pri") @script:Identity -StoreVersion "1.8.0.0" -MakeAppx $script:MakeAppx -MakePri $script:MakePri -SourceIcon $script:SourceIcon
+
+      $zip = [System.IO.Compression.ZipFile]::OpenRead($result.Output)
+      try {
+        $names = @($zip.Entries | ForEach-Object { $_.FullName })
+        $names | Should -Contain "Resources.pri"
+        $names | Should -Contain "Assets/Square44x44Logo.targetsize-16.png"
+        $names | Should -Contain "Assets/Square44x44Logo.targetsize-16_altform-unplated.png"
+        $names | Should -Contain "Assets/Square44x44Logo.targetsize-256_altform-unplated.png"
+        $names | Should -Contain "Assets/Square44x44Logo.scale-100.png"
+        $names | Should -Contain "Assets/Square150x150Logo.scale-400.png"
+        $names | Should -Contain "Assets/StoreLogo.scale-100.png"
+        @($names | Where-Object { $_ -like "Resources.*.pri" }).Count | Should -Be 0
+      }
+      finally { $zip.Dispose() }
     }
   }
 }
