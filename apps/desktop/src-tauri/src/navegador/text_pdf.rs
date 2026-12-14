@@ -455,7 +455,7 @@ impl Layout {
 }
 
 fn operand(value: f32) -> Object {
-    Object::Real(value)
+    value.into()
 }
 
 fn page_content(page: &Page) -> Content {
