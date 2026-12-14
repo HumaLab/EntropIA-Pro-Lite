@@ -2215,7 +2215,7 @@ pub(super) fn scaled_glm_page(bytes: &[u8]) -> Option<Vec<u8>> {
             if let Ok(unit) = dictionary.get(b"UserUnit") {
                 let standard = match unit {
                     Object::Integer(value) => *value == 1,
-                    Object::Real(value) => (*value - 1.0).abs() < f32::EPSILON,
+                    Object::Real(value) => (*value - 1.0).abs() < f64::from(f32::EPSILON),
                     _ => false,
                 };
                 if !standard {
@@ -2396,7 +2396,7 @@ fn pdf_rect_numbers(objects: &[Object]) -> Option<[f64; 4]> {
     for (index, object) in objects.iter().enumerate() {
         rect[index] = match object {
             Object::Integer(value) => *value as f64,
-            Object::Real(value) => *value as f64,
+            Object::Real(value) => *value,
             _ => return None,
         };
         if !rect[index].is_finite() {
@@ -2427,7 +2427,7 @@ fn scaled_rect_object(rect: [f64; 4], scale: f64) -> Object {
                 if (scaled - scaled.round()).abs() < 1e-6 {
                     Object::Integer(scaled.round() as i64)
                 } else {
-                    Object::Real(scaled as f32)
+                    Object::from(scaled as f32)
                 }
             })
             .collect(),
