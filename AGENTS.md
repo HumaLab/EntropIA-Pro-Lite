@@ -66,6 +66,17 @@
 - Empty catches are allowed only for best-effort localStorage-style access in `.svelte` files.
 - Icons go through `ActionIcon`, never around it. `no-restricted-imports` fails the build on a direct `@tabler/icons-svelte-runes` import anywhere under `apps/**` or `packages/**`; to add an icon, add its name to `ACTION_ICON_NAMES` and map it in `ActionIcon.svelte`. Genuinely non-icon SVG — charts, viewer overlays, third-party brand marks — is allowlisted in `eslint.config.js` rather than exempted by hand.
 
+## Parallel feature work
+
+- One branch per feature, cut from an up-to-date `main`. Work on several at once in separate `git worktree`s under `.worktrees/<name>` (gitignored), never by switching branches in one folder. Each worktree needs its own `pnpm install --frozen-lockfile` and builds its own Cargo `target/` (the first Rust build with MNN takes ~45 min; several GB of disk per worktree).
+- Check free disk space before creating a worktree or starting a cold build (`df -h` in Git Bash, `Get-PSDrive` in PowerShell). Budget about 20 GB per worktree that builds Rust: a test target is ~12 GB and a release target ~4–5 GB, plus `node_modules`. If the drive would drop below that budget or under 15% free, do not start: tell the human the free space, the expected need and which merged worktrees or `target-*` folders could be removed, and wait for their decision.
+- Clean up as soon as a branch is merged to `main` with green CI and checked, so finished worktrees do not fill the disk: `git worktree remove .worktrees/<name>` (its `target/` goes with it), `git branch -d <branch>`, and delete the remote branch (`git push origin --delete <branch>`) if GitHub did not. Never remove a worktree with uncommitted changes or a branch that is not in `main`; `git branch -d` refusing is the signal to stop.
+- Before starting features in parallel, list the files each one will touch. If they meet in a central file (`processing/repository.rs`, `ocr/commands.rs`, `SettingsView.svelte`), do them one after another or agree which merges first.
+- Keep branches short (hours to a few days). One PR per branch; merge one at a time, each with green CI, and rebase the next branch on the new `main` before merging it.
+- A feature that needs weeks lands in small slices on `main`, hidden until complete, instead of living on a long branch. A new flag is a product decision with a removal plan, not a shortcut.
+- Every `tauri dev` run gets its own `ENTROPIA_DEV_PROFILE` (see Dev profile); two branches never share the real archive.
+- Parallel Cargo builds load the machine: timing-based tests (`ocr::layout_server` idle stop) and git-heavy steps can time out. Rerun the failing test alone before treating it as a regression.
+
 ## Auditing history
 
 - A shallow clone (`--depth N`) grafts its oldest visible commit, which then shows the whole tree as one huge change under an unrelated message. Do not read that as a real commit; fetch full history (`git fetch --unshallow`) before blaming or dating anything.
