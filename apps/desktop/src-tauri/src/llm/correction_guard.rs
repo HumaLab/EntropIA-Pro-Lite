@@ -8,7 +8,8 @@
 //! measured on this app's own corrections.
 //!
 //! - Word band: fewer than 70% of the source words means the model deleted
-//!   content. More than twice the words is refused for a corrector that only
+//!   content, unless only whitespace changed. More than twice the words is
+//!   refused for a corrector that only
 //!   read the text (it cannot recover lines), and accepted with a notice when
 //!   it saw the page image: an OCR that caught one line of a hundred is
 //!   legitimately repaired into a whole page.
@@ -70,7 +71,15 @@ pub(crate) fn is_rejection(error: &str) -> bool {
 pub(crate) fn check(corrected: &str, source: &str, saw_image: bool) -> Result<Acceptance, String> {
     let source_words = word_count(source).max(1) as f64;
     let ratio = word_count(corrected) as f64 / source_words;
-    if ratio < MIN_WORD_RATIO {
+    // OCR often separates date components (18 / 07 / 1984). Joining them
+    // changes the word count without losing a single non-whitespace character.
+    if ratio < MIN_WORD_RATIO
+        && (corrected.trim().is_empty()
+            || !source
+                .split_whitespace()
+                .flat_map(str::chars)
+                .eq(corrected.split_whitespace().flat_map(str::chars)))
+    {
         return Err(format!(
             "{REJECTED_PREFIX}deleted the correction kept {ratio:.2}x of the source words (minimum {MIN_WORD_RATIO}); kept the original"
         ));
@@ -276,6 +285,21 @@ mod tests {
             .join(" ");
         let corrected = format!("{source} {invented}");
         assert_eq!(code(check(&corrected, &source, false)), "grew");
+    }
+
+    #[test]
+    fn compacting_a_date_is_not_a_deletion() {
+        let source = "Volante Lista Celeste 18 / 07 / 1984";
+        for saw_image in [false, true] {
+            assert_eq!(
+                check("Volante Lista Celeste 18/07/1984", source, saw_image),
+                Ok(Acceptance::Clean)
+            );
+            assert_eq!(
+                code(check("Volante Lista Celeste 18/07", source, saw_image)),
+                "deleted"
+            );
+        }
     }
 
     #[test]
