@@ -69,6 +69,8 @@
   // State
   // ---------------------------------------------------------------------------
 
+  let { active = true }: { active?: boolean } = $props()
+
   let deps = $state<DepCheckResult[]>([])
   let uvStatus = $state<UvStatusResult | null>(null)
   // Installs, the preparation and model downloads keep running while the user
@@ -92,6 +94,8 @@
   // Models and servers (Gemma, BGE-M3, reranker, Parakeet, llama-server,
   // GLM-OCR, Qwen3-VL), as the backend inventory reports them.
   let setup = $state<LocalSetupStatus | null>(null)
+  let setupError = $state<string | null>(null)
+  let setupRequest = 0
   let setupProgress = $state<Partial<Record<LocalComponentId, number>>>({})
   let setupErrors = $state<Partial<Record<LocalComponentId, string>>>({})
   let preparingEntropia = $state(isInflight(PREPARE_KEY))
@@ -102,6 +106,11 @@
   let runtimeOperationInFlight = false
 
   const RESET_CONFIRMATION_PHRASE = 'resetear entorno'
+
+  // The confirmation is portalled outside the hidden tab: dismiss it on exit.
+  $effect(() => {
+    if (!active) cancelResetConfirmation()
+  })
 
   // ---------------------------------------------------------------------------
   // Derived
@@ -289,18 +298,18 @@
   }
 
   async function refreshAllState() {
-    const [checkResults, uv, runtime, localSetup] = await Promise.all([
+    const [checkResults, uv, runtime] = await Promise.all([
       checkAllDeps(),
       getUvStatus(),
       getRuntimeStatus(),
-      localSetupStatus().catch(() => null),
+      refreshSetupState(),
     ])
+    if (destroyed) return
     deps = checkResults
     uvStatus = uv
     runtimeStatus = runtime
     runtimeOperation = runtime.activeOperation
     runtimeOperationInFlight = runtime.activeOperation != null
-    setup = localSetup
     await refreshGpuOffer()
   }
 
@@ -324,16 +333,23 @@
     }
   }
 
-  async function refreshSetupState() {
-    const next = await localSetupStatus().catch(() => null)
-    if (destroyed || !next) return
-    setup = next
-    // A finished component no longer shows a progress bar.
-    for (const component of next.components) {
-      if (!component.ready) continue
-      setupProgress = { ...setupProgress, [component.id]: undefined }
-      const scope = SCOPE_BY_COMPONENT[component.id]
-      if (scope) clearInflight(downloadKey(scope))
+  export async function refreshSetupState() {
+    // A save or download can supersede an inventory read already in flight.
+    const request = ++setupRequest
+    try {
+      const next = await localSetupStatus()
+      if (destroyed || request !== setupRequest) return
+      setup = next
+      setupError = null
+      // A finished component no longer shows a progress bar.
+      for (const component of next.components) {
+        if (!component.ready) continue
+        setupProgress = { ...setupProgress, [component.id]: undefined }
+        const scope = SCOPE_BY_COMPONENT[component.id]
+        if (scope) clearInflight(downloadKey(scope))
+      }
+    } catch (error) {
+      if (!destroyed && request === setupRequest) setupError = String(error)
     }
   }
 
@@ -927,7 +943,11 @@
         </div>
       </div>
     {/each}
-    {#if setup === null && !errorBanner}
+    {#if setupError}
+      <p class="deps-row__error-detail" role="alert">
+        {t('deps.checkFailed', { error: setupError })}
+      </p>
+    {:else if setup === null && !errorBanner}
       <p class="deps-empty">{t('deps.models.checking')}</p>
     {/if}
   </div>
@@ -941,7 +961,7 @@
   </div>
 
   <Dialog
-    bind:open={() => resetConfirmationOpen, (next) => !next && cancelResetConfirmation()}
+    bind:open={() => active && resetConfirmationOpen, (next) => !next && cancelResetConfirmation()}
     title={t('deps.reset.title')}
     titleId="deps-reset-title"
     description={t('deps.reset.description')}
