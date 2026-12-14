@@ -18,6 +18,9 @@
   import type { Asset } from '@entropia/store'
   import type { AssetOcrState, OcrMode } from '$lib/ocr'
   import { formatElapsed } from '$lib/ocr'
+  import { onDestroy } from 'svelte'
+  import { downloadKey, isInflight, trackInflight } from '$lib/inflight.svelte'
+  import { ppocrV6DownloadModels, ppocrV6LocalInfo } from '$lib/ppocr-v6-local'
   import {
     extractSpeakerLabels,
     renameSpeakers,
@@ -44,6 +47,7 @@
     llmAvailable,
     ocrCorrectionEngine,
     localOcrAvailable,
+    manualTinyAvailable = false,
     isOcrCorrected,
     ocrEditingDisabled,
     isSummarizing,
@@ -79,6 +83,7 @@
     llmAvailable: boolean
     ocrCorrectionEngine: OcrCorrectionEngine | null
     localOcrAvailable: boolean
+    manualTinyAvailable?: boolean
     isOcrCorrected: boolean
     ocrEditingDisabled: boolean
     currentSummary: string | null
@@ -145,6 +150,16 @@
   // Forcing is off until the person asks: the checkbox travels with the
   // click that starts the run and never touches a run already going.
   let forceNative = $state(false)
+  const tinyLabel = $derived(`PP-OCRv6 Tiny · ${translate('settings.modelPicker.provider.local')}`)
+  const tinyDownloadKey = downloadKey('ppocr-v6-manual-lite')
+  const tinyDownloading = $derived(manualTinyAvailable && isInflight(tinyDownloadKey))
+  let checkingTiny = $state(false)
+  let tinyConsent = $state<{ assetId: string; bytes: number } | null>(null)
+  let tinyNotice = $state<{ error: string } | 'installed' | null>(null)
+  let destroyed = false
+  onDestroy(() => {
+    destroyed = true
+  })
   // What would make OCRC usable: installing Qwen does not help a GPU it does
   // not fit, and a build without the local engine can only go remote.
   const ocrCorrectionUnavailableText = $derived(
@@ -163,6 +178,76 @@
           model: ocrCorrectionEngine?.model ?? '',
         })
   )
+
+  function ocrEngineLabel(mode: OcrMode | 'unknown') {
+    if (mode === 'v6_tiny') return tinyLabel
+    if (mode === 'light') return translate('item.ocrFastAction')
+    if (mode === 'high') return translate('item.ocrHighAction')
+    return translate('item.ocrAllPagesEngineUnknown')
+  }
+
+  function tinyOcrLocked(allPages: boolean) {
+    if (allPagesLocked) return true
+    if (allPages) return ocrAllPages !== null
+    return ocrState?.status === 'pending' || ocrState?.status === 'running'
+  }
+
+  // A boolean is the force-native choice for all pages. With no second
+  // argument this is a single-page click, through the usual edit warning.
+  async function requestTinyOcr(asset: Asset, force?: boolean) {
+    const allPages = force !== undefined
+    if (!manualTinyAvailable || checkingTiny || tinyDownloading || tinyOcrLocked(allPages)) return
+    checkingTiny = true
+    tinyConsent = null
+    tinyNotice = null
+    try {
+      const info = await ppocrV6LocalInfo({ manualLite: true })
+      if (
+        destroyed ||
+        selectedAsset?.id !== asset.id ||
+        tinyDownloading ||
+        tinyOcrLocked(allPages)
+      ) {
+        return
+      }
+      if (info?.installed === true) {
+        if (force !== undefined) await onExtractAllPages?.('v6_tiny', force)
+        else await onExtractText(selectedAsset, 'v6_tiny')
+      } else if (
+        info?.installed === false &&
+        Number.isFinite(info.download_bytes) &&
+        info.download_bytes > 0
+      ) {
+        tinyConsent = { assetId: asset.id, bytes: info.download_bytes }
+      } else {
+        tinyNotice = { error: translate('settings.badge.notFound') }
+      }
+    } catch (error) {
+      if (!destroyed && selectedAsset?.id === asset.id) {
+        tinyNotice = { error: error instanceof Error ? error.message : String(error) }
+      }
+    } finally {
+      checkingTiny = false
+    }
+  }
+
+  async function downloadTiny() {
+    if (!tinyConsent || tinyConsent.assetId !== selectedAsset?.id || tinyDownloading) return
+    tinyConsent = null
+    try {
+      const state = await trackInflight(tinyDownloadKey, () =>
+        ppocrV6DownloadModels({ manualLite: true })
+      )
+      if (!destroyed) {
+        tinyNotice =
+          state === 'complete' || state === 'already complete'
+            ? 'installed'
+            : { error: translate('settings.localModel.downloadError') }
+      }
+    } catch (error) {
+      if (!destroyed) tinyNotice = { error: error instanceof Error ? error.message : String(error) }
+    }
+  }
 
   async function requestTranscription(asset: Asset) {
     if (checkingTranscription) return
@@ -315,6 +400,18 @@
             >
               {translate('item.ocrFastAction')}
             </Button>
+          {:else if manualTinyAvailable}
+            <Button
+              variant="secondary"
+              size="sm"
+              class="ocr-btn"
+              disabled={tinyOcrLocked(false) || checkingTiny || tinyDownloading}
+              processing={busy && !ocrFromAllPages && ocrRequestedMode === 'v6_tiny'}
+              onclick={() => requestTinyOcr(selectedAsset)}
+              title={translate('settings.ocrlProfile.description')}
+            >
+              {tinyLabel}
+            </Button>
           {/if}
           <Button
             variant="secondary"
@@ -402,6 +499,19 @@
               >
                 {translate('item.ocrFastAction')}
               </Button>
+            {:else if manualTinyAvailable}
+              <Button
+                variant="secondary"
+                size="sm"
+                class="ocr-btn"
+                disabled={tinyOcrLocked(true) || checkingTiny || tinyDownloading}
+                processing={(allPagesRunning && ocrAllPages?.mode === 'v6_tiny') ||
+                  ocrAllPagesStarting === 'v6_tiny'}
+                onclick={() => requestTinyOcr(selectedAsset, forceNative)}
+                title={translate('settings.ocrlProfile.description')}
+              >
+                {tinyLabel}
+              </Button>
             {/if}
             <Button
               variant="secondary"
@@ -432,13 +542,7 @@
         </div>
         {#if ocrAllPages}
           {@const progress = ocrAllPages.progress}
-          {@const engine = translate(
-            ocrAllPages.mode === 'light'
-              ? 'item.ocrFastAction'
-              : ocrAllPages.mode === 'high'
-                ? 'item.ocrHighAction'
-                : 'item.ocrAllPagesEngineUnknown'
-          )}
+          {@const engine = ocrEngineLabel(ocrAllPages.mode)}
           <div
             class="ocr-all-pages__notice"
             class:is-done={progress.phase === 'done'}
@@ -519,12 +623,27 @@
           <div class="ocr-all-pages__notice" data-testid="ocr-all-pages-notice">
             <p class="ocr-all-pages__main" role="status">
               {translate('item.ocrAllPagesStarting', {
-                engine: translate(
-                  ocrAllPagesStarting === 'light' ? 'item.ocrFastAction' : 'item.ocrHighAction'
-                ),
+                engine: ocrEngineLabel(ocrAllPagesStarting),
               })}
             </p>
           </div>
+        {/if}
+      {/if}
+
+      {#if manualTinyAvailable}
+        {#if tinyDownloading}
+          <ProgressBar indeterminate label={translate('settings.glmOcrLocal.downloading')} />
+          <p role="status" class="ocr-status-text">
+            {translate('settings.glmOcrLocal.downloading')}
+          </p>
+        {:else if tinyNotice === 'installed'}
+          <p role="status" class="ocr-status-text">
+            {translate('settings.ppocrV6Local.modelsReady')}
+          </p>
+        {:else if tinyNotice}
+          <p role="alert" class="ocr-error">
+            {translate('item.extractionFailed', { error: tinyNotice.error })}
+          </p>
         {/if}
       {/if}
 
@@ -752,6 +871,22 @@
       {/if}
     </div>
   </section>
+{/if}
+
+{#if tinyConsent && tinyConsent.assetId === selectedAsset?.id}
+  {@const size = new Intl.NumberFormat(document.documentElement.lang || undefined, {
+    style: 'unit',
+    unit: 'megabyte',
+    maximumFractionDigits: 1,
+  }).format(tinyConsent.bytes / 1_000_000)}
+  <ConfirmDialog
+    title={tinyLabel}
+    message={translate('settings.badge.notFound')}
+    cancelLabel={translate('collections.cancel')}
+    confirmLabel={`${translate('deps.models.install')} (${size})`}
+    oncancel={() => (tinyConsent = null)}
+    onconfirm={downloadTiny}
+  />
 {/if}
 
 {#if pendingTranscription && pendingTranscription.id === selectedAsset?.id}

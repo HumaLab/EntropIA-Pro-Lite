@@ -4483,6 +4483,7 @@
               {llmAvailable}
               {ocrCorrectionEngine}
               localOcrAvailable={LOCAL_ML}
+              manualTinyAvailable={!LOCAL_ML}
               isOcrCorrected={selectedAsset ? ocrCorrectedAssets.has(selectedAsset.id) : false}
               ocrEditingDisabled={correctingOcrAssetId === selectedAsset?.id ||
                 ((textPanelLlmState.status === 'pending' ||
