@@ -1860,38 +1860,73 @@ pub(crate) fn local_ocr_correction_model_id() -> String {
     LOCAL_QWEN_MODEL.to_string()
 }
 
-/// Runs one per-asset OCR correction: the single path behind the per-page
-/// button (through the LLM queue) and the batch executor, so both route by
-/// the same rule and report the engine that ran. Blocks: never call it from
-/// inside the async runtime.
+pub(crate) enum AssetCorrectionError {
+    Rejected {
+        expected_extraction: String,
+        message: String,
+    },
+    Failed(String),
+}
+
+impl From<String> for AssetCorrectionError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+impl AssetCorrectionError {
+    fn into_message(self) -> String {
+        match self {
+            Self::Rejected { message, .. } | Self::Failed(message) => message,
+        }
+    }
+}
+
+/// Runs the shared manual and batch OCR correction flow from a blocking context.
 pub(crate) fn correct_ocr_for_asset_blocking(
     app_handle: &AppHandle,
     db_path: &std::path::Path,
     asset_id: &str,
-) -> Result<AssetCorrectionRun, String> {
-    let first = correct_ocr_for_asset_once(app_handle, db_path, asset_id, false)
-        .and_then(accept_correction);
-    match first {
-        Err(error) if correction_guard::is_rejection(&error) => {
-            log::warn!(target: "llm", "OCRC {asset_id}: {error}; retrying once");
-            correct_ocr_for_asset_once(app_handle, db_path, asset_id, true)
-                .and_then(accept_correction)
+) -> Result<AssetCorrectionRun, AssetCorrectionError> {
+    run_asset_correction_with_retry(asset_id, |retry| {
+        correct_ocr_for_asset_once(app_handle, db_path, asset_id, retry)
+    })
+}
+
+fn run_asset_correction_with_retry(
+    asset_id: &str,
+    mut attempt: impl FnMut(bool) -> Result<AssetCorrectionRun, AssetCorrectionError>,
+) -> Result<AssetCorrectionRun, AssetCorrectionError> {
+    let mut checked_attempt = |retry| attempt(retry).and_then(accept_correction);
+    match checked_attempt(false) {
+        Err(AssetCorrectionError::Rejected { message, .. }) => {
+            log::warn!(target: "llm", "OCRC {asset_id}: {message}; retrying once");
+            checked_attempt(true)
         }
         other => other,
     }
 }
 
 /// Runs the shared acceptance check on a finished correction (both routes).
-fn accept_correction(mut run: AssetCorrectionRun) -> Result<AssetCorrectionRun, String> {
-    match correction_guard::check(&run.corrected, &run.expected_extraction, run.saw_image)? {
-        correction_guard::Acceptance::Clean => {}
-        correction_guard::Acceptance::Grown { ratio } => {
+fn accept_correction(
+    mut run: AssetCorrectionRun,
+) -> Result<AssetCorrectionRun, AssetCorrectionError> {
+    match correction_guard::check(&run.corrected, &run.expected_extraction, run.saw_image) {
+        Ok(correction_guard::Acceptance::Clean) => {}
+        Ok(correction_guard::Acceptance::Grown { ratio }) => {
             log::warn!(
                 target: "llm",
                 "OCRC: correction has {ratio:.2}x the source words; committed for review"
             );
             run.grown_ratio = Some(ratio);
         }
+        Err(message) if correction_guard::is_rejection(&message) => {
+            return Err(AssetCorrectionError::Rejected {
+                expected_extraction: run.expected_extraction,
+                message,
+            });
+        }
+        Err(message) => return Err(AssetCorrectionError::Failed(message)),
     }
     Ok(run)
 }
@@ -1904,7 +1939,7 @@ fn correct_ocr_for_asset_once(
     db_path: &std::path::Path,
     asset_id: &str,
     retry: bool,
-) -> Result<AssetCorrectionRun, String> {
+) -> Result<AssetCorrectionRun, AssetCorrectionError> {
     let job = LlmJob::CorrectOcrAsset {
         asset_id: asset_id.to_string(),
     };
@@ -2268,7 +2303,7 @@ impl LlmQueue {
                             correction_engine: Some(run.engine),
                             notice: run.grown_ratio.map(correction_notice),
                         }),
-                        Ok(Err(error)) => Err(error),
+                        Ok(Err(error)) => Err(error.into_message()),
                         Err(error) => Err(format!("OCR correction panicked: {error}")),
                     }
                 } else if use_openrouter {
@@ -3483,6 +3518,52 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn only_the_final_guard_verdict_keeps_the_source() {
+        const PROVIDER_ERROR: &str = "correction_rejected:loop provider response";
+        let mut attempts = Vec::new();
+        let result = run_asset_correction_with_retry("fixture", |retry| {
+            attempts.push(retry);
+            Err(PROVIDER_ERROR.to_string().into())
+        });
+        assert_eq!(attempts, [false]);
+        assert!(matches!(
+            result, Err(AssetCorrectionError::Failed(message)) if message == PROVIDER_ERROR
+        ));
+
+        for provider_fails_on_retry in [false, true] {
+            let mut attempts = Vec::new();
+            let result = run_asset_correction_with_retry("fixture", |retry| {
+                attempts.push(retry);
+                if retry && provider_fails_on_retry {
+                    return Err(PROVIDER_ERROR.to_string().into());
+                }
+                Ok(AssetCorrectionRun {
+                    expected_extraction: if retry { "texto final" } else { "texto previo" }
+                        .to_string(),
+                    corrected: String::new(),
+                    engine: CorrectionEngine::remote("fixture".to_string(), false),
+                    saw_image: false,
+                    grown_ratio: None,
+                })
+            });
+            assert_eq!(attempts, [false, true]);
+            match result {
+                Err(AssetCorrectionError::Failed(message)) if provider_fails_on_retry => {
+                    assert_eq!(message, PROVIDER_ERROR);
+                }
+                Err(AssetCorrectionError::Rejected {
+                    expected_extraction,
+                    message,
+                }) if !provider_fails_on_retry => {
+                    assert_eq!(expected_extraction, "texto final");
+                    assert!(message.starts_with("correction_rejected:deleted "));
+                }
+                _ => panic!("expected the final attempt's verdict"),
+            }
+        }
+    }
 
     #[test]
     fn a_custom_server_counts_as_remote_in_auto_mode() {

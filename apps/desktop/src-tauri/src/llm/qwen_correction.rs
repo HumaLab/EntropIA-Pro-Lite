@@ -18,7 +18,7 @@ use std::time::Duration;
 use tauri::AppHandle;
 
 use super::correction_guard::{self, check_no_repetition_loops};
-use super::{AssetCorrectionRun, LlmJob};
+use super::{AssetCorrectionError, AssetCorrectionRun, LlmJob};
 use crate::ocr::qwen_local;
 
 /// Server request timeout: a dense page can generate up to 8k tokens.
@@ -45,12 +45,40 @@ const CORRECTION_CHUNK_CHARS: usize = 13_000;
 /// Chunk size for retrying a page whose single pass ran away: pages of
 /// 2-2.5K chars correct cleanly in one call.
 const RETRY_CHUNK_CHARS: usize = 2_500;
-/// Error texts of a runaway single pass (see [`retries_in_chunks`]).
+/// Errors for a single pass cut off at the output budget.
 const BUDGET_HIT_ERROR: &str =
     "Local Qwen correction hit the output token budget; refusing a cut correction";
 const LOOP_ERROR: &str = "Local Qwen correction looped instead of correcting; refusing to commit";
-/// Prefix of a refusal from the shared acceptance check (loops included).
-const REPEATED_BLOCK_ERROR: &str = correction_guard::REJECTED_PREFIX;
+#[derive(Debug, PartialEq, Eq)]
+enum PassError {
+    /// Explicit refusal by the repetition guard on a completed output.
+    Rejected(String),
+    /// A cut output may benefit from chunking, but is not a final verdict.
+    Cut(String),
+    Failed(String),
+}
+
+impl PassError {
+    fn with_snapshot(self, source: &str) -> AssetCorrectionError {
+        match self {
+            Self::Rejected(message) => AssetCorrectionError::Rejected {
+                expected_extraction: source.to_string(),
+                message,
+            },
+            Self::Cut(message) | Self::Failed(message) => AssetCorrectionError::Failed(message),
+        }
+    }
+}
+
+impl std::fmt::Display for PassError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rejected(message) | Self::Cut(message) | Self::Failed(message) => {
+                f.write_str(message)
+            }
+        }
+    }
+}
 
 /// Whether a local correction path exists right now: both GGUF files plus a
 /// usable server binary (managed install or installer-bundled resources).
@@ -75,7 +103,7 @@ pub(crate) fn correct_ocr_via_local_qwen(
     app_handle: &AppHandle,
     db_path: &Path,
     asset_id: &str,
-) -> Result<AssetCorrectionRun, String> {
+) -> Result<AssetCorrectionRun, AssetCorrectionError> {
     use tauri::Manager;
 
     let resource_dir = app_handle.path().resource_dir().ok();
@@ -133,18 +161,22 @@ pub(crate) fn correct_ocr_via_local_qwen(
                     chunks.len()
                 );
                 Some(
-                    crate::db::open::open_archive_connection(db_path).and_then(|conn| {
-                        correct_in_chunks(conn, &assets, db_path, &chunks, max_tokens)
-                    }),
+                    crate::db::open::open_archive_connection(db_path)
+                        .and_then(|conn| {
+                            correct_in_chunks(conn, &assets, db_path, &chunks, max_tokens)
+                        })
+                        .map_err(PassError::Failed),
                 )
             },
-        )?
+        )
+        .map_err(|error| error.with_snapshot(&expected_extraction))?
     } else {
         let chunks = split_text_for_correction(&expected_extraction, CORRECTION_CHUNK_CHARS);
         if chunks.len() <= 1 {
             return Err(format!(
                 "page needs more than the {SINGLE_PASS_BUDGET_CHARS}-char single-pass budget and cannot be split further"
-            ));
+            )
+            .into());
         }
         log::info!(
             target: "llm-local",
@@ -171,22 +203,13 @@ pub(crate) fn correct_ocr_via_local_qwen(
 /// the page cannot be split, and the single-pass error stands. Other
 /// failures (server down, bad response) are not retried.
 fn single_pass_or_chunks(
-    single: impl FnOnce() -> Result<String, String>,
-    chunks: impl FnOnce() -> Option<Result<String, String>>,
-) -> Result<String, String> {
+    single: impl FnOnce() -> Result<String, PassError>,
+    chunks: impl FnOnce() -> Option<Result<String, PassError>>,
+) -> Result<String, PassError> {
     match single() {
-        Ok(corrected) => Ok(corrected),
-        Err(error) if retries_in_chunks(&error) => chunks().unwrap_or(Err(error)),
-        Err(error) => Err(error),
+        Err(error @ (PassError::Cut(_) | PassError::Rejected(_))) => chunks().unwrap_or(Err(error)),
+        other => other,
     }
-}
-
-/// Whether a single-pass failure is the model running away (budget hit or
-/// a loop), which a smaller input usually avoids.
-fn retries_in_chunks(error: &str) -> bool {
-    [BUDGET_HIT_ERROR, LOOP_ERROR, REPEATED_BLOCK_ERROR]
-        .iter()
-        .any(|marker| error.contains(marker))
 }
 
 /// Correct `chunks` one by one and rejoin them in order. A chunk that fails
@@ -296,11 +319,15 @@ fn correct_one_pass(
     max_tokens: i32,
     log_prefix: &str,
     source: &str,
-) -> Result<String, String> {
-    let mut out = chat_completion(server_url, prompt, image, max_tokens)
-        .map_err(|error| format!("{log_prefix} local Qwen correction failed: {error}"))?;
-    out = strip_correction_preamble(&out, source);
-    check_no_repetition_loops(&out).map_err(|error| format!("{log_prefix} {error}"))?;
+) -> Result<String, PassError> {
+    let out = chat_completion(server_url, prompt, image, max_tokens, log_prefix)?;
+    check_pass_output(&out, source, log_prefix)
+}
+
+fn check_pass_output(out: &str, source: &str, log_prefix: &str) -> Result<String, PassError> {
+    let out = strip_correction_preamble(out, source);
+    check_no_repetition_loops(&out)
+        .map_err(|error| PassError::Rejected(format!("{log_prefix} {error}")))?;
     Ok(out)
 }
 
@@ -430,8 +457,12 @@ fn chat_completion(
     prompt: &str,
     image: Option<&(Vec<u8>, &'static str)>,
     max_tokens: i32,
-) -> Result<String, String> {
+    log_prefix: &str,
+) -> Result<String, PassError> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+    let with_context = |message| format!("{log_prefix} local Qwen correction failed: {message}");
+    let failed = |message| PassError::Failed(with_context(message));
 
     let content = match image {
         Some((bytes, mime)) => serde_json::json!([
@@ -456,12 +487,12 @@ fn chat_completion(
     let client = reqwest::blocking::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .build()
-        .map_err(|e| format!("Failed to create local correction client: {e}"))?;
+        .map_err(|e| failed(format!("Failed to create local correction client: {e}")))?;
     let response = client
         .post(format!("{server_url}/v1/chat/completions"))
         .json(&body)
         .send()
-        .map_err(|e| format!("Local Qwen correction request failed: {e}"))?;
+        .map_err(|e| failed(format!("Local Qwen correction request failed: {e}")))?;
     if !response.status().is_success() {
         let status = response.status();
         let detail: String = response
@@ -470,13 +501,13 @@ fn chat_completion(
             .chars()
             .take(500)
             .collect();
-        return Err(format!(
+        return Err(failed(format!(
             "Local Qwen correction failed with HTTP {status}: {detail}"
-        ));
+        )));
     }
     let payload: serde_json::Value = response
         .json()
-        .map_err(|e| format!("Local Qwen correction returned invalid JSON: {e}"))?;
+        .map_err(|e| failed(format!("Local Qwen correction returned invalid JSON: {e}")))?;
     // A budget-cut correction would silently drop the tail of the page: fail
     // loudly instead of committing a partial text.
     if payload
@@ -497,10 +528,8 @@ fn chat_completion(
             "{}",
             budget_hit_warning(max_tokens, partial, looped)
         );
-        if looped {
-            return Err(LOOP_ERROR.to_string());
-        }
-        return Err(BUDGET_HIT_ERROR.to_string());
+        let reason = if looped { LOOP_ERROR } else { BUDGET_HIT_ERROR };
+        return Err(PassError::Cut(with_context(reason.to_string())));
     }
     payload
         .pointer("/choices/0/message/content")
@@ -508,7 +537,7 @@ fn chat_completion(
         .map(str::trim)
         .filter(|content| !content.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| "Local Qwen correction returned no text".to_string())
+        .ok_or_else(|| failed("Local Qwen correction returned no text".to_string()))
 }
 
 /// The warning logged when a correction runs out of output budget. It carries
@@ -576,7 +605,7 @@ mod tests {
         ] {
             let mut retried = false;
             let result = single_pass_or_chunks(
-                || Err(error.clone()),
+                || Err(PassError::Cut(error.clone())),
                 || {
                     retried = true;
                     Some(Ok("corregido".to_string()))
@@ -590,17 +619,15 @@ mod tests {
     #[test]
     fn other_single_pass_failures_do_not_retry() {
         let mut retried = false;
+        let body = "pass local Qwen correction failed: HTTP 500: correction_rejected:loop";
         let result = single_pass_or_chunks(
-            || Err("pass local Qwen correction failed: HTTP 500".to_string()),
+            || Err(PassError::Failed(body.to_string())),
             || {
                 retried = true;
                 Some(Ok("corregido".to_string()))
             },
         );
-        assert_eq!(
-            result,
-            Err("pass local Qwen correction failed: HTTP 500".to_string())
-        );
+        assert_eq!(result, Err(PassError::Failed(body.to_string())));
         assert!(!retried);
     }
 
@@ -621,8 +648,8 @@ mod tests {
     #[test]
     fn an_unsplittable_page_keeps_the_single_pass_error() {
         let error = format!("pass local Qwen correction failed: {BUDGET_HIT_ERROR}");
-        let result = single_pass_or_chunks(|| Err(error.clone()), || None);
-        assert_eq!(result, Err(error));
+        let result = single_pass_or_chunks(|| Err(PassError::Cut(error.clone())), || None);
+        assert_eq!(result, Err(PassError::Cut(error)));
     }
 
     #[test]
@@ -693,14 +720,23 @@ mod tests {
     }
 
     #[test]
-    fn a_looped_chunk_refusal_retries_in_chunks() {
-        let looped =
-            "La producción industrial no tiene una salida adecuada con la criada de sus elementos.
-
-"
+    fn a_local_guard_refusal_uses_the_prompt_snapshot_only_if_chunking_does_not_resolve_it() {
+        let source = "El original conserva una sola copia del párrafo.";
+        let looped = "La producción industrial no tiene una salida adecuada con la criada de sus elementos.\n\n"
             .repeat(20);
-        let error = check_no_repetition_loops(&looped).unwrap_err();
-        assert!(retries_in_chunks(&error), "{error}");
+        let result = single_pass_or_chunks(
+            || check_pass_output(&looped, source, "pass"),
+            || Some(Ok("Corregido.".to_string())),
+        );
+        assert_eq!(result, Ok("Corregido.".to_string()));
+
+        let error = single_pass_or_chunks(|| check_pass_output(&looped, source, "pass"), || None)
+            .expect_err("unsplittable loop is rejected");
+        assert!(matches!(
+            error.with_snapshot(source),
+            AssetCorrectionError::Rejected { expected_extraction, message }
+                if expected_extraction == source && message.starts_with("pass correction_rejected:loop ")
+        ));
     }
 
     #[test]

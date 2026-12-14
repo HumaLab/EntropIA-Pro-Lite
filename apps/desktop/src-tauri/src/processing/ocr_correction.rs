@@ -14,7 +14,7 @@
 use std::path::PathBuf;
 
 use rusqlite::Connection;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 use super::scheduler::{
     ClaimedTask, EngineOutput, ExecCtx, ExecOutput, ExecResult, Executor, StopFlag,
@@ -94,6 +94,13 @@ impl Executor for OcrCorrectionExecutor {
         &[CORRECTION_TASK_KIND]
     }
 
+    fn on_original_retained(&self, task: &ClaimedTask) {
+        let _ = self.app.emit(
+            "processing:changed",
+            serde_json::json!({ "taskId": task.task_id }),
+        );
+    }
+
     fn run(&self, _ctx: &ExecCtx, task: &ClaimedTask, stop: &StopFlag) -> ExecResult {
         let done =
             |output: ExecOutput, engine_output: Option<CorrectionComputeOutput>| ExecResult {
@@ -168,9 +175,29 @@ impl Executor for OcrCorrectionExecutor {
                     }),
                 )
             }
+            Err(crate::llm::AssetCorrectionError::Rejected {
+                expected_extraction,
+                message,
+            }) => {
+                // Only the typed guard verdict reaches here. Persist its code,
+                // never diagnostic text that could contain the document.
+                let Some(code) = message
+                    .split_whitespace()
+                    .find(|part| part.starts_with(crate::llm::correction_guard::REJECTED_PREFIX))
+                else {
+                    return fatal("ocr_correction_failed", message);
+                };
+                done(
+                    ExecOutput::RetainedOriginal {
+                        expected_extraction,
+                        outcome: code.to_string(),
+                    },
+                    None,
+                )
+            }
             // Missing key or model parks the unit; transport retries; the rest
             // fails this page only, as the per-document command words it.
-            Err(error) => done(
+            Err(crate::llm::AssetCorrectionError::Failed(error)) => done(
                 super::ner::map_remote_llm_error(&error, "ocr_correction_failed"),
                 None,
             ),
@@ -219,6 +246,29 @@ mod tests {
         T: rusqlite::types::FromSql,
     {
         conn.query_row(sql, [], |row| row.get(0)).expect("query")
+    }
+
+    #[test]
+    fn a_rejected_correction_requires_an_exact_nonblank_extraction() {
+        use crate::llm::ocr_correction::require_original_ocr_is_current;
+
+        let conn = correction_db();
+        let stale = "source_changed: stale OCR correction: extraction changed during generation";
+        assert_eq!(
+            require_original_ocr_is_current(&conn, "a1", "texto anterior"),
+            Err(stale.to_string())
+        );
+        assert_eq!(
+            require_original_ocr_is_current(&conn, "missing", "texto original del OCR"),
+            Err(stale.to_string())
+        );
+        conn.execute("UPDATE extractions SET text_content = '  '", [])
+            .expect("blank extraction");
+        assert_eq!(
+            require_original_ocr_is_current(&conn, "a1", "  "),
+            Err(stale.to_string())
+        );
+        assert_eq!(one::<i64>(&conn, "SELECT COUNT(*) FROM llm_results"), 0);
     }
 
     /// S3: the batch correction replaces the page's text exactly as the

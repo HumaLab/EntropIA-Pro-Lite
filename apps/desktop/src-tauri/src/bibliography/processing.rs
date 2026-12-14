@@ -958,7 +958,7 @@ impl BibliographySyncExecutor {
             ExecOutput::Deferred { reason, .. } => {
                 sync_log("info", &format!("library sync deferred ({reason})"))
             }
-            ExecOutput::Success { .. } => {}
+            ExecOutput::Success { .. } | ExecOutput::RetainedOriginal { .. } => {}
         }
         self.persist_verdict(ctx, run, checkpoints, progress_total, output, false)
     }
@@ -1043,7 +1043,7 @@ impl BibliographySyncExecutor {
             ExecOutput::Deferred { .. } => {
                 reconciliation::mark_interrupted(&mut conn, run_ref(run))
             }
-            ExecOutput::Success { .. } => Ok(run.clone()),
+            ExecOutput::Success { .. } | ExecOutput::RetainedOriginal { .. } => Ok(run.clone()),
         };
         match transition {
             Ok(_) => ExecResult {
