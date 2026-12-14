@@ -2396,7 +2396,7 @@ fn pdf_rect_numbers(objects: &[Object]) -> Option<[f64; 4]> {
     for (index, object) in objects.iter().enumerate() {
         rect[index] = match object {
             Object::Integer(value) => *value as f64,
-            Object::Real(value) => *value as f64,
+            Object::Real(value) => *value,
             _ => return None,
         };
         if !rect[index].is_finite() {
