@@ -2,7 +2,80 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
+
+/// One file of an official release, pinned by size and SHA-256.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModelFile {
+    pub filename: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+}
+
+/// Check a downloaded file against its pinned size and hash. A mismatch
+/// removes the file, so it is never served and downloads again.
+pub fn verify_download(path: &Path, file: &ModelFile) -> Result<(), String> {
+    let result = file_matches(path, file);
+    if result.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    result
+}
+
+fn file_matches(path: &Path, file: &ModelFile) -> Result<(), String> {
+    let mut reader = std::fs::File::open(path)
+        .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 1 << 20];
+    let mut size = 0_u64;
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        size += read as u64;
+    }
+    let digest = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    if size == file.size && digest == file.sha256 {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} no coincide con la versión publicada (tamaño o huella distintos); se borró. Volvé a descargarlo.",
+            file.filename
+        ))
+    }
+}
+
+/// Delete the named model files in `dir`, and the partial download of each,
+/// returning the bytes freed. Files that are not there are skipped, so a second
+/// call, or a folder that was never created, frees nothing and is not an error.
+/// Only the listed names are touched: the folder and anything else in it stay.
+pub(crate) fn delete_model_files(dir: &Path, filenames: &[&str]) -> Result<u64, String> {
+    let mut freed = 0;
+    for filename in filenames {
+        let partial = Path::new(filename).with_extension("download.tmp");
+        for path in [dir.join(filename), dir.join(partial)] {
+            let size = match std::fs::metadata(&path) {
+                Ok(meta) if meta.is_file() => meta.len(),
+                Ok(_) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(format!("No se pudo leer {}: {e}", path.display())),
+            };
+            std::fs::remove_file(&path)
+                .map_err(|e| format!("No se pudo borrar {}: {e}", path.display()))?;
+            freed += size;
+        }
+    }
+    Ok(freed)
+}
 
 /// Progress payload for managed GGUF downloads. The `download_model_file`
 /// `event_scope` decides the event name (`{scope}:download_progress`); the
@@ -22,6 +95,7 @@ pub struct ModelDownloadCompletePayload {
 
 /// Error payload for managed GGUF downloads (`{scope}:download_error`).
 /// Emitted by the download callers, which own the failure context.
+#[cfg(feature = "local-ml")]
 #[derive(Clone, serde::Serialize)]
 pub struct ModelDownloadErrorPayload {
     pub error: String,
@@ -83,6 +157,7 @@ fn temporary_filename(filename: &str) -> PathBuf {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ManagedFormat {
     /// A `.gguf` name and a `GGUF` header.
+    #[cfg(any(feature = "local-ml", test))]
     Gguf,
     /// Any plain basename. The caller checks the bytes against a pinned size
     /// and hash after the download, which says more than any header.
@@ -104,6 +179,7 @@ impl<'a> ManagedTemporaryFile<'a> {
         format: ManagedFormat,
     ) -> Result<Self, String> {
         match format {
+            #[cfg(any(feature = "local-ml", test))]
             ManagedFormat::Gguf => super::validate_local_model_filename(model_filename)?,
             ManagedFormat::Pinned => super::validate_pinned_model_filename(model_filename)?,
         }
@@ -133,8 +209,10 @@ impl<'a> ManagedTemporaryFile<'a> {
 
     fn finish(mut self, model_filename: &str) -> Result<(), String> {
         drop(self.file.take());
-        if self.format == ManagedFormat::Gguf {
-            validate_managed_gguf(self.dir, &self.filename)?;
+        match self.format {
+            #[cfg(any(feature = "local-ml", test))]
+            ManagedFormat::Gguf => validate_managed_gguf(self.dir, &self.filename)?,
+            ManagedFormat::Pinned => {}
         }
         self.dir
             .rename(&self.filename, self.dir, model_filename)
@@ -158,6 +236,7 @@ impl Drop for ManagedTemporaryFile<'_> {
     }
 }
 
+#[cfg(any(feature = "local-ml", test))]
 fn validate_gguf_reader<R: Read + Seek>(reader: &mut R) -> Result<(), String> {
     let length = reader
         .seek(SeekFrom::End(0))
@@ -180,6 +259,7 @@ fn validate_gguf_reader<R: Read + Seek>(reader: &mut R) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(any(feature = "local-ml", test))]
 fn validate_managed_gguf(
     managed_dir: &cap_std::fs::Dir,
     temporary_filename: &Path,
@@ -234,7 +314,6 @@ fn ensure_room_for_download(
 /// `dir` cannot take it. For downloaders outside [`download_model_file`] that
 /// know the size up front: checking before the first byte avoids a download
 /// that dies at 90% with a full disk.
-#[cfg(feature = "local-ml")]
 pub(crate) fn ensure_room_in(dir: &Path, needed_bytes: u64) -> Result<(), String> {
     ensure_room_for_download(fs2::available_space(dir).ok(), Some(needed_bytes))
 }
@@ -423,6 +502,7 @@ fn run_with_retries<T>(
 /// `event_scope` prefixes the emitted events (`{scope}:download_progress`,
 /// `{scope}:download_complete`); the LLM flow passes `"llm"`, other model
 /// downloads pass their own scope and define matching payload structs.
+#[cfg(feature = "local-ml")]
 pub fn download_model_file(
     event_scope: &str,
     url: &str,
@@ -622,6 +702,7 @@ impl DownloadTarget for std::fs::File {
 /// returns, so a mixed file cannot pass; a server that announces another
 /// size, or sends more than it, is refused without another attempt.
 /// `on_retry` hears each failed attempt that gets another one.
+#[cfg(feature = "local-ml")]
 pub(crate) fn download_with_retries(
     client: &reqwest::blocking::Client,
     url: &str,
@@ -641,6 +722,7 @@ pub(crate) fn download_with_retries(
     )
 }
 
+#[cfg(any(feature = "local-ml", test))]
 fn download_with_retries_and_sleep(
     client: &reqwest::blocking::Client,
     url: &str,
@@ -1574,5 +1656,69 @@ mod tests {
         assert_eq!(result, Err("disk full".to_string()));
         assert!(sleeps.is_empty());
         assert!(retries.is_empty());
+    }
+
+    #[test]
+    fn a_download_with_the_wrong_hash_is_refused_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.gguf");
+        std::fs::write(&path, b"abc").unwrap();
+        let expected = ModelFile {
+            filename: "x.gguf",
+            size: 3,
+            // SHA-256 of "abd".
+            sha256: "a52d159f262b2c6ddb724a61840befc36eb30c88877a4030b65cbe86298449c9",
+        };
+
+        let error = verify_download(&path, &expected).unwrap_err();
+
+        assert!(error.starts_with("x.gguf no coincide"), "{error}");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_download_with_the_pinned_hash_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.gguf");
+        std::fs::write(&path, b"abc").unwrap();
+        let expected = ModelFile {
+            filename: "x.gguf",
+            size: 3,
+            // SHA-256 of "abc".
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        };
+
+        verify_download(&path, &expected).unwrap();
+
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn deleting_models_removes_only_the_named_files_and_their_partial_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let models = dir.path().join("models").join("qwen");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("model.gguf"), vec![0u8; 30]).unwrap();
+        std::fs::write(models.join("mmproj.gguf"), vec![0u8; 12]).unwrap();
+        std::fs::write(models.join("model.download.tmp"), vec![0u8; 5]).unwrap();
+        std::fs::write(models.join("notes.txt"), b"kept").unwrap();
+
+        let freed = delete_model_files(&models, &["model.gguf", "mmproj.gguf"]).unwrap();
+
+        assert_eq!(freed, 47);
+        assert!(!models.join("model.gguf").exists());
+        assert!(!models.join("mmproj.gguf").exists());
+        assert!(!models.join("model.download.tmp").exists());
+        assert!(models.join("notes.txt").is_file());
+
+        // Nothing left to delete is not an error, and a missing folder neither.
+        assert_eq!(
+            delete_model_files(&models, &["model.gguf", "mmproj.gguf"]).unwrap(),
+            0
+        );
+        assert_eq!(
+            delete_model_files(&dir.path().join("absent"), &["model.gguf"]).unwrap(),
+            0
+        );
     }
 }

@@ -458,6 +458,33 @@ pub(crate) fn link_batch_task_subject(
     Ok(())
 }
 
+const OCR_CONTRACT_BUSY: &str = "ocr_contract_busy: Ya hay un trabajo OCR incompatible en curso. Volvé a intentar cuando termine.";
+
+/// The live-row probe and the INSERT race loser must enforce the same rule
+/// before linking or requeueing. Legacy contracts still share one flight.
+fn check_ocr_attachment(
+    conn: &Connection,
+    kind: &str,
+    task_id: &str,
+    contract_hash: &str,
+) -> Result<(), String> {
+    if kind != "ocr" {
+        return Ok(());
+    }
+    let tiny = super::ocr::OCR_TINY_CONTRACT;
+    let existing_is_tiny: bool = conn
+        .query_row(
+            "SELECT contract_hash = ?2 FROM processing_tasks WHERE id = ?1",
+            rusqlite::params![task_id, tiny],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("Failed to read OCR contract for {task_id}: {error}"))?;
+    if existing_is_tiny != (contract_hash == tiny) {
+        return Err(OCR_CONTRACT_BUSY.to_string());
+    }
+    Ok(())
+}
+
 /// Admits one work unit for one batch, or attaches the batch to the live unit
 /// another batch already owns. Two batches over the same asset share one
 /// physical task and never start two workers on it; per-batch pause/cancel
@@ -527,6 +554,35 @@ pub fn admit_subject_or_attach(
         ));
     }
     let asset_id = subject.subject_id.as_str();
+    if contract_hash == super::ocr::OCR_TINY_CONTRACT {
+        let manual: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM processing_batches WHERE id = ?1 AND origin = 'manual')",
+            [batch_id],
+            |row| row.get(0),
+        ).map_err(|error| format!("Failed to check Tiny OCR admission: {error}"))?;
+        if kind != "ocr" || !manual || dependency_task_id.is_some() {
+            return Err("invalid_selection: PP-OCRv6 Tiny requires manual OCR".to_string());
+        }
+        // A running sibling may already have selected the whole container
+        // for a GLM window. The manual admission holds a write reservation:
+        // siblings claimed after this commit will see it and skip the window.
+        let sibling_running: bool = conn
+            .query_row(
+                "SELECT EXISTS (
+                SELECT 1 FROM assets selected
+                JOIN assets sibling ON sibling.parent_asset_id = selected.parent_asset_id
+                JOIN processing_tasks t ON t.asset_id_snapshot = sibling.id
+                WHERE selected.id = ?1 AND sibling.id != selected.id
+                  AND t.kind = 'ocr' AND t.state = 'running' AND t.contract_hash != ?2
+             )",
+                rusqlite::params![asset_id, super::ocr::OCR_TINY_CONTRACT],
+                |row| row.get(0),
+            )
+            .map_err(|error| format!("Failed to check for a live GLM window: {error}"))?;
+        if sibling_running {
+            return Err(OCR_CONTRACT_BUSY.to_string());
+        }
+    }
     if kind == "embedding" {
         let origin: String = conn
             .query_row(
@@ -547,6 +603,7 @@ pub fn admit_subject_or_attach(
         }
     }
     if let Some(task_id) = live_task(conn, "corpus", "asset", asset_id, kind)? {
+        check_ocr_attachment(conn, kind, &task_id, contract_hash)?;
         link_batch_task(conn, batch_id, &task_id, kind, asset_id, dependency_task_id)?;
         requeue_interrupted_system_tasks(conn, Some(&task_id))?;
         requeue_interrupted_system_tasks(conn, Some(&task_id))?;
@@ -585,6 +642,7 @@ pub fn admit_subject_or_attach(
         // (E2a-2 cutover), so only the same subject identity collides here —
         // a foreign-domain row sharing the snapshot string never does.
         if let Some(existing) = live_task(conn, "corpus", "asset", asset_id, kind)? {
+            check_ocr_attachment(conn, kind, &existing, contract_hash)?;
             link_batch_task(
                 conn,
                 batch_id,
@@ -6432,6 +6490,7 @@ pub fn classify_batch_page(
     let outcome = (|| -> Result<ClassifyPageOutcome, String> {
         let emb_contract = super::eligibility::resolve_effective_embedding_contract(conn)?.hash;
         let mut admitted = 0;
+        let mut processed = 0;
         let mut last_ordinal = cursor;
         for work in &works {
             let mut ocr_id = None;
@@ -6439,7 +6498,7 @@ pub fn classify_batch_page(
                 let revision = source_revision(conn, &work.asset_id)?;
                 // Explicit corpus/asset subject at admission (E2a-3): the
                 // classifier only ever mints documentary work.
-                let out = admit_subject_or_attach(
+                let admission = admit_subject_or_attach(
                     conn,
                     batch_id,
                     kind,
@@ -6448,7 +6507,14 @@ pub fn classify_batch_page(
                     fingerprint,
                     contract,
                     None,
-                )?
+                );
+                let out = match admission {
+                    // Leave this member unclassified while manual Tiny owns
+                    // its flight. An error here stops the whole scheduler tick,
+                    // including the manual task the batch is waiting for.
+                    Err(error) if error == OCR_CONTRACT_BUSY => break,
+                    other => other?,
+                }
                 .ok_or_else(|| {
                     "unsupported_subject: a corpus classification admission can never be skipped"
                         .to_string()
@@ -6568,14 +6634,17 @@ pub fn classify_batch_page(
             )
             .map_err(|e| format!("Failed to classify member {}: {e}", work.ordinal))?;
             last_ordinal = work.ordinal;
+            processed += 1;
         }
-        conn.execute(
-            "UPDATE processing_batches SET planning_cursor = ?1, updated_at = strftime('%s', 'now') * 1000 WHERE id = ?2",
-            rusqlite::params![last_ordinal + 1, batch_id],
-        )
-        .map_err(|e| format!("Failed to advance cursor of batch {batch_id}: {e}"))?;
+        if processed != 0 {
+            conn.execute(
+                "UPDATE processing_batches SET planning_cursor = ?1, updated_at = strftime('%s', 'now') * 1000 WHERE id = ?2",
+                rusqlite::params![last_ordinal + 1, batch_id],
+            )
+            .map_err(|e| format!("Failed to advance cursor of batch {batch_id}: {e}"))?;
+        }
         Ok(ClassifyPageOutcome {
-            processed: works.len(),
+            processed,
             admitted,
             done: false,
         })
@@ -7767,6 +7836,178 @@ mod tests {
             )
             .expect("shared unit stays live");
         assert_eq!(live, 1);
+    }
+
+    #[test]
+    fn tiny_admission_never_cross_attaches_or_requeues_a_legacy_flight() {
+        use crate::processing::ocr::OCR_TINY_CONTRACT;
+        let (_dir, conn) = batch_db();
+        let manual = ensure_system_batch(&conn, "manual").unwrap();
+        insert_batch(&conn, "collect", "collect-request", r#"["ocr"]"#);
+        let admit = |batch, asset, contract| {
+            admit_or_attach(&conn, batch, "ocr", asset, 0, "fp", contract, None)
+        };
+        let legacy = admit("collect", "a1", "ocr:high").unwrap();
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'interrupted' WHERE id = ?1",
+            [&legacy.task_id],
+        )
+        .unwrap();
+        assert_eq!(
+            admit(&manual, "a1", OCR_TINY_CONTRACT).unwrap_err(),
+            OCR_CONTRACT_BUSY
+        );
+        let legacy_task = list_tasks(&conn, "collect", None, None, None, 100, 0)
+            .unwrap()
+            .0;
+        assert_eq!(legacy_task.len(), 1);
+        assert_eq!(legacy_task[0].task_id, legacy.task_id);
+        assert_eq!(legacy_task[0].state, "interrupted");
+        assert!(list_tasks(&conn, &manual, None, None, None, 100, 0)
+            .unwrap()
+            .0
+            .is_empty());
+
+        assert_eq!(
+            admit("collect", "a2", OCR_TINY_CONTRACT).unwrap_err(),
+            "invalid_selection: PP-OCRv6 Tiny requires manual OCR"
+        );
+        let tiny = admit(&manual, "a2", OCR_TINY_CONTRACT).unwrap();
+        let repeat = admit(&manual, "a2", OCR_TINY_CONTRACT).unwrap();
+        assert!(!repeat.created);
+        assert_eq!(repeat.task_id, tiny.task_id);
+        assert_eq!(
+            admit("collect", "a2", "ocr:light").unwrap_err(),
+            OCR_CONTRACT_BUSY
+        );
+        assert_eq!(
+            list_tasks(&conn, "collect", None, None, None, 100, 0)
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+        assert_eq!(
+            list_tasks(&conn, &manual, None, None, None, 100, 0)
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn tiny_cross_contract_insert_loser_cannot_join_the_winner() {
+        use crate::processing::ocr::OCR_TINY_CONTRACT;
+        let (_dir, conn) = batch_db();
+        let manual = ensure_system_batch(&conn, "manual").unwrap();
+        insert_batch(&conn, "collect", "collect-request", r#"["ocr"]"#);
+        // Deterministically make the competing row appear after live_task's
+        // initial miss but before the outer INSERT checks the unique index.
+        conn.execute_batch(
+            "CREATE TEMP TRIGGER ocr_admission_race BEFORE INSERT ON processing_tasks
+            WHEN NEW.kind = 'ocr' AND NEW.id NOT LIKE 'winner-%'
+            BEGIN
+              INSERT INTO processing_tasks
+                (id, kind, asset_id_snapshot, domain, subject_kind, subject_id,
+                 input_revision, input_fingerprint, contract_hash, state, created_at, updated_at)
+              VALUES ('winner-' || NEW.subject_id, NEW.kind, NEW.asset_id_snapshot, NEW.domain,
+                      NEW.subject_kind, NEW.subject_id, NEW.input_revision, NEW.input_fingerprint,
+                      CASE WHEN NEW.subject_id = 'a1' THEN 'ocr:high' ELSE 'ocr:v6_tiny' END,
+                      'interrupted', 1, 1);
+            END;",
+        )
+        .unwrap();
+        for (batch, asset, contract) in [
+            (&manual[..], "a1", OCR_TINY_CONTRACT),
+            ("collect", "a2", "ocr:light"),
+        ] {
+            assert_eq!(
+                admit_or_attach(&conn, batch, "ocr", asset, 0, "fp", contract, None).unwrap_err(),
+                OCR_CONTRACT_BUSY
+            );
+            assert_eq!(
+                live_task(&conn, "corpus", "asset", asset, "ocr").unwrap(),
+                Some(format!("winner-{asset}"))
+            );
+            assert!(list_tasks(&conn, batch, None, None, None, 100, 0)
+                .unwrap()
+                .0
+                .is_empty());
+        }
+    }
+
+    #[test]
+    fn tiny_does_not_accept_a_page_while_a_sibling_can_upload_the_container() {
+        use crate::processing::ocr::OCR_TINY_CONTRACT;
+        let (_dir, conn) = batch_db();
+        let manual = ensure_system_batch(&conn, "manual").unwrap();
+        insert_batch(&conn, "collect", "collect-request", r#"["ocr"]"#);
+        let legacy =
+            admit_or_attach(&conn, "collect", "ocr", "a5p1", 0, "fp", "ocr:high", None).unwrap();
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'running' WHERE id = ?1",
+            [&legacy.task_id],
+        )
+        .unwrap();
+        let admit = || {
+            admit_or_attach(
+                &conn,
+                &manual,
+                "ocr",
+                "a5p2",
+                0,
+                "fp",
+                OCR_TINY_CONTRACT,
+                None,
+            )
+        };
+        assert_eq!(admit().unwrap_err(), OCR_CONTRACT_BUSY);
+        assert!(list_tasks(&conn, &manual, None, None, None, 100, 0)
+            .unwrap()
+            .0
+            .is_empty());
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'succeeded' WHERE id = ?1",
+            [&legacy.task_id],
+        )
+        .unwrap();
+        assert!(admit().unwrap().created);
+    }
+
+    #[test]
+    fn batch_planning_waits_for_tiny_without_owning_its_flight() {
+        use crate::processing::ocr::OCR_TINY_CONTRACT;
+        let (_dir, conn) = batch_db();
+        let manual = ensure_system_batch(&conn, "manual").unwrap();
+        let tiny = admit_or_attach(
+            &conn,
+            &manual,
+            "ocr",
+            "a1",
+            0,
+            "fp",
+            OCR_TINY_CONTRACT,
+            None,
+        )
+        .unwrap();
+        insert_batch(&conn, "collect", "collect-request", r#"["ocr"]"#);
+        prepare_membership(&conn, "collect", &["c1".to_string()]).unwrap();
+        assert!(!advance_planning(&conn, "collect", 1, 200).unwrap());
+        assert!(list_tasks(&conn, "collect", None, None, None, 100, 0)
+            .unwrap()
+            .0
+            .is_empty());
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'failed' WHERE id = ?1",
+            [&tiny.task_id],
+        )
+        .unwrap();
+        assert!(advance_planning(&conn, "collect", 10, 200).unwrap());
+        let legacy = live_task(&conn, "corpus", "asset", "a1", "ocr")
+            .unwrap()
+            .unwrap();
+        assert_ne!(legacy, tiny.task_id);
     }
 
     /// E2a-2 (d): two connections admitting the same corpus unit at once

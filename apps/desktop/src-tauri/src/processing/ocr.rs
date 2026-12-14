@@ -195,6 +195,8 @@ pub(crate) fn resolve_batch_ocr_mode(conn: &Connection, local_high: bool) -> Str
     }
 }
 
+pub(crate) const OCR_TINY_CONTRACT: &str = "ocr:v6_tiny";
+
 pub(crate) fn ocr_task_contract(mode: &str) -> String {
     format!("ocr:{mode}")
 }
@@ -323,9 +325,15 @@ fn queued_window_pages(
 ) -> Result<Option<(String, String, Vec<QueuedPage>)>, String> {
     let parent: Option<(String, String)> = conn
         .query_row(
+            // A GLM window uploads the entire container, not just the range.
+            // Even a completed Tiny task protects its original container page.
             "SELECT p.id, p.path FROM assets c JOIN assets p ON p.id = c.parent_asset_id
-             WHERE c.id = ?1",
-            [asset_id],
+             WHERE c.id = ?1 AND NOT EXISTS (
+                 SELECT 1 FROM assets sibling
+                 JOIN processing_tasks t ON t.asset_id_snapshot = sibling.id
+                 WHERE sibling.parent_asset_id = p.id AND t.kind = 'ocr' AND t.contract_hash = ?2
+             )",
+            rusqlite::params![asset_id, OCR_TINY_CONTRACT],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map(Some)
@@ -561,6 +569,9 @@ impl OcrExecutor {
     /// when it goes to remote GLM-OCR and shares a window with other queued
     /// pages; `None` reads it on its own request, as before.
     fn window_result(&self, task: &ClaimedTask) -> Option<OcrComputeOutput> {
+        if task.contract_hash == OCR_TINY_CONTRACT {
+            return None;
+        }
         let conn = self.settings_conn().ok()?;
         let api_key = self.remote_glm_key(&conn, task)?;
         let read_file = |stored: &str| -> Result<Vec<u8>, String> {
@@ -644,17 +655,34 @@ impl Executor for OcrExecutor {
 
     fn run(&self, ctx: &ExecCtx, task: &ClaimedTask, stop: &StopFlag) -> ExecResult {
         let started = std::time::Instant::now();
-        let high = task.contract_hash == ocr_task_contract("high");
+        let tiny = task.contract_hash == OCR_TINY_CONTRACT;
+        let mode = if tiny {
+            "v6_tiny"
+        } else if task.contract_hash == ocr_task_contract("high") {
+            "high"
+        } else {
+            "light"
+        };
         crate::app_logs::info(
             &self.app,
             "ocr",
-            format!(
-                "OCR iniciado: asset_id={}, modo={}",
-                task.asset_id,
-                if high { "high" } else { "light" }
-            ),
+            format!("OCR iniciado: asset_id={}, modo={mode}", task.asset_id),
         );
         let computed = (|| -> Result<OcrComputeOutput, String> {
+            let mut tiny_engine = None;
+            let mut compute = |asset_type: &str, bytes: &[u8]| {
+                if !tiny {
+                    return self.compute(task, asset_type, bytes);
+                }
+                if tiny_engine.is_none() {
+                    tiny_engine = Some(load_tiny_engine(&self.db_path)?);
+                }
+                let (provider, _models) = tiny_engine.as_ref().expect("Tiny engine loaded");
+                ocr::emit_progress(&self.app, &task.asset_id, 50, "ocr_inference");
+                let output = recognize_tiny(provider, asset_type, bytes)?;
+                ocr::emit_progress(&self.app, &task.asset_id, 100, "done");
+                Ok(output)
+            };
             let (stored_path, asset_type) = self.read_asset(&task.asset_id)?;
             let asset_path =
                 crate::path_utils::resolve_asset_path_at_boundary(&stored_path, &self.app)?;
@@ -679,14 +707,19 @@ impl Executor for OcrExecutor {
                 // from the checkpoint publishes the stamp of the read that
                 // produced the result, not of its own.
                 return ctx.unit(task, "image", || {
-                    self.compute(task, &asset_type, &bytes)
-                        .map(|output| output.read_from(&source))
+                    compute(&asset_type, &bytes).map(|output| output.read_from(&source))
                 });
             }
             // A request that included native text wants the engine's reading,
             // not the text layer back (#250).
-            let include_native =
-                super::repository::ocr_task_includes_native(&self.settings_conn()?, &task.task_id)?;
+            let include_native = tiny
+                || super::repository::ocr_task_includes_native(
+                    &self.settings_conn()?,
+                    &task.task_id,
+                )?;
+            if tiny {
+                let _ = ocr::pdf::ensure_pdfium_path_with_hydrated_runtime(&self.app);
+            }
             let pages = crate::ocr::pdf::split_pdf_to_single_page_bytes(&bytes)?;
             // A one-page PDF may be a page of an imported PDF, read together
             // with its queued sibling pages through the container.
@@ -713,8 +746,7 @@ impl Executor for OcrExecutor {
                             return Ok(output.read_from(&source));
                         }
                     }
-                    self.compute(task, "pdf", &page)
-                        .map(|output| output.read_from(&source))
+                    compute("pdf", &page).map(|output| output.read_from(&source))
                 })?;
                 outputs.push(output);
             }
@@ -871,6 +903,71 @@ fn merge_pages(pages: Vec<OcrComputeOutput>) -> Result<OcrComputeOutput, String>
         merged.blocks_json = Some(serde_json::to_string(&blocks).map_err(|e| e.to_string())?);
     }
     Ok(merged)
+}
+
+fn tiny_configuration_error(detail: impl std::fmt::Display) -> String {
+    format!("configuration: PP-OCRv6 Tiny no está disponible: {detail}. Descargá los modelos en Configuración. Si ya figuran instalados, eliminalos antes de volver a descargarlos.")
+}
+
+/// Give the path-based provider a private copy of exactly the bytes checked
+/// against the pinned release, not paths the model manager can replace.
+fn stage_tiny_models(dir: &std::path::Path) -> Result<tempfile::TempDir, String> {
+    use std::io::Read as _;
+    let staged = tempfile::tempdir().map_err(tiny_configuration_error)?;
+    for file in ocr::ppocr_v6_local::FILES {
+        let mut bytes = Vec::new();
+        std::fs::File::open(dir.join(file.filename))
+            .and_then(|input| input.take(file.size + 1).read_to_end(&mut bytes))
+            .map_err(|error| {
+                tiny_configuration_error(format_args!("{}: {error}", file.filename))
+            })?;
+        if bytes.len() as u64 != file.size
+            || crate::asset_history::sha256_hex(&bytes) != file.sha256
+        {
+            return Err(tiny_configuration_error(format_args!(
+                "{} no coincide con la versión publicada (tamaño o huella distintos)",
+                file.filename
+            )));
+        }
+        std::fs::write(staged.path().join(file.filename), bytes)
+            .map_err(tiny_configuration_error)?;
+    }
+    Ok(staged)
+}
+
+fn load_tiny_engine(
+    db_path: &std::path::Path,
+) -> Result<(ocr::paddle::PaddleOcrProvider, tempfile::TempDir), String> {
+    let models = stage_tiny_models(&ocr::ppocr_v6_local::models_dir(db_path))?;
+    // Tiny has no pinned orientation-classifier file. The model directory
+    // must not resolve the managed runtime or opportunistically load one.
+    let provider = ocr::paddle::PaddleOcrProvider::with_profile(
+        ocr::paddle::RecProfile::V6Tiny,
+        models.path(),
+        models.path().to_path_buf(),
+    )
+    .map_err(tiny_configuration_error)?;
+    Ok((provider, models))
+}
+
+fn recognize_tiny(
+    provider: &dyn ocr::provider::OcrProvider,
+    asset_type: &str,
+    bytes: &[u8],
+) -> Result<OcrComputeOutput, String> {
+    let rendered;
+    let image = if asset_type == "pdf" {
+        rendered = ocr::pdf::render_pdf_page_to_image(bytes, 0)?;
+        &rendered[..]
+    } else {
+        bytes
+    };
+    let output = ocr::ProcessedOcrOutput {
+        ocr: provider.recognize(image)?,
+        layout: None,
+        degradation_reason: None,
+    };
+    to_compute_output(output, "paddle", bytes, asset_type, 1, Some("v6_tiny"))
 }
 
 #[cfg(not(feature = "paddle-ocr"))]
@@ -1224,6 +1321,52 @@ mod tests {
             map_ocr_error(&error),
             ExecOutput::Fatal { code, .. } if code == "file_missing"
         ));
+    }
+
+    #[test]
+    fn tiny_requires_the_pinned_bytes_before_provider_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let det = &ocr::ppocr_v6_local::FILES[0];
+        for bytes in [None, Some(vec![0]), Some(vec![0; det.size as usize])] {
+            if let Some(bytes) = bytes {
+                std::fs::write(dir.path().join(det.filename), bytes).unwrap();
+            }
+            let before = std::fs::read(dir.path().join(det.filename)).ok();
+            let error = stage_tiny_models(dir.path()).expect_err("invalid Tiny model");
+            assert!(error.starts_with("configuration: PP-OCRv6 Tiny no está disponible: "));
+            assert!(error.contains(det.filename));
+            assert_eq!(std::fs::read(dir.path().join(det.filename)).ok(), before);
+            assert!(
+                matches!(map_ocr_error(&error), ExecOutput::Blocked { code, message }
+                if code == "configuration_required_ocr" && message == error)
+            );
+        }
+    }
+
+    #[test]
+    fn tiny_reports_its_profile_and_finalizes_an_empty_local_answer() {
+        struct EmptyPaddle;
+        impl ocr::provider::OcrProvider for EmptyPaddle {
+            fn recognize(&self, image: &[u8]) -> Result<ocr::provider::OcrOutput, String> {
+                assert_eq!(image, b"upright image bytes");
+                Ok(ocr::provider::OcrOutput {
+                    text: String::new(),
+                    regions: Vec::new(),
+                    method: "paddle".to_string(),
+                })
+            }
+
+            fn name(&self) -> &str {
+                "paddle"
+            }
+        }
+        let output = recognize_tiny(&EmptyPaddle, "image", b"upright image bytes").unwrap();
+        assert_eq!(output.provider, "paddle");
+        assert_eq!(output.method, "paddle");
+        assert_eq!(output.rec_profile, "v6_tiny");
+        assert_eq!(output.page_count, 1);
+        assert_eq!(output.outcome, "no_text");
+        assert!(output.text.is_empty());
     }
 
     #[test]
@@ -1798,6 +1941,22 @@ mod tests {
             windows.lock().unwrap().ready.is_empty(),
             "every result consumed"
         );
+    }
+
+    #[test]
+    fn glm_never_receives_the_raw_container_of_a_tiny_page() {
+        let conn = window_db(3, &[1, 2]);
+        let windows = Mutex::new(PdfWindows::default());
+        let fake = FakeWindows::new(3);
+        queue(&conn, "c-p3", OCR_TINY_CONTRACT, "pending");
+        assert!(fake.run(&conn, &windows, "c-p1").is_none());
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'succeeded' WHERE contract_hash = ?1",
+            [OCR_TINY_CONTRACT],
+        )
+        .unwrap();
+        assert!(fake.run(&conn, &windows, "c-p2").is_none());
+        assert!(fake.calls.borrow().is_empty());
     }
 
     #[test]

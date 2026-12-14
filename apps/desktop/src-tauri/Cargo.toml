@@ -41,7 +41,7 @@ tauri-plugin-dialog = "2.9.0"
 # that accepts tauri 2.13.
 tauri-plugin-fs = "2.8.0"
 thiserror = "2"
-ocr-rs = { version = "2.4", optional = true, features = ["build-mnn-from-source"] }
+ocr-rs = { version = "2.4", features = ["build-mnn-from-source"] }
 pdf-extract = "0.12"
 lopdf = "0.48"
 # Pinned to the Pdfium 7543 API: the committed binaries are chromium/7543,
@@ -242,12 +242,8 @@ opt-level = "s"
 strip = true
 
 [features]
-# The default build is the lean/API-only baseline used by EntropIA Lite. Local
-# inference is opt-in: Pro builds must explicitly enable `local-ml`.
-#
-# local-ml bundles every local-inference capability: local OCR (MNN/PaddleOCR via
-# the paddle-ocr sub-feature), local embeddings + LLM (ort / llama.cpp), and the
-# signed managed-runtime download (ed25519 / zip).
+# Lite includes native Tiny OCR. Pro explicitly enables local-ml for the full
+# OCR pipeline, embeddings, LLM and signed managed runtime.
 default = []
 local-ml = [
     "paddle-ocr",
@@ -258,11 +254,11 @@ local-ml = [
     "dep:llama-cpp-2",
     "dep:ed25519-dalek",
 ]
-# The paddle-ocr feature requires MNN to be built from source on Windows
+# Both variants build MNN from source on Windows
 # (prebuilt MNN libs have a linker issue: __std_min_4i/__std_max_4i unresolved).
 # The build-mnn-from-source flag in the ocr-rs dependency ensures MNN compiles
 # locally via CMake, which resolves the linker symbols correctly.
-paddle-ocr = ["dep:ocr-rs"]
+paddle-ocr = []
 
 # Opt-in CUDA offload for the local LLM (llama.cpp): offloads every layer to
 # NVIDIA GPUs. NOT part of any installer build (portability: machines without

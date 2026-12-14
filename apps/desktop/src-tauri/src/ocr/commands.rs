@@ -102,7 +102,8 @@ where
 /// * `asset_id`   — unique ID of the asset in the database
 /// * `asset_path` — absolute filesystem path to the asset file
 /// * `asset_type` — `"pdf"` or `"image"`
-/// * `mode`       — `"light"` (plain PaddleOCR, default) or `"high"` (PaddleVL → PaddleOCR)
+/// * `mode`       — `"light"` (legacy default), `"high"` (configured OCRH), or
+///                  `"v6_tiny"` (explicit local-only OCR; never falls back)
 #[tauri::command]
 pub async fn extract_text(
     asset_id: String,
@@ -116,12 +117,9 @@ pub async fn extract_text(
     // an unresolvable path must fail fast at the boundary, not as a task.
     let _asset_path = crate::path_utils::resolve_asset_path_at_boundary(&asset_path, &app_handle)?;
 
-    let ocr_mode = match mode.as_deref() {
-        Some("high") => super::OcrMode::High,
-        _ => super::OcrMode::Light, // default to light
-    };
+    let mode_name = manual_ocr_mode(mode.as_deref());
 
-    if ocr_mode == super::OcrMode::High {
+    if mode_name == "high" {
         let db = db.inner().clone();
         run_blocking_db_task(move || super::ensure_selected_cloud_key_unlocked(&db.ui_conn))
             .await?;
@@ -130,22 +128,35 @@ pub async fn extract_text(
     crate::app_logs::info(
         &app_handle,
         "ocr",
-        format!("Trabajo OCR encolado: asset_id={asset_id}, tipo={asset_type}, modo={ocr_mode:?}"),
+        format!("Trabajo OCR encolado: asset_id={asset_id}, tipo={asset_type}, modo={mode_name}"),
     );
 
     let db_path = db.db_path.clone();
-    let mode_name = match ocr_mode {
-        super::OcrMode::High => "high",
-        super::OcrMode::Light => "light",
-    }
-    .to_string();
     tokio::task::spawn_blocking(move || {
-        let conn = crate::db::open::open_archive_connection(&db_path)?;
-        admit_manual_ocr(&conn, &asset_id, &mode_name)
+        let mut conn = crate::db::open::open_archive_connection(&db_path)?;
+        if mode_name != "v6_tiny" {
+            return admit_manual_ocr(&conn, &asset_id, mode_name);
+        }
+        // The window-conflict check and Tiny admission must serialize with
+        // other writes, including the scheduler marking a sibling running.
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to begin Tiny OCR admission: {e}"))?;
+        admit_manual_ocr(&tx, &asset_id, mode_name)?;
+        tx.commit()
+            .map_err(|e| format!("Failed to commit Tiny OCR admission: {e}"))
     })
     .await
     .map_err(|e| format!("OCR admission task failed: {e}"))??;
     Ok("queued".to_string())
+}
+
+fn manual_ocr_mode(mode: Option<&str>) -> &'static str {
+    match mode {
+        Some("v6_tiny") => "v6_tiny",
+        Some("high") => "high",
+        _ => "light",
+    }
 }
 
 /// Admits one deliberate OCR action into the long-lived manual batch. Shared
@@ -524,7 +535,7 @@ pub async fn glm_ocr_delete_models(db: State<'_, AppDbState>) -> Result<u64, Str
     let dir = models_dir(&db.db_path);
     tokio::task::spawn_blocking(move || {
         super::local_server::stop_if_serving_from(&dir);
-        super::local_server::delete_model_files(&dir, &[MODEL_FILENAME, MMPROJ_FILENAME])
+        crate::llm::download::delete_model_files(&dir, &[MODEL_FILENAME, MMPROJ_FILENAME])
     })
     .await
     .map_err(|e| format!("GLM-OCR delete task panicked: {e}"))?
@@ -582,8 +593,10 @@ pub(crate) fn start_paddle_vl_download(
     db_path: &std::path::Path,
     app_handle: AppHandle,
 ) -> Result<String, String> {
-    use super::paddle_vl_local::{missing_bytes, missing_files, models_dir, verify_download};
-    use crate::llm::download::{download_model_file, ensure_room_in, open_managed_models_dir};
+    use super::paddle_vl_local::{missing_bytes, missing_files, models_dir};
+    use crate::llm::download::{
+        download_model_file, ensure_room_in, open_managed_models_dir, verify_download,
+    };
     use tauri::Emitter;
 
     let dir = models_dir(db_path);
@@ -673,7 +686,7 @@ pub async fn paddle_vl_delete_models(db: State<'_, AppDbState>) -> Result<u64, S
     let dir = models_dir(&db.db_path);
     tokio::task::spawn_blocking(move || {
         super::local_server::stop_if_serving_from(&dir);
-        super::local_server::delete_model_files(&dir, &[MODEL.filename, MMPROJ.filename])
+        crate::llm::download::delete_model_files(&dir, &[MODEL.filename, MMPROJ.filename])
     })
     .await
     .map_err(|e| format!("PaddleOCR-VL delete task panicked: {e}"))?
@@ -686,18 +699,11 @@ pub async fn paddle_vl_delete_models(_db: State<'_, AppDbState>) -> Result<u64, 
 }
 
 /// What Settings shows about the optional PP-OCRv6 Tiny OCRL profile.
-#[cfg(feature = "local-ml")]
 #[tauri::command]
 pub async fn ppocr_v6_local_info(
     db: State<'_, AppDbState>,
 ) -> Result<super::ppocr_v6_local::PpocrV6LocalInfo, String> {
     Ok(super::ppocr_v6_local::local_info(&db.db_path))
-}
-
-#[cfg(not(feature = "local-ml"))]
-#[tauri::command]
-pub async fn ppocr_v6_local_info(_db: State<'_, AppDbState>) -> Result<String, String> {
-    Err("No requerido en este build (solo Pro con modelos locales).".to_string())
 }
 
 /// Download the missing PP-OCRv6 Tiny files from the pinned commit, checking
@@ -710,9 +716,10 @@ pub async fn ppocr_v6_download_models(
     db: State<'_, AppDbState>,
     app_handle: AppHandle,
 ) -> Result<String, String> {
-    use super::paddle_vl_local::verify_download;
     use super::ppocr_v6_local::{missing_bytes, missing_files, models_dir, url};
-    use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
+    use crate::llm::download::{
+        download_pinned_file, ensure_room_in, open_managed_models_dir, verify_download,
+    };
     use tauri::Emitter;
 
     let dir = models_dir(&db.db_path);
@@ -775,33 +782,76 @@ pub async fn ppocr_v6_download_models(
     Ok("started".to_string())
 }
 
+/// Lite: download the missing PP-OCRv6 Tiny files and answer once they are
+/// there. `"complete"` only after every pinned file passed its size and
+/// SHA-256 check, `"already complete"` when they already did; a file with
+/// other bytes is removed and the command fails.
 #[cfg(not(feature = "local-ml"))]
 #[tauri::command]
 pub async fn ppocr_v6_download_models(
-    _db: State<'_, AppDbState>,
-    _app_handle: AppHandle,
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
 ) -> Result<String, String> {
-    Err("No requerido en este build (solo Pro con modelos locales).".to_string())
+    use super::ppocr_v6_local::{install_verified, models_dir, url, FILES};
+    use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
+
+    let dir = models_dir(&db.db_path);
+    let log_handle = app_handle.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            format!(
+                "Failed to create PP-OCRv6 Tiny models dir {}: {e}",
+                dir.display()
+            )
+        })?;
+        install_verified(&dir, &FILES, |missing| {
+            ensure_room_in(&dir, missing.iter().map(|file| file.size).sum())?;
+            open_managed_models_dir(&dir)?;
+            crate::app_logs::info(
+                &app_handle,
+                "ppocr-v6/download",
+                format!(
+                    "Inicio descarga de PP-OCRv6 Tiny: {} archivo(s)",
+                    missing.len()
+                ),
+            );
+            for file in missing {
+                download_pinned_file(
+                    "ppocr-v6",
+                    &url(file),
+                    open_managed_models_dir(&dir)?,
+                    file.filename,
+                    &dir.join(file.filename),
+                    &app_handle,
+                )?;
+            }
+            Ok(())
+        })
+    })
+    .await
+    .map_err(|e| format!("Download task panicked: {e}"))
+    .and_then(|result| result);
+    if let Err(error) = &result {
+        crate::app_logs::error(
+            &log_handle,
+            "ppocr-v6/download",
+            format!("Descarga de PP-OCRv6 Tiny falló: {error}"),
+        );
+    }
+    result.map(str::to_string)
 }
 
 /// Delete the PP-OCRv6 Tiny files, returning the bytes freed. OCRL then runs
 /// the bundled v5 Latin profile until they are downloaded again.
-#[cfg(feature = "local-ml")]
 #[tauri::command]
 pub async fn ppocr_v6_delete_models(db: State<'_, AppDbState>) -> Result<u64, String> {
     use super::ppocr_v6_local::{models_dir, FILES};
     let dir = models_dir(&db.db_path);
     tokio::task::spawn_blocking(move || {
-        super::local_server::delete_model_files(&dir, &FILES.map(|file| file.filename))
+        crate::llm::download::delete_model_files(&dir, &FILES.map(|file| file.filename))
     })
     .await
     .map_err(|e| format!("PP-OCRv6 Tiny delete task panicked: {e}"))?
-}
-
-#[cfg(not(feature = "local-ml"))]
-#[tauri::command]
-pub async fn ppocr_v6_delete_models(_db: State<'_, AppDbState>) -> Result<u64, String> {
-    Err("No requerido en este build (solo Pro con modelos locales).".to_string())
 }
 
 /// Delete the local Qwen correction model files, returning the bytes freed.
@@ -814,7 +864,7 @@ pub async fn qwen_correction_delete_models(db: State<'_, AppDbState>) -> Result<
     let dir = models_dir(&db.db_path);
     tokio::task::spawn_blocking(move || {
         super::local_server::stop_if_serving_from(&dir);
-        super::local_server::delete_model_files(&dir, &[MODEL_FILENAME, MMPROJ_FILENAME])
+        crate::llm::download::delete_model_files(&dir, &[MODEL_FILENAME, MMPROJ_FILENAME])
     })
     .await
     .map_err(|e| format!("Qwen delete task panicked: {e}"))?
@@ -1611,6 +1661,19 @@ mod tests {
     use super::*;
     use crate::ocr::pdf::{visit_rendered_pages, RenderedPageSource};
     use std::path::PathBuf;
+
+    #[test]
+    fn only_an_explicit_tiny_mode_selects_the_manual_tiny_contract() {
+        use crate::processing::ocr::{ocr_task_contract, OCR_TINY_CONTRACT};
+        assert_eq!(
+            ocr_task_contract(manual_ocr_mode(Some("v6_tiny"))),
+            OCR_TINY_CONTRACT
+        );
+        assert_eq!(ocr_task_contract(manual_ocr_mode(Some("high"))), "ocr:high");
+        for mode in [None, Some("light"), Some("v5_latin"), Some("V6_TINY")] {
+            assert_eq!(ocr_task_contract(manual_ocr_mode(mode)), "ocr:light");
+        }
+    }
     use tempfile::tempdir;
 
     #[test]
