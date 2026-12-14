@@ -128,7 +128,10 @@ pub async fn extract_text(
     crate::app_logs::info(
         &app_handle,
         "ocr",
-        format!("Trabajo OCR encolado: asset_id={asset_id}, tipo={asset_type}, modo={mode_name}"),
+        format!(
+            "Trabajo OCR encolado: asset_id={asset_id}, tipo={asset_type}, modo={}",
+            manual_ocr_log_label(mode_name)
+        ),
     );
 
     let db_path = db.db_path.clone();
@@ -149,6 +152,15 @@ pub async fn extract_text(
     .await
     .map_err(|e| format!("OCR admission task failed: {e}"))??;
     Ok("queued".to_string())
+}
+
+/// Queue log label: Light and High keep the names earlier builds logged.
+fn manual_ocr_log_label(mode_name: &str) -> &'static str {
+    match mode_name {
+        "v6_tiny" => "V6Tiny",
+        "high" => "High",
+        _ => "Light",
+    }
 }
 
 fn manual_ocr_mode(mode: Option<&str>) -> &'static str {
@@ -1661,6 +1673,15 @@ mod tests {
     use super::*;
     use crate::ocr::pdf::{visit_rendered_pages, RenderedPageSource};
     use std::path::PathBuf;
+
+    #[test]
+    fn the_queue_log_keeps_the_legacy_mode_labels() {
+        let label = |mode: Option<&str>| manual_ocr_log_label(manual_ocr_mode(mode));
+        assert_eq!(label(None), "Light");
+        assert_eq!(label(Some("light")), "Light");
+        assert_eq!(label(Some("high")), "High");
+        assert_eq!(label(Some("v6_tiny")), "V6Tiny");
+    }
 
     #[test]
     fn only_an_explicit_tiny_mode_selects_the_manual_tiny_contract() {
