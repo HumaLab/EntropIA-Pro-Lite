@@ -284,6 +284,7 @@
   // the API-only bundle. Load it lazily behind the compile-time LOCAL_ML literal
   // so Vite drops the dynamic import() entirely under OFF.
   let DependenciasTab = $state<(typeof import('./DependenciasTab.svelte'))['default'] | null>(null)
+  let dependencias = $state<ReturnType<NonNullable<typeof DependenciasTab>>>()
 
   // Tab state — auto-open deps tab if critical deps are missing (Pro-only behaviour).
   let hasDepsWarning = $state(isCriticalMissing())
@@ -2216,6 +2217,7 @@
         qwenLocal = await qwenCorrectionLocalInfo().catch(() => null)
       }
       pendingDeleteModels = null
+      void dependencias?.refreshSetupState()
     } catch (e) {
       deleteModelsError = e instanceof Error ? e.message : String(e)
     } finally {
@@ -2460,6 +2462,8 @@
       const savedAssemblyAiKey = Boolean(assemblyAiApiKey.trim())
       const savedGlmOcrKey = Boolean(glmOcrApiKey.trim())
       await Promise.all(writes)
+      // Pro saves also write model paths and filenames used by the inventory.
+      void dependencias?.refreshSetupState()
       savedEnabledApis = { ...enabledApis }
       if (savedOpenRouterKey) {
         apiKey = ''
@@ -2894,6 +2898,13 @@
         </TabButton>
       </TabList>
     </div>
+
+    <!-- Mount on first activation, then keep probe results and event listeners alive. -->
+    {#if LOCAL_ML && DependenciasTab && (activeTab === 'dependencias' || dependencias)}
+      <div hidden={activeTab !== 'dependencias'}>
+        <DependenciasTab bind:this={dependencias} active={activeTab === 'dependencias'} />
+      </div>
+    {/if}
 
     {#if waitingForSettings}
       {#if loadSettingsError}
@@ -4998,10 +5009,6 @@
           reasoningSupport={ragReasoningSupport}
           onrestore={resetAgentParameters}
         />
-      {/if}
-    {:else if activeTab === 'dependencias'}
-      {#if LOCAL_ML && DependenciasTab}
-        <DependenciasTab />
       {/if}
     {:else if activeTab === 'sync'}
       <SyncSettingsCard />

@@ -2759,6 +2759,131 @@ describe('SettingsView', () => {
     })
   })
 
+  describe.runIf(LOCAL_ML)('Dependencias de IA tab activation', () => {
+    const inventory = (ready: boolean) => ({
+      localMl: true,
+      components: [
+        {
+          id: 'paddle_vl',
+          label: 'PaddleOCR-VL local',
+          ready,
+          detail: ready
+            ? 'Archivos de PaddleOCR-VL instalados.'
+            : 'Faltan los archivos de PaddleOCR-VL.',
+          enables: 'OCR local',
+        },
+      ],
+    })
+    const readInventory = vi.fn()
+
+    beforeEach(() => {
+      readInventory.mockReset().mockResolvedValue(inventory(true))
+      invokeMock.mockImplementation(async (command: string) => {
+        switch (command) {
+          case 'deps_check_all':
+            return [{ id: 'Python', status: { type: 'installed' }, version: null }]
+          case 'deps_get_uv_status':
+            return { uv_ready: true, release_runtime_ready: true }
+          case 'runtime_get_status':
+            return { state: 'healthy', summary: 'Runtime listo', activeOperation: null }
+          case 'local_setup_status':
+            return readInventory()
+          case 'paddle_vl_local_info':
+            return visionInfo({ download_bytes: 1_817_539_616 })
+          case 'paddle_vl_delete_models':
+            return 1_817_539_616
+        }
+      })
+    })
+
+    it('shows the previous checks immediately and does not run them again on return', async () => {
+      // A second inventory request would still be in flight on reactivation.
+      readInventory.mockResolvedValueOnce(inventory(true)).mockReturnValue(new Promise(() => {}))
+      await renderLoadedSettingsView()
+      expect(readInventory).not.toHaveBeenCalled()
+      await openTab('Dependencias de IA')
+      expect(await screen.findByText('PaddleOCR-VL local')).toBeVisible()
+      expect(screen.getByText('Python 3.11')).toBeVisible()
+      await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('runtime_get_gpu_offer'))
+      const checks = [
+        'deps_check_all',
+        'deps_get_uv_status',
+        'runtime_get_status',
+        'local_setup_status',
+        'runtime_get_gpu_offer',
+      ]
+
+      await openTab('Motores')
+      const inactiveModel = screen.queryByText('PaddleOCR-VL local')
+      if (inactiveModel) expect(inactiveModel).not.toBeVisible()
+      await openTab('Dependencias de IA')
+
+      expect.soft(screen.queryByText('Revisando dependencias…')).not.toBeInTheDocument()
+      expect.soft(screen.queryByText('Revisando los modelos instalados…')).not.toBeInTheDocument()
+      expect.soft(screen.queryByText('Python 3.11')).toBeVisible()
+      expect.soft(screen.queryByText('PaddleOCR-VL local')).toBeVisible()
+      for (const command of checks) {
+        expect.soft(invokeMock.mock.calls.filter(([name]) => name === command)).toHaveLength(1)
+      }
+    })
+
+    it('refreshes only the inventory after a deletion and keeps the old list visible while it waits', async () => {
+      let finishRefresh!: (result: ReturnType<typeof inventory>) => void
+      const refresh = new Promise<ReturnType<typeof inventory>>((resolve) => {
+        finishRefresh = resolve
+      })
+      readInventory.mockResolvedValueOnce(inventory(true)).mockReturnValue(refresh)
+      try {
+        await renderLoadedSettingsView()
+        await openTab('Dependencias de IA')
+        expect(await screen.findByText('Archivos de PaddleOCR-VL instalados.')).toBeVisible()
+        await openTab('Modelos locales')
+        await fireEvent.click(screen.getByRole('button', { name: 'Borrar modelos' }))
+        const dialog = await screen.findByRole('dialog')
+        await fireEvent.click(within(dialog).getByRole('button', { name: 'Borrar modelos' }))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+        expect.soft(readInventory).toHaveBeenCalledTimes(2)
+
+        await openTab('Dependencias de IA')
+        expect.soft(screen.queryByText('Archivos de PaddleOCR-VL instalados.')).toBeVisible()
+        expect.soft(screen.queryByText('Revisando los modelos instalados…')).not.toBeInTheDocument()
+        expect
+          .soft(invokeMock.mock.calls.filter(([name]) => name === 'deps_check_all'))
+          .toHaveLength(1)
+        finishRefresh(inventory(false))
+        expect(await screen.findByText('Faltan los archivos de PaddleOCR-VL.')).toBeVisible()
+        expect(readInventory).toHaveBeenCalledTimes(2)
+      } finally {
+        finishRefresh(inventory(false))
+      }
+    })
+
+    it('refreshes the inventory after saving settings that can change model locations', async () => {
+      readInventory.mockResolvedValueOnce(inventory(true)).mockResolvedValue(inventory(false))
+      await renderLoadedSettingsView()
+      await openTab('Dependencias de IA')
+      expect(await screen.findByText('Archivos de PaddleOCR-VL instalados.')).toBeVisible()
+      await openTab('Motores')
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+      await waitFor(() =>
+        expect(settingsSetMock).toHaveBeenCalledWith('local_embedding_model_dir', '')
+      )
+      await waitFor(() => expect(readInventory).toHaveBeenCalledTimes(2))
+      await openTab('Dependencias de IA')
+      expect(screen.getByText('Faltan los archivos de PaddleOCR-VL.')).toBeVisible()
+      expect(invokeMock.mock.calls.filter(([name]) => name === 'deps_check_all')).toHaveLength(1)
+    })
+
+    it('shows an inventory error instead of spinning indefinitely', async () => {
+      readInventory.mockRejectedValue(new Error('inventory unavailable'))
+      await renderLoadedSettingsView()
+      await openTab('Dependencias de IA')
+      expect(await screen.findByText(/inventory unavailable/)).toBeVisible()
+      expect(screen.getByText('Python 3.11')).toBeVisible()
+      expect(screen.queryByText('Revisando los modelos instalados…')).not.toBeInTheDocument()
+    })
+  })
+
   // S1/S2: Motores renders from the single bulk read while the model
   // probes are still pending; Save, dirty tracking and badges wait for the
   // full load, and the values shown never flip from a default.
@@ -2826,6 +2951,37 @@ describe('SettingsView', () => {
         expect(screen.queryByText('Cargando la configuración…')).not.toBeInTheDocument()
         expect(screen.queryByText('Cambios sin guardar')).not.toBeInTheDocument()
         expect(settingsSetMock).not.toHaveBeenCalled()
+      } finally {
+        releaseProbes()
+      }
+    })
+
+    it('renders the engine cards again immediately without repeating any reads or probes', async () => {
+      const releaseProbes = holdProbes()
+      try {
+        render(SettingsView)
+        await openTab('Motores')
+        await screen.findByRole('radiogroup', { name: 'Modo LLM' })
+        await openTab('APIs remotas')
+        expect(screen.queryByRole('radiogroup', { name: 'Modo LLM' })).not.toBeInTheDocument()
+
+        const priorInvokes = invokeMock.mock.calls.slice()
+        expect(llmLocalModelInfoMock).toHaveBeenCalledTimes(1)
+        await openTab('Motores')
+
+        for (const name of ['Modo LLM', 'Embeddings BGE-M3', 'Modo STT', 'Modo OCRH']) {
+          expect(screen.getByRole('radiogroup', { name })).toBeVisible()
+        }
+        expect(
+          screen.getByRole('spinbutton', { name: 'Umbral de detección de cajas' })
+        ).toBeVisible()
+        expect(screen.queryByText('Cargando la configuración…')).not.toBeInTheDocument()
+        expect(settingsGetManyMock).toHaveBeenCalledTimes(1)
+        expect(settingsGetAllMock).not.toHaveBeenCalled()
+        expect(llmLocalModelInfoMock).toHaveBeenCalledTimes(1)
+        expect(embeddingLocalModelInfoMock).toHaveBeenCalledTimes(1)
+        expect(rerankerLocalModelInfoMock).toHaveBeenCalledTimes(1)
+        expect(invokeMock.mock.calls).toEqual(priorInvokes)
       } finally {
         releaseProbes()
       }
