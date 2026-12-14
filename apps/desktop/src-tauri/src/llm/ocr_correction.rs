@@ -756,6 +756,35 @@ pub(crate) fn ensure_schema(conn: &rusqlite::Connection) -> Result<(), String> {
 pub(crate) const STALE_OCR_CORRECTION_ERROR: &str =
     "stale OCR correction: extraction changed during generation";
 
+fn current_ocr_extraction(
+    conn: &rusqlite::Connection,
+    asset_id: &str,
+) -> Result<Option<String>, String> {
+    conn.query_row(
+        "SELECT text_content FROM extractions
+         WHERE asset_id = ?1
+         ORDER BY created_at DESC
+         LIMIT 1",
+        [asset_id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|error| format!("Failed to read OCR extraction: {error}"))
+}
+
+pub(crate) fn require_original_ocr_is_current(
+    conn: &rusqlite::Connection,
+    asset_id: &str,
+    expected_extraction: &str,
+) -> Result<(), String> {
+    if expected_extraction.trim().is_empty()
+        || current_ocr_extraction(conn, asset_id)?.as_deref() != Some(expected_extraction)
+    {
+        return Err(format!("source_changed: {STALE_OCR_CORRECTION_ERROR}"));
+    }
+    Ok(())
+}
+
 pub(crate) fn commit_asset_correction_if_current(
     conn: &rusqlite::Connection,
     asset_id: &str,
@@ -824,17 +853,7 @@ fn apply_asset_correction(
         .optional()
         .map_err(|error| format!("Failed to read OCR correction backup: {error}"))?;
 
-    let current_extraction: Option<String> = conn
-        .query_row(
-            "SELECT text_content FROM extractions
-             WHERE asset_id = ?1
-             ORDER BY created_at DESC
-             LIMIT 1",
-            [asset_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| format!("Failed to read OCR extraction: {error}"))?;
+    let current_extraction = current_ocr_extraction(conn, asset_id)?;
     let current_extraction = current_extraction
         .ok_or_else(|| format!("No extraction available for OCR correction on asset {asset_id}"))?;
     if expected_extraction.is_some_and(|expected| expected != current_extraction.as_str()) {

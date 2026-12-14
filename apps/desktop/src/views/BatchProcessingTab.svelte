@@ -9,6 +9,7 @@
   import { getNavigation } from '$lib/pane-context'
   import { getAssetPathLabel } from '$lib/item-metadata'
   import { LOCAL_ML } from '$lib/capabilities'
+  import { correctionErrorMessage } from '$lib/ocr-correction-messages'
   import {
     apiKeyState,
     DEFAULT_LLM_MODE,
@@ -787,6 +788,11 @@
     return batch.succeededUnits + batch.failedUnits + batch.activeUnits
   }
 
+  function correctionWarning(outcome: string): string {
+    $currentLocale
+    return correctionErrorMessage(outcome)
+  }
+
   function formatWhen(value: number | null): string {
     if (value == null) return '—'
     $currentLocale
@@ -1158,6 +1164,10 @@
                   </span>
                 </div>
                 {#each table as task (task.taskId)}
+                  {@const keptOriginal =
+                    task.kind === 'ocr_correction' &&
+                    task.state === 'succeeded' &&
+                    task.outcome.startsWith('correction_rejected:')}
                   <div class="batch-table__row" role="row">
                     <span class="batch-table__cell batch-table__cell--text" role="cell">
                       <!-- The whole row used to be the disclosure button, which
@@ -1192,11 +1202,16 @@
                          it through the chevron. -->
                     <span
                       class="batch-table__cell batch-table__cell--text"
-                      class:batch-table__cell--alert={Boolean(task.errorMessage)}
+                      class:batch-table__cell--alert={keptOriginal || Boolean(task.errorMessage)}
                       role="cell"
                       use:tooltip={task.errorMessage ?? undefined}
                     >
                       {stateLabel(task.state)}
+                      {#if keptOriginal}
+                        <span class="batch-tasks__correction-warning">
+                          {correctionWarning(task.outcome)}
+                        </span>
+                      {/if}
                     </span>
                     <span
                       class="batch-table__cell batch-table__cell--num"
@@ -2132,6 +2147,11 @@
   .batch-table__cell--alert {
     color: var(--color-text-primary);
     font-weight: var(--font-weight-medium);
+  }
+
+  .batch-tasks__correction-warning {
+    display: block;
+    white-space: normal;
   }
 
   .batch-table__open {

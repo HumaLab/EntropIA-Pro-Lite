@@ -3218,8 +3218,9 @@ pub fn record_source_change(
 }
 
 /// Opens a new retry cycle over the failed units of one batch: `failed` (or a
-/// single `task_id`) goes back to `pending` with a fresh attempt budget,
-/// keeping the full attempt history. Dependencies that died with the unit
+/// single `task_id`) gets a fresh attempt budget without losing its history.
+/// Reopened units with a live prerequisite wait in `blocked`; the rest go
+/// back to `pending`. Dependencies that died with the unit
 /// ride along one level — retrying an embedding without its OCR would just
 /// fail the same way again. Cancelled units are never resurrected here.
 pub fn retry_failed(
@@ -3306,38 +3307,57 @@ pub fn retry_failed(
         }
     }
     targets.extend(extra);
-    // The batch keeps observing retried units.
-    for (id, _) in &targets {
-        conn.execute(
-            "UPDATE processing_batch_tasks SET request_state = 'active'
-             WHERE batch_id = ?1 AND task_id = ?2",
-            rusqlite::params![batch_id, id],
-        )
-        .map_err(|e| format!("Failed to reactivate {id} in {batch_id}: {e}"))?;
-    }
-    let mut reopened = 0;
-    for (id, _) in &targets {
-        let changed = conn
-            .execute(
-                "UPDATE processing_tasks SET state = 'pending', outcome = '', retry_cycle = retry_cycle + 1,
-                   retry_count = 0, source_invalidation_count = 0, next_retry_at = NULL,
-                   last_error_code = NULL, last_error_message = NULL,
-                   owner_session = NULL, updated_at = strftime('%s', 'now') * 1000
-                 WHERE id = ?1 AND state = 'failed'",
-                [id],
+    in_savepoint(conn, || {
+        // The batch keeps observing retried units.
+        for (id, _) in &targets {
+            conn.execute(
+                "UPDATE processing_batch_tasks SET request_state = 'active'
+                 WHERE batch_id = ?1 AND task_id = ?2",
+                rusqlite::params![batch_id, id],
             )
-            .map_err(|e| format!("Failed to reopen {id}: {e}"))?;
-        reopened += changed;
-    }
-    conn.execute(
-        "UPDATE processing_batches SET revision = revision + 1, updated_at = strftime('%s', 'now') * 1000,
-           state = CASE WHEN state = 'completed_with_errors' THEN 'ready' ELSE state END,
-           desired_state = CASE WHEN state = 'completed_with_errors' THEN 'run' ELSE desired_state END,
-           finished_at = NULL WHERE id = ?1",
-        [batch_id],
-    )
-    .map_err(|e| format!("Failed to bump revision of {batch_id}: {e}"))?;
-    Ok(reopened)
+            .map_err(|e| format!("Failed to reactivate {id} in {batch_id}: {e}"))?;
+        }
+        let mut reopened = Vec::new();
+        for (id, _) in &targets {
+            let changed = conn
+                .execute(
+                    "UPDATE processing_tasks SET state = 'pending', outcome = '', retry_cycle = retry_cycle + 1,
+                       retry_count = 0, source_invalidation_count = 0, next_retry_at = NULL,
+                       last_error_code = NULL, last_error_message = NULL,
+                       owner_session = NULL, updated_at = strftime('%s', 'now') * 1000
+                     WHERE id = ?1 AND state = 'failed'",
+                    [id],
+                )
+                .map_err(|e| format!("Failed to reopen {id}: {e}"))?;
+            if changed != 0 {
+                reopened.push(id);
+            }
+        }
+        // All selected prerequisites are reopened now. Inspect every link of
+        // the physical task, just as claiming does, not only this batch's link.
+        for id in &reopened {
+            conn.execute(
+                "UPDATE processing_tasks SET state = 'blocked'
+                 WHERE id = ?1 AND state = 'pending' AND EXISTS (
+                     SELECT 1 FROM processing_batch_tasks l
+                     JOIN processing_tasks d ON d.id = l.dependency_task_id
+                     WHERE l.task_id = ?1
+                       AND d.state IN ('pending', 'running', 'retry_wait', 'blocked', 'interrupted')
+                 )",
+                [id.as_str()],
+            )
+            .map_err(|e| format!("Failed to restore dependency wait for {id}: {e}"))?;
+        }
+        conn.execute(
+            "UPDATE processing_batches SET revision = revision + 1, updated_at = strftime('%s', 'now') * 1000,
+               state = CASE WHEN state = 'completed_with_errors' THEN 'ready' ELSE state END,
+               desired_state = CASE WHEN state = 'completed_with_errors' THEN 'run' ELSE desired_state END,
+               finished_at = NULL WHERE id = ?1",
+            [batch_id],
+        )
+        .map_err(|e| format!("Failed to bump revision of {batch_id}: {e}"))?;
+        Ok(reopened.len())
+    })
 }
 
 /// Parks queued units whose pinned contract no longer matches the effective
@@ -4392,12 +4412,9 @@ pub struct ClaimedTask {
     pub attempt_number: i64,
 }
 
-/// Moves `blocked` tasks whose dependency succeeded back to `pending`, and
-/// fails the ones whose dependency died terminally without another live
-/// path to resolve them. The `processing_tasks_settle_dependents` trigger
-/// (migration 0038) does this the moment a dependency ends; this full scan
-/// is O(blocked), so it only runs as the repair at recovery, for units a
-/// pre-0038 build left blocked.
+/// Repairs dependency waits at startup. The terminal trigger normally settles
+/// blocked dependents; older retries could leave them pending behind a failed
+/// dependency, where neither the trigger nor the claim could reach them.
 pub fn settle_blocked_dependents(conn: &Connection) -> Result<usize, String> {
     let rows = conn
         .prepare(
@@ -4405,7 +4422,8 @@ pub fn settle_blocked_dependents(conn: &Connection) -> Result<usize, String> {
              FROM processing_batch_tasks l
              JOIN processing_tasks t ON t.id = l.task_id
              JOIN processing_tasks d ON d.id = l.dependency_task_id
-             WHERE t.state = 'blocked' AND l.dependency_task_id IS NOT NULL",
+             WHERE (t.state = 'blocked' AND d.state IN ('succeeded', 'skipped'))
+                OR (t.state IN ('blocked', 'pending') AND d.state IN ('failed', 'cancelled'))",
         )
         .map_err(|e| format!("Failed to scan blocked dependents: {e}"))?
         .query_map([], |row| {
@@ -4423,26 +4441,28 @@ pub fn settle_blocked_dependents(conn: &Connection) -> Result<usize, String> {
         // A skipped dependency is satisfied: the unit behind it revalidates its
         // own input at claim and skips itself if the source is gone.
         if dep_state == "succeeded" || dep_state == "skipped" {
-            conn.execute(
-                "UPDATE processing_tasks SET state = 'pending', stage = '', updated_at = strftime('%s', 'now') * 1000
-                 WHERE id = ?1 AND state = 'blocked'",
-                [&task_id],
-            )
-            .map_err(|e| format!("Failed to unblock {task_id}: {e}"))?;
-            settled += 1;
+            settled += conn
+                .execute(
+                    "UPDATE processing_tasks SET state = 'pending', stage = '', updated_at = strftime('%s', 'now') * 1000
+                     WHERE id = ?1 AND state = 'blocked'",
+                    [&task_id],
+                )
+                .map_err(|e| format!("Failed to unblock {task_id}: {e}"))?;
         } else if dep_state == "failed" || dep_state == "cancelled" {
-            // No other link can resolve this unit: the dependency row is the
-            // single writer for its operation+asset.
-            conn.execute(
-                "UPDATE processing_tasks SET state = 'failed', outcome = 'dependency_failed',
-                   last_error_code = 'dependency_failed',
-                   last_error_message = ?2, updated_at = strftime('%s', 'now') * 1000
-                 WHERE id = ?1 AND state = 'blocked'",
-                rusqlite::params![task_id, format!("dependency {dep_id} ended as {dep_state}")],
-            )
-            .map_err(|e| format!("Failed to fail blocked {task_id}: {e}"))?;
-            close_open_attempt(conn, &task_id, "failed")?;
-            settled += 1;
+            // Claiming requires all links' prerequisites to be satisfied.
+            let changed = conn
+                .execute(
+                    "UPDATE processing_tasks SET state = 'failed', outcome = 'dependency_failed',
+                       last_error_code = 'dependency_failed',
+                       last_error_message = ?2, updated_at = strftime('%s', 'now') * 1000
+                     WHERE id = ?1 AND state IN ('blocked', 'pending')",
+                    rusqlite::params![task_id, format!("dependency {dep_id} ended as {dep_state}")],
+                )
+                .map_err(|e| format!("Failed to fail dependent {task_id}: {e}"))?;
+            if changed != 0 {
+                close_open_attempt(conn, &task_id, "failed")?;
+                settled += changed;
+            }
         }
     }
     Ok(settled)
@@ -10014,7 +10034,7 @@ mod tests {
         // Retrying only the embedding reopens the OCR chain too.
         let reopened = retry_failed(&conn, "b1", Some(&embedding_id)).expect("retry");
         assert_eq!(reopened, 2);
-        for id in [&ocr_id, &embedding_id] {
+        for (id, expected_state) in [(&ocr_id, "pending"), (&embedding_id, "blocked")] {
             let (state, cycle): (String, i64) = conn
                 .query_row(
                     "SELECT state, retry_cycle FROM processing_tasks WHERE id = ?1",
@@ -10022,10 +10042,153 @@ mod tests {
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .expect("reopened");
-            assert_eq!((state.as_str(), cycle), ("pending", 1));
+            assert_eq!((state.as_str(), cycle), (expected_state, 1));
         }
         // A second retry of a non-failed unit is rejected, not duplicated.
         assert!(retry_failed(&conn, "b1", Some(&embedding_id)).is_err());
+    }
+
+    #[test]
+    fn ocrc_retry_shared_task_waits_for_the_other_batch_and_skip_releases_it() {
+        let (_dir, conn) = batch_db();
+        let (ocr, embedding) = plan_ocr_then_embedding(&conn);
+        insert_batch(&conn, "b2", "req-2", r#"["embeddings"]"#);
+        link_batch_task(&conn, "b2", &embedding, "embedding", "a1", None).unwrap();
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'failed' WHERE id = ?1",
+            [&embedding],
+        )
+        .unwrap();
+
+        assert_eq!(retry_failed(&conn, "b2", Some(&embedding)).unwrap(), 1);
+        assert_eq!(state_of(&conn, &ocr), "pending");
+        assert_eq!(state_of(&conn, &embedding), "blocked");
+        assert_eq!(dependency_of(&conn, "b1", &embedding), Some(ocr.clone()));
+        assert_eq!(dependency_of(&conn, "b2", &embedding), None);
+        mark_skipped(&conn, &ocr, "already_satisfied").unwrap();
+        assert_eq!(state_of(&conn, &embedding), "pending");
+    }
+
+    fn start_ocrc_retry_batch(conn: &Connection) {
+        insert_batch(
+            conn,
+            "b1",
+            "req-1",
+            r#"["ocr_correction", "summary", "ner", "triples"]"#,
+        );
+        prepare_membership(conn, "b1", &["c1".to_string()]).unwrap();
+        control_batch(conn, "b1", BatchAction::Resume, None).unwrap();
+        advance_planning(conn, "b1", 10, 200).unwrap();
+        for kind in ["ocr_correction", "summary", "ner", "triples"] {
+            assert_eq!(count_kind(conn, "b1", kind), 4, "{kind}");
+        }
+    }
+
+    fn fail_four_corrections(conn: &Connection, now: i64, message: &str) {
+        for _ in 0..4 {
+            let task = claim_next(conn, "session", &["ocr_correction"], now)
+                .unwrap()
+                .expect("claim correction");
+            assert_eq!(
+                fail_attempt(
+                    conn,
+                    &task.task_id,
+                    task.lease_epoch,
+                    task.attempt_number,
+                    "ocr_correction_failed",
+                    message,
+                    false,
+                    None,
+                    now + 1,
+                )
+                .unwrap(),
+                FailOutcome::Failed
+            );
+        }
+    }
+
+    #[test]
+    fn ocrc_retry_second_terminal_failure_settles_twelve_dependents() {
+        let (_dir, conn) = batch_db();
+        start_ocrc_retry_batch(&conn);
+        fail_four_corrections(&conn, 1_000, "first failure");
+        assert!(maybe_finalize_batch(&conn, "b1").unwrap());
+        assert_eq!(retry_failed(&conn, "b1", None).unwrap(), 16);
+        promote_ready_batches(&conn).unwrap();
+
+        fail_four_corrections(&conn, 2_000, "second failure");
+        let (tasks, _) = list_tasks(&conn, "b1", None, None, None, 20, 0).unwrap();
+        assert_eq!(tasks.len(), 16);
+        for task in tasks {
+            assert_eq!(task.state, "failed");
+            assert_eq!(task.retry_cycle, 1);
+            if task.kind == "ocr_correction" {
+                assert_eq!(task.attempt_count, 2);
+                let detail = read_task_detail(&conn, "b1", &task.task_id, 2).unwrap();
+                assert_eq!(detail.attempts.len(), 2);
+                assert_eq!(
+                    detail.attempts[0].error_message.as_deref(),
+                    Some("second failure")
+                );
+                assert_eq!(
+                    detail.attempts[1].error_message.as_deref(),
+                    Some("first failure")
+                );
+            } else {
+                let dep = task.dependency_task_id.unwrap();
+                assert_eq!(task.attempt_count, 0);
+                assert_eq!(task.outcome, "dependency_failed");
+                assert_eq!(task.error_code.as_deref(), Some("dependency_failed"));
+                assert_eq!(
+                    task.error_message.unwrap(),
+                    format!("dependency {dep} ended as failed")
+                );
+            }
+        }
+        assert!(maybe_finalize_batch(&conn, "b1").unwrap());
+        assert_eq!(
+            read_batch_snapshot(&conn, "b1").unwrap().state,
+            "completed_with_errors"
+        );
+    }
+
+    #[test]
+    fn ocrc_retry_startup_repairs_twelve_legacy_pending_dependents() {
+        let (_dir, conn) = batch_db();
+        start_ocrc_retry_batch(&conn);
+        fail_four_corrections(&conn, 1_000, "first failure");
+        assert_eq!(retry_failed(&conn, "b1", None).unwrap(), 16);
+        // Model the old retry, which reopened the children as pending.
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'pending' WHERE kind != 'ocr_correction'",
+            [],
+        )
+        .unwrap();
+        let rejection = "correction_rejected:deleted legacy fixture";
+        fail_four_corrections(&conn, 2_000, rejection);
+
+        assert_eq!(settle_blocked_dependents(&conn).unwrap(), 12);
+        assert_eq!(settle_blocked_dependents(&conn).unwrap(), 0);
+        let (tasks, _) = list_tasks(&conn, "b1", None, None, None, 20, 0).unwrap();
+        assert_eq!(tasks.len(), 16);
+        for task in tasks {
+            assert_eq!(task.state, "failed");
+            assert_eq!(task.retry_cycle, 1);
+            if task.kind == "ocr_correction" {
+                assert_eq!(task.attempt_count, 2);
+                assert_eq!(task.error_code.as_deref(), Some("ocr_correction_failed"));
+                assert_eq!(task.error_message.as_deref(), Some(rejection));
+            } else {
+                let dep = task.dependency_task_id.unwrap();
+                assert_eq!(task.attempt_count, 0);
+                assert_eq!(task.error_code.as_deref(), Some("dependency_failed"));
+                assert_eq!(
+                    task.error_message.unwrap(),
+                    format!("dependency {dep} ended as failed")
+                );
+            }
+        }
+        assert_eq!(retry_failed(&conn, "b1", None).unwrap(), 16);
     }
 
     #[test]

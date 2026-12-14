@@ -361,7 +361,9 @@ pub fn plan_reprocess_for_attachment_cancellable(
 fn exec_output_message(output: &crate::processing::scheduler::ExecOutput) -> String {
     use crate::processing::scheduler::ExecOutput;
     match output {
-        ExecOutput::Success { outcome, .. } => outcome.clone(),
+        ExecOutput::Success { outcome, .. } | ExecOutput::RetainedOriginal { outcome, .. } => {
+            outcome.clone()
+        }
         ExecOutput::Retryable { code, message }
         | ExecOutput::Fatal { code, message }
         | ExecOutput::Blocked { code, message } => format!("{code}: {message}"),

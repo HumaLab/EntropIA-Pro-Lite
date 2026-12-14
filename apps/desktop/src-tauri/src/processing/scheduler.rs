@@ -64,6 +64,12 @@ pub enum ExecOutput {
         outcome: String,
         receipt: String,
     },
+    /// An explicit final OCR guard refusal, satisfying demand only if the
+    /// original extraction still matches the text that was rejected.
+    RetainedOriginal {
+        expected_extraction: String,
+        outcome: String,
+    },
     Retryable {
         code: String,
         message: String,
@@ -224,6 +230,10 @@ pub trait Executor: Send + Sync {
     /// output units. It must not settle queue task/attempt state; only fenced,
     /// complete-unit checkpoints may be persisted before returning.
     fn run(&self, ctx: &ExecCtx, task: &ClaimedTask, stop: &StopFlag) -> ExecResult;
+
+    /// Refreshes the queue after a durable retained-original verdict, without
+    /// notifying observers of a canonical result that was not written.
+    fn on_original_retained(&self, _task: &ClaimedTask) {}
 }
 
 /// Kind-routed executor set. One physical task has exactly one executor per
@@ -494,13 +504,26 @@ pub fn run_one(
     }
     let task_id = task.task_id.clone();
     match result.output {
-        ExecOutput::Success { outcome, receipt } => {
-            let Some(engine_output) = result.engine_output else {
+        success @ (ExecOutput::Success { .. } | ExecOutput::RetainedOriginal { .. }) => {
+            let (outcome, receipt, original) = match success {
+                ExecOutput::Success { outcome, receipt } => (outcome, receipt, None),
+                ExecOutput::RetainedOriginal {
+                    expected_extraction,
+                    outcome,
+                } => (
+                    outcome,
+                    r#"{"corrected":0}"#.to_string(),
+                    Some(expected_extraction),
+                ),
+                _ => unreachable!(),
+            };
+            let engine_output = result.engine_output.as_ref();
+            if original.is_none() && engine_output.is_none() {
                 // An engine that reports success must stage its output: a
                 // receipt without canonical rows would lie about durability.
                 repository::requeue_task(conn, &task_id, task.lease_epoch)?;
                 return Ok(RunOneOutcome::Requeued { task_id });
-            };
+            }
             let commit = commit_success_with(
                 conn,
                 &task_id,
@@ -508,12 +531,28 @@ pub fn run_one(
                 &task.kind,
                 &outcome,
                 &receipt,
-                |conn| publish_engine_output(conn, &task, &engine_output),
+                |conn| match (original.as_deref(), engine_output) {
+                    (Some(expected_extraction), None)
+                        if task.kind == super::ocr_correction::CORRECTION_TASK_KIND =>
+                    {
+                        crate::llm::ocr_correction::require_original_ocr_is_current(
+                            conn,
+                            &task.asset_id,
+                            expected_extraction,
+                        )
+                    }
+                    (None, Some(output)) => publish_engine_output(conn, &task, output),
+                    _ => Err("Invalid engine output for retained OCR original".to_string()),
+                },
             );
             match commit {
                 Ok(()) => {
                     finalize_links(conn, &task_id)?;
-                    on_commit(&task, &engine_output);
+                    if original.is_some() {
+                        executor.on_original_retained(&task);
+                    } else if let Some(output) = engine_output {
+                        on_commit(&task, output);
+                    }
                     Ok(RunOneOutcome::Succeeded { task_id })
                 }
                 Err(error) if error.starts_with("source_changed") => {
@@ -1245,6 +1284,109 @@ mod tests {
         let mut registry = ExecutorRegistry::new();
         registry.register(Arc::new(ScriptExecutor::succeed()));
         registry
+    }
+
+    #[test]
+    fn rejected_correction_keeps_original_and_releases_dependents_without_completion() {
+        #[derive(Default)]
+        struct RejectCorrection(AtomicBool);
+
+        impl Executor for RejectCorrection {
+            fn kinds(&self) -> &[&str] {
+                &["ocr_correction"]
+            }
+
+            fn run(&self, _: &ExecCtx, _: &ClaimedTask, _: &StopFlag) -> ExecResult {
+                ExecResult {
+                    checkpoints: Vec::new(),
+                    progress_total: None,
+                    output: ExecOutput::RetainedOriginal {
+                        expected_extraction: "texto original del OCR".to_string(),
+                        outcome: "correction_rejected:deleted".to_string(),
+                    },
+                    engine_output: None,
+                }
+            }
+
+            fn on_original_retained(&self, _: &ClaimedTask) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+
+        let (dir, conn) = running_db();
+        conn.execute_batch(include_str!(
+            "../../../../../packages/store/src/migrations/0060_processing_ocr_correction_summary_tasks.sql"
+        ))
+        .expect("apply 0060");
+        conn.execute_batch(
+            "INSERT INTO extractions (id, asset_id, text_content, method, created_at)
+               VALUES ('e1', 'a1', 'texto original del OCR', 'ocr', 1);
+             INSERT INTO processing_tasks
+               (id, kind, asset_id_snapshot, subject_id, state, created_at, updated_at)
+               VALUES ('corr', 'ocr_correction', 'a1', 'a1', 'pending', 1, 1),
+                      ('sum', 'summary', 'a1', 'a1', 'blocked', 1, 1),
+                      ('ner', 'ner', 'a1', 'a1', 'blocked', 1, 1),
+                      ('triples', 'triples', 'a1', 'a1', 'blocked', 1, 1);
+             INSERT INTO processing_batch_tasks
+               (batch_id, task_id, kind, asset_id_snapshot, subject_id, dependency_task_id)
+               SELECT 'b1', id, kind, asset_id_snapshot, subject_id,
+                      CASE WHEN id != 'corr' THEN 'corr' END
+               FROM processing_tasks WHERE id IN ('corr', 'sum', 'ner', 'triples');",
+        )
+        .expect("correction and dependents");
+
+        let mut registry = ExecutorRegistry::new();
+        let executor = Arc::new(RejectCorrection::default());
+        registry.register(executor.clone());
+        let result = run_one(
+            &conn,
+            &test_ctx(&dir),
+            &registry,
+            "session",
+            repo::now_ms(),
+            &|_, _| panic!("a rejection must not notify correction completion"),
+            &|_, _, _, _| panic!("a rejection must not notify failure"),
+        )
+        .expect("run rejected correction");
+        assert!(matches!(result, RunOneOutcome::Succeeded { task_id } if task_id == "corr"));
+        assert!(executor.0.load(Ordering::Relaxed));
+
+        let observed: (String, String, String, i64, i64, i64, String) = conn
+            .query_row(
+                "SELECT t.state, t.outcome, a.outcome,
+                        (SELECT COUNT(*) FROM processing_tasks
+                         WHERE id IN ('sum', 'ner', 'triples') AND state = 'pending'),
+                        (SELECT COUNT(*) FROM ocr_correction_backups),
+                        (SELECT COUNT(*) FROM llm_results),
+                        (SELECT text_content FROM extractions WHERE id = 'e1')
+                 FROM processing_tasks t JOIN processing_attempts a ON a.task_id = t.id
+                 WHERE t.id = 'corr' AND a.attempt_number = 1",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                },
+            )
+            .expect("durable outcome");
+        assert_eq!(
+            observed,
+            (
+                "succeeded".to_string(),
+                "correction_rejected:deleted".to_string(),
+                "succeeded".to_string(),
+                3,
+                0,
+                0,
+                "texto original del OCR".to_string(),
+            )
+        );
     }
 
     /// The publish router knows both new kinds: a correction commits the text,

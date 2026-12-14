@@ -170,6 +170,49 @@ afterEach(() => {
 })
 
 describe('BatchProcessingTab batch controls', () => {
+  it('shows the localized kept-original warning on a succeeded OCR correction row', async () => {
+    mockInvoke.mockImplementation(async (command: string) => {
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'processing_get_batch') return runningSnapshot()
+      if (command === 'processing_list_tasks') {
+        const correction = {
+          ...failedTask(),
+          taskId: 'correction-rejected',
+          kind: 'ocr_correction',
+          state: 'succeeded',
+          outcome: 'correction_rejected:deleted',
+          errorCode: null,
+          errorMessage: null,
+        }
+        return {
+          tasks: [
+            correction,
+            { ...correction, taskId: 'correction-written', outcome: 'corrected' },
+            {
+              ...failedTask(),
+              taskId: 'correction-provider-failed',
+              kind: 'ocr_correction',
+              errorCode: 'ocr_correction_failed',
+              errorMessage: 'provider unavailable',
+            },
+          ],
+          nextCursor: null,
+        }
+      }
+      return undefined
+    })
+    render(BatchProcessingTab)
+    batchStore.requestFocus('b-run')
+
+    const message = 'La corrección borró buena parte del texto; se conservó el original.'
+    const warning = await screen.findByText(message)
+    const row = warning.closest<HTMLElement>('[role="row"]')
+    expect(row).not.toBeNull()
+    expect(within(row!).getByText('Completados')).toBeInTheDocument()
+    expect(screen.getAllByText(message)).toHaveLength(1)
+    expect(screen.queryByText('correction_rejected:deleted')).not.toBeInTheDocument()
+  })
+
   it('analyzes the selected collections and offers to start the draft', async () => {
     mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
       const args = rest[0] as Record<string, unknown> | undefined
