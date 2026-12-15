@@ -14,6 +14,8 @@ pub mod glm_ocr_local;
 pub mod layout_onnx;
 #[cfg(feature = "paddle-ocr")]
 pub(crate) mod layout_server;
+#[allow(dead_code)] // T3 wires the engine into OCR routing.
+pub mod layout_v4;
 #[cfg(feature = "paddle-ocr")]
 pub(crate) mod llama_gpu;
 #[cfg(feature = "local-ml")]

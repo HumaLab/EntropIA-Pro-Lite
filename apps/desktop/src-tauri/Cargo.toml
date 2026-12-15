@@ -10,6 +10,11 @@ name = "entropia_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+cc = "1"
+# Order a cold shim build after ocr-rs has provisioned its MNN source. Cargo
+# can reuse ocr-rs for host-native builds; the app still links only target MNN.
+ocr-rs = { version = "2.4", features = ["build-mnn-from-source"] }
+serde_json = "1"
 tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
