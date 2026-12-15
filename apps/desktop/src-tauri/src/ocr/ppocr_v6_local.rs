@@ -7,9 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::llm::download::ModelFile;
 #[cfg(any(not(feature = "local-ml"), test))]
 use crate::llm::download::{file_matches, verify_download};
-use crate::llm::download::ModelFile;
 
 /// Repository and commit the files download from, so a later push cannot
 /// change them.
@@ -150,8 +150,12 @@ pub(crate) fn read_layout_v4_model(dir: &Path) -> Result<Vec<u8>, String> {
         .map_err(|error| unavailable(&error))?
         .take(LAYOUT_V4.size + 1);
     let mut bytes = Vec::new();
-    input.read_to_end(&mut bytes).map_err(|error| unavailable(&error))?;
-    if bytes.len() as u64 != LAYOUT_V4.size || crate::asset_history::sha256_hex(&bytes) != LAYOUT_V4.sha256 {
+    input
+        .read_to_end(&mut bytes)
+        .map_err(|error| unavailable(&error))?;
+    if bytes.len() as u64 != LAYOUT_V4.size
+        || crate::asset_history::sha256_hex(&bytes) != LAYOUT_V4.sha256
+    {
         return Err(unavailable(&"tamaño o huella distintos"));
     }
     Ok(bytes)
@@ -313,7 +317,10 @@ mod tests {
         let mut fetched = Vec::new();
 
         let outcome = install_verified(dir.path(), &[ABC], |missing| {
-            assert!(matches!(PACKAGE_INSTALL.try_lock(), Err(std::sync::TryLockError::WouldBlock)));
+            assert!(matches!(
+                PACKAGE_INSTALL.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ));
             fetched.extend(missing.iter().map(|file| file.filename));
             std::fs::write(dir.path().join(ABC.filename), b"abc").map_err(|e| e.to_string())
         });

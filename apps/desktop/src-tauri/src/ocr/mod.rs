@@ -603,7 +603,14 @@ pub(crate) const V4_LAYOUT_MODEL: &str = "PP-DocLayoutV4";
 pub(crate) fn v4_page_to_processed_output(
     (image_width, image_height): (u32, u32),
     recognized: impl IntoIterator<
-        Item = Result<(layout_v4::LayoutBlock, paddle_vl_types::PaddleVlBbox, String), String>,
+        Item = Result<
+            (
+                layout_v4::LayoutBlock,
+                paddle_vl_types::PaddleVlBbox,
+                String,
+            ),
+            String,
+        >,
     >,
 ) -> Result<ProcessedOcrOutput, String> {
     // This is one raster page. The PDF worker assigns the actual page number

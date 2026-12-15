@@ -986,7 +986,8 @@ fn load_tiny_provider(models: &std::path::Path) -> Result<ocr::paddle::PaddleOcr
 
 fn load_tiny_engine(db_path: &std::path::Path) -> Result<TinyEngine, String> {
     #[cfg(not(feature = "local-ml"))]
-    let layout_model = ocr::ppocr_v6_local::read_layout_v4_model(&ocr::ppocr_v6_local::models_dir(db_path))?;
+    let layout_model =
+        ocr::ppocr_v6_local::read_layout_v4_model(&ocr::ppocr_v6_local::models_dir(db_path))?;
     let models = stage_tiny_models(&ocr::ppocr_v6_local::models_dir(db_path))?;
     #[cfg(not(feature = "local-ml"))]
     let layout = ocr::layout_v4::LayoutV4Engine::from_bytes(&layout_model, 0).map_err(|error| {
@@ -1005,7 +1006,10 @@ fn recognize_tiny(
     provider: &dyn ocr::provider::OcrProvider,
     #[cfg(not(feature = "local-ml"))] detect: impl FnOnce(
         &image::DynamicImage,
-    ) -> Result<Vec<ocr::layout_v4::LayoutBlock>, String>,
+    ) -> Result<
+        Vec<ocr::layout_v4::LayoutBlock>,
+        String,
+    >,
     asset_type: &str,
     bytes: &[u8],
 ) -> Result<OcrComputeOutput, String> {
@@ -1041,7 +1045,9 @@ fn recognize_tiny(
             };
             let text = if block.is_text {
                 let (x, y, width, height) = bounds(block.ocr_bbox);
-                provider.recognize_no_ori(&page.crop_imm(x, y, width, height))?.text
+                provider
+                    .recognize_no_ori(&page.crop_imm(x, y, width, height))?
+                    .text
             } else {
                 String::new()
             };
@@ -1437,21 +1443,33 @@ mod tests {
             Ok(_) => panic!("OCRL must require V4"),
             Err(error) => error,
         };
-        assert!(matches!(map_ocr_error(&missing), ExecOutput::Blocked { code, message }
-            if code == "configuration_required_ocr" && message.starts_with("configuration: PP-DocLayoutV4 no está disponible: ")));
+        assert!(
+            matches!(map_ocr_error(&missing), ExecOutput::Blocked { code, message }
+            if code == "configuration_required_ocr" && message.starts_with("configuration: PP-DocLayoutV4 no está disponible: "))
+        );
 
         std::fs::create_dir_all(&model_dir).unwrap();
-        std::fs::write(model_dir.join("PP-DocLayoutV4_official_fp16.mnn"), b"wrong model").unwrap();
+        std::fs::write(
+            model_dir.join("PP-DocLayoutV4_official_fp16.mnn"),
+            b"wrong model",
+        )
+        .unwrap();
         let invalid = match load_tiny_engine(&db_path) {
             Ok(_) => panic!("OCRL must verify V4"),
             Err(error) => error,
         };
         assert_eq!(invalid, "configuration: PP-DocLayoutV4 no está disponible: tamaño o huella distintos. Volvé a descargar el paquete de OCRL.");
-        assert!(matches!(map_ocr_error(&invalid), ExecOutput::Blocked { code, message }
-            if code == "configuration_required_ocr" && message == invalid));
-        let stored: String = conn.query_row(
-            "SELECT text_content FROM extractions WHERE asset_id = 'a1'", [], |row| row.get(0)
-        ).unwrap();
+        assert!(
+            matches!(map_ocr_error(&invalid), ExecOutput::Blocked { code, message }
+            if code == "configuration_required_ocr" && message == invalid)
+        );
+        let stored: String = conn
+            .query_row(
+                "SELECT text_content FROM extractions WHERE asset_id = 'a1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(stored, "texto anterior");
     }
 
@@ -1472,7 +1490,10 @@ mod tests {
 
             fn recognize_no_ori(&self, crop: &image::DynamicImage) -> Result<OcrOutput, String> {
                 let marker = crop.get_pixel(0, 0).0[0];
-                self.0.lock().unwrap().push((marker, crop.width(), crop.height()));
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((marker, crop.width(), crop.height()));
                 Ok(OcrOutput {
                     text: match marker {
                         10 => " Headline ",
@@ -1482,7 +1503,8 @@ mod tests {
                         50 => "Table words",
                         60 => "Header words",
                         _ => panic!("unexpected crop: {marker}"),
-                    }.to_string(),
+                    }
+                    .to_string(),
                     regions: Vec::new(),
                     method: "paddle".to_string(),
                 })
@@ -1504,22 +1526,66 @@ mod tests {
             ("image", [28, 22, 39, 29], 14, ""),
         ];
         let mut raster = RgbImage::new(40, 30);
-        for (x, y, marker) in [(2, 1, 10), (2, 7, 20), (5, 12, 30), (14, 7, 40), (2, 24, 50), (28, 22, 60)] {
+        for (x, y, marker) in [
+            (2, 1, 10),
+            (2, 7, 20),
+            (5, 12, 30),
+            (14, 7, 40),
+            (2, 24, 50),
+            (28, 22, 60),
+        ] {
             raster.put_pixel(x, y, Rgb([marker, 0, 0]));
         }
         let mut png = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::from(raster).write_to(&mut png, ImageFormat::Png).unwrap();
+        image::DynamicImage::from(raster)
+            .write_to(&mut png, ImageFormat::Png)
+            .unwrap();
         let provider = FakeTiny::default();
-        let mut rows = detections.map(|(_, [x, y, r, b], class, _)| {
-            let score = if class == 14 { 0.99 } else { 0.8 };
-            row(class, score, [x as f32 + 0.25, y as f32 + 0.25, r as f32 - 0.25, b as f32 - 0.25])
-        }).to_vec();
+        let mut rows = detections
+            .map(|(_, [x, y, r, b], class, _)| {
+                let score = if class == 14 { 0.99 } else { 0.8 };
+                row(
+                    class,
+                    score,
+                    [
+                        x as f32 + 0.25,
+                        y as f32 + 0.25,
+                        r as f32 - 0.25,
+                        b as f32 - 0.25,
+                    ],
+                )
+            })
+            .to_vec();
         rows.push(row(22, 0.95, [28.3, 22.25, 38.75, 28.75]));
-        let output = recognize_tiny(&provider, |_| Ok(decode(&rows, &[0, 1, 2, 3, 4, 5, 6, 7, 8])), "image", png.get_ref()).unwrap();
-        assert_eq!(*provider.0.lock().unwrap(), [(10, 24, 5), (20, 11, 15), (40, 12, 15), (50, 24, 5), (60, 11, 7)]);
-        let table = recognize_tiny(&provider, |_| Ok(decode(&rows[5..6], &[0])), "image", png.get_ref()).unwrap();
+        let output = recognize_tiny(
+            &provider,
+            |_| Ok(decode(&rows, &[0, 1, 2, 3, 4, 5, 6, 7, 8])),
+            "image",
+            png.get_ref(),
+        )
+        .unwrap();
+        assert_eq!(
+            *provider.0.lock().unwrap(),
+            [
+                (10, 24, 5),
+                (20, 11, 15),
+                (40, 12, 15),
+                (50, 24, 5),
+                (60, 11, 7)
+            ]
+        );
+        let table = recognize_tiny(
+            &provider,
+            |_| Ok(decode(&rows[5..6], &[0])),
+            "image",
+            png.get_ref(),
+        )
+        .unwrap();
         assert_eq!(table.text, "Table words");
-        assert_eq!(output.text, "Headline\n\nLeft column\nInset\n\nRight column\n\nTable words\n\nHeader words");
+        assert_eq!(
+            output.text,
+            "Headline\n\nLeft column\nInset\n\nRight column\n\nTable words\n\nHeader words"
+        );
         assert_eq!(output.method, "paddle");
         assert_eq!(output.rec_profile, "v6_tiny");
         assert_eq!(output.outcome, "text");
@@ -1533,17 +1599,28 @@ mod tests {
         assert_eq!((model.as_str(), width, height), ("PP-DocLayoutV4", 40, 30));
         let blocks: Vec<Value> = serde_json::from_str(&blocks).unwrap();
         let regions: Vec<Value> = serde_json::from_str(&regions).unwrap();
-        assert_eq!((blocks.len(), regions.len()), (detections.len(), detections.len()));
-        for (order, (label, [x, y, right, bottom], _, content)) in detections.into_iter().enumerate() {
+        assert_eq!(
+            (blocks.len(), regions.len()),
+            (detections.len(), detections.len())
+        );
+        for (order, (label, [x, y, right, bottom], _, content)) in
+            detections.into_iter().enumerate()
+        {
             let bbox = json!({"x": x, "y": y, "width": right - x, "height": bottom - y});
-            assert_eq!(blocks[order], json!({
-                "label": label, "content": content, "order": order, "bbox": bbox,
-                "page": 1, "image_width": 40, "image_height": 30, "group_id": 1,
-            }));
-            assert_eq!(regions[order], json!({
-                "category": label, "bbox": bbox, "confidence": 1.0,
-                "page": 1, "image_width": 40, "image_height": 30,
-            }));
+            assert_eq!(
+                blocks[order],
+                json!({
+                    "label": label, "content": content, "order": order, "bbox": bbox,
+                    "page": 1, "image_width": 40, "image_height": 30, "group_id": 1,
+                })
+            );
+            assert_eq!(
+                regions[order],
+                json!({
+                    "category": label, "bbox": bbox, "confidence": 1.0,
+                    "page": 1, "image_width": 40, "image_height": 30,
+                })
+            );
         }
         let merged = merge_pages(vec![output.clone(), output]).unwrap();
         assert_eq!(merged.page_methods, ["paddle", "paddle"]);
@@ -1560,13 +1637,28 @@ mod tests {
     fn tiny_v4_replaces_legacy_checkpoints_and_reuses_only_layout_results() {
         use crate::processing::repository;
         let dir = tempfile::tempdir().unwrap();
-        let ctx = ExecCtx { db_path: dir.path().join("archive.sqlite") };
-        stamped_db().execute("VACUUM INTO ?1", [ctx.db_path.to_str().unwrap()]).unwrap();
+        let ctx = ExecCtx {
+            db_path: dir.path().join("archive.sqlite"),
+        };
+        stamped_db()
+            .execute("VACUUM INTO ?1", [ctx.db_path.to_str().unwrap()])
+            .unwrap();
         let conn = open_archive_connection(&ctx.db_path).unwrap();
         let batch = repository::ensure_system_batch(&conn, "manual").unwrap();
-        repository::admit_or_attach(&conn, &batch, "ocr", "a1", 0, "fixture", OCR_TINY_CONTRACT, None).unwrap();
+        repository::admit_or_attach(
+            &conn,
+            &batch,
+            "ocr",
+            "a1",
+            0,
+            "fixture",
+            OCR_TINY_CONTRACT,
+            None,
+        )
+        .unwrap();
         let task = repository::claim_next(&conn, "test", &["ocr"], repository::now_ms())
-            .unwrap().expect("claim OCRL task");
+            .unwrap()
+            .expect("claim OCRL task");
         let legacy = OcrComputeOutput {
             rec_profile: "v6_tiny".into(),
             ..page_output("paddle")
@@ -1578,11 +1670,28 @@ mod tests {
         };
         for key in ["image", "page:1"] {
             ctx.store_unit(&task, key, &legacy).unwrap();
-            assert_eq!(ocr_unit(&ctx, &task, key, || Ok(v4.clone())).unwrap().text, "ordered");
-            assert_eq!(ocr_unit(&ctx, &task, key, || panic!("already read")).unwrap().text, "ordered");
+            assert_eq!(
+                ocr_unit(&ctx, &task, key, || Ok(v4.clone())).unwrap().text,
+                "ordered"
+            );
+            assert_eq!(
+                ocr_unit(&ctx, &task, key, || panic!("already read"))
+                    .unwrap()
+                    .text,
+                "ordered"
+            );
         }
-        let done = conn.query_row("SELECT progress_done FROM processing_tasks WHERE id = ?1", [&task.task_id], |row| row.get::<_, i64>(0)).unwrap();
-        assert_eq!(done, 2, "the two superseded outputs must not count as extra progress");
+        let done = conn
+            .query_row(
+                "SELECT progress_done FROM processing_tasks WHERE id = ?1",
+                [&task.task_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap();
+        assert_eq!(
+            done, 2,
+            "the two superseded outputs must not count as extra progress"
+        );
     }
 
     #[cfg(not(feature = "local-ml"))]
@@ -1590,33 +1699,55 @@ mod tests {
     #[ignore = "requires ENTROPIA_V4_LAYOUT_MODEL, ENTROPIA_V4_TINY_MODELS and ENTROPIA_V4_LAYOUT_PAGE (IMG_9120.JPG)"]
     fn tiny_v4_reads_real_headline_before_body() {
         use serde_json::Value;
-        let path = |var| PathBuf::from(std::env::var_os(var).unwrap_or_else(|| panic!("set {var}")));
+        let path =
+            |var| PathBuf::from(std::env::var_os(var).unwrap_or_else(|| panic!("set {var}")));
         let model = path("ENTROPIA_V4_LAYOUT_MODEL");
         let page = path("ENTROPIA_V4_LAYOUT_PAGE");
-        let models = stage_tiny_models(&path("ENTROPIA_V4_TINY_MODELS")).expect("verify Tiny models");
+        let models =
+            stage_tiny_models(&path("ENTROPIA_V4_TINY_MODELS")).expect("verify Tiny models");
         let provider = load_tiny_provider(models.path()).expect("load Tiny");
-        let model = ocr::ppocr_v6_local::read_layout_v4_model(model.parent().unwrap()).expect("verify V4 model");
-        let mut layout = ocr::layout_v4::LayoutV4Engine::from_bytes(&model, 0).expect("load official V4");
+        let model = ocr::ppocr_v6_local::read_layout_v4_model(model.parent().unwrap())
+            .expect("verify V4 model");
+        let mut layout =
+            ocr::layout_v4::LayoutV4Engine::from_bytes(&model, 0).expect("load official V4");
         let page = page.to_str().expect("fixture path");
         let (upright, _) = read_asset_bytes(page, page, "image").expect("read page upright");
-        let output = recognize_tiny(&provider, |image| layout.detect(image), "image", &upright).unwrap();
+        let output =
+            recognize_tiny(&provider, |image| layout.detect(image), "image", &upright).unwrap();
         println!("{}", output.text.chars().take(600).collect::<String>());
 
         let blocks: Vec<Value> = serde_json::from_str(&output.blocks_json.unwrap()).unwrap();
-        let headline = blocks.iter().find(|block| block["label"] == "doc_title").expect("headline");
+        let headline = blocks
+            .iter()
+            .find(|block| block["label"] == "doc_title")
+            .expect("headline");
         let title_top = headline["bbox"]["y"].as_i64().unwrap();
         let title_bottom = title_top + headline["bbox"]["height"].as_i64().unwrap();
-        let body = blocks.iter().find(|block| {
-            let top = block["bbox"]["y"].as_i64().unwrap();
-            block["label"] == "text" && top > title_top
-                && top + block["bbox"]["height"].as_i64().unwrap() > title_bottom
-        }).expect("first body column");
+        let body = blocks
+            .iter()
+            .find(|block| {
+                let top = block["bbox"]["y"].as_i64().unwrap();
+                block["label"] == "text"
+                    && top > title_top
+                    && top + block["bbox"]["height"].as_i64().unwrap() > title_bottom
+            })
+            .expect("first body column");
         let text_position = |block: &Value| {
             let text = block["content"].as_str().unwrap();
-            assert!(!text.is_empty(), "Tiny must read the {} crop", block["label"]);
-            output.text.find(text).expect("block text is in assembled OCR")
+            assert!(
+                !text.is_empty(),
+                "Tiny must read the {} crop",
+                block["label"]
+            );
+            output
+                .text
+                .find(text)
+                .expect("block text is in assembled OCR")
         };
-        assert!(text_position(headline) < text_position(body), "headline must precede the first body column");
+        assert!(
+            text_position(headline) < text_position(body),
+            "headline must precede the first body column"
+        );
     }
 
     #[cfg(feature = "local-ml")]

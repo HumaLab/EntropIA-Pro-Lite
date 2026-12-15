@@ -278,7 +278,12 @@ pub(crate) fn pixel_bbox([left, top, right, bottom]: [f32; 4]) -> [u32; 4] {
 }
 
 fn pixel_intersection(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
-    [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
+    [
+        a[0].max(b[0]),
+        a[1].max(b[1]),
+        a[2].min(b[2]),
+        a[3].min(b[3]),
+    ]
 }
 
 fn pixel_area([left, top, right, bottom]: [u32; 4]) -> u64 {

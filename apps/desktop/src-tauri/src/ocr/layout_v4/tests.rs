@@ -90,7 +90,12 @@ fn keeps_fragments_outside_the_quarter_offset_nms_winner() {
             .iter()
             .map(|b| (b.order, b.bbox, b.is_text))
             .collect::<Vec<_>>(),
-        [(0, left, true), (1, right, true), (2, image, false), (3, fragment, true)]
+        [
+            (0, left, true),
+            (1, right, true),
+            (2, image, false),
+            (3, fragment, true)
+        ]
     );
 }
 

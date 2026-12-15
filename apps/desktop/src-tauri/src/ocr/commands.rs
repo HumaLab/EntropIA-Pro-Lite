@@ -822,12 +822,8 @@ pub async fn ppocr_v6_download_models(
     let dir = models_dir(&db.db_path);
     let log_handle = app_handle.clone();
     let result = tokio::task::spawn_blocking(move || {
-        std::fs::create_dir_all(&dir).map_err(|e| {
-            format!(
-                "Failed to create OCRL package dir {}: {e}",
-                dir.display()
-            )
-        })?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("Failed to create OCRL package dir {}: {e}", dir.display()))?;
         open_managed_models_dir(&dir)?;
         install_verified(&dir, &PACKAGE_FILES, |missing| {
             ensure_room_in(&dir, missing.iter().map(|file| file.size).sum())?;
