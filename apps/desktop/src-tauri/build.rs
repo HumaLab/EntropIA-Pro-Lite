@@ -399,10 +399,18 @@ fn build_layout_v4_shim() {
     println!("cargo:rerun-if-changed=Cargo.lock");
     println!("cargo:rerun-if-env-changed=MNN_SOURCE_DIR");
     // Honor ocr-rs's source override; otherwise use the resolved package's
-    // own source tree. ocr-rs 2.4.1 has no `links` key, so no DEP_* metadata.
+    // own source tree, falling back to the 7 vendored MNN 3.4.1 public headers
+    // from ocr-rs 2.4.1 when CI restores target/ without .cargo/registry/src.
     let include = match env::var_os("MNN_SOURCE_DIR") {
         Some(source) => PathBuf::from(source).join("include"),
-        None => ocr_rs_mnn_include(),
+        None => {
+            let from_registry = ocr_rs_mnn_include();
+            if from_registry.join("MNN/Interpreter.hpp").is_file() {
+                from_registry
+            } else {
+                PathBuf::from("cpp/mnn_include")
+            }
+        }
     };
     assert!(
         include.join("MNN/Interpreter.hpp").is_file(),
