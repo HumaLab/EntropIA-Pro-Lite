@@ -2543,9 +2543,12 @@ export const fr: PartialDictionary = {
   'batch.usageBreakdown': 'Détail par opération et par modèle',
   'batch.usageShow': 'Afficher le détail',
   'batch.usageHide': 'Masquer le détail',
-  'batch.usageIncludesRetries': 'Chaque réponse reçue est comptabilisée, y compris celles des nouvelles tentatives.',
-  'batch.usageMissingOne': 'Jetons ou coût non communiqués pour {count} requête. Seules les valeurs disponibles sont additionnées.',
-  'batch.usageMissing': 'Jetons ou coût non communiqués pour {count} requêtes. Seules les valeurs disponibles sont additionnées.',
+  'batch.usageIncludesRetries':
+    'Chaque réponse reçue est comptabilisée, y compris celles des nouvelles tentatives.',
+  'batch.usageMissingOne':
+    'Jetons ou coût non communiqués pour {count} requête. Seules les valeurs disponibles sont additionnées.',
+  'batch.usageMissing':
+    'Jetons ou coût non communiqués pour {count} requêtes. Seules les valeurs disponibles sont additionnées.',
   'batch.usageScroll': 'Faites défiler le tableau pour voir toutes les colonnes.',
   'batch.colMessage': 'Message',
   'batch.colActions': 'Actions',

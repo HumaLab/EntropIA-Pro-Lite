@@ -944,8 +944,10 @@ const es = {
   'batch.usageShow': 'Mostrar desglose',
   'batch.usageHide': 'Ocultar desglose',
   'batch.usageIncludesRetries': 'Se suma cada respuesta recibida, incluidos los reintentos.',
-  'batch.usageMissingOne': 'En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.',
-  'batch.usageMissing': 'En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.',
+  'batch.usageMissingOne':
+    'En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.',
+  'batch.usageMissing':
+    'En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.',
   'batch.usageScroll': 'Deslizá la tabla para ver todas las columnas.',
   'batch.colMessage': 'Mensaje',
   'batch.colActions': 'Acciones',
@@ -5627,8 +5629,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.usageShow': 'Show breakdown',
   'batch.usageHide': 'Hide breakdown',
   'batch.usageIncludesRetries': 'Every response received is counted, including retries.',
-  'batch.usageMissingOne': 'Token or cost data is missing for {count} request. Totals include only reported values.',
-  'batch.usageMissing': 'Token or cost data is missing for {count} requests. Totals include only reported values.',
+  'batch.usageMissingOne':
+    'Token or cost data is missing for {count} request. Totals include only reported values.',
+  'batch.usageMissing':
+    'Token or cost data is missing for {count} requests. Totals include only reported values.',
   'batch.usageScroll': 'Scroll the table to see all columns.',
   'batch.colMessage': 'Message',
   'batch.colActions': 'Actions',

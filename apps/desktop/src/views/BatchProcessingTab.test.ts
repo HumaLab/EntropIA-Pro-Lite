@@ -1319,7 +1319,8 @@ describe('the batch detail is compact and dark all the way down', () => {
     const breakdownCost = (model: string) =>
       within(within(breakdown).getByText(model).closest('tr')!)
         .getAllByRole('cell')
-        .at(-1)!.textContent?.trim()
+        .at(-1)!
+        .textContent?.trim()
     expect(breakdownCost('provider/alpha')).toBe('0,002400')
     expect(breakdownCost('provider/beta')).toBe('0,001200')
     expect(breakdownCost('provider/tiny')).toBe('0,000045')
@@ -1328,7 +1329,8 @@ describe('the batch detail is compact and dark all the way down', () => {
     const taskCost = (model: string) =>
       within(within(table).getByText(model).closest<HTMLElement>('[role="row"]')!)
         .getAllByRole('cell')
-        .at(-1)!.textContent?.trim()
+        .at(-1)!
+        .textContent?.trim()
     expect(taskCost('provider/alpha')).toBe('0,002400')
     expect(taskCost('provider/tiny')).toBe('0,000045')
     expect(taskCost('provider/sub')).toBe('< 0,000001')
@@ -1351,7 +1353,8 @@ describe('the batch detail is compact and dark all the way down', () => {
     const cost = (model: string) =>
       within(within(breakdown).getByText(model).closest('tr')!)
         .getAllByRole('cell')
-        .at(-1)!.textContent?.trim()
+        .at(-1)!
+        .textContent?.trim()
     expect(cost('provider/unreported')).toBe('Sin dato')
     expect(cost('provider/small')).toBe('< 0,000001')
   })
@@ -1404,9 +1407,7 @@ describe('the batch detail is compact and dark all the way down', () => {
     await openDetail()
     const summary = screen.getByRole('button', { name: /^Consumo del lote/ })
     expect(within(summary).getAllByText('Sin dato')).toHaveLength(4)
-    expect(
-      screen.getByText('Todavía no hay datos de consumo de OpenRouter.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('Todavía no hay datos de consumo de OpenRouter.')).toBeInTheDocument()
 
     try {
       for (const [language, title, missing] of [

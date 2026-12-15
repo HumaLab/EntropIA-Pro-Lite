@@ -1292,7 +1292,10 @@
                     <span class="batch-table__cell batch-table__cell--num" role="cell">
                       {task.usage?.length ? formatUsageTokens(usage.totalTokens) : '—'}
                     </span>
-                    <span class="batch-table__cell batch-table__cell--num batch-tasks__cost" role="cell">
+                    <span
+                      class="batch-table__cell batch-table__cell--num batch-tasks__cost"
+                      role="cell"
+                    >
                       {task.usage?.length ? formatUsageCost(usage.costUsd) : '—'}
                     </span>
                   </div>
@@ -1301,7 +1304,11 @@
                          inside the task's row: a row may hold cells and nothing
                          else. -->
                     <div class="batch-table__row batch-tasks__detail-row" role="row">
-                      <div class="batch-table__cell batch-tasks__detail" role="cell" aria-colspan={8}>
+                      <div
+                        class="batch-table__cell batch-tasks__detail"
+                        role="cell"
+                        aria-colspan={8}
+                      >
                         {#if task.errorMessage}
                           <p class="batch-tasks__detail-error">{task.errorMessage}</p>
                         {/if}
@@ -2120,7 +2127,8 @@
   }
 
   .batch-table--tasks .batch-table__row {
-    grid-template-columns: minmax(7.5rem, 1fr) minmax(5.5rem, 0.65fr) minmax(9rem, 1.5fr)
+    grid-template-columns:
+      minmax(7.5rem, 1fr) minmax(5.5rem, 0.65fr) minmax(9rem, 1.5fr)
       minmax(8rem, 1.2fr) 6.5rem 4.75rem 5.75rem 6.5rem;
   }
 

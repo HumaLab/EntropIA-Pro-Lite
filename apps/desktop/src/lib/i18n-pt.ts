@@ -2493,9 +2493,12 @@ export const pt: PartialDictionary = {
   'batch.usageBreakdown': 'Detalhamento por operação e modelo',
   'batch.usageShow': 'Mostrar detalhamento',
   'batch.usageHide': 'Ocultar detalhamento',
-  'batch.usageIncludesRetries': 'Cada resposta recebida é contabilizada, incluindo as novas tentativas.',
-  'batch.usageMissingOne': 'Faltam dados de tokens ou custo em {count} solicitação. Somamos apenas os valores disponíveis.',
-  'batch.usageMissing': 'Faltam dados de tokens ou custo em {count} solicitações. Somamos apenas os valores disponíveis.',
+  'batch.usageIncludesRetries':
+    'Cada resposta recebida é contabilizada, incluindo as novas tentativas.',
+  'batch.usageMissingOne':
+    'Faltam dados de tokens ou custo em {count} solicitação. Somamos apenas os valores disponíveis.',
+  'batch.usageMissing':
+    'Faltam dados de tokens ou custo em {count} solicitações. Somamos apenas os valores disponíveis.',
   'batch.usageScroll': 'Role a tabela para ver todas as colunas.',
   'batch.colMessage': 'Mensagem',
   'batch.colActions': 'Ações',
