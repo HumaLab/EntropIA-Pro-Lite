@@ -972,8 +972,6 @@ struct TinyEngine {
     #[cfg(not(feature = "local-ml"))]
     layout: ocr::layout_v4::LayoutV4Engine,
     _models: tempfile::TempDir,
-    #[cfg(not(feature = "local-ml"))]
-    _layout_model: tempfile::TempPath,
 }
 
 fn load_tiny_provider(models: &std::path::Path) -> Result<ocr::paddle::PaddleOcrProvider, String> {
@@ -988,10 +986,10 @@ fn load_tiny_provider(models: &std::path::Path) -> Result<ocr::paddle::PaddleOcr
 
 fn load_tiny_engine(db_path: &std::path::Path) -> Result<TinyEngine, String> {
     #[cfg(not(feature = "local-ml"))]
-    let layout_model = ocr::ppocr_v6_local::stage_layout_v4_model(db_path)?;
+    let layout_model = ocr::ppocr_v6_local::read_layout_v4_model(&ocr::ppocr_v6_local::models_dir(db_path))?;
     let models = stage_tiny_models(&ocr::ppocr_v6_local::models_dir(db_path))?;
     #[cfg(not(feature = "local-ml"))]
-    let layout = ocr::layout_v4::LayoutV4Engine::new(&layout_model, 0).map_err(|error| {
+    let layout = ocr::layout_v4::LayoutV4Engine::from_bytes(&layout_model, 0).map_err(|error| {
         format!("configuration: {error}. Volvé a descargar el paquete de OCRL.")
     })?;
     let provider = load_tiny_provider(models.path())?;
@@ -1000,8 +998,6 @@ fn load_tiny_engine(db_path: &std::path::Path) -> Result<TinyEngine, String> {
         #[cfg(not(feature = "local-ml"))]
         layout,
         _models: models,
-        #[cfg(not(feature = "local-ml"))]
-        _layout_model: layout_model,
     })
 }
 
@@ -1031,23 +1027,23 @@ fn recognize_tiny(
         let page = image::load_from_memory(image)
             .map_err(|error| format!("Failed to decode image for OCRL: {error}"))?;
         let dimensions = (page.width(), page.height());
-        let blocks = detect(&page)?.into_iter().map(|block| {
-            // V4 already bounds the rectangle to the page. Round outward once
-            // so the stored overlay describes exactly the raster Tiny reads.
-            let [left, top, right, bottom] = block.bbox;
+        let bounds = |[left, top, right, bottom]: [f32; 4]| {
             let x = left.floor() as u32;
             let y = top.floor() as u32;
             let width = right.ceil() as u32 - x;
             let height = bottom.ceil() as u32 - y;
+            (x, y, width, height)
+        };
+        let blocks = detect(&page)?.into_iter().map(|block| {
+            let (x, y, width, height) = bounds(block.bbox);
             let bbox = ocr::paddle_vl_types::PaddleVlBbox {
                 x: x as i32,
                 y: y as i32,
                 width: width as i32,
                 height: height as i32,
             };
-            // Tables, like figures, are metadata only; Lite OCRL has no
-            // table recognizer. Captions classified as text remain readable.
             let text = if block.is_text {
+                let (x, y, width, height) = bounds(block.ocr_bbox);
                 provider.recognize_no_ori(&page.crop_imm(x, y, width, height))?.text
             } else {
                 String::new()
@@ -1466,7 +1462,7 @@ mod tests {
     #[test]
     fn tiny_v4_crops_in_reading_order_and_publishes_page_space_layout() {
         use image::{GenericImageView, ImageFormat, Rgb, RgbImage};
-        use ocr::layout_v4::LayoutBlock;
+        use ocr::layout_v4::tests::{decode, row};
         use ocr::provider::{OcrOutput, OcrProvider};
         use serde_json::{json, Value};
 
@@ -1483,9 +1479,11 @@ mod tests {
                 Ok(OcrOutput {
                     text: match marker {
                         10 => " Headline ",
-                        20 => "Left column\nMore left text",
+                        20 => "Left column\nInset",
                         30 => "Inset",
                         40 => "Right column",
+                        50 => "Table words",
+                        60 => "Header words",
                         _ => panic!("unexpected crop: {marker}"),
                     }.to_string(),
                     regions: Vec::new(),
@@ -1499,35 +1497,30 @@ mod tests {
         }
 
         let detections = [
-            ("doc_title", [2, 1, 26, 6], true, false, "Headline"),
-            ("text", [2, 7, 12, 22], true, false, "Left column\nMore left text"),
-            ("aside_text", [7, 12, 11, 18], true, true, "Inset"),
-            ("image", [28, 2, 34, 18], false, false, ""),
-            ("text", [14, 7, 26, 22], true, false, "Right column"),
-            ("table", [2, 24, 26, 29], false, false, ""),
+            ("doc_title", [2, 1, 26, 6], 6, "Headline"),
+            ("text", [2, 7, 12, 22], 22, "Left column\nInset"),
+            ("aside_text", [5, 12, 13, 18], 2, ""),
+            ("image", [28, 2, 34, 18], 14, ""),
+            ("text", [14, 7, 26, 22], 22, "Right column"),
+            ("table", [2, 24, 26, 29], 21, "Table words"),
+            ("header", [28, 22, 39, 29], 12, "Header words"),
         ];
         let mut raster = RgbImage::new(40, 30);
-        for (x, y, marker) in [(2, 1, 10), (2, 7, 20), (7, 12, 30), (14, 7, 40)] {
+        for (x, y, marker) in [(2, 1, 10), (2, 7, 20), (5, 12, 30), (14, 7, 40), (2, 24, 50), (28, 22, 60)] {
             raster.put_pixel(x, y, Rgb([marker, 0, 0]));
         }
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::from(raster).write_to(&mut png, ImageFormat::Png).unwrap();
         let provider = FakeTiny::default();
-        let output = recognize_tiny(&provider, |page| {
-            assert_eq!(page.dimensions(), (40, 30));
-            Ok(detections.iter().enumerate().map(|(order, &(label, [x, y, r, b], is_text, is_inset, _))| {
-                LayoutBlock {
-                    order,
-                    label,
-                    bbox: [x as f32 + 0.25, y as f32 + 0.25, r as f32 - 0.25, b as f32 - 0.25],
-                    quad: [0.0; 8],
-                    is_text,
-                    is_inset,
-                }
-            }).collect())
-        }, "image", png.get_ref()).unwrap();
-        assert_eq!(*provider.0.lock().unwrap(), [(10, 24, 5), (20, 10, 15), (30, 4, 6), (40, 12, 15)]);
-        assert_eq!(output.text, "Headline\n\nLeft column\nMore left text\n\nInset\n\nRight column");
+        let mut rows = detections.map(|(_, [x, y, r, b], class, _)| {
+            row(class, 0.8, [x as f32 + 0.25, y as f32 + 0.25, r as f32 - 0.25, b as f32 - 0.25])
+        }).to_vec();
+        rows.extend([row(22, 0.95, [28.3, 22.25, 38.75, 28.75]), row(14, 0.99, [28.25, 22.25, 38.75, 28.75])]);
+        let output = recognize_tiny(&provider, |_| Ok(decode(&rows, &[0, 1, 2, 3, 4, 5, 6, 7, 8])), "image", png.get_ref()).unwrap();
+        assert_eq!(*provider.0.lock().unwrap(), [(10, 24, 5), (20, 11, 15), (40, 12, 15), (50, 24, 5), (60, 11, 7)]);
+        let table = recognize_tiny(&provider, |_| Ok(decode(&rows[5..6], &[0])), "image", png.get_ref()).unwrap();
+        assert_eq!(table.text, "Table words");
+        assert_eq!(output.text, "Headline\n\nLeft column\nInset\n\nRight column\n\nTable words\n\nHeader words");
         assert_eq!(output.method, "paddle");
         assert_eq!(output.rec_profile, "v6_tiny");
         assert_eq!(output.outcome, "text");
@@ -1542,7 +1535,7 @@ mod tests {
         let blocks: Vec<Value> = serde_json::from_str(&blocks).unwrap();
         let regions: Vec<Value> = serde_json::from_str(&regions).unwrap();
         assert_eq!((blocks.len(), regions.len()), (detections.len(), detections.len()));
-        for (order, (label, [x, y, right, bottom], _, _, content)) in detections.into_iter().enumerate() {
+        for (order, (label, [x, y, right, bottom], _, content)) in detections.into_iter().enumerate() {
             let bbox = json!({"x": x, "y": y, "width": right - x, "height": bottom - y});
             assert_eq!(blocks[order], json!({
                 "label": label, "content": content, "order": order, "bbox": bbox,
@@ -1603,7 +1596,8 @@ mod tests {
         let page = path("ENTROPIA_V4_LAYOUT_PAGE");
         let models = stage_tiny_models(&path("ENTROPIA_V4_TINY_MODELS")).expect("verify Tiny models");
         let provider = load_tiny_provider(models.path()).expect("load Tiny");
-        let mut layout = ocr::layout_v4::LayoutV4Engine::new(&model, 0).expect("load official V4");
+        let model = ocr::ppocr_v6_local::read_layout_v4_model(model.parent().unwrap()).expect("verify V4 model");
+        let mut layout = ocr::layout_v4::LayoutV4Engine::from_bytes(&model, 0).expect("load official V4");
         let page = page.to_str().expect("fixture path");
         let (upright, _) = read_asset_bytes(page, page, "image").expect("read page upright");
         let output = recognize_tiny(&provider, |image| layout.detect(image), "image", &upright).unwrap();

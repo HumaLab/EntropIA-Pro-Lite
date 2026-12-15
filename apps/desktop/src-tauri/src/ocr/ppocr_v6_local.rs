@@ -102,6 +102,9 @@ fn unverified_files(dir: &Path, files: &[ModelFile]) -> Vec<ModelFile> {
         .collect()
 }
 
+#[cfg(any(not(feature = "local-ml"), test))]
+static PACKAGE_INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Lite's install: `fetch` downloads the files that fail their check into
 /// `dir`, then every one of them must match its pinned size and SHA-256.
 /// `"complete"` only after that check, `"already complete"` when every file
@@ -112,6 +115,7 @@ pub(crate) fn install_verified(
     files: &[ModelFile],
     fetch: impl FnOnce(&[ModelFile]) -> Result<(), String>,
 ) -> Result<&'static str, String> {
+    let _guard = PACKAGE_INSTALL.lock().map_err(|error| error.to_string())?;
     let missing = unverified_files(dir, files);
     if missing.is_empty() {
         return Ok("already complete");
@@ -133,30 +137,24 @@ pub(crate) fn install_verified(
     Ok("complete")
 }
 
-/// Stage V4 for the path-based engine. Retain the returned path while the
-/// engine uses it: the temporary file owns the exact bytes that were verified.
+/// Read the exact pinned bytes to pass to MNN, without staging a file.
 #[cfg(not(feature = "local-ml"))]
-#[allow(dead_code)] // T3 wires the staged model into Lite OCRL.
-pub(crate) fn stage_layout_v4_model(db_path: &Path) -> Result<tempfile::TempPath, String> {
-    use std::io::{self, Read as _};
+pub(crate) fn read_layout_v4_model(dir: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
 
     let unavailable = |detail: &dyn std::fmt::Display| {
         format!("configuration: PP-DocLayoutV4 no está disponible: {detail}. Volvé a descargar el paquete de OCRL.")
     };
-    let source = models_dir(db_path).join(LAYOUT_V4.filename);
+    let source = dir.join(LAYOUT_V4.filename);
     let mut input = std::fs::File::open(source)
         .map_err(|error| unavailable(&error))?
         .take(LAYOUT_V4.size + 1);
-    let mut staged = tempfile::Builder::new()
-        .suffix(".mnn")
-        .tempfile()
-        .map_err(|error| unavailable(&error))?;
-    io::copy(&mut input, &mut staged).map_err(|error| unavailable(&error))?;
-    let staged = staged.into_temp_path();
-    if file_matches(&staged, &LAYOUT_V4).is_err() {
+    let mut bytes = Vec::new();
+    input.read_to_end(&mut bytes).map_err(|error| unavailable(&error))?;
+    if bytes.len() as u64 != LAYOUT_V4.size || crate::asset_history::sha256_hex(&bytes) != LAYOUT_V4.sha256 {
         return Err(unavailable(&"tamaño o huella distintos"));
     }
-    Ok(staged)
+    Ok(bytes)
 }
 
 pub(crate) fn delete_package(dir: &Path) -> Result<u64, String> {
@@ -284,19 +282,19 @@ mod tests {
 
     #[cfg(not(feature = "local-ml"))]
     #[test]
-    fn staging_refuses_missing_or_invalid_layout_without_touching_the_install() {
+    fn reading_refuses_missing_or_invalid_layout_without_touching_the_install() {
         let root = tempfile::tempdir().unwrap();
         let db = root.path().join("entropia.sqlite");
         let dir = models_dir(&db);
         let layout = dir.join(V4_FILENAME);
-        let error = stage_layout_v4_model(&db).unwrap_err();
+        let error = read_layout_v4_model(&dir).unwrap_err();
         assert!(error.starts_with("configuration: PP-DocLayoutV4 no está disponible:"));
         assert!(!layout.exists());
 
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&layout, b"partial").unwrap();
         assert_eq!(
-            stage_layout_v4_model(&db).unwrap_err(),
+            read_layout_v4_model(&dir).unwrap_err(),
             "configuration: PP-DocLayoutV4 no está disponible: tamaño o huella distintos. Volvé a descargar el paquete de OCRL."
         );
         assert_eq!(std::fs::read(&layout).unwrap(), b"partial");
@@ -315,6 +313,7 @@ mod tests {
         let mut fetched = Vec::new();
 
         let outcome = install_verified(dir.path(), &[ABC], |missing| {
+            assert!(matches!(PACKAGE_INSTALL.try_lock(), Err(std::sync::TryLockError::WouldBlock)));
             fetched.extend(missing.iter().map(|file| file.filename));
             std::fs::write(dir.path().join(ABC.filename), b"abc").map_err(|e| e.to_string())
         });

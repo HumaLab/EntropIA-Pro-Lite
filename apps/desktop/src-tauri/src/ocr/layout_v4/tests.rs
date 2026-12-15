@@ -1,11 +1,11 @@
 use super::{postprocess, LayoutBlock, LayoutV4Engine};
 use std::path::Path;
 
-fn row(class: u8, score: f32, [x1, y1, x2, y2]: [f32; 4]) -> [f32; 10] {
+pub(crate) fn row(class: u8, score: f32, [x1, y1, x2, y2]: [f32; 4]) -> [f32; 10] {
     [f32::from(class), score, x1, y1, x2, y1, x2, y2, x1, y2]
 }
 
-fn decode(rows: &[[f32; 10]], d2ro: &[usize]) -> Vec<LayoutBlock> {
+pub(crate) fn decode(rows: &[[f32; 10]], d2ro: &[usize]) -> Vec<LayoutBlock> {
     let queries: Vec<i32> = (0..rows.len() as i32).map(|i| 299 - 3 * i).collect();
     let mut rel = vec![0.0; 300 * 300];
     for (i, &a) in d2ro.iter().enumerate() {
@@ -44,6 +44,7 @@ fn decodes_quads_in_original_pixels_and_flags_nontext_and_insets() {
             bbox: [0.0, 90.0, 129.0, 300.0],
             quad: [0.0, 90.0, 120.0, 100.0, 129.0, 300.0, 5.0, 299.0],
             is_text: true,
+            ocr_bbox: [0.0, 90.0, 129.0, 300.0],
             is_inset: true,
         }
     );
@@ -54,7 +55,7 @@ fn decodes_quads_in_original_pixels_and_flags_nontext_and_insets() {
             blocks[1].is_text,
             blocks[1].is_inset
         ),
-        (1, "table", false, false)
+        (1, "table", true, false)
     );
     assert_eq!(
         (
@@ -63,30 +64,33 @@ fn decodes_quads_in_original_pixels_and_flags_nontext_and_insets() {
             blocks[2].is_text,
             blocks[2].is_inset
         ),
-        (2, "header", false, false)
+        (2, "header", true, false)
     );
 }
 
 #[test]
-fn drops_contained_text_but_keeps_adjacent_columns_and_image() {
+fn keeps_fragments_outside_the_quarter_offset_nms_winner() {
     let left = [10.0, 50.0, 145.0, 250.0];
     let right = [140.0, 50.0, 280.0, 250.0];
     let image = [25.0, 65.0, 80.0, 95.0];
+    let fragment = [15.0, 255.0, 80.0, 290.0];
     let blocks = decode(
         &[
             row(22, 0.85, left),
             row(22, 0.96, [15.0, 55.0, 80.0, 141.0]),
             row(22, 0.9, right),
             row(14, 0.98, image),
+            row(22, 0.80, [10.0, 100.0, 145.0, 300.0]),
+            row(22, 0.70, fragment),
         ],
-        &[1, 0, 2, 3],
+        &[1, 0, 2, 3, 4, 5],
     );
     assert_eq!(
         blocks
             .iter()
             .map(|b| (b.order, b.bbox, b.is_text))
             .collect::<Vec<_>>(),
-        [(0, left, true), (1, right, true), (2, image, false)]
+        [(0, left, true), (1, right, true), (2, image, false), (3, fragment, true)]
     );
 }
 
@@ -110,7 +114,7 @@ fn suppresses_aliases_under_different_labels() {
             .map(|b| (b.order, b.label, b.bbox, b.is_text))
             .collect::<Vec<_>>(),
         [
-            (0, "header", header, false),
+            (0, "header", header, true),
             (1, "doc_title", headline, true)
         ]
     );
@@ -177,7 +181,8 @@ fn detects_real_page_in_reading_order() {
     let page = std::env::var_os("ENTROPIA_V4_LAYOUT_PAGE").expect("set ENTROPIA_V4_LAYOUT_PAGE");
     let page = Path::new(&page);
     let image = image::open(page).expect("open layout test page");
-    let mut engine = LayoutV4Engine::new(Path::new(&model), 4).expect("load official V4 model");
+    let model = std::fs::read(model).expect("read V4 model");
+    let mut engine = LayoutV4Engine::from_bytes(&model, 4).expect("load official V4 model");
     let blocks = engine.detect(&image).expect("detect V4 layout");
     let text_blocks = blocks.iter().filter(|block| block.is_text).count();
     println!("V4 found {} blocks ({text_blocks} text)", blocks.len());

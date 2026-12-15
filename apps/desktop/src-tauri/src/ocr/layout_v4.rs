@@ -3,10 +3,10 @@
 // odd/research/ocrl-v4/f0-bench/src/layout.rs and src/mnn_multi.rs.
 
 use image::{imageops::FilterType, DynamicImage};
-use std::{ffi::c_int, path::Path, ptr::NonNull};
+use std::{ffi::c_int, ptr::NonNull};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 const SIDE: u32 = 800;
 const QUERIES: usize = 300;
@@ -66,7 +66,9 @@ pub struct LayoutBlock {
     pub bbox: [f32; 4],
     /// Four `(x, y)` corners in model order, in original image pixels.
     pub quad: [f32; 8],
+    /// Whether this entry owns a Tiny crop; the overlay always uses `bbox`.
     pub is_text: bool,
+    pub ocr_bbox: [f32; 4],
     pub is_inset: bool,
 }
 
@@ -99,20 +101,15 @@ pub struct LayoutV4Engine {
 
 impl LayoutV4Engine {
     /// Loads the official self-contained PP-DocLayoutV4 MNN model on CPU.
-    pub fn new(model_path: &Path, threads: usize) -> Result<Self, String> {
+    pub(crate) fn from_bytes(model: &[u8], threads: usize) -> Result<Self, String> {
         let threads = match threads {
             0 => 4,
             n => c_int::try_from(n).map_err(|_| "PP-DocLayoutV4: invalid thread count")?,
         };
-        // Read through Rust so Unicode Windows paths work as well. MNN copies
-        // the model buffer before returning from createFromBuffer.
-        let model = std::fs::read(model_path)
-            .map_err(|err| format!("PP-DocLayoutV4: read {}: {err}", model_path.display()))?;
-        // SAFETY: The model buffer stays live across this call; the returned
+        // SAFETY: MNN copies the model before returning; the returned
         // handle (if non-null) is owned by this engine alone.
         let session = unsafe { entropia_layout_v4_create(model.as_ptr(), model.len(), threads) };
-        let session = NonNull::new(session)
-            .ok_or_else(|| format!("PP-DocLayoutV4: load {} with MNN", model_path.display()))?;
+        let session = NonNull::new(session).ok_or("PP-DocLayoutV4: load model with MNN")?;
         Ok(Self { session })
     }
 
@@ -239,14 +236,9 @@ fn postprocess(
                 quad,
                 is_text: !matches!(
                     label,
-                    "image"
-                        | "header_image"
-                        | "footer_image"
-                        | "chart"
-                        | "seal"
-                        | "table"
-                        | "header"
+                    "image" | "header_image" | "footer_image" | "chart" | "seal"
                 ),
+                ocr_bbox: bbox,
                 is_inset: matches!(label, "aside_text" | "footnote" | "seal"),
             },
         });
@@ -288,20 +280,18 @@ fn compatible_text(a: LayoutBlock, b: LayoutBlock) -> bool {
 }
 
 fn alias_priority(block: LayoutBlock) -> u8 {
-    // Preserve the decision not to run OCR on a layout-only region. Among
-    // text aliases keep the title's reading-order role over a generic label.
     match block.label {
-        _ if !block.is_text => 0,
+        _ if !block.is_text => 5,
         "doc_title" => 1,
         "paragraph_title" => 2,
-        _ => 3,
+        "header" => 3,
+        _ => 4,
     }
 }
 
 fn suppress_duplicates(mut detections: Vec<Detection>) -> Vec<Detection> {
     detections.sort_by(|a, b| b.score.total_cmp(&a.score));
-    // Prefer the enclosing crop to a nested fragment even if the fragment has
-    // a higher score. For ordinary NMS retain the reference's score priority.
+    // Resolve label aliases and ordinary score-based NMS before assigning crops.
     let mut priority: Vec<usize> = (0..detections.len()).collect();
     priority.sort_by(|&i, &j| {
         let (a, b) = (detections[i].block, detections[j].block);
@@ -311,21 +301,16 @@ fn suppress_duplicates(mut detections: Vec<Detection>) -> Vec<Detection> {
     });
     let mut suppressed = vec![false; detections.len()];
     for (pos, &outer) in priority.iter().enumerate() {
-        if suppressed[outer] {
+        if suppressed[outer] || !detections[outer].block.is_text {
             continue;
         }
         let a = detections[outer].block;
         for &inner in &priority[pos + 1..] {
             let b = detections[inner].block;
-            if !b.is_text {
-                continue;
-            }
             let overlap = axis_overlap(a.bbox, b.bbox, 0) * axis_overlap(a.bbox, b.bbox, 1);
-            let contained =
-                compatible_text(a, b) && overlap >= DUPLICATE_CONTAINMENT * area(b.bbox);
             let alias = a.label != b.label
                 && overlap >= LABEL_ALIAS_IOU * (area(a.bbox) + area(b.bbox) - overlap);
-            if contained || alias {
+            if alias {
                 suppressed[inner] = true;
             }
         }
@@ -340,13 +325,37 @@ fn suppress_duplicates(mut detections: Vec<Detection>) -> Vec<Detection> {
                     return true;
                 }
                 let overlap = axis_overlap(a.bbox, b.bbox, 0) * axis_overlap(a.bbox, b.bbox, 1);
-                overlap < DUPLICATE_IOU * (area(a.bbox) + area(b.bbox) - overlap)
+                // Enclosures are handled below, without score taking precedence.
+                (a.is_text && b.is_text && overlap >= DUPLICATE_CONTAINMENT * area(a.bbox).min(area(b.bbox)))
+                    || overlap < DUPLICATE_IOU * (area(a.bbox) + area(b.bbox) - overlap)
             })
         {
             kept.push(d);
         }
     }
-    kept
+    // Only a surviving OCR crop can take ownership of a smaller region.
+    let mut largest: Vec<_> = (0..kept.len()).collect();
+    largest.sort_by(|&i, &j| area(kept[j].block.bbox).total_cmp(&area(kept[i].block.bbox)));
+    let mut hidden = vec![false; kept.len()];
+    for (pos, &i) in largest.iter().enumerate() {
+        let a = kept[i].block;
+        if !a.is_text {
+            continue;
+        }
+        for &j in &largest[pos + 1..] {
+            let b = kept[j].block;
+            let overlap = axis_overlap(a.bbox, b.bbox, 0) * axis_overlap(a.bbox, b.bbox, 1);
+            if b.is_text && overlap >= DUPLICATE_CONTAINMENT * area(b.bbox) {
+                // Include protruding pixels without changing the displayed boxes.
+                let [l, t, r, bot] = kept[i].block.ocr_bbox;
+                let [bl, bt, br, bb] = b.bbox;
+                kept[i].block.ocr_bbox = [l.min(bl), t.min(bt), r.max(br), bot.max(bb)];
+                kept[j].block.is_text = false;
+                hidden[j] = a.label == b.label;
+            }
+        }
+    }
+    kept.into_iter().zip(hidden).filter_map(|(d, hide)| (!hide).then_some(d)).collect()
 }
 
 fn move_spanning_titles(blocks: &mut Vec<LayoutBlock>) {
