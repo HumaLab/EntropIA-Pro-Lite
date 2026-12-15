@@ -236,6 +236,8 @@
 - «En curso» `batch.attemptRunning`
 - «En ejecución» `batch.batchStateRunning, batch.stateRunning`
 - «En esta versión cada uno es una consulta paga a OpenRouter.» `batch.extractionPaidNotice`
+- «En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissingOne`
+- «En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissing`
 - «Entidades» `batch.opNer`
 - «Entrada» `batch.usageInput`
 - «Errores» `batch.colErrors, batch.summaryErrors`
@@ -249,12 +251,12 @@
 - «Fondo» `batch.priorityBackground`
 - «Gasto (US$)» `batch.usageCost`
 - «Gasto confirmado · OpenRouter» `batch.usageConfirmedCost`
-- «Genera embeddings cuando el OCR produzca texto. Si lo destildás, esas páginas no se vectorizan solas y quedan fuera de la búsqueda semántica hasta que las vectorices.» `batch.opEmbeddingsHint`
-- «Guardar» `batch.flowSave`
-- «Guardar como flujo» `batch.flowSaveAs`
 
 ### Varios (3/5)
 
+- «Genera embeddings cuando el OCR produzca texto. Si lo destildás, esas páginas no se vectorizan solas y quedan fuera de la búsqueda semántica hasta que las vectorices.» `batch.opEmbeddingsHint`
+- «Guardar» `batch.flowSave`
+- «Guardar como flujo» `batch.flowSaveAs`
 - «Guardar esquema» `batch.schemaSave`
 - «Historial» `batch.history`
 - «Historial de lotes» `batch.historyTable`
@@ -302,13 +304,13 @@
 - «Pausar» `batch.pause`
 - «Pendientes» `batch.statePending, batch.summaryPending`
 - «Preparando» `batch.batchStatePreparing`
+
+### Varios (4/5)
+
 - «Primera página» `batch.firstPage`
 - «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
 - «Prioridad» `batch.priority`
 - «Problemas» `batch.schemaIssues`
-
-### Varios (4/5)
-
 - «Procesamiento por lote» `batch.title`
 - «Procesando {count}» `batch.statusRunning`
 - «Procesá colecciones enteras en segundo plano: OCR, embeddings, entidades, tripletes, corrección de OCR y resúmenes. Si se interrumpe, retoma donde quedó.» `batch.subtitle`
@@ -350,13 +352,13 @@
 - «Todos» `batch.filterAll`
 - «Tokens» `batch.usageTokens`
 - «Tokens totales» `batch.usageTotalTokens`
+
+### Varios (5/5)
+
 - «Total» `batch.colTotal, batch.summaryTotal`
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
-
-### Varios (5/5)
-
 - «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
 - «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
@@ -382,8 +384,6 @@
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
 - «{count} seleccionadas» `batch.selectedCount`
-- «{count} solicitud sin datos de consumo queda fuera del total.» `batch.usageMissingOne`
-- «{count} solicitudes sin datos de consumo quedan fuera del total.» `batch.usageMissing`
 - «{count} ya procesados» `batch.planDone.other`
 - «{done} de {total} páginas o fragmentos procesados» `batch.unitsOf`
 - «{done} de {total} registros sincronizados» `batch.bibliographyProgress`

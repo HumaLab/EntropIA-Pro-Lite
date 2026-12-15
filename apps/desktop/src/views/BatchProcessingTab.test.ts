@@ -1190,7 +1190,7 @@ describe('the batch detail is compact and dark all the way down', () => {
       '0,0012',
     ])
     expect(
-      screen.getByText('1 solicitud sin datos de consumo queda fuera del total.')
+      screen.getByText('En 1 solicitud faltan tokens o gasto. Solo se suman los datos disponibles.')
     ).toBeInTheDocument()
     expect(
       screen.getByText('Se suma cada respuesta recibida, incluidos los reintentos.')
