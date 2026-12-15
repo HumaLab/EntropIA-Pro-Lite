@@ -4695,8 +4695,15 @@ pub fn resume_llm_configuration_blocked(conn: &Connection) -> Result<usize, Stri
     if !crate::nlp::ner_configuration_ready(conn) {
         return Ok(0);
     }
-    conn.execute(
-        &format!(
+    let has_batch_links: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'processing_batch_tasks')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(false);
+    let sql = if has_batch_links {
+        format!(
             "UPDATE processing_tasks AS t SET {REQUEUE_BLOCKED_SET}
              WHERE t.state = 'blocked' AND {LLM_CONFIGURATION_BLOCK}
                AND NOT EXISTS (
@@ -4704,10 +4711,15 @@ pub fn resume_llm_configuration_blocked(conn: &Connection) -> Result<usize, Stri
                    JOIN processing_tasks d ON d.id = l.dependency_task_id
                    WHERE l.task_id = t.id AND d.state NOT IN ('succeeded', 'skipped')
                )"
-        ),
-        [],
-    )
-    .map_err(|e| format!("Failed to resume LLM configuration-blocked units: {e}"))
+        )
+    } else {
+        format!(
+            "UPDATE processing_tasks AS t SET {REQUEUE_BLOCKED_SET}
+             WHERE t.state = 'blocked' AND {LLM_CONFIGURATION_BLOCK}"
+        )
+    };
+    conn.execute(&sql, [])
+        .map_err(|e| format!("Failed to resume LLM configuration-blocked units: {e}"))
 }
 
 pub use resume_llm_configuration_blocked as resume_ner_configuration_blocked;
