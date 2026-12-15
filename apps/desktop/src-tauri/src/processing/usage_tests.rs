@@ -157,8 +157,9 @@ fn async_chat_response_attributes_only_scoped_openrouter_usage() {
     };
     assert_eq!(
         (row.kind.as_str(), row.model.as_str()),
-        ("summary", "reported/chat")
+        ("summary", "requested/chat")
     );
+    assert_eq!(row.providers, ["reported/chat"]);
     assert_eq!(row.input_tokens, Some(3));
     assert_eq!(row.output_tokens, Some(2));
     assert_eq!(row.total_tokens, Some(5));
@@ -246,7 +247,7 @@ fn completed_local_embedding_keeps_its_selected_model_after_settings_change() {
 }
 
 #[test]
-fn rejected_responses_keep_confirmed_usage_under_the_reported_model() {
+fn rejected_responses_keep_confirmed_usage_under_the_requested_model() {
     let dir = tempfile::tempdir().unwrap();
     let path = seeded_archive(dir.path());
     let conn = commands::open_ready(&path).unwrap();
@@ -260,10 +261,168 @@ fn rejected_responses_keep_confirmed_usage_under_the_reported_model() {
     let [row] = snapshot.usage.as_slice() else {
         panic!("expected a single provider group: {:?}", snapshot.usage);
     };
-    assert_eq!(row.model, "actual/model");
+    assert_eq!(row.model, "baai/bge-m3");
+    assert_eq!(row.providers, ["actual/model"]);
     assert_eq!(row.input_tokens, Some(6));
     assert_eq!(row.output_tokens, None);
     assert_eq!(row.total_tokens, Some(9));
     assert_eq!(row.cost_usd, Some(0.125));
     assert_eq!(row.missing_requests, 2);
+}
+
+fn record_responses(conn: &Connection, path: &std::path::Path, task: &str, bodies: &[&str]) {
+    usage::for_task(conn, path, task, "embedding", || {
+        let context = usage::current().expect("scoped task");
+        for body in bodies {
+            context.record(usage::ResponseUsage::from_response(
+                "baai/bge-m3",
+                Some(body.as_bytes()),
+            ));
+        }
+    });
+}
+
+#[test]
+fn one_requested_model_is_one_group_with_the_serving_providers_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = seeded_archive(dir.path());
+    let conn = commands::open_ready(&path).unwrap();
+    add_batch(&conn, "main");
+    let task = attach(&conn, "main", "ast_alfa_2");
+    record_responses(
+        &conn,
+        &path,
+        &task,
+        &[
+            r#"{"model":"baai/bge-m3","usage":{"prompt_tokens":5,"total_tokens":5,"cost":0.25}}"#,
+            r#"{"model":"parasail-bge-m3","provider":"Parasail",
+                "usage":{"prompt_tokens":7,"total_tokens":7,"cost":0.5}}"#,
+        ],
+    );
+
+    let snapshot = commands::batch_snapshot(&conn, "main").unwrap();
+    let [row] = snapshot.usage.as_slice() else {
+        panic!("expected one group: {:?}", snapshot.usage);
+    };
+    assert_eq!(
+        (row.kind.as_str(), row.model.as_str()),
+        ("embedding", "baai/bge-m3")
+    );
+    assert_eq!(row.input_tokens, Some(12));
+    assert_eq!(row.total_tokens, Some(12));
+    assert_eq!(row.cost_usd, Some(0.75));
+    assert_eq!(row.providers, ["Parasail"]);
+
+    let task = commands::list_batch_tasks(&conn, "main", &commands::TaskQuery::default())
+        .unwrap()
+        .tasks
+        .remove(0);
+    let [row] = task.usage.as_slice() else {
+        panic!("expected one task group: {:?}", task.usage);
+    };
+    assert_eq!(row.model, "baai/bge-m3");
+    assert_eq!(row.total_tokens, Some(12));
+    assert_eq!(row.providers, ["Parasail"]);
+}
+
+#[test]
+fn a_response_that_reports_the_requested_model_names_no_provider() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = seeded_archive(dir.path());
+    let conn = commands::open_ready(&path).unwrap();
+    add_batch(&conn, "main");
+    let task = attach(&conn, "main", "ast_alfa_2");
+    record_responses(
+        &conn,
+        &path,
+        &task,
+        &[
+            r#"{"model":"BAAI/BGE-M3","usage":{"total_tokens":4,"cost":0.0}}"#,
+            r#"{"usage":{"total_tokens":6,"cost":0.0}}"#,
+        ],
+    );
+
+    let snapshot = commands::batch_snapshot(&conn, "main").unwrap();
+    let [row] = snapshot.usage.as_slice() else {
+        panic!("expected one group: {:?}", snapshot.usage);
+    };
+    assert_eq!(row.model, "baai/bge-m3");
+    assert_eq!(row.total_tokens, Some(10));
+    assert!(row.providers.is_empty());
+}
+
+#[test]
+fn providers_are_distinct_and_sorted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = seeded_archive(dir.path());
+    let conn = commands::open_ready(&path).unwrap();
+    add_batch(&conn, "main");
+    let task = attach(&conn, "main", "ast_alfa_2");
+    record_responses(
+        &conn,
+        &path,
+        &task,
+        &[
+            r#"{"provider":"Parasail","usage":{"total_tokens":1}}"#,
+            r#"{"provider":"DeepInfra","usage":{"total_tokens":1}}"#,
+            r#"{"provider":"Parasail","usage":{"total_tokens":1}}"#,
+        ],
+    );
+    let snapshot = commands::batch_snapshot(&conn, "main").unwrap();
+    assert_eq!(snapshot.usage[0].providers, ["DeepInfra", "Parasail"]);
+}
+
+#[test]
+fn a_table_created_before_providers_gains_the_column_and_keeps_its_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = seeded_archive(dir.path());
+    let conn = commands::open_ready(&path).unwrap();
+    add_batch(&conn, "main");
+    let task = attach(&conn, "main", "ast_alfa_2");
+    conn.execute_batch(
+        "CREATE TABLE processing_openrouter_usage (
+           task_id TEXT NOT NULL REFERENCES processing_tasks(id) ON DELETE CASCADE,
+           kind TEXT NOT NULL, model TEXT NOT NULL,
+           input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER, cost_usd REAL,
+           updated_at INTEGER NOT NULL
+         );",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO processing_openrouter_usage
+           (task_id, kind, model, total_tokens, cost_usd, updated_at)
+         VALUES (?1, 'embedding', 'parasail-bge-m3', 3, 0.125, 1)",
+        [&task],
+    )
+    .unwrap();
+
+    record_responses(
+        &conn,
+        &path,
+        &task,
+        &[r#"{"model":"parasail-bge-m3","provider":"Parasail","usage":{"total_tokens":4}}"#],
+    );
+
+    let has_column: bool = conn
+        .query_row(
+            "SELECT COUNT(*) = 1 FROM pragma_table_info('processing_openrouter_usage')
+             WHERE name = 'provider'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(has_column);
+    let snapshot = commands::batch_snapshot(&conn, "main").unwrap();
+    let models: Vec<_> = snapshot
+        .usage
+        .iter()
+        .map(|row| (row.model.as_str(), row.total_tokens, row.providers.clone()))
+        .collect();
+    assert_eq!(
+        models,
+        [
+            ("baai/bge-m3", Some(4), vec!["Parasail".to_owned()]),
+            ("parasail-bge-m3", Some(3), vec![]),
+        ]
+    );
 }

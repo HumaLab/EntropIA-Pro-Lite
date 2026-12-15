@@ -371,6 +371,7 @@
 - «número inválido» `batch.schemaIssue_invalid_number`
 - «valor no permitido» `batch.schemaIssue_not_allowed`
 - «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
+- «vía {providers}» `batch.usageProviders`
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`

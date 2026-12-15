@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ActionIcon, Disclosure, tooltip } from '@entropia/ui'
   import type { BatchUsageEntry } from '$lib/batch-processing'
-  import { formatUsageCost, formatUsageTokens, sumUsage } from '$lib/batch-usage'
+  import { formatUsageCost, formatUsageTokens, sumUsage, usageProviders } from '$lib/batch-usage'
   import { formatDateTime, formatNumber, t } from '$lib/i18n'
 
   let {
@@ -78,9 +78,17 @@
           </thead>
           <tbody>
             {#each usage as entry (JSON.stringify([entry.kind, entry.model]))}
+              {@const providers = usageProviders([entry])}
               <tr>
                 <td>{operationLabel(entry.kind)}</td>
-                <td>{entry.model}</td>
+                <td>
+                  {entry.model}
+                  {#if providers.length > 0}
+                    <span class="usage-providers">
+                      {t('batch.usageProviders', { providers: providers.join(', ') })}
+                    </span>
+                  {/if}
+                </td>
                 <td>{formatUsageTokens(entry.inputTokens)}</td>
                 <td>{formatUsageTokens(entry.outputTokens)}</td>
                 <td>{formatUsageTokens(entry.totalTokens)}</td>
@@ -212,6 +220,12 @@
 
   tbody tr:hover {
     background: var(--color-accent-soft);
+  }
+
+  .usage-providers {
+    display: block;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
   }
 
   .usage-share {

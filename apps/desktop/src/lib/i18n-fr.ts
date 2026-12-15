@@ -2532,6 +2532,7 @@ export const fr: PartialDictionary = {
   'batch.usageConfirmedCost': 'Coût confirmé · OpenRouter',
   'batch.usageModel': 'Modèle',
   'batch.usageUsedModel': 'Modèle utilisé',
+  'batch.usageProviders': 'via {providers}',
   'batch.usageInput': 'Entrée',
   'batch.usageOutput': 'Sortie',
   'batch.usageTokens': 'Jetons',

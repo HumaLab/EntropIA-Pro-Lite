@@ -20,6 +20,11 @@ export function sumUsage(usage: readonly BatchUsageEntry[] = []) {
   return { inputTokens, outputTokens, totalTokens, costUsd, updatedAt, missingRequests }
 }
 
+/** Distinct, sorted names of the providers that answered, across entries. */
+export function usageProviders(usage: readonly BatchUsageEntry[] = []): string[] {
+  return [...new Set(usage.flatMap((entry) => entry.providers ?? []))].sort()
+}
+
 export function formatUsageTokens(value: number | null): string {
   return value === null ? t('batch.usageNoData') : formatNumber(value)
 }

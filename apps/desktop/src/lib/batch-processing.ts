@@ -50,6 +50,8 @@ export interface BatchUsageEntry {
   costUsd: number | null
   missingRequests: number
   updatedAt: number
+  /** Who served the requests, when known; absent on payloads from older builds. */
+  providers?: string[]
 }
 
 export interface BatchSnapshot {

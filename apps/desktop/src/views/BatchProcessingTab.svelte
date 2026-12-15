@@ -44,7 +44,7 @@
     type BatchTaskSummary,
   } from '$lib/batch-processing'
   import { countForFilter, pageCountFor, TASKS_PER_PAGE } from '$lib/batch-pagination'
-  import { formatUsageCost, formatUsageTokens, sumUsage } from '$lib/batch-usage'
+  import { formatUsageCost, formatUsageTokens, sumUsage, usageProviders } from '$lib/batch-usage'
   import {
     tooltip,
     ActionIcon,
@@ -1177,6 +1177,7 @@
                 {#each tasks as task (task.taskId)}
                   {@const usage = sumUsage(task.usage)}
                   {@const models = [...new Set(task.usage?.map((entry) => entry.model))]}
+                  {@const providers = usageProviders(task.usage)}
                   {@const keptOriginal =
                     task.kind === 'ocr_correction' &&
                     task.state === 'succeeded' &&
@@ -1262,6 +1263,11 @@
                     >
                       {#if models.length > 0}
                         {models.join(' · ')}
+                        {#if providers.length > 0}
+                          <span class="batch-tasks__providers">
+                            {t('batch.usageProviders', { providers: providers.join(', ') })}
+                          </span>
+                        {/if}
                       {:else if task.plannedModel}
                         <span class="batch-tasks__planned">
                           {t('batch.usagePlannedModel', { model: task.plannedModel })}
@@ -2220,6 +2226,12 @@
   .batch-tasks__progress-text {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  .batch-tasks__providers {
+    display: block;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
   }
 
   .batch-tasks__planned,

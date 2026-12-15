@@ -59,11 +59,17 @@ pub(crate) fn in_async<F: Future>(future: F) -> impl Future<Output = F::Output> 
 #[serde(default)]
 struct ResponseMetadata {
     model: Value,
+    provider: Value,
     usage: Value,
 }
 
 pub(crate) struct ResponseUsage {
+    /// The model EntropIA asked for: the grouping key, whoever served it.
     model: String,
+    /// Who answered: the response's `provider`, else a reported model that
+    /// differs from the requested one (OpenRouter names the serving
+    /// provider's own model id when it routes elsewhere).
+    provider: Option<String>,
     input_tokens: Option<i64>,
     output_tokens: Option<i64>,
     total_tokens: Option<i64>,
@@ -79,14 +85,19 @@ impl ResponseUsage {
             .and_then(|body| serde_json::from_slice(body).ok())
             .unwrap_or_default();
         let tokens = |key: &str| metadata.usage[key].as_i64().filter(|n| *n >= 0);
-        Self {
-            model: metadata
-                .model
+        let text = |value: &Value| {
+            value
                 .as_str()
                 .map(str::trim)
-                .filter(|model| !model.is_empty())
-                .unwrap_or(requested_model)
-                .to_owned(),
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
+        };
+        let provider = text(&metadata.provider).or_else(|| {
+            text(&metadata.model).filter(|reported| !reported.eq_ignore_ascii_case(requested_model))
+        });
+        Self {
+            model: requested_model.to_owned(),
+            provider,
             input_tokens: tokens("prompt_tokens"),
             output_tokens: tokens("completion_tokens"),
             total_tokens: tokens("total_tokens"),
@@ -104,14 +115,28 @@ fn ensure_tables(conn: &Connection) -> rusqlite::Result<()> {
         [],
         |row| row.get::<_, bool>(0),
     )?;
-    if ready {
-        return Ok(());
+    // Local-only DDL, never inside a response handler.
+    if !ready {
+        create_tables(conn)?;
     }
-    // Local-only DDL, checked once per run, never inside a response handler.
+    // Archives that predate the serving-provider column already hold the table.
+    let has_provider = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info('processing_openrouter_usage')
+         WHERE name = 'provider'",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !has_provider {
+        conn.execute_batch("ALTER TABLE processing_openrouter_usage ADD COLUMN provider TEXT")?;
+    }
+    Ok(())
+}
+
+fn create_tables(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS processing_openrouter_usage (
            task_id TEXT NOT NULL REFERENCES processing_tasks(id) ON DELETE CASCADE,
-           kind TEXT NOT NULL, model TEXT NOT NULL,
+           kind TEXT NOT NULL, model TEXT NOT NULL, provider TEXT,
            input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER, cost_usd REAL,
            updated_at INTEGER NOT NULL
          );
@@ -165,12 +190,14 @@ impl Context {
             let conn = open_archive_connection(&self.archive)?;
             conn.execute(
                 "INSERT INTO processing_openrouter_usage
-                   (task_id, kind, model, input_tokens, output_tokens, total_tokens, cost_usd, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                   (task_id, kind, model, provider, input_tokens, output_tokens, total_tokens,
+                    cost_usd, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     self.task_id,
                     self.kind,
                     usage.model,
+                    usage.provider,
                     usage.input_tokens,
                     usage.output_tokens,
                     usage.total_tokens,
@@ -188,7 +215,19 @@ impl Context {
 }
 
 const GROUP_COLUMNS: &str = "kind, model, SUM(input_tokens), SUM(output_tokens), SUM(total_tokens),
-    SUM(cost_usd), SUM(total_tokens IS NULL OR cost_usd IS NULL), MAX(updated_at)";
+    SUM(cost_usd), SUM(total_tokens IS NULL OR cost_usd IS NULL), MAX(updated_at),
+    json_group_array(DISTINCT provider)";
+
+/// `json_group_array` lists NULL for rows without a provider; keep real names, sorted.
+fn providers(json: &str) -> Vec<String> {
+    let mut names: Vec<String> = serde_json::from_str::<Vec<Option<String>>>(json)
+        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .collect();
+    names.sort();
+    names
+}
 
 fn usage_row(row: &Row<'_>, col: usize) -> rusqlite::Result<UsageDto> {
     Ok(UsageDto {
@@ -200,6 +239,7 @@ fn usage_row(row: &Row<'_>, col: usize) -> rusqlite::Result<UsageDto> {
         cost_usd: row.get(col + 5)?,
         missing_requests: row.get(col + 6)?,
         updated_at: row.get(col + 7)?,
+        providers: providers(&row.get::<_, String>(col + 8)?),
     })
 }
 

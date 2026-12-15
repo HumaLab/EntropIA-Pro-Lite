@@ -68,6 +68,8 @@ pub struct UsageDto {
     pub cost_usd: Option<f64>,
     pub missing_requests: i64,
     pub updated_at: i64,
+    /// Distinct, sorted names of who served the requests; empty when unknown.
+    pub providers: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { formatUsageCost } from './batch-usage'
+import type { BatchUsageEntry } from './batch-processing'
+import { formatUsageCost, usageProviders } from './batch-usage'
 
 describe('formatUsageCost', () => {
   it('always shows six decimals in a table cell', () => {
@@ -20,5 +21,31 @@ describe('formatUsageCost', () => {
   it('keeps the headline format with the currency', () => {
     expect(formatUsageCost(0.0036, true)).toMatch(/^US\$\s*0,0036$/)
     expect(formatUsageCost(0.00004507, true)).toMatch(/^US\$\s*0,00004507$/)
+  })
+})
+
+describe('usageProviders', () => {
+  const entry = (providers?: string[]): BatchUsageEntry => ({
+    kind: 'embedding',
+    model: 'baai/bge-m3',
+    inputTokens: 1,
+    outputTokens: null,
+    totalTokens: 1,
+    costUsd: 0,
+    missingRequests: 0,
+    updatedAt: 1,
+    providers,
+  })
+
+  it('lists each serving provider once, sorted', () => {
+    expect(usageProviders([entry(['Parasail']), entry(['DeepInfra', 'Parasail'])])).toEqual([
+      'DeepInfra',
+      'Parasail',
+    ])
+  })
+
+  it('is empty for older payloads without providers', () => {
+    expect(usageProviders([entry(), entry([])])).toEqual([])
+    expect(usageProviders(undefined)).toEqual([])
   })
 })

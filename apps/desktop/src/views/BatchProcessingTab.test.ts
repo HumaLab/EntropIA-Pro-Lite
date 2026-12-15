@@ -1377,6 +1377,40 @@ describe('the batch detail is compact and dark all the way down', () => {
     expect(screen.queryByRole('button', { name: /Ocultar desglose/ })).not.toBeInTheDocument()
   })
 
+  it('shows one model row with the serving providers apart, and tolerates payloads without them', async () => {
+    const [alpha, beta] = usageRows()
+    const served = { ...alpha, kind: 'embedding', model: 'baai/bge-m3', providers: ['Parasail'] }
+    mockUsage(
+      () => [served, beta],
+      () => [
+        {
+          ...succeededTask(),
+          kind: 'embedding',
+          usage: [served, { ...beta, providers: undefined }],
+        },
+      ]
+    )
+    await openDetail()
+
+    const breakdown = screen.getByRole('table', { name: 'Desglose por operación y modelo' })
+    const modelCell = within(breakdown).getByText('baai/bge-m3').closest('td')!
+    expect(within(breakdown).getAllByText('baai/bge-m3')).toHaveLength(1)
+    const line = within(modelCell).getByText('vía Parasail')
+    expect(line).toHaveClass('usage-providers')
+    // The older payload (no `providers`) keeps its single-line model cell.
+    expect(within(breakdown).getByText('provider/beta').closest('td')).toHaveTextContent(
+      /^provider\/beta$/
+    )
+
+    const table = screen.getByRole('table', { name: 'Tareas del lote' })
+    const taskCell = within(table)
+      .getByText(/baai\/bge-m3 · provider\/beta/)
+      .closest('[role="cell"]')!
+    expect(within(taskCell as HTMLElement).getByText('vía Parasail')).toHaveClass(
+      'batch-tasks__providers'
+    )
+  })
+
   it('refreshes batch and row usage after three seconds without a queue revision or event', async () => {
     vi.useFakeTimers()
     const [entry] = usageRows()
