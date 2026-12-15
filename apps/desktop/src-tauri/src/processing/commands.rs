@@ -5,12 +5,15 @@
 //! durability lives in `repository`/`recovery`; a lost IPC response never
 //! means lost work — the client re-reads the snapshot with its `requestId`.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::State;
 
-use super::repository::{self, BatchAction};
+use super::repository::{self, BatchAction, TERMINAL_TASK_STATES};
+use super::usage;
 use crate::db::open::open_archive_connection;
 use crate::db::state::AppDbState;
 
@@ -56,7 +59,21 @@ pub struct PrepareResponse {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct UsageDto {
+    pub kind: String,
+    pub model: String,
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+    pub total_tokens: Option<i64>,
+    pub cost_usd: Option<f64>,
+    pub missing_requests: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct BatchSnapshotDto {
+    pub usage: Vec<UsageDto>,
     pub id: String,
     pub request_id: String,
     pub origin: String,
@@ -142,6 +159,8 @@ pub struct TaskDocumentDto {
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskSummaryDto {
+    pub usage: Vec<UsageDto>,
+    pub planned_model: Option<String>,
     pub document: Option<TaskDocumentDto>,
     pub task_id: String,
     pub kind: String,
@@ -400,8 +419,9 @@ pub async fn processing_latest_bibliography_sync_status(
     .await
 }
 
-fn snapshot_dto(snapshot: repository::BatchSnapshot) -> BatchSnapshotDto {
+fn snapshot_dto(conn: &Connection, snapshot: repository::BatchSnapshot) -> BatchSnapshotDto {
     BatchSnapshotDto {
+        usage: usage::batch(conn, &snapshot.id),
         id: snapshot.id,
         request_id: snapshot.request_id,
         origin: snapshot.origin,
@@ -757,9 +777,7 @@ pub fn start_batch(
             "revision_conflict: batch {batch_id} changed while it was being started"
         ));
     }
-    Ok(snapshot_dto(repository::read_batch_snapshot(
-        conn, batch_id,
-    )?))
+    batch_snapshot(conn, batch_id)
 }
 
 /// Pauses, resumes, or cancels one batch — or every live batch when
@@ -787,7 +805,7 @@ pub fn control_batches(
         repository::control_batch(conn, id, action, request.expected_revision)?;
     }
     let snapshot = match targets.as_slice() {
-        [single] => Some(snapshot_dto(repository::read_batch_snapshot(conn, single)?)),
+        [single] => Some(batch_snapshot(conn, single)?),
         _ => None,
     };
     Ok(ControlResponse { affected, snapshot })
@@ -806,10 +824,7 @@ pub fn set_priority(
         request.priority,
         request.expected_revision,
     )?;
-    Ok(snapshot_dto(repository::read_batch_snapshot(
-        conn,
-        &request.batch_id,
-    )?))
+    batch_snapshot(conn, &request.batch_id)
 }
 
 /// Reopens failed units and, for bulk Retry, configuration-blocked units,
@@ -897,9 +912,10 @@ pub fn list_batches_page(
 
 /// The durable snapshot of one batch.
 pub fn batch_snapshot(conn: &Connection, batch_id: &str) -> Result<BatchSnapshotDto, String> {
-    Ok(snapshot_dto(repository::read_batch_snapshot(
-        conn, batch_id,
-    )?))
+    Ok(snapshot_dto(
+        conn,
+        repository::read_batch_snapshot(conn, batch_id)?,
+    ))
 }
 
 /// The filters and paging of [`list_batch_tasks`].
@@ -927,39 +943,60 @@ pub fn list_batch_tasks(
         query.limit,
         query.offset,
     )?;
+    let mut by_task = usage::page(conn, &tasks);
+    // A page can contain many units of the same flow, so resolve each once.
+    let mut plans = HashMap::new();
     Ok(ListTasksResponse {
         tasks: tasks
             .into_iter()
-            .map(|t| TaskSummaryDto {
-                document: t.document.map(|d| TaskDocumentDto {
-                    asset_path: d.asset_path,
-                    page_number: d.page_number,
-                    item_id: d.item_id,
-                    item_title: d.item_title,
-                    collection_id: d.collection_id,
-                    collection_name: d.collection_name,
-                }),
-                task_id: t.task_id,
-                kind: t.kind,
-                asset_id: t.asset_id,
-                domain: t.domain,
-                subject_kind: t.subject_kind,
-                subject_id: t.subject_id,
-                state: t.state,
-                stage: t.stage,
-                progress_done: t.progress_done,
-                progress_total: t.progress_total,
-                items_seen: t.items_seen,
-                remote_total: t.remote_total,
-                outcome: t.outcome,
-                attempt_count: t.attempt_count,
-                retry_cycle: t.retry_cycle,
-                next_retry_at: t.next_retry_at,
-                error_code: t.error_code,
-                error_message: t.error_message,
-                updated_at: t.updated_at,
-                request_state: t.request_state,
-                dependency_task_id: t.dependency_task_id,
+            .map(|t| {
+                let observed = by_task.remove(&t.task_id).unwrap_or_default();
+                let planned_model = if observed.metered.is_empty() {
+                    observed.selected_model.or_else(|| {
+                        if TERMINAL_TASK_STATES.contains(&t.state.as_str()) {
+                            return None;
+                        }
+                        plans
+                            .entry(t.kind.clone())
+                            .or_insert_with(|| usage::planned_model(conn, batch_id, &t.kind))
+                            .clone()
+                    })
+                } else {
+                    None
+                };
+                TaskSummaryDto {
+                    usage: observed.metered,
+                    planned_model,
+                    document: t.document.map(|d| TaskDocumentDto {
+                        asset_path: d.asset_path,
+                        page_number: d.page_number,
+                        item_id: d.item_id,
+                        item_title: d.item_title,
+                        collection_id: d.collection_id,
+                        collection_name: d.collection_name,
+                    }),
+                    task_id: t.task_id,
+                    kind: t.kind,
+                    asset_id: t.asset_id,
+                    domain: t.domain,
+                    subject_kind: t.subject_kind,
+                    subject_id: t.subject_id,
+                    state: t.state,
+                    stage: t.stage,
+                    progress_done: t.progress_done,
+                    progress_total: t.progress_total,
+                    items_seen: t.items_seen,
+                    remote_total: t.remote_total,
+                    outcome: t.outcome,
+                    attempt_count: t.attempt_count,
+                    retry_cycle: t.retry_cycle,
+                    next_retry_at: t.next_retry_at,
+                    error_code: t.error_code,
+                    error_message: t.error_message,
+                    updated_at: t.updated_at,
+                    request_state: t.request_state,
+                    dependency_task_id: t.dependency_task_id,
+                }
             })
             .collect(),
         next_cursor: next,

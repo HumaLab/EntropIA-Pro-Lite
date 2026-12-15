@@ -13,8 +13,10 @@ use std::time::Instant;
 enum Reply {
     /// 200 with one vector per input.
     Vectors,
+    MeteredVectors,
     /// A failure status with an optional `Retry-After` header value.
     Status(u16, Option<&'static str>),
+    Json(&'static str),
 }
 
 struct Mock {
@@ -121,8 +123,9 @@ fn start_mock(delay: Duration, script: impl Fn(usize) -> Reply + Send + Sync + '
                         late_peak.fetch_max(now, Ordering::SeqCst);
                     }
                     thread::sleep(delay);
-                    let response = match script(number) {
-                        Reply::Vectors => {
+                    let reply = script(number);
+                    let response = match reply {
+                        Reply::Vectors | Reply::MeteredVectors => {
                             // Out-of-order `index` fields prove the client maps
                             // by index, not by arrival position.
                             let mut data: Vec<serde_json::Value> = inputs
@@ -136,13 +139,24 @@ fn start_mock(delay: Duration, script: impl Fn(usize) -> Reply + Send + Sync + '
                                 })
                                 .collect();
                             data.reverse();
-                            let body = serde_json::json!({ "data": data }).to_string();
+                            let mut body = serde_json::json!({ "data": data });
+                            if matches!(reply, Reply::MeteredVectors) {
+                                body["model"] = serde_json::json!("baai/bge-m3");
+                                body["usage"] = serde_json::json!({
+                                    "prompt_tokens": 5, "total_tokens": 5, "cost": 0.0,
+                                });
+                            }
+                            let body = body.to_string();
                             format!(
                                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
                                 body.len(),
                                 body
                             )
                         }
+                        Reply::Json(body) => format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        ),
                         Reply::Status(code, retry_after) => {
                             let extra = retry_after
                                 .map(|value| format!("Retry-After: {value}\r\n"))
@@ -197,6 +211,35 @@ fn texts(count: usize) -> Vec<String> {
 
 fn refs(items: &[String]) -> Vec<&str> {
     items.iter().map(String::as_str).collect()
+}
+
+pub(crate) fn usage_retry_fixture() {
+    let mock = start_mock(Duration::ZERO, |n| match n {
+        0 => Reply::Status(429, Some("0")),
+        _ => Reply::MeteredVectors,
+    });
+    let engine = engine_for(&mock, policy(1, 2));
+    let vectors = engine.embed_batch(&["t-3", "t-4"]).expect("batch");
+    assert_eq!(
+        vectors.iter().map(|v| argmax(v)).collect::<Vec<_>>(),
+        [3, 4]
+    );
+    assert_eq!(mock.requests.lock().unwrap().len(), 3);
+}
+
+pub(crate) fn usage_partial_fixture() {
+    let mock = start_mock(Duration::ZERO, |n| match n {
+        0 => Reply::Json(
+            r#"{"model":"actual/model","usage":{"prompt_tokens":6,"cost":0.125},"data":[]}"#,
+        ),
+        _ => Reply::Json(r#"{"model":"actual/model","usage":{"total_tokens":9},"data":[]}"#),
+    });
+    let engine = engine_for(&mock, policy(1, 1));
+    for text in ["t-3", "t-4"] {
+        let error = engine.embed_text(text).unwrap_err();
+        assert!(error.contains("returned no vectors"), "{error}");
+    }
+    assert_eq!(mock.requests.lock().unwrap().len(), 2);
 }
 
 #[test]

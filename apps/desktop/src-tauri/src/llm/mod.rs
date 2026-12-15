@@ -53,7 +53,7 @@ const LLM_TARGET_COLLECTION: &str = "collection";
 pub(crate) type SharedLocalLlmEngine = Arc<Mutex<LlmEngine>>;
 
 #[cfg(feature = "local-ml")]
-static LOCAL_GEMMA_ENGINE: Lazy<Mutex<Option<SharedLocalLlmEngine>>> =
+static LOCAL_GEMMA_ENGINE: Lazy<Mutex<Option<(SharedLocalLlmEngine, String)>>> =
     Lazy::new(|| Mutex::new(None));
 
 /// Settings key for the local model filename.
@@ -426,12 +426,20 @@ pub(crate) fn get_or_init_local_gemma_engine(
         .lock()
         .map_err(|error| format!("Local Gemma engine cache lock poisoned: {error}"))?;
 
-    if let Some(engine) = cached.as_ref() {
-        return Ok(Arc::clone(engine));
+    if let Some((engine, model)) = cached.as_ref() {
+        let (engine, model) = (Arc::clone(engine), model.clone());
+        drop(cached);
+        crate::processing::usage::select_model(conn, &model);
+        return Ok(engine);
     }
 
     ensure_default_model_downloaded_if_missing(conn, db_path, app_handle)?;
     let model_path = resolve_model_path(db_path);
+    let model = model_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_owned();
     log::info!(target: "llm-local", "OCRC configured as text-only (multimodal disabled)");
     let engine = LlmEngine::init(LlmConfig {
         model_path,
@@ -447,7 +455,9 @@ pub(crate) fn get_or_init_local_gemma_engine(
         n_gpu_layers: 0,
     })?;
     let engine = Arc::new(Mutex::new(engine));
-    *cached = Some(Arc::clone(&engine));
+    *cached = Some((Arc::clone(&engine), model.clone()));
+    drop(cached);
+    crate::processing::usage::select_model(conn, &model);
     Ok(engine)
 }
 
@@ -1952,6 +1962,7 @@ fn correct_ocr_for_asset_once(
         custom_endpoint.is_some() || api_key.is_some(),
     )?;
     if route == OcrCorrectionRoute::LocalQwen {
+        crate::processing::usage::select_model(&conn, LOCAL_QWEN_MODEL);
         drop(conn);
         log::info!(target: "llm-local", "OCRC {asset_id}: local Qwen3-VL");
         #[cfg(feature = "paddle-ocr")]
@@ -1967,6 +1978,7 @@ fn correct_ocr_for_asset_once(
             .parent()
             .unwrap_or_else(|| std::path::Path::new(".")),
     )?;
+    crate::processing::usage::select_model(&conn, &request.generation.model);
     drop(conn);
     let expected_extraction = request.ocr_extraction_snapshot.clone().ok_or_else(|| {
         "OCR correction completion is missing its extraction snapshot".to_string()
@@ -1994,8 +2006,9 @@ fn correct_ocr_for_asset_once(
     // disagrees with the custom URL presence cannot send one provider's
     // model to the other's endpoint.
     let client = request.route.client();
-    let generated =
-        tauri::async_runtime::block_on(execute_remote_job_request(&client, &request, app_handle))?;
+    let generated = tauri::async_runtime::block_on(crate::processing::usage::in_async(
+        execute_remote_job_request(&client, &request, app_handle),
+    ))?;
     Ok(AssetCorrectionRun {
         expected_extraction,
         corrected: generated.output,
@@ -2040,6 +2053,68 @@ pub(crate) fn persist_asset_summary(
     Ok(())
 }
 
+#[cfg(feature = "local-ml")]
+fn try_local_asset_llm(
+    conn: &rusqlite::Connection,
+    db_path: &std::path::Path,
+    llm_mode: &str,
+    api_key: &str,
+    custom_endpoint: Option<&String>,
+) -> bool {
+    match llm_mode {
+        "openrouter" => false,
+        "auto" => !auto_mode_uses_remote(
+            local_model_can_initialize_from_conn(conn, db_path),
+            remote_generation_configured(api_key, custom_endpoint),
+        ),
+        _ => true,
+    }
+}
+
+/// Settings-only preview for the batch table. Runtime fallback can still use
+/// another model; the response ledger records what actually answered.
+pub(crate) fn planned_asset_llm_model(
+    conn: &rusqlite::Connection,
+    flow: route::Flow,
+    schema: Option<(&str, &str)>,
+) -> Option<String> {
+    if flow == route::Flow::OcrCorrection {
+        // Qwen availability in auto/local mode depends on the app's runtime
+        // assets and hardware; do not pre-label it as a remote request.
+        if cfg!(feature = "paddle-ocr") && ocr_correction_llm_mode(conn) != "openrouter" {
+            return None;
+        }
+        return remote_preview_engine(conn).map(|engine| engine.model);
+    }
+    #[cfg(feature = "local-ml")]
+    {
+        let mode = settings::get_setting(conn, "llm_mode").unwrap_or_else(|| "local".to_string());
+        if flow == route::Flow::Ner {
+            if !matches!(mode.as_str(), "openrouter" | "auto") {
+                return Some(resolve_local_model_filename(Some(conn)));
+            }
+        } else {
+            let db_path = std::path::Path::new(conn.path()?);
+            let api_key = settings::get_setting(conn, "openrouter_api_key").unwrap_or_default();
+            let custom_endpoint = resolve_custom_endpoint(conn).ok()?;
+            if try_local_asset_llm(conn, db_path, &mode, &api_key, custom_endpoint.as_ref()) {
+                return Some(resolve_local_model_filename(Some(conn)));
+            }
+        }
+    }
+    if flow == route::Flow::Ner {
+        return crate::nlp::ner::openrouter_settings(conn)
+            .ok()
+            .map(|remote| remote.generation.model);
+    }
+    let route = match schema {
+        Some((id, model)) => route::resolve_schema_route(conn, id, model),
+        None => route::resolve_flow_route(conn, flow),
+    }
+    .ok()?;
+    (route.provider != route::FlowProvider::Local).then_some(route.model)
+}
+
 /// Runs one asset job outside the LLM queue, choosing the local engine or
 /// OpenRouter the same way the queue worker does. Returns the raw output and
 /// the log prefix of the engine that produced it.
@@ -2055,15 +2130,7 @@ fn run_asset_job_blocking(
     {
         let llm_mode =
             settings::get_setting(&conn, "llm_mode").unwrap_or_else(|| "local".to_string());
-        let try_local = match llm_mode.as_str() {
-            "openrouter" => false,
-            "auto" => !auto_mode_uses_remote(
-                local_model_can_initialize_from_conn(&conn, db_path),
-                remote_generation_configured(&api_key, custom_endpoint.as_ref()),
-            ),
-            _ => true,
-        };
-        if try_local {
+        if try_local_asset_llm(&conn, db_path, &llm_mode, &api_key, custom_endpoint.as_ref()) {
             let local =
                 get_or_init_local_gemma_engine(&conn, db_path, app_handle).and_then(|engine| {
                     let engine = engine
@@ -2100,12 +2167,14 @@ fn run_asset_job_blocking(
             .parent()
             .unwrap_or_else(|| std::path::Path::new(".")),
     )?;
+    crate::processing::usage::select_model(&conn, &request.generation.model);
     drop(conn);
     // Same rule as the OCR path above: the client matches the resolved
     // route, never a separately re-read URL/key pair.
     let client = request.route.client();
-    let generated =
-        tauri::async_runtime::block_on(execute_remote_job_request(&client, &request, app_handle))?;
+    let generated = tauri::async_runtime::block_on(crate::processing::usage::in_async(
+        execute_remote_job_request(&client, &request, app_handle),
+    ))?;
     Ok((generated.output, LLM_CLOUD_PREFIX))
 }
 

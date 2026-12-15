@@ -582,6 +582,7 @@ impl Executor for EmbeddingExecutor {
                 })
             }
         };
+        super::usage::select_model(&conn, &effective.model);
         // §2.8: plan every chunk and the aggregate text before the paid loop so
         // the derived-cache read can name all of them in one query. Planning is
         // a pure function of the source text; nothing is paid here.

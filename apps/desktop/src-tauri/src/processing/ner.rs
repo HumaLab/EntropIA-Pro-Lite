@@ -159,11 +159,8 @@ impl Executor for NerExecutor {
         if stop.stopped() {
             return done(ExecOutput::Stopped, None);
         }
-        let result = tauri::async_runtime::block_on(crate::nlp::run_configured_ner_input(
-            &self.app,
-            &self.db_path,
-            fallback,
-            input,
+        let result = tauri::async_runtime::block_on(super::usage::in_async(
+            crate::nlp::run_configured_ner_input(&self.app, &self.db_path, fallback, input),
         ));
         match result {
             Ok(entities) => {

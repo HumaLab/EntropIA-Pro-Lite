@@ -659,16 +659,40 @@ impl OpenRouterClient {
             .send()
             .await
             .map_err(RequestFailure::from_transport)?;
+        self.handle_chat_response(url, &request.model, response).await
+    }
 
+    async fn handle_chat_response(
+        &self,
+        url: &str,
+        requested_model: &str,
+        response: reqwest::Response,
+    ) -> Result<String, RequestFailure> {
         let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(RequestFailure::Status { status, body });
-        }
-
         // Read the body as text first: a decode error must be able to say
         // what actually came back.
-        let body = response.text().await.map_err(|error| {
+        let body = response.text().await;
+        // This is below retries: one ledger entry per actual response, even
+        // if its HTTP status or payload is later rejected. Vercel and custom
+        // routes share this transport but never count as OpenRouter.
+        if self.custom_endpoint.is_none() && url == OPENROUTER_CHAT_URL {
+            if let Some(context) = crate::processing::usage::current() {
+                let usage = crate::processing::usage::ResponseUsage::from_response(
+                    requested_model,
+                    body.as_deref().ok().map(str::as_bytes),
+                );
+                // Keep SQLite off the async runtime. Only metrics leave this
+                // thread, never the request or the full response.
+                let _ = tokio::task::spawn_blocking(move || context.record(usage)).await;
+            }
+        }
+        if !status.is_success() {
+            return Err(RequestFailure::Status {
+                status,
+                body: body.unwrap_or_default(),
+            });
+        }
+        let body = body.map_err(|error| {
             RequestFailure::Payload(format!(
                 "Failed to read OpenRouter response: {}",
                 crate::nlp::embeddings::error_chain(&error)
@@ -825,6 +849,34 @@ impl OpenRouterClient {
                 context_length: m.context_length.unwrap_or(4096),
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn exercise_chat_usage_responses() {
+    let requested_model = "requested/chat";
+    let client = OpenRouterClient::new(String::new(), requested_model.to_owned());
+    // Even a custom client pointing to the same URL stays excluded.
+    let custom = OpenRouterClient::new(String::new(), requested_model.to_owned())
+        .with_custom_endpoint(Some(OPENROUTER_CHAT_URL.to_owned()));
+    for (client, url) in [
+        (&client, OPENROUTER_CHAT_URL),
+        (&client, VERCEL_AI_GATEWAY_URL),
+        (&custom, OPENROUTER_CHAT_URL),
+    ] {
+        let response = tauri::http::Response::builder()
+            .status(200)
+            .body(reqwest::Body::from(
+                r#"{"model":"reported/chat","choices":[{"message":{"content":"done"}}],
+                    "usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5,"cost":0.125}}"#,
+            ))
+            .unwrap();
+        let output = client
+            .handle_chat_response(url, requested_model, response.into())
+            .await
+            .map_err(|failure| failure.message())
+            .unwrap();
+        assert_eq!(output, "done");
     }
 }
 

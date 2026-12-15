@@ -468,7 +468,22 @@ pub fn run_one(
             .ok();
     }
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        executor.run(ctx, &task, &stop)
+        super::usage::for_task(conn, &ctx.db_path, &task.task_id, &task.kind, || {
+            let result = executor.run(ctx, &task, &stop);
+            // These engines can select a model dynamically inside their chain.
+            // Prefer a name emitted by the engine over a settings preview.
+            let model = match result.engine_output.as_ref() {
+                Some(EngineOutput::Ocr(output)) => Some(output.layout_model.as_str()),
+                Some(EngineOutput::Ner(output)) => {
+                    output.entities.iter().find_map(|e| e.model_name.as_deref())
+                }
+                _ => None,
+            };
+            if let Some(model) = model {
+                super::usage::select_model(conn, model);
+            }
+            result
+        })
     }));
     watcher_done.store(true, Ordering::SeqCst);
     let result = result.unwrap_or_else(|_| ExecResult {
