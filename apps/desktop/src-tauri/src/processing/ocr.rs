@@ -197,6 +197,27 @@ pub(crate) fn resolve_batch_ocr_mode(conn: &Connection, local_high: bool) -> Str
 
 pub(crate) const OCR_TINY_CONTRACT: &str = "ocr:v6_tiny";
 
+fn ocr_unit(
+    ctx: &ExecCtx,
+    task: &ClaimedTask,
+    key: &str,
+    compute: impl FnOnce() -> Result<OcrComputeOutput, String>,
+) -> Result<OcrComputeOutput, String> {
+    if cfg!(feature = "local-ml") || task.contract_hash != OCR_TINY_CONTRACT {
+        return ctx.unit(task, key, compute);
+    }
+    // Pre-layout Tiny checkpoints (and their text) aren't reusable. Write to
+    // the same unit key so the queue still counts one checkpoint per page.
+    if let Some(saved) = ctx.saved_unit::<OcrComputeOutput>(task, key)? {
+        if saved.layout_model == ocr::V4_LAYOUT_MODEL {
+            return Ok(saved);
+        }
+    }
+    let output = compute()?;
+    ctx.store_unit(task, key, &output)?;
+    Ok(output)
+}
+
 pub(crate) fn ocr_task_contract(mode: &str) -> String {
     format!("ocr:{mode}")
 }
@@ -669,20 +690,6 @@ impl Executor for OcrExecutor {
             format!("OCR iniciado: asset_id={}, modo={mode}", task.asset_id),
         );
         let computed = (|| -> Result<OcrComputeOutput, String> {
-            let mut tiny_engine = None;
-            let mut compute = |asset_type: &str, bytes: &[u8]| {
-                if !tiny {
-                    return self.compute(task, asset_type, bytes);
-                }
-                if tiny_engine.is_none() {
-                    tiny_engine = Some(load_tiny_engine(&self.db_path)?);
-                }
-                let (provider, _models) = tiny_engine.as_ref().expect("Tiny engine loaded");
-                ocr::emit_progress(&self.app, &task.asset_id, 50, "ocr_inference");
-                let output = recognize_tiny(provider, asset_type, bytes)?;
-                ocr::emit_progress(&self.app, &task.asset_id, 100, "done");
-                Ok(output)
-            };
             let (stored_path, asset_type) = self.read_asset(&task.asset_id)?;
             let asset_path =
                 crate::path_utils::resolve_asset_path_at_boundary(&stored_path, &self.app)?;
@@ -698,6 +705,31 @@ impl Executor for OcrExecutor {
             if children > 0 {
                 return Err("pdf_parent_with_pages: this PDF was imported with per-page assets; run OCR on each page instead of the parent".to_string());
             }
+            // Lite requires both verified models even when resuming a task.
+            let mut tiny_engine = if tiny && !cfg!(feature = "local-ml") {
+                Some(load_tiny_engine(&self.db_path)?)
+            } else {
+                None
+            };
+            let mut compute = |asset_type: &str, bytes: &[u8]| {
+                if !tiny {
+                    return self.compute(task, asset_type, bytes);
+                }
+                if tiny_engine.is_none() {
+                    tiny_engine = Some(load_tiny_engine(&self.db_path)?);
+                }
+                let engine = tiny_engine.as_mut().expect("Tiny engine loaded");
+                ocr::emit_progress(&self.app, &task.asset_id, 50, "ocr_inference");
+                let output = recognize_tiny(
+                    &engine.provider,
+                    #[cfg(not(feature = "local-ml"))]
+                    |page| engine.layout.detect(page),
+                    asset_type,
+                    bytes,
+                )?;
+                ocr::emit_progress(&self.app, &task.asset_id, 100, "done");
+                Ok(output)
+            };
             if asset_type != "pdf" {
                 ctx.progress_total(task, 1)?;
                 if stop.stopped() {
@@ -706,7 +738,7 @@ impl Executor for OcrExecutor {
                 // The stamp is stored inside the unit: an attempt that resumes
                 // from the checkpoint publishes the stamp of the read that
                 // produced the result, not of its own.
-                return ctx.unit(task, "image", || {
+                return ocr_unit(ctx, task, "image", || {
                     compute(&asset_type, &bytes).map(|output| output.read_from(&source))
                 });
             }
@@ -730,7 +762,7 @@ impl Executor for OcrExecutor {
                 if stop.stopped() {
                     return Err("stopped".to_string());
                 }
-                let output = ctx.unit(task, &format!("page:{number}"), || {
+                let output = ocr_unit(ctx, task, &format!("page:{number}"), || {
                     let native = if include_native {
                         None
                     } else {
@@ -935,23 +967,49 @@ fn stage_tiny_models(dir: &std::path::Path) -> Result<tempfile::TempDir, String>
     Ok(staged)
 }
 
-fn load_tiny_engine(
-    db_path: &std::path::Path,
-) -> Result<(ocr::paddle::PaddleOcrProvider, tempfile::TempDir), String> {
-    let models = stage_tiny_models(&ocr::ppocr_v6_local::models_dir(db_path))?;
-    // Tiny has no pinned orientation-classifier file. The model directory
-    // must not resolve the managed runtime or opportunistically load one.
-    let provider = ocr::paddle::PaddleOcrProvider::with_profile(
+struct TinyEngine {
+    provider: ocr::paddle::PaddleOcrProvider,
+    #[cfg(not(feature = "local-ml"))]
+    layout: ocr::layout_v4::LayoutV4Engine,
+    _models: tempfile::TempDir,
+    #[cfg(not(feature = "local-ml"))]
+    _layout_model: tempfile::TempPath,
+}
+
+fn load_tiny_provider(models: &std::path::Path) -> Result<ocr::paddle::PaddleOcrProvider, String> {
+    // Tiny has no pinned orientation-classifier file; don't resolve the runtime.
+    ocr::paddle::PaddleOcrProvider::with_profile(
         ocr::paddle::RecProfile::V6Tiny,
-        models.path(),
-        models.path().to_path_buf(),
+        models,
+        models.to_path_buf(),
     )
-    .map_err(tiny_configuration_error)?;
-    Ok((provider, models))
+    .map_err(tiny_configuration_error)
+}
+
+fn load_tiny_engine(db_path: &std::path::Path) -> Result<TinyEngine, String> {
+    #[cfg(not(feature = "local-ml"))]
+    let layout_model = ocr::ppocr_v6_local::stage_layout_v4_model(db_path)?;
+    let models = stage_tiny_models(&ocr::ppocr_v6_local::models_dir(db_path))?;
+    #[cfg(not(feature = "local-ml"))]
+    let layout = ocr::layout_v4::LayoutV4Engine::new(&layout_model, 0).map_err(|error| {
+        format!("configuration: {error}. Volvé a descargar el paquete de OCRL.")
+    })?;
+    let provider = load_tiny_provider(models.path())?;
+    Ok(TinyEngine {
+        provider,
+        #[cfg(not(feature = "local-ml"))]
+        layout,
+        _models: models,
+        #[cfg(not(feature = "local-ml"))]
+        _layout_model: layout_model,
+    })
 }
 
 fn recognize_tiny(
     provider: &dyn ocr::provider::OcrProvider,
+    #[cfg(not(feature = "local-ml"))] detect: impl FnOnce(
+        &image::DynamicImage,
+    ) -> Result<Vec<ocr::layout_v4::LayoutBlock>, String>,
     asset_type: &str,
     bytes: &[u8],
 ) -> Result<OcrComputeOutput, String> {
@@ -962,10 +1020,41 @@ fn recognize_tiny(
     } else {
         bytes
     };
+    #[cfg(feature = "local-ml")]
     let output = ocr::ProcessedOcrOutput {
         ocr: provider.recognize(image)?,
         layout: None,
         degradation_reason: None,
+    };
+    #[cfg(not(feature = "local-ml"))]
+    let output = {
+        let page = image::load_from_memory(image)
+            .map_err(|error| format!("Failed to decode image for OCRL: {error}"))?;
+        let dimensions = (page.width(), page.height());
+        let blocks = detect(&page)?.into_iter().map(|block| {
+            // V4 already bounds the rectangle to the page. Round outward once
+            // so the stored overlay describes exactly the raster Tiny reads.
+            let [left, top, right, bottom] = block.bbox;
+            let x = left.floor() as u32;
+            let y = top.floor() as u32;
+            let width = right.ceil() as u32 - x;
+            let height = bottom.ceil() as u32 - y;
+            let bbox = ocr::paddle_vl_types::PaddleVlBbox {
+                x: x as i32,
+                y: y as i32,
+                width: width as i32,
+                height: height as i32,
+            };
+            // Tables, like figures, are metadata only; Lite OCRL has no
+            // table recognizer. Captions classified as text remain readable.
+            let text = if block.is_text {
+                provider.recognize_no_ori(&page.crop_imm(x, y, width, height))?.text
+            } else {
+                String::new()
+            };
+            Ok((block, bbox, text))
+        });
+        ocr::v4_page_to_processed_output(dimensions, blocks)?
     };
     to_compute_output(output, "paddle", bytes, asset_type, 1, Some("v6_tiny"))
 }
@@ -1343,6 +1432,201 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "local-ml"))]
+    #[test]
+    fn tiny_v4_parks_when_the_required_layout_model_is_missing_or_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("archive.sqlite");
+        let conn = stamped_db();
+        publish_ocr_output(&conn, "a1", &output_from(None, "texto anterior")).unwrap();
+        let model_dir = ocr::ppocr_v6_local::models_dir(&db_path);
+        let missing = match load_tiny_engine(&db_path) {
+            Ok(_) => panic!("OCRL must require V4"),
+            Err(error) => error,
+        };
+        assert!(matches!(map_ocr_error(&missing), ExecOutput::Blocked { code, message }
+            if code == "configuration_required_ocr" && message.starts_with("configuration: PP-DocLayoutV4 no está disponible: ")));
+
+        std::fs::create_dir_all(&model_dir).unwrap();
+        std::fs::write(model_dir.join("PP-DocLayoutV4_official_fp16.mnn"), b"wrong model").unwrap();
+        let invalid = match load_tiny_engine(&db_path) {
+            Ok(_) => panic!("OCRL must verify V4"),
+            Err(error) => error,
+        };
+        assert_eq!(invalid, "configuration: PP-DocLayoutV4 no está disponible: tamaño o huella distintos. Volvé a descargar el paquete de OCRL.");
+        assert!(matches!(map_ocr_error(&invalid), ExecOutput::Blocked { code, message }
+            if code == "configuration_required_ocr" && message == invalid));
+        let stored: String = conn.query_row(
+            "SELECT text_content FROM extractions WHERE asset_id = 'a1'", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(stored, "texto anterior");
+    }
+
+    #[cfg(not(feature = "local-ml"))]
+    #[test]
+    fn tiny_v4_crops_in_reading_order_and_publishes_page_space_layout() {
+        use image::{GenericImageView, ImageFormat, Rgb, RgbImage};
+        use ocr::layout_v4::LayoutBlock;
+        use ocr::provider::{OcrOutput, OcrProvider};
+        use serde_json::{json, Value};
+
+        #[derive(Default)]
+        struct FakeTiny(Mutex<Vec<(u8, u32, u32)>>);
+        impl OcrProvider for FakeTiny {
+            fn recognize(&self, _: &[u8]) -> Result<OcrOutput, String> {
+                panic!("OCRL must never read the entire page")
+            }
+
+            fn recognize_no_ori(&self, crop: &image::DynamicImage) -> Result<OcrOutput, String> {
+                let marker = crop.get_pixel(0, 0).0[0];
+                self.0.lock().unwrap().push((marker, crop.width(), crop.height()));
+                Ok(OcrOutput {
+                    text: match marker {
+                        10 => " Headline ",
+                        20 => "Left column\nMore left text",
+                        30 => "Inset",
+                        40 => "Right column",
+                        _ => panic!("unexpected crop: {marker}"),
+                    }.to_string(),
+                    regions: Vec::new(),
+                    method: "paddle".to_string(),
+                })
+            }
+
+            fn name(&self) -> &str {
+                "paddle"
+            }
+        }
+
+        let detections = [
+            ("doc_title", [2, 1, 26, 6], true, false, "Headline"),
+            ("text", [2, 7, 12, 22], true, false, "Left column\nMore left text"),
+            ("aside_text", [7, 12, 11, 18], true, true, "Inset"),
+            ("image", [28, 2, 34, 18], false, false, ""),
+            ("text", [14, 7, 26, 22], true, false, "Right column"),
+            ("table", [2, 24, 26, 29], false, false, ""),
+        ];
+        let mut raster = RgbImage::new(40, 30);
+        for (x, y, marker) in [(2, 1, 10), (2, 7, 20), (7, 12, 30), (14, 7, 40)] {
+            raster.put_pixel(x, y, Rgb([marker, 0, 0]));
+        }
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::from(raster).write_to(&mut png, ImageFormat::Png).unwrap();
+        let provider = FakeTiny::default();
+        let output = recognize_tiny(&provider, |page| {
+            assert_eq!(page.dimensions(), (40, 30));
+            Ok(detections.iter().enumerate().map(|(order, &(label, [x, y, r, b], is_text, is_inset, _))| {
+                LayoutBlock {
+                    order,
+                    label,
+                    bbox: [x as f32 + 0.25, y as f32 + 0.25, r as f32 - 0.25, b as f32 - 0.25],
+                    quad: [0.0; 8],
+                    is_text,
+                    is_inset,
+                }
+            }).collect())
+        }, "image", png.get_ref()).unwrap();
+        assert_eq!(*provider.0.lock().unwrap(), [(10, 24, 5), (20, 10, 15), (30, 4, 6), (40, 12, 15)]);
+        assert_eq!(output.text, "Headline\n\nLeft column\nMore left text\n\nInset\n\nRight column");
+        assert_eq!(output.method, "paddle");
+        assert_eq!(output.rec_profile, "v6_tiny");
+        assert_eq!(output.outcome, "text");
+
+        let conn = stamped_db();
+        publish_ocr_output(&conn, "a1", &output).expect("publish OCRL layout");
+        let (model, width, height, blocks, regions): (String, u32, u32, String, String) = conn
+            .query_row("SELECT model, image_width, image_height, blocks, regions FROM layouts WHERE id = 'lay-a1'", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+            }).unwrap();
+        assert_eq!((model.as_str(), width, height), ("PP-DocLayoutV4", 40, 30));
+        let blocks: Vec<Value> = serde_json::from_str(&blocks).unwrap();
+        let regions: Vec<Value> = serde_json::from_str(&regions).unwrap();
+        assert_eq!((blocks.len(), regions.len()), (detections.len(), detections.len()));
+        for (order, (label, [x, y, right, bottom], _, _, content)) in detections.into_iter().enumerate() {
+            let bbox = json!({"x": x, "y": y, "width": right - x, "height": bottom - y});
+            assert_eq!(blocks[order], json!({
+                "label": label, "content": content, "order": order, "bbox": bbox,
+                "page": 1, "image_width": 40, "image_height": 30, "group_id": 1,
+            }));
+            assert_eq!(regions[order], json!({
+                "category": label, "bbox": bbox, "confidence": 1.0,
+                "page": 1, "image_width": 40, "image_height": 30,
+            }));
+        }
+        let merged = merge_pages(vec![output.clone(), output]).unwrap();
+        assert_eq!(merged.page_methods, ["paddle", "paddle"]);
+        assert_eq!(merged.layout_model, "PP-DocLayoutV4");
+        for json in [merged.blocks_json.unwrap(), merged.regions_json.unwrap()] {
+            let rows: Vec<Value> = serde_json::from_str(&json).unwrap();
+            assert_eq!(rows[0]["page"], 1);
+            assert_eq!(rows[detections.len()]["page"], 2);
+        }
+    }
+
+    #[cfg(not(feature = "local-ml"))]
+    #[test]
+    fn tiny_v4_replaces_legacy_checkpoints_and_reuses_only_layout_results() {
+        use crate::processing::repository;
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ExecCtx { db_path: dir.path().join("archive.sqlite") };
+        stamped_db().execute("VACUUM INTO ?1", [ctx.db_path.to_str().unwrap()]).unwrap();
+        let conn = open_archive_connection(&ctx.db_path).unwrap();
+        let batch = repository::ensure_system_batch(&conn, "manual").unwrap();
+        repository::admit_or_attach(&conn, &batch, "ocr", "a1", 0, "fixture", OCR_TINY_CONTRACT, None).unwrap();
+        let task = repository::claim_next(&conn, "test", &["ocr"], repository::now_ms())
+            .unwrap().expect("claim OCRL task");
+        let legacy = OcrComputeOutput {
+            rec_profile: "v6_tiny".into(),
+            ..page_output("paddle")
+        };
+        let v4 = OcrComputeOutput {
+            text: "ordered".into(),
+            layout_model: "PP-DocLayoutV4".into(),
+            ..legacy.clone()
+        };
+        for key in ["image", "page:1"] {
+            ctx.store_unit(&task, key, &legacy).unwrap();
+            assert_eq!(ocr_unit(&ctx, &task, key, || Ok(v4.clone())).unwrap().text, "ordered");
+            assert_eq!(ocr_unit(&ctx, &task, key, || panic!("already read")).unwrap().text, "ordered");
+        }
+        let done = conn.query_row("SELECT progress_done FROM processing_tasks WHERE id = ?1", [&task.task_id], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(done, 2, "the two superseded outputs must not count as extra progress");
+    }
+
+    #[cfg(not(feature = "local-ml"))]
+    #[test]
+    #[ignore = "requires ENTROPIA_V4_LAYOUT_MODEL, ENTROPIA_V4_TINY_MODELS and ENTROPIA_V4_LAYOUT_PAGE (IMG_9120.JPG)"]
+    fn tiny_v4_reads_real_headline_before_body() {
+        use serde_json::Value;
+        let path = |var| PathBuf::from(std::env::var_os(var).unwrap_or_else(|| panic!("set {var}")));
+        let model = path("ENTROPIA_V4_LAYOUT_MODEL");
+        let page = path("ENTROPIA_V4_LAYOUT_PAGE");
+        let models = stage_tiny_models(&path("ENTROPIA_V4_TINY_MODELS")).expect("verify Tiny models");
+        let provider = load_tiny_provider(models.path()).expect("load Tiny");
+        let mut layout = ocr::layout_v4::LayoutV4Engine::new(&model, 0).expect("load official V4");
+        let page = page.to_str().expect("fixture path");
+        let (upright, _) = read_asset_bytes(page, page, "image").expect("read page upright");
+        let output = recognize_tiny(&provider, |image| layout.detect(image), "image", &upright).unwrap();
+        println!("{}", output.text.chars().take(600).collect::<String>());
+
+        let blocks: Vec<Value> = serde_json::from_str(&output.blocks_json.unwrap()).unwrap();
+        let headline = blocks.iter().find(|block| block["label"] == "doc_title").expect("headline");
+        let title_top = headline["bbox"]["y"].as_i64().unwrap();
+        let title_bottom = title_top + headline["bbox"]["height"].as_i64().unwrap();
+        let body = blocks.iter().find(|block| {
+            let top = block["bbox"]["y"].as_i64().unwrap();
+            block["label"] == "text" && top > title_top
+                && top + block["bbox"]["height"].as_i64().unwrap() > title_bottom
+        }).expect("first body column");
+        let text_position = |block: &Value| {
+            let text = block["content"].as_str().unwrap();
+            assert!(!text.is_empty(), "Tiny must read the {} crop", block["label"]);
+            output.text.find(text).expect("block text is in assembled OCR")
+        };
+        assert!(text_position(headline) < text_position(body), "headline must precede the first body column");
+    }
+
+    #[cfg(feature = "local-ml")]
     #[test]
     fn tiny_reports_its_profile_and_finalizes_an_empty_local_answer() {
         struct EmptyPaddle;

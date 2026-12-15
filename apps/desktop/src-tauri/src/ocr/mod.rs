@@ -597,6 +597,65 @@ fn glm_response_to_processed_output(
     })
 }
 
+pub(crate) const V4_LAYOUT_MODEL: &str = "PP-DocLayoutV4";
+
+#[cfg(not(feature = "local-ml"))]
+pub(crate) fn v4_page_to_processed_output(
+    (image_width, image_height): (u32, u32),
+    recognized: impl IntoIterator<
+        Item = Result<(layout_v4::LayoutBlock, paddle_vl_types::PaddleVlBbox, String), String>,
+    >,
+) -> Result<ProcessedOcrOutput, String> {
+    // This is one raster page. The PDF worker assigns the actual page number
+    // when merging per-page checkpoints.
+    let page = 1;
+    let mut layout = LayoutPersistencePayload {
+        model: V4_LAYOUT_MODEL.to_string(),
+        image_width,
+        image_height,
+        regions: Vec::new(),
+        blocks: Vec::new(),
+    };
+    for result in recognized {
+        let (block, bbox, content) = result?;
+        layout.regions.push(PersistedLayoutRegion {
+            page,
+            image_width,
+            image_height,
+            category: block.label.to_string(),
+            bbox: bbox.clone(),
+            // The V4 block contract carries no score, like GLM layout details.
+            confidence: 1.0,
+        });
+        layout.blocks.push(PersistedLayoutBlock {
+            page,
+            image_width,
+            image_height,
+            label: block.label.to_string(),
+            content: content.trim().to_string(),
+            bbox,
+            order: block.order as i32,
+            group_id: page as i32,
+        });
+    }
+    let text = layout
+        .blocks
+        .iter()
+        .map(|block| block.content.as_str())
+        .filter(|content| !content.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Ok(ProcessedOcrOutput {
+        ocr: provider::OcrOutput {
+            text,
+            regions: Vec::new(), // The page-space regions live in the layout payload.
+            method: "paddle".to_string(),
+        },
+        layout: Some(layout),
+        degradation_reason: None,
+    })
+}
+
 /// One output per page of a multi-page GLM-OCR response, each with its own
 /// text and layout, as if the page had been read on its own. A page with no
 /// page-local text blocks is `None`: the document-level markdown is never
