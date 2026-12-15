@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "entropia-pro-desktop"
-version = "1.9.16"
+version = "1.9.17"
 dependencies = [
  "base64 0.23.1",
  "bytes",
