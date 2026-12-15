@@ -4505,6 +4505,14 @@ describe('ItemView image annotations', () => {
         height: 4608,
         sha256: null,
       })
+      if (!LOCAL_ML) {
+        invokeMock.mockImplementation(async (command) => {
+          if (command === 'ppocr_v6_local_info') {
+            return { installed: true, download_bytes: 70_242_664 }
+          }
+          return tauriDefaults(command)
+        })
+      }
 
       render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
       await screen.findByTestId('mock-document-viewer')
@@ -4521,13 +4529,16 @@ describe('ItemView image annotations', () => {
       await fireEvent.click(
         within(notice()!).getByRole('button', { name: 'Volver a correr el layout' })
       )
-      // The engine that computed the stale layout, when this build has it.
-      expect(extractTextMock).toHaveBeenCalledWith(
-        'asset-image-1',
-        'docs/photo-a.jpg',
-        'image',
-        LOCAL_ML ? 'light' : 'high'
-      )
+      // Pro reruns with its local PaddleVL ('light'); Lite reruns any non-GLM
+      // layout through local OCRL ('v6_tiny').
+      await waitFor(() => {
+        expect(extractTextMock).toHaveBeenCalledWith(
+          'asset-image-1',
+          'docs/photo-a.jpg',
+          'image',
+          LOCAL_ML ? 'light' : 'v6_tiny'
+        )
+      })
 
       getLayoutByAssetMock.mockResolvedValue({
         ...layoutFixture,
@@ -4553,6 +4564,39 @@ describe('ItemView image annotations', () => {
         expect(notice()).not.toBeInTheDocument()
         expect(screen.getByRole('button', { name: /mostrar overlay/i })).toBeEnabled()
       })
+    })
+
+    it.skipIf(LOCAL_ML)('requests Tiny consent for a stale pre-V4 local layout', async () => {
+      storeRef.current = createStore({ assetsRows: [imageAsset] })
+      getLayoutByAssetMock.mockResolvedValue({ ...layoutFixture, model: 'paddle_vl' })
+      assetFileFactsMock.mockResolvedValue({
+        orientation: 1,
+        width: 3456,
+        height: 4608,
+        sha256: null,
+      })
+      invokeMock.mockImplementation(async (command) => {
+        if (command === 'ppocr_v6_local_info') {
+          return { installed: false, download_bytes: 70_242_664 }
+        }
+        return tauriDefaults(command)
+      })
+
+      render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+      await screen.findByTestId('mock-document-viewer')
+      await waitFor(() => expect(notice()).toBeInTheDocument())
+      await fireEvent.click(
+        within(notice()!).getByRole('button', { name: 'Volver a correr el layout' })
+      )
+
+      expect(
+        await screen.findByRole('dialog', {
+          name: 'PP-OCRv6 Tiny · Local',
+        })
+      ).toHaveTextContent('PP-OCRv6 Tiny + PP-DocLayoutV4 (67 MiB)')
+      expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_local_info')
+      expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
+      expect(extractTextMock).not.toHaveBeenCalled()
     })
 
     it('leaves the sizes out of the notice when only the content changed', async () => {

@@ -92,7 +92,7 @@ export function layoutVersionVerdict(
 }
 
 /** `layouts.model` of a layout computed by GLM-OCR (the OCRH action). */
-const GLM_OCR_LAYOUT_MODEL = 'glm_ocr'
+export const GLM_OCR_LAYOUT_MODEL = 'glm_ocr'
 
 /** `layouts.model` of a layout computed by Lite OCRL. */
 export const V4_LAYOUT_MODEL = 'PP-DocLayoutV4'

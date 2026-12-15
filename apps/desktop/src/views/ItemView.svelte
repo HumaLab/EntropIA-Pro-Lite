@@ -98,6 +98,7 @@
   } from '$lib/layouts'
   import {
     checkLayoutVersion,
+    GLM_OCR_LAYOUT_MODEL,
     layoutRerunMode,
     V4_LAYOUT_MODEL,
     type LayoutVersionCheck,
@@ -2493,8 +2494,9 @@
     const asset = selectedAsset
     const stale = layoutOtherVersion
     if (!asset || !stale) return
-    if (!LOCAL_ML && stale.model === V4_LAYOUT_MODEL) {
-      // Its shared consent dialog and install status live in the Text tab.
+    if (!LOCAL_ML && stale.model !== GLM_OCR_LAYOUT_MODEL) {
+      // Lite runs local OCRL (Tiny + V4) for any non-GLM stale layout; its
+      // shared consent dialog and install status live in the Text tab.
       rightPanelTab = 'text'
       void itemTextPanel?.requestTinyOcr(asset)
       return
