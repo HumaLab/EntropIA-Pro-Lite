@@ -1,8 +1,7 @@
 //! PaddleOCR engine provider.
 //!
-//! This module is feature-gated behind `#[cfg(feature = "paddle-ocr")]`.
-//! When enabled, it provides `PaddleOcrProvider` which uses the `ocr-rs` crate
-//! for OCR inference with bounding-box output and post-processing.
+//! Both variants use ocr-rs for native inference with bounding boxes.
+//! Callers select the recognition profile.
 //!
 //! PP-OCRv5 detection + latin recognition covers Spanish, English, and 80+
 //! additional languages. The detection model finds text regions first, then
@@ -67,6 +66,7 @@ impl RecProfile {
         }
     }
 
+    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
     /// The value stored in the `ocrl_profile` setting and in OCR history.
     pub const fn id(self) -> &'static str {
         match self {
@@ -75,6 +75,7 @@ impl RecProfile {
         }
     }
 
+    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
     /// An unknown or empty setting value means the default profile.
     pub fn from_setting(value: &str) -> Self {
         match value.trim() {
@@ -103,6 +104,7 @@ pub struct PaddleOcrProvider {
     ori_model: Option<ocr_rs::OriModel>,
     #[allow(dead_code)]
     model_dir: PathBuf,
+    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
     profile: RecProfile,
 }
 
@@ -213,6 +215,7 @@ impl PaddleOcrProvider {
         })
     }
 
+    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
     /// The recognition profile this engine was built with.
     pub fn profile(&self) -> RecProfile {
         self.profile
@@ -479,6 +482,24 @@ mod tests {
         let v6_text = v6.recognize_image(&image).expect("v6 ocr").text;
         let v5_text = v5.recognize_image(&image).expect("v5 ocr").text;
         assert!(v6_text.len() > v5_text.len() / 2, "{v6_text}");
+    }
+    #[cfg(not(feature = "paddle-ocr"))]
+    #[test]
+    #[ignore = "requires Tiny weights and a page with printed text"]
+    fn v6_tiny_reads_without_bundled_ocr_models() {
+        let models = std::path::PathBuf::from(std::env::var_os("ENTROPIA_V6_TINY_DIR").unwrap());
+        let empty = tempfile::tempdir().unwrap();
+        let provider = PaddleOcrProvider::with_profile(
+            RecProfile::V6Tiny,
+            &models,
+            empty.path().to_path_buf(),
+        )
+        .unwrap();
+        let page = image::open(std::env::var_os("ENTROPIA_OCR_PAGE").unwrap()).unwrap();
+        let result = provider.recognize_image(&page).unwrap();
+        assert!(!result.text.trim().is_empty());
+        assert!(result.regions.iter().any(|region| region.bbox.is_some()));
+        assert_eq!(result.method, "paddle");
     }
 
     /// Integration test: load real PP-OCRv5 models and recognize text from an image.

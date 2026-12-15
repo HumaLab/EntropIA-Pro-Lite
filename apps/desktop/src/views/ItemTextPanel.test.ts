@@ -278,6 +278,108 @@ it('offers only OCRH for every page when local OCR is not available', () => {
   expect(within(all).getByRole('button', { name: 'OCRH' })).toBeInTheDocument()
 })
 
+const tinyLabel = 'PP-OCRv6 Tiny · Local'
+const tinyInfo = { installed: false, download_bytes: 3_180_668, models_dir: '', repo_url: '' }
+
+function openTinyPanel() {
+  const onExtractText = vi.fn()
+  const onExtractAllPages = vi.fn()
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 3,
+    ocrState: ocrState('done'),
+    manualTinyAvailable: true,
+    onExtractText,
+    onExtractAllPages,
+  })
+  const group = screen.getByRole('group', { name: 'Todas las páginas' })
+  const all = within(group)
+  const page = screen
+    .getAllByRole('button', { name: tinyLabel })
+    .find((button) => !group.contains(button))!
+  return { onExtractText, onExtractAllPages, page, all }
+}
+
+it.each(['page', 'all'] as const)(
+  'requires consent and a fresh Tiny click for %s',
+  async (scope) => {
+    const { onExtractText, onExtractAllPages, page, all } = openTinyPanel()
+    const button = scope === 'page' ? page : all.getByRole('button', { name: tinyLabel })
+    if (scope === 'all') {
+      await fireEvent.click(
+        all.getByRole('checkbox', { name: 'Forzar OCR en páginas con texto nativo' })
+      )
+    }
+    const ipc = vi.mocked(invoke)
+    ipc.mockResolvedValueOnce(tinyInfo)
+
+    await fireEvent.click(button)
+    let dialog = await screen.findByRole('dialog', { name: tinyLabel })
+    expect(within(dialog).getByRole('button', { name: 'Descargar (3,2 MB)' })).toBeEnabled()
+    expect(ipc.mock.calls).toEqual([['ppocr_v6_local_info']])
+    expect(onExtractText).not.toHaveBeenCalled()
+    expect(onExtractAllPages).not.toHaveBeenCalled()
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(ipc.mock.calls).toEqual([['ppocr_v6_local_info']])
+
+    let finish!: (result: string) => void
+    ipc.mockResolvedValueOnce(tinyInfo).mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        finish = resolve
+      })
+    )
+    await fireEvent.click(button)
+    dialog = await screen.findByRole('dialog', { name: tinyLabel })
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (3,2 MB)' }))
+    expect(ipc.mock.calls).toEqual([
+      ['ppocr_v6_local_info'],
+      ['ppocr_v6_local_info'],
+      ['ppocr_v6_download_models'],
+    ])
+    expect(screen.getByRole('progressbar', { name: 'Descargando modelos…' })).toBeInTheDocument()
+    expect(button).toBeDisabled()
+    expect(all.getByRole('button', { name: 'OCRH' })).toBeEnabled()
+    finish('complete')
+    await screen.findByText('Modelos PP-OCRv6 Tiny instalados.')
+    expect(onExtractText).not.toHaveBeenCalled()
+    expect(onExtractAllPages).not.toHaveBeenCalled()
+
+    ipc.mockResolvedValueOnce({ ...tinyInfo, installed: true })
+    await fireEvent.click(button)
+    if (scope === 'page') {
+      await waitFor(() => expect(onExtractText.mock.calls).toEqual([[imageAsset, 'v6_tiny']]))
+      expect(onExtractAllPages).not.toHaveBeenCalled()
+    } else {
+      await waitFor(() => expect(onExtractAllPages.mock.calls).toEqual([['v6_tiny', true]]))
+      expect(onExtractText).not.toHaveBeenCalled()
+    }
+  }
+)
+
+it('keeps Tiny local-only when inventory or the verified download fails', async () => {
+  const { onExtractText, onExtractAllPages, page } = openTinyPanel()
+  const ipc = vi.mocked(invoke)
+  ipc.mockRejectedValueOnce('Inventario no disponible')
+  await fireEvent.click(page)
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Falló la extracción: Inventario no disponible'
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(ipc.mock.calls).toEqual([['ppocr_v6_local_info']])
+
+  ipc.mockResolvedValueOnce(tinyInfo).mockRejectedValueOnce('Verificación fallida')
+  await fireEvent.click(page)
+  const dialog = await screen.findByRole('dialog', { name: tinyLabel })
+  await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (3,2 MB)' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Falló la extracción: Verificación fallida'
+  )
+  expect(page).toBeEnabled()
+  expect(onExtractText).not.toHaveBeenCalled()
+  expect(onExtractAllPages).not.toHaveBeenCalled()
+})
+
 it('offers forcing OCR over native text, off by default and captured at the start', async () => {
   const onExtractAllPages = vi.fn()
   setup(false, false, {

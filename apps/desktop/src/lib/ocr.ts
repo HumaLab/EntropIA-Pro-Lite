@@ -195,7 +195,7 @@ export class OcrStore {
 // OCR Mode
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type OcrMode = 'light' | 'high'
+export type OcrMode = 'light' | 'high' | 'v6_tiny'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // extractText — triggers a backend OCR job
@@ -206,7 +206,8 @@ export type OcrMode = 'light' | 'high'
  * Does not mutate store state; callers own pending-state handling
  * (see runPendingAssetJob in item-view-media-jobs.ts).
  *
- * @param mode - 'light' for native extraction, 'high' for GLM-OCR.
+ * @param mode - 'light' for the standard OCRL path, 'high' for OCRH,
+ * or 'v6_tiny' for explicit local-only PP-OCRv6 Tiny.
  */
 export async function extractText(
   assetId: string,

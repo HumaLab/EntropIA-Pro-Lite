@@ -9,21 +9,11 @@
 //! The server is the one `local_server` shares with GLM-OCR, the OCR
 //! correction and the chat: VRAM holds one model at a time.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
-
-use sha2::{Digest, Sha256};
 
 use super::glm_ocr_local::GlmLocalAssets;
 use super::local_server::{env_server_override, resolve_server, ServerSource};
-
-/// One file of the official release, pinned by size and SHA-256.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ModelFile {
-    pub filename: &'static str,
-    pub size: u64,
-    pub sha256: &'static str,
-}
+use crate::llm::download::ModelFile;
 
 impl ModelFile {
     /// Download URL at the pinned [`REVISION`].
@@ -84,47 +74,6 @@ pub fn missing_files(dir: &Path) -> Vec<ModelFile> {
 /// Bytes a download into `dir` still has to fetch.
 pub fn missing_bytes(dir: &Path) -> u64 {
     missing_files(dir).iter().map(|file| file.size).sum()
-}
-
-/// Check a downloaded file against its pinned size and hash. A mismatch
-/// removes the file, so it is never served and downloads again.
-pub fn verify_download(path: &Path, file: &ModelFile) -> Result<(), String> {
-    let result = file_matches(path, file);
-    if result.is_err() {
-        let _ = std::fs::remove_file(path);
-    }
-    result
-}
-
-fn file_matches(path: &Path, file: &ModelFile) -> Result<(), String> {
-    let mut reader = std::fs::File::open(path)
-        .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 1 << 20];
-    let mut size = 0_u64;
-    loop {
-        let read = reader
-            .read(&mut buffer)
-            .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-        size += read as u64;
-    }
-    let digest = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    if size == file.size && digest == file.sha256 {
-        Ok(())
-    } else {
-        Err(format!(
-            "{} no coincide con la versión publicada (tamaño o huella distintos); se borró. Volvé a descargarlo.",
-            file.filename
-        ))
-    }
 }
 
 /// What the Settings UI shows about the PaddleOCR-VL GGUF install.
@@ -285,40 +234,5 @@ mod tests {
         assert!(error.contains(MODEL.filename), "{error}");
         assert!(error.contains(MMPROJ.filename), "{error}");
         assert!(error.contains(server_binary_name()), "{error}");
-    }
-
-    #[test]
-    fn a_download_with_the_wrong_hash_is_refused_and_removed() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.gguf");
-        std::fs::write(&path, b"abc").unwrap();
-        let expected = ModelFile {
-            filename: "x.gguf",
-            size: 3,
-            // SHA-256 of "abd".
-            sha256: "a52d159f262b2c6ddb724a61840befc36eb30c88877a4030b65cbe86298449c9",
-        };
-
-        let error = verify_download(&path, &expected).unwrap_err();
-
-        assert!(error.starts_with("x.gguf no coincide"), "{error}");
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn a_download_with_the_pinned_hash_is_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.gguf");
-        std::fs::write(&path, b"abc").unwrap();
-        let expected = ModelFile {
-            filename: "x.gguf",
-            size: 3,
-            // SHA-256 of "abc".
-            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-        };
-
-        verify_download(&path, &expected).unwrap();
-
-        assert!(path.exists());
     }
 }

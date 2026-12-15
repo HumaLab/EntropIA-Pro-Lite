@@ -6,7 +6,6 @@ pub mod markup;
 pub mod postprocess;
 pub mod provider;
 
-#[cfg(feature = "paddle-ocr")]
 pub mod paddle;
 
 #[cfg(feature = "paddle-ocr")]
@@ -28,7 +27,6 @@ pub mod paddle_vl_local;
 pub mod paddle_vl_types;
 pub(crate) mod pdf;
 pub mod pdf_probe;
-#[cfg(feature = "paddle-ocr")]
 pub mod ppocr_v6_local;
 #[cfg(feature = "paddle-ocr")]
 pub mod qwen_local;
@@ -1152,6 +1150,8 @@ pub struct OcrJob {
 pub enum OcrMode {
     #[default]
     Light, // Plain lightweight PaddleOCR
+    // Lite reaches OcrMode through native Tiny; only Pro builds OCRH requests.
+    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
     High, // PaddleOCR-VL only
 }
 

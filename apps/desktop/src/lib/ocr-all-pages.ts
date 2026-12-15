@@ -184,11 +184,15 @@ function normalizeSkipReasons(value: unknown): OcrAllPagesSkipReasons {
   return reasons
 }
 
+function isRememberedOcrMode(mode: unknown): mode is OcrMode {
+  return mode === 'light' || mode === 'high' || mode === 'v6_tiny'
+}
+
 /** Strict on what identifies the run, forgiving on the counts. */
 function normalizeStoredRun(value: unknown): OcrAllPagesRun | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
-  if (record['mode'] !== 'light' && record['mode'] !== 'high') return null
+  if (!isRememberedOcrMode(record['mode'])) return null
   if (!Array.isArray(record['assetIds'])) return null
   const seen = new Set<string>()
   const assetIds: string[] = []
@@ -222,7 +226,7 @@ function normalizeStoredRun(value: unknown): OcrAllPagesRun | null {
 export function saveOcrAllPagesRun(itemId: string, run: OcrAllPagesRun): void {
   const store = storage()
   if (!store) return
-  if (run.mode !== 'light' && run.mode !== 'high') return
+  if (!isRememberedOcrMode(run.mode)) return
   try {
     if (run.assetIds.length === 0) {
       store.removeItem(ocrAllPagesStorageKey(itemId))
@@ -299,7 +303,7 @@ export function restoreRememberedOcrAllPagesRun(
   activeAssetIds: ReadonlySet<string> | string[]
 ): OcrAllPagesRun | null {
   if (!remembered) return null
-  if (remembered.mode !== 'light' && remembered.mode !== 'high') return null
+  if (!isRememberedOcrMode(remembered.mode)) return null
   const active = activeAssetIds instanceof Set ? activeAssetIds : new Set(activeAssetIds)
   const wanted = new Set(remembered.assetIds)
   // Today's document order: a reorder keeps the current order, a deletion

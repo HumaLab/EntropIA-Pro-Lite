@@ -6130,9 +6130,14 @@ describe('ItemView processing labels by asset type', () => {
 
     if (LOCAL_ML) {
       expect(screen.getByRole('button', { name: 'OCRL' })).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'PP-OCRv6 Tiny · Local' })
+      ).not.toBeInTheDocument()
     } else {
       expect(screen.queryByRole('button', { name: 'OCRL' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'PP-OCRv6 Tiny · Local' })).toBeInTheDocument()
     }
+    expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_local_info')
     expect(screen.getByRole('button', { name: 'OCRH' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'OCRC' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'OCRR' })).toBeInTheDocument()
@@ -7404,6 +7409,37 @@ describe('ItemView text of another version of the image', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
+    it.skipIf(LOCAL_ML)(
+      'does not admit Tiny until the single-page edit warning is accepted',
+      async () => {
+        editedByHand(true)
+        const fallback = invokeMock.getMockImplementation()
+        invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+          command === 'ppocr_v6_local_info' ? { installed: true } : fallback?.(command, args)
+        )
+        const actualOcr = await vi.importActual<typeof import('$lib/ocr')>('$lib/ocr')
+        extractTextMock.mockImplementationOnce(actualOcr.extractText)
+        await openTextTab(imageAsset, { textContent: 'Texto corregido a mano' })
+        await fireEvent.click(screen.getByRole('button', { name: 'PP-OCRv6 Tiny · Local' }))
+        const dialog = await screen.findByRole('dialog')
+        expect(dialog).toHaveTextContent(CONFIRMATION)
+        expect(extractTextMock).not.toHaveBeenCalled()
+        expect(ocrText()).toHaveValue('Texto corregido a mano')
+        await fireEvent.click(
+          within(dialog).getByRole('button', { name: 'Volver a correr el OCR' })
+        )
+        await waitFor(() =>
+          expect(invokeMock).toHaveBeenCalledWith('extract_text', {
+            assetId: 'asset-image-1',
+            assetPath: 'docs/photo-a.jpg',
+            assetType: 'image',
+            mode: 'v6_tiny',
+          })
+        )
+        expect(extractTextMock).toHaveBeenCalledTimes(1)
+      }
+    )
+
     it('does not ask when the text was not touched', async () => {
       editedByHand(false)
       await openTextTab(imageAsset, { textContent: 'Texto del OCR' })
@@ -7967,6 +8003,55 @@ describe('ItemView every-page OCR run notice', () => {
     expect(screen.queryByTestId('ocr-all-pages-notice')).not.toBeInTheDocument()
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeEnabled()
   })
+
+  it.skipIf(LOCAL_ML)(
+    'queues the eligible pages with Tiny and keeps the engine on reopen',
+    async () => {
+      cleanup()
+      const fallback = invokeMock.getMockImplementation()
+      let reopened = false
+      invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+        if (command === 'ppocr_v6_local_info') return { installed: true }
+        if (reopened && command === 'processing_asset_active_task') {
+          return (args as { assetId: string }).assetId === 'asset-page-3'
+            ? { taskId: 'ocr-3', state: 'running', progressDone: 1, progressTotal: 2, startedAt: 1 }
+            : null
+        }
+        return fallback?.(command, args)
+      })
+      const previous = { textContent: 'Texto previo', method: 'paddle' }
+      storeRef.current = createStore({
+        assetsRows: runAssets,
+        extractionsByAsset: { 'asset-page-1': previous },
+      })
+      const group = await openAllPagesGroup()
+      await fireEvent.click(within(group).getByRole('button', { name: 'PP-OCRv6 Tiny · Local' }))
+      await waitFor(() =>
+        expect(extractTextMock.mock.calls).toEqual([
+          ['asset-page-2', 'docs/run_page_2.png', 'image', 'v6_tiny'],
+          ['asset-page-3', 'docs/run_page_3.png', 'image', 'v6_tiny'],
+        ])
+      )
+      expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+        'Leyendo con PP-OCRv6 Tiny · Local · página 1 de 2'
+      )
+
+      cleanup()
+      reopened = true
+      storeRef.current = createStore({
+        assetsRows: runAssets,
+        extractionsByAsset: { 'asset-page-1': previous, 'asset-page-2': previous },
+      })
+      await openAllPagesGroup()
+      expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+        'Leyendo con PP-OCRv6 Tiny · Local · página 2 de 2'
+      )
+      expect(
+        allPagesButtons().getByRole('button', { name: 'PP-OCRv6 Tiny · Local' })
+      ).toBeDisabled()
+      expect(extractTextMock).toHaveBeenCalledTimes(2)
+    }
+  )
 
   it('remembers the run when it starts and forgets it when it ends', async () => {
     cleanup()

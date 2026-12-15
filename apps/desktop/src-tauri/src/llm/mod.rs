@@ -1,6 +1,5 @@
 pub mod commands;
 pub(crate) mod correction_guard;
-#[cfg(feature = "local-ml")]
 pub mod download;
 #[cfg(feature = "local-ml")]
 pub mod engine;
@@ -176,7 +175,6 @@ fn is_plain_basename(filename: &str) -> bool {
 
 /// A downloaded file whose bytes the caller checks against a pinned hash
 /// needs only a plain basename; any extension goes.
-#[cfg(feature = "local-ml")]
 fn validate_pinned_model_filename(filename: &str) -> Result<(), String> {
     if !is_plain_basename(filename) {
         return Err(

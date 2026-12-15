@@ -5,7 +5,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 
-// Only the Pro (local-ML) build ships the local OCR engine.
+// Legacy Settings callers remain Pro-only. Lite opts in from manual OCR.
 const OFF = import.meta.env.VITE_LOCAL_ML !== '1'
 
 export interface PpocrV6LocalInfo {
@@ -17,17 +17,17 @@ export interface PpocrV6LocalInfo {
 }
 
 /** Status of the PP-OCRv6 Tiny install. */
-export function ppocrV6LocalInfo(): Promise<PpocrV6LocalInfo | null> {
-  if (OFF) return Promise.resolve(null)
+export function ppocrV6LocalInfo({ manualLite = false } = {}): Promise<PpocrV6LocalInfo | null> {
+  if (OFF && !manualLite) return Promise.resolve(null)
   return invoke<PpocrV6LocalInfo>('ppocr_v6_local_info')
 }
 
 /**
- * Start downloading the missing PP-OCRv6 Tiny files. Progress arrives as
- * `ppocr-v6:download_*` events.
+ * Download missing PP-OCRv6 Tiny files. Pro starts a background job and
+ * watches `ppocr-v6:download_*`; Lite resolves only after verification.
  */
-export function ppocrV6DownloadModels(): Promise<string> {
-  if (OFF) return Promise.resolve('')
+export function ppocrV6DownloadModels({ manualLite = false } = {}): Promise<string> {
+  if (OFF && !manualLite) return Promise.resolve('')
   return invoke<string>('ppocr_v6_download_models')
 }
 
