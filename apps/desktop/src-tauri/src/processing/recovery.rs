@@ -237,9 +237,9 @@ pub fn recover_session(
         // A unit parked for a missing embedding configuration that is valid
         // now (the key was saved while no scheduler watched) resumes at start.
         repository::resume_embedding_configuration_blocked(conn)?;
-        // Likewise for NER: older builds parked every OpenRouter failure as a
-        // missing configuration, so a valid one frees those units at start.
-        repository::resume_ner_configuration_blocked(conn)?;
+        // Likewise for LLM work, including blocks older builds recorded with
+        // the embedding configuration code.
+        repository::resume_llm_configuration_blocked(conn)?;
         // Work only system batches own has nobody to resume it: requeue it.
         repository::requeue_interrupted_system_tasks(conn, None)?;
         // A generation whose vectors all landed but that no build ever
@@ -1177,24 +1177,55 @@ mod tests {
     #[test]
     fn startup_recovery_resumes_units_parked_for_a_configuration_that_is_valid_now() {
         let (_dir, conn) = recovery_db();
+        for migration in [
+            include_str!("../../../../../packages/store/src/migrations/0058_processing_ner_tasks.sql"),
+            include_str!("../../../../../packages/store/src/migrations/0060_processing_ocr_correction_summary_tasks.sql"),
+        ] {
+            conn.execute_batch(migration).expect("widen task kinds");
+        }
         conn.execute_batch(
             "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-             INSERT INTO app_settings (key, value) VALUES ('openrouter_api_key', 'sk-test');
+             INSERT INTO app_settings (key, value) VALUES
+               ('openrouter_api_key', 'sk-test'), ('llm_mode', 'openrouter');
              INSERT INTO processing_tasks
                (id, kind, asset_id_snapshot, domain, subject_kind, subject_id, state, outcome,
                 last_error_code, created_at, updated_at)
              VALUES ('t-config', 'embedding', 'a1', 'corpus', 'asset', 'a1', 'blocked',
-                     'configuration_required', 'configuration_required', 1, 1);",
+                     'configuration_required', 'configuration_required', 1, 1),
+                    ('t-ner', 'ner', 'a1', 'corpus', 'asset', 'a1', 'blocked',
+                     'configuration_required', 'configuration_required', 1, 1),
+                    ('t-correction', 'ocr_correction', 'a1', 'corpus', 'asset', 'a1', 'blocked',
+                     'configuration_required', 'configuration_required', 1, 1),
+                    ('t-triples', 'triples', 'a1', 'corpus', 'asset', 'a1', 'blocked',
+                     'configuration_required', 'configuration_required', 1, 1),
+                    ('t-summary', 'summary', 'a1', 'corpus', 'asset', 'a1', 'blocked',
+                     'configuration_required_embedding', 'configuration_required_embedding', 1, 1),
+                    ('t-schema', 'schema_extract', 'a1', 'corpus', 'asset', 'a1', 'blocked',
+                     'configuration_required_embedding', 'configuration_required_embedding', 1, 1),
+                    ('t-waiting', 'summary', 'a2', 'corpus', 'asset', 'a2', 'blocked',
+                     'configuration_required', 'configuration_required', 1, 1),
+                    ('t-finished', 'ocr', 'a2', 'corpus', 'asset', 'a2', 'skipped', '', NULL, 1, 1);
+             INSERT INTO processing_batches
+               (id, request_id, origin, state, desired_state, operations, planning_done, created_at, updated_at)
+             VALUES ('b1', 'req-1', 'user', 'ready', 'pause', '[]', 1, 1, 1),
+                    ('b2', 'req-2', 'user', 'ready', 'pause', '[]', 1, 1, 1);
+             INSERT INTO processing_batch_tasks
+               (batch_id, task_id, kind, asset_id_snapshot, dependency_task_id)
+             VALUES ('b1', 't-waiting', 'summary', 'a2', 't-finished'),
+                    ('b2', 't-waiting', 'summary', 'a2', 't-correction');",
         )
-        .expect("blocked unit with a valid configuration");
+        .expect("blocked units with a valid configuration");
         recover_session(&conn, "", 60_000).expect("recover");
-        let state: String = conn
-            .query_row(
-                "SELECT state FROM processing_tasks WHERE id = 't-config'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("state");
-        assert_eq!(state, "pending");
+        assert_eq!(task_state(&conn, "t-waiting"), "blocked");
+        for id in [
+            "t-config",
+            "t-ner",
+            "t-correction",
+            "t-triples",
+            "t-summary",
+            "t-schema",
+        ] {
+            assert_eq!(task_state(&conn, id), "pending", "{id}");
+        }
     }
 }

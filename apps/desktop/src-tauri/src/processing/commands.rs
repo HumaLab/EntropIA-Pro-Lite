@@ -78,6 +78,7 @@ pub struct BatchSnapshotDto {
     pub progress_done: i64,
     pub progress_total: Option<i64>,
     pub progress_unknown_tasks: i64,
+    pub configuration_blocked_tasks: i64,
     pub tasks_by_state: Vec<StateCountDto>,
     pub tasks_by_kind: Vec<StateCountDto>,
     pub collections: Vec<CollectionRefDto>,
@@ -426,6 +427,7 @@ fn snapshot_dto(snapshot: repository::BatchSnapshot) -> BatchSnapshotDto {
         progress_done: snapshot.progress_done,
         progress_total: snapshot.progress_total,
         progress_unknown_tasks: snapshot.progress_unknown_tasks,
+        configuration_blocked_tasks: snapshot.configuration_blocked_tasks,
         tasks_by_state: snapshot
             .tasks_by_state
             .into_iter()
@@ -810,8 +812,9 @@ pub fn set_priority(
     )?))
 }
 
-/// Reopens failed units in a new retry cycle, pulling their failed
-/// dependencies along. History is preserved; successes are never rerun.
+/// Reopens failed units and, for bulk Retry, configuration-blocked units,
+/// pulling their failed dependencies along. History is preserved; successes
+/// are never rerun.
 /// Idempotent per `request_id`: a replay opens exactly one cycle.
 pub fn retry_batch(
     conn: &Connection,
@@ -1147,7 +1150,8 @@ pub async fn processing_set_priority(
     .await
 }
 
-/// Reopens failed units in a new retry cycle (see [`retry_batch`]).
+/// Opens a new retry cycle (see [`retry_batch`]). Bulk Retry also accepts
+/// configuration blocks; the `failed_only` flag keeps its wire name.
 /// Double-clicks open exactly one cycle.
 #[tauri::command]
 pub async fn processing_retry(

@@ -452,10 +452,9 @@ fn switched_api_key(setting: &str) -> Option<&str> {
 /// `configuration_required` rows of OCR work signed with the executor's
 /// `configuration:` message prefix) when an OCR setting is saved. Embedding
 /// and contract-change blocks never move on an OCR save and vice versa —
-/// each engine resumes only its own. NER units parked
-/// `configuration_required` resume when the OpenRouter key, the LLM mode or
-/// the NER model is saved. Best effort: a failure is logged and never fails
-/// the save. Returns how many units were requeued.
+/// each engine resumes only its own. Configuration-blocked LLM units resume
+/// when the OpenRouter key, the LLM mode or the NER model is saved. Failures
+/// are logged without failing the save. Returns how many units were requeued.
 pub(crate) fn resume_work_after_setting_change(conn: &rusqlite::Connection, key: &str) -> usize {
     let key = switched_api_key(key).unwrap_or(key);
     let mut resumed = 0;
@@ -475,8 +474,8 @@ pub(crate) fn resume_work_after_setting_change(conn: &rusqlite::Connection, key:
     if is_ner_engine_setting(key) {
         resumed += resume_configuration_blocked_with(
             conn,
-            "NER",
-            crate::processing::repository::resume_ner_configuration_blocked,
+            "LLM",
+            crate::processing::repository::resume_llm_configuration_blocked,
         );
     }
     resumed

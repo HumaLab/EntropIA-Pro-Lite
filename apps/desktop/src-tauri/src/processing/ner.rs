@@ -60,6 +60,13 @@ pub(crate) fn map_remote_llm_error(error: &str, fatal_code: &str) -> ExecOutput 
     let lower = error.to_lowercase();
     if lower.contains("unavailable")
         || lower.contains("api key")
+        || lower.contains("key limit")
+        || lower.contains("quota")
+        || lower.contains("authentication")
+        || lower.contains("invalid credentials")
+        || lower.contains("unauthorized")
+        || lower.contains("http 403")
+        || lower.contains("(403")
         || error.contains(PROVIDER_DISABLED)
         || error.contains(PROVIDER_UNAVAILABLE)
         || error.contains(NO_MODEL_FOR_PROVIDER)
@@ -72,6 +79,10 @@ pub(crate) fn map_remote_llm_error(error: &str, fatal_code: &str) -> ExecOutput 
         };
     }
     match super::embedding::map_embedding_error(error) {
+        ExecOutput::Blocked { message, .. } => ExecOutput::Blocked {
+            code: "configuration_required".to_string(),
+            message,
+        },
         ExecOutput::Fatal { message, .. } => ExecOutput::Fatal {
             code: fatal_code.to_string(),
             message,
@@ -212,6 +223,24 @@ mod tests {
                     assert_eq!(code, "configuration_required")
                 }
                 other => panic!("{code} must park for configuration, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn remote_llm_key_limit_quota_and_auth_errors_use_the_llm_configuration_code() {
+        for error in [
+            "OpenRouter API error (403 Forbidden): Key limit exceeded - monthly limit",
+            "Key limit exceeded - monthly limit",
+            "Quota exceeded",
+            "Unauthorized: invalid credentials",
+        ] {
+            match map_remote_llm_error(error, "ocr_correction_failed") {
+                ExecOutput::Blocked { code, message } => {
+                    assert_eq!(code, "configuration_required", "{error}");
+                    assert_eq!(message, error);
+                }
+                other => panic!("{error}: expected Blocked, got {other:?}"),
             }
         }
     }

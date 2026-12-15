@@ -67,6 +67,8 @@ export interface BatchSnapshot {
   progressTotal: number | null
   /** Linked tasks with unknown totals or units incompatible with this aggregate. */
   progressUnknownTasks: number
+  /** Configuration-blocked tasks eligible for bulk Retry. */
+  configurationBlockedTasks?: number
   tasksByState: StateCount[]
   tasksByKind: StateCount[]
   collections: BatchCollectionRef[]
