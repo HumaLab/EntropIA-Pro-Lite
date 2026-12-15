@@ -3275,8 +3275,14 @@ pub fn record_source_change(
     }
 }
 
-/// Opens a new retry cycle over the failed units of one batch: `failed` (or a
-/// single `task_id`) gets a fresh attempt budget without losing its history.
+/// The configuration blocks that bulk Retry can reopen, also counted in the
+/// batch snapshot so the button and the command agree.
+const BULK_RETRY_CONFIGURATION_BLOCK: &str = "t.state = 'blocked'
+    AND t.last_error_code IN ('configuration_required', 'configuration_required_ocr',
+                              'configuration_required_embedding')";
+
+/// Opens a new retry cycle over the failed and configuration-blocked units of
+/// one batch (or one failed `task_id`) without losing their history.
 /// Reopened units with a live prerequisite wait in `blocked`; the rest go
 /// back to `pending`. Dependencies that died with the unit
 /// ride along one level — retrying an embedding without its OCR would just
@@ -3332,10 +3338,12 @@ pub fn retry_failed(
     } else {
         let mut stmt = conn
             .prepare(
-                "SELECT t.id, l.dependency_task_id
-                 FROM processing_tasks t
-                 JOIN processing_batch_tasks l ON l.task_id = t.id
-                 WHERE l.batch_id = ?1 AND t.state = 'failed'",
+                &format!(
+                    "SELECT t.id, l.dependency_task_id
+                     FROM processing_tasks t
+                     JOIN processing_batch_tasks l ON l.task_id = t.id
+                     WHERE l.batch_id = ?1 AND (t.state = 'failed' OR ({BULK_RETRY_CONFIGURATION_BLOCK}))"
+                ),
             )
             .map_err(|e| format!("Failed to list failed units of {batch_id}: {e}"))?;
         targets = stmt
@@ -3375,17 +3383,17 @@ pub fn retry_failed(
             )
             .map_err(|e| format!("Failed to reactivate {id} in {batch_id}: {e}"))?;
         }
+        let reopen = format!(
+            "UPDATE processing_tasks AS t SET state = 'pending', outcome = '', retry_cycle = retry_cycle + 1,
+               retry_count = 0, source_invalidation_count = 0, next_retry_at = NULL,
+               last_error_code = NULL, last_error_message = NULL,
+               owner_session = NULL, updated_at = strftime('%s', 'now') * 1000
+             WHERE id = ?1 AND (state = 'failed' OR (?2 AND ({BULK_RETRY_CONFIGURATION_BLOCK})))"
+        );
         let mut reopened = Vec::new();
         for (id, _) in &targets {
             let changed = conn
-                .execute(
-                    "UPDATE processing_tasks SET state = 'pending', outcome = '', retry_cycle = retry_cycle + 1,
-                       retry_count = 0, source_invalidation_count = 0, next_retry_at = NULL,
-                       last_error_code = NULL, last_error_message = NULL,
-                       owner_session = NULL, updated_at = strftime('%s', 'now') * 1000
-                     WHERE id = ?1 AND state = 'failed'",
-                    [id],
-                )
+                .execute(&reopen, rusqlite::params![id, task_id.is_none()])
                 .map_err(|e| format!("Failed to reopen {id}: {e}"))?;
             if changed != 0 {
                 reopened.push(id);
@@ -3624,6 +3632,8 @@ pub struct BatchSnapshot {
     /// Compatible tasks without totals plus every task whose units are not
     /// compatible with the OCR/embedding aggregate.
     pub progress_unknown_tasks: i64,
+    /// Blocked tasks eligible for bulk Retry; excludes prerequisite waits.
+    pub configuration_blocked_tasks: i64,
     pub tasks_by_state: Vec<(String, i64)>,
     pub tasks_by_kind: Vec<(String, i64)>,
     pub collections: Vec<(String, String)>,
@@ -3676,25 +3686,28 @@ pub fn read_batch_snapshot(conn: &Connection, batch_id: &str) -> Result<BatchSna
             |row| row.get(0),
         )
         .map_err(|e| format!("Failed to count classified members of {batch_id}: {e}"))?;
-    let (progress_done, progress_total, progress_unknown_tasks): (i64, Option<i64>, i64) = conn
+    let (progress_done, progress_total, progress_unknown_tasks, configuration_blocked_tasks) = conn
         .query_row(
-            "SELECT COALESCE(SUM(CASE
-                                    WHEN t.kind IN ('ocr', 'embedding') THEN t.progress_done
-                                    ELSE 0
-                                  END), 0),
-                    SUM(CASE
-                          WHEN t.kind IN ('ocr', 'embedding') AND t.progress_total > 0
-                            THEN t.progress_total
-                        END),
-                    COUNT(CASE
-                            WHEN t.kind NOT IN ('ocr', 'embedding') OR t.progress_total <= 0
-                              THEN 1
-                          END)
-             FROM processing_batch_tasks l
-             JOIN processing_tasks t ON t.id = l.task_id
-             WHERE l.batch_id = ?1",
+            &format!(
+                "SELECT COALESCE(SUM(CASE
+                                        WHEN t.kind IN ('ocr', 'embedding') THEN t.progress_done
+                                        ELSE 0
+                                      END), 0),
+                        SUM(CASE
+                              WHEN t.kind IN ('ocr', 'embedding') AND t.progress_total > 0
+                                THEN t.progress_total
+                            END),
+                        COUNT(CASE
+                                WHEN t.kind NOT IN ('ocr', 'embedding') OR t.progress_total <= 0
+                                  THEN 1
+                              END),
+                        COUNT(CASE WHEN {BULK_RETRY_CONFIGURATION_BLOCK} THEN 1 END)
+                 FROM processing_batch_tasks l
+                 JOIN processing_tasks t ON t.id = l.task_id
+                 WHERE l.batch_id = ?1"
+            ),
             [batch_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .map_err(|e| format!("Failed to aggregate progress of {batch_id}: {e}"))?;
     let mut states = conn
@@ -3765,6 +3778,7 @@ pub fn read_batch_snapshot(conn: &Connection, batch_id: &str) -> Result<BatchSna
         progress_done,
         progress_total,
         progress_unknown_tasks,
+        configuration_blocked_tasks,
         tasks_by_state,
         tasks_by_kind,
         collections,
@@ -4475,14 +4489,15 @@ pub struct ClaimedTask {
 /// dependency, where neither the trigger nor the claim could reach them.
 pub fn settle_blocked_dependents(conn: &Connection) -> Result<usize, String> {
     let rows = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT l.task_id, l.dependency_task_id, d.state
-             FROM processing_batch_tasks l
-             JOIN processing_tasks t ON t.id = l.task_id
-             JOIN processing_tasks d ON d.id = l.dependency_task_id
-             WHERE (t.state = 'blocked' AND d.state IN ('succeeded', 'skipped'))
-                OR (t.state IN ('blocked', 'pending') AND d.state IN ('failed', 'cancelled'))",
-        )
+                 FROM processing_batch_tasks l
+                 JOIN processing_tasks t ON t.id = l.task_id
+                 JOIN processing_tasks d ON d.id = l.dependency_task_id
+                 WHERE (t.state = 'blocked' AND d.state IN ('succeeded', 'skipped')
+                        AND ({LLM_CONFIGURATION_BLOCK}) IS NOT TRUE)
+                    OR (t.state IN ('blocked', 'pending') AND d.state IN ('failed', 'cancelled'))"
+        ))
         .map_err(|e| format!("Failed to scan blocked dependents: {e}"))?
         .query_map([], |row| {
             Ok((
@@ -4667,28 +4682,35 @@ pub fn requeue_ocr_configuration_blocked_task(
     .map_err(|e| format!("Failed to requeue OCR task {task_id}: {e}"))
 }
 
-/// Requeues the NER units parked `configuration_required` once the NER chain
-/// can run from the current settings (an OpenRouter key when OpenRouter does
-/// the extraction). Older builds parked any OpenRouter failure this way, so
-/// this also frees the units a transient provider error left blocked. Other
-/// block reasons keep their own resume paths. Returns how many were requeued;
-/// with the configuration still invalid it touches nothing, so callers may
-/// invoke it on every settings change and at startup without spinning.
-pub fn resume_ner_configuration_blocked(conn: &Connection) -> Result<usize, String> {
+// Older versions used the embedding-specific code for some LLM errors.
+// Startup's dependency repair leaves these blocks to the configuration gate.
+const LLM_CONFIGURATION_BLOCK: &str =
+    "t.kind IN ('ner', 'ocr_correction', 'triples', 'summary', 'schema_extract')
+    AND t.last_error_code IN ('configuration_required', 'configuration_required_embedding')";
+
+/// Requeues configuration-blocked LLM units once the configured chain can
+/// run. As at claim time, every link's prerequisite must be satisfied.
+/// Returns how many were requeued; invalid configuration touches nothing.
+pub fn resume_llm_configuration_blocked(conn: &Connection) -> Result<usize, String> {
     if !crate::nlp::ner_configuration_ready(conn) {
         return Ok(0);
     }
     conn.execute(
-        "UPDATE processing_tasks SET state = 'pending', outcome = '', owner_session = NULL,
-           next_retry_at = NULL, last_error_code = NULL, last_error_message = NULL,
-           updated_at = strftime('%s', 'now') * 1000
-         WHERE state = 'blocked'
-           AND last_error_code = 'configuration_required'
-           AND kind = 'ner'",
+        &format!(
+            "UPDATE processing_tasks AS t SET {REQUEUE_BLOCKED_SET}
+             WHERE t.state = 'blocked' AND {LLM_CONFIGURATION_BLOCK}
+               AND NOT EXISTS (
+                   SELECT 1 FROM processing_batch_tasks l
+                   JOIN processing_tasks d ON d.id = l.dependency_task_id
+                   WHERE l.task_id = t.id AND d.state NOT IN ('succeeded', 'skipped')
+               )"
+        ),
         [],
     )
-    .map_err(|e| format!("Failed to resume NER configuration-blocked units: {e}"))
+    .map_err(|e| format!("Failed to resume LLM configuration-blocked units: {e}"))
 }
+
+pub use resume_llm_configuration_blocked as resume_ner_configuration_blocked;
 
 fn close_open_attempt(conn: &Connection, task_id: &str, outcome: &str) -> Result<(), String> {
     conn.execute(
@@ -12668,6 +12690,159 @@ mod tests {
         assert!(!requeue_ocr_configuration_blocked_task(&conn, "t-contract").unwrap());
         assert_eq!(task_state(&conn, "t-contract"), "blocked");
         assert!(!requeue_ocr_configuration_blocked_task(&conn, "t-ocr").unwrap());
+    }
+
+    #[test]
+    fn bulk_retry_reopens_configuration_blocks_but_not_dependency_waits() {
+        let (_dir, conn) = batch_db();
+        insert_batch(&conn, "b1", "req-1", "[]");
+        let configuration_blocks = [
+            (
+                "t-correction",
+                "ocr_correction",
+                "configuration_required",
+                None,
+            ),
+            (
+                "t-triples",
+                "triples",
+                "configuration_required_embedding",
+                Some("t-correction"),
+            ),
+            ("t-ocr", "ocr", "configuration_required_ocr", None),
+        ];
+        for (id, kind, code, prerequisite) in configuration_blocks {
+            insert_blocked_unit(&conn, id, kind, code, "configuration failed");
+            link_batch_task(&conn, "b1", id, kind, id, prerequisite).unwrap();
+        }
+        for (id, code) in [("t-null", None), ("t-empty", Some(""))] {
+            insert_blocked_unit(&conn, id, "ner", "", "");
+            conn.execute(
+                "UPDATE processing_tasks SET last_error_code = ?2 WHERE id = ?1",
+                rusqlite::params![id, code],
+            )
+            .unwrap();
+            link_batch_task(&conn, "b1", id, "ner", id, Some("t-correction")).unwrap();
+        }
+        assert_eq!(
+            retry_failed(&conn, "b1", Some("t-null")).unwrap_err(),
+            "invalid_transition: t-null is blocked, not failed"
+        );
+        assert_eq!(
+            read_batch_snapshot(&conn, "b1")
+                .unwrap()
+                .configuration_blocked_tasks,
+            3
+        );
+        assert_eq!(retry_failed(&conn, "b1", None).unwrap(), 3);
+        assert_eq!(
+            read_batch_snapshot(&conn, "b1")
+                .unwrap()
+                .configuration_blocked_tasks,
+            0
+        );
+        let (tasks, _) = list_tasks(&conn, "b1", None, None, None, 20, 0).unwrap();
+        for (id, expected_state, cycle, code) in [
+            ("t-correction", "pending", 1, None),
+            ("t-triples", "blocked", 1, None),
+            ("t-ocr", "pending", 1, None),
+            ("t-null", "blocked", 0, None),
+            ("t-empty", "blocked", 0, Some("")),
+        ] {
+            let task = tasks.iter().find(|task| task.task_id == id).unwrap();
+            assert_eq!(
+                (
+                    task.state.as_str(),
+                    task.retry_cycle,
+                    task.error_code.as_deref()
+                ),
+                (expected_state, cycle, code),
+                "{id}"
+            );
+        }
+        assert_eq!(retry_failed(&conn, "b1", None).unwrap(), 0);
+    }
+
+    #[test]
+    fn saving_the_openrouter_key_resumes_llm_configuration_blocks_without_bypassing_dependencies() {
+        let (_dir, conn) = batch_db();
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT OR REPLACE INTO app_settings(key, value) VALUES ('llm_mode', 'openrouter');",
+        )
+        .unwrap();
+        insert_batch(&conn, "b1", "req-1", "[]");
+        let configuration_blocks = [
+            ("t-correction", "ocr_correction", "configuration_required"),
+            ("t-triples", "triples", "configuration_required_embedding"),
+            ("t-summary", "summary", "configuration_required"),
+            (
+                "t-schema",
+                "schema_extract",
+                "configuration_required_embedding",
+            ),
+            ("t-ner", "ner", "configuration_required_embedding"),
+        ];
+        for (id, kind, code) in configuration_blocks {
+            insert_blocked_unit(&conn, id, kind, code, "configuration failed");
+            link_batch_task(&conn, "b1", id, kind, id, None).unwrap();
+        }
+        for (id, code) in [
+            ("t-with-prerequisite", "configuration_required"),
+            ("t-dependency", ""),
+        ] {
+            insert_blocked_unit(&conn, id, "ner", code, "");
+            link_batch_task(&conn, "b1", id, "ner", id, Some("t-correction")).unwrap();
+        }
+        // This task is shared with a batch that has no prerequisite for it.
+        insert_batch(&conn, "b2", "req-2", "[]");
+        link_batch_task(
+            &conn,
+            "b2",
+            "t-with-prerequisite",
+            "ner",
+            "t-with-prerequisite",
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            crate::settings::resume_work_after_setting_change(&conn, "openrouter_api_key"),
+            0
+        );
+        crate::settings::set_setting(&conn, "openrouter_api_key", "sk-test").unwrap();
+        assert_eq!(
+            crate::settings::resume_work_after_setting_change(&conn, "openrouter_api_key"),
+            5
+        );
+        let (tasks, _) = list_tasks(&conn, "b1", None, None, None, 20, 0).unwrap();
+        for (id, _, _) in configuration_blocks {
+            let task = tasks.iter().find(|task| task.task_id == id).unwrap();
+            assert_eq!(
+                (
+                    task.state.as_str(),
+                    task.error_code.as_deref(),
+                    task.error_message.as_deref(),
+                    task.retry_cycle
+                ),
+                ("pending", None, None, 0),
+                "{id}"
+            );
+        }
+        for (id, code) in [
+            ("t-with-prerequisite", "configuration_required"),
+            ("t-dependency", ""),
+        ] {
+            let task = tasks.iter().find(|task| task.task_id == id).unwrap();
+            assert_eq!(
+                (
+                    task.state.as_str(),
+                    task.error_code.as_deref(),
+                    task.retry_cycle
+                ),
+                ("blocked", Some(code), 0),
+                "{id}"
+            );
+        }
     }
 
     #[test]

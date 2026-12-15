@@ -492,7 +492,8 @@
     return (
       snapshot.state !== 'cancelling' &&
       snapshot.state !== 'cancelled' &&
-      snapshot.tasksByState.some((count) => count.name === 'failed' && count.count > 0)
+      ((snapshot.configurationBlockedTasks ?? 0) > 0 ||
+        snapshot.tasksByState.some((count) => count.name === 'failed' && count.count > 0))
     )
   }
 
@@ -1029,7 +1030,13 @@
               disabled={busyBatchId === detail.id}
               onclick={() => handleRetryFailed(detail!.id)}
             >
-              {retryingAll ? t('batch.retrying') : t('batch.retryFailed')}
+              {#if retryingAll}
+                {t('batch.retrying')}
+              {:else if (detail.configurationBlockedTasks ?? 0) > 0}
+                {t('batch.retry')}
+              {:else}
+                {t('batch.retryFailed')}
+              {/if}
             </Button>
           {/if}
         </div>

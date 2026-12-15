@@ -749,6 +749,57 @@ describe('BatchProcessingTab batch controls', () => {
     )
   })
 
+  it.each([
+    { state: 'running', configurationBlockedTasks: 1, failed: 0, label: 'Reintentar' },
+    { state: 'running', configurationBlockedTasks: 0, failed: 0, label: null },
+    { state: 'running', configurationBlockedTasks: 0, failed: 1, label: 'Reintentar fallidos' },
+    { state: 'cancelling', configurationBlockedTasks: 1, failed: 0, label: null },
+    { state: 'cancelled', configurationBlockedTasks: 1, failed: 0, label: null },
+  ])(
+    'offers the right batch Retry for $state ($configurationBlockedTasks blocked by configuration, $failed failed)',
+    async ({ state, configurationBlockedTasks, failed, label }) => {
+      const snapshot = {
+        ...runningSnapshot(),
+        state,
+        configurationBlockedTasks,
+        tasksByState: [
+          { name: 'blocked', count: 2 },
+          { name: 'failed', count: failed },
+        ],
+      }
+      mockInvoke.mockImplementation(async (command, args) => {
+        if (command === 'processing_list_batches') {
+          const states = args && 'states' in args ? args.states : undefined
+          return {
+            batches:
+              Array.isArray(states) && states.includes(state)
+                ? [{ ...snapshot, activeUnits: 2, failedUnits: failed, succeededUnits: 0 }]
+                : [],
+            nextCursor: null,
+          }
+        }
+        if (command === 'processing_get_batch') return snapshot
+        if (command === 'processing_list_tasks') return { tasks: [], nextCursor: null }
+        if (command === 'processing_retry') return { reopened: 1, operationId: 'req-x' }
+        return undefined
+      })
+      render(BatchProcessingTab)
+      await fireEvent.click(await screen.findByRole('button', { name: /^b-run/ }))
+      await screen.findByText('Detalle del lote')
+
+      if (label === null) {
+        expect(screen.queryByRole('button', { name: /^Reintentar/ })).not.toBeInTheDocument()
+        expect(mockInvoke).not.toHaveBeenCalledWith('processing_retry', expect.anything())
+        return
+      }
+      await fireEvent.click(await screen.findByRole('button', { name: label }))
+      expect(mockInvoke).toHaveBeenCalledWith(
+        'processing_retry',
+        expect.objectContaining({ batchId: 'b-run', taskId: null, failedOnly: true })
+      )
+    }
+  )
+
   it('retries one failed unit without touching the rest', async () => {
     const running = runningSnapshot()
     mockInvoke.mockImplementation(async (command: string) => {
