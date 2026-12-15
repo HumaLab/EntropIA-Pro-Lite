@@ -98,7 +98,9 @@
   } from '$lib/layouts'
   import {
     checkLayoutVersion,
+    GLM_OCR_LAYOUT_MODEL,
     layoutRerunMode,
+    V4_LAYOUT_MODEL,
     type LayoutVersionCheck,
     type LayoutVersionVerdict,
   } from '$lib/layout-version'
@@ -674,6 +676,7 @@
     'notes' | 'text' | 'analysis' | 'map' | 'search' | 'layout' | 'metadata'
   >('notes')
   let rightPanelOpen = $state(true)
+  let itemTextPanel: ReturnType<typeof ItemTextPanel> | undefined = $state()
   const metadataEditorLabels = $derived.by(() => {
     $currentLocale
     return {
@@ -1544,7 +1547,7 @@
   }
 
   function startLayoutBoxEdit(blockId: string, mode: LayoutBlockEditMode) {
-    if (layoutBoxBusy) return
+    if (layoutBoxBusy || assetLayout?.model === V4_LAYOUT_MODEL) return
     const block = findLayoutBlockById(layoutBlocks, blockId)
     if (!block) return
     layoutBoxMessage = null
@@ -1575,6 +1578,7 @@
     const asset = selectedAsset
     const draft = layoutBoxDraft
     if (!asset || asset.type === 'audio' || !draft || layoutBoxBusy) return
+    if (assetLayout?.model === V4_LAYOUT_MODEL) return
     const block = findLayoutBlockById(layoutBlocks, draft.blockId)
     if (!block) {
       layoutBoxDraft = null
@@ -2490,6 +2494,13 @@
     const asset = selectedAsset
     const stale = layoutOtherVersion
     if (!asset || !stale) return
+    if (!LOCAL_ML && stale.model !== GLM_OCR_LAYOUT_MODEL) {
+      // Lite runs local OCRL (Tiny + V4) for any non-GLM stale layout; its
+      // shared consent dialog and install status live in the Text tab.
+      rightPanelTab = 'text'
+      void itemTextPanel?.requestTinyOcr(asset)
+      return
+    }
     void requestExtractText(asset, layoutRerunMode(stale.model, LOCAL_ML))
   }
 
@@ -4471,6 +4482,7 @@
               />
             {/if}
             <ItemTextPanel
+              bind:this={itemTextPanel}
               {selectedAsset}
               assetsCount={assets.length}
               {allAssetsAreImages}

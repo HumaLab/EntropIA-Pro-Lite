@@ -280,7 +280,7 @@ it('offers only OCRH for every page when local OCR is not available', () => {
 
 const tinyLabel = 'OCRL'
 const tinyModel = 'PP-OCRv6 Tiny · Local'
-const tinyInfo = { installed: false, download_bytes: 3_180_668, models_dir: '', repo_url: '' }
+const tinyInfo = { installed: false, download_bytes: 70_242_664, models_dir: '', repo_url: '' }
 
 function openTinyPanel() {
   const onExtractText = vi.fn()
@@ -317,7 +317,8 @@ it.each(['page', 'all'] as const)(
 
     await fireEvent.click(button)
     let dialog = await screen.findByRole('dialog', { name: tinyModel })
-    expect(within(dialog).getByRole('button', { name: 'Descargar (3,2 MB)' })).toBeEnabled()
+    expect(dialog).toHaveTextContent('PP-OCRv6 Tiny + PP-DocLayoutV4 (67 MiB)')
+    expect(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' })).toBeEnabled()
     expect(ipc.mock.calls).toEqual([['ppocr_v6_local_info']])
     expect(onExtractText).not.toHaveBeenCalled()
     expect(onExtractAllPages).not.toHaveBeenCalled()
@@ -333,7 +334,7 @@ it.each(['page', 'all'] as const)(
     )
     await fireEvent.click(button)
     dialog = await screen.findByRole('dialog', { name: tinyModel })
-    await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (3,2 MB)' }))
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
     expect(ipc.mock.calls).toEqual([
       ['ppocr_v6_local_info'],
       ['ppocr_v6_local_info'],
@@ -373,7 +374,7 @@ it('keeps Tiny local-only when inventory or the verified download fails', async 
   ipc.mockResolvedValueOnce(tinyInfo).mockRejectedValueOnce('Verificación fallida')
   await fireEvent.click(page)
   const dialog = await screen.findByRole('dialog', { name: tinyModel })
-  await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (3,2 MB)' }))
+  await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Falló la extracción: Verificación fallida'
   )

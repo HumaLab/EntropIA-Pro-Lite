@@ -1,6 +1,6 @@
 /**
- * The optional PP-OCRv6 Tiny OCRL profile: frontend client for its three
- * downloaded files (`ocr/ppocr_v6_local.rs`).
+ * Frontend client for the optional OCRL package (Tiny on Pro, Tiny and
+ * PP-DocLayoutV4 on Lite).
  */
 
 import { invoke } from '@tauri-apps/api/core'
@@ -10,7 +10,7 @@ const OFF = import.meta.env.VITE_LOCAL_ML !== '1'
 
 export interface PpocrV6LocalInfo {
   installed: boolean
-  /** The three files together. */
+  /** The full package size. */
   download_bytes: number
   models_dir: string
   repo_url: string
@@ -23,7 +23,7 @@ export function ppocrV6LocalInfo({ manualLite = false } = {}): Promise<PpocrV6Lo
 }
 
 /**
- * Download missing PP-OCRv6 Tiny files. Pro starts a background job and
+ * Download missing OCRL package files. Pro starts a background job and
  * watches `ppocr-v6:download_*`; Lite resolves only after verification.
  */
 export function ppocrV6DownloadModels({ manualLite = false } = {}): Promise<string> {
@@ -31,8 +31,7 @@ export function ppocrV6DownloadModels({ manualLite = false } = {}): Promise<stri
   return invoke<string>('ppocr_v6_download_models')
 }
 
-/** Delete the PP-OCRv6 Tiny files; resolves to the bytes freed. */
+/** Delete the OCRL package files; resolves to the bytes freed. */
 export function ppocrV6DeleteModels(): Promise<number> {
-  if (OFF) return Promise.resolve(0)
   return invoke<number>('ppocr_v6_delete_models')
 }

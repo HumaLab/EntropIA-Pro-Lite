@@ -373,6 +373,7 @@ fn main() {
     println!("cargo:rerun-if-changed=resources/runtime-pack/linux-x86_64/manifest.json");
 
     println!("cargo:rerun-if-changed=windows/app-manifest.xml");
+    build_layout_v4_shim();
     embed_common_controls_manifest_for_all_targets();
     guard_lean_bootstrap_source();
     ensure_windows_vc_runtime_glob_exists();
@@ -390,6 +391,83 @@ fn main() {
     ) {
         panic!("tauri-build failed: {error:#}");
     }
+}
+
+fn build_layout_v4_shim() {
+    const SHIM: &str = "cpp/layout_v4.cpp";
+    println!("cargo:rerun-if-changed={SHIM}");
+    println!("cargo:rerun-if-changed=Cargo.lock");
+    println!("cargo:rerun-if-env-changed=MNN_SOURCE_DIR");
+    // Honor ocr-rs's source override; otherwise use the resolved package's
+    // own source tree, falling back to the 7 vendored MNN 3.4.1 public headers
+    // from ocr-rs 2.4.1 when CI restores target/ without .cargo/registry/src.
+    let include = match env::var_os("MNN_SOURCE_DIR") {
+        Some(source) => PathBuf::from(source).join("include"),
+        None => {
+            let from_registry = ocr_rs_mnn_include();
+            if from_registry.join("MNN/Interpreter.hpp").is_file() {
+                from_registry
+            } else {
+                PathBuf::from("cpp/mnn_include")
+            }
+        }
+    };
+    assert!(
+        include.join("MNN/Interpreter.hpp").is_file(),
+        "Missing ocr-rs MNN source headers at {}",
+        include.display()
+    );
+    println!("cargo:rerun-if-changed={}", include.join("MNN").display());
+
+    let mut build = cc::Build::new();
+    build
+        .cpp(true)
+        .cpp_link_stdlib(None)
+        .file(SHIM)
+        .include(include);
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // Match ocr-rs source mode; cc picks /MD unless crt-static is enabled.
+        build.flag("/std:c++14").flag("/EHsc").flag("/W3");
+    } else {
+        build.flag("-std=c++14").flag("-fvisibility=hidden");
+    }
+    // ocr-rs already provides MNN and its platform C++ runtime link directives.
+    build.compile("entropia_layout_v4");
+}
+
+fn ocr_rs_mnn_include() -> PathBuf {
+    let cargo = env::var_os("CARGO").expect("Cargo must set CARGO for build scripts");
+    let target = env::var("TARGET").expect("Cargo must set TARGET for build scripts");
+    let output = std::process::Command::new(cargo)
+        .args([
+            "metadata",
+            "--format-version=1",
+            "--locked",
+            "--offline",
+            "--filter-platform",
+            &target,
+        ])
+        .output()
+        .expect("could not run cargo metadata for the ocr-rs source path");
+    assert!(
+        output.status.success(),
+        "could not resolve ocr-rs source path: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let metadata: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("invalid cargo metadata JSON");
+    let packages = metadata["packages"]
+        .as_array()
+        .expect("no cargo metadata packages");
+    let manifest = packages
+        .iter()
+        .find(|package| package["name"] == "ocr-rs")
+        .and_then(|package| package["manifest_path"].as_str())
+        .expect("ocr-rs manifest missing in cargo metadata");
+    Path::new(manifest)
+        .parent()
+        .expect("ocr-rs manifest has no directory")
+        .join("3rd_party/MNN/include")
 }
 
 /// Every Windows MSVC executable of this package — the app binary, the

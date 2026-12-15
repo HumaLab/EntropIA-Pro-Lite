@@ -1574,6 +1574,7 @@ dependencies = [
  "bytes",
  "cap-fs-ext",
  "cap-std",
+ "cc",
  "dom_query",
  "ed25519-dalek",
  "encoding_rs",
