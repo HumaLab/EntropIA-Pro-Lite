@@ -1179,7 +1179,7 @@ describe('the batch detail is compact and dark all the way down', () => {
       '1.000',
       '200',
       '1.200',
-      '0,0024',
+      '0,002400',
     ])
     expect(cells('provider/beta')).toEqual([
       'Tripletes',
@@ -1187,7 +1187,7 @@ describe('the batch detail is compact and dark all the way down', () => {
       '500',
       'Sin dato',
       '500',
-      '0,0012',
+      '0,001200',
     ])
     expect(
       screen.getByText('En 1 solicitud faltan tokens o gasto. Solo se suman los datos disponibles.')
@@ -1273,15 +1273,105 @@ describe('the batch detail is compact and dark all the way down', () => {
         .map((cell) => cell.textContent?.trim())
     const rowFor = (model: string | RegExp) =>
       within(table).getByText(model).closest<HTMLElement>('[role="row"]')!
-    expect(amounts(rowFor(/provider\/alpha.*provider\/beta/))).toEqual(['1.700', '0,0036'])
+    expect(amounts(rowFor(/provider\/alpha.*provider\/beta/))).toEqual(['1.700', '0,003600'])
     expect(within(table).queryByText('unused/model', { exact: false })).not.toBeInTheDocument()
     expect(amounts(rowFor('provider/planned · previsto'))).toEqual(['—', '—'])
     expect(amounts(rowFor('provider/unreported'))).toEqual(['Sin dato', 'Sin dato'])
-    expect(amounts(rowFor('provider/free'))).toEqual(['0', '0,0000'])
+    expect(amounts(rowFor('provider/free'))).toEqual(['0', '0,000000'])
     expect(amounts(rowFor('provider/small'))).toEqual(['4', '0,000012'])
     const legacy = within(table).getAllByRole('row').at(-1)!
     expect(within(legacy).getAllByRole('cell')[3]).toHaveTextContent(/^—$/)
     expect(amounts(legacy)).toEqual(['—', '—'])
+  })
+
+  it('keeps every cost cell at six decimals so digits and share bars line up', async () => {
+    const [alpha, beta] = usageRows()
+    const tiny = { ...alpha, model: 'provider/tiny', costUsd: 0.00004507 }
+    const rows = [alpha, beta, tiny]
+    mockUsage(
+      () => rows,
+      () => [
+        { ...succeededTask(), taskId: 'big', kind: 'ocr_correction', usage: [alpha] },
+        { ...succeededTask(), taskId: 'tiny', kind: 'ocr_correction', usage: [tiny] },
+        {
+          ...succeededTask(),
+          taskId: 'sub',
+          kind: 'ocr_correction',
+          usage: [{ ...alpha, model: 'provider/sub', costUsd: 0.0000001 }],
+        },
+        {
+          ...succeededTask(),
+          taskId: 'zero',
+          kind: 'ocr_correction',
+          usage: [{ ...alpha, model: 'provider/free', costUsd: 0 }],
+        },
+        {
+          ...succeededTask(),
+          taskId: 'nodata',
+          kind: 'ocr_correction',
+          usage: [{ ...alpha, model: 'provider/unreported', costUsd: null }],
+        },
+      ]
+    )
+    await openDetail()
+
+    const breakdown = screen.getByRole('table', { name: 'Desglose por operación y modelo' })
+    const breakdownCost = (model: string) =>
+      within(within(breakdown).getByText(model).closest('tr')!)
+        .getAllByRole('cell')
+        .at(-1)!.textContent?.trim()
+    expect(breakdownCost('provider/alpha')).toBe('0,002400')
+    expect(breakdownCost('provider/beta')).toBe('0,001200')
+    expect(breakdownCost('provider/tiny')).toBe('0,000045')
+
+    const table = screen.getByRole('table', { name: 'Tareas del lote' })
+    const taskCost = (model: string) =>
+      within(within(table).getByText(model).closest<HTMLElement>('[role="row"]')!)
+        .getAllByRole('cell')
+        .at(-1)!.textContent?.trim()
+    expect(taskCost('provider/alpha')).toBe('0,002400')
+    expect(taskCost('provider/tiny')).toBe('0,000045')
+    expect(taskCost('provider/sub')).toBe('< 0,000001')
+    expect(taskCost('provider/free')).toBe('0,000000')
+    expect(taskCost('provider/unreported')).toBe('Sin dato')
+  })
+
+  it('shows Sin dato, not zero, for an unreported cost and keeps the headline format', async () => {
+    const [alpha] = usageRows()
+    const unreported = { ...alpha, model: 'provider/unreported', costUsd: null }
+    mockUsage(
+      () => [unreported, { ...alpha, model: 'provider/small', costUsd: 0.0000001 }],
+      () => []
+    )
+    await openDetail()
+
+    const summary = screen.getByRole('button', { name: /^Consumo del lote/ })
+    expect(within(summary).getByText(/^US\$\s*0,0000001$/)).toBeInTheDocument()
+    const breakdown = screen.getByRole('table', { name: 'Desglose por operación y modelo' })
+    const cost = (model: string) =>
+      within(within(breakdown).getByText(model).closest('tr')!)
+        .getAllByRole('cell')
+        .at(-1)!.textContent?.trim()
+    expect(cost('provider/unreported')).toBe('Sin dato')
+    expect(cost('provider/small')).toBe('< 0,000001')
+  })
+
+  it('toggles the breakdown with an icon-only button named by its action', async () => {
+    await openDetail()
+
+    const hide = screen.getByRole('button', { name: /Ocultar desglose/ })
+    expect(hide).toHaveAttribute('aria-expanded', 'true')
+    expect(hide.querySelector('.disclosure__meta svg')).not.toBeNull()
+    expect(hide.querySelector('.disclosure__meta')).toHaveTextContent(/^Ocultar desglose$/)
+    expect(hide.querySelector('.disclosure__meta .sr-only')).not.toBeNull()
+    const openEye = hide.querySelector('.disclosure__meta svg')!.innerHTML
+
+    await fireEvent.click(hide)
+    const show = screen.getByRole('button', { name: /Mostrar desglose/ })
+    expect(show).toHaveAttribute('aria-expanded', 'false')
+    expect(show.querySelector('.disclosure__meta .sr-only')).toHaveTextContent('Mostrar desglose')
+    expect(show.querySelector('.disclosure__meta svg')!.innerHTML).not.toBe(openEye)
+    expect(screen.queryByRole('button', { name: /Ocultar desglose/ })).not.toBeInTheDocument()
   })
 
   it('refreshes batch and row usage after three seconds without a queue revision or event', async () => {
@@ -1306,7 +1396,7 @@ describe('the batch detail is compact and dark all the way down', () => {
     expect(within(summary).getByText('2.400')).toBeInTheDocument()
     expect(within(summary).getByText(/^US\$\s*0,0048$/)).toBeInTheDocument()
     expect(within(tasks).getByText('2.400')).toBeInTheDocument()
-    expect(within(tasks).getByText('0,0048')).toBeInTheDocument()
+    expect(within(tasks).getByText('0,004800')).toBeInTheDocument()
   })
 
   it('labels absent batch usage in each supported language', async () => {

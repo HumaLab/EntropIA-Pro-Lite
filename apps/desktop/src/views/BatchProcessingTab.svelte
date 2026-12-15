@@ -1292,7 +1292,7 @@
                     <span class="batch-table__cell batch-table__cell--num" role="cell">
                       {task.usage?.length ? formatUsageTokens(usage.totalTokens) : '—'}
                     </span>
-                    <span class="batch-table__cell batch-table__cell--num" role="cell">
+                    <span class="batch-table__cell batch-table__cell--num batch-tasks__cost" role="cell">
                       {task.usage?.length ? formatUsageCost(usage.costUsd) : '—'}
                     </span>
                   </div>
@@ -2116,12 +2116,12 @@
 
   /* One table for comparison. Narrow panels scroll rather than hide columns. */
   .batch-table--tasks {
-    min-width: 56rem;
+    min-width: 57rem;
   }
 
   .batch-table--tasks .batch-table__row {
     grid-template-columns: minmax(7.5rem, 1fr) minmax(5.5rem, 0.65fr) minmax(9rem, 1.5fr)
-      minmax(8rem, 1.2fr) 6.5rem 4.75rem 5.75rem 5.5rem;
+      minmax(8rem, 1.2fr) 6.5rem 4.75rem 5.75rem 6.5rem;
   }
 
   .batch-tasks__link {
@@ -2195,6 +2195,12 @@
 
   .batch-table__cell--num {
     text-align: end;
+  }
+
+  /* Fixed-width column (it fits "< 0,000001"); tabular figures keep the
+     digits of every row on the same columns. */
+  .batch-tasks__cost {
+    font-variant-numeric: tabular-nums;
   }
 
   .batch-table__cell--alert {

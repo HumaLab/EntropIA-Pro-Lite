@@ -24,14 +24,29 @@ export function formatUsageTokens(value: number | null): string {
   return value === null ? t('batch.usageNoData') : formatNumber(value)
 }
 
+const CELL_DECIMALS = 6
+const CELL_FLOOR = 10 ** -CELL_DECIMALS
+
+/**
+ * Cost for the US$ headline (`withCurrency`) or for a table cell.
+ *
+ * The headline keeps four decimals, widening to significant digits for a tiny
+ * charge. A table cell always shows six decimals so the digits of every row
+ * line up; a non-zero charge that rounds to zero reads `< 0,000001`.
+ */
 export function formatUsageCost(value: number | null, withCurrency = false): string {
   if (value === null) return t('batch.usageNoData')
+  if (!withCurrency) {
+    const fixed = { minimumFractionDigits: CELL_DECIMALS, maximumFractionDigits: CELL_DECIMALS }
+    if (value !== 0 && Math.abs(value) < CELL_FLOOR / 2) {
+      return `< ${formatNumber(CELL_FLOOR, fixed)}`
+    }
+    return formatNumber(value, fixed)
+  }
   // Keep four decimal places unless they would obscure a small charge.
-  const precision = value !== 0 && Math.abs(value) < 0.0001
-    ? { maximumSignificantDigits: 4 }
-    : { minimumFractionDigits: 4, maximumFractionDigits: 4 }
-  return formatNumber(value, {
-    ...precision,
-    ...(withCurrency ? { style: 'currency', currency: 'USD' } : {}),
-  })
+  const precision =
+    value !== 0 && Math.abs(value) < 0.0001
+      ? { maximumSignificantDigits: 4 }
+      : { minimumFractionDigits: 4, maximumFractionDigits: 4 }
+  return formatNumber(value, { ...precision, style: 'currency', currency: 'USD' })
 }

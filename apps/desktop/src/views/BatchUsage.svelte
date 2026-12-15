@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Disclosure } from '@entropia/ui'
+  import { ActionIcon, Disclosure, tooltip } from '@entropia/ui'
   import type { BatchUsageEntry } from '$lib/batch-processing'
   import { formatUsageCost, formatUsageTokens, sumUsage } from '$lib/batch-usage'
   import { formatDateTime, formatNumber, t } from '$lib/i18n'
@@ -27,7 +27,7 @@
         <b>{t('batch.usageTitle')}</b>
         <span class:usage-status--running={batchState === 'running'}>
           {stateLabel}{#if totals.updatedAt !== null}
-            {' · '}<time datetime={new Date(totals.updatedAt).toISOString()}>
+            &#32;·&#32;<time datetime={new Date(totals.updatedAt).toISOString()}>
               {formatDateTime(totals.updatedAt, { timeStyle: 'medium' })}
             </time>
           {/if}
@@ -52,7 +52,11 @@
     </span>
   {/snippet}
   {#snippet meta()}
-    <span class="usage-toggle">{t(open ? 'batch.usageHide' : 'batch.usageShow')}</span>
+    {@const action = t(open ? 'batch.usageHide' : 'batch.usageShow')}
+    <span class="usage-toggle" use:tooltip={action}>
+      <ActionIcon name={open ? 'eye' : 'eye-off'} size={16} />
+      <span class="sr-only">{action}</span>
+    </span>
   {/snippet}
 
   <div class="usage-breakdown">
@@ -80,7 +84,7 @@
                 <td>{formatUsageTokens(entry.inputTokens)}</td>
                 <td>{formatUsageTokens(entry.outputTokens)}</td>
                 <td>{formatUsageTokens(entry.totalTokens)}</td>
-                <td>
+                <td class="usage-cost-cell">
                   {#if totals.costUsd !== null && totals.costUsd > 0 && entry.costUsd !== null}
                     <span class="usage-share" aria-hidden="true">
                       <span style:width={`${(entry.costUsd / totals.costUsd) * 100}%`}></span>
@@ -146,8 +150,25 @@
     color: var(--color-success);
   }
 
+  /* Clear of the "Salida" metric beside it; the icon is the whole control. */
   .usage-toggle {
+    display: inline-flex;
+    align-items: center;
+    margin-inline-start: var(--space-4);
     color: var(--color-accent);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
   }
 
   .usage-breakdown {
@@ -210,9 +231,13 @@
     background: var(--color-success);
   }
 
+  /* Fixed width + right alignment keep the digits and the share bars on the
+     same columns in every row. */
   .usage-cost {
     display: inline-block;
-    min-inline-size: var(--space-6);
+    min-inline-size: 11ch;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
   }
 
   .usage-breakdown .usage-note {
