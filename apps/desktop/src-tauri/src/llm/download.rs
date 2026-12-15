@@ -23,7 +23,7 @@ pub fn verify_download(path: &Path, file: &ModelFile) -> Result<(), String> {
     result
 }
 
-fn file_matches(path: &Path, file: &ModelFile) -> Result<(), String> {
+pub(crate) fn file_matches(path: &Path, file: &ModelFile) -> Result<(), String> {
     let mut reader = std::fs::File::open(path)
         .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
     let mut hasher = Sha256::new();

@@ -880,14 +880,12 @@
 {/if}
 
 {#if tinyConsent && tinyConsent.assetId === selectedAsset?.id}
-  {@const size = new Intl.NumberFormat(document.documentElement.lang || undefined, {
-    style: 'unit',
-    unit: 'megabyte',
-    maximumFractionDigits: 1,
-  }).format(tinyConsent.bytes / 1_000_000)}
+  {@const size = `${new Intl.NumberFormat(document.documentElement.lang || undefined, {
+    maximumFractionDigits: 0,
+  }).format(tinyConsent.bytes / 1_048_576)} MiB`}
   <ConfirmDialog
     title={tinyModelLabel}
-    message={translate('settings.badge.notFound')}
+    message={`PP-OCRv6 Tiny + PP-DocLayoutV4 (${size})`}
     cancelLabel={translate('collections.cancel')}
     confirmLabel={`${translate('deps.models.install')} (${size})`}
     oncancel={() => (tinyConsent = null)}

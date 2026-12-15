@@ -710,12 +710,25 @@ pub async fn paddle_vl_delete_models(_db: State<'_, AppDbState>) -> Result<u64, 
     Err("No requerido en este build (solo Pro con modelos locales).".to_string())
 }
 
-/// What Settings shows about the optional PP-OCRv6 Tiny OCRL profile.
+/// Status and full download size of the optional OCRL package.
 #[tauri::command]
 pub async fn ppocr_v6_local_info(
     db: State<'_, AppDbState>,
 ) -> Result<super::ppocr_v6_local::PpocrV6LocalInfo, String> {
-    Ok(super::ppocr_v6_local::local_info(&db.db_path))
+    use super::ppocr_v6_local::local_info;
+
+    #[cfg(feature = "local-ml")]
+    {
+        Ok(local_info(&db.db_path))
+    }
+
+    #[cfg(not(feature = "local-ml"))]
+    {
+        let db_path = db.db_path.clone();
+        tokio::task::spawn_blocking(move || local_info(&db_path))
+            .await
+            .map_err(|e| format!("OCRL model inventory task panicked: {e}"))
+    }
 }
 
 /// Download the missing PP-OCRv6 Tiny files from the pinned commit, checking
@@ -794,17 +807,16 @@ pub async fn ppocr_v6_download_models(
     Ok("started".to_string())
 }
 
-/// Lite: download the missing PP-OCRv6 Tiny files and answer once they are
-/// there. `"complete"` only after every pinned file passed its size and
-/// SHA-256 check, `"already complete"` when they already did; a file with
-/// other bytes is removed and the command fails.
+/// Lite: install the Tiny + PP-DocLayoutV4 package. Return `"complete"` only
+/// after every pinned file passes its size and SHA-256 check, or
+/// `"already complete"` if no files needed to be downloaded.
 #[cfg(not(feature = "local-ml"))]
 #[tauri::command]
 pub async fn ppocr_v6_download_models(
     db: State<'_, AppDbState>,
     app_handle: AppHandle,
 ) -> Result<String, String> {
-    use super::ppocr_v6_local::{install_verified, models_dir, url, FILES};
+    use super::ppocr_v6_local::{install_verified, models_dir, url, PACKAGE_FILES};
     use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
 
     let dir = models_dir(&db.db_path);
@@ -812,18 +824,18 @@ pub async fn ppocr_v6_download_models(
     let result = tokio::task::spawn_blocking(move || {
         std::fs::create_dir_all(&dir).map_err(|e| {
             format!(
-                "Failed to create PP-OCRv6 Tiny models dir {}: {e}",
+                "Failed to create OCRL package dir {}: {e}",
                 dir.display()
             )
         })?;
-        install_verified(&dir, &FILES, |missing| {
+        open_managed_models_dir(&dir)?;
+        install_verified(&dir, &PACKAGE_FILES, |missing| {
             ensure_room_in(&dir, missing.iter().map(|file| file.size).sum())?;
-            open_managed_models_dir(&dir)?;
             crate::app_logs::info(
                 &app_handle,
                 "ppocr-v6/download",
                 format!(
-                    "Inicio descarga de PP-OCRv6 Tiny: {} archivo(s)",
+                    "Inicio descarga del paquete de OCRL: {} archivo(s)",
                     missing.len()
                 ),
             );
@@ -847,23 +859,20 @@ pub async fn ppocr_v6_download_models(
         crate::app_logs::error(
             &log_handle,
             "ppocr-v6/download",
-            format!("Descarga de PP-OCRv6 Tiny falló: {error}"),
+            format!("Descarga del paquete de OCRL falló: {error}"),
         );
     }
     result.map(str::to_string)
 }
 
-/// Delete the PP-OCRv6 Tiny files, returning the bytes freed. OCRL then runs
-/// the bundled v5 Latin profile until they are downloaded again.
+/// Delete the OCRL package and its partial downloads, returning bytes freed.
 #[tauri::command]
 pub async fn ppocr_v6_delete_models(db: State<'_, AppDbState>) -> Result<u64, String> {
-    use super::ppocr_v6_local::{models_dir, FILES};
+    use super::ppocr_v6_local::{delete_package, models_dir};
     let dir = models_dir(&db.db_path);
-    tokio::task::spawn_blocking(move || {
-        crate::llm::download::delete_model_files(&dir, &FILES.map(|file| file.filename))
-    })
-    .await
-    .map_err(|e| format!("PP-OCRv6 Tiny delete task panicked: {e}"))?
+    tokio::task::spawn_blocking(move || delete_package(&dir))
+        .await
+        .map_err(|e| format!("PP-OCRv6 Tiny delete task panicked: {e}"))?
 }
 
 /// Delete the local Qwen correction model files, returning the bytes freed.

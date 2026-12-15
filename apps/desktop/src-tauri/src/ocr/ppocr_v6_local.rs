@@ -1,6 +1,5 @@
-//! The optional PP-OCRv6 Tiny recognition profile for OCRL: its three MNN
-//! files, downloaded on demand from a pinned commit and checked by size and
-//! SHA-256 before they count as installed. Pro and Lite both ship it.
+//! The optional PP-OCRv6 Tiny recognition profile for OCRL. Pro downloads
+//! the Tiny files; Lite installs those and PP-DocLayoutV4 as one pinned package.
 //!
 //! The files are the MNN conversions `ocr-rs` publishes (Apache-2.0); Paddle
 //! publishes only the original inference weights. v5 Latin stays bundled and
@@ -9,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 #[cfg(any(not(feature = "local-ml"), test))]
-use crate::llm::download::verify_download;
+use crate::llm::download::{file_matches, verify_download};
 use crate::llm::download::ModelFile;
 
 /// Repository and commit the files download from, so a later push cannot
@@ -33,11 +32,31 @@ pub const KEYS: ModelFile = ModelFile {
     sha256: "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd",
 };
 pub const FILES: [ModelFile; 3] = [DET, REC, KEYS];
-/// Folder under the app models directory that holds the three files.
+
+#[cfg(not(feature = "local-ml"))]
+const LAYOUT_V4: ModelFile = ModelFile {
+    filename: "PP-DocLayoutV4_official_fp16.mnn",
+    size: 67_061_996,
+    sha256: "0f3ff662a4e4bdc13e5b9330826c05aabdeab209c220c50bf883025a1c3d102d",
+};
+
+#[cfg(feature = "local-ml")]
+pub const PACKAGE_FILES: [ModelFile; 3] = FILES;
+#[cfg(not(feature = "local-ml"))]
+pub const PACKAGE_FILES: [ModelFile; 4] = [DET, REC, KEYS, LAYOUT_V4];
+
+/// Folder under the app models directory that holds the package.
 pub const MODELS_SUBDIR: &str = "ppocr-v6-tiny";
 
-/// Download URL of `file` at the pinned [`REVISION`].
+/// Download URL of `file` from its pinned source.
 pub fn url(file: &ModelFile) -> String {
+    #[cfg(not(feature = "local-ml"))]
+    if file.filename == LAYOUT_V4.filename {
+        return format!(
+            "https://github.com/HumaLab/EntropIA-Pro-Lite/releases/download/models-ocrl-v1/{}",
+            file.filename
+        );
+    }
     format!(
         "https://raw.githubusercontent.com/{REPO}/{REVISION}/models/{}",
         file.filename
@@ -56,7 +75,8 @@ fn installed(dir: &Path, file: &ModelFile) -> bool {
         .is_ok_and(|meta| meta.is_file() && meta.len() == file.size)
 }
 
-/// The files `dir` still lacks.
+/// Missing Tiny recognizer files, for the existing OCRL profile resolver.
+#[cfg(any(feature = "paddle-ocr", test))]
 pub fn missing_files(dir: &Path) -> Vec<ModelFile> {
     FILES
         .into_iter()
@@ -70,15 +90,14 @@ pub fn missing_bytes(dir: &Path) -> u64 {
     missing_files(dir).iter().map(|file| file.size).sum()
 }
 
-/// The `files` that `dir` does not hold at their pinned size and SHA-256. A
-/// file at its size with other bytes is removed, so it downloads again.
+/// The files `dir` lacks or has with the wrong size or SHA-256. Read-only.
 #[cfg(any(not(feature = "local-ml"), test))]
 fn unverified_files(dir: &Path, files: &[ModelFile]) -> Vec<ModelFile> {
     files
         .iter()
         .copied()
         .filter(|file| {
-            !installed(dir, file) || verify_download(&dir.join(file.filename), file).is_err()
+            !installed(dir, file) || file_matches(&dir.join(file.filename), file).is_err()
         })
         .collect()
 }
@@ -97,18 +116,58 @@ pub(crate) fn install_verified(
     if missing.is_empty() {
         return Ok("already complete");
     }
-    fetch(&missing)?;
+    // The pinned downloader skips final paths that already exist. Clear only
+    // invalid final files; leave any partials to the downloader.
     for file in &missing {
+        let path = dir.join(file.filename);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("No se pudo borrar {}: {error}", path.display())),
+        }
+    }
+    fetch(&missing)?;
+    for file in files {
         verify_download(&dir.join(file.filename), file)?;
     }
     Ok("complete")
+}
+
+/// Stage V4 for the path-based engine. Retain the returned path while the
+/// engine uses it: the temporary file owns the exact bytes that were verified.
+#[cfg(not(feature = "local-ml"))]
+#[allow(dead_code)] // T3 wires the staged model into Lite OCRL.
+pub(crate) fn stage_layout_v4_model(db_path: &Path) -> Result<tempfile::TempPath, String> {
+    use std::io::{self, Read as _};
+
+    let unavailable = |detail: &dyn std::fmt::Display| {
+        format!("configuration: PP-DocLayoutV4 no está disponible: {detail}. Volvé a descargar el paquete de OCRL.")
+    };
+    let source = models_dir(db_path).join(LAYOUT_V4.filename);
+    let mut input = std::fs::File::open(source)
+        .map_err(|error| unavailable(&error))?
+        .take(LAYOUT_V4.size + 1);
+    let mut staged = tempfile::Builder::new()
+        .suffix(".mnn")
+        .tempfile()
+        .map_err(|error| unavailable(&error))?;
+    io::copy(&mut input, &mut staged).map_err(|error| unavailable(&error))?;
+    let staged = staged.into_temp_path();
+    if file_matches(&staged, &LAYOUT_V4).is_err() {
+        return Err(unavailable(&"tamaño o huella distintos"));
+    }
+    Ok(staged)
+}
+
+pub(crate) fn delete_package(dir: &Path) -> Result<u64, String> {
+    crate::llm::download::delete_model_files(dir, &PACKAGE_FILES.map(|file| file.filename))
 }
 
 /// What the Settings UI shows about the v6 Tiny install.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct PpocrV6LocalInfo {
     pub installed: bool,
-    /// Size of the three files together, for the download button.
+    /// Total pinned package size, for the download button.
     pub download_bytes: u64,
     pub models_dir: String,
     pub repo_url: String,
@@ -117,9 +176,13 @@ pub struct PpocrV6LocalInfo {
 /// Inspect the install without loading anything.
 pub fn local_info(db_path: &Path) -> PpocrV6LocalInfo {
     let dir = models_dir(db_path);
+    #[cfg(feature = "local-ml")]
+    let installed = missing_files(&dir).is_empty();
+    #[cfg(not(feature = "local-ml"))]
+    let installed = unverified_files(&dir, &PACKAGE_FILES).is_empty();
     PpocrV6LocalInfo {
-        installed: missing_files(&dir).is_empty(),
-        download_bytes: FILES.iter().map(|file| file.size).sum(),
+        installed,
+        download_bytes: PACKAGE_FILES.iter().map(|file| file.size).sum(),
         models_dir: dir.display().to_string(),
         repo_url: format!("https://github.com/{REPO}/tree/{REVISION}/models"),
     }
@@ -165,8 +228,78 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let info = local_info(&dir.path().join("entropia.sqlite"));
         assert!(!info.installed);
-        assert_eq!(info.download_bytes, 3_180_668);
+        let expected_bytes = if cfg!(feature = "local-ml") {
+            3_180_668
+        } else {
+            70_242_664
+        };
+        assert_eq!(info.download_bytes, expected_bytes);
         assert!(info.models_dir.ends_with(MODELS_SUBDIR));
+    }
+
+    const V4_FILENAME: &str = "PP-DocLayoutV4_official_fp16.mnn";
+
+    #[test]
+    fn the_download_package_keeps_the_tiny_pins_and_adds_v4_only_on_lite() {
+        assert_eq!(&PACKAGE_FILES[..FILES.len()], &FILES);
+        if cfg!(feature = "local-ml") {
+            assert_eq!(PACKAGE_FILES.as_slice(), &FILES);
+        } else {
+            assert_eq!(PACKAGE_FILES.len(), 4);
+            let layout = PACKAGE_FILES.last().unwrap();
+            assert_eq!(layout.filename, V4_FILENAME);
+            assert_eq!(layout.size, 67_061_996);
+            assert_eq!(
+                layout.sha256,
+                "0f3ff662a4e4bdc13e5b9330826c05aabdeab209c220c50bf883025a1c3d102d"
+            );
+            assert_eq!(
+                url(layout),
+                "https://github.com/HumaLab/EntropIA-Pro-Lite/releases/download/models-ocrl-v1/PP-DocLayoutV4_official_fp16.mnn"
+            );
+        }
+    }
+
+    #[test]
+    fn inventory_with_only_tiny_at_its_pinned_sizes_is_ready_only_on_pro() {
+        let root = tempfile::tempdir().unwrap();
+        let db = root.path().join("entropia.sqlite");
+        let dir = models_dir(&db);
+        std::fs::create_dir_all(&dir).unwrap();
+        for file in FILES {
+            std::fs::File::create(dir.join(file.filename))
+                .unwrap()
+                .set_len(file.size)
+                .unwrap();
+        }
+
+        assert_eq!(local_info(&db).installed, cfg!(feature = "local-ml"));
+        if !cfg!(feature = "local-ml") {
+            assert!(unverified_files(&dir, &PACKAGE_FILES)
+                .iter()
+                .any(|file| file.filename == V4_FILENAME));
+        }
+        assert!(FILES.iter().all(|file| dir.join(file.filename).is_file()));
+    }
+
+    #[cfg(not(feature = "local-ml"))]
+    #[test]
+    fn staging_refuses_missing_or_invalid_layout_without_touching_the_install() {
+        let root = tempfile::tempdir().unwrap();
+        let db = root.path().join("entropia.sqlite");
+        let dir = models_dir(&db);
+        let layout = dir.join(V4_FILENAME);
+        let error = stage_layout_v4_model(&db).unwrap_err();
+        assert!(error.starts_with("configuration: PP-DocLayoutV4 no está disponible:"));
+        assert!(!layout.exists());
+
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&layout, b"partial").unwrap();
+        assert_eq!(
+            stage_layout_v4_model(&db).unwrap_err(),
+            "configuration: PP-DocLayoutV4 no está disponible: tamaño o huella distintos. Volvé a descargar el paquete de OCRL."
+        );
+        assert_eq!(std::fs::read(&layout).unwrap(), b"partial");
     }
 
     /// A pinned file whose bytes are `b"abc"`.
@@ -194,6 +327,22 @@ mod tests {
             std::fs::read(dir.path().join(ABC.filename)).unwrap(),
             b"abc"
         );
+    }
+
+    #[test]
+    fn a_final_file_with_the_wrong_size_is_fetched_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ABC.filename);
+        std::fs::write(&path, b"partial").unwrap();
+
+        let outcome = install_verified(dir.path(), &[ABC], |missing| {
+            assert_eq!(missing, [ABC]);
+            assert!(!path.exists(), "the downloader skips existing final paths");
+            std::fs::write(&path, b"abc").map_err(|e| e.to_string())
+        });
+
+        assert_eq!(outcome, Ok("complete"));
+        assert_eq!(std::fs::read(path).unwrap(), b"abc");
     }
 
     #[test]
@@ -238,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_tiny_removes_its_files_and_partials_but_nothing_else() {
+    fn deleting_the_package_removes_its_files_and_partials_but_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(DET.filename), vec![0u8; 10]).unwrap();
         std::fs::write(
@@ -246,15 +395,20 @@ mod tests {
             vec![0u8; 4],
         )
         .unwrap();
+        let layout = dir.path().join(V4_FILENAME);
+        let layout_partial = layout.with_extension("download.tmp");
+        std::fs::write(&layout, b"layout").unwrap();
+        std::fs::write(&layout_partial, b"temp").unwrap();
         std::fs::write(dir.path().join("notes.txt"), b"kept").unwrap();
 
-        let freed =
-            crate::llm::download::delete_model_files(dir.path(), &FILES.map(|file| file.filename))
-                .unwrap();
+        let freed = delete_package(dir.path()).unwrap();
 
-        assert_eq!(freed, 14);
+        assert_eq!(freed, if cfg!(feature = "local-ml") { 14 } else { 24 });
         assert!(!dir.path().join(DET.filename).exists());
         assert!(!dir.path().join("PP-OCRv6_tiny_rec.download.tmp").exists());
+        assert_eq!(layout.exists(), cfg!(feature = "local-ml"));
+        assert_eq!(layout_partial.exists(), cfg!(feature = "local-ml"));
         assert!(dir.path().join("notes.txt").is_file());
+        assert_eq!(delete_package(dir.path()), Ok(0));
     }
 }
