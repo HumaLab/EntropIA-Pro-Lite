@@ -264,6 +264,27 @@ fn area([x1, y1, x2, y2]: [f32; 4]) -> f32 {
     (x2 - x1) * (y2 - y1)
 }
 
+fn overlap_area(a: [f32; 4], b: [f32; 4]) -> f32 {
+    axis_overlap(a, b, 0) * axis_overlap(a, b, 1)
+}
+
+pub(crate) fn pixel_bbox([left, top, right, bottom]: [f32; 4]) -> [u32; 4] {
+    [
+        left.floor() as u32,
+        top.floor() as u32,
+        right.ceil() as u32,
+        bottom.ceil() as u32,
+    ]
+}
+
+fn pixel_intersection(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
+}
+
+fn pixel_area([left, top, right, bottom]: [u32; 4]) -> u64 {
+    u64::from(right.saturating_sub(left)) * u64::from(bottom.saturating_sub(top))
+}
+
 fn is_title(label: &str) -> bool {
     matches!(label, "doc_title" | "paragraph_title")
 }
@@ -281,7 +302,6 @@ fn compatible_text(a: LayoutBlock, b: LayoutBlock) -> bool {
 
 fn alias_priority(block: LayoutBlock) -> u8 {
     match block.label {
-        _ if !block.is_text => 5,
         "doc_title" => 1,
         "paragraph_title" => 2,
         "header" => 3,
@@ -291,48 +311,59 @@ fn alias_priority(block: LayoutBlock) -> u8 {
 
 fn suppress_duplicates(mut detections: Vec<Detection>) -> Vec<Detection> {
     detections.sort_by(|a, b| b.score.total_cmp(&a.score));
-    // Resolve label aliases and ordinary score-based NMS before assigning crops.
-    let mut priority: Vec<usize> = (0..detections.len()).collect();
+    let mut kept: Vec<Detection> = Vec::new();
+    for d in detections {
+        if kept.iter().all(|k| {
+            let a = k.block;
+            let b = d.block;
+            if a.label != b.label && !compatible_text(a, b) {
+                return true;
+            }
+            let overlap = overlap_area(a.bbox, b.bbox);
+            // Enclosures are handled below, without score taking precedence.
+            (a.is_text
+                && b.is_text
+                && overlap >= DUPLICATE_CONTAINMENT * area(a.bbox).min(area(b.bbox)))
+                || overlap < DUPLICATE_IOU * (area(a.bbox) + area(b.bbox) - overlap)
+        }) {
+            kept.push(d);
+        }
+    }
+
+    // Only NMS survivors can suppress aliases, and metadata is not a text alias.
+    let mut priority: Vec<usize> = kept
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| d.block.is_text.then_some(i))
+        .collect();
     priority.sort_by(|&i, &j| {
-        let (a, b) = (detections[i].block, detections[j].block);
+        let (a, b) = (kept[i].block, kept[j].block);
         alias_priority(a)
             .cmp(&alias_priority(b))
             .then_with(|| area(b.bbox).total_cmp(&area(a.bbox)))
     });
-    let mut suppressed = vec![false; detections.len()];
+    let mut suppressed = vec![false; kept.len()];
     for (pos, &outer) in priority.iter().enumerate() {
-        if suppressed[outer] || !detections[outer].block.is_text {
+        if suppressed[outer] {
             continue;
         }
-        let a = detections[outer].block;
+        let a = kept[outer].block;
         for &inner in &priority[pos + 1..] {
-            let b = detections[inner].block;
-            let overlap = axis_overlap(a.bbox, b.bbox, 0) * axis_overlap(a.bbox, b.bbox, 1);
-            let alias = a.label != b.label
-                && overlap >= LABEL_ALIAS_IOU * (area(a.bbox) + area(b.bbox) - overlap);
-            if alias {
+            let b = kept[inner].block;
+            let overlap = overlap_area(a.bbox, b.bbox);
+            if a.label != b.label
+                && overlap >= LABEL_ALIAS_IOU * (area(a.bbox) + area(b.bbox) - overlap)
+            {
                 suppressed[inner] = true;
             }
         }
     }
-    let mut kept: Vec<Detection> = Vec::new();
-    for (d, suppressed) in detections.into_iter().zip(suppressed) {
-        if !suppressed
-            && kept.iter().all(|k| {
-                let a = k.block;
-                let b = d.block;
-                if a.label != b.label && !compatible_text(a, b) {
-                    return true;
-                }
-                let overlap = axis_overlap(a.bbox, b.bbox, 0) * axis_overlap(a.bbox, b.bbox, 1);
-                // Enclosures are handled below, without score taking precedence.
-                (a.is_text && b.is_text && overlap >= DUPLICATE_CONTAINMENT * area(a.bbox).min(area(b.bbox)))
-                    || overlap < DUPLICATE_IOU * (area(a.bbox) + area(b.bbox) - overlap)
-            })
-        {
-            kept.push(d);
-        }
-    }
+    let mut kept: Vec<_> = kept
+        .into_iter()
+        .zip(suppressed)
+        .filter_map(|(d, suppress)| (!suppress).then_some(d))
+        .collect();
+
     // Only a surviving OCR crop can take ownership of a smaller region.
     let mut largest: Vec<_> = (0..kept.len()).collect();
     largest.sort_by(|&i, &j| area(kept[j].block.bbox).total_cmp(&area(kept[i].block.bbox)));
@@ -344,18 +375,51 @@ fn suppress_duplicates(mut detections: Vec<Detection>) -> Vec<Detection> {
         }
         for &j in &largest[pos + 1..] {
             let b = kept[j].block;
-            let overlap = axis_overlap(a.bbox, b.bbox, 0) * axis_overlap(a.bbox, b.bbox, 1);
-            if b.is_text && overlap >= DUPLICATE_CONTAINMENT * area(b.bbox) {
-                // Include protruding pixels without changing the displayed boxes.
-                let [l, t, r, bot] = kept[i].block.ocr_bbox;
-                let [bl, bt, br, bb] = b.bbox;
-                kept[i].block.ocr_bbox = [l.min(bl), t.min(bt), r.max(br), bot.max(bb)];
-                kept[j].block.is_text = false;
-                hidden[j] = a.label == b.label;
+            if !b.is_text {
+                continue;
             }
+            let crop = kept[i].block.ocr_bbox;
+            let crop_pixels = pixel_bbox(crop);
+            let inset_pixels = pixel_bbox(b.bbox);
+            let shared = pixel_intersection(crop_pixels, inset_pixels);
+            let min_overlap = DUPLICATE_CONTAINMENT * area(b.bbox);
+            if pixel_area(shared) != pixel_area(inset_pixels)
+                && overlap_area(crop, b.bbox) < min_overlap
+            {
+                continue;
+            }
+
+            let [l, t, r, bot] = crop;
+            let [bl, bt, br, bb] = b.bbox;
+            let expanded = [l.min(bl), t.min(bt), r.max(br), bot.max(bb)];
+            let expanded_pixels = pixel_bbox(expanded);
+            // A rectangular union can add L-corner pixels that neither crop read.
+            // Leave both original crops alone if those pixels cover separate text.
+            if expanded_pixels != crop_pixels
+                && kept.iter().enumerate().any(|(k, other)| {
+                    if k == i || k == j || !other.block.is_text {
+                        return false;
+                    }
+                    let other = pixel_bbox(other.block.ocr_bbox);
+                    let covered = pixel_area(pixel_intersection(other, crop_pixels))
+                        - pixel_area(pixel_intersection(other, shared))
+                        + pixel_area(pixel_intersection(other, inset_pixels));
+                    pixel_area(pixel_intersection(other, expanded_pixels)) > covered
+                })
+            {
+                continue;
+            }
+            // Include protruding pixels without changing the displayed boxes.
+            kept[i].block.ocr_bbox = expanded;
+            kept[j].block.is_text = false;
+            // Newly covered fragments still belong in the overlay.
+            hidden[j] = a.label == b.label && overlap_area(a.bbox, b.bbox) >= min_overlap;
         }
     }
-    kept.into_iter().zip(hidden).filter_map(|(d, hide)| (!hide).then_some(d)).collect()
+    kept.into_iter()
+        .zip(hidden)
+        .filter_map(|(d, hide)| (!hide).then_some(d))
+        .collect()
 }
 
 fn move_spanning_titles(blocks: &mut Vec<LayoutBlock>) {

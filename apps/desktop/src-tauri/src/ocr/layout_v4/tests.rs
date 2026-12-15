@@ -121,6 +121,90 @@ fn suppresses_aliases_under_different_labels() {
 }
 
 #[test]
+fn keeps_alternate_label_when_its_alias_loses_nms() {
+    let left = [10.0, 50.0, 110.0, 150.0];
+    let right = [40.0, 50.0, 140.0, 150.0];
+    let alternate = [6.0, 50.0, 106.0, 150.0];
+    let blocks = decode(
+        &[
+            row(22, 0.85, left),
+            row(22, 0.9, right),
+            row(2, 0.8, alternate),
+        ],
+        &[0, 2, 1],
+    );
+    assert_eq!(
+        blocks
+            .iter()
+            .map(|b| (b.order, b.label, b.bbox, b.is_text, b.ocr_bbox))
+            .collect::<Vec<_>>(),
+        [
+            (0, "aside_text", alternate, true, alternate),
+            (1, "text", right, true, right),
+        ]
+    );
+}
+
+#[test]
+fn expanded_crop_owns_small_text_in_the_protruding_strip() {
+    let body = [20.0, 20.0, 120.0, 120.0];
+    let inset = [90.0, 65.0, 125.2, 115.0];
+    // The rounded crop already reads the whole fragment, although the float
+    // intersection with the expanded crop is below the containment threshold.
+    let fragment = [121.9, 75.0, 125.95, 95.0];
+    let blocks = decode(
+        &[
+            row(22, 0.9, body),
+            row(2, 0.85, inset),
+            row(22, 0.8, fragment),
+        ],
+        &[0, 1, 2],
+    );
+    assert_eq!(
+        blocks
+            .iter()
+            .map(|b| (b.order, b.label, b.bbox, b.is_text))
+            .collect::<Vec<_>>(),
+        [
+            (0, "text", body, true),
+            (1, "aside_text", inset, false),
+            (2, "text", fragment, false),
+        ]
+    );
+    let [left, top, right, bottom] = blocks[0].ocr_bbox;
+    assert_eq!(
+        [left.floor(), top.floor(), right.ceil(), bottom.ceil()],
+        [20.0, 20.0, 126.0, 120.0]
+    );
+}
+
+#[test]
+fn does_not_expand_into_separate_text_in_the_l_corner() {
+    let body = [20.0, 20.0, 120.0, 120.0];
+    let inset = [90.0, 65.0, 125.0, 115.0];
+    let corner = [121.0, 25.0, 125.0, 45.0];
+    let blocks = decode(
+        &[
+            row(22, 0.9, body),
+            row(2, 0.85, inset),
+            row(10, 0.8, corner),
+        ],
+        &[0, 2, 1],
+    );
+    assert_eq!(
+        blocks
+            .iter()
+            .map(|b| (b.order, b.label, b.bbox, b.is_text, b.ocr_bbox))
+            .collect::<Vec<_>>(),
+        [
+            (0, "text", body, true, body),
+            (1, "footnote", corner, true, corner),
+            (2, "aside_text", inset, true, inset),
+        ]
+    );
+}
+
+#[test]
 fn moves_only_spanning_titles_before_the_columns_below() {
     let blocks = decode(
         &[
@@ -194,7 +278,7 @@ fn detects_real_page_in_reading_order() {
             assert_eq!(
                 blocks
                     .iter()
-                    .filter(|other| other.bbox == block.bbox)
+                    .filter(|other| other.is_text && other.bbox == block.bbox)
                     .count(),
                 1,
                 "duplicated text crop at order {}",

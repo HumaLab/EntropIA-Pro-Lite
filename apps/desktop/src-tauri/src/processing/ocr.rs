@@ -1027,12 +1027,9 @@ fn recognize_tiny(
         let page = image::load_from_memory(image)
             .map_err(|error| format!("Failed to decode image for OCRL: {error}"))?;
         let dimensions = (page.width(), page.height());
-        let bounds = |[left, top, right, bottom]: [f32; 4]| {
-            let x = left.floor() as u32;
-            let y = top.floor() as u32;
-            let width = right.ceil() as u32 - x;
-            let height = bottom.ceil() as u32 - y;
-            (x, y, width, height)
+        let bounds = |bbox| {
+            let [x, y, right, bottom] = ocr::layout_v4::pixel_bbox(bbox);
+            (x, y, right - x, bottom - y)
         };
         let blocks = detect(&page)?.into_iter().map(|block| {
             let (x, y, width, height) = bounds(block.bbox);
@@ -1504,6 +1501,7 @@ mod tests {
             ("text", [14, 7, 26, 22], 22, "Right column"),
             ("table", [2, 24, 26, 29], 21, "Table words"),
             ("header", [28, 22, 39, 29], 12, "Header words"),
+            ("image", [28, 22, 39, 29], 14, ""),
         ];
         let mut raster = RgbImage::new(40, 30);
         for (x, y, marker) in [(2, 1, 10), (2, 7, 20), (5, 12, 30), (14, 7, 40), (2, 24, 50), (28, 22, 60)] {
@@ -1513,9 +1511,10 @@ mod tests {
         image::DynamicImage::from(raster).write_to(&mut png, ImageFormat::Png).unwrap();
         let provider = FakeTiny::default();
         let mut rows = detections.map(|(_, [x, y, r, b], class, _)| {
-            row(class, 0.8, [x as f32 + 0.25, y as f32 + 0.25, r as f32 - 0.25, b as f32 - 0.25])
+            let score = if class == 14 { 0.99 } else { 0.8 };
+            row(class, score, [x as f32 + 0.25, y as f32 + 0.25, r as f32 - 0.25, b as f32 - 0.25])
         }).to_vec();
-        rows.extend([row(22, 0.95, [28.3, 22.25, 38.75, 28.75]), row(14, 0.99, [28.25, 22.25, 38.75, 28.75])]);
+        rows.push(row(22, 0.95, [28.3, 22.25, 38.75, 28.75]));
         let output = recognize_tiny(&provider, |_| Ok(decode(&rows, &[0, 1, 2, 3, 4, 5, 6, 7, 8])), "image", png.get_ref()).unwrap();
         assert_eq!(*provider.0.lock().unwrap(), [(10, 24, 5), (20, 11, 15), (40, 12, 15), (50, 24, 5), (60, 11, 7)]);
         let table = recognize_tiny(&provider, |_| Ok(decode(&rows[5..6], &[0])), "image", png.get_ref()).unwrap();
