@@ -94,6 +94,9 @@ export function layoutVersionVerdict(
 /** `layouts.model` of a layout computed by GLM-OCR (the OCRH action). */
 const GLM_OCR_LAYOUT_MODEL = 'glm_ocr'
 
+/** `layouts.model` of a layout computed by Lite OCRL. */
+export const V4_LAYOUT_MODEL = 'PP-DocLayoutV4'
+
 /**
  * Which OCR action computes the layout of an image again: the one that computed
  * the stale layout. A layout from the local engine (OCRL) is run again there

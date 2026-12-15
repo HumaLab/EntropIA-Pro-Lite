@@ -200,7 +200,7 @@
 
   // A boolean is the force-native choice for all pages. With no second
   // argument this is a single-page click, through the usual edit warning.
-  async function requestTinyOcr(asset: Asset, force?: boolean) {
+  export async function requestTinyOcr(asset: Asset, force?: boolean) {
     const allPages = force !== undefined
     if (!manualTinyAvailable || checkingTiny || tinyDownloading || tinyOcrLocked(allPages)) return
     checkingTiny = true

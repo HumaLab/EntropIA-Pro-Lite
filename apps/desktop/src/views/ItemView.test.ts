@@ -4451,6 +4451,51 @@ describe('ItemView image annotations', () => {
       expect(extractTextMock).not.toHaveBeenCalled()
     })
 
+    it.skipIf(LOCAL_ML)('uses consent and a fresh local OCRL click for a stale V4 layout', async () => {
+      storeRef.current = createStore({ assetsRows: [imageAsset] })
+      getLayoutByAssetMock.mockResolvedValue({ ...layoutFixture, model: 'PP-DocLayoutV4' })
+      assetFileFactsMock.mockResolvedValue({
+        orientation: 1,
+        width: 3456,
+        height: 4608,
+        sha256: null,
+      })
+      let installed = false
+      invokeMock.mockImplementation(async (command) => {
+        if (command === 'ppocr_v6_local_info') return { installed, download_bytes: 70_242_664 }
+        if (command === 'ppocr_v6_download_models') {
+          installed = true
+          return 'complete'
+        }
+        return tauriDefaults(command)
+      })
+
+      render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+      await screen.findByTestId('mock-document-viewer')
+      const showLayoutTab = () => fireEvent.click(screen.getByRole('tab', { name: 'Layout' }))
+      await showLayoutTab()
+      await waitFor(() => expect(notice()).toBeInTheDocument())
+      const rerun = () => within(notice()!).getByRole('button', { name: 'Volver a correr el layout' })
+      await fireEvent.click(rerun())
+      expect(extractTextMock).not.toHaveBeenCalled()
+      expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_local_info')
+      expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
+      const dialog = await screen.findByRole('dialog', { name: 'PP-OCRv6 Tiny · Local' })
+      expect(dialog).toHaveTextContent('PP-OCRv6 Tiny + PP-DocLayoutV4 (67 MiB)')
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
+      expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_download_models')
+      await screen.findByText('Modelos PP-OCRv6 Tiny instalados.')
+      expect(extractTextMock).not.toHaveBeenCalled()
+
+      await showLayoutTab()
+      await fireEvent.click(rerun())
+      await waitFor(() => {
+        expect(extractTextMock.mock.calls).toEqual([
+          ['asset-image-1', 'docs/photo-a.jpg', 'image', 'v6_tiny'],
+        ])
+      })
+    })
+
     it('offers to run the layout again and shows the new one when it arrives', async () => {
       storeRef.current = createStore({ assetsRows: [imageAsset] })
       getLayoutByAssetMock.mockResolvedValue(layoutFixture)
@@ -5437,6 +5482,26 @@ describe('ItemView image annotations', () => {
       expect.stringContaining('"overlaySource": "block"')
     )
     expect(screen.getByTestId('layout-inspector-copy-message')).toHaveTextContent('JSON copiado.')
+  })
+
+  it('shows V4 blocks and their coordinates without exposing GLM box editing', async () => {
+    getLayoutByAssetMock.mockResolvedValue({ ...layoutFixture, model: 'PP-DocLayoutV4' })
+    storeRef.current = createStore({
+      assetsRows: [
+        { id: 'asset-image-1', itemId: 'item-1', path: 'docs/photo-a.jpg', type: 'image', createdAt: 1 },
+      ],
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+
+    await screen.findByTestId('mock-document-viewer')
+    const block = await screen.findByTestId('layout-block-item-layout-block-0')
+    expect(block).toHaveTextContent('#1')
+    await fireEvent.click(block)
+    expect(screen.getByTestId('layout-inspector-bbox')).toHaveTextContent('x:8 y:18 w:180 h:70')
+    expect(screen.getByTestId('layout-inspector-content')).toHaveTextContent('Bloque título')
+    expect(screen.queryByTestId('layout-box-edit')).not.toBeInTheDocument()
+    expect(screen.getByTestId('viewer-editable-layout-region')).toHaveTextContent('none')
+    expect(invokeMock.mock.calls.some(([command]) => command === 'reocr_layout_block')).toBe(false)
   })
 
   it('re-recognizes a stretched layout box and splices its text in reading order', async () => {
