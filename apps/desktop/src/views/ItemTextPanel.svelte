@@ -150,7 +150,13 @@
   // Forcing is off until the person asks: the checkbox travels with the
   // click that starts the run and never touches a run already going.
   let forceNative = $state(false)
-  const tinyLabel = $derived(`PP-OCRv6 Tiny · ${translate('settings.modelPicker.provider.local')}`)
+  // Lite's local OCR is OCRL, like Pro's; the model name stays on the download dialog.
+  // Same short tooltip in every language (owner request).
+  const TINY_TOOLTIP = 'PP-OCRv6 Tiny en Local'
+  const tinyLabel = $derived(translate('item.ocrFastAction'))
+  const tinyModelLabel = $derived(
+    `PP-OCRv6 Tiny · ${translate('settings.modelPicker.provider.local')}`
+  )
   const tinyDownloadKey = downloadKey('ppocr-v6-manual-lite')
   const tinyDownloading = $derived(manualTinyAvailable && isInflight(tinyDownloadKey))
   let checkingTiny = $state(false)
@@ -408,7 +414,7 @@
               disabled={tinyOcrLocked(false) || checkingTiny || tinyDownloading}
               processing={busy && !ocrFromAllPages && ocrRequestedMode === 'v6_tiny'}
               onclick={() => requestTinyOcr(selectedAsset)}
-              title={translate('settings.ocrlProfile.description')}
+              title={TINY_TOOLTIP}
             >
               {tinyLabel}
             </Button>
@@ -508,7 +514,7 @@
                 processing={(allPagesRunning && ocrAllPages?.mode === 'v6_tiny') ||
                   ocrAllPagesStarting === 'v6_tiny'}
                 onclick={() => requestTinyOcr(selectedAsset, forceNative)}
-                title={translate('settings.ocrlProfile.description')}
+                title={TINY_TOOLTIP}
               >
                 {tinyLabel}
               </Button>
@@ -880,7 +886,7 @@
     maximumFractionDigits: 1,
   }).format(tinyConsent.bytes / 1_000_000)}
   <ConfirmDialog
-    title={tinyLabel}
+    title={tinyModelLabel}
     message={translate('settings.badge.notFound')}
     cancelLabel={translate('collections.cancel')}
     confirmLabel={`${translate('deps.models.install')} (${size})`}

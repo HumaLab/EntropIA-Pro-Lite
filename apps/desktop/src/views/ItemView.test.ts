@@ -6128,15 +6128,8 @@ describe('ItemView processing labels by asset type', () => {
   it('shows the OCR controls available for the current build variant', async () => {
     await renderTextTabForAsset('image')
 
-    if (LOCAL_ML) {
-      expect(screen.getByRole('button', { name: 'OCRL' })).toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', { name: 'PP-OCRv6 Tiny · Local' })
-      ).not.toBeInTheDocument()
-    } else {
-      expect(screen.queryByRole('button', { name: 'OCRL' })).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'PP-OCRv6 Tiny · Local' })).toBeInTheDocument()
-    }
+    // Pro runs its OCRL profile; Lite runs PP-OCRv6 Tiny under the same name.
+    expect(screen.getByRole('button', { name: 'OCRL' })).toBeInTheDocument()
     expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_local_info')
     expect(screen.getByRole('button', { name: 'OCRH' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'OCRC' })).toBeInTheDocument()
@@ -6894,7 +6887,8 @@ describe('ItemView processing labels by asset type', () => {
     await renderTextTabForAsset('pdf')
 
     if (!LOCAL_ML) {
-      expect(screen.queryByRole('button', { name: 'OCRL' })).not.toBeInTheDocument()
+      // Lite: OCRL is the local Tiny engine, which checks its model first.
+      expect(screen.getByRole('button', { name: 'OCRL' })).toBeInTheDocument()
       return
     }
     await fireEvent.click(screen.getByRole('button', { name: 'OCRL' }))
@@ -7420,7 +7414,7 @@ describe('ItemView text of another version of the image', () => {
         const actualOcr = await vi.importActual<typeof import('$lib/ocr')>('$lib/ocr')
         extractTextMock.mockImplementationOnce(actualOcr.extractText)
         await openTextTab(imageAsset, { textContent: 'Texto corregido a mano' })
-        await fireEvent.click(screen.getByRole('button', { name: 'PP-OCRv6 Tiny · Local' }))
+        await fireEvent.click(screen.getByRole('button', { name: 'OCRL' }))
         const dialog = await screen.findByRole('dialog')
         expect(dialog).toHaveTextContent(CONFIRMATION)
         expect(extractTextMock).not.toHaveBeenCalled()
@@ -8025,7 +8019,7 @@ describe('ItemView every-page OCR run notice', () => {
         extractionsByAsset: { 'asset-page-1': previous },
       })
       const group = await openAllPagesGroup()
-      await fireEvent.click(within(group).getByRole('button', { name: 'PP-OCRv6 Tiny · Local' }))
+      await fireEvent.click(within(group).getByRole('button', { name: 'OCRL' }))
       await waitFor(() =>
         expect(extractTextMock.mock.calls).toEqual([
           ['asset-page-2', 'docs/run_page_2.png', 'image', 'v6_tiny'],
@@ -8033,7 +8027,7 @@ describe('ItemView every-page OCR run notice', () => {
         ])
       )
       expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
-        'Leyendo con PP-OCRv6 Tiny · Local · página 1 de 2'
+        'Leyendo con OCRL · página 1 de 2'
       )
 
       cleanup()
@@ -8044,11 +8038,9 @@ describe('ItemView every-page OCR run notice', () => {
       })
       await openAllPagesGroup()
       expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
-        'Leyendo con PP-OCRv6 Tiny · Local · página 2 de 2'
+        'Leyendo con OCRL · página 2 de 2'
       )
-      expect(
-        allPagesButtons().getByRole('button', { name: 'PP-OCRv6 Tiny · Local' })
-      ).toBeDisabled()
+      expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
       expect(extractTextMock).toHaveBeenCalledTimes(2)
     }
   )
