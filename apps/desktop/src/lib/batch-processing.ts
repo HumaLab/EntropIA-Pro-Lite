@@ -40,7 +40,20 @@ export interface BatchCollectionRef {
   name: string
 }
 
+/** Confirmed OpenRouter usage grouped by operation and model. */
+export interface BatchUsageEntry {
+  kind: string
+  model: string
+  inputTokens: number | null
+  outputTokens: number | null
+  totalTokens: number | null
+  costUsd: number | null
+  missingRequests: number
+  updatedAt: number
+}
+
 export interface BatchSnapshot {
+  usage?: BatchUsageEntry[]
   id: string
   requestId: string
   origin: string
@@ -94,6 +107,8 @@ export interface BatchCursor {
 }
 
 export interface BatchTaskSummary {
+  usage?: BatchUsageEntry[]
+  plannedModel?: string | null
   document?: {
     assetPath: string
     pageNumber: number | null

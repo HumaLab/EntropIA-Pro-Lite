@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { get } from 'svelte/store'
 import { invoke } from '@tauri-apps/api/core'
 import BatchProcessingTab from './BatchProcessingTab.svelte'
-import { batchStore } from '$lib/batch-processing'
+import { batchStore, type BatchTaskSummary, type BatchUsageEntry } from '$lib/batch-processing'
 import { LOCAL_ML } from '$lib/capabilities'
+import { locale } from '$lib/i18n'
 
 const mockInvoke = vi.mocked(invoke)
 const navigate = vi.hoisted(() => vi.fn())
@@ -819,9 +821,7 @@ describe('BatchProcessingTab batch controls', () => {
     await fireEvent.click(screen.getByText('Legajo 1'))
     await fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
     await fireEvent.click(await screen.findByText('Iniciar lote'))
-    // Retry lives inside the unit's own detail now: the message that explains
-    // why it failed is right there, and the table stays four short columns
-    // wide so two or three of them can stand side by side.
+    // Retry still lives inside the unit's own detail, next to the failure.
     await fireEvent.click(await screen.findByRole('button', { name: 'Ver intentos de OCR · a9' }))
     await fireEvent.click(await screen.findByText('Reintentar'))
 
@@ -1092,18 +1092,245 @@ describe('the batch detail is compact and dark all the way down', () => {
     expect(screen.getByRole('button', { name: 'Estado Fallidos' })).toBeInTheDocument()
   })
 
-  it('gives the tasks a column each instead of a running sentence', async () => {
+  function usageRows(): [BatchUsageEntry, BatchUsageEntry] {
+    return [
+      {
+        kind: 'ocr_correction',
+        model: 'provider/alpha',
+        inputTokens: 1_000,
+        outputTokens: 200,
+        totalTokens: 1_200,
+        costUsd: 0.0024,
+        missingRequests: 0,
+        updatedAt: Date.UTC(2026, 0, 25, 14, 30, 10),
+      },
+      {
+        kind: 'triples',
+        model: 'provider/beta',
+        inputTokens: 500,
+        outputTokens: null,
+        totalTokens: 500,
+        costUsd: 0.0012,
+        missingRequests: 1,
+        updatedAt: Date.UTC(2026, 0, 25, 14, 30, 12),
+      },
+    ]
+  }
+
+  function mockUsage(
+    getUsage: () => BatchUsageEntry[],
+    getTasks: (state?: string) => BatchTaskSummary[]
+  ) {
+    const existing = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation(async (command, args, options) => {
+      if (command === 'processing_get_batch') return { ...runningSnapshot(), usage: getUsage() }
+      if (command === 'processing_list_tasks') {
+        const { state } = (args ?? {}) as { state?: string }
+        return { tasks: getTasks(state), nextCursor: null }
+      }
+      return existing(command, args, options)
+    })
+  }
+
+  it('compares task models and costs in one table without removing the existing columns', async () => {
+    await openDetail()
+
+    const tables = screen.getAllByRole('table', { name: 'Tareas del lote' })
+    expect(tables).toHaveLength(1)
+    const headers = within(tables[0]!)
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent?.trim())
+    expect(headers).toEqual([
+      'Operación',
+      'Estado',
+      'Documento',
+      'Modelo',
+      'Progreso',
+      'Intentos',
+      'Tokens',
+      'Gasto (US$)',
+    ])
+  })
+
+  it('shows batch-wide confirmed usage by operation and model even with a task filter', async () => {
+    mockUsage(usageRows, (state) =>
+      state === 'failed' ? [failedTask()] : [succeededTask(), failedTask()]
+    )
+    await openDetail()
+
+    const summary = screen.getByRole('button', { name: /^Consumo del lote/ })
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    expect(within(summary).getByText('Gasto confirmado · OpenRouter')).toBeInTheDocument()
+    expect(within(summary).getByText(/^US\$\s*0,0036$/)).toBeInTheDocument()
+    for (const value of ['1.500', '200', '1.700']) {
+      expect(within(summary).getByText(value)).toBeInTheDocument()
+    }
+    expect(within(summary).getByText('En ejecución', { exact: false })).toBeInTheDocument()
+    expect(summary.querySelector('time')).toHaveAttribute('datetime', '2026-01-25T14:30:12.000Z')
+
+    const breakdown = screen.getByRole('table', { name: 'Desglose por operación y modelo' })
+    const cells = (model: string) =>
+      within(within(breakdown).getByText(model).closest('tr')!)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent?.trim())
+    expect(cells('provider/alpha')).toEqual([
+      'Corrección OCR',
+      'provider/alpha',
+      '1.000',
+      '200',
+      '1.200',
+      '0,0024',
+    ])
+    expect(cells('provider/beta')).toEqual([
+      'Tripletes',
+      'provider/beta',
+      '500',
+      'Sin dato',
+      '500',
+      '0,0012',
+    ])
+    expect(
+      screen.getByText('1 solicitud sin datos de consumo queda fuera del total.')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Se suma cada respuesta recibida, incluidos los reintentos.')
+    ).toBeInTheDocument()
+
+    await fireEvent.click(summary)
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.queryByRole('table', { name: 'Desglose por operación y modelo' })
+    ).not.toBeInTheDocument()
+    expect(within(summary).getByText(/^US\$\s*0,0036$/)).toBeInTheDocument()
+    await fireEvent.click(summary)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Estado Todos' }))
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Fallidos' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'a1.png · p. 2' })).not.toBeInTheDocument()
+    })
+    expect(within(summary).getByText('1.700')).toBeInTheDocument()
+    expect(within(summary).getByText(/^US\$\s*0,0036$/)).toBeInTheDocument()
+    expect(cells('provider/beta')).toHaveLength(6)
+  })
+
+  it('distinguishes used and planned models, unreported usage, and a confirmed zero', async () => {
+    const [alpha, beta] = usageRows()
+    mockUsage(
+      () => [],
+      () => [
+        {
+          ...succeededTask(),
+          kind: 'ocr_correction',
+          plannedModel: 'unused/model',
+          usage: [alpha, { ...beta, kind: 'ocr_correction' }],
+        },
+        {
+          ...failedTask(),
+          taskId: 'blocked-task',
+          kind: 'ocr_correction',
+          state: 'blocked',
+          attemptCount: 0,
+          plannedModel: 'provider/planned',
+          usage: [],
+        },
+        {
+          ...failedTask(),
+          taskId: 'unknown-task',
+          kind: 'ocr_correction',
+          usage: [
+            {
+              ...alpha,
+              model: 'provider/unreported',
+              totalTokens: null,
+              costUsd: null,
+              missingRequests: 1,
+            },
+          ],
+        },
+        {
+          ...failedTask(),
+          taskId: 'zero-task',
+          kind: 'ocr_correction',
+          usage: [{ ...alpha, model: 'provider/free', totalTokens: 0, costUsd: 0 }],
+        },
+        {
+          ...failedTask(),
+          taskId: 'small-charge',
+          kind: 'ocr_correction',
+          usage: [{ ...alpha, model: 'provider/small', totalTokens: 4, costUsd: 0.000012 }],
+        },
+        failedTask(),
+      ]
+    )
     await openDetail()
 
     const table = screen.getByRole('table', { name: 'Tareas del lote' })
-    const headers = within(table)
-      .getAllByRole('columnheader')
-      .map((cell) => cell.textContent?.trim())
+    const amounts = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole('cell')
+        .slice(-2)
+        .map((cell) => cell.textContent?.trim())
+    const rowFor = (model: string | RegExp) =>
+      within(table).getByText(model).closest<HTMLElement>('[role="row"]')!
+    expect(amounts(rowFor(/provider\/alpha.*provider\/beta/))).toEqual(['1.700', '0,0036'])
+    expect(within(table).queryByText('unused/model', { exact: false })).not.toBeInTheDocument()
+    expect(amounts(rowFor('provider/planned · previsto'))).toEqual(['—', '—'])
+    expect(amounts(rowFor('provider/unreported'))).toEqual(['Sin dato', 'Sin dato'])
+    expect(amounts(rowFor('provider/free'))).toEqual(['0', '0,0000'])
+    expect(amounts(rowFor('provider/small'))).toEqual(['4', '0,000012'])
+    const legacy = within(table).getAllByRole('row').at(-1)!
+    expect(within(legacy).getAllByRole('cell')[3]).toHaveTextContent(/^—$/)
+    expect(amounts(legacy)).toEqual(['—', '—'])
+  })
 
-    // No Mensaje column: it is empty on every row that succeeded, which is
-    // nearly all of them, and a permanently blank column is exactly the width
-    // that stops a second table fitting beside this one.
-    expect(headers).toEqual(['Operación', 'Estado', 'Progreso', 'Intentos', 'Documento'])
+  it('refreshes batch and row usage after three seconds without a queue revision or event', async () => {
+    vi.useFakeTimers()
+    const [entry] = usageRows()
+    let usage = [entry]
+    mockUsage(
+      () => usage,
+      () => [{ ...succeededTask(), kind: entry.kind, usage }]
+    )
+    await openDetail()
+
+    const summary = screen.getByRole('button', { name: /^Consumo del lote/ })
+    const tasks = screen.getByRole('table', { name: 'Tareas del lote' })
+    expect(within(summary).getByText('1.200')).toBeInTheDocument()
+    expect(within(tasks).getByText('1.200')).toBeInTheDocument()
+    usage = [{ ...entry, totalTokens: 2_400, costUsd: 0.0048, updatedAt: entry.updatedAt + 1_000 }]
+
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(within(summary).queryByText('2.400')).not.toBeInTheDocument()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(within(summary).getByText('2.400')).toBeInTheDocument()
+    expect(within(summary).getByText(/^US\$\s*0,0048$/)).toBeInTheDocument()
+    expect(within(tasks).getByText('2.400')).toBeInTheDocument()
+    expect(within(tasks).getByText('0,0048')).toBeInTheDocument()
+  })
+
+  it('labels absent batch usage in each supported language', async () => {
+    const originalLocale = get(locale)
+    await openDetail()
+    const summary = screen.getByRole('button', { name: /^Consumo del lote/ })
+    expect(within(summary).getAllByText('Sin dato')).toHaveLength(4)
+    expect(
+      screen.getByText('Todavía no hay datos de consumo de OpenRouter.')
+    ).toBeInTheDocument()
+
+    try {
+      for (const [language, title, missing] of [
+        ['en', 'Batch usage', 'No data'],
+        ['pt', 'Consumo do lote', 'Sem dados'],
+        ['fr', 'Consommation du lot', 'Non communiqué'],
+      ] as const) {
+        locale.set(language)
+        await waitFor(() => expect(summary).toHaveAccessibleName(new RegExp(`^${title}`)))
+        expect(within(summary).getAllByText(missing)).toHaveLength(4)
+      }
+    } finally {
+      locale.set(originalLocale)
+    }
   })
 
   it('links the document asset and leaves unavailable documents muted', async () => {
@@ -1121,7 +1348,7 @@ describe('the batch detail is compact and dark all the way down', () => {
       assetLabel: 'a1.png · p. 2',
     })
     const failed = screen.getAllByRole('row').find((row) => within(row).queryByText('Fallidos'))!
-    expect(within(failed).getAllByRole('cell').at(-1)).toHaveTextContent('—')
+    expect(within(failed).getAllByRole('cell')[2]).toHaveTextContent(/^—$/)
     expect(within(failed).queryByRole('button', { name: /a1.png/ })).not.toBeInTheDocument()
   })
 

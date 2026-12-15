@@ -1,6 +1,7 @@
 <script lang="ts">
   import BatchSchemaPanel from './BatchSchemaPanel.svelte'
   import BatchFlowPicker from './BatchFlowPicker.svelte'
+  import BatchUsage from './BatchUsage.svelte'
   import type { BatchFlowSteps } from '$lib/batch-flows'
   import { schemaOperation } from '$lib/extraction-schemas'
   import { onDestroy, onMount } from 'svelte'
@@ -42,13 +43,8 @@
     type BatchTaskDetail,
     type BatchTaskSummary,
   } from '$lib/batch-processing'
-  import {
-    countForFilter,
-    pageCountFor,
-    splitIntoTables,
-    tablesForWidth,
-    TASKS_PER_PAGE,
-  } from '$lib/batch-pagination'
+  import { countForFilter, pageCountFor, TASKS_PER_PAGE } from '$lib/batch-pagination'
+  import { formatUsageCost, formatUsageTokens, sumUsage } from '$lib/batch-usage'
   import {
     tooltip,
     ActionIcon,
@@ -248,8 +244,6 @@
   let tasks = $state<BatchTaskSummary[]>([])
   let tasksPage = $state(1)
   let tasksLoading = $state(false)
-  /** The panel's own width, which is what decides how many tables fit. */
-  let listWidth = $state(0)
   let taskStateFilter = $state<string>('')
   let expandedTaskId = $state<string | null>(null)
   let expandedTask = $state<BatchTaskDetail | null>(null)
@@ -321,13 +315,6 @@
   let taskTotal = $derived(detail ? countForFilter(detail.tasksByState, taskStateFilter) : 0)
 
   let pageCount = $derived(pageCountFor(taskTotal))
-
-  let tableCount = $derived(tablesForWidth(listWidth))
-
-  /* Both the chunking and the grid read the same number. Letting a container
-     query pick the column count independently would be the one way these two
-     could disagree — three tracks drawn for two chunks of rows. */
-  let taskTables = $derived(splitIntoTables(tasks, tableCount))
 
   function selectTaskFilter(state: string): void {
     if (state === taskStateFilter) return
@@ -438,6 +425,7 @@
     if (!detailId) return
     try {
       const snapshot = await processingGetBatch(detailId)
+      // Usage can change without a queue revision or a processing:changed event.
       detail = snapshot
       // The panel stays open while the batch runs, so the unit counts move
       // under it: a page that was the last one can stop existing.
@@ -1110,6 +1098,13 @@
         {/if}
       {/if}
 
+      <BatchUsage
+        usage={detail.usage}
+        state={detail.state}
+        stateLabel={batchStateLabel(detail.state)}
+        operationLabel={taskKindLabel}
+      />
+
       <div class="batch-toolbar">
         <span class="batch-toolbar__label" id="batch-task-filter-label">
           {t('batch.filterState')}
@@ -1138,16 +1133,16 @@
       {#if taskTotal === 0}
         <p class="batch-tab__empty">{t('batch.noFilterResults')}</p>
       {:else}
-        <!-- One page of units, dealt into as many tables as the panel is wide
-             enough to hold. Each unit carries four short values, so a single
-             full-width table spends most of its width on nothing. -->
-        <div
-          class="batch-tasks__grid"
-          style={`grid-template-columns: repeat(${tableCount}, minmax(0, 1fr))`}
-          bind:clientWidth={listWidth}
-        >
-          {#each taskTables as table, tableIndex (tableIndex)}
-            <div class="batch-table__scroll">
+        {#if tasks.length > 0}
+          <div class="batch-tasks">
+            <p class="batch-tasks__scroll-hint">{t('batch.usageScroll')}</p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll this region.) -->
+            <div
+              class="batch-table__scroll"
+              role="region"
+              aria-label={t('batch.tasksTable')}
+              tabindex="0"
+            >
               <div
                 class="batch-table batch-table--tasks"
                 role="table"
@@ -1160,17 +1155,28 @@
                   <span class="batch-table__cell batch-table__cell--text" role="columnheader">
                     {t('batch.colState')}
                   </span>
+                  <span class="batch-table__cell batch-table__cell--text" role="columnheader">
+                    {t('batch.colDocument')}
+                  </span>
+                  <span class="batch-table__cell batch-table__cell--text" role="columnheader">
+                    {t('batch.usageModel')}
+                  </span>
                   <span class="batch-table__cell batch-table__cell--num" role="columnheader">
                     {t('batch.colProgress')}
                   </span>
                   <span class="batch-table__cell batch-table__cell--num" role="columnheader">
                     {t('batch.colAttempts')}
                   </span>
-                  <span class="batch-table__cell batch-table__cell--text" role="columnheader">
-                    {t('batch.colDocument')}
+                  <span class="batch-table__cell batch-table__cell--num" role="columnheader">
+                    {t('batch.usageTokens')}
+                  </span>
+                  <span class="batch-table__cell batch-table__cell--num" role="columnheader">
+                    {t('batch.usageCost')}
                   </span>
                 </div>
-                {#each table as task (task.taskId)}
+                {#each tasks as task (task.taskId)}
+                  {@const usage = sumUsage(task.usage)}
+                  {@const models = [...new Set(task.usage?.map((entry) => entry.model))]}
                   {@const keptOriginal =
                     task.kind === 'ocr_correction' &&
                     task.state === 'succeeded' &&
@@ -1210,6 +1216,9 @@
                     <span
                       class="batch-table__cell batch-table__cell--text"
                       class:batch-table__cell--alert={keptOriginal || Boolean(task.errorMessage)}
+                      class:batch-tasks__state--running={task.state === 'running'}
+                      class:batch-tasks__state--succeeded={task.state === 'succeeded'}
+                      class:batch-tasks__state--failed={task.state === 'failed'}
                       role="cell"
                       use:tooltip={task.errorMessage ?? undefined}
                     >
@@ -1219,24 +1228,6 @@
                           {correctionWarning(task.outcome)}
                         </span>
                       {/if}
-                    </span>
-                    <span
-                      class="batch-table__cell batch-table__cell--num"
-                      role="cell"
-                      aria-label={task.kind === 'bibliography_sync'
-                        ? bibliographyProgressLabel(task)
-                        : undefined}
-                    >
-                      {#if task.kind === 'bibliography_sync'}
-                        {bibliographyProgressLabel(task)}
-                      {:else if task.progressTotal > 0}
-                        {task.progressDone}/{task.progressTotal}
-                      {:else}
-                        —
-                      {/if}
-                    </span>
-                    <span class="batch-table__cell batch-table__cell--num" role="cell">
-                      {task.attemptCount}
                     </span>
                     <span class="batch-table__cell batch-table__cell--text" role="cell">
                       {#if task.document}
@@ -1265,13 +1256,52 @@
                         <span class="batch-tasks__missing">—</span>
                       {/if}
                     </span>
+                    <span
+                      class="batch-table__cell batch-table__cell--text batch-tasks__model"
+                      role="cell"
+                    >
+                      {#if models.length > 0}
+                        {models.join(' · ')}
+                      {:else if task.plannedModel}
+                        <span class="batch-tasks__planned">
+                          {t('batch.usagePlannedModel', { model: task.plannedModel })}
+                        </span>
+                      {:else}
+                        <span class="batch-tasks__missing">—</span>
+                      {/if}
+                    </span>
+                    <span
+                      class="batch-table__cell batch-table__cell--num"
+                      role="cell"
+                      class:batch-tasks__progress-text={task.kind === 'bibliography_sync'}
+                      aria-label={task.kind === 'bibliography_sync'
+                        ? bibliographyProgressLabel(task)
+                        : undefined}
+                    >
+                      {#if task.kind === 'bibliography_sync'}
+                        {bibliographyProgressLabel(task)}
+                      {:else if task.progressTotal > 0}
+                        {task.progressDone}/{task.progressTotal}
+                      {:else}
+                        —
+                      {/if}
+                    </span>
+                    <span class="batch-table__cell batch-table__cell--num" role="cell">
+                      {task.attemptCount}
+                    </span>
+                    <span class="batch-table__cell batch-table__cell--num" role="cell">
+                      {task.usage?.length ? formatUsageTokens(usage.totalTokens) : '—'}
+                    </span>
+                    <span class="batch-table__cell batch-table__cell--num" role="cell">
+                      {task.usage?.length ? formatUsageCost(usage.costUsd) : '—'}
+                    </span>
                   </div>
                   {#if expandedTaskId === task.taskId && expandedTask}
                     <!-- Its own row with one full-width cell, not a stowaway
                          inside the task's row: a row may hold cells and nothing
                          else. -->
                     <div class="batch-table__row batch-tasks__detail-row" role="row">
-                      <div class="batch-table__cell batch-tasks__detail" role="cell">
+                      <div class="batch-table__cell batch-tasks__detail" role="cell" aria-colspan={8}>
                         {#if task.errorMessage}
                           <p class="batch-tasks__detail-error">{task.errorMessage}</p>
                         {/if}
@@ -1321,8 +1351,8 @@
                 {/each}
               </div>
             </div>
-          {/each}
-        </div>
+          </div>
+        {/if}
 
         {@const from = (tasksPage - 1) * TASKS_PER_PAGE + 1}
         {@const to = Math.min(tasksPage * TASKS_PER_PAGE, taskTotal)}
@@ -2062,13 +2092,36 @@
     grid-template-columns: minmax(0, 1fr) 8.5rem 6.5rem 2.75rem 2.75rem 3.5rem 3.5rem;
   }
 
-  /* Keep the document readable; narrow tables scroll in their own wrapper. */
+  .batch-tasks {
+    container-type: inline-size;
+  }
+
+  .batch-tasks__scroll-hint {
+    display: none;
+    margin: 0 0 var(--space-1);
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+  }
+
+  @container (width < 56rem) {
+    .batch-tasks__scroll-hint {
+      display: block;
+    }
+  }
+
+  .batch-tasks .batch-table__scroll:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  /* One table for comparison. Narrow panels scroll rather than hide columns. */
   .batch-table--tasks {
-    min-width: 27rem;
+    min-width: 56rem;
   }
 
   .batch-table--tasks .batch-table__row {
-    grid-template-columns: minmax(4.5rem, 1fr) minmax(5rem, 1.2fr) 4.5rem 4rem minmax(6rem, 1.5fr);
+    grid-template-columns: minmax(7.5rem, 1fr) minmax(5.5rem, 0.65fr) minmax(9rem, 1.5fr)
+      minmax(8rem, 1.2fr) 6.5rem 4.75rem 5.75rem 5.5rem;
   }
 
   .batch-tasks__link {
@@ -2089,13 +2142,6 @@
 
   .batch-tasks__missing {
     color: var(--color-text-muted);
-  }
-
-  /* One track per table, from the same count that chunked the rows. */
-  .batch-tasks__grid {
-    display: grid;
-    gap: var(--space-4);
-    align-items: start;
   }
 
   .batch-table--tasks .batch-tasks__detail-row {
@@ -2154,6 +2200,29 @@
   .batch-table__cell--alert {
     color: var(--color-text-primary);
     font-weight: var(--font-weight-medium);
+  }
+
+  .batch-tasks__model,
+  .batch-tasks__progress-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .batch-tasks__planned,
+  .batch-tasks__correction-warning {
+    color: var(--color-warning);
+  }
+
+  .batch-tasks__state--running {
+    color: var(--color-info);
+  }
+
+  .batch-tasks__state--succeeded {
+    color: var(--color-success);
+  }
+
+  .batch-tasks__state--failed {
+    color: var(--color-danger);
   }
 
   .batch-tasks__correction-warning {
