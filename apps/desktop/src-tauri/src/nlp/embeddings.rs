@@ -1053,12 +1053,18 @@ impl OpenRouterEmbeddingClient {
         }
 
         let parse_error = |e: &dyn std::fmt::Display| {
-            fatal(format!("Failed to parse OpenRouter embedding response: {e}"))
+            fatal(format!(
+                "Failed to parse OpenRouter embedding response: {e}"
+            ))
         };
         let parsed: EmbeddingResponse = if let Some(context) = usage::current() {
             let body = response.bytes();
-            context.record(ResponseUsage::from_response(&self.model_name, body.as_deref().ok()));
-            serde_json::from_slice(&body.map_err(|e| parse_error(&e))?).map_err(|e| parse_error(&e))?
+            context.record(ResponseUsage::from_response(
+                &self.model_name,
+                body.as_deref().ok(),
+            ));
+            serde_json::from_slice(&body.map_err(|e| parse_error(&e))?)
+                .map_err(|e| parse_error(&e))?
         } else {
             response.json().map_err(|e| parse_error(&e))?
         };

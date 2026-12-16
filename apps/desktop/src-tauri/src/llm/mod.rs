@@ -2130,7 +2130,13 @@ fn run_asset_job_blocking(
     {
         let llm_mode =
             settings::get_setting(&conn, "llm_mode").unwrap_or_else(|| "local".to_string());
-        if try_local_asset_llm(&conn, db_path, &llm_mode, &api_key, custom_endpoint.as_ref()) {
+        if try_local_asset_llm(
+            &conn,
+            db_path,
+            &llm_mode,
+            &api_key,
+            custom_endpoint.as_ref(),
+        ) {
             let local =
                 get_or_init_local_gemma_engine(&conn, db_path, app_handle).and_then(|engine| {
                     let engine = engine

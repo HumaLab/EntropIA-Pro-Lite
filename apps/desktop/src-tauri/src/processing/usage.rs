@@ -101,7 +101,9 @@ impl ResponseUsage {
             input_tokens: tokens("prompt_tokens"),
             output_tokens: tokens("completion_tokens"),
             total_tokens: tokens("total_tokens"),
-            cost_usd: metadata.usage["cost"].as_f64().filter(|cost| cost.is_finite()),
+            cost_usd: metadata.usage["cost"]
+                .as_f64()
+                .filter(|cost| cost.is_finite()),
             updated_at: repository::now_ms(),
         }
     }
@@ -160,13 +162,12 @@ pub(crate) fn select_model(conn: &Connection, model: &str) {
 pub(crate) async fn select_model_async(model: &str) {
     if let Some(context) = current() {
         let model = model.to_owned();
-        let _ = tokio::task::spawn_blocking(move || {
-            match open_archive_connection(&context.archive) {
+        let _ =
+            tokio::task::spawn_blocking(move || match open_archive_connection(&context.archive) {
                 Ok(conn) => context.select_model(&conn, &model),
                 Err(e) => log::warn!(target: "processing", "Could not record selected model: {e}"),
-            }
-        })
-        .await;
+            })
+            .await;
     }
 }
 
@@ -322,7 +323,8 @@ pub(super) fn page(
                 "SELECT task_id, {GROUP_COLUMNS} FROM processing_openrouter_usage WHERE task_id IN ({ids})
                  GROUP BY task_id, kind, model ORDER BY task_id, kind, model"
             ))?;
-            let entries = stmt.query_map(task_ids(), |row| Ok((row.get(0)?, usage_row(row, 1)?)))?;
+            let entries =
+                stmt.query_map(task_ids(), |row| Ok((row.get(0)?, usage_row(row, 1)?)))?;
             for entry in entries {
                 let (task_id, usage) = entry?;
                 grouped.entry(task_id).or_default().metered.push(usage);

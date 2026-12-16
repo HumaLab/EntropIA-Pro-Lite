@@ -659,7 +659,8 @@ impl OpenRouterClient {
             .send()
             .await
             .map_err(RequestFailure::from_transport)?;
-        self.handle_chat_response(url, &request.model, response).await
+        self.handle_chat_response(url, &request.model, response)
+            .await
     }
 
     async fn handle_chat_response(

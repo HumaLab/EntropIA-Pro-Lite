@@ -229,7 +229,12 @@ fn completed_local_embedding_keeps_its_selected_model_after_settings_change() {
     )
     .unwrap();
     assert_eq!(outcome, scheduler::RunOneOutcome::Succeeded { task_id });
-    set_setting(&conn, OPENROUTER_EMBEDDING_MODEL_SETTING_KEY, "test/todays-model").unwrap();
+    set_setting(
+        &conn,
+        OPENROUTER_EMBEDDING_MODEL_SETTING_KEY,
+        "test/todays-model",
+    )
+    .unwrap();
     drop(conn);
 
     let reopened = commands::open_ready(&path).unwrap();
