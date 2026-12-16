@@ -943,14 +943,58 @@ describe('BatchProcessingTab batch controls', () => {
     if (!firstRow) throw new Error('expected a batch row')
     await fireEvent.click(firstRow)
 
-    expect(await screen.findByText('Prioridad: Interactiva')).toBeInTheDocument()
-    await fireEvent.click(await screen.findByRole('button', { name: 'Prioridad Interactiva' }))
+    const trigger = await screen.findByRole('button', { name: 'Prioridad Interactiva' })
+    expect(screen.queryByText('Prioridad: Interactiva')).not.toBeInTheDocument()
+    await fireEvent.click(trigger)
     await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Fondo' }))
 
     await waitFor(() => {
       expect(priorityArg).toEqual({ batchId: 'b-run', priority: 0, expectedRevision: 2 })
     })
+    expect(await screen.findByRole('button', { name: 'Prioridad Fondo' })).toBeInTheDocument()
+    expect(screen.queryByText('Prioridad: Fondo')).not.toBeInTheDocument()
+  })
+
+  it('keeps the static priority line, with no dropdown, once the batch is terminal', async () => {
+    const done = {
+      ...runningSnapshot(),
+      id: 'b-done',
+      state: 'completed',
+      priority: 0,
+    }
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as { states?: string[] } | undefined
+      if (command === 'processing_list_batches') {
+        if (!args?.states?.includes('completed')) return { batches: [], nextCursor: null }
+        return {
+          batches: [
+            {
+              id: done.id,
+              state: 'completed',
+              desiredState: 'run',
+              operations: ['ocr'],
+              revision: 2,
+              priority: 0,
+              createdAt: 1,
+              updatedAt: 2,
+              activeUnits: 0,
+              failedUnits: 0,
+              succeededUnits: 4,
+            },
+          ],
+          nextCursor: null,
+        }
+      }
+      if (command === 'processing_get_batch') return done
+      if (command === 'processing_list_tasks') return { tasks: [], nextCursor: null }
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    await fireEvent.click(await screen.findByText('b-done'))
+
     expect(await screen.findByText('Prioridad: Fondo')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Prioridad / })).not.toBeInTheDocument()
   })
 
   it('discloses that an in-flight unit may finish on cancel', async () => {
