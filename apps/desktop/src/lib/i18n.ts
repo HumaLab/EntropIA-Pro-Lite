@@ -3384,6 +3384,11 @@ const es = {
   'item.preprocess.rotated': 'Girada {degrees}°',
   'item.preprocess.straightened': 'Enderezada {degrees}°',
   'item.preprocess.rotatedAndStraightened': 'Girada {rotation}° y enderezada {skew}°',
+  'item.preprocess.perspective': 'Página recortada y aplanada',
+  'item.preprocess.perspectiveRotated': 'Página recortada y aplanada, girada {degrees}°',
+  'item.preprocess.perspectiveStraightened': 'Página recortada y aplanada, enderezada {degrees}°',
+  'item.preprocess.perspectiveRotatedAndStraightened':
+    'Página recortada y aplanada, girada {rotation}° y enderezada {skew}°',
   'item.preprocess.orientationUnavailable': 'La orientación no estuvo disponible.',
   'item.preprocess.consentTitle': 'Modelo de orientación de documentos',
   'item.preprocess.consentMessage':
@@ -3391,6 +3396,7 @@ const es = {
   'item.preprocess.consentSkip': 'Solo enderezar',
   'item.preprocess.downloading': 'Descargando el modelo de orientación… {percent}%',
   'item.preprocess.working': 'Preprocesando la imagen…',
+  'item.preprocess.dismiss': 'Cerrar aviso',
   'item.toolbar.fineRotateLeft': 'Rotación fina a la izquierda, grado a grado',
   'item.toolbar.fineRotateRight': 'Rotación fina a la derecha, grado a grado',
   'item.toolbar.fineRotationAngle': 'Rotación fina {degrees}',
@@ -7494,6 +7500,11 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.preprocess.rotated': 'Rotated {degrees}°',
   'item.preprocess.straightened': 'Straightened {degrees}°',
   'item.preprocess.rotatedAndStraightened': 'Rotated {rotation}° and straightened {skew}°',
+  'item.preprocess.perspective': 'Page cropped and flattened',
+  'item.preprocess.perspectiveRotated': 'Page cropped and flattened, rotated {degrees}°',
+  'item.preprocess.perspectiveStraightened': 'Page cropped and flattened, straightened {degrees}°',
+  'item.preprocess.perspectiveRotatedAndStraightened':
+    'Page cropped and flattened, rotated {rotation}° and straightened {skew}°',
   'item.preprocess.orientationUnavailable': 'Orientation was not available.',
   'item.preprocess.consentTitle': 'Document orientation model',
   'item.preprocess.consentMessage':
@@ -7501,6 +7512,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.preprocess.consentSkip': 'Straighten only',
   'item.preprocess.downloading': 'Downloading the orientation model… {percent}%',
   'item.preprocess.working': 'Preprocessing the image…',
+  'item.preprocess.dismiss': 'Close notice',
   'item.toolbar.fineRotateLeft': 'Fine rotation left, degree by degree',
   'item.toolbar.fineRotateRight': 'Fine rotation right, degree by degree',
   'item.toolbar.fineRotationAngle': 'Fine rotation {degrees}',

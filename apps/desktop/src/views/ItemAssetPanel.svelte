@@ -93,6 +93,7 @@
     onPreprocess,
     preprocessDisabled = false,
     preprocessNotice = null,
+    onDismissPreprocessNotice,
     onUndo,
     onRedo,
     onDuplicateAsset,
@@ -163,6 +164,8 @@
     preprocessDisabled?: boolean
     /** One line about the last preprocess: what it applied, or its progress. */
     preprocessNotice?: string | null
+    /** Given only when the line can be closed (a result, not the progress). */
+    onDismissPreprocessNotice?: () => void
     onUndo: () => void | Promise<void>
     onRedo: () => void | Promise<void>
     onDuplicateAsset: () => void | Promise<void>
@@ -504,6 +507,24 @@
           labels={documentViewerLabels}
           {annotationToolbarLabels}
         />
+        <!-- An overlay on the viewer, never a row item: its text would take width
+             from the viewer and push the toolbar column sideways. -->
+        {#if preprocessNotice}
+          <div class="preprocess-toast" role="status" aria-live="polite">
+            <p class="preprocess-toast__text">{preprocessNotice}</p>
+            {#if onDismissPreprocessNotice}
+              <IconButton
+                size="sm"
+                variant="ghost"
+                label={translate('item.preprocess.dismiss')}
+                title={translate('item.preprocess.dismiss')}
+                onclick={onDismissPreprocessNotice}
+              >
+                <ActionIcon name="close" size={14} />
+              </IconButton>
+            {/if}
+          </div>
+        {/if}
       </div>
 
       {#if annotationSaveError}
@@ -511,9 +532,6 @@
       {/if}
       {#if editError}
         <p class="error" role="alert">{editError}</p>
-      {/if}
-      {#if preprocessNotice}
-        <p class="preprocess-notice" role="status">{preprocessNotice}</p>
       {/if}
     </div>
 
@@ -737,6 +755,7 @@
   /* The viewer fills its height (100%) on its own; this box gives it the
      pane's free width and a stretched, definite height to fill. */
   .left-panel-viewer {
+    position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;
@@ -893,9 +912,32 @@
     color: var(--color-danger);
   }
 
-  .preprocess-notice {
-    color: var(--color-text-secondary);
+  /* Floats over the bottom of the viewer: out of flow, so it never changes the
+     width of the toolbar column or moves it. */
+  .preprocess-toast {
+    position: absolute;
+    left: 50%;
+    bottom: var(--space-4);
+    z-index: var(--z-sticky);
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    box-sizing: border-box;
+    max-width: calc(100% - var(--space-8));
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+    color: var(--color-text-primary);
     font-size: var(--font-size-sm);
+    background: var(--color-surface-raised);
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+  }
+
+  .preprocess-toast__text {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   /* The fragment a citation led here to. Marked rather than selected: a

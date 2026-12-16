@@ -1872,6 +1872,7 @@
 
 ### preprocess
 
+- «Cerrar aviso»
 - «Descargando el modelo de orientación… {percent}%»
 - «Enderezada {degrees}°»
 - «Girada {degrees}°»
@@ -1881,6 +1882,10 @@
 - «Modelo de orientación de documentos»
 - «Para girar las páginas automáticamente, EntropIA necesita descargar el modelo de orientación PP-LCNet ({size}). Sin él, solo se endereza la inclinación.»
 - «Preprocesando la imagen…»
+- «Página recortada y aplanada»
+- «Página recortada y aplanada, enderezada {degrees}°»
+- «Página recortada y aplanada, girada {degrees}°»
+- «Página recortada y aplanada, girada {rotation}° y enderezada {skew}°»
 - «Solo enderezar»
 
 ### process

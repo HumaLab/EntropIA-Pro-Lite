@@ -16,6 +16,8 @@ export interface PreprocessResult {
   orientationAvailable: boolean
   /** The correction applied, in degrees; 0 when none. */
   skewDegrees: number
+  /** The page was found, cropped and flattened to a rectangle. Absent means false. */
+  perspectiveCorrected?: boolean
   elapsedMs: number
 }
 
@@ -79,8 +81,21 @@ export function summarizePreprocess(
   const rotated = result.path !== null && result.rotationDegrees !== 0
   const straightened = result.path !== null && result.skewDegrees !== 0
 
+  const flattened = result.path !== null && result.perspectiveCorrected === true
+
   let line: string
-  if (rotated && straightened) {
+  if (flattened && rotated && straightened) {
+    line = t('item.preprocess.perspectiveRotatedAndStraightened', {
+      rotation: result.rotationDegrees,
+      skew,
+    })
+  } else if (flattened && rotated) {
+    line = t('item.preprocess.perspectiveRotated', { degrees: result.rotationDegrees })
+  } else if (flattened && straightened) {
+    line = t('item.preprocess.perspectiveStraightened', { degrees: skew })
+  } else if (flattened) {
+    line = t('item.preprocess.perspective')
+  } else if (rotated && straightened) {
     line = t('item.preprocess.rotatedAndStraightened', {
       rotation: result.rotationDegrees,
       skew,

@@ -1339,6 +1339,11 @@ export const fr: PartialDictionary = {
   'item.preprocess.rotated': 'Pivotée de {degrees}°',
   'item.preprocess.straightened': 'Redressée de {degrees}°',
   'item.preprocess.rotatedAndStraightened': 'Pivotée de {rotation}° et redressée de {skew}°',
+  'item.preprocess.perspective': 'Page recadrée et aplanie',
+  'item.preprocess.perspectiveRotated': 'Page recadrée et aplanie, pivotée de {degrees}°',
+  'item.preprocess.perspectiveStraightened': 'Page recadrée et aplanie, redressée de {degrees}°',
+  'item.preprocess.perspectiveRotatedAndStraightened':
+    'Page recadrée et aplanie, pivotée de {rotation}° et redressée de {skew}°',
   'item.preprocess.orientationUnavailable': 'L’orientation n’était pas disponible.',
   'item.preprocess.consentTitle': 'Modèle d’orientation des documents',
   'item.preprocess.consentMessage':
@@ -1346,6 +1351,7 @@ export const fr: PartialDictionary = {
   'item.preprocess.consentSkip': 'Redresser seulement',
   'item.preprocess.downloading': 'Téléchargement du modèle d’orientation… {percent}%',
   'item.preprocess.working': 'Prétraitement de l’image…',
+  'item.preprocess.dismiss': 'Fermer l’avis',
   'item.toolbar.fineRotateLeft': 'Rotation fine vers la gauche, degré par degré',
   'item.toolbar.fineRotateRight': 'Rotation fine vers la droite, degré par degré',
   'item.toolbar.fineRotationAngle': 'Rotation fine {degrees}',

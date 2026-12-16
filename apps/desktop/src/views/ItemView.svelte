@@ -2172,6 +2172,17 @@
     void handlePreprocess('download')
   }
 
+  /** How long a result stays over the viewer before it hides itself. */
+  const PREPROCESS_NOTICE_MS = 4000
+
+  $effect(() => {
+    if (!preprocessMessage) return
+    const timer = setTimeout(() => {
+      preprocessMessage = null
+    }, PREPROCESS_NOTICE_MS)
+    return () => clearTimeout(timer)
+  })
+
   const preprocessNotice = $derived(
     preprocessDownloadPct !== null
       ? translate('item.preprocess.downloading', { percent: preprocessDownloadPct })
@@ -4307,6 +4318,13 @@
           undoInProgress ||
           duplicateAssetInProgress}
         {preprocessNotice}
+        onDismissPreprocessNotice={preprocessMessage &&
+        preprocessDownloadPct === null &&
+        !preprocessBusy
+          ? () => {
+              preprocessMessage = null
+            }
+          : undefined}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onDuplicateAsset={handleDuplicateAsset}

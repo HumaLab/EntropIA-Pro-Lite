@@ -30,6 +30,7 @@ describe('image preprocess commands', () => {
       orientationConfidence: 0.93,
       orientationAvailable: true,
       skewDegrees: 1.4,
+      perspectiveCorrected: true,
       elapsedMs: 120,
     }
     ipc.mockResolvedValueOnce(result)
@@ -88,6 +89,11 @@ describe('summarizePreprocess', () => {
     'item.preprocess.straightened': 'Enderezada {degrees}°',
     'item.preprocess.rotatedAndStraightened': 'Girada {rotation}° y enderezada {skew}°',
     'item.preprocess.orientationUnavailable': 'Orientación no disponible.',
+    'item.preprocess.perspective': 'Página recortada y aplanada',
+    'item.preprocess.perspectiveRotated': 'Página recortada y aplanada, girada {degrees}°',
+    'item.preprocess.perspectiveStraightened': 'Página recortada y aplanada, enderezada {degrees}°',
+    'item.preprocess.perspectiveRotatedAndStraightened':
+      'Página recortada y aplanada, girada {rotation}° y enderezada {skew}°',
   }
   const translate = (key: string, params?: Record<string, string | number>) =>
     (messages[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name]))
@@ -99,6 +105,7 @@ describe('summarizePreprocess', () => {
     orientationConfidence: 0.9,
     orientationAvailable: true,
     skewDegrees: 0,
+    perspectiveCorrected: false,
     elapsedMs: 10,
   }
   const summarize = (patch: Partial<PreprocessResult>) =>
@@ -110,6 +117,39 @@ describe('summarizePreprocess', () => {
     )
     expect(summarize({ skewDegrees: -0.8 })).toBe('Enderezada 0,8°')
     expect(summarize({ rotationDegrees: 180 })).toBe('Girada 180°')
+  })
+
+  it('leads with the perspective step and adapts the grammar to each combination', () => {
+    const perspectiveCorrected = true
+    expect(summarize({ perspectiveCorrected })).toBe('Página recortada y aplanada')
+    expect(summarize({ perspectiveCorrected, rotationDegrees: 270 })).toBe(
+      'Página recortada y aplanada, girada 270°'
+    )
+    expect(summarize({ perspectiveCorrected, skewDegrees: 2.5 })).toBe(
+      'Página recortada y aplanada, enderezada 2,5°'
+    )
+    expect(summarize({ perspectiveCorrected, rotationDegrees: 90, skewDegrees: -1.4 })).toBe(
+      'Página recortada y aplanada, girada 90° y enderezada 1,4°'
+    )
+  })
+
+  it('does not mention the perspective when it was not corrected, or when the field is absent', () => {
+    expect(summarize({ perspectiveCorrected: false, rotationDegrees: 90, skewDegrees: 1.4 })).toBe(
+      'Girada 90° y enderezada 1,4°'
+    )
+    const { perspectiveCorrected: _omitted, ...legacy } = base
+    expect(
+      summarizePreprocess({ ...legacy, rotationDegrees: 90 } as PreprocessResult, {
+        translate,
+        formatNumber,
+      })
+    ).toBe('Girada 90°')
+  })
+
+  it('keeps the unavailable-orientation suffix after the perspective line', () => {
+    expect(
+      summarize({ perspectiveCorrected: true, orientationAvailable: false, skewDegrees: 2 })
+    ).toBe('Página recortada y aplanada, enderezada 2,0°. Orientación no disponible.')
   })
 
   it('reports an unchanged image as already upright', () => {

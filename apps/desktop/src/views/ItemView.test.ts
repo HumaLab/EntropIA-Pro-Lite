@@ -8304,6 +8304,7 @@ describe('ItemView image preprocessing', () => {
     orientationConfidence: 0.93,
     orientationAvailable: true,
     skewDegrees: 1.4,
+    perspectiveCorrected: false,
     elapsedMs: 120,
   }
   const unchanged = {
@@ -8312,6 +8313,7 @@ describe('ItemView image preprocessing', () => {
     orientationConfidence: 0.99,
     orientationAvailable: true,
     skewDegrees: 0,
+    perspectiveCorrected: false,
     elapsedMs: 80,
   }
   beforeEach(() => {
@@ -8433,6 +8435,103 @@ describe('ItemView image preprocessing', () => {
     expect(await screen.findByText('Girada 180°')).toBeInTheDocument()
   })
 
+  it('leads with the perspective step when the page was cropped and flattened', async () => {
+    mockCommands({ result: { ...changed, perspectiveCorrected: true } })
+    await renderImage()
+
+    await fireEvent.click(preprocessButton())
+
+    expect(
+      await screen.findByText('Página recortada y aplanada, girada 90° y enderezada 1,4°')
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('asset_history_record', {
+        report: expect.objectContaining({
+          process: 'image_preprocess',
+          params: { page: 1, ...changed, perspectiveCorrected: true },
+        }),
+      })
+    })
+  })
+
+  describe('result message', () => {
+    // Only the timeout the message hides on is faked: findBy/waitFor poll with
+    // setInterval and MutationObserver, which stay real.
+    const fakeTimeouts = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('floats over the viewer, away from the toolbar, and hides itself after 4 seconds', async () => {
+      mockCommands()
+      await renderImage()
+      fakeTimeouts()
+      await fireEvent.click(preprocessButton())
+
+      const toast = (await screen.findByText('Girada 90° y enderezada 1,4°')).closest(
+        '.preprocess-toast'
+      )
+      expect(toast).not.toBeNull()
+      expect(toast).toHaveAttribute('role', 'status')
+      expect(toast).toHaveAttribute('aria-live', 'polite')
+      expect(toast?.parentElement).toHaveClass('left-panel-viewer')
+      expect(screen.getByTestId('mock-document-viewer')).not.toContainElement(toast as HTMLElement)
+
+      await vi.advanceTimersByTimeAsync(3900)
+      expect(screen.getByText('Girada 90° y enderezada 1,4°')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(screen.queryByText('Girada 90° y enderezada 1,4°')).not.toBeInTheDocument()
+      expect(document.querySelector('.preprocess-toast')).toBeNull()
+    })
+
+    it('goes away at once when dismissed', async () => {
+      mockCommands({ result: unchanged })
+      await renderImage()
+      await fireEvent.click(preprocessButton())
+      expect(await screen.findByText('La imagen ya estaba derecha')).toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
+
+      expect(screen.queryByText('La imagen ya estaba derecha')).not.toBeInTheDocument()
+    })
+
+    it('keeps the progress line while it works, without a dismiss button or timeout', async () => {
+      const pending = deferred<unknown>()
+      mockCommands({ result: pending.promise })
+      await renderImage()
+      fakeTimeouts()
+      await fireEvent.click(preprocessButton())
+      const working = await screen.findByText('Preprocesando la imagen…')
+      expect(working.closest('.preprocess-toast')).not.toBeNull()
+      expect(screen.queryByRole('button', { name: 'Cerrar aviso' })).not.toBeInTheDocument()
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(screen.getByText('Preprocesando la imagen…')).toBeInTheDocument()
+
+      pending.resolve(changed)
+      expect(await screen.findByText('Girada 90° y enderezada 1,4°')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Cerrar aviso' })).toBeInTheDocument()
+    })
+
+    it('starts the 4 seconds again for a newer message', async () => {
+      mockCommands({ result: unchanged })
+      await renderImage()
+      fakeTimeouts()
+      await fireEvent.click(preprocessButton())
+      expect(await screen.findByText('La imagen ya estaba derecha')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(3000)
+
+      await waitFor(() => expect(preprocessButton()).toBeEnabled())
+      await fireEvent.click(preprocessButton())
+      expect(await screen.findByText('La imagen ya estaba derecha')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(screen.getByText('La imagen ya estaba derecha')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(1100)
+      expect(screen.queryByText('La imagen ya estaba derecha')).not.toBeInTheDocument()
+    })
+  })
+
   it('asks consent with the size, downloads with progress, then runs', async () => {
     const download = deferred<null>()
     mockCommands({ status: modelMissing, download: () => download.promise })
@@ -8518,9 +8617,9 @@ describe('ItemView image preprocessing', () => {
 
     await fireEvent.click(preprocessButton())
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'No se pudo aplicar la edición: imagen ilegible'
-    )
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('No se pudo aplicar la edición: imagen ilegible')
+    expect(alert.closest('.preprocess-toast')).toBeNull()
     expect(storeRef.current.assets.updatePath).not.toHaveBeenCalled()
   })
 

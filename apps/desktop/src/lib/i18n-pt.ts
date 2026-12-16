@@ -1315,6 +1315,11 @@ export const pt: PartialDictionary = {
   'item.preprocess.rotated': 'Girada {degrees}°',
   'item.preprocess.straightened': 'Endireitada {degrees}°',
   'item.preprocess.rotatedAndStraightened': 'Girada {rotation}° e endireitada {skew}°',
+  'item.preprocess.perspective': 'Página recortada e aplanada',
+  'item.preprocess.perspectiveRotated': 'Página recortada e aplanada, girada {degrees}°',
+  'item.preprocess.perspectiveStraightened': 'Página recortada e aplanada, endireitada {degrees}°',
+  'item.preprocess.perspectiveRotatedAndStraightened':
+    'Página recortada e aplanada, girada {rotation}° e endireitada {skew}°',
   'item.preprocess.orientationUnavailable': 'A orientação não estava disponível.',
   'item.preprocess.consentTitle': 'Modelo de orientação de documentos',
   'item.preprocess.consentMessage':
@@ -1322,6 +1327,7 @@ export const pt: PartialDictionary = {
   'item.preprocess.consentSkip': 'Apenas endireitar',
   'item.preprocess.downloading': 'Baixando o modelo de orientação… {percent}%',
   'item.preprocess.working': 'Pré-processando a imagem…',
+  'item.preprocess.dismiss': 'Fechar aviso',
   'item.toolbar.fineRotateLeft': 'Rotação fina à esquerda, grau a grau',
   'item.toolbar.fineRotateRight': 'Rotação fina à direita, grau a grau',
   'item.toolbar.fineRotationAngle': 'Rotação fina {degrees}',
