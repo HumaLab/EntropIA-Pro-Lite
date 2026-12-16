@@ -221,6 +221,100 @@ pub enum OcrDecision {
     ParentHasPages { page_count: i64 },
 }
 
+/// Verdict for one asset under the image-preprocessing rule (T9a, S9/D9).
+///
+/// Images only: PDFs and PDF pages are never preprocessed. `AlreadyDone`
+/// is the durable dedupe — the current file SHA already matches a
+/// successful `image_preprocess` output SHA for the same
+/// pipeline/orientation-model contract — so a re-run would write nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreprocessDecision {
+    /// An image that still needs the pipeline (or its file is unreadable
+    /// here and the executor must fail honestly).
+    Eligible,
+    /// The current file is already the pipeline output for this contract.
+    AlreadyDone,
+    /// Any non-image type (pdf, audio, ...). Batch preprocessing never
+    /// touches them.
+    UnsupportedType { asset_type: String },
+    /// A page child (`parent_asset_id IS NOT NULL`): loose images only.
+    ParentPage,
+}
+
+/// Applies the preprocessing rule to one asset. Reads rows only, except for
+/// hashing the current file to compare against the durable
+/// `image_preprocess` output hashes. A missing file or a database without
+/// the history table is `Eligible`: the executor fails honestly on a
+/// missing file, and an archive predating the history has nothing to dedupe
+/// against.
+pub fn preprocess_decision(
+    conn: &Connection,
+    asset_id: &str,
+) -> Result<PreprocessDecision, String> {
+    let row: Option<(String, Option<String>, String)> = conn
+        .query_row(
+            "SELECT type, parent_asset_id, path FROM assets WHERE id = ?1",
+            [asset_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(format!("Failed to read asset {asset_id}: {other}")),
+        })?;
+    let Some((asset_type, parent, stored)) = row else {
+        return Err(format!("Asset {asset_id} no longer exists"));
+    };
+    if parent.is_some() {
+        return Ok(PreprocessDecision::ParentPage);
+    }
+    if asset_type != "image" {
+        return Ok(PreprocessDecision::UnsupportedType { asset_type });
+    }
+    let current_sha = match current_file_sha(conn, &stored) {
+        Some(sha) => sha,
+        None => return Ok(PreprocessDecision::Eligible),
+    };
+    let has_table: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'asset_process_events'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to inspect history: {e}"))?;
+    if has_table == 0 {
+        return Ok(PreprocessDecision::Eligible);
+    }
+    let done: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM asset_process_events WHERE asset_id = ?1 AND process = 'image_preprocess' AND output_sha256 = ?2",
+            rusqlite::params![asset_id, current_sha],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to read preprocess history of {asset_id}: {e}"))?;
+    if done > 0 {
+        Ok(PreprocessDecision::AlreadyDone)
+    } else {
+        Ok(PreprocessDecision::Eligible)
+    }
+}
+
+/// SHA-256 of the file `stored` names, or `None` when it cannot be read.
+/// Resolves the archive-relative key against the database directory (the
+/// same root `ocr_decision` uses for its PDF page count), so unit-test
+/// fixtures with fake paths simply hash nothing and stay eligible.
+fn current_file_sha(conn: &Connection, stored: &str) -> Option<String> {
+    let database: String = conn
+        .query_row("PRAGMA database_list", [], |row| row.get(2))
+        .ok()?;
+    let root = std::path::Path::new(&database)
+        .parent()
+        .unwrap_or(std::path::Path::new("."));
+    let path = crate::path_utils::resolve_asset_path(stored, root);
+    let bytes = std::fs::read(path).ok()?;
+    Some(sha256_hex(&bytes))
+}
+
 /// Verdict for one asset under the embeddings rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EmbeddingDecision {

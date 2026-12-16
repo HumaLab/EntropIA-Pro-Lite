@@ -591,7 +591,13 @@ pub fn prepare_batch(
         .filter(|op| {
             matches!(
                 op.as_str(),
-                "ocr" | "embeddings" | "ner" | "triples" | "ocr_correction" | "summary"
+                "ocr"
+                    | "embeddings"
+                    | "ner"
+                    | "triples"
+                    | "ocr_correction"
+                    | "summary"
+                    | "preprocess"
             ) || op.strip_prefix("schema:").is_some_and(|id| !id.is_empty())
         })
         .cloned()
@@ -1076,7 +1082,7 @@ fn validate_tab_prepare(
     let known = operations.iter().any(|op| {
         matches!(
             op.as_str(),
-            "ocr" | "embeddings" | "ner" | "triples" | "ocr_correction" | "summary"
+            "ocr" | "embeddings" | "ner" | "triples" | "ocr_correction" | "summary" | "preprocess"
         ) || op.strip_prefix("schema:").is_some_and(|id| !id.is_empty())
     });
     if !known {
@@ -1744,6 +1750,25 @@ mod tests {
             "invalid_selection: select OCR, embeddings, entities, triples, corrections or summaries"
         );
         assert_eq!(batch_count(&conn), 0);
+    }
+
+    /// T9a (S9/D9): the tab and the prepare service accept `preprocess` and
+    /// store it verbatim, so planning and the saved flow agree.
+    #[test]
+    fn the_tab_and_prepare_accept_preprocess() {
+        validate_tab_prepare("req", &[ALFA.to_string()], &ops(&["preprocess"]))
+            .expect("preprocess must be a tab operation");
+        let (_dir, conn) = archive();
+        let prepared = prepare_batch(
+            &conn,
+            "req-1",
+            &[ALFA.to_string()],
+            &[],
+            &ops(&["preprocess"]),
+        )
+        .expect("prepare preprocess");
+        let snapshot = batch_snapshot(&conn, &prepared.batch_id).expect("snapshot");
+        assert_eq!(snapshot.operations, vec!["preprocess".to_string()]);
     }
 
     /// S2/S5 (batch contracts): the tab and the prepare service accept the two

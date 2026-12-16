@@ -440,6 +440,39 @@ fn processing_commit_observer(
                 },
             );
         }
+        processing::scheduler::EngineOutput::Preprocess(preprocess) => {
+            // The viewer reloads the image (and its thumbnail, named after
+            // the path) on this event, exactly like the per-image button
+            // and the version repair. No manual oplog insert: the sync
+            // capture trigger owns `assets` rows.
+            let path_after = preprocess
+                .new_path
+                .clone()
+                .unwrap_or_else(|| preprocess.source_path.clone());
+            match db::open::open_archive_connection(db_path) {
+                Ok(conn) => {
+                    let item_id: String = conn
+                        .query_row(
+                            "SELECT item_id FROM assets WHERE id = ?1",
+                            [&task.asset_id],
+                            |row| row.get(0),
+                        )
+                        .unwrap_or_default();
+                    let _ = app_handle.emit(
+                        "asset:image-updated",
+                        serde_json::json!({
+                            "itemId": item_id,
+                            "assetId": task.asset_id,
+                            "path": path_after,
+                        }),
+                    );
+                }
+                Err(error) => log::warn!(
+                    target: "processing",
+                    "preprocess follow-up lookup failed: {error}"
+                ),
+            }
+        }
         processing::scheduler::EngineOutput::Bibliography(sync) => {
             // `processing:changed` above is the durable bibliography signal.
             // The library's Zotero annotations are pulled right after.
@@ -534,6 +567,10 @@ fn processing_terminal_observer(
                 error,
             },
         );
+    } else if task.kind == "preprocess" {
+        // Batch preprocessing has no legacy per-document event: the batch
+        // snapshots own the verdict. Emit nothing so a failed preprocess
+        // never surfaces as an OCR error.
     } else if task.kind == "ocr_correction" || task.kind == "summary" {
         let _ = app_handle.emit(
             "llm:error",
@@ -1506,6 +1543,15 @@ pub fn run() {
             ));
             scheduler_registry.register(std::sync::Arc::new(
                 processing::summary::SummaryExecutor::new(
+                    scheduler_app.clone(),
+                    db_path.clone(),
+                ),
+            ));
+            // Batch image preprocessing (odd/tasks/image-preprocess.md T9a):
+            // the same pipeline the viewer button runs, behind the same
+            // durable queue. Local work only: never downloads the model.
+            scheduler_registry.register(std::sync::Arc::new(
+                processing::preprocess::PreprocessExecutor::new(
                     scheduler_app.clone(),
                     db_path.clone(),
                 ),
