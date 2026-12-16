@@ -209,6 +209,7 @@ static REGISTRY: &[Migration] = &[
     migration!("0065_entity_aliases", Atomic),
     migration!("0066_transcription_versions", Atomic),
     migration!("0067_extraction_schema_versions", Atomic),
+    migration!("0068_processing_preprocess_tasks", Atomic),
 ];
 
 // ---------------------------------------------------------------------------
@@ -698,8 +699,8 @@ mod tests {
         );
         assert_eq!(
             from_registry.len(),
-            67,
-            "the Phase 4 shell must keep all 67 migrations"
+            68,
+            "the Phase 4 shell must keep all 68 migrations"
         );
     }
 
@@ -722,7 +723,7 @@ mod tests {
         );
         assert_eq!(
             expected.len(),
-            36,
+            37,
             "the TS atomic condition changed shape; re-check the extractor"
         );
     }
@@ -734,7 +735,7 @@ mod tests {
             apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply everything");
         assert_eq!(
             report.applied.len(),
-            67,
+            68,
             "every registry migration must run once"
         );
         assert_matches_canonical_fixture(
@@ -870,7 +871,8 @@ mod tests {
                 "0064_derived_source_path",
                 "0065_entity_aliases",
                 "0066_transcription_versions",
-                "0067_extraction_schema_versions"
+                "0067_extraction_schema_versions",
+                "0068_processing_preprocess_tasks"
             ]
         );
 
@@ -953,7 +955,8 @@ mod tests {
             vec![
                 "0065_entity_aliases",
                 "0066_transcription_versions",
-                "0067_extraction_schema_versions"
+                "0067_extraction_schema_versions",
+                "0068_processing_preprocess_tasks"
             ]
         );
         assert!(table_exists(&conn, "entity_aliases"));
@@ -1357,7 +1360,13 @@ mod tests {
 
         let report =
             apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply 0067");
-        assert_eq!(report.applied, vec!["0067_extraction_schema_versions"]);
+        assert_eq!(
+            report.applied,
+            vec![
+                "0067_extraction_schema_versions",
+                "0068_processing_preprocess_tasks"
+            ]
+        );
         assert!(table_exists(&conn, "extraction_schema_versions"));
         assert!(table_exists(&conn, "extraction_runs"));
 

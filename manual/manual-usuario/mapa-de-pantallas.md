@@ -163,12 +163,13 @@
 
 ## Lotes
 
-### Varios (1/5)
+### Varios (1/6)
 
 - « (copia)» `batch.schemaFieldCopySuffix`
 - «1 documento pasa por el esquema propio.» `batch.schemaCount.one`
 - «1 documento pasa por la búsqueda de entidades.» `batch.nerCount.one`
 - «1 documento pasa por la extracción de tripletes.» `batch.triplesCount.one`
+- «1 imagen pasa por el preprocesado. Si ya está preprocesada, se saltea.» `batch.preprocessCount.one`
 - «1 omitido» `batch.planSkipped.one`
 - «1 página pasa por la corrección de OCR. Si ya está corregida, se saltea.» `batch.ocrCorrectionCount.one`
 - «1 página recibe un resumen. Si ya tiene uno, se saltea.» `batch.summaryCount.one`
@@ -204,11 +205,11 @@
 - «Cancelar lote» `batch.confirmCancel, batch.confirmCancelTitle`
 - «Cargar más» `batch.loadMore`
 - «Ciclo de reintento {n}» `batch.cycle`
+
+### Varios (2/6)
+
 - «Colecciones» `batch.collections`
 - «Compartida con {ids}» `batch.sharedWith`
-
-### Varios (2/5)
-
 - «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
 - «Completado con errores» `batch.batchStateCompletedWithErrors`
 - «Completados» `batch.stateSucceeded`
@@ -238,6 +239,7 @@
 - «En esta versión cada uno es una consulta paga a OpenRouter.» `batch.extractionPaidNotice`
 - «En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissingOne`
 - «En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissing`
+- «Endereza las imágenes (orientación automática y perspectiva) antes del OCR. Solo imágenes: los PDF se saltean.» `batch.opPreprocessHint`
 - «Entidades» `batch.opNer`
 - «Entrada» `batch.usageInput`
 - «Errores» `batch.colErrors, batch.summaryErrors`
@@ -247,13 +249,13 @@
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página.» `batch.ocrhCpuNotice`
 - «Extrae relaciones sujeto-verbo-objeto de cada documento con texto. Saltea los que ya tienen tripletes.» `batch.opTriplesHint`
 - «Fecha» `batch.colDate, batch.schemaFieldTypeDate`
+
+### Varios (3/6)
+
 - «Flujo guardado» `batch.flow`
 - «Fondo» `batch.priorityBackground`
 - «Gasto (US$)» `batch.usageCost`
 - «Gasto confirmado · OpenRouter» `batch.usageConfirmedCost`
-
-### Varios (3/5)
-
 - «Genera embeddings cuando el OCR produzca texto. Si lo destildás, esas páginas no se vectorizan solas y quedan fuera de la búsqueda semántica hasta que las vectorices.» `batch.opEmbeddingsHint`
 - «Guardar» `batch.flowSave`
 - «Guardar como flujo» `batch.flowSaveAs`
@@ -300,13 +302,14 @@
 - «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
 - «Pausado» `batch.batchStatePaused, batch.paused`
 - «Pausando» `batch.batchStatePausing`
+
+### Varios (4/6)
+
 - «Pausando…» `batch.pausing`
 - «Pausar» `batch.pause`
 - «Pendientes» `batch.statePending, batch.summaryPending`
 - «Preparando» `batch.batchStatePreparing`
-
-### Varios (4/5)
-
+- «Preprocesado» `batch.opPreprocess`
 - «Primera página» `batch.firstPage`
 - «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
 - «Prioridad» `batch.priority`
@@ -348,13 +351,13 @@
 - «Tipo» `batch.schemaFieldType`
 - «Todas las versiones» `batch.schemaVersionAll`
 - «Todavía no hay datos de consumo de OpenRouter.» `batch.usageEmpty`
+
+### Varios (5/6)
+
 - «Todavía no hay resultados con este esquema: corré un lote con él.» `batch.schemaNoResults`
 - «Todos» `batch.filterAll`
 - «Tokens» `batch.usageTokens`
 - «Tokens totales» `batch.usageTotalTokens`
-
-### Varios (5/5)
-
 - «Total» `batch.colTotal, batch.summaryTotal`
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
@@ -377,6 +380,7 @@
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
 - «{count} filas» `batch.schemaResultCount`
+- «{count} imágenes pasan por el preprocesado. Las que ya están preprocesadas se saltean.» `batch.preprocessCount`
 - «{count} intentos» `batch.attempts`
 - «{count} omitidos» `batch.planSkipped.other`
 - «{count} para procesar» `batch.planAdmitted`
@@ -392,6 +396,9 @@
 - «{done} registros sincronizados; total remoto desconocido» `batch.bibliographyProgressUnknown`
 - «{from}–{to} de {total}» `batch.pageRange`
 - «{model} · previsto» `batch.usagePlannedModel`
+
+### Varios (6/6)
+
 - «{name} movido a la posición {position} de {total}» `batch.schemaFieldMoved`
 - «Última página» `batch.lastPage`
 

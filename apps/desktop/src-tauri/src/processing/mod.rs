@@ -19,6 +19,7 @@ pub mod embedding;
 pub mod ner;
 pub mod ocr;
 pub mod ocr_correction;
+pub mod preprocess;
 pub mod recovery;
 pub mod repository;
 pub mod scheduler;

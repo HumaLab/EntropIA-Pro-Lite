@@ -589,6 +589,13 @@ const es = {
   'batch.selectAll': 'Seleccionar todas',
   'batch.selectedCount': '{count} seleccionadas',
   'batch.operations': 'Operaciones',
+  'batch.opPreprocess': 'Preprocesado',
+  'batch.opPreprocessHint':
+    'Endereza las imágenes (orientación automática y perspectiva) antes del OCR. Solo imágenes: los PDF se saltean.',
+  'batch.preprocessCount':
+    '{count} imágenes pasan por el preprocesado. Las que ya están preprocesadas se saltean.',
+  'batch.preprocessCount.one':
+    '1 imagen pasa por el preprocesado. Si ya está preprocesada, se saltea.',
   'batch.opOcr': 'OCR',
   'batch.opEmbeddings': 'Embeddings',
   'batch.opOcrIncludeNative': 'Incluir texto nativo',
@@ -5299,6 +5306,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.selectAll': 'Select all',
   'batch.selectedCount': '{count} selected',
   'batch.operations': 'Operations',
+  'batch.opPreprocess': 'Preprocessing',
+  'batch.opPreprocessHint':
+    'Straightens images (automatic orientation and perspective) before OCR. Images only: PDFs are skipped.',
+  'batch.preprocessCount':
+    '{count} images go through preprocessing. Images already preprocessed are skipped.',
+  'batch.preprocessCount.one':
+    '1 image goes through preprocessing. It is skipped if already preprocessed.',
   'batch.opOcr': 'OCR',
   'batch.opEmbeddings': 'Embeddings',
   'batch.opOcrIncludeNative': 'Include native text',

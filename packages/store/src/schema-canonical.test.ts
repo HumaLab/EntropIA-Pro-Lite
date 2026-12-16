@@ -37,9 +37,9 @@ describe('canonical schema fixture export', () => {
     ).toBe(norm(expected))
   })
 
-  it('records every migration name in order, ending with 0067_extraction_schema_versions', () => {
-    expect(dump.migrations).toHaveLength(67)
-    expect(dump.migrations.at(-1)).toBe('0067_extraction_schema_versions')
+  it('records every migration name in order, ending with 0068_processing_preprocess_tasks', () => {
+    expect(dump.migrations).toHaveLength(68)
+    expect(dump.migrations.at(-1)).toBe('0068_processing_preprocess_tasks')
   })
 
   it('captures base tables, the FTS virtual table and the collection activity triggers', () => {

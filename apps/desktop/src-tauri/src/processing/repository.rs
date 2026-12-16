@@ -154,7 +154,7 @@ pub const TERMINAL_TASK_STATES: &[&str] = &["succeeded", "failed", "skipped", "c
 
 /// Operations a batch asked for, parsed from `processing_batches.operations`
 /// (JSON array of `"ocr"` / `"embeddings"` / `"ner"` / `"triples"` /
-/// `"ocr_correction"` / `"summary"` / `"schema:<id>"`).
+/// `"ocr_correction"` / `"summary"` / `"preprocess"` / `"schema:<id>"`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchOperations {
     pub ocr: bool,
@@ -169,6 +169,8 @@ pub struct BatchOperations {
     pub ocr_correction: bool,
     /// One summary per page (S2, S5).
     pub summary: bool,
+    /// Image preprocessing before OCR (T9a, S9/D9): orientation + deskew.
+    pub preprocess: bool,
     /// Extraction with a user-defined schema (T-51): the schema id.
     pub schema: Option<String>,
 }
@@ -192,6 +194,7 @@ pub fn batch_operations(conn: &Connection, batch_id: &str) -> Result<BatchOperat
                 "triples" => ops.triples = true,
                 "ocr_correction" => ops.ocr_correction = true,
                 "summary" => ops.summary = true,
+                "preprocess" => ops.preprocess = true,
                 other => {
                     if let Some(id) = other.strip_prefix("schema:") {
                         ops.schema = Some(id.to_string());
@@ -546,10 +549,17 @@ pub fn admit_subject_or_attach(
     subject.check_admittable()?;
     if !matches!(
         kind,
-        "ocr" | "embedding" | "ner" | "triples" | "schema_extract" | "ocr_correction" | "summary"
+        "ocr"
+            | "embedding"
+            | "ner"
+            | "triples"
+            | "schema_extract"
+            | "ocr_correction"
+            | "summary"
+            | "preprocess"
     ) {
         return Err(format!(
-            "unsupported_subject: domain='{}' subject_kind='{}' kind='{kind}' is not admittable (corpus admits ocr/embedding/ner/triples/schema_extract/ocr_correction/summary only)",
+            "unsupported_subject: domain='{}' subject_kind='{}' kind='{kind}' is not admittable (corpus admits ocr/embedding/ner/triples/schema_extract/ocr_correction/summary/preprocess only)",
             subject.domain, subject.subject_kind
         ));
     }
@@ -2266,6 +2276,35 @@ fn ocr_fingerprint(conn: &Connection, asset_id: &str) -> Result<Option<String>, 
     .map_err(|e| format!("Failed to fingerprint {asset_id}: {e}"))
 }
 
+/// Revalidates one preprocess unit inside the claim transaction (T9a).
+/// Non-images and page children never reach a motor; a durable dedupe hit
+/// (`AlreadyDone`) closes as `already_satisfied`. Otherwise pins the file
+/// identity so a source swap before COMMIT requeues instead of publishing
+/// over the wrong version.
+fn validate_preprocess_claim_input(
+    conn: &Connection,
+    task_id: &str,
+    asset_id: &str,
+) -> Result<Option<(i64, String)>, String> {
+    match super::eligibility::preprocess_decision(conn, asset_id)? {
+        super::eligibility::PreprocessDecision::Eligible => {
+            let fingerprint = ocr_fingerprint(conn, asset_id)?.ok_or_else(|| {
+                format!("Failed to fingerprint {asset_id}: asset row vanished mid-claim")
+            })?;
+            Ok(Some((source_revision(conn, asset_id)?, fingerprint)))
+        }
+        super::eligibility::PreprocessDecision::AlreadyDone => {
+            mark_skipped(conn, task_id, "already_satisfied")?;
+            Ok(None)
+        }
+        super::eligibility::PreprocessDecision::UnsupportedType { .. }
+        | super::eligibility::PreprocessDecision::ParentPage => {
+            mark_skipped(conn, task_id, "unsupported_type")?;
+            Ok(None)
+        }
+    }
+}
+
 fn source_revision(conn: &Connection, asset_id: &str) -> Result<i64, String> {
     conn.query_row(
         "SELECT source_revision FROM processing_asset_revisions WHERE asset_id = ?1",
@@ -3690,15 +3729,15 @@ pub fn read_batch_snapshot(conn: &Connection, batch_id: &str) -> Result<BatchSna
         .query_row(
             &format!(
                 "SELECT COALESCE(SUM(CASE
-                                        WHEN t.kind IN ('ocr', 'embedding') THEN t.progress_done
+                                        WHEN t.kind IN ('ocr', 'embedding', 'preprocess') THEN t.progress_done
                                         ELSE 0
                                       END), 0),
                         SUM(CASE
-                              WHEN t.kind IN ('ocr', 'embedding') AND t.progress_total > 0
+                              WHEN t.kind IN ('ocr', 'embedding', 'preprocess') AND t.progress_total > 0
                                 THEN t.progress_total
                             END),
                         COUNT(CASE
-                                WHEN t.kind NOT IN ('ocr', 'embedding') OR t.progress_total <= 0
+                                WHEN t.kind NOT IN ('ocr', 'embedding', 'preprocess') OR t.progress_total <= 0
                                   THEN 1
                               END),
                         COUNT(CASE WHEN {BULK_RETRY_CONFIGURATION_BLOCK} THEN 1 END)
@@ -4829,6 +4868,7 @@ pub fn claim_next_step(
             && *kind != "schema_extract"
             && *kind != "ocr_correction"
             && *kind != "summary"
+            && *kind != "preprocess"
             && *kind != "bibliography_sync"
             && *kind != "bibliography_profile"
             && *kind != "bibliography_extract"
@@ -5316,6 +5356,9 @@ fn validate_corpus_claim_input(
         mark_skipped(conn, task_id, "source_deleted")?;
         return Ok(None);
     }
+    if kind == "preprocess" {
+        return validate_preprocess_claim_input(conn, task_id, asset_id);
+    }
     if kind == "ocr" {
         let manual: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM processing_batch_tasks l JOIN processing_batches b ON b.id=l.batch_id WHERE l.task_id=?1 AND l.request_state='active' AND b.origin='manual')",
@@ -5325,14 +5368,30 @@ fn validate_corpus_claim_input(
             mark_skipped(conn, task_id, "edited_by_hand")?;
             return Ok(None);
         }
+        // Combined preprocess + OCR (T9a): a fresh OCR on the new version.
+        // The OCR waits behind its preprocess unit, so by claim time the
+        // file already changed and the old extraction is stale. An
+        // already-running shared OCR task has no preprocess dependency and
+        // keeps the old verdict here (no retroactive ordering).
+        let fresh_after_preprocess: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM processing_batch_tasks l JOIN processing_tasks d ON d.id = l.dependency_task_id WHERE l.task_id = ?1 AND d.kind = 'preprocess')",
+                [task_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Failed to read preprocess dependency of {task_id}: {e}"))?;
         let skip = match super::eligibility::ocr_decision(conn, asset_id)? {
             super::eligibility::OcrDecision::AlreadyDone { method } if !manual => {
-                // A batch that asked for native-text pages still wants a page
-                // whose only text is native; any OCR'd page stays done.
-                method != "native" || !conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM processing_batch_tasks l JOIN processing_batches b ON b.id=l.batch_id, json_each(b.operations) op WHERE l.task_id=?1 AND l.request_state='active' AND op.value=?2)",
-                    rusqlite::params![task_id, super::commands::OCR_INCLUDE_NATIVE], |row| row.get::<_, bool>(0),
-                ).map_err(|e| format!("Failed to read OCR intent: {e}"))?
+                if fresh_after_preprocess {
+                    false
+                } else {
+                    // A batch that asked for native-text pages still wants a page
+                    // whose only text is native; any OCR'd page stays done.
+                    method != "native" || !conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM processing_batch_tasks l JOIN processing_batches b ON b.id=l.batch_id, json_each(b.operations) op WHERE l.task_id=?1 AND l.request_state='active' AND op.value=?2)",
+                        rusqlite::params![task_id, super::commands::OCR_INCLUDE_NATIVE], |row| row.get::<_, bool>(0),
+                    ).map_err(|e| format!("Failed to read OCR intent: {e}"))?
+                }
             }
             _ => false,
         };
@@ -6136,6 +6195,7 @@ pub fn commit_success_with(
                     | "schema_extract"
                     | "ocr_correction"
                     | "summary"
+                    | "preprocess"
             );
         let bibliography_route = domain == "bibliography"
             && subject_kind == "library"
@@ -6277,7 +6337,7 @@ pub fn commit_success_with(
                     "source_changed: input set of {asset_id} moved mid-computation"
                 ));
             }
-        } else if corpus_route && kind == "ocr" {
+        } else if corpus_route && (kind == "ocr" || kind == "preprocess") {
             let current = ocr_fingerprint(conn, &asset_id)?
                 .ok_or_else(|| format!("source_deleted: {asset_id} vanished mid-computation"))?;
             if current != input_fingerprint {
@@ -6440,6 +6500,10 @@ enum TextDependency {
     Ocr,
     /// The page's OCR-correction task: it replaces the text.
     Correction,
+    /// The page's preprocessing task: it rewrites the image file. Only
+    /// correction waits on it directly (T9a); text-derived units reach it
+    /// transitively through OCR/correction.
+    Preprocess,
 }
 
 /// One classified member: what the batch will do about it, if anything.
@@ -6449,6 +6513,9 @@ struct MemberWork {
     asset_id: String,
     classification: &'static str,
     reason: String,
+    /// Preprocess: `(kind, fingerprint, contract)`. Always first; OCR waits
+    /// on it when both are admitted for the same asset (T9a).
+    preprocess_task: Option<(String, String, String)>,
     ocr_task: Option<(String, String, String)>,
     /// Correction: `(kind, contract, dependency)`. It rewrites the page's
     /// text, so everything derived after it waits for it.
@@ -6547,9 +6614,66 @@ pub fn classify_batch_page(
         let mut processed = 0;
         let mut last_ordinal = cursor;
         for work in &works {
+            // Preprocess first (T9a): no dependency, so OCR can wait on it.
+            let mut preprocess_id: Option<String> = None;
+            if let Some((kind, fingerprint, contract)) = &work.preprocess_task {
+                let revision = source_revision(conn, &work.asset_id)?;
+                let out = admit_subject_or_attach(
+                    conn,
+                    batch_id,
+                    kind,
+                    &TaskSubject::corpus_asset(&work.asset_id),
+                    revision,
+                    fingerprint,
+                    contract,
+                    None,
+                )?
+                .ok_or_else(|| {
+                    "unsupported_subject: a corpus classification admission can never be skipped"
+                        .to_string()
+                })?;
+                preprocess_id = Some(out.task_id.clone());
+                if out.created {
+                    admitted += 1;
+                }
+            }
             let mut ocr_id = None;
             if let Some((kind, fingerprint, contract)) = &work.ocr_task {
                 let revision = source_revision(conn, &work.asset_id)?;
+                // Shared in-flight (`running`) OCR keeps no retroactive
+                // ordering (T9a): only an already-running unit attaches
+                // without a dependency. A merely queued (`pending`) OCR task
+                // is held behind preprocess so it reads the new version.
+                let existing_ocr = live_task(conn, "corpus", "asset", &work.asset_id, "ocr")?;
+                let existing_state = existing_ocr
+                    .as_deref()
+                    .map(|id| {
+                        conn.query_row(
+                            "SELECT state FROM processing_tasks WHERE id = ?1",
+                            [id],
+                            |row| row.get::<_, String>(0),
+                        )
+                    })
+                    .transpose()
+                    .map_err(|e| format!("Failed to read state of live OCR task: {e}"))?;
+                let in_flight = existing_state.as_deref() == Some("running");
+                let dependency = if in_flight {
+                    None
+                } else {
+                    preprocess_id.as_deref()
+                };
+                if let (Some(existing_id), Some("pending"), Some(_)) = (
+                    existing_ocr.as_deref(),
+                    existing_state.as_deref(),
+                    dependency,
+                ) {
+                    conn.execute(
+                        "UPDATE processing_tasks SET state = 'blocked', updated_at = strftime('%s', 'now') * 1000
+                          WHERE id = ?1 AND state = 'pending'",
+                        [existing_id],
+                    )
+                    .map_err(|e| format!("Failed to hold queued OCR task {existing_id}: {e}"))?;
+                }
                 // Explicit corpus/asset subject at admission (E2a-3): the
                 // classifier only ever mints documentary work.
                 let admission = admit_subject_or_attach(
@@ -6560,7 +6684,7 @@ pub fn classify_batch_page(
                     revision,
                     fingerprint,
                     contract,
-                    None,
+                    dependency,
                 );
                 let out = match admission {
                     // Leave this member unclassified while manual Tiny owns
@@ -6586,6 +6710,7 @@ pub fn classify_batch_page(
                 let revision = source_revision(conn, &work.asset_id)?;
                 let dependency = match dependency {
                     Some(TextDependency::Ocr) => ocr_id.as_deref(),
+                    Some(TextDependency::Preprocess) => preprocess_id.as_deref(),
                     Some(TextDependency::Correction) | None => None,
                 };
                 let out = admit_subject_or_attach(
@@ -6611,6 +6736,7 @@ pub fn classify_batch_page(
                 match dependency {
                     Some(TextDependency::Ocr) => ocr_id.clone(),
                     Some(TextDependency::Correction) => correction_id.clone(),
+                    Some(TextDependency::Preprocess) => preprocess_id.clone(),
                     None => None,
                 }
             };
@@ -6725,12 +6851,47 @@ fn plan_member(
     ops: &BatchOperations,
     ocr_mode: &str,
 ) -> Result<MemberWork, String> {
+    let mut preprocess_task = None;
     let mut ocr_task = None;
     let mut correction_task = None;
     let mut summary_task = None;
     let mut emb_task = None;
     let mut notes: Vec<String> = Vec::new();
-    // OCR first: an eligible OCR task becomes the embedding dependency below.
+    // Preprocess first: an eligible preprocess task becomes the OCR
+    // dependency below (T9a, S9/D9). Images only; PDFs and pages excluded.
+    let mut preprocess_open = false;
+    if ops.preprocess {
+        match super::eligibility::preprocess_decision(conn, asset_id)? {
+            super::eligibility::PreprocessDecision::Eligible => {
+                match ocr_fingerprint(conn, asset_id)? {
+                    Some(fingerprint) => {
+                        preprocess_task = Some((
+                            super::preprocess::PREPROCESS_TASK_KIND.to_string(),
+                            fingerprint,
+                            super::preprocess::PREPROCESS_TASK_CONTRACT.to_string(),
+                        ));
+                        preprocess_open = true;
+                        notes.push("preprocess:admit".to_string());
+                    }
+                    None => notes.push("preprocess:source_missing".to_string()),
+                }
+            }
+            super::eligibility::PreprocessDecision::AlreadyDone => {
+                notes.push("preprocess:already_done".to_string());
+            }
+            super::eligibility::PreprocessDecision::UnsupportedType { asset_type } => {
+                notes.push(format!("preprocess:unsupported({asset_type})"));
+            }
+            super::eligibility::PreprocessDecision::ParentPage => {
+                notes.push("preprocess:parent_page".to_string());
+            }
+        }
+    }
+    // OCR next: an eligible OCR task becomes the embedding dependency below.
+    // Combined preprocess + OCR runs fresh OCR on the new version: when
+    // preprocess is admitted for this asset, an `AlreadyDone` extraction is
+    // stale (the file is about to change), so OCR is still admitted behind
+    // preprocess — unless the text was edited by hand, which is preserved.
     let mut ocr_open: Option<String> = None;
     if ops.ocr && crate::asset_history::text_is_edited_by_hand(conn, asset_id)? {
         notes.push("ocr:edited_by_hand".to_string());
@@ -6754,7 +6915,19 @@ fn plan_member(
                 None => notes.push("ocr:source_missing".to_string()),
             },
             super::eligibility::OcrDecision::AlreadyDone { method } => {
-                notes.push(format!("ocr:already_done({method})"));
+                if preprocess_open {
+                    match ocr_fingerprint(conn, asset_id)? {
+                        Some(fingerprint) => {
+                            let contract = super::ocr::ocr_task_contract(ocr_mode);
+                            ocr_task = Some(("ocr".to_string(), fingerprint, contract));
+                            ocr_open = Some(String::new());
+                            notes.push(format!("ocr:admit_after_preprocess({method})"));
+                        }
+                        None => notes.push("ocr:source_missing".to_string()),
+                    }
+                } else {
+                    notes.push(format!("ocr:already_done({method})"));
+                }
             }
             super::eligibility::OcrDecision::UnsupportedType { asset_type } => {
                 notes.push(format!("ocr:unsupported({asset_type})"));
@@ -6767,7 +6940,8 @@ fn plan_member(
     // The correction rewrites the page's text, so it is planned before
     // anything derived from that text: it pins the dependency the derived
     // units wait for (S4), and when the page also needs OCR it follows that
-    // OCR instead of running from text that does not exist yet.
+    // OCR instead of running from text that does not exist yet. With
+    // preprocess but no OCR, it follows preprocess (T9a chain).
     let mut correction_open = false;
     if ops.ocr_correction {
         use super::eligibility::CorrectionDecision;
@@ -6778,6 +6952,8 @@ fn plan_member(
                     super::ocr_correction::OCR_CORRECTION_TASK_CONTRACT.to_string(),
                     if ocr_open.is_some() {
                         Some(TextDependency::Ocr)
+                    } else if preprocess_open {
+                        Some(TextDependency::Preprocess)
                     } else {
                         None
                     },
@@ -6913,16 +7089,25 @@ fn plan_member(
             }
         }
     }
-    let classification = if ocr_task.is_some()
+    let classification = if preprocess_task.is_some()
+        || ocr_task.is_some()
         || correction_task.is_some()
         || emb_task.is_some()
         || summary_task.is_some()
         || !extract_tasks.is_empty()
     {
         "admitted"
-    } else if notes.iter().any(|n| n.starts_with("ocr:unsupported")) {
+    } else if notes.iter().any(|n| n.starts_with("ocr:unsupported"))
+        || notes
+            .iter()
+            .any(|n| n.starts_with("preprocess:unsupported"))
+    {
         "unsupported_type"
-    } else if notes.iter().any(|n| n.starts_with("ocr:parent_has_pages")) {
+    } else if notes.iter().any(|n| n.starts_with("ocr:parent_has_pages"))
+        || notes
+            .iter()
+            .any(|n| n.starts_with("preprocess:parent_page"))
+    {
         "parent_has_pages"
     } else if notes.iter().any(|n| n.ends_with(":no_source_text")) {
         "no_source_text"
@@ -6934,6 +7119,7 @@ fn plan_member(
         asset_id: asset_id.to_string(),
         classification,
         reason: notes.join("; "),
+        preprocess_task,
         ocr_task,
         correction_task,
         emb_task,
@@ -7041,6 +7227,12 @@ mod tests {
         "../../../../../packages/store/src/migrations/0060_processing_ocr_correction_summary_tasks.sql"
     );
     const MIGRATION_0060_NAME: &str = "0060_processing_ocr_correction_summary_tasks";
+    // Batch image preprocessing (T9a): kind CHECK widening for `preprocess`,
+    // same rebuild shape as 0060.
+    const MIGRATION_0068_SQL: &str = include_str!(
+        "../../../../../packages/store/src/migrations/0068_processing_preprocess_tasks.sql"
+    );
+    const MIGRATION_0068_NAME: &str = "0068_processing_preprocess_tasks";
 
     fn migrated_db() -> (tempfile::TempDir, Connection) {
         let (dir, conn) = legacy_db();
@@ -7159,6 +7351,15 @@ mod tests {
             [MIGRATION_0060_NAME],
         )
         .expect("track 0060");
+        // The kind CHECK must admit `preprocess` before any T9a test seeds
+        // it; same mirror discipline as 0060.
+        conn.execute_batch(MIGRATION_0068_SQL)
+            .expect("apply 0068 mirror");
+        conn.execute(
+            "INSERT INTO _migrations (name, applied_at) VALUES (?1, 1)",
+            [MIGRATION_0068_NAME],
+        )
+        .expect("track 0068");
         (dir, conn)
     }
 
@@ -8861,6 +9062,258 @@ mod tests {
         );
         assert_eq!(state_of(&conn, &correction), "blocked");
         assert_eq!(state_of(&conn, &summary), "blocked");
+    }
+
+    /// T9a (S9/D9): preprocess-only admits loose images and links nothing.
+    #[test]
+    fn preprocess_only_admits_loose_images() {
+        let (_dir, conn) = batch_db();
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        // a1, a2, a7 are loose images (fake paths hash nothing, so no dedupe).
+        for asset in ["a1", "a2", "a7"] {
+            let task = live_task(&conn, "corpus", "asset", asset, "preprocess")
+                .expect("lookup")
+                .unwrap_or_else(|| panic!("a preprocess task for {asset}"));
+            assert_eq!(dependency_of(&conn, "b1", &task), None);
+            assert_eq!(state_of(&conn, &task), "pending");
+        }
+        assert_eq!(count_kind(&conn, "b1", "preprocess"), 3);
+        assert_eq!(member_class(&conn, "b1", "a1").0, "admitted");
+    }
+
+    /// T9a: PDFs and PDF pages never preprocess (type + parent metadata).
+    #[test]
+    fn preprocess_excludes_pdfs_and_pdf_pages() {
+        let (_dir, conn) = batch_db();
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        for asset in ["a4", "a5", "a5p1", "a5p2"] {
+            assert!(
+                live_task(&conn, "corpus", "asset", asset, "preprocess")
+                    .expect("lookup")
+                    .is_none(),
+                "{asset} must never preprocess"
+            );
+        }
+        // Audio is unsupported too.
+        assert!(live_task(&conn, "corpus", "asset", "a3", "preprocess")
+            .expect("lookup")
+            .is_none());
+        // Claim revalidates the same gate: an admitted unit whose asset
+        // turned into a page closes as unsupported instead of running.
+        insert_batch(&conn, "b2", "req-2", r#"["preprocess"]"#);
+        prepare_membership(&conn, "b2", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b2", 200).expect("classify");
+        let task = live_task(&conn, "corpus", "asset", "a1", "preprocess")
+            .expect("lookup")
+            .expect("a preprocess task for a1");
+        conn.execute(
+            "UPDATE assets SET parent_asset_id = 'a5', page_number = 1 WHERE id = 'a1'",
+            [],
+        )
+        .expect("turn a1 into a page");
+        // Direct revalidation (deterministic): the admitted unit now reads
+        // as a page and closes as unsupported instead of running.
+        let validated =
+            validate_corpus_claim_input(&conn, &task, "preprocess", "a1", "preprocess:v1")
+                .expect("revalidate");
+        assert!(validated.is_none(), "a page must not validate");
+        let outcome: String = conn
+            .query_row(
+                "SELECT outcome FROM processing_tasks WHERE id = ?1",
+                [&task],
+                |row| row.get(0),
+            )
+            .expect("outcome");
+        assert_eq!(outcome, "unsupported_type");
+    }
+
+    /// T9a durable dedupe: a current SHA matching a successful
+    /// `image_preprocess` output SHA skips without a motor call.
+    #[test]
+    fn preprocess_dedupe_skips_when_the_current_sha_matches() {
+        use crate::asset_history::{ProcessEvent, TEST_DDL};
+        let (dir, conn) = batch_db();
+        conn.execute_batch(TEST_DDL).expect("history table");
+        let bytes = b"fake image bytes";
+        std::fs::write(dir.path().join("a1.png"), bytes).expect("write fixture");
+        let sha = crate::asset_history::sha256_hex(bytes);
+        crate::asset_history::record(
+            &conn,
+            &ProcessEvent::new("a1", "image_preprocess", "test")
+                .model("PP-LCNet_x1_0_doc_ori")
+                .params(serde_json::json!({
+                    "contract": crate::processing::preprocess::PREPROCESS_TASK_CONTRACT,
+                    "orientationAvailable": true,
+                }))
+                .input_sha256(Some(sha.clone()))
+                .output_sha256(Some(sha.clone())),
+        )
+        .expect("history row");
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        assert_eq!(member_class(&conn, "b1", "a1").0, "already_done");
+        assert!(live_task(&conn, "corpus", "asset", "a1", "preprocess")
+            .expect("lookup")
+            .is_none());
+    }
+
+    #[test]
+    fn preprocess_dedupe_reprocesses_when_contract_or_model_changes() {
+        use crate::asset_history::{ProcessEvent, TEST_DDL};
+        let (dir, conn) = batch_db();
+        conn.execute_batch(TEST_DDL).expect("history table");
+        let bytes = b"fake sideways image";
+        std::fs::write(dir.path().join("a1.png"), bytes).expect("write fixture");
+        let sha = crate::asset_history::sha256_hex(bytes);
+        // Receipt from a run with an outdated contract or without orientation
+        // must not permanently suppress reprocessing once the model is present.
+        crate::asset_history::record(
+            &conn,
+            &ProcessEvent::new("a1", "image_preprocess", "test")
+                .params(serde_json::json!({
+                    "contract": "preprocess:v0",
+                    "orientationAvailable": false,
+                }))
+                .input_sha256(Some(sha.clone()))
+                .output_sha256(Some(sha.clone())),
+        )
+        .expect("old-contract row");
+        // Also simulate a no-orientation receipt on a2, with the model now installed.
+        std::fs::write(dir.path().join("a2.png"), bytes).expect("write a2");
+        let db_path: String = conn
+            .query_row("PRAGMA database_list", [], |row| row.get(2))
+            .expect("db path");
+        let model_dir =
+            crate::ocr::doc_orientation_local::models_dir(std::path::Path::new(&db_path));
+        std::fs::create_dir_all(&model_dir).expect("model dir");
+        let vendored = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("models")
+            .join("ocr")
+            .join(crate::ocr::paddle::ORI_MODEL_FILENAME);
+        std::fs::copy(
+            &vendored,
+            model_dir.join(crate::ocr::paddle::ORI_MODEL_FILENAME),
+        )
+        .expect("copy pinned model");
+        crate::asset_history::record(
+            &conn,
+            &ProcessEvent::new("a2", "image_preprocess", "test")
+                .params(serde_json::json!({
+                    "contract": crate::processing::preprocess::PREPROCESS_TASK_CONTRACT,
+                    "orientationAvailable": false,
+                }))
+                .input_sha256(Some(sha.clone()))
+                .output_sha256(Some(sha)),
+        )
+        .expect("no-orientation row");
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        assert_eq!(member_class(&conn, "b1", "a1").0, "admitted");
+        assert_eq!(member_class(&conn, "b1", "a2").0, "admitted");
+    }
+
+    /// T9a combined preprocess + OCR: fresh OCR on the new version behind
+    /// preprocess, while a hand-edited text stays untouched.
+    #[test]
+    fn combined_preprocess_and_ocr_runs_fresh_ocr_behind_preprocess() {
+        use crate::asset_history::{record_text_edit, PROCESS_TEXT_EDIT, TEST_DDL};
+        let (_dir, conn) = batch_db();
+        conn.execute_batch(TEST_DDL).expect("history table");
+        // a2 already has OCR text: without preprocess it would stay done.
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess", "ocr"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        let preprocess = live_task(&conn, "corpus", "asset", "a2", "preprocess")
+            .expect("lookup")
+            .expect("preprocess for a2");
+        let ocr = live_task(&conn, "corpus", "asset", "a2", "ocr")
+            .expect("lookup")
+            .expect("fresh OCR for a2");
+        assert_eq!(dependency_of(&conn, "b1", &ocr), Some(preprocess.clone()));
+        assert_eq!(state_of(&conn, &ocr), "blocked");
+        assert_eq!(state_of(&conn, &preprocess), "pending");
+        // Hand-edited text is preserved: preprocess still runs (the image
+        // changed) but OCR is never admitted for the edited page.
+        record_text_edit(&conn, "a7", PROCESS_TEXT_EDIT, "manual text");
+        conn.execute(
+            "UPDATE extractions SET text_content = 'manual text' WHERE asset_id = 'a7'",
+            [],
+        )
+        .expect("manual text");
+        insert_batch(&conn, "b2", "req-2", r#"["preprocess", "ocr"]"#);
+        prepare_membership(&conn, "b2", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b2", 200).expect("classify");
+        // b2 links no OCR for the edited page (b1's earlier OCR unit stays
+        // shared and will skip at claim as edited_by_hand).
+        let b2_ocr_links: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM processing_batch_tasks WHERE batch_id = 'b2' AND kind = 'ocr' AND asset_id_snapshot = 'a7'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("b2 ocr links");
+        assert_eq!(b2_ocr_links, 0, "hand-edited text must not be OCRed");
+        assert!(live_task(&conn, "corpus", "asset", "a7", "preprocess")
+            .expect("lookup")
+            .is_some());
+    }
+
+    /// T9a: attaching to an already-running shared OCR task imposes no
+    /// retroactive ordering.
+    #[test]
+    fn shared_in_flight_ocr_attaches_without_a_preprocess_dependency() {
+        let (_dir, conn) = batch_db();
+        let manual = ensure_system_batch(&conn, "manual").expect("manual batch");
+        let shared = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "fp-a1", "ocr:light", None)
+            .expect("manual OCR")
+            .task_id;
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'running' WHERE id = ?1",
+            [&shared],
+        )
+        .expect("mark running");
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess", "ocr"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        let ocr = live_task(&conn, "corpus", "asset", "a1", "ocr")
+            .expect("lookup")
+            .expect("shared OCR");
+        assert_eq!(ocr, shared);
+        assert_eq!(dependency_of(&conn, "b1", &ocr), None);
+        // Preprocess still has its own unit with no dependency.
+        let preprocess = live_task(&conn, "corpus", "asset", "a1", "preprocess")
+            .expect("lookup")
+            .expect("preprocess for a1");
+        assert_eq!(dependency_of(&conn, "b1", &preprocess), None);
+    }
+
+    #[test]
+    fn queued_ocr_waits_for_combined_preprocess() {
+        let (_dir, conn) = batch_db();
+        let manual = ensure_system_batch(&conn, "manual").expect("manual batch");
+        let queued = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "fp-a1", "ocr:light", None)
+            .expect("queued OCR")
+            .task_id;
+        assert_eq!(state_of(&conn, &queued), "pending");
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess", "ocr"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        let preprocess = live_task(&conn, "corpus", "asset", "a1", "preprocess")
+            .expect("lookup")
+            .expect("preprocess for a1");
+        let ocr = live_task(&conn, "corpus", "asset", "a1", "ocr")
+            .expect("lookup")
+            .expect("queued OCR");
+        assert_eq!(ocr, queued);
+        assert_eq!(dependency_of(&conn, "b1", &ocr), Some(preprocess));
+        assert_eq!(state_of(&conn, &ocr), "blocked");
     }
 
     /// S4 (L3/L5): when the same batch corrects a page and derives from it,

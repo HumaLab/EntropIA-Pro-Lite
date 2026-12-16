@@ -109,6 +109,7 @@ pub enum EngineOutput {
     Schema(super::schema_extract::SchemaComputeOutput),
     Correction(super::ocr_correction::CorrectionComputeOutput),
     Summary(super::summary::SummaryComputeOutput),
+    Preprocess(super::preprocess::PreprocessComputeOutput),
     Bibliography(crate::bibliography::processing::BibliographyComputeOutput),
     BibliographyProfile(crate::bibliography::processing::BibliographyProfileComputeOutput),
     BibliographyExtract(crate::bibliography::processing::BibliographyExtractComputeOutput),
@@ -756,6 +757,9 @@ fn publish_engine_output(
         }
         ("corpus", "asset", "summary", EngineOutput::Summary(summary)) => {
             super::summary::publish_summary_output(conn, &task.asset_id, summary)
+        }
+        ("corpus", "asset", "preprocess", EngineOutput::Preprocess(preprocess)) => {
+            super::preprocess::publish_preprocess_output(conn, &task.asset_id, preprocess)
         }
         (
             "bibliography",
