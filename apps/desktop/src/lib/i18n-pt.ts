@@ -3200,6 +3200,17 @@ export const pt: PartialDictionary = {
   'collection.searchPlaceholder': 'Pesquisar documentos...',
   'collection.import': 'Importar documento',
   'collection.importFromInternetArchive': 'Importar do Internet Archive',
+  'collection.social.import': 'Importar publicações e comentários (Facebook, Instagram, X, CSV)',
+  'collection.social.filter': 'Publicações e comentários',
+  'collection.social.reading': 'Lendo os arquivos...',
+  'collection.social.progress': 'Importando publicações: {done} de {total}...',
+  'collection.social.done':
+    'Pronto: {count} publicação(ões) com {comments} comentário(s), cada comentário na sua página. {duplicates} já estavam na coleção.',
+  'collection.social.empty': 'Esses arquivos não trazem nenhuma publicação com texto.',
+  'collection.social.failed': '{count} publicação(ões) não puderam ser importadas: {detail}',
+  'collection.social.unknown':
+    'Não reconheço o formato de «{name}». Servem a coleta de redes (publicaciones.json e comentarios.json juntos), a extensão FB Comment Scraper, o arquivo do X (tweets.js) ou um CSV com uma coluna «texto».',
+  'collection.social.error': 'Não foi possível importar as publicações: {message}',
   'collection.importing': 'Importando...',
   'collection.export': 'Exportar JSON',
   'collection.exporting': 'Exportando...',

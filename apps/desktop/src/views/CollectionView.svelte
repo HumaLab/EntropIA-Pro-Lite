@@ -8,6 +8,13 @@
   import { currentPaneRects } from '$lib/pane-rects'
   import { locale, t, type I18nKey } from '$lib/i18n'
   import { pickFiles } from '$lib/file-import'
+  import {
+    importSocialThreads,
+    parseSocialFiles,
+    UnknownSocialFormatError,
+  } from '$lib/social-import'
+  import { open as openDialog } from '@tauri-apps/plugin-dialog'
+  import { readFile } from '@tauri-apps/plugin-fs'
   import { getAssetUrl, generateImageThumbnail, generatePdfThumbnail } from '$lib/file-import'
   import {
     importClassifiedPathsIntoCollection,
@@ -86,6 +93,10 @@
   let textExportMenuOpen = $state(false)
   /** Where the last collection text export was written; cleared on dismiss or a new export. */
   let textExportSavedPath = $state<string | null>(null)
+  /** What the import of posts and comments is doing now; null when idle. */
+  let socialStatus = $state<string | null>(null)
+  /** The outcome of the last import of posts and comments. */
+  let socialSummary = $state<string | null>(null)
   const TEXT_EXPORT_FORMATS: Array<{ format: CollectionOcrExportFormat; label: I18nKey }> = [
     { format: 'txt', label: 'collection.ocrExport.txt' },
     { format: 'markdown', label: 'collection.ocrExport.markdown' },
@@ -703,6 +714,7 @@
     pagination = createPaginationState()
     collectionStats = null
     searchQuery = ''
+    socialSummary = null
     error = null
     importSummary = null
     importProgress = null
@@ -857,6 +869,62 @@
     const key = importKey
     await trackInflight(key, () => importClassifiedPaths(selectedPaths, 'Failed to import files'))
     ownImporting = false
+  }
+
+  /** Posts and news notes with their comments, from files already on disk. */
+  async function handleImportSocial() {
+    const picked = await openDialog({
+      multiple: true,
+      filters: [{ name: t('collection.social.filter'), extensions: ['json', 'js', 'csv'] }],
+    })
+    const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked]
+    if (paths.length === 0) return
+    const targetId = collectionId
+    ownImporting = true
+    error = null
+    socialSummary = null
+    socialStatus = t('collection.social.reading')
+    try {
+      const files = await Promise.all(
+        paths.map(async (path) => ({
+          name: path.split(/[\\/]/).pop() ?? path,
+          text: new TextDecoder().decode(await readFile(path)),
+        }))
+      )
+      const threads = parseSocialFiles(files)
+      if (threads.length === 0) {
+        error = t('collection.social.empty')
+        return
+      }
+      const result = await trackInflight(importKey, () =>
+        importSocialThreads(targetId, threads, (done, total) => {
+          socialStatus = t('collection.social.progress', { done, total })
+        })
+      )
+      if (targetId !== collectionId) return
+      socialSummary = t('collection.social.done', {
+        count: result.imported.length,
+        comments: result.imported.reduce((sum, thread) => sum + thread.comments, 0),
+        duplicates: result.duplicates,
+      })
+      if (result.failed.length > 0) {
+        error = t('collection.social.failed', {
+          count: result.failed.length,
+          detail: result.failed.slice(0, 3).join(' · '),
+        })
+      }
+      await loadItems()
+      notifyExplorerCollectionChanged()
+      analysisRefreshToken++
+    } catch (e) {
+      error =
+        e instanceof UnknownSocialFormatError
+          ? t('collection.social.unknown', { name: e.fileName })
+          : t('collection.social.error', { message: e instanceof Error ? e.message : String(e) })
+    } finally {
+      ownImporting = false
+      socialStatus = null
+    }
   }
 
   async function handleImportFromDroppedPaths(paths: string[]) {
@@ -1188,6 +1256,16 @@
         <Button
           variant="secondary"
           iconOnly
+          aria-label={$currentLocale && t('collection.social.import')}
+          title={$currentLocale && t('collection.social.import')}
+          onclick={() => void handleImportSocial()}
+          disabled={importing}
+        >
+          <ActionIcon name="message-circle-plus" size={20} />
+        </Button>
+        <Button
+          variant="secondary"
+          iconOnly
           aria-label={$currentLocale && t('collection.export')}
           title={$currentLocale && t('collection.export')}
           onclick={handleExportJson}
@@ -1218,6 +1296,25 @@
 
     {#if error}
       <p class="surface-message surface-message--error">{error}</p>
+    {/if}
+
+    {#if socialStatus}
+      <p class="surface-message" role="status">{socialStatus}</p>
+    {/if}
+
+    {#if socialSummary}
+      <div class="collection-text-export-notice">
+        <p class="surface-message surface-message--success" role="status">{socialSummary}</p>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={t('collection.ocrExport.dismiss')}
+          title={t('collection.ocrExport.dismiss')}
+          onclick={() => (socialSummary = null)}
+        >
+          <ActionIcon name="close" size={14} />
+        </IconButton>
+      </div>
     {/if}
 
     {#if textExportSavedPath}
