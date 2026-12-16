@@ -2715,8 +2715,26 @@ const es = {
   'collection.import': 'Importar documento',
   'collection.importFromInternetArchive': 'Importar desde Internet Archive',
   'collection.importing': 'Importando...',
-  'collection.export': 'Llevar a EntropIA Web',
+  'collection.export': 'Guardar un archivo para EntropIA Web',
   'collection.exporting': 'Exportando...',
+  'collection.publishWeb': 'Publicar en EntropIA Web',
+  'collection.publish.message':
+    'La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la publicaste antes, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.',
+  'collection.publish.confirm': 'Publicar',
+  'collection.publish.splitNotice':
+    'Es pesada: va a salir en {count} o más tandas, una detrás de otra. Todas quedan en la misma colección de la web.',
+  'collection.publish.preparing': 'Preparando la colección...',
+  'collection.publish.sending': 'Publicando en EntropIA Web...',
+  'collection.publish.sendingPart': 'Publicando en EntropIA Web: tanda {index} de {total}...',
+  'collection.publish.connecting':
+    'Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.',
+  'collection.publish.done': 'Publicada en EntropIA Web, en «{project}»: {count} documento(s).',
+  'collection.publish.open': 'Abrir en EntropIA Web',
+  'collection.publish.skippedAssets':
+    'Se publicó, pero {count} archivo(s) no se pudieron leer del disco y quedaron sin su imagen.',
+  'collection.publish.timeout':
+    'No llegó la aprobación desde el navegador. Volvé a apretar «Publicar en EntropIA Web».',
+  'collection.publish.error': 'No se pudo publicar en EntropIA Web: {message}',
   'collection.ocrExport.trigger': 'Descargar el texto de la colección',
   'collection.ocrExport.txt': 'Texto (.txt)',
   'collection.ocrExport.markdown': 'Markdown (.md)',
@@ -6889,8 +6907,26 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'collection.import': 'Import document',
   'collection.importFromInternetArchive': 'Import from Internet Archive',
   'collection.importing': 'Importing...',
-  'collection.export': 'Send to EntropIA Web',
+  'collection.export': 'Save a file for EntropIA Web',
   'collection.exporting': 'Exporting...',
+  'collection.publishWeb': 'Publish to EntropIA Web',
+  'collection.publish.message':
+    'The collection goes straight to your EntropIA Web account, with the documents, their text, names, relations and notes. If you published it before, it is added to the same one. The first time, your browser opens so you sign in and approve this computer.',
+  'collection.publish.confirm': 'Publish',
+  'collection.publish.splitNotice':
+    'It is large: it will go out in {count} or more batches, one after another. All of them end up in the same collection on the web.',
+  'collection.publish.preparing': 'Preparing the collection...',
+  'collection.publish.sending': 'Publishing to EntropIA Web...',
+  'collection.publish.sendingPart': 'Publishing to EntropIA Web: batch {index} of {total}...',
+  'collection.publish.connecting':
+    'Your browser opened: sign in and press «Conectar». Publishing continues on its own afterwards.',
+  'collection.publish.done': 'Published to EntropIA Web, in «{project}»: {count} document(s).',
+  'collection.publish.open': 'Open in EntropIA Web',
+  'collection.publish.skippedAssets':
+    'Published, but {count} file(s) could not be read from disk and went without their image.',
+  'collection.publish.timeout':
+    'The approval from the browser never arrived. Press «Publish to EntropIA Web» again.',
+  'collection.publish.error': 'Could not publish to EntropIA Web: {message}',
   'collection.ocrExport.trigger': 'Download the collection text',
   'collection.ocrExport.txt': 'Text (.txt)',
   'collection.ocrExport.markdown': 'Markdown (.md)',

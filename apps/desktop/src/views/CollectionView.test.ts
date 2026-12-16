@@ -199,6 +199,12 @@ const { exportRef } = vi.hoisted(() => ({
 
 vi.mock('$lib/export', () => exportRef)
 
+const { publishRef } = vi.hoisted(() => ({
+  publishRef: { publishToEntropiaWeb: vi.fn() },
+}))
+
+vi.mock('$lib/entropia-web', () => publishRef)
+
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: vi.fn(() => ({
     onDragDropEvent: dragDropRef.onDragDropEvent,
@@ -301,12 +307,14 @@ describe('CollectionView consumer compatibility', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     const importAction = screen.getByRole('button', { name: 'Importar documento' })
-    const exportAction = screen.getByRole('button', { name: 'Llevar a EntropIA Web' })
+    const exportAction = screen.getByRole('button', {
+      name: 'Guardar un archivo para EntropIA Web',
+    })
 
     expect(importAction).toHaveAttribute('data-tooltip', 'Importar documento')
     expect(importAction.querySelector('svg')).not.toBeNull()
     expect(importAction.textContent?.trim()).toBe('')
-    expect(exportAction).toHaveAttribute('data-tooltip', 'Llevar a EntropIA Web')
+    expect(exportAction).toHaveAttribute('data-tooltip', 'Guardar un archivo para EntropIA Web')
     expect(exportAction.querySelector('svg')).not.toBeNull()
     expect(exportAction.textContent?.trim()).toBe('')
 
@@ -2356,9 +2364,13 @@ describe('CollectionView export flow', () => {
   async function openExportDialog() {
     render(CollectionView, { collectionId: 'col-1' })
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Llevar a EntropIA Web' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+      ).toBeInTheDocument()
     })
-    await fireEvent.click(screen.getByRole('button', { name: 'Llevar a EntropIA Web' }))
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+    )
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
@@ -2380,6 +2392,48 @@ describe('CollectionView export flow', () => {
         expect.objectContaining({ includeAssetData: false })
       )
     })
+  })
+
+  it('publishes straight to EntropIA Web, images included, without offering the AI key', async () => {
+    exportRef.exportCollectionById.mockImplementation(
+      async (
+        _store: unknown,
+        _id: string,
+        options: { publish: (json: string, part: null) => Promise<void> }
+      ) => {
+        await options.publish('{"items":[]}', null)
+        return { paths: [], skippedAssetIds: [], embeddedAssetCount: 2, oversizedItemIds: [] }
+      }
+    )
+    publishRef.publishToEntropiaWeb.mockResolvedValue({
+      proyecto: 'Cartas',
+      url: 'https://hlab.com.ar/investigacion/projects/7/edit',
+      creado: true,
+      documentos: 3,
+      imagenes: 2,
+    })
+    render(CollectionView, { collectionId: 'col-1' })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Publicar en EntropIA Web' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('checkbox', { name: /imágenes y los PDF/ })).toBeChecked()
+    })
+    expect(screen.queryByRole('checkbox', { name: /llave de IA/ })).not.toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+
+    expect(
+      await screen.findByText('Publicada en EntropIA Web, en «Cartas»: 3 documento(s).')
+    ).toBeInTheDocument()
+    expect(publishRef.publishToEntropiaWeb).toHaveBeenCalledWith(
+      '{"items":[]}',
+      expect.any(Function)
+    )
+    expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
+      expect.anything(),
+      'col-1',
+      expect.objectContaining({ includeAssetData: true })
+    )
   })
 
   it('shows the estimated weight and embeds the images once the box is ticked', async () => {
@@ -2511,9 +2565,13 @@ describe('CollectionView export flow — AI key', () => {
   async function openExportDialog() {
     render(CollectionView, { collectionId: 'col-1' })
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Llevar a EntropIA Web' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+      ).toBeInTheDocument()
     })
-    await fireEvent.click(screen.getByRole('button', { name: 'Llevar a EntropIA Web' }))
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+    )
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
@@ -2577,7 +2635,9 @@ describe('CollectionView export flow — AI key', () => {
     expect(keyCheckbox()).toBeChecked()
 
     await fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
-    await fireEvent.click(screen.getByRole('button', { name: 'Llevar a EntropIA Web' }))
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+    )
 
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()

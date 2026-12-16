@@ -22,6 +22,7 @@ pub mod corpus;
 mod crash_trace;
 mod db;
 mod dev_profile;
+mod entropia_web;
 pub mod fs_scope;
 // `deps` is whole-file swapped by variant: the full managed-Python implementation
 // under local-ml, and Lite's self-contained API-only stub otherwise. The module name
@@ -1867,6 +1868,9 @@ pub fn run() {
             processing::commands::processing_get_task,
             writing::commands::writing_is_ready,
             writing::publish::writing_publish_hlab,
+            entropia_web::entropia_web_connect_url,
+            entropia_web::entropia_web_connect,
+            entropia_web::entropia_web_publish,
             writing::commands::writing_create_document,
             writing::commands::writing_load_document,
             writing::commands::writing_list_documents,

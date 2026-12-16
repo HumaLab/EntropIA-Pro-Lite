@@ -3201,8 +3201,59 @@ export const pt: PartialDictionary = {
   'collection.import': 'Importar documento',
   'collection.importFromInternetArchive': 'Importar do Internet Archive',
   'collection.importing': 'Importando...',
-  'collection.export': 'Exportar JSON',
+  'collection.export': 'Salvar um arquivo para o EntropIA Web',
   'collection.exporting': 'Exportando...',
+  'collection.publishWeb': 'Publicar no EntropIA Web',
+  'collection.publish.message':
+    'A coleção vai direto para a sua conta do EntropIA Web, com os documentos, o texto, os nomes, as relações e as notas. Se você já a publicou antes, ela se soma à mesma. Na primeira vez, o navegador abre para você entrar com a sua conta e aprovar este computador.',
+  'collection.publish.confirm': 'Publicar',
+  'collection.publish.splitNotice':
+    'É pesada: vai sair em {count} ou mais lotes, um depois do outro. Todos ficam na mesma coleção da web.',
+  'collection.publish.preparing': 'Preparando a coleção...',
+  'collection.publish.sending': 'Publicando no EntropIA Web...',
+  'collection.publish.sendingPart': 'Publicando no EntropIA Web: lote {index} de {total}...',
+  'collection.publish.connecting':
+    'O navegador abriu: entre com a sua conta e clique em «Conectar». A publicação continua sozinha depois.',
+  'collection.publish.done': 'Publicada no EntropIA Web, em «{project}»: {count} documento(s).',
+  'collection.publish.open': 'Abrir no EntropIA Web',
+  'collection.publish.skippedAssets':
+    'Publicada, mas {count} arquivo(s) não puderam ser lidos do disco e ficaram sem a imagem.',
+  'collection.publish.timeout':
+    'A aprovação do navegador não chegou. Clique de novo em «Publicar no EntropIA Web».',
+  'collection.publish.error': 'Não foi possível publicar no EntropIA Web: {message}',
+  'collection.exportDialog.title': 'Levar ao EntropIA Web',
+  'collection.exportDialog.message':
+    'Salva no seu computador um arquivo com os documentos, o texto, os nomes, as relações e as notas. Depois você o envia em https://hlab.com.ar/investigacion/importar-entropia: este passo não manda nada pela internet.',
+  'collection.exportDialog.confirm': 'Salvar arquivo',
+  'collection.exportDialog.includeAssets': 'Incluir as imagens e os PDF dentro do arquivo',
+  'collection.exportDialog.estimating': 'Calculando o peso das imagens...',
+  'collection.exportDialog.noAssets': 'Esta coleção não tem imagens nem PDF para incluir.',
+  'collection.exportDialog.estimate':
+    'Soma {count} arquivo(s) dentro, uns {size} além do texto. Sem esta opção viaja o texto, mas não as imagens.',
+  'collection.exportDialog.splitNotice':
+    'Não cabe em um só arquivo (o limite é 64 MB): vai ser salva em {count} ou mais arquivos numerados, na pasta que você escolher. Envie todos ao EntropIA Web. A partir do segundo, confira que esteja escolhido o mesmo projeto.',
+  'collection.exportDialog.oversizedItems':
+    'Atenção: {count} documento(s) pesam mais de 64 MB sozinhos. Não podem ser divididos e a web vai recusar esses arquivos.',
+  'collection.exportDialog.skippedAssets':
+    'Foi salva, mas {count} arquivo(s) não puderam ser lidos do disco e viajam sem a imagem.',
+  'collection.exportDialog.includeAiKey':
+    'Incluir a minha chave de IA (para não cadastrá-la de novo)',
+  'collection.exportDialog.noAiKey':
+    'Para incluí-la, o EntropIA teria que lê-la e aqui não pode: ou não há nenhuma cadastrada, ou ela está protegida no cofre de senhas do sistema. Cadastre-a à mão no EntropIA Web.',
+  'collection.exportDialog.aiKeyWarning':
+    'Cuidado: o arquivo vai conter a sua chave. Qualquer pessoa que o tenha pode gastar com a sua conta. Envie-o só por um canal privado.',
+  'collection.exportDialog.aiKeyName': 'Chave do OpenRouter do EntropIA',
+  'collection.exportDialog.aiKeyFilenameMarker': 'com chave',
+  'collection.exportDialog.prepareError':
+    'Não foi possível calcular o peso das imagens. Você pode salvar só o texto.',
+  'collection.exportDialog.saved':
+    'Pronto: {path}. Agora abra o EntropIA Web e envie o arquivo lá.',
+  'collection.exportDialog.savedParts':
+    'Pronto: {count} arquivos em {path}. Agora abra o EntropIA Web e envie todos.',
+  'collection.exportDialog.openWeb': 'Abrir hlab.com.ar/investigacion/importar-entropia',
+  'collection.exportDialog.partOf': '{index} de {total}',
+  'collection.exportDialog.filesExist':
+    'Nessa pasta já há um arquivo com o mesmo nome. Escolha outra pasta.',
   'collection.ocrExport.trigger': 'Baixar o texto da coleção',
   'collection.ocrExport.txt': 'Texto (.txt)',
   'collection.ocrExport.markdown': 'Markdown (.md)',

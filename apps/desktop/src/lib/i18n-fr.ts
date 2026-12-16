@@ -3262,8 +3262,58 @@ export const fr: PartialDictionary = {
   'collection.import': 'Importer un document',
   'collection.importFromInternetArchive': 'Importer depuis Internet Archive',
   'collection.importing': 'Importation...',
-  'collection.export': 'Exporter en JSON',
+  'collection.export': 'Enregistrer un fichier pour EntropIA Web',
   'collection.exporting': 'Exportation...',
+  'collection.publishWeb': 'Publier sur EntropIA Web',
+  'collection.publish.message':
+    'La collection va directement sur votre compte EntropIA Web, avec les documents, leur texte, les noms, les relations et les notes. Si vous l’avez déjà publiée, elle s’ajoute à la même. La première fois, le navigateur s’ouvre pour que vous vous connectiez et approuviez cet ordinateur.',
+  'collection.publish.confirm': 'Publier',
+  'collection.publish.splitNotice':
+    'Elle est lourde : elle partira en {count} lots ou plus, l’un après l’autre. Tous arrivent dans la même collection sur le web.',
+  'collection.publish.preparing': 'Préparation de la collection...',
+  'collection.publish.sending': 'Publication sur EntropIA Web...',
+  'collection.publish.sendingPart': 'Publication sur EntropIA Web : lot {index} sur {total}...',
+  'collection.publish.connecting':
+    'Le navigateur s’est ouvert : connectez-vous et cliquez sur « Conectar ». La publication continue ensuite toute seule.',
+  'collection.publish.done': 'Publiée sur EntropIA Web, dans « {project} » : {count} document(s).',
+  'collection.publish.open': 'Ouvrir dans EntropIA Web',
+  'collection.publish.skippedAssets':
+    'Publiée, mais {count} fichier(s) n’ont pas pu être lus sur le disque et sont partis sans leur image.',
+  'collection.publish.timeout':
+    'L’approbation du navigateur n’est pas arrivée. Cliquez de nouveau sur « Publier sur EntropIA Web ».',
+  'collection.publish.error': 'Impossible de publier sur EntropIA Web : {message}',
+  'collection.exportDialog.title': 'Emporter vers EntropIA Web',
+  'collection.exportDialog.message':
+    'Enregistre sur votre ordinateur un fichier avec les documents, leur texte, les noms, les relations et les notes. Vous le téléversez ensuite sur https://hlab.com.ar/investigacion/importar-entropia : cette étape n’envoie rien sur internet.',
+  'collection.exportDialog.confirm': 'Enregistrer le fichier',
+  'collection.exportDialog.includeAssets': 'Inclure les images et les PDF dans le fichier',
+  'collection.exportDialog.estimating': 'Calcul du poids des images...',
+  'collection.exportDialog.noAssets': 'Cette collection n’a ni images ni PDF à inclure.',
+  'collection.exportDialog.estimate':
+    'Ajoute {count} fichier(s), environ {size} en plus du texte. Sans cette option, le texte voyage mais pas les images.',
+  'collection.exportDialog.splitNotice':
+    'Elle ne tient pas dans un seul fichier (la limite est de 64 Mo) : elle sera enregistrée en {count} fichiers numérotés ou plus, dans le dossier de votre choix. Téléversez-les tous sur EntropIA Web. À partir du deuxième, vérifiez que le même projet est choisi.',
+  'collection.exportDialog.oversizedItems':
+    'Attention : {count} document(s) pèsent à eux seuls plus de 64 Mo. Ils ne peuvent pas être découpés et le web refusera ces fichiers.',
+  'collection.exportDialog.skippedAssets':
+    'Enregistré, mais {count} fichier(s) n’ont pas pu être lus sur le disque et voyagent sans leur image.',
+  'collection.exportDialog.includeAiKey': 'Inclure ma clé d’IA (pour ne pas la saisir à nouveau)',
+  'collection.exportDialog.noAiKey':
+    'Pour l’inclure, EntropIA devrait la lire et ne le peut pas ici : soit aucune n’est enregistrée, soit elle est protégée dans le coffre de mots de passe du système. Saisissez-la à la main dans EntropIA Web.',
+  'collection.exportDialog.aiKeyWarning':
+    'Attention : le fichier contiendra votre clé. Quiconque l’a peut dépenser avec votre compte. Ne l’envoyez que par un canal privé.',
+  'collection.exportDialog.aiKeyName': 'Clé OpenRouter d’EntropIA',
+  'collection.exportDialog.aiKeyFilenameMarker': 'avec clé',
+  'collection.exportDialog.prepareError':
+    'Impossible de calculer le poids des images. Vous pouvez enregistrer seulement le texte.',
+  'collection.exportDialog.saved':
+    'C’est fait : {path}. Ouvrez maintenant EntropIA Web et téléversez-y le fichier.',
+  'collection.exportDialog.savedParts':
+    'C’est fait : {count} fichiers dans {path}. Ouvrez maintenant EntropIA Web et téléversez-les tous.',
+  'collection.exportDialog.openWeb': 'Ouvrir hlab.com.ar/investigacion/importar-entropia',
+  'collection.exportDialog.partOf': '{index} sur {total}',
+  'collection.exportDialog.filesExist':
+    'Ce dossier contient déjà un fichier du même nom. Choisissez un autre dossier.',
   'collection.ocrExport.trigger': 'Télécharger le texte de la collection',
   'collection.ocrExport.txt': 'Texte (.txt)',
   'collection.ocrExport.markdown': 'Markdown (.md)',

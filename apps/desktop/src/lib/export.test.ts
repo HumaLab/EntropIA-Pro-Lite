@@ -1294,6 +1294,34 @@ describe('exportCollectionById — embedded assets', () => {
     }
   })
 
+  it('publishes each batch in order instead of asking where to save', async () => {
+    const { open, save } = await import('@tauri-apps/plugin-dialog')
+    const { writeFile } = await import('@tauri-apps/plugin-fs')
+    const store = buildEmbedStore([])
+    store.items.findByCollection.mockResolvedValue(
+      ['i1', 'i2'].map((id) => ({ id, title: id, metadata: null }))
+    )
+    store.notes.findByItem.mockResolvedValue([
+      { id: 'n', content: 'x'.repeat(WEB_UPLOAD_LIMIT_BYTES * 0.6), assetId: null },
+    ])
+    const sent: Array<{ ids: string[]; part: unknown }> = []
+
+    const result = await exportCollectionById(asExportStore(store), 'c1', {
+      publish: async (json, part) => {
+        sent.push({ ids: JSON.parse(json).items.map((i: { id: string }) => i.id), part })
+      },
+    })
+
+    expect(sent).toEqual([
+      { ids: ['i1'], part: { index: 1, total: 2 } },
+      { ids: ['i2'], part: { index: 2, total: 2 } },
+    ])
+    expect(result?.paths).toEqual([])
+    expect(save).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(writeFile).not.toHaveBeenCalled()
+  })
+
   it('writes nothing when the user cancels the save dialog', async () => {
     const { save, writeFile } = await import('@tauri-apps/plugin-dialog').then(async (dialog) => ({
       save: dialog.save,

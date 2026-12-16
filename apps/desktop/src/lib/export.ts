@@ -624,6 +624,11 @@ export type CollectionExportOptions = {
    * The view passes it translated.
    */
   aiConfigFilenameMarker?: string
+  /**
+   * Send each file instead of saving it («Publicar en EntropIA Web»): no save
+   * dialog, and the files go out one at a time, in order.
+   */
+  publish?: (json: string, part: ExportPart | null) => Promise<void>
 }
 
 export type CollectionExportResult = {
@@ -788,10 +793,12 @@ export async function exportCollectionById(
   )
 
   const keyMarker = options.aiConfig ? (options.aiConfigFilenameMarker ?? 'con llave') : null
-  const targets = await promptForTargets(
-    keyMarker ? `${collection.name} (${keyMarker})` : collection.name,
-    batches.length
-  )
+  const targets = options.publish
+    ? []
+    : await promptForTargets(
+        keyMarker ? `${collection.name} (${keyMarker})` : collection.name,
+        batches.length
+      )
   if (!targets) return { paths: [], skippedAssetIds: [], embeddedAssetCount: 0, oversizedItemIds }
 
   const paths: string[] = []
@@ -814,10 +821,14 @@ export async function exportCollectionById(
       : { dataByAssetId: {}, filenameByAssetId: {}, skippedAssetIds: [] }
 
     const part = batches.length > 1 ? { index: index + 1, total: batches.length } : null
-    const targetPath = targets[index]!
-    await writeJsonFile(targetPath, buildPayload(batchItems, embedded, part))
-
-    paths.push(targetPath)
+    const payload = buildPayload(batchItems, embedded, part)
+    if (options.publish) {
+      await options.publish(JSON.stringify(payload), part)
+    } else {
+      const targetPath = targets[index]!
+      await writeJsonFile(targetPath, payload)
+      paths.push(targetPath)
+    }
     skippedAssetIds.push(...embedded.skippedAssetIds)
     embeddedAssetCount += Object.keys(embedded.dataByAssetId).length
   }
