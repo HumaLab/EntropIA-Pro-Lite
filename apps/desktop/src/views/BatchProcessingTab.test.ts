@@ -2460,9 +2460,7 @@ describe('batch image preprocessing (S9/D9)', () => {
     await fireEvent.click(preprocess)
     await fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
 
-    expect(
-      await screen.findByText(/2 imágenes pasan por el preprocesado\./)
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/2 imágenes pasan por el preprocesado\./)).toBeInTheDocument()
   })
 
   it('lets preprocess alone enable the batch', async () => {
@@ -2772,10 +2770,7 @@ describe('batch image preprocessing (S9/D9)', () => {
     await fireEvent.click(await screen.findByText('Iniciar lote'))
 
     await screen.findByText('Detalle del lote')
-    expect(mockInvoke).not.toHaveBeenCalledWith(
-      'doc_orientation_model_status',
-      expect.anything()
-    )
+    expect(mockInvoke).not.toHaveBeenCalledWith('doc_orientation_model_status', expect.anything())
     expect(
       screen.queryByRole('heading', { name: 'Modelo de orientación de documentos' })
     ).not.toBeInTheDocument()

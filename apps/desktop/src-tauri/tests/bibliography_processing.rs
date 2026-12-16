@@ -2188,6 +2188,7 @@ fn e2b5_wu1_equal_string_subjects_remain_distinct_and_route_by_domain() {
             // bibliography harness registers no executor that stages them.
             EngineOutput::Correction(_) => "ocr_correction",
             EngineOutput::Summary(_) => "summary",
+            EngineOutput::Preprocess(_) => "preprocess",
             EngineOutput::BibliographyProfile(_) => "bibliography_profile",
             EngineOutput::BibliographyExtract(_) => "bibliography_extract",
         };

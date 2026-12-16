@@ -584,9 +584,7 @@
   /** The orientation model a preprocess batch needs in Lite, or null when
    *  the batch can run as chosen: Pro bundles it, and a Lite archive that
    *  already downloaded it needs no asking. */
-  async function preprocessConsentBytes(
-    operations: string[]
-  ): Promise<number | null> {
+  async function preprocessConsentBytes(operations: string[]): Promise<number | null> {
     if (LOCAL_ML || !operations.includes('preprocess')) return null
     const status = await docOrientationModelStatus()
     return needsOrientationDownload(status) ? status.bytes : null
