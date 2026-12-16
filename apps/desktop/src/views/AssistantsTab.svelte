@@ -99,8 +99,14 @@
       confirm: (name) =>
         `${name} va a poder pedir que empiece procesamiento con proveedores pagos (OCR, embeddings, entidades). Cada pedido abre un diálogo en EntropIA y no gasta nada hasta que lo apruebes.`,
     },
+    web: {
+      label: 'Navegar la web',
+      meta: 'Puede pedir abrir una página o una búsqueda en el Navegador; cada página se aprueba en EntropIA.',
+      confirm: (name) =>
+        `${name} va a poder pedir que el Navegador de EntropIA abra una página web o una búsqueda. Cada pedido abre un diálogo en EntropIA con la dirección y no se abre nada hasta que lo apruebes.`,
+    },
   }
-  const GRANT_KEYS: (keyof AgentGrants)[] = ['localWrite', 'remoteSpend']
+  const GRANT_KEYS: (keyof AgentGrants)[] = ['localWrite', 'remoteSpend', 'web']
 
   const recipes = $derived(
     created ? connectorRecipes(created.client.id, connector, status?.profile) : []

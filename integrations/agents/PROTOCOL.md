@@ -290,10 +290,10 @@ are the `snake_case` names (`automation/access.rs`).
 | `remote_spend` | Ask for paid provider work (start, resume, retry); each request still needs the owner's approval | By the owner, per client: «Pedir procesamiento pago» |
 | `external_write` | Write outside EntropIA (Zotero, publication) | No |
 | `admin` | Change access, keys, maintenance | No |
-| `web` | Browse external sites with the Navegador (network egress) | No |
+| `web` | Ask to open a page or a web search in the Navegador (network egress): `navegador_open` | By the owner, per client: «Navegar la web» |
 
 `create_client` always grants exactly `["read"]`. The owner adds or withdraws
-`local_write` and `remote_spend` in Settings › Asistentes (`agent_client_set_grants`,
+`local_write`, `remote_spend` and `web` in Settings › Asistentes (`agent_client_set_grants`,
 `AgentAccess::set_grants`): granting asks for a confirmation, withdrawing applies
 at once, and `read` and every other scope stay as they are. The endpoint reads a
 client's scopes on every request, so a withdrawn scope fails on the next call. No
@@ -307,12 +307,14 @@ Every reading tool is published with `readOnlyHint: true`; the tools that change
 the archive declare `readOnlyHint: false` and, except for the two delete tools,
 `destructiveHint: false` (`documents_delete` and `collections_delete` declare it
 `true`: what they run destroys rows and files, and it only runs after the owner
-approves). Every tool declares `openWorldHint: false`: nothing reaches outside
-this machine through the tool itself. Clients rely on this; Codex cancels a
+approves). Every tool declares `openWorldHint: false` except `navegador_open`,
+which declares `openWorldHint: true` (with `readOnlyHint: false` and
+`destructiveHint: false`): it asks to open a web page, so the web is reached
+once the owner approves. Clients rely on these hints; Codex cancels a
 non-interactive call to a tool that does not declare itself read-only, so it asks
 before calling a writing tool.
 
-Twenty-three tools are served (`automation/mcp.rs`; `tools/list` order is
+Twenty-five tools are served (`automation/mcp.rs`; `tools/list` order is
 alphabetical). The seven archive tools:
 
 | Tool | Arguments | Result |
@@ -558,8 +560,11 @@ outside does nothing.
 `{"kind": "retry", "task_id": …, "failed_only": …}`,
 `{"kind": "replace_text", "item_id": …, "asset_id": …, "text_hash": …, "new_text_hash": …}`,
 `{"kind": "import_files", "collection_id": …, "files": …, "plan_hash": …}`,
-`{"kind": "delete_items", "item_ids": […], "set_hash": …}` or
-`{"kind": "delete_collection", "collection_id": …, "set_hash": …}`.
+`{"kind": "delete_items", "item_ids": […], "set_hash": …}`,
+`{"kind": "delete_collection", "collection_id": …, "set_hash": …}` or
+`{"kind": "open_page", "url": …, "query": …, "new_tab": …}` (the `OpenPage`
+kind of `navegador_open`: exactly one of `url` and `query` is set, `jobId` is empty
+and `revision` is 0).
 For `import_files`, `jobId` is empty, `revision` is 0, `importFiles` lists the files and
 `importResult` is filled once it ran. For `replace_text`, `jobId` is empty, `revision` is 0 and `preview` holds the first
 400 characters of the proposed text; the whole text is never returned. For both delete kinds,
@@ -595,11 +600,46 @@ A success is a normal MCP tool result with `structuredContent` and
 | `unavailable` | The archive could not be opened or read right now; a processing error the contract has no code for also lands here, with its detail kept in the app log | `read.rs`, `jobs.rs`, `mcp.rs` |
 | `internal_error` | A request reached a tool without an authenticated principal — a server bug, never something the caller caused | `mcp.rs` (`caller`) |
 
+### Opening a page (`navegador_open`)
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `navegador_open` | exactly one of `url` or `query`; `newTab?` (`true` opens a new tab) | An approval (`action.kind: "open_page"`) waiting for the owner |
+
+It needs the `web` scope, which the owner ticks per assistant in Settings ›
+Asistentes («Navegar la web»). A client without `web` is refused with
+`forbidden_scope` **before** anything else: the arguments are not even read and no
+approval or dialog is created (the refusal is audited like any other). With
+`web`, each page still needs the owner: the tool only creates an `OpenPage`
+approval, and nothing opens until the owner presses «Aprobar» in the dialog,
+which shows the address (or the search text) asked for. On approval EntropIA
+shows the Navegador with that page, in a new tab when `newTab` is `true`.
+`query` is resolved with the search engine the owner chose in the Navegador. It
+refuses (`invalid_argument`, no approval) both arguments at once, neither,
+a `query` over the length limit, a non-`http(s)` scheme and local or private
+network addresses, the same rules as the address bar
+(`navegador/agent_open.rs`). It opens the page for the person to read; it does not
+return the page content to the assistant. The approval is fenced like the others:
+single use, expires after ten minutes, not kept across a restart. Poll
+`approvals_status`.
+
+The in-app help chat does not use this tool: it has its own `navegador_open`
+(`help/navegador_tool.rs`) that opens the page at once, because the owner is
+the one typing in the chat. The help layer hides the bridge's copy from the model
+(`help/gate.rs`), and the synthetic «Ayuda» principal does not hold `web`, so
+that copy would be refused anyway.
+
 ### Local models (`models_setup`)
 
 `models_setup` takes `action: "status" | "install"`. `status` (read scope)
-reports each local component (runtime, Gemma, GLM-OCR, Qwen3-VL, BGE-M3
-embeddings, reranker), whether it is installed and what it enables. `install`
+reports each local component, whether it is installed and what it enables.
+The component ids, in inventory order, are `runtime`, `llm`, `embeddings`,
+`reranker`, `parakeet`, `llama_server`, `glm_ocr`, `paddle_vl` and
+`qwen_correct` (`automation/models_setup.rs`, `COMPONENT_IDS`). An optional
+`components` list restricts `install` to some of them; an unknown id is not
+refused but reported in `started` (`<id>: componente desconocido (ids válidos:
+…)`). A component this machine cannot use carries an `unavailableReason`, one no
+download can fix a `blockedReason`; `install` skips both. `install`
 (needs `local_write`) starts the same background downloads as the Settings
 buttons and returns what it started; poll `status` to follow progress. It
 spends nothing paid, so it has no approval of its own, but it downloads
@@ -625,7 +665,7 @@ never read or written through this tool. In Lite `engines` is empty and only
 The in-app help chat (`src-tauri/src/help/`) drives this same
 server in-process: an `rmcp` client over an in-memory duplex talks to an
 `AgentServer` built with a synthetic principal named **Ayuda** (stable client
-id, scopes `read` + `local_write` + `remote_spend`). Only in-process code can
+id, scopes `read` + `local_write` + `remote_spend`; no `web`). Only in-process code can
 insert that principal into the request extensions; HTTP and pipe requests
 still authenticate by bearer token. The help layer adds its own gate on top:
 tools that read document text are offered only when the person ticks «Buscar
@@ -634,6 +674,18 @@ approval of their own wait for an inline approval, and file-system paths in
 results are replaced before reaching the model. Its calls are audited like any
 client's, labelled Ayuda. It does not depend on the «Permitir asistentes
 externos» switch.
+
+**Help-only `documents_import`.** The bridge replaces the published
+`documents_import` with a help-only variant (`help_documents_import` in
+`automation/mcp.rs`, its schema in `help/mcp_bridge.rs`): the arguments are
+`collectionId`, `files` (1-200) and an optional `folder`, and each entry of
+`files` may be a full path the person typed in the chat, in any folder, not only
+a file inside an enabled import folder. The owner still approves the list of
+files in the same `import_files` dialog. This path is never served over HTTP or
+the pipe: the function refuses any caller other than the «Ayuda» principal with
+`forbidden_scope` («Solo la ayuda de EntropIA puede importar archivos por su
+ruta.»), so an external assistant keeps the enabled-folder rule of the MCP
+`documents_import` above.
 
 ### Diagnosing a connection (`--check`)
 

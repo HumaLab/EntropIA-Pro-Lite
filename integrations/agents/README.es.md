@@ -18,13 +18,14 @@ La integración está **desactivada por defecto**, escucha **únicamente en el e
 
 ## Ámbitos de permiso y aprobaciones en la aplicación
 
-Todo asistente recién emparejado comienza con permiso **solo de lectura (`read`)**. En **Configuración → Asistentes** se pueden activar dos casillas adicionales por cliente (desmarcarlas surte efecto inmediato):
+Todo asistente recién emparejado comienza con permiso **solo de lectura (`read`)**. En **Configuración → Asistentes** se pueden activar tres casillas adicionales por cliente (desmarcarlas surte efecto inmediato):
 
 | Casilla en Configuración | Ámbito | Qué habilita |
 |---|---|---|
 | *(predeterminado al emparejar)* | `read` | Consultar estado, colecciones, ítems, texto por páginas, pasajes indexados, trabajos, aprobaciones y estado de modelos/motores. |
 | **Preparar procesamiento y editar el corpus** | `local_write` | Preparar lotes pausados, pausar/cancelar lotes, crear/editar colecciones y metadatos, reindexar, listar carpetas de entrada, instalar modelos locales (Pro), cambiar motores/APIs (sin ver ni escribir claves) y **solicitar** (con aprobación en la app) importaciones, edición de texto reconocido y borrados. |
 | **Pedir procesamiento pago** | `remote_spend` | **Solicitar** el inicio, reanudación o reintento de trabajos de procesamiento (`processing_start`, `processing_control` con `resume`/`retry`). |
+| **Navegar la web** | `web` | **Solicitar** que se abra una página o una búsqueda web en el Navegador integrado (`navegador_open`). Sin esta casilla la solicitud se rechaza con `forbidden_scope` antes de que aparezca ningún diálogo; con ella, cada página sigue necesitando tu aprobación. |
 
 ### Diálogo de aprobación humana
 
@@ -97,7 +98,7 @@ ENTROPIA_DEV_PROFILE=agents pnpm exec tauri dev
 cargo run --manifest-path crates/entropia-agent-connector/Cargo.toml -- --client cl_... --profile agents --check
 ```
 
-## Catálogo de las 24 herramientas MCP implementadas
+## Catálogo de las 25 herramientas MCP implementadas
 
 Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. Todas rechazan campos desconocidos (`deny_unknown_fields`) y devuelven errores estructurados (`forbidden_scope`, `not_found`, `invalid_argument`, `unavailable`, `revision_conflict`).
 
@@ -138,12 +139,25 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 | `processing_control` | `local_write` / `remote_spend` | Solo `resume` y `retry` | `pause` y `cancel` aplican de inmediato (`local_write`); `resume` y `retry` requieren `remote_spend`, `revision` y aprobación en la app. |
 | `approvals_status` | `read` | No | Consulta el estado de una solicitud de aprobación (`pending`, `approved`, `failed`, `rejected`, `expired`). |
 
+### Navegador (1 herramienta)
+
+| Herramienta | Ámbito | Aprobación en app | Propósito |
+|---|---|---|---|
+| `navegador_open` | `web` | **Sí** (`OpenPage`) | Solicita abrir una página (`url`) o una búsqueda web (`query`, con el buscador que eligió la persona) en el Navegador integrado; `newTab: true` la abre en una solapa nueva. Exige exactamente uno de `url` o `query`, rechaza direcciones locales o de red privada y esquemas distintos de `http(s)`. Declara `openWorldHint: true` (es la única herramienta que lo hace; las demás declaran `false`). No abre nada hasta que la persona aprueba el diálogo, que muestra la dirección. |
+
 ### Configuración de modelos y motores (2 herramientas)
 
 | Herramienta | Ámbito | Aprobación en app | Propósito |
 |---|---|---|---|
 | `models_setup` | `read` (`status`) / `local_write` (`install`) | No | Solo Pro para instalación: consulta qué componentes locales están instalados (`runtime`, `llm`, `glm_ocr`, `paddle_vl`, `qwen_correct`, `embeddings`, `reranker`, `parakeet`, `llama_server`) o inicia la descarga en segundo plano de los faltantes. |
 | `engines_setup` | `read` (`status`) / `local_write` (`set`) | No | Consulta dónde corre cada capacidad y qué APIs están activas; con `set` cambia motores locales (Pro) o enciende/apaga APIs (`openrouter`, `vercel`, `assemblyai`, `glm_ocr`, `zotero`) sin leer ni escribir jamás las claves secretas. |
+
+### Solo para el chat de ayuda interno
+
+El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). Dos herramientas se comportan distinto para él y no cuentan entre las 25 publicadas:
+
+- `documents_import` de ayuda (`help_documents_import`, en `automation/mcp.rs`; esquema en `help/mcp_bridge.rs`): acepta rutas completas escritas por la persona en el chat, en cualquier carpeta, no solo archivos de las carpetas de entrada autorizadas. La persona aprueba igualmente la lista de archivos. Nunca se sirve por HTTP ni por la tubería: cualquier otro llamador recibe `forbidden_scope`, de modo que los asistentes externos conservan la regla de las carpetas autorizadas.
+- `navegador_open`: el chat usa su propia herramienta (`help/navegador_tool.rs`), que abre la página de inmediato porque la persona es quien escribe. La copia MCP del puente se oculta al modelo (`help/gate.rs`) y, sin el ámbito `web`, se rechazaría.
 
 ## Qué todavía no está expuesto por MCP
 
@@ -153,7 +167,7 @@ Las siguientes áreas de EntropIA **no tienen herramientas MCP implementadas** a
 - **Biblioteca Zotero:** consulta de obras, búsqueda de pasajes de Biblioteca, apertura de adjuntos, anotaciones bidireccionales, reprocesamiento y sincronización de Biblioteca.
 - **Chat RAG:** envío de preguntas (`rag_ask`) y gestión de conversaciones.
 - **Agente de Investigación:** inicio, seguimiento y exportación de investigaciones por etapas.
-- **Navegador integrado:** navegación web, capturas, descargas, fuentes guardadas y copia a Zotero.
+- **Navegador integrado:** solo existe la apertura de páginas (`navegador_open`); no hay herramientas para pestañas, capturas, descargas, fuentes guardadas ni copia a Zotero.
 - **Internet Archive:** búsqueda, resolución de identificadores e importación de PDFs.
 - **Notas y anotaciones del corpus:** creación, edición y borrado de notas, temas y anotaciones (tampoco hay herramientas dedicadas de entidades, tripletas, grafo de relaciones o geocodificación fuera de preparar lotes).
 - **Sincronización entre dispositivos:** gestión de cuenta, ejecución de sincronización, conflictos, dispositivos y manuscritos compartidos.

@@ -142,13 +142,14 @@ processed with embeddings; the answer says how many are.
 ## Let an assistant process documents
 
 A paired assistant can only read. Under each assistant in Settings › Asistentes,
-two boxes add more; granting one asks for a confirmation, unticking it applies at
+three boxes add more; granting one asks for a confirmation, unticking it applies at
 once and the next request is refused.
 
 | Box | Scope | What the assistant can do |
 |---|---|---|
 | **Preparar procesamiento y editar el corpus** | `local_write` | Prepare a paused job over collections or items (`processing_prepare`), pause or cancel it (`processing_control`); create and rename collections (`collections_create`, `collections_update`); edit item titles and metadata (`items_update`); propose a correction of a page's recognized text (`documents_text_update`, which you approve, and «Restaurar original» undoes); propose importing files from your «Carpetas de entrada» (`import_sources_list`, `documents_import`, which you approve seeing the list of files; optional subfolders, relative paths and paging beyond 500); propose deleting documents (`documents_delete`) or a whole collection (`collections_delete`), which you approve seeing how many pages, notes and annotations are lost. Nothing is spent. |
 | **Pedir procesamiento pago** | `remote_spend` | Ask to start, resume or retry a job (`processing_start`, `processing_control`). Each request waits for you. |
+| **Navegar la web** | `web` | Ask to open a web page or a search in the Navegador (`navegador_open`, the only tool that declares `openWorldHint: true`). Without this box the request is refused before any dialog appears; with it, each page still waits for your approval and shows the address first. |
 
 In **Carpetas de entrada**, each folder can optionally include subfolders.
 `import_sources_list` returns nested files with relative paths and supports
@@ -162,6 +163,10 @@ Only **Aprobar** runs it; **Rechazar** is focused first, Escape rejects, and a
 request nobody answers expires after ten minutes. If the job changed between the
 request and your answer (another priority, a pause), nothing runs and the
 assistant has to ask again. Approvals are not kept across a restart.
+
+A page request (`navegador_open`) shows the address, or the search text, and opens
+it in the Navegador only if you approve; local and private-network addresses and
+non-`http(s)` schemes are refused outright.
 
 A request to delete looks the same, with **Borrar** instead of **Aprobar**: it
 names the collection and the documents, and says what is lost («Se pierden: 3
