@@ -285,18 +285,49 @@ pub fn preprocess_decision(
     if has_table == 0 {
         return Ok(PreprocessDecision::Eligible);
     }
-    let done: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM asset_process_events WHERE asset_id = ?1 AND process = 'image_preprocess' AND output_sha256 = ?2",
-            rusqlite::params![asset_id, current_sha],
-            |row| row.get(0),
+    let orientation_installed = conn
+        .query_row("PRAGMA database_list", [], |row| row.get::<_, String>(2))
+        .ok()
+        .is_some_and(|db| {
+            crate::ocr::doc_orientation_local::status(std::path::Path::new(&db)).installed
+        });
+    let mut stmt = conn
+        .prepare(
+            "SELECT params_json, model FROM asset_process_events
+              WHERE asset_id = ?1 AND process = 'image_preprocess' AND output_sha256 = ?2",
         )
+        .map_err(|e| format!("Failed to prepare preprocess history of {asset_id}: {e}"))?;
+    let rows = stmt
+        .query_map(rusqlite::params![asset_id, current_sha], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<String>>(1)?,
+            ))
+        })
         .map_err(|e| format!("Failed to read preprocess history of {asset_id}: {e}"))?;
-    if done > 0 {
-        Ok(PreprocessDecision::AlreadyDone)
-    } else {
-        Ok(PreprocessDecision::Eligible)
+    for row in rows {
+        let (params_json, model) =
+            row.map_err(|e| format!("Failed to read preprocess history of {asset_id}: {e}"))?;
+        let parsed = params_json
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+        let contract_ok = parsed
+            .as_ref()
+            .and_then(|v| v.get("contract"))
+            .and_then(|v| v.as_str())
+            == Some(super::preprocess::PREPROCESS_TASK_CONTRACT);
+        let orientation_ok = !orientation_installed
+            || model.is_some()
+            || parsed
+                .as_ref()
+                .and_then(|v| v.get("orientationAvailable"))
+                .and_then(|v| v.as_bool())
+                == Some(true);
+        if contract_ok && orientation_ok {
+            return Ok(PreprocessDecision::AlreadyDone);
+        }
     }
+    Ok(PreprocessDecision::Eligible)
 }
 
 /// SHA-256 of the file `stored` names, or `None` when it cannot be read.

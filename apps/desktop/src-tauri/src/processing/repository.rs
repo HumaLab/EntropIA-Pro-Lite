@@ -6640,14 +6640,40 @@ pub fn classify_batch_page(
             let mut ocr_id = None;
             if let Some((kind, fingerprint, contract)) = &work.ocr_task {
                 let revision = source_revision(conn, &work.asset_id)?;
-                // Shared in-flight OCR keeps no retroactive ordering (T9a):
-                // attaching to a live unit links without a dependency.
-                let shared = live_task(conn, "corpus", "asset", &work.asset_id, "ocr")?.is_some();
-                let dependency = if shared {
+                // Shared in-flight (`running`) OCR keeps no retroactive
+                // ordering (T9a): only an already-running unit attaches
+                // without a dependency. A merely queued (`pending`) OCR task
+                // is held behind preprocess so it reads the new version.
+                let existing_ocr = live_task(conn, "corpus", "asset", &work.asset_id, "ocr")?;
+                let existing_state = existing_ocr
+                    .as_deref()
+                    .map(|id| {
+                        conn.query_row(
+                            "SELECT state FROM processing_tasks WHERE id = ?1",
+                            [id],
+                            |row| row.get::<_, String>(0),
+                        )
+                    })
+                    .transpose()
+                    .map_err(|e| format!("Failed to read state of live OCR task: {e}"))?;
+                let in_flight = existing_state.as_deref() == Some("running");
+                let dependency = if in_flight {
                     None
                 } else {
                     preprocess_id.as_deref()
                 };
+                if let (Some(existing_id), Some("pending"), Some(_)) = (
+                    existing_ocr.as_deref(),
+                    existing_state.as_deref(),
+                    dependency,
+                ) {
+                    conn.execute(
+                        "UPDATE processing_tasks SET state = 'blocked', updated_at = strftime('%s', 'now') * 1000
+                          WHERE id = ?1 AND state = 'pending'",
+                        [existing_id],
+                    )
+                    .map_err(|e| format!("Failed to hold queued OCR task {existing_id}: {e}"))?;
+                }
                 // Explicit corpus/asset subject at admission (E2a-3): the
                 // classifier only ever mints documentary work.
                 let admission = admit_subject_or_attach(
@@ -9118,6 +9144,11 @@ mod tests {
         crate::asset_history::record(
             &conn,
             &ProcessEvent::new("a1", "image_preprocess", "test")
+                .model("PP-LCNet_x1_0_doc_ori")
+                .params(serde_json::json!({
+                    "contract": crate::processing::preprocess::PREPROCESS_TASK_CONTRACT,
+                    "orientationAvailable": true,
+                }))
                 .input_sha256(Some(sha.clone()))
                 .output_sha256(Some(sha.clone())),
         )
@@ -9129,6 +9160,63 @@ mod tests {
         assert!(live_task(&conn, "corpus", "asset", "a1", "preprocess")
             .expect("lookup")
             .is_none());
+    }
+
+    #[test]
+    fn preprocess_dedupe_reprocesses_when_contract_or_model_changes() {
+        use crate::asset_history::{ProcessEvent, TEST_DDL};
+        let (dir, conn) = batch_db();
+        conn.execute_batch(TEST_DDL).expect("history table");
+        let bytes = b"fake sideways image";
+        std::fs::write(dir.path().join("a1.png"), bytes).expect("write fixture");
+        let sha = crate::asset_history::sha256_hex(bytes);
+        // Receipt from a run with an outdated contract or without orientation
+        // must not permanently suppress reprocessing once the model is present.
+        crate::asset_history::record(
+            &conn,
+            &ProcessEvent::new("a1", "image_preprocess", "test")
+                .params(serde_json::json!({
+                    "contract": "preprocess:v0",
+                    "orientationAvailable": false,
+                }))
+                .input_sha256(Some(sha.clone()))
+                .output_sha256(Some(sha.clone())),
+        )
+        .expect("old-contract row");
+        // Also simulate a no-orientation receipt on a2, with the model now installed.
+        std::fs::write(dir.path().join("a2.png"), bytes).expect("write a2");
+        let db_path: String = conn
+            .query_row("PRAGMA database_list", [], |row| row.get(2))
+            .expect("db path");
+        let model_dir =
+            crate::ocr::doc_orientation_local::models_dir(std::path::Path::new(&db_path));
+        std::fs::create_dir_all(&model_dir).expect("model dir");
+        let vendored = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("models")
+            .join("ocr")
+            .join(crate::ocr::paddle::ORI_MODEL_FILENAME);
+        std::fs::copy(
+            &vendored,
+            model_dir.join(crate::ocr::paddle::ORI_MODEL_FILENAME),
+        )
+        .expect("copy pinned model");
+        crate::asset_history::record(
+            &conn,
+            &ProcessEvent::new("a2", "image_preprocess", "test")
+                .params(serde_json::json!({
+                    "contract": crate::processing::preprocess::PREPROCESS_TASK_CONTRACT,
+                    "orientationAvailable": false,
+                }))
+                .input_sha256(Some(sha.clone()))
+                .output_sha256(Some(sha)),
+        )
+        .expect("no-orientation row");
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        assert_eq!(member_class(&conn, "b1", "a1").0, "admitted");
+        assert_eq!(member_class(&conn, "b1", "a2").0, "admitted");
     }
 
     /// T9a combined preprocess + OCR: fresh OCR on the new version behind
@@ -9186,6 +9274,11 @@ mod tests {
         let shared = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "fp-a1", "ocr:light", None)
             .expect("manual OCR")
             .task_id;
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'running' WHERE id = ?1",
+            [&shared],
+        )
+        .expect("mark running");
         insert_batch(&conn, "b1", "req-1", r#"["preprocess", "ocr"]"#);
         prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
         classify_batch_page(&conn, "b1", 200).expect("classify");
@@ -9199,6 +9292,28 @@ mod tests {
             .expect("lookup")
             .expect("preprocess for a1");
         assert_eq!(dependency_of(&conn, "b1", &preprocess), None);
+    }
+
+    #[test]
+    fn queued_ocr_waits_for_combined_preprocess() {
+        let (_dir, conn) = batch_db();
+        let manual = ensure_system_batch(&conn, "manual").expect("manual batch");
+        let queued = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "fp-a1", "ocr:light", None)
+            .expect("queued OCR")
+            .task_id;
+        assert_eq!(state_of(&conn, &queued), "pending");
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess", "ocr"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        let preprocess = live_task(&conn, "corpus", "asset", "a1", "preprocess")
+            .expect("lookup")
+            .expect("preprocess for a1");
+        let ocr = live_task(&conn, "corpus", "asset", "a1", "ocr")
+            .expect("lookup")
+            .expect("queued OCR");
+        assert_eq!(ocr, queued);
+        assert_eq!(dependency_of(&conn, "b1", &ocr), Some(preprocess));
+        assert_eq!(state_of(&conn, &ocr), "blocked");
     }
 
     /// S4 (L3/L5): when the same batch corrects a page and derives from it,

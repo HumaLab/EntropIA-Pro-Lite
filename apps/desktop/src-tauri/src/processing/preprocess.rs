@@ -64,6 +64,7 @@ pub fn publish_preprocess_output(
     output: &PreprocessComputeOutput,
 ) -> Result<(), String> {
     let params = serde_json::json!({
+        "contract": PREPROCESS_TASK_CONTRACT,
         "rotationDegrees": output.rotation_degrees,
         "orientationConfidence": output.orientation_confidence,
         "orientationAvailable": output.orientation_available,
