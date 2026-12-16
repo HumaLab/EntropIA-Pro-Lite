@@ -201,7 +201,15 @@
     type DocumentExplorerAssetDetail,
     type DocumentExplorerCollectionChangedDetail,
   } from '$lib/document-explorer'
-  import { locale, t, type I18nKey, type I18nParams } from '$lib/i18n'
+  import { formatNumber, locale, t, type I18nKey, type I18nParams } from '$lib/i18n'
+  import {
+    docOrientationModelStatus,
+    downloadDocOrientationModel,
+    listenDocOrientationDownloadProgress,
+    needsOrientationDownload,
+    preprocessImage,
+    summarizePreprocess,
+  } from '$lib/image-preprocess'
   import type { Item, Asset, Collection, Note } from '@entropia/store'
   import type {
     Entity,
@@ -454,6 +462,11 @@
   let undoStack = $derived.by(() => editHistories[selectedAssetId ?? '']?.undo ?? [])
   let redoStack = $derived.by(() => editHistories[selectedAssetId ?? '']?.redo ?? [])
   let editInProgress = $state(false)
+  // "Preprocesar": the status check, the model download and the run, as one busy span.
+  let preprocessBusy = $state(false)
+  let preprocessConsent = $state<{ assetId: string; bytes: number } | null>(null)
+  let preprocessDownloadPct = $state<number | null>(null)
+  let preprocessMessage = $state<{ assetId: string; text: string } | null>(null)
   let undoInProgress = $state(false)
   let duplicateAssetInProgress = $state(false)
   let canUndo = $derived(
@@ -738,6 +751,7 @@
       rotateRight: translate('item.toolbar.rotateRight'),
       fineRotateLeft: translate('item.toolbar.fineRotateLeft'),
       fineRotateRight: translate('item.toolbar.fineRotateRight'),
+      preprocess: translate('item.toolbar.preprocess'),
       fineRotationAngle: (degrees: number) =>
         translate('item.toolbar.fineRotationAngle', {
           degrees: `${degrees > 0 ? '+' : ''}${degrees}°`,
@@ -1837,21 +1851,25 @@
   }
 
   async function runEditOperation(
-    operation: (asset: Asset, previous: ImageEditUndoEntry) => Promise<ImageEditUndoEntry>,
+    // `null`: the operation found nothing to change, so nothing is committed.
+    operation: (asset: Asset, previous: ImageEditUndoEntry) => Promise<ImageEditUndoEntry | null>,
     history: { process: RendererProcess; params: Record<string, unknown> },
     clearPdfExtraction = false
-  ) {
-    if (annotationsLoading || editInProgress || undoInProgress || duplicateAssetInProgress) return
+  ): Promise<boolean> {
+    if (annotationsLoading || editInProgress || undoInProgress || duplicateAssetInProgress) {
+      return false
+    }
     const asset = selectedAsset
     const previous = currentViewerHistoryEntry()
-    if (!asset || !previous) return
+    if (!asset || !previous) return false
     editInProgress = true
     editError = null
     try {
-      if (!(await flushPendingAnnotationSave())) return
-      if (selectedAssetId !== asset.id || viewerPage !== previous.page) return
+      if (!(await flushPendingAnnotationSave())) return false
+      if (selectedAssetId !== asset.id || viewerPage !== previous.page) return false
       const next = await operation(asset, previous)
-      if (!(await commitViewerState(asset, previous, next, previous.page))) return
+      if (!next) return false
+      if (!(await commitViewerState(asset, previous, next, previous.page))) return false
       recordViewerEdit(asset.id, previous)
       void recordAssetProcess({
         assetId: asset.id,
@@ -1872,9 +1890,11 @@
         }
       }
       await notifyViewerEdit(asset.id, next.path)
+      return true
     } catch (e) {
       console.error('[ItemView] Document edit failed:', e)
       editError = t('item.editFailed', { message: e instanceof Error ? e.message : String(e) })
+      return false
     } finally {
       editInProgress = false
     }
@@ -1885,6 +1905,8 @@
     void selectedAssetId
     editError = null
     pendingOcrRerun = null
+    preprocessConsent = null
+    preprocessMessage = null
   })
 
   function rotateAnnotationsByQuarterTurns(
@@ -2070,6 +2092,106 @@
       { process: 'image_rotate_fine', params: { degrees } }
     )
   }
+
+  /**
+   * "Preprocesar": automatic orientation plus deskew, saved as a new version
+   * like any other image edit. `consent`: the person answered the dialog for
+   * the orientation model (download it, or go on with the deskew alone).
+   */
+  async function handlePreprocess(consent: 'download' | 'decline' | null = null) {
+    const asset = selectedAsset
+    if (!asset || asset.type !== 'image' || preprocessBusy) return
+    if (annotationsLoading || editInProgress || undoInProgress || duplicateAssetInProgress) return
+    preprocessBusy = true
+    preprocessMessage = null
+    editError = null
+    try {
+      if (consent === null) {
+        const status = await docOrientationModelStatus()
+        if (needsOrientationDownload(status)) {
+          preprocessConsent = { assetId: asset.id, bytes: status.bytes }
+          return
+        }
+      } else if (consent === 'download') {
+        preprocessDownloadPct = 0
+        const unlisten = await listenDocOrientationDownloadProgress((progress) => {
+          preprocessDownloadPct = Math.round(progress.pct)
+        })
+        try {
+          await downloadDocOrientationModel()
+        } finally {
+          unlisten()
+          preprocessDownloadPct = null
+        }
+      }
+
+      // What the command reports is also what the history keeps as parameters.
+      const reported: Record<string, unknown> = {}
+      const outcome: { summary: string | null } = { summary: null }
+      const committed = await runEditOperation(
+        async (_asset, previous) => {
+          const result = await preprocessImage(previous.path)
+          Object.assign(reported, result)
+          outcome.summary = summarizePreprocess(result, { translate, formatNumber })
+          if (result.path === null) return null
+          const quarterTurns = Math.round(result.rotationDegrees / 90)
+          const swapped = quarterTurns % 2 === 1
+          return createImageEditUndoEntry({
+            ...previous,
+            path: result.path,
+            // The viewer reports the real size when the new file loads.
+            width: swapped ? previous.height : previous.width,
+            height: swapped ? previous.width : previous.height,
+            annotations: rotateAnnotationsByQuarterTurns(previous.annotations, quarterTurns),
+          })
+        },
+        { process: 'image_preprocess', params: reported }
+      )
+      if (
+        outcome.summary &&
+        (committed || reported.path === null) &&
+        selectedAssetId === asset.id
+      ) {
+        preprocessMessage = { assetId: asset.id, text: outcome.summary }
+      }
+    } catch (e) {
+      console.error('[ItemView] Preprocess failed:', e)
+      editError = t('item.editFailed', { message: e instanceof Error ? e.message : String(e) })
+    } finally {
+      preprocessBusy = false
+    }
+  }
+
+  function declinePreprocessModel() {
+    preprocessConsent = null
+    void handlePreprocess('decline')
+  }
+
+  function acceptPreprocessModel() {
+    preprocessConsent = null
+    void handlePreprocess('download')
+  }
+
+  /** How long a result stays over the viewer before it hides itself. */
+  const PREPROCESS_NOTICE_MS = 4000
+
+  $effect(() => {
+    if (!preprocessMessage) return
+    const timer = setTimeout(() => {
+      preprocessMessage = null
+    }, PREPROCESS_NOTICE_MS)
+    return () => clearTimeout(timer)
+  })
+
+  const preprocessNotice = $derived(
+    preprocessDownloadPct !== null
+      ? translate('item.preprocess.downloading', { percent: preprocessDownloadPct })
+      : preprocessBusy
+        ? translate('item.preprocess.working')
+        : preprocessMessage && preprocessMessage.assetId === selectedAssetId
+          ? preprocessMessage.text
+          : null
+  )
 
   async function restoreViewerHistory(direction: 'undo' | 'redo') {
     if (annotationsLoading || editInProgress || undoInProgress || duplicateAssetInProgress) return
@@ -4190,6 +4312,19 @@
         onRotateLeft={handleRotateLeft}
         onRotateRight={handleRotateRight}
         onFineRotateCommit={handleFineRotateCommit}
+        onPreprocess={selectedAsset?.type === 'image' ? () => handlePreprocess() : undefined}
+        preprocessDisabled={preprocessBusy ||
+          editInProgress ||
+          undoInProgress ||
+          duplicateAssetInProgress}
+        {preprocessNotice}
+        onDismissPreprocessNotice={preprocessMessage &&
+        preprocessDownloadPct === null &&
+        !preprocessBusy
+          ? () => {
+              preprocessMessage = null
+            }
+          : undefined}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onDuplicateAsset={handleDuplicateAsset}
@@ -4652,6 +4787,20 @@
       {documentViewerLabels}
       loadFullText={loadSimilarAssetFullText}
       onclose={closeSimilarAssetPreview}
+    />
+  {/if}
+
+  {#if preprocessConsent && preprocessConsent.assetId === selectedAssetId}
+    {@const size = `${formatNumber(preprocessConsent.bytes / 1_048_576, {
+      maximumFractionDigits: 1,
+    })} MiB`}
+    <ConfirmDialog
+      title={translate('item.preprocess.consentTitle')}
+      message={translate('item.preprocess.consentMessage', { size })}
+      cancelLabel={translate('item.preprocess.consentSkip')}
+      confirmLabel={`${translate('deps.models.install')} (${size})`}
+      oncancel={declinePreprocessModel}
+      onconfirm={acceptPreprocessModel}
     />
   {/if}
 

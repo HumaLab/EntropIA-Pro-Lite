@@ -25,10 +25,10 @@ use super::provider::{BoundingBox, OcrOutput, OcrProvider, OcrRegion};
 
 /// Filename for the PP-LCNet document orientation model.
 ///
-/// This is a small (~2.5MB) neural network that classifies document orientation
+/// This is a small (~6.7MB) neural network that classifies document orientation
 /// into 4 classes: 0°, 90°, 180°, 270°. When present, the OCR pipeline
 /// automatically rotates the image to upright before detection+recognition.
-const ORI_MODEL_FILENAME: &str = "PP-LCNet_x1_0_doc_ori.mnn";
+pub(crate) const ORI_MODEL_FILENAME: &str = "PP-LCNet_x1_0_doc_ori.mnn";
 
 /// Minimum confidence threshold for orientation classification.
 ///
@@ -389,7 +389,7 @@ impl OcrProvider for PaddleOcrProvider {
 ///
 /// Supports 90, 180, 270 (no-op for 0). Any other angle returns the image unchanged.
 /// Uses `image::DynamicImage` rotation methods which are lossless 90° increment rotations.
-fn rotate_image(img: &image::DynamicImage, angle: i32) -> image::DynamicImage {
+pub(crate) fn rotate_image(img: &image::DynamicImage, angle: i32) -> image::DynamicImage {
     match angle {
         90 => img.rotate90(),
         180 => img.rotate180(),

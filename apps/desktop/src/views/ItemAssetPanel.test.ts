@@ -843,6 +843,57 @@ describe('ItemAssetPanel', () => {
   })
 })
 
+describe('ItemAssetPanel preprocess notice', () => {
+  const viewerBox = (container: HTMLElement) =>
+    container.querySelector<HTMLElement>('.left-panel-viewer')!
+
+  it('floats over the viewer instead of taking a place in the viewer row', () => {
+    const { container } = render(ItemAssetPanel, {
+      ...makeProps(),
+      preprocessNotice: 'Girada 180° y enderezada 1,2°',
+    })
+
+    const toast = screen.getByRole('status')
+    expect(toast).toHaveTextContent('Girada 180° y enderezada 1,2°')
+    expect(toast).toHaveClass('preprocess-toast')
+    expect(toast).toHaveAttribute('aria-live', 'polite')
+    // Inside the viewer's own box, next to the viewer: never a flex sibling of
+    // it in the pane row, where its text would widen the toolbar column.
+    expect(toast.parentElement).toBe(viewerBox(container))
+    expect(toast.parentElement).not.toHaveClass('left-panel-pane--document')
+    expect(screen.getByTestId('mock-item-asset-panel-document-viewer')).not.toContainElement(toast)
+    expect(itemAssetPanelSource).toMatch(/\.preprocess-toast\s*\{[^}]*position:\s*absolute/)
+  })
+
+  it('shows nothing without a message', () => {
+    render(ItemAssetPanel, makeProps())
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('offers a dismiss button only when the message can be dismissed', async () => {
+    const onDismissPreprocessNotice = vi.fn()
+    const props = { ...makeProps(), preprocessNotice: 'Preprocesando la imagen…' }
+    const { rerender } = render(ItemAssetPanel, props)
+    expect(screen.queryByRole('button', { name: 'item.preprocess.dismiss' })).toBeNull()
+
+    await rerender({ ...props, onDismissPreprocessNotice })
+    await fireEvent.click(screen.getByRole('button', { name: 'item.preprocess.dismiss' }))
+    expect(onDismissPreprocessNotice).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps edit errors where they were, outside the toast', () => {
+    const { container } = render(ItemAssetPanel, {
+      ...makeProps(),
+      editError: 'No se pudo aplicar la edición',
+      preprocessNotice: 'Girada 90°',
+    })
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveClass('error')
+    expect(alert.parentElement).toBe(container.querySelector('.left-panel-pane--document'))
+    expect(screen.getByRole('status')).not.toContainElement(alert)
+  })
+})
+
 describe('ItemAssetPanel export default name', () => {
   it('strips imported asset UUIDs from the default selected filename', () => {
     const nativePath = '/imports/11111111-1111-4111-8111-111111111111_scan-texto-extraido.ext'

@@ -388,6 +388,76 @@ describe('DocumentViewer', () => {
       expect(onDuplicateAsset).toHaveBeenCalledOnce()
     })
 
+    it('offers the preprocess action for an image and runs it on click', async () => {
+      const onPreprocess = vi.fn()
+      render(DocumentViewer, {
+        props: {
+          path: '/path/to/image.jpg',
+          type: 'image',
+          assetUrl: 'asset://localhost/path/to/image.jpg',
+          onPreprocess,
+          annotationToolbarLabels: { preprocess: 'Straighten image' },
+        },
+      })
+
+      const button = screen.getByRole('button', { name: 'Straighten image' })
+      expect(button.getAttribute('data-tooltip')).toBe('Straighten image')
+      expect(button.querySelector('[data-action-icon="wand"]')).not.toBeNull()
+      await fireEvent.click(button)
+
+      expect(onPreprocess).toHaveBeenCalledOnce()
+    })
+
+    it('disables the preprocess action while it is busy', () => {
+      render(DocumentViewer, {
+        props: {
+          path: '/path/to/image.jpg',
+          type: 'image',
+          assetUrl: 'asset://localhost/path/to/image.jpg',
+          onPreprocess: vi.fn(),
+          preprocessDisabled: true,
+        },
+      })
+
+      expect(screen.getByRole('button', { name: 'Preprocess image' })).toBeDisabled()
+    })
+
+    it('never offers the preprocess action for a PDF or without a handler', () => {
+      const { unmount } = render(DocumentViewer, {
+        props: {
+          path: '/path/to/document.pdf',
+          type: 'pdf',
+          assetUrl: 'asset://localhost/path/to/document.pdf',
+          onPreprocess: vi.fn(),
+        },
+      })
+      expect(screen.queryByRole('button', { name: 'Preprocess image' })).not.toBeInTheDocument()
+      unmount()
+
+      render(DocumentViewer, {
+        props: {
+          path: '/path/to/image.jpg',
+          type: 'image',
+          assetUrl: 'asset://localhost/path/to/image.jpg',
+        },
+      })
+      expect(screen.queryByRole('button', { name: 'Preprocess image' })).not.toBeInTheDocument()
+    })
+
+    it('hides the preprocess action in read-only mode', () => {
+      render(DocumentViewer, {
+        props: {
+          path: '/path/to/image.jpg',
+          type: 'image',
+          assetUrl: 'asset://localhost/path/to/image.jpg',
+          readOnly: true,
+          onPreprocess: vi.fn(),
+        },
+      })
+
+      expect(screen.queryByRole('button', { name: 'Preprocess image' })).not.toBeInTheDocument()
+    })
+
     it('keeps pan and zoom controls while hiding editing actions in read-only mode', () => {
       render(DocumentViewer, {
         props: {

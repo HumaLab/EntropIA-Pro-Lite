@@ -10,6 +10,7 @@ export type RendererProcess =
   | 'image_erase'
   | 'image_rotate'
   | 'image_rotate_fine'
+  | 'image_preprocess'
   | 'pdf_crop'
   | 'pdf_erase'
   | 'pdf_rotate'

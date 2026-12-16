@@ -861,6 +861,91 @@ pub async fn ppocr_v6_download_models(
     result.map(str::to_string)
 }
 
+/// Whether the document orientation model the preprocessing button uses is
+/// ready. Pro bundles it (`bundled: true, installed: true`); Lite is installed
+/// only once its download matches the pinned size and SHA-256.
+#[tauri::command]
+pub async fn doc_orientation_model_status(
+    db: State<'_, AppDbState>,
+) -> Result<super::doc_orientation_local::DocOrientationStatus, String> {
+    let db_path = db.db_path.clone();
+    tokio::task::spawn_blocking(move || super::doc_orientation_local::status(&db_path))
+        .await
+        .map_err(|e| format!("Document orientation status task panicked: {e}"))
+}
+
+/// Download the document orientation model (Lite) from its pinned commit and
+/// return the status once the file matches its size and SHA-256. Emits
+/// `doc-orientation:download_progress` and `doc-orientation:download_complete`
+/// like the PP-OCRv6 Tiny download does under `ppocr-v6:`. Pro bundles the
+/// model: nothing is downloaded and the status comes back as it is.
+#[tauri::command]
+pub async fn download_doc_orientation_model(
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<super::doc_orientation_local::DocOrientationStatus, String> {
+    use super::doc_orientation_local::status;
+
+    let db_path = db.db_path.clone();
+    #[cfg(feature = "local-ml")]
+    {
+        let _ = app_handle;
+        Ok(status(&db_path))
+    }
+
+    #[cfg(not(feature = "local-ml"))]
+    {
+        use super::doc_orientation_local::{
+            install, models_dir, url, DocOrientationStatus, EVENT_SCOPE,
+        };
+        use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
+
+        let log_handle = app_handle.clone();
+        let result =
+            tokio::task::spawn_blocking(move || -> Result<DocOrientationStatus, String> {
+                let dir = models_dir(&db_path);
+                std::fs::create_dir_all(&dir).map_err(|e| {
+                    format!(
+                        "Failed to create document orientation dir {}: {e}",
+                        dir.display()
+                    )
+                })?;
+                open_managed_models_dir(&dir)?;
+                install(&dir, |missing| {
+                    ensure_room_in(&dir, missing.iter().map(|file| file.size).sum())?;
+                    crate::app_logs::info(
+                        &app_handle,
+                        "doc-orientation/download",
+                        "Inicio descarga del modelo de orientación de documentos",
+                    );
+                    for file in missing {
+                        download_pinned_file(
+                            EVENT_SCOPE,
+                            &url(),
+                            open_managed_models_dir(&dir)?,
+                            file.filename,
+                            &dir.join(file.filename),
+                            &app_handle,
+                        )?;
+                    }
+                    Ok(())
+                })?;
+                Ok(status(&db_path))
+            })
+            .await
+            .map_err(|e| format!("Download task panicked: {e}"))
+            .and_then(|result| result);
+        if let Err(error) = &result {
+            crate::app_logs::error(
+                &log_handle,
+                "doc-orientation/download",
+                format!("Descarga del modelo de orientación de documentos falló: {error}"),
+            );
+        }
+        result
+    }
+}
+
 /// Delete the OCRL package and its partial downloads, returning bytes freed.
 #[tauri::command]
 pub async fn ppocr_v6_delete_models(db: State<'_, AppDbState>) -> Result<u64, String> {

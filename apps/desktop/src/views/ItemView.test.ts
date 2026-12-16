@@ -8287,3 +8287,358 @@ describe('ItemView every-page OCR run notice', () => {
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeEnabled()
   })
 })
+
+describe('ItemView image preprocessing', () => {
+  const imageAssets = [
+    {
+      id: 'asset-image-1',
+      itemId: 'item-1',
+      path: 'docs/photo-a.jpg',
+      type: 'image' as const,
+      createdAt: 1,
+    },
+  ]
+  const changed = {
+    path: 'docs/photo-a_v2.jpg',
+    rotationDegrees: 90,
+    orientationConfidence: 0.93,
+    orientationAvailable: true,
+    skewDegrees: 1.4,
+    perspectiveCorrected: false,
+    elapsedMs: 120,
+  }
+  const unchanged = {
+    path: null,
+    rotationDegrees: 0,
+    orientationConfidence: 0.99,
+    orientationAvailable: true,
+    skewDegrees: 0,
+    perspectiveCorrected: false,
+    elapsedMs: 80,
+  }
+  beforeEach(() => {
+    nlpEventHandlers.clear()
+    embedAssetMock.mockReset().mockResolvedValue(undefined)
+    similarAssetsMock.mockReset().mockResolvedValue([])
+    llmSummarizeAssetMock.mockReset().mockResolvedValue(undefined)
+    llmExtractTriplesAssetMock.mockReset().mockResolvedValue(undefined)
+  })
+
+  const modelReady = { installed: true, bundled: false, bytes: 6_714_052 }
+  const modelMissing = { installed: false, bundled: false, bytes: 6_714_052 }
+
+  type Commands = {
+    status?: unknown
+    result?: unknown
+    download?: () => Promise<unknown>
+  }
+
+  function mockCommands({ status = modelReady, result = changed, download }: Commands = {}) {
+    const defaultInvoke = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'doc_orientation_model_status') return status
+      if (command === 'download_doc_orientation_model') return download ? download() : null
+      if (command === 'preprocess_image') {
+        return typeof result === 'function' ? result() : result
+      }
+      return defaultInvoke?.(command, args)
+    })
+  }
+
+  const commandCalls = (command: string) =>
+    invokeMock.mock.calls.filter(([name]) => name === command)
+  const preprocessButton = () => screen.getByRole('button', { name: 'Preprocesar' })
+
+  async function renderImage() {
+    storeRef.current = createStore({ assetsRows: imageAssets })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByTestId('mock-document-viewer')
+    await fireEvent.click(screen.getByRole('button', { name: /report image dimensions/i }))
+  }
+
+  it('offers the action for an image and not for a PDF', async () => {
+    await renderImage()
+    expect(preprocessButton()).toBeEnabled()
+    cleanup()
+
+    storeRef.current = createStore()
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByTestId('mock-document-viewer')
+    expect(screen.getByTestId('viewer-type')).toHaveTextContent('pdf')
+    expect(screen.queryByRole('button', { name: 'Preprocesar' })).not.toBeInTheDocument()
+  })
+
+  it('says the image was already upright and creates no version or history', async () => {
+    mockCommands({ result: unchanged })
+    await renderImage()
+
+    await fireEvent.click(preprocessButton())
+
+    expect(await screen.findByText('La imagen ya estaba derecha')).toBeInTheDocument()
+    expect(invokeMock).toHaveBeenCalledWith('preprocess_image', { path: 'docs/photo-a.jpg' })
+    expect(storeRef.current.assets.updatePath).not.toHaveBeenCalled()
+    expect(emitMock).not.toHaveBeenCalledWith('asset:image-updated', expect.anything())
+    expect(commandCalls('asset_history_record')).toHaveLength(0)
+    expect(screen.getByTestId('mock-document-viewer')).toHaveAttribute(
+      'data-path',
+      'docs/photo-a.jpg'
+    )
+    expect(commandCalls('download_doc_orientation_model')).toHaveLength(0)
+  })
+
+  it('commits the new version like any edit and summarizes what was applied', async () => {
+    mockCommands()
+    await renderImage()
+
+    await fireEvent.click(preprocessButton())
+
+    expect(await screen.findByText('Girada 90° y enderezada 1,4°')).toBeInTheDocument()
+    expect(storeRef.current.assets.updatePath).toHaveBeenCalledWith(
+      'asset-image-1',
+      'docs/photo-a_v2.jpg'
+    )
+    expect(screen.getByTestId('mock-document-viewer')).toHaveAttribute(
+      'data-path',
+      'docs/photo-a_v2.jpg'
+    )
+    expect(emitMock).toHaveBeenCalledWith('asset:image-updated', {
+      itemId: 'item-1',
+      assetId: 'asset-image-1',
+      path: 'docs/photo-a_v2.jpg',
+      sourceId: expect.any(String),
+    })
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('asset_history_record', {
+        report: {
+          assetId: 'asset-image-1',
+          process: 'image_preprocess',
+          params: { page: 1, ...changed },
+          previousPath: 'docs/photo-a.jpg',
+        },
+      })
+    })
+    expect(screen.getByRole('button', { name: /undo edit/i })).toBeEnabled()
+    expect(commandCalls('download_doc_orientation_model')).toHaveLength(0)
+  })
+
+  it('names a deskew-only and a rotation-only result', async () => {
+    mockCommands({ result: { ...changed, rotationDegrees: 0, skewDegrees: -0.8 } })
+    await renderImage()
+    await fireEvent.click(preprocessButton())
+    expect(await screen.findByText('Enderezada 0,8°')).toBeInTheDocument()
+
+    mockCommands({
+      result: { ...changed, path: 'docs/photo-a_v3.jpg', rotationDegrees: 180, skewDegrees: 0 },
+    })
+    await waitFor(() => expect(preprocessButton()).toBeEnabled())
+    await fireEvent.click(preprocessButton())
+    expect(await screen.findByText('Girada 180°')).toBeInTheDocument()
+  })
+
+  it('leads with the perspective step when the page was cropped and flattened', async () => {
+    mockCommands({ result: { ...changed, perspectiveCorrected: true } })
+    await renderImage()
+
+    await fireEvent.click(preprocessButton())
+
+    expect(
+      await screen.findByText('Página recortada y aplanada, girada 90° y enderezada 1,4°')
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('asset_history_record', {
+        report: expect.objectContaining({
+          process: 'image_preprocess',
+          params: { page: 1, ...changed, perspectiveCorrected: true },
+        }),
+      })
+    })
+  })
+
+  describe('result message', () => {
+    // Only the timeout the message hides on is faked: findBy/waitFor poll with
+    // setInterval and MutationObserver, which stay real.
+    const fakeTimeouts = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('floats over the viewer, away from the toolbar, and hides itself after 4 seconds', async () => {
+      mockCommands()
+      await renderImage()
+      fakeTimeouts()
+      await fireEvent.click(preprocessButton())
+
+      const toast = (await screen.findByText('Girada 90° y enderezada 1,4°')).closest(
+        '.preprocess-toast'
+      )
+      expect(toast).not.toBeNull()
+      expect(toast).toHaveAttribute('role', 'status')
+      expect(toast).toHaveAttribute('aria-live', 'polite')
+      expect(toast?.parentElement).toHaveClass('left-panel-viewer')
+      expect(screen.getByTestId('mock-document-viewer')).not.toContainElement(toast as HTMLElement)
+
+      await vi.advanceTimersByTimeAsync(3900)
+      expect(screen.getByText('Girada 90° y enderezada 1,4°')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(screen.queryByText('Girada 90° y enderezada 1,4°')).not.toBeInTheDocument()
+      expect(document.querySelector('.preprocess-toast')).toBeNull()
+    })
+
+    it('goes away at once when dismissed', async () => {
+      mockCommands({ result: unchanged })
+      await renderImage()
+      await fireEvent.click(preprocessButton())
+      expect(await screen.findByText('La imagen ya estaba derecha')).toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
+
+      expect(screen.queryByText('La imagen ya estaba derecha')).not.toBeInTheDocument()
+    })
+
+    it('keeps the progress line while it works, without a dismiss button or timeout', async () => {
+      const pending = deferred<unknown>()
+      mockCommands({ result: pending.promise })
+      await renderImage()
+      fakeTimeouts()
+      await fireEvent.click(preprocessButton())
+      const working = await screen.findByText('Preprocesando la imagen…')
+      expect(working.closest('.preprocess-toast')).not.toBeNull()
+      expect(screen.queryByRole('button', { name: 'Cerrar aviso' })).not.toBeInTheDocument()
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(screen.getByText('Preprocesando la imagen…')).toBeInTheDocument()
+
+      pending.resolve(changed)
+      expect(await screen.findByText('Girada 90° y enderezada 1,4°')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Cerrar aviso' })).toBeInTheDocument()
+    })
+
+    it('starts the 4 seconds again for a newer message', async () => {
+      mockCommands({ result: unchanged })
+      await renderImage()
+      fakeTimeouts()
+      await fireEvent.click(preprocessButton())
+      expect(await screen.findByText('La imagen ya estaba derecha')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(3000)
+
+      await waitFor(() => expect(preprocessButton()).toBeEnabled())
+      await fireEvent.click(preprocessButton())
+      expect(await screen.findByText('La imagen ya estaba derecha')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(screen.getByText('La imagen ya estaba derecha')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(1100)
+      expect(screen.queryByText('La imagen ya estaba derecha')).not.toBeInTheDocument()
+    })
+  })
+
+  it('asks consent with the size, downloads with progress, then runs', async () => {
+    const download = deferred<null>()
+    mockCommands({ status: modelMissing, download: () => download.promise })
+    await renderImage()
+
+    await fireEvent.click(preprocessButton())
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getAllByText(/6,4 MiB/).length).toBeGreaterThan(0)
+    expect(commandCalls('download_doc_orientation_model')).toHaveLength(0)
+    expect(commandCalls('preprocess_image')).toHaveLength(0)
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: /Descargar/ }))
+    await waitFor(() => expect(commandCalls('download_doc_orientation_model')).toHaveLength(1))
+    await waitFor(() =>
+      expect(tauriListeners.get('doc-orientation:download_progress')?.size).toBe(1)
+    )
+    nlpEventHandlers.get('doc-orientation:download_progress')?.({
+      payload: { pct: 40, downloaded_bytes: 2_685_620, total_bytes: 6_714_052 },
+    })
+    expect(await screen.findByText(/Descargando el modelo de orientación.*40/)).toBeInTheDocument()
+    expect(commandCalls('preprocess_image')).toHaveLength(0)
+
+    download.resolve(null)
+    expect(await screen.findByText('Girada 90° y enderezada 1,4°')).toBeInTheDocument()
+    const order = invokeMock.mock.calls.map(([name]) => name)
+    expect(order.indexOf('download_doc_orientation_model')).toBeLessThan(
+      order.indexOf('preprocess_image')
+    )
+    expect(tauriListeners.get('doc-orientation:download_progress')?.size).toBe(0)
+  })
+
+  it('declining the download still straightens and says orientation was unavailable', async () => {
+    mockCommands({
+      status: modelMissing,
+      result: {
+        ...changed,
+        rotationDegrees: 0,
+        orientationAvailable: false,
+        orientationConfidence: null,
+      },
+    })
+    await renderImage()
+
+    await fireEvent.click(preprocessButton())
+    const dialog = await screen.findByRole('dialog')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Solo enderezar' }))
+
+    expect(
+      await screen.findByText(/Enderezada 1,4°.*orientación no estuvo disponible/)
+    ).toBeInTheDocument()
+    expect(commandCalls('download_doc_orientation_model')).toHaveLength(0)
+    expect(commandCalls('preprocess_image')).toHaveLength(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('shows a failed download inline and does not preprocess', async () => {
+    mockCommands({
+      status: modelMissing,
+      download: async () => {
+        throw new Error('sin espacio')
+      },
+    })
+    await renderImage()
+
+    await fireEvent.click(preprocessButton())
+    const dialog = await screen.findByRole('dialog')
+    await fireEvent.click(within(dialog).getByRole('button', { name: /Descargar/ }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('sin espacio')
+    expect(commandCalls('preprocess_image')).toHaveLength(0)
+    expect(storeRef.current.assets.updatePath).not.toHaveBeenCalled()
+    await waitFor(() => expect(preprocessButton()).toBeEnabled())
+  })
+
+  it('shows a failed preprocess inline like the other edits', async () => {
+    mockCommands({
+      result: () => {
+        throw new Error('imagen ilegible')
+      },
+    })
+    await renderImage()
+
+    await fireEvent.click(preprocessButton())
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('No se pudo aplicar la edición: imagen ilegible')
+    expect(alert.closest('.preprocess-toast')).toBeNull()
+    expect(storeRef.current.assets.updatePath).not.toHaveBeenCalled()
+  })
+
+  it('runs once on a double click', async () => {
+    const pending = deferred<unknown>()
+    mockCommands({ result: pending.promise })
+    await renderImage()
+
+    const button = preprocessButton()
+    await fireEvent.click(button)
+    await fireEvent.click(button)
+    await waitFor(() => expect(commandCalls('preprocess_image')).toHaveLength(1))
+    expect(preprocessButton()).toBeDisabled()
+    await fireEvent.click(preprocessButton())
+
+    pending.resolve(changed)
+    expect(await screen.findByText('Girada 90° y enderezada 1,4°')).toBeInTheDocument()
+    expect(commandCalls('preprocess_image')).toHaveLength(1)
+    expect(commandCalls('doc_orientation_model_status')).toHaveLength(1)
+    expect(storeRef.current.assets.updatePath).toHaveBeenCalledTimes(1)
+  })
+})

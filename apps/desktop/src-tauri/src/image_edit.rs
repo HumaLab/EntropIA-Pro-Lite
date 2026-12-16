@@ -269,6 +269,45 @@ pub async fn rotate_image_degrees(
     Ok(store_edit_result(result, &app_handle))
 }
 
+/// True for the formats an edit saves as PNG when it needs a lossless,
+/// alpha-capable file (PNG, WebP, GIF sources).
+fn is_alpha_capable(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            ["png", "webp", "gif"]
+                .iter()
+                .any(|f| ext.eq_ignore_ascii_case(f))
+        })
+}
+
+/// Rotate `source` clockwise by `degrees` on a canvas grown so no corner is
+/// clipped; the exposed corners take `background`.
+pub(crate) fn rotate_on_expanded_canvas(
+    source: &RgbaImage,
+    degrees: f32,
+    background: Rgba<u8>,
+) -> RgbaImage {
+    let (orig_w, orig_h) = source.dimensions();
+    let radians = degrees.to_radians();
+    let sin = radians.sin().abs();
+    let cos = radians.cos().abs();
+    let expanded_w = ((orig_w as f32 * cos) + (orig_h as f32 * sin)).ceil() as u32;
+    let expanded_h = ((orig_w as f32 * sin) + (orig_h as f32 * cos)).ceil() as u32;
+    let mut canvas = RgbaImage::from_pixel(expanded_w.max(1), expanded_h.max(1), background);
+    let offset_x = ((canvas.width() - orig_w) / 2) as i64;
+    let offset_y = ((canvas.height() - orig_h) / 2) as i64;
+    image::imageops::overlay(&mut canvas, source, offset_x, offset_y);
+
+    rotate_about_center(
+        &canvas,
+        radians,
+        Interpolation::Bilinear,
+        Border::Constant(background),
+    )
+}
+
 fn rotate_image_degrees_file(path: String, degrees: f32) -> Result<ImageEditResult, String> {
     if !degrees.is_finite() {
         return Err("Rotation degrees must be finite".to_string());
@@ -287,39 +326,15 @@ fn rotate_image_degrees_file(path: String, degrees: f32) -> Result<ImageEditResu
     // extension, so a rotated scan stays a small JPEG instead of ballooning into a
     // lossless RGBA PNG (which also blows past downstream OCR upload limits).
     // Alpha-capable sources (PNG/WebP/GIF) keep transparent corners and stay PNG.
-    let alpha_capable = Path::new(&path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| {
-            ["png", "webp", "gif"]
-                .iter()
-                .any(|f| ext.eq_ignore_ascii_case(f))
-        });
+    let alpha_capable = is_alpha_capable(&path);
     let background = if alpha_capable {
         Rgba([255, 255, 255, 0]) // transparent
     } else {
         Rgba([255, 255, 255, 255]) // opaque white
     };
 
-    let source = img.to_rgba8();
-    let (orig_w, orig_h) = source.dimensions();
-    let radians = degrees.to_radians();
-    let sin = radians.sin().abs();
-    let cos = radians.cos().abs();
-    let expanded_w = ((orig_w as f32 * cos) + (orig_h as f32 * sin)).ceil() as u32;
-    let expanded_h = ((orig_w as f32 * sin) + (orig_h as f32 * cos)).ceil() as u32;
-    let mut canvas = RgbaImage::from_pixel(expanded_w.max(1), expanded_h.max(1), background);
-    let offset_x = ((canvas.width() - orig_w) / 2) as i64;
-    let offset_y = ((canvas.height() - orig_h) / 2) as i64;
-    image::imageops::overlay(&mut canvas, &source, offset_x, offset_y);
-
-    let rotated = rotate_about_center(
-        &canvas,
-        radians,
-        Interpolation::Bilinear,
-        Border::Constant(background),
-    );
-    let (out_w, out_h) = (canvas.width(), canvas.height());
+    let rotated = rotate_on_expanded_canvas(&img.to_rgba8(), degrees, background);
+    let (out_w, out_h) = rotated.dimensions();
 
     let new_path = if alpha_capable {
         let new_path = next_version_path(&path, Some("png"));
@@ -343,6 +358,101 @@ fn rotate_image_degrees_file(path: String, degrees: f32) -> Result<ImageEditResu
         height: out_h,
         format_changed: false,
         previous_path: path,
+    })
+}
+
+/// What `preprocess_image` did, as the viewer reads it.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreprocessImageResult {
+    /// The new versioned file; `None` when the image was already upright and
+    /// nothing was written.
+    pub path: Option<String>,
+    /// Turn applied, clockwise: 0, 90, 180 or 270.
+    pub rotation_degrees: i32,
+    /// Share of the four test-time turns that agreed (0.25, 0.5, 0.75 or 1);
+    /// `None` without a reading.
+    pub orientation_confidence: Option<f32>,
+    /// Whether the orientation model was present and gave a reading.
+    pub orientation_available: bool,
+    /// Clockwise correction applied, in degrees; 0 when none.
+    pub skew_degrees: f32,
+    /// Whether the page was found in the photo and flattened to a rectangle
+    /// cropped to it.
+    pub perspective_corrected: bool,
+    /// Wall time of the whole operation.
+    pub elapsed_ms: u64,
+}
+
+/// Straighten an image automatically: flatten a photographed page to a
+/// rectangle, the orientation model's 90/180/270 turn when it is sure, then
+/// deskew what skew is left.
+///
+/// Saves a NEW versioned file only when something changed, and reports
+/// `path: null` otherwise. The original is never touched. Without the
+/// orientation model (Lite, not downloaded) it still deskews and reports
+/// `orientationAvailable: false`.
+#[tauri::command]
+pub async fn preprocess_image(
+    path: String,
+    db: tauri::State<'_, crate::db::state::AppDbState>,
+    app_handle: tauri::AppHandle,
+) -> Result<PreprocessImageResult, String> {
+    let app_data_dir = resolve_app_data_dir(&app_handle)?;
+    let path = resolve_source_image_path(&path, &app_data_dir)?
+        .to_string_lossy()
+        .into_owned();
+    let db_path = db.db_path.clone();
+    let worker_handle = app_handle.clone();
+    let mut result = tokio::task::spawn_blocking(move || {
+        let model = crate::ocr::doc_orientation_local::model_path(&worker_handle, &db_path);
+        preprocess_image_file(path, model.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Image preprocessing task panicked: {e}"))??;
+    result.path = result
+        .path
+        .map(|new_path| crate::path_utils::store_asset_path_at_boundary(&new_path, &app_handle));
+    Ok(result)
+}
+
+fn preprocess_image_file(
+    path: String,
+    model_path: Option<&Path>,
+) -> Result<PreprocessImageResult, String> {
+    let started = std::time::Instant::now();
+    let img = decode_oriented(&path)?;
+    let model = model_path.and_then(crate::ocr::preprocess::DocOrientation::open);
+    let (changed, report) = crate::ocr::preprocess::preprocess(&img, model.as_ref());
+
+    // Nothing changed: no file, so the asset keeps pointing at the original.
+    let new_path = match changed {
+        None => None,
+        Some(result) => {
+            let new_path = if is_alpha_capable(&path) {
+                let new_path = next_version_path(&path, Some("png"));
+                result
+                    .save_with_format(&new_path, image::ImageFormat::Png)
+                    .map_err(|e| format!("Failed to save preprocessed image: {e}"))?;
+                new_path
+            } else {
+                let new_path = next_version_path(&path, None);
+                save_image(&result, &new_path)
+                    .map_err(|e| format!("Failed to save preprocessed image: {e}"))?;
+                new_path
+            };
+            Some(new_path)
+        }
+    };
+
+    Ok(PreprocessImageResult {
+        path: new_path,
+        rotation_degrees: report.rotation_degrees,
+        orientation_confidence: report.orientation_confidence,
+        orientation_available: report.orientation_available,
+        skew_degrees: report.skew_degrees,
+        perspective_corrected: report.perspective_corrected,
+        elapsed_ms: started.elapsed().as_millis() as u64,
     })
 }
 
@@ -671,6 +781,175 @@ mod tests {
         assert!(rotate_image_degrees_file("missing.png".to_string(), 0.0).is_err());
         assert!(rotate_image_degrees_file("missing.png".to_string(), f32::NAN).is_err());
         assert!(rotate_image_degrees_file("missing.png".to_string(), 361.0).is_err());
+    }
+
+    /// A white page of dark text-like bars, `degrees` clockwise (0 = straight).
+    fn write_text_page(path: &Path, degrees: f32) {
+        let mut page = ImageBuffer::from_pixel(900, 1100, Rgba([255, 255, 255, 255]));
+        let mut seed = 7u32;
+        let mut top = 100;
+        while top + 14 < 1000 {
+            let mut left = 80;
+            while left < 820 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let word = 25 + (seed >> 8) % 80;
+                fill_rect(
+                    &mut page,
+                    left,
+                    top,
+                    word.min(820 - left),
+                    12,
+                    Rgba([20, 20, 20, 255]),
+                );
+                left += word + 14;
+            }
+            top += 36;
+        }
+        let page = if degrees == 0.0 {
+            page
+        } else {
+            rotate_on_expanded_canvas(&page, degrees, Rgba([255, 255, 255, 255]))
+        };
+        DynamicImage::ImageRgba8(page)
+            .to_rgb8()
+            .save(path)
+            .expect("save page");
+    }
+
+    fn files_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .expect("read dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn preprocess_image_file_writes_the_next_version_and_keeps_the_original() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = dir.path().join("page.png");
+        write_text_page(&source, 2.5);
+        let original = std::fs::read(&source).expect("read source");
+
+        let result =
+            preprocess_image_file(source.to_string_lossy().to_string(), None).expect("preprocess");
+
+        let new_path = result.path.clone().expect("a version was written");
+        assert!(new_path.ends_with("page_v2.png"), "{new_path}");
+        assert!(Path::new(&new_path).is_file());
+        assert_eq!(files_in(dir.path()), ["page.png", "page_v2.png"]);
+        assert_eq!(std::fs::read(&source).expect("reread"), original);
+        assert_eq!(result.rotation_degrees, 0);
+        assert!(!result.orientation_available);
+        assert_eq!(result.orientation_confidence, None);
+        assert!(
+            (result.skew_degrees + 2.5).abs() <= 0.2,
+            "{}",
+            result.skew_degrees
+        );
+    }
+
+    #[test]
+    fn preprocess_image_file_keeps_a_jpeg_as_a_jpeg_version() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = dir.path().join("page.jpg");
+        write_text_page(&source, -1.8);
+
+        let result =
+            preprocess_image_file(source.to_string_lossy().to_string(), None).expect("preprocess");
+
+        let new_path = result.path.expect("a version was written");
+        assert!(new_path.ends_with("page_v2.jpg"), "{new_path}");
+        assert!(image::open(&new_path).is_ok());
+    }
+
+    #[test]
+    fn preprocess_image_file_writes_nothing_for_a_straight_page() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = dir.path().join("page.png");
+        write_text_page(&source, 0.0);
+        let original = std::fs::read(&source).expect("read source");
+
+        let result =
+            preprocess_image_file(source.to_string_lossy().to_string(), None).expect("preprocess");
+
+        assert_eq!(result.path, None);
+        assert_eq!(result.rotation_degrees, 0);
+        assert_eq!(result.skew_degrees, 0.0);
+        assert_eq!(files_in(dir.path()), ["page.png"]);
+        assert_eq!(std::fs::read(&source).expect("reread"), original);
+    }
+
+    #[test]
+    fn preprocess_image_file_deskews_when_the_model_file_is_absent() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = dir.path().join("page.png");
+        write_text_page(&source, 2.0);
+        let missing = dir.path().join("models").join("PP-LCNet_x1_0_doc_ori.mnn");
+
+        let result = preprocess_image_file(source.to_string_lossy().to_string(), Some(&missing))
+            .expect("preprocess");
+
+        assert!(result.path.is_some());
+        assert!(!result.orientation_available);
+        assert!((result.skew_degrees + 2.0).abs() <= 0.2);
+    }
+
+    #[test]
+    fn preprocess_image_file_reports_the_model_reading_when_the_model_loads() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = dir.path().join("page.png");
+        write_text_page(&source, 0.0);
+        let model = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("models")
+            .join("ocr")
+            .join("PP-LCNet_x1_0_doc_ori.mnn");
+
+        let result = preprocess_image_file(source.to_string_lossy().to_string(), Some(&model))
+            .expect("preprocess");
+
+        assert!(result.orientation_available);
+        let confidence = result.orientation_confidence.expect("a confidence");
+        assert!((0.0..=1.0).contains(&confidence));
+    }
+
+    #[test]
+    fn preprocess_image_file_rejects_a_file_that_is_not_an_image() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = dir.path().join("notes.png");
+        std::fs::write(&source, b"not an image").expect("write");
+
+        assert!(preprocess_image_file(source.to_string_lossy().to_string(), None).is_err());
+        assert_eq!(files_in(dir.path()), ["notes.png"]);
+    }
+
+    #[test]
+    fn the_preprocess_result_serializes_with_the_contract_keys() {
+        let json = serde_json::to_value(PreprocessImageResult {
+            path: None,
+            rotation_degrees: 180,
+            orientation_confidence: Some(0.5),
+            orientation_available: true,
+            skew_degrees: -1.5,
+            perspective_corrected: true,
+            elapsed_ms: 12,
+        })
+        .expect("serialize");
+
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "path": null,
+                "rotationDegrees": 180,
+                "orientationConfidence": 0.5,
+                "orientationAvailable": true,
+                "skewDegrees": -1.5,
+                "perspectiveCorrected": true,
+                "elapsedMs": 12,
+            })
+        );
     }
 
     #[test]

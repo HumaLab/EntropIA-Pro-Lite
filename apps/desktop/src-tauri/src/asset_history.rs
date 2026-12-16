@@ -337,6 +337,7 @@ fn renderer_tool(process: &str) -> Option<&'static str> {
         "image_crop" | "image_erase" | "image_rotate" | "image_rotate_fine" => {
             Some("EntropIA image_edit (crate image)")
         }
+        "image_preprocess" => Some("EntropIA preprocess (PP-LCNet orientation + deskew)"),
         "pdf_crop" | "pdf_erase" | "pdf_rotate" => Some("EntropIA edit_pdf (pdfium + lopdf)"),
         "image_undo" | "image_redo" => Some("EntropIA historial de edición"),
         "image_use_version" => Some("EntropIA versiones de la imagen"),
@@ -606,6 +607,18 @@ mod tests {
         assert_eq!(event.tool, "EntropIA image_edit (crate image)");
         assert_eq!(event.input_sha256, Some(sha256_hex(b"antes")));
         assert_eq!(event.output_sha256, Some(sha256_hex(b"despues")));
+
+        let preprocess = RendererProcessReport {
+            process: "image_preprocess".to_string(),
+            params: Some(json!({"rotationDegrees": 90, "skewDegrees": 1.4})),
+            ..report.clone()
+        };
+        assert_eq!(
+            build_renderer_event(&preprocess, Some(&after), Some(&before))
+                .unwrap()
+                .tool,
+            "EntropIA preprocess (PP-LCNet orientation + deskew)"
+        );
 
         let forged = RendererProcessReport {
             process: "ocr".to_string(),

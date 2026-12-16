@@ -49,6 +49,9 @@
     canFineRotateRight?: boolean
     onFineRotate?: (deltaDegrees: number) => void
     onFineRotateCommit?: () => void | Promise<void>
+    /** Absent: the action is not offered (a PDF, or a host without preprocessing). */
+    onPreprocess?: () => void | Promise<void>
+    preprocessDisabled?: boolean
     onUndo?: () => void
     onRedo?: () => void
     onDuplicateAsset?: () => void | Promise<void>
@@ -83,6 +86,7 @@
     fineRotateLeft: string
     fineRotateRight: string
     fineRotationAngle: (degrees: number) => string
+    preprocess: string
     zoomOut: string
     zoomIn: string
     deleteSelected: string
@@ -110,6 +114,7 @@
     fineRotateLeft: 'Fine rotation left, degree by degree',
     fineRotateRight: 'Fine rotation right, degree by degree',
     fineRotationAngle: (degrees: number) => `Fine rotation ${formatSignedDegrees(degrees)}`,
+    preprocess: 'Preprocess image',
     zoomOut: 'Zoom out',
     zoomIn: 'Zoom in',
     deleteSelected: 'Delete selected annotation',
@@ -138,6 +143,8 @@
     canFineRotateRight = true,
     onFineRotate = () => {},
     onFineRotateCommit = () => {},
+    onPreprocess = undefined,
+    preprocessDisabled = false,
     onUndo = () => {},
     onRedo = () => {},
     onDuplicateAsset = () => {},
@@ -508,6 +515,19 @@
           onwheel={(event) => handleFineRotationWheel(1, event)}
         >
           <ActionIcon name="rotate-fine-cw" size={16} />
+        </button>
+      {/if}
+
+      {#if onPreprocess}
+        <button
+          type="button"
+          class="annotation-toolbar__button"
+          aria-label={labels.preprocess}
+          use:tooltip={labels.preprocess}
+          disabled={preprocessDisabled}
+          onclick={() => void onPreprocess()}
+        >
+          <ActionIcon name="wand" size={16} />
         </button>
       {/if}
     {/if}
