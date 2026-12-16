@@ -1870,6 +1870,19 @@
 - «leyendo archivo»
 - «procesando respuesta de GLM-OCR»
 
+### preprocess
+
+- «Descargando el modelo de orientación… {percent}%»
+- «Enderezada {degrees}°»
+- «Girada {degrees}°»
+- «Girada {rotation}° y enderezada {skew}°»
+- «La imagen ya estaba derecha»
+- «La orientación no estuvo disponible.»
+- «Modelo de orientación de documentos»
+- «Para girar las páginas automáticamente, EntropIA necesita descargar el modelo de orientación PP-LCNet ({size}). Sin él, solo se endereza la inclinación.»
+- «Preprocesando la imagen…»
+- «Solo enderezar»
+
 ### process
 
 - «Borrado de región»
@@ -1885,6 +1898,7 @@
 - «Importación»
 - «OCR»
 - «OCR de caja corregida»
+- «Preprocesado de imagen»
 - «Recorte de imagen»
 - «Recorte de página PDF»
 - «Rehacer edición»
@@ -1957,6 +1971,7 @@
 - «Herramientas de edición de documentos»
 - «Mover imagen (mano)»
 - «Peligro»
+- «Preprocesar»
 - «Recortar a la selección»
 - «Rehacer»
 - «Rehacer última edición»

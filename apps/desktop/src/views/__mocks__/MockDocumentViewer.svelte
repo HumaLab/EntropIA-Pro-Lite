@@ -31,7 +31,9 @@
     onRedo = () => {},
     onDuplicateAsset = () => {},
     duplicateAssetDisabled = false,
-    annotationToolbarLabels = {} as { duplicateAsset?: string },
+    onPreprocess = undefined as (() => void | Promise<void>) | undefined,
+    preprocessDisabled = false,
+    annotationToolbarLabels = {} as { duplicateAsset?: string; preprocess?: string },
     canUndo = false,
     canRedo = false,
     audioStartAtSeconds = null,
@@ -145,6 +147,11 @@
     <button type="button" disabled={duplicateAssetDisabled} onclick={() => onDuplicateAsset()}>
       {annotationToolbarLabels.duplicateAsset ?? 'Duplicate page'}
     </button>
+    {#if onPreprocess && type === 'image'}
+      <button type="button" disabled={preprocessDisabled} onclick={() => onPreprocess()}>
+        {annotationToolbarLabels.preprocess ?? 'Preprocess image'}
+      </button>
+    {/if}
     <button type="button" onclick={() => onAnnotationColorChange('var(--color-warning)')}>
       Warning color
     </button>

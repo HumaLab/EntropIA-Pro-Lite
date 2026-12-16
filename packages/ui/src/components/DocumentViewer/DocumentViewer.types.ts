@@ -97,6 +97,9 @@ export interface DocumentViewerProps {
   onRotateLeft?: () => void
   onRotateRight?: () => void
   onFineRotateCommit?: (degrees: number) => void | Promise<void>
+  /** Image-only action; a PDF never shows it, whatever the host passes. */
+  onPreprocess?: () => void | Promise<void>
+  preprocessDisabled?: boolean
   onUndo?: () => void
   onRedo?: () => void
   onDuplicateAsset?: () => void | Promise<void>

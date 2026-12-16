@@ -132,6 +132,7 @@
   import IconUnderline from '@tabler/icons-svelte-runes/icons/underline'
   import IconUnlink from '@tabler/icons-svelte-runes/icons/unlink'
   import IconVolume from '@tabler/icons-svelte-runes/icons/volume'
+  import IconWand from '@tabler/icons-svelte-runes/icons/wand'
   import IconX from '@tabler/icons-svelte-runes/icons/x'
   import IconZoomIn from '@tabler/icons-svelte-runes/icons/zoom-in'
   import IconZoomOut from '@tabler/icons-svelte-runes/icons/zoom-out'
@@ -338,6 +339,8 @@
     undo: IconArrowBackUp,
     unlink: IconUnlink,
     volume: IconVolume,
+    // Automatic straightening of an image (orientation + deskew).
+    wand: IconWand,
     wrench: IconTool,
     'zoom-in': IconZoomIn,
     'zoom-out': IconZoomOut,

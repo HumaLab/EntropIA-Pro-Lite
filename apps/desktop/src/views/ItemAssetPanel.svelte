@@ -90,6 +90,9 @@
     onRotateLeft,
     onRotateRight,
     onFineRotateCommit,
+    onPreprocess,
+    preprocessDisabled = false,
+    preprocessNotice = null,
     onUndo,
     onRedo,
     onDuplicateAsset,
@@ -155,6 +158,11 @@
     onRotateLeft: () => void | Promise<void>
     onRotateRight: () => void | Promise<void>
     onFineRotateCommit: (degrees: number) => void | Promise<void>
+    /** Given only for an image: the viewer offers "Preprocesar" when it is set. */
+    onPreprocess?: () => void | Promise<void>
+    preprocessDisabled?: boolean
+    /** One line about the last preprocess: what it applied, or its progress. */
+    preprocessNotice?: string | null
     onUndo: () => void | Promise<void>
     onRedo: () => void | Promise<void>
     onDuplicateAsset: () => void | Promise<void>
@@ -483,6 +491,8 @@
           {onRotateLeft}
           {onRotateRight}
           {onFineRotateCommit}
+          {onPreprocess}
+          {preprocessDisabled}
           {onUndo}
           {onRedo}
           {onDuplicateAsset}
@@ -501,6 +511,9 @@
       {/if}
       {#if editError}
         <p class="error" role="alert">{editError}</p>
+      {/if}
+      {#if preprocessNotice}
+        <p class="preprocess-notice" role="status">{preprocessNotice}</p>
       {/if}
     </div>
 
@@ -878,6 +891,11 @@
 
   .error {
     color: var(--color-danger);
+  }
+
+  .preprocess-notice {
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
   }
 
   /* The fragment a citation led here to. Marked rather than selected: a

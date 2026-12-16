@@ -75,6 +75,8 @@
     onRotateLeft = () => {},
     onRotateRight = () => {},
     onFineRotateCommit = () => {},
+    onPreprocess = undefined,
+    preprocessDisabled = false,
     onUndo = () => {},
     onRedo = () => {},
     onDuplicateAsset = () => {},
@@ -1517,6 +1519,8 @@
         {canFineRotateRight}
         onFineRotate={adjustFineRotation}
         onFineRotateCommit={commitFineRotation}
+        onPreprocess={type === 'image' ? onPreprocess : undefined}
+        {preprocessDisabled}
         {onUndo}
         {onRedo}
         {onDuplicateAsset}

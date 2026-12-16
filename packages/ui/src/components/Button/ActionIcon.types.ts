@@ -136,6 +136,7 @@ export const ACTION_ICON_NAMES = [
   'undo',
   'unlink',
   'volume',
+  'wand',
   'wrench',
   'zoom-in',
   'zoom-out',
