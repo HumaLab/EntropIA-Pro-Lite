@@ -155,9 +155,12 @@ const BASE64_OVERHEAD = 4 / 3
  */
 export const WEB_UPLOAD_LIMIT_BYTES = 64 * 1024 * 1024
 
-/** Audio never crosses the bridge — its transcription already travels in `text`. */
+/**
+ * Only scans and PDFs cross the bridge as files. Audio and text pages
+ * (a post or a comment) already travel whole in `text`.
+ */
 function assetTypeCarriesData(type: string): boolean {
-  return type !== 'audio'
+  return type === 'image' || type === 'pdf'
 }
 
 /**
