@@ -18,6 +18,7 @@
 
   const isAudio = $derived(primaryAssetType === 'audio')
   const isPdf = $derived(primaryAssetType === 'pdf')
+  const isText = $derived(primaryAssetType === 'text')
 
   const chipLabel = $derived(countLabel ?? `${assetCount} ${assetCount === 1 ? 'page' : 'pages'}`)
   const showDelete = $derived(!!onDelete)
@@ -30,6 +31,12 @@
         <div class="item-card__audio" data-testid="item-audio">
           <span class="item-card__play-icon" aria-hidden="true">
             <ActionIcon name="circle-play" size={40} />
+          </span>
+        </div>
+      {:else if isText}
+        <div class="item-card__placeholder" data-testid="item-text">
+          <span class="item-card__placeholder-icon" aria-hidden="true">
+            <ActionIcon name="message-circle" size={40} />
           </span>
         </div>
       {:else if thumbnailPath}

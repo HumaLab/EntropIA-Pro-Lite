@@ -39,9 +39,6 @@ pub enum Block {
     Context(String),
     /// A quotation, set apart with a bar and an oblique face.
     Quote(String),
-    /// What follows starts on a new page (one comment per page in a social
-    /// thread, `corpus::social`).
-    PageBreak,
 }
 
 /// What to render.
@@ -385,14 +382,6 @@ impl Layout {
         }
     }
 
-    /// Start a new page unless the current one is still empty.
-    fn break_page(&mut self) {
-        if self.y > MARGIN_TOP {
-            self.pages.push(Page::default());
-            self.y = MARGIN_TOP;
-        }
-    }
-
     fn gap(&mut self, height: f32) {
         self.y += height;
     }
@@ -538,7 +527,6 @@ pub fn render(document: &Document) -> Result<Rendered, String> {
         .map(|block| {
             let text = match block {
                 Block::Text(text) | Block::Context(text) | Block::Quote(text) => text,
-                Block::PageBreak => "",
             };
             (block, encode(text))
         })
@@ -604,10 +592,6 @@ pub fn render(document: &Document) -> Result<Rendered, String> {
 
     for (block, text) in &body {
         let style = match block {
-            Block::PageBreak => {
-                layout.break_page();
-                continue;
-            }
             Block::Text(_) => Style {
                 face: Face::Regular,
                 size: 11.0,

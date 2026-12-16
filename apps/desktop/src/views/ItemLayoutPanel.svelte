@@ -159,7 +159,7 @@
   onDestroy(clearLayoutInspectorCopyMessage)
 </script>
 
-{#if selectedAssetType && selectedAssetType !== 'audio'}
+{#if selectedAssetType && selectedAssetType !== 'audio' && selectedAssetType !== 'text'}
   <section class="section">
     <div class="layout-section-header">
       <div>

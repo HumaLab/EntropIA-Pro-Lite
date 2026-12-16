@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { writable } from 'svelte/store'
+import { SOCIAL_THREAD_METADATA_KEY } from './item-metadata'
 
 /**
  * Posts, news notes and readers' comments from files already on disk
@@ -511,4 +512,58 @@ export async function importSocialThreads(
     socialImportProgress.set(null)
   }
   return total
+}
+
+/** A comment as the item metadata keeps it (`__entropia_social.comments`). */
+export interface StoredSocialComment {
+  page: number
+  author: string | null
+  published: string | null
+  reactions: number | null
+  replyTo: string | null
+  url: string | null
+}
+
+export interface StoredSocialThread {
+  platform: string
+  author: string | null
+  published: string | null
+  url: string | null
+  linkedUrl: string | null
+  reactions: number | null
+  comments: StoredSocialComment[]
+}
+
+
+/** The thread an item's metadata describes, or null when it is not one. */
+export function readSocialThread(metadata: string | null | undefined): StoredSocialThread | null {
+  if (!metadata) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(metadata)
+  } catch {
+    return null
+  }
+  const raw = (parsed as Record<string, unknown> | null)?.[SOCIAL_THREAD_METADATA_KEY]
+  if (!raw || typeof raw !== 'object') return null
+  const thread = raw as Record<string, unknown>
+  const comments = Array.isArray(thread.comments) ? thread.comments : []
+  return {
+    platform: str(thread.platform) ?? '',
+    author: str(thread.author),
+    published: str(thread.published),
+    url: str(thread.url),
+    linkedUrl: str(thread.linkedUrl),
+    reactions: num(thread.reactions),
+    comments: comments
+      .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+      .map((c, index) => ({
+        page: num(c.page) ?? index + 2,
+        author: str(c.author),
+        published: str(c.published),
+        reactions: num(c.reactions),
+        replyTo: str(c.replyTo),
+        url: str(c.url),
+      })),
+  }
 }

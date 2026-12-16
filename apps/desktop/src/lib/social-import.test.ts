@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { parseCsv, parseSocialFiles, UnknownSocialFormatError } from './social-import'
+import {
+  parseCsv,
+  parseSocialFiles,
+  readSocialThread,
+  UnknownSocialFormatError,
+} from './social-import'
 
 const json = (name: string, value: unknown) => ({ name, text: JSON.stringify(value) })
 
@@ -186,5 +191,34 @@ describe('parseCsv', () => {
       ['a', 'b'],
       ['x\ny', 'z'],
     ])
+  })
+})
+
+describe('readSocialThread', () => {
+  it('reads who wrote each comment back from the item metadata', () => {
+    const metadata = JSON.stringify({
+      __entropia_social: {
+        version: 1,
+        platform: 'facebook',
+        author: '0223com',
+        reactions: 9,
+        comments: [
+          { page: 2, author: 'Ana', reactions: 3 },
+          { page: 3, author: 'Beto', replyTo: 'Ana' },
+        ],
+      },
+    })
+    const thread = readSocialThread(metadata)
+    expect(thread?.platform).toBe('facebook')
+    expect(thread?.comments.map((c) => [c.page, c.author, c.replyTo])).toEqual([
+      [2, 'Ana', null],
+      [3, 'Beto', 'Ana'],
+    ])
+  })
+
+  it('is null for an item that is not a thread', () => {
+    expect(readSocialThread(JSON.stringify({ autor: 'x' }))).toBeNull()
+    expect(readSocialThread('{roto')).toBeNull()
+    expect(readSocialThread(null)).toBeNull()
   })
 })

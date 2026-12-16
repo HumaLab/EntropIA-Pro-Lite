@@ -487,8 +487,9 @@
           primaryAssetType = pdfAsset.type
         } else {
           const thumbAsset = primaryAsset
-          const isAudio = thumbAsset?.type === 'audio'
-          thumbnailUrl = !isAudio && thumbAsset ? getAssetUrl(thumbAsset.path) : null
+          // Audio and text pages have no picture to show.
+          const pictureless = thumbAsset?.type === 'audio' || thumbAsset?.type === 'text'
+          thumbnailUrl = !pictureless && thumbAsset ? getAssetUrl(thumbAsset.path) : null
           primaryAssetType = thumbAsset?.type ?? null
         }
 
@@ -1505,17 +1506,19 @@
             id={entry.id}
             title={entry.title}
             assetCount={meta.assetCount}
-            countLabel={buildDocumentCountLabel(
-              {
-                pdfPageCount: meta.pdfPageCount,
-                imageCount: meta.imageCount,
-                audioCount: meta.audioCount,
-              },
-              t
-            )}
+            countLabel={meta.primaryAssetType === 'text'
+              ? t('collection.social.card', { count: Math.max(meta.assetCount - 1, 0) })
+              : buildDocumentCountLabel(
+                  {
+                    pdfPageCount: meta.pdfPageCount,
+                    imageCount: meta.imageCount,
+                    audioCount: meta.audioCount,
+                  },
+                  t
+                )}
             thumbnailPath={meta.thumbnailUrl ?? undefined}
-            primaryAssetType={(meta.primaryAssetType as 'image' | 'pdf' | 'audio' | undefined) ??
-              undefined}
+            primaryAssetType={(meta.primaryAssetType as
+              'image' | 'pdf' | 'audio' | 'text' | undefined) ?? undefined}
             note={meta.foundAs?.length
               ? t('collection.foundAs', { words: meta.foundAs.join(', ') })
               : undefined}
