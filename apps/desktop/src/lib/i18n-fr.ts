@@ -1112,7 +1112,6 @@ export const fr: PartialDictionary = {
   'item.map.dragHint':
     'Faites glisser le marqueur au bon endroit, puis enregistrez la modification.',
   'item.map.saveError': 'Impossible d’enregistrer le lieu.',
-  'item.ftsPlaceholder': 'Tapez pour rechercher...',
   'item.ftsClear': 'Effacer la recherche',
   'item.ftsSearching': 'Recherche de textes similaires...',
   'item.ftsPrompt': 'Saisissez un terme pour voir les résultats.',

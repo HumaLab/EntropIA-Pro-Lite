@@ -2049,7 +2049,6 @@
 - «EntropIA» `item.processHistoryApp`
 - «Es la misma entidad que {value}» `item.entityAliasAria`
 - «Es la misma entidad que…» `item.entityAliasTitle`
-- «Escribí para buscar...» `item.ftsPlaceholder`
 - «Escribí un tópico...» `item.topicPlaceholder`
 - «Escribí una nota...» `item.writeNote`
 - «Esta imagen tiene anotaciones. Pueden no coincidir con la versión que elegiste. ¿Continuar?» `item.imageVersionAnnotationsWarning`

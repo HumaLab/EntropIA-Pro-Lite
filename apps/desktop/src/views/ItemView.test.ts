@@ -2584,9 +2584,11 @@ describe('ItemView full-text search in Analysis panel', () => {
     const analysisToggle = await screen.findByRole('tab', { name: /Análisis/i })
     await fireEvent.click(analysisToggle)
 
-    expect(await screen.findByText('Ingresá un término para ver resultados.')).toBeInTheDocument()
+    expect(
+      await screen.findByPlaceholderText('Ingresá un término para ver resultados.')
+    ).toBeInTheDocument()
 
-    const input = await screen.findByPlaceholderText('Escribí para buscar...')
+    const input = await screen.findByPlaceholderText('Ingresá un término para ver resultados.')
     await fireEvent.input(input, { target: { value: 'cabildo' } })
 
     await waitFor(() => {
@@ -2605,7 +2607,9 @@ describe('ItemView full-text search in Analysis panel', () => {
     await fireEvent.click(clearButton)
     await waitFor(() => {
       expect(input).toHaveValue('')
-      expect(screen.getByText('Ingresá un término para ver resultados.')).toBeInTheDocument()
+      expect(
+        screen.getByPlaceholderText('Ingresá un término para ver resultados.')
+      ).toBeInTheDocument()
     })
     expect(storeRef.current.fts.searchWithDebug).toHaveBeenCalledTimes(1)
   })
@@ -2637,7 +2641,7 @@ describe('ItemView full-text search in Analysis panel', () => {
 
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     await fireEvent.click(await screen.findByRole('tab', { name: /Análisis/i }))
-    const input = await screen.findByPlaceholderText('Escribí para buscar...')
+    const input = await screen.findByPlaceholderText('Ingresá un término para ver resultados.')
     await fireEvent.input(input, { target: { value: 'asamblea' } })
 
     const passage = await screen.findByText('votó el paro…', { exact: false })
@@ -2693,7 +2697,9 @@ describe('ItemView full-text search in Analysis panel', () => {
     const analysisToggle = await screen.findByRole('tab', { name: /Análisis/i })
     await fireEvent.click(analysisToggle)
 
-    const input = (await screen.findByPlaceholderText('Escribí para buscar...')) as HTMLInputElement
+    const input = (await screen.findByPlaceholderText(
+      'Ingresá un término para ver resultados.'
+    )) as HTMLInputElement
     await fireEvent.input(input, { target: { value: 'viejo' } })
     await waitFor(() => {
       expect(storeRef.current.fts.searchWithDebug).toHaveBeenCalledWith('viejo', 10)
@@ -2701,14 +2707,18 @@ describe('ItemView full-text search in Analysis panel', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }))
     expect(input).toHaveValue('')
-    expect(screen.getByText('Ingresá un término para ver resultados.')).toBeInTheDocument()
+    expect(
+      screen.getByPlaceholderText('Ingresá un término para ver resultados.')
+    ).toBeInTheDocument()
 
     oldSearch.resolve([{ itemId: 'item-2', rank: -0.4 }])
     await Promise.resolve()
     await Promise.resolve()
     await Promise.resolve()
     expect(input).toHaveValue('')
-    expect(screen.getByText('Ingresá un término para ver resultados.')).toBeInTheDocument()
+    expect(
+      screen.getByPlaceholderText('Ingresá un término para ver resultados.')
+    ).toBeInTheDocument()
     expect(screen.queryByText('Resultado anterior')).not.toBeInTheDocument()
     expect(screen.queryByText('"viejo"')).not.toBeInTheDocument()
     expect(screen.queryByText('No se pudo ejecutar la búsqueda full-text.')).not.toBeInTheDocument()
@@ -2755,7 +2765,9 @@ describe('ItemView full-text search in Analysis panel', () => {
     const analysisToggle = await screen.findByRole('tab', { name: /Análisis/i })
     await fireEvent.click(analysisToggle)
 
-    const input = (await screen.findByPlaceholderText('Escribí para buscar...')) as HTMLInputElement
+    const input = (await screen.findByPlaceholderText(
+      'Ingresá un término para ver resultados.'
+    )) as HTMLInputElement
 
     await fireEvent.input(input, { target: { value: 'cabildo' } })
     await fireEvent.keyDown(input, { key: 'Enter' })
@@ -2772,7 +2784,9 @@ describe('ItemView full-text search in Analysis panel', () => {
 
     await fireEvent.keyDown(input, { key: 'Escape' })
     expect(input.value).toBe('')
-    expect(screen.getByText('Ingresá un término para ver resultados.')).toBeInTheDocument()
+    expect(
+      screen.getByPlaceholderText('Ingresá un término para ver resultados.')
+    ).toBeInTheDocument()
   })
 
   it('shows FTS debug panel only in dev with query metadata', async () => {
@@ -2802,7 +2816,7 @@ describe('ItemView full-text search in Analysis panel', () => {
 
     expect(await screen.findByText('FTS Debug (solo dev)')).toBeInTheDocument()
 
-    const input = await screen.findByPlaceholderText('Escribí para buscar...')
+    const input = await screen.findByPlaceholderText('Ingresá un término para ver resultados.')
     await fireEvent.input(input, { target: { value: 'sindicato' } })
 
     await waitFor(() => {
