@@ -248,6 +248,37 @@ it('offers the previous versions of a done transcript', async () => {
   expect(invoke).toHaveBeenCalledWith('list_transcription_versions', { assetId: 'audio-1' })
 })
 
+it('puts the versions and speaker-rename toggles on one row, each opening its own content', async () => {
+  setup(false, false, { transcriptionEditedText: 'Ana: hola\nBeto: chau' })
+  vi.mocked(invoke).mockResolvedValue([])
+  const row = screen.getByTestId('transcript-actions')
+  const versions = within(row).getByRole('button', { name: 'Versiones anteriores' })
+  const rename = within(row).getByRole('button', { name: 'Renombrar hablantes' })
+  expect(versions).toBeInTheDocument()
+  expect(rename).toBeInTheDocument()
+  expect(versions.className).toBe(rename.className)
+
+  await fireEvent.click(versions)
+  expect(
+    await within(row).findByText('Este audio no tiene versiones anteriores.')
+  ).toBeInTheDocument()
+
+  await fireEvent.click(rename)
+  expect(within(row).getByText('Ana')).toBeInTheDocument()
+  expect(within(row).getByText('Beto')).toBeInTheDocument()
+  expect(within(row).getByRole('button', { name: 'Aplicar nombres' })).toBeInTheDocument()
+  expect(
+    within(row).getByRole('button', { name: 'Ocultar versiones anteriores' })
+  ).toBeInTheDocument()
+})
+
+it('offers no speaker-rename toggle when the transcript has no speaker labels', () => {
+  setup(false, false, { transcriptionEditedText: 'sin hablantes' })
+  const row = screen.getByTestId('transcript-actions')
+  expect(within(row).getByRole('button', { name: 'Versiones anteriores' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Renombrar hablantes' })).not.toBeInTheDocument()
+})
+
 it('offers OCR of every page of a multi-page document, with the chosen engine', async () => {
   const onExtractAllPages = vi.fn()
   setup(false, false, {

@@ -66,49 +66,59 @@
     {open ? translate('item.transcriptVersionsHide') : translate('item.transcriptVersions')}
   </Button>
   {#if open}
-    {#if error}
-      <p class="transcript-versions__error" role="alert">{error}</p>
-    {/if}
-    {#if notice}
-      <p class="transcript-versions__notice" role="status">{notice}</p>
-    {/if}
-    {#if versions && versions.length === 0}
-      <p class="transcript-versions__empty">{translate('item.transcriptVersionsEmpty')}</p>
-    {:else if versions}
-      <ul class="transcript-versions__list">
-        {#each versions as version (version.id)}
-          <li class="transcript-versions__item">
-            <div class="transcript-versions__text">
-              <span class="transcript-versions__meta">
-                {translate('item.transcriptVersionMeta', {
-                  date: formatDateTime(version.replacedAt),
-                  model: version.model ?? '—',
-                  count: version.textContent.length,
-                })}
-              </span>
-              <span class="transcript-versions__preview">{preview(version.textContent)}</span>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={restoringId !== null}
-              onclick={() => restore(version)}
-            >
-              {translate('item.transcriptVersionRestore')}
-            </Button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+    <div class="transcript-versions__panel">
+      {#if error}
+        <p class="transcript-versions__error" role="alert">{error}</p>
+      {/if}
+      {#if notice}
+        <p class="transcript-versions__notice" role="status">{notice}</p>
+      {/if}
+      {#if versions && versions.length === 0}
+        <p class="transcript-versions__empty">{translate('item.transcriptVersionsEmpty')}</p>
+      {:else if versions}
+        <ul class="transcript-versions__list">
+          {#each versions as version (version.id)}
+            <li class="transcript-versions__item">
+              <div class="transcript-versions__text">
+                <span class="transcript-versions__meta">
+                  {translate('item.transcriptVersionMeta', {
+                    date: formatDateTime(version.replacedAt),
+                    model: version.model ?? '—',
+                    count: version.textContent.length,
+                  })}
+                </span>
+                <span class="transcript-versions__preview">{preview(version.textContent)}</span>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={restoringId !== null}
+                onclick={() => restore(version)}
+              >
+                {translate('item.transcriptVersionRestore')}
+              </Button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
   {/if}
 </div>
 
 <style>
+  /* The root takes no box of its own: the toggle is a flex item of whatever row
+     the parent lays out, and the opened panel drops below it at full width. */
   .transcript-versions {
+    display: contents;
+  }
+
+  .transcript-versions__panel {
     display: flex;
+    flex: 1 0 100%;
     flex-direction: column;
     gap: var(--space-2);
     align-items: flex-start;
+    order: 1;
   }
 
   .transcript-versions__list {

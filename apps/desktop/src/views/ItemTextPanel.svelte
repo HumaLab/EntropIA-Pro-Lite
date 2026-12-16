@@ -822,58 +822,62 @@
         {#if transcriptionState.warning}
           <p class="ocr-status-text" role="note">{transcriptionState.warning}</p>
         {/if}
-        {#key selectedAsset.id}
-          <TranscriptVersions
-            assetId={selectedAsset.id}
-            {translate}
-            onRestore={(version) => onRestoreTranscriptVersion(selectedAsset.id, version)}
-          />
-        {/key}
         {@const speakerLabels = extractSpeakerLabels(transcriptionEditedText)}
-        {#if speakerLabels.length > 0}
-          <div class="ocr-speaker-rename">
-            <Button
-              variant="secondary"
-              size="sm"
-              onclick={() => {
-                renamingSpeakers = !renamingSpeakers
-                if (renamingSpeakers) {
-                  speakerEdits = speakerLabels.map((label) => ({ old: label, next: label }))
-                }
-              }}
-            >
-              {renamingSpeakers
-                ? translate('item.renameSpeakersHide')
-                : translate('item.renameSpeakers')}
-            </Button>
-            {#if renamingSpeakers}
-              {#each speakerEdits as entry (entry.old)}
-                <label class="ocr-speaker-row">
-                  <span class="ocr-speaker-old">{entry.old}</span>
-                  <Input bind:value={entry.next} />
-                </label>
-              {/each}
+        <div class="ocr-transcript-actions" data-testid="transcript-actions">
+          {#key selectedAsset.id}
+            <TranscriptVersions
+              assetId={selectedAsset.id}
+              {translate}
+              onRestore={(version) => onRestoreTranscriptVersion(selectedAsset.id, version)}
+            />
+          {/key}
+          {#if speakerLabels.length > 0}
+            <div class="ocr-speaker-rename">
               <Button
                 variant="secondary"
                 size="sm"
                 onclick={() => {
-                  if (selectedAsset) {
-                    onTranscriptionTextInput(
-                      selectedAsset.id,
-                      renameSpeakers(
-                        transcriptionEditedText,
-                        Object.fromEntries(speakerEdits.map((entry) => [entry.old, entry.next]))
-                      )
-                    )
+                  renamingSpeakers = !renamingSpeakers
+                  if (renamingSpeakers) {
+                    speakerEdits = speakerLabels.map((label) => ({ old: label, next: label }))
                   }
-                  renamingSpeakers = false
                 }}
               >
-                {translate('item.renameSpeakersApply')}
+                {renamingSpeakers
+                  ? translate('item.renameSpeakersHide')
+                  : translate('item.renameSpeakers')}
               </Button>
-            {/if}
-          </div>
-        {/if}
+              {#if renamingSpeakers}
+                <div class="ocr-speaker-panel">
+                  {#each speakerEdits as entry (entry.old)}
+                    <label class="ocr-speaker-row">
+                      <span class="ocr-speaker-old">{entry.old}</span>
+                      <Input bind:value={entry.next} />
+                    </label>
+                  {/each}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onclick={() => {
+                      if (selectedAsset) {
+                        onTranscriptionTextInput(
+                          selectedAsset.id,
+                          renameSpeakers(
+                            transcriptionEditedText,
+                            Object.fromEntries(speakerEdits.map((entry) => [entry.old, entry.next]))
+                          )
+                        )
+                      }
+                      renamingSpeakers = false
+                    }}
+                  >
+                    {translate('item.renameSpeakersApply')}
+                  </Button>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
       {/if}
     </div>
   </section>
@@ -1177,6 +1181,28 @@
   .ocr-elapsed {
     margin-left: auto;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* The two toggles (previous versions, rename speakers) share one row; each
+     opened panel drops below it at full width. Their wrappers take no box. */
+  .ocr-transcript-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .ocr-speaker-rename {
+    display: contents;
+  }
+
+  .ocr-speaker-panel {
+    display: flex;
+    flex: 1 0 100%;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: flex-start;
+    order: 1;
   }
 
   .ocr-error {

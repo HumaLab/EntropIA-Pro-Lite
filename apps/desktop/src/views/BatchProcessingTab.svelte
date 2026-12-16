@@ -1031,8 +1031,9 @@
       </div>
 
       <div class="batch-tab__priority">
-        <p>{priorityText(detail.priority)}</p>
-        {#if !isTerminalBatchState(detail.state)}
+        {#if isTerminalBatchState(detail.state)}
+          <p>{priorityText(detail.priority)}</p>
+        {:else}
           <span class="batch-toolbar__label" id="batch-priority-label">
             {t('batch.priority')}
           </span>
