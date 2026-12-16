@@ -3264,6 +3264,8 @@ export const fr: PartialDictionary = {
   'collection.social.import':
     'Importer des publications et des commentaires (Facebook, Instagram, X, CSV)',
   'collection.social.filter': 'Publications et commentaires',
+  'collection.social.footer': 'Importation des publications dans « {name} » : {done} sur {total}',
+  'collection.social.footerOpen': 'Aller à la collection',
   'collection.social.reading': 'Lecture des fichiers...',
   'collection.social.progress': 'Importation des publications : {done} sur {total}...',
   'collection.social.done':

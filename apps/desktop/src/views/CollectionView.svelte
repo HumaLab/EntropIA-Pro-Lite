@@ -11,6 +11,7 @@
   import {
     importSocialThreads,
     parseSocialFiles,
+    socialImportProgress,
     UnknownSocialFormatError,
   } from '$lib/social-import'
   import { open as openDialog } from '@tauri-apps/plugin-dialog'
@@ -93,8 +94,17 @@
   let textExportMenuOpen = $state(false)
   /** Where the last collection text export was written; cleared on dismiss or a new export. */
   let textExportSavedPath = $state<string | null>(null)
-  /** What the import of posts and comments is doing now; null when idle. */
-  let socialStatus = $state<string | null>(null)
+  /** Reading the files, before the import itself reports its progress. */
+  let socialReading = $state(false)
+  /** The import's progress, also when it was started before leaving and coming back. */
+  const socialStatus = $derived.by(() => {
+    $currentLocale
+    const progress = $socialImportProgress
+    if (progress && progress.collectionId === collectionId) {
+      return t('collection.social.progress', { done: progress.done, total: progress.total })
+    }
+    return socialReading ? t('collection.social.reading') : null
+  })
   /** The outcome of the last import of posts and comments. */
   let socialSummary = $state<string | null>(null)
   const TEXT_EXPORT_FORMATS: Array<{ format: CollectionOcrExportFormat; label: I18nKey }> = [
@@ -883,7 +893,7 @@
     ownImporting = true
     error = null
     socialSummary = null
-    socialStatus = t('collection.social.reading')
+    socialReading = true
     try {
       const files = await Promise.all(
         paths.map(async (path) => ({
@@ -892,14 +902,13 @@
         }))
       )
       const threads = parseSocialFiles(files)
+      socialReading = false
       if (threads.length === 0) {
         error = t('collection.social.empty')
         return
       }
       const result = await trackInflight(importKey, () =>
-        importSocialThreads(targetId, threads, (done, total) => {
-          socialStatus = t('collection.social.progress', { done, total })
-        })
+        importSocialThreads(targetId, collectionTitle, threads)
       )
       if (targetId !== collectionId) return
       socialSummary = t('collection.social.done', {
@@ -923,7 +932,7 @@
           : t('collection.social.error', { message: e instanceof Error ? e.message : String(e) })
     } finally {
       ownImporting = false
-      socialStatus = null
+      socialReading = false
     }
   }
 

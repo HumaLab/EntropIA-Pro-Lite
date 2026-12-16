@@ -3202,6 +3202,8 @@ export const pt: PartialDictionary = {
   'collection.importFromInternetArchive': 'Importar do Internet Archive',
   'collection.social.import': 'Importar publicações e comentários (Facebook, Instagram, X, CSV)',
   'collection.social.filter': 'Publicações e comentários',
+  'collection.social.footer': 'Importando publicações em «{name}»: {done} de {total}',
+  'collection.social.footerOpen': 'Ir para a coleção',
   'collection.social.reading': 'Lendo os arquivos...',
   'collection.social.progress': 'Importando publicações: {done} de {total}...',
   'collection.social.done':

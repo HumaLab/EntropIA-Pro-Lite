@@ -2716,6 +2716,8 @@ const es = {
   'collection.importFromInternetArchive': 'Importar desde Internet Archive',
   'collection.social.import': 'Importar publicaciones y comentarios (Facebook, Instagram, X, CSV)',
   'collection.social.filter': 'Publicaciones y comentarios',
+  'collection.social.footer': 'Importando publicaciones en «{name}»: {done} de {total}',
+  'collection.social.footerOpen': 'Ir a la colección',
   'collection.social.reading': 'Leyendo los archivos...',
   'collection.social.progress': 'Importando publicaciones: {done} de {total}...',
   'collection.social.done':
@@ -6870,6 +6872,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'collection.importFromInternetArchive': 'Import from Internet Archive',
   'collection.social.import': 'Import posts and comments (Facebook, Instagram, X, CSV)',
   'collection.social.filter': 'Posts and comments',
+  'collection.social.footer': 'Importing posts into «{name}»: {done} of {total}',
+  'collection.social.footerOpen': 'Go to the collection',
   'collection.social.reading': 'Reading the files...',
   'collection.social.progress': 'Importing posts: {done} of {total}...',
   'collection.social.done':

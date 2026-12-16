@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { writable } from 'svelte/store'
 
 /**
  * Posts, news notes and readers' comments from files already on disk
@@ -470,24 +471,44 @@ export function parseSocialFiles(files: SocialFile[]): SocialThread[] {
   return threads
 }
 
+/**
+ * The import running now, for the footer (`SocialImportIndicator.svelte`) and
+ * for the collection when the person comes back to it. `null` when idle.
+ */
+export interface SocialImportProgress {
+  collectionId: string
+  collectionName: string
+  done: number
+  total: number
+}
+
+export const socialImportProgress = writable<SocialImportProgress | null>(null)
+
 /** Threads sent per request: progress shows, and no request carries a whole archive. */
 const BATCH = 10
 
 export async function importSocialThreads(
   collectionId: string,
-  threads: SocialThread[],
-  onProgress?: (done: number, total: number) => void
+  collectionName: string,
+  threads: SocialThread[]
 ): Promise<SocialImportResult> {
   const total: SocialImportResult = { imported: [], duplicates: 0, failed: [] }
-  for (let start = 0; start < threads.length; start += BATCH) {
-    const result = await invoke<SocialImportResult>('corpus_import_social', {
-      collectionId,
-      threads: threads.slice(start, start + BATCH),
-    })
-    total.imported.push(...result.imported)
-    total.duplicates += result.duplicates
-    total.failed.push(...result.failed)
-    onProgress?.(Math.min(start + BATCH, threads.length), threads.length)
+  const progress = (done: number) =>
+    socialImportProgress.set({ collectionId, collectionName, done, total: threads.length })
+  progress(0)
+  try {
+    for (let start = 0; start < threads.length; start += BATCH) {
+      const result = await invoke<SocialImportResult>('corpus_import_social', {
+        collectionId,
+        threads: threads.slice(start, start + BATCH),
+      })
+      total.imported.push(...result.imported)
+      total.duplicates += result.duplicates
+      total.failed.push(...result.failed)
+      progress(Math.min(start + BATCH, threads.length))
+    }
+  } finally {
+    socialImportProgress.set(null)
   }
   return total
 }
