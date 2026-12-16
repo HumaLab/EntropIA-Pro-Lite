@@ -188,6 +188,12 @@
     type PpocrV6LocalInfo,
   } from '$lib/ppocr-v6-local'
   import {
+    docQuadModelStatus,
+    downloadDocQuadModel,
+    listenDocQuadDownloadProgress,
+    type DocQuadModelStatus,
+  } from '$lib/image-preprocess'
+  import {
     qwenCorrectionLocalInfo,
     qwenCorrectionDownloadModels,
     qwenCorrectionDeleteModels,
@@ -335,6 +341,7 @@
   let glmOcrLocal = $state<GlmOcrLocalInfo | null>(null)
   let paddleVlLocal = $state<PaddleVlLocalInfo | null>(null)
   let ppocrV6Local = $state<PpocrV6LocalInfo | null>(null)
+  let docQuadLocal = $state<DocQuadModelStatus | null>(null)
   let qwenLocal = $state<QwenLocalInfo | null>(null)
   let localAvailable = $state(false)
   let localModel = $state<LocalModelInfo | null>(null)
@@ -820,6 +827,9 @@
   let ppocrV6Downloading = $state(isInflight(downloadKey('ppocr-v6')))
   let ppocrV6DownloadPct = $state(0)
   let ppocrV6DownloadError = $state<string | null>(null)
+  let docQuadDownloading = $state(isInflight(downloadKey('doc-quad')))
+  let docQuadDownloadPct = $state(0)
+  let docQuadDownloadError = $state<string | null>(null)
   let qwenDownloading = $state(isInflight(downloadKey('qwen-correct')))
   let qwenDownloadPct = $state(0)
   let qwenDownloadError = $state<string | null>(null)
@@ -839,6 +849,7 @@
   mirrorInflight(downloadKey('glm-ocr'), () => glmOcrDownloading)
   mirrorInflight(downloadKey('paddle-vl'), () => paddleVlDownloading)
   mirrorInflight(downloadKey('ppocr-v6'), () => ppocrV6Downloading)
+  mirrorInflight(downloadKey('doc-quad'), () => docQuadDownloading)
   mirrorInflight(downloadKey('qwen-correct'), () => qwenDownloading)
   mirrorInflight(downloadKey('llama-server'), () => llamaServerDownloading)
   mirrorInflight(downloadKey('parakeet'), () => parakeetDownloading)
@@ -1210,6 +1221,7 @@
         glmOcrModelInfo,
         paddleVlModelInfo,
         ppocrV6ModelInfo,
+        docQuadStatus,
         qwenModelInfo,
         parakeetInfo,
       ] = await Promise.all([
@@ -1219,6 +1231,7 @@
         glmOcrLocalInfo().catch(() => null),
         paddleVlLocalInfo().catch(() => null),
         ppocrV6LocalInfo().catch(() => null),
+        docQuadModelStatus().catch(() => null),
         qwenCorrectionLocalInfo().catch(() => null),
         parakeetModelInfo().catch(() => null),
       ])
@@ -1287,6 +1300,11 @@
       paddleVlLocal = paddleVlModelInfo
       ppocrV6Local = ppocrV6ModelInfo
       if (ppocrV6Local?.installed) ppocrV6Downloading = false
+      docQuadLocal = docQuadStatus
+      if (docQuadLocal?.installed) {
+        docQuadDownloading = false
+        docQuadDownloadPct = 100
+      }
       qwenLocal = qwenModelInfo
       // A two-file download that finished while the user was elsewhere.
       if (glmOcrLocal?.model_present && glmOcrLocal?.mmproj_present) glmOcrDownloading = false
@@ -1348,8 +1366,33 @@
   }
 
   async function registerDownloadListeners() {
-    // Listen to local model download events (Pro-only local inference wiring).
-    // These events never fire under the API-only build — skip the dead listeners.
+    try {
+      const registered = await registerListeners(
+        [
+          () =>
+            listenDocQuadDownloadProgress((progress) => {
+              if (destroyed) return
+              docQuadDownloading = true
+              docQuadDownloadPct = progress.pct
+              docQuadDownloadError = null
+            }),
+          () =>
+            listen('doc-quad:download_complete', async () => {
+              if (destroyed) return
+              docQuadLocal = await docQuadModelStatus().catch(() => null)
+              docQuadDownloading = false
+              docQuadDownloadPct = docQuadLocal?.installed ? 100 : 0
+              docQuadDownloadError = null
+            }),
+        ],
+        () => destroyed
+      )
+      downloadUnlisteners.push(...registered)
+    } catch (e) {
+      console.error('[SettingsView] Failed to register DocQuadNet download listeners:', e)
+    }
+
+    // The remaining local model download events are Pro-only.
     if (!LOCAL_ML) return
     try {
       const registered = await registerListeners(
@@ -2647,6 +2690,23 @@
     }
   }
 
+  async function handleDownloadDocQuadModel() {
+    if (docQuadDownloading) return
+    docQuadDownloading = true
+    docQuadDownloadPct = 0
+    docQuadDownloadError = null
+    try {
+      docQuadLocal = await downloadDocQuadModel()
+      docQuadDownloading = false
+      docQuadDownloadPct = docQuadLocal.installed ? 100 : 0
+    } catch (e) {
+      docQuadDownloading = false
+      docQuadDownloadPct = 0
+      docQuadDownloadError = e instanceof Error ? e.message : String(e)
+      docQuadLocal = await docQuadModelStatus().catch(() => null)
+    }
+  }
+
   async function handleDownloadPpocrV6Models() {
     if (ppocrV6Downloading) return
     ppocrV6Downloading = true
@@ -2840,14 +2900,9 @@
         <TabButton active={activeTab === 'api'} onclick={() => (activeTab = 'api')}>
           {t('settings.remoteApisTab')}
         </TabButton>
-        {#if LOCAL_ML}
-          <TabButton
-            active={activeTab === 'localModels'}
-            onclick={() => (activeTab = 'localModels')}
-          >
-            {t('settings.localModelsTab')}
-          </TabButton>
-        {/if}
+        <TabButton active={activeTab === 'localModels'} onclick={() => (activeTab = 'localModels')}>
+          {t('settings.localModelsTab')}
+        </TabButton>
         <TabButton active={activeTab === 'prompts'} onclick={() => (activeTab = 'prompts')}>
           {t('settings.promptsTab')}
         </TabButton>
@@ -2905,6 +2960,59 @@
         <DependenciasTab bind:this={dependencias} active={activeTab === 'dependencias'} />
       </div>
     {/if}
+
+    {#snippet docQuadModelCard()}
+      <Card>
+        <section class="settings-card-section">
+          <div class="settings-card-section__copy">
+            <h2>{t('settings.localModels.docQuadTitle')}</h2>
+            <p>{t('settings.localModels.docQuadDescription')}</p>
+          </div>
+          {#if docQuadLocal}
+            <div class="settings__local-model">
+              <div class="settings__local-model-row">
+                {#if docQuadLocal.installed}
+                  <StatusBadge variant="success" size="xs">
+                    {t('settings.localModels.docQuadInstalled')}
+                  </StatusBadge>
+                {:else}
+                  <StatusBadge variant="warning" size="xs">
+                    {t('settings.localModels.docQuadMissing')}
+                  </StatusBadge>
+                {/if}
+              </div>
+
+              {#if docQuadDownloading}
+                <div class="settings__download-progress">
+                  <ProgressBar
+                    value={docQuadDownloadPct}
+                    label={t('settings.localModels.docQuadDownloading')}
+                  />
+                  <span class="settings__download-progress-text">
+                    {docQuadDownloadPct}% — {t('settings.localModels.docQuadDownloading')}
+                  </span>
+                </div>
+              {:else if !docQuadLocal.installed}
+                <Button variant="primary" size="sm" onclick={handleDownloadDocQuadModel}>
+                  {t('settings.localModels.docQuadDownload')}
+                </Button>
+              {/if}
+
+              {#if docQuadDownloadError}
+                <p class="surface-message surface-message--error">
+                  {docQuadDownloadError}
+                  <Button variant="secondary" size="sm" onclick={handleDownloadDocQuadModel}>
+                    {t('settings.localModels.docQuadRetry')}
+                  </Button>
+                </p>
+              {/if}
+            </div>
+          {:else}
+            <p class="settings__hint">{t('settings.localModel.loading')}</p>
+          {/if}
+        </section>
+      </Card>
+    {/snippet}
 
     {#if waitingForSettings}
       {#if loadSettingsError}
@@ -3266,7 +3374,7 @@
             </Card>
           {/if}
         </div>
-      {:else if activeTab === 'localModels'}
+      {:else if activeTab === 'localModels' && LOCAL_ML}
         <div class="settings__provider-grid">
           {#if LOCAL_ML}
             <Card>
@@ -3837,6 +3945,7 @@
               {/if}
             </section>
           </Card>
+          {@render docQuadModelCard()}
           <Card>
             <section class="settings-card-section">
               <div class="settings-card-section__copy">
@@ -3913,6 +4022,10 @@
               {/if}
             </section>
           </Card>
+        </div>
+      {:else if activeTab === 'localModels'}
+        <div class="settings__provider-grid">
+          {@render docQuadModelCard()}
         </div>
       {:else}
         {#snippet apiSwitch(provider: ClearableKey)}

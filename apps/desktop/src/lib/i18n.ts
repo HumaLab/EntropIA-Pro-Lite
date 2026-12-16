@@ -393,6 +393,14 @@ const es = {
   'settings.localModels.ppocrV6Title': 'OCRL rápido (PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
     'Modelo opcional de OCRL, unas tres veces más rápido en CPU que el incluido. Se usa cuando el Perfil de OCRL (en Motores) es Rápido.',
+  'settings.localModels.docQuadTitle': 'Recorte de página (DocQuadNet-256 v4)',
+  'settings.localModels.docQuadDescription':
+    'Detector opcional de esquinas de página (~13 MB, Apache-2.0) que complementa el recorte automático, especialmente en fondos difíciles.',
+  'settings.localModels.docQuadInstalled': 'Modelo instalado',
+  'settings.localModels.docQuadMissing': 'Modelo no instalado',
+  'settings.localModels.docQuadDownload': 'Descargar modelo (~13 MB)',
+  'settings.localModels.docQuadDownloading': 'Descargando DocQuadNet-256 v4…',
+  'settings.localModels.docQuadRetry': 'Reintentar descarga',
   'settings.localModels.paddleVlDescription':
     'Corre PaddleOCR-VL en la GPU de este equipo con llama-server, también en AMD, Intel o Apple con 4 GB o más, no solo en NVIDIA. Se usa cuando el Modo OCRH es Local y el motor local es PaddleOCR-VL, o Automático sin GLM-OCR.',
   'settings.localModels.needsGpu':
@@ -5111,6 +5119,14 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.localModels.ppocrV6Title': 'Fast OCRL (PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
     'Optional OCRL model, about three times faster on CPU than the bundled one. Used when the OCRL profile (in Engines) is Fast.',
+  'settings.localModels.docQuadTitle': 'Page cropping (DocQuadNet-256 v4)',
+  'settings.localModels.docQuadDescription':
+    'Optional ~13 MB (Apache-2.0) page-corner detector that complements automatic cropping, especially on difficult backgrounds.',
+  'settings.localModels.docQuadInstalled': 'Model installed',
+  'settings.localModels.docQuadMissing': 'Model not installed',
+  'settings.localModels.docQuadDownload': 'Download model (~13 MB)',
+  'settings.localModels.docQuadDownloading': 'Downloading DocQuadNet-256 v4…',
+  'settings.localModels.docQuadRetry': 'Retry download',
   'settings.localModels.paddleVlDescription':
     "Runs PaddleOCR-VL on this computer's GPU through llama-server, on AMD, Intel or Apple with 4 GB or more too, not only on NVIDIA. Used when the OCRH mode is Local and the local engine is PaddleOCR-VL, or Automatic without GLM-OCR.",
   'settings.localModels.glmOcrDescription':
