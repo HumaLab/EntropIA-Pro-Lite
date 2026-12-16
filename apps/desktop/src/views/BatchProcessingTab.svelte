@@ -5,7 +5,7 @@
   import type { BatchFlowSteps } from '$lib/batch-flows'
   import { schemaOperation } from '$lib/extraction-schemas'
   import { onDestroy, onMount } from 'svelte'
-  import { formatDate, formatDateTime, locale, t } from '$lib/i18n'
+  import { formatDate, formatDateTime, formatNumber, locale, t } from '$lib/i18n'
   import { getStore } from '$lib/db'
   import { getNavigation } from '$lib/pane-context'
   import { getAssetPathLabel } from '$lib/item-metadata'
@@ -19,6 +19,12 @@
     type ApiKeyState,
   } from '$lib/settings'
   import { localOcrhInfo, type LocalOcrhInfo } from '$lib/ocr'
+  import {
+    docOrientationModelStatus,
+    downloadDocOrientationModel,
+    listenDocOrientationDownloadProgress,
+    needsOrientationDownload,
+  } from '$lib/image-preprocess'
   import { describeLlmError, llmErrorCode } from '$lib/llm-errors'
   import { providerKeyFor, type FlowProvider, type ModelFieldId } from '$lib/model-fields'
   import {
@@ -81,6 +87,9 @@
   let collections = $state<CollectionOption[]>([])
   let collectionsLoading = $state(true)
   let selected = $state<Record<string, true>>({})
+  // Opt-in: local orientation + deskew of images before OCR. Off by
+  // default: it rewrites image files, and only images qualify.
+  let runPreprocess = $state(false)
   let runOcr = $state(true)
   // Off by default: OCR over a page with native PDF text replaces that text.
   let ocrIncludeNative = $state(false)
@@ -174,6 +183,7 @@
   }
   // A saved flow (T-52) is these choices under a name.
   const flowSteps = $derived<BatchFlowSteps>({
+    preprocess: runPreprocess,
     ocr: runOcr,
     ocrIncludeNative,
     ocrLocalHigh,
@@ -185,6 +195,7 @@
     schemaId,
   })
   function applyFlow(steps: BatchFlowSteps) {
+    runPreprocess = steps.preprocess
     runOcr = steps.ocr
     ocrIncludeNative = steps.ocrIncludeNative
     ocrLocalHigh = steps.ocrLocalHigh
@@ -198,6 +209,7 @@
   // The task table names each operation as the operation picker does; a kind
   // without a label (bibliography sync, a schema) keeps its own name.
   const TASK_KIND_LABELS: Record<string, string> = {
+    preprocess: 'batch.opPreprocess',
     ocr: 'batch.opOcr',
     embedding: 'batch.opEmbeddings',
     embeddings: 'batch.opEmbeddings',
@@ -214,7 +226,10 @@
 
   // Lines under the draft that say how many pages each operation covers;
   // `one` is the sentence for a single page or document.
+  // Preprocess first: it runs before OCR (`preprocess → ocr → …`), so its
+  // line reads first too.
   const extractionCounts = [
+    { kind: 'preprocess', label: 'batch.preprocessCount', one: 'batch.preprocessCount.one' },
     { kind: 'ner', label: 'batch.nerCount', one: 'batch.nerCount.one' },
     { kind: 'triples', label: 'batch.triplesCount', one: 'batch.triplesCount.one' },
     {
@@ -230,6 +245,16 @@
   let draft = $state<BatchSnapshot | null>(null)
   let analyzing = $state(false)
   let starting = $state(false)
+  // Lite without the orientation model: starting or resuming a batch with
+  // preprocess asks first — download it, or run with deskew alone (D3/D9).
+  // The worker never downloads; `batch` is null while a draft start waits.
+  let orientationConsent = $state<{
+    bytes: number
+    batch: BatchSummary | BatchSnapshot | null
+  } | null>(null)
+  let orientationDownloading = $state(false)
+  let orientationDownloadPct = $state<number | null>(null)
+  let orientationError = $state<string | null>(null)
   let prepareRequest: { key: string; id: string } | null = null
 
   // Lists
@@ -506,7 +531,8 @@
   async function handleAnalyze(): Promise<void> {
     if (
       selectedCount === 0 ||
-      (!runOcr &&
+      (!runPreprocess &&
+        !runOcr &&
         !runEmbeddings &&
         !runNer &&
         !runTriples &&
@@ -519,6 +545,7 @@
     feedback = null
     try {
       const operations = [
+        ...(runPreprocess ? ['preprocess'] : []),
         ...(runOcr ? ['ocr'] : []),
         ...(runOcr && ocrIncludeNative ? ['ocr_include_native'] : []),
         ...(runOcr && ocrhInfo.local_mode && ocrLocalHigh ? ['ocr_local_high'] : []),
@@ -554,7 +581,36 @@
     }
   }
 
+  /** The orientation model a preprocess batch needs in Lite, or null when
+   *  the batch can run as chosen: Pro bundles it, and a Lite archive that
+   *  already downloaded it needs no asking. */
+  async function preprocessConsentBytes(
+    operations: string[]
+  ): Promise<number | null> {
+    if (LOCAL_ML || !operations.includes('preprocess')) return null
+    const status = await docOrientationModelStatus()
+    return needsOrientationDownload(status) ? status.bytes : null
+  }
+
   async function handleStart(): Promise<void> {
+    if (!draftId) return
+    // A failed status read already reported itself: never start blind.
+    let consent: number | null
+    try {
+      consent = await preprocessConsentBytes(draft?.operations ?? [])
+    } catch (error) {
+      fail(error, 'start')
+      return
+    }
+    if (consent !== null) {
+      orientationError = null
+      orientationConsent = { bytes: consent, batch: null }
+      return
+    }
+    await doStart()
+  }
+
+  async function doStart(): Promise<void> {
     if (!draftId) return
     starting = true
     try {
@@ -591,6 +647,29 @@
       cancelTarget = batch
       return
     }
+    // Resuming a paused or draft batch runs its preprocess units again: the
+    // same Lite consent as starting applies, before anything is resumed.
+    if (action === 'resume') {
+      let consent: number | null
+      try {
+        consent = await preprocessConsentBytes(batch.operations)
+      } catch (error) {
+        fail(error, action)
+        return
+      }
+      if (consent !== null) {
+        orientationError = null
+        orientationConsent = { bytes: consent, batch }
+        return
+      }
+    }
+    await doControl(batch, action)
+  }
+
+  async function doControl(
+    batch: BatchSummary | BatchSnapshot,
+    action: 'pause' | 'resume'
+  ): Promise<void> {
     busyBatchId = batch.id
     try {
       await processingControl(action, batch.id, batch.revision)
@@ -602,6 +681,45 @@
     } finally {
       busyBatchId = null
     }
+  }
+
+  /** The consent answer for a waiting start or resume: without the model
+   *  the batch still runs, with deskew and perspective but no orientation. */
+  async function declineOrientationConsent(): Promise<void> {
+    if (orientationDownloading) return
+    const pending = orientationConsent
+    orientationConsent = null
+    orientationError = null
+    if (!pending) return
+    if (pending.batch) await doControl(pending.batch, 'resume')
+    else await doStart()
+  }
+
+  async function acceptOrientationConsent(): Promise<void> {
+    if (!orientationConsent || orientationDownloading) return
+    orientationDownloading = true
+    orientationError = null
+    orientationDownloadPct = 0
+    try {
+      const unlisten = await listenDocOrientationDownloadProgress((progress) => {
+        orientationDownloadPct = Math.round(progress.pct)
+      })
+      try {
+        await downloadDocOrientationModel()
+      } finally {
+        unlisten()
+      }
+    } catch (error) {
+      orientationError = error instanceof Error ? error.message : String(error)
+      return
+    } finally {
+      orientationDownloading = false
+      orientationDownloadPct = null
+    }
+    const pending = orientationConsent
+    orientationConsent = null
+    if (pending.batch) await doControl(pending.batch, 'resume')
+    else await doStart()
   }
 
   async function handleConfirmCancel(): Promise<void> {
@@ -1471,6 +1589,11 @@
         <BatchFlowPicker steps={flowSteps} onapply={applyFlow} />
         <div class="batch-ops" role="group" aria-labelledby="batch-ops-label">
           <span class="batch-field__legend" id="batch-ops-label">{t('batch.operations')}</span>
+          <span class="batch-ops__hinted" use:tooltip={t('batch.opPreprocessHint')}>
+            <Checkbox variant="card" size="sm" bind:checked={runPreprocess}>
+              {t('batch.opPreprocess')}
+            </Checkbox>
+          </span>
           <Checkbox variant="card" size="sm" bind:checked={runOcr}>{t('batch.opOcr')}</Checkbox>
           <span class="batch-ops__hinted" use:tooltip={t('batch.opOcrIncludeNativeHint')}>
             <Checkbox variant="card" size="sm" bind:checked={ocrIncludeNative} disabled={!runOcr}>
@@ -1527,7 +1650,8 @@
               variant="primary"
               size="sm"
               disabled={selectedCount === 0 ||
-                (!runOcr &&
+                (!runPreprocess &&
+                  !runOcr &&
                   !runEmbeddings &&
                   !runNer &&
                   !runTriples &&
@@ -1793,6 +1917,27 @@
         {/if}
       </Card>
     </div>
+  {/if}
+
+  {#if orientationConsent}
+    {@const size = `${formatNumber(orientationConsent.bytes / 1_048_576, {
+      maximumFractionDigits: 1,
+    })} MiB`}
+    <ConfirmDialog
+      title={t('item.preprocess.consentTitle')}
+      message={t('item.preprocess.consentMessage', { size })}
+      cancelLabel={t('item.preprocess.consentSkip')}
+      confirmLabel={`${t('deps.models.install')} (${size})`}
+      confirming={orientationDownloading}
+      cancelDisabled={orientationDownloading}
+      error={orientationError}
+      oncancel={declineOrientationConsent}
+      onconfirm={acceptOrientationConsent}
+    >
+      {#if orientationDownloadPct !== null}
+        <p>{t('item.preprocess.downloading', { percent: orientationDownloadPct })}</p>
+      {/if}
+    </ConfirmDialog>
   {/if}
 
   {#if cancelTarget}

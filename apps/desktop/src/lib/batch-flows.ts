@@ -9,6 +9,9 @@
 export const BATCH_FLOWS_SETTING = 'batch_flows'
 
 export interface BatchFlowSteps {
+  /** Local image preprocessing (orientation + deskew) before OCR; flows
+   *  stored before it load it off. */
+  preprocess: boolean
   ocr: boolean
   /** OCR also replaces native PDF text; flows stored before it load it off. */
   ocrIncludeNative: boolean
@@ -45,6 +48,7 @@ export function parseFlows(raw: string | null | undefined): BatchFlow[] {
         {
           name,
           steps: {
+            preprocess: steps.preprocess === true,
             ocr: steps.ocr === true,
             ocrIncludeNative: steps.ocrIncludeNative === true,
             ocrLocalHigh: steps.ocrLocalHigh === true,

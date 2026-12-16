@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseFlows, upsertFlow, type BatchFlow } from './batch-flows'
 
 const steps = {
+  preprocess: false,
   ocr: true,
   ocrIncludeNative: false,
   ocrLocalHigh: false,
@@ -39,6 +40,28 @@ describe('batch flows', () => {
     expect(parseFlows(stored)[0]!.steps).toEqual(saved)
   })
 
+  it('stores and restores the preprocess toggle, defaulting old flows to off', () => {
+    // Flows stored by an older build carry no preprocess field.
+    const legacy = JSON.stringify([
+      {
+        name: 'Viejo',
+        steps: { ocr: true, embeddings: true, ner: true, triples: true, schemaId: 's1' },
+      },
+    ])
+
+    expect(parseFlows(legacy)[0]!.steps).toEqual({
+      ...steps,
+      ocr: true,
+      embeddings: true,
+      triples: true,
+    })
+
+    const saved = { ...steps, preprocess: true }
+    const stored = JSON.stringify(upsertFlow([], { name: 'Preprocesar', steps: saved }))
+
+    expect(parseFlows(stored)[0]!.steps).toEqual(saved)
+  })
+
   it('loads a flow saved before the two toggles existed with both off', () => {
     // Flows stored by an older build carry no fields for the new operations.
     const legacy = JSON.stringify([
@@ -49,6 +72,7 @@ describe('batch flows', () => {
     ])
 
     expect(parseFlows(legacy)[0]!.steps).toEqual({
+      preprocess: false,
       ocr: true,
       ocrIncludeNative: false,
       ocrLocalHigh: false,

@@ -2200,6 +2200,13 @@ export const fr: PartialDictionary = {
   'batch.selectAll': 'Tout sélectionner',
   'batch.selectedCount': '{count} sélectionnées',
   'batch.operations': 'Opérations',
+  'batch.opPreprocess': 'Prétraitement',
+  'batch.opPreprocessHint':
+    'Redresse les images (orientation automatique et perspective) avant l’OCR. Images uniquement : les PDF sont ignorés.',
+  'batch.preprocessCount':
+    '{count} images passent par le prétraitement. Celles déjà prétraitées sont ignorées.',
+  'batch.preprocessCount.one':
+    '1 image passe par le prétraitement. Elle est ignorée si elle est déjà prétraitée.',
   'batch.opOcr': 'OCR',
   'batch.opEmbeddings': 'Embeddings',
   'batch.opOcrIncludeNative': 'Inclure le texte natif',

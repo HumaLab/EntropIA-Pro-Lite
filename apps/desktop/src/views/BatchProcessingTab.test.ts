@@ -1969,6 +1969,7 @@ describe('batch OCR correction and page summaries', () => {
       .getAllByRole('checkbox')
       .map((box) => box.closest('label')?.textContent?.trim())
     expect(labels).toEqual([
+      'Preprocesado',
       'OCR',
       'Incluir texto nativo',
       'Embeddings',
@@ -2418,5 +2419,365 @@ describe('batch per-flow providers (ENT-004b)', () => {
         'Proveedor deshabilitado: habilitalo en Configuración para volver a usarlo, sin perder tus modelos.'
       )
     ).toBeInTheDocument()
+  })
+})
+
+describe('batch image preprocessing (S9/D9)', () => {
+  function preprocessDraft() {
+    return {
+      ...draftSnapshot(),
+      state: 'ready',
+      planningDone: true,
+      membersClassified: 4,
+      operations: ['preprocess', 'ocr'],
+      tasksByKind: [{ name: 'preprocess', count: 2 }],
+    }
+  }
+
+  it('offers preprocess first and sends it alongside ocr', async () => {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'processing_prepare') {
+        expect(args?.['operations']).toEqual(['preprocess', 'ocr', 'embeddings'])
+        return { batchId: 'b-draft', created: true, members: 4 }
+      }
+      if (command === 'processing_get_batch') return preprocessDraft()
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    await screen.findByText('Legajo 1')
+    const operations = screen.getByRole('group', { name: 'Operaciones' })
+    const labels = within(operations)
+      .getAllByRole('checkbox')
+      .map((box) => box.closest('label')?.textContent?.trim())
+    expect(labels[0]).toBe('Preprocesado')
+
+    const preprocess = within(operations).getByRole('checkbox', { name: 'Preprocesado' })
+    expect(preprocess).not.toBeChecked()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await fireEvent.click(preprocess)
+    await fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
+
+    expect(
+      await screen.findByText(/2 imágenes pasan por el preprocesado\./)
+    ).toBeInTheDocument()
+  })
+
+  it('lets preprocess alone enable the batch', async () => {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'processing_prepare') {
+        expect(args?.['operations']).toEqual(['preprocess'])
+        return { batchId: 'b-draft', created: true, members: 4 }
+      }
+      if (command === 'processing_get_batch')
+        return { ...preprocessDraft(), operations: ['preprocess'] }
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    await screen.findByText('Legajo 1')
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'OCR' }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Embeddings' }))
+    const analyze = screen.getByRole('button', { name: 'Analizar selección' })
+    await waitFor(() => expect(analyze).toBeDisabled())
+
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Preprocesado' }))
+    await waitFor(() => expect(analyze).toBeEnabled())
+    await fireEvent.click(analyze)
+
+    expect(await screen.findByRole('button', { name: 'Iniciar lote' })).toBeEnabled()
+  })
+
+  it('counts preprocess units as durable progress, not as unknown work', async () => {
+    const running = {
+      ...runningSnapshot(),
+      operations: ['preprocess'],
+      progressDone: 7,
+      progressTotal: 10,
+      tasksByKind: [{ name: 'preprocess', count: 4 }],
+    }
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as { states?: string[] } | undefined
+      if (command === 'processing_list_batches') {
+        if (!args?.states?.includes('running')) return { batches: [], nextCursor: null }
+        return {
+          batches: [
+            {
+              id: 'b-run',
+              state: 'running',
+              desiredState: 'run',
+              operations: ['preprocess'],
+              revision: 2,
+              createdAt: 1,
+              updatedAt: 2,
+              activeUnits: 1,
+              failedUnits: 0,
+              succeededUnits: 2,
+            },
+          ],
+          nextCursor: null,
+        }
+      }
+      if (command === 'processing_get_batch') return running
+      if (command === 'processing_list_tasks') return { tasks: [failedTask()], nextCursor: null }
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    await fireEvent.click(await screen.findByText('b-run'))
+
+    expect(
+      await screen.findByRole('progressbar', {
+        name: '7 de 10 páginas o fragmentos procesados',
+      })
+    ).toHaveAttribute('aria-valuenow', '70')
+    expect(screen.queryByText(/aún desconocido/)).not.toBeInTheDocument()
+  })
+
+  it('names preprocess in the task list like the other units', async () => {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') {
+        const states = args?.['states']
+        if (Array.isArray(states) && states.includes('completed')) {
+          return { batches: [], nextCursor: null }
+        }
+        return {
+          batches: [
+            {
+              id: 'b-run',
+              state: 'running',
+              desiredState: 'run',
+              operations: ['preprocess'],
+              revision: 2,
+              createdAt: 1,
+              updatedAt: 1,
+              activeUnits: 1,
+              failedUnits: 0,
+              succeededUnits: 0,
+            },
+          ],
+          nextCursor: null,
+        }
+      }
+      if (command === 'processing_get_batch') return runningSnapshot()
+      if (command === 'processing_list_tasks') {
+        return {
+          tasks: [{ ...failedTask(), taskId: 'p1', kind: 'preprocess', state: 'succeeded' }],
+          total: 1,
+        }
+      }
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    const [row] = await screen.findAllByText('b-run')
+    if (!row) throw new Error('expected a batch row')
+    await fireEvent.click(row)
+
+    const cell = '.batch-tasks__plain, .batch-tasks__trigger span'
+    expect(await screen.findByText('Preprocesado', { selector: cell })).toBeInTheDocument()
+    expect(screen.queryByText('preprocess')).not.toBeInTheDocument()
+  })
+
+  it('saves a flow with preprocess and restores it', async () => {
+    let stored: string | null = null
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'settings_get') return args?.['key'] === 'batch_flows' ? stored : null
+      if (command === 'settings_set') {
+        stored = String(args?.['value'])
+        return undefined
+      }
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    const preprocess = await screen.findByRole('checkbox', { name: 'Preprocesado' })
+    await fireEvent.click(preprocess)
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar como flujo' }))
+    await fireEvent.input(screen.getByLabelText('Nombre del flujo'), {
+      target: { value: 'Preprocesar' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() =>
+      expect(JSON.parse(stored ?? '[]')[0].steps).toMatchObject({ preprocess: true })
+    )
+
+    await fireEvent.click(preprocess)
+    expect(preprocess).not.toBeChecked()
+    await fireEvent.click(screen.getByRole('button', { name: /Flujo guardado/ }))
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Preprocesar' }))
+    await waitFor(() => expect(preprocess).toBeChecked())
+  })
+
+  it.runIf(!LOCAL_ML)(
+    'asks for the orientation model before starting, and still starts when declined',
+    async () => {
+      mockInvoke.mockImplementation(async (command: string) => {
+        if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+        if (command === 'processing_prepare')
+          return { batchId: 'b-draft', created: true, members: 4 }
+        if (command === 'processing_get_batch') return preprocessDraft()
+        if (command === 'doc_orientation_model_status')
+          return { installed: false, bundled: false, bytes: 6_714_052 }
+        if (command === 'processing_start') return runningSnapshot()
+        if (command === 'processing_list_tasks') return { tasks: [failedTask()], nextCursor: null }
+        return undefined
+      })
+      render(BatchProcessingTab)
+
+      await screen.findByText('Legajo 1')
+      await fireEvent.click(screen.getByText('Legajo 1'))
+      await fireEvent.click(screen.getByRole('checkbox', { name: 'Preprocesado' }))
+      await fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
+      await fireEvent.click(await screen.findByText('Iniciar lote'))
+
+      expect(
+        await screen.findByRole('heading', { name: 'Modelo de orientación de documentos' })
+      ).toBeInTheDocument()
+      expect(mockInvoke).not.toHaveBeenCalledWith('processing_start', expect.anything())
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Solo enderezar' }))
+
+      await waitFor(() => {
+        expect(mockInvoke).toHaveBeenCalledWith(
+          'processing_start',
+          expect.objectContaining({ batchId: 'b-draft' })
+        )
+      })
+      expect(mockInvoke).not.toHaveBeenCalledWith(
+        'download_doc_orientation_model',
+        expect.anything()
+      )
+      await screen.findByText('Detalle del lote')
+    }
+  )
+
+  it.runIf(!LOCAL_ML)(
+    'downloads the orientation model first when accepted, then starts',
+    async () => {
+      const order: string[] = []
+      mockInvoke.mockImplementation(async (command: string) => {
+        if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+        if (command === 'processing_prepare')
+          return { batchId: 'b-draft', created: true, members: 4 }
+        if (command === 'processing_get_batch') return preprocessDraft()
+        if (command === 'doc_orientation_model_status')
+          return { installed: false, bundled: false, bytes: 6_714_052 }
+        if (command === 'download_doc_orientation_model') {
+          order.push('download')
+          return { installed: true, bundled: false, bytes: 6_714_052 }
+        }
+        if (command === 'processing_start') {
+          order.push('start')
+          return runningSnapshot()
+        }
+        if (command === 'processing_list_tasks') return { tasks: [failedTask()], nextCursor: null }
+        return undefined
+      })
+      render(BatchProcessingTab)
+
+      await screen.findByText('Legajo 1')
+      await fireEvent.click(screen.getByText('Legajo 1'))
+      await fireEvent.click(screen.getByRole('checkbox', { name: 'Preprocesado' }))
+      await fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
+      await fireEvent.click(await screen.findByText('Iniciar lote'))
+
+      await screen.findByRole('heading', { name: 'Modelo de orientación de documentos' })
+      await fireEvent.click(screen.getByRole('button', { name: /^Descargar/ }))
+
+      await waitFor(() => expect(order).toEqual(['download', 'start']))
+      await screen.findByText('Detalle del lote')
+    }
+  )
+
+  it.runIf(!LOCAL_ML)(
+    'asks before resuming a paused batch with preprocess, and still resumes when declined',
+    async () => {
+      mockInvoke.mockImplementation(async (command: string) => {
+        if (command === 'processing_list_batches') {
+          return {
+            batches: [
+              {
+                id: 'b-paused',
+                state: 'paused',
+                desiredState: 'pause',
+                operations: ['preprocess', 'ocr'],
+                revision: 3,
+                createdAt: 1,
+                updatedAt: 2,
+                activeUnits: 0,
+                failedUnits: 0,
+                succeededUnits: 0,
+              },
+            ],
+            nextCursor: null,
+          }
+        }
+        if (command === 'doc_orientation_model_status')
+          return { installed: false, bundled: false, bytes: 6_714_052 }
+        if (command === 'processing_control') return { affected: 1, snapshot: null }
+        return undefined
+      })
+      render(BatchProcessingTab)
+
+      await screen.findAllByText('b-paused')
+      await fireEvent.click(screen.getByRole('button', { name: 'Reanudar' }))
+
+      expect(
+        await screen.findByRole('heading', { name: 'Modelo de orientación de documentos' })
+      ).toBeInTheDocument()
+      expect(mockInvoke).not.toHaveBeenCalledWith('processing_control', expect.anything())
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Solo enderezar' }))
+
+      await waitFor(() => {
+        expect(mockInvoke).toHaveBeenCalledWith(
+          'processing_control',
+          expect.objectContaining({
+            request: expect.objectContaining({ action: 'resume', batchId: 'b-paused' }),
+          })
+        )
+      })
+      expect(mockInvoke).not.toHaveBeenCalledWith(
+        'download_doc_orientation_model',
+        expect.anything()
+      )
+    }
+  )
+
+  it.runIf(LOCAL_ML)('in Pro, preprocess starts without asking for the model', async () => {
+    mockInvoke.mockImplementation(async (command: string) => {
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'processing_prepare') return { batchId: 'b-draft', created: true, members: 4 }
+      if (command === 'processing_get_batch') return preprocessDraft()
+      if (command === 'processing_start') return runningSnapshot()
+      if (command === 'processing_list_tasks') return { tasks: [failedTask()], nextCursor: null }
+      return undefined
+    })
+    render(BatchProcessingTab)
+
+    await screen.findByText('Legajo 1')
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Preprocesado' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
+    await fireEvent.click(await screen.findByText('Iniciar lote'))
+
+    await screen.findByText('Detalle del lote')
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      'doc_orientation_model_status',
+      expect.anything()
+    )
+    expect(
+      screen.queryByRole('heading', { name: 'Modelo de orientación de documentos' })
+    ).not.toBeInTheDocument()
   })
 })

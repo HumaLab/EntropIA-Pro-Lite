@@ -354,7 +354,9 @@ const SETTLED_STATES: Record<string, true> = {
   cancelled: true,
 }
 
-const UNIT_PROGRESS_KINDS = new Set(['ocr', 'embedding'])
+// Local image preprocessing reports the same durable page units as OCR: it
+// runs in the worker like any other unit and never bills a provider.
+const UNIT_PROGRESS_KINDS = new Set(['ocr', 'embedding', 'preprocess'])
 
 export function batchProgress(snapshot: BatchSnapshot): {
   total: number
