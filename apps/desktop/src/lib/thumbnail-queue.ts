@@ -85,16 +85,23 @@ export class ThumbnailQueue<R extends ThumbnailRequest = ThumbnailRequest> {
   }
 
   /**
-   * Queue a batch, ordered by distance from `centerRow`. Already cached or
-   * already in-flight assets are skipped; an asset that is merely queued gets
-   * its priority updated rather than queued twice.
+   * Queue a batch, ordered by distance from `centerRow`. A cached asset is not
+   * generated again, but its known URL is handed back through `onThumbnail`:
+   * a card rebuilt without its thumbnail (a collection search) asks again and
+   * must get it. In-flight assets are skipped; an asset that is merely queued
+   * gets its priority updated rather than queued twice.
    */
   enqueueMany(requests: R[], options: { centerRow?: number } = {}): void {
     const centerRow = options.centerRow ?? 0
 
     for (const request of requests) {
       const key = thumbnailCacheKey(request.assetId, request.path)
-      if (this.cache.has(key) || this.#active.has(key)) continue
+      const cached = this.cache.get(key)
+      if (cached !== undefined) {
+        this.#onThumbnail?.(request, cached)
+        continue
+      }
+      if (this.#active.has(key)) continue
 
       const priority = Math.abs(request.row - centerRow)
       const queued = this.#pending.find(
@@ -275,6 +282,10 @@ export function updateThumbnailMeta<T extends object>(
   // The card may have been evicted or the collection swapped while the IPC call
   // was in flight; re-creating the entry would resurrect a stale row.
   if (!current) return map
+  // A cached thumbnail is handed back from inside the grid's window effect, which
+  // reads this map: writing an identical entry would re-run that effect forever.
+  const changed = (Object.keys(patch) as (keyof T)[]).some((key) => current[key] !== patch[key])
+  if (!changed) return map
 
   map.set(itemId, { ...current, ...patch })
   return map

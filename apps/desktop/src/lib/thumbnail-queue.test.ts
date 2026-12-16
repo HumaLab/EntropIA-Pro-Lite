@@ -112,6 +112,21 @@ describe('ThumbnailQueue concurrency, cancellation and cache', () => {
     )
   })
 
+  it('hands a cached thumbnail back to a card that asks for it again', async () => {
+    // A collection search rebuilds its cards with no thumbnail and enqueues them
+    // again; the cached URL must reach them without another IPC call.
+    const { queue, generate, onThumbnail } = createQueue()
+    await queue.flushVisible(visibleRows, { centerRow: 11 })
+    expect(generate).toHaveBeenCalledTimes(4)
+    onThumbnail.mockClear()
+
+    queue.enqueueMany(visibleRows, { centerRow: 11 })
+
+    expect(generate).toHaveBeenCalledTimes(4)
+    expect(onThumbnail).toHaveBeenCalledTimes(4)
+    expect(onThumbnail).toHaveBeenCalledWith(visibleRows[0], '/thumbs/a/11.png')
+  })
+
   it('never dispatches an asset that is already cached', async () => {
     const { queue, generate } = createQueue()
     await queue.load({ assetId: 'doc-11', path: '/a/11.png' })
@@ -183,6 +198,15 @@ describe('updateThumbnailMeta', () => {
 
     expect(next).toBe(map)
     expect(next.get('doc-11')).toEqual({ thumbnailUrl: '/thumbs/doc-11-2.png' })
+  })
+
+  it('does not rewrite an entry the patch would leave unchanged', () => {
+    const entry = { thumbnailUrl: '/thumbs/doc-11.png' }
+    const map = new SvelteMap([['doc-11', entry]])
+
+    updateThumbnailMeta(map, 'doc-11', { thumbnailUrl: '/thumbs/doc-11.png' })
+
+    expect(map.get('doc-11')).toBe(entry)
   })
 
   it('leaves an entry that is no longer present alone', () => {
