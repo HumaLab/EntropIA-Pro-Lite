@@ -48,6 +48,7 @@ pub async fn extract_entities_with_openrouter(
     }
 
     let model_name = generation.model.clone();
+    crate::processing::usage::select_model_async(&model_name).await;
     let client = crate::llm::openrouter::OpenRouterClient::new(api_key, model_name.clone())
         .with_custom_endpoint(custom_endpoint);
     let raw = client

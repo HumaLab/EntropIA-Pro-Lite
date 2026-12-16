@@ -213,6 +213,7 @@
 - «Completado con errores» `batch.batchStateCompletedWithErrors`
 - «Completados» `batch.stateSucceeded`
 - «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
+- «Consumo del lote» `batch.usageTitle`
 - «Corrección OCR» `batch.opOcrCorrection`
 - «Corrige el texto OCR de cada página con el modelo de Prompts; guarda el original.» `batch.opOcrCorrectionHint`
 - «Código de error» `batch.colErrorCode`
@@ -221,6 +222,8 @@
 - «Descargar JSON» `batch.schemaDownloadJson`
 - «Descargar JSONL» `batch.schemaDownloadJsonl`
 - «Descartar borrador» `batch.discard`
+- «Desglose por operación y modelo» `batch.usageBreakdown`
+- «Deslizá la tabla para ver todas las columnas.» `batch.usageScroll`
 - «Detalle del lote» `batch.detail`
 - «Documento» `batch.colDocument, batch.schemaDocument`
 - «Duplicar» `batch.schemaFieldDuplicate`
@@ -233,7 +236,10 @@
 - «En curso» `batch.attemptRunning`
 - «En ejecución» `batch.batchStateRunning, batch.stateRunning`
 - «En esta versión cada uno es una consulta paga a OpenRouter.» `batch.extractionPaidNotice`
+- «En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissingOne`
+- «En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissing`
 - «Entidades» `batch.opNer`
+- «Entrada» `batch.usageInput`
 - «Errores» `batch.colErrors, batch.summaryErrors`
 - «Escribe un resumen por página.» `batch.opSummaryHint`
 - «Esquema propio» `batch.schema`
@@ -243,6 +249,11 @@
 - «Fecha» `batch.colDate, batch.schemaFieldTypeDate`
 - «Flujo guardado» `batch.flow`
 - «Fondo» `batch.priorityBackground`
+- «Gasto (US$)» `batch.usageCost`
+- «Gasto confirmado · OpenRouter» `batch.usageConfirmedCost`
+
+### Varios (3/5)
+
 - «Genera embeddings cuando el OCR produzca texto. Si lo destildás, esas páginas no se vectorizan solas y quedan fuera de la búsqueda semántica hasta que las vectorices.» `batch.opEmbeddingsHint`
 - «Guardar» `batch.flowSave`
 - «Guardar como flujo» `batch.flowSaveAs`
@@ -253,9 +264,6 @@
 - «Incluir texto nativo» `batch.opOcrIncludeNative`
 - «Iniciar lote» `batch.start`
 - «Insertar campo debajo» `batch.schemaFieldInsertBelow`
-
-### Varios (3/5)
-
 - «Intentos» `batch.colAttempts`
 - «Interactiva» `batch.priorityInteractive`
 - «Interrumpido» `batch.attemptInterrupted, batch.batchStateInterrupted`
@@ -268,7 +276,9 @@
 - «Lotes activos y recuperados» `batch.active`
 - «Mantener pausados» `batch.keepPaused`
 - «Mensaje» `batch.colMessage`
-- «Modelo» `batch.schemaModel`
+- «Modelo» `batch.schemaModel, batch.usageModel`
+- «Modelo utilizado» `batch.usageUsedModel`
+- «Mostrar desglose» `batch.usageShow`
 - «Ninguno» `batch.schemaNone`
 - «Ningún resultado coincide con los filtros: ajustalos o limpialos.» `batch.schemaNoResultsFiltered`
 - «No incluida» `batch.opNotIncluded`
@@ -280,6 +290,7 @@
 - «OCR» `batch.colOcrShort, batch.opOcr`
 - «OCRH local» `batch.opOcrLocalHigh`
 - «Obligatorio» `batch.schemaFieldRequired`
+- «Ocultar desglose» `batch.usageHide`
 - «Omitidos» `batch.stateSkipped`
 - «Opcional. Un modelo de OpenRouter solo para este esquema, por ejemplo anthropic/claude-sonnet-4.5.» `batch.schemaModelHint`
 - «OpenRouter está desactivada en Configuración → APIs remotas («Usar esta API»). Activala para pedir embeddings, entidades, tripletes, correcciones o esquemas.» `batch.openrouterDisabled`
@@ -293,6 +304,9 @@
 - «Pausar» `batch.pause`
 - «Pendientes» `batch.statePending, batch.summaryPending`
 - «Preparando» `batch.batchStatePreparing`
+
+### Varios (4/5)
+
 - «Primera página» `batch.firstPage`
 - «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
 - «Prioridad» `batch.priority`
@@ -304,9 +318,6 @@
 - «Próximo reintento: {when}» `batch.nextRetry`
 - «Puede repetirse» `batch.schemaFieldRepeatable`
 - «Página anterior» `batch.prevPage`
-
-### Varios (4/5)
-
 - «Página siguiente» `batch.nextPage`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
 - «Reanudar» `batch.resume, batch.resumeSelected`
@@ -316,12 +327,15 @@
 - «Resueltos» `batch.summarySettled`
 - «Resúmenes» `batch.opSummary`
 - «Revalidar con las reglas actuales» `batch.schemaRevalidate`
+- «Salida» `batch.usageOutput`
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
+- «Se suma cada respuesta recibida, incluidos los reintentos.» `batch.usageIncludesRetries`
 - «Seleccionar todas» `batch.selectAll`
 - «Separados por comas; dejalo vacío para aceptar cualquier valor» `batch.schemaFieldAllowedHint`
 - «Sin actividad» `batch.statusIdle`
+- «Sin dato» `batch.usageNoData`
 - «Sin nombre» `batch.schemaFieldUnnamed`
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
@@ -333,8 +347,14 @@
 - «Texto» `batch.schemaFieldTypeText`
 - «Tipo» `batch.schemaFieldType`
 - «Todas las versiones» `batch.schemaVersionAll`
+- «Todavía no hay datos de consumo de OpenRouter.» `batch.usageEmpty`
 - «Todavía no hay resultados con este esquema: corré un lote con él.» `batch.schemaNoResults`
 - «Todos» `batch.filterAll`
+- «Tokens» `batch.usageTokens`
+- «Tokens totales» `batch.usageTotalTokens`
+
+### Varios (5/5)
+
 - «Total» `batch.colTotal, batch.summaryTotal`
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
@@ -350,10 +370,8 @@
 - «fecha inválida» `batch.schemaIssue_invalid_date`
 - «número inválido» `batch.schemaIssue_invalid_number`
 - «valor no permitido» `batch.schemaIssue_not_allowed`
-
-### Varios (5/5)
-
 - «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
+- «vía {providers}» `batch.usageProviders`
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
@@ -373,6 +391,7 @@
 - «{done} de {total} resueltos» `batch.resolvedOf`
 - «{done} registros sincronizados; total remoto desconocido» `batch.bibliographyProgressUnknown`
 - «{from}–{to} de {total}» `batch.pageRange`
+- «{model} · previsto» `batch.usagePlannedModel`
 - «{name} movido a la posición {position} de {total}» `batch.schemaFieldMoved`
 - «Última página» `batch.lastPage`
 

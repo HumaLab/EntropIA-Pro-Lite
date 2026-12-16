@@ -25,6 +25,9 @@ pub mod scheduler;
 pub mod schema_extract;
 pub mod summary;
 pub mod triples;
+pub(crate) mod usage;
+#[cfg(test)]
+mod usage_tests;
 
 use crate::db::open::open_archive_connection;
 use crate::db::state::AppDbState;

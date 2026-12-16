@@ -888,25 +888,29 @@ impl OpenRouterEmbeddingClient {
         let gate = ConcurrencyGate::new(workers);
         let slots: Mutex<Vec<Option<BatchResult>>> =
             Mutex::new(batches.iter().map(|_| None).collect());
+        let context = crate::processing::usage::current();
         std::thread::scope(|scope| {
             for _ in 0..workers {
                 let (batches, slots, abort, next, gate) = (&batches, &slots, &abort, &next, &gate);
-                scope.spawn(move || loop {
-                    if abort.load(AtomicOrdering::SeqCst) {
-                        break;
-                    }
-                    let index = next.fetch_add(1, AtomicOrdering::SeqCst);
-                    let Some(range) = batches.get(index) else {
-                        break;
-                    };
-                    let result =
-                        self.request_with_retry(client, &inputs[range.clone()], abort, gate);
-                    if result.is_err() {
-                        abort.store(true, AtomicOrdering::SeqCst);
-                    }
-                    if let Ok(mut slots) = slots.lock() {
-                        slots[index] = Some(result);
-                    }
+                let context = context.clone();
+                scope.spawn(move || {
+                    crate::processing::usage::on_worker(context, || loop {
+                        if abort.load(AtomicOrdering::SeqCst) {
+                            break;
+                        }
+                        let index = next.fetch_add(1, AtomicOrdering::SeqCst);
+                        let Some(range) = batches.get(index) else {
+                            break;
+                        };
+                        let result =
+                            self.request_with_retry(client, &inputs[range.clone()], abort, gate);
+                        if result.is_err() {
+                            abort.store(true, AtomicOrdering::SeqCst);
+                        }
+                        if let Ok(mut slots) = slots.lock() {
+                            slots[index] = Some(result);
+                        }
+                    })
                 });
             }
         });
@@ -990,6 +994,8 @@ impl OpenRouterEmbeddingClient {
         client: &reqwest::blocking::Client,
         inputs: &[&str],
     ) -> Result<Vec<Vec<f32>>, RequestFailure> {
+        use crate::processing::usage::{self, ResponseUsage};
+
         let fatal = |message: String| RequestFailure {
             message,
             retryable: false,
@@ -1032,6 +1038,12 @@ impl OpenRouterEmbeddingClient {
                 .map(|delay| format!(" [retry_after_ms={delay}]"))
                 .unwrap_or_default();
             let body = response.text().unwrap_or_default();
+            if let Some(context) = usage::current() {
+                context.record(ResponseUsage::from_response(
+                    &self.model_name,
+                    Some(body.as_bytes()),
+                ));
+            }
             return Err(RequestFailure {
                 message: format!("OpenRouter embedding API error ({status}): {body}{retry_suffix}"),
                 retryable: matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504),
@@ -1040,11 +1052,22 @@ impl OpenRouterEmbeddingClient {
             });
         }
 
-        let parsed: EmbeddingResponse = response.json().map_err(|e| {
+        let parse_error = |e: &dyn std::fmt::Display| {
             fatal(format!(
                 "Failed to parse OpenRouter embedding response: {e}"
             ))
-        })?;
+        };
+        let parsed: EmbeddingResponse = if let Some(context) = usage::current() {
+            let body = response.bytes();
+            context.record(ResponseUsage::from_response(
+                &self.model_name,
+                body.as_deref().ok(),
+            ));
+            serde_json::from_slice(&body.map_err(|e| parse_error(&e))?)
+                .map_err(|e| parse_error(&e))?
+        } else {
+            response.json().map_err(|e| parse_error(&e))?
+        };
         order_response_vectors(parsed.data, inputs.len()).map_err(fatal)
     }
 }
@@ -2569,6 +2592,8 @@ fn local_embedding_model_incomplete_error(model_dir: &Path) -> Option<String> {
 #[cfg(test)]
 #[path = "embeddings_batch_tests.rs"]
 mod batch_tests;
+#[cfg(test)]
+pub(crate) use batch_tests::{usage_partial_fixture, usage_retry_fixture};
 
 #[cfg(test)]
 mod tests {
