@@ -69,6 +69,7 @@ apps/desktop/src-tauri/coverage-rust/
 # Local-only working material: AI-agent skills and tool configs, and the
 # development plans and task logs. They stay on each developer's disk.
 /odd/
+/design/
 /pendientes.md
 /.agents/
 /skills-lock.json

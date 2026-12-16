@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { getAssetUrl } from '$lib/file-import'
+  import { SvelteMap } from 'svelte/reactivity'
+  import { generateImageThumbnail, generatePdfThumbnail, getAssetUrl } from '$lib/file-import'
   import { getAssetDisplayPath, getAssetPathLabel, getAssetTypeLabel } from '$lib/item-metadata'
   import { splitHighlightedSegments } from '$lib/item-view-search'
   import { Disclosure, SearchBar } from '@entropia/ui'
   import type { I18nKey, I18nParams } from '$lib/i18n'
   import type { SimilarAsset } from '$lib/nlp'
   import type { ItemFtsResult } from '$lib/search-snippets'
+  import { ThumbnailQueue, thumbnailCacheKey } from '$lib/thumbnail-queue'
 
   export type ItemFtsDebug = {
     rawQuery: string
@@ -74,6 +76,40 @@
   function isImageAsset(asset: SimilarAsset) {
     return asset.assetType.toLowerCase() === 'image'
   }
+
+  function isPdfAsset(asset: SimilarAsset) {
+    return asset.assetType.toLowerCase() === 'pdf'
+  }
+
+  // Same renderer as the collection grid. The file decides it, not the asset
+  // type: a split PDF page is typed 'pdf' but stored as an image.
+  const thumbnailQueue = new ThumbnailQueue({
+    generate: (path, assetId) =>
+      /\.pdf$/i.test(path)
+        ? generatePdfThumbnail(path, assetId)
+        : generateImageThumbnail(path, assetId),
+  })
+
+  // Rendered PDF thumbnails by asset and path. A missing or null entry keeps the
+  // `PDF` label (still loading, or Pdfium could not render it).
+  const pdfThumbnails = new SvelteMap<string, string | null>()
+
+  $effect(() => {
+    for (const asset of similarAssets.slice(0, 5)) {
+      if (!isPdfAsset(asset) || !asset.assetPath) continue
+      const key = thumbnailCacheKey(asset.assetId, asset.assetPath)
+      if (pdfThumbnails.has(key)) continue
+      void thumbnailQueue
+        .load({ assetId: asset.assetId, path: asset.assetPath })
+        .then((url) => pdfThumbnails.set(key, url))
+    }
+  })
+
+  function getPdfThumbnail(asset: SimilarAsset) {
+    return isPdfAsset(asset) && asset.assetPath
+      ? pdfThumbnails.get(thumbnailCacheKey(asset.assetId, asset.assetPath))
+      : null
+  }
 </script>
 
 {#if assetsCount > 0}
@@ -83,7 +119,7 @@
         <h4>{translate('item.searchBySimilarText')}</h4>
         <SearchBar
           value={ftsQuery}
-          placeholder={translate('item.ftsPlaceholder')}
+          placeholder={translate('item.ftsPrompt')}
           clearAriaLabel={translate('item.ftsClear')}
           emitSearch={false}
           oninput={onFtsInput}
@@ -95,7 +131,6 @@
         {:else if ftsSearching}
           <p class="empty-text">{translate('item.ftsSearching')}</p>
         {:else if ftsQuery.trim().length === 0}
-          <p class="empty-text">{translate('item.ftsPrompt')}</p>
           {#if ftsReadinessKey}
             <p class="readiness-callout">{translate(ftsReadinessKey)}</p>
           {/if}
@@ -202,6 +237,8 @@
                   <span class="similar-thumbnail" aria-hidden="true">
                     {#if isImageAsset(asset) && asset.assetPath}
                       <img src={getAssetUrl(asset.assetPath)} alt="" loading="lazy" />
+                    {:else if getPdfThumbnail(asset)}
+                      <img src={getPdfThumbnail(asset)} alt="" loading="lazy" />
                     {:else}
                       <span>{getAssetTypeLabel(asset.assetType)}</span>
                     {/if}

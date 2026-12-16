@@ -1088,7 +1088,6 @@ export const pt: PartialDictionary = {
   'item.map.reset': 'Restaurar local automático',
   'item.map.dragHint': 'Arraste o marcador até o local correto e salve a alteração.',
   'item.map.saveError': 'Não foi possível salvar o local.',
-  'item.ftsPlaceholder': 'Digite para buscar...',
   'item.ftsClear': 'Limpar busca',
   'item.ftsSearching': 'Buscando textos semelhantes...',
   'item.ftsPrompt': 'Digite um termo para ver resultados.',
