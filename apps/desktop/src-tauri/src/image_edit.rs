@@ -377,12 +377,16 @@ pub struct PreprocessImageResult {
     pub orientation_available: bool,
     /// Clockwise correction applied, in degrees; 0 when none.
     pub skew_degrees: f32,
+    /// Whether the page was found in the photo and flattened to a rectangle
+    /// cropped to it.
+    pub perspective_corrected: bool,
     /// Wall time of the whole operation.
     pub elapsed_ms: u64,
 }
 
-/// Straighten an image automatically: the orientation model's 90/180/270 turn
-/// when it is sure, then a small-angle deskew.
+/// Straighten an image automatically: flatten a photographed page to a
+/// rectangle, the orientation model's 90/180/270 turn when it is sure, then
+/// deskew what skew is left.
 ///
 /// Saves a NEW versioned file only when something changed, and reports
 /// `path: null` otherwise. The original is never touched. Without the
@@ -447,6 +451,7 @@ fn preprocess_image_file(
         orientation_confidence: report.orientation_confidence,
         orientation_available: report.orientation_available,
         skew_degrees: report.skew_degrees,
+        perspective_corrected: report.perspective_corrected,
         elapsed_ms: started.elapsed().as_millis() as u64,
     })
 }
@@ -928,6 +933,7 @@ mod tests {
             orientation_confidence: Some(0.5),
             orientation_available: true,
             skew_degrees: -1.5,
+            perspective_corrected: true,
             elapsed_ms: 12,
         })
         .expect("serialize");
@@ -940,6 +946,7 @@ mod tests {
                 "orientationConfidence": 0.5,
                 "orientationAvailable": true,
                 "skewDegrees": -1.5,
+                "perspectiveCorrected": true,
                 "elapsedMs": 12,
             })
         );

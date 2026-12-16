@@ -88,6 +88,7 @@ fn a_straight_page_comes_back_unchanged_and_reports_nothing_done() {
             orientation_confidence: None,
             orientation_available: false,
             skew_degrees: 0.0,
+            perspective_corrected: false,
         }
     );
 }
@@ -325,6 +326,228 @@ fn the_turn_comes_first_and_the_straightening_runs_on_the_turned_page() {
     assert_close(estimate_skew(&result), 0.0, 0.2, "residual skew");
 }
 
+/// A dark table, as the photo of a page lies on it.
+const TABLE: Rgb<u8> = Rgb([38, 34, 30]);
+
+/// `page` as a photo: its corners (top-left, top-right, bottom-right,
+/// bottom-left) land on `quad` in a `canvas`-sized picture of `table`.
+fn photographed(page: &RgbImage, quad: Quad, canvas: (u32, u32), table: Rgb<u8>) -> DynamicImage {
+    let (right, bottom) = ((page.width() - 1) as f32, (page.height() - 1) as f32);
+    let projection = Projection::from_control_points(
+        [(0.0, 0.0), (right, 0.0), (right, bottom), (0.0, bottom)],
+        quad,
+    )
+    .expect("a projection");
+    let mut photo = RgbImage::from_pixel(canvas.0, canvas.1, table);
+    warp_into(
+        page,
+        projection,
+        Interpolation::Bilinear,
+        Border::Constant(table),
+        &mut photo,
+    );
+    DynamicImage::ImageRgb8(photo)
+}
+
+/// A page tilted 20° clockwise whose top is narrower than its bottom
+/// (keystone), centred on a 1600 x 1600 canvas shifted down by `drop`.
+fn tilted_keystone_quad(drop: f32) -> Quad {
+    let (sin, cos) = 20f32.to_radians().sin_cos();
+    [
+        (-370.0, -520.0),
+        (370.0, -520.0),
+        (400.0, 520.0),
+        (-400.0, 520.0),
+    ]
+    .map(|(x, y)| (x * cos - y * sin + 800.0, x * sin + y * cos + 800.0 + drop))
+}
+
+fn side(a: (f32, f32), b: (f32, f32)) -> f32 {
+    ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt()
+}
+
+#[test]
+fn a_page_on_a_dark_table_is_found_at_its_corners() {
+    let quad = tilted_keystone_quad(0.0);
+    let photo = photographed(&straight_page(), quad, (1600, 1600), TABLE);
+
+    let found = detect_page_quad(&photo).expect("the page is found");
+
+    for (index, (got, want)) in found.iter().zip(quad).enumerate() {
+        assert!(
+            side(*got, want) <= 5.0,
+            "corner {index}: found {got:?}, expected {want:?}"
+        );
+    }
+}
+
+#[test]
+fn the_page_is_flattened_to_a_straight_rectangle_of_the_right_shape() {
+    let quad = tilted_keystone_quad(0.0);
+    let photo = photographed(&straight_page(), quad, (1600, 1600), TABLE);
+
+    let flat = warp_page(&photo, detect_page_quad(&photo).expect("found")).expect("warped");
+
+    let wanted_width = (side(quad[0], quad[1]) + side(quad[3], quad[2])) / 2.0;
+    let wanted_height = (side(quad[0], quad[3]) + side(quad[1], quad[2])) / 2.0;
+    let (width, height) = flat.dimensions();
+    assert_close(width as f32, wanted_width, wanted_width * 0.02, "width");
+    assert_close(height as f32, wanted_height, wanted_height * 0.02, "height");
+    // The mean of the sides keeps the page's shape within a keystone's error.
+    assert_close(
+        width as f32 / height as f32,
+        1000.0 / 1300.0,
+        1000.0 / 1300.0 * 0.05,
+        "aspect",
+    );
+    assert_close(estimate_skew(&flat), 0.0, 0.5, "residual skew");
+    assert!(matches!(flat, DynamicImage::ImageRgb8(_)));
+    // The page's own paper is at the corners, not the table.
+    let rgb = flat.to_rgb8();
+    for (x, y) in [
+        (6, 6),
+        (width - 7, 6),
+        (width - 7, height - 7),
+        (6, height - 7),
+    ] {
+        let pixel = rgb.get_pixel(x, y).0;
+        assert!(pixel[0] > 180, "({x}, {y}) is {pixel:?}, not paper");
+    }
+}
+
+#[test]
+fn a_photographed_page_is_flattened_by_the_pipeline_and_reported() {
+    let photo = photographed(
+        &straight_page(),
+        tilted_keystone_quad(0.0),
+        (1600, 1600),
+        TABLE,
+    );
+
+    let (changed, report) = preprocess(&photo, None);
+
+    let result = changed.expect("the page is flattened");
+    assert!(report.perspective_corrected);
+    assert_eq!(report.rotation_degrees, 0);
+    assert!(report.skew_degrees.abs() <= 0.5, "{}", report.skew_degrees);
+    assert_close(estimate_skew(&result), 0.0, 0.5, "residual skew");
+    assert!(result.width() < photo.width() && result.height() < photo.height());
+}
+
+#[test]
+fn a_scan_that_fills_the_frame_has_no_page_quad() {
+    assert_eq!(
+        detect_page_quad(&DynamicImage::ImageRgb8(straight_page())),
+        None
+    );
+    assert_eq!(detect_page_quad(&skewed(&straight_page(), 12.0)), None);
+    assert_eq!(
+        detect_page_quad(&DynamicImage::ImageRgb8(RgbImage::from_pixel(
+            600, 800, PAPER
+        ))),
+        None
+    );
+}
+
+#[test]
+fn a_page_on_a_background_of_similar_brightness_has_no_page_quad() {
+    let light_table = Rgb([208, 206, 196]);
+    let photo = photographed(
+        &straight_page(),
+        tilted_keystone_quad(0.0),
+        (1600, 1600),
+        light_table,
+    );
+    assert_eq!(detect_page_quad(&photo), None);
+    let (_, report) = preprocess(&photo, None);
+    assert!(!report.perspective_corrected);
+}
+
+#[test]
+fn a_page_cut_by_the_frame_has_no_page_quad() {
+    // Pushed down until its bottom corners fall outside the picture.
+    let photo = photographed(
+        &straight_page(),
+        tilted_keystone_quad(700.0),
+        (1600, 1600),
+        TABLE,
+    );
+    assert_eq!(detect_page_quad(&photo), None);
+}
+
+#[test]
+fn a_page_flattened_keeps_the_transparency_of_its_source() {
+    let photo = photographed(
+        &straight_page(),
+        tilted_keystone_quad(0.0),
+        (1600, 1600),
+        TABLE,
+    );
+    let quad = detect_page_quad(&photo).expect("found");
+    let rgba = DynamicImage::ImageRgba8(photo.to_rgba8());
+    assert!(matches!(
+        warp_page(&rgba, quad),
+        Some(DynamicImage::ImageRgba8(_))
+    ));
+}
+
+#[test]
+fn a_page_tilted_twelve_degrees_without_a_background_is_straightened_by_the_wide_search() {
+    let image = skewed(&straight_page(), 12.0);
+    assert_close(estimate_skew(&image), -12.0, 0.5, "skew of a +12° page");
+
+    let (changed, report) = preprocess(&image, None);
+
+    let result = changed.expect("a 12° skew is corrected");
+    assert!(!report.perspective_corrected);
+    assert_close(report.skew_degrees, -12.0, 0.5, "reported correction");
+    assert_close(estimate_skew(&result), 0.0, 0.5, "residual skew");
+}
+
+#[test]
+fn a_vignetted_full_frame_page_has_no_page_quad() {
+    // Full-bleed scan whose left/right margins darken smoothly (vignetting).
+    // Global Otsu splits the bright centre from the shaded margins, but there
+    // is no dark background outside the detected quad.
+    let mut img = straight_page();
+    let (w, h) = img.dimensions();
+    for y in 0..h {
+        let dy = (y as f32 / (h - 1) as f32 - 0.5).abs() * 2.0;
+        for x in 0..w {
+            let dx = (x as f32 / (w - 1) as f32 - 0.5).abs() * 2.0;
+            let shade = (1.0 - 0.45 * dx * dx - 0.25 * dy * dy).max(0.25);
+            let p = img.get_pixel_mut(x, y);
+            for c in &mut p.0 {
+                *c = (*c as f32 * shade).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    assert!(detect_page_quad(&DynamicImage::ImageRgb8(img)).is_none());
+}
+
+#[test]
+fn a_full_frame_page_with_a_printed_border_has_no_page_quad() {
+    // Full-frame page with a dark printed box inset ~10 % from the edges.
+    // Outside the box is still bright paper, not a dark background.
+    let mut img = straight_page();
+    let (w, h) = img.dimensions();
+    let (x0, x1) = (w / 10, w - w / 10);
+    let (y0, y1) = (h / 10, h - h / 10);
+    let thickness = 10;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let on_border = x < x0 + thickness
+                || x > x1 - thickness
+                || y < y0 + thickness
+                || y > y1 - thickness;
+            if on_border {
+                img.put_pixel(x, y, Rgb([25, 25, 25]));
+            }
+        }
+    }
+    assert!(detect_page_quad(&DynamicImage::ImageRgb8(img)).is_none());
+}
+
 fn vendored_model() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("resources")
@@ -371,9 +594,16 @@ fn the_vendored_model_votes_on_a_page() {
 ///
 /// Every page is run upright, turned 90/180/270 and skewed by ±2°. The score
 /// is on the final image: an orientation counts as restored when the result is
-/// pixel-identical to the upright page's own result. A skewed copy's correction
+/// pixel-identical to the upright page's own result (for a photo whose page was
+/// flattened, when it was turned back the right way and came out the same size
+/// within 2 %: the warp resamples, so it is never pixel-identical). A skewed copy's correction
 /// is scored two ways: against the nominal −skew, and against the page's own
-/// correction (real pages are rarely perfectly straight), `own − skew`.
+/// correction (real pages are rarely perfectly straight), `own − skew`; photos
+/// whose page was flattened are not scored for skew (the tilt is the warp's).
+///
+/// Also prints whether a page quad was found and its corners, and, when
+/// `ENTROPIA_PREPROCESS_OUT` names a folder, writes each upright page's result
+/// there as `<name>.jpg`.
 #[test]
 #[ignore = "needs ENTROPIA_DOC_ORI_MODEL and ENTROPIA_PREPROCESS_PAGES"]
 fn f0_measurement_over_real_pages() {
@@ -411,7 +641,18 @@ fn f0_measurement_over_real_pages() {
         let started = Instant::now();
         let (base_changed, base) = preprocess(&upright, Some(&model));
         let base_ms = started.elapsed().as_millis();
-        let base_result = rgb_bytes(base_changed.unwrap_or_else(|| upright.clone()));
+        let base_image = base_changed.unwrap_or_else(|| upright.clone());
+        if let Ok(out_dir) = std::env::var("ENTROPIA_PREPROCESS_OUT") {
+            std::fs::create_dir_all(&out_dir).expect("create the output folder");
+            let stem = page.file_stem().unwrap().to_string_lossy();
+            base_image
+                .to_rgb8()
+                .save(PathBuf::from(&out_dir).join(format!("{stem}.jpg")))
+                .expect("write the result");
+        }
+        let quad = detect_page_quad(&upright);
+        let base_dims = base_image.dimensions();
+        let base_result = rgb_bytes(base_image);
         original_cases += 1;
         if base.skew_degrees.abs() <= 1.0 {
             original_within_1 += 1;
@@ -420,7 +661,12 @@ fn f0_measurement_over_real_pages() {
             spurious_turns += 1;
         }
         println!(
-            "{name}\toriginal\tvote {:?} x{:?}\tturn {}\tskew {:+.1}\t{base_ms} ms",
+            "{name}\toriginal\tpage quad {}\tperspective {}\tvote {:?} x{:?}\tturn {}\tskew {:+.1}\t{base_ms} ms",
+            quad.map_or("not found".to_string(), |q| format!(
+                "found {:?}",
+                q.map(|(x, y)| (x.round() as i32, y.round() as i32))
+            )),
+            base.perspective_corrected,
             base.orientation_angle,
             base.orientation_confidence.map(|c| (c * 4.0) as u8),
             base.rotation_degrees,
@@ -433,7 +679,16 @@ fn f0_measurement_over_real_pages() {
             let (changed, report) = preprocess(&copy, Some(&model));
             let ms = started.elapsed().as_millis();
             let wanted = (360 - turn) % 360;
-            let ok = rgb_bytes(changed.unwrap_or(copy)) == base_result;
+            let result = changed.unwrap_or(copy);
+            let close = |a: u32, b: u32| a.abs_diff(b) as f32 <= b as f32 * 0.02;
+            let ok = if base.perspective_corrected {
+                report.perspective_corrected
+                    && report.rotation_degrees == wanted
+                    && close(result.width(), base_dims.0)
+                    && close(result.height(), base_dims.1)
+            } else {
+                rgb_bytes(result) == base_result
+            };
             turned_cases += 1;
             if ok {
                 restored += 1;
@@ -467,11 +722,13 @@ fn f0_measurement_over_real_pages() {
             }
             let nominal = (report.skew_degrees + skew).abs();
             let own = (report.skew_degrees - (base.skew_degrees - skew)).abs();
-            skew_cases += 1;
-            nominal_ok += u32::from(nominal <= 0.5);
-            own_ok += u32::from(own <= 0.5);
-            nominal_sum += nominal;
-            own_sum += own;
+            if !base.perspective_corrected {
+                skew_cases += 1;
+                nominal_ok += u32::from(nominal <= 0.5);
+                own_ok += u32::from(own <= 0.5);
+                nominal_sum += nominal;
+                own_sum += own;
+            }
             println!(
                 "{name}\tskewed {skew:+.1}\tfound {:+.1}\terror vs nominal {nominal:.1}\terror vs own {own:.1}\tturn {}\t{ms} ms",
                 report.skew_degrees, report.rotation_degrees,
