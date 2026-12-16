@@ -1,5 +1,6 @@
 pub mod block_reocr;
 pub mod commands;
+pub mod doc_orientation_local;
 pub(crate) mod glm_margin;
 pub mod glm_ocr;
 pub mod markup;
@@ -30,6 +31,7 @@ pub mod paddle_vl_types;
 pub(crate) mod pdf;
 pub mod pdf_probe;
 pub mod ppocr_v6_local;
+pub(crate) mod preprocess;
 #[cfg(feature = "paddle-ocr")]
 pub mod qwen_local;
 pub mod reading_order;
