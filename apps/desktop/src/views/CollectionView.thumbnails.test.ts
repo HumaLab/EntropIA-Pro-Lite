@@ -219,6 +219,31 @@ describe('CollectionView thumbnails', () => {
     expect(requestedPaths()).toHaveLength(2)
   })
 
+  it('keeps showing cached thumbnails after a search and after clearing it', async () => {
+    const page = [imageSummary(0), imageSummary(1)]
+    const { findCardSummariesPage } = renderWithPage(page)
+    const thumbnailSources = () =>
+      Array.from(document.querySelectorAll('.item-card__img')).map((img) => img.getAttribute('src'))
+    await waitFor(() =>
+      expect(thumbnailSources()).toEqual(['/thumbs/a/doc-000.png', '/thumbs/a/doc-001.png'])
+    )
+
+    const search = screen.getByPlaceholderText('Buscar documentos...')
+    await fireEvent.input(search, { target: { value: 'documento' } })
+    await waitFor(() => expect(findCardSummariesPage).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(thumbnailSources()).toEqual(['/thumbs/a/doc-000.png', '/thumbs/a/doc-001.png'])
+    )
+
+    await fireEvent.click(screen.getByRole('button', { name: /limpiar/i }))
+    await waitFor(() => expect(findCardSummariesPage).toHaveBeenCalledTimes(3))
+    await waitFor(() =>
+      expect(thumbnailSources()).toEqual(['/thumbs/a/doc-000.png', '/thumbs/a/doc-001.png'])
+    )
+    expect(screen.queryAllByTestId('item-placeholder')).toHaveLength(0)
+    expect(requestedPaths()).toHaveLength(2)
+  })
+
   it('leaves a card without a thumbnail when generation fails, and keeps the rest', async () => {
     thumbnailMock.mockImplementation(async (path: string) => {
       if (path === '/a/doc-001.png') throw new Error('decode failed')
