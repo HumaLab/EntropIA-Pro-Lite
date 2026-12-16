@@ -257,11 +257,20 @@ impl Executor for PreprocessExecutor {
         }
         // Worker never downloads: `model_path` only returns a file that is
         // already verified on disk (bundled on Pro, consented download on Lite).
-        let model_path = crate::ocr::doc_orientation_local::model_path(&self.app, &self.db_path);
-        let model = model_path
+        let orientation_model_path =
+            crate::ocr::doc_orientation_local::model_path(&self.app, &self.db_path);
+        let doc_quad_model_path = crate::ocr::doc_quad_local::model_path(&self.db_path);
+        let orientation_model = orientation_model_path
             .as_deref()
             .and_then(crate::ocr::preprocess::DocOrientation::open);
-        let (changed, report) = crate::ocr::preprocess::preprocess(&img, model.as_ref());
+        let mut doc_quad_model = doc_quad_model_path
+            .as_deref()
+            .and_then(crate::ocr::doc_quad::DocQuadNet::open);
+        let (changed, report) = crate::ocr::preprocess::preprocess_with_models(
+            &img,
+            orientation_model.as_ref(),
+            doc_quad_model.as_mut(),
+        );
         let (new_stored, output_sha, changed_flag) = match changed {
             None => (None, source_sha.clone(), false),
             Some(result) => {

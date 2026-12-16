@@ -7,9 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::llm::download::ModelFile;
-#[cfg(any(not(feature = "local-ml"), test))]
-use crate::llm::download::{file_matches, verify_download};
+use crate::llm::download::{file_matches, verify_download, ModelFile};
 
 /// Repository and commit the files download from, so a later push cannot
 /// change them.
@@ -91,7 +89,6 @@ pub fn missing_bytes(dir: &Path) -> u64 {
 }
 
 /// The files `dir` lacks or has with the wrong size or SHA-256. Read-only.
-#[cfg(any(not(feature = "local-ml"), test))]
 fn unverified_files(dir: &Path, files: &[ModelFile]) -> Vec<ModelFile> {
     files
         .iter()
@@ -102,14 +99,13 @@ fn unverified_files(dir: &Path, files: &[ModelFile]) -> Vec<ModelFile> {
         .collect()
 }
 
-#[cfg(any(not(feature = "local-ml"), test))]
 static PACKAGE_INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Lite's install: `fetch` downloads the files that fail their check into
-/// `dir`, then every one of them must match its pinned size and SHA-256.
-/// `"complete"` only after that check, `"already complete"` when every file
-/// already passed it. A fetched file with other bytes is removed and refused.
-#[cfg(any(not(feature = "local-ml"), test))]
+/// Install pinned files on either build: `fetch` downloads the files that fail
+/// their check into `dir`, then every one must match its pinned size and
+/// SHA-256. `"complete"` only after that check, `"already complete"` when
+/// every file already passed it. A fetched file with other bytes is removed
+/// and refused.
 pub(crate) fn install_verified(
     dir: &Path,
     files: &[ModelFile],

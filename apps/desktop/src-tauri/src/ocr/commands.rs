@@ -946,6 +946,73 @@ pub async fn download_doc_orientation_model(
     }
 }
 
+/// Whether the pinned DocQuadNet model is present and verified.
+#[tauri::command]
+pub async fn doc_quad_model_status(
+    db: State<'_, AppDbState>,
+) -> Result<super::doc_quad_local::DocQuadStatus, String> {
+    let db_path = db.db_path.clone();
+    tokio::task::spawn_blocking(move || super::doc_quad_local::status(&db_path))
+        .await
+        .map_err(|error| format!("DocQuadNet model status task panicked: {error}"))
+}
+
+/// Download the pinned DocQuadNet model on demand for either build. The
+/// shared installer verifies its size and SHA-256 before returning success.
+/// Emits `doc-quad:download_progress` and `doc-quad:download_complete`.
+#[tauri::command]
+pub async fn download_doc_quad_model(
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<super::doc_quad_local::DocQuadStatus, String> {
+    use super::doc_quad_local::{install, models_dir, status, url, EVENT_SCOPE};
+    use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
+
+    let db_path = db.db_path.clone();
+    let log_handle = app_handle.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let dir = models_dir(&db_path);
+        std::fs::create_dir_all(&dir).map_err(|error| {
+            format!(
+                "Failed to create DocQuadNet models dir {}: {error}",
+                dir.display()
+            )
+        })?;
+        open_managed_models_dir(&dir)?;
+        install(&dir, |missing| {
+            ensure_room_in(&dir, missing.iter().map(|file| file.size).sum())?;
+            crate::app_logs::info(
+                &app_handle,
+                "doc-quad/download",
+                "Inicio descarga del modelo DocQuadNet-256 v4",
+            );
+            for file in missing {
+                download_pinned_file(
+                    EVENT_SCOPE,
+                    &url(),
+                    open_managed_models_dir(&dir)?,
+                    file.filename,
+                    &dir.join(file.filename),
+                    &app_handle,
+                )?;
+            }
+            Ok(())
+        })?;
+        Ok(status(&db_path))
+    })
+    .await
+    .map_err(|error| format!("DocQuadNet download task panicked: {error}"))
+    .and_then(|result| result);
+    if let Err(error) = &result {
+        crate::app_logs::error(
+            &log_handle,
+            "doc-quad/download",
+            format!("Descarga del modelo DocQuadNet falló: {error}"),
+        );
+    }
+    result
+}
+
 /// Delete the OCRL package and its partial downloads, returning bytes freed.
 #[tauri::command]
 pub async fn ppocr_v6_delete_models(db: State<'_, AppDbState>) -> Result<u64, String> {

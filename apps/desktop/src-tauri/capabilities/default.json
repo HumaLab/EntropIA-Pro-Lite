@@ -216,6 +216,8 @@
     "allow-preprocess-image",
     "allow-doc-orientation-model-status",
     "allow-download-doc-orientation-model",
+    "allow-doc-quad-model-status",
+    "allow-download-doc-quad-model",
     "allow-erase-region",
     "allow-delete-asset-files",
     "allow-settings-get",
