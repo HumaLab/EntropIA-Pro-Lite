@@ -224,6 +224,8 @@ const APP_COMMANDS: &[&str] = &[
     "preprocess_image",
     "doc_orientation_model_status",
     "download_doc_orientation_model",
+    "doc_quad_model_status",
+    "download_doc_quad_model",
     "erase_region",
     "delete_asset_files",
     "settings_get",
@@ -376,7 +378,7 @@ fn main() {
     println!("cargo:rerun-if-changed=resources/runtime-pack/linux-x86_64/manifest.json");
 
     println!("cargo:rerun-if-changed=windows/app-manifest.xml");
-    build_layout_v4_shim();
+    build_mnn_shims();
     embed_common_controls_manifest_for_all_targets();
     guard_lean_bootstrap_source();
     ensure_windows_vc_runtime_glob_exists();
@@ -396,9 +398,11 @@ fn main() {
     }
 }
 
-fn build_layout_v4_shim() {
+fn build_mnn_shims() {
     const SHIM: &str = "cpp/layout_v4.cpp";
+    const DOC_QUAD_SHIM: &str = "cpp/doc_quad.cpp";
     println!("cargo:rerun-if-changed={SHIM}");
+    println!("cargo:rerun-if-changed={DOC_QUAD_SHIM}");
     println!("cargo:rerun-if-changed=Cargo.lock");
     println!("cargo:rerun-if-env-changed=MNN_SOURCE_DIR");
     // Honor ocr-rs's source override; otherwise use the resolved package's
@@ -427,6 +431,7 @@ fn build_layout_v4_shim() {
         .cpp(true)
         .cpp_link_stdlib(None)
         .file(SHIM)
+        .file(DOC_QUAD_SHIM)
         .include(include);
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         // Match ocr-rs source mode; cc picks /MD unless crt-static is enabled.
@@ -435,7 +440,7 @@ fn build_layout_v4_shim() {
         build.flag("-std=c++14").flag("-fvisibility=hidden");
     }
     // ocr-rs already provides MNN and its platform C++ runtime link directives.
-    build.compile("entropia_layout_v4");
+    build.compile("entropia_mnn_shims");
 }
 
 fn ocr_rs_mnn_include() -> PathBuf {

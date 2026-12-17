@@ -405,8 +405,14 @@ pub async fn preprocess_image(
     let db_path = db.db_path.clone();
     let worker_handle = app_handle.clone();
     let mut result = tokio::task::spawn_blocking(move || {
-        let model = crate::ocr::doc_orientation_local::model_path(&worker_handle, &db_path);
-        preprocess_image_file(path, model.as_deref())
+        let orientation_model =
+            crate::ocr::doc_orientation_local::model_path(&worker_handle, &db_path);
+        let doc_quad_model = crate::ocr::doc_quad_local::model_path(&db_path);
+        preprocess_image_file(
+            path,
+            orientation_model.as_deref(),
+            doc_quad_model.as_deref(),
+        )
     })
     .await
     .map_err(|e| format!("Image preprocessing task panicked: {e}"))??;
@@ -418,12 +424,19 @@ pub async fn preprocess_image(
 
 fn preprocess_image_file(
     path: String,
-    model_path: Option<&Path>,
+    orientation_model_path: Option<&Path>,
+    doc_quad_model_path: Option<&Path>,
 ) -> Result<PreprocessImageResult, String> {
     let started = std::time::Instant::now();
     let img = decode_oriented(&path)?;
-    let model = model_path.and_then(crate::ocr::preprocess::DocOrientation::open);
-    let (changed, report) = crate::ocr::preprocess::preprocess(&img, model.as_ref());
+    let orientation_model =
+        orientation_model_path.and_then(crate::ocr::preprocess::DocOrientation::open);
+    let mut doc_quad_model = doc_quad_model_path.and_then(crate::ocr::doc_quad::DocQuadNet::open);
+    let (changed, report) = crate::ocr::preprocess::preprocess_with_models(
+        &img,
+        orientation_model.as_ref(),
+        doc_quad_model.as_mut(),
+    );
 
     // Nothing changed: no file, so the asset keeps pointing at the original.
     let new_path = match changed {
@@ -832,8 +845,8 @@ mod tests {
         write_text_page(&source, 2.5);
         let original = std::fs::read(&source).expect("read source");
 
-        let result =
-            preprocess_image_file(source.to_string_lossy().to_string(), None).expect("preprocess");
+        let result = preprocess_image_file(source.to_string_lossy().to_string(), None, None)
+            .expect("preprocess");
 
         let new_path = result.path.clone().expect("a version was written");
         assert!(new_path.ends_with("page_v2.png"), "{new_path}");
@@ -856,8 +869,8 @@ mod tests {
         let source = dir.path().join("page.jpg");
         write_text_page(&source, -1.8);
 
-        let result =
-            preprocess_image_file(source.to_string_lossy().to_string(), None).expect("preprocess");
+        let result = preprocess_image_file(source.to_string_lossy().to_string(), None, None)
+            .expect("preprocess");
 
         let new_path = result.path.expect("a version was written");
         assert!(new_path.ends_with("page_v2.jpg"), "{new_path}");
@@ -871,8 +884,8 @@ mod tests {
         write_text_page(&source, 0.0);
         let original = std::fs::read(&source).expect("read source");
 
-        let result =
-            preprocess_image_file(source.to_string_lossy().to_string(), None).expect("preprocess");
+        let result = preprocess_image_file(source.to_string_lossy().to_string(), None, None)
+            .expect("preprocess");
 
         assert_eq!(result.path, None);
         assert_eq!(result.rotation_degrees, 0);
@@ -888,8 +901,9 @@ mod tests {
         write_text_page(&source, 2.0);
         let missing = dir.path().join("models").join("PP-LCNet_x1_0_doc_ori.mnn");
 
-        let result = preprocess_image_file(source.to_string_lossy().to_string(), Some(&missing))
-            .expect("preprocess");
+        let result =
+            preprocess_image_file(source.to_string_lossy().to_string(), Some(&missing), None)
+                .expect("preprocess");
 
         assert!(result.path.is_some());
         assert!(!result.orientation_available);
@@ -907,8 +921,9 @@ mod tests {
             .join("ocr")
             .join("PP-LCNet_x1_0_doc_ori.mnn");
 
-        let result = preprocess_image_file(source.to_string_lossy().to_string(), Some(&model))
-            .expect("preprocess");
+        let result =
+            preprocess_image_file(source.to_string_lossy().to_string(), Some(&model), None)
+                .expect("preprocess");
 
         assert!(result.orientation_available);
         let confidence = result.orientation_confidence.expect("a confidence");
@@ -921,7 +936,7 @@ mod tests {
         let source = dir.path().join("notes.png");
         std::fs::write(&source, b"not an image").expect("write");
 
-        assert!(preprocess_image_file(source.to_string_lossy().to_string(), None).is_err());
+        assert!(preprocess_image_file(source.to_string_lossy().to_string(), None, None).is_err());
         assert_eq!(files_in(dir.path()), ["notes.png"]);
     }
 

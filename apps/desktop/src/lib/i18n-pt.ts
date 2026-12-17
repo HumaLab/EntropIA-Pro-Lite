@@ -293,6 +293,14 @@ export const pt: PartialDictionary = {
   'settings.localModels.ppocrV6Title': 'OCRL rápido (PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
     'Modelo OCRL opcional, cerca de três vezes mais rápido na CPU que o incluído. Usado quando o perfil OCRL (em Motores) é Rápido.',
+  'settings.localModels.docQuadTitle': 'Recorte de página (DocQuadNet-256 v4)',
+  'settings.localModels.docQuadDescription':
+    'Detector opcional dos cantos da página (~13 MB, Apache-2.0) que complementa o recorte automático, especialmente em fundos difíceis.',
+  'settings.localModels.docQuadInstalled': 'Modelo instalado',
+  'settings.localModels.docQuadMissing': 'Modelo não instalado',
+  'settings.localModels.docQuadDownload': 'Baixar modelo (~13 MB)',
+  'settings.localModels.docQuadDownloading': 'Baixando DocQuadNet-256 v4…',
+  'settings.localModels.docQuadRetry': 'Tentar baixar novamente',
   'settings.localModels.paddleVlDescription':
     'Executa o PaddleOCR-VL na GPU deste computador por meio do llama-server, também em AMD, Intel ou Apple com 4 GB ou mais, não só em NVIDIA. Usado quando o modo OCRH é Local e o motor local é PaddleOCR-VL, ou Automático sem GLM-OCR.',
   'settings.localModels.glmOcrDescription':

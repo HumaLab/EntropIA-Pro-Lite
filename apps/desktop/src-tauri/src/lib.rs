@@ -1892,6 +1892,8 @@ pub fn run() {
             ocr::commands::ppocr_v6_delete_models,
             ocr::commands::doc_orientation_model_status,
             ocr::commands::download_doc_orientation_model,
+            ocr::commands::doc_quad_model_status,
+            ocr::commands::download_doc_quad_model,
             ocr::commands::qwen_correction_delete_models,
             ocr::commands::llama_server_download,
             local_modes_offer::local_modes_offer,

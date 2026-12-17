@@ -1,6 +1,8 @@
 pub mod block_reocr;
 pub mod commands;
 pub mod doc_orientation_local;
+pub mod doc_quad;
+pub mod doc_quad_local;
 pub(crate) mod glm_margin;
 pub mod glm_ocr;
 pub mod markup;

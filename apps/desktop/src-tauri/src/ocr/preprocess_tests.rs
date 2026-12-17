@@ -745,3 +745,120 @@ fn f0_measurement_over_real_pages() {
         own_sum / skew_cases as f32,
     );
 }
+
+fn orient(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
+    (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
+}
+
+fn model_prediction(quad: Quad, confidence: f32) -> crate::ocr::doc_quad::DocQuadPrediction {
+    crate::ocr::doc_quad::DocQuadPrediction {
+        quad,
+        confidence,
+        min_peak_probability: confidence,
+        corner_mask_iou: 1.0,
+    }
+}
+
+#[test]
+fn doc_quad_rescues_a_patterned_background_the_classic_detector_misses() {
+    let quad = tilted_keystone_quad(0.0);
+    let mut photo = photographed(&straight_page(), quad, (1600, 1600), TABLE).to_rgb8();
+    for y in 0..photo.height() {
+        for x in 0..photo.width() {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let inside = (0..4)
+                .all(|index| orient(quad[index], quad[(index + 1) % 4], (px, py)) >= 0.0)
+                || (0..4).all(|index| orient(quad[index], quad[(index + 1) % 4], (px, py)) <= 0.0);
+            if !inside {
+                let weave = ((x / 11 + y / 9) % 2) as u8;
+                let value = 190 + weave * 8;
+                photo.put_pixel(x, y, Rgb([value, value, value]));
+            }
+        }
+    }
+    let photo = DynamicImage::ImageRgb8(photo);
+    assert!(
+        detect_page_quad(&photo).is_none(),
+        "classic detector must miss the textured scene"
+    );
+
+    let selected = combine_page_quads(&photo, None, Some(model_prediction(quad, 0.9)));
+
+    let found = selected.expect("the confident model quad is a guarded rescue");
+    for (got, expected) in found.iter().zip(quad) {
+        assert!(side(*got, expected) < 1.0, "{got:?} vs {expected:?}");
+    }
+}
+
+#[test]
+fn a_confident_strong_disagreement_rejects_the_classic_false_positive() {
+    let actual = tilted_keystone_quad(0.0);
+    let photo = photographed(&straight_page(), actual, (1600, 1600), TABLE);
+    let classic = detect_page_quad(&photo).expect("classic candidate");
+    let conflicting = [
+        (50.0, 100.0),
+        (750.0, 100.0),
+        (750.0, 1100.0),
+        (50.0, 1100.0),
+    ];
+
+    let selected = combine_page_quads(
+        &photo,
+        Some(classic),
+        Some(model_prediction(conflicting, 0.9)),
+    );
+
+    assert_eq!(
+        selected, None,
+        "the disagreeing model quad has no dark surround, so neither crop is safe"
+    );
+}
+
+#[test]
+fn a_confident_agreeing_model_keeps_the_classic_detection() {
+    let photo = photographed(
+        &straight_page(),
+        tilted_keystone_quad(0.0),
+        (1600, 1600),
+        TABLE,
+    );
+    let classic = detect_page_quad(&photo).expect("classic candidate");
+
+    let selected = combine_page_quads(&photo, Some(classic), Some(model_prediction(classic, 0.9)));
+
+    assert_eq!(selected, Some(classic));
+}
+
+#[test]
+fn a_low_confidence_model_does_not_veto_the_classic_detector() {
+    let quad = tilted_keystone_quad(0.0);
+    let photo = photographed(&straight_page(), quad, (1600, 1600), TABLE);
+    let classic = detect_page_quad(&photo).expect("classic candidate");
+
+    let selected = combine_page_quads(
+        &photo,
+        Some(classic),
+        Some(model_prediction([(0.0, 0.0); 4], 0.1)),
+    );
+
+    assert_eq!(selected, Some(classic));
+}
+
+#[test]
+fn without_doc_quad_the_pipeline_keeps_the_classic_fallback_unchanged() {
+    let photo = photographed(
+        &straight_page(),
+        tilted_keystone_quad(0.0),
+        (1600, 1600),
+        TABLE,
+    );
+
+    let (classic_image, classic_report) = preprocess(&photo, None);
+    let (fallback_image, fallback_report) = preprocess_with_models(&photo, None, None);
+
+    assert_eq!(fallback_report, classic_report);
+    assert_eq!(
+        fallback_image.map(|image| image.to_rgba8().into_raw()),
+        classic_image.map(|image| image.to_rgba8().into_raw())
+    );
+}
