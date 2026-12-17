@@ -8,6 +8,8 @@ pub mod glm_ocr;
 pub mod markup;
 pub mod postprocess;
 pub mod provider;
+pub mod uvdoc;
+pub mod uvdoc_local;
 
 pub mod paddle;
 

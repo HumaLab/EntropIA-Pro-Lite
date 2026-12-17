@@ -92,6 +92,8 @@
     onFineRotateCommit,
     onPreprocess,
     preprocessDisabled = false,
+    onUnwarp,
+    unwarping = false,
     preprocessNotice = null,
     onDismissPreprocessNotice,
     onUndo,
@@ -162,6 +164,9 @@
     /** Given only for an image: the viewer offers "Preprocesar" when it is set. */
     onPreprocess?: () => void | Promise<void>
     preprocessDisabled?: boolean
+    /** Given only for an image: the viewer offers UVDoc when it is set. */
+    onUnwarp?: () => void | Promise<void>
+    unwarping?: boolean
     /** One line about the last preprocess: what it applied, or its progress. */
     preprocessNotice?: string | null
     /** Given only when the line can be closed (a result, not the progress). */
@@ -496,6 +501,8 @@
           {onFineRotateCommit}
           {onPreprocess}
           {preprocessDisabled}
+          {onUnwarp}
+          {unwarping}
           {onUndo}
           {onRedo}
           {onDuplicateAsset}
