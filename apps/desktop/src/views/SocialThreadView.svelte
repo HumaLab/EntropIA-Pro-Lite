@@ -8,7 +8,7 @@
    * answers above it and arrows to walk the thread one comment at a time.
    */
   import { tick } from 'svelte'
-  import { ActionIcon, Button, IconButton } from '@entropia/ui'
+  import { ActionIcon, Button, IconButton, tooltip } from '@entropia/ui'
   import type { StoredSocialComment, StoredSocialThread } from '$lib/social-import'
   import type { I18nKey, I18nParams } from '$lib/i18n'
   import { openExternalUrlFromClick } from '$lib/external-links'
@@ -230,7 +230,7 @@
             class="social-thread__card social-thread__comment"
             class:is-selected={selectedIndex === index}
             data-page={index}
-            title={translate('collection.social.openDetail')}
+            use:tooltip={translate('collection.social.openDetail')}
             onclick={() => open(index)}
           >
             {@render commentBody(index, comment)}
@@ -267,7 +267,7 @@
     text-align: left;
     font: inherit;
     color: inherit;
-    background: var(--color-surface, transparent);
+    background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
     padding: var(--space-3);
@@ -324,7 +324,7 @@
   .social-thread__label {
     font-size: var(--font-size-xs);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: var(--letter-spacing-caps);
     color: var(--color-text-muted);
   }
 
@@ -358,7 +358,7 @@
   .social-thread__text {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    line-height: 1.5;
+    line-height: var(--line-height-reading);
   }
 
   .social-thread__text--post {
@@ -366,7 +366,7 @@
   }
 
   .social-thread__text--focus {
-    font-size: var(--font-size-lg, var(--font-size-md));
+    font-size: var(--font-size-lg);
   }
 
   .social-thread__text--clamp {

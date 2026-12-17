@@ -632,6 +632,41 @@
 - «{count} imágenes»
 - «{count} página»
 - «{count} páginas»
+- «{count} texto recolectado»
+- «{count} textos recolectados»
+
+### social
+
+- «Abrir este comentario»
+- «Abrir la nota»
+- «Anterior»
+- «Comentario {index} de {total}»
+- «Comentarios ({count})»
+- «En la publicación»
+- «Esos archivos no traen ninguna publicación con texto.»
+- «Facebook»
+- «Importando publicaciones en «{name}»: {done} de {total}»
+- «Importando publicaciones: {done} de {total}...»
+- «Importar publicaciones y comentarios (Facebook, Instagram, X, CSV)»
+- «Instagram»
+- «Ir a la colección»
+- «Leyendo los archivos...»
+- «Listo: {count} publicación(es) con {comments} comentario(s), cada comentario en su página. {duplicates} ya estaban en la colección.»
+- «Mostrar más ({shown} de {total})»
+- «No reconozco el formato de «{name}». Sirven la recolección de redes (publicaciones.json y comentarios.json juntos), la extensión FB Comment Scraper, el archivo de X (tweets.js) o un CSV con una columna «texto».»
+- «Portal de noticias»
+- «Publicaciones y comentarios»
+- «Publicación»
+- «Responde a este comentario»
+- «Responde a {name}»
+- «Siguiente»
+- «Sin nombre»
+- «Ver comentario original»
+- «Ver publicación original»
+- «Volver a la conversación»
+- «X (Twitter)»
+- «{count} comentarios»
+- «{count} reacciones»
 
 ### Varios
 
@@ -939,6 +974,7 @@
 - «Formato no soportado: {files}»
 - «No se encontró una página para eliminar en este documento.»
 - «No se pudieron cargar los documentos»
+- «No se pudieron importar las publicaciones: {message}»
 - «No se pudieron importar los archivos»
 - «No se pudieron importar los archivos soltados»
 - «No se pudo eliminar el documento. No se eliminó ningún archivo: {message}»
@@ -949,6 +985,7 @@
 - «error: {message}»
 - «importando {name}»
 - «seleccionando archivos»
+- «{count} publicación(es) no se pudieron importar: {detail}»
 
 ### entityAliases
 

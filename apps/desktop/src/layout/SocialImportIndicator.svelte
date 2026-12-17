@@ -6,7 +6,7 @@
   import { locale, t } from '$lib/i18n'
   import { socialImportProgress } from '$lib/social-import'
   import { workspace } from '$lib/workspace'
-  import { StatusBadge } from '@entropia/ui'
+  import { StatusBadge, tooltip } from '@entropia/ui'
 
   const currentLocale = locale
   const label = $derived.by(() => {
@@ -39,7 +39,7 @@
     class="social-indicator"
     onclick={openCollection}
     aria-label={`${t('collection.social.footerOpen')} — ${label}`}
-    title={t('collection.social.footerOpen')}
+    use:tooltip={t('collection.social.footerOpen')}
   >
     <StatusBadge variant="info" size="sm" class="social-indicator__badge">{label}</StatusBadge>
   </button>
