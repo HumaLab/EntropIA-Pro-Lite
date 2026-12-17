@@ -4,6 +4,7 @@ import {
   parseSocialFiles,
   readSocialThread,
   UnknownSocialFormatError,
+  wellFormedThreads,
 } from './social-import'
 
 const json = (name: string, value: unknown) => ({ name, text: JSON.stringify(value) })
@@ -220,5 +221,38 @@ describe('readSocialThread', () => {
     expect(readSocialThread(JSON.stringify({ autor: 'x' }))).toBeNull()
     expect(readSocialThread('{roto')).toBeNull()
     expect(readSocialThread(null)).toBeNull()
+  })
+})
+
+describe('wellFormedThreads', () => {
+  it('replaces half an emoji and keeps whole ones', () => {
+    const half = '😀'.slice(0, 1)
+    const thread = {
+      key: 'k',
+      platform: 'x',
+      source: 's',
+      title: `corte${half}`,
+      author: null,
+      published: null,
+      url: null,
+      linkedUrl: null,
+      reactions: null,
+      text: 'bien 😀',
+      comments: [
+        {
+          id: null,
+          author: half,
+          published: null,
+          reactions: 2,
+          replyTo: null,
+          url: null,
+          text: `${'😀'.slice(1)}x`,
+        },
+      ],
+    }
+    const clean = wellFormedThreads([thread])[0]!
+    expect(clean.title).toBe('corte\uFFFD')
+    expect(clean.text).toBe('bien 😀')
+    expect(clean.comments[0]).toMatchObject({ author: '\uFFFD', text: '\uFFFDx', reactions: 2 })
   })
 })

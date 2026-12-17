@@ -488,6 +488,22 @@ export const socialImportProgress = writable<SocialImportProgress | null>(null)
 /** Threads sent per request: progress shows, and no request carries a whole archive. */
 const BATCH = 10
 
+/** Half of an emoji (a UTF-16 surrogate without its pair). */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+
+/**
+ * Scrapers cut texts mid-emoji, and so does a title cut at its maximum. Rust's
+ * JSON parser rejects half an emoji ("unexpected end of hex escape") and the
+ * whole batch fails, so each half becomes U+FFFD before it leaves.
+ */
+export function wellFormedThreads(threads: SocialThread[]): SocialThread[] {
+  return JSON.parse(
+    JSON.stringify(threads, (_key, value: unknown) =>
+      typeof value === 'string' ? value.replace(LONE_SURROGATE, '\uFFFD') : value
+    )
+  ) as SocialThread[]
+}
+
 export async function importSocialThreads(
   collectionId: string,
   collectionName: string,
@@ -501,7 +517,7 @@ export async function importSocialThreads(
     for (let start = 0; start < threads.length; start += BATCH) {
       const result = await invoke<SocialImportResult>('corpus_import_social', {
         collectionId,
-        threads: threads.slice(start, start + BATCH),
+        threads: wellFormedThreads(threads.slice(start, start + BATCH)),
       })
       total.imported.push(...result.imported)
       total.duplicates += result.duplicates
