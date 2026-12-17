@@ -5369,13 +5369,16 @@ fn validate_corpus_claim_input(
             return Ok(None);
         }
         // Combined preprocess + OCR (T9a): a fresh OCR on the new version.
-        // The OCR waits behind its preprocess unit, so by claim time the
-        // file already changed and the old extraction is stale. An
-        // already-running shared OCR task has no preprocess dependency and
-        // keeps the old verdict here (no retroactive ordering).
+        // The OCR waits behind its preprocess unit; when that unit changed
+        // the file (`outcome = 'changed'`) the old extraction is stale. A
+        // preprocess that left the bytes alone (`no_change`, or skipped as
+        // already satisfied) keeps the existing text, so re-OCRing never
+        // overwrites its corrections. An already-running shared OCR task
+        // has no preprocess dependency and keeps the old verdict here (no
+        // retroactive ordering).
         let fresh_after_preprocess: bool = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM processing_batch_tasks l JOIN processing_tasks d ON d.id = l.dependency_task_id WHERE l.task_id = ?1 AND d.kind = 'preprocess')",
+                "SELECT EXISTS(SELECT 1 FROM processing_batch_tasks l JOIN processing_tasks d ON d.id = l.dependency_task_id WHERE l.task_id = ?1 AND d.kind = 'preprocess' AND d.outcome = 'changed')",
                 [task_id],
                 |row| row.get(0),
             )
@@ -9263,6 +9266,98 @@ mod tests {
         assert!(live_task(&conn, "corpus", "asset", "a7", "preprocess")
             .expect("lookup")
             .is_some());
+    }
+
+    /// T9a: the fresh OCR behind a combined preprocess only replaces the
+    /// existing text when preprocess changed the file; a no-change preprocess
+    /// (equal input/output SHA) skips OCR at claim and keeps the extraction
+    /// (and any corrections made to it).
+    #[test]
+    fn combined_ocr_claim_reruns_only_when_preprocess_changed_the_file() {
+        use crate::asset_history::{ProcessEvent, TEST_DDL};
+        let (dir, conn) = batch_db();
+        conn.execute_batch(TEST_DDL).expect("history table");
+        std::fs::write(dir.path().join("a2.png"), b"fake page bytes").expect("fixture");
+        let sha = crate::asset_history::sha256_hex(b"fake page bytes");
+        insert_batch(&conn, "b1", "req-1", r#"["preprocess", "ocr"]"#);
+        prepare_membership(&conn, "b1", &["c1".to_string()]).expect("prepare");
+        classify_batch_page(&conn, "b1", 200).expect("classify");
+        let preprocess = live_task(&conn, "corpus", "asset", "a2", "preprocess")
+            .expect("lookup")
+            .expect("preprocess for a2");
+        let ocr = live_task(&conn, "corpus", "asset", "a2", "ocr")
+            .expect("lookup")
+            .expect("fresh OCR for a2");
+        assert_eq!(dependency_of(&conn, "b1", &ocr), Some(preprocess.clone()));
+        let before = extraction_text(&conn, "a2");
+        let ocr_contract = || -> String {
+            conn.query_row(
+                "SELECT contract_hash FROM processing_tasks WHERE id = ?1",
+                [&ocr],
+                |row| row.get(0),
+            )
+            .expect("ocr contract")
+        };
+
+        // (a) Preprocess finished without touching the file: input == output.
+        crate::asset_history::record(
+            &conn,
+            &ProcessEvent::new("a2", "image_preprocess", "test")
+                .params(serde_json::json!({
+                    "contract": crate::processing::preprocess::PREPROCESS_TASK_CONTRACT,
+                    "changed": false,
+                }))
+                .input_sha256(Some(sha.clone()))
+                .output_sha256(Some(sha.clone())),
+        )
+        .expect("no-change receipt");
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'succeeded', outcome = 'no_change' WHERE id = ?1",
+            [&preprocess],
+        )
+        .expect("settle preprocess");
+        let verdict = validate_corpus_claim_input(&conn, &ocr, "ocr", "a2", &ocr_contract())
+            .expect("revalidate");
+        assert!(verdict.is_none(), "no-change preprocess must skip OCR");
+        let (state, outcome): (String, String) = conn
+            .query_row(
+                "SELECT state, outcome FROM processing_tasks WHERE id = ?1",
+                [&ocr],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("ocr state");
+        assert_eq!(
+            (state.as_str(), outcome.as_str()),
+            ("skipped", "already_satisfied")
+        );
+        assert_eq!(extraction_text(&conn, "a2"), before, "text is preserved");
+
+        // (b) Preprocess changed the file: input != output, OCR runs fresh.
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'pending', outcome = '' WHERE id = ?1",
+            [&ocr],
+        )
+        .expect("rearm OCR");
+        crate::asset_history::record(
+            &conn,
+            &ProcessEvent::new("a2", "image_preprocess", "test")
+                .params(serde_json::json!({
+                    "contract": crate::processing::preprocess::PREPROCESS_TASK_CONTRACT,
+                    "changed": true,
+                }))
+                .input_sha256(Some(sha))
+                .output_sha256(Some("rotated".to_string())),
+        )
+        .expect("changed receipt");
+        conn.execute(
+            "UPDATE processing_tasks SET outcome = 'changed' WHERE id = ?1",
+            [&preprocess],
+        )
+        .expect("preprocess changed the file");
+        let verdict = validate_corpus_claim_input(&conn, &ocr, "ocr", "a2", &ocr_contract())
+            .expect("revalidate");
+        assert!(verdict.is_some(), "a changed file must be OCRed fresh");
+        assert_eq!(state_of(&conn, &ocr), "pending");
     }
 
     /// T9a: attaching to an already-running shared OCR task imposes no

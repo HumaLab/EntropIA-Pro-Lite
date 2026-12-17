@@ -235,6 +235,11 @@ pub trait Executor: Send + Sync {
     /// Refreshes the queue after a durable retained-original verdict, without
     /// notifying observers of a canonical result that was not written.
     fn on_original_retained(&self, _task: &ClaimedTask) {}
+
+    /// Called when the commit transaction refused this attempt's staged
+    /// output (nothing was published). An executor that wrote files while
+    /// computing it removes them here so retries never leak orphans.
+    fn on_publish_failed(&self, _task: &ClaimedTask, _output: &EngineOutput) {}
 }
 
 /// Kind-routed executor set. One physical task has exactly one executor per
@@ -561,6 +566,9 @@ pub fn run_one(
                     _ => Err("Invalid engine output for retained OCR original".to_string()),
                 },
             );
+            if let (Err(_), Some(output)) = (&commit, engine_output) {
+                executor.on_publish_failed(&task, output);
+            }
             match commit {
                 Ok(()) => {
                     finalize_links(conn, &task_id)?;
