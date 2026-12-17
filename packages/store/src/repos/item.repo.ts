@@ -1,4 +1,4 @@
-import { eq, and, like, or, asc, desc, sql } from 'drizzle-orm'
+import { eq, and, like, or, asc, desc, inArray, sql } from 'drizzle-orm'
 import type { DrizzleClient, DbClient } from '../types'
 import { items, assets, collections, processingTasks } from '../schema'
 import { FtsRepo, compileCardSearchQuery, type CardSearchPlan, type FtsResult } from './fts.repo'
@@ -146,9 +146,9 @@ type CollectionStatsRow = {
  * queue's own `idx_processing_tasks_active_unique` index uses (any state
  * other than `succeeded`, `failed`, `skipped` or `cancelled`) — except that
  * `pendingEmbeddings` leaves out `blocked` units.
- * - `pausedEmbeddings`: embedding units parked `blocked` (the embedding
- *   configuration changed while they waited). They never run on their own;
- *   counting them as pending read as work in progress that never finished.
+ * - `pausedEmbeddings`: embedding units parked `blocked` because the
+ *   configuration changed or the source was unstable. They never run on their
+ *   own; counting them as pending read as work in progress that never finished.
  */
 export type CorpusStats = {
   collections: number
@@ -1283,6 +1283,7 @@ export class ItemRepo {
                FROM processing_tasks pt
               WHERE pt.kind = 'embedding'
                 AND pt.state = 'blocked'
+                AND pt.outcome IN ('configuration_changed', 'source_unstable')
             ) AS paused_embed_count
             FROM totals
         `)
@@ -1421,7 +1422,13 @@ export class ItemRepo {
       this.db
         .select({ count: sql<number>`count(*)` })
         .from(processingTasks)
-        .where(and(eq(processingTasks.kind, 'embedding'), eq(processingTasks.state, 'blocked'))),
+        .where(
+          and(
+            eq(processingTasks.kind, 'embedding'),
+            eq(processingTasks.state, 'blocked'),
+            inArray(processingTasks.outcome, ['configuration_changed', 'source_unstable'])
+          )
+        ),
     ])
 
     return {
