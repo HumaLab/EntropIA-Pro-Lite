@@ -1013,6 +1013,72 @@ pub async fn download_doc_quad_model(
     result
 }
 
+/// Whether the pinned UVDoc MNN model is present and verified.
+#[tauri::command]
+pub async fn uvdoc_model_status(
+    db: State<'_, AppDbState>,
+) -> Result<super::uvdoc_local::UvdocStatus, String> {
+    let db_path = db.db_path.clone();
+    tokio::task::spawn_blocking(move || super::uvdoc_local::status(&db_path))
+        .await
+        .map_err(|error| format!("UVDoc model status task panicked: {error}"))
+}
+
+/// Download and verify the pinned UVDoc MNN model on demand for Pro or Lite.
+/// Emits `uvdoc:download_progress` and `uvdoc:download_complete`.
+#[tauri::command]
+pub async fn download_uvdoc_model(
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<super::uvdoc_local::UvdocStatus, String> {
+    use super::uvdoc_local::{install, models_dir, status, url, EVENT_SCOPE};
+    use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
+
+    let db_path = db.db_path.clone();
+    let log_handle = app_handle.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let dir = models_dir(&db_path);
+        std::fs::create_dir_all(&dir).map_err(|error| {
+            format!(
+                "Failed to create UVDoc models dir {}: {error}",
+                dir.display()
+            )
+        })?;
+        open_managed_models_dir(&dir)?;
+        install(&dir, |missing| {
+            ensure_room_in(&dir, missing.iter().map(|file| file.size).sum())?;
+            crate::app_logs::info(
+                &app_handle,
+                "uvdoc/download",
+                "Inicio descarga del modelo UVDoc",
+            );
+            for file in missing {
+                download_pinned_file(
+                    EVENT_SCOPE,
+                    &url(),
+                    open_managed_models_dir(&dir)?,
+                    file.filename,
+                    &dir.join(file.filename),
+                    &app_handle,
+                )?;
+            }
+            Ok(())
+        })?;
+        Ok(status(&db_path))
+    })
+    .await
+    .map_err(|error| format!("UVDoc download task panicked: {error}"))
+    .and_then(|result| result);
+    if let Err(error) = &result {
+        crate::app_logs::error(
+            &log_handle,
+            "uvdoc/download",
+            format!("Descarga del modelo UVDoc falló: {error}"),
+        );
+    }
+    result
+}
+
 /// Delete the OCRL package and its partial downloads, returning bytes freed.
 #[tauri::command]
 pub async fn ppocr_v6_delete_models(db: State<'_, AppDbState>) -> Result<u64, String> {

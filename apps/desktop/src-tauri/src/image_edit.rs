@@ -384,6 +384,57 @@ pub struct PreprocessImageResult {
     pub elapsed_ms: u64,
 }
 
+/// Result of the explicit UVDoc image-unwarp action.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnwarpImageResult {
+    /// The new versioned file; the original remains untouched.
+    pub path: String,
+    /// Wall time of inference and saving.
+    pub elapsed_ms: u64,
+}
+
+/// Unwarp one image only after the user explicitly requests it in the viewer.
+/// This command never downloads the optional model.
+#[tauri::command]
+pub async fn unwarp_image(
+    path: String,
+    db: tauri::State<'_, crate::db::state::AppDbState>,
+    app_handle: tauri::AppHandle,
+) -> Result<UnwarpImageResult, String> {
+    let app_data_dir = resolve_app_data_dir(&app_handle)?;
+    let path = resolve_source_image_path(&path, &app_data_dir)?
+        .to_string_lossy()
+        .into_owned();
+    let model_path = crate::ocr::uvdoc_local::model_path(&db.db_path);
+    let result =
+        tokio::task::spawn_blocking(move || unwarp_image_file(path, model_path.as_deref()))
+            .await
+            .map_err(|error| format!("Image unwarp task panicked: {error}"))??;
+    Ok(UnwarpImageResult {
+        path: crate::path_utils::store_asset_path_at_boundary(&result.path, &app_handle),
+        ..result
+    })
+}
+
+fn unwarp_image_file(path: String, model_path: Option<&Path>) -> Result<UnwarpImageResult, String> {
+    let started = std::time::Instant::now();
+    let model_path = model_path.ok_or_else(|| {
+        "El modelo UVDoc no está instalado. Descargalo desde Configuración antes de descurvar imágenes."
+            .to_string()
+    })?;
+    let image = decode_oriented(&path)?;
+    let unwarped = crate::ocr::uvdoc::unwarp(&image, model_path)?;
+    let new_path = next_version_path(&path, None);
+    save_image(&unwarped, &new_path)
+        .map_err(|error| format!("Failed to save unwarped image: {error}"))?;
+
+    Ok(UnwarpImageResult {
+        path: new_path,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
 /// Straighten an image automatically: flatten a photographed page to a
 /// rectangle, the orientation model's 90/180/270 turn when it is sure, then
 /// deskew what skew is left.
@@ -964,6 +1015,45 @@ mod tests {
                 "perspectiveCorrected": true,
                 "elapsedMs": 12,
             })
+        );
+    }
+
+    #[test]
+    fn uvdoc_unwarp_image_serializes_the_renderer_contract() {
+        let json = serde_json::to_value(UnwarpImageResult {
+            path: "assets/page_v2.png".to_string(),
+            elapsed_ms: 18,
+        })
+        .expect("serialize");
+
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "path": "assets/page_v2.png",
+                "elapsedMs": 18,
+            })
+        );
+    }
+
+    #[test]
+    fn uvdoc_unwarp_image_refuses_a_missing_model_without_touching_the_source() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source_path = dir.path().join("page.png");
+        DynamicImage::ImageRgb8(image::RgbImage::from_pixel(3, 2, Rgb([20, 40, 60])))
+            .save(&source_path)
+            .expect("save source");
+        let original = std::fs::read(&source_path).expect("read original");
+
+        let error = unwarp_image_file(source_path.to_string_lossy().to_string(), None).unwrap_err();
+
+        assert_eq!(
+            error,
+            "El modelo UVDoc no está instalado. Descargalo desde Configuración antes de descurvar imágenes."
+        );
+        assert_eq!(files_in(dir.path()), ["page.png"]);
+        assert_eq!(
+            std::fs::read(&source_path).expect("reread source"),
+            original
         );
     }
 
