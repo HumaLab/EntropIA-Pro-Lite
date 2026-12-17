@@ -1968,6 +1968,7 @@
 - «Acercar»
 - «Advertencia»
 - «Alejar»
+- «Aplanar»
 - «Borrar región (relleno blanco)»
 - «Colapsar barra»
 - «Colapsar barra de anotaciones»
@@ -1993,6 +1994,15 @@
 - «Rotar 90° a la derecha»
 - «Rotar 90° a la izquierda»
 - «Éxito»
+
+### unwarp
+
+- «Ahora no»
+- «Aplanando la imagen con UVDoc…»
+- «Descargando el modelo UVDoc… {percent}%»
+- «Modelo UVDoc para aplanar páginas»
+- «Para aplanar esta imagen con UVDoc, EntropIA necesita descargar el modelo ({size}, unos 30 MB), con licencia MIT.»
+- «Página aplanada con UVDoc»
 
 ### Varios (1/7)
 
