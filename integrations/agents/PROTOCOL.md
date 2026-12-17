@@ -697,6 +697,52 @@ same codes as the table below (plus `timeout` when the app does not answer and
 on success and `1` otherwise. The setup instruction the app copies for any
 assistant ends with this command.
 
+### Staying connected while EntropIA is closed
+
+An assistant marks an MCP server as failed when `initialize` fails and does not
+try again during that session, so the connector never fails the handshake
+because the app is closed: with EntropIA closed the assistant still shows the
+server as connected, and everything works once the app is opened, without
+reconnecting or restarting the agent (`src/relay.rs`, `src/snapshot.rs`).
+
+When the app cannot be reached (`app_absent`: no discovery file, nothing on its
+port, or an instance that cannot prove itself, so no token is sent), the
+connector answers three requests by itself:
+
+| Request | Answer |
+|---|---|
+| `initialize` | The last `initialize` result the app gave, with `capabilities.tools.listChanged` set to `true`. The client's `protocolVersion` is echoed when the app has answered that version before; otherwise the app's last version. With no snapshot the answer is minimal (`serverInfo.name` `entropia-agent-connector`, no tools of its own) and echoes the client's version only if it is one the app's server supports through `initialize` (`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`, the versions of its `rmcp`); any other value, or none, gets `2025-11-25` |
+| `tools/list` | The last complete tool list, or an empty list when there is none |
+| `ping` | An empty result (`{}`), without leaving a trace |
+
+Every live `initialize` and every complete `tools/list` (one without a `cursor`
+and whose result has no `nextCursor`, or has `nextCursor: null`) is written to
+`agent-connector-snapshot-<client_id>.json` in the data directory, next to
+`agent-endpoint.json`, so each data directory and dev profile has its own. That
+includes `--check`, which seeds the snapshot when a client is paired. The file is
+replaced whole (temporary file and rename) and holds only what the server
+published: name, version, capabilities, instructions and tool definitions. It
+never holds a credential, the instance key or a header. The locked rmcp 3.13
+models `nextCursor` as an optional cursor: `null` deserializes as no cursor, just
+like an omitted field, so it marks a complete first page. A file that is missing,
+damaged or from a build that wrote it differently is the same as no file.
+
+After serving a tool list without the app, the connector checks the discovery
+file at most every 5 seconds, with no deadline and for as long as the agent runs.
+When the app is back it asks for the live list (after the D12 proof, like any
+request), keeps waiting if the reply is a partial page, and, if the complete list
+differs from what the agent was given, sends one
+`notifications/tools/list_changed`. It stops when the live list replaces the
+stale one or stdin closes, and also on a refusal waiting cannot fix (`401`,
+`403`, or no usable credential), logging one line to stderr.
+
+Everything else stays an error. `tools/call`, and any other request, with the
+app closed is answered with `-32001` / `app_absent` and the message «abrí la
+aplicación…»: a call is never answered from the snapshot. A `401`, a `403`, a
+credential error and `protocol_incompatible` are not absence, so they are never
+softened into a snapshot answer on any path, `initialize` and `tools/list`
+included.
+
 ## Connector errors
 
 The connector turns every failure into a JSON-RPC error response for requests
@@ -706,7 +752,7 @@ person and a stable `data.code` for the agent
 
 | JSON-RPC code | `data.code` | Meaning | What the person should do |
 |---|---|---|---|
-| `-32001` | `app_absent` | No discovery file, an unreadable one, nothing listening on its port, or an endpoint that could not prove the discovery file's `instanceKey` | Open EntropIA and turn on Settings › Asistentes; if it persists, the file may be stale after a crash — the running app rewrites it on the next start |
+| `-32001` | `app_absent` | No discovery file, an unreadable one, nothing listening on its port, or an endpoint that could not prove the discovery file's `instanceKey`. Not returned for `initialize`, `tools/list` or `ping`, which the connector answers itself (see above); it is for `tools/call` and every other request | Open EntropIA and turn on Settings › Asistentes; if it persists, the file may be stale after a crash — the running app rewrites it on the next start |
 | `-32002` | `unauthorized` | HTTP 401 for a token: not paired, or revoked. A disabled endpoint is not this error — turning the switch off stops the listener and removes the discovery file, so the connector reports `app_absent` | Pair the assistant again in Settings › Asistentes |
 | `-32003` | `forbidden` | HTTP 403 from the loopback guard (`forbidden_host`, `forbidden_origin`) | Use the connector; do not call the endpoint from a browser or another host name |
 | `-32004` | `protocol_incompatible` | Discovery `protocol` is not `entropia-agent/1`, or it has no usable `instanceKey` | Update the app and the connector |

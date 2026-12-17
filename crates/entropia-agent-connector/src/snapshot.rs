@@ -18,11 +18,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-/// MCP versions with an `initialize` handshake that EntropIA's server accepts.
+/// The MCP versions with an `initialize` handshake that the app's server
+/// (rmcp, `ProtocolVersion::KNOWN_VERSIONS` of the locked 3.x) accepts. With no
+/// snapshot to learn from, only these are echoed back to a client: answering a
+/// version the server does not speak would make the agent talk a protocol the
+/// app then rejects. `2026-07-28` is left out on purpose: it has no
+/// `initialize` at all.
 const SERVER_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 
-/// Used when a client asks for no supported version and there is no snapshot.
-const FALLBACK_PROTOCOL_VERSION: &str = "2025-03-26";
+/// What a client that asked for no version, or one the server does not speak,
+/// is answered when there is nothing to answer from: the newest of
+/// [`SERVER_VERSIONS`] (rmcp's `LATEST_WITH_INITIALIZE`).
+const FALLBACK_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// File name of one client's snapshot, next to the discovery file. The client
 /// id is the validated `cl_…` name (letters, digits, `-`, `_`), so it is
@@ -97,8 +104,9 @@ impl Snapshot {
     ///
     /// The version follows MCP: the one the client asked for when the server
     /// has supported it, else the server's own last version. With no snapshot
-    /// there is no server to ask, so the client's version is accepted and the
-    /// answer is minimal. Either way tools advertise `listChanged`, because the
+    /// there is no server to ask, so the client's version is accepted only when
+    /// the connector knows the server supports it (else the fallback version)
+    /// and the answer is minimal. Either way tools advertise `listChanged`, because the
     /// connector announces the list once the app is back.
     pub fn initialize_result(&self, requested: Option<&str>) -> Value {
         match &self.initialize {

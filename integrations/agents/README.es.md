@@ -74,11 +74,15 @@ entropia-agent-connector --client cl_... --check
 
 Errores más frecuentes reportados en `stderr` y en el resultado de `--check`:
 
-- `app_absent`: EntropIA no está abierta, el interruptor está apagado o el proceso en el puerto no superó la prueba HMAC.
+- `app_absent`: EntropIA no está abierta, el interruptor está apagado o el proceso en el puerto no superó la prueba HMAC (en una llamada a herramienta; `initialize`, `tools/list` y `ping` se responden sin la aplicación, ver «Problemas conocidos»).
 - `unauthorized` / `credential_missing`: cliente revocado o sin token en el llavero.
 - `protocol_incompatible`: versión distinta de `entropia-agent/1` o falta `instanceKey`; actualizar aplicación y conector.
 - `credential_insecure`: el archivo alternativo de tokens tiene permisos demasiado abiertos (corregir a `chmod 600` o reemparejar).
 - `credential_store_unavailable`: el proceso del asistente no puede acceder al llavero (en Linux verificar `DBUS_SESSION_BUS_ADDRESS`; en Windows ejecutar desde la sesión de escritorio, no por SSH).
+
+### Problemas conocidos
+
+- **Con EntropIA cerrada, el asistente sigue mostrando «conectado».** Es lo previsto, no un estado viejo: con la aplicación cerrada el conector responde por sí mismo `initialize`, `tools/list` y `ping`, así que el asistente nunca marca el servidor como fallido ni hace falta reconectarlo. Sirve las últimas respuestas que dio la aplicación, guardadas en `agent-connector-snapshot-<client_id>.json` dentro del directorio de datos (se escribe en cada `initialize` y cada `tools/list` completo reales, también con `--check`; no contiene ninguna credencial), o una respuesta mínima y una lista de herramientas vacía si todavía no hay ninguna. El conector anuncia `tools.listChanged` y envía `notifications/tools/list_changed` cuando la aplicación vuelve con una lista distinta. Una llamada a una herramienta (`tools/call`) y cualquier otra solicitud con la aplicación cerrada siguen respondiendo `app_absent` (`-32001`, «abrí la aplicación…»); al abrir EntropIA la siguiente llamada funciona, sin reiniciar nada. `401`/`403`, los errores de credencial y `protocol_incompatible` siguen siendo errores. Si la lista parece corta, abrí EntropIA una vez con el asistente conectado (o ejecutá `--check`) para refrescar la instantánea.
 
 ### Notas conocidas en Windows
 

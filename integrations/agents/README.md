@@ -246,8 +246,9 @@ the installer workflows run it before every Tauri build, `smoke-linux.sh` assert
 the `.deb` really installed it, and the MSIX repack asserts the packaged bytes and
 the alias.
 
-A failure you will recognize: `app_absent` means the app is not running, the
-switch is off (a disabled endpoint is stopped and its discovery file removed), or
+A failure you will recognize: `app_absent` (on a tool call; `initialize`,
+`tools/list` and `ping` are answered without the app, see Known issues) means the
+app is not running, the switch is off (a disabled endpoint is stopped and its discovery file removed), or
 the process holding the advertised port could not prove the discovery file's
 instance key; `unauthorized` means the client was revoked or was never paired;
 `protocol_incompatible` means the discovery file names another protocol version or
@@ -269,6 +270,23 @@ never the detail. Claude Code records that stderr per server: on Windows
 `%LOCALAPPDATA%\claude-cli-nodejs\Cache\<project>\mcp-logs-entropia\*.jsonl`; on
 Linux `~/.cache/claude-cli-nodejs/<project>/mcp-logs-entropia/` (the per-project
 cache directory exists on this machine, with one `mcp-logs-<server>` per server).
+
+### Known issues
+
+- **EntropIA closed: the assistant still shows "connected".** That is intended,
+  not a stale status: the connector answers `initialize`, `tools/list` and `ping`
+  itself while the app is closed, so the assistant never marks the server as
+  failed and never needs reconnecting. It serves the last answers the app gave,
+  kept in `agent-connector-snapshot-<client_id>.json` in the data directory
+  (written on every live `initialize` and complete `tools/list`, `--check` included; it
+  holds no credential), or a minimal answer and an empty tool list when there is
+  none yet. The connector advertises `tools.listChanged` and sends
+  `notifications/tools/list_changed` once the app returns with a different list.
+  A tool call (`tools/call`) and any other request with the app closed still
+  answers `app_absent` (`-32001`, «abrí la aplicación…»); open EntropIA and the
+  next call goes through, with no restart. `401`/`403`, credential errors and
+  `protocol_incompatible` stay errors. If the list looks short, open EntropIA once
+  with the assistant connected (or run `--check`) to refresh the snapshot.
 
 ### Known issues on Windows
 
