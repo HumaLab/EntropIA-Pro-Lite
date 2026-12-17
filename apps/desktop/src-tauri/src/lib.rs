@@ -1361,6 +1361,20 @@ pub fn run() {
                     }));
                 app.manage(agent_access.clone());
                 app.manage(agent_endpoint.clone());
+                // Windows: keep the connector copy agents launch outside the
+                // package current and point the `entropia` entry at it. Never
+                // fatal; a dev profile touches no real assistant config.
+                #[cfg(windows)]
+                {
+                    let migration_handle = app.handle().clone();
+                    let migration_access = agent_access.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        automation::config_migration::run_at_startup(
+                            &migration_handle,
+                            &migration_access,
+                        );
+                    });
+                }
                 tauri::async_runtime::spawn(async move {
                     if let Err(error) = agent_endpoint.sync(&agent_access).await {
                         log::warn!(

@@ -22,6 +22,8 @@ pub mod approvals;
 pub mod audit;
 pub mod commands;
 pub mod connector;
+pub mod connector_copy;
+pub mod config_migration;
 pub mod corpus_tools;
 pub mod engines_setup;
 pub mod jobs;
