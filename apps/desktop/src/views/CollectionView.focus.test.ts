@@ -83,6 +83,7 @@ function createPagedStore(findCardSummariesPage: ReturnType<typeof vi.fn>) {
         pdfPages: 0,
         images: 0,
         audios: 0,
+        texts: 0,
         stt: 0,
       }),
     },

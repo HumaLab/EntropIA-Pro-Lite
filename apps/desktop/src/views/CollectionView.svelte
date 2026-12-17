@@ -335,6 +335,13 @@
           : t('collection.pipelineCount.audios.other', { count: collectionStats.audios })
       )
     }
+    if (collectionStats.texts > 0) {
+      mediaLabels.push(
+        collectionStats.texts === 1
+          ? t('collection.pipelineCount.texts.one', { count: collectionStats.texts })
+          : t('collection.pipelineCount.texts.other', { count: collectionStats.texts })
+      )
+    }
 
     return [
       itemsLabel,

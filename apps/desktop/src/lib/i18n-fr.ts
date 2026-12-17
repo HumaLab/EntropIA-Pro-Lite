@@ -3253,6 +3253,8 @@ export const fr: PartialDictionary = {
   'collection.pipelineCount.images.other': '{count} images',
   'collection.pipelineCount.audios.one': '{count} audio',
   'collection.pipelineCount.audios.other': '{count} fichiers audio',
+  'collection.pipelineCount.texts.one': '{count} texte collecté',
+  'collection.pipelineCount.texts.other': '{count} textes collectés',
   'collection.pipelineCount.ocr': '{count} OCR',
   'collection.pipelineCount.stt': '{count} STT',
   'collection.pipelineCount.embed': '{count} Embed',

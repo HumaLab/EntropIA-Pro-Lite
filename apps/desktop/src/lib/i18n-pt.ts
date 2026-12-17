@@ -3192,6 +3192,8 @@ export const pt: PartialDictionary = {
   'collection.pipelineCount.images.other': '{count} imagens',
   'collection.pipelineCount.audios.one': '{count} áudio',
   'collection.pipelineCount.audios.other': '{count} arquivos de áudio',
+  'collection.pipelineCount.texts.one': '{count} texto coletado',
+  'collection.pipelineCount.texts.other': '{count} textos coletados',
   'collection.pipelineCount.ocr': '{count} OCR',
   'collection.pipelineCount.stt': '{count} STT',
   'collection.pipelineCount.embed': '{count} Embed',
