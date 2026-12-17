@@ -7363,6 +7363,8 @@ mod tests {
             [MIGRATION_0068_NAME],
         )
         .expect("track 0068");
+        conn.execute_batch("ALTER TABLE extractions ADD COLUMN edited_by_hand_at INTEGER;")
+            .expect("apply 0069 extraction marker schema");
         (dir, conn)
     }
 
@@ -8774,6 +8776,11 @@ mod tests {
                 }
                 if edit_before_plan {
                     record_text_edit(&conn, "a4", PROCESS_TEXT_EDIT, "manual text");
+                    conn.execute(
+                        "UPDATE extractions SET edited_by_hand_at = 1 WHERE asset_id = 'a4'",
+                        [],
+                    )
+                    .unwrap();
                 }
                 conn.execute(
                     "UPDATE extractions SET text_content='manual text' WHERE asset_id='a4'",
@@ -8792,6 +8799,11 @@ mod tests {
                 } else {
                     assert_eq!(member_class(&conn, "b1", "a4").0, "admitted");
                     record_text_edit(&conn, "a4", PROCESS_TEXT_EDIT, "manual text");
+                    conn.execute(
+                        "UPDATE extractions SET edited_by_hand_at = 1 WHERE asset_id = 'a4'",
+                        [],
+                    )
+                    .unwrap();
                 }
                 while let Some(task) = claim_next(&conn, "s", &[kind], 1).unwrap() {
                     assert_ne!(task.asset_id, "a4", "manual text must not be claimed");
@@ -8821,11 +8833,21 @@ mod tests {
                 CorrectionDecision::Eligible
             );
             record_text_edit(&conn, "a4", PROCESS_TEXT_EDIT, "manual");
+            conn.execute(
+                "UPDATE extractions SET edited_by_hand_at = 1 WHERE asset_id = 'a4'",
+                [],
+            )
+            .unwrap();
             assert_ne!(
                 correction_decision(&conn, "a4").unwrap(),
                 CorrectionDecision::Eligible
             );
             record(&conn, &ProcessEvent::new("a4", process, "test")).unwrap();
+            conn.execute(
+                "UPDATE extractions SET edited_by_hand_at = NULL WHERE asset_id = 'a4'",
+                [],
+            )
+            .unwrap();
             assert_eq!(
                 correction_decision(&conn, "a4").unwrap(),
                 CorrectionDecision::Eligible
@@ -9246,7 +9268,7 @@ mod tests {
         // changed) but OCR is never admitted for the edited page.
         record_text_edit(&conn, "a7", PROCESS_TEXT_EDIT, "manual text");
         conn.execute(
-            "UPDATE extractions SET text_content = 'manual text' WHERE asset_id = 'a7'",
+            "UPDATE extractions SET text_content = 'manual text', edited_by_hand_at = 1 WHERE asset_id = 'a7'",
             [],
         )
         .expect("manual text");
