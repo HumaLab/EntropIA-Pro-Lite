@@ -48,6 +48,7 @@
     StatusBadge,
     ToolbarMenu,
     VirtualGrid,
+    Checkbox,
   } from '@entropia/ui'
   import type { ToolbarMenuItem } from '@entropia/ui'
   import CollectionAnalysisPanel from './CollectionAnalysisPanel.svelte'
@@ -1694,14 +1695,12 @@
         oncancel={closeExportDialog}
         onconfirm={exportPublishing ? handlePublishConfirm : handleExportConfirm}
       >
-        <label class="export-option">
-          <input
-            type="checkbox"
-            bind:checked={exportIncludeAssets}
-            disabled={(exportEstimate?.assetCount ?? 0) === 0}
-          />
-          <span>{t('collection.exportDialog.includeAssets')}</span>
-        </label>
+        <Checkbox
+          bind:checked={exportIncludeAssets}
+          disabled={(exportEstimate?.assetCount ?? 0) === 0}
+        >
+          {t('collection.exportDialog.includeAssets')}
+        </Checkbox>
         <p class="export-option__hint">
           {#if estimatingExport}
             {t('collection.exportDialog.estimating')}
@@ -1734,10 +1733,11 @@
           </p>
         {/if}
         {#if !exportPublishing}
-          <label class="export-option export-option--spaced">
-            <input type="checkbox" bind:checked={exportIncludeAiKey} disabled={!exportAiConfig} />
-            <span>{t('collection.exportDialog.includeAiKey')}</span>
-          </label>
+          <div class="export-option--spaced">
+            <Checkbox bind:checked={exportIncludeAiKey} disabled={!exportAiConfig}>
+              {t('collection.exportDialog.includeAiKey')}
+            </Checkbox>
+          </div>
           {#if !estimatingExport && !exportAiConfig}
             <p class="export-option__hint">{t('collection.exportDialog.noAiKey')}</p>
           {:else if exportIncludeAiKey}
@@ -1802,15 +1802,6 @@
 </div>
 
 <style>
-  .export-option {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    cursor: pointer;
-    font-size: 0.9rem;
-    color: var(--color-text-primary);
-  }
-
   .export-option--spaced {
     margin-top: var(--space-3);
   }
@@ -1818,7 +1809,7 @@
   .export-option__hint,
   .export-option__warning {
     margin: var(--space-1) 0 0;
-    font-size: 0.8rem;
+    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
 
