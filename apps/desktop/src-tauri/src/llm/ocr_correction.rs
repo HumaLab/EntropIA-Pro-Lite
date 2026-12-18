@@ -873,7 +873,9 @@ fn apply_asset_correction(
 
     let updated = conn
         .execute(
-            "UPDATE extractions SET text_content = ?1 WHERE asset_id = ?2",
+            "UPDATE extractions
+             SET text_content = ?1, edited_by_hand_at = NULL
+             WHERE asset_id = ?2",
             params![corrected, asset_id],
         )
         .map_err(|error| format!("Failed to replace OCR extraction: {error}"))?;
@@ -936,7 +938,9 @@ pub(crate) fn restore_original(
 
     let updated = tx
         .execute(
-            "UPDATE extractions SET text_content = ?1 WHERE asset_id = ?2",
+            "UPDATE extractions
+             SET text_content = ?1, edited_by_hand_at = NULL
+             WHERE asset_id = ?2",
             params![original, asset_id],
         )
         .map_err(|error| format!("Failed to restore original OCR extraction: {error}"))?;
@@ -1013,7 +1017,8 @@ mod tests {
                 text_content TEXT NOT NULL,
                 method TEXT NOT NULL,
                 confidence REAL,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                edited_by_hand_at INTEGER
              );
              CREATE TABLE llm_results (
                 id TEXT PRIMARY KEY,

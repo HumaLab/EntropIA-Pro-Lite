@@ -33,7 +33,13 @@
     duplicateAssetDisabled = false,
     onPreprocess = undefined as (() => void | Promise<void>) | undefined,
     preprocessDisabled = false,
-    annotationToolbarLabels = {} as { duplicateAsset?: string; preprocess?: string },
+    onUnwarp = undefined as (() => void | Promise<void>) | undefined,
+    unwarping = false,
+    annotationToolbarLabels = {} as {
+      duplicateAsset?: string
+      preprocess?: string
+      unwarp?: string
+    },
     canUndo = false,
     canRedo = false,
     audioStartAtSeconds = null,
@@ -150,6 +156,11 @@
     {#if onPreprocess && type === 'image'}
       <button type="button" disabled={preprocessDisabled} onclick={() => onPreprocess()}>
         {annotationToolbarLabels.preprocess ?? 'Preprocess image'}
+      </button>
+    {/if}
+    {#if onUnwarp && type === 'image'}
+      <button type="button" disabled={unwarping} onclick={() => onUnwarp()}>
+        {annotationToolbarLabels.unwarp ?? 'Unwarp image'}
       </button>
     {/if}
     <button type="button" onclick={() => onAnnotationColorChange('var(--color-warning)')}>

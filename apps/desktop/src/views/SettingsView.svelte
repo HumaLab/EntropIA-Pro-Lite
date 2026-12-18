@@ -188,6 +188,12 @@
     type PpocrV6LocalInfo,
   } from '$lib/ppocr-v6-local'
   import {
+    docQuadModelStatus,
+    downloadDocQuadModel,
+    listenDocQuadDownloadProgress,
+    type DocQuadModelStatus,
+  } from '$lib/image-preprocess'
+  import {
     qwenCorrectionLocalInfo,
     qwenCorrectionDownloadModels,
     qwenCorrectionDeleteModels,
@@ -335,6 +341,7 @@
   let glmOcrLocal = $state<GlmOcrLocalInfo | null>(null)
   let paddleVlLocal = $state<PaddleVlLocalInfo | null>(null)
   let ppocrV6Local = $state<PpocrV6LocalInfo | null>(null)
+  let docQuadLocal = $state<DocQuadModelStatus | null>(null)
   let qwenLocal = $state<QwenLocalInfo | null>(null)
   let localAvailable = $state(false)
   let localModel = $state<LocalModelInfo | null>(null)
@@ -820,6 +827,9 @@
   let ppocrV6Downloading = $state(isInflight(downloadKey('ppocr-v6')))
   let ppocrV6DownloadPct = $state(0)
   let ppocrV6DownloadError = $state<string | null>(null)
+  let docQuadDownloading = $state(isInflight(downloadKey('doc-quad')))
+  let docQuadDownloadPct = $state(0)
+  let docQuadDownloadError = $state<string | null>(null)
   let qwenDownloading = $state(isInflight(downloadKey('qwen-correct')))
   let qwenDownloadPct = $state(0)
   let qwenDownloadError = $state<string | null>(null)
@@ -839,6 +849,7 @@
   mirrorInflight(downloadKey('glm-ocr'), () => glmOcrDownloading)
   mirrorInflight(downloadKey('paddle-vl'), () => paddleVlDownloading)
   mirrorInflight(downloadKey('ppocr-v6'), () => ppocrV6Downloading)
+  mirrorInflight(downloadKey('doc-quad'), () => docQuadDownloading)
   mirrorInflight(downloadKey('qwen-correct'), () => qwenDownloading)
   mirrorInflight(downloadKey('llama-server'), () => llamaServerDownloading)
   mirrorInflight(downloadKey('parakeet'), () => parakeetDownloading)
@@ -1210,6 +1221,7 @@
         glmOcrModelInfo,
         paddleVlModelInfo,
         ppocrV6ModelInfo,
+        docQuadStatus,
         qwenModelInfo,
         parakeetInfo,
       ] = await Promise.all([
@@ -1219,6 +1231,7 @@
         glmOcrLocalInfo().catch(() => null),
         paddleVlLocalInfo().catch(() => null),
         ppocrV6LocalInfo().catch(() => null),
+        docQuadModelStatus().catch(() => null),
         qwenCorrectionLocalInfo().catch(() => null),
         parakeetModelInfo().catch(() => null),
       ])
@@ -1287,6 +1300,11 @@
       paddleVlLocal = paddleVlModelInfo
       ppocrV6Local = ppocrV6ModelInfo
       if (ppocrV6Local?.installed) ppocrV6Downloading = false
+      docQuadLocal = docQuadStatus
+      if (docQuadLocal?.installed) {
+        docQuadDownloading = false
+        docQuadDownloadPct = 100
+      }
       qwenLocal = qwenModelInfo
       // A two-file download that finished while the user was elsewhere.
       if (glmOcrLocal?.model_present && glmOcrLocal?.mmproj_present) glmOcrDownloading = false
@@ -1348,248 +1366,263 @@
   }
 
   async function registerDownloadListeners() {
-    // Listen to local model download events (Pro-only local inference wiring).
-    // These events never fire under the API-only build — skip the dead listeners.
-    if (!LOCAL_ML) return
-    try {
-      const registered = await registerListeners(
-        [
-          () =>
-            listen<LlmDownloadProgressPayload>('llm:download_progress', (event) => {
-              if (destroyed) return
-              downloading = true
-              downloadPct = event.payload.pct
-              downloadError = null
-            }),
-          () =>
-            listen<LlmDownloadCompletePayload>('llm:download_complete', async () => {
-              if (destroyed) return
-              downloading = false
-              downloadPct = 100
-              downloadError = null
-              localModel = await llmLocalModelInfo().catch(() => null)
-              localAvailable = localModel?.available ?? false
-            }),
-          () =>
-            listen<LlmDownloadErrorPayload>('llm:download_error', (event) => {
-              if (destroyed) return
-              downloading = false
-              downloadPct = 0
-              downloadError = event.payload.error
-            }),
-          () =>
-            listen<EmbeddingDownloadProgressPayload>('embedding:download_progress', (event) => {
-              if (destroyed) return
-              embeddingDownloading = true
-              embeddingDownloadPct = event.payload.pct
-              embeddingDownloadFile = event.payload.file
-              embeddingDownloadError = null
-            }),
-          () =>
-            listen<EmbeddingDownloadCompletePayload>('embedding:download_complete', async () => {
-              if (destroyed) return
-              embeddingDownloading = false
-              embeddingDownloadPct = 100
-              embeddingDownloadFile = ''
-              embeddingDownloadError = null
-              localEmbeddingModel = await embeddingLocalModelInfo().catch(() => null)
-            }),
-          () =>
-            listen<EmbeddingDownloadErrorPayload>('embedding:download_error', (event) => {
-              if (destroyed) return
-              embeddingDownloading = false
-              embeddingDownloadPct = 0
-              embeddingDownloadFile = ''
-              embeddingDownloadError = event.payload.error
-            }),
-          () =>
-            listen<RerankerDownloadProgressPayload>('reranker:download_progress', (event) => {
-              if (destroyed) return
-              rerankerDownloading = true
-              rerankerDownloadPct = event.payload.pct
-              rerankerDownloadFile = event.payload.file
-              rerankerDownloadError = null
-            }),
-          () =>
-            listen<RerankerDownloadCompletePayload>('reranker:download_complete', async () => {
-              if (destroyed) return
-              rerankerDownloading = false
-              rerankerDownloadPct = 100
-              rerankerDownloadFile = ''
-              rerankerDownloadError = null
-              localRerankerModel = await rerankerLocalModelInfo().catch(() => null)
-            }),
-          () =>
-            listen<RerankerDownloadErrorPayload>('reranker:download_error', (event) => {
-              if (destroyed) return
-              rerankerDownloading = false
-              rerankerDownloadPct = 0
-              rerankerDownloadFile = ''
-              rerankerDownloadError = event.payload.error
-            }),
-          () =>
-            listen<GlmOcrDownloadProgressPayload>('glm-ocr:download_progress', (event) => {
-              if (destroyed) return
-              glmOcrDownloading = true
-              glmOcrDownloadPct = event.payload.pct
-              glmOcrDownloadError = null
-            }),
-          () =>
-            listen<GlmOcrDownloadCompletePayload>('glm-ocr:download_complete', async () => {
-              if (destroyed) return
-              glmOcrLocal = await glmOcrLocalInfo().catch(() => null)
-              // Two files download in sequence with one `complete` each; stop
-              // the spinner only when both are on disk.
-              if (glmOcrLocal?.model_present && glmOcrLocal?.mmproj_present) {
-                glmOcrDownloading = false
-                glmOcrDownloadPct = 100
-              }
-              glmOcrDownloadError = null
-            }),
-          () =>
-            listen<GlmOcrDownloadErrorPayload>('glm-ocr:download_error', (event) => {
-              glmOcrDownloadPct = 0
-              glmOcrDownloadError = event.payload.error
-            }),
-          () =>
-            listen<GlmOcrDownloadProgressPayload>('ppocr-v6:download_progress', (event) => {
-              if (destroyed) return
-              ppocrV6Downloading = true
-              ppocrV6DownloadPct = event.payload.pct
-              ppocrV6DownloadError = null
-            }),
-          () =>
-            listen<GlmOcrDownloadCompletePayload>('ppocr-v6:download_complete', async () => {
-              if (destroyed) return
-              ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
-              // Three files download in sequence with one `complete` each; stop
-              // the spinner only when all of them are on disk.
-              if (ppocrV6Local?.installed) {
-                ppocrV6Downloading = false
-                ppocrV6DownloadPct = 100
-              }
-              ppocrV6DownloadError = null
-            }),
-          () =>
-            listen<GlmOcrDownloadErrorPayload>('ppocr-v6:download_error', async (event) => {
-              if (destroyed) return
-              ppocrV6Downloading = false
-              ppocrV6DownloadPct = 0
-              ppocrV6DownloadError = event.payload.error
-              ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
-            }),
-          () =>
-            listen<GlmOcrDownloadProgressPayload>('paddle-vl:download_progress', (event) => {
-              if (destroyed) return
-              paddleVlDownloading = true
-              paddleVlDownloadPct = event.payload.pct
-              paddleVlDownloadError = null
-            }),
-          () =>
-            listen<GlmOcrDownloadCompletePayload>('paddle-vl:download_complete', async () => {
-              if (destroyed) return
-              paddleVlLocal = await paddleVlLocalInfo().catch(() => null)
-              // Two files download in sequence with one `complete` each; stop
-              // the spinner only when both are on disk.
-              if (paddleVlLocal?.model_present && paddleVlLocal?.mmproj_present) {
-                paddleVlDownloading = false
-                paddleVlDownloadPct = 100
-              }
-              paddleVlDownloadError = null
-            }),
-          () =>
-            listen<GlmOcrDownloadErrorPayload>('paddle-vl:download_error', async (event) => {
-              if (destroyed) return
-              paddleVlDownloading = false
-              paddleVlDownloadPct = 0
-              paddleVlDownloadError = event.payload.error
-              // A file that failed its checksum was removed: show it missing.
-              paddleVlLocal = await paddleVlLocalInfo().catch(() => null)
-            }),
-          () =>
-            listen<QwenCorrectionDownloadProgressPayload>(
-              'qwen-correct:download_progress',
-              (event) => {
+    const factories = [
+      () =>
+        listenDocQuadDownloadProgress((progress) => {
+          if (destroyed) return
+          docQuadDownloading = true
+          docQuadDownloadPct = progress.pct
+          docQuadDownloadError = null
+        }),
+      () =>
+        listen('doc-quad:download_complete', async () => {
+          if (destroyed) return
+          docQuadLocal = await docQuadModelStatus().catch(() => null)
+          docQuadDownloading = false
+          docQuadDownloadPct = docQuadLocal?.installed ? 100 : 0
+          docQuadDownloadError = null
+        }),
+      // The remaining local model download events are Pro-only.
+      ...(LOCAL_ML
+        ? [
+            () =>
+              listen<LlmDownloadProgressPayload>('llm:download_progress', (event) => {
                 if (destroyed) return
-                qwenDownloading = true
-                qwenDownloadPct = event.payload.pct
-                qwenDownloadError = null
-              }
-            ),
-          () =>
-            listen<QwenCorrectionDownloadCompletePayload>(
-              'qwen-correct:download_complete',
-              async () => {
+                downloading = true
+                downloadPct = event.payload.pct
+                downloadError = null
+              }),
+            () =>
+              listen<LlmDownloadCompletePayload>('llm:download_complete', async () => {
                 if (destroyed) return
-                qwenLocal = await qwenCorrectionLocalInfo().catch(() => null)
+                downloading = false
+                downloadPct = 100
+                downloadError = null
+                localModel = await llmLocalModelInfo().catch(() => null)
+                localAvailable = localModel?.available ?? false
+              }),
+            () =>
+              listen<LlmDownloadErrorPayload>('llm:download_error', (event) => {
+                if (destroyed) return
+                downloading = false
+                downloadPct = 0
+                downloadError = event.payload.error
+              }),
+            () =>
+              listen<EmbeddingDownloadProgressPayload>('embedding:download_progress', (event) => {
+                if (destroyed) return
+                embeddingDownloading = true
+                embeddingDownloadPct = event.payload.pct
+                embeddingDownloadFile = event.payload.file
+                embeddingDownloadError = null
+              }),
+            () =>
+              listen<EmbeddingDownloadCompletePayload>('embedding:download_complete', async () => {
+                if (destroyed) return
+                embeddingDownloading = false
+                embeddingDownloadPct = 100
+                embeddingDownloadFile = ''
+                embeddingDownloadError = null
+                localEmbeddingModel = await embeddingLocalModelInfo().catch(() => null)
+              }),
+            () =>
+              listen<EmbeddingDownloadErrorPayload>('embedding:download_error', (event) => {
+                if (destroyed) return
+                embeddingDownloading = false
+                embeddingDownloadPct = 0
+                embeddingDownloadFile = ''
+                embeddingDownloadError = event.payload.error
+              }),
+            () =>
+              listen<RerankerDownloadProgressPayload>('reranker:download_progress', (event) => {
+                if (destroyed) return
+                rerankerDownloading = true
+                rerankerDownloadPct = event.payload.pct
+                rerankerDownloadFile = event.payload.file
+                rerankerDownloadError = null
+              }),
+            () =>
+              listen<RerankerDownloadCompletePayload>('reranker:download_complete', async () => {
+                if (destroyed) return
+                rerankerDownloading = false
+                rerankerDownloadPct = 100
+                rerankerDownloadFile = ''
+                rerankerDownloadError = null
+                localRerankerModel = await rerankerLocalModelInfo().catch(() => null)
+              }),
+            () =>
+              listen<RerankerDownloadErrorPayload>('reranker:download_error', (event) => {
+                if (destroyed) return
+                rerankerDownloading = false
+                rerankerDownloadPct = 0
+                rerankerDownloadFile = ''
+                rerankerDownloadError = event.payload.error
+              }),
+            () =>
+              listen<GlmOcrDownloadProgressPayload>('glm-ocr:download_progress', (event) => {
+                if (destroyed) return
+                glmOcrDownloading = true
+                glmOcrDownloadPct = event.payload.pct
+                glmOcrDownloadError = null
+              }),
+            () =>
+              listen<GlmOcrDownloadCompletePayload>('glm-ocr:download_complete', async () => {
+                if (destroyed) return
+                glmOcrLocal = await glmOcrLocalInfo().catch(() => null)
                 // Two files download in sequence with one `complete` each; stop
                 // the spinner only when both are on disk.
-                if (qwenLocal?.model_present && qwenLocal?.mmproj_present) {
-                  qwenDownloading = false
-                  qwenDownloadPct = 100
+                if (glmOcrLocal?.model_present && glmOcrLocal?.mmproj_present) {
+                  glmOcrDownloading = false
+                  glmOcrDownloadPct = 100
                 }
-                qwenDownloadError = null
-              }
-            ),
-          () =>
-            listen<QwenCorrectionDownloadErrorPayload>('qwen-correct:download_error', (event) => {
-              if (destroyed) return
-              qwenDownloading = false
-              qwenDownloadPct = 0
-              qwenDownloadError = event.payload.error
-            }),
-          () =>
-            listen<GlmOcrDownloadProgressPayload>('llama-server:download_progress', (event) => {
-              if (destroyed) return
-              llamaServerDownloading = true
-              llamaServerDownloadPct = event.payload.pct
-              llamaServerDownloadError = null
-            }),
-          () =>
-            listen<GlmOcrDownloadCompletePayload>('llama-server:download_complete', async () => {
-              if (destroyed) return
-              // One server serves every local model card.
-              ;[glmOcrLocal, paddleVlLocal, qwenLocal] = await Promise.all([
-                glmOcrLocalInfo().catch(() => null),
-                paddleVlLocalInfo().catch(() => null),
-                qwenCorrectionLocalInfo().catch(() => null),
-              ])
-              llamaServerDownloading = false
-              llamaServerDownloadPct = 100
-              llamaServerDownloadError = null
-            }),
-          () =>
-            listen<GlmOcrDownloadErrorPayload>('llama-server:download_error', (event) => {
-              if (destroyed) return
-              llamaServerDownloading = false
-              llamaServerDownloadPct = 0
-              llamaServerDownloadError = event.payload.error
-            }),
-          () =>
-            listen<ParakeetDownloadProgressPayload>('parakeet:download_progress', (event) => {
-              if (destroyed) return
-              parakeetDownloading = true
-              parakeetDownloadPct = event.payload.pct
-              parakeetDownloadError = null
-            }),
-          () =>
-            listen('parakeet:download_complete', async () => {
-              if (destroyed) return
-              parakeetModel = await parakeetModelInfo().catch(() => null)
-              parakeetDownloading = false
-              parakeetDownloadPct = 100
-              parakeetDownloadError = null
-            }),
-          () =>
-            listen<ParakeetDownloadErrorPayload>('parakeet:download_error', async (event) => {
-              if (destroyed) return
-              parakeetDownloading = false
-              parakeetDownloadError = event.payload.error
-              parakeetModel = await parakeetModelInfo().catch(() => null)
-            }),
-        ],
-        () => destroyed
-      )
+                glmOcrDownloadError = null
+              }),
+            () =>
+              listen<GlmOcrDownloadErrorPayload>('glm-ocr:download_error', (event) => {
+                glmOcrDownloadPct = 0
+                glmOcrDownloadError = event.payload.error
+              }),
+            () =>
+              listen<GlmOcrDownloadProgressPayload>('ppocr-v6:download_progress', (event) => {
+                if (destroyed) return
+                ppocrV6Downloading = true
+                ppocrV6DownloadPct = event.payload.pct
+                ppocrV6DownloadError = null
+              }),
+            () =>
+              listen<GlmOcrDownloadCompletePayload>('ppocr-v6:download_complete', async () => {
+                if (destroyed) return
+                ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
+                // Three files download in sequence with one `complete` each; stop
+                // the spinner only when all of them are on disk.
+                if (ppocrV6Local?.installed) {
+                  ppocrV6Downloading = false
+                  ppocrV6DownloadPct = 100
+                }
+                ppocrV6DownloadError = null
+              }),
+            () =>
+              listen<GlmOcrDownloadErrorPayload>('ppocr-v6:download_error', async (event) => {
+                if (destroyed) return
+                ppocrV6Downloading = false
+                ppocrV6DownloadPct = 0
+                ppocrV6DownloadError = event.payload.error
+                ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
+              }),
+            () =>
+              listen<GlmOcrDownloadProgressPayload>('paddle-vl:download_progress', (event) => {
+                if (destroyed) return
+                paddleVlDownloading = true
+                paddleVlDownloadPct = event.payload.pct
+                paddleVlDownloadError = null
+              }),
+            () =>
+              listen<GlmOcrDownloadCompletePayload>('paddle-vl:download_complete', async () => {
+                if (destroyed) return
+                paddleVlLocal = await paddleVlLocalInfo().catch(() => null)
+                // Two files download in sequence with one `complete` each; stop
+                // the spinner only when both are on disk.
+                if (paddleVlLocal?.model_present && paddleVlLocal?.mmproj_present) {
+                  paddleVlDownloading = false
+                  paddleVlDownloadPct = 100
+                }
+                paddleVlDownloadError = null
+              }),
+            () =>
+              listen<GlmOcrDownloadErrorPayload>('paddle-vl:download_error', async (event) => {
+                if (destroyed) return
+                paddleVlDownloading = false
+                paddleVlDownloadPct = 0
+                paddleVlDownloadError = event.payload.error
+                // A file that failed its checksum was removed: show it missing.
+                paddleVlLocal = await paddleVlLocalInfo().catch(() => null)
+              }),
+            () =>
+              listen<QwenCorrectionDownloadProgressPayload>(
+                'qwen-correct:download_progress',
+                (event) => {
+                  if (destroyed) return
+                  qwenDownloading = true
+                  qwenDownloadPct = event.payload.pct
+                  qwenDownloadError = null
+                }
+              ),
+            () =>
+              listen<QwenCorrectionDownloadCompletePayload>(
+                'qwen-correct:download_complete',
+                async () => {
+                  if (destroyed) return
+                  qwenLocal = await qwenCorrectionLocalInfo().catch(() => null)
+                  // Two files download in sequence with one `complete` each; stop
+                  // the spinner only when both are on disk.
+                  if (qwenLocal?.model_present && qwenLocal?.mmproj_present) {
+                    qwenDownloading = false
+                    qwenDownloadPct = 100
+                  }
+                  qwenDownloadError = null
+                }
+              ),
+            () =>
+              listen<QwenCorrectionDownloadErrorPayload>('qwen-correct:download_error', (event) => {
+                if (destroyed) return
+                qwenDownloading = false
+                qwenDownloadPct = 0
+                qwenDownloadError = event.payload.error
+              }),
+            () =>
+              listen<GlmOcrDownloadProgressPayload>('llama-server:download_progress', (event) => {
+                if (destroyed) return
+                llamaServerDownloading = true
+                llamaServerDownloadPct = event.payload.pct
+                llamaServerDownloadError = null
+              }),
+            () =>
+              listen<GlmOcrDownloadCompletePayload>('llama-server:download_complete', async () => {
+                if (destroyed) return
+                // One server serves every local model card.
+                ;[glmOcrLocal, paddleVlLocal, qwenLocal] = await Promise.all([
+                  glmOcrLocalInfo().catch(() => null),
+                  paddleVlLocalInfo().catch(() => null),
+                  qwenCorrectionLocalInfo().catch(() => null),
+                ])
+                llamaServerDownloading = false
+                llamaServerDownloadPct = 100
+                llamaServerDownloadError = null
+              }),
+            () =>
+              listen<GlmOcrDownloadErrorPayload>('llama-server:download_error', (event) => {
+                if (destroyed) return
+                llamaServerDownloading = false
+                llamaServerDownloadPct = 0
+                llamaServerDownloadError = event.payload.error
+              }),
+            () =>
+              listen<ParakeetDownloadProgressPayload>('parakeet:download_progress', (event) => {
+                if (destroyed) return
+                parakeetDownloading = true
+                parakeetDownloadPct = event.payload.pct
+                parakeetDownloadError = null
+              }),
+            () =>
+              listen('parakeet:download_complete', async () => {
+                if (destroyed) return
+                parakeetModel = await parakeetModelInfo().catch(() => null)
+                parakeetDownloading = false
+                parakeetDownloadPct = 100
+                parakeetDownloadError = null
+              }),
+            () =>
+              listen<ParakeetDownloadErrorPayload>('parakeet:download_error', async (event) => {
+                if (destroyed) return
+                parakeetDownloading = false
+                parakeetDownloadError = event.payload.error
+                parakeetModel = await parakeetModelInfo().catch(() => null)
+              }),
+          ]
+        : []),
+    ]
+    try {
+      const registered = await registerListeners(factories, () => destroyed)
       downloadUnlisteners.push(...registered)
     } catch (e) {
       // Best-effort wiring: the helper already released what had landed, and
@@ -2647,6 +2680,23 @@
     }
   }
 
+  async function handleDownloadDocQuadModel() {
+    if (docQuadDownloading) return
+    docQuadDownloading = true
+    docQuadDownloadPct = 0
+    docQuadDownloadError = null
+    try {
+      docQuadLocal = await downloadDocQuadModel()
+      docQuadDownloading = false
+      docQuadDownloadPct = docQuadLocal.installed ? 100 : 0
+    } catch (e) {
+      docQuadDownloading = false
+      docQuadDownloadPct = 0
+      docQuadDownloadError = e instanceof Error ? e.message : String(e)
+      docQuadLocal = await docQuadModelStatus().catch(() => null)
+    }
+  }
+
   async function handleDownloadPpocrV6Models() {
     if (ppocrV6Downloading) return
     ppocrV6Downloading = true
@@ -2840,14 +2890,9 @@
         <TabButton active={activeTab === 'api'} onclick={() => (activeTab = 'api')}>
           {t('settings.remoteApisTab')}
         </TabButton>
-        {#if LOCAL_ML}
-          <TabButton
-            active={activeTab === 'localModels'}
-            onclick={() => (activeTab = 'localModels')}
-          >
-            {t('settings.localModelsTab')}
-          </TabButton>
-        {/if}
+        <TabButton active={activeTab === 'localModels'} onclick={() => (activeTab = 'localModels')}>
+          {t('settings.localModelsTab')}
+        </TabButton>
         <TabButton active={activeTab === 'prompts'} onclick={() => (activeTab = 'prompts')}>
           {t('settings.promptsTab')}
         </TabButton>
@@ -2905,6 +2950,59 @@
         <DependenciasTab bind:this={dependencias} active={activeTab === 'dependencias'} />
       </div>
     {/if}
+
+    {#snippet docQuadModelCard()}
+      <Card>
+        <section class="settings-card-section">
+          <div class="settings-card-section__copy">
+            <h2>{t('settings.localModels.docQuadTitle')}</h2>
+            <p>{t('settings.localModels.docQuadDescription')}</p>
+          </div>
+          {#if docQuadLocal}
+            <div class="settings__local-model">
+              <div class="settings__local-model-row">
+                {#if docQuadLocal.installed}
+                  <StatusBadge variant="success" size="xs">
+                    {t('settings.localModels.docQuadInstalled')}
+                  </StatusBadge>
+                {:else}
+                  <StatusBadge variant="warning" size="xs">
+                    {t('settings.localModels.docQuadMissing')}
+                  </StatusBadge>
+                {/if}
+              </div>
+
+              {#if docQuadDownloading}
+                <div class="settings__download-progress">
+                  <ProgressBar
+                    value={docQuadDownloadPct}
+                    label={t('settings.localModels.docQuadDownloading')}
+                  />
+                  <span class="settings__download-progress-text">
+                    {docQuadDownloadPct}% — {t('settings.localModels.docQuadDownloading')}
+                  </span>
+                </div>
+              {:else if !docQuadLocal.installed}
+                <Button variant="primary" size="sm" onclick={handleDownloadDocQuadModel}>
+                  {t('settings.localModels.docQuadDownload')}
+                </Button>
+              {/if}
+
+              {#if docQuadDownloadError}
+                <p class="surface-message surface-message--error">
+                  {docQuadDownloadError}
+                  <Button variant="secondary" size="sm" onclick={handleDownloadDocQuadModel}>
+                    {t('settings.localModels.docQuadRetry')}
+                  </Button>
+                </p>
+              {/if}
+            </div>
+          {:else}
+            <p class="settings__hint">{t('settings.localModel.loading')}</p>
+          {/if}
+        </section>
+      </Card>
+    {/snippet}
 
     {#if waitingForSettings}
       {#if loadSettingsError}
@@ -3266,7 +3364,7 @@
             </Card>
           {/if}
         </div>
-      {:else if activeTab === 'localModels'}
+      {:else if activeTab === 'localModels' && LOCAL_ML}
         <div class="settings__provider-grid">
           {#if LOCAL_ML}
             <Card>
@@ -3837,6 +3935,7 @@
               {/if}
             </section>
           </Card>
+          {@render docQuadModelCard()}
           <Card>
             <section class="settings-card-section">
               <div class="settings-card-section__copy">
@@ -3913,6 +4012,10 @@
               {/if}
             </section>
           </Card>
+        </div>
+      {:else if activeTab === 'localModels'}
+        <div class="settings__provider-grid">
+          {@render docQuadModelCard()}
         </div>
       {:else}
         {#snippet apiSwitch(provider: ClearableKey)}

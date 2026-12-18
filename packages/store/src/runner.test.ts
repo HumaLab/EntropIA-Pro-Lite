@@ -3380,6 +3380,7 @@ describe('derived source path migration (0064)', () => {
         created_at: 6,
         source_path: null,
         source_sha256: null,
+        edited_by_hand_at: null,
       })
     } finally {
       db.close()

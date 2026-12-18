@@ -1039,7 +1039,7 @@ describe('SettingsView', () => {
         render(SettingsView)
 
         await waitFor(() => {
-          expect(unlistens).toHaveLength(3)
+          expect(unlistens).toHaveLength(5)
           for (const unlisten of unlistens) expect(unlisten).toHaveBeenCalledOnce()
         })
         expect(consoleError).toHaveBeenCalled()

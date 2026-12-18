@@ -1482,6 +1482,83 @@ fn asset_apply_with_bad_rel_path_journals_and_skips() {
 // --------------------------------------------------------------------------
 
 #[test]
+fn remote_extraction_upsert_syncs_hand_edit_marker_without_local_history() {
+    let conn = capturing_db();
+    seed_collection(&conn);
+    conn.execute(
+        "INSERT INTO items(id,title,collection_id,created_at,updated_at) VALUES('i1','A','c1',1,1)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO assets(id,item_id,path,type,created_at) VALUES('a1','i1','/p','image',1)",
+        [],
+    )
+    .unwrap();
+    conn.execute_batch("DELETE FROM sync_oplog;").unwrap();
+
+    let dir = tmp_app_dir();
+    let mut ctx = ApplyContext::new(dir.path());
+    let edited = upsert_row(
+        "extractions",
+        "ext-a1",
+        100,
+        json!({
+            "id":"ext-a1","asset_id":"a1","text_content":"manual",
+            "method":"ocr","created_at":2,"edited_by_hand_at":1234
+        }),
+    );
+    let outcome = apply_page(&conn, &mut ctx, std::slice::from_ref(&edited), 100)
+        .expect("apply remote hand edit");
+    assert_eq!(outcome.applied, 1);
+    assert!(
+        crate::asset_history::text_is_edited_by_hand(&conn, "a1").expect("read marker"),
+        "Device B must receive the synced marker"
+    );
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM asset_process_events WHERE asset_id='a1'"
+        ),
+        0,
+        "a remote edit does not need local process history"
+    );
+
+    let cleared = upsert_row(
+        "extractions",
+        "ext-a1",
+        101,
+        json!({
+            "id":"ext-a1","asset_id":"a1","text_content":"automatic",
+            "method":"ocr","created_at":3,"edited_by_hand_at":null
+        }),
+    );
+    let outcome = apply_page(&conn, &mut ctx, std::slice::from_ref(&cleared), 101)
+        .expect("apply remote automatic rewrite");
+    assert_eq!(outcome.applied, 1);
+    let marker: Option<i64> = conn
+        .query_row(
+            "SELECT edited_by_hand_at FROM extractions WHERE asset_id='a1'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read cleared marker");
+    assert_eq!(marker, None);
+    assert!(
+        !crate::asset_history::text_is_edited_by_hand(&conn, "a1").expect("read cleared state"),
+        "a synced NULL clears the manual-edit state"
+    );
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM asset_process_events WHERE asset_id='a1'"
+        ),
+        0,
+        "Device B still has no local process events"
+    );
+}
+
+#[test]
 fn extraction_upsert_converges_stray_id_via_asset_id_conflict() {
     let conn = capturing_db();
     seed_collection(&conn);

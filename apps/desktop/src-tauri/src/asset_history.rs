@@ -175,33 +175,27 @@ fn record_at(conn: &Connection, event: &ProcessEvent, at: i64) -> Result<(), Str
     Ok(())
 }
 
-/// Whether the latest extraction-text writer was a manual edit. Unrelated
-/// history (embeddings, summaries, file edits) cannot release this protection.
-/// Match the history writer's ordering, including writes in the same millisecond.
-/// Archives predating process history have no manual-edit signal.
+/// Whether the latest extraction was edited by hand. The marker travels with
+/// the extraction during sync; process history remains local audit data.
 pub fn text_is_edited_by_hand(conn: &Connection, asset_id: &str) -> Result<bool, String> {
     conn.query_row(
-        "SELECT process FROM asset_process_events
-         WHERE asset_id = ?1 AND process IN (?2, ?3, ?4, ?5, ?6, ?7)
-         ORDER BY created_at DESC, rowid DESC LIMIT 1",
-        params![
-            asset_id,
-            PROCESS_TEXT_EDIT,
-            PROCESS_OCR,
-            PROCESS_OCR_CORRECTION,
-            PROCESS_OCR_RESTORE,
-            PROCESS_LAYOUT_BOX_OCR,
-            PROCESS_TEXT_REPLACE
-        ],
-        |row| row.get::<_, String>(0),
+        "SELECT edited_by_hand_at FROM extractions WHERE asset_id = ?1",
+        [asset_id],
+        |row| row.get::<_, Option<i64>>(0),
     )
     .optional()
-    .map(|process| process.as_deref() == Some(PROCESS_TEXT_EDIT))
+    .map(|edited_at| edited_at.flatten().is_some())
     .or_else(|error| {
-        if is_missing_table(&error.to_string()) {
+        let message = error.to_string();
+        if is_missing_table(&message)
+            || message.contains("no such table: extractions")
+            || message.contains("no such column: edited_by_hand_at")
+        {
             Ok(false)
         } else {
-            Err(format!("Failed to read the asset process history: {error}"))
+            Err(format!(
+                "Failed to read the extraction edit marker: {error}"
+            ))
         }
     })
 }
@@ -338,6 +332,7 @@ fn renderer_tool(process: &str) -> Option<&'static str> {
             Some("EntropIA image_edit (crate image)")
         }
         "image_preprocess" => Some("EntropIA preprocess (PP-LCNet orientation + deskew)"),
+        "image_unwarp" => Some("EntropIA UVDoc (MNN)"),
         "pdf_crop" | "pdf_erase" | "pdf_rotate" => Some("EntropIA edit_pdf (pdfium + lopdf)"),
         "image_undo" | "image_redo" => Some("EntropIA historial de edición"),
         "image_use_version" => Some("EntropIA versiones de la imagen"),
@@ -430,7 +425,9 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE assets (id TEXT PRIMARY KEY);
-             INSERT INTO assets (id) VALUES ('a1');",
+             INSERT INTO assets (id) VALUES ('a1');
+             CREATE TABLE extractions (asset_id TEXT PRIMARY KEY, edited_by_hand_at INTEGER);
+             INSERT INTO extractions (asset_id, edited_by_hand_at) VALUES ('a1', NULL);",
         )
         .unwrap();
         conn.execute_batch(TEST_DDL).unwrap();
@@ -495,22 +492,33 @@ mod tests {
     }
 
     #[test]
-    fn manual_text_rule_ignores_unrelated_history_and_orders_ties() {
+    fn manual_text_rule_reads_the_synced_extraction_marker_not_local_history() {
         let conn = conn();
         assert!(!text_is_edited_by_hand(&conn, "a1").unwrap());
         record_text_edit_at(&conn, "a1", PROCESS_TEXT_EDIT, "one", 1000).unwrap();
         record_text_edit_at(&conn, "a1", PROCESS_TEXT_EDIT, "two", 1001).unwrap();
-        record_at(
-            &conn,
-            &ProcessEvent::new("a1", PROCESS_EMBEDDING, "test"),
-            1002,
+        assert!(
+            !text_is_edited_by_hand(&conn, "a1").unwrap(),
+            "local audit events alone must not mark an extraction on another device"
+        );
+
+        conn.execute(
+            "UPDATE extractions SET edited_by_hand_at = 1001 WHERE asset_id = 'a1'",
+            [],
         )
         .unwrap();
         assert!(text_is_edited_by_hand(&conn, "a1").unwrap());
         record_at(&conn, &ProcessEvent::new("a1", PROCESS_OCR, "test"), 1002).unwrap();
+        assert!(
+            text_is_edited_by_hand(&conn, "a1").unwrap(),
+            "local automatic history cannot clear the synced marker"
+        );
+        conn.execute(
+            "UPDATE extractions SET edited_by_hand_at = NULL WHERE asset_id = 'a1'",
+            [],
+        )
+        .unwrap();
         assert!(!text_is_edited_by_hand(&conn, "a1").unwrap());
-        record_text_edit_at(&conn, "a1", PROCESS_TEXT_EDIT, "three", 1002).unwrap();
-        assert!(text_is_edited_by_hand(&conn, "a1").unwrap());
         assert!(!text_is_edited_by_hand(&conn, "missing").unwrap());
         assert!(!text_is_edited_by_hand(&Connection::open_in_memory().unwrap(), "a1").unwrap());
     }
@@ -630,6 +638,11 @@ mod tests {
             ..report
         };
         assert!(build_renderer_event(&bad_params, None, None).is_err());
+    }
+
+    #[test]
+    fn image_unwarp_is_allowlisted_for_renderer_history() {
+        assert_eq!(renderer_tool("image_unwarp"), Some("EntropIA UVDoc (MNN)"));
     }
 
     #[test]

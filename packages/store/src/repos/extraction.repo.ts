@@ -31,6 +31,7 @@ export class ExtractionRepo {
         method: data.method,
         confidence: data.confidence ?? null,
         createdAt: Date.now(),
+        editedByHandAt: null,
       })
       .returning()
 
@@ -90,6 +91,9 @@ export class ExtractionRepo {
   async updateText(assetId: string, textContent: string): Promise<void> {
     const latest = await this.findByAsset(assetId)
     if (!latest) return
-    await this.db.update(extractions).set({ textContent }).where(eq(extractions.id, latest.id))
+    await this.db
+      .update(extractions)
+      .set({ textContent, editedByHandAt: Date.now() })
+      .where(eq(extractions.id, latest.id))
   }
 }

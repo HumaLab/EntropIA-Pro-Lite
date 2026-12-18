@@ -154,6 +154,8 @@ export const extractions = sqliteTable('extractions', {
   sourcePath: text('source_path'),
   /** sha256 of that file's raw bytes (0064); NULL: unknown. */
   sourceSha256: text('source_sha256'),
+  /** Unix milliseconds of the latest hand edit (0069); NULL after automatic text writes. */
+  editedByHandAt: integer('edited_by_hand_at'),
 })
 
 // ---------------------------------------------------------------------------

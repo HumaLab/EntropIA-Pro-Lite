@@ -52,6 +52,9 @@
     /** Absent: the action is not offered (a PDF, or a host without preprocessing). */
     onPreprocess?: () => void | Promise<void>
     preprocessDisabled?: boolean
+    /** Absent: UVDoc is not offered (a PDF, or a host without image unwarping). */
+    onUnwarp?: () => void | Promise<void>
+    unwarping?: boolean
     onUndo?: () => void
     onRedo?: () => void
     onDuplicateAsset?: () => void | Promise<void>
@@ -87,6 +90,7 @@
     fineRotateRight: string
     fineRotationAngle: (degrees: number) => string
     preprocess: string
+    unwarp: string
     zoomOut: string
     zoomIn: string
     deleteSelected: string
@@ -115,6 +119,7 @@
     fineRotateRight: 'Fine rotation right, degree by degree',
     fineRotationAngle: (degrees: number) => `Fine rotation ${formatSignedDegrees(degrees)}`,
     preprocess: 'Preprocess image',
+    unwarp: 'Unwarp image',
     zoomOut: 'Zoom out',
     zoomIn: 'Zoom in',
     deleteSelected: 'Delete selected annotation',
@@ -145,6 +150,8 @@
     onFineRotateCommit = () => {},
     onPreprocess = undefined,
     preprocessDisabled = false,
+    onUnwarp = undefined,
+    unwarping = false,
     onUndo = () => {},
     onRedo = () => {},
     onDuplicateAsset = () => {},
@@ -220,6 +227,7 @@
           editToolOptions.length +
           3 +
           (fineRotationDegrees !== null ? 2 : 0) +
+          (!readOnly && onUnwarp ? 1 : 0) +
           colors.length +
           1) +
       (zoomPercent !== null ? 3 : 0) +
@@ -528,6 +536,18 @@
           onclick={() => void onPreprocess()}
         >
           <ActionIcon name="wand" size={16} />
+        </button>
+      {/if}
+      {#if onUnwarp}
+        <button
+          type="button"
+          class="annotation-toolbar__button"
+          aria-label={labels.unwarp}
+          use:tooltip={labels.unwarp}
+          disabled={unwarping}
+          onclick={() => void onUnwarp()}
+        >
+          <ActionIcon name="scan" size={16} />
         </button>
       {/if}
     {/if}
