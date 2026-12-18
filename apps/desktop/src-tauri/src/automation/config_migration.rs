@@ -893,6 +893,9 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&targets.claude).unwrap(), shared);
     }
 
+    // Only Windows drive-letter paths are rewritten, so this fixture needs a
+    // Windows temp dir; the production migration runs on Windows only.
+    #[cfg(windows)]
     #[test]
     fn migrates_retired_same_family_msix_path_and_refuses_other_packages() {
         let home = tempfile::tempdir().unwrap();
