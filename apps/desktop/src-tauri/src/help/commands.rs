@@ -28,9 +28,8 @@ use super::manual::ManualLocale;
 use super::manual_tool::ManualSearch;
 use super::mcp_bridge::HelpMcpBridge;
 use super::prompt::{
-    agent_step_status_wire, build_agent_system, normalize_history_capped,
-    pick_sections_with_budget, validate_question, HelpAnswer, HelpDocument, HelpSource, HelpStatus,
-    HelpStep, HelpTurn,
+    agent_step_status_wire, normalize_history_capped, pick_sections_with_budget, validate_question,
+    HelpAnswer, HelpDocument, HelpSource, HelpStatus, HelpStep, HelpTurn,
 };
 use crate::automation::access::AgentAccess;
 use crate::automation::server::AgentEndpointState;
@@ -1028,6 +1027,7 @@ mod tests {
     use super::super::agent_llm::{
         ChatRequest, ChatResponse, ChatTransport, HelpToolExecutor, ToolCall, ToolOutcome, ToolSpec,
     };
+    use super::super::prompt::build_agent_system;
     use super::*;
     use std::collections::VecDeque;
 
