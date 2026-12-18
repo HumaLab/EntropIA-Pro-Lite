@@ -18,11 +18,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-/// MCP versions with an `initialize` handshake that EntropIA's server accepts.
+/// The MCP versions with an `initialize` handshake that the app's server
+/// (rmcp, `ProtocolVersion::KNOWN_VERSIONS` of the locked 3.x) accepts. With no
+/// snapshot to learn from, only these are echoed back to a client: answering a
+/// version the server does not speak would make the agent talk a protocol the
+/// app then rejects. `2026-07-28` is left out on purpose: it has no
+/// `initialize` at all.
 const SERVER_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 
-/// Used when a client asks for no supported version and there is no snapshot.
-const FALLBACK_PROTOCOL_VERSION: &str = "2025-03-26";
+/// What a client that asked for no version, or one the server does not speak,
+/// is answered when there is nothing to answer from: the newest of
+/// [`SERVER_VERSIONS`] (rmcp's `LATEST_WITH_INITIALIZE`).
+const FALLBACK_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// File name of one client's snapshot, next to the discovery file. The client
 /// id is the validated `cl_…` name (letters, digits, `-`, `_`), so it is
@@ -67,10 +74,14 @@ pub struct Snapshot {
 impl Snapshot {
     /// Read the snapshot at `path`; whatever cannot be read is absent.
     pub fn load(path: &Path) -> Self {
-        let Ok(bytes) = std::fs::read(path) else {
+        let Ok(bytes) = read_snapshot_bytes(path) else {
             return Self::default();
         };
-        let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes) else {
+        Self::from_bytes(&bytes)
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Self {
+        let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(bytes) else {
             return Self::default();
         };
         let initialize = root
@@ -97,8 +108,9 @@ impl Snapshot {
     ///
     /// The version follows MCP: the one the client asked for when the server
     /// has supported it, else the server's own last version. With no snapshot
-    /// there is no server to ask, so the client's version is accepted and the
-    /// answer is minimal. Either way tools advertise `listChanged`, because the
+    /// there is no server to ask, so the client's version is accepted only when
+    /// the connector knows the server supports it (else the fallback version)
+    /// and the answer is minimal. Either way tools advertise `listChanged`, because the
     /// connector announces the list once the app is back.
     pub fn initialize_result(&self, requested: Option<&str>) -> Value {
         match &self.initialize {
@@ -204,7 +216,11 @@ pub fn store_tools(path: &Path, tools: &[Value]) -> std::io::Result<()> {
 
 /// Rewrite the snapshot with one section changed and the other kept.
 fn update(path: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> std::io::Result<()> {
-    let current = Snapshot::load(path);
+    let current = match read_snapshot_bytes(path) {
+        Ok(bytes) => Snapshot::from_bytes(&bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Snapshot::default(),
+        Err(error) => return Err(error),
+    };
     let mut root = Map::new();
     if let Some(init) = &current.initialize {
         root.insert("initialize".into(), json!(init));
@@ -214,6 +230,23 @@ fn update(path: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> std::io:
     }
     change(&mut root);
     write_atomically(path, Value::Object(root).to_string().as_bytes())
+}
+
+fn is_transient_fs_lock(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::PermissionDenied || matches!(error.raw_os_error(), Some(32))
+}
+
+fn read_snapshot_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    for attempt in 0..16 {
+        match std::fs::read(path) {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) if cfg!(windows) && is_transient_fs_lock(&error) && attempt < 15 => {
+                std::thread::sleep(std::time::Duration::from_millis(1 + attempt));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    std::fs::read(path)
 }
 
 /// Write a temporary file next to `path` and rename it over: a reader sees the
@@ -227,7 +260,18 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
     let temp: PathBuf = path.with_file_name(name);
-    let written = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path));
+    let written = std::fs::write(&temp, bytes).and_then(|()| {
+        for attempt in 0..16 {
+            match std::fs::rename(&temp, path) {
+                Ok(()) => return Ok(()),
+                Err(error) if cfg!(windows) && is_transient_fs_lock(&error) && attempt < 15 => {
+                    std::thread::sleep(std::time::Duration::from_millis(1 + attempt));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        std::fs::rename(&temp, path)
+    });
     if written.is_err() {
         // Best effort: a leftover temp file would only be clutter.
         let _ = std::fs::remove_file(&temp);

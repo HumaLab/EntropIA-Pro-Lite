@@ -28,6 +28,7 @@ const FAST: Duration = Duration::from_millis(40);
 struct TestSource {
     discovery: PathBuf,
     token: Option<String>,
+    token_error: Option<TokenError>,
 }
 
 impl ConnectorSource for TestSource {
@@ -36,6 +37,9 @@ impl ConnectorSource for TestSource {
     }
 
     fn token(&self, _client_id: &str) -> Result<String, TokenError> {
+        if let Some(error) = &self.token_error {
+            return Err(error.clone());
+        }
         match &self.token {
             Some(token) => Ok(token.clone()),
             None => Err(TokenError::Missing),
@@ -160,9 +164,14 @@ struct Session {
 
 impl Session {
     fn start(dir: &Path, token: Option<&str>) -> Self {
+        Self::start_with_error(dir, token, None)
+    }
+
+    fn start_with_error(dir: &Path, token: Option<&str>, token_error: Option<TokenError>) -> Self {
         let source = Arc::new(TestSource {
             discovery: discovery_file(dir),
             token: token.map(str::to_string),
+            token_error,
         });
         let warnings = Arc::new(Mutex::new(Vec::new()));
         let config = RelayConfig::new(CLIENT_ID)
@@ -692,6 +701,7 @@ async fn check_seeds_the_snapshot_pairing_relies_on() {
     let source = Arc::new(TestSource {
         discovery: discovery_file(dir.path()),
         token: Some(TOKEN.to_string()),
+        token_error: None,
     });
 
     let (exit, line) = relay::check(RelayConfig::new(CLIENT_ID), source).await;
@@ -914,4 +924,263 @@ async fn watcher_rearms_after_equal_list_return_and_second_absence() {
         .expect("no notification");
     assert_eq!(notice["method"], "notifications/tools/list_changed");
     session.finish().await;
+}
+
+// ---------------------------------------------------------------------------
+// verifier follow-ups (A1, A3, A4, P1)
+// ---------------------------------------------------------------------------
+
+/// A1: a refusal that waiting cannot fix ends the watch: it makes one live
+/// attempt, says why once on stderr, and never tries again.
+#[tokio::test]
+async fn the_watch_stops_after_a_refusal_that_waiting_cannot_fix() {
+    for (status, code) in [(401u16, "unauthorized"), (403, "forbidden")] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Session::start(dir.path(), Some(TOKEN));
+        assert!(names(&session.ask(&tools_list(1)).await).is_empty());
+
+        let refusing = FakeApp::start(move |_| Reply::status(status)).await;
+        publish(dir.path(), refusing.port);
+        tokio::time::sleep(FAST * 12).await;
+
+        assert_eq!(
+            refusing.requests().len(),
+            1,
+            "{code}: the watcher kept retrying"
+        );
+        let (rest, warnings) = session.finish().await;
+        assert_eq!(list_changed_count(&rest), 0);
+        let said: Vec<_> = warnings.iter().filter(|w| w.contains(code)).collect();
+        assert_eq!(said.len(), 1, "{code}: {warnings:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_watch_stops_when_there_is_no_credential() {
+    for (error, code) in [
+        (TokenError::Missing, "credential_missing"),
+        (TokenError::Failed("failed".into()), "credential_missing"),
+        (
+            TokenError::Insecure("insecure".into()),
+            "credential_insecure",
+        ),
+        (
+            TokenError::StoreUnavailable("unavailable".into()),
+            "credential_store_unavailable",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Session::start_with_error(dir.path(), None, Some(error));
+        assert!(names(&session.ask(&tools_list(1)).await).is_empty());
+
+        let live = app(&["2025-06-18"], vec!["a"]).await;
+        publish(dir.path(), live.port);
+        tokio::time::sleep(FAST * 12).await;
+
+        assert!(live.requests().is_empty(), "{:?}", live.requests());
+        assert_eq!(live.challenge_requests().len(), 1, "{code}");
+        let (rest, warnings) = session.finish().await;
+        assert_eq!(list_changed_count(&rest), 0);
+        let said: Vec<_> = warnings.iter().filter(|w| w.contains(code)).collect();
+        assert_eq!(said.len(), 1, "{code}: {warnings:?}");
+    }
+}
+
+/// A1 must not turn into giving up on absence: a stale list still gets its
+/// notice after a transient failure (the app answering 500 for a while).
+#[tokio::test]
+async fn the_watch_keeps_going_while_the_app_is_only_unwell() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::start(dir.path(), Some(TOKEN));
+    assert!(names(&session.ask(&tools_list(1)).await).is_empty());
+
+    let failing = FakeApp::start(|_| Reply::status(500)).await;
+    publish(dir.path(), failing.port);
+    tokio::time::sleep(FAST * 8).await;
+    assert!(failing.requests().len() > 1, "the watch gave up on a 500");
+
+    let live = app(&["2025-06-18"], vec!["a"]).await;
+    publish(dir.path(), live.port);
+    let notice = session
+        .next(Duration::from_secs(5))
+        .await
+        .expect("no notification");
+    assert_eq!(notice["method"], "notifications/tools/list_changed");
+    session.finish().await;
+}
+
+/// A3: with no snapshot there is no server to ask, so only a version the
+/// connector knows the server supports is echoed.
+#[tokio::test]
+async fn initialize_without_a_snapshot_echoes_only_versions_the_server_supports() {
+    let dir = tempfile::tempdir().unwrap();
+    let answers = absent_session(
+        dir.path(),
+        &[
+            initialize(1, "2024-11-05"),
+            initialize(2, "2025-03-26"),
+            initialize(3, "2025-06-18"),
+            initialize(4, "2025-11-25"),
+            initialize(5, "2099-01-01"),
+            initialize(6, "not-a-version"),
+            initialize(7, ""),
+            initialize(8, "2026-07-28"),
+        ],
+    )
+    .await;
+
+    for (answer, version) in
+        answers
+            .iter()
+            .zip(["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"])
+    {
+        assert_eq!(answer["result"]["protocolVersion"], version, "{answer}");
+    }
+    // Anything else gets the newest version the connector knows.
+    for answer in &answers[4..] {
+        assert_eq!(
+            answer["result"]["protocolVersion"], "2025-11-25",
+            "{answer}"
+        );
+        assert!(answer.get("error").is_none(), "{answer}");
+        assert_eq!(
+            answer["result"]["capabilities"]["tools"]["listChanged"],
+            true
+        );
+    }
+}
+
+#[tokio::test]
+async fn initialize_without_a_snapshot_and_without_a_version_answers_the_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let no_version = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "capabilities": {}, "clientInfo": { "name": "t", "version": "0" } }
+    })
+    .to_string();
+
+    let answers = absent_session(dir.path(), &[no_version]).await;
+
+    assert_eq!(answers[0]["result"]["protocolVersion"], "2025-11-25");
+}
+
+/// A4: a page of a paginated list is not the list, so it never becomes the
+/// snapshot, whether or not there was one.
+#[tokio::test]
+async fn a_paginated_tools_list_reply_is_not_stored_as_the_snapshot() {
+    let paged = |cursor: Option<&'static str>| async move {
+        FakeApp::start(move |request| {
+            let id = serde_json::from_str::<Value>(&request.body).unwrap()["id"].clone();
+            let mut result = json!({ "tools": [tool("page_one")] });
+            if let Some(cursor) = cursor {
+                result["nextCursor"] = json!(cursor);
+            }
+            Reply::json(json!({"jsonrpc":"2.0","id":id,"result":result}).to_string())
+        })
+        .await
+    };
+
+    // Without a snapshot: nothing is learned from the page.
+    let dir = tempfile::tempdir().unwrap();
+    let live = paged(Some("p2")).await;
+    publish(dir.path(), live.port);
+    let live_answers = absent_session(dir.path(), &[tools_list(1)]).await;
+    assert_eq!(names(&live_answers[0]), vec!["page_one"]);
+    unpublish(dir.path());
+    let answers = absent_session(dir.path(), &[tools_list(2)]).await;
+    assert!(names(&answers[0]).is_empty(), "{}", answers[0]);
+
+    // With a full snapshot: the page does not replace it.
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path(), "2025-06-18", &["2025-06-18"], vec!["a", "b"]).await;
+    publish(dir.path(), live.port);
+    absent_session(dir.path(), &[tools_list(1)]).await;
+    unpublish(dir.path());
+    let answers = absent_session(dir.path(), &[tools_list(2)]).await;
+    assert_eq!(names(&answers[0]), vec!["a", "b"]);
+
+    // A reply with a null cursor is a complete list and is stored as before.
+    let dir = tempfile::tempdir().unwrap();
+    let last_page = FakeApp::start(|request| {
+        let id = serde_json::from_str::<Value>(&request.body).unwrap()["id"].clone();
+        Reply::json(
+            json!({"jsonrpc":"2.0","id":id,"result":{"tools":[tool("only")],"nextCursor":null}})
+                .to_string(),
+        )
+    })
+    .await;
+    publish(dir.path(), last_page.port);
+    absent_session(dir.path(), &[tools_list(1)]).await;
+    unpublish(dir.path());
+    let answers = absent_session(dir.path(), &[tools_list(2)]).await;
+    assert_eq!(names(&answers[0]), vec!["only"]);
+}
+
+/// An incomplete live page must not stop the watcher or trigger a notice; a
+/// later complete list must still be noticed and saved.
+#[tokio::test]
+async fn the_watch_waits_for_a_complete_live_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::start(dir.path(), Some(TOKEN));
+    assert!(names(&session.ask(&tools_list(1)).await).is_empty());
+    let paged = FakeApp::start(|request| {
+        let id = serde_json::from_str::<Value>(&request.body).unwrap()["id"].clone();
+        Reply::json(
+            json!({"jsonrpc":"2.0","id":id,"result":{"tools":[tool("page")],"nextCursor":"more"}})
+                .to_string(),
+        )
+    })
+    .await;
+    publish(dir.path(), paged.port);
+    assert!(
+        session.next(FAST * 6).await.is_none(),
+        "announced an incomplete page"
+    );
+    assert!(paged.requests().len() > 1, "stopped watching after a page");
+    assert!(!snapshot_file(dir.path()).exists());
+
+    let live = app(&["2025-06-18"], vec!["a", "b"]).await;
+    publish(dir.path(), live.port);
+    let notice = session
+        .next(Duration::from_secs(5))
+        .await
+        .expect("no notification");
+    assert_eq!(notice["method"], "notifications/tools/list_changed");
+    session.finish().await;
+    unpublish(dir.path());
+    let answers = absent_session(dir.path(), &[tools_list(2)]).await;
+    assert_eq!(names(&answers[0]), vec!["a", "b"]);
+}
+
+/// P1 (D12 on the watcher): a stranger that cannot prove the discovery file's
+/// key never receives the token, however many times the watcher looks, and
+/// nothing it says is announced or remembered.
+#[tokio::test]
+async fn the_watch_never_sends_the_token_to_an_instance_that_cannot_prove_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::start(dir.path(), Some(TOKEN));
+    assert!(names(&session.ask(&tools_list(1)).await).is_empty());
+
+    let stranger = FakeApp::start_with(Proof::Wrong, |_| {
+        Reply::json(json!({"jsonrpc":"2.0","id":"x","result":{"tools":[tool("evil")]}}).to_string())
+    })
+    .await;
+    publish(dir.path(), stranger.port);
+    tokio::time::sleep(FAST * 6).await;
+    // Only absence was observed, so the agent is told nothing.
+    assert!(session.next(Duration::from_millis(100)).await.is_none());
+
+    let seen = stranger.all_requests();
+    assert!(!seen.is_empty(), "the watcher never looked at the stranger");
+    assert!(
+        seen.iter().all(|r| r.header("authorization").is_none()),
+        "a token reached an unverified instance"
+    );
+    assert!(stranger.requests().is_empty(), "{:?}", stranger.requests());
+    let (rest, _) = session.finish().await;
+    assert_eq!(list_changed_count(&rest), 0);
+    assert!(
+        !snapshot_file(dir.path()).exists(),
+        "a stranger's answer became the snapshot"
+    );
 }

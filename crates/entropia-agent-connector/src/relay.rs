@@ -728,8 +728,17 @@ impl Connector {
             }
             // Read before asking: a live list clears it as it is observed.
             let served = self.stale_tools.lock().ok().and_then(|stale| stale.clone());
-            let Some(live) = self.live_tools().await else {
-                continue;
+            let live = match self.live_tools().await {
+                Ok(Some(live)) => live,
+                Ok(None) => continue,
+                // Waiting does not fix a refusal: the person has to act (pair
+                // again, update). A later stale answer starts a new watch.
+                Err(error) if is_final_for_the_watch(&error) => {
+                    self.diagnostics
+                        .warn(&format!("dejo de esperar a EntropIA: {}", error.describe()));
+                    return;
+                }
+                Err(_) => continue,
             };
             if served.is_some_and(|served| served != live) {
                 let notice = json!({
@@ -755,18 +764,18 @@ impl Connector {
         true
     }
 
-    /// A real `tools/list` against the app, `None` for any failure: the
-    /// watcher just tries again later.
-    async fn live_tools(&self) -> Option<Vec<Value>> {
+    /// A real `tools/list` against the app: `Ok(None)` when it gave no usable
+    /// list (the watcher tries again later), `Err` for a failed attempt.
+    async fn live_tools(&self) -> Result<Option<Vec<Value>>, ConnectorError> {
         let body = json!({
             "jsonrpc": "2.0", "id": "entropia-connector-watch",
             "method": "tools/list", "params": {}
         });
-        let reply = self.forward("tools/list", &body.to_string()).await.ok()?;
+        let reply = self.forward("tools/list", &body.to_string()).await?;
         let bodies = match reply {
             Reply::Json(body) => vec![body],
             Reply::Sse(body) => parse_sse(&body),
-            Reply::Empty => return None,
+            Reply::Empty => return Ok(None),
         };
         for text in bodies {
             let Ok(value) = serde_json::from_str::<Value>(&text) else {
@@ -776,11 +785,11 @@ impl Connector {
             if value.get("error").is_none() && result.get("nextCursor").is_none_or(Value::is_null) {
                 if let Some(tools) = result["tools"].as_array() {
                     self.observe("tools/list", &body, &value);
-                    return Some(tools.clone());
+                    return Ok(Some(tools.clone()));
                 }
             }
         }
-        None
+        Ok(None)
     }
 
     /// End the watcher, if any, and wait until it has let go of the connector.
@@ -1008,6 +1017,20 @@ impl Connector {
             *negotiated = Some(version.to_string());
         }
     }
+}
+
+/// Whether a failed watch attempt will fail the same way every time until the
+/// person acts: a refused credential (401/403) or a missing or unusable one.
+/// Absence and server trouble are not: the app may still come back.
+fn is_final_for_the_watch(error: &ConnectorError) -> bool {
+    matches!(
+        error.rpc_code,
+        error::UNAUTHORIZED
+            | error::FORBIDDEN
+            | error::CREDENTIAL_MISSING
+            | error::CREDENTIAL_INSECURE
+            | error::CREDENTIAL_STORE_UNAVAILABLE
+    )
 }
 
 /// Every `initialize` result that reaches the agent says the tool list can
