@@ -84,6 +84,19 @@ vi.mock('$lib/home', async (importOriginal) => {
   }
 })
 
+vi.mock('@tauri-apps/api/event', () => ({ listen: processingEventRef.listen }))
+
+const processingEventRef = vi.hoisted(() => {
+  const listeners = new Map<string, (event: { payload: unknown }) => void>()
+  const listen = vi.fn((name: string, callback: (event: { payload: unknown }) => void) => {
+    listeners.set(name, callback)
+    return Promise.resolve(() => {
+      listeners.delete(name)
+    })
+  })
+  return { listeners, listen }
+})
+
 const sampleRef = vi.hoisted(() => ({
   loadSampleCollection: vi.fn(async () => ({ id: 'sample', name: 'Ejemplo' })),
 }))
@@ -356,6 +369,8 @@ describe('HomeView', () => {
     batchStoreRef.requestFocus.mockReset()
     batchStoreRef.summary = { ...EMPTY_BATCH_SUMMARY, active: [] }
     batchStoreRef.subscribers.clear()
+    processingEventRef.listeners.clear()
+    processingEventRef.listen.mockClear()
   })
 
   afterEach(() => {
@@ -613,6 +628,53 @@ describe('HomeView', () => {
       await screen.findByText('Estado del corpus')
       expect(screen.queryByText(/pendientes de OCR/)).not.toBeInTheDocument()
       expect(screen.queryByText(/pendientes de embeddings/)).not.toBeInTheDocument()
+    })
+
+    it('does not show Reanudar when paused embeddings are zero', async () => {
+      homeRef.loadHomeSnapshot.mockResolvedValue(
+        makeSnapshot({ stats: { ...makeSnapshot().stats!, pausedEmbeddings: 0 } })
+      )
+      render(HomeView)
+
+      await screen.findByText('Estado del corpus')
+      expect(screen.queryByRole('button', { name: 'Reanudar' })).not.toBeInTheDocument()
+    })
+
+    it('refreshes corpus stats on throttled processing:changed events', async () => {
+      const initial = makeSnapshot()
+      const updated = makeSnapshot({
+        stats: { ...initial.stats!, items: initial.stats!.items + 1 },
+      })
+      homeRef.loadHomeSnapshot.mockResolvedValueOnce(initial).mockResolvedValueOnce(updated)
+      const view = render(HomeView)
+
+      expect(await screen.findByText('2.193')).toBeInTheDocument()
+      await waitFor(() => expect(processingEventRef.listeners.has('processing:changed')).toBe(true))
+
+      const onProcessingChanged = processingEventRef.listeners.get('processing:changed')!
+      onProcessingChanged({ payload: null })
+      onProcessingChanged({ payload: null })
+
+      expect(await screen.findByText('2.194', {}, { timeout: 4000 })).toBeInTheDocument()
+      expect(homeRef.loadHomeSnapshot).toHaveBeenCalledTimes(2)
+
+      view.unmount()
+      expect(processingEventRef.listeners.has('processing:changed')).toBe(false)
+    })
+
+    it('keeps rendering when the processing event API is unavailable outside Tauri', async () => {
+      processingEventRef.listen.mockRejectedValueOnce(new Error('not running in Tauri'))
+      homeRef.loadHomeSnapshot.mockResolvedValue(makeSnapshot())
+      render(HomeView)
+
+      expect(await screen.findByText('2.193')).toBeInTheDocument()
+      await waitFor(() =>
+        expect(processingEventRef.listen).toHaveBeenCalledWith(
+          'processing:changed',
+          expect.any(Function)
+        )
+      )
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
     // 1.8.6: 17 embedding units parked on a configuration change read as

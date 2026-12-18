@@ -116,6 +116,35 @@ pub fn publish_preprocess_output(
     Ok(())
 }
 
+/// Best-effort removal of the versioned file a computation wrote when its
+/// publication was refused (for example `source_changed` after a viewer
+/// edit moved the asset): nothing references it, so a retry would otherwise
+/// leak a full-size orphan. The file the computation worked on is never
+/// removed, and a missing file is not an error.
+fn discard_unpublished_version(
+    output: &PreprocessComputeOutput,
+    resolve: impl Fn(&str) -> Option<PathBuf>,
+) {
+    let Some(new_path) = output.new_path.as_deref() else {
+        return;
+    };
+    if new_path == output.source_path {
+        return;
+    }
+    let Some(absolute) = resolve(new_path) else {
+        return;
+    };
+    if let Err(error) = std::fs::remove_file(&absolute) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            log::warn!(
+                target: "processing",
+                "could not remove unpublished preprocess output {}: {error}",
+                absolute.display()
+            );
+        }
+    }
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut out = String::with_capacity(digest.len() * 2);
@@ -183,6 +212,16 @@ impl PreprocessExecutor {
 impl Executor for PreprocessExecutor {
     fn kinds(&self) -> &[&str] {
         &[PREPROCESS_TASK_KIND]
+    }
+
+    fn on_publish_failed(&self, _task: &ClaimedTask, output: &EngineOutput) {
+        if let EngineOutput::Preprocess(preprocess) = output {
+            discard_unpublished_version(preprocess, |stored| {
+                crate::path_utils::resolve_asset_path_at_boundary(stored, &self.app)
+                    .ok()
+                    .map(PathBuf::from)
+            });
+        }
     }
 
     fn run(&self, ctx: &ExecCtx, task: &ClaimedTask, stop: &StopFlag) -> ExecResult {
@@ -257,11 +296,20 @@ impl Executor for PreprocessExecutor {
         }
         // Worker never downloads: `model_path` only returns a file that is
         // already verified on disk (bundled on Pro, consented download on Lite).
-        let model_path = crate::ocr::doc_orientation_local::model_path(&self.app, &self.db_path);
-        let model = model_path
+        let orientation_model_path =
+            crate::ocr::doc_orientation_local::model_path(&self.app, &self.db_path);
+        let doc_quad_model_path = crate::ocr::doc_quad_local::model_path(&self.db_path);
+        let orientation_model = orientation_model_path
             .as_deref()
             .and_then(crate::ocr::preprocess::DocOrientation::open);
-        let (changed, report) = crate::ocr::preprocess::preprocess(&img, model.as_ref());
+        let mut doc_quad_model = doc_quad_model_path
+            .as_deref()
+            .and_then(crate::ocr::doc_quad::DocQuadNet::open);
+        let (changed, report) = crate::ocr::preprocess::preprocess_with_models(
+            &img,
+            orientation_model.as_ref(),
+            doc_quad_model.as_mut(),
+        );
         let (new_stored, output_sha, changed_flag) = match changed {
             None => (None, source_sha.clone(), false),
             Some(result) => {
@@ -432,5 +480,65 @@ mod tests {
         };
         let error = publish_preprocess_output(&conn, "a1", &output).expect_err("must refuse");
         assert!(error.starts_with("source_changed"), "{error}");
+    }
+
+    #[test]
+    fn a_refused_publish_removes_the_new_version_but_keeps_the_source() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = dir.path().join("a1.png");
+        let version = dir.path().join("a1_v3.png");
+        std::fs::write(&source, b"original").expect("source");
+        std::fs::write(&version, b"preprocessed").expect("version");
+        let conn = conn_with_history();
+        // A viewer edit moved the asset while the computation ran.
+        conn.execute(
+            "INSERT INTO assets (id, item_id, path, type, created_at) VALUES ('a1', 'i1', 'a1_v2.png', 'image', 1)",
+            [],
+        )
+        .expect("asset");
+        let output = PreprocessComputeOutput {
+            changed: true,
+            rotation_degrees: 90,
+            orientation_confidence: Some(1.0),
+            orientation_available: true,
+            skew_degrees: 0.0,
+            perspective_corrected: false,
+            source_path: "a1.png".to_string(),
+            source_sha256: "abc".to_string(),
+            output_sha256: "def".to_string(),
+            new_path: Some("a1_v3.png".to_string()),
+        };
+        let error = publish_preprocess_output(&conn, "a1", &output).expect_err("must refuse");
+        assert!(error.starts_with("source_changed"), "{error}");
+        discard_unpublished_version(&output, |stored| Some(dir.path().join(stored)));
+        assert!(
+            !version.exists(),
+            "the unreferenced version must be removed"
+        );
+        assert_eq!(std::fs::read(&source).expect("source kept"), b"original");
+    }
+
+    #[test]
+    fn discarding_never_touches_the_source_or_an_unchanged_output() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = dir.path().join("a1.png");
+        std::fs::write(&source, b"original").expect("source");
+        let mut output = PreprocessComputeOutput {
+            changed: false,
+            rotation_degrees: 0,
+            orientation_confidence: None,
+            orientation_available: false,
+            skew_degrees: 0.0,
+            perspective_corrected: false,
+            source_path: "a1.png".to_string(),
+            source_sha256: "abc".to_string(),
+            output_sha256: "abc".to_string(),
+            new_path: None,
+        };
+        discard_unpublished_version(&output, |stored| Some(dir.path().join(stored)));
+        assert!(source.exists());
+        output.new_path = Some("a1.png".to_string());
+        discard_unpublished_version(&output, |stored| Some(dir.path().join(stored)));
+        assert!(source.exists());
     }
 }

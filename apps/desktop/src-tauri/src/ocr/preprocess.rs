@@ -238,18 +238,87 @@ pub(crate) fn preprocess_with_vote(
     (current, report)
 }
 
-/// Page flattening, orientation, then deskew. `model` is `None` when it is not
-/// installed. The orientation vote looks at the flattened page, not at the
-/// table around it.
+/// Scale a DocQuadNet prediction into the page detector's working image and
+/// apply the same page-shape and dark-surround gates used by the classic path.
+fn model_quad_is_guarded_page(image: &DynamicImage, quad: Quad) -> bool {
+    let gray = working_copy(image, PAGE_WORKING_LONG_SIDE);
+    let (width, height) = gray.dimensions();
+    if width < 8 || height < 8 || image.width() == 0 || image.height() == 0 {
+        return false;
+    }
+    let scaled = quad.map(|(x, y)| {
+        (
+            x * width as f32 / image.width() as f32,
+            y * height as f32 / image.height() as f32,
+        )
+    });
+    let hull_area = polygon_area(&scaled);
+    let blurred = gaussian_blur_f32(&gray, PAGE_BLUR_SIGMA);
+    plausible_page(scaled, hull_area, width, height) && has_dark_surround(&blurred, scaled)
+}
+
+/// Two ordered quads agree when every corresponding corner is within 5% of
+/// the source's long side. Both detectors emit TL, TR, BR, BL ordering.
+fn page_quads_agree(left: Quad, right: Quad, image: &DynamicImage) -> bool {
+    let tolerance = image.width().max(image.height()) as f32 * 0.05;
+    left.iter()
+        .zip(right)
+        .all(|(a, b)| (a.0 - b.0).hypot(a.1 - b.1) <= tolerance)
+}
+
+/// Use DocQuadNet as a guarded rescue and as an agreement check on classic
+/// detections. A low-confidence or failed model leaves the classic result
+/// untouched; a confident disagreement vetoes the crop; a model-only crop
+/// must pass the same geometry and dark-surround gates as classic detection.
+fn combine_page_quads(
+    image: &DynamicImage,
+    classic: Option<Quad>,
+    model: Option<super::doc_quad::DocQuadPrediction>,
+) -> Option<Quad> {
+    let Some(model) = model.filter(|prediction| {
+        prediction.confidence.is_finite()
+            && prediction.confidence >= super::doc_quad::CONFIDENCE_FLOOR
+    }) else {
+        return classic;
+    };
+
+    if let Some(classic) = classic {
+        return page_quads_agree(classic, model.quad, image).then_some(classic);
+    }
+
+    model_quad_is_guarded_page(image, model.quad).then_some(model.quad)
+}
+
+/// Page flattening, orientation, then deskew. `orientation_model` and
+/// `doc_quad_model` are `None` when their verified model files are unavailable.
+/// DocQuadNet is optional: inference failure keeps the classic fallback.
+pub(crate) fn preprocess_with_models(
+    image: &DynamicImage,
+    orientation_model: Option<&DocOrientation>,
+    mut doc_quad_model: Option<&mut super::doc_quad::DocQuadNet>,
+) -> (Option<DynamicImage>, PreprocessReport) {
+    let classic = detect_page_quad(image);
+    let prediction = doc_quad_model
+        .as_mut()
+        .and_then(|model| model.predict(image).ok());
+    let flat =
+        combine_page_quads(image, classic, prediction).and_then(|quad| warp_page(image, quad));
+    let page = flat.as_ref().unwrap_or(image);
+    let (changed, mut report) =
+        preprocess_with_vote(page, orientation_model.and_then(|model| model.vote(page)));
+    report.perspective_corrected = flat.is_some();
+    (changed.or(flat), report)
+}
+
+/// Page flattening, orientation, then deskew without the optional DocQuadNet
+/// rescue. Existing callers without the downloaded model retain the classic
+/// detection path unchanged.
+#[cfg(test)]
 pub(crate) fn preprocess(
     image: &DynamicImage,
     model: Option<&DocOrientation>,
 ) -> (Option<DynamicImage>, PreprocessReport) {
-    let flat = detect_page_quad(image).and_then(|quad| warp_page(image, quad));
-    let page = flat.as_ref().unwrap_or(image);
-    let (changed, mut report) = preprocess_with_vote(page, model.and_then(|m| m.vote(page)));
-    report.perspective_corrected = flat.is_some();
-    (changed.or(flat), report)
+    preprocess_with_models(image, model, None)
 }
 
 /// `rgba` in the colour type of `source`: transparency is kept only when the

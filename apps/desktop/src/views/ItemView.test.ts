@@ -8642,3 +8642,144 @@ describe('ItemView image preprocessing', () => {
     expect(storeRef.current.assets.updatePath).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('ItemView image unwarping', () => {
+  const imageAssets = [
+    {
+      id: 'asset-image-1',
+      itemId: 'item-1',
+      path: 'docs/photo-a.jpg',
+      type: 'image' as const,
+      createdAt: 1,
+    },
+  ]
+  const modelReady = { installed: true, bytes: 31_584_176 }
+  const modelMissing = { installed: false, bytes: 31_584_176 }
+  const result = { path: 'docs/photo-a_unwarped.jpg', elapsedMs: 147 }
+
+  beforeEach(() => {
+    nlpEventHandlers.clear()
+    storeRef.current = createStore({ assetsRows: imageAssets })
+  })
+
+  type UvdocCommands = {
+    status?: unknown
+    result?: unknown
+    download?: () => Promise<unknown>
+  }
+
+  function mockCommands({
+    status = modelReady,
+    result: unwarpResult = result,
+    download,
+  }: UvdocCommands = {}) {
+    const defaultInvoke = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'uvdoc_model_status') return status
+      if (command === 'download_uvdoc_model') return download ? download() : null
+      if (command === 'unwarp_image') {
+        return typeof unwarpResult === 'function' ? unwarpResult() : unwarpResult
+      }
+      return defaultInvoke?.(command, args)
+    })
+  }
+
+  const commandCalls = (command: string) =>
+    invokeMock.mock.calls.filter(([name]) => name === command)
+  const unwarpButton = () => screen.getByRole('button', { name: 'Aplanar' })
+
+  async function renderImage() {
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByTestId('mock-document-viewer')
+    await fireEvent.click(screen.getByRole('button', { name: /report image dimensions/i }))
+  }
+
+  it('offers UVDoc only for an image and runs it only after the explicit action', async () => {
+    mockCommands()
+    await renderImage()
+
+    expect(unwarpButton()).toBeEnabled()
+    expect(commandCalls('uvdoc_model_status')).toHaveLength(0)
+    expect(commandCalls('unwarp_image')).toHaveLength(0)
+
+    await fireEvent.click(unwarpButton())
+
+    expect(await screen.findByText('Página aplanada con UVDoc')).toBeInTheDocument()
+    expect(commandCalls('uvdoc_model_status')).toHaveLength(1)
+    expect(commandCalls('download_uvdoc_model')).toHaveLength(0)
+    expect(invokeMock).toHaveBeenCalledWith('unwarp_image', { path: 'docs/photo-a.jpg' })
+    expect(storeRef.current.assets.updatePath).toHaveBeenCalledWith(
+      'asset-image-1',
+      'docs/photo-a_unwarped.jpg'
+    )
+    expect(emitMock).toHaveBeenCalledWith('asset:image-updated', {
+      itemId: 'item-1',
+      assetId: 'asset-image-1',
+      path: 'docs/photo-a_unwarped.jpg',
+      sourceId: expect.any(String),
+    })
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('asset_history_record', {
+        report: {
+          assetId: 'asset-image-1',
+          process: 'image_unwarp',
+          params: { page: 1, ...result },
+          previousPath: 'docs/photo-a.jpg',
+        },
+      })
+    })
+    expect(screen.getByTestId('mock-document-viewer')).toHaveAttribute(
+      'data-path',
+      'docs/photo-a_unwarped.jpg'
+    )
+  })
+
+  it('requests consent, reports live UVDoc download progress, then unwarps and commits', async () => {
+    const download = deferred<unknown>()
+    mockCommands({ status: modelMissing, download: () => download.promise })
+    await renderImage()
+
+    await fireEvent.click(unwarpButton())
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/UVDoc.*30,1 MiB.*MIT/)).toBeInTheDocument()
+    expect(commandCalls('download_uvdoc_model')).toHaveLength(0)
+    expect(commandCalls('unwarp_image')).toHaveLength(0)
+    expect(storeRef.current.assets.updatePath).not.toHaveBeenCalled()
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: /Descargar/ }))
+    await waitFor(() => expect(commandCalls('download_uvdoc_model')).toHaveLength(1))
+    await waitFor(() => expect(tauriListeners.get('uvdoc:download_progress')?.size).toBe(1))
+    nlpEventHandlers.get('uvdoc:download_progress')?.({
+      payload: { pct: 42, downloaded_bytes: 13_265_354, total_bytes: 31_584_176 },
+    })
+    expect(await screen.findByText(/Descargando el modelo UVDoc.*42/)).toBeInTheDocument()
+    expect(commandCalls('unwarp_image')).toHaveLength(0)
+
+    download.resolve(modelReady)
+
+    expect(await screen.findByText('Página aplanada con UVDoc')).toBeInTheDocument()
+    expect(storeRef.current.assets.updatePath).toHaveBeenCalledWith(
+      'asset-image-1',
+      'docs/photo-a_unwarped.jpg'
+    )
+    expect(commandCalls('unwarp_image')).toHaveLength(1)
+    expect(tauriListeners.get('uvdoc:download_progress')?.size).toBe(0)
+  })
+
+  it('does nothing when the person declines the UVDoc model download', async () => {
+    mockCommands({ status: modelMissing })
+    await renderImage()
+
+    await fireEvent.click(unwarpButton())
+    const dialog = await screen.findByRole('dialog')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Ahora no' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(commandCalls('download_uvdoc_model')).toHaveLength(0)
+    expect(commandCalls('unwarp_image')).toHaveLength(0)
+    expect(storeRef.current.assets.updatePath).not.toHaveBeenCalled()
+    expect(emitMock).not.toHaveBeenCalledWith('asset:image-updated', expect.anything())
+    expect(commandCalls('asset_history_record')).toHaveLength(0)
+  })
+})

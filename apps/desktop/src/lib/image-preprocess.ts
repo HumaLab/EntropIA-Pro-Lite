@@ -33,8 +33,37 @@ export interface DocOrientationDownloadProgress {
   total_bytes: number | null
 }
 
+export interface DocQuadModelStatus {
+  installed: boolean
+  bytes: number
+}
+
+export interface DocQuadDownloadProgress {
+  pct: number
+  downloaded_bytes: number
+  total_bytes: number | null
+}
+
+export interface UvdocModelStatus {
+  installed: boolean
+  bytes: number
+}
+
+export interface UvdocDownloadProgress {
+  pct: number
+  downloaded_bytes: number
+  total_bytes: number | null
+}
+
+export interface UnwarpImageResult {
+  path: string
+  elapsedMs: number
+}
+
 /** Same payload shape as `ppocr-v6:download_progress`. */
 export const DOC_ORIENTATION_DOWNLOAD_PROGRESS_EVENT = 'doc-orientation:download_progress'
+export const DOC_QUAD_DOWNLOAD_PROGRESS_EVENT = 'doc-quad:download_progress'
+export const UVDOC_DOWNLOAD_PROGRESS_EVENT = 'uvdoc:download_progress'
 
 export function preprocessImage(path: string): Promise<PreprocessResult> {
   return invoke<PreprocessResult>('preprocess_image', { path })
@@ -60,6 +89,44 @@ export function listenDocOrientationDownloadProgress(
   return listen<DocOrientationDownloadProgress>(DOC_ORIENTATION_DOWNLOAD_PROGRESS_EVENT, (event) =>
     onProgress(event.payload)
   )
+}
+
+export function docQuadModelStatus(): Promise<DocQuadModelStatus> {
+  return invoke<DocQuadModelStatus>('doc_quad_model_status')
+}
+
+/** Resolves once the model is on disk and verified. */
+export function downloadDocQuadModel(): Promise<DocQuadModelStatus> {
+  return invoke<DocQuadModelStatus>('download_doc_quad_model')
+}
+
+export function listenDocQuadDownloadProgress(
+  onProgress: (progress: DocQuadDownloadProgress) => void
+): Promise<UnlistenFn> {
+  return listen<DocQuadDownloadProgress>(DOC_QUAD_DOWNLOAD_PROGRESS_EVENT, (event) =>
+    onProgress(event.payload)
+  )
+}
+
+export function uvdocModelStatus(): Promise<UvdocModelStatus> {
+  return invoke<UvdocModelStatus>('uvdoc_model_status')
+}
+
+/** Resolves once the UVDoc model is on disk and verified. */
+export function downloadUvdocModel(): Promise<UvdocModelStatus> {
+  return invoke<UvdocModelStatus>('download_uvdoc_model')
+}
+
+export function listenUvdocDownloadProgress(
+  onProgress: (progress: UvdocDownloadProgress) => void
+): Promise<UnlistenFn> {
+  return listen<UvdocDownloadProgress>(UVDOC_DOWNLOAD_PROGRESS_EVENT, (event) =>
+    onProgress(event.payload)
+  )
+}
+
+export function unwarpImage(path: string): Promise<UnwarpImageResult> {
+  return invoke<UnwarpImageResult>('unwarp_image', { path })
 }
 
 /** One line: what was applied, or that the image was already upright. */
