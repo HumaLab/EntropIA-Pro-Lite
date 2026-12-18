@@ -35,9 +35,7 @@
     current?.action.kind === 'delete_items' || current?.action.kind === 'delete_collection'
   )
   const opening = $derived(current?.action.kind === 'open_page' ? current.action : null)
-  const researching = $derived(
-    current?.action.kind === 'research_start' ? current.action : null
-  )
+  const researching = $derived(current?.action.kind === 'research_start' ? current.action : null)
 
   const OPERATION_LABELS: Record<string, string> = {
     ocr: 'OCR',
