@@ -234,13 +234,18 @@ fn append(
     let entry = app_handle
         .state::<AppLogsState>()
         .append(level, source, message);
-    eprintln!(
+    echo_to_stderr(&entry);
+    let _ = app_handle.emit("logs://entry", entry);
+}
+
+fn echo_to_stderr(entry: &AppLogEntry) {
+    let _ = writeln!(
+        std::io::stderr(),
         "[app-log:{}] [{}] {}",
         level_label(&entry.level),
         entry.source,
         entry.message
     );
-    let _ = app_handle.emit("logs://entry", entry);
 }
 
 /// The sink the `logging` facade uses for `warn`/`error` records: same entry
@@ -570,6 +575,31 @@ mod tests {
             message: format!("entry {id}"),
         })
         .unwrap()
+    }
+
+    #[test]
+    fn stderr_echo_preserves_format_and_tolerates_a_broken_pipe() {
+        const CHILD: &str = "ENTROPIA_TEST_STDERR_ECHO";
+        if std::env::var_os(CHILD).is_some() {
+            echo_to_stderr(&serde_json::from_str(&entry_line(1)).unwrap());
+            return;
+        }
+
+        // Isolate stderr from other tests and bypass libtest's output capture.
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child.env(CHILD, "1").args([
+            "--exact",
+            "--nocapture",
+            std::thread::current().name().unwrap(),
+        ]);
+        let output = child.output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stderr, b"[app-log:info] [test] entry 1\n");
+
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = child.stderr(writer).output().unwrap();
+        assert!(output.status.success(), "{}", output.status);
     }
 
     fn file_line_count(path: &Path) -> usize {
