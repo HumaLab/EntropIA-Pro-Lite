@@ -437,6 +437,27 @@ pub fn agent_connector_location() -> ConnectorLocation {
     current_location()
 }
 
+/// The program a new pairing registers (T11, S12). On Windows it is the staged
+/// stable copy of the bundled connector, so the registration survives a package
+/// update; when staging fails, or off Windows, it is what the panel reports, or
+/// the bare command when nothing is installed. `payload` is the bundled file.
+pub fn pairing_connector(
+    home: &std::path::Path,
+    payload: Option<&std::path::Path>,
+    current: ConnectorLocation,
+) -> String {
+    let program = match payload {
+        Some(payload) => super::connector_copy::pairing_program(
+            home,
+            super::server::profile_name().as_deref(),
+            payload,
+            current.path,
+        ),
+        None => current.path,
+    };
+    program.unwrap_or_else(|| "entropia-agent-connector".into())
+}
+
 /// Own pairing and rollback together: only the id created here can be revoked.
 /// Reuse the same pairing and revocation functions as the manual panel flow.
 pub async fn connect_assistant(
@@ -485,9 +506,11 @@ pub async fn agent_assistant_connect(
         .home_dir()
         .map_err(|e| SetupError::new("io", &assistant, e))?;
     let paths = ConfigPaths::from_home(&home, std::env::var_os("PI_CODING_AGENT_DIR"));
-    let program = current_location()
-        .path
-        .unwrap_or_else(|| "entropia-agent-connector".into());
+    let payload = std::env::current_exe().ok().and_then(|exe| {
+        exe.parent()
+            .map(|dir| dir.join(super::connector::connector_file_name()))
+    });
+    let program = pairing_connector(&home, payload.as_deref(), current_location());
     let access = access.inner().clone();
     let endpoint = endpoint.inner().clone();
     let task_assistant = assistant.clone();
@@ -635,6 +658,86 @@ mod tests {
         assert_eq!(created.status.clients, vec![created.client.clone()]);
         let token = harness.secrets.token(&created.client.id).unwrap();
         assert!(!serde_json::to_string(&created).unwrap().contains(&token));
+    }
+
+    struct RecordingRunner(std::sync::Mutex<Vec<Vec<String>>>);
+    impl super::super::setup::Runner for RecordingRunner {
+        async fn run(
+            &self,
+            _: &str,
+            args: &[String],
+        ) -> Result<super::super::setup::RunOutput, super::super::setup::SetupError> {
+            self.0.lock().unwrap().push(args.to_vec());
+            Ok(super::super::setup::RunOutput {
+                code: Some(0),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_pairing_registers_the_staged_connector_on_windows() {
+        use crate::automation::connector::{ConnectorKind, CONNECTOR_ALIAS};
+        let harness = harness();
+        let payload = harness.dir.path().join("bundled-connector");
+        std::fs::write(&payload, b"connector").unwrap();
+        let location = |path: Option<&str>| ConnectorLocation {
+            installed: path.is_some(),
+            path: path.map(str::to_owned),
+            kind: ConnectorKind::MsixAlias,
+        };
+        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), None);
+
+        let program = pairing_connector(
+            harness.dir.path(),
+            Some(&payload),
+            location(Some(CONNECTOR_ALIAS)),
+        );
+        let runner = RecordingRunner(Default::default());
+        connect_assistant(
+            &harness.access,
+            &harness.endpoint,
+            "codex",
+            "Codex",
+            &program,
+            &paths,
+            &runner,
+        )
+        .await
+        .unwrap();
+        let registered = runner.0.lock().unwrap()[0].join(" ");
+        if cfg!(windows) {
+            let staged = crate::automation::connector_copy::stage(
+                harness.dir.path(),
+                super::super::server::profile_name().as_deref(),
+                &payload,
+            )
+            .unwrap();
+            assert_eq!(program, staged.to_str().unwrap());
+            assert!(registered.contains(staged.to_str().unwrap()));
+        } else {
+            assert_eq!(program, CONNECTOR_ALIAS);
+            assert!(registered.contains(CONNECTOR_ALIAS));
+        }
+
+        // A failed staging never makes pairing worse than the reported location.
+        let missing = harness.dir.path().join("missing");
+        assert_eq!(
+            pairing_connector(
+                harness.dir.path(),
+                Some(&missing),
+                location(Some(CONNECTOR_ALIAS))
+            ),
+            CONNECTOR_ALIAS
+        );
+        assert_eq!(
+            pairing_connector(harness.dir.path(), None, location(Some(CONNECTOR_ALIAS))),
+            CONNECTOR_ALIAS
+        );
+        assert_eq!(
+            pairing_connector(harness.dir.path(), None, location(None)),
+            "entropia-agent-connector"
+        );
     }
 
     #[test]
