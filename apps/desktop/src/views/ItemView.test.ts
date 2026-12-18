@@ -5561,7 +5561,13 @@ describe('ItemView image annotations', () => {
     getLayoutByAssetMock.mockResolvedValue(layout)
     storeRef.current = createStore({
       assetsRows: [
-        { id: layout.assetId, itemId: 'item-1', path: 'docs/photo-a.jpg', type: 'image', createdAt: 1 },
+        {
+          id: layout.assetId,
+          itemId: 'item-1',
+          path: 'docs/photo-a.jpg',
+          type: 'image',
+          createdAt: 1,
+        },
       ],
     })
     const save = storeRef.current.layouts.changeBlockLabel
@@ -5655,37 +5661,43 @@ describe('ItemView image annotations', () => {
     ['adjust', 'replace', 138],
     ['insert-before', 'insert_before', 24],
     ['insert', 'insert_after', 252],
-  ] as const)('applies V4 %s locally and preserves the draft on failure', async (action, mode, y) => {
-    await applyV4Box(action)
-    expect(await screen.findByTestId('layout-box-edit-message')).toHaveTextContent('Crop failed')
-    expect(invokeMock).toHaveBeenCalledWith('reocr_layout_block', {
-      request: {
-        assetId: 'asset-image-1',
-        blockIndex: 1,
-        expectedBbox: { x: 28, y: 138, width: 250, height: 110 },
-        bbox: { x: 28, y, width: 250, height: 150 },
-        mode,
-        currentText: '',
-      },
-    })
-    expect(screen.getByTestId('layout-box-edit-apply')).toBeEnabled()
-    expect(extractTextMock).not.toHaveBeenCalled()
-    if (LOCAL_ML) expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_local_info')
-    expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
-  })
+  ] as const)(
+    'applies V4 %s locally and preserves the draft on failure',
+    async (action, mode, y) => {
+      await applyV4Box(action)
+      expect(await screen.findByTestId('layout-box-edit-message')).toHaveTextContent('Crop failed')
+      expect(invokeMock).toHaveBeenCalledWith('reocr_layout_block', {
+        request: {
+          assetId: 'asset-image-1',
+          blockIndex: 1,
+          expectedBbox: { x: 28, y: 138, width: 250, height: 110 },
+          bbox: { x: 28, y, width: 250, height: 150 },
+          mode,
+          currentText: '',
+        },
+      })
+      expect(screen.getByTestId('layout-box-edit-apply')).toBeEnabled()
+      expect(extractTextMock).not.toHaveBeenCalled()
+      if (LOCAL_ML) expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_local_info')
+      expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
+    }
+  )
 
-  it.skipIf(LOCAL_ML)('discards a crop when switching assets during the package check', async () => {
-    const installed = deferred<boolean>()
-    await applyV4Box('adjust', installed.promise)
-    expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_local_info')
-    await fireEvent.click(screen.getByRole('button', { name: /Página siguiente/i }))
-    await findAssetPage(2, 2)
-    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
-    installed.resolve(true)
-    await waitFor(() => expect(screen.getByTestId('layout-box-edit-adjust')).toBeEnabled())
-    expect(screen.getByTestId('viewer-editable-layout-region')).toHaveTextContent('none')
-    expect(invokeMock).not.toHaveBeenCalledWith('reocr_layout_block', expect.anything())
-  })
+  it.skipIf(LOCAL_ML)(
+    'discards a crop when switching assets during the package check',
+    async () => {
+      const installed = deferred<boolean>()
+      await applyV4Box('adjust', installed.promise)
+      expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_local_info')
+      await fireEvent.click(screen.getByRole('button', { name: /Página siguiente/i }))
+      await findAssetPage(2, 2)
+      await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
+      installed.resolve(true)
+      await waitFor(() => expect(screen.getByTestId('layout-box-edit-adjust')).toBeEnabled())
+      expect(screen.getByTestId('viewer-editable-layout-region')).toHaveTextContent('none')
+      expect(invokeMock).not.toHaveBeenCalledWith('reocr_layout_block', expect.anything())
+    }
+  )
 
   it.skipIf(LOCAL_ML)('requires consent and a fresh apply for a missing crop package', async () => {
     await applyV4Box('adjust', false)

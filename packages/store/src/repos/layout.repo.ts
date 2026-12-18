@@ -135,7 +135,8 @@ const paddleVlCategories: Record<string, string> = {
 
 function regionCategory(model: string, label: string) {
   if (model === 'paddle_vl') return paddleVlCategories[label] ?? 'plain_text'
-  if (model === 'paddle' || model === 'glm_ocr_local') return docLayoutCategories[label] ?? 'plain_text'
+  if (model === 'paddle' || model === 'glm_ocr_local')
+    return docLayoutCategories[label] ?? 'plain_text'
   return label
 }
 
@@ -174,7 +175,11 @@ export class LayoutRepo {
     return row ? toAssetLayout(row) : null
   }
 
-  async changeBlockLabel(expected: AssetLayout, index: number, label: string): Promise<AssetLayout> {
+  async changeBlockLabel(
+    expected: AssetLayout,
+    index: number,
+    label: string
+  ): Promise<AssetLayout> {
     const row = await this.findRow(expected.assetId)
     if (!row || !LayoutRepo.blockLabels(row.model).includes(label)) {
       throw new Error('Invalid layout or block label')
@@ -182,9 +187,13 @@ export class LayoutRepo {
     const current = toAssetLayout(row)
     const block = current.blocks[index]
     if (
-      !Number.isInteger(index) || !block || current.id !== expected.id ||
-      current.model !== expected.model || current.createdAt !== expected.createdAt ||
-      current.sourceSha256 !== expected.sourceSha256 || current.sourcePath !== expected.sourcePath ||
+      !Number.isInteger(index) ||
+      !block ||
+      current.id !== expected.id ||
+      current.model !== expected.model ||
+      current.createdAt !== expected.createdAt ||
+      current.sourceSha256 !== expected.sourceSha256 ||
+      current.sourcePath !== expected.sourcePath ||
       JSON.stringify(block) !== JSON.stringify(expected.blocks[index])
     ) {
       throw new Error('Layout block changed')
@@ -195,29 +204,41 @@ export class LayoutRepo {
     const matches = (region: LayoutRegion, candidate: LayoutBlock) =>
       (region.page ?? 1) === (candidate.page ?? 1) &&
       (region.groupId == null || region.groupId === candidate.groupId) &&
-      (region.category === regionCategory(row.model, candidate.label) || region.category === candidate.label) &&
-      region.bbox.x === candidate.bbox.x && region.bbox.y === candidate.bbox.y &&
-      region.bbox.width === candidate.bbox.width && region.bbox.height === candidate.bbox.height
+      (region.category === regionCategory(row.model, candidate.label) ||
+        region.category === candidate.label) &&
+      region.bbox.x === candidate.bbox.x &&
+      region.bbox.y === candidate.bbox.y &&
+      region.bbox.width === candidate.bbox.width &&
+      region.bbox.height === candidate.bbox.height
     const matching = current.regions.filter((region) => matches(region, block))
     const region = matching.length === 1 ? matching[0] : undefined
-    const regionIndex = region && !current.blocks.some((other) => other !== block && matches(region, other))
-      ? current.regions.indexOf(region)
-      : -1
+    const regionIndex =
+      region && !current.blocks.some((other) => other !== block && matches(region, other))
+        ? current.regions.indexOf(region)
+        : -1
     const category = regionCategory(row.model, label)
     // Compare and swap both arrays, preserving unparsed fields and source stamps.
-    const [updated] = await this.db.update(layouts)
+    const [updated] = await this.db
+      .update(layouts)
       .set({
         blocks: sql`json_set(${layouts.blocks}, ${`$[${index}].label`}, ${label})`,
-        regions: regionIndex < 0 ? undefined :
-          sql`json_set(${layouts.regions}, ${`$[${regionIndex}].category`}, ${category})`,
+        regions:
+          regionIndex < 0
+            ? undefined
+            : sql`json_set(${layouts.regions}, ${`$[${regionIndex}].category`}, ${category})`,
       })
-      .where(and(
-        eq(layouts.id, row.id), eq(layouts.assetId, row.assetId),
-        eq(layouts.model, row.model), eq(layouts.createdAt, row.createdAt),
-        eq(layouts.blocks, row.blocks), eq(layouts.regions, row.regions),
-        sql`${layouts.sourceSha256} IS ${row.sourceSha256}`,
-        sql`${layouts.sourcePath} IS ${row.sourcePath}`
-      ))
+      .where(
+        and(
+          eq(layouts.id, row.id),
+          eq(layouts.assetId, row.assetId),
+          eq(layouts.model, row.model),
+          eq(layouts.createdAt, row.createdAt),
+          eq(layouts.blocks, row.blocks),
+          eq(layouts.regions, row.regions),
+          sql`${layouts.sourceSha256} IS ${row.sourceSha256}`,
+          sql`${layouts.sourcePath} IS ${row.sourcePath}`
+        )
+      )
       .returning()
     if (!updated) throw new Error('Layout block changed')
     return toAssetLayout(updated)

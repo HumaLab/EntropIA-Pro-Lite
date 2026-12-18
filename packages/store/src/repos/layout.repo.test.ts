@@ -53,7 +53,12 @@ describe('LayoutRepo.changeBlockLabel', () => {
     const bbox = { x: 10, y: 20, width: 80, height: 40 }
     const block = { label: 'text', bbox, order: 1, content: 'A' }
     await db.insert(layouts).values({
-      id: 'layout', assetId: 'asset', model: 'paddle_vl', imageWidth: 200, imageHeight: 300, createdAt: 1,
+      id: 'layout',
+      assetId: 'asset',
+      model: 'paddle_vl',
+      imageWidth: 200,
+      imageHeight: 300,
+      createdAt: 1,
       blocks: JSON.stringify([block, { ...block, order: 2, content: 'B' }]),
       regions: JSON.stringify([{ category: 'plain_text', bbox, confidence: 0.9 }]),
     })
@@ -71,35 +76,46 @@ describe('LayoutRepo.changeBlockLabel', () => {
     ['paddle', 'plain_text', 'doc_title', 'title'],
     ['glm_ocr_local', 'plain_text', 'figure_title', 'caption'],
     ['paddle_vl', 'plain_text', 'image', 'figure'],
-  ])('persists only the selected %s label and matching region', async (model, category, label, next) => {
-    sqlite = new DatabaseSync(':memory:')
-    const client = createNodeSqliteClient(sqlite)
-    await applyMigrations(client)
-    sqlite.exec('PRAGMA foreign_keys = OFF')
-    const db = createDrizzleClient(client)
-    const repo = new LayoutRepo(db)
-    const bbox = { x: 10, y: 20, width: 80, height: 40 }
-    const block = { label: 'text', content: 'Texto', bbox, order: 3, group_id: 8 }
-    const region = { category, bbox, confidence: 0.9 }
-    await db.insert(layouts).values({
-      id: 'layout', assetId: 'asset', model, imageWidth: 200, imageHeight: 300, createdAt: 1,
-      blocks: JSON.stringify([{ ...block, page: 1 }, { ...block, page: 2 }]),
-      regions: JSON.stringify([
-        { ...region, page: 2, bbox: { ...bbox, x: 11 } },
-        { ...region, page: 1 },
-        { ...region, page: 2 },
-      ]),
-    })
-    const original = (await repo.findByAsset('asset'))!
-    await expect(repo.changeBlockLabel(original, 1, 'free text')).rejects.toThrow()
-    await expect(repo.findByAsset('asset')).resolves.toEqual(original)
-    const corrected = structuredClone(original)
-    corrected.blocks[1]!.label = label
-    corrected.regions[2]!.category = next
-    await expect(repo.changeBlockLabel(original, 1, label)).resolves.toEqual(corrected)
-    await expect(repo.changeBlockLabel(original, 1, 'table')).rejects.toThrow()
-    await expect(repo.findByAsset('asset')).resolves.toEqual(corrected)
-  })
+  ])(
+    'persists only the selected %s label and matching region',
+    async (model, category, label, next) => {
+      sqlite = new DatabaseSync(':memory:')
+      const client = createNodeSqliteClient(sqlite)
+      await applyMigrations(client)
+      sqlite.exec('PRAGMA foreign_keys = OFF')
+      const db = createDrizzleClient(client)
+      const repo = new LayoutRepo(db)
+      const bbox = { x: 10, y: 20, width: 80, height: 40 }
+      const block = { label: 'text', content: 'Texto', bbox, order: 3, group_id: 8 }
+      const region = { category, bbox, confidence: 0.9 }
+      await db.insert(layouts).values({
+        id: 'layout',
+        assetId: 'asset',
+        model,
+        imageWidth: 200,
+        imageHeight: 300,
+        createdAt: 1,
+        blocks: JSON.stringify([
+          { ...block, page: 1 },
+          { ...block, page: 2 },
+        ]),
+        regions: JSON.stringify([
+          { ...region, page: 2, bbox: { ...bbox, x: 11 } },
+          { ...region, page: 1 },
+          { ...region, page: 2 },
+        ]),
+      })
+      const original = (await repo.findByAsset('asset'))!
+      await expect(repo.changeBlockLabel(original, 1, 'free text')).rejects.toThrow()
+      await expect(repo.findByAsset('asset')).resolves.toEqual(original)
+      const corrected = structuredClone(original)
+      corrected.blocks[1]!.label = label
+      corrected.regions[2]!.category = next
+      await expect(repo.changeBlockLabel(original, 1, label)).resolves.toEqual(corrected)
+      await expect(repo.changeBlockLabel(original, 1, 'table')).rejects.toThrow()
+      await expect(repo.findByAsset('asset')).resolves.toEqual(corrected)
+    }
+  )
 })
 
 describe('LayoutRepo', () => {

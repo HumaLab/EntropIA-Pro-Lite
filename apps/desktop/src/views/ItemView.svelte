@@ -1440,7 +1440,11 @@
         matchSource: block.overlaySource,
       }
     })
-    if (draft && draft.mode !== 'replace' && visibleLayoutBlocks.some((b) => b.id === draft.blockId)) {
+    if (
+      draft &&
+      draft.mode !== 'replace' &&
+      visibleLayoutBlocks.some((b) => b.id === draft.blockId)
+    ) {
       regions.push({
         id: LAYOUT_DRAFT_REGION_ID,
         blockId: LAYOUT_DRAFT_BLOCK_ID,
@@ -4744,7 +4748,8 @@
                 {layoutBoxDraft}
                 layoutBoxBusy={layoutBoxBusy || layoutLabelBusy}
                 onChangeLabel={changeLayoutLabel}
-                labelSaveFailed={failedLabelBlock !== null && failedLabelBlock === selectedLayoutBlock}
+                labelSaveFailed={failedLabelBlock !== null &&
+                  failedLabelBlock === selectedLayoutBlock}
                 {layoutBoxMessage}
                 onStartBoxEdit={startLayoutBoxEdit}
                 onCancelBoxEdit={cancelLayoutBoxEdit}
