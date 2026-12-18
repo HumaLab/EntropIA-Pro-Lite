@@ -1022,6 +1022,7 @@ export const pt: PartialDictionary = {
   'item.layoutBoxEditHelp':
     'Se o GLM-OCR cortou ou deixou passar algum texto, ajuste a caixa sobre o documento e reconheça de novo. O bloco mantém seu lugar na ordem de leitura.',
   'item.layoutBoxEditAdjust': 'Ajustar caixa',
+  'item.layoutBoxEditInsertBefore': 'Nova caixa antes desta',
   'item.layoutBoxEditInsert': 'Nova caixa depois desta',
   'item.layoutBoxEditDragHint':
     'Arraste as bordas ou os cantos da caixa destacada no documento; arraste o interior para movê-la.',

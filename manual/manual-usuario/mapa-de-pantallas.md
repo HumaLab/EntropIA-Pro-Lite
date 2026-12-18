@@ -1048,6 +1048,7 @@
 - «No se pudo generar el resumen.»
 - «No se pudo generar la exportación»
 - «No se pudo guardar la entidad»
+- «No se pudo guardar la etiqueta.»
 - «No se pudo guardar la nota»
 - «No se pudo guardar la ubicación.»
 - «No se pudo reconocer la caja: {error}»
@@ -2174,6 +2175,7 @@
 - «Nota vacía» `item.noteEmptyPreview`
 - «Notas» `item.notes, item.notesTab`
 - «Nueva caja a continuación» `item.layoutBoxEditInsert`
+- «Nueva caja antes de esta» `item.layoutBoxEditInsertBefore`
 - «Nuevo tipo de entidad» `item.newEntityType`
 - «Nuevo valor de entidad» `item.newEntityValue`
 - «OCR» `item.ocrAllPagesEngineUnknown`
@@ -2183,10 +2185,10 @@
 - «OCRH local sin GPU» `item.ocrhCpuTitle`
 - «OCRL» `item.ocrFastAction`
 - «OCRR» `item.summaryAction, item.summaryPdfAction`
-- «Objeto de la nueva tripleta» `item.newTripleObjectAria`
 
 ### Varios (5/7)
 
+- «Objeto de la nueva tripleta» `item.newTripleObjectAria`
 - «Objeto de la tripleta» `item.tripleObjectAria`
 - «Ocultar» `item.renameSpeakersHide`
 - «Ocultar overlay» `item.layoutToggleHide`
@@ -2235,11 +2237,11 @@
 - «Restaurar texto nativo» `item.ocrRestoreNative`
 - «Restaurar versión original del OCR» `item.restoreOriginalOcrAria`
 - «Resumen» `item.summary, item.summaryAudioAction`
-- «Retroceder 5 segundos» `item.audioSkipBack`
-- «STT» `item.transcribeShortAction`
 
 ### Varios (6/7)
 
+- «Retroceder 5 segundos» `item.audioSkipBack`
+- «STT» `item.transcribeShortAction`
 - «STTR» `item.transcribeBusyAction`
 - «Salida (SHA-256)» `item.processHistoryOutput`
 - «Salteadas: {skipped} (nativas: {native}, OCR previo: {previousOcr}, corregidas a mano: {edited}, en cola: {queued}, ilegibles: {unreadable}).» `item.ocrAllPagesSkipped`
@@ -2273,11 +2275,11 @@
 - «Todavía no hay notas.» `item.noNotes`
 - «Todavía no hay procesos registrados para este documento. Los documentos importados antes de la versión con historial no tienen sus procesos anteriores.» `item.processHistoryEmpty`
 - «Todavía no hay páginas similares. Generá embeddings para esta página y compararla contra el resto.» `item.similarAssetsEmpty`
-- «Todavía no hay texto extraído para este documento.» `item.noExtractedText`
-- «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
 
 ### Varios (7/7)
 
+- «Todavía no hay texto extraído para este documento.» `item.noExtractedText`
+- «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
 - «Transcribiendo…» `item.transcribing`
 - «Transcribiendo… {progress}%» `item.transcriptionRunning`
 - «Transcribir» `item.transcribeAction`

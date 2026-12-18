@@ -416,7 +416,7 @@
   let layoutSelectedBlockId = $state<string | null>(null)
   let layoutHoveredRegionId = $state<string | null>(null)
   let layoutSelectedRegionId = $state<string | null>(null)
-  // Manual layout correction: the box being adjusted (or drawn after a block)
+  // Manual layout correction: the box being adjusted (or drawn beside a block)
   // before GLM-OCR recognizes it. Nothing is persisted until "Reconocer".
   let layoutBoxDraft = $state<LayoutBoxDraft | null>(null)
   let layoutBoxBusy = $state(false)
@@ -1441,7 +1441,7 @@
         matchSource: block.overlaySource,
       }
     })
-    if (draft?.mode === 'insert_after' && visibleLayoutBlocks.some((b) => b.id === draft.blockId)) {
+    if (draft && draft.mode !== 'replace' && visibleLayoutBlocks.some((b) => b.id === draft.blockId)) {
       regions.push({
         id: LAYOUT_DRAFT_REGION_ID,
         blockId: LAYOUT_DRAFT_BLOCK_ID,
@@ -1454,7 +1454,7 @@
   })
   let editableLayoutRegionId = $derived(
     layoutBoxDraft && !layoutBoxBusy
-      ? layoutBoxDraft.mode === 'insert_after'
+      ? layoutBoxDraft.mode !== 'replace'
         ? LAYOUT_DRAFT_REGION_ID
         : `${layoutBoxDraft.blockId}::overlay`
       : null

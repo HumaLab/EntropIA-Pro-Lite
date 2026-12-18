@@ -1,5 +1,5 @@
 //! Manual layout correction: re-recognize ONE layout block after the user
-//! moved or resized its box (or drew a new box after it).
+//! moved or resized its box (or drew a new box before or after it).
 //!
 //! GLM-OCR's layout pass sometimes misses a box or cuts a paragraph short, and
 //! the text under the missing part never reaches the extraction. The viewer
@@ -8,8 +8,8 @@
 //! 1. crops the page image to the corrected box,
 //! 2. sends only that crop to GLM-OCR,
 //! 3. writes the new geometry and content back into the stored layout, keeping
-//!    the block's reading-order position (a new box goes right after the block
-//!    it was created from, and the later blocks of that page shift by one),
+//!    the block's reading-order position (a new box goes before or after its
+//!    reference, shifting later blocks on that page by one),
 //! 4. splices the recognized text into the extraction at the same position:
 //!    it replaces the block's previous text, or, when that text cannot be
 //!    found (the block was empty, or the user edited it), anchors on the
@@ -51,11 +51,13 @@ pub struct LayoutBoxInput {
     pub height: f64,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LayoutBlockEditMode {
     /// The block keeps its position in the reading order; its box and text change.
     Replace,
+    /// A new block is created right before the referenced one.
+    InsertBefore,
     /// A new block is created right after the referenced one.
     InsertAfter,
 }
@@ -234,11 +236,25 @@ fn crop_response_content(response: &GlmOcrResponse) -> (String, String, Option<S
     (block_content, text, first_label)
 }
 
+// Match layouts.ts sortBlocks: the final tie-break is a string id, not a
+// numeric index (layout-block-10 precedes layout-block-2).
+fn viewer_tie_key(block: &Value, index: usize) -> (i64, String) {
+    (int_field(block, "group_id").unwrap_or(0), index.to_string())
+}
+
 /// Contents of the blocks before (nearest first) and after (nearest first)
 /// `index` in reading order (page, then order), skipping empty ones.
-fn reading_order_neighbors(blocks: &[Value], index: usize) -> (Vec<String>, Vec<String>) {
+fn reading_order_neighbors(
+    blocks: &[Value],
+    index: usize,
+    mode: LayoutBlockEditMode,
+) -> (Vec<String>, Vec<String>) {
     let mut ordered: Vec<usize> = (0..blocks.len()).collect();
-    ordered.sort_by_key(|&i| (page_of(&blocks[i]), order_of(&blocks[i]), i));
+    ordered.sort_by_cached_key(|&i| {
+        let block = &blocks[i];
+        let tie = (mode == LayoutBlockEditMode::InsertBefore).then(|| viewer_tie_key(block, i));
+        (page_of(block), order_of(block), tie)
+    });
     let position = ordered.iter().position(|&i| i == index).unwrap_or(0);
     let content = |i: &usize| {
         blocks[*i]
@@ -259,32 +275,68 @@ fn reading_order_neighbors(blocks: &[Value], index: usize) -> (Vec<String>, Vec<
 
 /// Splices `new_text` into `text` at the block's place in the reading order.
 ///
-/// - `old` found → replaced (the occurrence after the nearest previous
-///   neighbor when the text repeats);
+/// - reference found → replace it or insert immediately before/after it;
 /// - otherwise inserted after the nearest previous neighbor found, or before
 ///   the nearest next neighbor found;
 /// - nothing to anchor on → appended (the second value is then `false`).
 pub(crate) fn splice_block_text(
     text: &str,
-    old: Option<&str>,
+    mode: LayoutBlockEditMode,
+    reference: Option<&str>,
     before: &[String],
     after: &[String],
     new_text: &str,
 ) -> (String, bool) {
     let new_text = new_text.trim();
-    let previous_end = before
-        .iter()
-        .find_map(|anchor| text.find(anchor.as_str()).map(|start| start + anchor.len()));
+    let reference = reference.map(str::trim).filter(|s| !s.is_empty());
+    let previous_end = if mode == LayoutBlockEditMode::InsertBefore {
+        // Consume predecessors in reading order so identical blocks cannot
+        // all anchor to the first occurrence.
+        let mut end = None;
+        for anchor in before.iter().rev() {
+            let from = end.unwrap_or(0);
+            if let Some(offset) = text[from..].find(anchor.as_str()) {
+                end = Some(from + offset + anchor.len());
+            }
+        }
+        end
+    } else {
+        reference
+            .filter(|_| mode == LayoutBlockEditMode::InsertAfter)
+            .into_iter()
+            .chain(before.iter().map(String::as_str))
+            .find_map(|anchor| text.find(anchor).map(|start| start + anchor.len()))
+    };
 
-    if let Some(old) = old.map(str::trim).filter(|old| !old.is_empty()) {
-        let start = previous_end
-            .and_then(|from| text[from..].find(old).map(|offset| from + offset))
-            .or_else(|| text.find(old));
-        if let Some(start) = start {
+    if let Some(old) = reference.filter(|_| mode != LayoutBlockEditMode::InsertAfter) {
+        let from = previous_end.unwrap_or(0);
+        let mut start = text[from..].find(old).map(|offset| from + offset);
+        if start.is_none() && mode == LayoutBlockEditMode::Replace {
+            start = text.find(old);
+        }
+        if let Some(mut start) = start {
+            if mode == LayoutBlockEditMode::InsertBefore {
+                // GLM can return a bare title in the layout but an ATX heading
+                // in the extraction. Keep its marker on the title's line.
+                let line = text[..start].rfind('\n').map_or(0, |i| i + 1);
+                let prefix = super::strip_html_tags(&text[line..start]);
+                let marker = prefix.trim();
+                let bare_title = prefix.ends_with(char::is_whitespace)
+                    && (1..=6).contains(&marker.len())
+                    && marker.bytes().all(|b| b == b'#');
+                if line >= from && (bare_title || (marker.is_empty() && old.starts_with('#'))) {
+                    start = line;
+                }
+            }
             let mut spliced = String::with_capacity(text.len() + new_text.len());
             spliced.push_str(&text[..start]);
             spliced.push_str(new_text);
-            spliced.push_str(&text[start + old.len()..]);
+            if mode == LayoutBlockEditMode::InsertBefore {
+                spliced.push_str("\n\n");
+                spliced.push_str(&text[start..]);
+            } else {
+                spliced.push_str(&text[start + old.len()..]);
+            }
             return (spliced, true);
         }
     }
@@ -350,13 +402,11 @@ fn apply_block_edit(
             }
             Ok(index)
         }
-        LayoutBlockEditMode::InsertAfter => {
-            let order = order_of(&source);
-            for block in blocks.iter_mut() {
-                if page_of(block) == page && order_of(block) > order {
-                    block["order"] = json!(order_of(block) + 1);
-                }
-            }
+        LayoutBlockEditMode::InsertBefore | LayoutBlockEditMode::InsertAfter => {
+            let after = mode == LayoutBlockEditMode::InsertAfter;
+            let source_order = order_of(&source);
+            let created_index = index + usize::from(after);
+            let order = source_order + i64::from(after);
             let label = detected_label
                 .filter(|label| !label.trim().is_empty())
                 .unwrap_or("text");
@@ -365,7 +415,7 @@ fn apply_block_edit(
                 "label": label,
                 "content": content,
                 "bbox": bbox_json(bbox),
-                "order": order + 1,
+                "order": order,
                 "group_id": source.get("group_id").cloned().unwrap_or(json!(page)),
             });
             for key in ["image_width", "image_height"] {
@@ -373,8 +423,41 @@ fn apply_block_edit(
                     created[key] = value.clone();
                 }
             }
-            blocks.insert(index + 1, created);
-            Ok(index + 1)
+            if after {
+                for block in blocks.iter_mut() {
+                    if page_of(block) == page && order_of(block) > source_order {
+                        block["order"] = json!(order_of(block) + 1);
+                    }
+                }
+                blocks.insert(created_index, created);
+            } else {
+                // Capture the viewer sequence before insertion changes the ids.
+                let mut indices: Vec<_> = (0..blocks.len())
+                    .filter(|&i| page_of(&blocks[i]) == page)
+                    .collect();
+                indices
+                    .sort_by_cached_key(|&i| (order_of(&blocks[i]), viewer_tie_key(&blocks[i], i)));
+                let position = indices
+                    .iter()
+                    .position(|&i| i == index)
+                    .ok_or_else(|| "El bloque de layout ya no existe.".to_string())?;
+                for i in &mut indices {
+                    *i += usize::from(*i >= index);
+                }
+                indices.insert(position, created_index);
+                blocks.insert(created_index, created);
+
+                // Keep the ordinary +1 shift and any gaps, raising only orders
+                // that would otherwise tie or reverse the original sequence.
+                let mut previous = None;
+                for (pos, i) in indices.into_iter().enumerate() {
+                    let shifted = order_of(&blocks[i]) + i64::from(pos > position);
+                    let next = previous.map_or(shifted, |last| shifted.max(last + 1));
+                    blocks[i]["order"] = json!(next);
+                    previous = Some(next);
+                }
+            }
+            Ok(created_index)
         }
     }
 }
@@ -638,29 +721,11 @@ fn persist_edit(
         .ok_or_else(|| "El bloque de layout ya no existe; recargá el layout.".to_string())?;
     ensure_expected_bbox(block, &request.expected_bbox)?;
 
-    let old_content = match request.mode {
-        LayoutBlockEditMode::Replace => block
-            .get("content")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        LayoutBlockEditMode::InsertAfter => None,
-    };
-    let (mut before, after) = reading_order_neighbors(&blocks, request.block_index);
-    if request.mode == LayoutBlockEditMode::InsertAfter {
-        // The new block goes right after the source block: the source block
-        // itself is the nearest previous anchor.
-        if let Some(own) = block
-            .get("content")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-        {
-            before.insert(0, own.to_string());
-        }
-    }
+    let (before, after) = reading_order_neighbors(&blocks, request.block_index, request.mode);
     let (text_content, anchored) = splice_block_text(
         &request.current_text,
-        old_content.as_deref(),
+        request.mode,
+        block.get("content").and_then(Value::as_str),
         &before,
         &after,
         text_piece,
@@ -675,9 +740,8 @@ fn persist_edit(
         block_content,
         detected_label,
     )?;
-    if request.mode == LayoutBlockEditMode::InsertAfter {
-        let created = blocks[edited_index].clone();
-        push_region_for_created_block(&mut regions, &created);
+    if request.mode != LayoutBlockEditMode::Replace {
+        push_region_for_created_block(&mut regions, &blocks[edited_index]);
     }
 
     let blocks_json = serde_json::to_string(&blocks)
@@ -707,10 +771,7 @@ fn persist_edit(
         .tool_version("paas/v4")
         .model(super::glm_ocr::GLM_OCR_MODEL_ID)
         .params(json!({
-            "mode": match request.mode {
-                LayoutBlockEditMode::Replace => "replace",
-                LayoutBlockEditMode::InsertAfter => "insert_after",
-            },
+            "mode": request.mode,
             "page": page_of(&blocks[edited_index]),
             "blockIndex": edited_index,
             "previousBbox": bbox_json(&request.expected_bbox),
@@ -814,6 +875,7 @@ mod tests {
         let text = "Uno.\n\nDos cortado\n\nTres.";
         let (spliced, anchored) = splice_block_text(
             text,
+            LayoutBlockEditMode::Replace,
             Some("Dos cortado"),
             &["Uno.".to_string()],
             &["Tres.".to_string()],
@@ -826,8 +888,14 @@ mod tests {
     #[test]
     fn a_repeated_block_text_is_replaced_after_its_previous_neighbor() {
         let text = "Nota\n\nA\n\nNota\n\nB";
-        let (spliced, _) =
-            splice_block_text(text, Some("Nota"), &["A".to_string()], &[], "Nota completa");
+        let (spliced, _) = splice_block_text(
+            text,
+            LayoutBlockEditMode::Replace,
+            Some("Nota"),
+            &["A".to_string()],
+            &[],
+            "Nota completa",
+        );
         assert_eq!(spliced, "Nota\n\nA\n\nNota completa\n\nB");
     }
 
@@ -836,6 +904,7 @@ mod tests {
         let text = "Uno.\n\nTres.";
         let (spliced, anchored) = splice_block_text(
             text,
+            LayoutBlockEditMode::Replace,
             Some("texto que ya no está"),
             &["Uno.".to_string()],
             &["Tres.".to_string()],
@@ -847,18 +916,25 @@ mod tests {
 
     #[test]
     fn a_first_block_is_inserted_before_the_next_neighbor() {
-        let (spliced, anchored) =
-            splice_block_text("Dos.\n\nTres.", None, &[], &["Dos.".to_string()], "Uno.");
+        let (spliced, anchored) = splice_block_text(
+            "Dos.\n\nTres.",
+            LayoutBlockEditMode::Replace,
+            None,
+            &[],
+            &["Dos.".to_string()],
+            "Uno.",
+        );
         assert!(anchored);
         assert_eq!(spliced, "Uno.\n\nDos.\n\nTres.");
     }
 
     #[test]
     fn without_anchors_the_text_is_appended_and_reported() {
-        let (spliced, anchored) = splice_block_text("Otra cosa", None, &[], &[], "Nuevo");
+        let mode = LayoutBlockEditMode::Replace;
+        let (spliced, anchored) = splice_block_text("Otra cosa", mode, None, &[], &[], "Nuevo");
         assert!(!anchored);
         assert_eq!(spliced, "Otra cosa\n\nNuevo");
-        let (spliced, anchored) = splice_block_text("", None, &[], &[], "Nuevo");
+        let (spliced, anchored) = splice_block_text("", mode, None, &[], &[], "Nuevo");
         assert!(anchored);
         assert_eq!(spliced, "Nuevo");
     }
@@ -872,7 +948,7 @@ mod tests {
             block(2, 1, "D", (0, 0, 1, 1)),
             block(1, 4, "C", (0, 0, 1, 1)),
         ];
-        let (before, after) = reading_order_neighbors(&blocks, 0);
+        let (before, after) = reading_order_neighbors(&blocks, 0, LayoutBlockEditMode::Replace);
         assert_eq!(before, vec!["A".to_string()]);
         assert_eq!(after, vec!["C".to_string(), "D".to_string()]);
     }
@@ -904,6 +980,189 @@ mod tests {
         assert_eq!(blocks[1]["bbox"]["height"], 120);
         assert_eq!(regions[1]["bbox"]["height"], 120);
         assert_eq!(regions[0]["bbox"]["height"], 50);
+    }
+
+    #[test]
+    fn insert_before_first_shifts_only_the_reference_page() {
+        let mut blocks = vec![
+            block(1, 0, "B", (10, 80, 100, 50)),
+            block(1, 1, "C", (10, 150, 100, 50)),
+            block(2, 0, "D", (10, 10, 100, 50)),
+        ];
+        let index = apply_block_edit(
+            &mut blocks,
+            &mut [],
+            0,
+            LayoutBlockEditMode::InsertBefore,
+            &bx(10.0, 10.0, 100.0, 50.0),
+            "A",
+            Some("title"),
+        )
+        .expect("insert");
+        assert_eq!(index, 0);
+        assert_eq!(blocks[0]["label"], "title");
+        assert_eq!(blocks[0]["content"], "A");
+        assert_eq!(blocks[1]["content"], "B");
+        assert_eq!(
+            blocks.iter().map(order_of).collect::<Vec<_>>(),
+            [0, 1, 2, 0]
+        );
+        assert_eq!(blocks[3], block(2, 0, "D", (10, 10, 100, 50)));
+    }
+
+    #[test]
+    fn insert_before_anchors_on_the_reference_even_after_manual_text() {
+        let mode = LayoutBlockEditMode::InsertBefore;
+        let (first, anchored) = splice_block_text("B\n\nC", mode, Some("B"), &[], &[], "A");
+        assert!(anchored);
+        assert_eq!(first, "A\n\nB\n\nC");
+
+        let (middle, anchored) = splice_block_text(
+            "Nota\n\nA\n\nManual\n\nNota",
+            mode,
+            Some("Nota"),
+            &["A".to_string()],
+            &[],
+            "B",
+        );
+        assert!(anchored);
+        assert_eq!(middle, "Nota\n\nA\n\nManual\n\nB\n\nNota");
+    }
+
+    #[test]
+    fn insert_before_keeps_the_markdown_heading_with_its_title() {
+        let (text, anchored) = splice_block_text(
+            "# Título\n\nTexto",
+            LayoutBlockEditMode::InsertBefore,
+            Some("Título"),
+            &[],
+            &["Texto".to_string()],
+            "Nuevo",
+        );
+        assert!(anchored);
+        assert_eq!(text, "Nuevo\n\n# Título\n\nTexto");
+    }
+
+    #[test]
+    fn insert_before_counts_each_repeated_predecessor() {
+        let (text, anchored) = splice_block_text(
+            "Nota\n\nNota\n\nNota",
+            LayoutBlockEditMode::InsertBefore,
+            Some("Nota"),
+            &["Nota".to_string(), "Nota".to_string()],
+            &[],
+            "Nuevo",
+        );
+        assert!(anchored);
+        assert_eq!(text, "Nota\n\nNota\n\nNuevo\n\nNota");
+    }
+
+    #[test]
+    fn insert_before_preserves_the_viewers_order_for_tied_blocks() {
+        let a = block(1, 1, "A", (10, 10, 100, 50));
+        let b = block(1, 1, "B", (10, 80, 100, 50));
+        let c = block(1, 2, "C", (10, 150, 100, 50));
+        let mut later_group = b.clone();
+        later_group["group_id"] = json!(2);
+        for (mut blocks, index) in [
+            (vec![a.clone(), b, c.clone()], 1),
+            (vec![later_group, a, c], 0),
+        ] {
+            let created = apply_block_edit(
+                &mut blocks,
+                &mut [],
+                index,
+                LayoutBlockEditMode::InsertBefore,
+                &bx(10.0, 60.0, 100.0, 20.0),
+                "Nuevo",
+                None,
+            )
+            .expect("insert");
+            assert_eq!(created, index);
+            blocks.sort_by_key(order_of);
+            assert_eq!(
+                blocks.iter().map(order_of).collect::<Vec<_>>(),
+                [1, 2, 3, 4]
+            );
+            let contents: Vec<_> = blocks
+                .iter()
+                .map(|b| b["content"].as_str().unwrap())
+                .collect();
+            assert_eq!(contents, ["A", "Nuevo", "B", "C"]);
+        }
+    }
+
+    #[test]
+    fn insert_before_keeps_the_centered_heading_wrapper_intact() {
+        let heading = r#"<div align="center"> ## Trabajadores del Pescado </div>"#;
+        for reference in ["Trabajadores del Pescado", "## Trabajadores del Pescado"] {
+            let (text, anchored) = splice_block_text(
+                heading,
+                LayoutBlockEditMode::InsertBefore,
+                Some(reference),
+                &[],
+                &[],
+                "Nuevo",
+            );
+            assert!(anchored);
+            assert_eq!(text, format!("Nuevo\n\n{heading}"));
+        }
+    }
+
+    #[test]
+    fn insert_before_an_edited_duplicate_never_moves_back_past_its_predecessor() {
+        let (text, anchored) = splice_block_text(
+            "Nota\n\nA\n\nEditada\n\nB",
+            LayoutBlockEditMode::InsertBefore,
+            Some("Nota"),
+            &["A".to_string(), "Nota".to_string()],
+            &["B".to_string()],
+            "Nuevo",
+        );
+        assert!(anchored);
+        assert_eq!(text, "Nota\n\nA\n\nNuevo\n\nEditada\n\nB");
+    }
+
+    #[test]
+    fn insert_before_preserves_later_ties_when_their_ids_shift() {
+        let mut blocks: Vec<_> = (0..9)
+            .map(|i| block(1, i + 5, "Texto", (10, 10, 100, 50)))
+            .collect();
+        blocks.push(block(1, 20, "Nine", (10, 80, 100, 50)));
+        blocks.push(block(1, 20, "Ten", (10, 150, 100, 50)));
+        let index = apply_block_edit(
+            &mut blocks,
+            &mut [],
+            1,
+            LayoutBlockEditMode::InsertBefore,
+            &bx(10.0, 60.0, 100.0, 20.0),
+            "Nuevo",
+            None,
+        )
+        .expect("insert");
+        assert_eq!(index, 1);
+        assert_eq!(blocks[0]["order"], 5);
+        assert_eq!(blocks[1]["order"], 6);
+        assert_eq!(blocks[2]["order"], 7);
+        // Originally id 10 sorts before 9; after insertion 11 sorts after 10.
+        assert_eq!(blocks[11]["content"], "Ten");
+        assert_eq!(blocks[11]["order"], 21);
+        assert_eq!(blocks[10]["content"], "Nine");
+        assert_eq!(blocks[10]["order"], 22);
+    }
+
+    #[test]
+    fn insert_after_keeps_the_reference_text() {
+        let (text, anchored) = splice_block_text(
+            "A\n\nC",
+            LayoutBlockEditMode::InsertAfter,
+            Some("A"),
+            &[],
+            &["C".to_string()],
+            "B",
+        );
+        assert!(anchored);
+        assert_eq!(text, "A\n\nB\n\nC");
     }
 
     #[test]

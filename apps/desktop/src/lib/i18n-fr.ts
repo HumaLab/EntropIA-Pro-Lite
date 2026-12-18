@@ -1046,6 +1046,7 @@ export const fr: PartialDictionary = {
   'item.layoutBoxEditHelp':
     'Si GLM-OCR a coupé ou omis du texte, ajustez la zone sur le document et relancez la reconnaissance. Le bloc garde sa place dans l’ordre de lecture.',
   'item.layoutBoxEditAdjust': 'Ajuster la zone',
+  'item.layoutBoxEditInsertBefore': 'Nouvelle zone avant celle-ci',
   'item.layoutBoxEditInsert': 'Nouvelle zone après celle-ci',
   'item.layoutBoxEditDragHint':
     'Faites glisser les bords ou les coins de la zone en surbrillance sur le document ; faites glisser son intérieur pour la déplacer.',

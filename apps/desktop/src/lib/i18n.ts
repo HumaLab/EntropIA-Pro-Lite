@@ -3099,6 +3099,7 @@ const es = {
   'item.layoutBoxEditHelp':
     'Si GLM-OCR cortó o no detectó texto, ajustá la caja sobre el documento y volvé a reconocerla. El bloque conserva su lugar en el orden de lectura.',
   'item.layoutBoxEditAdjust': 'Ajustar caja',
+  'item.layoutBoxEditInsertBefore': 'Nueva caja antes de esta',
   'item.layoutBoxEditInsert': 'Nueva caja a continuación',
   'item.layoutBoxEditDragHint':
     'Arrastrá los bordes o las esquinas de la caja resaltada en el documento; arrastrá el interior para moverla.',
@@ -7242,6 +7243,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.layoutBoxEditHelp':
     'If GLM-OCR cut off or missed some text, adjust the box over the document and recognize it again. The block keeps its place in the reading order.',
   'item.layoutBoxEditAdjust': 'Adjust box',
+  'item.layoutBoxEditInsertBefore': 'New box before this one',
   'item.layoutBoxEditInsert': 'New box after this one',
   'item.layoutBoxEditDragHint':
     'Drag the edges or corners of the highlighted box on the document; drag its inside to move it.',

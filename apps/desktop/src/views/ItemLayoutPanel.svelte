@@ -503,6 +503,16 @@
                       variant="secondary"
                       size="sm"
                       type="button"
+                      data-testid="layout-box-edit-insert-before"
+                      disabled={layoutBoxBusy}
+                      onclick={() => onStartBoxEdit(selectedLayoutBlock.id, 'insert_before')}
+                    >
+                      {translate('item.layoutBoxEditInsertBefore')}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      type="button"
                       data-testid="layout-box-edit-insert"
                       disabled={layoutBoxBusy}
                       onclick={() => onStartBoxEdit(selectedLayoutBlock.id, 'insert_after')}

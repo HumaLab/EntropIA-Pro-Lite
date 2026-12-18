@@ -688,6 +688,16 @@ describe('createLayoutBoxDraft', () => {
     })
   })
 
+  it('places a new box above the reference without crossing the page top', () => {
+    expect(createLayoutBoxDraft(block, 'insert_before')).toEqual({
+      blockId: block.id,
+      mode: 'insert_before',
+      bbox: { ...block.bbox, y: 816 },
+    })
+    const first = { ...block, bbox: { ...block.bbox, y: 10 } }
+    expect(createLayoutBoxDraft(first, 'insert_before').bbox.y).toBe(0)
+  })
+
   it('places a new box below the block, kept on the page', () => {
     expect(createLayoutBoxDraft(block, 'insert_after').bbox).toEqual({
       x: 10,

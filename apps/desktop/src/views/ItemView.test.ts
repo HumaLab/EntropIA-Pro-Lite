@@ -5727,6 +5727,67 @@ describe('ItemView image annotations', () => {
     })
   })
 
+  it('draws and recognizes a box before the reference and selects the new block', async () => {
+    getLayoutByAssetMock.mockResolvedValue(layoutFixture)
+    const currentText = 'Bloque título\n\nBloque cuerpo'
+    storeRef.current = createStore({
+      assetsRows: [
+        {
+          id: 'asset-image-1',
+          itemId: 'item-1',
+          path: 'docs/photo-a.jpg',
+          type: 'image',
+          createdAt: 1,
+        },
+      ],
+      extractionsByAsset: {
+        'asset-image-1': { textContent: currentText, method: 'glm_ocr' },
+      },
+    })
+    const bbox = { x: 28, y: 24, width: 250, height: 110 }
+    const defaultInvoke = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command !== 'reocr_layout_block') return defaultInvoke?.(command, args)
+      const [title, body] = layoutFixture.blocks
+      getLayoutByAssetMock.mockResolvedValue({
+        ...layoutFixture,
+        blocks: [title, { ...body, bbox, content: 'Nuevo' }, { ...body, order: 3 }],
+      })
+      return {
+        textContent: 'Bloque título\n\nNuevo\n\nBloque cuerpo',
+        blockContent: 'Nuevo',
+        blockIndex: 1,
+        anchored: true,
+      }
+    })
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByTestId('mock-document-viewer')
+    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-insert-before'))
+    expect(screen.getByTestId('viewer-editable-layout-region')).toHaveTextContent(
+      'layout-block-draft::overlay'
+    )
+    const regions = JSON.parse(screen.getByTestId('viewer-layout-regions').textContent ?? '[]')
+    expect(regions.at(-1)).toMatchObject({ id: 'layout-block-draft::overlay', ...bbox })
+    await fireEvent.click(screen.getByTestId('layout-box-edit-apply'))
+    await screen.findByTestId('layout-box-edit-message')
+    expect(invokeMock).toHaveBeenCalledWith('reocr_layout_block', {
+      request: {
+        assetId: 'asset-image-1',
+        blockIndex: 1,
+        expectedBbox: { x: 28, y: 138, width: 250, height: 110 },
+        bbox,
+        mode: 'insert_before',
+        currentText,
+      },
+    })
+    expect(screen.getByTestId('layout-inspector-content')).toHaveTextContent('Nuevo')
+    expect(screen.getByTestId('viewer-selected-layout-region')).toHaveTextContent(
+      'layout-block-1::overlay'
+    )
+  })
+
   it('draws a new box after the selected block without selecting it away', async () => {
     getLayoutByAssetMock.mockResolvedValue(layoutFixture)
     storeRef.current = createStore({
