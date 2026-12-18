@@ -550,7 +550,6 @@ export interface StoredSocialThread {
   comments: StoredSocialComment[]
 }
 
-
 /** The thread an item's metadata describes, or null when it is not one. */
 export function readSocialThread(metadata: string | null | undefined): StoredSocialThread | null {
   if (!metadata) return null
