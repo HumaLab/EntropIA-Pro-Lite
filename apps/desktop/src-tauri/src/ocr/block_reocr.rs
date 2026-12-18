@@ -289,13 +289,44 @@ pub(crate) fn splice_block_text(
 ) -> (String, bool) {
     let new_text = new_text.trim();
     let reference = reference.map(str::trim).filter(|s| !s.is_empty());
-    let previous_end = if mode == LayoutBlockEditMode::InsertBefore {
+    let insert_before = mode == LayoutBlockEditMode::InsertBefore;
+    let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let mut limit = text.len();
+    let previous_end = if insert_before {
+        // When each block still has a paragraph, an edited duplicate must
+        // not steal the position of its unchanged neighbor.
+        let paragraphs: Vec<_> = text.split("\n\n").collect();
+        let index = before.len();
+        if let Some(old) = reference {
+            if paragraphs.len() == index + 1 + after.len()
+                && (paragraphs[index].contains(old)
+                    || before
+                        .first()
+                        .is_some_and(|s| paragraphs[index - 1].contains(s.as_str()))
+                    || after
+                        .first()
+                        .is_some_and(|s| paragraphs[index + 1].contains(s.as_str())))
+            {
+                let start: usize = paragraphs[..index].iter().map(|p| p.len() + 2).sum();
+                let mut spliced = text.to_string();
+                spliced.insert_str(start, &format!("{new_text}\n\n"));
+                return (spliced, true);
+            }
+        }
+
+        // Reserve successors from the end before looking for predecessors
+        // or the reference, so neither can match a later block's text.
+        for anchor in after.iter().rev() {
+            if let Some(start) = text[..limit].rfind(anchor.as_str()) {
+                limit = line_start(start);
+            }
+        }
         // Consume predecessors in reading order so identical blocks cannot
         // all anchor to the first occurrence.
         let mut end = None;
         for anchor in before.iter().rev() {
             let from = end.unwrap_or(0);
-            if let Some(offset) = text[from..].find(anchor.as_str()) {
+            if let Some(offset) = text[from..limit].find(anchor.as_str()) {
                 end = Some(from + offset + anchor.len());
             }
         }
@@ -310,24 +341,15 @@ pub(crate) fn splice_block_text(
 
     if let Some(old) = reference.filter(|_| mode != LayoutBlockEditMode::InsertAfter) {
         let from = previous_end.unwrap_or(0);
-        let mut start = text[from..].find(old).map(|offset| from + offset);
+        let mut start = text[from..limit].find(old).map(|offset| from + offset);
         if start.is_none() && mode == LayoutBlockEditMode::Replace {
             start = text.find(old);
         }
-        if let Some(mut start) = start {
-            if mode == LayoutBlockEditMode::InsertBefore {
-                // GLM can return a bare title in the layout but an ATX heading
-                // in the extraction. Keep its marker on the title's line.
-                let line = text[..start].rfind('\n').map_or(0, |i| i + 1);
-                let prefix = super::strip_html_tags(&text[line..start]);
-                let marker = prefix.trim();
-                let bare_title = prefix.ends_with(char::is_whitespace)
-                    && (1..=6).contains(&marker.len())
-                    && marker.bytes().all(|b| b == b'#');
-                if line >= from && (bare_title || (marker.is_empty() && old.starts_with('#'))) {
-                    start = line;
-                }
-            }
+        if insert_before {
+            // Insert outside any Markdown or HTML surrounding the raw text.
+            start = start.map(line_start).filter(|&line| line >= from);
+        }
+        if let Some(start) = start {
             let mut spliced = String::with_capacity(text.len() + new_text.len());
             spliced.push_str(&text[..start]);
             spliced.push_str(new_text);
@@ -342,6 +364,11 @@ pub(crate) fn splice_block_text(
     }
 
     if let Some(end) = previous_end {
+        let end = if insert_before {
+            text[end..].find('\n').map_or(text.len(), |i| end + i)
+        } else {
+            end
+        };
         let mut spliced = String::with_capacity(text.len() + new_text.len() + 2);
         spliced.push_str(&text[..end]);
         spliced.push_str("\n\n");
@@ -350,7 +377,12 @@ pub(crate) fn splice_block_text(
         return (spliced, true);
     }
 
-    if let Some(start) = after.iter().find_map(|anchor| text.find(anchor.as_str())) {
+    let next = if insert_before {
+        (limit < text.len()).then_some(limit)
+    } else {
+        after.iter().find_map(|anchor| text.find(anchor.as_str()))
+    };
+    if let Some(start) = next {
         let mut spliced = String::with_capacity(text.len() + new_text.len() + 2);
         spliced.push_str(&text[..start]);
         spliced.push_str(new_text);
@@ -1027,6 +1059,48 @@ mod tests {
         );
         assert!(anchored);
         assert_eq!(middle, "Nota\n\nA\n\nManual\n\nB\n\nNota");
+    }
+
+    #[test]
+    fn insert_before_keeps_inline_markdown_intact() {
+        let result = splice_block_text(
+            "**Title**",
+            LayoutBlockEditMode::InsertBefore,
+            Some("Title"),
+            &[],
+            &[],
+            "Nuevo",
+        );
+        assert_eq!(result, ("Nuevo\n\n**Title**".to_string(), true));
+    }
+
+    #[test]
+    fn insert_before_an_edited_reference_does_not_match_a_later_duplicate() {
+        let result = splice_block_text(
+            "A\n\nEditada\n\nB\n\nNota",
+            LayoutBlockEditMode::InsertBefore,
+            Some("Nota"),
+            &["A".to_string()],
+            &["B".to_string(), "Nota".to_string()],
+            "Nuevo",
+        );
+        assert_eq!(
+            result,
+            ("A\n\nNuevo\n\nEditada\n\nB\n\nNota".to_string(), true)
+        );
+    }
+
+    #[test]
+    fn insert_before_a_duplicate_does_not_consume_it_as_an_edited_predecessor() {
+        let result = splice_block_text(
+            "Aviso\n\nNota\n\nNota",
+            LayoutBlockEditMode::InsertBefore,
+            Some("Nota"),
+            &["Nota".to_string()],
+            &["Nota".to_string()],
+            "Nuevo",
+        );
+        assert_eq!(result, ("Aviso\n\nNuevo\n\nNota\n\nNota".to_string(), true));
     }
 
     #[test]
