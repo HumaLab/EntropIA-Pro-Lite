@@ -1275,7 +1275,7 @@ pub fn run() {
 
             let research = research::ResearchState::new(app_dir.clone(), db_path.clone())
                 .map_err(|e| fail("No se pudo abrir el estado de investigaciones.", e))?;
-            app.manage(research);
+            app.manage(research.clone());
 
             // OCR worker connection
             let worker_conn = db::open::open_archive_connection(&db_path).map_err(|e| {
@@ -1359,6 +1359,7 @@ pub fn run() {
                         db_path.clone(),
                         cache_dir.clone(),
                         Some(app.handle().clone()),
+                        Some(research.clone()),
                     ),
                 );
                 // A request from an assistant reaches the person at once: the

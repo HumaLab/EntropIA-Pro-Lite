@@ -400,23 +400,62 @@ pub fn agent_approvals_pending(endpoint: State<'_, Arc<AgentEndpointState>>) -> 
     pending_approvals(endpoint.inner())
 }
 
+/// Executes an approved `research_start` asynchronously against
+/// [`crate::research::ResearchState`] and records the outcome (`job_id` or
+/// `Failed`) back on the approval store.
+pub async fn finish_approved_research_start(
+    endpoint: &AgentEndpointState,
+    research: &crate::research::ResearchState,
+    app: Option<&tauri::AppHandle>,
+    decided: Approval,
+) -> Approval {
+    if decided.status != super::approvals::ApprovalStatus::Approved
+        || !matches!(
+            decided.action,
+            super::approvals::ApprovalAction::ResearchStart { .. }
+        )
+    {
+        return decided;
+    }
+    let outcome = match decided.research_request.clone() {
+        Some(payload) => match research.request(payload, app).await {
+            Ok(response) => response["job"]["id"]
+                .as_str()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| "Motor devolvió una investigación sin ID".to_string()),
+            Err(error) => Err(error),
+        },
+        None => Err("invalid_transition: the research payload is gone".to_string()),
+    };
+    endpoint
+        .approvals()
+        .finish_research_start(&decided.id, outcome)
+        .unwrap_or(decided)
+}
+
 #[tauri::command]
 pub async fn agent_approval_decide(
     app: tauri::AppHandle,
     endpoint: State<'_, Arc<AgentEndpointState>>,
     access: State<'_, Arc<AgentAccess>>,
     db: State<'_, crate::db::state::AppDbState>,
+    research: State<'_, crate::research::ResearchState>,
     approval_id: String,
     approve: bool,
 ) -> Result<Approval, String> {
     let endpoint = endpoint.inner().clone();
     let access = access.inner().clone();
     let db_path = db.db_path.clone();
+    let research = research.inner().clone();
+    let decide_endpoint = endpoint.clone();
     let decided = tokio::task::spawn_blocking(move || {
-        decide_approval(&endpoint, &access, &db_path, &approval_id, approve)
+        decide_approval(&decide_endpoint, &access, &db_path, &approval_id, approve)
     })
     .await
     .map_err(|e| format!("the approval task did not finish: {e}"))??;
+    let decided = finish_approved_research_start(&endpoint, &research, Some(&app), decided).await;
     // An approved `navegador_open` runs in the Navegador view: it is the one
     // that measures the page area the webview needs.
     if let Some(request) = super::approvals::approved_open_request(&decided) {
@@ -559,6 +598,7 @@ mod tests {
             dir.path().join("archive.db"),
             dir.path().join("cache"),
             None,
+            None,
         );
         Harness {
             dir,
@@ -599,6 +639,7 @@ mod tests {
                 dir.path(),
                 dir.path().join("archive.db"),
                 dir.path().join("cache"),
+                None,
                 None,
             );
             let existing = create_client(&access, &endpoint, "Existing").unwrap();
@@ -883,6 +924,7 @@ mod tests {
             db_path.clone(),
             dir.path().join("cache"),
             None,
+            None,
         );
         let conn = batches::open_ready(&db_path).unwrap();
         let job = batches::prepare_batch(
@@ -914,6 +956,7 @@ mod tests {
             import_plan: None,
             import_folders: Vec::new(),
             delete: None,
+            research_request: None,
         });
 
         assert_eq!(pending_approvals(&endpoint), vec![asked.clone()]);

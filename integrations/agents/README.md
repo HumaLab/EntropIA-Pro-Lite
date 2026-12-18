@@ -12,7 +12,7 @@ and Lite.
 Status: the endpoint and the connector exist and were exercised end to end
 against a real Lite debug build (isolated dev profile, one seeded client):
 OpenCode, Claude Code and Pi connected and listed five tools at the time; the
-current registry publishes 26, including `manual_search`. A non-interactive
+current registry publishes 29, including `manual_search` and `research_*`. A non-interactive
 Codex session (`codex exec`) called `entropia_status` through the connector. The connector now ships **with every installer** — Pro and
 Lite, Windows NSIS/MSI and MSIX, Linux `.deb`, macOS `.app`/`.dmg` — and Settings ›
 Asistentes names its absolute path. See the **Verified** column under “Pair a
@@ -138,7 +138,10 @@ by page in windows (native text, OCR or the transcription of an audio), and
 page and character offsets plus a hash of the page text, so the assistant can cite
 precisely and notice when a text changed. Passages exist only for documents
 processed with embeddings; the answer says how many are. The endpoint currently
-publishes **26 tools**. `manual_search` (scope `read`, no approval) searches the
+publishes **29 tools**. `manual_search` (scope `read`, no approval) searches the
+bundled manual and screen map. `research_start` (`remote_spend`, owner approval),
+`research_get` (`read`), and `research_cancel` (`local_write`) start, poll, and
+cancel Research jobs built on `research::research_request`.
 bundled EntropIA manual and screen map for ranked excerpts, using the same local
 index as the in-app help chat.
 
@@ -151,7 +154,7 @@ once and the next request is refused.
 | Box | Scope | What the assistant can do |
 |---|---|---|
 | **Preparar procesamiento y editar el corpus** | `local_write` | Prepare a paused job over collections or items (`processing_prepare`), pause or cancel it (`processing_control`); create and rename collections (`collections_create`, `collections_update`); edit item titles and metadata (`items_update`); propose a correction of a page's recognized text (`documents_text_update`, which you approve, and «Restaurar original» undoes); propose importing files from your «Carpetas de entrada» (`import_sources_list`, `documents_import`, which you approve seeing the list of files; optional subfolders, relative paths and paging beyond 500); propose deleting documents (`documents_delete`) or a whole collection (`collections_delete`), which you approve seeing how many pages, notes and annotations are lost. Nothing is spent. |
-| **Pedir procesamiento pago** | `remote_spend` | Ask to start, resume or retry a job (`processing_start`, `processing_control`). Each request waits for you. |
+| **Pedir procesamiento pago** | `remote_spend` | Ask to start, resume or retry a job (`processing_start`, `processing_control`, `research_start`). Each request waits for you. |
 | **Navegar la web** | `web` | Ask to open a web page or a search in the Navegador (`navegador_open`, the only tool that declares `openWorldHint: true`). Without this box the request is refused before any dialog appears; with it, each page still waits for your approval and shows the address first. |
 
 In **Carpetas de entrada**, each folder can optionally include subfolders.

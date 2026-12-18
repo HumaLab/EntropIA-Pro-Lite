@@ -66,6 +66,7 @@ const LOCAL_WRITE_TOOLS: &[&str] = &[
     "items_update",
     "documents_index",
     "processing_prepare",
+    "research_cancel",
 ];
 
 /// Changes that open their own MCP approval: forwarded as is, and the tool
@@ -76,6 +77,7 @@ const MCP_APPROVAL_TOOLS: &[&str] = &[
     "documents_import",
     "documents_delete",
     "processing_start",
+    "research_start",
 ];
 
 /// Which class a call belongs to. `processing_control` splits on its
@@ -124,6 +126,19 @@ pub(crate) fn classify_call(name: &str, args: &serde_json::Value) -> ToolClass {
             Some("pause") | Some("cancel") => ToolClass::LocalWrite,
             Some("resume") | Some("retry") => ToolClass::McpApproval,
             _ => ToolClass::LocalWrite,
+        };
+    }
+    if name == "research_get" {
+        // Metadata and status are READ; including the report can carry
+        // verbatim document quotes, so it requires «Buscar en mis documentos».
+        return if args
+            .get("includeReport")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
+        {
+            ToolClass::Content
+        } else {
+            ToolClass::Read
         };
     }
     // A tool the gate does not know but the bridge offers — a future tool —
@@ -249,6 +264,10 @@ pub(crate) fn approval_summary(tool: &str, args: &serde_json::Value) -> String {
                 _ => fallback(),
             }
         }
+        "research_cancel" => match field("jobId") {
+            "" => fallback(),
+            job => format!("Cancelar la investigación «{job}»"),
+        },
         _ => fallback(),
     }
 }
@@ -672,6 +691,9 @@ mod tests {
         "processing_prepare",
         "processing_start",
         "processing_control",
+        "research_start",
+        "research_get",
+        "research_cancel",
         "models_setup",
         "engines_setup",
     ];
@@ -1397,5 +1419,41 @@ mod tests {
             other => panic!("expected Denied, got {other:?}"),
         }
         assert!(approver.requests().is_empty());
+    }
+
+    #[test]
+    fn research_tools_are_classified_and_summarized_safely() {
+        assert_eq!(
+            classify_call("research_start", &serde_json::json!({})),
+            ToolClass::McpApproval
+        );
+        assert_eq!(
+            classify_call("research_cancel", &serde_json::json!({ "jobId": "job-1" })),
+            ToolClass::LocalWrite
+        );
+        assert_eq!(
+            approval_summary("research_cancel", &serde_json::json!({ "jobId": "job-1" })),
+            "Cancelar la investigación «job-1»"
+        );
+        // `research_get` is READ for status/metadata, CONTENT when requesting
+        // the full report (which can carry verbatim document quotes).
+        assert_eq!(
+            classify_call("research_get", &serde_json::json!({ "jobId": "job-1" })),
+            ToolClass::Read
+        );
+        assert_eq!(
+            classify_call(
+                "research_get",
+                &serde_json::json!({ "jobId": "job-1", "includeReport": false })
+            ),
+            ToolClass::Read
+        );
+        assert_eq!(
+            classify_call(
+                "research_get",
+                &serde_json::json!({ "jobId": "job-1", "includeReport": true })
+            ),
+            ToolClass::Content
+        );
     }
 }

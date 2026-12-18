@@ -135,6 +135,15 @@ export type AgentApprovalAction =
   | { kind: 'delete_items'; item_ids: string[]; set_hash: string }
   | { kind: 'delete_collection'; collection_id: string; set_hash: string }
   | { kind: 'open_page'; url: string | null; query: string | null; new_tab: boolean }
+  | {
+      kind: 'research_start'
+      question: string
+      alcance: string
+      max_llm_calls: number
+      max_cost_cents: number | null
+      modalidad: string
+      request_hash: string
+    }
 
 /**
  * What deleting a request's scope would remove, as the dialog says it. The
