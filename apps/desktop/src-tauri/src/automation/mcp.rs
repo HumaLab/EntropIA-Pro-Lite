@@ -95,6 +95,7 @@ const TOOL_ENGINES_SETUP: &str = "engines_setup";
 const TOOL_NAVEGADOR_OPEN: &str = "navegador_open";
 
 const REFUSE_LOCAL_WRITE: &str = "Este asistente no tiene permiso para preparar ni controlar procesamiento: la persona puede dárselo en Configuración › Asistentes («Preparar procesamiento y editar el corpus»).";
+const REFUSE_WEB: &str = "Este asistente no tiene permiso para abrir páginas en el Navegador: la persona puede dárselo en Configuración › Asistentes («Navegar la web»).";
 const REFUSE_REMOTE_SPEND: &str = "Este asistente no tiene permiso para pedir procesamiento pago: la persona puede dárselo en Configuración › Asistentes («Pedir procesamiento pago»).";
 
 /// `entropia_status`'s payload: this instance, this archive, this caller.
@@ -1315,9 +1316,11 @@ impl AgentServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<Strict<NavegadorOpenParams>>,
     ) -> Result<Json<Approval>, CallToolResult> {
-        // Any paired assistant may ask; nothing happens until the owner
-        // approves in the app, and the archive is never touched.
-        let caller = self.guard(&context, TOOL_NAVEGADOR_OPEN)?;
+        // Only an assistant the owner let browse (`web`) may ask, and it is
+        // refused before the arguments are read or any dialog is created.
+        // Nothing opens until the owner approves each page in the app, and the
+        // archive is never touched.
+        let caller = self.guard_scope(&context, TOOL_NAVEGADOR_OPEN, Scope::Web, REFUSE_WEB)?;
         let args = self.arguments(&caller, TOOL_NAVEGADOR_OPEN, args)?;
         let request = crate::navegador::agent_open::validate(
             args.url.as_deref(),

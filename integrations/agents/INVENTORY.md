@@ -151,7 +151,7 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 
 | Product operation | Where it lives today | Planned tool | Scope | Pro/Lite | Status |
 |---|---|---|---|---|---|
-| Navigate: open, tabs, back, forward, reload | `navegador::commands::navegador_open`, `navigate`, `back`, `forward`, `reload`, `new_tab`, `activate_tab`, `close_tab`, `close`, `state` | `browser_navigate`, `browser_state` | web (page content is untrusted data; D13) | Both | planned (stage 4) |
+| Navigate: open, tabs, back, forward, reload | `navegador::commands::navegador_open`, `navigate`, `back`, `forward`, `reload`, `new_tab`, `activate_tab`, `close_tab`, `close`, `state` | `navegador_open` (open a `url` or a `query`, optionally in a new tab), planned `browser_state` | web (page content is untrusted data; D13) | Both | partly implemented: `navegador_open` requires the `web` scope the owner ticks per assistant («Navegar la web») and creates an `OpenPage` approval, so the page opens only once the owner approves; it declares `openWorldHint: true` and opens the page for the person, it returns no page content. Tabs, back, forward, reload, close and `browser_state` are planned (stage 4) |
 | Capture a page or a selection | `navegador_capture_page`, `navegador_capture_selection`, `navegador_save_capture`, `navegador_pdf_file` | `browser_capture` | local_write | Both | planned (stage 4) |
 | Downloads | `navegador_save_download`, `navegador_download_dir`, `navegador_set_download_dir`, `navegador_discard_draft` | `browser_download` | local_write | Both | planned (stage 4) |
 | Saved sources | `navegador_list_sources`, `navegador_source_detail`, `navegador_delete_source` | `browser_sources_list`, `browser_sources_delete` | read / local_write | Both | planned (stage 4) |
@@ -228,7 +228,9 @@ These were open at stage 1 and are now settled (feature document D13):
 - **Local models and runtime.** Plan with size and free space → approval in the
   app → queryable job.
 - **Navegador.** A sixth scope, `web`, separate from `read`: a read-only client
-  cannot browse or send requests to external sites. Internet Archive search
+  cannot browse or send requests to external sites. `navegador_open` is the first
+  tool behind it (25 tools are served in total, `PROTOCOL.md`); the owner grants
+  `web` per assistant, and each page still needs an approval. Internet Archive search
   stays `read` (one fixed API host, no arbitrary navigation).
 - **Generic LLM actions (`llm_run`).** Not exposed.
 - **Writing agent actions.** Only as reviewable proposals the person accepts or

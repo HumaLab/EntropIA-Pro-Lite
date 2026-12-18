@@ -176,6 +176,20 @@ impl Harness {
                 Grants {
                     local_write,
                     remote_spend,
+                    web: false,
+                },
+            )
+            .unwrap();
+    }
+
+    /// Give a paired client the `web` scope the owner ticks as «Navegar la web».
+    fn grant_web(&self, client_id: &str) {
+        self.access
+            .set_grants(
+                client_id,
+                Grants {
+                    web: true,
+                    ..Grants::default()
                 },
             )
             .unwrap();
@@ -3415,9 +3429,49 @@ async fn engines_setup_reads_freely_and_set_needs_the_write_scope() {
 }
 
 #[tokio::test]
-async fn navegador_open_asks_the_owner_and_opens_only_once_approved() {
+async fn navegador_open_without_the_web_scope_is_refused_before_any_approval() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    // Read is not enough, and neither are the processing grants.
+    harness.grant(&id, true, true);
+    let refused = harness
+        .refusal(&token, "navegador_open", json!({ "url": "hlab.com.ar" }))
+        .await;
+    assert_eq!(refused["error"], "forbidden_scope");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("Navegar la web"),
+        "the refusal names the box the owner ticks: {refused}"
+    );
+    assert!(
+        harness.endpoint.approvals().pending().is_empty(),
+        "no approval dialog appears for a client without web"
+    );
+    let audit = harness.audit_lines();
+    let line = audit
+        .iter()
+        .find(|line| line["tool"] == "navegador_open")
+        .expect("the refusal is audited");
+    assert_eq!(line["status"], "error");
+    assert_eq!(line["errorCode"], "forbidden_scope");
+}
+
+#[tokio::test]
+async fn navegador_open_refuses_without_web_even_when_the_arguments_are_invalid() {
     let harness = harness().await;
     let (_id, token) = harness.pair("Claude Code");
+    let refused = harness.refusal(&token, "navegador_open", json!({})).await;
+    assert_eq!(refused["error"], "forbidden_scope", "scope comes first");
+    assert!(harness.endpoint.approvals().pending().is_empty());
+}
+
+#[tokio::test]
+async fn navegador_open_asks_the_owner_and_opens_only_once_approved() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant_web(&id);
     let asked = harness
         .payload(
             &token,
@@ -3473,7 +3527,8 @@ async fn navegador_open_asks_the_owner_and_opens_only_once_approved() {
 #[tokio::test]
 async fn a_rejected_navegador_open_opens_nothing() {
     let harness = harness().await;
-    let (_id, token) = harness.pair("Claude Code");
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant_web(&id);
     let asked = harness
         .payload(
             &token,
@@ -3499,7 +3554,8 @@ async fn a_rejected_navegador_open_opens_nothing() {
 #[tokio::test]
 async fn navegador_open_refuses_local_addresses_and_two_targets_without_asking() {
     let harness = harness().await;
-    let (_id, token) = harness.pair("Claude Code");
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant_web(&id);
     for arguments in [
         json!({ "url": "http://127.0.0.1:8787" }),
         json!({ "url": "file:///C:/Windows" }),

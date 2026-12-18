@@ -48,9 +48,11 @@ const NAME_MAX_CHARS: usize = 64;
 /// `last_used_at` is written to disk at most this often per client.
 const LAST_USED_PERSIST_SECS: i64 = 60;
 
-/// What a client may do. Only `Read` is granted in this release; the rest are
-/// declared so the file format and the tool contract already name them. `Web`
-/// (Navegador browsing, network egress) is apart from `Read` by owner decision.
+/// What a client may do. `Read` comes with every pairing; the owner adds
+/// `LocalWrite`, `RemoteSpend` and `Web` (Navegador browsing, network egress,
+/// apart from `Read` by owner decision). `ExternalWrite` and `Admin` are declared
+/// so the file format and the tool contract already name them, and nothing
+/// grants them yet. A record written before `Web` was offered just lacks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
@@ -136,8 +138,9 @@ pub struct AccessView {
 }
 
 /// The scopes the owner can grant an assistant from Settings › Asistentes.
-/// `read` is part of every pairing and the other scopes are not offered yet,
-/// so neither appears here: a grant can only add or withdraw these two.
+/// `read` is part of every pairing and `external_write` and `admin` are not
+/// offered yet, so none of them appears here: a grant can only add or withdraw
+/// these three.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Grants {
@@ -146,6 +149,9 @@ pub struct Grants {
     /// Ask to start, resume or retry paid work; each request still needs the
     /// owner's approval in the app.
     pub remote_spend: bool,
+    /// Ask to open pages in the Navegador (`navegador_open`); each page still
+    /// needs the owner's approval in the app.
+    pub web: bool,
 }
 
 /// Every scope in declaration order, the order a client's list is kept in.
@@ -552,8 +558,8 @@ impl AgentAccess {
             .map_err(|e| format!("revoked, but the token copy could not be removed: {e}"))
     }
 
-    /// Apply the owner's grants to a client: add or withdraw `local_write` and
-    /// `remote_spend`, keep every other scope as it is. Persisted before the
+    /// Apply the owner's grants to a client: add or withdraw `local_write`,
+    /// `remote_spend` and `web`, keep every other scope as it is. Persisted before the
     /// in-memory state changes, and `authenticate` reads the record on every
     /// request, so a withdrawn scope stops working on the next one.
     pub fn set_grants(&self, client_id: &str, grants: Grants) -> Result<ClientView, String> {
@@ -567,6 +573,7 @@ impl AgentAccess {
         let wanted = |scope: Scope| match scope {
             Scope::LocalWrite => grants.local_write,
             Scope::RemoteSpend => grants.remote_spend,
+            Scope::Web => grants.web,
             other => record.scopes.contains(&other),
         };
         let scopes: Vec<Scope> = SCOPE_ORDER.into_iter().filter(|s| wanted(*s)).collect();
@@ -798,6 +805,7 @@ pub(crate) mod tests {
                 Grants {
                     local_write: true,
                     remote_spend: true,
+                    web: false,
                 },
             )
             .unwrap();
@@ -816,6 +824,7 @@ pub(crate) mod tests {
                 Grants {
                     local_write: false,
                     remote_spend: false,
+                    web: false,
                 },
             )
             .unwrap();
@@ -832,7 +841,7 @@ pub(crate) mod tests {
         let (_dir, _, access) = setup();
         let client = access.create_client("Pi").unwrap();
         access
-            .set_scopes(&client.id, vec![Scope::Web, Scope::Read])
+            .set_scopes(&client.id, vec![Scope::Admin, Scope::Read])
             .unwrap();
         let view = access
             .set_grants(
@@ -840,13 +849,72 @@ pub(crate) mod tests {
                 Grants {
                     local_write: false,
                     remote_spend: true,
+                    web: true,
                 },
             )
             .unwrap();
         assert_eq!(
             view.scopes,
-            vec![Scope::Read, Scope::RemoteSpend, Scope::Web],
-            "canonical order; read and web untouched"
+            vec![Scope::Read, Scope::RemoteSpend, Scope::Admin, Scope::Web],
+            "canonical order; read and admin untouched"
+        );
+    }
+
+    #[test]
+    fn the_owner_grants_and_withdraws_web_and_the_next_request_sees_it() {
+        let (dir, secrets, access) = setup();
+        access.set_enabled(true).unwrap();
+        let client = access.create_client("Claude Code").unwrap();
+        let token = secrets.token(&client.id).unwrap();
+        assert!(!access.authenticate(&token).unwrap().has(Scope::Web));
+
+        let granted = access
+            .set_grants(
+                &client.id,
+                Grants {
+                    web: true,
+                    ..Grants::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(granted.scopes, vec![Scope::Read, Scope::Web]);
+        assert!(access.authenticate(&token).unwrap().has(Scope::Web));
+        let reloaded = AgentAccess::load(dir.path(), secrets.clone());
+        assert_eq!(reloaded.view().unwrap().clients[0].scopes, granted.scopes);
+
+        let withdrawn = access.set_grants(&client.id, Grants::default()).unwrap();
+        assert_eq!(withdrawn.scopes, vec![Scope::Read]);
+        assert!(
+            !access.authenticate(&token).unwrap().has(Scope::Web),
+            "a withdrawn web scope is gone on the very next request"
+        );
+    }
+
+    #[test]
+    fn an_access_file_written_before_web_was_offered_still_loads() {
+        let (dir, secrets, _) = setup();
+        // A record as an earlier release wrote it: no `web`, no token_store.
+        std::fs::write(
+            dir.path().join(ACCESS_FILE),
+            r#"{"version":1,"enabled":true,"clients":[{"id":"cl_old000000001","name":"Pi","scopes":["read","local_write"],"token_sha256":"00","created_at":1}]}"#,
+        )
+        .unwrap();
+        let access = AgentAccess::load(dir.path(), secrets.clone());
+        let view = access.view().unwrap();
+        assert!(view.enabled);
+        assert_eq!(view.clients.len(), 1);
+        assert_eq!(view.clients[0].scopes, vec![Scope::Read, Scope::LocalWrite]);
+
+        // And a file that already names `web` loads it.
+        std::fs::write(
+            dir.path().join(ACCESS_FILE),
+            r#"{"version":1,"enabled":true,"clients":[{"id":"cl_new000000001","name":"Pi","scopes":["read","web"],"token_sha256":"00","created_at":1}]}"#,
+        )
+        .unwrap();
+        let access = AgentAccess::load(dir.path(), secrets);
+        assert_eq!(
+            access.view().unwrap().clients[0].scopes,
+            vec![Scope::Read, Scope::Web]
         );
     }
 
@@ -909,6 +977,7 @@ pub(crate) mod tests {
                 Grants {
                     local_write: true,
                     remote_spend: true,
+                    web: false,
                 },
             )
             .unwrap_err();

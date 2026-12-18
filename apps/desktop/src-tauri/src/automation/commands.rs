@@ -751,6 +751,7 @@ mod tests {
             Grants {
                 local_write: true,
                 remote_spend: false,
+                web: false,
             },
         )
         .unwrap();
