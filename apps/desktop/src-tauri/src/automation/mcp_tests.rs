@@ -385,9 +385,7 @@ async fn manual_search_returns_ranked_excerpts_and_refuses_missing_or_empty_quer
     );
 
     for arguments in [json!({}), json!({ "query": "   " })] {
-        let refused = harness
-            .refusal(&token, "manual_search", arguments)
-            .await;
+        let refused = harness.refusal(&token, "manual_search", arguments).await;
         assert_eq!(refused["error"], ERROR_INVALID_ARGUMENT);
         assert!(!refused["message"].as_str().unwrap_or_default().is_empty());
     }

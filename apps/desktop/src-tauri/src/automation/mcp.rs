@@ -1088,8 +1088,16 @@ impl AgentServer {
             }
             Err(crate::help::manual_tool::ManualSearchError::InvalidQuery) => {
                 let error = crate::help::manual_tool::ManualSearchError::InvalidQuery;
-                self.audit_error(&caller, TOOL_MANUAL_SEARCH, ERROR_INVALID_ARGUMENT, query_chars);
-                Err(tool_error(ERROR_INVALID_ARGUMENT, error.message().to_string()))
+                self.audit_error(
+                    &caller,
+                    TOOL_MANUAL_SEARCH,
+                    ERROR_INVALID_ARGUMENT,
+                    query_chars,
+                );
+                Err(tool_error(
+                    ERROR_INVALID_ARGUMENT,
+                    error.message().to_string(),
+                ))
             }
             Err(crate::help::manual_tool::ManualSearchError::Unavailable) => {
                 let error = crate::help::manual_tool::ManualSearchError::Unavailable;

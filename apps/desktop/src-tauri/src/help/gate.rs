@@ -413,9 +413,7 @@ where
             .inner
             .tools()
             .into_iter()
-            .filter(|tool| {
-                !is_navegador_tool(&tool.name) && !is_manual_tool(&tool.name)
-            })
+            .filter(|tool| !is_navegador_tool(&tool.name) && !is_manual_tool(&tool.name))
             .collect();
         let mut out: Vec<ToolSpec> = if self.with_documents {
             all
