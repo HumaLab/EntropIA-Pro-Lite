@@ -420,6 +420,8 @@
   // before GLM-OCR recognizes it. Nothing is persisted until "Reconocer".
   let layoutBoxDraft = $state<LayoutBoxDraft | null>(null)
   let layoutBoxBusy = $state(false)
+  let layoutLabelBusy = $state(false)
+  let failedLabelBlock = $state.raw<typeof selectedLayoutBlock>(null)
   let layoutBoxMessage = $state<{ tone: 'success' | 'warning' | 'error'; text: string } | null>(
     null
   )
@@ -1567,6 +1569,26 @@
       layoutBoxDraft = null
     }
     if (blockId !== layoutSelectedBlockId) layoutBoxMessage = null
+  }
+
+  async function changeLayoutLabel(label: string) {
+    const layout = assetLayout
+    const block = selectedLayoutBlock
+    if (!layout || selectedAsset?.id !== layout.assetId || !block || block.label === label) return
+    if (layoutLoading || layoutBoxBusy || layoutBoxDraft || layoutLabelBusy) return
+
+    layoutLabelBusy = true
+    failedLabelBlock = null
+    try {
+      const updated = await getStore().layouts.changeBlockLabel(layout, block.sourceIndex, label)
+      if (selectedAsset?.id === layout.assetId && assetLayout === layout) {
+        assetLayout = updated
+      }
+    } catch {
+      if (selectedLayoutBlock === block) failedLabelBlock = block
+    } finally {
+      layoutLabelBusy = false
+    }
   }
 
   function startLayoutBoxEdit(blockId: string, mode: LayoutBlockEditMode) {
@@ -4709,7 +4731,9 @@
                 onHoverBlock={syncLayoutHoverFromBlock}
                 onSelectBlock={setSelectedLayoutBlock}
                 {layoutBoxDraft}
-                {layoutBoxBusy}
+                layoutBoxBusy={layoutBoxBusy || layoutLabelBusy}
+                onChangeLabel={changeLayoutLabel}
+                labelSaveFailed={failedLabelBlock !== null && failedLabelBlock === selectedLayoutBlock}
                 {layoutBoxMessage}
                 onStartBoxEdit={startLayoutBoxEdit}
                 onCancelBoxEdit={cancelLayoutBoxEdit}

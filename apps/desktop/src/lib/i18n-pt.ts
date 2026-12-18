@@ -1006,6 +1006,7 @@ export const pt: PartialDictionary = {
   'item.layoutCopiedBbox': 'BBox copiada.',
   'item.layoutCopiedJson': 'JSON copiado.',
   'item.layoutLabel': 'Rótulo',
+  'item.layoutLabelSaveError': 'Não foi possível salvar o rótulo.',
   'item.layoutOrder': 'Ordem',
   'item.layoutPage': 'Página',
   'item.layoutGroup': 'Grupo',

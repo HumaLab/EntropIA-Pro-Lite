@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import type { AssetLayout, DrizzleClient, LayoutBlock, LayoutRegion } from '../types'
 import { layouts } from '../schema'
 
@@ -92,10 +92,73 @@ function toAssetLayout(row: LayoutRow): AssetLayout {
   }
 }
 
+// Block tags are not the normalized categories stored on V3 regions.
+// Mirrors layout_v3.py / glm_ocr_local.py; V4 stores the same tags verbatim.
+const docLayoutCategories: Record<string, string> = {
+  abstract: 'plain_text',
+  algorithm: 'code',
+  aside_text: 'plain_text',
+  chart: 'figure',
+  content: 'plain_text',
+  display_formula: 'plain_text',
+  doc_title: 'title',
+  figure_title: 'caption',
+  footer: 'footer',
+  footer_image: 'footer',
+  footnote: 'footnote',
+  formula_number: 'plain_text',
+  header: 'header',
+  header_image: 'header',
+  image: 'figure',
+  inline_formula: 'plain_text',
+  number: 'footer',
+  paragraph_title: 'title',
+  reference: 'reference',
+  reference_content: 'reference',
+  seal: 'plain_text',
+  table: 'table',
+  text: 'plain_text',
+  vertical_text: 'plain_text',
+  vision_footnote: 'footnote',
+}
+
+// paddle_vl.py normalizes its parsing results differently from layout_v3.py.
+const paddleVlCategories: Record<string, string> = {
+  doc_title: 'title',
+  paragraph_title: 'title',
+  text: 'plain_text',
+  image: 'figure',
+  table: 'table',
+  table_caption: 'table_caption',
+  vision_footnote: 'abandoned',
+}
+
+function regionCategory(model: string, label: string) {
+  if (model === 'paddle_vl') return paddleVlCategories[label] ?? 'plain_text'
+  if (model === 'paddle' || model === 'glm_ocr_local') return docLayoutCategories[label] ?? 'plain_text'
+  return label
+}
+
 export class LayoutRepo {
   constructor(private db: DrizzleClient) {}
 
-  async findByAsset(assetId: string): Promise<AssetLayout | null> {
+  static blockLabels(model: string): string[] {
+    switch (model) {
+      case 'glm_ocr':
+      case 'pdf_glm_ocr':
+        return ['title', 'text', 'table', 'image', 'formula']
+      case 'PP-DocLayoutV4':
+      case 'paddle':
+      case 'glm_ocr_local':
+        return Object.keys(docLayoutCategories)
+      case 'paddle_vl':
+        return Object.keys(paddleVlCategories)
+      default:
+        return []
+    }
+  }
+
+  private async findRow(assetId: string) {
     const rows = await this.db
       .select()
       .from(layouts)
@@ -103,7 +166,59 @@ export class LayoutRepo {
       .orderBy(desc(layouts.createdAt))
       .limit(1)
 
-    return rows[0] ? toAssetLayout(rows[0]) : null
+    return rows[0]
+  }
+
+  async findByAsset(assetId: string): Promise<AssetLayout | null> {
+    const row = await this.findRow(assetId)
+    return row ? toAssetLayout(row) : null
+  }
+
+  async changeBlockLabel(expected: AssetLayout, index: number, label: string): Promise<AssetLayout> {
+    const row = await this.findRow(expected.assetId)
+    if (!row || !LayoutRepo.blockLabels(row.model).includes(label)) {
+      throw new Error('Invalid layout or block label')
+    }
+    const current = toAssetLayout(row)
+    const block = current.blocks[index]
+    if (
+      !Number.isInteger(index) || !block || current.id !== expected.id ||
+      current.model !== expected.model || current.createdAt !== expected.createdAt ||
+      current.sourceSha256 !== expected.sourceSha256 || current.sourcePath !== expected.sourcePath ||
+      JSON.stringify(block) !== JSON.stringify(expected.blocks[index])
+    ) {
+      throw new Error('Layout block changed')
+    }
+    if (label === block.label) return current
+
+    // Regions may be in a different order. Never infer a write from mere overlap.
+    const oldCategory = regionCategory(row.model, block.label)
+    const matching = current.regions.filter((region) =>
+      (region.page ?? 1) === (block.page ?? 1) &&
+      (region.groupId == null || region.groupId === block.groupId) &&
+      (region.category === oldCategory || region.category === block.label) &&
+      region.bbox.x === block.bbox.x && region.bbox.y === block.bbox.y &&
+      region.bbox.width === block.bbox.width && region.bbox.height === block.bbox.height
+    )
+    const regionIndex = matching.length === 1 ? current.regions.indexOf(matching[0]!) : -1
+    const category = regionCategory(row.model, label)
+    // Compare and swap both arrays, preserving unparsed fields and source stamps.
+    const [updated] = await this.db.update(layouts)
+      .set({
+        blocks: sql`json_set(${layouts.blocks}, ${`$[${index}].label`}, ${label})`,
+        regions: regionIndex < 0 ? undefined :
+          sql`json_set(${layouts.regions}, ${`$[${regionIndex}].category`}, ${category})`,
+      })
+      .where(and(
+        eq(layouts.id, row.id), eq(layouts.assetId, row.assetId),
+        eq(layouts.model, row.model), eq(layouts.createdAt, row.createdAt),
+        eq(layouts.blocks, row.blocks), eq(layouts.regions, row.regions),
+        sql`${layouts.sourceSha256} IS ${row.sourceSha256}`,
+        sql`${layouts.sourcePath} IS ${row.sourcePath}`
+      ))
+      .returning()
+    if (!updated) throw new Error('Layout block changed')
+    return toAssetLayout(updated)
   }
 
   async deleteByAssetId(assetId: string): Promise<void> {

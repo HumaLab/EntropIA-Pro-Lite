@@ -335,6 +335,7 @@ function createStore({
       removeTopicFromItem: vi.fn().mockResolvedValue(undefined),
     },
     layouts: {
+      changeBlockLabel: vi.fn(),
       findByAssetId: vi.fn().mockResolvedValue(null),
       deleteByAssetId: vi.fn().mockResolvedValue(undefined),
     },
@@ -514,6 +515,9 @@ vi.mock('@entropia/ui', async () => {
     Dialog: ActualDialog,
     IconButton: ActualIconButton,
     Input: ActualInput,
+    SelectTrigger: (
+      await import('../../../../packages/ui/src/components/SelectTrigger/SelectTrigger.svelte')
+    ).default,
     MapViewer: MockMapViewer,
     ProgressBar: ActualProgressBar,
     Textarea: ActualTextarea,
@@ -5544,6 +5548,47 @@ describe('ItemView image annotations', () => {
       expect.stringContaining('"overlaySource": "block"')
     )
     expect(screen.getByTestId('layout-inspector-copy-message')).toHaveTextContent('JSON copiado.')
+  })
+
+  it.each([
+    ['glm_ocr', 'formula'],
+    ['PP-DocLayoutV4', 'aside_text'],
+    ['paddle', 'paragraph_title'],
+    ['paddle_vl', 'table_caption'],
+    ['glm_ocr_local', 'figure_title'],
+  ])('changes a %s label from the fixed list without re-OCR', async (model, label) => {
+    const layout = { ...layoutFixture, model }
+    getLayoutByAssetMock.mockResolvedValue(layout)
+    storeRef.current = createStore({
+      assetsRows: [
+        { id: layout.assetId, itemId: 'item-1', path: 'docs/photo-a.jpg', type: 'image', createdAt: 1 },
+      ],
+    })
+    const save = storeRef.current.layouts.changeBlockLabel
+    save.mockRejectedValueOnce(new Error('stale')).mockResolvedValueOnce({
+      ...layout,
+      blocks: layout.blocks.map((block, i) => (i === 2 ? { ...block, label } : block)),
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    const block = await screen.findByTestId('layout-block-item-layout-block-2')
+    await fireEvent.click(block)
+    const trigger = screen.getByTestId('layout-inspector-label')
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
+    expect(trigger).toHaveTextContent('table')
+    await fireEvent.click(trigger)
+    const choices = screen.getAllByRole('menuitemradio').map((option) => option.textContent?.trim())
+    expect(choices).toContain(label)
+    if (model === 'glm_ocr') expect(choices).toEqual(['title', 'text', 'table', 'image', 'formula'])
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: label }))
+    expect(await screen.findByText('No se pudo guardar la etiqueta.')).toBeInTheDocument()
+    expect(trigger).toHaveTextContent('table')
+    await fireEvent.click(trigger)
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: label }))
+    expect(save).toHaveBeenLastCalledWith(layout, 2, label)
+    await waitFor(() => expect(trigger).toHaveTextContent(label))
+    expect(block).toHaveTextContent(label)
+    expect(screen.getByTestId('layout-inspector-content')).toHaveTextContent('Bloque tabla')
+    expect(invokeMock.mock.calls.some(([command]) => command === 'reocr_layout_block')).toBe(false)
   })
 
   it('shows V4 blocks and their coordinates without exposing GLM box editing', async () => {

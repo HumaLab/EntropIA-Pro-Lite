@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, StatusBadge } from '@entropia/ui'
+  import { Button, SelectTrigger, StatusBadge, ToolbarMenu } from '@entropia/ui'
   import {
     LAYOUT_BLOCK_FILTERS,
     type AssetLayout,
@@ -17,7 +17,7 @@
   } from '$lib/layout-inspector'
   import { V4_LAYOUT_MODEL } from '$lib/layout-version'
   import type { I18nKey, I18nParams } from '$lib/i18n'
-  import type { Asset } from '@entropia/store'
+  import { LayoutRepo, type Asset } from '@entropia/store'
   import { onDestroy } from 'svelte'
 
   let {
@@ -48,6 +48,8 @@
     onFilterChange,
     onHoverBlock,
     onSelectBlock,
+    onChangeLabel,
+    labelSaveFailed,
     layoutBoxDraft = null,
     layoutBoxBusy = false,
     layoutBoxMessage = null,
@@ -82,6 +84,8 @@
     onFilterChange: (filter: LayoutBlockFilterId) => void
     onHoverBlock: (blockId: string | null) => void
     onSelectBlock: (blockId: string | null) => void
+    onChangeLabel: (label: string) => void
+    labelSaveFailed: boolean
     /** The box being corrected over the viewer, if any. */
     layoutBoxDraft?: LayoutBoxDraft | null
     /** A corrected box is being recognized. */
@@ -92,6 +96,15 @@
     onApplyBoxEdit?: () => void
   } = $props()
 
+  let labelItems = $derived(
+    LayoutRepo.blockLabels(assetLayout?.model ?? '').map((label) => ({
+      kind: 'radio' as const,
+      id: label,
+      label,
+      checked: selectedLayoutBlock?.label === label,
+      onselect: () => onChangeLabel(label),
+    }))
+  )
   let layoutBlockListEl = $state<HTMLDivElement | null>(null)
   let lastAutoScrolledLayoutBlockId = $state<string | null>(null)
   let layoutInspectorCopyMessage = $state<{ tone: 'success' | 'error'; text: string } | null>(null)
@@ -386,7 +399,26 @@
             <div class="layout-inspector__grid">
               <div>
                 <span class="layout-inspector__label">{translate('item.layoutLabel')}</span>
-                <strong data-testid="layout-inspector-label">{selectedLayoutBlock.label}</strong>
+                {#if labelItems.length}
+                  <ToolbarMenu label={translate('item.layoutLabel')} items={labelItems}>
+                    {#snippet trigger(props, { open })}
+                      <SelectTrigger
+                        {...props}
+                        {open}
+                        size="sm"
+                        data-testid="layout-inspector-label"
+                        aria-label={`${translate('item.layoutLabel')}: ${selectedLayoutBlock.label}`}
+                        label={selectedLayoutBlock.label}
+                        disabled={layoutLoading || layoutBoxBusy || !!layoutBoxDraft}
+                      />
+                    {/snippet}
+                  </ToolbarMenu>
+                  {#if labelSaveFailed}
+                    <p role="alert">{translate('item.layoutLabelSaveError')}</p>
+                  {/if}
+                {:else}
+                  <strong data-testid="layout-inspector-label">{selectedLayoutBlock.label}</strong>
+                {/if}
               </div>
               <div>
                 <span class="layout-inspector__label">{translate('item.layoutOrder')}</span>

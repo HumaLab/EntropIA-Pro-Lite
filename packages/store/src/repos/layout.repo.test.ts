@@ -1,4 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createDrizzleClient } from '../client'
+import { applyMigrations } from '../runner'
+import { createNodeSqliteClient } from '../schema-canonical'
+import { layouts } from '../schema'
 import { LayoutRepo } from './layout.repo'
 import type { DrizzleClient } from '../types'
 
@@ -33,6 +38,48 @@ function createMockDrizzle() {
 
   return { db, deleteMock }
 }
+
+describe('LayoutRepo.changeBlockLabel', () => {
+  let sqlite: DatabaseSync
+  afterEach(() => sqlite.close())
+
+  it.each([
+    ['glm_ocr', 'text', 'formula', 'formula'],
+    ['pdf_glm_ocr', 'text', 'title', 'title'],
+    ['PP-DocLayoutV4', 'text', 'aside_text', 'aside_text'],
+    ['paddle', 'plain_text', 'doc_title', 'title'],
+    ['glm_ocr_local', 'plain_text', 'figure_title', 'caption'],
+    ['paddle_vl', 'plain_text', 'image', 'figure'],
+  ])('persists only the selected %s label and matching region', async (model, category, label, next) => {
+    sqlite = new DatabaseSync(':memory:')
+    const client = createNodeSqliteClient(sqlite)
+    await applyMigrations(client)
+    sqlite.exec('PRAGMA foreign_keys = OFF')
+    const db = createDrizzleClient(client)
+    const repo = new LayoutRepo(db)
+    const bbox = { x: 10, y: 20, width: 80, height: 40 }
+    const block = { label: 'text', content: 'Texto', bbox, order: 3, group_id: 8 }
+    const region = { category, bbox, confidence: 0.9 }
+    await db.insert(layouts).values({
+      id: 'layout', assetId: 'asset', model, imageWidth: 200, imageHeight: 300, createdAt: 1,
+      blocks: JSON.stringify([{ ...block, page: 1 }, { ...block, page: 2 }]),
+      regions: JSON.stringify([
+        { ...region, page: 2, bbox: { ...bbox, x: 11 } },
+        { ...region, page: 1 },
+        { ...region, page: 2 },
+      ]),
+    })
+    const original = (await repo.findByAsset('asset'))!
+    await expect(repo.changeBlockLabel(original, 1, 'free text')).rejects.toThrow()
+    await expect(repo.findByAsset('asset')).resolves.toEqual(original)
+    const corrected = structuredClone(original)
+    corrected.blocks[1]!.label = label
+    corrected.regions[2]!.category = next
+    await expect(repo.changeBlockLabel(original, 1, label)).resolves.toEqual(corrected)
+    await expect(repo.changeBlockLabel(original, 1, 'table')).rejects.toThrow()
+    await expect(repo.findByAsset('asset')).resolves.toEqual(corrected)
+  })
+})
 
 describe('LayoutRepo', () => {
   let db: ReturnType<typeof createMockDrizzle>

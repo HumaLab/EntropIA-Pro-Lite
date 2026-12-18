@@ -1030,6 +1030,7 @@ export const fr: PartialDictionary = {
   'item.layoutCopiedBbox': 'BBox copiée.',
   'item.layoutCopiedJson': 'JSON copié.',
   'item.layoutLabel': 'Étiquette',
+  'item.layoutLabelSaveError': 'Impossible d’enregistrer l’étiquette.',
   'item.layoutOrder': 'Ordre',
   'item.layoutPage': 'Page',
   'item.layoutGroup': 'Groupe',
