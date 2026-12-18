@@ -100,7 +100,6 @@
     checkLayoutVersion,
     GLM_OCR_LAYOUT_MODEL,
     layoutRerunMode,
-    V4_LAYOUT_MODEL,
     type LayoutVersionCheck,
     type LayoutVersionVerdict,
   } from '$lib/layout-version'
@@ -416,10 +415,12 @@
   let layoutSelectedBlockId = $state<string | null>(null)
   let layoutHoveredRegionId = $state<string | null>(null)
   let layoutSelectedRegionId = $state<string | null>(null)
-  // Manual layout correction: the box being adjusted (or drawn after a block)
+  // Manual layout correction: the box being adjusted (or drawn beside a block)
   // before GLM-OCR recognizes it. Nothing is persisted until "Reconocer".
   let layoutBoxDraft = $state<LayoutBoxDraft | null>(null)
   let layoutBoxBusy = $state(false)
+  let layoutLabelBusy = $state(false)
+  let failedLabelBlock = $state.raw<typeof selectedLayoutBlock>(null)
   let layoutBoxMessage = $state<{ tone: 'success' | 'warning' | 'error'; text: string } | null>(
     null
   )
@@ -1439,7 +1440,11 @@
         matchSource: block.overlaySource,
       }
     })
-    if (draft?.mode === 'insert_after' && visibleLayoutBlocks.some((b) => b.id === draft.blockId)) {
+    if (
+      draft &&
+      draft.mode !== 'replace' &&
+      visibleLayoutBlocks.some((b) => b.id === draft.blockId)
+    ) {
       regions.push({
         id: LAYOUT_DRAFT_REGION_ID,
         blockId: LAYOUT_DRAFT_BLOCK_ID,
@@ -1452,7 +1457,7 @@
   })
   let editableLayoutRegionId = $derived(
     layoutBoxDraft && !layoutBoxBusy
-      ? layoutBoxDraft.mode === 'insert_after'
+      ? layoutBoxDraft.mode !== 'replace'
         ? LAYOUT_DRAFT_REGION_ID
         : `${layoutBoxDraft.blockId}::overlay`
       : null
@@ -1569,8 +1574,28 @@
     if (blockId !== layoutSelectedBlockId) layoutBoxMessage = null
   }
 
+  async function changeLayoutLabel(label: string) {
+    const layout = assetLayout
+    const block = selectedLayoutBlock
+    if (!layout || selectedAsset?.id !== layout.assetId || !block || block.label === label) return
+    if (layoutLoading || layoutBoxBusy || layoutBoxDraft || layoutLabelBusy) return
+
+    layoutLabelBusy = true
+    failedLabelBlock = null
+    try {
+      const updated = await getStore().layouts.changeBlockLabel(layout, block.sourceIndex, label)
+      if (selectedAsset?.id === layout.assetId && assetLayout === layout) {
+        assetLayout = updated
+      }
+    } catch {
+      if (selectedLayoutBlock === block) failedLabelBlock = block
+    } finally {
+      layoutLabelBusy = false
+    }
+  }
+
   function startLayoutBoxEdit(blockId: string, mode: LayoutBlockEditMode) {
-    if (layoutBoxBusy || assetLayout?.model === V4_LAYOUT_MODEL) return
+    if (layoutBoxBusy) return
     const block = findLayoutBlockById(layoutBlocks, blockId)
     if (!block) return
     layoutBoxMessage = null
@@ -1593,7 +1618,7 @@
   }
 
   /**
-   * Sends the corrected box to GLM-OCR. The backend splices the recognized
+   * Recognizes the corrected box locally with OCRL. The backend splices the recognized
    * text into the text shown here (manual edits included) at the block's
    * place in the reading order, and stores layout and text together.
    */
@@ -1601,7 +1626,6 @@
     const asset = selectedAsset
     const draft = layoutBoxDraft
     if (!asset || asset.type === 'audio' || !draft || layoutBoxBusy) return
-    if (assetLayout?.model === V4_LAYOUT_MODEL) return
     const block = findLayoutBlockById(layoutBlocks, draft.blockId)
     if (!block) {
       layoutBoxDraft = null
@@ -1611,9 +1635,20 @@
     layoutBoxBusy = true
     layoutBoxMessage = null
     try {
+      if (!LOCAL_ML) {
+        const ready = await itemTextPanel?.checkTinyPackage(asset)
+        if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
+        if (!ready) {
+          // Consent, download progress and any install error live in the Text tab.
+          rightPanelTab = 'text'
+          return
+        }
+      }
+
       // The text sent already carries any pending manual edit; a debounced
       // write landing after the splice would undo it.
       await ocrTextPersistor.cancelAndWait(asset.id)
+      if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
       const currentText = ocrEditedText.get(asset.id) ?? getOcrState(asset.id).textContent ?? ''
       const result = await reocrLayoutBlock({
         assetId: asset.id,
@@ -1623,6 +1658,7 @@
         mode: draft.mode,
         currentText,
       })
+      // The crop is committed to the whole asset even if another PDF page is now visible.
       if (selectedAsset?.id !== asset.id) return
 
       const nextEditedText = new Map(ocrEditedText)
@@ -1631,11 +1667,13 @@
       ocrStore.setTextContent(asset.id, result.textContent)
       ocrTextEditedByHand.set(asset.id, false)
       ocrTick++
-      layoutBoxDraft = null
       scheduleAssetReanalysis(asset.id)
 
       await reloadLayoutForAsset(asset)
+      if (selectedAsset?.id !== asset.id) return
       void reloadTextVersionForAsset(asset)
+      if (layoutBoxDraft !== draft) return
+      layoutBoxDraft = null
       const editedBlockId = layoutBlockIdForIndex(result.blockIndex)
       setSelectedLayoutBlock(editedBlockId)
       const editedBlock = findLayoutBlockById(layoutBlocks, editedBlockId)
@@ -1648,6 +1686,7 @@
           }
         : { tone: 'warning', text: translate('item.layoutBoxEditAppended') }
     } catch (error) {
+      if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
       layoutBoxMessage = {
         tone: 'error',
         text: translate('item.layoutBoxEditError', {
@@ -3826,10 +3865,8 @@
       layoutSelectedBlockId = null
       layoutHoveredRegionId = null
       layoutSelectedRegionId = null
-      if (!layoutBoxBusy) {
-        layoutBoxDraft = null
-        layoutBoxMessage = null
-      }
+      layoutBoxDraft = null
+      layoutBoxMessage = null
     }
 
     const pendingAnnotationAssetId = annotationPersistor.getPendingAssetId()
@@ -4711,7 +4748,10 @@
                 onHoverBlock={syncLayoutHoverFromBlock}
                 onSelectBlock={setSelectedLayoutBlock}
                 {layoutBoxDraft}
-                {layoutBoxBusy}
+                layoutBoxBusy={layoutBoxBusy || layoutLabelBusy}
+                onChangeLabel={changeLayoutLabel}
+                labelSaveFailed={failedLabelBlock !== null &&
+                  failedLabelBlock === selectedLayoutBlock}
                 {layoutBoxMessage}
                 onStartBoxEdit={startLayoutBoxEdit}
                 onCancelBoxEdit={cancelLayoutBoxEdit}
