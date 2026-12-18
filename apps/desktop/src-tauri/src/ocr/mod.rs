@@ -1366,8 +1366,8 @@ pub(crate) fn save_extraction_row(
     let (source_path, source_sha256) = crate::derived_source::stamp_columns(source);
     conn.execute(
         "INSERT INTO extractions(id, asset_id, text_content, method, confidence, created_at,
-                                 source_path, source_sha256)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                                 source_path, source_sha256, edited_by_hand_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)
          ON CONFLICT(asset_id) DO UPDATE SET
            id = excluded.id,
            text_content = excluded.text_content,
@@ -1375,7 +1375,8 @@ pub(crate) fn save_extraction_row(
            confidence = excluded.confidence,
            created_at = excluded.created_at,
            source_path = excluded.source_path,
-           source_sha256 = excluded.source_sha256",
+           source_sha256 = excluded.source_sha256,
+           edited_by_hand_at = NULL",
         rusqlite::params![
             id,
             asset_id,
@@ -1495,9 +1496,9 @@ fn latest_extraction_id(conn: &rusqlite::Connection, asset_id: &str) -> Option<S
 }
 
 /// Update only the text_content of the latest extraction for an asset.
-/// Preserves id, created_at, method, and confidence, and the stamp of the
-/// file the text was read from: a hand correction is still text of that file.
-/// Returns `Ok(())` even if no extraction exists (no-op).
+/// Preserves id, created_at, method, and confidence, and marks the text as
+/// edited by hand. The file stamp remains valid because the correction is still
+/// text of that file. Returns `Ok(())` when no extraction exists (no-op).
 fn update_extraction_text(
     conn: &rusqlite::Connection,
     asset_id: &str,
@@ -1507,7 +1508,9 @@ fn update_extraction_text(
         return Ok(()); // no extraction exists — no-op
     };
     conn.execute(
-        "UPDATE extractions SET text_content = ?1 WHERE id = ?2",
+        "UPDATE extractions
+         SET text_content = ?1, edited_by_hand_at = strftime('%s', 'now') * 1000
+         WHERE id = ?2",
         rusqlite::params![text_content, id],
     )
     .map_err(|e| format!("Failed to update extraction text: {e}"))?;
@@ -1528,7 +1531,8 @@ fn replace_extraction_text(
     };
     let (source_path, source_sha256) = crate::derived_source::stamp_columns(source);
     conn.execute(
-        "UPDATE extractions SET text_content = ?1, source_path = ?2, source_sha256 = ?3
+        "UPDATE extractions
+         SET text_content = ?1, source_path = ?2, source_sha256 = ?3, edited_by_hand_at = NULL
          WHERE id = ?4",
         rusqlite::params![text_content, source_path, source_sha256, id],
     )
@@ -2951,6 +2955,63 @@ mod tests {
         tx.rollback().unwrap();
 
         assert_eq!(atomic_ocr_state(&conn, "asset-1"), before);
+    }
+
+    #[test]
+    fn automatic_extraction_writers_clear_the_synced_manual_edit_marker() {
+        let conn = atomic_ocr_db();
+        let assert_hand_edited = |text: &str| {
+            update_extraction_text(&conn, "asset-1", text).expect("mark manual text");
+            assert!(
+                crate::asset_history::text_is_edited_by_hand(&conn, "asset-1")
+                    .expect("read manual marker")
+            );
+            let marker: Option<i64> = conn
+                .query_row(
+                    "SELECT edited_by_hand_at FROM extractions WHERE asset_id = 'asset-1'",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("read edit timestamp");
+            assert!(marker.is_some_and(|timestamp| timestamp > 0));
+        };
+
+        assert_hand_edited("manual before OCR");
+        save_extraction_row(&conn, "asset-1", "OCR output", "ocr", None)
+            .expect("save automatic OCR");
+        assert!(!crate::asset_history::text_is_edited_by_hand(&conn, "asset-1").unwrap());
+
+        assert_hand_edited("manual before correction");
+        crate::llm::ocr_correction::commit_asset_correction_if_current(
+            &conn,
+            "asset-1",
+            "LLM correction",
+            "manual before correction",
+        )
+        .expect("commit LLM correction");
+        assert!(!crate::asset_history::text_is_edited_by_hand(&conn, "asset-1").unwrap());
+
+        assert_hand_edited("manual before restore");
+        crate::llm::ocr_correction::restore_original(&conn, "asset-1")
+            .expect("restore original OCR");
+        assert!(!crate::asset_history::text_is_edited_by_hand(&conn, "asset-1").unwrap());
+
+        assert_hand_edited("manual before block re-OCR");
+        replace_extraction_text(&conn, "asset-1", "Block re-OCR output", None)
+            .expect("replace block OCR text");
+        assert!(!crate::asset_history::text_is_edited_by_hand(&conn, "asset-1").unwrap());
+
+        assert_hand_edited("manual before page replacement");
+        let expected_hash =
+            crate::asset_history::sha256_hex("manual before page replacement".as_bytes());
+        crate::corpus::commands::replace_page_text(
+            &conn,
+            "asset-1",
+            &expected_hash,
+            "Agent replacement",
+        )
+        .expect("replace page text");
+        assert!(!crate::asset_history::text_is_edited_by_hand(&conn, "asset-1").unwrap());
     }
 
     #[test]

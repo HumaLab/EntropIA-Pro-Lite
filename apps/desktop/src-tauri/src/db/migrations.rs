@@ -210,6 +210,7 @@ static REGISTRY: &[Migration] = &[
     migration!("0066_transcription_versions", Atomic),
     migration!("0067_extraction_schema_versions", Atomic),
     migration!("0068_processing_preprocess_tasks", Atomic),
+    migration!("0069_extractions_edited_by_hand", Atomic),
 ];
 
 // ---------------------------------------------------------------------------
@@ -699,8 +700,8 @@ mod tests {
         );
         assert_eq!(
             from_registry.len(),
-            68,
-            "the Phase 4 shell must keep all 68 migrations"
+            69,
+            "the Phase 4 shell must keep all 69 migrations"
         );
     }
 
@@ -723,7 +724,7 @@ mod tests {
         );
         assert_eq!(
             expected.len(),
-            37,
+            38,
             "the TS atomic condition changed shape; re-check the extractor"
         );
     }
@@ -735,7 +736,7 @@ mod tests {
             apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply everything");
         assert_eq!(
             report.applied.len(),
-            68,
+            69,
             "every registry migration must run once"
         );
         assert_matches_canonical_fixture(
@@ -872,7 +873,8 @@ mod tests {
                 "0065_entity_aliases",
                 "0066_transcription_versions",
                 "0067_extraction_schema_versions",
-                "0068_processing_preprocess_tasks"
+                "0068_processing_preprocess_tasks",
+                "0069_extractions_edited_by_hand"
             ]
         );
 
@@ -882,11 +884,22 @@ mod tests {
         ];
         for table in ["layouts", "extractions"] {
             let all = columns(&conn, table);
+            let source_start = all
+                .iter()
+                .position(|column| column.0 == "source_path")
+                .expect("source_path column");
             assert_eq!(
-                all[all.len() - 2..],
-                source_columns[..],
-                "{table} must end with the two nullable source columns"
+                all[source_start..source_start + source_columns.len()],
+                source_columns,
+                "{table} must retain the two nullable source columns together"
             );
+            if table == "extractions" {
+                assert_eq!(
+                    all.last().map(|column| column.0.as_str()),
+                    Some("edited_by_hand_at"),
+                    "0069 must append its nullable marker after the 0064 columns"
+                );
+            }
         }
 
         let layout: (String, i64, Option<String>, Option<String>) = conn
@@ -938,6 +951,57 @@ mod tests {
     }
 
     #[test]
+    fn edited_by_hand_backfill_uses_the_latest_text_writer_event() {
+        let mut conn = test_connection();
+        let index = registry_index_after("0068_processing_preprocess_tasks");
+        apply_migrations_with(&mut conn, &REGISTRY[..=index], &fixed_clock())
+            .expect("build the archive at 0068");
+        conn.execute_batch(
+            "INSERT INTO collections (id, name, created_at, updated_at) VALUES ('collection-1', 'Collection', 0, 0);
+             INSERT INTO items (id, title, collection_id, created_at, updated_at) VALUES ('item-1', 'Item', 'collection-1', 0, 0);
+             INSERT INTO assets (id, item_id, path, type, created_at) VALUES
+               ('manual', 'item-1', 'manual.png', 'image', 0),
+               ('ocr', 'item-1', 'ocr.png', 'image', 0),
+               ('correction', 'item-1', 'correction.png', 'image', 0),
+               ('restore', 'item-1', 'restore.png', 'image', 0),
+               ('no-event', 'item-1', 'no-event.png', 'image', 0);
+             INSERT INTO extractions (id, asset_id, text_content, method, created_at) VALUES
+               ('ext-manual', 'manual', 'manual', 'ocr', 0),
+               ('ext-ocr', 'ocr', 'ocr', 'ocr', 0),
+               ('ext-correction', 'correction', 'correction', 'ocr', 0),
+               ('ext-restore', 'restore', 'restore', 'ocr', 0),
+               ('ext-no-event', 'no-event', 'none', 'ocr', 0);
+             INSERT INTO asset_process_events (id, asset_id, process, tool, app_version, created_at) VALUES
+               ('m1', 'manual', 'ocr', 'test', 'test', 10),
+               ('m2', 'manual', 'text_edit', 'test', 'test', 20),
+               ('o1', 'ocr', 'text_edit', 'test', 'test', 10),
+               ('o2', 'ocr', 'ocr', 'test', 'test', 20),
+               ('c1', 'correction', 'text_edit', 'test', 'test', 10),
+               ('c2', 'correction', 'ocr_correction', 'test', 'test', 20),
+               ('r1', 'restore', 'text_edit', 'test', 'test', 10),
+               ('r2', 'restore', 'ocr_restore', 'test', 'test', 20);",
+        )
+        .expect("seed extractions and local text-writing history");
+
+        let report = apply_migrations_with(&mut conn, REGISTRY, &fixed_clock())
+            .expect("apply migration 0069");
+        assert_eq!(report.applied, vec!["0069_extractions_edited_by_hand"]);
+
+        let marker = |asset_id: &str| {
+            conn.query_row(
+                "SELECT edited_by_hand_at FROM extractions WHERE asset_id = ?1",
+                [asset_id],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .expect("read edited-by-hand marker")
+        };
+        assert_eq!(marker("manual"), Some(20));
+        for asset_id in ["ocr", "correction", "restore", "no-event"] {
+            assert_eq!(marker(asset_id), None, "unexpected marker for {asset_id}");
+        }
+    }
+
+    #[test]
     fn entity_aliases_arrive_global_on_an_archive_at_0064() {
         let mut conn = test_connection();
         let index = registry_index_after("0064_derived_source_path");
@@ -956,7 +1020,8 @@ mod tests {
                 "0065_entity_aliases",
                 "0066_transcription_versions",
                 "0067_extraction_schema_versions",
-                "0068_processing_preprocess_tasks"
+                "0068_processing_preprocess_tasks",
+                "0069_extractions_edited_by_hand"
             ]
         );
         assert!(table_exists(&conn, "entity_aliases"));
@@ -1364,7 +1429,8 @@ mod tests {
             report.applied,
             vec![
                 "0067_extraction_schema_versions",
-                "0068_processing_preprocess_tasks"
+                "0068_processing_preprocess_tasks",
+                "0069_extractions_edited_by_hand"
             ]
         );
         assert!(table_exists(&conn, "extraction_schema_versions"));
