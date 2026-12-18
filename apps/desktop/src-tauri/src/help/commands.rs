@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex, OnceLock,
+    Arc, Mutex,
 };
 use std::time::Duration;
 
@@ -23,7 +23,7 @@ use super::diagnostics::{
 };
 use super::faq;
 use super::gate::{ApprovalAnswer, HelpApprover, HelpGateExecutor};
-use super::index::{index_file_name, HelpIndex, Hit};
+use super::index::{HelpIndex, Hit};
 use super::manual::ManualLocale;
 use super::manual_tool::ManualSearch;
 use super::mcp_bridge::HelpMcpBridge;
@@ -384,46 +384,14 @@ pub(crate) fn tools_unsupported_error(message: &str) -> bool {
             || lower.contains("function call"))
 }
 
-/// The help index, opened lazily once per process (D6): the first question
-/// after start hashes the bundled manual and rebuilds
-/// `<cache_dir>/help-index.sqlite` when it changed, later questions reuse it.
-/// Shared as an `Arc`, so the agent run answers `manual_search` from the
-/// same handle with only a per-call lock (S22, D19): no long-held guard
-/// across awaits, no second open.
-/// One index per interface language (`locale`): each holds that edition of
-/// the manual and the FAQ, in its own cache file.
-static HELP_INDEX_ES: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
-static HELP_INDEX_EN: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
-static HELP_INDEX_PT: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
-static HELP_INDEX_FR: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
-
+/// The help index, opened lazily once per process. `manual_tool` owns the
+/// shared per-locale handle so the chat and MCP reader use the same index.
 fn help_index_shared(
     app: &tauri::AppHandle,
     locale: ManualLocale,
 ) -> Result<Arc<Mutex<HelpIndex>>, String> {
-    let cell = match locale {
-        ManualLocale::Es => &HELP_INDEX_ES,
-        ManualLocale::En => &HELP_INDEX_EN,
-        ManualLocale::Pt => &HELP_INDEX_PT,
-        ManualLocale::Fr => &HELP_INDEX_FR,
-    };
-    // Built at most twice under a race (both open the same file, the loser
-    // is dropped); opening is idempotent, so no fallible once-cell API is
-    // needed.
-    if cell.get().is_none() {
-        let dir = crate::path_utils::cache_dir(app)?;
-        std::fs::create_dir_all(&dir)
-            .map_err(|error| format!("No se pudo crear la caché de ayuda: {error}"))?;
-        let fresh = HelpIndex::open(
-            &dir.join(index_file_name(locale)),
-            &HelpIndex::bundled_docs_for(locale),
-        )
-        .map(|index| Arc::new(Mutex::new(index)))?;
-        let _ = cell.set(fresh);
-    }
-    cell.get()
-        .cloned()
-        .ok_or_else(|| "help index unavailable".to_string())
+    let dir = crate::path_utils::cache_dir(app)?;
+    super::manual_tool::shared_manual_index(&dir, locale)
 }
 
 /// Whether the assistant can run on the user's own OpenRouter key (S3, S6),

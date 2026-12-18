@@ -50,6 +50,7 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 |---|---|---|---|---|---|
 | Instance identity, variant, active profile | `entropia_status` (`automation/mcp.rs`) | `entropia_status` | read | Both | implemented |
 | How much the archive holds | `automation/read.rs` (`counts`) | `entropia_status.archive` | read | Both | implemented |
+| Search the bundled manual and screen map | `help/index.rs`, `help/manual_tool.rs` | `manual_search` | read | Both | implemented: ranked excerpts from the shared local index; no approval |
 | Dependency and runtime diagnosis | `deps/*` (`deps_check_all`, `deps_get_cached_statuses`, `deps_install_all`, `deps_install_one`, `deps_get_uv_status`, `deps_reset`), `runtime/*` (`runtime_get_status`, `runtime_get_bootstrap_plan`, `runtime_repair`, `runtime_bootstrap_start`, `runtime_cancel_download`) | `runtime_status` | read | Both (Pro runtime pack only in Pro) | planned (stage 5) |
 | Guided repair | `runtime::runtime_repair` | `runtime_repair_prepare` → approval → job | admin | Both | planned (stage 5), approval per D13 |
 | Providers configured / verified / failing | `settings.rs` (`settings_get`, `settings_get_all`, `settings_set`, `settings_delete`), `llm::test_openrouter_connection`, `llm::test_vercel_connection`, `transcription::test_assemblyai_connection`, `ocr::test_glm_ocr_connection`, `zotero_web::zotero_verify_key`, `llm_is_available`, `llm_ocr_correction_is_available` | `providers_status` (never a key, only configured/verified/error) | read | Both | planned (stage 4) |
@@ -229,7 +230,7 @@ These were open at stage 1 and are now settled (feature document D13):
   app → queryable job.
 - **Navegador.** A sixth scope, `web`, separate from `read`: a read-only client
   cannot browse or send requests to external sites. `navegador_open` is the first
-  tool behind it (25 tools are served in total, `PROTOCOL.md`); the owner grants
+  tool behind it (26 tools are served in total, `PROTOCOL.md`); the owner grants
   `web` per assistant, and each page still needs an approval. Internet Archive search
   stays `read` (one fixed API host, no arbitrary navigation).
 - **Generic LLM actions (`llm_run`).** Not exposed.

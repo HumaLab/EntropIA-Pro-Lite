@@ -315,6 +315,7 @@ async fn entropia_status_reports_the_archive_counts_and_the_tool_list() {
             "items_update",
             "jobs_get",
             "jobs_list",
+            "manual_search",
             "models_setup",
             "navegador_open",
             "processing_control",
@@ -324,6 +325,70 @@ async fn entropia_status_reports_the_archive_counts_and_the_tool_list() {
             "search_passages"
         ])
     );
+}
+
+#[tokio::test]
+async fn manual_search_is_published_read_only_and_requires_read_scope() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    let listed = harness
+        .rpc(
+            &token,
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+        )
+        .await;
+    let tools = listed["result"]["tools"].as_array().expect("tools");
+    let manual = tools
+        .iter()
+        .find(|tool| tool["name"] == "manual_search")
+        .expect("manual_search is published for external agents");
+    assert_eq!(manual["annotations"]["readOnlyHint"], true);
+    assert_eq!(manual["annotations"]["openWorldHint"], false);
+    assert_eq!(manual["inputSchema"]["required"], json!(["query"]));
+
+    harness.access.set_scopes(&id, Vec::<Scope>::new()).unwrap();
+    let denied = harness
+        .refusal(&token, "manual_search", json!({ "query": "importar" }))
+        .await;
+    assert_eq!(denied["error"], ERROR_FORBIDDEN_SCOPE);
+    assert!(!denied["message"].as_str().unwrap_or_default().is_empty());
+}
+
+#[tokio::test]
+async fn manual_search_returns_ranked_excerpts_and_refuses_missing_or_empty_query() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("OpenCode");
+
+    let result = harness
+        .payload(
+            &token,
+            "manual_search",
+            json!({ "query": "importar archivos pdf" }),
+        )
+        .await;
+    let excerpts = result["excerpts"]
+        .as_str()
+        .expect("manual excerpts are returned as text");
+    let manual_hit = excerpts
+        .find("## Capítulo 1. Inicio rápido › 1.1. Importar archivos")
+        .expect("the relevant manual section is returned");
+    let screen_hit = excerpts
+        .find("## Mapa de pantallas")
+        .expect("the matching screen-map excerpt is included");
+    assert!(
+        manual_hit < screen_hit,
+        "manual hits rank before screen map: {excerpts}"
+    );
+    assert!(
+        excerpts.contains("Arrastrá los PDF"),
+        "excerpt body is returned: {excerpts}"
+    );
+
+    for arguments in [json!({}), json!({ "query": "   " })] {
+        let refused = harness.refusal(&token, "manual_search", arguments).await;
+        assert_eq!(refused["error"], ERROR_INVALID_ARGUMENT);
+        assert!(!refused["message"].as_str().unwrap_or_default().is_empty());
+    }
 }
 
 #[tokio::test]
@@ -795,7 +860,7 @@ async fn every_tool_declares_whether_it_changes_the_archive_and_stays_closed_wor
         )
         .await;
     let tools = body["result"]["tools"].as_array().expect("tools").clone();
-    assert_eq!(tools.len(), 25);
+    assert_eq!(tools.len(), 26);
     let writes = [
         "processing_prepare",
         "processing_start",
@@ -852,7 +917,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         .expect("tools/list answers with an array")
         .clone();
 
-    let expected: [(&str, &[&str]); 25] = [
+    let expected: [(&str, &[&str]); 26] = [
         ("approvals_status", &["approvalId"]),
         ("collections_create", &["description", "name", "requestId"]),
         ("collections_delete", &["collectionId"]),
@@ -892,6 +957,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
             ],
         ),
         ("jobs_list", &["cursor", "limit", "states"]),
+        ("manual_search", &["limit", "query"]),
         ("models_setup", &["action", "components"]),
         ("navegador_open", &["newTab", "query", "url"]),
         (

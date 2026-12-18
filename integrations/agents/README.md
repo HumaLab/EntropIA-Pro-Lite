@@ -11,9 +11,9 @@ and Lite.
 
 Status: the endpoint and the connector exist and were exercised end to end
 against a real Lite debug build (isolated dev profile, one seeded client):
-OpenCode, Claude Code and Pi connected and listed the five tools, and a
-non-interactive Codex session (`codex exec`) called `entropia_status` through the
-connector. The connector now ships **with every installer** — Pro and
+OpenCode, Claude Code and Pi connected and listed five tools at the time; the
+current registry publishes 26, including `manual_search`. A non-interactive
+Codex session (`codex exec`) called `entropia_status` through the connector. The connector now ships **with every installer** — Pro and
 Lite, Windows NSIS/MSI and MSIX, Linux `.deb`, macOS `.app`/`.dmg` — and Settings ›
 Asistentes names its absolute path. See the **Verified** column under “Pair a
 client” for what exactly was and was not proven, and “Where the connector is
@@ -137,7 +137,10 @@ by page in windows (native text, OCR or the transcription of an audio), and
 `search_passages` finds passages across the archive. Both give each passage its
 page and character offsets plus a hash of the page text, so the assistant can cite
 precisely and notice when a text changed. Passages exist only for documents
-processed with embeddings; the answer says how many are.
+processed with embeddings; the answer says how many are. The endpoint currently
+publishes **26 tools**. `manual_search` (scope `read`, no approval) searches the
+bundled EntropIA manual and screen map for ranked excerpts, using the same local
+index as the in-app help chat.
 
 ## Let an assistant process documents
 

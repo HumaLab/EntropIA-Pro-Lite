@@ -969,6 +969,7 @@ mod tests {
                 "items_update",
                 "jobs_get",
                 "jobs_list",
+                "manual_search",
                 "models_setup",
                 "navegador_open",
                 "processing_control",

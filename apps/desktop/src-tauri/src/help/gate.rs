@@ -406,12 +406,14 @@ where
     fn tools(&self) -> Vec<ToolSpec> {
         // The bridge's `navegador_open` asks the owner like an external
         // assistant's; the help chat drives the Navegador through its own
-        // opener instead (below), so the bridge's copy is never offered.
+        // opener instead (below). The bridge also publishes `manual_search`,
+        // but the gate runs its shared local searcher directly. Hide both
+        // bridge copies so neither tool is offered twice.
         let all: Vec<ToolSpec> = self
             .inner
             .tools()
             .into_iter()
-            .filter(|tool| !is_navegador_tool(&tool.name))
+            .filter(|tool| !is_navegador_tool(&tool.name) && !is_manual_tool(&tool.name))
             .collect();
         let mut out: Vec<ToolSpec> = if self.with_documents {
             all
@@ -659,6 +661,7 @@ mod tests {
         "items_update",
         "jobs_get",
         "jobs_list",
+        "manual_search",
         "documents_get_text",
         "documents_text_update",
         "documents_import",
@@ -709,9 +712,10 @@ mod tests {
                 .iter()
                 .map(|tool| tool.name.clone())
                 .collect();
-            assert!(
-                names.contains(&"manual_search".to_string()),
-                "con documentos={with_documents}: falta manual_search"
+            assert_eq!(
+                names.iter().filter(|name| name.as_str() == "manual_search").count(),
+                1,
+                "con documentos={with_documents}: manual_search debe aparecer una sola vez: {names:?}"
             );
         }
         assert_eq!(
@@ -782,8 +786,8 @@ mod tests {
         assert!(names.contains(&"search_passages".to_string()));
         assert_eq!(
             names.len(),
-            ALL_TOOLS.len() - 1 + 4,
-            "sin el navegador_open del puente, más las tres web y manual_search"
+            ALL_TOOLS.len() - 2 + 4,
+            "sin navegador_open ni el manual_search del puente, más las tres web y manual_search local"
         );
     }
 
