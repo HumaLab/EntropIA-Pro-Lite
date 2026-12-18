@@ -100,6 +100,9 @@ export interface DocumentViewerProps {
   /** Image-only action; a PDF never shows it, whatever the host passes. */
   onPreprocess?: () => void | Promise<void>
   preprocessDisabled?: boolean
+  /** Explicit UVDoc unwarping action; a PDF never shows it. */
+  onUnwarp?: () => void | Promise<void>
+  unwarping?: boolean
   onUndo?: () => void
   onRedo?: () => void
   onDuplicateAsset?: () => void | Promise<void>

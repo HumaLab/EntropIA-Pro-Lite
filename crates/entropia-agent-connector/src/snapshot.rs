@@ -74,10 +74,14 @@ pub struct Snapshot {
 impl Snapshot {
     /// Read the snapshot at `path`; whatever cannot be read is absent.
     pub fn load(path: &Path) -> Self {
-        let Ok(bytes) = std::fs::read(path) else {
+        let Ok(bytes) = read_snapshot_bytes(path) else {
             return Self::default();
         };
-        let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes) else {
+        Self::from_bytes(&bytes)
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Self {
+        let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(bytes) else {
             return Self::default();
         };
         let initialize = root
@@ -212,7 +216,11 @@ pub fn store_tools(path: &Path, tools: &[Value]) -> std::io::Result<()> {
 
 /// Rewrite the snapshot with one section changed and the other kept.
 fn update(path: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> std::io::Result<()> {
-    let current = Snapshot::load(path);
+    let current = match read_snapshot_bytes(path) {
+        Ok(bytes) => Snapshot::from_bytes(&bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Snapshot::default(),
+        Err(error) => return Err(error),
+    };
     let mut root = Map::new();
     if let Some(init) = &current.initialize {
         root.insert("initialize".into(), json!(init));
@@ -222,6 +230,23 @@ fn update(path: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> std::io:
     }
     change(&mut root);
     write_atomically(path, Value::Object(root).to_string().as_bytes())
+}
+
+fn is_transient_fs_lock(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::PermissionDenied || matches!(error.raw_os_error(), Some(32))
+}
+
+fn read_snapshot_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    for attempt in 0..16 {
+        match std::fs::read(path) {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) if cfg!(windows) && is_transient_fs_lock(&error) && attempt < 15 => {
+                std::thread::sleep(std::time::Duration::from_millis(1 + attempt));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    std::fs::read(path)
 }
 
 /// Write a temporary file next to `path` and rename it over: a reader sees the
@@ -235,7 +260,18 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
     let temp: PathBuf = path.with_file_name(name);
-    let written = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path));
+    let written = std::fs::write(&temp, bytes).and_then(|()| {
+        for attempt in 0..16 {
+            match std::fs::rename(&temp, path) {
+                Ok(()) => return Ok(()),
+                Err(error) if cfg!(windows) && is_transient_fs_lock(&error) && attempt < 15 => {
+                    std::thread::sleep(std::time::Duration::from_millis(1 + attempt));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        std::fs::rename(&temp, path)
+    });
     if written.is_err() {
         // Best effort: a leftover temp file would only be clutter.
         let _ = std::fs::remove_file(&temp);

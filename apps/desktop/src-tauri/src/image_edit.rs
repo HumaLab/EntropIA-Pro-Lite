@@ -384,6 +384,57 @@ pub struct PreprocessImageResult {
     pub elapsed_ms: u64,
 }
 
+/// Result of the explicit UVDoc image-unwarp action.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnwarpImageResult {
+    /// The new versioned file; the original remains untouched.
+    pub path: String,
+    /// Wall time of inference and saving.
+    pub elapsed_ms: u64,
+}
+
+/// Unwarp one image only after the user explicitly requests it in the viewer.
+/// This command never downloads the optional model.
+#[tauri::command]
+pub async fn unwarp_image(
+    path: String,
+    db: tauri::State<'_, crate::db::state::AppDbState>,
+    app_handle: tauri::AppHandle,
+) -> Result<UnwarpImageResult, String> {
+    let app_data_dir = resolve_app_data_dir(&app_handle)?;
+    let path = resolve_source_image_path(&path, &app_data_dir)?
+        .to_string_lossy()
+        .into_owned();
+    let model_path = crate::ocr::uvdoc_local::model_path(&db.db_path);
+    let result =
+        tokio::task::spawn_blocking(move || unwarp_image_file(path, model_path.as_deref()))
+            .await
+            .map_err(|error| format!("Image unwarp task panicked: {error}"))??;
+    Ok(UnwarpImageResult {
+        path: crate::path_utils::store_asset_path_at_boundary(&result.path, &app_handle),
+        ..result
+    })
+}
+
+fn unwarp_image_file(path: String, model_path: Option<&Path>) -> Result<UnwarpImageResult, String> {
+    let started = std::time::Instant::now();
+    let model_path = model_path.ok_or_else(|| {
+        "El modelo UVDoc no está instalado. Descargalo desde Configuración antes de descurvar imágenes."
+            .to_string()
+    })?;
+    let image = decode_oriented(&path)?;
+    let unwarped = crate::ocr::uvdoc::unwarp(&image, model_path)?;
+    let new_path = next_version_path(&path, None);
+    save_image(&unwarped, &new_path)
+        .map_err(|error| format!("Failed to save unwarped image: {error}"))?;
+
+    Ok(UnwarpImageResult {
+        path: new_path,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
 /// Straighten an image automatically: flatten a photographed page to a
 /// rectangle, the orientation model's 90/180/270 turn when it is sure, then
 /// deskew what skew is left.
@@ -405,8 +456,14 @@ pub async fn preprocess_image(
     let db_path = db.db_path.clone();
     let worker_handle = app_handle.clone();
     let mut result = tokio::task::spawn_blocking(move || {
-        let model = crate::ocr::doc_orientation_local::model_path(&worker_handle, &db_path);
-        preprocess_image_file(path, model.as_deref())
+        let orientation_model =
+            crate::ocr::doc_orientation_local::model_path(&worker_handle, &db_path);
+        let doc_quad_model = crate::ocr::doc_quad_local::model_path(&db_path);
+        preprocess_image_file(
+            path,
+            orientation_model.as_deref(),
+            doc_quad_model.as_deref(),
+        )
     })
     .await
     .map_err(|e| format!("Image preprocessing task panicked: {e}"))??;
@@ -418,12 +475,19 @@ pub async fn preprocess_image(
 
 fn preprocess_image_file(
     path: String,
-    model_path: Option<&Path>,
+    orientation_model_path: Option<&Path>,
+    doc_quad_model_path: Option<&Path>,
 ) -> Result<PreprocessImageResult, String> {
     let started = std::time::Instant::now();
     let img = decode_oriented(&path)?;
-    let model = model_path.and_then(crate::ocr::preprocess::DocOrientation::open);
-    let (changed, report) = crate::ocr::preprocess::preprocess(&img, model.as_ref());
+    let orientation_model =
+        orientation_model_path.and_then(crate::ocr::preprocess::DocOrientation::open);
+    let mut doc_quad_model = doc_quad_model_path.and_then(crate::ocr::doc_quad::DocQuadNet::open);
+    let (changed, report) = crate::ocr::preprocess::preprocess_with_models(
+        &img,
+        orientation_model.as_ref(),
+        doc_quad_model.as_mut(),
+    );
 
     // Nothing changed: no file, so the asset keeps pointing at the original.
     let new_path = match changed {
@@ -832,8 +896,8 @@ mod tests {
         write_text_page(&source, 2.5);
         let original = std::fs::read(&source).expect("read source");
 
-        let result =
-            preprocess_image_file(source.to_string_lossy().to_string(), None).expect("preprocess");
+        let result = preprocess_image_file(source.to_string_lossy().to_string(), None, None)
+            .expect("preprocess");
 
         let new_path = result.path.clone().expect("a version was written");
         assert!(new_path.ends_with("page_v2.png"), "{new_path}");
@@ -856,8 +920,8 @@ mod tests {
         let source = dir.path().join("page.jpg");
         write_text_page(&source, -1.8);
 
-        let result =
-            preprocess_image_file(source.to_string_lossy().to_string(), None).expect("preprocess");
+        let result = preprocess_image_file(source.to_string_lossy().to_string(), None, None)
+            .expect("preprocess");
 
         let new_path = result.path.expect("a version was written");
         assert!(new_path.ends_with("page_v2.jpg"), "{new_path}");
@@ -871,8 +935,8 @@ mod tests {
         write_text_page(&source, 0.0);
         let original = std::fs::read(&source).expect("read source");
 
-        let result =
-            preprocess_image_file(source.to_string_lossy().to_string(), None).expect("preprocess");
+        let result = preprocess_image_file(source.to_string_lossy().to_string(), None, None)
+            .expect("preprocess");
 
         assert_eq!(result.path, None);
         assert_eq!(result.rotation_degrees, 0);
@@ -888,8 +952,9 @@ mod tests {
         write_text_page(&source, 2.0);
         let missing = dir.path().join("models").join("PP-LCNet_x1_0_doc_ori.mnn");
 
-        let result = preprocess_image_file(source.to_string_lossy().to_string(), Some(&missing))
-            .expect("preprocess");
+        let result =
+            preprocess_image_file(source.to_string_lossy().to_string(), Some(&missing), None)
+                .expect("preprocess");
 
         assert!(result.path.is_some());
         assert!(!result.orientation_available);
@@ -907,8 +972,9 @@ mod tests {
             .join("ocr")
             .join("PP-LCNet_x1_0_doc_ori.mnn");
 
-        let result = preprocess_image_file(source.to_string_lossy().to_string(), Some(&model))
-            .expect("preprocess");
+        let result =
+            preprocess_image_file(source.to_string_lossy().to_string(), Some(&model), None)
+                .expect("preprocess");
 
         assert!(result.orientation_available);
         let confidence = result.orientation_confidence.expect("a confidence");
@@ -921,7 +987,7 @@ mod tests {
         let source = dir.path().join("notes.png");
         std::fs::write(&source, b"not an image").expect("write");
 
-        assert!(preprocess_image_file(source.to_string_lossy().to_string(), None).is_err());
+        assert!(preprocess_image_file(source.to_string_lossy().to_string(), None, None).is_err());
         assert_eq!(files_in(dir.path()), ["notes.png"]);
     }
 
@@ -949,6 +1015,45 @@ mod tests {
                 "perspectiveCorrected": true,
                 "elapsedMs": 12,
             })
+        );
+    }
+
+    #[test]
+    fn uvdoc_unwarp_image_serializes_the_renderer_contract() {
+        let json = serde_json::to_value(UnwarpImageResult {
+            path: "assets/page_v2.png".to_string(),
+            elapsed_ms: 18,
+        })
+        .expect("serialize");
+
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "path": "assets/page_v2.png",
+                "elapsedMs": 18,
+            })
+        );
+    }
+
+    #[test]
+    fn uvdoc_unwarp_image_refuses_a_missing_model_without_touching_the_source() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source_path = dir.path().join("page.png");
+        DynamicImage::ImageRgb8(image::RgbImage::from_pixel(3, 2, Rgb([20, 40, 60])))
+            .save(&source_path)
+            .expect("save source");
+        let original = std::fs::read(&source_path).expect("read original");
+
+        let error = unwarp_image_file(source_path.to_string_lossy().to_string(), None).unwrap_err();
+
+        assert_eq!(
+            error,
+            "El modelo UVDoc no está instalado. Descargalo desde Configuración antes de descurvar imágenes."
+        );
+        assert_eq!(files_in(dir.path()), ["page.png"]);
+        assert_eq!(
+            std::fs::read(&source_path).expect("reread source"),
+            original
         );
     }
 

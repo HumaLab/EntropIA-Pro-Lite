@@ -1968,6 +1968,7 @@
 - «Acercar»
 - «Advertencia»
 - «Alejar»
+- «Aplanar»
 - «Borrar región (relleno blanco)»
 - «Colapsar barra»
 - «Colapsar barra de anotaciones»
@@ -1993,6 +1994,15 @@
 - «Rotar 90° a la derecha»
 - «Rotar 90° a la izquierda»
 - «Éxito»
+
+### unwarp
+
+- «Ahora no»
+- «Aplanando la imagen con UVDoc…»
+- «Descargando el modelo UVDoc… {percent}%»
+- «Modelo UVDoc para aplanar páginas»
+- «Para aplanar esta imagen con UVDoc, EntropIA necesita descargar el modelo ({size}, unos 30 MB), con licencia MIT.»
+- «Página aplanada con UVDoc»
 
 ### Varios (1/7)
 
@@ -2958,8 +2968,13 @@
 
 - «Borrar modelos»
 - «Corre PaddleOCR-VL en la GPU de este equipo con llama-server, también en AMD, Intel o Apple con 4 GB o más, no solo en NVIDIA. Se usa cuando el Modo OCRH es Local y el motor local es PaddleOCR-VL, o Automático sin GLM-OCR.»
+- «Descargando DocQuadNet-256 v4…»
+- «Descargar modelo (~13 MB)»
+- «Detector opcional de esquinas de página (~13 MB, Apache-2.0) que complementa el recorte automático, especialmente en fondos difíciles.»
 - «Embeddings locales (BGE-M3)»
 - «Modelo de OCR de alta precisión que corre en la GPU de este equipo (NVIDIA, o AMD, Intel o Apple con 4 GB o más). Se usa cuando el Modo OCRH es Local.»
+- «Modelo instalado»
+- «Modelo no instalado»
 - «Modelo opcional de OCRL, unas tres veces más rápido en CPU que el incluido. Se usa cuando el Perfil de OCRL (en Motores) es Rápido.»
 - «Modelo que transcribe audio y dictado en este equipo, en 25 idiomas. Se usa cuando el Modo STT está en Local o Automático.»
 - «Modelo que vectoriza el texto en este equipo para la búsqueda semántica y el Chat. Se usa cuando Embeddings está en Local ONNX.»
@@ -2968,6 +2983,8 @@
 - «OCRH local (PaddleOCR-VL en la GPU)»
 - «OCRL rápido (PP-OCRv6 Tiny)»
 - «Podés borrarlos para liberar unos {gb} GB.»
+- «Recorte de página (DocQuadNet-256 v4)»
+- «Reintentar descarga»
 - «Se borran sus archivos de este equipo y se liberan unos {gb} GB. Para volver a usarlos hay que descargarlos de nuevo.»
 - «Transcripción local (Parakeet)»
 - «¿Borrar los modelos de {model}?»

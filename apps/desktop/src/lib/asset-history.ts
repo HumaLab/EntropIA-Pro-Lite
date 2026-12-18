@@ -11,6 +11,7 @@ export type RendererProcess =
   | 'image_rotate'
   | 'image_rotate_fine'
   | 'image_preprocess'
+  | 'image_unwarp'
   | 'pdf_crop'
   | 'pdf_erase'
   | 'pdf_rotate'

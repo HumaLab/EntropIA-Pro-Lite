@@ -422,6 +422,57 @@ describe('DocumentViewer', () => {
       expect(screen.getByRole('button', { name: 'Preprocess image' })).toBeDisabled()
     })
 
+    it('offers the opt-in unwarp action for images and disables it while unwarping', async () => {
+      const onUnwarp = vi.fn()
+      const { rerender } = render(DocumentViewer, {
+        props: {
+          path: '/path/to/image.jpg',
+          type: 'image',
+          assetUrl: 'asset://localhost/path/to/image.jpg',
+          onUnwarp,
+          annotationToolbarLabels: { unwarp: 'Unwarp' },
+        },
+      })
+
+      const button = screen.getByRole('button', { name: 'Unwarp' })
+      expect(button.getAttribute('data-tooltip')).toBe('Unwarp')
+      expect(button.querySelector('[data-action-icon="scan"]')).not.toBeNull()
+      await fireEvent.click(button)
+      expect(onUnwarp).toHaveBeenCalledOnce()
+
+      await rerender({
+        path: '/path/to/image.jpg',
+        type: 'image',
+        assetUrl: 'asset://localhost/path/to/image.jpg',
+        onUnwarp,
+        unwarping: true,
+        annotationToolbarLabels: { unwarp: 'Unwarp' },
+      })
+      expect(screen.getByRole('button', { name: 'Unwarp' })).toBeDisabled()
+    })
+
+    it('never offers the unwarp action for a PDF or without a handler', () => {
+      const { unmount } = render(DocumentViewer, {
+        props: {
+          path: '/path/to/document.pdf',
+          type: 'pdf',
+          assetUrl: 'asset://localhost/path/to/document.pdf',
+          onUnwarp: vi.fn(),
+        },
+      })
+      expect(screen.queryByRole('button', { name: 'Unwarp' })).not.toBeInTheDocument()
+      unmount()
+
+      render(DocumentViewer, {
+        props: {
+          path: '/path/to/image.jpg',
+          type: 'image',
+          assetUrl: 'asset://localhost/path/to/image.jpg',
+        },
+      })
+      expect(screen.queryByRole('button', { name: 'Unwarp' })).not.toBeInTheDocument()
+    })
+
     it('never offers the preprocess action for a PDF or without a handler', () => {
       const { unmount } = render(DocumentViewer, {
         props: {
