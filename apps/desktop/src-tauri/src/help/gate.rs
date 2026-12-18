@@ -71,6 +71,7 @@ const LOCAL_WRITE_TOOLS: &[&str] = &[
     "items_update",
     "documents_index",
     "processing_prepare",
+    "processing_set_priority",
     "research_cancel",
 ];
 
@@ -81,6 +82,7 @@ const MCP_APPROVAL_TOOLS: &[&str] = &[
     "documents_text_update",
     "documents_import",
     "documents_delete",
+    "documents_process",
     "processing_start",
     "research_start",
 ];
@@ -201,6 +203,20 @@ pub(crate) fn approval_summary(tool: &str, args: &serde_json::Value) -> String {
             "" => fallback(),
             id => format!("Reindexar «{id}» para la búsqueda"),
         },
+        "processing_set_priority" => {
+            let job = field("jobId");
+            let priority = match field("priority") {
+                "background" => "de fondo",
+                "high" => "alta",
+                "interactive" => "interactiva",
+                _ => "",
+            };
+            if job.is_empty() || priority.is_empty() {
+                fallback()
+            } else {
+                format!("Cambiar la prioridad del procesamiento «{job}» a {priority}")
+            }
+        }
         "processing_prepare" => {
             let operations = args
                 .get("operations")
@@ -726,9 +742,11 @@ mod tests {
         "documents_import",
         "documents_delete",
         "documents_index",
+        "documents_process",
         "search_items",
         "search_passages",
         "processing_prepare",
+        "processing_set_priority",
         "processing_start",
         "processing_control",
         "research_start",
@@ -1134,6 +1152,7 @@ mod tests {
             "items_update",
             "documents_index",
             "processing_prepare",
+            "processing_set_priority",
         ] {
             assert_eq!(
                 classify_call(tool, &serde_json::Value::Null),
@@ -1141,6 +1160,13 @@ mod tests {
                 "{tool} changes data with no MCP approval of its own"
             );
         }
+        assert_eq!(
+            approval_summary(
+                "processing_set_priority",
+                &serde_json::json!({"jobId": "batch-1", "priority": "interactive"})
+            ),
+            "Cambiar la prioridad del procesamiento «batch-1» a interactiva"
+        );
         assert_eq!(
             classify_call(
                 "processing_control",
@@ -1166,6 +1192,7 @@ mod tests {
             "documents_text_update",
             "documents_import",
             "documents_delete",
+            "documents_process",
             "processing_start",
         ] {
             assert_eq!(

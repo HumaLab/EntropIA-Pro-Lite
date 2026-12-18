@@ -82,7 +82,9 @@ const TOOL_MANUAL_SEARCH: &str = "manual_search";
 const TOOL_JOBS_LIST: &str = "jobs_list";
 const TOOL_JOBS_GET: &str = "jobs_get";
 const TOOL_PROCESSING_PREPARE: &str = "processing_prepare";
+const TOOL_PROCESSING_SET_PRIORITY: &str = "processing_set_priority";
 const TOOL_PROCESSING_START: &str = "processing_start";
+const TOOL_DOCUMENTS_PROCESS: &str = "documents_process";
 const TOOL_PROCESSING_CONTROL: &str = "processing_control";
 const TOOL_APPROVALS_STATUS: &str = "approvals_status";
 const TOOL_COLLECTIONS_CREATE: &str = "collections_create";
@@ -449,6 +451,58 @@ where
     D: serde::Deserializer<'de>,
 {
     Option::<String>::deserialize(deserializer).map(Some)
+}
+
+/// Scheduling priority exposed by `processing_set_priority`.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProcessingPriority {
+    Background,
+    High,
+    Interactive,
+}
+
+impl ProcessingPriority {
+    fn value(self) -> i64 {
+        match self {
+            Self::Background => 0,
+            Self::High => 1,
+            Self::Interactive => 2,
+        }
+    }
+}
+
+/// `processing_set_priority` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProcessingSetPriorityParams {
+    /// The job whose scheduling order should change.
+    pub job_id: String,
+    /// `background` (0), `high` (1), or `interactive` (2).
+    pub priority: ProcessingPriority,
+    /// The `revision` from `jobs_get`; omit only when no read is available.
+    pub revision: Option<i64>,
+}
+
+/// `documents_process` arguments: exactly one item and one batch operation.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentsProcessParams {
+    /// Your own id for this request; resending the same request returns the same job.
+    pub request_id: String,
+    /// The single item to process.
+    pub item_id: String,
+    /// `ocr`, `ocr_correction`, `summary`, or `embeddings`.
+    pub operation: String,
+}
+
+/// A pending start approval, or the prepared job if bounded planning is not
+/// finished yet.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum DocumentsProcessResult {
+    Approval(Box<Approval>),
+    Preparing(PrepareReport),
 }
 
 /// `processing_start` arguments.
@@ -1914,6 +1968,116 @@ impl AgentServer {
             None,
         );
         Ok(Json(indexed))
+    }
+
+    #[tool(
+        name = "processing_set_priority",
+        description = "Cambia la prioridad de un trabajo existente: `background` (0), `high` (1) o `interactive` (2). No crea trabajo ni lo inicia; devuelve el mismo resumen de `jobs_get`. `revision` es opcional, pero si la enviás debe coincidir con la revisión actual. Los trabajos terminados no se pueden reordenar. Necesita el permiso «Preparar procesamiento y editar el corpus».",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn processing_set_priority(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ProcessingSetPriorityParams>>,
+    ) -> Result<Json<JobDetail>, CallToolResult> {
+        let caller = self.guard_scope(
+            &context,
+            TOOL_PROCESSING_SET_PRIORITY,
+            Scope::LocalWrite,
+            REFUSE_LOCAL_WRITE,
+        )?;
+        let args = self.arguments(&caller, TOOL_PROCESSING_SET_PRIORITY, args)?;
+        let jobs = self.jobs.clone();
+        let detail = match Self::on_jobs(move || {
+            jobs.set_priority(&args.job_id, args.priority.value(), args.revision)
+        })
+        .await
+        {
+            Ok(detail) => detail,
+            Err(error) => {
+                return Err(self.jobs_failure(&caller, TOOL_PROCESSING_SET_PRIORITY, error))
+            }
+        };
+        self.audit_ok(
+            &caller,
+            TOOL_PROCESSING_SET_PRIORITY,
+            vec![detail.job.id.clone()],
+            None,
+        );
+        Ok(Json(detail))
+    }
+
+    #[tool(
+        name = "documents_process",
+        description = "Prepara una sola operación (`ocr`, `ocr_correction`, `summary` o `embeddings`) para un único `itemId`, planifica hasta un límite y deja el trabajo con prioridad interactiva. Si queda en `preparing`, devuelve el trabajo y podés pedir `processing_start` cuando `jobs_get` muestre `ready`. Si queda listo, devuelve la solicitud de aprobación de inicio; nada se ejecuta hasta que la persona la apruebe en EntropIA. `requestId` hace idempotente el pedido. Necesita `local_write`; las operaciones que pueden gastar además necesitan `remote_spend` y la clave del proveedor, igual que el flujo de lotes.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn documents_process(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<DocumentsProcessParams>>,
+    ) -> Result<Json<DocumentsProcessResult>, CallToolResult> {
+        let caller = self.guard_scope(
+            &context,
+            TOOL_DOCUMENTS_PROCESS,
+            Scope::LocalWrite,
+            REFUSE_LOCAL_WRITE,
+        )?;
+        let args = self.arguments(&caller, TOOL_DOCUMENTS_PROCESS, args)?;
+        if !matches!(
+            args.operation.as_str(),
+            "ocr" | "ocr_correction" | "summary" | "embeddings"
+        ) {
+            return Err(self.refuse_argument(
+                &caller,
+                TOOL_DOCUMENTS_PROCESS,
+                "Operación desconocida: usá ocr, ocr_correction, summary o embeddings.",
+            ));
+        }
+        if crate::automation::jobs::operation_requires_remote_spend(&args.operation)
+            && !caller.has(Scope::RemoteSpend)
+        {
+            return Err(self.refuse_scope(&caller, TOOL_DOCUMENTS_PROCESS, REFUSE_REMOTE_SPEND));
+        }
+        let jobs = self.jobs.clone();
+        let client_id = caller.client_id.clone();
+        let report = match Self::on_jobs(move || {
+            jobs.prepare_document(&client_id, &args.request_id, &args.item_id, &args.operation)
+        })
+        .await
+        {
+            Ok(report) => report,
+            Err(error) => return Err(self.jobs_failure(&caller, TOOL_DOCUMENTS_PROCESS, error)),
+        };
+        if report.state != "ready" {
+            self.audit_ok(
+                &caller,
+                TOOL_DOCUMENTS_PROCESS,
+                vec![report.job_id.clone()],
+                None,
+            );
+            return Ok(Json(DocumentsProcessResult::Preparing(report)));
+        }
+        let approval = self
+            .ask_owner(
+                &caller,
+                TOOL_DOCUMENTS_PROCESS,
+                ApprovalAction::Start,
+                report.job_id,
+                report.revision,
+            )
+            .await?;
+        Ok(Json(DocumentsProcessResult::Approval(Box::new(approval))))
     }
 
     #[tool(

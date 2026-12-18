@@ -286,8 +286,8 @@ are the `snake_case` names (`automation/access.rs`).
 | Scope | Meaning | Granted today |
 |---|---|---|
 | `read` | Read the archive and bundled EntropIA manual through the read tools | **Yes**, every paired client |
-| `local_write` | Change the local archive: prepare, pause, cancel processing jobs; create and rename collections; edit item titles and metadata; propose imports, text replacements and deletions, each still approved by the owner | By the owner, per client: «Preparar procesamiento y editar el corpus» |
-| `remote_spend` | Ask for paid provider work (start, resume, retry); each request still needs the owner's approval | By the owner, per client: «Pedir procesamiento pago» |
+| `local_write` | Change the local archive: prepare, reprioritize, pause, cancel and prepare one-document processing jobs; create and rename collections; edit item titles and metadata; propose imports, text replacements and deletions, each still approved by the owner | By the owner, per client: «Preparar procesamiento y editar el corpus» |
+| `remote_spend` | Ask for paid provider work (start, resume, retry, or `documents_process` operations that may spend); each request still needs the owner's approval | By the owner, per client: «Pedir procesamiento pago» |
 | `external_write` | Write outside EntropIA (Zotero, publication) | No |
 | `admin` | Change access, keys, maintenance | No |
 | `web` | Ask to open a page or a web search in the Navegador (network egress): `navegador_open` | By the owner, per client: «Navegar la web» |
@@ -314,7 +314,7 @@ once the owner approves. Clients rely on these hints; Codex cancels a
 non-interactive call to a tool that does not declare itself read-only, so it asks
 before calling a writing tool.
 
-Thirty-three tools are served (`automation/mcp.rs`; `tools/list` order is
+Thirty-five tools are served (`automation/mcp.rs`; `tools/list` order is
 alphabetical). The archive and Biblioteca read tools:
 
 | Tool | Arguments | Result |
@@ -519,6 +519,8 @@ unchanged. A "job" is a batch.
 | `jobs_list` | `read` | `states?`, `cursor?`, `limit?` | `{records:[{id, state, desiredState, operations, revision, priority, createdAt, updatedAt, activeUnits, failedUnits, succeededUnits}], nextCursor}`, newest first; system containers (library sync, repairs) are not listed |
 | `jobs_get` | `read` | `jobId`, `taskState?`, `taskKind?`, `tasksCursor?`, `tasksLimit?` | `{job:{id, state, desiredState, operations, revision, planningDone, membersTotal, progressDone, progressTotal, tasksByState, tasksByKind, collections, …}, tasks:[…], nextTasksCursor}` |
 | `processing_prepare` | `local_write` | `requestId`, `collectionIds?`, `itemIds?`, `operations` | `{jobId, created, files, operations, state, revision, costNote, nextStep}` — a **paused** draft; nothing is spent |
+| `processing_set_priority` | `local_write` | `jobId`, `priority` (`background` = 0, `high` = 1, `interactive` = 2), `revision?` | Same job summary as `jobs_get`; changes only the priority of a non-terminal job and increments its revision; no approval and no work is created or started |
+| `documents_process` | `local_write`; also `remote_spend` for operations that may spend | `requestId`, `itemId`, `operation` (`ocr`, `ocr_correction`, `summary`, `embeddings`) | A pending start approval once bounded planning reaches `ready`; otherwise the prepared job (`state: "preparing"`) and instructions to call `processing_start` later. Replays reuse the same job/approval; nothing starts before approval |
 | `processing_start` | `remote_spend` | `jobId`, `revision` | An approval (below) with `status: "pending"`; nothing starts until the owner approves |
 | `processing_control` | see below | `jobId`, `action`, `revision?`, `taskId?`, `failedOnly?` | `{jobId, action, outcome, job, approval}` |
 | `approvals_status` | `read` | `approvalId` | The approval, for the client that asked for it only |
@@ -542,6 +544,8 @@ unchanged. A "job" is a batch.
   the OpenRouter key, as in the tab: without it the answer is
   `provider_not_configured`. Only the stored reference is checked; the secret is
   never read.
+- **One-document processing.** `documents_process` accepts exactly one item and one operation (`ocr`, `ocr_correction`, `summary` or `embeddings`) and uses the same prepare rules, queue and per-client `requestId` idempotency. In Lite, operations that need OpenRouter keep the same key pre-flight; they also need `remote_spend`. The tool drives a fixed bound of planning passes inline and sets `interactive` priority when ready. If it remains `preparing`, it returns that job without approval; poll `jobs_get` and call `processing_start` after it reaches `ready`. Otherwise it asks for the same revision-bound `Start` approval as `processing_start`. It never starts work itself.
+- **Priority.** `processing_set_priority` maps only `background`/`high`/`interactive` to 0/1/2. It uses the same revision-fenced service as the Procesamiento tab; accepted updates increment the revision. Unknown jobs are `not_found`, stale revisions are `revision_conflict`, terminal jobs are `invalid_state`, and unsupported values are `invalid_argument`.
 - **Control.** `pause` and `cancel` need `local_write` and apply at once to that
   one job (never "all jobs"); they only withdraw demand — running units finish
   their current step and confirmed results are kept. `resume` and `retry` spend
@@ -553,8 +557,8 @@ unchanged. A "job" is a batch.
 
 ### Approvals
 
-An assistant can never start, resume or retry paid work by itself. `processing_start`
-and the paying `processing_control` actions create an approval
+An assistant can never start, resume or retry paid work by itself. `processing_start`,
+`documents_process` when planning is ready, and the paying `processing_control` actions create an approval
 (`automation/approvals.rs`) bound to the client, the action, the job and the job
 `revision` the assistant named. The app is told (`agent-approvals:changed`), its
 window is unminimized and brought to the front, and a dialog shows who asks, the
@@ -694,7 +698,7 @@ tools that read document text are offered only when the person ticks «Buscar
 en mis documentos» for that question, tools that change something without an
 approval of their own wait for an inline approval, and file-system paths in
 results are replaced before reaching the model. `manual_search` is one of the
-33 published tools; the gate hides the bridge's copy and offers it once through
+35 published tools; the gate hides the bridge's copy and offers it once through
 the local help searcher, without approval. Its calls are audited like any
 client's, labelled Ayuda. It does not depend on the «Permitir asistentes
 externos» switch.

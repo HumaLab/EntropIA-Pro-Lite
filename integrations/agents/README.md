@@ -12,7 +12,7 @@ and Lite.
 Status: the endpoint and the connector exist and were exercised end to end
 against a real Lite debug build (isolated dev profile, one seeded client):
 OpenCode, Claude Code and Pi connected and listed five tools at the time; the
-current registry publishes 30, including `manual_search` and `research_*`. A non-interactive
+current registry publishes 35, including `manual_search` and `research_*`. A non-interactive
 Codex session (`codex exec`) called `entropia_status` through the connector. The connector now ships **with every installer** — Pro and
 Lite, Windows NSIS/MSI and MSIX, Linux `.deb`, macOS `.app`/`.dmg` — and Settings ›
 Asistentes names its absolute path. See the **Verified** column under “Pair a
@@ -138,7 +138,7 @@ by page in windows (native text, OCR or the transcription of an audio), and
 page and character offsets plus a hash of the page text, so the assistant can cite
 precisely and notice when a text changed. Passages exist only for documents
 processed with embeddings; the answer says how many are. The endpoint publishes
-**33 tools**. `search_passages` keeps its corpus results unchanged by default;
+**35 tools**. `processing_set_priority` reorders an existing non-terminal job without starting it. `documents_process` prepares one supported operation for one document, plans inline with a bound and either returns a pending owner approval or the still-preparing job. `search_passages` keeps its corpus results unchanged by default;
 `includeLibrary: true` adds synced Zotero passages, optionally scoped by the
 paired `zoteroLibraryType` and `zoteroLibraryId`. `library_status` reports synced
 libraries and their work/passage counts, `library_works_list` pages and filters
@@ -158,8 +158,8 @@ once and the next request is refused.
 
 | Box | Scope | What the assistant can do |
 |---|---|---|
-| **Preparar procesamiento y editar el corpus** | `local_write` | Prepare a paused job over collections or items (`processing_prepare`), pause or cancel it (`processing_control`); create and rename collections (`collections_create`, `collections_update`); edit item titles and metadata (`items_update`); propose a correction of a page's recognized text (`documents_text_update`, which you approve, and «Restaurar original» undoes); propose importing files from your «Carpetas de entrada» (`import_sources_list`, `documents_import`, which you approve seeing the list of files; optional subfolders, relative paths and paging beyond 500); propose deleting documents (`documents_delete`) or a whole collection (`collections_delete`), which you approve seeing how many pages, notes and annotations are lost. Nothing is spent. |
-| **Pedir procesamiento pago** | `remote_spend` | Ask to start, resume or retry a job (`processing_start`, `processing_control`, `research_start`). Each request waits for you. |
+| **Preparar procesamiento y editar el corpus** | `local_write` | Prepare a paused job over collections or items (`processing_prepare`), change priority (`processing_set_priority`), prepare one document/one operation (`documents_process`), pause or cancel jobs (`processing_control`); create and rename collections (`collections_create`, `collections_update`); edit item titles and metadata (`items_update`); propose a correction of a page's recognized text (`documents_text_update`, which you approve, and «Restaurar original» undoes); propose importing files from your «Carpetas de entrada» (`import_sources_list`, `documents_import`, which you approve seeing the list of files; optional subfolders, relative paths and paging beyond 500); propose deleting documents (`documents_delete`) or a whole collection (`collections_delete`), which you approve seeing how many pages, notes and annotations are lost. |
+| **Pedir procesamiento pago** | `remote_spend` | Ask to start, resume or retry jobs (`processing_start`, `processing_control`, `research_start`); `documents_process` also needs this scope for operations that may spend. The owner approves each start. |
 | **Navegar la web** | `web` | Ask to open a web page or a search in the Navegador (`navegador_open`, the only tool that declares `openWorldHint: true`). Without this box the request is refused before any dialog appears; with it, each page still waits for your approval and shows the address first. |
 
 In **Carpetas de entrada**, each folder can optionally include subfolders.
@@ -186,10 +186,13 @@ cannot be undone and deletes on every device. If a document changed, or a
 collection gained or lost one, between the request and your answer, nothing is
 deleted.
 
-The flow an assistant follows: `processing_prepare` → poll `jobs_get` until the
-job is `ready` (planning counts the pages and units) → `processing_start` with
-that `revision` → poll `approvals_status` until `approved` → follow progress with
-`jobs_get`. Jobs it prepares show up in Procesamiento like your own. See
+For a single document, `documents_process` prepares one operation and asks for
+approval once planning reaches `ready`; if its bounded planning is still running,
+poll `jobs_get` and call `processing_start` after it is ready. For larger scopes,
+the flow is `processing_prepare` → poll `jobs_get` until `ready` →
+`processing_start` with that `revision` → poll `approvals_status` until `approved`
+→ follow progress with `jobs_get`. Nothing starts before approval. Jobs appear in
+Procesamiento like your own. See
 `PROTOCOL.md` for every argument and error code.
 
 ## Try it against an isolated dev profile
@@ -324,7 +327,7 @@ cache directory exists on this machine, with one `mcp-logs-<server>` per server)
 ## Read next
 
 - [`PROTOCOL.md`](PROTOCOL.md) — protocol version and compatibility policy,
-  transport and guard order, discovery file, credentials, scopes, the twenty-two
+  transport and guard order, discovery file, credentials, scopes, the thirty-five
   tools and the approvals, every error code, and the audit format.
 - [`INVENTORY.md`](INVENTORY.md) — what each product operation maps to today,
   which tool would expose it, and what is deliberately not exposed.

@@ -161,7 +161,7 @@ where
             let id = args.get("collectionId")?.as_str()?;
             collection_name(executor, id).await
         }
-        "documents_text_update" => {
+        "documents_text_update" | "documents_process" => {
             let id = args.get("itemId")?.as_str()?;
             item_title(executor, id).await
         }
@@ -344,6 +344,10 @@ fn approved_message(
                 None => format!("Se aprobó importar archivos a {collection}."),
             }
         }
+        "documents_process" => match target {
+            Some(title) => format!("Se inició el procesamiento del documento {}.", quote(title)),
+            None => "Se inició el procesamiento de un documento.".to_string(),
+        },
         "processing_start" => "Se inició el procesamiento.".to_string(),
         "processing_control" => match args.get("action").and_then(|action| action.as_str()) {
             Some("resume") => "Se reanudó el procesamiento.".to_string(),
@@ -384,6 +388,13 @@ fn rejected_message(tool: &str, args: &serde_json::Value, target: Option<&str>) 
             ),
             None => "Rechazaste importar archivos; no se importó nada.".to_string(),
         },
+        "documents_process" => match target {
+            Some(title) => format!(
+                "Rechazaste procesar el documento {}; no se inició nada.",
+                quote(title)
+            ),
+            None => "Rechazaste procesar un documento; no se inició nada.".to_string(),
+        },
         "processing_start" => "Rechazaste iniciar el procesamiento; no se inició nada.".to_string(),
         "processing_control" => match args.get("action").and_then(|action| action.as_str()) {
             Some("resume") => "Rechazaste reanudar el procesamiento; no se hizo nada.".to_string(),
@@ -408,6 +419,9 @@ fn expired_message(tool: &str, args: &serde_json::Value, target: Option<&str>) -
         }
         "documents_import" => {
             "El pedido para importar archivos venció; no se importó nada.".to_string()
+        }
+        "documents_process" => {
+            "El pedido para procesar el documento venció; no se inició nada.".to_string()
         }
         "processing_start" => {
             "El pedido para iniciar el procesamiento venció; no se inició nada.".to_string()
@@ -436,6 +450,10 @@ fn failed_prefix(tool: &str, args: &serde_json::Value, target: Option<&str>) -> 
         "documents_import" => match target {
             Some(name) => format!("No se pudo importar a la colección {}", quote(name)),
             None => "No se pudo importar los archivos".to_string(),
+        },
+        "documents_process" => match target {
+            Some(title) => format!("No se pudo procesar el documento {}", quote(title)),
+            None => "No se pudo procesar un documento".to_string(),
         },
         "processing_start" => "No se pudo iniciar el procesamiento".to_string(),
         "processing_control" => match args.get("action").and_then(|action| action.as_str()) {
@@ -900,7 +918,9 @@ mod tests {
             "metadata": null, "createdAt": 1, "updatedAt": 1, "assets": [],
         })
         .to_string();
-        let (bridge, _) = MockBridge::new(vec![ToolOutcome::Ok { content: detail }]);
+        let (bridge, _) = MockBridge::new(vec![ToolOutcome::Ok {
+            content: detail.clone(),
+        }]);
         let approval: serde_json::Value =
             serde_json::from_str(&approval_json("apr_1", &[], &[])).expect("json");
         let target = resolve_target(
@@ -911,5 +931,17 @@ mod tests {
         )
         .await;
         assert_eq!(target, Some("Acta del cabildo".to_string()));
+
+        let (bridge, _) = MockBridge::new(vec![ToolOutcome::Ok {
+            content: detail.clone(),
+        }]);
+        let process_target = resolve_target(
+            &bridge,
+            "documents_process",
+            &serde_json::json!({"itemId": "ite_1", "operation": "summary"}),
+            &approval,
+        )
+        .await;
+        assert_eq!(process_target, Some("Acta del cabildo".to_string()));
     }
 }

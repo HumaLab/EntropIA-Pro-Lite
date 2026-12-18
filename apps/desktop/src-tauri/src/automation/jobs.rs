@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 use super::approvals::{Approval, ApprovalAction, ApprovalRequest, ApprovalStore};
 use super::read::MAX_LIMIT;
 use crate::processing::commands::{
-    self as batches, BatchSnapshotDto, BatchSummaryDto, ControlRequest, TaskQuery, TaskSummaryDto,
+    self as batches, BatchSnapshotDto, BatchSummaryDto, ControlRequest, SetPriorityRequest,
+    TaskQuery, TaskSummaryDto,
 };
 use crate::processing::repository;
 
@@ -39,6 +40,9 @@ pub const ERROR_PROVIDER_NOT_CONFIGURED: &str = "provider_not_configured";
 
 /// Longest request id an assistant may send.
 const REQUEST_ID_MAX_CHARS: usize = 128;
+/// A single MCP call may classify this many pages before returning honestly
+/// with a still-preparing job.
+const DOCUMENT_PROCESS_PLANNING_PASSES: usize = 10;
 
 /// A refusal under the tool contract: a stable code and one sentence for the
 /// person reading the assistant's output.
@@ -220,10 +224,21 @@ fn runs_on_openrouter_in_lite(op: &str) -> bool {
 /// Whether the request needs the OpenRouter key before planning. Correction
 /// counts as remote in Pro as well (see [`is_always_remote`]) instead of
 /// planning tasks that could only park as blocked.
+fn operation_needs_openrouter_key(operation: &str, local_ml: bool) -> bool {
+    is_always_remote(operation) || (!local_ml && runs_on_openrouter_in_lite(operation))
+}
+
 fn needs_openrouter_key(operations: &[String], local_ml: bool) -> bool {
     operations
         .iter()
-        .any(|op| is_always_remote(op) || (!local_ml && runs_on_openrouter_in_lite(op)))
+        .any(|operation| operation_needs_openrouter_key(operation, local_ml))
+}
+
+/// The scope required before an agent may ask to start this operation. Keep
+/// this aligned with the key pre-flight: in Lite these named operations use
+/// OpenRouter, while Pro runs them locally except OCR correction.
+pub(crate) fn operation_requires_remote_spend(operation: &str) -> bool {
+    operation_needs_openrouter_key(operation, cfg!(feature = "local-ml"))
 }
 
 /// Whether the OpenRouter key is configured and switched on. Reads the stored
@@ -262,6 +277,18 @@ fn check_request_id(request_id: &str) -> Result<(), JobsError> {
 #[derive(Debug, Clone)]
 pub struct JobsArchive {
     db_path: PathBuf,
+}
+
+fn document_prepare_error(error: JobsError, item_id: &str) -> JobsError {
+    if error.code == "invalid_argument"
+        && error.message == "La petición no es válida: one or more items do not exist."
+    {
+        JobsError::not_found(format!(
+            "No hay un documento con id {item_id} en este archivo."
+        ))
+    } else {
+        error
+    }
 }
 
 impl JobsArchive {
@@ -341,6 +368,77 @@ impl JobsArchive {
             cost_note: "EntropIA no estima el costo al preparar: las páginas y unidades se cuentan al planificar. Corrección OCR y resúmenes son una llamada paga por página. Cuando jobs_get muestre planningDone en true, tasksByKind dice cuántas unidades de cada operación hay. Lo que ya está procesado o compartido desde otro equipo no se vuelve a pagar.".to_string(),
             next_step: "Esperá a que jobs_get muestre state \"ready\"; después pedí empezar con processing_start, que la persona aprueba en EntropIA.".to_string(),
         })
+    }
+
+    /// Prepare one document and one operation on the shared queue, drive a
+    /// bounded amount of planning inline, then assign interactive priority
+    /// once the job is ready. Execution remains paused for the normal approval.
+    pub fn prepare_document(
+        &self,
+        client_id: &str,
+        request_id: &str,
+        item_id: &str,
+        operation: &str,
+    ) -> Result<PrepareReport, JobsError> {
+        let item_ids = [item_id.to_string()];
+        let operations = [operation.to_string()];
+        let mut report = self
+            .prepare(client_id, request_id, &[], &item_ids, &operations)
+            .map_err(|error| document_prepare_error(error, item_id))?;
+        let conn = self.write_connection()?;
+        let mut job = batches::batch_snapshot(&conn, &report.job_id).map_err(from_service)?;
+
+        if job.state == "preparing" {
+            for _ in 0..DOCUMENT_PROCESS_PLANNING_PASSES {
+                if repository::advance_planning(&conn, &job.id, 1, 200).map_err(from_service)? {
+                    break;
+                }
+            }
+            job = batches::batch_snapshot(&conn, &job.id).map_err(from_service)?;
+        }
+        if job.state == "ready" && job.priority != 2 {
+            batches::set_priority(
+                &conn,
+                &SetPriorityRequest {
+                    batch_id: job.id.clone(),
+                    priority: 2,
+                    expected_revision: Some(job.revision),
+                },
+            )
+            .map_err(from_service)?;
+            job = batches::batch_snapshot(&conn, &job.id).map_err(from_service)?;
+        }
+
+        report.state = job.state.clone();
+        report.revision = job.revision;
+        report.next_step = if job.state == "ready" {
+            "La persona debe aprobar el inicio en EntropIA; consultá el pedido con approvals_status y seguí el trabajo con jobs_get.".to_string()
+        } else {
+            "La planificación sigue en curso. Consultá jobs_get hasta que el trabajo esté en state \"ready\" y después pedí iniciarlo con processing_start y la revisión actual; la persona debe aprobarlo en EntropIA.".to_string()
+        };
+        Ok(report)
+    }
+
+    /// Set one batch's priority through the same revision-fenced processing
+    /// service used by the Procesamiento tab, then return the jobs_get shape.
+    pub fn set_priority(
+        &self,
+        job_id: &str,
+        priority: i64,
+        expected_revision: Option<i64>,
+    ) -> Result<JobDetail, JobsError> {
+        let conn = self.write_connection()?;
+        batches::set_priority(
+            &conn,
+            &SetPriorityRequest {
+                batch_id: job_id.to_string(),
+                priority,
+                expected_revision,
+            },
+        )
+        .map_err(from_service)?;
+        drop(conn);
+        self.get(job_id, None, None, None, None)
     }
 
     /// Ask the owner to approve paid work on a job. The job must be at the
