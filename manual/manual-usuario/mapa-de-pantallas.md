@@ -1048,6 +1048,7 @@
 - «No se pudo generar el resumen.»
 - «No se pudo generar la exportación»
 - «No se pudo guardar la entidad»
+- «No se pudo guardar la etiqueta.»
 - «No se pudo guardar la nota»
 - «No se pudo guardar la ubicación.»
 - «No se pudo reconocer la caja: {error}»
@@ -2014,6 +2015,7 @@
 - «Agregar nota» `item.addNote`
 - «Agregar tripleta» `item.addTriple`
 - «Ajustar caja» `item.layoutBoxEditAdjust`
+- «Ajustá la caja o agregá una antes o después. OCRL reconoce el recorte en tu equipo. El bloque conserva su lugar en el orden de lectura.» `item.layoutBoxEditHelp`
 - «Análisis» `item.analysisTab`
 - «Aplicar nombres» `item.renameSpeakersApply`
 - «Arrastrá los bordes o las esquinas de la caja resaltada en el documento; arrastrá el interior para moverla.» `item.layoutBoxEditDragHint`
@@ -2051,12 +2053,12 @@
 - «Copiar texto extraído» `item.copyExtractedTextAria`
 - «Corrección OCR» `item.ocrCorrectTitle, item.pdfCorrectTitle`
 - «Corrección, resumen y triples requieren OpenRouter. Configuralo en Configuración.» `item.llmUnavailableHint`
-- «Corregir caja» `item.layoutBoxEditTitle`
-- «Correr OCRH igual» `item.ocrhCpuContinue`
-- «Corresponde al layout» `item.imageVersionMatchesLayout`
 
 ### Varios (2/7)
 
+- «Corregir caja» `item.layoutBoxEditTitle`
+- «Correr OCRH igual» `item.ocrhCpuContinue`
+- «Corresponde al layout» `item.imageVersionMatchesLayout`
 - «Corresponde al texto» `item.imageVersionMatchesText`
 - «Descargar» `item.downloadExtractedText`
 - «Descargar texto extraído» `item.downloadExtractedTextAria`
@@ -2174,6 +2176,7 @@
 - «Nota vacía» `item.noteEmptyPreview`
 - «Notas» `item.notes, item.notesTab`
 - «Nueva caja a continuación» `item.layoutBoxEditInsert`
+- «Nueva caja antes de esta» `item.layoutBoxEditInsertBefore`
 - «Nuevo tipo de entidad» `item.newEntityType`
 - «Nuevo valor de entidad» `item.newEntityValue`
 - «OCR» `item.ocrAllPagesEngineUnknown`
@@ -2183,10 +2186,10 @@
 - «OCRH local sin GPU» `item.ocrhCpuTitle`
 - «OCRL» `item.ocrFastAction`
 - «OCRR» `item.summaryAction, item.summaryPdfAction`
-- «Objeto de la nueva tripleta» `item.newTripleObjectAria`
 
 ### Varios (5/7)
 
+- «Objeto de la nueva tripleta» `item.newTripleObjectAria`
 - «Objeto de la tripleta» `item.tripleObjectAria`
 - «Ocultar» `item.renameSpeakersHide`
 - «Ocultar overlay» `item.layoutToggleHide`
@@ -2235,11 +2238,11 @@
 - «Restaurar texto nativo» `item.ocrRestoreNative`
 - «Restaurar versión original del OCR» `item.restoreOriginalOcrAria`
 - «Resumen» `item.summary, item.summaryAudioAction`
-- «Retroceder 5 segundos» `item.audioSkipBack`
-- «STT» `item.transcribeShortAction`
 
 ### Varios (6/7)
 
+- «Retroceder 5 segundos» `item.audioSkipBack`
+- «STT» `item.transcribeShortAction`
 - «STTR» `item.transcribeBusyAction`
 - «Salida (SHA-256)» `item.processHistoryOutput`
 - «Salteadas: {skipped} (nativas: {native}, OCR previo: {previousOcr}, corregidas a mano: {edited}, en cola: {queued}, ilegibles: {unreadable}).» `item.ocrAllPagesSkipped`
@@ -2248,7 +2251,6 @@
 - «Seleccioná un bloque para ver label, orden, página, bbox, source y texto completo.» `item.layoutEmptyInspector`
 - «Seleccioná una página antes de generar embeddings y similitud a nivel página.» `item.analysisNeedAsset`
 - «Seleccioná una página para ver resultados de similitud por página.» `item.similarAssetsNeedSelection`
-- «Si GLM-OCR cortó o no detectó texto, ajustá la caja sobre el documento y volvé a reconocerla. El bloque conserva su lugar en el orden de lectura.» `item.layoutBoxEditHelp`
 - «Si la búsqueda no trae resultados, indexá el texto desde Análisis.» `item.searchReadiness.ftsIndexNeeded`
 - «Sin OCR disponible para previsualizar.» `item.similarAssetsNoPreview`
 - «Sin preview textual» `item.layoutNoPreview`
@@ -2275,10 +2277,10 @@
 - «Todavía no hay páginas similares. Generá embeddings para esta página y compararla contra el resto.» `item.similarAssetsEmpty`
 - «Todavía no hay texto extraído para este documento.» `item.noExtractedText`
 - «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
+- «Transcribiendo…» `item.transcribing`
 
 ### Varios (7/7)
 
-- «Transcribiendo…» `item.transcribing`
 - «Transcribiendo… {progress}%» `item.transcriptionRunning`
 - «Transcribir» `item.transcribeAction`
 - «Transcribir de nuevo» `item.retranscribeAction`

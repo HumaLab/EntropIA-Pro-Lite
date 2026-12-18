@@ -483,7 +483,7 @@ export function layoutBlockIdForIndex(index: number) {
   return `layout-block-${index}`
 }
 
-export type LayoutBlockEditMode = 'replace' | 'insert_after'
+export type LayoutBlockEditMode = 'replace' | 'insert_before' | 'insert_after'
 
 /** A box the user is correcting, not persisted until it is recognized. */
 export interface LayoutBoxDraft {
@@ -492,13 +492,13 @@ export interface LayoutBoxDraft {
   bbox: LayoutBoundingBox
 }
 
-/** Region id of the not-yet-created box drawn by an `insert_after` draft. */
+/** Region id of the not-yet-created box drawn by an insertion draft. */
 export const LAYOUT_DRAFT_BLOCK_ID = 'layout-block-draft'
 export const LAYOUT_DRAFT_REGION_ID = `${LAYOUT_DRAFT_BLOCK_ID}::overlay`
 
 /**
  * Starting box of a draft: the block's own box to adjust it, or a box of the
- * same width right below it (clamped to the page) for a new block.
+ * same width above or below it (clamped to the page) for a new block.
  */
 export function createLayoutBoxDraft(
   block: Pick<LayoutBlockView, 'id' | 'bbox' | 'imageHeight'>,
@@ -514,9 +514,10 @@ export function createLayoutBoxDraft(
   }
 
   const pageHeight = block.imageHeight > 0 ? block.imageHeight : Number.POSITIVE_INFINITY
-  const height = Math.max(24, Math.min(bbox.height, 200))
+  const height = Math.min(pageHeight, Math.max(24, Math.min(bbox.height, 200)))
   const gap = 4
-  const y = Math.max(0, Math.min(bbox.bottom + gap, pageHeight - height))
+  const start = mode === 'insert_before' ? bbox.y - gap - height : bbox.bottom + gap
+  const y = Math.max(0, Math.min(start, pageHeight - height))
   return {
     blockId: block.id,
     mode,
@@ -532,7 +533,7 @@ export interface LayoutBlockReocrResult {
 }
 
 /**
- * Re-recognizes one layout block with GLM-OCR inside a corrected box. The
+ * Re-recognizes one layout block locally with OCRL inside a corrected box. The
  * backend persists the new layout and the spliced extraction text together.
  */
 export async function reocrLayoutBlock(request: {
