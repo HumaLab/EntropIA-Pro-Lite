@@ -293,27 +293,6 @@ pub(crate) fn splice_block_text(
     let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |i| i + 1);
     let mut limit = text.len();
     let previous_end = if insert_before {
-        // When each block still has a paragraph, an edited duplicate must
-        // not steal the position of its unchanged neighbor.
-        let paragraphs: Vec<_> = text.split("\n\n").collect();
-        let index = before.len();
-        if let Some(old) = reference {
-            if paragraphs.len() == index + 1 + after.len()
-                && (paragraphs[index].contains(old)
-                    || before
-                        .first()
-                        .is_some_and(|s| paragraphs[index - 1].contains(s.as_str()))
-                    || after
-                        .first()
-                        .is_some_and(|s| paragraphs[index + 1].contains(s.as_str())))
-            {
-                let start: usize = paragraphs[..index].iter().map(|p| p.len() + 2).sum();
-                let mut spliced = text.to_string();
-                spliced.insert_str(start, &format!("{new_text}\n\n"));
-                return (spliced, true);
-            }
-        }
-
         // Reserve successors from the end before looking for predecessors
         // or the reference, so neither can match a later block's text.
         for anchor in after.iter().rev() {
@@ -348,6 +327,23 @@ pub(crate) fn splice_block_text(
         if insert_before {
             // Insert outside any Markdown or HTML surrounding the raw text.
             start = start.map(line_start).filter(|&line| line >= from);
+            // Only fall back to paragraph order when an edited duplicate
+            // leaves no reference between the neighboring blocks.
+            if start.is_none() {
+                let paragraphs: Vec<_> = text.trim_end_matches('\n').split("\n\n").collect();
+                let index = before.len();
+                if paragraphs.len() == index + 1 + after.len()
+                    && (paragraphs[index].contains(old)
+                        || before
+                            .first()
+                            .is_some_and(|s| paragraphs[index - 1].contains(s.as_str()))
+                        || after
+                            .first()
+                            .is_some_and(|s| paragraphs[index + 1].contains(s.as_str())))
+                {
+                    start = Some(paragraphs[..index].iter().map(|p| p.len() + 2).sum());
+                }
+            }
         }
         if let Some(start) = start {
             let mut spliced = String::with_capacity(text.len() + new_text.len());
@@ -1101,6 +1097,35 @@ mod tests {
             "Nuevo",
         );
         assert_eq!(result, ("Aviso\n\nNuevo\n\nNota\n\nNota".to_string(), true));
+    }
+
+    #[test]
+    fn insert_before_ignores_trailing_blank_lines_when_counting_duplicates() {
+        let result = splice_block_text(
+            "Aviso\n\nNota\n\nNota\n\n",
+            LayoutBlockEditMode::InsertBefore,
+            Some("Nota"),
+            &["Nota".to_string()],
+            &["Nota".to_string()],
+            "Nuevo",
+        );
+        assert_eq!(
+            result,
+            ("Aviso\n\nNuevo\n\nNota\n\nNota\n\n".to_string(), true)
+        );
+    }
+
+    #[test]
+    fn insert_before_preserves_mixed_separators_around_the_reference() {
+        let result = splice_block_text(
+            "A\nNota\n\nB\n\n",
+            LayoutBlockEditMode::InsertBefore,
+            Some("Nota"),
+            &["A".to_string()],
+            &["B".to_string()],
+            "Nuevo",
+        );
+        assert_eq!(result, ("A\nNuevo\n\nNota\n\nB\n\n".to_string(), true));
     }
 
     #[test]
