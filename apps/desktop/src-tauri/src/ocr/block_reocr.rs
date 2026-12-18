@@ -327,20 +327,20 @@ pub(crate) fn splice_block_text(
         if insert_before {
             // Insert outside any Markdown or HTML surrounding the raw text.
             start = start.map(line_start).filter(|&line| line >= from);
-            // Only fall back to paragraph order when an edited duplicate
-            // leaves no reference between the neighboring blocks.
-            if start.is_none() {
-                let paragraphs: Vec<_> = text.trim_end_matches('\n').split("\n\n").collect();
-                let index = before.len();
-                if paragraphs.len() == index + 1 + after.len()
+            // Only an exact paragraph can outrank a bounded line match.
+            // Edited neighbors can otherwise steer us to a later duplicate.
+            let paragraphs: Vec<_> = text.trim_end_matches('\n').split("\n\n").collect();
+            let index = before.len();
+            if paragraphs.len() == index + 1 + after.len() {
+                let fallback = start.is_none()
                     && (paragraphs[index].contains(old)
                         || before
                             .first()
                             .is_some_and(|s| paragraphs[index - 1].contains(s.as_str()))
                         || after
                             .first()
-                            .is_some_and(|s| paragraphs[index + 1].contains(s.as_str())))
-                {
+                            .is_some_and(|s| paragraphs[index + 1].contains(s.as_str())));
+                if paragraphs[index] == old || fallback {
                     start = Some(paragraphs[..index].iter().map(|p| p.len() + 2).sum());
                 }
             }
@@ -1094,6 +1094,19 @@ mod tests {
             Some("Nota"),
             &["Nota".to_string()],
             &["Nota".to_string()],
+            "Nuevo",
+        );
+        assert_eq!(result, ("Aviso\n\nNuevo\n\nNota\n\nNota".to_string(), true));
+    }
+
+    #[test]
+    fn insert_before_prefers_the_exact_paragraph_when_the_successor_is_missing() {
+        let result = splice_block_text(
+            "Aviso\n\nNota\n\nNota",
+            LayoutBlockEditMode::InsertBefore,
+            Some("Nota"),
+            &["Nota".to_string()],
+            &["Cierre".to_string()],
             "Nuevo",
         );
         assert_eq!(result, ("Aviso\n\nNuevo\n\nNota\n\nNota".to_string(), true));
