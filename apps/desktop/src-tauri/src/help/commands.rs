@@ -28,7 +28,7 @@ use super::manual::ManualLocale;
 use super::manual_tool::ManualSearch;
 use super::mcp_bridge::HelpMcpBridge;
 use super::prompt::{
-    agent_step_status_wire, build_agent_system, build_help_prompt, normalize_history_capped,
+    agent_step_status_wire, build_agent_system, normalize_history_capped,
     pick_sections_with_budget, validate_question, HelpAnswer, HelpDocument, HelpSource, HelpStatus,
     HelpStep, HelpTurn,
 };
@@ -47,6 +47,19 @@ fn tauri_navegador_opener(app: tauri::AppHandle) -> super::navegador_tool::Naveg
         app.emit(crate::navegador::agent_open::OPEN_REQUEST_EVENT, request)
             .map_err(|error| format!("No pude avisarle al Navegador: {error}"))
     })
+}
+
+fn tauri_ui_opener(
+    app: tauri::AppHandle,
+    db_path: std::path::PathBuf,
+) -> super::ui_open_tool::UiOpenHandler {
+    super::ui_open_tool::UiOpenHandler {
+        db_path,
+        opener: Arc::new(move |request: &super::ui_open_tool::UiOpenRequest| {
+            app.emit(super::ui_open_tool::UI_OPEN_REQUEST_EVENT, request)
+                .map_err(|error| format!("No pude avisarle a la interfaz: {error}"))
+        }),
+    }
 }
 
 /// `help_ask` fails with exactly this when `llm_mode = local` but the local
@@ -556,6 +569,7 @@ pub async fn help_ask(
     conversation_id: Option<String>,
     remote: Option<bool>,
     locale: Option<String>,
+    screen_context: Option<super::prompt::ScreenContext>,
     db: tauri::State<'_, crate::db::state::AppDbState>,
     endpoint: tauri::State<'_, Arc<AgentEndpointState>>,
     access: tauri::State<'_, Arc<AgentAccess>>,
@@ -680,7 +694,13 @@ pub async fn help_ask(
         if with_documents {
             return Err(HELP_LOCAL_NO_DOCUMENTS.to_string());
         }
-        let prompt = build_help_prompt(&question, &history, &picked, diagnostics.as_deref());
+        let prompt = super::prompt::build_help_prompt_with_screen(
+            &question,
+            &history,
+            &picked,
+            diagnostics.as_deref(),
+            screen_context.as_ref(),
+        );
         let answer =
             local_help_answer(&app, &db.db_path, prompt, help.max_tokens, help.temperature)
                 .await
@@ -718,10 +738,11 @@ pub async fn help_ask(
     // diagnostics when opted in. Manual excerpts travel only through
     // `manual_search` (D19). Document text is never injected here (D16):
     // with the box ticked the model reads it through the CONTENT tools.
-    let system = build_agent_system(
+    let system = super::prompt::build_agent_system_with_screen(
         &now,
         diagnostics.as_deref(),
         super::intent::is_action_request(&question),
+        screen_context.as_ref(),
     );
     // The fallback's sources: the excerpts the plain prompt injects. The
     // agent path reports only what `manual_search` returned instead.
@@ -772,7 +793,8 @@ pub async fn help_ask(
             help.context_chars,
         ),
     )
-    .with_navegador(tauri_navegador_opener(app.clone()));
+    .with_navegador(tauri_navegador_opener(app.clone()))
+    .with_ui_open(tauri_ui_opener(app.clone(), db.db_path.clone()));
     let inputs = AgentInputs {
         system,
         history: history.clone(),
@@ -919,7 +941,13 @@ pub async fn help_ask(
             // tools (plain answer as before, no actions) and say so in the
             // metadata. Document titles stay empty: without the CONTENT
             // tools no document text travelled (D16).
-            let prompt = build_help_prompt(&question, &history, &picked, diagnostics.as_deref());
+            let prompt = super::prompt::build_help_prompt_with_screen(
+                &question,
+                &history,
+                &picked,
+                diagnostics.as_deref(),
+                screen_context.as_ref(),
+            );
             let params = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
                 help.max_tokens,
                 help.temperature,

@@ -3934,10 +3934,12 @@
       }
       // Same document, only the selected page (asset) changes: replace so
       // paging through pages doesn't add a Back stop per page.
+      const pageNumber = asset?.pageNumber ?? (asset ? selectedAssetIndex + 1 : null)
       navigation.replace({
         ...nextNavigation,
         assetId: nextAssetId,
         assetLabel,
+        pageNumber,
       })
     }
 
