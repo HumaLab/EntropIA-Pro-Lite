@@ -1654,7 +1654,8 @@
         mode: draft.mode,
         currentText,
       })
-      if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
+      // The crop is committed to the whole asset even if another PDF page is now visible.
+      if (selectedAsset?.id !== asset.id) return
 
       const nextEditedText = new Map(ocrEditedText)
       nextEditedText.set(asset.id, result.textContent)
@@ -1662,12 +1663,13 @@
       ocrStore.setTextContent(asset.id, result.textContent)
       ocrTextEditedByHand.set(asset.id, false)
       ocrTick++
-      layoutBoxDraft = null
       scheduleAssetReanalysis(asset.id)
 
       await reloadLayoutForAsset(asset)
       if (selectedAsset?.id !== asset.id) return
       void reloadTextVersionForAsset(asset)
+      if (layoutBoxDraft !== draft) return
+      layoutBoxDraft = null
       const editedBlockId = layoutBlockIdForIndex(result.blockIndex)
       setSelectedLayoutBlock(editedBlockId)
       const editedBlock = findLayoutBlockById(layoutBlocks, editedBlockId)

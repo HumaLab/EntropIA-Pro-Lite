@@ -5912,6 +5912,60 @@ describe('ItemView image annotations', () => {
     )
   })
 
+  it('refreshes a committed PDF crop without disturbing the page selected during recognition', async () => {
+    const [title, body] = layoutFixture.blocks
+    const layout = {
+      ...layoutFixture,
+      assetId: 'asset-pdf-1',
+      blocks: [title, { ...body, page: 2 }],
+      regions: [layoutFixture.regions[0], { ...layoutFixture.regions[1], page: 2 }],
+    }
+    getLayoutByAssetMock.mockResolvedValue(layout)
+    storeRef.current = createStore({
+      assetsRows: [
+        { id: layout.assetId, itemId: 'item-1', path: 'docs/acta.pdf', type: 'pdf', createdAt: 1 },
+      ],
+      extractionsByAsset: {
+        [layout.assetId]: { textContent: 'Bloque título\n\nBloque cuerpo', method: 'glm_ocr' },
+      },
+    })
+    const crop = deferred<void>()
+    const blockContent = 'Título corregido'
+    const textContent = `${blockContent}\n\nBloque cuerpo`
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'ppocr_v6_local_info') return { installed: true }
+      if (command !== 'reocr_layout_block') return fallback?.(command, args)
+      await crop.promise
+      getLayoutByAssetMock.mockResolvedValue({
+        ...layout,
+        blocks: [{ ...title, content: blockContent }, layout.blocks[1]],
+      })
+      return { textContent, blockContent, blockIndex: 0, anchored: true }
+    })
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-0'))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-adjust'))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-apply'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(invokeMock).toHaveBeenCalledWith('reocr_layout_block', expect.anything())
+    await fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }))
+    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
+
+    crop.resolve()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(embedAssetMock).toHaveBeenCalledWith('item-1', layout.assetId)
+    expect(indexFtsMock).toHaveBeenCalledWith('item-1')
+    expect(screen.getByTestId('viewer-current-page')).toHaveTextContent('2')
+    expect(screen.getByTestId('layout-inspector-content')).toHaveTextContent('Bloque cuerpo')
+    expect(screen.queryByTestId('layout-box-edit-message')).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByTestId('layout-page-chip-1'))
+    expect(screen.getByTestId('layout-block-item-layout-block-0')).toHaveTextContent(blockContent)
+    await fireEvent.click(screen.getByRole('tab', { name: /^Texto$/ }))
+    expect(screen.getByDisplayValue(/Título corregido/)).toHaveValue(textContent)
+  })
+
   it('tracks a page-aware layoutActivePage for multi-page pdf layouts', async () => {
     getLayoutByAssetMock.mockResolvedValue({
       ...layoutFixture,
