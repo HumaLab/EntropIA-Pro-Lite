@@ -201,7 +201,18 @@
   // A boolean is the force-native choice for all pages. With no second
   // argument this is a single-page click, through the usual edit warning.
   export async function requestTinyOcr(asset: Asset, force?: boolean) {
-    const allPages = force !== undefined
+    await checkTinyPackage(asset, force !== undefined, async (currentAsset) => {
+      if (force !== undefined) await onExtractAllPages?.('v6_tiny', force)
+      else await onExtractText(currentAsset, 'v6_tiny')
+    })
+  }
+
+  // A crop only needs the package. Never start page OCR on its behalf.
+  export async function checkTinyPackage(
+    asset: Asset,
+    allPages = false,
+    onInstalled?: (currentAsset: Asset) => Promise<void>
+  ) {
     if (!manualTinyAvailable || checkingTiny || tinyDownloading || tinyOcrLocked(allPages)) return
     checkingTiny = true
     tinyConsent = null
@@ -217,8 +228,8 @@
         return
       }
       if (info?.installed === true) {
-        if (force !== undefined) await onExtractAllPages?.('v6_tiny', force)
-        else await onExtractText(selectedAsset, 'v6_tiny')
+        await onInstalled?.(selectedAsset)
+        return true
       } else if (
         info?.installed === false &&
         Number.isFinite(info.download_bytes) &&

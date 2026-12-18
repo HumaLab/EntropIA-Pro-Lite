@@ -984,6 +984,18 @@ fn load_tiny_provider(models: &std::path::Path) -> Result<ocr::paddle::PaddleOcr
     .map_err(tiny_configuration_error)
 }
 
+/// The user already chose the box: only stage the recognition files, not V4.
+#[cfg(not(feature = "local-ml"))]
+pub(crate) fn recognize_tiny_crop(
+    db_path: &std::path::Path,
+    crop: &image::DynamicImage,
+) -> Result<String, String> {
+    use ocr::provider::OcrProvider;
+    let models = stage_tiny_models(&ocr::ppocr_v6_local::models_dir(db_path))?;
+    let provider = load_tiny_provider(models.path())?;
+    Ok(provider.recognize_no_ori(crop)?.text)
+}
+
 fn load_tiny_engine(db_path: &std::path::Path) -> Result<TinyEngine, String> {
     #[cfg(not(feature = "local-ml"))]
     let layout_model =
