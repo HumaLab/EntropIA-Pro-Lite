@@ -285,7 +285,7 @@ are the `snake_case` names (`automation/access.rs`).
 
 | Scope | Meaning | Granted today |
 |---|---|---|
-| `read` | Read the archive through the read tools | **Yes**, every paired client |
+| `read` | Read the archive and bundled EntropIA manual through the read tools | **Yes**, every paired client |
 | `local_write` | Change the local archive: prepare, pause, cancel processing jobs; create and rename collections; edit item titles and metadata; propose imports, text replacements and deletions, each still approved by the owner | By the owner, per client: «Preparar procesamiento y editar el corpus» |
 | `remote_spend` | Ask for paid provider work (start, resume, retry); each request still needs the owner's approval | By the owner, per client: «Pedir procesamiento pago» |
 | `external_write` | Write outside EntropIA (Zotero, publication) | No |
@@ -299,7 +299,7 @@ at once, and `read` and every other scope stay as they are. The endpoint reads a
 client's scopes on every request, so a withdrawn scope fails on the next call. No
 tool, document or assistant can grant a scope. A tool a client may not use
 answers the tool error `forbidden_scope` **before** any archive is touched, so a
-refusal cannot leak whether a row exists.
+refusal cannot leak whether a row exists. `manual_search` also requires `read`.
 
 ## Tool catalogue
 
@@ -314,7 +314,7 @@ once the owner approves. Clients rely on these hints; Codex cancels a
 non-interactive call to a tool that does not declare itself read-only, so it asks
 before calling a writing tool.
 
-Twenty-five tools are served (`automation/mcp.rs`; `tools/list` order is
+Twenty-six tools are served (`automation/mcp.rs`; `tools/list` order is
 alphabetical). The seven archive tools:
 
 | Tool | Arguments | Result |
@@ -326,6 +326,15 @@ alphabetical). The seven archive tools:
 | `search_items` | `query`, `collectionId?`, `limit?` | `{records:[{id, title, collectionId, updatedAt, rank}], matches}` — FTS5/BM25, any-term matching, best first |
 | `documents_get_text` | `itemId`, `assetId?`, `cursor?`, `maxChars?` | `{item:{id,title}, pages:[{assetId, type, pageNumber, source, method, textHash, totalChars, startChar, endChar, text, segments}], nextCursor}` — page text in windows (see below) |
 | `search_passages` | `query`, `collectionId?`, `itemId?`, `limit?` | `{records:[{itemId, title, collectionId, assetId, pageNumber, source, startChar, endChar, textHash, current, text, rank}], matches, coverage:{itemsInScope, itemsWithPassages}}` — passage FTS5/BM25, best first |
+
+The bundled-manual reader is also published to every paired client:
+
+| Tool | Scope | Approval | Arguments | Result |
+|---|---|---|---|---|
+| `manual_search` | `read` | No | `query`, `limit?` (1-4, default 4) | `{excerpts}` — ranked excerpts from the bundled manual and screen map, headed by chapter and title; uses the help chat's shared local index. A missing or blank query is `invalid_argument`. |
+
+`manual_search` is read-only (`readOnlyHint: true`) and closed-world
+(`openWorldHint: false`). It never reads archive documents or requests approval.
 
 Contract details that hold for every tool:
 
@@ -671,7 +680,9 @@ still authenticate by bearer token. The help layer adds its own gate on top:
 tools that read document text are offered only when the person ticks «Buscar
 en mis documentos» for that question, tools that change something without an
 approval of their own wait for an inline approval, and file-system paths in
-results are replaced before reaching the model. Its calls are audited like any
+results are replaced before reaching the model. `manual_search` is one of the
+26 published tools; the gate hides the bridge's copy and offers it once through
+the local help searcher, without approval. Its calls are audited like any
 client's, labelled Ayuda. It does not depend on the «Permitir asistentes
 externos» switch.
 
@@ -789,7 +800,7 @@ the app's local cache directory (`automation/audit.rs`, wired in `lib.rs`).
 | `status` | `ok` or `error` |
 | `errorCode` | Present only on `error`: the stable code above |
 | `objectIds` | Ids the call returned or touched (for a paid request, the job id and the approval id) |
-| `queryChars` | Present only for `search_items`: the query **length** |
+| `queryChars` | Present only for `search_items` and `manual_search`: the query **length** |
 | `decision` | Present only on `owner_decision` lines: `approved`, `failed` (approved, but the job had changed and nothing ran) or `rejected` |
 
 When the owner answers a request in the app, the trail gets one line with

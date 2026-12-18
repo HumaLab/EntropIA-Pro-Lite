@@ -75,6 +75,7 @@ const TOOL_ITEMS_GET: &str = "items_get";
 const TOOL_SEARCH_ITEMS: &str = "search_items";
 const TOOL_DOCUMENTS_GET_TEXT: &str = "documents_get_text";
 const TOOL_SEARCH_PASSAGES: &str = "search_passages";
+const TOOL_MANUAL_SEARCH: &str = "manual_search";
 const TOOL_JOBS_LIST: &str = "jobs_list";
 const TOOL_JOBS_GET: &str = "jobs_get";
 const TOOL_PROCESSING_PREPARE: &str = "processing_prepare";
@@ -197,6 +198,24 @@ pub struct SearchPassagesParams {
     pub item_id: Option<String>,
     /// How many passages to return, 1 to 200; the default is 50.
     pub limit: Option<u32>,
+}
+
+/// `manual_search` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManualSearchParams {
+    /// What to look for in the bundled manual and screen map.
+    pub query: String,
+    /// Excerpts to return, 1 to 4; the default is 4.
+    #[schemars(range(min = 1, max = 4))]
+    pub limit: Option<u32>,
+}
+
+/// Ranked excerpts returned by `manual_search`.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualSearchReport {
+    pub excerpts: String,
 }
 
 /// `documents_get_text` arguments.
@@ -507,6 +526,8 @@ pub struct AgentServer {
     /// Who may connect and which folders imports may read.
     access: Arc<AgentAccess>,
     audit: AuditLog,
+    /// Shared bundled-manual index; absent only if local initialization failed.
+    manual_search: Option<crate::help::manual_tool::ManualSearch>,
     /// `None` in tests, where installs cannot run.
     app_handle: Option<tauri::AppHandle>,
 }
@@ -523,6 +544,16 @@ impl AgentServer {
         app_handle: Option<tauri::AppHandle>,
     ) -> Self {
         let db_path = db_path.into();
+        let cache_dir = cache_dir.into();
+        #[cfg(test)]
+        let manual_search = Some(crate::help::manual_tool::memory_searcher());
+        #[cfg(not(test))]
+        let manual_search = crate::help::manual_tool::ManualSearch::from_cache(
+            &cache_dir,
+            crate::help::manual::ManualLocale::Es,
+            crate::help::settings::HELP_CONTEXT_CHARS_DEFAULT,
+        )
+        .ok();
         Self {
             tool_router: Self::tool_router(),
             approvals,
@@ -531,7 +562,8 @@ impl AgentServer {
             jobs: JobsArchive::new(db_path.clone()),
             reader: ArchiveReader::new(db_path.clone()),
             db_path,
-            audit: AuditLog::new(cache_dir.into().join("logs")),
+            audit: AuditLog::new(cache_dir.join("logs")),
+            manual_search,
             app_handle,
         }
     }
@@ -1024,6 +1056,47 @@ impl AgentServer {
         }
         self.audit_ok(&caller, TOOL_SEARCH_PASSAGES, object_ids, query_chars);
         Ok(Json(results))
+    }
+
+    #[tool(
+        name = "manual_search",
+        description = "Busca en el manual incluido de EntropIA y el mapa de pantallas; devuelve los fragmentos más relevantes con capítulo y título. Requiere `read` y no pide aprobación.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn manual_search(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ManualSearchParams>>,
+    ) -> Result<Json<ManualSearchReport>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_MANUAL_SEARCH)?;
+        let args = self.arguments(&caller, TOOL_MANUAL_SEARCH, args)?;
+        let query_chars = Some(args.query.chars().count());
+        let Some(search) = &self.manual_search else {
+            self.audit_error(&caller, TOOL_MANUAL_SEARCH, ERROR_UNAVAILABLE, query_chars);
+            return Err(tool_error(
+                ERROR_UNAVAILABLE,
+                "El índice del manual no está disponible.".to_string(),
+            ));
+        };
+        match search
+            .search(serde_json::json!({ "query": args.query, "limit": args.limit }))
+            .await
+        {
+            Ok(excerpts) => {
+                self.audit_ok(&caller, TOOL_MANUAL_SEARCH, Vec::new(), query_chars);
+                Ok(Json(ManualSearchReport { excerpts }))
+            }
+            Err(crate::help::manual_tool::ManualSearchError::InvalidQuery) => {
+                let error = crate::help::manual_tool::ManualSearchError::InvalidQuery;
+                self.audit_error(&caller, TOOL_MANUAL_SEARCH, ERROR_INVALID_ARGUMENT, query_chars);
+                Err(tool_error(ERROR_INVALID_ARGUMENT, error.message().to_string()))
+            }
+            Err(crate::help::manual_tool::ManualSearchError::Unavailable) => {
+                let error = crate::help::manual_tool::ManualSearchError::Unavailable;
+                self.audit_error(&caller, TOOL_MANUAL_SEARCH, ERROR_UNAVAILABLE, query_chars);
+                Err(tool_error(ERROR_UNAVAILABLE, error.message().to_string()))
+            }
+        }
     }
 
     #[tool(

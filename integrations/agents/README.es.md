@@ -102,11 +102,11 @@ ENTROPIA_DEV_PROFILE=agents pnpm exec tauri dev
 cargo run --manifest-path crates/entropia-agent-connector/Cargo.toml -- --client cl_... --profile agents --check
 ```
 
-## Catálogo de las 25 herramientas MCP implementadas
+## Catálogo de las 26 herramientas MCP implementadas
 
 Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. Todas rechazan campos desconocidos (`deny_unknown_fields`) y devuelven errores estructurados (`forbidden_scope`, `not_found`, `invalid_argument`, `unavailable`, `revision_conflict`).
 
-### Lectura del archivo y del texto (9 herramientas)
+### Lectura del archivo, del texto y del manual (10 herramientas)
 
 | Herramienta | Ámbito | Aprobación en app | Propósito |
 |---|---|---|---|
@@ -119,6 +119,7 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 | `search_passages` | `read` | No | Búsqueda de pasajes citables en documentos del corpus procesados con embeddings, con `startChar`/`endChar`, `textHash` y métricas de cobertura. |
 | `jobs_list` | `read` | No | Lista paginada de trabajos de procesamiento por lotes, filtrable por estado. |
 | `jobs_get` | `read` | No | Estado, progreso, `revision` y página de tareas de un trabajo de procesamiento concreto. |
+| `manual_search` | `read` | No | Busca fragmentos ordenados por relevancia en el manual incluido y el mapa de pantallas; reutiliza el índice local del chat de ayuda. |
 
 ### Escritura e importación del corpus (9 herramientas)
 
@@ -158,7 +159,7 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 
 ### Solo para el chat de ayuda interno
 
-El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). Dos herramientas se comportan distinto para él y no cuentan entre las 25 publicadas:
+El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). `manual_search` cuenta entre las 26 herramientas publicadas; el puente oculta su copia y el chat lo ofrece una sola vez, sin aprobación. Dos herramientas tienen un comportamiento propio de ayuda:
 
 - `documents_import` de ayuda (`help_documents_import`, en `automation/mcp.rs`; esquema en `help/mcp_bridge.rs`): acepta rutas completas escritas por la persona en el chat, en cualquier carpeta, no solo archivos de las carpetas de entrada autorizadas. La persona aprueba igualmente la lista de archivos. Nunca se sirve por HTTP ni por la tubería: cualquier otro llamador recibe `forbidden_scope`, de modo que los asistentes externos conservan la regla de las carpetas autorizadas.
 - `navegador_open`: el chat usa su propia herramienta (`help/navegador_tool.rs`), que abre la página de inmediato porque la persona es quien escribe. La copia MCP del puente se oculta al modelo (`help/gate.rs`) y, sin el ámbito `web`, se rechazaría.
