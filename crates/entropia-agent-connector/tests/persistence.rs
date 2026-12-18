@@ -960,8 +960,14 @@ async fn the_watch_stops_when_there_is_no_credential() {
     for (error, code) in [
         (TokenError::Missing, "credential_missing"),
         (TokenError::Failed("failed".into()), "credential_missing"),
-        (TokenError::Insecure("insecure".into()), "credential_insecure"),
-        (TokenError::StoreUnavailable("unavailable".into()), "credential_store_unavailable"),
+        (
+            TokenError::Insecure("insecure".into()),
+            "credential_insecure",
+        ),
+        (
+            TokenError::StoreUnavailable("unavailable".into()),
+            "credential_store_unavailable",
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let mut session = Session::start_with_error(dir.path(), None, Some(error));
@@ -1119,16 +1125,26 @@ async fn the_watch_waits_for_a_complete_live_list() {
     assert!(names(&session.ask(&tools_list(1)).await).is_empty());
     let paged = FakeApp::start(|request| {
         let id = serde_json::from_str::<Value>(&request.body).unwrap()["id"].clone();
-        Reply::json(json!({"jsonrpc":"2.0","id":id,"result":{"tools":[tool("page")],"nextCursor":"more"}}).to_string())
-    }).await;
+        Reply::json(
+            json!({"jsonrpc":"2.0","id":id,"result":{"tools":[tool("page")],"nextCursor":"more"}})
+                .to_string(),
+        )
+    })
+    .await;
     publish(dir.path(), paged.port);
-    assert!(session.next(FAST * 6).await.is_none(), "announced an incomplete page");
+    assert!(
+        session.next(FAST * 6).await.is_none(),
+        "announced an incomplete page"
+    );
     assert!(paged.requests().len() > 1, "stopped watching after a page");
     assert!(!snapshot_file(dir.path()).exists());
 
     let live = app(&["2025-06-18"], vec!["a", "b"]).await;
     publish(dir.path(), live.port);
-    let notice = session.next(Duration::from_secs(5)).await.expect("no notification");
+    let notice = session
+        .next(Duration::from_secs(5))
+        .await
+        .expect("no notification");
     assert_eq!(notice["method"], "notifications/tools/list_changed");
     session.finish().await;
     unpublish(dir.path());
