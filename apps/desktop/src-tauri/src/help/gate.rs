@@ -56,7 +56,7 @@ const READ_TOOLS: &[&str] = &[
 /// CONTENT tools: they return the user's document text (`documents_get_text`
 /// pages, `search_passages` fragments), so the gate only offers them with
 /// the documents box ticked (S12).
-const CONTENT_TOOLS: &[&str] = &["documents_get_text", "search_passages"];
+const CONTENT_TOOLS: &[&str] = &["documents_get_text", "search_passages", "research_export"];
 
 /// Local writes with no MCP approval of their own: the inline card asks
 /// before anything is forwarded.
@@ -694,6 +694,7 @@ mod tests {
         "research_start",
         "research_get",
         "research_cancel",
+        "research_export",
         "models_setup",
         "engines_setup",
     ];

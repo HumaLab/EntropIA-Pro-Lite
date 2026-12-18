@@ -12,7 +12,7 @@ and Lite.
 Status: the endpoint and the connector exist and were exercised end to end
 against a real Lite debug build (isolated dev profile, one seeded client):
 OpenCode, Claude Code and Pi connected and listed five tools at the time; the
-current registry publishes 29, including `manual_search` and `research_*`. A non-interactive
+current registry publishes 30, including `manual_search` and `research_*`. A non-interactive
 Codex session (`codex exec`) called `entropia_status` through the connector. The connector now ships **with every installer** — Pro and
 Lite, Windows NSIS/MSI and MSIX, Linux `.deb`, macOS `.app`/`.dmg` — and Settings ›
 Asistentes names its absolute path. See the **Verified** column under “Pair a
@@ -138,10 +138,10 @@ by page in windows (native text, OCR or the transcription of an audio), and
 page and character offsets plus a hash of the page text, so the assistant can cite
 precisely and notice when a text changed. Passages exist only for documents
 processed with embeddings; the answer says how many are. The endpoint currently
-publishes **29 tools**. `manual_search` (scope `read`, no approval) searches the
+publishes **30 tools**. `manual_search` (scope `read`, no approval) searches the
 bundled manual and screen map. `research_start` (`remote_spend`, owner approval),
-`research_get` (`read`), and `research_cancel` (`local_write`) start, poll, and
-cancel Research jobs built on `research::research_request`.
+`research_get` (`read`), `research_cancel` (`local_write`), and `research_export`
+(`read`, Markdown/HTML/DOCX) start, poll, cancel, and export Research jobs built on `research::research_request`.
 bundled EntropIA manual and screen map for ranked excerpts, using the same local
 index as the in-app help chat.
 

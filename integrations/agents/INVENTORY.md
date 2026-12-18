@@ -230,8 +230,8 @@ These were open at stage 1 and are now settled (feature document D13):
   app → queryable job.
 - **Navegador.** A sixth scope, `web`, separate from `read`: a read-only client
   cannot browse or send requests to external sites. `navegador_open` is the first
-  tool behind it (29 tools are served in total, `PROTOCOL.md`, including
-  `research_start`, `research_get`, and `research_cancel`); the owner grants
+  tool behind it (30 tools are served in total, `PROTOCOL.md`, including
+  `research_start`, `research_get`, `research_cancel`, and `research_export`); the owner grants
   `web` per assistant, and each page still needs an approval. Internet Archive search
   stays `read` (one fixed API host, no arbitrary navigation).
 - **Generic LLM actions (`llm_run`).** Not exposed.

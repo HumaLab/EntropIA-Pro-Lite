@@ -628,7 +628,7 @@ mod tests {
     /// The 29 tools D10 serves, in `tools/list` order (mirrors the HTTP
     /// endpoint's list in `automation::server::tests`; `manual_search` is
     /// shared with the internal help gate).
-    const EXPECTED_TOOLS: [&str; 29] = [
+    const EXPECTED_TOOLS: [&str; 30] = [
         "approvals_status",
         "collections_create",
         "collections_delete",
@@ -654,6 +654,7 @@ mod tests {
         "processing_prepare",
         "processing_start",
         "research_cancel",
+        "research_export",
         "research_get",
         "research_start",
         "search_items",

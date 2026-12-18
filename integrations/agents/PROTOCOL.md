@@ -518,6 +518,7 @@ unchanged. A "job" is a batch.
 | `research_start` | `remote_spend` | `question`, `title?`, `alcance?`, `collectionIds?`, `bibliotecas?`, `maxLlmCalls?`, `maxCost?`, `modalidad?`, `modelo?` | An approval (`ResearchStart`) with `status: "pending"`; nothing starts until the owner approves (then `approvals_status` reports `jobId`) |
 | `research_get` | `read` | `jobId`, `includeReport?` | `{jobId, title, question, state, engineStatus, phase, closeReason, cancelRequested, budget, pendingInput, hasReport, report, lastError}` |
 | `research_cancel` | `local_write` | `jobId` | `{jobId, state, engineStatus, cancelRequested}` — stops an active/paused research job immediately (idempotent if already cancelled) |
+| `research_export` | `read` | `jobId`, `format` (`"markdown"` \| `"html"` \| `"docx"`) | `{jobId, format, suggestedFileName, mimeType, encoding, content, byteLength}` — read-only export (`utf-8` for Markdown/HTML, `base64` OOXML for DOCX) |
 
 - **Prepare.** `operations` are `ocr`, `embeddings`, `ner`, `triples`,
   `ocr_correction` (LLM OCR correction per page), `summary` (one summary per
@@ -686,7 +687,7 @@ tools that read document text are offered only when the person ticks «Buscar
 en mis documentos» for that question, tools that change something without an
 approval of their own wait for an inline approval, and file-system paths in
 results are replaced before reaching the model. `manual_search` is one of the
-29 published tools; the gate hides the bridge's copy and offers it once through
+30 published tools; the gate hides the bridge's copy and offers it once through
 the local help searcher, without approval. Its calls are audited like any
 client's, labelled Ayuda. It does not depend on the «Permitir asistentes
 externos» switch.

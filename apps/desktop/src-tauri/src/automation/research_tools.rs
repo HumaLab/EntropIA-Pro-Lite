@@ -589,7 +589,7 @@ fn extract_pending_input(artifacts: &[Value], gates: &[Value]) -> Option<Researc
     })
 }
 
-fn map_engine_error(error: &str, job_id: &str) -> JobsError {
+pub(crate) fn map_engine_error(error: &str, job_id: &str) -> JobsError {
     let lower = error.to_lowercase();
     if lower.contains("no existe")
         || lower.contains("not found")

@@ -97,6 +97,7 @@ const TOOL_NAVEGADOR_OPEN: &str = "navegador_open";
 const TOOL_RESEARCH_START: &str = "research_start";
 const TOOL_RESEARCH_GET: &str = "research_get";
 const TOOL_RESEARCH_CANCEL: &str = "research_cancel";
+const TOOL_RESEARCH_EXPORT: &str = "research_export";
 
 const REFUSE_LOCAL_WRITE: &str = "Este asistente no tiene permiso para preparar ni controlar procesamiento: la persona puede dárselo en Configuración › Asistentes («Preparar procesamiento y editar el corpus»).";
 const REFUSE_WEB: &str = "Este asistente no tiene permiso para abrir páginas en el Navegador: la persona puede dárselo en Configuración › Asistentes («Navegar la web»).";
@@ -529,6 +530,16 @@ pub struct ResearchGetParams {
 pub struct ResearchCancelParams {
     /// The research job id to cancel.
     pub job_id: String,
+}
+
+/// `research_export` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResearchExportParams {
+    /// Research job identifier whose completed report will be exported.
+    pub job_id: String,
+    /// Export format: `"markdown"`, `"html"`, or `"docx"`.
+    pub format: String,
 }
 
 /// Arguments that deserialize strictly but fail as a tool error.
@@ -2219,6 +2230,46 @@ impl AgentServer {
         self.audit_ok(
             &caller,
             TOOL_RESEARCH_CANCEL,
+            vec![report.job_id.clone()],
+            None,
+        );
+        Ok(Json(report))
+    }
+
+    #[tool(
+        name = "research_export",
+        description = "Exporta el informe final de una investigación terminada en formato `markdown`, `html` o `docx`. Devuelve el contenido (`utf-8` para markdown/html, `base64` para docx) y un nombre de archivo sugerido sin escribir en el disco. Solo lectura.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn research_export(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ResearchExportParams>>,
+    ) -> Result<Json<super::research_export::ResearchExportReport>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_RESEARCH_EXPORT)?;
+        let args = self.arguments(&caller, TOOL_RESEARCH_EXPORT, args)?;
+        let Some(research) = &self.research else {
+            self.audit_error(&caller, TOOL_RESEARCH_EXPORT, ERROR_UNAVAILABLE, None);
+            return Err(tool_error(
+                ERROR_UNAVAILABLE,
+                "El motor de investigación no está disponible en este momento.".to_string(),
+            ));
+        };
+        let report =
+            match super::research_export::export_research(research, &args.job_id, &args.format)
+                .await
+            {
+                Ok(report) => report,
+                Err(error) => return Err(self.jobs_failure(&caller, TOOL_RESEARCH_EXPORT, error)),
+            };
+        self.audit_ok(
+            &caller,
+            TOOL_RESEARCH_EXPORT,
             vec![report.job_id.clone()],
             None,
         );
