@@ -119,6 +119,136 @@ pub(crate) fn seeded_archive(dir: &Path) -> PathBuf {
     db_path
 }
 
+/// Seed the real bibliographic catalog with works that exercise MCP paging,
+/// sorting and detail reads. The archive migrations have already run.
+pub(crate) fn seed_bibliographic_works(conn: &mut rusqlite::Connection) -> Vec<String> {
+    use crate::bibliography::repository::{
+        upsert_connection, upsert_item, upsert_library, BibliographicItemInput, LibraryType,
+        SourceOrigin, UpsertConnection, UpsertLibrary,
+    };
+
+    let connection = upsert_connection(
+        conn,
+        UpsertConnection {
+            id: "agent-mcp-test-connection".to_string(),
+            source_origin: SourceOrigin::Local,
+            source_instance_id: None,
+            endpoint: None,
+            capabilities_json: "{}".to_string(),
+        },
+    )
+    .expect("seed bibliographic connection");
+    let library = upsert_library(
+        conn,
+        UpsertLibrary {
+            connection_id: connection.id,
+            library_type: LibraryType::User,
+            library_id: "0".to_string(),
+            name: "Mi biblioteca".to_string(),
+            last_modified_version: Some(1),
+        },
+    )
+    .expect("seed Zotero library");
+
+    [
+        ("K-ALPHA", "Alpha", 9),
+        ("K-BETA", "Beta", 2),
+        ("K-GAMMA", "Gamma", 5),
+    ]
+    .into_iter()
+    .map(|(item_key, title, version)| {
+        upsert_item(
+            conn,
+            &library.id,
+            BibliographicItemInput {
+                item_key: item_key.to_string(),
+                item_version: Some(version),
+                native_json_snapshot: serde_json::json!({"key": item_key, "version": version})
+                    .to_string(),
+                csl_json_snapshot:
+                    serde_json::json!({"id": item_key, "type": "book", "title": title}).to_string(),
+                item_type: Some("book".to_string()),
+                title: Some(title.to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("seed bibliographic work")
+        .id
+    })
+    .collect()
+}
+
+/// Seed one attachment whose private local path must never leave the archive.
+pub(crate) fn seed_bibliographic_attachment(conn: &mut rusqlite::Connection, item_id: &str) {
+    crate::bibliography::repository::upsert_attachment(
+        conn,
+        item_id,
+        crate::bibliography::repository::AttachmentInput {
+            attachment_key: "ATT-PRIVATE".to_string(),
+            content_type: Some("application/pdf".to_string()),
+            link_mode: Some("imported_file".to_string()),
+            filename: Some("lectura.pdf".to_string()),
+            native_path: Some(r"C:\private\lectura.pdf".to_string()),
+            url: None,
+            md5: None,
+            mtime: None,
+            native_json_snapshot: r#"{"key":"ATT-PRIVATE"}"#.to_string(),
+            native_version: Some(1),
+        },
+    )
+    .expect("seed bibliographic attachment");
+}
+
+/// Make an active generation for the effective contract using the production
+/// lifecycle so MCP can exercise the embedding-permission branch.
+pub(crate) fn activate_bibliographic_generation(conn: &mut rusqlite::Connection) -> String {
+    let effective = crate::processing::eligibility::resolve_effective_embedding_contract(conn)
+        .expect("resolve effective test embedding contract");
+    let contract = crate::bibliography::generation::EmbeddingContractRow {
+        contract_hash: effective.hash.clone(),
+        provider: effective.provider,
+        model: effective.model,
+        dimensions: effective.dimensions as i64,
+        chunking_contract: "agent-mcp-test-chunks".to_string(),
+    };
+    crate::bibliography::generation::register_embedding_contract(conn, &contract, 1)
+        .expect("register test embedding contract");
+    let generation = crate::bibliography::generation::begin_index_generation(
+        conn,
+        &effective.hash,
+        "agent-mcp-test-generation",
+        2,
+    )
+    .expect("begin test index generation");
+    crate::bibliography::generation::set_generation_manifest(conn, &generation.id, 1, 3)
+        .expect("set test generation manifest");
+    crate::bibliography::generation::note_generation_progress(conn, &generation.id)
+        .expect("complete test generation input");
+    crate::bibliography::generation::complete_index_generation(conn, &generation.id, 4)
+        .expect("activate test generation");
+    generation.id
+}
+
+/// Seed a catalog chunk for `library_status`'s passage count.
+pub(crate) fn seed_bibliographic_chunk(conn: &rusqlite::Connection, item_id: &str) {
+    let attachment_id = format!("att-{item_id}");
+    conn.execute(
+        "INSERT INTO zotero_attachments
+           (id, item_id, attachment_key, native_json_snapshot, created_at, updated_at, verified_at)
+         VALUES (?1, ?2, 'ATT-COUNT', '{}', 1, 1, 1)",
+        rusqlite::params![attachment_id, item_id],
+    )
+    .expect("seed passage attachment");
+    conn.execute(
+        "INSERT INTO bibliographic_chunks
+           (id, item_id, attachment_id, ordinal, text_content, text_hash,
+            chunking_contract, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 0, 'texto de prueba', 'hash-test', 'test-chunks', 1, 1)",
+        rusqlite::params![format!("chunk-{item_id}"), item_id, attachment_id],
+    )
+    .expect("seed bibliographic chunk");
+}
+
 fn insert_item(
     conn: &rusqlite::Connection,
     id: &str,

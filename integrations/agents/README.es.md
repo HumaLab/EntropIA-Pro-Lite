@@ -102,11 +102,11 @@ ENTROPIA_DEV_PROFILE=agents pnpm exec tauri dev
 cargo run --manifest-path crates/entropia-agent-connector/Cargo.toml -- --client cl_... --profile agents --check
 ```
 
-## Catálogo de las 30 herramientas MCP implementadas
+## Catálogo de las 33 herramientas MCP implementadas
 
 Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. Todas rechazan campos desconocidos (`deny_unknown_fields`) y devuelven errores estructurados (`forbidden_scope`, `not_found`, `invalid_argument`, `unavailable`, `revision_conflict`).
 
-### Lectura del archivo, del texto y del manual (10 herramientas)
+### Lectura del archivo, la Biblioteca, el texto y el manual (13 herramientas)
 
 | Herramienta | Ámbito | Aprobación en app | Propósito |
 |---|---|---|---|
@@ -116,7 +116,10 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 | `items_get` | `read` | No | Detalle de un ítem: título, colección, metadatos, revisión y lista de archivos adjuntos (sin el texto). |
 | `search_items` | `read` | No | Búsqueda léxica (FTS) sobre títulos, metadatos y texto indexado, ordenada por relevancia. |
 | `documents_get_text` | `read` | No | Lectura por ventanas (`maxChars` hasta 20 000) del texto nativo, OCR o transcripción de un ítem, con `textHash` y rangos Unicode. |
-| `search_passages` | `read` | No | Búsqueda de pasajes citables en documentos del corpus procesados con embeddings, con `startChar`/`endChar`, `textHash` y métricas de cobertura. |
+| `search_passages` | `read` | No | Búsqueda de pasajes citables del corpus; `includeLibrary: true` agrega pasajes de la Biblioteca sincronizada y acepta juntos `zoteroLibraryType` + `zoteroLibraryId`. Sin esa opción, el resultado mantiene el formato actual. |
+| `library_status` | `read` | No | Informa bibliotecas Zotero sincronizadas, recuentos de obras/pasajes y disponibilidad de una generación vectorial. |
+| `library_works_list` | `read` | No | Lista obras con paginación (`offset`, `limit`), filtro `query`, orden `title`/`recent` y alcance opcional de biblioteca. |
+| `library_works_get` | `read` | No | Lee metadatos de una obra del catálogo sin registrar apertura, abrir adjuntos, exponer rutas locales ni incluir anotaciones. |
 | `jobs_list` | `read` | No | Lista paginada de trabajos de procesamiento por lotes, filtrable por estado. |
 | `jobs_get` | `read` | No | Estado, progreso, `revision` y página de tareas de un trabajo de procesamiento concreto. |
 | `manual_search` | `read` | No | Busca fragmentos ordenados por relevancia en el manual incluido y el mapa de pantallas; reutiliza el índice local del chat de ayuda. |
@@ -168,7 +171,7 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 
 ### Solo para el chat de ayuda interno
 
-El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). `manual_search` cuenta entre las 30 herramientas publicadas; el puente oculta su copia y el chat lo ofrece una sola vez, sin aprobación. En el chat de ayuda, `research_get` con `includeReport: true` y `research_export` exigen permiso de contenido («Buscar en mis documentos»). Dos herramientas tienen un comportamiento propio de ayuda:
+El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). `manual_search` cuenta entre las 33 herramientas publicadas; el puente oculta su copia y el chat lo ofrece una sola vez, sin aprobación. En el chat de ayuda, `research_get` con `includeReport: true` y `research_export` exigen permiso de contenido («Buscar en mis documentos»). Dos herramientas tienen un comportamiento propio de ayuda:
 
 - `documents_import` de ayuda (`help_documents_import`, en `automation/mcp.rs`; esquema en `help/mcp_bridge.rs`): acepta rutas completas escritas por la persona en el chat, en cualquier carpeta, no solo archivos de las carpetas de entrada autorizadas. La persona aprueba igualmente la lista de archivos. Nunca se sirve por HTTP ni por la tubería: cualquier otro llamador recibe `forbidden_scope`, de modo que los asistentes externos conservan la regla de las carpetas autorizadas.
 - `navegador_open`: el chat usa su propia herramienta (`help/navegador_tool.rs`), que abre la página de inmediato porque la persona es quien escribe. La copia MCP del puente se oculta al modelo (`help/gate.rs`) y, sin el ámbito `web`, se rechazaría.
@@ -178,7 +181,7 @@ El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal
 Las siguientes áreas de EntropIA **no tienen herramientas MCP implementadas** actualmente (algunas están planificadas para etapas futuras y otras excluidas por decisión de seguridad; véase el detalle completo en [INVENTORY.md](./INVENTORY.md)):
 
 - **Escritura:** creación, edición, versiones, citas CSL, agente de redacción, exportación y publicación en `hlab.com.ar`.
-- **Biblioteca Zotero:** consulta de obras, búsqueda de pasajes de Biblioteca, apertura de adjuntos, anotaciones bidireccionales, reprocesamiento y sincronización de Biblioteca.
+- **Biblioteca Zotero:** ya están implementadas las lecturas `library_status`, `library_works_list`, `library_works_get` y la búsqueda opcional de pasajes desde `search_passages`; siguen pendientes la apertura de adjuntos, las anotaciones bidireccionales, el reprocesamiento y la sincronización de Biblioteca.
 - **Chat RAG:** envío de preguntas (`rag_ask`) y gestión de conversaciones.
 - **Agente de Investigación:** inicio, seguimiento y exportación de investigaciones por etapas.
 - **Navegador integrado:** solo existe la apertura de páginas (`navegador_open`); no hay herramientas para pestañas, capturas, descargas, fuentes guardadas ni copia a Zotero.

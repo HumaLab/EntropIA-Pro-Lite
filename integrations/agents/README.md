@@ -137,13 +137,18 @@ by page in windows (native text, OCR or the transcription of an audio), and
 `search_passages` finds passages across the archive. Both give each passage its
 page and character offsets plus a hash of the page text, so the assistant can cite
 precisely and notice when a text changed. Passages exist only for documents
-processed with embeddings; the answer says how many are. The endpoint currently
-publishes **30 tools**. `manual_search` (scope `read`, no approval) searches the
-bundled manual and screen map. `research_start` (`remote_spend`, owner approval),
-`research_get` (`read`), `research_cancel` (`local_write`), and `research_export`
-(`read`, Markdown/HTML/DOCX) start, poll, cancel, and export Research jobs built on `research::research_request`.
-bundled EntropIA manual and screen map for ranked excerpts, using the same local
-index as the in-app help chat.
+processed with embeddings; the answer says how many are. The endpoint publishes
+**33 tools**. `search_passages` keeps its corpus results unchanged by default;
+`includeLibrary: true` adds synced Zotero passages, optionally scoped by the
+paired `zoteroLibraryType` and `zoteroLibraryId`. `library_status` reports synced
+libraries and their work/passage counts, `library_works_list` pages and filters
+work metadata, and `library_works_get` reads one catalog record without opening
+files or returning local paths or annotations. These are all `read` tools.
+`manual_search` (scope `read`, no approval) searches the bundled manual and screen
+map. `research_start` (`remote_spend`, owner approval), `research_get` (`read`),
+`research_cancel` (`local_write`), and `research_export` (`read`,
+Markdown/HTML/DOCX) start, poll, cancel, and export Research jobs built on
+`research::research_request`.
 
 ## Let an assistant process documents
 

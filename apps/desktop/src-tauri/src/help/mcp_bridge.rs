@@ -625,10 +625,10 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    /// The 29 tools D10 serves, in `tools/list` order (mirrors the HTTP
+    /// The 33 tools D10 serves, in `tools/list` order (mirrors the HTTP
     /// endpoint's list in `automation::server::tests`; `manual_search` is
     /// shared with the internal help gate).
-    const EXPECTED_TOOLS: [&str; 30] = [
+    const EXPECTED_TOOLS: [&str; 33] = [
         "approvals_status",
         "collections_create",
         "collections_delete",
@@ -647,6 +647,9 @@ mod tests {
         "items_update",
         "jobs_get",
         "jobs_list",
+        "library_status",
+        "library_works_get",
+        "library_works_list",
         "manual_search",
         "models_setup",
         "navegador_open",

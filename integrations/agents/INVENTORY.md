@@ -132,7 +132,7 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 | Chat over documents and/or Library | `rag/commands.rs` (`rag_ask`), `rag-chunk.repo.ts` | `chat_ask` | remote_spend | Both | planned (stage 4) |
 | Conversations: list, read, search, rename, delete | `rag_list_conversations`, `rag_get_conversation`, `rag_search_conversations`, `rag_update_conversation_title`, `rag_delete_conversation`, `rag_generate_conversation_title` | `conversations_list`, `conversations_get`, `conversations_delete` | read / local_write | Both | planned (stage 4) |
 | Staged research with plan, sources and report | `research::research_request`, `apps/desktop/src/lib/research.ts` | `research_start`, `research_get` | remote_spend | Both | planned (stage 4) |
-| Citable passages | corpus: `automation::read::passages` over `rag_chunks_fts`; library: `bibliography::bibliography_search_passages`, `bibliography_passage_context`, `bibliography_open_passage`, `writing::writing_corpus_retrieve` | `search_passages` | read | Both | implemented for Colecciones; Biblioteca passages planned (stage 4) |
+| Citable passages | corpus: `automation::read::passages` over `rag_chunks_fts`; library: `bibliography::bibliography_search_passages`, `bibliography_passage_context`, `bibliography_open_passage`, `writing::writing_corpus_retrieve` | `search_passages` (`includeLibrary: true` for Biblioteca) | read | Both | implemented for Colecciones and optional Biblioteca passages (T6/S7) |
 | Report export (Markdown, HTML, DOCX) | `research::research_request` output, `apps/desktop/src/lib/export.ts` | `research_export` | read | Both | planned (stage 5) |
 | Generic LLM actions (ask, summarize, classify) | `llm::commands::llm_ask`, `llm_summarize`, `llm_classify`, `llm_get_results` | not exposed | — | Both | not exposed (owner decision D13): the agent uses its own model; EntropIA spends provider credit only through named business operations |
 | Chunk coverage diagnostics | `rag::commands::rag_chunk_coverage` | not exposed | — | Both | not exposed: diagnostic, not a product intent |
@@ -141,8 +141,8 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 
 | Product operation | Where it lives today | Planned tool | Scope | Pro/Lite | Status |
 |---|---|---|---|---|---|
-| Library status and Zotero connection | `bibliography_library_status`, `zotero_web::zotero_verify_key`, `bibliography::zotero_data_dir_grant`, `apps/desktop/src/lib/bibliography-library.ts` | `library_status` | read | Both | planned (stage 4) |
-| Browse and search works | `bibliography_list_works`, `bibliography_search_works`, `bibliography_work_detail`, `apps/desktop/src/lib/bibliography-search.ts` | `library_works_list`, `library_works_get` | read | Both | planned (stage 4) |
+| Library status and Zotero connection | `bibliography_library_status`, `zotero_web::zotero_verify_key`, `bibliography::zotero_data_dir_grant`, `apps/desktop/src/lib/bibliography-library.ts` | `library_status` | read | Both | implemented: synced-library work/passage counts and vector readiness (T6/S7) |
+| Browse and search works | `bibliography_list_works`, `bibliography_search_works`, `bibliography_work_detail`, `apps/desktop/src/lib/bibliography-search.ts` | `library_works_list`, `library_works_get` | read | Both | partly implemented: metadata listing/filtering and pure detail are shipped (T6/S7); semantic work search remains planned |
 | Open an attachment | `bibliography_open_work_attachment` | `library_open_attachment` | read | Both | planned (stage 4) |
 | Annotations: list, create, update, delete, restore, resolve, sync | `bibliography::annotations::commands::bibliography_annotations_*`, `apps/desktop/src/lib/bibliography-annotations.ts`, `bibliography-annotation-markups.ts` | `library_annotations_list`, `library_annotations_create`, `library_annotations_sync` | external_write (Web API) | Both | planned (stage 4) |
 | Reprocess damaged text | `bibliography_reprocess_candidates`, `bibliography_reprocess_candidates_cancel`, `bibliography_reprocess_preview`, `bibliography_reprocess_preview_cancel`, `bibliography_reprocess_confirm`, `apps/desktop/src/lib/bibliography-reprocess.ts` | `library_reprocess_prepare`, `library_reprocess_start` | remote_spend | Both | planned (stage 4) |
@@ -230,7 +230,7 @@ These were open at stage 1 and are now settled (feature document D13):
   app → queryable job.
 - **Navegador.** A sixth scope, `web`, separate from `read`: a read-only client
   cannot browse or send requests to external sites. `navegador_open` is the first
-  tool behind it (30 tools are served in total, `PROTOCOL.md`, including
+  tool behind it (33 tools are served in total, `PROTOCOL.md`, including
   `research_start`, `research_get`, `research_cancel`, and `research_export`); the owner grants
   `web` per assistant, and each page still needs an approval. Internet Archive search
   stays `read` (one fixed API host, no arbitrary navigation).
