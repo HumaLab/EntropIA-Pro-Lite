@@ -1,9 +1,15 @@
 <script lang="ts">
-  import { Button, IconButton, ActionIcon, Input, Panel } from '@entropia/ui'
+  import { Button, IconButton, ActionIcon, Input, Panel, Select } from '@entropia/ui'
   import { t } from '$lib/i18n'
   import { describeSyncError, syncNow } from '$lib/sync'
   import { openExternalUrl } from '$lib/external-links'
   import { SETTINGS_KEYS, settingsGet, settingsSet } from '$lib/settings'
+  import {
+    listWebSites,
+    publishChapter,
+    type PublishedChapter,
+    type WebSites,
+  } from '$lib/entropia-web'
   import {
     listWritingShares,
     publishToHlab,
@@ -14,11 +20,13 @@
   } from '$lib/writing-publish'
 
   /**
-   * Share a manuscript with another account and send it to the hlab.com.ar
-   * blog (T-33). Opens under the writing bar, like the export notice.
+   * Share a manuscript with another account and publish it as a chapter of
+   * one of the person's own sites on EntropIA Web. Opens under the writing
+   * bar, like the export notice.
    *
-   * Sharing hides itself when the sync server predates it; publishing asks
-   * for the site's key once and keeps it in the system credential store.
+   * Sharing hides itself when the sync server predates it. Sending to the
+   * hlab.com.ar blog (T-33) is the HLab team's: it shows only where its key
+   * was already saved.
    */
 
   interface Props {
@@ -38,6 +46,21 @@
   let email = $state('')
   let busy = $state(false)
 
+  const NEW_SITE = 'new'
+  let webSites = $state<WebSites | null>(null)
+  let target = $state('')
+  let newSite = $state('')
+  let connecting = $state(false)
+  let chapter = $state<PublishedChapter | null>(null)
+  let siteError = $state('')
+
+  const siteOptions = $derived([
+    ...(webSites?.sitios ?? []).map((site) => ({ value: String(site.id), label: site.titulo })),
+    { value: NEW_SITE, label: t('writing.siteNew') },
+  ])
+
+  /** Stays on once the key was found, so a rejected key can be typed again. */
+  let blogEnabled = $state(false)
   let hasKey = $state(false)
   let key = $state('')
   let published = $state<PublishedPost | null>(null)
@@ -57,6 +80,7 @@
   async function loadKey() {
     try {
       hasKey = Boolean(await settingsGet(SETTINGS_KEYS.HLAB_PUBLISH_KEY))
+      blogEnabled = hasKey
     } catch {
       hasKey = false
     }
@@ -64,6 +88,9 @@
 
   $effect(() => {
     void documentId
+    webSites = null
+    chapter = null
+    siteError = ''
     loadShares()
     loadKey()
   })
@@ -104,6 +131,47 @@
       },
       (message) => (shareError = describeSyncError(message) || message)
     )
+  }
+
+  async function loadSites() {
+    const sites = await listWebSites(documentId, () => (connecting = true))
+    const sent = sites.sitios.find((site) => site.tiene_documento) ?? sites.sitios[0]
+    webSites = sites
+    target = sent ? String(sent.id) : NEW_SITE
+    if (!sent) newSite = title
+  }
+
+  function runSite(action: () => Promise<void>) {
+    siteError = ''
+    return run(
+      async () => {
+        try {
+          await action()
+        } finally {
+          connecting = false
+        }
+      },
+      (message) =>
+        (siteError = message.includes('entropia_web_connect_timeout')
+          ? t('writing.siteConnectTimeout')
+          : message)
+    )
+  }
+
+  function sendToSite() {
+    chapter = null
+    return runSite(async () => {
+      chapter = await publishChapter(
+        documentId,
+        title,
+        await articleHtml(),
+        target === NEW_SITE ? { newSite: newSite.trim() } : { siteId: Number(target) },
+        () => (connecting = true)
+      )
+      // A site created by this send is now one to choose, not to create again.
+      // The chapter already arrived: a failed refresh only means choosing anew.
+      await loadSites().catch(() => (webSites = null))
+    })
   }
 
   function saveKey() {
@@ -179,32 +247,74 @@
     </section>
 
     <section>
-      <h3>{t('writing.publishTitle')}</h3>
-      <p class="share-panel__hint">{t('writing.publishHint')}</p>
-      {#if hasKey}
-        <Button size="sm" disabled={busy} onclick={publish}>
-          <ActionIcon name={busy ? 'loader' : 'send'} size={14} />
-          {t('writing.publishSend')}
-        </Button>
-      {:else}
+      <h3>{t('writing.siteTitle')}</h3>
+      <p class="share-panel__hint">{t('writing.siteHint')}</p>
+      {#if webSites}
         <div class="share-panel__row">
-          <Input type="password" bind:value={key} label={t('writing.publishKey')} />
-          <Button size="sm" disabled={busy || !key.trim()} onclick={saveKey}>
-            {t('writing.publishSaveKey')}
+          <Select label={t('writing.siteChoose')} bind:value={target} options={siteOptions} block />
+          {#if target === NEW_SITE}
+            <Input bind:value={newSite} label={t('writing.siteNewName')} />
+          {/if}
+          <Button
+            size="sm"
+            disabled={busy || (target === NEW_SITE && !newSite.trim())}
+            onclick={sendToSite}
+          >
+            <ActionIcon name={busy ? 'loader' : 'send'} size={14} />
+            {t('writing.siteSend')}
           </Button>
         </div>
+        <p class="share-panel__hint">{t('writing.siteAccount', { email: webSites.cuenta })}</p>
+      {:else}
+        <Button size="sm" disabled={busy} onclick={() => runSite(loadSites)}>
+          <ActionIcon name={busy ? 'loader' : 'send'} size={14} />
+          {t('writing.siteTitle')}
+        </Button>
       {/if}
-      {#if published}
+      {#if connecting}<p role="status">{t('writing.siteConnecting')}</p>{/if}
+      {#if chapter}
         <p role="status">
-          {t('writing.publishDone')}
-          <Button variant="ghost" size="sm" onclick={() => openExternalUrl(published!.admin_url)}>
+          {t(chapter.publicado ? 'writing.siteDoneLive' : 'writing.siteDoneHidden', {
+            site: chapter.sitio,
+          })}
+          <Button variant="ghost" size="sm" onclick={() => openExternalUrl(chapter!.url)}>
             <ActionIcon name="external-link" size={14} />
-            {t('writing.publishOpenAdmin')}
+            {t('writing.siteOpen')}
           </Button>
         </p>
       {/if}
-      {#if publishError}<p class="share-panel__error" role="alert">{publishError}</p>{/if}
+      {#if siteError}<p class="share-panel__error" role="alert">{siteError}</p>{/if}
     </section>
+
+    {#if blogEnabled}
+      <section>
+        <h3>{t('writing.publishTitle')}</h3>
+        <p class="share-panel__hint">{t('writing.publishHint')}</p>
+        {#if hasKey}
+          <Button size="sm" disabled={busy} onclick={publish}>
+            <ActionIcon name={busy ? 'loader' : 'send'} size={14} />
+            {t('writing.publishSend')}
+          </Button>
+        {:else}
+          <div class="share-panel__row">
+            <Input type="password" bind:value={key} label={t('writing.publishKey')} />
+            <Button size="sm" disabled={busy || !key.trim()} onclick={saveKey}>
+              {t('writing.publishSaveKey')}
+            </Button>
+          </div>
+        {/if}
+        {#if published}
+          <p role="status">
+            {t('writing.publishDone')}
+            <Button variant="ghost" size="sm" onclick={() => openExternalUrl(published!.admin_url)}>
+              <ActionIcon name="external-link" size={14} />
+              {t('writing.publishOpenAdmin')}
+            </Button>
+          </p>
+        {/if}
+        {#if publishError}<p class="share-panel__error" role="alert">{publishError}</p>{/if}
+      </section>
+    {/if}
   </div>
 </Panel>
 

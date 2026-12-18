@@ -75,6 +75,8 @@ const APP_COMMANDS: &[&str] = &[
     "entropia_web_connect_url",
     "entropia_web_connect",
     "entropia_web_publish",
+    "entropia_web_sites",
+    "entropia_web_publish_writing",
     "writing_create_document",
     "writing_load_document",
     "writing_list_documents",

@@ -949,6 +949,18 @@ This option is for the HLab team: it sends the manuscript to the hlab.com.ar blo
 
 The first send arrives as a **hidden draft**: nobody sees it until it is published from the site panel, where the category and image are also chosen. If you send the same manuscript again, the title and text are updated; if it was already published, the change goes live immediately. Citations are sent as footnotes, as in the HTML download. The site does not keep paragraph alignment.
 
+<a id="publicar-en-mi-sitio"></a>
+### 11.10. Publish a manuscript to your EntropIA Web site
+
+Use it to show your research results on a site of your own, without copying and pasting. You need an EntropIA Web account, which is free.
+
+1. Click **Share and publish** on the manuscript bar, then **Publish to my site**.
+2. The first time, the browser opens: sign in with your account (or create one) and approve the connection.
+3. Under **Site**, choose one of yours or **Create a new site** and type its name.
+4. Click **Send to my site**. When it finishes, **Review on my site** opens the chapter on the web.
+
+The manuscript arrives as a **hidden chapter**: nobody sees it until you publish it on the web. If you send it to the same site again, that chapter is updated; if it was already published, the change goes live immediately. Citations are sent as footnotes, as in the HTML download.
+
 ---
 
 <a id="capitulo-12-zotero"></a>

@@ -29,16 +29,74 @@ export async function connectEntropiaWeb(): Promise<string> {
   return invoke<string>('entropia_web_connect', { code })
 }
 
-export async function publishToEntropiaWeb(
-  json: string,
-  onConnecting: () => void
-): Promise<PublishedCollection> {
+/** Runs `action`, connecting through the browser first when the site asks for it. */
+async function connected<T>(action: () => Promise<T>, onConnecting: () => void): Promise<T> {
   try {
-    return await invoke<PublishedCollection>('entropia_web_publish', { json })
+    return await action()
   } catch (error) {
     if (!RECONNECT.has(String(error))) throw error
     onConnecting()
     await connectEntropiaWeb()
-    return invoke<PublishedCollection>('entropia_web_publish', { json })
+    return action()
   }
+}
+
+export function publishToEntropiaWeb(
+  json: string,
+  onConnecting: () => void
+): Promise<PublishedCollection> {
+  return connected(
+    () => invoke<PublishedCollection>('entropia_web_publish', { json }),
+    onConnecting
+  )
+}
+
+/**
+ * «Publicar en mi sitio»: a manuscript goes as a hidden chapter to one of the
+ * person's own sites. Sending it again updates the same chapter.
+ */
+export interface WebSite {
+  id: number
+  titulo: string
+  publicado: boolean
+  tiene_documento: boolean
+}
+
+export interface WebSites {
+  cuenta: string
+  sitios: WebSite[]
+}
+
+export interface PublishedChapter {
+  sitio: string
+  capitulo: string
+  url: string
+  publicado: boolean
+  creado: boolean
+}
+
+export type ChapterTarget = { siteId: number } | { newSite: string }
+
+export function listWebSites(documentId: string, onConnecting: () => void): Promise<WebSites> {
+  return connected(() => invoke<WebSites>('entropia_web_sites', { documentId }), onConnecting)
+}
+
+export function publishChapter(
+  documentId: string,
+  title: string,
+  html: string,
+  target: ChapterTarget,
+  onConnecting: () => void
+): Promise<PublishedChapter> {
+  return connected(
+    () =>
+      invoke<PublishedChapter>('entropia_web_publish_writing', {
+        documentId,
+        title,
+        html,
+        siteId: 'siteId' in target ? target.siteId : null,
+        newSite: 'newSite' in target ? target.newSite : null,
+      }),
+    onConnecting
+  )
 }

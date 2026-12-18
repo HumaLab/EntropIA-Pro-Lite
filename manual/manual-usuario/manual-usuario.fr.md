@@ -949,6 +949,18 @@ Cette option est destinée à l’équipe de HLab : elle envoie le manuscrit au 
 
 Le premier envoi arrive comme **brouillon masqué** : personne ne le voit tant qu’il n’est pas publié depuis le panneau du site, où l’on choisit aussi la catégorie et l’image. Si vous renvoyez le même manuscrit, le titre et le texte sont mis à jour ; s’il était déjà publié, la modification est mise en ligne immédiatement. Les citations sont envoyées comme notes de bas de page, comme dans le téléchargement HTML. Le site ne conserve pas l’alignement des paragraphes.
 
+<a id="publicar-en-mi-sitio"></a>
+### 11.10. Publier un manuscrit sur votre site EntropIA Web
+
+Cette option sert à montrer les résultats de votre recherche sur votre propre site, sans copier-coller. Il faut un compte EntropIA Web, qui est gratuit.
+
+1. Cliquez sur **Partager et publier** dans la barre du manuscrit, puis sur **Publier sur mon site**.
+2. La première fois, le navigateur s’ouvre : connectez-vous à votre compte (ou créez-en un) et approuvez la connexion.
+3. Dans **Site**, choisissez l’un des vôtres ou **Créer un nouveau site** et écrivez son nom.
+4. Cliquez sur **Envoyer vers mon site**. Une fois l’envoi terminé, **Relire sur mon site** ouvre le chapitre sur le web.
+
+Le manuscrit arrive comme **chapitre masqué** : personne ne le voit tant que vous ne l’avez pas publié sur le web. Si vous le renvoyez vers le même site, ce chapitre est mis à jour ; s’il était déjà publié, la modification est mise en ligne immédiatement. Les citations sont envoyées comme notes de bas de page, comme dans le téléchargement HTML.
+
 ---
 
 <a id="capitulo-12-zotero"></a>

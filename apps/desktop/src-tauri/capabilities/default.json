@@ -67,6 +67,8 @@
     "allow-entropia-web-connect-url",
     "allow-entropia-web-connect",
     "allow-entropia-web-publish",
+    "allow-entropia-web-sites",
+    "allow-entropia-web-publish-writing",
     "allow-writing-create-document",
     "allow-writing-load-document",
     "allow-writing-list-documents",

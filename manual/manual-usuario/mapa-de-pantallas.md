@@ -3916,6 +3916,8 @@
 - «Compartir y publicar» `writing.shareToggle`
 - «Consultando al modelo…» `writing.agentAsking`
 - «Copia local sin verificar ahora» `writing.zoteroDetailLocalCopy`
+- «Crear un sitio nuevo» `writing.siteNew`
+- «Cuenta: {email}» `writing.siteAccount`
 - «DOI» `writing.zoteroDetailDoi`
 - «Dejar de recibir cambios» `writing.shareLeave`
 - «Descargar» `writing.download`
@@ -3949,6 +3951,7 @@
 - «En pausa: {detail}» `writing.zoteroBibliographySyncPaused`
 - «Enlace» `writing.zoteroDetailUrl`
 - «Enviar a hlab.com.ar» `writing.publishSend, writing.publishTitle`
+- «Enviar a mi sitio» `writing.siteSend`
 - «Esa biblioteca no se encontró en Zotero. Revisá el tipo y el ID.» `writing.zoteroLibraryNotFound`
 - «Escribir sin perder el camino hasta las fuentes.» `writing.subtitle`
 - «Escritura» `writing.eyebrow, writing.title`
@@ -3976,10 +3979,10 @@
 - «Formato de descarga» `writing.downloadFormats`
 - «Fuentes citadas» `writing.exportSources`
 - «Grupo» `writing.zoteroLibraryTypeGroup`
-- «Guardado» `writing.status.saved`
 
 ### Varios (4/8)
 
+- «Guardado» `writing.status.saved`
 - «Guardado automático» `writing.historyAuto`
 - «Guardado en {path}» `writing.exportSaved`
 - «Guardando» `writing.status.saving`
@@ -4009,6 +4012,9 @@
 - «Leyendo la ficha…» `writing.zoteroDetailLoading`
 - «Listo» `writing.citeDone`
 - «Listo: el artículo está en hlab.com.ar.» `writing.publishDone`
+- «Listo: está en «{site}», oculto hasta que lo publiques.» `writing.siteDoneHidden`
+- «Listo: se actualizó en «{site}» y ya está a la vista.» `writing.siteDoneLive`
+- «Llega a tu sitio de EntropIA Web como un capítulo oculto: lo revisás y lo publicás desde ahí. Si lo volvés a enviar, se actualiza el mismo capítulo; si ya estaba publicado, el cambio sale al aire.» `writing.siteHint`
 - «Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.» `writing.publishHint`
 - «Lo seleccionado» `writing.agentWillSend`
 - «Localizador» `writing.citeLocator`
@@ -4017,13 +4023,13 @@
 - «Markdown no tiene comentarios: al descargar en Markdown, los comentarios salen como nota al pie, y se avisa.» `writing.exportCiteMarkdownComment`
 - «Mi biblioteca» `writing.zoteroLibraryPersonal`
 - «Mostrar tags automáticos ({count})» `writing.zoteroAutomaticTagsShow`
+
+### Varios (5/8)
+
 - «Mostrar u ocultar el esquema» `writing.toggleOutline`
 - «Mostrar u ocultar el panel de investigación» `writing.toggleResearch`
 - «Motivo: {reason}» `writing.zoteroDetailReason`
 - «Nada responde en el puerto local de Zotero. No sabemos si está cerrado, si no está instalado o si algo bloquea el puerto: solo que no contesta.» `writing.zoteroStateUnavailable`
-
-### Varios (5/8)
-
 - «Ninguna de tus notas comparte palabras con este pasaje, así que no se consultó al modelo.» `writing.agentNoRelatedNotes`
 - «Ninguna referencia coincide con esa búsqueda.» `writing.zoteroEmpty`
 - «Ninguna versión cambió este apartado.» `writing.historySectionEmpty`
@@ -4032,12 +4038,14 @@
 - «No hay espacio para el esquema con este ancho.» `writing.outlineNoRoom`
 - «No hay sugerencias pendientes.» `writing.agentNonePending`
 - «No hay un modelo de chat configurado, así que el agente no puede proponer nada. Escribir a mano sigue funcionando igual.» `writing.agentNoModel`
+- «No se aprobó la conexión en el navegador. Probá de nuevo.» `writing.siteConnectTimeout`
 - «No se exportó nada. DOCX debe conservar {elements}, y con esta configuración se perdería. Corregilo o elegí otro formato.» `writing.exportRefused`
 - «No se pierde nada: lo que tenés ahora queda guardado como otra versión.» `writing.historyRestoreHint`
 - «No se pudo comprobar que la fuente siga igual.» `writing.sourceUnverifiable`
 - «No se pudo comprobar si la nota sigue igual.» `writing.noteUnverifiable`
 - «No se pudo leer el estado de la sincronización: {detail}» `writing.zoteroBibliographySyncUnreadable`
 - «No se pudo ubicar esa selección en el texto original. Probá seleccionando un poco distinto.» `writing.corpusSelectionUnmapped`
+- «Nombre del sitio» `writing.siteNewName`
 - «Nota» `writing.locatorNote`
 - «Nota al pie» `writing.exportCiteFootnote`
 - «Nota creada en «{item}».» `writing.noteCreated`
@@ -4049,6 +4057,9 @@
 - «Para sincronizar, Zotero tiene que estar respondiendo en el puerto local.» `writing.zoteroBibliographySyncNeedsZotero`
 - «Parámetros del modelo» `writing.agentModelParams`
 - «Pedirle al agente» `writing.agentAsk`
+
+### Varios (6/8)
+
 - «Por contenido» `writing.zoteroContentTag`
 - «Por qué» `writing.agentRationale`
 - «Por significado» `writing.searchFoundMeaning, writing.zoteroSemanticTag`
@@ -4056,10 +4067,8 @@
 - «Procesando «{title}» · ~{eta} restantes» `writing.zoteroBibliographyCurrentEta`
 - «Procesando «{title}»: página {done} de {total}» `writing.zoteroBibliographyCurrentPages`
 - «Procesando «{title}»: página {done} de {total} · ~{eta} restantes» `writing.zoteroBibliographyCurrentPagesEta`
-
-### Varios (6/8)
-
 - «Publicación» `writing.zoteroDetailPublication`
+- «Publicar en mi sitio» `writing.siteTitle`
 - «Página» `writing.locatorPage`
 - «Página {page}» `writing.corpusPage`
 - «Párrafo» `writing.locatorParagraph`
@@ -4075,7 +4084,9 @@
 - «Restaurar esta versión» `writing.historyRestore`
 - «Restaurar solo este apartado» `writing.historyRestoreSection`
 - «Resumen» `writing.zoteroDetailAbstract`
+- «Revisar en mi sitio» `writing.siteOpen`
 - «Revisión {revision}» `writing.revision`
+- «Se abrió el navegador: entrá con tu cuenta y aprobá la conexión.» `writing.siteConnecting`
 - «Se elimina «{title}» y todo lo que hay debajo: {words} palabra(s) en {headings} título(s). Se puede deshacer con Ctrl+Z, pero el autoguardado lo persiste enseguida.» `writing.sectionDeleteMessage`
 - «Se quitaron {count} marcador(es) de nota al pie sin nota asociada, que impedían abrir el documento. El cambio se guarda con tu próxima edición.» `writing.repaired`
 - «Sección» `writing.locatorSection`
@@ -4087,6 +4098,9 @@
 - «Sin notas para esa búsqueda.» `writing.notesEmpty`
 - «Sin número de página» `writing.corpusPageUnnumbered`
 - «Sin recuperación sobre el corpus: las acciones que buscan evidencia no están disponibles en esta variante.» `writing.agentNoRetrieval`
+
+### Varios (7/8)
+
 - «Sin resultados para esa búsqueda.» `writing.corpusEmpty`
 - «Sin título» `writing.newDocumentTitle`
 - «Sin títulos todavía.» `writing.outlineEmpty`
@@ -4097,9 +4111,7 @@
 - «Sincronizando…» `writing.zoteroBibliographySyncRunning`
 - «Sincronizando… {done} de {total} obras» `writing.zoteroBibliographySyncRunningOf`
 - «Sincronizar biblioteca» `writing.zoteroBibliographySync`
-
-### Varios (7/8)
-
+- «Sitio» `writing.siteChoose`
 - «Sobre qué se apoya» `writing.agentEvidence`
 - «Solicita la sincronización del catálogo bibliográfico seleccionado en segundo plano. «Actualizar» solo renueva esta lista desde Zotero.» `writing.zoteroBibliographySyncHelp`
 - «Solicitando la sincronización…» `writing.zoteroBibliographySyncRequesting`
@@ -4126,6 +4138,9 @@
 - «Ver ficha» `writing.zoteroDetails`
 - «Ver y editar los prompts» `writing.agentEditPrompts`
 - «Versión guardada» `writing.historyOther`
+
+### Varios (8/8)
+
 - «Volumen» `writing.locatorVolume`
 - «Volver a las notas» `writing.notesBack`
 - «Volver a los documentos» `writing.backToList`
@@ -4135,9 +4150,6 @@
 - «Ya nombré al autor en mi frase» `writing.citeSuppress`
 - «Zotero contestó algo que esta versión no sabe leer: {detail}» `writing.zoteroStateInvalid`
 - «Zotero está ahí, pero su API local está apagada. Activala en Zotero: Editar → Configuración → Avanzado → «Permitir que otras aplicaciones se comuniquen con Zotero».» `writing.zoteroStateDisabled`
-
-### Varios (8/8)
-
 - «Zotero responde y la biblioteca está accesible.» `writing.zoteroStateAvailable`
 - «Zotero tardó demasiado en responder. Está ahí, pero no llegó a contestar a tiempo.» `writing.zoteroStateTimeout`
 - «configurá GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonOcr`

@@ -1926,6 +1926,20 @@ export const fr: PartialDictionary = {
   'writing.shareUnavailable':
     'Le serveur de synchronisation ne prend pas encore en charge le partage.',
   'writing.shareNeedsSync': 'Le partage nécessite que la synchronisation soit activée.',
+  'writing.siteTitle': 'Publier sur mon site',
+  'writing.siteHint':
+    'Il arrive sur votre site EntropIA Web comme chapitre masqué : vous le relisez et le publiez depuis le site. Un nouvel envoi met à jour le même chapitre ; s’il était déjà publié, la modification est mise en ligne.',
+  'writing.siteChoose': 'Site',
+  'writing.siteNew': 'Créer un nouveau site',
+  'writing.siteNewName': 'Nom du site',
+  'writing.siteSend': 'Envoyer vers mon site',
+  'writing.siteAccount': 'Compte : {email}',
+  'writing.siteConnecting':
+    'Le navigateur s’est ouvert : connectez-vous à votre compte et approuvez la connexion.',
+  'writing.siteConnectTimeout': 'La connexion n’a pas été approuvée dans le navigateur. Réessayez.',
+  'writing.siteDoneHidden': 'Terminé : il est dans « {site} », masqué jusqu’à sa publication.',
+  'writing.siteDoneLive': 'Terminé : il a été mis à jour dans « {site} » et il est déjà visible.',
+  'writing.siteOpen': 'Relire sur mon site',
   'writing.publishTitle': 'Envoyer vers hlab.com.ar',
   'writing.publishHint':
     'Il arrive comme brouillon masqué. S’il était déjà publié, la modification est mise en ligne.',

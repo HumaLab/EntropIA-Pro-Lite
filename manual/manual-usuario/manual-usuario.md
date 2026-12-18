@@ -949,6 +949,18 @@ Esta opción es para el equipo de HLab: manda el manuscrito al blog de hlab.com.
 
 El primer envío llega como **borrador oculto**: nadie lo ve hasta que se publica desde el panel del sitio, donde también se eligen la categoría y la imagen. Si volvés a enviar el mismo manuscrito, se actualizan el título y el texto; si ya estaba publicado, el cambio sale al aire en el momento. Las citas se envían como notas al pie, igual que en la descarga HTML. El sitio no conserva la alineación de los párrafos.
 
+<a id="publicar-en-mi-sitio"></a>
+### 11.10. Publicar un manuscrito en tu sitio de EntropIA Web
+
+Sirve para mostrar los resultados de tu investigación en un sitio propio, sin copiar y pegar. Hace falta una cuenta de EntropIA Web, que es gratuita.
+
+1. Pulsá **Compartir y publicar** en la barra del manuscrito y después **Publicar en mi sitio**.
+2. La primera vez se abre el navegador: entrá con tu cuenta (o creala) y aprobá la conexión.
+3. En **Sitio**, elegí uno de los tuyos o **Crear un sitio nuevo** y escribí su nombre.
+4. Pulsá **Enviar a mi sitio**. Cuando termina, **Revisar en mi sitio** abre el capítulo en la web.
+
+El manuscrito llega como un **capítulo oculto**: nadie lo ve hasta que lo publicás desde la web. Si lo volvés a enviar al mismo sitio, se actualiza ese capítulo; si ya estaba publicado, el cambio sale al aire en el momento. Las citas se envían como notas al pie, igual que en la descarga HTML.
+
 ---
 
 <a id="capitulo-12-zotero"></a>

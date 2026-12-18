@@ -1871,6 +1871,8 @@ pub fn run() {
             entropia_web::entropia_web_connect_url,
             entropia_web::entropia_web_connect,
             entropia_web::entropia_web_publish,
+            entropia_web::entropia_web_sites,
+            entropia_web::entropia_web_publish_writing,
             writing::commands::writing_create_document,
             writing::commands::writing_load_document,
             writing::commands::writing_list_documents,
