@@ -215,7 +215,42 @@ fn migrate_extractions_method_check(conn: &Connection) -> Result<(), String> {
         "Migrating extractions table to remove legacy method CHECK constraint..."
     );
 
-    conn.execute_batch(
+    let existing_columns = {
+        let mut statement = conn
+            .prepare("PRAGMA table_info(extractions)")
+            .map_err(|error| format!("Failed to inspect extractions schema: {error}"))?;
+        let columns = statement
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(|error| format!("Failed to read extractions schema: {error}"))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|error| format!("Failed to collect extractions schema: {error}"))?;
+        columns
+    };
+    let preserved_columns = [
+        ("source_path", "TEXT"),
+        ("source_sha256", "TEXT"),
+        ("edited_by_hand_at", "INTEGER"),
+    ]
+    .into_iter()
+    .filter(|(name, _)| existing_columns.iter().any(|column| column == name))
+    .collect::<Vec<_>>();
+    let optional_definitions = preserved_columns
+        .iter()
+        .map(|(name, column_type)| format!(",\n           {name} {column_type}"))
+        .collect::<String>();
+    let column_list = [
+        "id",
+        "asset_id",
+        "text_content",
+        "method",
+        "confidence",
+        "created_at",
+    ]
+    .into_iter()
+    .chain(preserved_columns.iter().map(|(name, _)| *name))
+    .collect::<Vec<_>>()
+    .join(", ");
+    let rebuild = format!(
         "BEGIN TRANSACTION;
          CREATE TABLE extractions_new (
            id TEXT PRIMARY KEY,
@@ -223,15 +258,17 @@ fn migrate_extractions_method_check(conn: &Connection) -> Result<(), String> {
            text_content TEXT NOT NULL,
            method TEXT NOT NULL,
            confidence REAL,
-           created_at INTEGER NOT NULL
+           created_at INTEGER NOT NULL{optional_definitions}
          );
-         INSERT INTO extractions_new SELECT * FROM extractions;
+         INSERT INTO extractions_new ({column_list})
+         SELECT {column_list} FROM extractions;
          DROP TABLE extractions;
          ALTER TABLE extractions_new RENAME TO extractions;
          CREATE UNIQUE INDEX IF NOT EXISTS idx_extractions_asset_id_unique ON extractions(asset_id);
-         COMMIT;",
-    )
-    .map_err(|error| format!("Failed to migrate extractions table: {error}"))?;
+         COMMIT;"
+    );
+    conn.execute_batch(&rebuild)
+        .map_err(|error| format!("Failed to migrate extractions table: {error}"))?;
 
     log::info!(target: "setup", "extractions.method CHECK constraint removed successfully");
     Ok(())
@@ -1174,7 +1211,7 @@ mod tests {
             )
             .expect("check the unique index");
         assert_eq!(unique_index, 1);
-        assert_eq!(registry_row_count(&conn), 68, "every migration is applied");
+        assert_eq!(registry_row_count(&conn), 69, "every migration is applied");
         assert_eq!(
             dedup_oplog_rows(&conn),
             0,
@@ -1354,6 +1391,61 @@ mod tests {
         assert_eq!(text, "updated");
         assert_eq!(method, "pdf_paddle_vl");
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn method_check_rebuild_preserves_columns_added_by_0069() {
+        let conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.execute_batch(
+            "CREATE TABLE assets (id TEXT PRIMARY KEY);
+             INSERT INTO assets(id) VALUES ('asset-1');
+             CREATE TABLE extractions (
+               id TEXT PRIMARY KEY,
+               asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+               text_content TEXT NOT NULL,
+               method TEXT NOT NULL CHECK(method IN ('native', 'ocr')),
+               confidence REAL,
+               created_at INTEGER NOT NULL,
+               source_path TEXT,
+               source_sha256 TEXT,
+               edited_by_hand_at INTEGER
+             );
+             INSERT INTO extractions
+               (id, asset_id, text_content, method, confidence, created_at,
+                source_path, source_sha256, edited_by_hand_at)
+             VALUES ('ext-1', 'asset-1', 'manual', 'ocr', 0.5, 10,
+                     'assets/a.png', 'abc123', 12345);",
+        )
+        .expect("create legacy table with 0069 columns");
+
+        migrate_extractions_method_check(&conn).expect("rebuild legacy method constraint");
+
+        let extraction: (String, String, Option<String>, Option<String>, Option<i64>) = conn
+            .query_row(
+                "SELECT text_content, method, source_path, source_sha256, edited_by_hand_at
+                 FROM extractions WHERE asset_id = 'asset-1'",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .expect("read rebuilt extraction");
+        assert_eq!(
+            extraction,
+            (
+                "manual".to_string(),
+                "ocr".to_string(),
+                Some("assets/a.png".to_string()),
+                Some("abc123".to_string()),
+                Some(12345),
+            )
+        );
     }
 
     /// Names every schema object that differs between two canonical dumps, so

@@ -498,7 +498,7 @@ pub fn replace_page_text(
         )
         .map_err(|error| unavailable("keep the original text", error))?;
         conn.execute(
-            "UPDATE extractions SET text_content = ?1 WHERE id = ?2",
+            "UPDATE extractions SET text_content = ?1, edited_by_hand_at = NULL WHERE id = ?2",
             params![text, extraction_id],
         )
         .map_err(|error| unavailable("replace the page text", error))?;

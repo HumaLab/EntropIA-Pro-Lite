@@ -77,6 +77,8 @@
     onFineRotateCommit = () => {},
     onPreprocess = undefined,
     preprocessDisabled = false,
+    onUnwarp = undefined,
+    unwarping = false,
     onUndo = () => {},
     onRedo = () => {},
     onDuplicateAsset = () => {},
@@ -1521,6 +1523,8 @@
         onFineRotateCommit={commitFineRotation}
         onPreprocess={type === 'image' ? onPreprocess : undefined}
         {preprocessDisabled}
+        onUnwarp={type === 'image' ? onUnwarp : undefined}
+        {unwarping}
         {onUndo}
         {onRedo}
         {onDuplicateAsset}

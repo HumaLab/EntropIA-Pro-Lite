@@ -1866,7 +1866,7 @@ mod tests {
     fn publish_writes_extraction_and_layout_atomically() {
         let conn = Connection::open_in_memory().expect("memory db");
         conn.execute_batch(
-            "CREATE TABLE extractions (id TEXT PRIMARY KEY, asset_id TEXT NOT NULL, text_content TEXT NOT NULL, method TEXT NOT NULL, confidence REAL, created_at INTEGER NOT NULL, source_path TEXT, source_sha256 TEXT);
+            "CREATE TABLE extractions (id TEXT PRIMARY KEY, asset_id TEXT NOT NULL, text_content TEXT NOT NULL, method TEXT NOT NULL, confidence REAL, created_at INTEGER NOT NULL, source_path TEXT, source_sha256 TEXT, edited_by_hand_at INTEGER);
              CREATE UNIQUE INDEX idx_extractions_asset_id_unique ON extractions(asset_id);
              CREATE TABLE layouts (id TEXT PRIMARY KEY, asset_id TEXT NOT NULL, regions TEXT NOT NULL, blocks TEXT NOT NULL, model TEXT NOT NULL, image_width INTEGER NOT NULL, image_height INTEGER NOT NULL, created_at INTEGER NOT NULL, source_path TEXT, source_sha256 TEXT);
              CREATE UNIQUE INDEX idx_layouts_asset_id_unique ON layouts(asset_id);

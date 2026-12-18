@@ -57,6 +57,21 @@ describe('ExtractionRepo', () => {
   })
 
   describe('upsert', () => {
+    it('clears the manual-edit marker for a new automatic extraction', async () => {
+      const valuesMock = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) })
+      db.mocks.insert.chain['values'] = valuesMock
+
+      await repo.upsert({
+        assetId: 'asset-1',
+        textContent: 'OCR text',
+        method: 'ocr',
+      })
+
+      expect(valuesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ assetId: 'asset-1', editedByHandAt: null })
+      )
+    })
+
     it('creates an extraction with correct fields', async () => {
       const now = Date.now()
       const mockExtraction = {
@@ -118,6 +133,27 @@ describe('ExtractionRepo', () => {
       expect(result).toEqual(mockExtraction)
       expect(result.method).toBe('ocr')
       expect(result.confidence).toBe(0.87)
+    })
+  })
+
+  describe('updateText', () => {
+    it('marks the latest extraction as edited by hand while preserving its text update', async () => {
+      const now = Date.now()
+      const selectResult = createChainMock([{ id: 'ext-1', assetId: 'asset-1' }])
+      ;(db.db.select as ReturnType<typeof vi.fn>).mockReturnValue(selectResult.proxy)
+
+      await repo.updateText('asset-1', 'Edited by hand')
+
+      expect(db.mocks.update.chain['set']).toHaveBeenCalledWith(
+        expect.objectContaining({
+          textContent: 'Edited by hand',
+          editedByHandAt: expect.any(Number),
+        })
+      )
+      const update = db.mocks.update.chain['set']!.mock.calls[0]![0] as {
+        editedByHandAt: number
+      }
+      expect(update.editedByHandAt).toBeGreaterThanOrEqual(now)
     })
   })
 

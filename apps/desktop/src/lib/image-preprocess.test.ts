@@ -3,11 +3,20 @@ import { listen } from '@tauri-apps/api/event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DOC_ORIENTATION_DOWNLOAD_PROGRESS_EVENT,
+  DOC_QUAD_DOWNLOAD_PROGRESS_EVENT,
+  UVDOC_DOWNLOAD_PROGRESS_EVENT,
   docOrientationModelStatus,
+  docQuadModelStatus,
   downloadDocOrientationModel,
+  downloadDocQuadModel,
+  downloadUvdocModel,
   listenDocOrientationDownloadProgress,
+  listenDocQuadDownloadProgress,
+  listenUvdocDownloadProgress,
   needsOrientationDownload,
   preprocessImage,
+  unwarpImage,
+  uvdocModelStatus,
   summarizePreprocess,
   type PreprocessResult,
 } from './image-preprocess'
@@ -55,6 +64,74 @@ describe('image preprocess commands', () => {
 
     await downloadDocOrientationModel()
     expect(ipc.mock.calls).toEqual([['download_doc_orientation_model']])
+  })
+
+  it('reads the DocQuadNet model status', async () => {
+    ipc.mockResolvedValueOnce({ installed: false, bytes: 13_308_940 })
+
+    await expect(docQuadModelStatus()).resolves.toEqual({ installed: false, bytes: 13_308_940 })
+    expect(ipc.mock.calls).toEqual([['doc_quad_model_status']])
+  })
+
+  it('downloads the DocQuadNet model and returns its verified status', async () => {
+    const status = { installed: true, bytes: 13_308_940 }
+    ipc.mockResolvedValueOnce(status)
+
+    await expect(downloadDocQuadModel()).resolves.toEqual(status)
+    expect(ipc.mock.calls).toEqual([['download_doc_quad_model']])
+  })
+
+  it('forwards DocQuadNet download progress payloads and returns the unlisten function', async () => {
+    const unlisten = vi.fn()
+    let handler: ((event: { payload: unknown }) => void) | undefined
+    vi.mocked(listen).mockImplementation(async (_name, callback) => {
+      handler = callback as typeof handler
+      return unlisten
+    })
+    const onProgress = vi.fn()
+    const progress = { pct: 67, downloaded_bytes: 8_923_000, total_bytes: 13_308_940 }
+
+    const stop = await listenDocQuadDownloadProgress(onProgress)
+    handler?.({ payload: progress })
+
+    expect(vi.mocked(listen).mock.calls[0]?.[0]).toBe('doc-quad:download_progress')
+    expect(DOC_QUAD_DOWNLOAD_PROGRESS_EVENT).toBe('doc-quad:download_progress')
+    expect(onProgress).toHaveBeenCalledWith(progress)
+    expect(stop).toBe(unlisten)
+  })
+
+  it('reads, downloads, and runs the UVDoc model commands', async () => {
+    const status = { installed: true, bytes: 31_584_176 }
+    const result = { path: 'docs/a_unwarped.jpg', elapsedMs: 147 }
+    ipc.mockResolvedValueOnce(status).mockResolvedValueOnce(status).mockResolvedValueOnce(result)
+
+    await expect(uvdocModelStatus()).resolves.toEqual(status)
+    await expect(downloadUvdocModel()).resolves.toEqual(status)
+    await expect(unwarpImage('docs/a.jpg')).resolves.toEqual(result)
+    expect(ipc.mock.calls).toEqual([
+      ['uvdoc_model_status'],
+      ['download_uvdoc_model'],
+      ['unwarp_image', { path: 'docs/a.jpg' }],
+    ])
+  })
+
+  it('forwards UVDoc download progress payloads and returns the unlisten function', async () => {
+    const unlisten = vi.fn()
+    let handler: ((event: { payload: unknown }) => void) | undefined
+    vi.mocked(listen).mockImplementation(async (_name, callback) => {
+      handler = callback as typeof handler
+      return unlisten
+    })
+    const onProgress = vi.fn()
+    const progress = { pct: 42, downloaded_bytes: 13_265_354, total_bytes: 31_584_176 }
+
+    const stop = await listenUvdocDownloadProgress(onProgress)
+    handler?.({ payload: progress })
+
+    expect(vi.mocked(listen).mock.calls[0]?.[0]).toBe('uvdoc:download_progress')
+    expect(UVDOC_DOWNLOAD_PROGRESS_EVENT).toBe('uvdoc:download_progress')
+    expect(onProgress).toHaveBeenCalledWith(progress)
+    expect(stop).toBe(unlisten)
   })
 
   it('asks for consent only when the model is neither installed nor bundled', () => {

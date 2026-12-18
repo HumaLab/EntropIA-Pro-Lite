@@ -393,6 +393,14 @@ const es = {
   'settings.localModels.ppocrV6Title': 'OCRL rápido (PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
     'Modelo opcional de OCRL, unas tres veces más rápido en CPU que el incluido. Se usa cuando el Perfil de OCRL (en Motores) es Rápido.',
+  'settings.localModels.docQuadTitle': 'Recorte de página (DocQuadNet-256 v4)',
+  'settings.localModels.docQuadDescription':
+    'Detector opcional de esquinas de página (~13 MB, Apache-2.0) que complementa el recorte automático, especialmente en fondos difíciles.',
+  'settings.localModels.docQuadInstalled': 'Modelo instalado',
+  'settings.localModels.docQuadMissing': 'Modelo no instalado',
+  'settings.localModels.docQuadDownload': 'Descargar modelo (~13 MB)',
+  'settings.localModels.docQuadDownloading': 'Descargando DocQuadNet-256 v4…',
+  'settings.localModels.docQuadRetry': 'Reintentar descarga',
   'settings.localModels.paddleVlDescription':
     'Corre PaddleOCR-VL en la GPU de este equipo con llama-server, también en AMD, Intel o Apple con 4 GB o más, no solo en NVIDIA. Se usa cuando el Modo OCRH es Local y el motor local es PaddleOCR-VL, o Automático sin GLM-OCR.',
   'settings.localModels.needsGpu':
@@ -3387,6 +3395,7 @@ const es = {
   'item.toolbar.rotateLeft': 'Rotar 90° a la izquierda',
   'item.toolbar.rotateRight': 'Rotar 90° a la derecha',
   'item.toolbar.preprocess': 'Preprocesar',
+  'item.toolbar.unwarp': 'Aplanar',
   'item.preprocess.alreadyUpright': 'La imagen ya estaba derecha',
   'item.preprocess.rotated': 'Girada {degrees}°',
   'item.preprocess.straightened': 'Enderezada {degrees}°',
@@ -3404,6 +3413,13 @@ const es = {
   'item.preprocess.downloading': 'Descargando el modelo de orientación… {percent}%',
   'item.preprocess.working': 'Preprocesando la imagen…',
   'item.preprocess.dismiss': 'Cerrar aviso',
+  'item.unwarp.consentTitle': 'Modelo UVDoc para aplanar páginas',
+  'item.unwarp.consentMessage':
+    'Para aplanar esta imagen con UVDoc, EntropIA necesita descargar el modelo ({size}, unos 30 MB), con licencia MIT.',
+  'item.unwarp.consentSkip': 'Ahora no',
+  'item.unwarp.downloading': 'Descargando el modelo UVDoc… {percent}%',
+  'item.unwarp.working': 'Aplanando la imagen con UVDoc…',
+  'item.unwarp.complete': 'Página aplanada con UVDoc',
   'item.toolbar.fineRotateLeft': 'Rotación fina a la izquierda, grado a grado',
   'item.toolbar.fineRotateRight': 'Rotación fina a la derecha, grado a grado',
   'item.toolbar.fineRotationAngle': 'Rotación fina {degrees}',
@@ -5111,6 +5127,14 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.localModels.ppocrV6Title': 'Fast OCRL (PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
     'Optional OCRL model, about three times faster on CPU than the bundled one. Used when the OCRL profile (in Engines) is Fast.',
+  'settings.localModels.docQuadTitle': 'Page cropping (DocQuadNet-256 v4)',
+  'settings.localModels.docQuadDescription':
+    'Optional ~13 MB (Apache-2.0) page-corner detector that complements automatic cropping, especially on difficult backgrounds.',
+  'settings.localModels.docQuadInstalled': 'Model installed',
+  'settings.localModels.docQuadMissing': 'Model not installed',
+  'settings.localModels.docQuadDownload': 'Download model (~13 MB)',
+  'settings.localModels.docQuadDownloading': 'Downloading DocQuadNet-256 v4…',
+  'settings.localModels.docQuadRetry': 'Retry download',
   'settings.localModels.paddleVlDescription':
     "Runs PaddleOCR-VL on this computer's GPU through llama-server, on AMD, Intel or Apple with 4 GB or more too, not only on NVIDIA. Used when the OCRH mode is Local and the local engine is PaddleOCR-VL, or Automatic without GLM-OCR.",
   'settings.localModels.glmOcrDescription':
@@ -7510,6 +7534,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.toolbar.rotateLeft': 'Rotate 90° left',
   'item.toolbar.rotateRight': 'Rotate 90° right',
   'item.toolbar.preprocess': 'Preprocess',
+  'item.toolbar.unwarp': 'Unwarp',
   'item.preprocess.alreadyUpright': 'The image was already upright',
   'item.preprocess.rotated': 'Rotated {degrees}°',
   'item.preprocess.straightened': 'Straightened {degrees}°',
@@ -7527,6 +7552,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.preprocess.downloading': 'Downloading the orientation model… {percent}%',
   'item.preprocess.working': 'Preprocessing the image…',
   'item.preprocess.dismiss': 'Close notice',
+  'item.unwarp.consentTitle': 'UVDoc page unwarping model',
+  'item.unwarp.consentMessage':
+    'To unwarp this image with UVDoc, EntropIA needs to download the model ({size}, about 30 MB), licensed under MIT.',
+  'item.unwarp.consentSkip': 'Not now',
+  'item.unwarp.downloading': 'Downloading the UVDoc model… {percent}%',
+  'item.unwarp.working': 'Unwarping the image with UVDoc…',
+  'item.unwarp.complete': 'Page unwarped with UVDoc',
   'item.toolbar.fineRotateLeft': 'Fine rotation left, degree by degree',
   'item.toolbar.fineRotateRight': 'Fine rotation right, degree by degree',
   'item.toolbar.fineRotationAngle': 'Fine rotation {degrees}',
