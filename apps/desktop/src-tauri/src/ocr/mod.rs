@@ -1237,11 +1237,19 @@ pub enum OcrMode {
 /// and `CARGO_MANIFEST_DIR` for dev builds.
 #[cfg(feature = "paddle-ocr")]
 pub(crate) fn resolve_paddle_model_dir(app_handle: &AppHandle) -> std::path::PathBuf {
-    use tauri::Manager;
     let runtime_root = managed_runtime_root_for_ocr(app_handle).ok().flatten();
+    installed_paddle_model_dir(app_handle, runtime_root.as_deref())
+}
+
+#[cfg(feature = "paddle-ocr")]
+fn installed_paddle_model_dir(
+    app_handle: &AppHandle,
+    runtime_root: Option<&std::path::Path>,
+) -> std::path::PathBuf {
+    use tauri::Manager;
     let resource_dir = app_handle.path().resource_dir().ok();
     resolve_paddle_model_dir_from_roots(
-        runtime_root.as_deref(),
+        runtime_root,
         resource_dir.as_deref(),
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
     )
@@ -1296,7 +1304,15 @@ pub(crate) fn build_light_provider(
     db_path: &std::path::Path,
     profile: paddle::RecProfile,
 ) -> Result<paddle::PaddleOcrProvider, String> {
-    let model_dir = resolve_paddle_model_dir(app_handle);
+    light_provider_from_dir(resolve_paddle_model_dir(app_handle), db_path, profile)
+}
+
+#[cfg(any(feature = "paddle-ocr", test))]
+fn light_provider_from_dir(
+    model_dir: std::path::PathBuf,
+    db_path: &std::path::Path,
+    profile: paddle::RecProfile,
+) -> Result<paddle::PaddleOcrProvider, String> {
     let rec_dir = match profile {
         paddle::RecProfile::V5Latin => model_dir.clone(),
         paddle::RecProfile::V6Tiny => ppocr_v6_local::models_dir(db_path),

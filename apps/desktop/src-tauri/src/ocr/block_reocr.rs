@@ -803,14 +803,21 @@ pub async fn reocr_layout_block(
 
     tauri::async_runtime::spawn_blocking(move || {
         if loaded.asset_type == "pdf" {
-            super::pdf::init_pdfium_path(&app);
+            super::pdf::ensure_pdfium_path_with_hydrated_runtime(&app);
         }
         let (crop, source) = cut_block(&loaded, &bbox)?;
         #[cfg(feature = "local-ml")]
         let (content, profile) = {
             use super::provider::OcrProvider;
             let profile = super::desired_light_profile(&db.db_path);
-            let provider = super::build_light_provider(&app, &db.db_path, profile)?;
+            // Crop recognition must never bootstrap the full AI runtime.
+            let root = super::RuntimeManager::new()
+                .hydrated_runtime_root(&app)
+                .ok()
+                .flatten();
+            let models = super::installed_paddle_model_dir(&app, root.as_deref());
+            let provider = super::light_provider_from_dir(models, &db.db_path, profile)
+                .map_err(|e| format!("OCRL local no está disponible ({}): {e}", profile.id()))?;
             (provider.recognize_no_ori(&crop)?.text, profile)
         };
         #[cfg(not(feature = "local-ml"))]
@@ -827,6 +834,48 @@ pub async fn reocr_layout_block(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Like the PDFium resolver guard, cover the Pro call sites even in Lite CI
+    // without ever invoking a bootstrap-capable runtime against a real profile.
+    #[test]
+    fn crop_resolvers_never_bootstrap_the_runtime() {
+        let command = include_str!("block_reocr.rs")
+            .split_once("pub async fn reocr_layout_block(")
+            .unwrap()
+            .1
+            .split_once("#[cfg(test)]")
+            .unwrap()
+            .0;
+        for call in [
+            "build_light_provider(",
+            "resolve_paddle_model_dir(",
+            "managed_runtime_root_for_ocr(",
+            "ensure_ready_or_bootstrap(",
+            "init_pdfium_path(",
+        ] {
+            assert!(!command.contains(call), "crop can bootstrap through {call}");
+        }
+        assert!(command.contains("hydrated_runtime_root("));
+        assert!(command.contains("ensure_pdfium_path_with_hydrated_runtime("));
+    }
+
+    #[test]
+    fn missing_local_models_report_the_required_file_without_installing_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = RecProfile::V5Latin;
+        let missing = dir.path().join(profile.files()[0]);
+        let error = crate::ocr::light_provider_from_dir(
+            dir.path().to_owned(),
+            &dir.path().join("unused.db"),
+            profile,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            format!("PaddleOCR model not found: {}", missing.display())
+        );
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
 
     fn bx(x: f64, y: f64, width: f64, height: f64) -> LayoutBoxInput {
         LayoutBoxInput {
