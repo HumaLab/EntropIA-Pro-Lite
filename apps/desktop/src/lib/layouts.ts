@@ -533,7 +533,7 @@ export interface LayoutBlockReocrResult {
 }
 
 /**
- * Re-recognizes one layout block with GLM-OCR inside a corrected box. The
+ * Re-recognizes one layout block locally with OCRL inside a corrected box. The
  * backend persists the new layout and the spliced extraction text together.
  */
 export async function reocrLayoutBlock(request: {

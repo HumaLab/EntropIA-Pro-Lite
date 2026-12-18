@@ -15,7 +15,6 @@
     getLayoutOverlaySourceMeta,
     serializeLayoutBlock,
   } from '$lib/layout-inspector'
-  import { V4_LAYOUT_MODEL } from '$lib/layout-version'
   import type { I18nKey, I18nParams } from '$lib/i18n'
   import { LayoutRepo, type Asset } from '@entropia/store'
   import { onDestroy } from 'svelte'
@@ -455,85 +454,83 @@
               </div>
             </div>
 
-            {#if assetLayout?.model !== V4_LAYOUT_MODEL}
-              <div class="layout-box-edit" data-testid="layout-box-edit">
-                <span class="layout-inspector__label">{translate('item.layoutBoxEditTitle')}</span>
-                {#if layoutBoxDraft && layoutBoxDraft.blockId === selectedLayoutBlock.id}
-                  <p class="layout-box-edit__hint" data-testid="layout-box-edit-hint">
-                    {translate('item.layoutBoxEditDragHint')}
-                  </p>
-                  <div class="layout-box-edit__actions">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      type="button"
-                      data-testid="layout-box-edit-apply"
-                      disabled={layoutBoxBusy}
-                      onclick={() => onApplyBoxEdit()}
-                    >
-                      {layoutBoxBusy
-                        ? translate('item.layoutBoxEditApplying')
-                        : translate('item.layoutBoxEditApply')}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      data-testid="layout-box-edit-cancel"
-                      disabled={layoutBoxBusy}
-                      onclick={() => onCancelBoxEdit()}
-                    >
-                      {translate('item.layoutBoxEditCancel')}
-                    </Button>
-                  </div>
-                {:else}
-                  <p class="layout-box-edit__hint">{translate('item.layoutBoxEditHelp')}</p>
-                  <div class="layout-box-edit__actions">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      data-testid="layout-box-edit-adjust"
-                      disabled={layoutBoxBusy}
-                      onclick={() => onStartBoxEdit(selectedLayoutBlock.id, 'replace')}
-                    >
-                      {translate('item.layoutBoxEditAdjust')}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      data-testid="layout-box-edit-insert-before"
-                      disabled={layoutBoxBusy}
-                      onclick={() => onStartBoxEdit(selectedLayoutBlock.id, 'insert_before')}
-                    >
-                      {translate('item.layoutBoxEditInsertBefore')}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      data-testid="layout-box-edit-insert"
-                      disabled={layoutBoxBusy}
-                      onclick={() => onStartBoxEdit(selectedLayoutBlock.id, 'insert_after')}
-                    >
-                      {translate('item.layoutBoxEditInsert')}
-                    </Button>
-                  </div>
-                {/if}
-                {#if layoutBoxMessage}
-                  <p
-                    class="layout-box-edit__message"
-                    class:layout-box-edit__message--error={layoutBoxMessage.tone === 'error'}
-                    class:layout-box-edit__message--warning={layoutBoxMessage.tone === 'warning'}
-                    data-testid="layout-box-edit-message"
-                    role="status"
+            <div class="layout-box-edit" data-testid="layout-box-edit">
+              <span class="layout-inspector__label">{translate('item.layoutBoxEditTitle')}</span>
+              {#if layoutBoxDraft && layoutBoxDraft.blockId === selectedLayoutBlock.id}
+                <p class="layout-box-edit__hint" data-testid="layout-box-edit-hint">
+                  {translate('item.layoutBoxEditDragHint')}
+                </p>
+                <div class="layout-box-edit__actions">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    type="button"
+                    data-testid="layout-box-edit-apply"
+                    disabled={layoutBoxBusy}
+                    onclick={() => onApplyBoxEdit()}
                   >
-                    {layoutBoxMessage.text}
-                  </p>
-                {/if}
-              </div>
-            {/if}
+                    {layoutBoxBusy
+                      ? translate('item.layoutBoxEditApplying')
+                      : translate('item.layoutBoxEditApply')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    data-testid="layout-box-edit-cancel"
+                    disabled={layoutBoxBusy}
+                    onclick={() => onCancelBoxEdit()}
+                  >
+                    {translate('item.layoutBoxEditCancel')}
+                  </Button>
+                </div>
+              {:else}
+                <p class="layout-box-edit__hint">{translate('item.layoutBoxEditHelp')}</p>
+                <div class="layout-box-edit__actions">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    data-testid="layout-box-edit-adjust"
+                    disabled={layoutBoxBusy}
+                    onclick={() => onStartBoxEdit(selectedLayoutBlock.id, 'replace')}
+                  >
+                    {translate('item.layoutBoxEditAdjust')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    data-testid="layout-box-edit-insert-before"
+                    disabled={layoutBoxBusy}
+                    onclick={() => onStartBoxEdit(selectedLayoutBlock.id, 'insert_before')}
+                  >
+                    {translate('item.layoutBoxEditInsertBefore')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    data-testid="layout-box-edit-insert"
+                    disabled={layoutBoxBusy}
+                    onclick={() => onStartBoxEdit(selectedLayoutBlock.id, 'insert_after')}
+                  >
+                    {translate('item.layoutBoxEditInsert')}
+                  </Button>
+                </div>
+              {/if}
+              {#if layoutBoxMessage}
+                <p
+                  class="layout-box-edit__message"
+                  class:layout-box-edit__message--error={layoutBoxMessage.tone === 'error'}
+                  class:layout-box-edit__message--warning={layoutBoxMessage.tone === 'warning'}
+                  data-testid="layout-box-edit-message"
+                  role="status"
+                >
+                  {layoutBoxMessage.text}
+                </p>
+              {/if}
+            </div>
 
             <div class="layout-inspector__content">
               <span class="layout-inspector__label">{translate('item.layoutPreview')}</span>

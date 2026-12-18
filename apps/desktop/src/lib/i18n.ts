@@ -3097,7 +3097,7 @@ const es = {
   'item.layoutUnavailableForAudio': 'Layout no disponible para audios.',
   'item.layoutBoxEditTitle': 'Corregir caja',
   'item.layoutBoxEditHelp':
-    'Si GLM-OCR cortó o no detectó texto, ajustá la caja sobre el documento y volvé a reconocerla. El bloque conserva su lugar en el orden de lectura.',
+    'Ajustá la caja o agregá una antes o después. OCRL reconoce el recorte en tu equipo. El bloque conserva su lugar en el orden de lectura.',
   'item.layoutBoxEditAdjust': 'Ajustar caja',
   'item.layoutBoxEditInsertBefore': 'Nueva caja antes de esta',
   'item.layoutBoxEditInsert': 'Nueva caja a continuación',
@@ -7241,7 +7241,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.layoutUnavailableForAudio': 'Layout is not available for audio.',
   'item.layoutBoxEditTitle': 'Fix box',
   'item.layoutBoxEditHelp':
-    'If GLM-OCR cut off or missed some text, adjust the box over the document and recognize it again. The block keeps its place in the reading order.',
+    'Adjust the box or add one before or after it. OCRL reads the crop on your device. The block keeps its place in the reading order.',
   'item.layoutBoxEditAdjust': 'Adjust box',
   'item.layoutBoxEditInsertBefore': 'New box before this one',
   'item.layoutBoxEditInsert': 'New box after this one',

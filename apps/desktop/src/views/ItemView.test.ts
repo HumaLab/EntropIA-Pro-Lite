@@ -5591,7 +5591,7 @@ describe('ItemView image annotations', () => {
     expect(invokeMock.mock.calls.some(([command]) => command === 'reocr_layout_block')).toBe(false)
   })
 
-  it('shows V4 blocks and their coordinates without exposing GLM box editing', async () => {
+  function setupV4Layout() {
     getLayoutByAssetMock.mockResolvedValue({ ...layoutFixture, model: 'PP-DocLayoutV4' })
     storeRef.current = createStore({
       assetsRows: [
@@ -5602,8 +5602,19 @@ describe('ItemView image annotations', () => {
           type: 'image',
           createdAt: 1,
         },
+        {
+          id: 'asset-image-2',
+          itemId: 'item-1',
+          path: 'docs/photo-b.jpg',
+          type: 'image',
+          createdAt: 2,
+        },
       ],
     })
+  }
+
+  it('shows V4 blocks and their coordinates with local OCRL box editing', async () => {
+    setupV4Layout()
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
 
     await screen.findByTestId('mock-document-viewer')
@@ -5612,9 +5623,81 @@ describe('ItemView image annotations', () => {
     await fireEvent.click(block)
     expect(screen.getByTestId('layout-inspector-bbox')).toHaveTextContent('x:8 y:18 w:180 h:70')
     expect(screen.getByTestId('layout-inspector-content')).toHaveTextContent('Bloque título')
-    expect(screen.queryByTestId('layout-box-edit')).not.toBeInTheDocument()
+    expect(screen.getByTestId('layout-box-edit')).toHaveTextContent('OCRL')
     expect(screen.getByTestId('viewer-editable-layout-region')).toHaveTextContent('none')
     expect(invokeMock.mock.calls.some(([command]) => command === 'reocr_layout_block')).toBe(false)
+  })
+
+  async function applyV4Box(action: string, installed: boolean | Promise<boolean> = true) {
+    setupV4Layout()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'ppocr_v6_local_info') {
+        return { installed: await installed, download_bytes: 70_242_664 }
+      }
+      if (command === 'ppocr_v6_download_models') {
+        installed = true
+        return 'complete'
+      }
+      if (command === 'reocr_layout_block') throw new Error('Crop failed')
+      return fallback?.(command, args)
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByTestId('mock-document-viewer')
+    await fireEvent.click(screen.getByRole('tab', { name: 'Layout' }))
+    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
+    await fireEvent.click(screen.getByTestId(`layout-box-edit-${action}`))
+    await fireEvent.click(screen.getByRole('button', { name: 'Stretch editable layout region' }))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-apply'))
+  }
+
+  it.each([
+    ['adjust', 'replace', 138],
+    ['insert-before', 'insert_before', 24],
+    ['insert', 'insert_after', 252],
+  ] as const)('applies V4 %s locally and preserves the draft on failure', async (action, mode, y) => {
+    await applyV4Box(action)
+    expect(await screen.findByTestId('layout-box-edit-message')).toHaveTextContent('Crop failed')
+    expect(invokeMock).toHaveBeenCalledWith('reocr_layout_block', {
+      request: {
+        assetId: 'asset-image-1',
+        blockIndex: 1,
+        expectedBbox: { x: 28, y: 138, width: 250, height: 110 },
+        bbox: { x: 28, y, width: 250, height: 150 },
+        mode,
+        currentText: '',
+      },
+    })
+    expect(screen.getByTestId('layout-box-edit-apply')).toBeEnabled()
+    expect(extractTextMock).not.toHaveBeenCalled()
+    if (LOCAL_ML) expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_local_info')
+    expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
+  })
+
+  it.skipIf(LOCAL_ML)('discards a crop when switching assets during the package check', async () => {
+    const installed = deferred<boolean>()
+    await applyV4Box('adjust', installed.promise)
+    expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_local_info')
+    await fireEvent.click(screen.getByRole('button', { name: /Página siguiente/i }))
+    await findAssetPage(2, 2)
+    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
+    installed.resolve(true)
+    await waitFor(() => expect(screen.getByTestId('layout-box-edit-adjust')).toBeEnabled())
+    expect(screen.getByTestId('viewer-editable-layout-region')).toHaveTextContent('none')
+    expect(invokeMock).not.toHaveBeenCalledWith('reocr_layout_block', expect.anything())
+  })
+
+  it.skipIf(LOCAL_ML)('requires consent and a fresh apply for a missing crop package', async () => {
+    await applyV4Box('adjust', false)
+    const dialog = await screen.findByRole('dialog', { name: 'PP-OCRv6 Tiny · Local' })
+    expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
+    await screen.findByText('Modelos PP-OCRv6 Tiny instalados.')
+    expect(invokeMock).not.toHaveBeenCalledWith('reocr_layout_block', expect.anything())
+    await fireEvent.click(screen.getByRole('tab', { name: 'Layout' }))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-apply'))
+    expect(await screen.findByTestId('layout-box-edit-message')).toHaveTextContent('Crop failed')
+    expect(extractTextMock).not.toHaveBeenCalled()
   })
 
   it('re-recognizes a stretched layout box and splices its text in reading order', async () => {
@@ -5635,6 +5718,7 @@ describe('ItemView image annotations', () => {
     })
     const defaultInvoke = invokeMock.getMockImplementation()
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'ppocr_v6_local_info') return { installed: true }
       if (command === 'reocr_layout_block') {
         return {
           textContent: 'Bloque título\n\nBloque cuerpo completo',
@@ -5747,6 +5831,7 @@ describe('ItemView image annotations', () => {
     const bbox = { x: 28, y: 24, width: 250, height: 110 }
     const defaultInvoke = invokeMock.getMockImplementation()
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'ppocr_v6_local_info') return { installed: true }
       if (command !== 'reocr_layout_block') return defaultInvoke?.(command, args)
       const [title, body] = layoutFixture.blocks
       getLayoutByAssetMock.mockResolvedValue({

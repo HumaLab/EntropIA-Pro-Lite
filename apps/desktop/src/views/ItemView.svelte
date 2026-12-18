@@ -100,7 +100,6 @@
     checkLayoutVersion,
     GLM_OCR_LAYOUT_MODEL,
     layoutRerunMode,
-    V4_LAYOUT_MODEL,
     type LayoutVersionCheck,
     type LayoutVersionVerdict,
   } from '$lib/layout-version'
@@ -1592,7 +1591,7 @@
   }
 
   function startLayoutBoxEdit(blockId: string, mode: LayoutBlockEditMode) {
-    if (layoutBoxBusy || assetLayout?.model === V4_LAYOUT_MODEL) return
+    if (layoutBoxBusy) return
     const block = findLayoutBlockById(layoutBlocks, blockId)
     if (!block) return
     layoutBoxMessage = null
@@ -1615,7 +1614,7 @@
   }
 
   /**
-   * Sends the corrected box to GLM-OCR. The backend splices the recognized
+   * Recognizes the corrected box locally with OCRL. The backend splices the recognized
    * text into the text shown here (manual edits included) at the block's
    * place in the reading order, and stores layout and text together.
    */
@@ -1623,7 +1622,6 @@
     const asset = selectedAsset
     const draft = layoutBoxDraft
     if (!asset || asset.type === 'audio' || !draft || layoutBoxBusy) return
-    if (assetLayout?.model === V4_LAYOUT_MODEL) return
     const block = findLayoutBlockById(layoutBlocks, draft.blockId)
     if (!block) {
       layoutBoxDraft = null
@@ -1633,9 +1631,20 @@
     layoutBoxBusy = true
     layoutBoxMessage = null
     try {
+      if (!LOCAL_ML) {
+        const ready = await itemTextPanel?.checkTinyPackage(asset)
+        if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
+        if (!ready) {
+          // Consent, download progress and any install error live in the Text tab.
+          rightPanelTab = 'text'
+          return
+        }
+      }
+
       // The text sent already carries any pending manual edit; a debounced
       // write landing after the splice would undo it.
       await ocrTextPersistor.cancelAndWait(asset.id)
+      if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
       const currentText = ocrEditedText.get(asset.id) ?? getOcrState(asset.id).textContent ?? ''
       const result = await reocrLayoutBlock({
         assetId: asset.id,
@@ -1645,7 +1654,7 @@
         mode: draft.mode,
         currentText,
       })
-      if (selectedAsset?.id !== asset.id) return
+      if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
 
       const nextEditedText = new Map(ocrEditedText)
       nextEditedText.set(asset.id, result.textContent)
@@ -1657,6 +1666,7 @@
       scheduleAssetReanalysis(asset.id)
 
       await reloadLayoutForAsset(asset)
+      if (selectedAsset?.id !== asset.id) return
       void reloadTextVersionForAsset(asset)
       const editedBlockId = layoutBlockIdForIndex(result.blockIndex)
       setSelectedLayoutBlock(editedBlockId)
@@ -1670,6 +1680,7 @@
           }
         : { tone: 'warning', text: translate('item.layoutBoxEditAppended') }
     } catch (error) {
+      if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
       layoutBoxMessage = {
         tone: 'error',
         text: translate('item.layoutBoxEditError', {
@@ -3848,10 +3859,8 @@
       layoutSelectedBlockId = null
       layoutHoveredRegionId = null
       layoutSelectedRegionId = null
-      if (!layoutBoxBusy) {
-        layoutBoxDraft = null
-        layoutBoxMessage = null
-      }
+      layoutBoxDraft = null
+      layoutBoxMessage = null
     }
 
     const pendingAnnotationAssetId = annotationPersistor.getPendingAssetId()

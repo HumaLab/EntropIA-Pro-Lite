@@ -2015,6 +2015,7 @@
 - «Agregar nota» `item.addNote`
 - «Agregar tripleta» `item.addTriple`
 - «Ajustar caja» `item.layoutBoxEditAdjust`
+- «Ajustá la caja o agregá una antes o después. OCRL reconoce el recorte en tu equipo. El bloque conserva su lugar en el orden de lectura.» `item.layoutBoxEditHelp`
 - «Análisis» `item.analysisTab`
 - «Aplicar nombres» `item.renameSpeakersApply`
 - «Arrastrá los bordes o las esquinas de la caja resaltada en el documento; arrastrá el interior para moverla.» `item.layoutBoxEditDragHint`
@@ -2052,12 +2053,12 @@
 - «Copiar texto extraído» `item.copyExtractedTextAria`
 - «Corrección OCR» `item.ocrCorrectTitle, item.pdfCorrectTitle`
 - «Corrección, resumen y triples requieren OpenRouter. Configuralo en Configuración.» `item.llmUnavailableHint`
-- «Corregir caja» `item.layoutBoxEditTitle`
-- «Correr OCRH igual» `item.ocrhCpuContinue`
-- «Corresponde al layout» `item.imageVersionMatchesLayout`
 
 ### Varios (2/7)
 
+- «Corregir caja» `item.layoutBoxEditTitle`
+- «Correr OCRH igual» `item.ocrhCpuContinue`
+- «Corresponde al layout» `item.imageVersionMatchesLayout`
 - «Corresponde al texto» `item.imageVersionMatchesText`
 - «Descargar» `item.downloadExtractedText`
 - «Descargar texto extraído» `item.downloadExtractedTextAria`
@@ -2250,7 +2251,6 @@
 - «Seleccioná un bloque para ver label, orden, página, bbox, source y texto completo.» `item.layoutEmptyInspector`
 - «Seleccioná una página antes de generar embeddings y similitud a nivel página.» `item.analysisNeedAsset`
 - «Seleccioná una página para ver resultados de similitud por página.» `item.similarAssetsNeedSelection`
-- «Si GLM-OCR cortó o no detectó texto, ajustá la caja sobre el documento y volvé a reconocerla. El bloque conserva su lugar en el orden de lectura.» `item.layoutBoxEditHelp`
 - «Si la búsqueda no trae resultados, indexá el texto desde Análisis.» `item.searchReadiness.ftsIndexNeeded`
 - «Sin OCR disponible para previsualizar.» `item.similarAssetsNoPreview`
 - «Sin preview textual» `item.layoutNoPreview`
@@ -2275,12 +2275,12 @@
 - «Todavía no hay notas.» `item.noNotes`
 - «Todavía no hay procesos registrados para este documento. Los documentos importados antes de la versión con historial no tienen sus procesos anteriores.» `item.processHistoryEmpty`
 - «Todavía no hay páginas similares. Generá embeddings para esta página y compararla contra el resto.» `item.similarAssetsEmpty`
-
-### Varios (7/7)
-
 - «Todavía no hay texto extraído para este documento.» `item.noExtractedText`
 - «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
 - «Transcribiendo…» `item.transcribing`
+
+### Varios (7/7)
+
 - «Transcribiendo… {progress}%» `item.transcriptionRunning`
 - «Transcribir» `item.transcribeAction`
 - «Transcribir de nuevo» `item.retranscribeAction`
