@@ -846,15 +846,23 @@ async fn paginated_tools_are_not_cached_and_offline_cursor_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let live = FakeApp::start(|req| {
         let id = serde_json::from_str::<Value>(&req.body).unwrap()["id"].clone();
-        Reply::json(json!({"jsonrpc":"2.0","id":id,"result":{"tools":[tool("p1")],"nextCursor":"c2"}}).to_string())
-    }).await;
+        Reply::json(
+            json!({"jsonrpc":"2.0","id":id,"result":{"tools":[tool("p1")],"nextCursor":"c2"}})
+                .to_string(),
+        )
+    })
+    .await;
     publish(dir.path(), live.port);
     let mut session = Session::start(dir.path(), Some(TOKEN));
     assert_eq!(names(&session.ask(&tools_list(1)).await), vec!["p1"]);
     unpublish(dir.path());
     assert!(names(&session.ask(&tools_list(2)).await).is_empty());
-    let cur = json!({"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"cursor":"c2"}}).to_string();
-    assert_eq!(session.ask(&cur).await["error"]["data"]["code"], "app_absent");
+    let cur =
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"cursor":"c2"}}).to_string();
+    assert_eq!(
+        session.ask(&cur).await["error"]["data"]["code"],
+        "app_absent"
+    );
     session.finish().await;
 }
 
@@ -862,7 +870,10 @@ async fn paginated_tools_are_not_cached_and_offline_cursor_is_rejected() {
 async fn offline_initialize_renegotiates_when_returning_app_rejects_version() {
     let dir = tempfile::tempdir().unwrap();
     let mut session = Session::start(dir.path(), Some(TOKEN));
-    assert_eq!(session.ask(&initialize(1, "2025-06-18")).await["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(
+        session.ask(&initialize(1, "2025-06-18")).await["result"]["protocolVersion"],
+        "2025-06-18"
+    );
     assert!(names(&session.ask(&tools_list(2)).await).is_empty());
     let live = FakeApp::start(|req| {
         let id = serde_json::from_str::<Value>(&req.body).unwrap()["id"].clone();
@@ -875,7 +886,10 @@ async fn offline_initialize_renegotiates_when_returning_app_rejects_version() {
         Reply::json(json!({"jsonrpc":"2.0","id":id,"result":{"tools":[tool("a")]}}).to_string())
     }).await;
     publish(dir.path(), live.port);
-    let notice = session.next(Duration::from_secs(5)).await.expect("no notification");
+    let notice = session
+        .next(Duration::from_secs(5))
+        .await
+        .expect("no notification");
     assert_eq!(notice["method"], "notifications/tools/list_changed");
     assert_eq!(names(&session.ask(&tools_list(3)).await), vec!["a"]);
     session.finish().await;
@@ -894,7 +908,10 @@ async fn watcher_rearms_after_equal_list_return_and_second_absence() {
     assert_eq!(names(&session.ask(&tools_list(2)).await), vec!["a"]);
     let updated = app(&["2025-06-18"], vec!["a", "b"]).await;
     publish(dir.path(), updated.port);
-    let notice = session.next(Duration::from_secs(5)).await.expect("no notification");
+    let notice = session
+        .next(Duration::from_secs(5))
+        .await
+        .expect("no notification");
     assert_eq!(notice["method"], "notifications/tools/list_changed");
     session.finish().await;
 }

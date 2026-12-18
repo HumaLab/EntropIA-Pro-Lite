@@ -773,9 +773,7 @@ impl Connector {
                 continue;
             };
             let result = &value["result"];
-            if value.get("error").is_none()
-                && result.get("nextCursor").is_none_or(Value::is_null)
-            {
+            if value.get("error").is_none() && result.get("nextCursor").is_none_or(Value::is_null) {
                 if let Some(tools) = result["tools"].as_array() {
                     self.observe("tools/list", &body, &value);
                     return Some(tools.clone());
@@ -815,10 +813,7 @@ impl Connector {
         let Some(init_req) = init_req else {
             return false;
         };
-        let Ok(reply) = self
-            .forward_once("initialize", &init_req.to_string())
-            .await
-        else {
+        let Ok(reply) = self.forward_once("initialize", &init_req.to_string()).await else {
             return false;
         };
         let bodies = match reply {
