@@ -82,7 +82,7 @@ async fn pipe_bypasses_shield_chunk_corruption_and_preserves_lines_and_notificat
     .await;
     // Demonstrate the raw unchunked body really reproduces the failure.
     write_discovery(dir.path(), "entropia-agent/1", tcp.port);
-    let broken = relay_once(discovery_file(dir.path()), Some(TOKEN), &[initialize(1)]).await;
+    let broken = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(1)]).await;
     assert_eq!(error_code(&parse(&broken.lines[0])), "app_absent");
     assert!(broken.warnings[0].contains("se cortó la respuesta"));
     let before = tcp.all_requests().len();
@@ -177,7 +177,7 @@ async fn busy_pipe_wait_is_bounded_and_does_not_fall_back() {
     let started = std::time::Instant::now();
     let outcome = tokio::time::timeout(
         std::time::Duration::from_secs(3),
-        relay_once(discovery_file(dir.path()), Some(TOKEN), &[initialize(1)]),
+        relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(1)]),
     )
     .await
     .expect("busy wait must end");
@@ -212,7 +212,7 @@ async fn pipe_proof_failure_never_sends_token_or_falls_back() {
     let tcp = FakeApp::start(|_| initialize_reply(1)).await;
     let pipe = FakePipe::start(Proof::Wrong, None);
     advertise_pipe(dir.path(), tcp.port, &pipe.name);
-    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[initialize(1)]).await;
+    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(1)]).await;
     assert_eq!(outcome.lines.len(), 1);
     assert_eq!(error_code(&parse(&outcome.lines[0])), "app_absent");
     assert_eq!(outcome.warnings.len(), 1);
@@ -242,7 +242,7 @@ async fn pipe_errors_do_not_fall_back() {
         let tcp = FakeApp::start(|_| initialize_reply(1)).await;
         let pipe = FakePipe::start(Proof::Correct, Some(reply));
         advertise_pipe(dir.path(), tcp.port, &pipe.name);
-        let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[initialize(1)]).await;
+        let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(1)]).await;
         assert_eq!(outcome.lines.len(), 1);
         assert_eq!(error_code(&parse(&outcome.lines[0])), code);
         assert_eq!(outcome.warnings.len(), 1);

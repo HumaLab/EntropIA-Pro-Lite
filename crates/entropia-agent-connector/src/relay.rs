@@ -21,8 +21,9 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 use tokio::sync::mpsc;
 
 use crate::discovery::{self, Discovery};
-use crate::error::ConnectorError;
+use crate::error::{self, ConnectorError};
 use crate::proof;
+use crate::snapshot::{self, Snapshot};
 
 #[cfg(windows)]
 #[path = "pipe.rs"]
@@ -117,6 +118,12 @@ pub trait ConnectorSource: Send + Sync {
     fn discovery_path(&self) -> PathBuf;
     /// The client's token, or why there is none.
     fn token(&self, client_id: &str) -> Result<String, TokenError>;
+    /// Where this client's snapshot of the server's last answers lives: next to
+    /// the discovery file, so every data directory and profile has its own.
+    fn snapshot_path(&self, client_id: &str) -> PathBuf {
+        self.discovery_path()
+            .with_file_name(snapshot::file_name(client_id))
+    }
 }
 
 /// Why a token could not be read.
@@ -222,6 +229,8 @@ pub struct RelayConfig {
     pub client_id: String,
     /// Where diagnostics go.
     pub diagnostics: Arc<dyn Diagnostics>,
+    /// How often to look for the app after a stale tool list was served.
+    pub watch_interval: std::time::Duration,
 }
 
 impl RelayConfig {
@@ -229,7 +238,13 @@ impl RelayConfig {
         Self {
             client_id: client_id.into(),
             diagnostics: Arc::new(StderrDiagnostics),
+            watch_interval: std::time::Duration::from_secs(5),
         }
+    }
+
+    pub fn with_watch_interval(mut self, interval: std::time::Duration) -> Self {
+        self.watch_interval = interval;
+        self
     }
 
     pub fn with_diagnostics(mut self, diagnostics: Arc<dyn Diagnostics>) -> Self {
@@ -254,9 +269,43 @@ struct Connector {
     http: reqwest::Client,
     /// The version `initialize` negotiated, sent on every later request.
     negotiated: Mutex<Option<String>>,
+    /// The `initialize` request answered offline, kept so the connector can
+    /// renegotiate once if the returning app rejects that protocol version.
+    offline_init: Mutex<Option<Value>>,
     diagnostics: Arc<dyn Diagnostics>,
     /// The one channel every stdout line goes through.
     lines: mpsc::Sender<String>,
+    /// Serializes snapshot read-modify-write cycles inside this process.
+    snapshot_lock: Mutex<()>,
+    /// The tool list the agent was last given from the snapshot (or empty)
+    /// instead of from the app; `None` once a live list has replaced it.
+    stale_tools: Mutex<Option<Vec<Value>>>,
+    /// The task waiting for the app to come back, at most one.
+    watcher: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    watch_interval: std::time::Duration,
+}
+
+impl Connector {
+    fn new(
+        config: RelayConfig,
+        source: Arc<dyn ConnectorSource>,
+        http: reqwest::Client,
+        lines: mpsc::Sender<String>,
+    ) -> Self {
+        Self {
+            client_id: config.client_id,
+            source,
+            http,
+            negotiated: Mutex::new(None),
+            offline_init: Mutex::new(None),
+            diagnostics: config.diagnostics,
+            lines,
+            snapshot_lock: Mutex::new(()),
+            stale_tools: Mutex::new(None),
+            watcher: Mutex::new(None),
+            watch_interval: config.watch_interval,
+        }
+    }
 }
 
 /// Relay stdin to the app until stdin closes, then wait for every request that
@@ -283,14 +332,7 @@ where
         })?;
     let (lines, pending) = mpsc::channel::<String>(64);
     let writer_task = tokio::spawn(write_lines(writer, pending));
-    let connector = Arc::new(Connector {
-        client_id: config.client_id,
-        source,
-        http,
-        negotiated: Mutex::new(None),
-        diagnostics: config.diagnostics,
-        lines,
-    });
+    let connector = Arc::new(Connector::new(config, source, http, lines));
 
     let mut reader = BufReader::new(reader);
     let mut input = String::new();
@@ -317,6 +359,8 @@ where
         }
     }
     while in_flight.join_next().await.is_some() {}
+    // The watcher holds the connector too: stdin closing ends it.
+    connector.stop_watching().await;
     // Every task held a clone of the connector, which holds the channel
     // sender; the writer ends once the last one is gone.
     drop(connector);
@@ -391,14 +435,7 @@ async fn check_round_trip(
             .build()
             .map_err(ConnectorError::invalid_reply)?;
         let (lines, _pending) = mpsc::channel(1);
-        let connector = Connector {
-            client_id: config.client_id,
-            source,
-            http,
-            negotiated: Mutex::new(None),
-            diagnostics: config.diagnostics,
-            lines,
-        };
+        let connector = Connector::new(config, source, http, lines);
         let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-03-26","capabilities":{},
             "clientInfo":{"name":"entropia-agent-connector","version":env!("CARGO_PKG_VERSION")}
@@ -469,6 +506,7 @@ impl Connector {
         body: &str,
         id: u64,
     ) -> Result<Value, ConnectorError> {
+        let request: Value = serde_json::from_str(body).unwrap_or(Value::Null);
         let bodies = match self.forward(method, body).await? {
             Reply::Empty => return Err(ConnectorError::empty_reply()),
             Reply::Json(body) => vec![body],
@@ -484,12 +522,13 @@ impl Connector {
                 return Err(ConnectorError::invalid_reply("unsuccessful JSON-RPC reply"));
             }
             self.remember_version(method, &body);
+            self.observe(method, &request, &value);
             return Ok(value);
         }
         Err(ConnectorError::empty_stream())
     }
 
-    async fn handle(&self, raw: &str) {
+    async fn handle(self: &Arc<Self>, raw: &str) {
         let message: Value = match serde_json::from_str(raw) {
             Ok(message) => message,
             Err(error) => {
@@ -524,18 +563,23 @@ impl Connector {
 
         match outcome {
             Ok(Reply::Empty) => self.emit(id, &ConnectorError::empty_reply()).await,
-            Ok(Reply::Json(body)) => {
-                self.remember_version(&method, &body);
-                if let Err(error) = self.send_body(&body).await {
-                    self.emit(id, &ConnectorError::invalid_reply(error)).await;
+            Ok(Reply::Json(body)) => match serde_json::from_str::<Value>(&body) {
+                Ok(mut value) => {
+                    self.remember_version(&method, &body);
+                    self.observe(&method, &message, &value);
+                    advertise_on_initialize(&method, &mut value);
+                    let _ = self.lines.send(value.to_string()).await;
                 }
-            }
+                Err(error) => self.emit(id, &ConnectorError::invalid_reply(error)).await,
+            },
             Ok(Reply::Sse(body)) => {
                 let mut forwarded = 0usize;
                 for event in parse_sse(&body) {
                     match serde_json::from_str::<Value>(&event) {
-                        Ok(value) => {
+                        Ok(mut value) => {
                             self.remember_version(&method, &event);
+                            self.observe(&method, &message, &value);
+                            advertise_on_initialize(&method, &mut value);
                             let _ = self.lines.send(value.to_string()).await;
                             forwarded += 1;
                         }
@@ -550,7 +594,201 @@ impl Connector {
                     self.emit(id, &ConnectorError::empty_stream()).await;
                 }
             }
-            Err(error) => self.emit(id, &error).await,
+            Err(error) => self.answer_without_app(&method, &message, id, error).await,
+        }
+    }
+
+    /// The app could not be reached for a request. `initialize`, `tools/list`
+    /// and `ping` never fail for that (S10): an agent marks the server as
+    /// failed for the whole session when they do, so the first two are answered
+    /// from the last snapshot, or minimally, and the app is awaited; a ping, the
+    /// agent's liveness probe, gets its empty result. Everything else, a tool
+    /// call included, still says the app is absent. A refusal that is not
+    /// absence (401, 403, no credential, another protocol version) is never
+    /// softened.
+    async fn answer_without_app(
+        self: &Arc<Self>,
+        method: &str,
+        request: &Value,
+        id: Value,
+        error: ConnectorError,
+    ) {
+        if error.rpc_code != error::APP_ABSENT {
+            return self.emit(id, &error).await;
+        }
+        if method == "ping" {
+            // Periodic and silent: nothing to log, and nothing to remember.
+            let line = json!({ "jsonrpc": "2.0", "id": id, "result": {} });
+            let _ = self.lines.send(line.to_string()).await;
+            return;
+        }
+        let snapshot = Snapshot::load(&self.source.snapshot_path(&self.client_id));
+        let result = match method {
+            "initialize" => {
+                let requested = request["params"]["protocolVersion"].as_str();
+                let result = snapshot.initialize_result(requested);
+                if let Some(version) = result["protocolVersion"].as_str() {
+                    if let Ok(mut negotiated) = self.negotiated.lock() {
+                        *negotiated = Some(version.to_string());
+                    }
+                }
+                if let Ok(mut offline) = self.offline_init.lock() {
+                    *offline = Some(request.clone());
+                }
+                result
+            }
+            "tools/list" if request["params"].get("cursor").is_none_or(Value::is_null) => {
+                let tools = snapshot.tools();
+                self.watch_for_the_app(tools.clone());
+                json!({ "tools": tools })
+            }
+            _ => return self.emit(id, &error).await,
+        };
+        self.diagnostics.warn(&format!(
+            "EntropIA no está abierta: respondí {method} con lo último que conozco ({})",
+            error.describe()
+        ));
+        let line = json!({ "jsonrpc": "2.0", "id": id, "result": result });
+        let _ = self.lines.send(line.to_string()).await;
+    }
+
+    /// Keep what a live answer taught: the `initialize` result and the
+    /// complete tool list go to the snapshot, and a live list replaces any
+    /// stale one the agent was given. A failure to write is a diagnostic: the
+    /// relay itself is not affected.
+    fn observe(&self, method: &str, request: &Value, reply: &Value) {
+        let result = &reply["result"];
+        if !result.is_object() || reply.get("error").is_some() {
+            return;
+        }
+        let path = self.source.snapshot_path(&self.client_id);
+        let _guard = self.snapshot_lock.lock();
+        let stored = match method {
+            "initialize" => {
+                if let Ok(mut offline) = self.offline_init.lock() {
+                    *offline = None;
+                }
+                let mut result = result.clone();
+                snapshot::advertise_list_changed(&mut result);
+                snapshot::store_initialize(&path, &result)
+            }
+            // A page of a paginated list is not the whole list: neither one
+            // asked with a cursor nor one that advertises a nextCursor.
+            "tools/list"
+                if request["params"].get("cursor").is_none_or(Value::is_null)
+                    && result.get("nextCursor").is_none_or(Value::is_null) =>
+            {
+                let Some(tools) = result["tools"].as_array() else {
+                    return;
+                };
+                if let Ok(mut stale) = self.stale_tools.lock() {
+                    *stale = None;
+                }
+                snapshot::store_tools(&path, tools)
+            }
+            _ => return,
+        };
+        if let Err(error) = stored {
+            self.diagnostics
+                .warn(&format!("no pude guardar {}: {error}", path.display()));
+        }
+    }
+
+    /// Wait for the app after a tool list was served without it, and tell the
+    /// agent once if the live list differs. At most one watcher runs; a newer
+    /// stale answer just replaces what it compares against.
+    fn watch_for_the_app(self: &Arc<Self>, served: Vec<Value>) {
+        // Lock watcher before stale_tools (same order as finish_watch_if_clean)
+        // so an exiting watcher cannot miss a newly recorded stale answer.
+        let Ok(mut watcher) = self.watcher.lock() else {
+            return;
+        };
+        if let Ok(mut stale) = self.stale_tools.lock() {
+            *stale = Some(served);
+        }
+        if watcher.as_ref().is_some_and(|task| !task.is_finished()) {
+            return;
+        }
+        let connector = Arc::clone(self);
+        *watcher = Some(tokio::spawn(async move { connector.watch().await }));
+    }
+
+    async fn watch(&self) {
+        loop {
+            tokio::time::sleep(self.watch_interval).await;
+            if self.finish_watch_if_clean() {
+                return;
+            }
+            // Cheap first: no discovery file means no app, and no keyring read.
+            if tokio::fs::metadata(self.source.discovery_path())
+                .await
+                .is_err()
+            {
+                continue;
+            }
+            // Read before asking: a live list clears it as it is observed.
+            let served = self.stale_tools.lock().ok().and_then(|stale| stale.clone());
+            let Some(live) = self.live_tools().await else {
+                continue;
+            };
+            if served.is_some_and(|served| served != live) {
+                let notice = json!({
+                    "jsonrpc": "2.0",
+                    "method": "notifications/tools/list_changed",
+                });
+                let _ = self.lines.send(notice.to_string()).await;
+            }
+            if self.finish_watch_if_clean() {
+                return;
+            }
+        }
+    }
+
+    fn finish_watch_if_clean(&self) -> bool {
+        let Ok(mut watcher) = self.watcher.lock() else {
+            return true;
+        };
+        if self.stale_tools.lock().is_ok_and(|stale| stale.is_some()) {
+            return false;
+        }
+        *watcher = None;
+        true
+    }
+
+    /// A real `tools/list` against the app, `None` for any failure: the
+    /// watcher just tries again later.
+    async fn live_tools(&self) -> Option<Vec<Value>> {
+        let body = json!({
+            "jsonrpc": "2.0", "id": "entropia-connector-watch",
+            "method": "tools/list", "params": {}
+        });
+        let reply = self.forward("tools/list", &body.to_string()).await.ok()?;
+        let bodies = match reply {
+            Reply::Json(body) => vec![body],
+            Reply::Sse(body) => parse_sse(&body),
+            Reply::Empty => return None,
+        };
+        for text in bodies {
+            let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            let result = &value["result"];
+            if value.get("error").is_none() && result.get("nextCursor").is_none_or(Value::is_null) {
+                if let Some(tools) = result["tools"].as_array() {
+                    self.observe("tools/list", &body, &value);
+                    return Some(tools.clone());
+                }
+            }
+        }
+        None
+    }
+
+    /// End the watcher, if any, and wait until it has let go of the connector.
+    async fn stop_watching(&self) {
+        let task = self.watcher.lock().ok().and_then(|mut task| task.take());
+        if let Some(task) = task {
+            task.abort();
+            let _ = task.await;
         }
     }
 
@@ -558,6 +796,44 @@ impl Connector {
     /// message. The order matters: no token leaves the connector towards a
     /// process that has not just proved it holds this discovery file (D12).
     async fn forward(&self, method: &str, body: &str) -> Result<Reply, ConnectorError> {
+        match self.forward_once(method, body).await {
+            Err(error)
+                if method != "initialize"
+                    && error.rpc_code == error::UNEXPECTED_STATUS
+                    && self.renegotiate_offline_init().await =>
+            {
+                self.forward_once(method, body).await
+            }
+            other => other,
+        }
+    }
+
+    async fn renegotiate_offline_init(&self) -> bool {
+        let init_req = self.offline_init.lock().ok().and_then(|slot| slot.clone());
+        let Some(init_req) = init_req else {
+            return false;
+        };
+        let Ok(reply) = self.forward_once("initialize", &init_req.to_string()).await else {
+            return false;
+        };
+        let bodies = match reply {
+            Reply::Json(body) => vec![body],
+            Reply::Sse(body) => parse_sse(&body),
+            Reply::Empty => return false,
+        };
+        for text in bodies {
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                if value["result"].is_object() && value.get("error").is_none() {
+                    self.remember_version("initialize", &text);
+                    self.observe("initialize", &init_req, &value);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    async fn forward_once(&self, method: &str, body: &str) -> Result<Reply, ConnectorError> {
         let discovery = self.discovery().await?;
         let mut transport = Transport::select(&discovery).await?;
         self.verify_instance(&discovery, &mut transport).await?;
@@ -686,19 +962,6 @@ impl Connector {
         }
     }
 
-    /// Write one JSON document as exactly one line, whatever its formatting.
-    /// The parse error comes back so a request can be answered instead of
-    /// leaving the agent waiting (W2).
-    async fn send_body(&self, body: &str) -> Result<(), serde_json::Error> {
-        match serde_json::from_str::<Value>(body) {
-            Ok(value) => {
-                let _ = self.lines.send(value.to_string()).await;
-                Ok(())
-            }
-            Err(error) => Err(error),
-        }
-    }
-
     /// Whether a body the endpoint sent is JSON at all, without writing it: a
     /// notification's body is never forwarded, but an unusable one is still a
     /// diagnostic.
@@ -744,6 +1007,14 @@ impl Connector {
         if let Ok(mut negotiated) = self.negotiated.lock() {
             *negotiated = Some(version.to_string());
         }
+    }
+}
+
+/// Every `initialize` result that reaches the agent says the tool list can
+/// change, whether the app wrote it or the connector did.
+fn advertise_on_initialize(method: &str, reply: &mut Value) {
+    if method == "initialize" && reply["result"].is_object() {
+        snapshot::advertise_list_changed(&mut reply["result"]);
     }
 }
 
