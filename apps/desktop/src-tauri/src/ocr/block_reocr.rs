@@ -1,12 +1,12 @@
 //! Manual layout correction: re-recognize ONE layout block after the user
 //! moved or resized its box (or drew a new box before or after it).
 //!
-//! GLM-OCR's layout pass sometimes misses a box or cuts a paragraph short, and
+//! A layout pass sometimes misses a box or cuts a paragraph short, and
 //! the text under the missing part never reaches the extraction. The viewer
 //! lets the user fix the box geometry; this command then:
 //!
 //! 1. crops the page image to the corrected box,
-//! 2. sends only that crop to GLM-OCR,
+//! 2. recognizes only that crop with local OCRL,
 //! 3. writes the new geometry and content back into the stored layout, keeping
 //!    the block's reading-order position (a new box goes before or after its
 //!    reference, shifting later blocks on that page by one),
@@ -15,7 +15,7 @@
 //!    found (the block was empty, or the user edited it), anchors on the
 //!    nearest neighbor block of the reading order.
 //!
-//! The GLM-OCR call runs with the database released; the write re-checks that
+//! OCRL runs with the database released; the write re-checks that
 //! the block still has the geometry the user edited, so a layout that changed
 //! meanwhile (a re-OCR finished) is never overwritten with a stale index.
 //!
@@ -23,7 +23,7 @@
 //! refused before anything is cut: its boxes are in the other file's
 //! coordinates, and the write below would stamp it as belonging to this one.
 
-use super::glm_ocr::{GlmOcrClient, GlmOcrResponse};
+use super::paddle::RecProfile;
 use crate::db::commands::run_blocking_db_task;
 use crate::db::state::AppDbState;
 use crate::derived_source::{
@@ -36,8 +36,7 @@ use tauri::{AppHandle, State};
 /// Pixels of page context kept around the box, in rendered-image pixels, so
 /// glyphs that touch the edge of the box survive the crop.
 const CROP_PADDING_PX: u32 = 6;
-/// GLM-OCR rejects or misreads tiny images; crops shorter than this on either
-/// side are upscaled before upload.
+/// Upscale small crops before recognition.
 const MIN_CROP_SIDE_PX: u32 = 64;
 /// A box smaller than this (in layout pixels) is a slip of the mouse.
 const MIN_BOX_SIDE: f64 = 4.0;
@@ -199,43 +198,6 @@ fn crop_rect(
     (width > 0 && height > 0).then_some((x1 as u32, y1 as u32, width, height))
 }
 
-/// The recognized crop as `(block content, extraction text, first label)`.
-/// The block keeps the raw contents (as the layout pass stores them); the
-/// extraction text prefers GLM's own markdown, exactly like a full-page OCR.
-fn crop_response_content(response: &GlmOcrResponse) -> (String, String, Option<String>) {
-    let mut details: Vec<(i32, usize, &super::glm_ocr::GlmOcrLayoutDetail)> = response
-        .layout_details
-        .iter()
-        .flatten()
-        .enumerate()
-        .map(|(position, detail)| (detail.index.unwrap_or(position as i32), position, detail))
-        .collect();
-    details.sort_by_key(|(index, position, _)| (*index, *position));
-
-    let mut first_label = None;
-    let contents: Vec<String> = details
-        .iter()
-        .filter_map(|(_, _, detail)| {
-            let content = detail.content.as_deref().unwrap_or_default().trim();
-            if content.is_empty() {
-                return None;
-            }
-            if first_label.is_none() {
-                first_label = detail.label.clone();
-            }
-            Some(content.to_string())
-        })
-        .collect();
-    let block_content = contents.join("\n\n");
-    let markdown = response.md_results.trim();
-    let text = if markdown.is_empty() {
-        block_content.clone()
-    } else {
-        markdown.to_string()
-    };
-    (block_content, text, first_label)
-}
-
 // Match layouts.ts sortBlocks: the final tie-break is a string id, not a
 // numeric index (layout-block-10 precedes layout-block-2).
 fn viewer_tie_key(block: &Value, index: usize) -> (i64, String) {
@@ -393,6 +355,43 @@ pub(crate) fn splice_block_text(
     (format!("{}\n\n{new_text}", text.trim_end()), false)
 }
 
+// Mirror LayoutRepo.changeBlockLabel: V4 and GLM store raw labels, while
+// earlier Paddle layouts normalize their region categories.
+fn region_category<'a>(model: &str, label: &'a str) -> &'a str {
+    match model {
+        "paddle_vl" => match label {
+            "doc_title" | "paragraph_title" => "title",
+            "image" => "figure",
+            "table" | "table_caption" => label,
+            "vision_footnote" => "abandoned",
+            _ => "plain_text",
+        },
+        "paddle" | "glm_ocr_local" => match label {
+            "doc_title" | "paragraph_title" => "title",
+            "chart" | "image" => "figure",
+            "algorithm" => "code",
+            "figure_title" => "caption",
+            "footer" | "footer_image" | "number" => "footer",
+            "footnote" | "vision_footnote" => "footnote",
+            "header" | "header_image" => "header",
+            "reference" | "reference_content" => "reference",
+            "table" => "table",
+            _ => "plain_text",
+        },
+        _ => label,
+    }
+}
+
+fn region_matches(model: &str, region: &Value, block: &Value) -> bool {
+    let Some(label) = block["label"].as_str() else {
+        return false;
+    };
+    page_of(region) == page_of(block)
+        && (region["group_id"].is_null() || region["group_id"] == block["group_id"])
+        && (region["category"] == label || region["category"] == region_category(model, label))
+        && bbox_of(block).is_some_and(|bbox| bbox_of(region) == Some(bbox))
+}
+
 /// Writes the edit into the stored blocks/regions arrays. Returns the index
 /// of the edited or created block.
 fn apply_block_edit(
@@ -402,7 +401,7 @@ fn apply_block_edit(
     mode: LayoutBlockEditMode,
     bbox: &LayoutBoxInput,
     content: &str,
-    detected_label: Option<&str>,
+    model: &str,
 ) -> Result<usize, String> {
     let source = blocks
         .get(index)
@@ -411,23 +410,23 @@ fn apply_block_edit(
     let page = page_of(&source);
     match mode {
         LayoutBlockEditMode::Replace => {
-            let old_bbox = bbox_of(&source);
-            let label = source.get("label").cloned().unwrap_or(json!("text"));
-            let block = &mut blocks[index];
-            block["bbox"] = bbox_json(bbox);
-            block["content"] = json!(content);
-            // The region drawn for this block (GLM writes one per block, with
-            // the same box) follows the new geometry.
-            if let Some(old_bbox) = old_bbox {
-                if let Some(region) = regions.iter_mut().find(|region| {
-                    page_of(region) == page
-                        && bbox_of(region)
-                            .is_some_and(|region_box| same_box(&region_box, &old_bbox))
-                        && region.get("category") == Some(&label)
-                }) {
+            // Neither direction may be ambiguous. Test the old geometry before
+            // changing the block, regardless of the order of the regions.
+            let mut matches = regions
+                .iter_mut()
+                .filter(|r| region_matches(model, r, &source));
+            if let Some(region) = matches.next() {
+                if matches.next().is_none()
+                    && !blocks
+                        .iter()
+                        .enumerate()
+                        .any(|(i, other)| i != index && region_matches(model, region, other))
+                {
                     region["bbox"] = bbox_json(bbox);
                 }
             }
+            blocks[index]["bbox"] = bbox_json(bbox);
+            blocks[index]["content"] = json!(content);
             Ok(index)
         }
         LayoutBlockEditMode::InsertBefore | LayoutBlockEditMode::InsertAfter => {
@@ -435,12 +434,9 @@ fn apply_block_edit(
             let source_order = order_of(&source);
             let created_index = index + usize::from(after);
             let order = source_order + i64::from(after);
-            let label = detected_label
-                .filter(|label| !label.trim().is_empty())
-                .unwrap_or("text");
             let mut created = json!({
                 "page": page,
-                "label": label,
+                "label": "text",
                 "content": content,
                 "bbox": bbox_json(bbox),
                 "order": order,
@@ -490,10 +486,10 @@ fn apply_block_edit(
     }
 }
 
-fn push_region_for_created_block(regions: &mut Vec<Value>, block: &Value) {
+fn push_region_for_created_block(regions: &mut Vec<Value>, block: &Value, model: &str) {
     let mut region = json!({
         "page": page_of(block),
-        "category": block.get("label").cloned().unwrap_or(json!("text")),
+        "category": region_category(model, "text"),
         "bbox": block.get("bbox").cloned().unwrap_or(Value::Null),
         "confidence": 1.0,
     });
@@ -510,24 +506,12 @@ fn parse_json_array(raw: &str, field: &str) -> Result<Vec<Value>, String> {
         .map_err(|e| format!("No pude leer layouts.{field}: {e}"))
 }
 
-fn encode_png(image: &image::DynamicImage) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    image
-        .write_to(
-            &mut std::io::Cursor::new(&mut bytes),
-            image::ImageFormat::Png,
-        )
-        .map_err(|e| format!("No pude codificar el recorte: {e}"))?;
-    Ok(bytes)
-}
-
-/// Crops `page` to the box and returns PNG bytes ready for GLM-OCR.
-fn crop_to_png(
+fn crop_image(
     page: &image::DynamicImage,
     bbox: &LayoutBoxInput,
     layout_w: f64,
     layout_h: f64,
-) -> Result<Vec<u8>, String> {
+) -> Result<image::DynamicImage, String> {
     let (x, y, width, height) = crop_rect(bbox, layout_w, layout_h, page.width(), page.height())
         .ok_or_else(|| "La caja editada queda fuera de la página.".to_string())?;
     let mut crop = page.crop_imm(x, y, width, height);
@@ -540,7 +524,7 @@ fn crop_to_png(
             image::imageops::FilterType::Lanczos3,
         );
     }
-    encode_png(&crop)
+    Ok(crop)
 }
 
 // ── Command ─────────────────────────────────────────────────────────────────
@@ -560,7 +544,6 @@ struct LoadedBlock {
     layout_row_width: i64,
     layout_row_height: i64,
     layout_sha256: Option<String>,
-    api_key: String,
 }
 
 /// The layout was computed on another file than the one the asset shows now:
@@ -591,19 +574,6 @@ fn load_block(
     db: &AppDbState,
     request: &LayoutBlockReocrRequest,
 ) -> Result<(LoadedBlock, String), String> {
-    // An empty key is refused by `cut_block`, after the version check.
-    let api_key = crate::settings::read_settings_unlocked(
-        &db.ui_conn,
-        &[super::OCRH_SETTING_GLM_OCR_API_KEY],
-        &crate::settings::KeyringSecretStore,
-    )?
-    .into_iter()
-    .next()
-    .flatten()
-    .unwrap_or_default()
-    .trim()
-    .to_string();
-
     let conn = db
         .ui_conn
         .lock()
@@ -647,28 +617,18 @@ fn load_block(
             layout_row_width,
             layout_row_height,
             layout_sha256,
-            api_key,
         },
         stored_path,
     ))
 }
 
-const GLM_KEY_MISSING: &str =
-    "GLM-OCR no está configurado. Andá a Configuración > OCRH y cargá una API key para reconocer cajas del layout.";
-
-/// The PNG of the box to send to GLM-OCR, and the stamp of the file it was
-/// cut from. A layout of another version is refused before a missing key, so
-/// the person learns what is wrong with the layout even without a key.
 fn cut_block(
     loaded: &LoadedBlock,
     bbox: &LayoutBoxInput,
-) -> Result<(Vec<u8>, SourceStamp), String> {
+) -> Result<(image::DynamicImage, SourceStamp), String> {
     let (page, source) = render_page(loaded)?;
-    if loaded.api_key.is_empty() {
-        return Err(GLM_KEY_MISSING.to_string());
-    }
-    let png = crop_to_png(&page, bbox, loaded.layout_w, loaded.layout_h)?;
-    Ok((png, source))
+    let crop = crop_image(&page, bbox, loaded.layout_w, loaded.layout_h)?;
+    Ok((crop, source))
 }
 
 fn ensure_expected_bbox(block: &Value, expected: &LayoutBoxInput) -> Result<(), String> {
@@ -685,8 +645,7 @@ fn ensure_expected_bbox(block: &Value, expected: &LayoutBoxInput) -> Result<(), 
 /// The stamp is taken over the bytes as read, before anything decodes them.
 ///
 /// This is the only place the file is read, and it refuses a layout that was
-/// computed on another file ([`ensure_layout_of_current_file`]): nothing is
-/// sent to GLM-OCR and nothing is written for such a block. The check is made
+/// computed on another file ([`ensure_layout_of_current_file`]). The check is made
 /// on the bytes the box would be cut from, not on a second read of the path.
 fn render_page(loaded: &LoadedBlock) -> Result<(image::DynamicImage, SourceStamp), String> {
     let bytes = std::fs::read(&loaded.asset_path)
@@ -724,10 +683,13 @@ fn persist_edit(
     request: &LayoutBlockReocrRequest,
     bbox: &LayoutBoxInput,
     block_content: &str,
-    text_piece: &str,
-    detected_label: Option<&str>,
+    profile: RecProfile,
     source: &SourceStamp,
 ) -> Result<LayoutBlockReocrResult, String> {
+    let block_content = block_content.trim();
+    if block_content.is_empty() {
+        return Err("OCRL no encontró texto dentro de la caja editada.".to_string());
+    }
     let conn = db
         .ui_conn
         .lock()
@@ -735,11 +697,11 @@ fn persist_edit(
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("Failed to begin layout edit: {e}"))?;
-    let (regions_json, blocks_json): (String, String) = tx
+    let (regions_json, blocks_json, model): (String, String, String) = tx
         .query_row(
-            "SELECT regions, blocks FROM layouts WHERE asset_id = ?1",
+            "SELECT regions, blocks, model FROM layouts WHERE asset_id = ?1",
             [&request.asset_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .map_err(|e| format!("El asset no tiene layout guardado: {e}"))?;
     let mut blocks = parse_json_array(&blocks_json, "blocks")?;
@@ -756,7 +718,7 @@ fn persist_edit(
         block.get("content").and_then(Value::as_str),
         &before,
         &after,
-        text_piece,
+        block_content,
     );
 
     let edited_index = apply_block_edit(
@@ -766,10 +728,10 @@ fn persist_edit(
         request.mode,
         bbox,
         block_content,
-        detected_label,
+        &model,
     )?;
     if request.mode != LayoutBlockEditMode::Replace {
-        push_region_for_created_block(&mut regions, &blocks[edited_index]);
+        push_region_for_created_block(&mut regions, &blocks[edited_index], &model);
     }
 
     let blocks_json = serde_json::to_string(&blocks)
@@ -794,11 +756,11 @@ fn persist_edit(
         &crate::asset_history::ProcessEvent::new(
             &request.asset_id,
             crate::asset_history::PROCESS_LAYOUT_BOX_OCR,
-            "GLM-OCR API (z.ai layout_parsing)",
+            "PaddleOCR (local)",
         )
-        .tool_version("paas/v4")
-        .model(super::glm_ocr::GLM_OCR_MODEL_ID)
+        .model("paddle")
         .params(json!({
+            "recProfile": profile.id(),
             "mode": request.mode,
             "page": page_of(&blocks[edited_index]),
             "blockIndex": edited_index,
@@ -822,7 +784,7 @@ fn persist_edit(
     })
 }
 
-/// Re-recognizes one layout block inside a user-corrected box with GLM-OCR,
+/// Re-recognizes one layout block inside a user-corrected box with OCRL,
 /// keeping its place in the reading order. See the module docs.
 #[tauri::command]
 pub async fn reocr_layout_block(
@@ -839,37 +801,27 @@ pub async fn reocr_layout_block(
     loaded.asset_path = crate::path_utils::resolve_asset_path_at_boundary(&stored_path, &app)?;
     let bbox = clamp_box(&request.bbox, loaded.layout_w, loaded.layout_h)?;
 
-    let render_app = app.clone();
-    let crop_png = tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         if loaded.asset_type == "pdf" {
-            super::pdf::init_pdfium_path(&render_app);
+            super::pdf::init_pdfium_path(&app);
         }
-        let (png, source) = cut_block(&loaded, &bbox)?;
-        Ok::<_, String>((png, loaded.api_key, source))
+        let (crop, source) = cut_block(&loaded, &bbox)?;
+        #[cfg(feature = "local-ml")]
+        let (content, profile) = {
+            use super::provider::OcrProvider;
+            let profile = super::desired_light_profile(&db.db_path);
+            let provider = super::build_light_provider(&app, &db.db_path, profile)?;
+            (provider.recognize_no_ori(&crop)?.text, profile)
+        };
+        #[cfg(not(feature = "local-ml"))]
+        let (content, profile) = (
+            crate::processing::ocr::recognize_tiny_crop(&db.db_path, &crop)?,
+            RecProfile::V6Tiny,
+        );
+        persist_edit(&db, &request, &bbox, &content, profile, &source)
     })
     .await
-    .map_err(|e| format!("Layout crop task failed: {e}"))?;
-    let (png, api_key, source) = crop_png?;
-
-    let payload = super::encode_bytes_for_glm_ocr(&png)?;
-    let response = GlmOcrClient::new(api_key).parse_file(&payload).await?;
-    let (block_content, text_piece, detected_label) = crop_response_content(&response);
-    if block_content.trim().is_empty() {
-        return Err("GLM-OCR no encontró texto dentro de la caja editada.".to_string());
-    }
-
-    run_blocking_db_task(move || {
-        persist_edit(
-            &db,
-            &request,
-            &bbox,
-            &block_content,
-            &text_piece,
-            detected_label.as_deref(),
-            &source,
-        )
-    })
-    .await
+    .map_err(|e| format!("Layout crop task failed: {e}"))?
 }
 
 #[cfg(test)]
@@ -998,7 +950,7 @@ mod tests {
             LayoutBlockEditMode::Replace,
             &bx(10.0, 80.0, 100.0, 120.4),
             "B completo",
-            Some("title"),
+            "glm_ocr",
         )
         .expect("edit");
         assert_eq!(index, 1);
@@ -1008,6 +960,60 @@ mod tests {
         assert_eq!(blocks[1]["bbox"]["height"], 120);
         assert_eq!(regions[1]["bbox"]["height"], 120);
         assert_eq!(regions[0]["bbox"]["height"], 50);
+    }
+
+    #[test]
+    fn replace_requires_a_unique_block_and_region_pair() {
+        let b = block(1, 1, "A", (10, 10, 100, 50));
+        let r = json!({"category":"text", "bbox":b["bbox"]});
+        for (mut blocks, mut regions) in [
+            (vec![b.clone()], vec![r.clone(), r.clone()]),
+            (vec![b.clone(), b.clone()], vec![r.clone()]),
+            (
+                vec![b.clone()],
+                vec![json!({"category":"text", "bbox":b["bbox"], "group_id":2})],
+            ),
+        ] {
+            let before = regions.clone();
+            apply_block_edit(
+                &mut blocks,
+                &mut regions,
+                0,
+                LayoutBlockEditMode::Replace,
+                &bx(10.0, 10.0, 100.0, 80.0),
+                "Nuevo",
+                "PP-DocLayoutV4",
+            )
+            .unwrap();
+            assert_eq!(regions, before);
+            assert_eq!(blocks[0]["content"], "Nuevo");
+        }
+    }
+
+    #[test]
+    fn normalized_regions_follow_their_block_without_relabeling_it() {
+        for (model, category) in [
+            ("paddle", "footnote"),
+            ("glm_ocr_local", "footnote"),
+            ("paddle_vl", "abandoned"),
+        ] {
+            let mut b = block(1, 1, "A", (10, 10, 100, 50));
+            b["label"] = json!("vision_footnote");
+            let mut regions = vec![json!({"category":category, "bbox":b["bbox"], "group_id":1})];
+            let mut blocks = vec![b];
+            apply_block_edit(
+                &mut blocks,
+                &mut regions,
+                0,
+                LayoutBlockEditMode::Replace,
+                &bx(10.0, 10.0, 100.0, 80.0),
+                "Nuevo",
+                model,
+            )
+            .unwrap();
+            assert_eq!(regions[0]["bbox"], blocks[0]["bbox"]);
+            assert_eq!(blocks[0]["label"], "vision_footnote");
+        }
     }
 
     #[test]
@@ -1024,11 +1030,11 @@ mod tests {
             LayoutBlockEditMode::InsertBefore,
             &bx(10.0, 10.0, 100.0, 50.0),
             "A",
-            Some("title"),
+            "glm_ocr",
         )
         .expect("insert");
         assert_eq!(index, 0);
-        assert_eq!(blocks[0]["label"], "title");
+        assert_eq!(blocks[0]["label"], "text");
         assert_eq!(blocks[0]["content"], "A");
         assert_eq!(blocks[1]["content"], "B");
         assert_eq!(
@@ -1187,7 +1193,7 @@ mod tests {
                 LayoutBlockEditMode::InsertBefore,
                 &bx(10.0, 60.0, 100.0, 20.0),
                 "Nuevo",
-                None,
+                "glm_ocr",
             )
             .expect("insert");
             assert_eq!(created, index);
@@ -1249,7 +1255,7 @@ mod tests {
             LayoutBlockEditMode::InsertBefore,
             &bx(10.0, 60.0, 100.0, 20.0),
             "Nuevo",
-            None,
+            "glm_ocr",
         )
         .expect("insert");
         assert_eq!(index, 1);
@@ -1292,7 +1298,7 @@ mod tests {
             LayoutBlockEditMode::InsertAfter,
             &bx(10.0, 70.0, 100.0, 100.0),
             "B",
-            Some("text"),
+            "paddle",
         )
         .expect("insert");
         assert_eq!(index, 1);
@@ -1316,7 +1322,8 @@ mod tests {
             ]
         );
         assert_eq!(blocks[1]["image_width"], 1000);
-        push_region_for_created_block(&mut regions, &blocks[1]);
+        push_region_for_created_block(&mut regions, &blocks[1], "paddle");
+        assert_eq!(regions[0]["category"], "plain_text");
         assert_eq!(regions[0]["bbox"]["y"], 70);
     }
 
@@ -1343,26 +1350,49 @@ mod tests {
     }
 
     #[test]
-    fn crop_response_joins_contents_in_index_order() {
-        let response: GlmOcrResponse = serde_json::from_str(
-            r##"{"md_results":"","layout_details":[[
-                {"index":2,"label":"text","content":"segundo"},
-                {"index":1,"label":"title","content":"# primero"},
-                {"index":3,"label":"image","content":""}
-            ]]}"##,
+    fn local_crop_text_keeps_line_order_in_the_block_and_extraction() {
+        let (db, request, read) = edit_fixture();
+        let result = persist_edit(
+            &db,
+            &request,
+            &request.bbox,
+            " primero\nsegundo\n",
+            RecProfile::V5Latin,
+            &read,
         )
-        .expect("response");
-        let (block, text, label) = crop_response_content(&response);
-        assert_eq!(block, "# primero\n\nsegundo");
-        assert_eq!(text, block);
-        assert_eq!(label.as_deref(), Some("title"));
+        .unwrap();
+        assert_eq!(result.block_content, "primero\nsegundo");
+        assert_eq!(result.text_content, "Uno.\n\nprimero\nsegundo");
+    }
+
+    #[cfg(not(feature = "local-ml"))]
+    #[test]
+    #[ignore = "requires ENTROPIA_V4_TINY_MODELS and ENTROPIA_V4_LAYOUT_PAGE (la-capital-1965-03-26-0.jpg)"]
+    fn real_local_crop() {
+        use crate::ocr::ppocr_v6_local;
+        use std::path::PathBuf;
+
+        let models = PathBuf::from(std::env::var_os("ENTROPIA_V4_TINY_MODELS").unwrap());
+        let temp = tempfile::tempdir().unwrap();
+        let db_path = temp.path().join("unused.db");
+        let dir = ppocr_v6_local::models_dir(&db_path);
+        assert!(dir.starts_with(temp.path()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for file in ppocr_v6_local::FILES {
+            std::fs::copy(models.join(file.filename), dir.join(file.filename)).unwrap();
+        }
+
+        let page = image::open(std::env::var_os("ENTROPIA_V4_LAYOUT_PAGE").unwrap()).unwrap();
+        // “Trabajadores telepostales” in the middle column of La Capital.
+        let crop = crop_image(&page, &bx(620.0, 1810.0, 620.0, 70.0), 2200.0, 2933.0).unwrap();
+        let text = crate::processing::ocr::recognize_tiny_crop(&db_path, &crop).unwrap();
+        assert!(text.to_lowercase().contains("trabajadores"), "{text:?}");
     }
 
     #[test]
-    fn crop_to_png_upscales_tiny_crops() {
+    fn crop_image_upscales_tiny_crops() {
         let page = image::DynamicImage::new_rgb8(400, 400);
-        let png = crop_to_png(&page, &bx(10.0, 10.0, 100.0, 8.0), 400.0, 400.0).expect("png");
-        let decoded = image::load_from_memory(&png).expect("decode");
+        let decoded = crop_image(&page, &bx(10.0, 10.0, 100.0, 8.0), 400.0, 400.0).expect("crop");
         assert!(decoded.height() >= MIN_CROP_SIDE_PX);
     }
 
@@ -1391,9 +1421,9 @@ mod tests {
             crate::sync::blobs::hash_file(&path).expect("hash").0
         );
         // A box well inside the top-left quadrant, which is red.
-        let png = crop_to_png(&page, &bx(20.0, 20.0, 100.0, 50.0), 400.0, 200.0).expect("png");
-
-        let crop = image::load_from_memory(&png).expect("decode").to_rgb8();
+        let crop = crop_image(&page, &bx(20.0, 20.0, 100.0, 50.0), 400.0, 200.0)
+            .expect("crop")
+            .to_rgb8();
         let centre = *crop.get_pixel(crop.width() / 2, crop.height() / 2);
         assert!(
             close_to(centre, RED),
@@ -1415,7 +1445,6 @@ mod tests {
             layout_row_width: width,
             layout_row_height: height,
             layout_sha256: None,
-            api_key: String::new(),
         }
     }
 
@@ -1462,10 +1491,8 @@ mod tests {
         );
     }
 
-    /// Without a GLM key, a layout of another version is still reported as
-    /// such: the key only matters once there is a box worth sending.
     #[test]
-    fn the_version_is_checked_before_the_glm_key() {
+    fn only_the_current_version_can_be_cut_without_credentials() {
         use crate::image_orient::test_support::{encode_jpeg, upright_quadrants};
 
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1478,18 +1505,7 @@ mod tests {
             Some(LAYOUT_FROM_OTHER_VERSION)
         );
 
-        let no_key = cut_block(&image_block(&scan_path, 400, 200), &whole);
-        assert_eq!(no_key.err().as_deref(), Some(GLM_KEY_MISSING));
-
-        let (png, _) = cut_block(
-            &LoadedBlock {
-                api_key: "key".to_string(),
-                ..image_block(&scan_path, 400, 200)
-            },
-            &whole,
-        )
-        .expect("a block of the current file, with a key");
-        assert!(png.starts_with(b"\x89PNG"));
+        cut_block(&image_block(&scan_path, 400, 200), &whole).expect("local crop");
     }
 
     #[test]
@@ -1541,8 +1557,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_block_re_ocr_stamps_the_layout_and_the_text_with_the_file_it_read() {
+    fn edit_fixture() -> (AppDbState, LayoutBlockReocrRequest, SourceStamp) {
         use crate::sync::test_support::new_synced_test_db;
 
         let conn = new_synced_test_db();
@@ -1581,13 +1596,91 @@ mod tests {
         };
         let read = SourceStamp::of("assets/c1/photo_v4.jpg", b"the file the box was cut from");
 
+        (db, request, read)
+    }
+
+    #[test]
+    fn empty_or_stale_edits_leave_layout_extraction_and_history_intact() {
+        let (db, mut request, read) = edit_fixture();
+        let snapshot = || -> (String, String, String, i64) {
+            db.ui_conn.lock().unwrap().query_row(
+                "SELECT blocks, regions, text_content, (SELECT count(*) FROM asset_process_events)
+                 FROM layouts JOIN extractions USING(asset_id)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            ).unwrap()
+        };
+        let before = snapshot();
+        for (text, y) in [("  \n", 80.0), ("Nuevo", 90.0)] {
+            request.expected_bbox.y = y;
+            assert!(persist_edit(
+                &db,
+                &request,
+                &request.bbox,
+                text,
+                RecProfile::V6Tiny,
+                &read
+            )
+            .is_err());
+            assert_eq!(snapshot(), before);
+        }
+    }
+
+    #[test]
+    fn local_insert_keeps_v4_and_records_the_recognition_profile() {
+        let (db, mut request, read) = edit_fixture();
+        db.ui_conn
+            .lock()
+            .unwrap()
+            .execute("UPDATE layouts SET model = 'PP-DocLayoutV4'", [])
+            .unwrap();
+        request.mode = LayoutBlockEditMode::InsertBefore;
+        let result = persist_edit(
+            &db,
+            &request,
+            &request.bbox,
+            "Nuevo",
+            RecProfile::V6Tiny,
+            &read,
+        )
+        .unwrap();
+        assert_eq!(result.text_content, "Uno.\n\nNuevo\n\nDos cortado");
+        let conn = db.ui_conn.lock().unwrap();
+        let (model, blocks, regions, text): (String, String, String, String) = conn.query_row(
+            "SELECT model, blocks, regions, text_content FROM layouts JOIN extractions USING(asset_id)",
+            [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        ).unwrap();
+        assert_eq!(model, "PP-DocLayoutV4");
+        assert_eq!(text, result.text_content);
+        let blocks = parse_json_array(&blocks, "blocks").unwrap();
+        let regions = parse_json_array(&regions, "regions").unwrap();
+        assert_eq!(blocks[1]["label"], "text");
+        assert_eq!(blocks[1]["content"], "Nuevo");
+        assert_eq!(regions[0]["category"], "text");
+        assert_eq!(regions[0]["bbox"], blocks[1]["bbox"]);
+        let (model, params): (String, String) = conn
+            .query_row(
+                "SELECT model, params_json FROM asset_process_events WHERE process = ?1",
+                [crate::asset_history::PROCESS_LAYOUT_BOX_OCR],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(model, "paddle");
+        assert_eq!(
+            serde_json::from_str::<Value>(&params).unwrap()["recProfile"],
+            "v6_tiny"
+        );
+    }
+
+    #[test]
+    fn a_block_re_ocr_stamps_the_layout_and_the_text_with_the_file_it_read() {
+        let (db, request, read) = edit_fixture();
         let result = persist_edit(
             &db,
             &request,
             &request.bbox,
             "Dos cortado y su final.",
-            "Dos cortado y su final.",
-            Some("text"),
+            RecProfile::V6Tiny,
             &read,
         )
         .expect("persist");
