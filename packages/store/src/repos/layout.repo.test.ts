@@ -43,6 +43,27 @@ describe('LayoutRepo.changeBlockLabel', () => {
   let sqlite: DatabaseSync
   afterEach(() => sqlite.close())
 
+  it('leaves a detector region alone when two parser blocks match it', async () => {
+    sqlite = new DatabaseSync(':memory:')
+    const client = createNodeSqliteClient(sqlite)
+    await applyMigrations(client)
+    sqlite.exec('PRAGMA foreign_keys = OFF')
+    const db = createDrizzleClient(client)
+    const repo = new LayoutRepo(db)
+    const bbox = { x: 10, y: 20, width: 80, height: 40 }
+    const block = { label: 'text', bbox, order: 1, content: 'A' }
+    await db.insert(layouts).values({
+      id: 'layout', assetId: 'asset', model: 'paddle_vl', imageWidth: 200, imageHeight: 300, createdAt: 1,
+      blocks: JSON.stringify([block, { ...block, order: 2, content: 'B' }]),
+      regions: JSON.stringify([{ category: 'plain_text', bbox, confidence: 0.9 }]),
+    })
+    const original = (await repo.findByAsset('asset'))!
+    const corrected = structuredClone(original)
+    corrected.blocks[0]!.label = 'image'
+    await expect(repo.changeBlockLabel(original, 0, 'image')).resolves.toEqual(corrected)
+    await expect(repo.findByAsset('asset')).resolves.toEqual(corrected)
+  })
+
   it.each([
     ['glm_ocr', 'text', 'formula', 'formula'],
     ['pdf_glm_ocr', 'text', 'title', 'title'],

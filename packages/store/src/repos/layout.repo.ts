@@ -192,15 +192,17 @@ export class LayoutRepo {
     if (label === block.label) return current
 
     // Regions may be in a different order. Never infer a write from mere overlap.
-    const oldCategory = regionCategory(row.model, block.label)
-    const matching = current.regions.filter((region) =>
-      (region.page ?? 1) === (block.page ?? 1) &&
-      (region.groupId == null || region.groupId === block.groupId) &&
-      (region.category === oldCategory || region.category === block.label) &&
-      region.bbox.x === block.bbox.x && region.bbox.y === block.bbox.y &&
-      region.bbox.width === block.bbox.width && region.bbox.height === block.bbox.height
-    )
-    const regionIndex = matching.length === 1 ? current.regions.indexOf(matching[0]!) : -1
+    const matches = (region: LayoutRegion, candidate: LayoutBlock) =>
+      (region.page ?? 1) === (candidate.page ?? 1) &&
+      (region.groupId == null || region.groupId === candidate.groupId) &&
+      (region.category === regionCategory(row.model, candidate.label) || region.category === candidate.label) &&
+      region.bbox.x === candidate.bbox.x && region.bbox.y === candidate.bbox.y &&
+      region.bbox.width === candidate.bbox.width && region.bbox.height === candidate.bbox.height
+    const matching = current.regions.filter((region) => matches(region, block))
+    const region = matching.length === 1 ? matching[0] : undefined
+    const regionIndex = region && !current.blocks.some((other) => other !== block && matches(region, other))
+      ? current.regions.indexOf(region)
+      : -1
     const category = regionCategory(row.model, label)
     // Compare and swap both arrays, preserving unparsed fields and source stamps.
     const [updated] = await this.db.update(layouts)
