@@ -17,6 +17,7 @@
    * HomeView behind an `{#if}`, so mounting == becoming the current view).
    */
   import { onMount } from 'svelte'
+  import { listen, type UnlistenFn } from '@tauri-apps/api/event'
   import { intlLocale, locale, t, type I18nKey } from '$lib/i18n'
   import { isInflight, trackInflight } from '$lib/inflight.svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
@@ -114,7 +115,45 @@
     // Idempotent (BatchStore memoizes the bootstrap): safe even when
     // BatchStatusIndicator already initialized the same singleton.
     void batchStore.initialize()
+
+    let mounted = true
+    let unlistenProcessingChanged: UnlistenFn | null = null
+    let corpusRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+    const refreshSnapshot = async () => {
+      try {
+        const nextSnapshot = await loadHomeSnapshot()
+        if (mounted) snapshot = nextSnapshot
+      } catch {
+        // Keep the last usable snapshot if a best-effort refresh fails.
+      }
+    }
+
+    const scheduleCorpusRefresh = () => {
+      // A throttle with a trailing refresh: a fast stream of queue events can
+      // trigger at most one corpus query every two seconds, without starving
+      // the refresh until the batch stops.
+      if (corpusRefreshTimer !== null) return
+      corpusRefreshTimer = setTimeout(() => {
+        corpusRefreshTimer = null
+        if (mounted) void refreshSnapshot()
+      }, 2000)
+    }
+
+    void (async () => {
+      try {
+        const unlisten = await listen('processing:changed', scheduleCorpusRefresh)
+        if (mounted) unlistenProcessingChanged = unlisten
+        else unlisten()
+      } catch {
+        // The Tauri event bridge is optional in browser and test environments.
+      }
+    })()
+
     return () => {
+      mounted = false
+      unlistenProcessingChanged?.()
+      if (corpusRefreshTimer !== null) clearTimeout(corpusRefreshTimer)
       unsubscribeBatch()
     }
   })

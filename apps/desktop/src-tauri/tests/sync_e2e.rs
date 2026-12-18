@@ -549,6 +549,61 @@ async fn insert_in_a_appears_in_b() {
     assert_converged(&a, &b);
 }
 
+/// A hand-edit marker travels with the extraction, even though process history
+/// remains local to the device that recorded the edit.
+#[tokio::test]
+#[ignore = "requires a running entropia-sync-server (ENTROPIA_SYNC_E2E_SERVER)"]
+async fn extraction_hand_edit_marker_syncs_without_local_process_history() {
+    let url = server_or_skip!();
+    let mut a = Device::new(&url);
+    let (email, _account) = a.register_and_login().await;
+    let mut b = Device::new(&url);
+    b.login(&email).await;
+
+    insert_collection(&a.conn, "c1", "C");
+    insert_item(&a.conn, "i1", "documento", "c1");
+    import_asset_file(&a, "a1", "i1", "c1", "page.png", b"image bytes");
+    a.conn
+        .execute(
+            "INSERT INTO extractions(id, asset_id, text_content, method, created_at)
+             VALUES('ext-a1', 'a1', 'OCR original', 'ocr', ?1)",
+            rusqlite::params![now_ms()],
+        )
+        .expect("insert OCR extraction");
+
+    a.sync().await;
+    b.sync().await;
+    let edited_at = now_ms();
+    a.conn
+        .execute(
+            "UPDATE extractions
+             SET text_content = 'Texto editado a mano', edited_by_hand_at = ?1
+             WHERE asset_id = 'a1'",
+            rusqlite::params![edited_at],
+        )
+        .expect("edit extraction on A");
+    a.sync().await;
+    b.sync().await;
+
+    let marker: Option<i64> = b
+        .conn
+        .query_row(
+            "SELECT edited_by_hand_at FROM extractions WHERE asset_id = 'a1'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read synced marker on B");
+    assert_eq!(marker, Some(edited_at));
+    assert_eq!(
+        count(
+            &b.conn,
+            "SELECT COUNT(*) FROM asset_process_events WHERE asset_id = 'a1'"
+        ),
+        0,
+        "B must have no local process history for A's edit"
+    );
+}
+
 /// edición concurrente misma fila: LWW (mayor changed_at gana; perdedor
 /// journaleado en AMBOS extremos).
 #[tokio::test]

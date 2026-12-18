@@ -444,28 +444,30 @@ fn processing_commit_observer(
             // The viewer reloads the image (and its thumbnail, named after
             // the path) on this event, exactly like the per-image button
             // and the version repair. No manual oplog insert: the sync
-            // capture trigger owns `assets` rows.
-            let path_after = preprocess
-                .new_path
-                .clone()
-                .unwrap_or_else(|| preprocess.source_path.clone());
+            // capture trigger owns `assets` rows. A no-change run leaves the
+            // file as it was, so there is nothing to reload.
+            let Some(path_after) = preprocess_reload_path(preprocess) else {
+                return;
+            };
             match db::open::open_archive_connection(db_path) {
                 Ok(conn) => {
-                    let item_id: String = conn
+                    let item_id = conn
                         .query_row(
                             "SELECT item_id FROM assets WHERE id = ?1",
                             [&task.asset_id],
-                            |row| row.get(0),
+                            |row| row.get::<_, String>(0),
                         )
-                        .unwrap_or_default();
-                    let _ = app_handle.emit(
-                        "asset:image-updated",
-                        serde_json::json!({
-                            "itemId": item_id,
-                            "assetId": task.asset_id,
-                            "path": path_after,
-                        }),
-                    );
+                        .map_err(|error| error.to_string());
+                    match preprocess_image_updated_payload(&task.asset_id, path_after, item_id) {
+                        Some(payload) => {
+                            let _ = app_handle.emit("asset:image-updated", payload);
+                        }
+                        None => log::warn!(
+                            target: "processing",
+                            "preprocess follow-up skipped: no item for asset {}",
+                            task.asset_id
+                        ),
+                    }
                 }
                 Err(error) => log::warn!(
                     target: "processing",
@@ -484,6 +486,32 @@ fn processing_commit_observer(
         }
     }
 }
+/// The path the viewer must reload after a preprocess commit, or `None` when
+/// the file did not change (no-change runs and outputs without a new path).
+fn preprocess_reload_path(
+    output: &processing::preprocess::PreprocessComputeOutput,
+) -> Option<&str> {
+    if !output.changed {
+        return None;
+    }
+    output.new_path.as_deref()
+}
+
+/// Payload of `asset:image-updated`, or `None` when the owning item could not
+/// be resolved: an empty `itemId` would make the viewer reload nothing.
+fn preprocess_image_updated_payload(
+    asset_id: &str,
+    path: &str,
+    item_id: Result<String, String>,
+) -> Option<serde_json::Value> {
+    let item_id = item_id.ok().filter(|id| !id.is_empty())?;
+    Some(serde_json::json!({
+        "itemId": item_id,
+        "assetId": asset_id,
+        "path": path,
+    }))
+}
+
 /// Terminal observer for the batch queue: Failed and Blocked verdicts land
 /// here after committing durably, so the current item views keep showing
 /// per-asset errors exactly like the retired workers emitted them. Resolves
@@ -1892,6 +1920,10 @@ pub fn run() {
             ocr::commands::ppocr_v6_delete_models,
             ocr::commands::doc_orientation_model_status,
             ocr::commands::download_doc_orientation_model,
+            ocr::commands::doc_quad_model_status,
+            ocr::commands::download_doc_quad_model,
+            ocr::commands::uvdoc_model_status,
+            ocr::commands::download_uvdoc_model,
             ocr::commands::qwen_correction_delete_models,
             ocr::commands::llama_server_download,
             local_modes_offer::local_modes_offer,
@@ -1991,6 +2023,7 @@ pub fn run() {
             image_edit::rotate_image,
             image_edit::rotate_image_degrees,
             image_edit::preprocess_image,
+            image_edit::unwarp_image,
             image_edit::erase_region,
             image_edit::delete_asset_files,
             settings::settings_get,
@@ -2858,6 +2891,52 @@ fn migrate_asset_paths_to_relative(db_path: &Path, data_dir: &Path) -> Result<us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn preprocess_output(
+        changed: bool,
+        new_path: Option<&str>,
+    ) -> processing::preprocess::PreprocessComputeOutput {
+        processing::preprocess::PreprocessComputeOutput {
+            changed,
+            rotation_degrees: 0,
+            orientation_confidence: None,
+            orientation_available: false,
+            skew_degrees: 0.0,
+            perspective_corrected: false,
+            source_path: "a1.png".to_string(),
+            source_sha256: "abc".to_string(),
+            output_sha256: "abc".to_string(),
+            new_path: new_path.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn preprocess_reload_needs_a_changed_output_with_a_new_path() {
+        assert_eq!(
+            preprocess_reload_path(&preprocess_output(true, Some("a1_v2.png"))),
+            Some("a1_v2.png")
+        );
+        assert_eq!(
+            preprocess_reload_path(&preprocess_output(false, None)),
+            None
+        );
+        assert_eq!(
+            preprocess_reload_path(&preprocess_output(false, Some("a1_v2.png"))),
+            None
+        );
+        assert_eq!(preprocess_reload_path(&preprocess_output(true, None)), None);
+    }
+
+    #[test]
+    fn image_updated_payload_is_skipped_without_an_item() {
+        let payload = preprocess_image_updated_payload("a1", "a1_v2.png", Ok("i1".to_string()))
+            .expect("payload");
+        assert_eq!(payload["itemId"], "i1");
+        assert_eq!(payload["assetId"], "a1");
+        assert_eq!(payload["path"], "a1_v2.png");
+        assert!(preprocess_image_updated_payload("a1", "p", Ok(String::new())).is_none());
+        assert!(preprocess_image_updated_payload("a1", "p", Err("no rows".to_string())).is_none());
+    }
 
     #[cfg(debug_assertions)]
     #[test]

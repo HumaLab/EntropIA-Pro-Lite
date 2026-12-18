@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core/dialect'
+import type { SQL } from 'drizzle-orm'
 import { AssetRepo } from './asset.repo'
 import { ItemRepo } from './item.repo'
 import type { ItemCursor, ItemPage } from './item.repo'
@@ -1001,7 +1003,7 @@ describe('ItemRepo', () => {
         );
         CREATE TABLE processing_tasks (
           id TEXT PRIMARY KEY, kind TEXT NOT NULL, asset_id_snapshot TEXT NOT NULL,
-          state TEXT NOT NULL, created_at INTEGER, updated_at INTEGER
+          state TEXT NOT NULL, outcome TEXT, created_at INTEGER, updated_at INTEGER
         );
       `)
       // Two collections: col-1 (item-a, item-b, item-c), col-2 (item-d,
@@ -1066,11 +1068,14 @@ describe('ItemRepo', () => {
           ('pdf-ocr-vec','item-e',X'01'),
           ('pdf-native-vec','item-f',X'01');
         INSERT INTO processing_tasks VALUES
-          ('t1','ocr','cap-none','pending',0,0),
-          ('t2','ocr','cap-ocr','succeeded',0,0),
-          ('t3','embedding','img-vec-only','running',0,0),
-          ('t4','embedding','pdf-ocr-vec','failed',0,0),
-          ('t5','embedding','img-ocr','blocked',0,0);
+          ('t1','ocr','cap-none','pending',NULL,0,0),
+          ('t2','ocr','cap-ocr','succeeded',NULL,0,0),
+          ('t3','embedding','img-vec-only','running',NULL,0,0),
+          ('t4','embedding','pdf-ocr-vec','failed',NULL,0,0),
+          ('t5','embedding','img-ocr','blocked','configuration_changed',0,0),
+          ('t6','embedding','img-none','blocked','source_unstable',0,0),
+          ('t7','embedding','audio-no','blocked',NULL,0,0),
+          ('t8','embedding','pdf-native-vec','blocked','configuration_required_embedding',0,0);
       `)
       return db
     }
@@ -1112,7 +1117,7 @@ describe('ItemRepo', () => {
         embeddings: 2,
         pendingOcr: 1,
         pendingEmbeddings: 1,
-        pausedEmbeddings: 1,
+        pausedEmbeddings: 2,
       })
       // Numerators are always a subset of their universe.
       expect(result.ocr).toBeLessThanOrEqual(result.ocrUniverse)
@@ -1161,6 +1166,7 @@ describe('ItemRepo', () => {
       expect(sql).toContain("type = 'pdf'")
       expect(sql).toContain("type = 'audio'")
       expect(sql).toContain("state = 'blocked'")
+      expect(sql).toContain("outcome IN ('configuration_changed', 'source_unstable')")
       expect(result).toEqual({
         collections: 4,
         items: 20,
@@ -1175,6 +1181,55 @@ describe('ItemRepo', () => {
         pendingEmbeddings: 1,
         pausedEmbeddings: 17,
       })
+    })
+
+    it('counts only resumable blocked embeddings in the Drizzle fallback', async () => {
+      const sqlite = new DatabaseSync(':memory:')
+      sqlite.exec(`
+        CREATE TABLE processing_tasks (
+          kind TEXT NOT NULL, state TEXT NOT NULL, outcome TEXT
+        );
+        INSERT INTO processing_tasks VALUES
+          ('embedding','blocked','configuration_changed'),
+          ('embedding','blocked','source_unstable'),
+          ('embedding','blocked',NULL),
+          ('embedding','blocked','configuration_required_embedding'),
+          ('ocr','blocked','configuration_changed');
+      `)
+      const dialect = new SQLiteSyncDialect()
+      let queryIndex = 0
+      const dbWithRealPausedFilter = {
+        select: vi.fn(() => {
+          const index = queryIndex++
+          let condition: SQL | undefined
+          const query = {
+            from: vi.fn(() => query),
+            where: vi.fn((next: SQL | undefined) => {
+              condition = next
+              return query
+            }),
+            then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
+              try {
+                if (index !== 11 || !condition) {
+                  return Promise.resolve([{ count: 0 }]).then(resolve, reject)
+                }
+                const compiled = dialect.sqlToQuery(condition)
+                const row = sqlite
+                  .prepare(`SELECT COUNT(*) AS count FROM processing_tasks WHERE ${compiled.sql}`)
+                  .get(...(compiled.params as Array<null | string | number | bigint | Uint8Array>))
+                return Promise.resolve([row]).then(resolve, reject)
+              } catch (caught) {
+                return Promise.reject(caught).then(resolve, reject)
+              }
+            },
+          }
+          return query
+        }),
+      } as unknown as DrizzleClient
+
+      const result = await new ItemRepo(dbWithRealPausedFilter).getCorpusStats()
+
+      expect(result.pausedEmbeddings).toBe(2)
     })
 
     it('falls back to zero stats through Drizzle when no raw client is available', async () => {
@@ -1246,7 +1301,7 @@ describe('ItemRepo', () => {
         );
         CREATE TABLE processing_tasks (
           id TEXT PRIMARY KEY, kind TEXT NOT NULL, asset_id_snapshot TEXT NOT NULL,
-          state TEXT NOT NULL, created_at INTEGER, updated_at INTEGER
+          state TEXT NOT NULL, outcome TEXT, created_at INTEGER, updated_at INTEGER
         );
         INSERT INTO collections VALUES ('col-1','Uno',0,0);
         INSERT INTO items VALUES

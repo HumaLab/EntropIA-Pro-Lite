@@ -189,6 +189,7 @@ describe('buildCollectionExportData', () => {
           createdAt: 8,
           sourcePath: null,
           sourceSha256: null,
+          editedByHandAt: null,
         },
       },
       // annotationsByAssetId
@@ -431,6 +432,7 @@ describe('buildCollectionExportData', () => {
           createdAt: 8,
           sourcePath: null,
           sourceSha256: null,
+          editedByHandAt: null,
         },
       },
       {}
@@ -524,6 +526,7 @@ describe('buildCollectionExportData', () => {
           createdAt: 8,
           sourcePath: null,
           sourceSha256: null,
+          editedByHandAt: null,
         },
       },
       {},

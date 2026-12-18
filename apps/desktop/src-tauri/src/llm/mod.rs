@@ -4974,7 +4974,8 @@ mod tests {
                 text_content TEXT NOT NULL,
                 method TEXT NOT NULL,
                 confidence REAL,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                edited_by_hand_at INTEGER
              );
              CREATE TABLE llm_results (
                 id TEXT PRIMARY KEY,

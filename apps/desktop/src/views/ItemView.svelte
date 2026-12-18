@@ -209,6 +209,10 @@
     needsOrientationDownload,
     preprocessImage,
     summarizePreprocess,
+    downloadUvdocModel,
+    listenUvdocDownloadProgress,
+    unwarpImage,
+    uvdocModelStatus,
   } from '$lib/image-preprocess'
   import type { Item, Asset, Collection, Note } from '@entropia/store'
   import type {
@@ -467,6 +471,10 @@
   let preprocessConsent = $state<{ assetId: string; bytes: number } | null>(null)
   let preprocessDownloadPct = $state<number | null>(null)
   let preprocessMessage = $state<{ assetId: string; text: string } | null>(null)
+  let unwarpBusy = $state(false)
+  let unwarpConsent = $state<{ assetId: string; bytes: number } | null>(null)
+  let unwarpDownloadPct = $state<number | null>(null)
+  let unwarpMessage = $state<{ assetId: string; text: string } | null>(null)
   let undoInProgress = $state(false)
   let duplicateAssetInProgress = $state(false)
   let canUndo = $derived(
@@ -752,6 +760,7 @@
       fineRotateLeft: translate('item.toolbar.fineRotateLeft'),
       fineRotateRight: translate('item.toolbar.fineRotateRight'),
       preprocess: translate('item.toolbar.preprocess'),
+      unwarp: translate('item.toolbar.unwarp'),
       fineRotationAngle: (degrees: number) =>
         translate('item.toolbar.fineRotationAngle', {
           degrees: `${degrees > 0 ? '+' : ''}${degrees}°`,
@@ -1907,6 +1916,8 @@
     pendingOcrRerun = null
     preprocessConsent = null
     preprocessMessage = null
+    unwarpConsent = null
+    unwarpMessage = null
   })
 
   function rotateAnnotationsByQuarterTurns(
@@ -2100,7 +2111,7 @@
    */
   async function handlePreprocess(consent: 'download' | 'decline' | null = null) {
     const asset = selectedAsset
-    if (!asset || asset.type !== 'image' || preprocessBusy) return
+    if (!asset || asset.type !== 'image' || preprocessBusy || unwarpBusy) return
     if (annotationsLoading || editInProgress || undoInProgress || duplicateAssetInProgress) return
     preprocessBusy = true
     preprocessMessage = null
@@ -2183,15 +2194,108 @@
     return () => clearTimeout(timer)
   })
 
+  $effect(() => {
+    if (!unwarpMessage) return
+    const timer = setTimeout(() => {
+      unwarpMessage = null
+    }, PREPROCESS_NOTICE_MS)
+    return () => clearTimeout(timer)
+  })
+
   const preprocessNotice = $derived(
     preprocessDownloadPct !== null
       ? translate('item.preprocess.downloading', { percent: preprocessDownloadPct })
       : preprocessBusy
         ? translate('item.preprocess.working')
-        : preprocessMessage && preprocessMessage.assetId === selectedAssetId
-          ? preprocessMessage.text
-          : null
+        : unwarpDownloadPct !== null
+          ? translate('item.unwarp.downloading', { percent: unwarpDownloadPct })
+          : unwarpBusy
+            ? translate('item.unwarp.working')
+            : preprocessMessage && preprocessMessage.assetId === selectedAssetId
+              ? preprocessMessage.text
+              : unwarpMessage && unwarpMessage.assetId === selectedAssetId
+                ? unwarpMessage.text
+                : null
   )
+
+  async function handleUnwarp(consentedAssetId?: string) {
+    const asset = selectedAsset
+    if (
+      !asset ||
+      asset.type !== 'image' ||
+      unwarpBusy ||
+      preprocessBusy ||
+      annotationsLoading ||
+      editInProgress ||
+      undoInProgress ||
+      duplicateAssetInProgress ||
+      (consentedAssetId !== undefined && asset.id !== consentedAssetId)
+    ) {
+      return
+    }
+
+    unwarpBusy = true
+    unwarpMessage = null
+    preprocessMessage = null
+    editError = null
+    try {
+      if (consentedAssetId === undefined) {
+        const status = await uvdocModelStatus()
+        if (selectedAssetId !== asset.id) return
+        if (!status.installed) {
+          unwarpConsent = { assetId: asset.id, bytes: status.bytes }
+          return
+        }
+      } else {
+        if (selectedAssetId !== asset.id) return
+        unwarpDownloadPct = 0
+        let unlisten: (() => void) | undefined
+        try {
+          unlisten = await listenUvdocDownloadProgress((progress) => {
+            if (selectedAssetId === asset.id) {
+              unwarpDownloadPct = Math.round(progress.pct)
+            }
+          })
+          await downloadUvdocModel()
+        } finally {
+          try {
+            unlisten?.()
+          } finally {
+            unwarpDownloadPct = null
+          }
+        }
+      }
+
+      if (selectedAssetId !== asset.id) return
+      const reported: Record<string, unknown> = {}
+      const committed = await runEditOperation(
+        async (_asset, previous) => {
+          const result = await unwarpImage(previous.path)
+          Object.assign(reported, result)
+          return createImageEditUndoEntry({ ...previous, path: result.path })
+        },
+        { process: 'image_unwarp', params: reported }
+      )
+      if (committed && selectedAssetId === asset.id) {
+        unwarpMessage = { assetId: asset.id, text: translate('item.unwarp.complete') }
+      }
+    } catch (e) {
+      console.error('[ItemView] Unwarp failed:', e)
+      editError = t('item.editFailed', { message: e instanceof Error ? e.message : String(e) })
+    } finally {
+      unwarpBusy = false
+    }
+  }
+
+  function declineUnwarpModel() {
+    unwarpConsent = null
+  }
+
+  function acceptUnwarpModel() {
+    const consent = unwarpConsent
+    unwarpConsent = null
+    if (consent) void handleUnwarp(consent.assetId)
+  }
 
   async function restoreViewerHistory(direction: 'undo' | 'redo') {
     if (annotationsLoading || editInProgress || undoInProgress || duplicateAssetInProgress) return
@@ -4314,15 +4418,25 @@
         onFineRotateCommit={handleFineRotateCommit}
         onPreprocess={selectedAsset?.type === 'image' ? () => handlePreprocess() : undefined}
         preprocessDisabled={preprocessBusy ||
+          unwarpBusy ||
+          editInProgress ||
+          undoInProgress ||
+          duplicateAssetInProgress}
+        onUnwarp={selectedAsset?.type === 'image' ? () => handleUnwarp() : undefined}
+        unwarping={unwarpBusy ||
+          preprocessBusy ||
           editInProgress ||
           undoInProgress ||
           duplicateAssetInProgress}
         {preprocessNotice}
-        onDismissPreprocessNotice={preprocessMessage &&
+        onDismissPreprocessNotice={(preprocessMessage || unwarpMessage) &&
         preprocessDownloadPct === null &&
-        !preprocessBusy
+        unwarpDownloadPct === null &&
+        !preprocessBusy &&
+        !unwarpBusy
           ? () => {
               preprocessMessage = null
+              unwarpMessage = null
             }
           : undefined}
         onUndo={handleUndo}
@@ -4801,6 +4915,20 @@
       confirmLabel={`${translate('deps.models.install')} (${size})`}
       oncancel={declinePreprocessModel}
       onconfirm={acceptPreprocessModel}
+    />
+  {/if}
+
+  {#if unwarpConsent && unwarpConsent.assetId === selectedAssetId}
+    {@const size = `${formatNumber(unwarpConsent.bytes / 1_048_576, {
+      maximumFractionDigits: 1,
+    })} MiB`}
+    <ConfirmDialog
+      title={translate('item.unwarp.consentTitle')}
+      message={translate('item.unwarp.consentMessage', { size })}
+      cancelLabel={translate('item.unwarp.consentSkip')}
+      confirmLabel={`${translate('deps.models.install')} (${size})`}
+      oncancel={declineUnwarpModel}
+      onconfirm={acceptUnwarpModel}
     />
   {/if}
 
