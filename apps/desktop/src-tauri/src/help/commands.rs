@@ -735,6 +735,7 @@ pub async fn help_ask(
         endpoint.corpus_events(),
         Arc::clone(&access),
         Some(app.clone()),
+        endpoint.research(),
     )
     .await?;
     // S19, T27: the question joins the stored conversation now, so an

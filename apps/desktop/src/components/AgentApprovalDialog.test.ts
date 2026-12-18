@@ -352,6 +352,42 @@ describe('AgentApprovalDialog', () => {
     expect(dialog).toHaveTextContent('En la solapa activa')
   })
 
+  it('shows question, collections, budget and modality for research_start', async () => {
+    respond([
+      [
+        {
+          ...START,
+          id: 'apr_research',
+          action: {
+            kind: 'research_start',
+            question: '¿Qué ocurrió en Alfa?',
+            alcance: 'corpus',
+            max_llm_calls: 15,
+            max_cost_cents: 125,
+            modalidad: 'cronologia',
+            request_hash: 'a'.repeat(64),
+          },
+          jobId: '',
+          revision: 0,
+          operations: ['research_start'],
+          collections: ['Alfa'],
+          files: 0,
+        },
+      ],
+    ])
+    render(AgentApprovalDialog)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Claude Code pide iniciar una investigación')
+    expect(dialog).toHaveTextContent('¿Qué ocurrió en Alfa?')
+    expect(dialog).toHaveTextContent('Alfa')
+    expect(dialog).toHaveTextContent('hasta 15 llamadas LLM')
+    expect(dialog).toHaveTextContent('máx. USD 1.25')
+    expect(dialog).toHaveTextContent('cronologia')
+    expect(dialog).toHaveTextContent('llamadas pagas a tu proveedor de IA')
+    expect(within(dialog).getByRole('button', { name: 'Aprobar' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Rechazar' })).toHaveFocus()
+  })
+
   it('caps the titles of a large delete and counts the rest', async () => {
     const titles = Array.from({ length: 20 }, (_, index) => `Documento ${index + 1}`)
     respond([

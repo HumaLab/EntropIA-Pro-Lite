@@ -519,6 +519,7 @@ impl HelpMcpBridge {
         corpus_events: Arc<CorpusEvents>,
         access: Arc<AgentAccess>,
         app_handle: Option<tauri::AppHandle>,
+        research: Option<crate::research::ResearchState>,
     ) -> Result<Self, String> {
         let direct = AgentServer::new(
             db_path,
@@ -527,6 +528,7 @@ impl HelpMcpBridge {
             corpus_events,
             access,
             app_handle,
+            research,
         );
         let principal = Principal::in_app_help();
         let service = InProcessHelpServer {
@@ -623,10 +625,10 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    /// The 26 tools D10 serves, in `tools/list` order (mirrors the HTTP
+    /// The 29 tools D10 serves, in `tools/list` order (mirrors the HTTP
     /// endpoint's list in `automation::server::tests`; `manual_search` is
     /// shared with the internal help gate).
-    const EXPECTED_TOOLS: [&str; 26] = [
+    const EXPECTED_TOOLS: [&str; 29] = [
         "approvals_status",
         "collections_create",
         "collections_delete",
@@ -651,6 +653,9 @@ mod tests {
         "processing_control",
         "processing_prepare",
         "processing_start",
+        "research_cancel",
+        "research_get",
+        "research_start",
         "search_items",
         "search_passages",
     ];
@@ -663,10 +668,17 @@ mod tests {
         let corpus_events = Arc::new(CorpusEvents::default());
         let secrets = Arc::new(MemorySecrets::default());
         let access = Arc::new(AgentAccess::load(dir.path(), secrets));
-        let bridge =
-            HelpMcpBridge::start(db_path, cache_dir, approvals, corpus_events, access, None)
-                .await
-                .expect("the bridge starts against a seeded archive");
+        let bridge = HelpMcpBridge::start(
+            db_path,
+            cache_dir,
+            approvals,
+            corpus_events,
+            access,
+            None,
+            None,
+        )
+        .await
+        .expect("the bridge starts against a seeded archive");
         (dir, bridge)
     }
 
@@ -890,6 +902,7 @@ mod tests {
                 Arc::new(MemorySecrets::default()),
             )),
             None,
+            None,
         );
         let (server_io, client_io) = tokio::io::duplex(64 * 1024);
         let server_task = tokio::spawn(async move { server.serve(server_io).await });
@@ -936,6 +949,7 @@ mod tests {
             approvals.clone(),
             Arc::new(CorpusEvents::default()),
             access.clone(),
+            None,
             None,
         )
         .await

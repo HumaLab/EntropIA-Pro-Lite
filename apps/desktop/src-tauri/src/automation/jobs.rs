@@ -49,11 +49,19 @@ pub struct JobsError {
 }
 
 impl JobsError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
         }
+    }
+
+    pub(crate) fn invalid(message: impl Into<String>) -> Self {
+        Self::new("invalid_argument", message)
+    }
+
+    pub(crate) fn not_found(message: impl Into<String>) -> Self {
+        Self::new("not_found", message)
     }
 
     pub(crate) fn unavailable() -> Self {
@@ -380,7 +388,8 @@ impl JobsArchive {
             | ApprovalAction::ImportFiles { .. }
             | ApprovalAction::DeleteItems { .. }
             | ApprovalAction::DeleteCollection { .. }
-            | ApprovalAction::OpenPage { .. } => false,
+            | ApprovalAction::OpenPage { .. }
+            | ApprovalAction::ResearchStart { .. } => false,
         };
         if !admitted {
             let what = match action {
@@ -395,7 +404,8 @@ impl JobsArchive {
                 | ApprovalAction::ImportFiles { .. }
                 | ApprovalAction::DeleteItems { .. }
                 | ApprovalAction::DeleteCollection { .. }
-                | ApprovalAction::OpenPage { .. } => {
+                | ApprovalAction::OpenPage { .. }
+                | ApprovalAction::ResearchStart { .. } => {
                     "hacer eso (no es una acción sobre trabajos)"
                 }
             };
@@ -418,6 +428,7 @@ impl JobsArchive {
             import_plan: None,
             import_folders: Vec::new(),
             delete: None,
+            research_request: None,
         }))
     }
 

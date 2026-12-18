@@ -21,9 +21,9 @@ pub mod access;
 pub mod approvals;
 pub mod audit;
 pub mod commands;
+pub mod config_migration;
 pub mod connector;
 pub mod connector_copy;
-pub mod config_migration;
 pub mod corpus_tools;
 pub mod engines_setup;
 pub mod jobs;
@@ -33,6 +33,7 @@ pub mod models_setup;
 mod private_acl;
 pub mod proof;
 pub mod read;
+pub mod research_tools;
 pub mod server;
 pub mod setup;
 

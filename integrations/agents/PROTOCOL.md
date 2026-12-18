@@ -515,6 +515,9 @@ unchanged. A "job" is a batch.
 | `processing_start` | `remote_spend` | `jobId`, `revision` | An approval (below) with `status: "pending"`; nothing starts until the owner approves |
 | `processing_control` | see below | `jobId`, `action`, `revision?`, `taskId?`, `failedOnly?` | `{jobId, action, outcome, job, approval}` |
 | `approvals_status` | `read` | `approvalId` | The approval, for the client that asked for it only |
+| `research_start` | `remote_spend` | `question`, `title?`, `alcance?`, `collectionIds?`, `bibliotecas?`, `maxLlmCalls?`, `maxCost?`, `modalidad?`, `modelo?` | An approval (`ResearchStart`) with `status: "pending"`; nothing starts until the owner approves (then `approvals_status` reports `jobId`) |
+| `research_get` | `read` | `jobId`, `includeReport?` | `{jobId, title, question, state, engineStatus, phase, closeReason, cancelRequested, budget, pendingInput, hasReport, report, lastError}` |
+| `research_cancel` | `local_write` | `jobId` | `{jobId, state, engineStatus, cancelRequested}` — stops an active/paused research job immediately (idempotent if already cancelled) |
 
 - **Prepare.** `operations` are `ocr`, `embeddings`, `ner`, `triples`,
   `ocr_correction` (LLM OCR correction per page), `summary` (one summary per
@@ -572,7 +575,9 @@ outside does nothing.
 `{"kind": "delete_items", "item_ids": […], "set_hash": …}`,
 `{"kind": "delete_collection", "collection_id": …, "set_hash": …}` or
 `{"kind": "open_page", "url": …, "query": …, "new_tab": …}` (the `OpenPage`
-kind of `navegador_open`: exactly one of `url` and `query` is set, `jobId` is empty
+kind of `navegador_open`: exactly one of `url` and `query` is set, `jobId` is empty),
+or `{"kind": "research_start", "question": …, "alcance": …, "max_llm_calls": …, "max_cost_cents": …, "modalidad": …, "request_hash": …}`
+(the `ResearchStart` kind of `research_start`; once approved, `jobId` holds the created research job id)
 and `revision` is 0).
 For `import_files`, `jobId` is empty, `revision` is 0, `importFiles` lists the files and
 `importResult` is filled once it ran. For `replace_text`, `jobId` is empty, `revision` is 0 and `preview` holds the first
@@ -681,7 +686,7 @@ tools that read document text are offered only when the person ticks «Buscar
 en mis documentos» for that question, tools that change something without an
 approval of their own wait for an inline approval, and file-system paths in
 results are replaced before reaching the model. `manual_search` is one of the
-26 published tools; the gate hides the bridge's copy and offers it once through
+29 published tools; the gate hides the bridge's copy and offers it once through
 the local help searcher, without approval. Its calls are audited like any
 client's, labelled Ayuda. It does not depend on the «Permitir asistentes
 externos» switch.

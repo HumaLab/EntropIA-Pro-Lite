@@ -195,6 +195,14 @@ impl Harness {
             .unwrap();
     }
 
+    fn grant_remote_spend(&self, client_id: &str) {
+        self.grant(client_id, false, true);
+    }
+
+    fn grant_local_write(&self, client_id: &str) {
+        self.grant(client_id, true, false);
+    }
+
     fn audit_lines(&self) -> Vec<Value> {
         std::fs::read_to_string(self.audit_path())
             .unwrap_or_default()
@@ -214,6 +222,7 @@ async fn harness() -> Harness {
         root.path().to_path_buf(),
         db_path,
         root.path().join("cache"),
+        None,
         None,
     ));
     endpoint.sync(&access).await.unwrap();
@@ -321,6 +330,9 @@ async fn entropia_status_reports_the_archive_counts_and_the_tool_list() {
             "processing_control",
             "processing_prepare",
             "processing_start",
+            "research_cancel",
+            "research_get",
+            "research_start",
             "search_items",
             "search_passages"
         ])
@@ -385,9 +397,7 @@ async fn manual_search_returns_ranked_excerpts_and_refuses_missing_or_empty_quer
     );
 
     for arguments in [json!({}), json!({ "query": "   " })] {
-        let refused = harness
-            .refusal(&token, "manual_search", arguments)
-            .await;
+        let refused = harness.refusal(&token, "manual_search", arguments).await;
         assert_eq!(refused["error"], ERROR_INVALID_ARGUMENT);
         assert!(!refused["message"].as_str().unwrap_or_default().is_empty());
     }
@@ -862,11 +872,13 @@ async fn every_tool_declares_whether_it_changes_the_archive_and_stays_closed_wor
         )
         .await;
     let tools = body["result"]["tools"].as_array().expect("tools").clone();
-    assert_eq!(tools.len(), 26);
+    assert_eq!(tools.len(), 29);
     let writes = [
         "processing_prepare",
         "processing_start",
         "processing_control",
+        "research_start",
+        "research_cancel",
         "collections_create",
         "collections_delete",
         "collections_update",
@@ -919,7 +931,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         .expect("tools/list answers with an array")
         .clone();
 
-    let expected: [(&str, &[&str]); 26] = [
+    let expected: [(&str, &[&str]); 29] = [
         ("approvals_status", &["approvalId"]),
         ("collections_create", &["description", "name", "requestId"]),
         ("collections_delete", &["collectionId"]),
@@ -971,6 +983,22 @@ async fn every_tool_publishes_a_strict_input_schema() {
             &["collectionIds", "itemIds", "operations", "requestId"],
         ),
         ("processing_start", &["jobId", "revision"]),
+        ("research_cancel", &["jobId"]),
+        ("research_get", &["includeReport", "jobId"]),
+        (
+            "research_start",
+            &[
+                "alcance",
+                "bibliotecas",
+                "collectionIds",
+                "maxCost",
+                "maxLlmCalls",
+                "modalidad",
+                "modelo",
+                "question",
+                "title",
+            ],
+        ),
         ("search_items", &["collectionId", "limit", "query"]),
         (
             "search_passages",
@@ -3636,4 +3664,163 @@ async fn navegador_open_refuses_local_addresses_and_two_targets_without_asking()
         assert_eq!(refused["error"], "invalid_argument", "{arguments}");
     }
     assert!(harness.endpoint.approvals().pending().is_empty());
+}
+
+#[tokio::test]
+async fn research_start_requires_remote_spend_and_creates_deduplicated_approval() {
+    let harness = harness().await;
+    {
+        let conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+        conn.execute(
+            "INSERT INTO rag_chunks (id, asset_id, item_id, source_kind, source_id, chunk_ordinal, text_content, start_char, end_char, source_text_hash, chunking_contract, embedding, embedding_model, embedding_contract, dimensions)
+             VALUES ('chk_1', 'ast_alfa_1', 'ite_alfa_1', 'extraction', 'ast_alfa_1', 0, 'texto alfa', 0, 10, 'h', 'v1', X'00000000', 'm', 'v1', 1)",
+            [],
+        )
+        .unwrap();
+    }
+    let (id, token) = harness.pair("Claude Code");
+
+    // Without remote_spend -> forbidden_scope before touching the archive.
+    let refused = harness
+        .refusal(
+            &token,
+            "research_start",
+            json!({
+                "question": "¿Qué ocurrió en Alfa?",
+                "collectionIds": [test_archive::ALFA]
+            }),
+        )
+        .await;
+    assert_eq!(refused["error"], "forbidden_scope");
+    assert!(harness.endpoint.approvals().pending().is_empty());
+
+    // Grant remote_spend -> pre-validates and opens a single pending approval.
+    harness.grant_remote_spend(&id);
+    let args = json!({
+        "question": "¿Qué ocurrió en Alfa?",
+        "collectionIds": [test_archive::ALFA],
+        "maxLlmCalls": 15,
+        "maxCost": 1.25,
+        "modalidad": "cronologia"
+    });
+    let first = harness
+        .payload(&token, "research_start", args.clone())
+        .await;
+    assert_eq!(first["status"], "pending");
+    assert_eq!(first["action"]["kind"], "research_start");
+    assert_eq!(first["action"]["question"], "¿Qué ocurrió en Alfa?");
+    assert_eq!(first["action"]["alcance"], "corpus");
+    assert_eq!(first["action"]["max_llm_calls"], 15);
+    assert_eq!(first["action"]["max_cost_cents"], 125);
+    assert_eq!(first["action"]["modalidad"], "cronologia");
+    assert_eq!(first["collections"], json!(["Alfa"]));
+    assert!(
+        first.get("researchRequest").is_none(),
+        "raw engine payload is never serialized"
+    );
+
+    // Repeating the same request returns the same pending approval.
+    let second = harness.payload(&token, "research_start", args).await;
+    assert_eq!(second["id"], first["id"]);
+
+    // Approving + finishing records the job id on approvals_status.
+    let approval_id = first["id"].as_str().unwrap();
+    let decided = crate::automation::commands::decide_approval(
+        &harness.endpoint,
+        &harness.access,
+        &harness.db_path(),
+        approval_id,
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        decided.status,
+        crate::automation::approvals::ApprovalStatus::Approved
+    );
+    let finished = harness
+        .endpoint
+        .approvals()
+        .finish_research_start(approval_id, Ok("job-res-42".to_string()))
+        .unwrap();
+    assert_eq!(finished.job_id, "job-res-42");
+
+    let polled = harness
+        .payload(
+            &token,
+            "approvals_status",
+            json!({ "approvalId": approval_id }),
+        )
+        .await;
+    assert_eq!(polled["status"], "approved");
+    assert_eq!(polled["jobId"], "job-res-42");
+}
+
+#[tokio::test]
+async fn research_get_and_cancel_reflect_engine_state_and_idempotency() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+
+    // Seed two jobs directly in the research state db under root/research/estado.sqlite.
+    let state_path = harness.root.path().join("research").join("estado.sqlite");
+    let conn = rusqlite::Connection::open(&state_path).expect("research state db");
+    conn.execute(
+        "INSERT INTO jobs (id, modo, pregunta, status, close_reason, config_snapshot,
+                           corpus_snapshot_id, project, corpus, plan_json, created_at, updated_at)
+         VALUES ('job-paused', 'research', '¿Qué pasó?', 'paused', NULL, '{}',
+                 'snap-1', 'desktop', 'desktop', '{\"step\":2,\"collections\":[\"col_alfa\"],\"model\":null}',
+                 100, 200)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO jobs (id, modo, pregunta, status, close_reason, config_snapshot,
+                           corpus_snapshot_id, project, corpus, plan_json, created_at, updated_at)
+         VALUES ('job-done', 'research', '¿Qué pasó?', 'done', 'completed', '{}',
+                 'snap-1', 'desktop', 'desktop', '{\"step\":9,\"collections\":[\"col_alfa\"],\"model\":null}',
+                 100, 200)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    // research_get works with Scope::Read and maps paused -> input_required.
+    let got = harness
+        .payload(&token, "research_get", json!({ "jobId": "job-paused" }))
+        .await;
+    assert_eq!(got["jobId"], "job-paused");
+    assert_eq!(got["state"], "input_required");
+    assert_eq!(got["engineStatus"], "paused");
+
+    // Unknown job -> not_found.
+    let missing = harness
+        .refusal(&token, "research_get", json!({ "jobId": "job-nope" }))
+        .await;
+    assert_eq!(missing["error"], "not_found");
+
+    // research_cancel requires LocalWrite.
+    let refused = harness
+        .refusal(&token, "research_cancel", json!({ "jobId": "job-paused" }))
+        .await;
+    assert_eq!(refused["error"], "forbidden_scope");
+
+    // With LocalWrite: cancelling a paused job succeeds and a second cancel is idempotent.
+    harness.grant_local_write(&id);
+    let cancelled = harness
+        .payload(&token, "research_cancel", json!({ "jobId": "job-paused" }))
+        .await;
+    assert_eq!(cancelled["jobId"], "job-paused");
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(cancelled["engineStatus"], "done");
+
+    let cancelled_again = harness
+        .payload(&token, "research_cancel", json!({ "jobId": "job-paused" }))
+        .await;
+    assert_eq!(cancelled_again["state"], "cancelled");
+    assert_eq!(cancelled_again["cancelRequested"], false);
+
+    // Cancelling an already completed job returns invalid_argument.
+    let refused_done = harness
+        .refusal(&token, "research_cancel", json!({ "jobId": "job-done" }))
+        .await;
+    assert_eq!(refused_done["error"], "invalid_argument");
 }

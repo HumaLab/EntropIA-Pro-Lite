@@ -689,6 +689,7 @@ impl CorpusArchive {
             import_plan: None,
             import_folders: Vec::new(),
             delete: None,
+            research_request: None,
         }))
     }
 
@@ -1033,6 +1034,7 @@ impl CorpusArchive {
                 titles,
                 targets,
             }),
+            research_request: None,
         }))
     }
 
@@ -1082,6 +1084,7 @@ impl CorpusArchive {
                     item_id: first,
                 }],
             }),
+            research_request: None,
         }))
     }
 
@@ -1200,6 +1203,7 @@ fn import_approval_request(
         import_plan: Some(plan),
         import_folders: folders.to_vec(),
         delete: None,
+        research_request: None,
     }
 }
 

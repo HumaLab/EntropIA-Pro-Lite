@@ -156,6 +156,8 @@ pub struct AgentEndpointState {
     /// Present in the running app; `None` in tests, where model installs
     /// cannot emit progress or resolve bundle paths.
     app_handle: Option<tauri::AppHandle>,
+    /// Durable research engine state; shared with the UI and Tauri commands.
+    research: Option<crate::research::ResearchState>,
 }
 
 impl AgentEndpointState {
@@ -164,16 +166,28 @@ impl AgentEndpointState {
         db_path: impl Into<PathBuf>,
         cache_dir: impl Into<PathBuf>,
         app_handle: Option<tauri::AppHandle>,
+        research: Option<crate::research::ResearchState>,
     ) -> Self {
+        let db_path = db_path.into();
+        let research = research.or_else(|| {
+            let parent = db_path.parent()?.to_path_buf();
+            crate::research::ResearchState::new(parent, db_path.clone()).ok()
+        });
         Self {
             dir: dir.into(),
-            db_path: db_path.into(),
+            db_path,
             cache_dir: cache_dir.into(),
             running: Mutex::new(None),
             approvals: Arc::new(ApprovalStore::default()),
             corpus_events: Arc::new(CorpusEvents::default()),
             app_handle,
+            research,
         }
+    }
+
+    /// The shared durable research engine state.
+    pub fn research(&self) -> Option<crate::research::ResearchState> {
+        self.research.clone()
     }
 
     /// The announcer of corpus writes the endpoint makes.
@@ -220,6 +234,7 @@ impl AgentEndpointState {
                         approvals: self.approvals.clone(),
                         corpus_events: self.corpus_events.clone(),
                         app_handle: self.app_handle.clone(),
+                        research: self.research.clone(),
                     },
                 )?);
                 Ok(())
@@ -266,6 +281,7 @@ struct ToolContext {
     /// progress events) as the Settings UI. Cloned per request; never sent
     /// over the wire. `None` in tests.
     app_handle: Option<tauri::AppHandle>,
+    research: Option<crate::research::ResearchState>,
 }
 
 /// Bind, advertise and spawn. The listener is bound before the discovery file
@@ -444,6 +460,7 @@ impl GuardedEndpoint {
                         context.corpus_events.clone(),
                         tool_access.clone(),
                         context.app_handle.clone(),
+                        context.research.clone(),
                     ))
                 },
                 Arc::new(NeverSessionManager::default()),
@@ -782,6 +799,7 @@ mod tests {
             db_path,
             dir.path().join("cache"),
             None,
+            None,
         ));
         endpoint.sync(&access).await.unwrap();
         let port = endpoint.port().expect("the endpoint is running");
@@ -975,6 +993,9 @@ mod tests {
                 "processing_control",
                 "processing_prepare",
                 "processing_start",
+                "research_cancel",
+                "research_get",
+                "research_start",
                 "search_items",
                 "search_passages"
             ]

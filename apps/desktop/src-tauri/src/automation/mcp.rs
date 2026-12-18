@@ -94,6 +94,9 @@ const TOOL_COLLECTIONS_DELETE: &str = "collections_delete";
 const TOOL_MODELS_SETUP: &str = "models_setup";
 const TOOL_ENGINES_SETUP: &str = "engines_setup";
 const TOOL_NAVEGADOR_OPEN: &str = "navegador_open";
+const TOOL_RESEARCH_START: &str = "research_start";
+const TOOL_RESEARCH_GET: &str = "research_get";
+const TOOL_RESEARCH_CANCEL: &str = "research_cancel";
 
 const REFUSE_LOCAL_WRITE: &str = "Este asistente no tiene permiso para preparar ni controlar procesamiento: la persona puede dárselo en Configuración › Asistentes («Preparar procesamiento y editar el corpus»).";
 const REFUSE_WEB: &str = "Este asistente no tiene permiso para abrir páginas en el Navegador: la persona puede dárselo en Configuración › Asistentes («Navegar la web»).";
@@ -485,6 +488,49 @@ pub struct EnginesSetupParams {
     pub apis: Option<std::collections::BTreeMap<String, bool>>,
 }
 
+/// `research_start` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResearchStartParams {
+    /// Research question to investigate.
+    pub question: String,
+    /// Optional short title shown in EntropIA's Investigación list.
+    pub title: Option<String>,
+    /// Evidence scope: `corpus` (default), `biblioteca`, or `ambos`.
+    pub alcance: Option<String>,
+    /// Collection ids to investigate (required when `alcance` is `corpus` or `ambos`).
+    pub collection_ids: Option<Vec<String>>,
+    /// Zotero library references such as `user:123` or `group:456` (required when `alcance` is `biblioteca` or `ambos`).
+    pub bibliotecas: Option<Vec<String>>,
+    /// Maximum LLM calls budget (> 0; default 25).
+    pub max_llm_calls: Option<i64>,
+    /// Optional maximum cost in USD (finite > 0).
+    pub max_cost: Option<f64>,
+    /// Report modality: `general` (default), `trayectorias`, or `cronologia`.
+    pub modalidad: Option<String>,
+    /// Optional model identifier to freeze on the job.
+    pub modelo: Option<String>,
+}
+
+/// `research_get` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResearchGetParams {
+    /// The research job id returned once the start approval was approved.
+    pub job_id: String,
+    /// Include the full report payload when the job is `completed` (default false).
+    #[serde(default)]
+    pub include_report: bool,
+}
+
+/// `research_cancel` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResearchCancelParams {
+    /// The research job id to cancel.
+    pub job_id: String,
+}
+
 /// Arguments that deserialize strictly but fail as a tool error.
 ///
 /// rmcp turns a failed `Parameters` extraction into a plain-text tool result, and
@@ -530,6 +576,8 @@ pub struct AgentServer {
     manual_search: Option<crate::help::manual_tool::ManualSearch>,
     /// `None` in tests, where installs cannot run.
     app_handle: Option<tauri::AppHandle>,
+    /// Durable research engine state; shared with the app.
+    research: Option<crate::research::ResearchState>,
 }
 
 impl AgentServer {
@@ -542,9 +590,14 @@ impl AgentServer {
         corpus_events: Arc<CorpusEvents>,
         access: Arc<AgentAccess>,
         app_handle: Option<tauri::AppHandle>,
+        research: Option<crate::research::ResearchState>,
     ) -> Self {
         let db_path = db_path.into();
         let cache_dir = cache_dir.into();
+        let research = research.or_else(|| {
+            let parent = db_path.parent()?.to_path_buf();
+            crate::research::ResearchState::new(parent, db_path.clone()).ok()
+        });
         #[cfg(test)]
         let manual_search = Some(crate::help::manual_tool::memory_searcher());
         #[cfg(not(test))]
@@ -565,6 +618,7 @@ impl AgentServer {
             audit: AuditLog::new(cache_dir.join("logs")),
             manual_search,
             app_handle,
+            research,
         }
     }
 
@@ -1088,8 +1142,16 @@ impl AgentServer {
             }
             Err(crate::help::manual_tool::ManualSearchError::InvalidQuery) => {
                 let error = crate::help::manual_tool::ManualSearchError::InvalidQuery;
-                self.audit_error(&caller, TOOL_MANUAL_SEARCH, ERROR_INVALID_ARGUMENT, query_chars);
-                Err(tool_error(ERROR_INVALID_ARGUMENT, error.message().to_string()))
+                self.audit_error(
+                    &caller,
+                    TOOL_MANUAL_SEARCH,
+                    ERROR_INVALID_ARGUMENT,
+                    query_chars,
+                );
+                Err(tool_error(
+                    ERROR_INVALID_ARGUMENT,
+                    error.message().to_string(),
+                ))
             }
             Err(crate::help::manual_tool::ManualSearchError::Unavailable) => {
                 let error = crate::help::manual_tool::ManualSearchError::Unavailable;
@@ -1420,6 +1482,7 @@ impl AgentServer {
             import_plan: None,
             import_folders: Vec::new(),
             delete: None,
+            research_request: None,
         });
         self.audit_ok(
             &caller,
@@ -2004,6 +2067,162 @@ impl AgentServer {
                 Err(tool_error(ERROR_UNAVAILABLE, error))
             }
         }
+    }
+
+    #[tool(
+        name = "research_start",
+        description = "Pide iniciar una investigación duradera sobre el corpus (`alcance: corpus`), la biblioteca Zotero (`biblioteca`) o ambos (`ambos`). No inicia nada por sí solo: valida los argumentos, la cobertura y el proveedor y crea un pedido de aprobación que la persona responde en EntropIA; consultalo con `approvals_status` (cuando se aprueba, `jobId` trae el id del trabajo). Repetir el mismo pedido devuelve el mismo. Necesita el permiso «Pedir procesamiento pago».",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn research_start(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ResearchStartParams>>,
+    ) -> Result<Json<Approval>, CallToolResult> {
+        let caller = self.guard_scope(
+            &context,
+            TOOL_RESEARCH_START,
+            Scope::RemoteSpend,
+            REFUSE_REMOTE_SPEND,
+        )?;
+        let args = self.arguments(&caller, TOOL_RESEARCH_START, args)?;
+        let db_path = self.db_path.clone();
+        let input = super::research_tools::ResearchStartInput {
+            question: args.question,
+            title: args.title,
+            alcance: args.alcance,
+            collection_ids: args.collection_ids,
+            bibliotecas: args.bibliotecas,
+            max_llm_calls: args.max_llm_calls,
+            max_cost: args.max_cost,
+            modalidad: args.modalidad,
+            modelo: args.modelo,
+        };
+        let prepared = match Self::on_jobs(move || {
+            super::research_tools::prepare_start(&db_path, input)
+        })
+        .await
+        {
+            Ok(prepared) => prepared,
+            Err(error) => return Err(self.jobs_failure(&caller, TOOL_RESEARCH_START, error)),
+        };
+        let approval = self.approvals.request(ApprovalRequest {
+            client_id: caller.client_id.clone(),
+            client_name: caller.name.clone(),
+            action: ApprovalAction::ResearchStart {
+                question: prepared.question,
+                alcance: prepared.alcance,
+                max_llm_calls: prepared.max_llm_calls,
+                max_cost_cents: prepared.max_cost_cents,
+                modalidad: prepared.modalidad,
+                request_hash: prepared.request_hash,
+            },
+            job_id: String::new(),
+            revision: 0,
+            operations: vec![TOOL_RESEARCH_START.to_string()],
+            collections: prepared.scope_labels,
+            files: prepared.files,
+            preview: None,
+            text: None,
+            import_plan: None,
+            import_folders: Vec::new(),
+            delete: None,
+            research_request: Some(prepared.payload),
+        });
+        self.audit_ok(
+            &caller,
+            TOOL_RESEARCH_START,
+            vec![approval.id.clone()],
+            None,
+        );
+        Ok(Json(approval))
+    }
+
+    #[tool(
+        name = "research_get",
+        description = "Estado de una investigación por su `jobId`: estado (`working`, `input_required`, `completed`, `cancelled`, `failed`), estado del motor, fase, presupuesto consumido, preguntas o plan pendientes (`pendingInput` cuando espera a la persona en EntropIA) y último error. Pasá `includeReport: true` para traer el informe completo cuando ya está `completed`.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn research_get(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ResearchGetParams>>,
+    ) -> Result<Json<super::research_tools::ResearchGetReport>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_RESEARCH_GET)?;
+        let args = self.arguments(&caller, TOOL_RESEARCH_GET, args)?;
+        let Some(research) = &self.research else {
+            self.audit_error(&caller, TOOL_RESEARCH_GET, ERROR_UNAVAILABLE, None);
+            return Err(tool_error(
+                ERROR_UNAVAILABLE,
+                "El motor de investigación no está disponible en este momento.".to_string(),
+            ));
+        };
+        let report =
+            match super::research_tools::get_job(research, &args.job_id, args.include_report).await
+            {
+                Ok(report) => report,
+                Err(error) => return Err(self.jobs_failure(&caller, TOOL_RESEARCH_GET, error)),
+            };
+        self.audit_ok(
+            &caller,
+            TOOL_RESEARCH_GET,
+            vec![report.job_id.clone()],
+            None,
+        );
+        Ok(Json(report))
+    }
+
+    #[tool(
+        name = "research_cancel",
+        description = "Cancela una investigación en curso, pausada o esperando entrada humana. Idempotente si ya estaba cancelada; rechaza con `invalid_argument` si ya terminó o falló. No gasta. Necesita el permiso «Preparar procesamiento y editar el corpus».",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn research_cancel(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ResearchCancelParams>>,
+    ) -> Result<Json<super::research_tools::ResearchCancelReport>, CallToolResult> {
+        let caller = self.guard_scope(
+            &context,
+            TOOL_RESEARCH_CANCEL,
+            Scope::LocalWrite,
+            REFUSE_LOCAL_WRITE,
+        )?;
+        let args = self.arguments(&caller, TOOL_RESEARCH_CANCEL, args)?;
+        let Some(research) = &self.research else {
+            self.audit_error(&caller, TOOL_RESEARCH_CANCEL, ERROR_UNAVAILABLE, None);
+            return Err(tool_error(
+                ERROR_UNAVAILABLE,
+                "El motor de investigación no está disponible en este momento.".to_string(),
+            ));
+        };
+        let report = match super::research_tools::cancel_job(
+            research,
+            &args.job_id,
+            self.app_handle.as_ref(),
+        )
+        .await
+        {
+            Ok(report) => report,
+            Err(error) => return Err(self.jobs_failure(&caller, TOOL_RESEARCH_CANCEL, error)),
+        };
+        self.audit_ok(
+            &caller,
+            TOOL_RESEARCH_CANCEL,
+            vec![report.job_id.clone()],
+            None,
+        );
+        Ok(Json(report))
     }
 }
 

@@ -35,6 +35,9 @@
     current?.action.kind === 'delete_items' || current?.action.kind === 'delete_collection'
   )
   const opening = $derived(current?.action.kind === 'open_page' ? current.action : null)
+  const researching = $derived(
+    current?.action.kind === 'research_start' ? current.action : null
+  )
 
   const OPERATION_LABELS: Record<string, string> = {
     ocr: 'OCR',
@@ -46,6 +49,7 @@
     delete_items: 'Borrar documentos',
     delete_collection: 'Borrar una colección',
     navegador_open: 'Abrir en el Navegador',
+    research_start: 'Investigación',
   }
 
   function operationLabel(operation: string): string {
@@ -73,6 +77,8 @@
         return 'borrar una colección'
       case 'open_page':
         return approval.action.url ? 'abrir una página en el Navegador' : 'buscar en el Navegador'
+      case 'research_start':
+        return 'iniciar una investigación'
     }
   }
 
@@ -183,13 +189,17 @@
       ? isInAppHelp
         ? 'La ayuda dentro de EntropIA lo pidió. Revisá la dirección antes de abrirla.'
         : 'Lo pidió un asistente externo conectado a EntropIA. Revisá la dirección antes de abrirla.'
-      : deleting
+      : researching
         ? isInAppHelp
-          ? 'La ayuda dentro de EntropIA lo pidió. Revisá qué se va a borrar antes de aprobar.'
-          : 'Lo pidió un asistente externo conectado a EntropIA. Revisá qué se va a borrar antes de aprobar.'
-        : isInAppHelp
-          ? 'La ayuda dentro de EntropIA lo pidió. Revisá qué va a procesar antes de aprobar.'
-          : 'Lo pidió un asistente externo conectado a EntropIA. Revisá qué va a procesar antes de aprobar.'}
+          ? 'La ayuda dentro de EntropIA lo pidió. Revisá la pregunta y el presupuesto antes de aprobar.'
+          : 'Lo pidió un asistente externo conectado a EntropIA. Revisá la pregunta y el presupuesto antes de aprobar.'
+        : deleting
+          ? isInAppHelp
+            ? 'La ayuda dentro de EntropIA lo pidió. Revisá qué se va a borrar antes de aprobar.'
+            : 'Lo pidió un asistente externo conectado a EntropIA. Revisá qué se va a borrar antes de aprobar.'
+          : isInAppHelp
+            ? 'La ayuda dentro de EntropIA lo pidió. Revisá qué va a procesar antes de aprobar.'
+            : 'Lo pidió un asistente externo conectado a EntropIA. Revisá qué va a procesar antes de aprobar.'}
     cancelLabel="Rechazar"
     confirmLabel={deleting ? 'Borrar' : opening ? 'Abrir' : 'Aprobar'}
     variant={deleting ? 'destructive' : 'default'}
@@ -213,6 +223,24 @@
       </dl>
       <p class="agent-approval__note">
         No cambia nada de tu archivo: el Navegador la abre como si escribieras la dirección.
+      </p>
+    {:else if researching}
+      <dl class="agent-approval__facts">
+        <dt>Pregunta</dt>
+        <dd>{researching.question}</dd>
+        <dt>{researching.alcance === 'biblioteca' ? 'Bibliotecas' : 'Colecciones'}</dt>
+        <dd>{current.collections.length > 0 ? current.collections.join(', ') : '—'}</dd>
+        <dt>Presupuesto</dt>
+        <dd>
+          hasta {researching.max_llm_calls} llamadas LLM{#if researching.max_cost_cents !== null}
+            · máx. USD {(researching.max_cost_cents / 100).toFixed(2)}{/if}
+        </dd>
+        <dt>Modalidad</dt>
+        <dd>{researching.modalidad}</dd>
+      </dl>
+      <p class="agent-approval__note">
+        La investigación hace llamadas pagas a tu proveedor de IA y se detiene para que respondas
+        preguntas y apruebes el plan antes de redactar el informe.
       </p>
     {:else if deleting}
       <dl class="agent-approval__facts">
@@ -271,7 +299,7 @@
         No gasta. El texto actual queda guardado y «Restaurar original», en la vista del documento,
         lo deshace. Si la página cambia antes de que respondas, no se aplica.
       </p>
-    {:else if !deleting && !opening}
+    {:else if !deleting && !opening && !researching}
       <p class="agent-approval__note">
         Este procesamiento puede usar proveedores pagos. Lo que ya está procesado, o compartido
         desde otro equipo, no se vuelve a pagar.

@@ -549,6 +549,7 @@ fn expired_shell(approval_id: &str) -> Approval {
         delete_impact: None,
         document_titles: None,
         delete_targets: None,
+        research_request: None,
     }
 }
 
@@ -612,6 +613,7 @@ mod tests {
             delete_impact: None,
             document_titles: None,
             delete_targets: None,
+            research_request: None,
         }
     }
 
