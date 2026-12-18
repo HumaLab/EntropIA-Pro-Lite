@@ -893,6 +893,9 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&targets.claude).unwrap(), shared);
     }
 
+    // Only Windows drive-letter paths are rewritten, so this fixture needs a
+    // Windows temp dir; the production migration runs on Windows only.
+    #[cfg(windows)]
     #[test]
     fn migrates_retired_same_family_msix_path_and_refuses_other_packages() {
         let home = tempfile::tempdir().unwrap();
@@ -903,20 +906,20 @@ mod tests {
             .join("HumaLab.EntropIALite_1.9.18.0_x64__abc123")
             .join("app");
         std::fs::create_dir_all(&new_dir).unwrap();
-        let payload = new_dir.join("entropia-agent-connector.exe");
+        let payload = new_dir.join(CONNECTOR_ALIAS);
         std::fs::write(&payload, b"v2").unwrap();
         let retired = home
             .path()
             .join("WindowsApps")
             .join("HumaLab.EntropIALite_1.9.17.0_x64__abc123")
             .join("app")
-            .join("entropia-agent-connector.exe");
+            .join(CONNECTOR_ALIAS);
         let other = home
             .path()
             .join("WindowsApps")
             .join("HumaLab.EntropIAPro_1.9.17.0_x64__abc123")
             .join("app")
-            .join("entropia-agent-connector.exe");
+            .join(CONNECTOR_ALIAS);
         let retired_json = serde_json::to_string(retired.to_str().unwrap()).unwrap();
         let other_json = serde_json::to_string(other.to_str().unwrap()).unwrap();
         let targets = ConfigTargets::from_home(home.path());
