@@ -72,7 +72,28 @@ fn concurrent_writers_never_corrupt_the_snapshot() {
                         )
                     }
                     .expect("snapshot write failed");
-                    let bytes = std::fs::read(&*path).expect("snapshot read failed");
+                    // On Windows, a raw read can momentarily hit ERROR_ACCESS_DENIED (5)
+                    // or ERROR_SHARING_VIOLATION (32) while another thread renames over
+                    // the file; retry those transient locks just like Snapshot::load does.
+                    let bytes = {
+                        let mut attempt = 0u64;
+                        loop {
+                            match std::fs::read(&*path) {
+                                Ok(bytes) => break bytes,
+                                Err(error)
+                                    if cfg!(windows)
+                                        && (error.kind()
+                                            == std::io::ErrorKind::PermissionDenied
+                                            || matches!(error.raw_os_error(), Some(32)))
+                                        && attempt < 15 =>
+                                {
+                                    attempt += 1;
+                                    std::thread::sleep(std::time::Duration::from_millis(attempt));
+                                }
+                                Err(error) => panic!("snapshot read failed: {error:?}"),
+                            }
+                        }
+                    };
                     if let Err(error) = serde_json::from_slice::<Value>(&bytes) {
                         torn.push(format!("thread {thread} round {round}: {error}"));
                     }
