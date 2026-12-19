@@ -644,6 +644,9 @@ export const pt: PartialDictionary = {
   'settings.assemblyAiConnectionReady': 'Conexão pronta · o AssemblyAI validou sua conta.',
   'settings.sttPrivacyNotice':
     'Privacidade: se você usar o AssemblyAI ou o modo automático com alternativa na nuvem, o áudio é enviado a um provedor externo para transcrição.',
+  'settings.liveDictation': 'Ditado ao vivo',
+  'settings.liveDictationHint':
+    'O EntropIA envia o áudio ao AssemblyAI enquanto você fala. O AssemblyAI cobra pelo tempo de conexão. Com esta opção desativada, a transcrição começa quando você encerra o ditado.',
   'settings.assemblyAiSpeakerLabels': 'Identificação de falantes no áudio da coleção',
   'settings.assemblyAiSpeakerLabelsHint':
     'Só se aplica ao STT de áudio da coleção. O ditado de notas sempre envia speaker_labels=false.',

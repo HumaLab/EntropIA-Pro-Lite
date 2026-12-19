@@ -662,6 +662,9 @@ export const fr: PartialDictionary = {
   'settings.assemblyAiConnectionReady': 'Connexion prête · AssemblyAI a validé votre compte.',
   'settings.sttPrivacyNotice':
     'Confidentialité : si vous utilisez AssemblyAI ou le mode automatique avec secours cloud, l’audio est envoyé à un fournisseur externe pour la transcription.',
+  'settings.liveDictation': 'Dictée en direct',
+  'settings.liveDictationHint':
+    'EntropIA envoie l’audio à AssemblyAI pendant que vous parlez. AssemblyAI facture la durée de connexion. Si cette option est désactivée, la transcription commence à la fin de la dictée.',
   'settings.assemblyAiSpeakerLabels':
     'Identification des intervenants dans l’audio des collections',
   'settings.assemblyAiSpeakerLabelsHint':

@@ -1291,6 +1291,9 @@ const es = {
   'settings.assemblyAiConnectionReady': 'Conexión lista · AssemblyAI validó tu cuenta.',
   'settings.sttPrivacyNotice':
     'Privacidad: si usás AssemblyAI o modo automático con fallback cloud, el audio se envía a un proveedor externo para transcribirlo.',
+  'settings.liveDictation': 'Dictado en vivo',
+  'settings.liveDictationHint':
+    'EntropIA envía el audio a AssemblyAI mientras hablás. AssemblyAI cobra por el tiempo de conexión. Si desactivás esta opción, la transcripción empieza al detener el dictado.',
   'settings.assemblyAiSpeakerLabels': 'Identificación de hablantes en audio de colección',
   'settings.assemblyAiSpeakerLabelsHint':
     'Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.',
@@ -6020,6 +6023,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.assemblyAiConnectionReady': 'Connection ready · AssemblyAI validated your account.',
   'settings.sttPrivacyNotice':
     'Privacy: if you use AssemblyAI or automatic mode with cloud fallback, audio is sent to an external provider for transcription.',
+  'settings.liveDictation': 'Live dictation',
+  'settings.liveDictationHint':
+    'EntropIA sends audio to AssemblyAI as you speak. AssemblyAI bills for connection time. When this is off, transcription starts when you stop dictating.',
   'settings.assemblyAiSpeakerLabels': 'Collection audio speaker identification',
   'settings.assemblyAiSpeakerLabelsHint':
     'Only applies to STT of collection audio. Note dictation always sends speaker_labels=false.',

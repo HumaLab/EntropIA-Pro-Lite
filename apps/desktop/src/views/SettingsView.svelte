@@ -25,6 +25,7 @@
     localModelFilename: string
     assemblyAiApiKey: string
     assemblyAiCollectionSpeakerLabels: boolean
+    liveDictation: boolean
     glmOcrApiKey: string
     zoteroApiKey: string
     enabledApis: Record<string, boolean>
@@ -349,6 +350,8 @@
   let maskedAssemblyAiApiKey = $state('')
   let showAssemblyAiApiKey = $state(false)
   let assemblyAiCollectionSpeakerLabels = $state(true)
+  let liveDictation = $state(false)
+  const canUseLiveDictation = $derived(!LOCAL_ML || sttMode === 'assemblyai')
   let glmOcrApiKey = $state('')
   let maskedGlmOcrApiKey = $state('')
   let showGlmOcrApiKey = $state(false)
@@ -909,6 +912,7 @@
       localModelFilename,
       assemblyAiApiKey,
       assemblyAiCollectionSpeakerLabels,
+      liveDictation,
       glmOcrApiKey,
       zoteroApiKey,
       enabledApis,
@@ -1103,6 +1107,7 @@
         SETTINGS_KEYS.OPENAI_COMPATIBLE_ENABLED,
         SETTINGS_KEYS.LLM_MODE,
         SETTINGS_KEYS.STT_MODE,
+        SETTINGS_KEYS.STT_LIVE_DICTATION,
         SETTINGS_KEYS.STT_LOCAL_ENGINE,
         SETTINGS_KEYS.STT_LOCAL_DIARIZE,
         SETTINGS_KEYS.OCRH_MODE,
@@ -1177,6 +1182,7 @@
       }
       if (storedMode) llmMode = storedMode as LlmMode
       if (storedSttMode) sttMode = storedSttMode as SttMode
+      liveDictation = stored[SETTINGS_KEYS.STT_LIVE_DICTATION] === 'true'
       if (storedSttLocalEngine === 'parakeet' || storedSttLocalEngine === 'whisper') {
         sttLocalEngine = storedSttLocalEngine
       }
@@ -2360,6 +2366,9 @@
           )
         ),
       ]
+      if (canUseLiveDictation) {
+        writes.push(settingsSet(SETTINGS_KEYS.STT_LIVE_DICTATION, String(liveDictation)))
+      }
       // Pro is local-first: persist the user-selected modes, not hardcoded
       // cloud ones. Lite shows none of these controls and never writes them:
       // the archive is shared, and Lite writing its cloud defaults here would
@@ -4371,6 +4380,12 @@
                 </div>
                 <p class="settings__hint">{t('settings.assemblyAiSpeakerLabelsHint')}</p>
               </div>
+              {#if canUseLiveDictation}
+                <Checkbox bind:checked={liveDictation}>
+                  <strong>{t('settings.liveDictation')}</strong>
+                  <span class="settings__check-desc">{t('settings.liveDictationHint')}</span>
+                </Checkbox>
+              {/if}
             </section>
           </Card>
           <Card>
