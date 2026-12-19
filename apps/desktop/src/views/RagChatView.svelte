@@ -463,6 +463,8 @@
     void ragChat.initialize()
   })
   const draftLimit = 4000
+  let dictationPreview = $state('')
+  let dictationField = $state<HTMLTextAreaElement>()
   let blankConversation = $state(0)
   let previousConversationId: string | null | undefined
   let previousMessageCount = -1
@@ -1049,9 +1051,10 @@
             autosize
             maxRows={6}
             maxlength={draftLimit}
+            bind:element={dictationField}
             value={$ragChat.draft}
             oninput={(event) => ragChat.setDraft(event.currentTarget.value)}
-            placeholder={$currentLocale && t('ragChat.placeholder')}
+            placeholder={dictationPreview ? undefined : $currentLocale && t('ragChat.placeholder')}
             aria-label={$currentLocale && t('ragChat.placeholder')}
             onkeydown={handleComposerKeydown}
             disabled={$ragChat.loading}
@@ -1060,6 +1063,8 @@
             {#if !$ragChat.loading}
               {#key $ragChat.activeConversationId ?? blankConversation}
                 <DraftDictation
+                  bind:preview={dictationPreview}
+                  field={dictationField}
                   value={$ragChat.draft}
                   maxlength={draftLimit}
                   onchange={(value) => ragChat.setDraft(value)}

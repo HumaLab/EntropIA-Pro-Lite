@@ -411,8 +411,8 @@ export function createDictation(options: DictationOptions) {
 
     opening = start(dictationSampleRate, (text) => {
       if (!destroyed && dictationProcessorNode === node) {
-        // Limit the cumulative preview so it cannot displace the composer controls.
-        dictationMessage = text.length > 100 ? '…' + text.slice(-100) : text
+        // Only editor toolbars need a short preview. Plain text renders inside the field.
+        dictationMessage = options.insertion !== 'plain-text' && text.length > 100 ? '…' + text.slice(-100) : text
       }
     }, fail).then((session) => {
       if (!session) return

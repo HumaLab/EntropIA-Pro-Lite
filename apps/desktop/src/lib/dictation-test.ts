@@ -34,3 +34,36 @@ export async function dictate(result: string | Promise<string>) {
   await fireEvent.click(await screen.findByRole('button', { name: 'Detener dictado' }))
   await waitFor(() => expect(transcribe).toHaveBeenCalledOnce())
 }
+
+export async function startLivePreview(final: string) {
+  let preview!: (text: string) => void
+  const startLive = vi.fn(async (_rate: number, partial: (text: string) => void) => {
+    preview = partial
+    return { push: vi.fn(), stop: async () => final }
+  })
+  Object.assign(transcribeDictation, { startLive })
+  vi.stubGlobal('navigator', {
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) },
+  })
+  const processor = {
+    connect: vi.fn(), disconnect: vi.fn(),
+    onaudioprocess: null as ((event: { inputBuffer: { getChannelData(): Float32Array } }) => void) | null,
+  }
+  vi.stubGlobal('AudioContext', class {
+    sampleRate = 16000
+    createMediaStreamSource() { return { connect: vi.fn(), disconnect: vi.fn() } }
+    createScriptProcessor() { return processor }
+    createGain() { return { gain: {}, connect: vi.fn() } }
+    close = vi.fn()
+  })
+  onTestFinished(() => {
+    Reflect.deleteProperty(transcribeDictation, 'startLive')
+    vi.unstubAllGlobals()
+  })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Iniciar dictado' }))
+  await waitFor(() => expect(startLive).toHaveBeenCalledOnce())
+  processor.onaudioprocess!({ inputBuffer: { getChannelData: () => Float32Array.of(0.5) } })
+  return preview
+}

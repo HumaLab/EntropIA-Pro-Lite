@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { locale } from '$lib/i18n'
 import { HELP_MANUAL_URL } from '$lib/help'
-import { dictate } from '$lib/dictation-test'
+import { dictate, startLivePreview } from '$lib/dictation-test'
 import HelpView from './HelpView.svelte'
 
 const mockInvoke = vi.mocked(invoke)
@@ -123,6 +123,68 @@ describe('HelpView', () => {
     navigationRef.navigate.mockReset()
     navigationRef.openRootSection.mockReset()
     mockInvoke.mockReset()
+  })
+
+  it('keeps the empty field and caret visible during live speech', async () => {
+    backend({ hasKey: true })
+    render(HelpView)
+    const input = await composer()
+    const preview = await startLivePreview('Hola')
+    preview('Hola')
+    await waitFor(() => expect(input.parentElement?.querySelector('[role=status]')).toHaveTextContent('Hola'))
+    input.focus()
+    expect(input).toBeVisible()
+    expect(input).toHaveFocus()
+    expect(input).not.toHaveAttribute('placeholder')
+  })
+
+  it('keeps speech aligned when scrolling and editing an earlier line', async () => {
+    backend({ hasKey: true })
+    render(HelpView)
+    const input = await composer()
+    const draft = 'Una línea\n'.repeat(15)
+    await fireEvent.input(input, { target: { value: draft } })
+    const preview = await startLivePreview('fin')
+    preview('primera')
+    const layer = () => input.parentElement?.querySelector('[role=status]')
+    await waitFor(() => expect(layer()?.textContent).toBe(draft + 'primera'))
+    input.focus()
+    input.scrollTop = 40
+    await fireEvent.scroll(input)
+    expect(layer()?.scrollTop).toBe(40)
+    preview('segunda')
+    await waitFor(() => expect(layer()?.textContent).toBe(draft + 'segunda'))
+    expect(layer()?.scrollTop).toBe(input.scrollTop)
+    expect(input).toHaveValue(draft)
+  })
+
+  it('shows cumulative speech inline without sending or committing provisional words', async () => {
+    const asks = backend({ hasKey: true })
+    render(HelpView)
+    const input = await composer()
+    await fireEvent.input(input, { target: { value: 'Mi duda' } })
+    const preview = await startLivePreview('sobre notas.')
+    const visible = () => input.parentElement?.querySelector('[role=status]')?.textContent
+    preview('sobre')
+    await waitFor(() => expect(visible()).toBe('Mi duda sobre'))
+    expect(input.closest('.chat-composer')?.querySelector('.chat-composer__actions')).not.toHaveTextContent('sobre')
+    expect(input).not.toHaveAttribute('readonly')
+    await fireEvent.focus(input)
+    expect(visible()).toBe('Mi duda sobre')
+    preview('sobre el tema')
+    await waitFor(() => expect(visible()).toBe('Mi duda sobre el tema'))
+    expect(input).toHaveValue('Mi duda')
+    await fireEvent.input(input, { target: { value: 'Otra duda' } })
+    await waitFor(() => expect(visible()).toBe('Otra duda sobre el tema'))
+    await fireEvent.blur(input)
+    const long = 'sobre las notas de investigación '.repeat(4).trim()
+    preview(long)
+    await waitFor(() => expect(visible()).toBe(`Otra duda ${long}`))
+    expect(input).toHaveValue('Otra duda')
+    await fireEvent.click(screen.getByRole('button', { name: 'Detener dictado' }))
+    await waitFor(() => expect(input).toHaveValue('Otra duda sobre notas.'))
+    expect(input).not.toHaveAttribute('readonly')
+    expect(asks).toHaveLength(0)
   })
 
   it('appends dictation to the live draft without asking', async () => {

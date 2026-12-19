@@ -90,6 +90,8 @@
   let status = $state<'loading' | 'no-key' | 'ready'>('loading')
   let messages = $state<HelpMessage[]>([])
   let draft = $state('')
+  let dictationPreview = $state('')
+  let dictationField = $state<HTMLTextAreaElement>()
   let sending = $state(false)
   // The run in flight (T24): its frontend-generated id keys the live
   // `help://step` events and `helpStop`. Steps accumulate here as they
@@ -894,8 +896,10 @@
           rows={1}
           autosize
           maxRows={6}
-          bind:value={draft}
-          placeholder={$currentLocale && t('help.placeholder')}
+          bind:element={dictationField}
+          value={draft}
+          oninput={(event) => (draft = event.currentTarget.value)}
+          placeholder={dictationPreview ? undefined : $currentLocale && t('help.placeholder')}
           aria-label={$currentLocale && t('help.placeholder')}
           onkeydown={handleComposerKeydown}
           disabled={sending}
@@ -914,7 +918,10 @@
             </Button>
           {:else}
             {#key conversationId ?? blankConversation}
-              <DraftDictation value={draft} onchange={(value) => (draft = value)} />
+              <DraftDictation
+                bind:preview={dictationPreview}
+                field={dictationField}
+                value={draft} onchange={(value) => (draft = value)} />
             {/key}
             <Button
               variant="primary"

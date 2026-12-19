@@ -79,6 +79,8 @@
 
   let title = $state('')
   let question = $state('')
+  let dictationPreview = $state('')
+  let dictationField = $state<HTMLTextAreaElement>()
   let project = $state('investigación')
   let selectedCollectionIds = $state<string[]>([])
   /**
@@ -605,15 +607,19 @@
           <div class="research-form__field">
             <Textarea
               rows={4}
+              bind:element={dictationField}
               value={question}
               aria-label={$currentLocale && t('research.questionPlaceholder')}
-              placeholder={$currentLocale && t('research.questionPlaceholder')}
+              placeholder={dictationPreview ? undefined : $currentLocale && t('research.questionPlaceholder')}
               oninput={(event) => updateQuestion(event.currentTarget.value)}
             />
             {#if !creating}
               <div class="research-form__dictation">
                 {#key handoff}
-                  <DraftDictation value={question} onchange={updateQuestion} />
+                  <DraftDictation
+                    bind:preview={dictationPreview}
+                    field={dictationField}
+                    value={question} onchange={updateQuestion} />
                 {/key}
               </div>
             {/if}
