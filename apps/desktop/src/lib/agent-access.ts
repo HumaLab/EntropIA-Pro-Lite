@@ -337,7 +337,8 @@ function connectorArgs(clientId: string, profile: string | null): string[] {
  * args only, no headers, no environment, no token — to paste into the client's
  * own configuration file.
  */
-export type ConnectorRecipeId = 'claude' | 'codex' | 'opencode' | 'pi'
+export type ConnectorRecipeId =
+  'claude' | 'codex' | 'opencode' | 'pi' | 'antigravity' | 'gemini' | 'copilot' | 'cursor'
 
 /** TOML basic strings escape all forbidden controls, including DEL. */
 function tomlString(value: string): string {
@@ -396,6 +397,8 @@ export function connectorRecipes(
   // JSON strings are escaped by the serializer, never by hand: a Windows path
   // arrives at the client with its backslashes and non-ASCII intact.
   const args = JSON.stringify([program, ...clientArgs])
+  const mcpServers = (entry: Record<string, unknown>) =>
+    JSON.stringify({ mcpServers: { entropia: entry } })
   return [
     {
       id: 'claude',
@@ -428,6 +431,35 @@ export function connectorRecipes(
       kind: 'config',
       // Pi follows the common MCP shape: program in `command`, arguments apart.
       line: `{"mcpServers":{"entropia":{"command":${JSON.stringify(program)},"args":${JSON.stringify(clientArgs)}}}}`,
+    },
+    {
+      id: 'antigravity',
+      label: 'Antigravity',
+      kind: 'config',
+      // `~/.gemini/config/mcp_config.json`.
+      line: mcpServers({ command: program, args: clientArgs }),
+    },
+    {
+      id: 'gemini',
+      label: 'Gemini CLI / Code Assist',
+      kind: 'config',
+      // `~/.gemini/settings.json`, shared by Gemini CLI and Gemini Code Assist.
+      line: mcpServers({ command: program, args: clientArgs }),
+    },
+    {
+      id: 'copilot',
+      label: 'GitHub Copilot',
+      kind: 'config',
+      // `~/.copilot/mcp-config.json`; `tools` is spelled out because the `*`
+      // default is documented only for `copilot mcp add`.
+      line: mcpServers({ type: 'stdio', command: program, args: clientArgs, tools: ['*'] }),
+    },
+    {
+      id: 'cursor',
+      label: 'Cursor',
+      kind: 'config',
+      // `~/.cursor/mcp.json`; Cursor requires `type`.
+      line: mcpServers({ type: 'stdio', command: program, args: clientArgs }),
     },
   ]
 }

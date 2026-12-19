@@ -33,7 +33,7 @@ Ce manuel accompagne le parcours complet : **préparer l’espace de travail →
 | Surligner et commenter les PDF de Zotero | [Annoter les PDF de la Bibliothèque](#anotaciones-zotero). |
 | Récupérer un paragraphe que l’OCR a coupé ou n’a pas détecté | [Corriger un bloc de la mise en page](#corregir-cajas). |
 | Voir quels traitements un document a subis, avec quel outil et quel modèle | [Historique des traitements](#historial-de-procesos). |
-| Permettre à Claude Code, Codex, OpenCode, Pi ou à un autre assistant MCP de consulter mon archive | [Assistants externes (MCP)](#asistentes-externos). |
+| Permettre à Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor ou à un autre assistant MCP de consulter mon archive | [Assistants externes (MCP)](#asistentes-externos). |
 | Unifier les différentes graphies d’un même nom | [Alias d’entités](#alias-de-entidades). |
 | Voir avec quels mots un terme apparaît dans une collection | [Phrases et mots associés](#frases). |
 | Revenir à une autre version d’une image que j’ai modifiée | [Versions d’une image](#versiones-de-imagen). |
@@ -248,7 +248,7 @@ Les réponses et les résumés automatiques sont des aides au travail. Vérifiez
 | Synchroniser votre bibliothèque Zotero et y rechercher (**Bibliothèque**) | Zotero ouvert avec la communication locale ; OpenRouter pour rechercher par le sens et GLM-OCR pour lire les PDF numérisés. | Zotero ouvert ; les moteurs d’OCR et d’embeddings que vous avez choisis (locaux ou distants). |
 | Citer depuis Zotero | Zotero ouvert sur cet ordinateur et communication locale activée. | Comme dans Lite. |
 | Annoter les PDF de la Bibliothèque et synchroniser les annotations avec Zotero | Internet et une clé de la Web API de Zotero avec droit d’écriture sur votre bibliothèque personnelle. | Comme dans Lite. |
-| Connecter un assistant externe (Claude Code, Codex, OpenCode, Pi ou un autre assistant MCP) | L’assistant installé sur cet ordinateur, avec son propre fournisseur et son compte. La lecture de l’archive ne coûte rien chez les fournisseurs d’EntropIA. | Comme dans Lite. |
+| Connecter un assistant externe (Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor ou un autre assistant MCP) | L’assistant installé sur cet ordinateur, avec son propre fournisseur et son compte. La lecture de l’archive ne coûte rien chez les fournisseurs d’EntropIA. | Comme dans Lite. |
 | Synchroniser entre ordinateurs | Internet et un compte de synchronisation. C’est facultatif. | Comme dans Lite. |
 | Faire des sauvegardes | Un dossier avec de l’espace, idéalement sur un autre disque. | Comme dans Lite. |
 
@@ -1067,7 +1067,7 @@ L’interface comporte quatre assistants apparentés, mais distincts. Les trois 
 | **Agent d’Écriture** | Ouvrir un manuscrit → panneau **Agent**. | Proposition sur une sélection. Il ne modifie pas le manuscrit avant **Remplacer** ou **Insérer en dessous**. |
 | **Chat d’aide** | Bulle avec le logo d’EntropIA, au-dessus de la barre inférieure. | Explique comment utiliser EntropIA à partir de ce manuel, aide en cas de problème et peut effectuer des actions avec votre approbation ([13.5](#ayuda-en-la-app)). |
 
-Aucun de ces outils ne remplace la vérification de la source. En dehors d’eux, vous pouvez connecter un [assistant externe](#asistentes-externos) — Claude Code, Codex, OpenCode, Pi ou un autre compatible MCP — qui travaille depuis l’extérieur de l’application avec les mêmes outils que le chat d’aide.
+Aucun de ces outils ne remplace la vérification de la source. En dehors d’eux, vous pouvez connecter un [assistant externe](#asistentes-externos) — Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor ou un autre compatible MCP — qui travaille depuis l’extérieur de l’application avec les mêmes outils que le chat d’aide.
 
 ### 13.1. Interroger vos documents dans le Chat
 
@@ -1114,11 +1114,11 @@ L’agent ne modifie pas le manuscrit automatiquement. Si le passage a changé, 
 <a id="asistentes-externos"></a>
 ### 13.4. Assistants externes via MCP : Claude Code, Codex, OpenCode, Pi et autres
 
-En plus de ses propres agents, EntropIA peut servir un **assistant externe** installé sur votre ordinateur — Claude Code, Codex, OpenCode, Pi ou tout autre qui parle le protocole **MCP** (*Model Context Protocol*) — pour qu’il consulte vos archives et, si vous l’y autorisez, les traite, pendant que vous conversez avec lui. Cela fonctionne de la même façon dans Lite et dans Pro.
+En plus de ses propres agents, EntropIA peut servir un **assistant externe** installé sur votre ordinateur — Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor ou tout autre qui parle le protocole **MCP** (*Model Context Protocol*) — pour qu’il consulte vos archives et, si vous l’y autorisez, les traite, pendant que vous conversez avec lui. Cela fonctionne de la même façon dans Lite et dans Pro.
 
 ![Capture de Paramètres → Assistants : l’interrupteur Autoriser les assistants externes activé sur 127.0.0.1, un assistant associé avec l’autorisation Préparer le traitement et modifier le corpus cochée, un dossier d’entrée et les lignes de connexion pour Claude Code, Codex, OpenCode et Pi avec le chemin du connecteur installé.](images/EntropIA-Asistentes.webp)
 
-*La capture date de la version 1.3.0. Depuis la 1.5.0, le panneau ajoute les boutons **Connecter Claude Code**, **Connecter Codex**, **Connecter OpenCode** et **Connecter Pi** et **Copier l’instruction de configuration pour n’importe quel assistant** ; copiez toujours les lignes du panneau.*
+*La capture date de la version 1.3.0. Depuis la 1.5.0, le panneau ajoute les boutons **Connecter Claude Code**, **Connecter Codex**, **Connecter OpenCode** et **Connecter Pi** (et depuis la 1.9.19 Antigravity, Gemini, GitHub Copilot et Cursor) et **Copier l’instruction de configuration pour n’importe quel assistant** ; copiez toujours les lignes du panneau.*
 
 #### Fonctionnement de la connexion
 
@@ -1139,12 +1139,14 @@ La connexion est **désactivée par défaut**. Interrupteur désactivé, rien n�
 1. Ouvrez **Paramètres → Assistants**.
 2. Activez **Permitir asistentes externos** (*autoriser les assistants externes*). L’état indique si le service est actif (par exemple, **Actif sur 127.0.0.1:…**).
 
-#### Connecter en un clic (Claude Code, Codex, OpenCode, Pi)
+#### Connecter en un clic
 
-Dans **Connecter un assistant**, cliquez sur le bouton du vôtre : **Connecter Claude Code**, **Connecter Codex**, **Connecter OpenCode** ou **Connecter Pi**. EntropIA crée un client en **lecture seule** sous ce nom et enregistre le serveur `entropia` dans la configuration de cet assistant :
+Dans **Connecter un assistant**, cliquez sur le bouton du vôtre : **Connecter Claude Code**, **Connecter Codex**, **Connecter OpenCode**, **Connecter Pi**, **Connecter Antigravity**, **Connecter Gemini CLI / Code Assist**, **Connecter GitHub Copilot** ou **Connecter Cursor**. EntropIA crée un client en **lecture seule** sous ce nom et enregistre le serveur `entropia` dans la configuration de cet assistant :
 
 - **Claude Code** et **Codex** : il exécute pour vous leur commande `mcp add` (dans Claude Code, au niveau utilisateur, pour qu’il fonctionne depuis n’importe quel dossier ; il supprime d’abord un enregistrement `entropia` antérieur).
-- **OpenCode** et **Pi** : il ajoute ou remplace seulement l’entrée `entropia` dans leur fichier de configuration et conserve le reste.
+- **OpenCode**, **Pi**, **Antigravity**, **Gemini**, **GitHub Copilot** et **Cursor** : il ajoute ou remplace seulement l’entrée `entropia` dans leur fichier de configuration utilisateur et conserve le reste. Les fichiers sont : OpenCode `~/.config/opencode/opencode.json` ; Pi `~/.pi/agent/mcp.json` (ou `mcp.json` dans le dossier de `PI_CODING_AGENT_DIR`) ; Antigravity `~/.gemini/config/mcp_config.json` ; Gemini CLI et Gemini Code Assist partagent `~/.gemini/settings.json` (ou `.gemini/settings.json` dans le dossier de `GEMINI_CLI_HOME`) ; GitHub Copilot `~/.copilot/mcp-config.json` (ou `mcp-config.json` dans le dossier de `COPILOT_HOME`) ; Cursor `~/.cursor/mcp.json`. Le dossier de l’assistant doit déjà exister ; sinon, il affiche **impossible de trouver … sur cet ordinateur**. Un fichier avec des commentaires n’est pas touché : il est refusé et reste tel quel.
+
+**Lors d’une mise à jour d’EntropIA.** Sous Windows, à chaque démarrage, EntropIA garde une copie stable du connecteur dans `~/.entropia/connector` et met à jour seulement la ligne `entropia` de ces huit assistants, pour qu’ils continuent de fonctionner après une mise à jour du Microsoft Store. Si un autre programme a modifié le fichier entre-temps, il le laisse tel quel. Un profil de développement ne les modifie jamais.
 
 Une fois terminé, il affiche **Claude Code connecté** (ou l’assistant correspondant). Redémarrez l’assistant ou ouvrez une nouvelle session. Si l’accès des assistants est désactivé, il vous le rappelle : **activez-le ci-dessus pour que … puisse se connecter**.
 
@@ -1152,10 +1154,10 @@ En cas d’échec, EntropIA révoque le client qu’il venait de créer et vous 
 
 | Message | Ce que cela signifie | Que faire |
 |---|---|---|
-| **impossible de trouver … sur cet ordinateur** | L’assistant n’est pas installé ou n’est pas dans le chemin du système. | Installez-le, ou utilisez la connexion manuelle ci-dessous. |
+| **impossible de trouver … sur cet ordinateur** | L’assistant n’est pas installé ou n’est pas dans le chemin du système ; pour ceux qui utilisent un fichier, leur dossier de configuration manque. | Installez-le, ou utilisez la connexion manuelle ci-dessous. |
 | **… est installé via un script qui ne peut pas être exécuté en toute sécurité** | Il a été installé avec une enveloppe (par exemple, un script npm) qu’EntropIA n’exécute pas. | Utilisez **ou copiez la commande** (connexion manuelle). |
 | **… n’a pas répondu en 30 secondes** | La commande de l’assistant s’est bloquée. | Utilisez la connexion manuelle. |
-| **la configuration n’est pas un objet JSON valide ou est un lien ; elle n’a pas été modifiée** | Le fichier d’OpenCode ou de Pi contient une erreur ou est un lien symbolique. | Corrigez le fichier et réessayez, ou ajoutez l’entrée à la main. |
+| **la configuration n’est pas un objet JSON valide ou est un lien ; elle n’a pas été modifiée** | Le fichier d’OpenCode, de Pi, d’Antigravity, de Gemini, de GitHub Copilot ou de Cursor contient une erreur, des commentaires ou est un lien symbolique. | Corrigez le fichier et réessayez, ou ajoutez l’entrée à la main. |
 | **Impossible de confirmer la révocation** | L’opération a échoué et, en plus, le client n’a pas pu être annulé. | Vérifiez **Assistants associés** et révoquez-le à la main. |
 
 #### Connecter à la main et copier les lignes
@@ -1171,7 +1173,7 @@ En cas d’échec, EntropIA révoque le client qu’il venait de créer et vous 
 | **OpenCode** | Un fragment de configuration (JSON). | Dans le fichier de configuration d’OpenCode : le global (`~/.config/opencode/opencode.json`) ou l’`opencode.json` d’un projet. S’il contient déjà une section `mcp`, ajoutez seulement l’entrée `entropia` à l’intérieur. | `opencode mcp list` affiche `entropia` comme connecté. |
 | **Pi** | Un fragment de configuration (JSON). | Pi a besoin d’une extension MCP (par exemple, `pi-mcp-adapter`). Collez l’entrée `entropia` dans `mcpServers` du fichier que lit cette extension, habituellement `~/.pi/agent/mcp.json`. | `pi mcp list` (ou le panneau MCP de l’extension) affiche `entropia` connecté. |
 
-Les emplacements d’OpenCode et de Pi sont ceux qu’indique la documentation de chaque assistant et peuvent changer selon leurs versions ; s’ils ne correspondent pas, cherchez dans leur aide où se déclarent les serveurs MCP. Copiez toujours la ligne du panneau au lieu de la saisir : elle inclut le chemin complet du connecteur de votre installation, qui change selon le système et le programme d’installation (dans les versions du Microsoft Store, on utilise l’alias `entropia-agent-connector.exe` dans Lite et `entropia-pro-agent-connector.exe` dans Pro).
+Les emplacements d’OpenCode, de Pi, d’Antigravity, de Gemini, de GitHub Copilot et de Cursor sont ceux qu’indique la documentation de chaque assistant et peuvent changer selon leurs versions ; s’ils ne correspondent pas, cherchez dans leur aide où se déclarent les serveurs MCP. Copiez toujours la ligne du panneau au lieu de la saisir : elle inclut le chemin complet du connecteur de votre installation, qui change selon le système et le programme d’installation (dans les versions du Microsoft Store, on utilise l’alias `entropia-agent-connector.exe` dans Lite et `entropia-pro-agent-connector.exe` dans Pro).
 
 #### Tout autre assistant MCP
 
@@ -1457,7 +1459,7 @@ Ouvrez **Paramètres** avec le bouton en forme d’engrenage de la barre supéri
 | **Paramètres RAG** | Choisir quels passages de vos documents le Chat consulte, combien il en utilise et quelle part de la conversation précédente il prend en compte. | Laissez les valeurs par défaut tant que vous n’avez pas de besoin précis. |
 | **Agent** | Régler les paramètres de l’[Agent d’enquête](#capitulo-10-investigacion) : sortie, réseau et nouvelles tentatives, archive, récupération et questions. | Laissez les valeurs par défaut ; seules les enquêtes créées ensuite changent. |
 | **Synchronisation** | Connecter le compte et partager des données entre ordinateurs. | Ne l’activez pas si vous n’avez pas besoin d’utiliser plus d’un ordinateur. |
-| **Assistants** | Permettre à un assistant externe (Claude Code, Codex, OpenCode, Pi ou un autre assistant MCP) de consulter l’archive, le connecter en un clic, lui donner des autorisations et choisir ses dossiers d’entrée ([13.4](#asistentes-externos)). | Laissez-la désactivée si vous n’utilisez pas d’assistant externe. |
+| **Assistants** | Permettre à un assistant externe (Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor ou un autre assistant MCP) de consulter l’archive, le connecter en un clic, lui donner des autorisations et choisir ses dossiers d’entrée ([13.4](#asistentes-externos)). | Laissez-la désactivée si vous n’utilisez pas d’assistant externe. |
 | **Aide** | Modèle, contexte, longueur de réponse, température, historique, tours de l’agent et réponses locales du chat d’aide ([13.5](#ayuda-en-la-app)). | Laissez les valeurs par défaut ; un modèle vide utilise le modèle général. |
 | **Dépendances d’IA** *(Pro uniquement)* | Préparer EntropIA Pro en un clic, activer le GPU NVIDIA, consulter l’inventaire des modèles et serveurs locaux, et réparer ou réinitialiser l’environnement ([16.7](#motores-locales-pro)). | Consultez-le si un moteur local ne répond pas ou pour préparer l’ordinateur de zéro. |
 | **Lots** | Traiter plusieurs collections : OCR, embeddings, entités, triplets, correction de l’OCR, résumés et schémas personnalisés ; suivre aussi la synchronisation de la Bibliothèque. | Faites d’abord un essai avec une petite collection. |
@@ -1868,7 +1870,7 @@ Le lien conserve un instantané et permet de consulter de nouveau la note ; il n
 | Je ne sais pas comment faire quelque chose et je ne le trouve pas dans le manuel | Ouvrez l’[aide](#ayuda-en-la-app) avec la bulle de la barre inférieure et posez-lui la question. Pour une erreur, cochez **Diagnostic**. |
 | L’aide ne répond qu’aux questions fréquentes | Il lui manque la clé OpenRouter ou le compte n’a pas de crédit. Saisissez-la dans **Paramètres → API distantes → OpenRouter** ([13.5](#ayuda-en-la-app)). |
 | **Connecter Claude Code** (ou un autre) indique qu’il ne le trouve pas ou ne répond pas | Utilisez **ou copiez la commande** et collez la ligne à la main, ou **Copier l’instruction de configuration pour n’importe quel assistant**. Vérifiez la connexion avec `--check` ([13.4](#asistentes-externos)). |
-| Mon assistant n’est ni Claude Code, ni Codex, ni OpenCode, ni Pi | Utilisez **Copier l’instruction de configuration pour n’importe quel assistant** et collez-la dans son chat ([13.4](#asistentes-externos)). |
+| Mon assistant n’est ni Claude Code, ni Codex, ni OpenCode, ni Pi, ni Antigravity, ni Gemini, ni GitHub Copilot, ni Cursor | Utilisez **Copier l’instruction de configuration pour n’importe quel assistant** et collez-la dans son chat ([13.4](#asistentes-externos)). |
 | Un avertissement indique que la mise en page ou le texte correspondent à une **autre version de l’image** | Cliquez sur **Relancer la mise en page** ou **Relancer l’OCR**, ou choisissez la bonne version dans **Métadonnées → Versions de l’image**. Pour de nombreux documents, utilisez **Paramètres → Maintenance** ([16.6](#mantenimiento)). |
 | En refaisant l’OCR ou la transcription, EntropIA demande s’il faut continuer | Pour l’OCR, la page contient des corrections faites à la main qui vont être remplacées ; pour l’audio, **Transcrire à nouveau** demande toujours confirmation lorsqu’une transcription existe déjà (en conservant jusqu’à 10 **Versions précédentes** locales). Annulez si vous ne voulez pas la remplacer. Les lots n’écrasent jamais un texte corrigé à la main. |
 | Un nom apparaît écrit de plusieurs façons dans les entités ou dans le graphe | Fusionnez-les avec **Identique à…** ou depuis **Paramètres → Alias** ([8.2](#alias-de-entidades)). |
@@ -1927,7 +1929,7 @@ Avant de demander de l’aide, notez le nom de l’écran, l’étape, le messag
 - **Zone de mise en page :** partie de la page que l’OCR reconnaît comme une unité (un titre, un paragraphe, un tableau). Si elle est trop courte ou manquante, elle se corrige dans **Mise en page → Corriger la zone**.
 - **Historique des traitements :** registre, dans **Métadonnées**, de chaque traitement subi par un document, avec son outil, son modèle, ses versions, ses paramètres et les empreintes SHA-256 d’entrée et de sortie.
 - **Empreinte SHA-256 :** code qui résume un fichier ou un texte ; si un seul caractère change, l’empreinte change. Elle sert à vérifier que quelque chose est exactement identique.
-- **Assistant externe :** programme d’IA installé sur votre ordinateur (Claude Code, Codex, OpenCode, Pi ou un autre compatible MCP) qui, si vous l’autorisez dans **Paramètres → Assistants**, consulte votre archive via MCP.
+- **Assistant externe :** programme d’IA installé sur votre ordinateur (Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor ou un autre compatible MCP) qui, si vous l’autorisez dans **Paramètres → Assistants**, consulte votre archive via MCP.
 - **Alias :** forme alternative d’un nom reliée à son nom canonique dans toute l’archive, sans modifier les mentions.
 - **Chat d’aide :** assistant de la bulle de la barre inférieure qui explique comment utiliser EntropIA à partir de ce manuel et peut effectuer des actions avec votre approbation.
 - **Connecteur :** programme `entropia-agent-connector` (ou `entropia-pro-agent-connector`) installé avec EntropIA, qui fait communiquer un assistant externe avec l’application ouverte.
