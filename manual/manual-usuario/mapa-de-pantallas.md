@@ -3917,12 +3917,12 @@
 - «Compartir con otra cuenta» `writing.shareTitle`
 - «Compartir y publicar» `writing.shareToggle`
 - «Comprobando tu conexión con EntropIA Web…» `writing.siteChecking`
+- «Conectado como {email}» `writing.siteAccount`
 - «Conectar mi cuenta» `writing.siteConnect`
 - «Conectá tu cuenta de EntropIA Web una sola vez. Se abre el navegador para que lo apruebes y volvés acá.» `writing.siteConnectHint`
 - «Consultando al modelo…» `writing.agentAsking`
 - «Copia local sin verificar ahora» `writing.zoteroDetailLocalCopy`
 - «Crear un sitio nuevo» `writing.siteNew`
-- «Cuenta: {email}» `writing.siteAccount`
 - «DOI» `writing.zoteroDetailDoi`
 - «Dejar de recibir cambios» `writing.shareLeave`
 - «Descargar» `writing.download`
@@ -3941,11 +3941,10 @@
 - «El texto queda independiente: si la nota cambia después, tu documento no.» `writing.notesCopyHelp`
 - «El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.» `writing.agentTargetChanged`
 - «El vínculo queda vivo: si la nota cambia, te lo avisamos sin tocar tu texto.» `writing.notesLinkHelp`
-- «Elegí el sitio y tocá «Enviar a mi sitio».» `writing.siteConnectedNext`
+- «Elegí una acción» `writing.agentPick`
 
 ### Varios (3/9)
 
-- «Elegí una acción» `writing.agentPick`
 - «Elegí una versión para verla.» `writing.historyPick`
 - «Eliminar» `writing.discardConfirm`
 - «Eliminar la sección» `writing.sectionDeleteConfirm`
@@ -3958,6 +3957,7 @@
 - «Enlace» `writing.zoteroDetailUrl`
 - «Enviar a hlab.com.ar» `writing.publishSend, writing.publishTitle`
 - «Enviar a mi sitio» `writing.siteSend`
+- «Enviar otra vez» `writing.siteAgain`
 - «Esa biblioteca no se encontró en Zotero. Revisá el tipo y el ID.» `writing.zoteroLibraryNotFound`
 - «Escribir sin perder el camino hasta las fuentes.» `writing.subtitle`
 - «Escritura» `writing.eyebrow, writing.title`
@@ -3969,20 +3969,23 @@
 - «Esta página todavía no fue leída, así que no hay texto para citar.» `writing.corpusNoText`
 - «Esta sugerencia ya estaba resuelta, así que no se aplicó de nuevo.» `writing.agentAlreadyResolved`
 - «Este documento todavía no tiene páginas procesadas.» `writing.corpusNoPages`
+- «Este texto ya está en ese sitio: se actualiza el mismo capítulo. Si está a la vista, el cambio se ve enseguida.» `writing.siteUpdates`
 - «Estilo de cita» `writing.citeStyle`
 - «Esto es lo que se envió» `writing.agentSent`
+- «Está a la vista: cualquiera puede leer esta versión.» `writing.siteDoneLive`
+- «Está oculto. Revisalo y, cuando quieras, mostralo al público desde ahí.» `writing.siteDoneHidden`
 - «Etiquetas» `writing.zoteroDetailTags`
 - «Exacto: {words}» `writing.searchFoundExact`
 - «Exportando…» `writing.exportRunning`
 - «Falta la credencial de OpenRouter. Cargala en Configuración y el agente queda disponible.» `writing.agentNoCredential`
 - «Fecha» `writing.zoteroDetailDate`
 - «Ficha de la obra» `writing.zoteroDetailTitle`
-- «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal}» `writing.zoteroBibliographySyncIndexingNoEta`
-- «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · {blocked} en espera: {reason}» `writing.zoteroBibliographySyncBlockedBacklog`
-- «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · ~{eta} restantes» `writing.zoteroBibliographySyncIndexing`
 
 ### Varios (4/9)
 
+- «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal}» `writing.zoteroBibliographySyncIndexingNoEta`
+- «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · {blocked} en espera: {reason}» `writing.zoteroBibliographySyncBlockedBacklog`
+- «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · ~{eta} restantes» `writing.zoteroBibliographySyncIndexing`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · ~{eta} restantes · {blocked} en espera: {reason}» `writing.zoteroBibliographySyncIndexingWaiting`
 - «Folio» `writing.locatorFolio`
 - «Formato de descarga» `writing.downloadFormats`
@@ -4017,16 +4020,13 @@
 - «Leyendo la biblioteca…» `writing.zoteroLoading`
 - «Leyendo la ficha…» `writing.zoteroDetailLoading`
 - «Listo» `writing.citeDone`
-- «Listo, ya estás conectado como {email}.» `writing.siteConnected`
+- «Listo, ya estás conectado. Elegí el sitio y envialo.» `writing.siteConnected`
 - «Listo: el artículo está en hlab.com.ar.» `writing.publishDone`
-- «Listo: está en «{site}», oculto hasta que lo publiques.» `writing.siteDoneHidden`
-- «Listo: se actualizó en «{site}» y ya está a la vista.» `writing.siteDoneLive`
-- «Llega a tu sitio de EntropIA Web como un capítulo oculto: lo revisás y lo publicás desde ahí. Si lo volvés a enviar, se actualiza el mismo capítulo; si ya estaba publicado, el cambio sale al aire.» `writing.siteHint`
 - «Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.» `writing.publishHint`
-- «Lo seleccionado» `writing.agentWillSend`
 
 ### Varios (5/9)
 
+- «Lo seleccionado» `writing.agentWillSend`
 - «Localizador» `writing.citeLocator`
 - «Línea» `writing.locatorLine`
 - «Mail de su cuenta de EntropIA» `writing.shareEmail`
@@ -4118,7 +4118,6 @@
 - «Sincronizando…» `writing.zoteroBibliographySyncRunning`
 - «Sincronizando… {done} de {total} obras» `writing.zoteroBibliographySyncRunningOf`
 - «Sincronizar biblioteca» `writing.zoteroBibliographySync`
-- «Sitio» `writing.siteChoose`
 - «Sobre qué se apoya» `writing.agentEvidence`
 - «Solicita la sincronización del catálogo bibliográfico seleccionado en segundo plano. «Actualizar» solo renueva esta lista desde Zotero.» `writing.zoteroBibliographySyncHelp`
 - «Solicitando la sincronización…» `writing.zoteroBibliographySyncRequesting`
@@ -4140,7 +4139,9 @@
 ### Varios (8/9)
 
 - «Tu documento sigue diciendo lo que insertaste — no lo tocamos. Así dice la nota ahora:» `writing.noteChangedBody`
+- «Tu texto llega a tu sitio de EntropIA Web como un capítulo oculto: nadie más lo ve hasta que lo muestres desde la web.» `writing.siteHint`
 - «Tu texto no se modificó y el fragmento sigue acá. Esto es lo que quedó registrado cuando la vinculaste:» `writing.noteMissingBody`
+- «Tu texto ya está en «{site}»» `writing.siteDone`
 - «Título del documento» `writing.titleLabel`
 - «Título sin texto» `writing.outlineUntitled`
 - «Una nota siempre pertenece a un documento real del corpus. Elegí cuál.» `writing.noteCreateWhy`
@@ -4172,12 +4173,13 @@
 - «{count} referencia(s) leída(s).» `writing.zoteroLoaded`
 - «{element}: {count} caso(s) no se pueden representar en este formato.» `writing.exportDropped`
 - «{element}: {count} caso(s) van representados de otra manera.» `writing.exportSubstituted`
-- «{hours} h {minutes} min» `writing.zoteroEtaHoursMinutes`
-- «{minutes} min» `writing.zoteroEtaMinutes`
-- «{provider} · {model}» `writing.agentModel`
 
 ### Varios (9/9)
 
+- «{hours} h {minutes} min» `writing.zoteroEtaHoursMinutes`
+- «{minutes} min» `writing.zoteroEtaMinutes`
+- «{provider} · {model}» `writing.agentModel`
 - ««{title}» pasa a la papelera, al pie de la lista. Su contenido, sus versiones y su historial se conservan, y desde ahí lo podés restaurar.» `writing.discardMessage`
+- «¿A qué sitio lo mandamos?» `writing.siteChoose`
 - «¿Eliminar el documento?» `writing.discardTitle`
 - «¿Eliminar esta sección?» `writing.sectionDeleteTitle`

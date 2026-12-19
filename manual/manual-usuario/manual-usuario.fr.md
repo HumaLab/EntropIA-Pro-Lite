@@ -956,7 +956,7 @@ Cette option sert à montrer les résultats de votre recherche sur votre propre 
 
 1. Cliquez sur **Partager et publier** dans la barre du manuscrit et choisissez **Publier sur mon site**.
 2. La première fois, cliquez sur **Connecter mon compte**. Le navigateur s’ouvre : connectez-vous à votre compte (ou créez-en un) et approuvez la connexion. EntropIA vous indique que vous êtes connecté.
-3. Dans **Site**, choisissez l’un des vôtres ou **Créer un nouveau site** et écrivez son nom.
+3. Dans **Vers quel site l’envoyer ?**, choisissez l’un des vôtres ou **Créer un nouveau site** et écrivez son nom.
 4. Cliquez sur **Envoyer vers mon site**. Une fois l’envoi terminé, **Relire sur mon site** ouvre le chapitre sur le web.
 
 Le manuscrit arrive comme **chapitre masqué** : personne ne le voit tant que vous ne l’avez pas publié sur le web. Si vous le renvoyez vers le même site, ce chapitre est mis à jour ; s’il était déjà publié, la modification est mise en ligne immédiatement. Les citations sont envoyées comme notes de bas de page, comme dans le téléchargement HTML.

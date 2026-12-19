@@ -52,6 +52,10 @@
   let webSites = $state<WebSites | null>(null)
   let target = $state('')
   let newSite = $state('')
+  /** The chosen site already has this manuscript: sending updates it there. */
+  const alreadyThere = $derived(
+    webSites?.sitios.some((site) => String(site.id) === target && site.tiene_documento) ?? false
+  )
   let connecting = $state(false)
   /** The site does not know this computer yet (or forgot it). */
   let disconnected = $state(false)
@@ -191,6 +195,12 @@
     })
   }
 
+  /** Back to the form, to send a later version or to another site. */
+  function sendAgain() {
+    chapter = null
+    if (!webSites) void runSite(checkSites)
+  }
+
   function saveKey() {
     publishError = ''
     return run(
@@ -228,8 +238,11 @@
     </IconButton>
 
     {#if mode === 'share'}
-      <section>
+      <div>
         <h3>{t('writing.shareTitle')}</h3>
+        <p class="share-panel__hint">{t('writing.shareHint')}</p>
+      </div>
+      <section>
         {#if !shareSupported}
           <p class="share-panel__hint">{t('writing.shareUnavailable')}</p>
         {:else if share && !share.is_owner}
@@ -241,7 +254,6 @@
             </Button>
           {/each}
         {:else}
-          <p class="share-panel__hint">{t('writing.shareHint')}</p>
           {#if share}
             <ul>
               {#each share.members as member (member)}
@@ -264,43 +276,69 @@
         {#if shareError}<p class="share-panel__error" role="alert">{shareError}</p>{/if}
       </section>
     {:else if mode === 'site'}
-      <section>
+      <div>
         <h3>{t('writing.siteTitle')}</h3>
+        <p class="share-panel__hint">{t('writing.siteHint')}</p>
         {#if webSites}
+          <p class="share-panel__hint share-panel__account">
+            <ActionIcon name="circle-check" size={16} />
+            {t('writing.siteAccount', { email: webSites.cuenta })}
+          </p>
+        {/if}
+      </div>
+      <section>
+        {#if chapter}
+          <div class="share-panel__notice" role="status">
+            <ActionIcon name="circle-check" size={20} />
+            <div>
+              <strong>{t('writing.siteDone', { site: chapter.sitio })}</strong>
+              <p>{t(chapter.publicado ? 'writing.siteDoneLive' : 'writing.siteDoneHidden')}</p>
+            </div>
+          </div>
+          <div class="share-panel__actions">
+            <Button size="sm" onclick={() => openExternalUrl(chapter!.url)}>
+              <ActionIcon name="external-link" size={14} />
+              {t('writing.siteOpen')}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={busy} onclick={sendAgain}>
+              {t('writing.siteAgain')}
+            </Button>
+          </div>
+        {:else if webSites}
           {#if justConnected}
-            <p class="share-panel__notice" role="status">
+            <div class="share-panel__notice" role="status">
               <ActionIcon name="circle-check" size={20} />
-              <span>
-                <strong>{t('writing.siteConnected', { email: webSites.cuenta })}</strong>
-                {t('writing.siteConnectedNext')}
-              </span>
-            </p>
+              <strong>{t('writing.siteConnected')}</strong>
+            </div>
           {/if}
-          <p class="share-panel__hint">{t('writing.siteHint')}</p>
-          <div class="share-panel__row">
+          <div class="share-panel__field">
+            <span class="share-panel__label" aria-hidden="true">{t('writing.siteChoose')}</span>
             <Select
               label={t('writing.siteChoose')}
               bind:value={target}
               options={siteOptions}
               block
             />
-            {#if target === NEW_SITE}
-              <Input bind:value={newSite} label={t('writing.siteNewName')} />
-            {/if}
-            <Button
-              size="sm"
-              disabled={busy || (target === NEW_SITE && !newSite.trim())}
-              onclick={sendToSite}
-            >
-              <ActionIcon name={busy ? 'loader' : 'send'} size={14} />
-              {t('writing.siteSend')}
-            </Button>
           </div>
-          {#if !justConnected}
-            <p class="share-panel__hint">{t('writing.siteAccount', { email: webSites.cuenta })}</p>
+          {#if target === NEW_SITE}
+            <div class="share-panel__field">
+              <Input bind:value={newSite} label={t('writing.siteNewName')} />
+            </div>
+          {:else if alreadyThere}
+            <p class="share-panel__hint">{t('writing.siteUpdates')}</p>
           {/if}
+          <Button
+            size="sm"
+            disabled={busy || (target === NEW_SITE && !newSite.trim())}
+            onclick={sendToSite}
+          >
+            <ActionIcon name={busy ? 'loader' : 'send'} size={14} />
+            {t('writing.siteSend')}
+          </Button>
         {:else if disconnected}
-          <p class="share-panel__hint">{t('writing.siteConnectHint')}</p>
+          {#if !connecting}
+            <p class="share-panel__hint">{t('writing.siteConnectHint')}</p>
+          {/if}
           <Button size="sm" disabled={busy} onclick={() => runSite(connect)}>
             <ActionIcon name={busy ? 'loader' : 'link'} size={14} />
             {t('writing.siteConnect')}
@@ -314,28 +352,18 @@
           </Button>
         {/if}
         {#if connecting}
-          <p class="share-panel__notice" role="status">
-            <ActionIcon name="external-link" size={20} />
-            <span>{t('writing.siteConnecting')}</span>
-          </p>
-        {/if}
-        {#if chapter}
-          <p role="status">
-            {t(chapter.publicado ? 'writing.siteDoneLive' : 'writing.siteDoneHidden', {
-              site: chapter.sitio,
-            })}
-            <Button variant="ghost" size="sm" onclick={() => openExternalUrl(chapter!.url)}>
-              <ActionIcon name="external-link" size={14} />
-              {t('writing.siteOpen')}
-            </Button>
+          <p class="share-panel__hint share-panel__waiting" role="status">
+            {t('writing.siteConnecting')}
           </p>
         {/if}
         {#if siteError}<p class="share-panel__error" role="alert">{siteError}</p>{/if}
       </section>
     {:else}
-      <section>
+      <div>
         <h3>{t('writing.publishTitle')}</h3>
         <p class="share-panel__hint">{t('writing.publishHint')}</p>
+      </div>
+      <section>
         {#if hasKey}
           <Button size="sm" disabled={busy} onclick={publish}>
             <ActionIcon name={busy ? 'loader' : 'send'} size={14} />
@@ -365,8 +393,15 @@
 </Panel>
 
 <style>
+  /* What this is on the left, what to do on the right; stacked once each
+     column would get less than 18rem. The end padding keeps both clear of the
+     close button pinned to the corner (its 28px plus a gap). */
   .share-panel {
     position: relative;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: var(--space-4) var(--space-8);
+    padding-inline-end: calc(28px + var(--space-2));
   }
 
   .share-panel > :global(button:first-child) {
@@ -375,11 +410,8 @@
     right: 0;
   }
 
-  /* The close button is pinned to the panel's top-right corner, over the
-     heading: it keeps the button's 28px plus a gap clear of it. */
   h3 {
     margin: 0 0 var(--space-2);
-    padding-inline-end: calc(28px + var(--space-2));
     font-size: var(--font-size-md);
   }
 
@@ -401,28 +433,68 @@
     min-width: 0;
   }
 
+  .share-panel__field {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: var(--space-3);
+  }
+
+  .share-panel__label {
+    display: block;
+    margin-bottom: var(--space-1);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+  }
+
+  .share-panel__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
   .share-panel__hint {
-    margin: 0 0 var(--space-2);
+    margin: 0 0 var(--space-3);
     color: var(--color-text-secondary);
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+  }
+
+  .share-panel__account {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .share-panel__waiting {
+    margin: var(--space-3) 0 0;
   }
 
   .share-panel__notice {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-2);
-    margin: var(--space-2) 0;
-    padding: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-3);
+    padding: var(--space-3);
     border-radius: var(--radius-control);
     background: var(--color-success-soft);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
   }
 
-  .share-panel__notice > :global(svg) {
+  .share-panel__notice p {
+    margin: 0;
+  }
+
+  .share-panel__notice > :global(svg),
+  .share-panel__account > :global(svg) {
     flex: none;
     color: var(--color-success);
   }
 
   .share-panel__error {
+    margin: var(--space-3) 0 0;
     color: var(--color-danger);
   }
 </style>

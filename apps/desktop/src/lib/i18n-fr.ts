@@ -1930,23 +1930,27 @@ export const fr: PartialDictionary = {
   'writing.shareNeedsSync': 'Le partage nécessite que la synchronisation soit activée.',
   'writing.siteTitle': 'Publier sur mon site',
   'writing.siteHint':
-    'Il arrive sur votre site EntropIA Web comme chapitre masqué : vous le relisez et le publiez depuis le site. Un nouvel envoi met à jour le même chapitre ; s’il était déjà publié, la modification est mise en ligne.',
+    'Votre texte arrive sur votre site EntropIA Web comme chapitre masqué : personne d’autre ne le voit tant que vous ne l’affichez pas depuis le web.',
+  'writing.siteChoose': 'Vers quel site l’envoyer ?',
+  'writing.siteAccount': 'Connecté en tant que {email}',
+  'writing.siteConnected': 'C’est fait, vous êtes connecté. Choisissez le site et envoyez-le.',
+  'writing.siteUpdates':
+    'Ce texte est déjà sur ce site : le même chapitre est mis à jour. S’il est visible, la modification apparaît aussitôt.',
+  'writing.siteDone': 'Votre texte est maintenant dans « {site} »',
+  'writing.siteDoneHidden':
+    'Il est masqué. Relisez-le et affichez-le au public depuis le site quand vous le souhaitez.',
+  'writing.siteDoneLive': 'Il est visible : tout le monde peut lire cette version.',
+  'writing.siteAgain': 'Envoyer à nouveau',
   'writing.siteConnect': 'Connecter mon compte',
   'writing.siteConnectHint':
     'Connectez votre compte EntropIA Web une seule fois. Le navigateur s’ouvre pour que vous l’approuviez, puis vous revenez ici.',
-  'writing.siteConnected': 'C’est fait, vous êtes connecté en tant que {email}.',
-  'writing.siteConnectedNext': 'Choisissez le site et appuyez sur « Envoyer vers mon site ».',
   'writing.siteChecking': 'Vérification de votre connexion à EntropIA Web…',
-  'writing.siteChoose': 'Site',
   'writing.siteNew': 'Créer un nouveau site',
   'writing.siteNewName': 'Nom du site',
   'writing.siteSend': 'Envoyer vers mon site',
-  'writing.siteAccount': 'Compte : {email}',
   'writing.siteConnecting':
     'Le navigateur s’est ouvert : connectez-vous à votre compte et approuvez la connexion.',
   'writing.siteConnectTimeout': 'La connexion n’a pas été approuvée dans le navigateur. Réessayez.',
-  'writing.siteDoneHidden': 'Terminé : il est dans « {site} », masqué jusqu’à sa publication.',
-  'writing.siteDoneLive': 'Terminé : il a été mis à jour dans « {site} » et il est déjà visible.',
   'writing.siteOpen': 'Relire sur mon site',
   'writing.publishTitle': 'Envoyer vers hlab.com.ar',
   'writing.publishHint':

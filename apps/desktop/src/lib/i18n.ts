@@ -2050,22 +2050,26 @@ const es = {
   'writing.shareNeedsSync': 'Para compartir hace falta tener la sincronización activa.',
   'writing.siteTitle': 'Publicar en mi sitio',
   'writing.siteHint':
-    'Llega a tu sitio de EntropIA Web como un capítulo oculto: lo revisás y lo publicás desde ahí. Si lo volvés a enviar, se actualiza el mismo capítulo; si ya estaba publicado, el cambio sale al aire.',
+    'Tu texto llega a tu sitio de EntropIA Web como un capítulo oculto: nadie más lo ve hasta que lo muestres desde la web.',
+  'writing.siteChoose': '¿A qué sitio lo mandamos?',
+  'writing.siteAccount': 'Conectado como {email}',
+  'writing.siteConnected': 'Listo, ya estás conectado. Elegí el sitio y envialo.',
+  'writing.siteUpdates':
+    'Este texto ya está en ese sitio: se actualiza el mismo capítulo. Si está a la vista, el cambio se ve enseguida.',
+  'writing.siteDone': 'Tu texto ya está en «{site}»',
+  'writing.siteDoneHidden':
+    'Está oculto. Revisalo y, cuando quieras, mostralo al público desde ahí.',
+  'writing.siteDoneLive': 'Está a la vista: cualquiera puede leer esta versión.',
+  'writing.siteAgain': 'Enviar otra vez',
   'writing.siteConnect': 'Conectar mi cuenta',
   'writing.siteConnectHint':
     'Conectá tu cuenta de EntropIA Web una sola vez. Se abre el navegador para que lo apruebes y volvés acá.',
-  'writing.siteConnected': 'Listo, ya estás conectado como {email}.',
-  'writing.siteConnectedNext': 'Elegí el sitio y tocá «Enviar a mi sitio».',
   'writing.siteChecking': 'Comprobando tu conexión con EntropIA Web…',
-  'writing.siteChoose': 'Sitio',
   'writing.siteNew': 'Crear un sitio nuevo',
   'writing.siteNewName': 'Nombre del sitio',
   'writing.siteSend': 'Enviar a mi sitio',
-  'writing.siteAccount': 'Cuenta: {email}',
   'writing.siteConnecting': 'Se abrió el navegador: entrá con tu cuenta y aprobá la conexión.',
   'writing.siteConnectTimeout': 'No se aprobó la conexión en el navegador. Probá de nuevo.',
-  'writing.siteDoneHidden': 'Listo: está en «{site}», oculto hasta que lo publiques.',
-  'writing.siteDoneLive': 'Listo: se actualizó en «{site}» y ya está a la vista.',
   'writing.siteOpen': 'Revisar en mi sitio',
   'writing.publishTitle': 'Enviar a hlab.com.ar',
   'writing.publishHint':
@@ -4880,23 +4884,27 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.shareNeedsSync': 'Sharing needs sync to be turned on.',
   'writing.siteTitle': 'Publish to my site',
   'writing.siteHint':
-    'It arrives at your EntropIA Web site as a hidden chapter: you review and publish it there. Sending it again updates the same chapter; if it was already published, the change goes live.',
+    'Your text arrives at your EntropIA Web site as a hidden chapter: nobody else sees it until you show it from the web.',
+  'writing.siteChoose': 'Which site should it go to?',
+  'writing.siteAccount': 'Connected as {email}',
+  'writing.siteConnected': 'Done, you are connected. Choose the site and send it.',
+  'writing.siteUpdates':
+    'This text is already on that site: the same chapter is updated. If it is visible, the change shows right away.',
+  'writing.siteDone': 'Your text is now in “{site}”',
+  'writing.siteDoneHidden':
+    'It is hidden. Review it and show it to the public from there whenever you want.',
+  'writing.siteDoneLive': 'It is visible: anyone can read this version.',
+  'writing.siteAgain': 'Send again',
   'writing.siteConnect': 'Connect my account',
   'writing.siteConnectHint':
     'Connect your EntropIA Web account just once. The browser opens for you to approve it, and you come back here.',
-  'writing.siteConnected': 'Done, you are connected as {email}.',
-  'writing.siteConnectedNext': 'Choose the site and press “Send to my site”.',
   'writing.siteChecking': 'Checking your connection to EntropIA Web…',
-  'writing.siteChoose': 'Site',
   'writing.siteNew': 'Create a new site',
   'writing.siteNewName': 'Site name',
   'writing.siteSend': 'Send to my site',
-  'writing.siteAccount': 'Account: {email}',
   'writing.siteConnecting':
     'The browser opened: sign in with your account and approve the connection.',
   'writing.siteConnectTimeout': 'The connection was not approved in the browser. Try again.',
-  'writing.siteDoneHidden': 'Done: it is in “{site}”, hidden until you publish it.',
-  'writing.siteDoneLive': 'Done: it was updated in “{site}” and is already visible.',
   'writing.siteOpen': 'Review on my site',
   'writing.publishTitle': 'Send to hlab.com.ar',
   'writing.publishHint':

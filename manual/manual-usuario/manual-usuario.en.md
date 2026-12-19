@@ -956,7 +956,7 @@ Use it to show your research results on a site of your own, without copying and 
 
 1. Click **Share and publish** on the manuscript bar and choose **Publish to my site**.
 2. The first time, click **Connect my account**. The browser opens: sign in with your account (or create one) and approve the connection. EntropIA tells you that you are connected.
-3. Under **Site**, choose one of yours or **Create a new site** and type its name.
+3. Under **Which site should it go to?**, choose one of yours or **Create a new site** and type its name.
 4. Click **Send to my site**. When it finishes, **Review on my site** opens the chapter on the web.
 
 The manuscript arrives as a **hidden chapter**: nobody sees it until you publish it on the web. If you send it to the same site again, that chapter is updated; if it was already published, the change goes live immediately. Citations are sent as footnotes, as in the HTML download.

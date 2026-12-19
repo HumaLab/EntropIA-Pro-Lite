@@ -61,7 +61,8 @@ describe('WritingSharePanel: publish to my site', () => {
     open()
     await send()
 
-    expect(await screen.findByText(/oculto hasta que lo publiques/)).toBeInTheDocument()
+    expect(await screen.findByText(/Tu texto ya está en «Mi tesis»/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enviar a mi sitio' })).not.toBeInTheDocument()
     expect(sent()[0]?.[1]).toEqual({
       documentId: 'doc-1',
       title: 'Conserveros',
@@ -97,7 +98,7 @@ describe('WritingSharePanel: publish to my site', () => {
     })
     open()
     await send()
-    expect(await screen.findByText(/oculto hasta que lo publiques/)).toBeInTheDocument()
+    expect(await screen.findByText(/Tu texto ya está en «Mi tesis»/)).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -127,7 +128,7 @@ describe('WritingSharePanel: publish to my site', () => {
     await waitFor(() => expect(button).toBeEnabled())
     expect(invoke).not.toHaveBeenCalledWith('open_external_url', expect.anything())
     await fireEvent.click(button)
-    expect(await screen.findByText(/ya estás conectado como yo@ejemplo.org/)).toBeInTheDocument()
+    expect(await screen.findByText(/ya estás conectado/)).toBeInTheDocument()
     await send()
     await waitFor(() => expect(sent()).toHaveLength(1))
   })
