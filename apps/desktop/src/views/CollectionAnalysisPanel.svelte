@@ -7,14 +7,13 @@
   import { locale, t, type I18nKey, type I18nParams } from '$lib/i18n'
   import { LatestRequestGuard } from '$lib/item-view-load-guards'
   import {
-    buildFrequenciesAsync,
     topN,
     computeTicks,
     truncateLabel,
     type CorpusText,
     type WordFrequency,
   } from '$lib/text-analysis'
-  import { DEFAULT_STOPWORDS } from '$lib/stopwords'
+  import { collectionFrequencies } from '$lib/collection-frequencies'
   import PhraseAnalysis from '../components/PhraseAnalysis.svelte'
   import { layoutWordCloud, CLOUD_FONT_STACK, CLOUD_FONT_WEIGHT } from '$lib/cloud-layout'
   import {
@@ -59,8 +58,8 @@
   })
 
   let status = $state<'loading' | 'ready' | 'error'>('loading')
-  let corpus = $state<CorpusText[] | null>(null)
-  let frequencies = $state<WordFrequency[]>([])
+  let corpus = $state.raw<CorpusText[] | null>(null)
+  let frequencies = $state.raw<WordFrequency[]>([])
   // Loaded synchronously, not in the effect below: a restored graph must be
   // built under the saved settings on its first render, or its layout (keyed
   // by the structure settings) would be thrown away for the defaults.
@@ -144,9 +143,7 @@
 
   async function recompute(texts: CorpusText[], customStopwords: string[]) {
     const requestToken = computeGuard.next()
-    const stopwords =
-      customStopwords.length > 0 ? new Set([...DEFAULT_STOPWORDS, ...customStopwords]) : undefined
-    const result = await buildFrequenciesAsync(texts, stopwords ? { stopwords } : undefined)
+    const result = await collectionFrequencies(texts, customStopwords)
     if (!computeGuard.isCurrent(requestToken)) return
     frequencies = result
     status = 'ready'
