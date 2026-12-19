@@ -75,6 +75,9 @@ const TOOL_ITEMS_GET: &str = "items_get";
 const TOOL_SEARCH_ITEMS: &str = "search_items";
 const TOOL_DOCUMENTS_GET_TEXT: &str = "documents_get_text";
 const TOOL_SEARCH_PASSAGES: &str = "search_passages";
+const TOOL_LIBRARY_STATUS: &str = "library_status";
+const TOOL_LIBRARY_WORKS_LIST: &str = "library_works_list";
+const TOOL_LIBRARY_WORKS_GET: &str = "library_works_get";
 const TOOL_MANUAL_SEARCH: &str = "manual_search";
 const TOOL_JOBS_LIST: &str = "jobs_list";
 const TOOL_JOBS_GET: &str = "jobs_get";
@@ -200,8 +203,31 @@ pub struct SearchPassagesParams {
     pub collection_id: Option<String>,
     /// Only passages of this item.
     pub item_id: Option<String>,
-    /// How many passages to return, 1 to 200; the default is 50.
+    /// How many corpus passages to return, 1 to 200; the default is 50.
     pub limit: Option<u32>,
+    /// Also search synced Zotero libraries; defaults to false.
+    pub include_library: Option<bool>,
+    /// Limit the library leg to this Zotero library; both scope fields or neither.
+    pub zotero_library_type: Option<String>,
+    pub zotero_library_id: Option<String>,
+}
+
+/// `library_works_list` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LibraryWorksListParams {
+    /// Zero-based offset; defaults to zero.
+    pub offset: Option<i64>,
+    /// Page size from 1 to 200; defaults to 50.
+    #[schemars(range(min = 1, max = 200))]
+    pub limit: Option<i64>,
+    /// Optional substring over work titles and creators.
+    pub query: Option<String>,
+    /// `title` (the default) or `recent`.
+    pub sort: Option<String>,
+    /// Optional Zotero library scope; both fields or neither.
+    pub zotero_library_type: Option<String>,
+    pub zotero_library_id: Option<String>,
 }
 
 /// `manual_search` arguments.
@@ -1086,7 +1112,7 @@ impl AgentServer {
 
     #[tool(
         name = "search_passages",
-        description = "Busca pasajes del texto de los documentos (fragmentos, no ítems enteros), del más al menos relevante, cada uno con su ítem, archivo, página, posiciones `startChar`/`endChar` y `textHash` para citarlo; `current` es false si el texto de esa página cambió después de indexarlo. Solo tienen pasajes los documentos procesados con embeddings: `coverage` dice cuántos ítems del alcance los tienen. Filtra por `collectionId` o `itemId` y limita con `limit` (1 a 200, por defecto 50).",
+        description = "Busca pasajes del texto de los documentos (fragmentos, no ítems enteros), del más al menos relevante, cada uno con su ítem, archivo, página, posiciones `startChar`/`endChar` y `textHash` para citarlo; `current` es false si el texto de esa página cambió después de indexarlo. Solo tienen pasajes los documentos procesados con embeddings: `coverage` dice cuántos ítems del alcance los tienen. Filtra por `collectionId` o `itemId` y limita con `limit` (1 a 200, por defecto 50). Con `includeLibrary: true` agrega pasajes de las bibliotecas Zotero sincronizadas; `zoteroLibraryType` y `zoteroLibraryId` se envían juntos para limitar esa búsqueda.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn search_passages(
@@ -1097,14 +1123,36 @@ impl AgentServer {
         let caller = self.guard(&context, TOOL_SEARCH_PASSAGES)?;
         let args = self.arguments(&caller, TOOL_SEARCH_PASSAGES, args)?;
         let query_chars = Some(args.query.chars().count());
+        if let Err(error) = crate::automation::library_tools::validate_library_scope(
+            args.zotero_library_type.as_deref(),
+            args.zotero_library_id.as_deref(),
+        ) {
+            return Err(self.read_failure(&caller, TOOL_SEARCH_PASSAGES, error, query_chars));
+        }
+        let include_library = args.include_library.unwrap_or(false);
+        let may_use_remote = caller.has(Scope::RemoteSpend);
         let reader = self.reader.clone();
+        let db_path = self.db_path.clone();
         let results = match Self::on_archive(move || {
-            reader.passages(
+            let mut results = reader.passages(
                 &args.query,
                 args.collection_id.as_deref(),
                 args.item_id.as_deref(),
                 args.limit,
-            )
+            )?;
+            if include_library {
+                let conn = reader.connection()?;
+                results.library = Some(crate::automation::library_tools::search_library_passages(
+                    &conn,
+                    &args.query,
+                    args.limit.unwrap_or(12).clamp(1, 50) as usize,
+                    args.zotero_library_type.as_deref(),
+                    args.zotero_library_id.as_deref(),
+                    db_path,
+                    may_use_remote,
+                ));
+            }
+            Ok(results)
         })
         .await
         {
@@ -1119,8 +1167,117 @@ impl AgentServer {
                 object_ids.push(record.item_id.clone());
             }
         }
+        if let Some(library) = &results.library {
+            for passage in &library.passages {
+                if !object_ids.contains(&passage.item_id) {
+                    object_ids.push(passage.item_id.clone());
+                }
+            }
+        }
         self.audit_ok(&caller, TOOL_SEARCH_PASSAGES, object_ids, query_chars);
         Ok(Json(results))
+    }
+
+    #[tool(
+        name = "library_status",
+        description = "Informa qué bibliotecas de Zotero están sincronizadas, cuántas obras y pasajes registra cada una y si hay una generación vectorial activa. Solo lee metadatos locales; requiere `read`.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn library_status(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<StatusParams>>,
+    ) -> Result<Json<crate::automation::library_tools::LibraryStatusReport>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_LIBRARY_STATUS)?;
+        let _args = self.arguments(&caller, TOOL_LIBRARY_STATUS, args)?;
+        let reader = self.reader.clone();
+        let result = match Self::on_archive(move || {
+            let conn = reader.connection()?;
+            crate::automation::library_tools::library_status(&conn)
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(error) => return Err(self.read_failure(&caller, TOOL_LIBRARY_STATUS, error, None)),
+        };
+        let object_ids = result
+            .libraries
+            .iter()
+            .map(|library| format!("{}:{}", library.library_type, library.library_id))
+            .collect();
+        self.audit_ok(&caller, TOOL_LIBRARY_STATUS, object_ids, None);
+        Ok(Json(result))
+    }
+
+    #[tool(
+        name = "library_works_list",
+        description = "Lista obras de las bibliotecas Zotero sincronizadas, ordenadas por título (`title`, predeterminado) o más recientes (`recent`). Admite `offset`, `limit` (1–200, predeterminado 50), filtro de texto `query` y alcance opcional `zoteroLibraryType` + `zoteroLibraryId`; devuelve metadatos, nunca archivos ni anotaciones.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn library_works_list(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<LibraryWorksListParams>>,
+    ) -> Result<Json<crate::automation::library_tools::LibraryWorksPage>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_LIBRARY_WORKS_LIST)?;
+        let args = self.arguments(&caller, TOOL_LIBRARY_WORKS_LIST, args)?;
+        let query_chars = args.query.as_ref().map(|query| query.chars().count());
+        let reader = self.reader.clone();
+        let result = match Self::on_archive(move || {
+            let conn = reader.connection()?;
+            crate::automation::library_tools::library_works_list(
+                &conn,
+                args.offset.unwrap_or(0),
+                args.limit.unwrap_or(50),
+                args.query.as_deref(),
+                args.sort.as_deref(),
+                args.zotero_library_type.as_deref(),
+                args.zotero_library_id.as_deref(),
+            )
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                return Err(self.read_failure(&caller, TOOL_LIBRARY_WORKS_LIST, error, query_chars))
+            }
+        };
+        let object_ids = result
+            .works
+            .iter()
+            .map(|work| work.item_id.clone())
+            .collect();
+        self.audit_ok(&caller, TOOL_LIBRARY_WORKS_LIST, object_ids, query_chars);
+        Ok(Json(result))
+    }
+
+    #[tool(
+        name = "library_works_get",
+        description = "Lee la ficha de metadatos de una obra Zotero por su `itemId` de catálogo. No registra una apertura, no devuelve rutas locales de adjuntos ni anotaciones y no abre archivos.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn library_works_get(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ItemsGetParams>>,
+    ) -> Result<Json<crate::automation::library_tools::LibraryWorkDetail>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_LIBRARY_WORKS_GET)?;
+        let args = self.arguments(&caller, TOOL_LIBRARY_WORKS_GET, args)?;
+        let item_id = args.item_id.clone();
+        let reader = self.reader.clone();
+        let result = match Self::on_archive(move || {
+            let conn = reader.connection()?;
+            crate::automation::library_tools::library_work_detail(&conn, &args.item_id)
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                return Err(self.read_failure(&caller, TOOL_LIBRARY_WORKS_GET, error, None))
+            }
+        };
+        self.audit_ok(&caller, TOOL_LIBRARY_WORKS_GET, vec![item_id], None);
+        Ok(Json(result))
     }
 
     #[tool(

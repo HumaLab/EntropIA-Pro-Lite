@@ -42,6 +42,9 @@ const READ_TOOLS: &[&str] = &[
     "items_list",
     "jobs_get",
     "jobs_list",
+    "library_status",
+    "library_works_list",
+    "library_works_get",
     "search_items",
     // The read-only web tools (T23, S16, D14): public repo and HLab page,
     // no approval, with or without the documents box.
@@ -276,7 +279,8 @@ pub(crate) fn approval_summary(tool: &str, args: &serde_json::Value) -> String {
 
 /// The titles of the user's documents a CONTENT result carried, for
 /// `HelpAnswer.documents`: `documents_get_text` reports `item.title`,
-/// `search_passages` reports one `title` per record. Lenient on purpose:
+/// `search_passages` reports titles from both corpus records and optional
+/// `library.passages`. Lenient on purpose:
 /// anything unparsable yields no titles, never an error.
 pub(crate) fn collect_content_titles(tool: &str, content: &str) -> Vec<String> {
     let value: serde_json::Value = match serde_json::from_str(content) {
@@ -302,6 +306,14 @@ pub(crate) fn collect_content_titles(tool: &str, content: &str) -> Vec<String> {
             if let Some(records) = value.get("records").and_then(|records| records.as_array()) {
                 for record in records {
                     push(record.get("title").and_then(|title| title.as_str()));
+                }
+            }
+            if let Some(passages) = value
+                .pointer("/library/passages")
+                .and_then(|passages| passages.as_array())
+            {
+                for passage in passages {
+                    push(passage.get("title").and_then(|title| title.as_str()));
                 }
             }
         }
@@ -705,6 +717,9 @@ mod tests {
         "items_update",
         "jobs_get",
         "jobs_list",
+        "library_status",
+        "library_works_get",
+        "library_works_list",
         "manual_search",
         "documents_get_text",
         "documents_text_update",
@@ -1293,10 +1308,51 @@ mod tests {
             vec!["Crónica del puerto".to_string(), "Revista".to_string()],
             "one title per document, in first-seen order"
         );
+        let library = serde_json::json!({
+            "records": [{"title": "Documento"}],
+            "library": {"passages": [
+                {"title": "Obra de Biblioteca"},
+                {"title": "Obra de Biblioteca"},
+                {"title": "Otra obra"},
+            ]},
+        })
+        .to_string();
+        assert_eq!(
+            collect_content_titles("search_passages", &library),
+            vec![
+                "Documento".to_string(),
+                "Obra de Biblioteca".to_string(),
+                "Otra obra".to_string(),
+            ],
+            "include library passage titles once, in first-seen order"
+        );
         assert!(
             collect_content_titles("search_passages", "no es json").is_empty(),
             "unparsable content yields no titles, never an error"
         );
+    }
+
+    #[test]
+    fn library_mcp_tools_are_read_and_available_without_the_documents_box() {
+        for tool in ["library_status", "library_works_list", "library_works_get"] {
+            assert_eq!(
+                classify_call(tool, &serde_json::Value::Null),
+                ToolClass::Read,
+                "{tool} is metadata read"
+            );
+        }
+        let (executor, _, _) = harness(false, vec![]);
+        let names: Vec<String> = executor
+            .tools()
+            .iter()
+            .map(|tool| tool.name.clone())
+            .collect();
+        for tool in ["library_status", "library_works_list", "library_works_get"] {
+            assert!(
+                names.contains(&tool.to_string()),
+                "{tool} is available with documents off"
+            );
+        }
     }
 
     // -- Web tools (T23, S16, D14): the READ class --------------------------

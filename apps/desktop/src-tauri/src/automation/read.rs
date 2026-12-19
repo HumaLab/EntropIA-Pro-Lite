@@ -190,6 +190,9 @@ pub struct PassageResults {
     /// Every matching passage before the limit.
     pub matches: usize,
     pub coverage: PassageCoverage,
+    /// Optional Biblioteca retrieval, present only when the caller requested it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library: Option<super::library_tools::LibraryPassages>,
 }
 
 /// Characters a `documents_get_text` call returns when the caller names none.
@@ -656,6 +659,7 @@ impl ArchiveReader {
                 records: Vec::new(),
                 matches: 0,
                 coverage,
+                library: None,
             });
         }
         let from = "FROM rag_chunks_fts f
@@ -723,6 +727,7 @@ impl ArchiveReader {
             records,
             matches: matches.max(0) as usize,
             coverage,
+            library: None,
         })
     }
 

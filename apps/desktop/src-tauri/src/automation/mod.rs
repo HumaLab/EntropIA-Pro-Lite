@@ -27,6 +27,7 @@ pub mod connector_copy;
 pub mod corpus_tools;
 pub mod engines_setup;
 pub mod jobs;
+pub mod library_tools;
 pub mod mcp;
 pub mod models_setup;
 #[cfg(windows)]

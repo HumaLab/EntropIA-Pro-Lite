@@ -314,8 +314,8 @@ once the owner approves. Clients rely on these hints; Codex cancels a
 non-interactive call to a tool that does not declare itself read-only, so it asks
 before calling a writing tool.
 
-Twenty-six tools are served (`automation/mcp.rs`; `tools/list` order is
-alphabetical). The seven archive tools:
+Thirty-three tools are served (`automation/mcp.rs`; `tools/list` order is
+alphabetical). The archive and Biblioteca read tools:
 
 | Tool | Arguments | Result |
 |---|---|---|
@@ -325,7 +325,10 @@ alphabetical). The seven archive tools:
 | `items_get` | `itemId` | `{id, title, collectionId, metadata, createdAt, updatedAt, assets:[{id, type, path, sortIndex, size, pageNumber, createdAt}…]}` — metadata and file list, **never** extracted text |
 | `search_items` | `query`, `collectionId?`, `limit?` | `{records:[{id, title, collectionId, updatedAt, rank}], matches}` — FTS5/BM25, any-term matching, best first |
 | `documents_get_text` | `itemId`, `assetId?`, `cursor?`, `maxChars?` | `{item:{id,title}, pages:[{assetId, type, pageNumber, source, method, textHash, totalChars, startChar, endChar, text, segments}], nextCursor}` — page text in windows (see below) |
-| `search_passages` | `query`, `collectionId?`, `itemId?`, `limit?` | `{records:[{itemId, title, collectionId, assetId, pageNumber, source, startChar, endChar, textHash, current, text, rank}], matches, coverage:{itemsInScope, itemsWithPassages}}` — passage FTS5/BM25, best first |
+| `search_passages` | `query`, `collectionId?`, `itemId?`, `limit?`, `includeLibrary?` (default `false`), `zoteroLibraryType?` + `zoteroLibraryId?` (both or neither) | `{records:[{itemId, title, collectionId, assetId, pageNumber, source, startChar, endChar, textHash, current, text, rank}], matches, coverage:{itemsInScope, itemsWithPassages}, library?:{passages:[…], notice, noticeDetail}}` — corpus passage FTS5/BM25; `library` appears only when requested and reports synced Zotero passages and any notice |
+| `library_status` | none — any field is refused | `{libraries:[{libraryType, libraryId, name, works, passages}], vectorReady}` — synced-library counts and whether an active vector generation exists |
+| `library_works_list` | `offset?`, `limit?` (1–200, default 50), `query?`, `sort?` (`title` default or `recent`), `zoteroLibraryType?` + `zoteroLibraryId?` | `{works:[{itemId, itemKey, libraryRowId, title, authors, year, libraryName, libraryType, libraryNativeId, cslJson}], total}` — metadata-only paging over synced works |
+| `library_works_get` | `itemId` | Catalog work metadata and `item` projection (collections, tags and attachment metadata only); no local paths, annotations, file opening or open-history write; an unknown id is `not_found` |
 
 The bundled-manual reader is also published to every paired client:
 
@@ -498,7 +501,11 @@ along.
   (`rag_chunks_fts`), so only documents processed with embeddings have passages;
   `coverage` says how many items of the scope do. `current: false` means the page
   text changed after the passage was indexed: read the page again before citing
-  it. Only the query's length is audited.
+  it. `includeLibrary: true` adds the Biblioteca leg through the app's retrieval
+  rules; a library scope must provide both Zotero identity fields. The query is
+  embedded only for the local provider or a caller with `remote_spend`; otherwise
+  no remote embedder is called and the library leg returns its notice. Only the
+  query's length is audited.
 
 ### Processing tools
 
@@ -687,7 +694,7 @@ tools that read document text are offered only when the person ticks «Buscar
 en mis documentos» for that question, tools that change something without an
 approval of their own wait for an inline approval, and file-system paths in
 results are replaced before reaching the model. `manual_search` is one of the
-30 published tools; the gate hides the bridge's copy and offers it once through
+33 published tools; the gate hides the bridge's copy and offers it once through
 the local help searcher, without approval. Its calls are audited like any
 client's, labelled Ayuda. It does not depend on the «Permitir asistentes
 externos» switch.

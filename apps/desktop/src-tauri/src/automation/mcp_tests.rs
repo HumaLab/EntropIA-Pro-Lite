@@ -324,6 +324,9 @@ async fn entropia_status_reports_the_archive_counts_and_the_tool_list() {
             "items_update",
             "jobs_get",
             "jobs_list",
+            "library_status",
+            "library_works_get",
+            "library_works_list",
             "manual_search",
             "models_setup",
             "navegador_open",
@@ -873,7 +876,7 @@ async fn every_tool_declares_whether_it_changes_the_archive_and_stays_closed_wor
         )
         .await;
     let tools = body["result"]["tools"].as_array().expect("tools").clone();
-    assert_eq!(tools.len(), 30);
+    assert_eq!(tools.len(), 33);
     let writes = [
         "processing_prepare",
         "processing_start",
@@ -932,7 +935,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         .expect("tools/list answers with an array")
         .clone();
 
-    let expected: [(&str, &[&str]); 30] = [
+    let expected: [(&str, &[&str]); 33] = [
         ("approvals_status", &["approvalId"]),
         ("collections_create", &["description", "name", "requestId"]),
         ("collections_delete", &["collectionId"]),
@@ -972,6 +975,19 @@ async fn every_tool_publishes_a_strict_input_schema() {
             ],
         ),
         ("jobs_list", &["cursor", "limit", "states"]),
+        ("library_status", &[]),
+        ("library_works_get", &["itemId"]),
+        (
+            "library_works_list",
+            &[
+                "limit",
+                "offset",
+                "query",
+                "sort",
+                "zoteroLibraryId",
+                "zoteroLibraryType",
+            ],
+        ),
         ("manual_search", &["limit", "query"]),
         ("models_setup", &["action", "components"]),
         ("navegador_open", &["newTab", "query", "url"]),
@@ -1004,7 +1020,15 @@ async fn every_tool_publishes_a_strict_input_schema() {
         ("search_items", &["collectionId", "limit", "query"]),
         (
             "search_passages",
-            &["collectionId", "itemId", "limit", "query"],
+            &[
+                "collectionId",
+                "includeLibrary",
+                "itemId",
+                "limit",
+                "query",
+                "zoteroLibraryId",
+                "zoteroLibraryType",
+            ],
         ),
     ];
     assert_eq!(tools.len(), expected.len(), "no tool beyond D10's list");
@@ -2073,6 +2097,204 @@ async fn search_passages_is_scoped_and_refuses_bad_requests() {
         .refusal(&token, "search_passages", json!({ "query": "acción" }))
         .await;
     assert_eq!(refusal["error"], ERROR_FORBIDDEN_SCOPE);
+}
+
+#[tokio::test]
+async fn library_status_reports_synced_work_and_passage_counts() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let mut conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    let works = test_archive::seed_bibliographic_works(&mut conn);
+    test_archive::seed_bibliographic_chunk(&conn, &works[0]);
+
+    let status = harness.payload(&token, "library_status", json!({})).await;
+    assert_eq!(keys(&status), sorted(&["libraries", "vectorReady"]));
+    assert_eq!(status["vectorReady"], false);
+    assert_eq!(
+        status["libraries"],
+        json!([{
+            "libraryType": "user",
+            "libraryId": "0",
+            "name": "Mi biblioteca",
+            "works": 3,
+            "passages": 1,
+        }])
+    );
+}
+
+#[tokio::test]
+async fn library_works_list_pages_sorts_filters_and_rejects_invalid_sort() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let mut conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    test_archive::seed_bibliographic_works(&mut conn);
+
+    let first = harness
+        .payload(&token, "library_works_list", json!({ "limit": 2 }))
+        .await;
+    assert_eq!(first["total"], 3);
+    assert_eq!(
+        first["works"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|work| work["title"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["Alpha", "Beta"]
+    );
+    let next = harness
+        .payload(
+            &token,
+            "library_works_list",
+            json!({ "offset": 2, "limit": 2, "zoteroLibraryType": "user", "zoteroLibraryId": "0" }),
+        )
+        .await;
+    assert_eq!(next["total"], 3);
+    assert_eq!(next["works"][0]["title"], "Gamma");
+
+    let recent = harness
+        .payload(&token, "library_works_list", json!({ "sort": "recent" }))
+        .await;
+    assert_eq!(
+        recent["works"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|work| work["title"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["Alpha", "Gamma", "Beta"]
+    );
+    let filtered = harness
+        .payload(&token, "library_works_list", json!({ "query": "amm" }))
+        .await;
+    assert_eq!(filtered["total"], 1);
+    assert_eq!(filtered["works"][0]["title"], "Gamma");
+
+    for arguments in [
+        json!({ "sort": "oldest" }),
+        json!({ "limit": 0 }),
+        json!({ "limit": 201 }),
+        json!({ "zoteroLibraryType": "user" }),
+    ] {
+        let refusal = harness
+            .refusal(&token, "library_works_list", arguments.clone())
+            .await;
+        assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT, "{arguments}");
+    }
+}
+
+#[tokio::test]
+async fn library_works_get_is_read_only_and_never_returns_paths_or_annotations() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let mut conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    let works = test_archive::seed_bibliographic_works(&mut conn);
+    test_archive::seed_bibliographic_attachment(&mut conn, &works[0]);
+    let before = crate::settings::get_setting(&conn, crate::settings::RECENTLY_OPENED_SETTING_KEY);
+    drop(conn);
+
+    let detail = harness
+        .payload(&token, "library_works_get", json!({ "itemId": works[0] }))
+        .await;
+    assert_eq!(detail["title"], "Alpha");
+    assert_eq!(detail["item"]["attachments"][0]["filename"], "lectura.pdf");
+    fn contains_key(value: &Value, key: &str) -> bool {
+        match value {
+            Value::Object(object) => {
+                object.contains_key(key) || object.values().any(|value| contains_key(value, key))
+            }
+            Value::Array(values) => values.iter().any(|value| contains_key(value, key)),
+            _ => false,
+        }
+    }
+    assert!(!contains_key(&detail, "path"));
+    assert!(!contains_key(&detail, "nativePath"));
+    assert!(!contains_key(&detail, "annotations"));
+
+    let missing = harness
+        .refusal(
+            &token,
+            "library_works_get",
+            json!({ "itemId": "not-a-work" }),
+        )
+        .await;
+    assert_eq!(missing["error"], ERROR_NOT_FOUND);
+    let conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    assert_eq!(
+        crate::settings::get_setting(&conn, crate::settings::RECENTLY_OPENED_SETTING_KEY),
+        before,
+        "a metadata read never records an open"
+    );
+}
+
+#[tokio::test]
+async fn search_passages_can_include_library_and_rejects_half_a_library_scope() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let found = harness
+        .payload(
+            &token,
+            "search_passages",
+            json!({ "query": "acción", "includeLibrary": true }),
+        )
+        .await;
+    assert_eq!(found["library"]["passages"], json!([]));
+    assert_eq!(found["library"]["notice"], "no_library_synced");
+
+    let refusal = harness
+        .refusal(
+            &token,
+            "search_passages",
+            json!({
+                "query": "acción",
+                "includeLibrary": true,
+                "zoteroLibraryType": "user",
+            }),
+        )
+        .await;
+    assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT);
+}
+
+#[tokio::test]
+async fn search_passages_does_not_embed_for_read_only_api_provider() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let mut conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    crate::settings::set_setting(&conn, "embedding_provider", "api").unwrap();
+    test_archive::seed_bibliographic_works(&mut conn);
+    test_archive::activate_bibliographic_generation(&mut conn);
+
+    let found = harness
+        .payload(
+            &token,
+            "search_passages",
+            json!({ "query": "unmatched phrase", "includeLibrary": true }),
+        )
+        .await;
+    assert_eq!(
+        found["library"]["notice"], "embedding_unavailable",
+        "the active vector leg reached the no-remote-spend policy closure"
+    );
+    assert_eq!(
+        found["library"]["noticeDetail"],
+        "Failed to embed passage query: Se necesita remote_spend para consultar embeddings de un proveedor remoto."
+    );
+}
+
+#[tokio::test]
+async fn library_tools_require_read_scope() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.access.set_scopes(&id, Vec::<Scope>::new()).unwrap();
+
+    for (tool, arguments) in [
+        ("library_status", json!({})),
+        ("library_works_list", json!({})),
+        ("library_works_get", json!({ "itemId": "not-a-work" })),
+    ] {
+        let refusal = harness.refusal(&token, tool, arguments).await;
+        assert_eq!(refusal["error"], ERROR_FORBIDDEN_SCOPE, "{tool}");
+    }
 }
 
 impl Harness {
