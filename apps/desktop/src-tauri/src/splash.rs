@@ -35,8 +35,8 @@ const MIN_VISIBLE: Duration = Duration::from_millis(5000);
 
 static OPENED_AT: OnceLock<Instant> = OnceLock::new();
 
-/// Open the startup window. Never fatal: if it cannot be created the main window is
-/// revealed right away, which is exactly the pre-splash behaviour.
+/// Open the startup window. Never fatal: if it cannot be created, [`start_watchdog`]
+/// reveals the main window as soon as that one exists.
 pub fn open(app: &AppHandle) {
     let mut builder =
         WebviewWindowBuilder::new(app, SPLASH_LABEL, WebviewUrl::App("splash.html".into()))
@@ -87,7 +87,6 @@ pub fn open(app: &AppHandle) {
         }
         Err(error) => {
             log::warn!(target: "splash", "could not open the startup window: {error}");
-            reveal_main(app);
         }
     }
 }
@@ -146,8 +145,14 @@ fn reveal_main(app: &AppHandle) {
     }
 }
 
-/// Arm the reveal-anyway timer described on [`WATCHDOG`].
+/// Arm the reveal-anyway timer described on [`WATCHDOG`]. Call it once the main window
+/// exists: fired earlier, it would close the only window on screen. Without a startup
+/// window there is nothing to wait behind, so the main one is revealed right away.
 pub fn start_watchdog(app: &AppHandle) {
+    if app.get_webview_window(SPLASH_LABEL).is_none() {
+        reveal_main(app);
+        return;
+    }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(WATCHDOG).await;
