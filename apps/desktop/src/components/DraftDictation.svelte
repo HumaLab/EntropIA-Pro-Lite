@@ -39,6 +39,9 @@
 
 {#if recording}
   <span class="feedback">{dictation.timerLabel}</span>
+  {#if dictation.message}
+    <span class="feedback" role="status">{dictation.message}</span>
+  {/if}
 {:else if dictation.state === 'error'}
   <span class="feedback surface-message--error" role="alert">{dictation.message}</span>
 {:else if processing}
