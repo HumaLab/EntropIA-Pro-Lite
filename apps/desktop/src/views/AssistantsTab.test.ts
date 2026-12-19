@@ -222,6 +222,10 @@ describe('AssistantsTab', () => {
     ['codex', 'Codex'],
     ['opencode', 'OpenCode'],
     ['pi', 'Pi'],
+    ['antigravity', 'Antigravity'],
+    ['gemini', 'Gemini CLI / Code Assist'],
+    ['copilot', 'GitHub Copilot'],
+    ['cursor', 'Cursor'],
   ])('connects %s with one click and keeps copy recipes available', async (id, label) => {
     respond({
       ...reconnectRoutes(),
@@ -878,7 +882,41 @@ describe('connector recipes', () => {
         kind: 'config',
         line: `{"mcpServers":{"entropia":{"command":${JSON.stringify(program)},"args":${JSON.stringify(['--client', CLIENT])}}}}`,
       },
+      {
+        id: 'antigravity',
+        label: 'Antigravity',
+        kind: 'config',
+        line: `{"mcpServers":{"entropia":{"command":${JSON.stringify(program)},"args":${JSON.stringify(['--client', CLIENT])}}}}`,
+      },
+      {
+        id: 'gemini',
+        label: 'Gemini CLI / Code Assist',
+        kind: 'config',
+        line: `{"mcpServers":{"entropia":{"command":${JSON.stringify(program)},"args":${JSON.stringify(['--client', CLIENT])}}}}`,
+      },
+      {
+        id: 'copilot',
+        label: 'GitHub Copilot',
+        kind: 'config',
+        line: `{"mcpServers":{"entropia":{"type":"stdio","command":${JSON.stringify(program)},"args":${JSON.stringify(['--client', CLIENT])},"tools":["*"]}}}`,
+      },
+      {
+        id: 'cursor',
+        label: 'Cursor',
+        kind: 'config',
+        line: `{"mcpServers":{"entropia":{"type":"stdio","command":${JSON.stringify(program)},"args":${JSON.stringify(['--client', CLIENT])}}}}`,
+      },
     ])
+  })
+
+  it('round-trips a Windows path with spaces and accents through every mcpServers recipe', () => {
+    const program = WINDOWS_CONNECTOR.path!
+    for (const id of ['pi', 'antigravity', 'gemini', 'copilot', 'cursor']) {
+      const line = connectorRecipes(CLIENT, WINDOWS_CONNECTOR).find((r) => r.id === id)!.line
+      const entry = JSON.parse(line).mcpServers.entropia
+      expect(entry.command).toBe(program)
+      expect(entry.args).toEqual(['--client', CLIENT])
+    }
   })
 
   it('keeps $ and $( literal in a Windows path: single quotes never expand', () => {
@@ -964,6 +1002,30 @@ describe('connector recipes', () => {
         label: 'Pi',
         kind: 'config',
         line: `{"mcpServers":{"entropia":{"command":"entropia-agent-connector","args":["--client","${CLIENT}"]}}}`,
+      },
+      {
+        id: 'antigravity',
+        label: 'Antigravity',
+        kind: 'config',
+        line: `{"mcpServers":{"entropia":{"command":"entropia-agent-connector","args":["--client","${CLIENT}"]}}}`,
+      },
+      {
+        id: 'gemini',
+        label: 'Gemini CLI / Code Assist',
+        kind: 'config',
+        line: `{"mcpServers":{"entropia":{"command":"entropia-agent-connector","args":["--client","${CLIENT}"]}}}`,
+      },
+      {
+        id: 'copilot',
+        label: 'GitHub Copilot',
+        kind: 'config',
+        line: `{"mcpServers":{"entropia":{"type":"stdio","command":"entropia-agent-connector","args":["--client","${CLIENT}"],"tools":["*"]}}}`,
+      },
+      {
+        id: 'cursor',
+        label: 'Cursor',
+        kind: 'config',
+        line: `{"mcpServers":{"entropia":{"type":"stdio","command":"entropia-agent-connector","args":["--client","${CLIENT}"]}}}`,
       },
     ])
   })

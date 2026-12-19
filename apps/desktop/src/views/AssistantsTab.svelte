@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * Configuración → Asistentes (D11): let an external assistant (Claude Code,
-   * Codex, OpenCode, Pi) read this archive over the loopback MCP endpoint.
+   * Codex, OpenCode, Pi, Antigravity, Gemini CLI / Code Assist, GitHub Copilot,
+   * Cursor) read this archive over the loopback MCP endpoint.
    *
    * The tab only shows what the backend reports and asks it to change state:
    * pairing, tokens and the endpoint itself live in
