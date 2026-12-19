@@ -499,7 +499,7 @@ pub fn pairing_connector(
 
 /// Own pairing and rollback together: only the id created here can be revoked.
 /// Reuse the same pairing and revocation functions as the manual panel flow.
-pub async fn connect_assistant(
+async fn connect_assistant(
     access: &AgentAccess,
     endpoint: &AgentEndpointState,
     assistant: &str,
@@ -528,6 +528,21 @@ pub async fn connect_assistant(
     Ok(created)
 }
 
+fn ensure_connect_allowed(
+    assistant: &str,
+    profile: Option<&str>,
+) -> Result<(), super::setup::SetupError> {
+    if profile.is_some() {
+        Err(super::setup::SetupError::new(
+            "io",
+            assistant,
+            "No se puede conectar un asistente desde un perfil de desarrollo: cambiaría la configuración global del asistente. Cerrá el perfil de desarrollo y abrí la app instalada para conectar.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 /// One backend-owned operation, independent of the webview's lifetime. Dropping
 /// the IPC waiter does not cancel the spawned pairing/installation/rollback task.
 #[tauri::command]
@@ -540,6 +555,7 @@ pub async fn agent_assistant_connect(
 ) -> Result<CreatedClientView, super::setup::SetupError> {
     use super::setup::{ConfigPaths, ProcessRunner, SetupError};
     use tauri::Manager;
+    ensure_connect_allowed(&assistant, super::server::profile_name().as_deref())?;
     let home = app
         .path()
         .home_dir()
@@ -699,6 +715,29 @@ mod tests {
         assert_eq!(created.status.clients, vec![created.client.clone()]);
         let token = harness.secrets.token(&created.client.id).unwrap();
         assert!(!serde_json::to_string(&created).unwrap().contains(&token));
+    }
+
+    #[test]
+    fn a_dev_profile_connect_is_refused_without_changing_shared_state() {
+        let harness = harness();
+        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), None);
+        std::fs::create_dir_all(&paths.opencode).unwrap();
+        let config = paths.opencode.join("opencode.json");
+        let original = br#"{"theme":"dark","mcp":{"entropia":{"command":["/installed","--client","cl_installed"]}}}"#;
+        std::fs::write(&config, original).unwrap();
+        let before = status(&harness.access, &harness.endpoint).unwrap();
+
+        let error = ensure_connect_allowed("opencode", Some("lab")).unwrap_err();
+
+        assert_eq!(error.code, "io");
+        assert_eq!(
+            error.detail,
+            "No se puede conectar un asistente desde un perfil de desarrollo: cambiaría la configuración global del asistente. Cerrá el perfil de desarrollo y abrí la app instalada para conectar."
+        );
+        assert!(ensure_connect_allowed("opencode", None).is_ok());
+        assert_eq!(status(&harness.access, &harness.endpoint).unwrap(), before);
+        assert_eq!(std::fs::read(&config).unwrap(), original);
+        assert!(harness.secrets.tokens.lock().unwrap().is_empty());
     }
 
     struct RecordingRunner(std::sync::Mutex<Vec<Vec<String>>>);

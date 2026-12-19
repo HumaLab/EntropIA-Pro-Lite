@@ -125,6 +125,70 @@ pub fn stage(home: &Path, profile: Option<&str>, payload: &Path) -> Result<PathB
     Ok(destination)
 }
 
+/// Remove verified generations in only this profile's staging directory when
+/// neither the current app nor an assistant config can still launch them.
+/// Files that cannot be removed (for example, a running Windows image) and all
+/// other cleanup errors are left for a later startup.
+pub fn prune_generations(
+    home: &Path,
+    profile: Option<&str>,
+    current: &Path,
+    referenced: &[String],
+) {
+    let Ok(dir) = directory(home, profile) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            continue;
+        }
+        let Some(command) = path.to_str() else {
+            continue;
+        };
+        if verify_generation(home, profile, command).is_none() {
+            continue;
+        }
+        if same_path(&path, current)
+            || referenced
+                .iter()
+                .any(|command| same_path(&path, Path::new(command)))
+        {
+            continue;
+        }
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => continue,
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let digest = name
+            .strip_suffix(std::env::consts::EXE_SUFFIX)
+            .unwrap_or(name);
+        let record = path.with_file_name(format!("{digest}.published"));
+        if std::fs::symlink_metadata(&record).is_ok_and(|meta| meta.file_type().is_file()) {
+            let _ = std::fs::remove_file(record);
+        }
+    }
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        left.to_string_lossy()
+            .eq_ignore_ascii_case(&right.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
+}
+
 /// The program a new pairing registers. On Windows it is the staged copy, which
 /// survives a package update; elsewhere, or when staging fails, it is `current`
 /// (the location the panel reports), so pairing never gets worse than before.
