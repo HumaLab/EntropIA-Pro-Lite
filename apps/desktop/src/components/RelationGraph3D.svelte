@@ -15,6 +15,7 @@
   import { getStore } from '$lib/db'
   import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
   import { collectionGraph, previewGraph } from '$lib/collection-graph'
+  import { loadRouteView } from '$lib/route-loader'
   import { locale, t, type I18nKey } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
   import {
@@ -741,8 +742,12 @@
 
   // Selection changes (clicks, closing the panel) restyle the live graph.
   $effect(() => {
-    void selected
-    if (status === 'ready') applyHighlight()
+    const selection = selected
+    if (status !== 'ready') return
+    applyHighlight()
+    // Load only the view code while the user reads the detail. WorkPane shares
+    // this promise and handles import errors on actual navigation.
+    if (selection) void loadRouteView('item').catch(() => undefined)
   })
 
   onDestroy(() => {
