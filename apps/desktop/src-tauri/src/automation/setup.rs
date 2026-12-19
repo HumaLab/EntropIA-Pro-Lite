@@ -510,7 +510,13 @@ fn insert_member(
                     .chars()
                     .take_while(|c| *c == ' ' || *c == '\t')
                     .collect();
-                (last.end, format!(",\n{indent}{member}"))
+                // Keep the file's own line ending, so a CRLF file stays CRLF.
+                let newline = if text[..line].ends_with("\r\n") {
+                    "\r\n"
+                } else {
+                    "\n"
+                };
+                (last.end, format!(",{newline}{indent}{member}"))
             } else {
                 (last.end, format!(", {member}"))
             }
@@ -941,6 +947,30 @@ mod tests {
         }
         assert!(runner.calls.lock().unwrap().is_empty());
     }
+    #[tokio::test]
+    async fn pairing_keeps_crlf_line_endings_when_inserting() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let runner = Fake::default();
+        std::fs::create_dir_all(&paths.pi).unwrap();
+        let path = paths.pi.join("mcp.json");
+        std::fs::write(
+            &path,
+            "{\r\n  \"mcpServers\": {\r\n    \"other\": {\"command\": \"keep\"}\r\n  }\r\n}\r\n",
+        )
+        .unwrap();
+        install("pi", "cl_test", None, "/connector", &paths, &runner)
+            .await
+            .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text.matches('\n').count(),
+            text.matches("\r\n").count(),
+            "a bare LF was introduced: {text:?}"
+        );
+        assert!(text.contains("\"command\": \"keep\"},\r\n    \"entropia\": "));
+    }
+
     #[tokio::test]
     async fn pairing_changes_only_the_entropia_bytes_of_every_json_assistant() {
         let dir = tempfile::tempdir().unwrap();

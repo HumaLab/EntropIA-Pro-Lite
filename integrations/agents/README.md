@@ -79,8 +79,10 @@ the rest. No token is read or written. A JSON-config assistant is paired only
 when its folder already exists; otherwise the panel says «no encontré … en esta
 computadora» (`not_found`). The edit changes only the bytes of the `entropia`
 entry (or inserts it); key order, formatting and other servers stay byte for
-byte. A config that is not strict JSON (comments, JSONC), is not an object or
-repeats a key is refused with `invalid_config` and left byte-identical. The file
+byte, line endings included. A config that is not strict JSON (comments,
+JSONC), is not an object, or repeats a key at the top level, in the server list
+or in the `entropia` entry is refused with `invalid_config` and left
+byte-identical. The file
 is written only if it did not change since it was read: if another program
 changed it meanwhile, it stays as that program left it, the app does not retry,
 and the panel says «… cambió su configuración mientras la editaba; no toqué
