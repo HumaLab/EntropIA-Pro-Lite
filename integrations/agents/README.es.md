@@ -23,8 +23,8 @@ Todo asistente recién emparejado comienza con permiso **solo de lectura (`read`
 | Casilla en Configuración | Ámbito | Qué habilita |
 |---|---|---|
 | *(predeterminado al emparejar)* | `read` | Consultar estado, colecciones, ítems, texto por páginas, pasajes indexados, trabajos, aprobaciones y estado de modelos/motores. |
-| **Preparar procesamiento y editar el corpus** | `local_write` | Preparar lotes pausados, pausar/cancelar lotes, crear/editar colecciones y metadatos, reindexar, listar carpetas de entrada, instalar modelos locales (Pro), cambiar motores/APIs (sin ver ni escribir claves) y **solicitar** (con aprobación en la app) importaciones, edición de texto reconocido y borrados. |
-| **Pedir procesamiento pago** | `remote_spend` | **Solicitar** el inicio, reanudación o reintento de trabajos de procesamiento o investigación (`processing_start`, `processing_control` con `resume`/`retry`, `research_start`). |
+| **Preparar procesamiento y editar el corpus** | `local_write` | Preparar lotes pausados, cambiar prioridad, procesar un documento y una operación, pausar/cancelar lotes, crear/editar colecciones y metadatos, reindexar, listar carpetas de entrada, instalar modelos locales (Pro), cambiar motores/APIs (sin ver ni escribir claves) y **solicitar** (con aprobación en la app) importaciones, edición de texto reconocido y borrados. |
+| **Pedir procesamiento pago** | `remote_spend` | **Solicitar** el inicio, reanudación o reintento de trabajos de procesamiento o investigación (`processing_start`, `processing_control` con `resume`/`retry`, `research_start`); `documents_process` también necesita este ámbito para las operaciones que pueden gastar. |
 | **Navegar la web** | `web` | **Solicitar** que se abra una página o una búsqueda web en el Navegador integrado (`navegador_open`). Sin esta casilla la solicitud se rechaza con `forbidden_scope` antes de que aparezca ningún diálogo; con ella, cada página sigue necesitando tu aprobación. |
 
 ### Diálogo de aprobación humana
@@ -102,7 +102,7 @@ ENTROPIA_DEV_PROFILE=agents pnpm exec tauri dev
 cargo run --manifest-path crates/entropia-agent-connector/Cargo.toml -- --client cl_... --profile agents --check
 ```
 
-## Catálogo de las 33 herramientas MCP implementadas
+## Catálogo de las 35 herramientas MCP implementadas
 
 Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. Todas rechazan campos desconocidos (`deny_unknown_fields`) y devuelven errores estructurados (`forbidden_scope`, `not_found`, `invalid_argument`, `unavailable`, `revision_conflict`).
 
@@ -138,11 +138,13 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 | `documents_import` | `local_write` | **Sí** | Solicita importar de 1 a 200 archivos desde una carpeta de entrada autorizada a una colección, con deduplicación; acepta los `relativePath` de archivos anidados y siempre requiere aprobación. |
 | `documents_delete` | `local_write` | **Sí** | Solicita eliminar de 1 a 200 documentos con sus archivos, páginas, notas y anotaciones. |
 
-### Lotes, trabajos y aprobaciones (4 herramientas)
+### Lotes, trabajos y aprobaciones (6 herramientas)
 
 | Herramienta | Ámbito | Aprobación en app | Propósito |
 |---|---|---|---|
-| `processing_prepare` | `local_write` | No | Prepara un lote pausado (`ocr`, `embeddings`, `ner`, `triples`, `ocr_correction`, `summary`, `schema:<id>`) de forma idempotente (`requestId`), sin gasto. |
+| `processing_prepare` | `local_write` | No | Prepara un lote pausado (`ocr`, `embeddings`, `ner`, `triples`, `ocr_correction`, `summary`, `schema:<id>`) de forma idempotente (`requestId`). |
+| `processing_set_priority` | `local_write` | No | Cambia a `background` (0), `high` (1) o `interactive` (2) la prioridad de un trabajo no terminal; usa `revision` opcional y devuelve el resumen de `jobs_get`. No crea trabajo ni lo inicia. |
+| `documents_process` | `local_write`; `remote_spend` si la operación puede gastar | **Sí cuando queda listo** | Prepara una sola operación (`ocr`, `ocr_correction`, `summary` o `embeddings`) para un `itemId`; planifica hasta un límite, asigna prioridad interactiva y solicita la aprobación habitual de inicio. Si sigue `preparing`, devuelve el trabajo sin pedir aprobación. `requestId` hace idempotente el pedido y se conserva el preflight de clave de Lite. |
 | `processing_start` | `remote_spend` | **Sí** | Solicita iniciar un trabajo preparado (`ready`) en la `revision` exacta devuelta por `jobs_get`. |
 | `processing_control` | `local_write` / `remote_spend` | Solo `resume` y `retry` | `pause` y `cancel` aplican de inmediato (`local_write`); `resume` y `retry` requieren `remote_spend`, `revision` y aprobación en la app. |
 | `approvals_status` | `read` | No | Consulta el estado de una solicitud de aprobación (`pending`, `approved`, `failed`, `rejected`, `expired`). |
@@ -171,7 +173,7 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 
 ### Solo para el chat de ayuda interno
 
-El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). `manual_search` cuenta entre las 33 herramientas publicadas; el puente oculta su copia y el chat lo ofrece una sola vez, sin aprobación. En el chat de ayuda, `research_get` con `includeReport: true` y `research_export` exigen permiso de contenido («Buscar en mis documentos»). Dos herramientas tienen un comportamiento propio de ayuda:
+El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). `manual_search` cuenta entre las 35 herramientas publicadas; el puente oculta su copia y el chat lo ofrece una sola vez, sin aprobación. En el chat de ayuda, `research_get` con `includeReport: true` y `research_export` exigen permiso de contenido («Buscar en mis documentos»). Dos herramientas tienen un comportamiento propio de ayuda:
 
 - `documents_import` de ayuda (`help_documents_import`, en `automation/mcp.rs`; esquema en `help/mcp_bridge.rs`): acepta rutas completas escritas por la persona en el chat, en cualquier carpeta, no solo archivos de las carpetas de entrada autorizadas. La persona aprueba igualmente la lista de archivos. Nunca se sirve por HTTP ni por la tubería: cualquier otro llamador recibe `forbidden_scope`, de modo que los asistentes externos conservan la regla de las carpetas autorizadas.
 - `navegador_open`: el chat usa su propia herramienta (`help/navegador_tool.rs`), que abre la página de inmediato porque la persona es quien escribe. La copia MCP del puente se oculta al modelo (`help/gate.rs`) y, sin el ámbito `web`, se rechazaría.

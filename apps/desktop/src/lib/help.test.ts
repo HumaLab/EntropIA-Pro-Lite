@@ -444,6 +444,23 @@ describe('describeHelpStep approval tools (T26)', () => {
   })
 })
 
+describe('documents_process help approval steps (T7)', () => {
+  it('labels the pending approval without exposing the item id', () => {
+    const step = {
+      tool: 'documents_process',
+      args: '{"requestId":"r1","itemId":"ite_private","operation":"summary"}',
+      status: 'pending' as const,
+      target: 'Acta',
+    }
+    expect(describeHelpStep(step, 'es')).toBe('Pidió procesar el documento «Acta»')
+    expect(describeHelpStep(step, 'en')).toBe('Asked to process the “Acta” document')
+    expect(describeHelpStep({ ...step, target: undefined }, 'es')).toBe(
+      'Pidió procesar un documento'
+    )
+    expect(describeHelpStep(step, 'es')).not.toContain('ite_private')
+  })
+})
+
 describe('help approval outcomes (T26)', () => {
   it('names the outcome event', () => {
     expect(HELP_APPROVAL_OUTCOME_EVENT).toBe('help://approval-outcome')

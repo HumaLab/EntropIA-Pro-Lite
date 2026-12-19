@@ -440,6 +440,7 @@ function isApprovalStep(tool: string, args: Record<string, unknown>): boolean {
     tool === 'documents_delete' ||
     tool === 'documents_text_update' ||
     tool === 'documents_import' ||
+    tool === 'documents_process' ||
     tool === 'processing_start'
   ) {
     return true
@@ -539,6 +540,25 @@ function approvalStepLabel(
       if (status === 'expired')
         return en ? `The import request expired${into}` : `El pedido para importar venció${into}`
       return en ? `Could not import ${what}${into}` : `No se pudo importar ${what}${into}`
+    }
+    case 'documents_process': {
+      const what = hasTarget
+        ? en
+          ? `the ${quoted} document`
+          : `el documento ${quoted}`
+        : en
+          ? 'a document'
+          : 'un documento'
+      if (status === 'pending') return en ? `Asked to process ${what}` : `Pidió procesar ${what}`
+      if (status === 'ok')
+        return en ? `Started processing ${what}` : `Inició el procesamiento de ${what}`
+      if (status === 'denied')
+        return en ? `Processing rejected: ${what}` : `Procesamiento rechazado: ${what}`
+      if (status === 'expired')
+        return en
+          ? `The processing request expired: ${what}`
+          : `El pedido para procesar ${what} venció`
+      return en ? `Could not process ${what}` : `No se pudo procesar ${what}`
     }
     case 'processing_start': {
       if (status === 'pending')
