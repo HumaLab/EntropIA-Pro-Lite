@@ -141,8 +141,8 @@ describes the Lite debug run, where `<connector>` was
 | OpenCode | `{"mcp":{"entropia":{"type":"local","command":["<connector>","--client","cl_…"]}}}` | Linux and Windows — `opencode mcp list` reported **connected** |
 | Pi | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Linux and Windows — `pi mcp list` reported **connected** with 5 tools |
 | Antigravity | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Windows: `agy mcp list` reads the entry |
-| Gemini CLI / Code Assist | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
-| GitHub Copilot | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"],"tools":["*"]}}}` | Not yet verified with the client |
+| Gemini CLI / Code Assist | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Windows: `gemini mcp list` (0.74.1) reads the entry; Gemini enables it only in trusted folders |
+| GitHub Copilot | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"],"tools":["*"]}}}` | Windows: `copilot mcp list` (Copilot CLI 1.0.129) reads the entry |
 | Cursor | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"]}}}` | Not verified in Cursor itself; Windows: Grok Build (which reads `.cursor/mcp.json`) loads the entry |
 
 "No token in the config" held for the four verified clients, and every line
