@@ -2,7 +2,7 @@
 
 **English:** [README.md](./README.md) · Contrato de protocolo: [PROTOCOL.md](./PROTOCOL.md) · Inventario de capacidades: [INVENTORY.md](./INVENTORY.md)
 
-Un asistente externo —**Claude Code**, **Codex**, **OpenCode**, **Pi** o cualquier cliente compatible con **MCP**— puede consultar el archivo local de EntropIA (Pro o Lite) y, si el usuario otorga permisos adicionales, editar el corpus o solicitar lotes de procesamiento con aprobación explícita dentro de la aplicación.
+Un asistente externo —**Claude Code**, **Codex**, **OpenCode**, **Pi**, **Antigravity**, **Gemini CLI / Gemini Code Assist**, **GitHub Copilot**, **Cursor** o cualquier cliente compatible con **MCP**— puede consultar el archivo local de EntropIA (Pro o Lite) y, si el usuario otorga permisos adicionales, editar el corpus o solicitar lotes de procesamiento con aprobación explícita dentro de la aplicación.
 
 La integración está **desactivada por defecto**, escucha **únicamente en el equipo local** y comparte exactamente la misma implementación en EntropIA Pro y EntropIA Lite.
 
@@ -39,9 +39,46 @@ Ninguna acción destructiva, de importación, de sustitución de texto o de gast
 
 1. Abrir **Configuración → Asistentes** y activar **«Permitir asistentes externos»**.
 2. En **«Conectar un asistente»**, elegir una de las tres vías:
-   - **Un clic:** pulsar **Conectar Claude Code**, **Codex**, **OpenCode** o **Pi**. EntropIA empareja un cliente de solo lectura y registra el servidor `entropia` en ese asistente (`automation/setup.rs`). Si el registro falla, revoca automáticamente el cliente recién creado.
+   - **Un clic:** pulsar **Conectar Claude Code**, **Codex**, **OpenCode**, **Pi**, **Antigravity**, **Gemini CLI / Code Assist**, **GitHub Copilot** o **Cursor**. EntropIA empareja un cliente de solo lectura y registra el servidor `entropia` en ese asistente (`automation/setup.rs`): usa `claude mcp add` o `codex mcp add`, o edita solo la entrada `entropia` del JSON de usuario del asistente (tabla abajo) y conserva el resto. Un asistente con archivo JSON se empareja solo si su carpeta ya existe; si no, el panel dice «no encontré … en esta computadora» (`not_found`). Un archivo que no es JSON estricto (comentarios, JSONC) se rechaza con `invalid_config` y queda idéntico byte a byte. Si el registro falla, revoca automáticamente el cliente recién creado. En un perfil de desarrollo (`ENTROPIA_DEV_PROFILE`) no se empareja.
    - **Cualquier asistente MCP:** escribir un nombre y pulsar **«Copiar instrucción para cualquier asistente»**. Genera una instrucción sin secretos con configuraciones JSON/TOML, comandos CLI y comando `--check` de verificación.
    - **Manual:** crear el cliente en la lista y copiar la línea generada por el panel (siempre con el ID `cl_...`, nunca con el token).
+
+### Archivos que edita el botón de un clic
+
+`args` es siempre `["--client", "cl_…"]`, más `["--profile", "<nombre>"]` cuando corresponde un perfil.
+
+| Asistente | Archivo de usuario | Entrada `entropia` escrita | Verificado |
+|---|---|---|---|
+| OpenCode | `~/.config/opencode/opencode.json` | `mcp.entropia` = `{"type":"local","command":[…]}` | Linux y Windows |
+| Pi | `$PI_CODING_AGENT_DIR/mcp.json`, si no `~/.pi/agent/mcp.json` | `mcpServers.entropia` = `{command, args}` | Linux y Windows |
+| Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers.entropia` = `{command, args}` | Todavía no verificado con el cliente |
+| Gemini CLI / Gemini Code Assist (un solo archivo compartido) | `$GEMINI_CLI_HOME/.gemini/settings.json` (`GEMINI_CLI_HOME` es la raíz que contiene `.gemini`), si no `~/.gemini/settings.json` | `mcpServers.entropia` = `{command, args}` | Todavía no verificado con el cliente |
+| GitHub Copilot | `$COPILOT_HOME/mcp-config.json`, si no `~/.copilot/mcp-config.json` | `mcpServers.entropia` = `{"type":"stdio", command, args, "tools":["*"]}` | Todavía no verificado con el cliente |
+| Cursor | `~/.cursor/mcp.json` | `mcpServers.entropia` = `{"type":"stdio", command, args}` | Todavía no verificado con el cliente |
+
+## Migración al arrancar a la copia estable del conector
+
+En Windows, en cada arranque la aplicación copia el conector incluido a `~/.entropia/connector` (`automation/connector_copy.rs`) y reescribe solo el `command` de la entrada `entropia` para que nombre esa copia (`automation/config_migration.rs`). Revisa ocho configuraciones de usuario: Claude Code `~/.claude.json`, OpenCode `~/.config/opencode/opencode.json`, Codex `~/.codex/config.toml` y los archivos de Pi, Antigravity, Gemini, GitHub Copilot y Cursor de la tabla anterior. Reglas:
+
+- Solo se toca la entrada `entropia`, y solo si su `command` apunta al conector de esta variante (el alias MSIX, la ruta incluida, una ruta MSIX de la misma familia o una generación copiada y verificada) y sus `args` llevan un `--client` emparejado. Las entradas con otra forma no se tocan (Antigravity, Gemini, Pi, Cursor: `type` ausente o `stdio`; Copilot: ausente, `stdio` o `local`).
+- El archivo se escribe solo si no cambió desde que se leyó: si otro programa lo modificó, gana ese programa y no se reintenta.
+- Una falla pasajera al abrir, bloquear o leer el archivo (por ejemplo, otro programa que lo tiene abierto) se reintenta, hasta 3 intentos. Una falla cuando la escritura ya empezó no se reintenta.
+- Un archivo que no es JSON estricto (comentarios, JSONC) queda sin cambios y cuenta como ilegible: en ese arranque no se limpian copias viejas del conector.
+- Las copias viejas se borran solo cuando se leyeron todas las configuraciones y ninguna las nombra.
+- Un perfil de desarrollo (`ENTROPIA_DEV_PROFILE`) nunca empareja ni migra.
+
+No cubiertos:
+
+- Claude Desktop: la instalación de la Store virtualiza su carpeta en Windows y la app reescribe el archivo mientras corre.
+- Kiro: archivo estable, pero poco difundido; quedó fuera del conjunto elegido.
+- Windsurf/Devin Desktop: movió su archivo este año y hay compilaciones con carpeta de configuración aislada.
+- Cline: su archivo vive en el almacenamiento global de la extensión, que cambia según la variante de VS Code, y la documentación no da la ruta.
+- Zed: la entrada vive en el `settings.json` de todo el editor, que admite comentarios; la ruta en Windows no está documentada.
+- Amazon Q: su `mcp.json` está marcado como heredado y el formato está en transición.
+
+- `mcp.json` de perfil de VS Code: VS Code lo dejó obsoleto; GitHub Copilot se alcanza por su propio `~/.copilot/mcp-config.json`.
+
+Estos se emparejan a mano con una línea del panel.
 
 ### Ubicación y nombre del conector sidecar
 

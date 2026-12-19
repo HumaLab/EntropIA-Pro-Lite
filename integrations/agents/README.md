@@ -1,6 +1,7 @@
 # Agents
 
-An external assistant — Claude Code, Codex, OpenCode, Pi — can read this
+An external assistant — Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini
+CLI / Gemini Code Assist, GitHub Copilot, Cursor — can read this
 installed EntropIA archive through a loopback MCP endpoint, once you pair it in
 **Configuración › Asistentes**. If you allow it there, it can also prepare and
 control processing jobs (OCR, embeddings, entities, triples, OCR correction,
@@ -69,15 +70,32 @@ The user manual covers this flow for end users, in Spanish and English:
 [`manual-usuario.en.md` § 13.4](../../manual/manual-usuario/manual-usuario.en.md#asistentes-externos).
 
 **One click.** Under **"Conectar un asistente"**, the **Conectar Claude Code /
-Codex / OpenCode / Pi** buttons pair a read-only client and register the
-`entropia` server in that assistant (`automation/setup.rs`): they run `claude
-mcp add -s user …` (after removing any old `entropia` entry) or `codex mcp add
-…`, or edit only the `entropia` entry of OpenCode's / Pi's JSON config, keeping
-the rest. No token is read or written. If registration fails —assistant not
-found, installed through a wrapper script the app will not run, no answer in
-30 s, an invalid or symlinked config— the backend revokes the client it just
-paired and reports why (`assistants.install.*` messages); if even the rollback
-fails, the panel says so.
+Codex / OpenCode / Pi / Antigravity / Gemini CLI / Code Assist / GitHub Copilot /
+Cursor** buttons pair a read-only client and register the `entropia` server in
+that assistant (`automation/setup.rs`): they run `claude mcp add -s user …`
+(after removing any old `entropia` entry) or `codex mcp add …`, or edit only the
+`entropia` entry of the assistant's user-level JSON config (table below), keeping
+the rest. No token is read or written. A JSON-config assistant is paired only
+when its folder already exists; otherwise the panel says «no encontré … en esta
+computadora» (`not_found`). A config that is not strict JSON (comments, JSONC)
+is refused with `invalid_config` and left byte-identical. If registration fails
+—assistant not found, installed through a wrapper script the app will not run,
+no answer in 30 s, an invalid or symlinked config— the backend revokes the
+client it just paired and reports why (`assistants.install.*` messages); if even
+the rollback fails, the panel says so. A dev profile (`ENTROPIA_DEV_PROFILE`)
+never pairs an assistant this way.
+
+| Assistant | User-level file the button edits | `entropia` entry written |
+|---|---|---|
+| OpenCode | `~/.config/opencode/opencode.json` | under `mcp` (see the line below) |
+| Pi | `$PI_CODING_AGENT_DIR/mcp.json`, else `~/.pi/agent/mcp.json` | `mcpServers.entropia` = `{command, args}` |
+| Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers.entropia` = `{command, args}` |
+| Gemini CLI / Gemini Code Assist (one shared file) | `$GEMINI_CLI_HOME/.gemini/settings.json` (`GEMINI_CLI_HOME` is the root that contains `.gemini`), else `~/.gemini/settings.json` | `mcpServers.entropia` = `{command, args}` |
+| GitHub Copilot | `$COPILOT_HOME/mcp-config.json`, else `~/.copilot/mcp-config.json` | `mcpServers.entropia` = `{"type":"stdio", command, args, "tools":["*"]}` |
+| Cursor | `~/.cursor/mcp.json` | `mcpServers.entropia` = `{"type":"stdio", command, args}` |
+
+`args` is always `["--client", "cl_…"]`, plus `["--profile", "<name>"]` when a
+profile applies.
 
 **Any MCP agent.** Type a name and press **"Copiar instrucción para cualquier
 asistente"**: the app pairs a read-only client and copies a self-contained,
@@ -114,8 +132,13 @@ describes the Lite debug run, where `<connector>` was
 | Codex | `codex mcp add entropia -- <connector> --client cl_…` | Linux — `codex exec` called `entropia_status`. Windows — handshake and `tools/list` completed (the model call itself failed on that machine's account). Codex starts MCP servers with a reduced environment; the connector copes on both |
 | OpenCode | `{"mcp":{"entropia":{"type":"local","command":["<connector>","--client","cl_…"]}}}` | Linux and Windows — `opencode mcp list` reported **connected** |
 | Pi | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Linux and Windows — `pi mcp list` reported **connected** with 5 tools |
+| Antigravity | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
+| Gemini CLI / Code Assist | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
+| GitHub Copilot | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"],"tools":["*"]}}}` | Not yet verified with the client |
+| Cursor | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
 
-"No token in the config" held for all four: each config names only the client id.
+"No token in the config" held for the four verified clients, and every line
+above names only the client id.
 
 The Claude Code line removes the `entropia` entry from both scopes before it adds
 the new one at user scope, so re-pairing after a revoke replaces the old
@@ -128,6 +151,49 @@ such step: `codex mcp add` overwrites an existing entry of the same name.
 The same panel lists every paired client with its creation date and last use (or **sin usar** if it never connected), and
 **"Revocar"** (behind a confirmation) makes that credential useless on the next
 request, even for a copy someone saved earlier.
+
+## Startup migration to the stable connector copy
+
+On Windows, at every start the app stages the bundled connector under
+`~/.entropia/connector` (`automation/connector_copy.rs`) and rewrites only the
+`command` of the `entropia` entry so it names that copy
+(`automation/config_migration.rs`). It looks at eight user-level configs: Claude
+Code `~/.claude.json`, OpenCode `~/.config/opencode/opencode.json`, Codex
+`~/.codex/config.toml`, and the Pi, Antigravity, Gemini, GitHub Copilot and
+Cursor files from the table under “Pair a client”. Rules:
+
+- Only the `entropia` entry is touched, and only when its `command` points at
+  this variant's connector (the MSIX alias, the bundled path, a same-family MSIX
+  path or a verified staged generation) and its `args` carry a paired
+  `--client` id. Entries of another shape are left alone (Antigravity, Gemini,
+  Pi, Cursor: `type` absent or `stdio`; Copilot: absent, `stdio` or `local`).
+- The file is written only if it did not change since it was read: if another
+  program modified it, that writer wins and the app does not retry.
+- A transient failure to open, lock or read the file (for example, another
+  program holding it open) is retried, up to 3 attempts. A failure once writing
+  has started is not retried.
+- A file that is not strict JSON (comments, JSONC) is left unchanged and counts
+  as unreadable: old connector copies are not cleaned up on that start.
+- Old copies are pruned only when every config was read and none references
+  them.
+- A dev profile (`ENTROPIA_DEV_PROFILE`) never pairs or migrates.
+
+Not covered:
+
+- Claude Desktop: the Store install virtualizes its folder on Windows and the
+  app rewrites the file while it runs.
+- Kiro: stable file, but not widely used; left out of the chosen set.
+- Windsurf/Devin Desktop: moved its file this year, and some builds use an
+  isolated configuration folder.
+- Cline: its file lives in the extension's global storage, which depends on the
+  VS Code flavour, and the docs do not give the path.
+- Zed: the entry lives in the whole editor's `settings.json`, which allows
+  comments; the Windows path is not documented.
+- Amazon Q: its `mcp.json` is marked legacy and the format is in transition.
+- VS Code profile `mcp.json`: deprecated by VS Code; GitHub Copilot is reached
+  through its own `~/.copilot/mcp-config.json` instead.
+
+Pair these by hand with a line from the panel.
 
 ## What an assistant can read
 
