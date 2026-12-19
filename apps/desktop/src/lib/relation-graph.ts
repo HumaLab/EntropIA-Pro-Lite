@@ -163,12 +163,8 @@ export function buildRelationGraph(
         ((asSubject.get(id) ?? 0) >= settings.minSubjectFrequency ||
           (asObject.get(id) ?? 0) >= settings.minObjectFrequency)
     )
-    .sort(
-      (a, b) =>
-        (degree.get(b) ?? 0) - (degree.get(a) ?? 0) ||
-        mentions(b) - mentions(a) ||
-        order.indexOf(a) - order.indexOf(b)
-    )
+    // Stable sort preserves first appearance on ties without rescanning order.
+    .sort((a, b) => (degree.get(b) ?? 0) - (degree.get(a) ?? 0) || mentions(b) - mentions(a))
   const seedSet = new Set(seeds)
   const admitted = new Set<string>()
   const shown = new Set<GraphLink>()

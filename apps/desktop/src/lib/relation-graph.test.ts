@@ -9,6 +9,23 @@ describe('linkLabelText', () => {
   })
 })
 
+it('keeps first-seen ties at collection scale without quadratic ranking', () => {
+  const triples = Array.from({ length: 15_946 }, (_, i) => ({
+    subject: `Nombre ${2 * i}`,
+    predicate: 'p',
+    object: `Nombre ${2 * i + 1}`,
+  }))
+  const start = performance.now()
+  const graph = buildRelationGraph(triples)
+  const elapsed = performance.now() - start
+  expect(graph.nodes.map((node) => node.label)).toEqual(
+    Array.from({ length: 300 }, (_, i) => `Nombre ${i}`)
+  )
+  expect(graph.links).toHaveLength(150)
+  expect(graph.hiddenNodes).toBe(31_592)
+  expect(elapsed).toBeLessThan(2000)
+})
+
 describe('graph structure options', () => {
   const triples = [
     { subject: 'A', predicate: 'p', object: 'B' },
