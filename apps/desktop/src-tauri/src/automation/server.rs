@@ -994,6 +994,7 @@ mod tests {
                 "processing_prepare",
                 "processing_start",
                 "research_cancel",
+                "research_export",
                 "research_get",
                 "research_start",
                 "search_items",

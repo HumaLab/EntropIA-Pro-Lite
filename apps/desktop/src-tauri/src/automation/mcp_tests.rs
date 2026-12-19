@@ -331,6 +331,7 @@ async fn entropia_status_reports_the_archive_counts_and_the_tool_list() {
             "processing_prepare",
             "processing_start",
             "research_cancel",
+            "research_export",
             "research_get",
             "research_start",
             "search_items",
@@ -872,7 +873,7 @@ async fn every_tool_declares_whether_it_changes_the_archive_and_stays_closed_wor
         )
         .await;
     let tools = body["result"]["tools"].as_array().expect("tools").clone();
-    assert_eq!(tools.len(), 29);
+    assert_eq!(tools.len(), 30);
     let writes = [
         "processing_prepare",
         "processing_start",
@@ -931,7 +932,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         .expect("tools/list answers with an array")
         .clone();
 
-    let expected: [(&str, &[&str]); 29] = [
+    let expected: [(&str, &[&str]); 30] = [
         ("approvals_status", &["approvalId"]),
         ("collections_create", &["description", "name", "requestId"]),
         ("collections_delete", &["collectionId"]),
@@ -984,6 +985,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         ),
         ("processing_start", &["jobId", "revision"]),
         ("research_cancel", &["jobId"]),
+        ("research_export", &["format", "jobId"]),
         ("research_get", &["includeReport", "jobId"]),
         (
             "research_start",
@@ -3781,6 +3783,13 @@ async fn research_get_and_cancel_reflect_engine_state_and_idempotency() {
         [],
     )
     .unwrap();
+    conn.execute(
+        "INSERT INTO artifacts (id, job_id, tipo, path, padre, version, created_at, content_json)
+         VALUES ('art-done', 'job-done', 'report', '', NULL, 1, 200,
+                 '{\"markdown\":\"# Informe final\\n\\nHallazgo verificado.\"}')",
+        [],
+    )
+    .unwrap();
     drop(conn);
 
     // research_get works with Scope::Read and maps paused -> input_required.
@@ -3823,4 +3832,60 @@ async fn research_get_and_cancel_reflect_engine_state_and_idempotency() {
         .refusal(&token, "research_cancel", json!({ "jobId": "job-done" }))
         .await;
     assert_eq!(refused_done["error"], "invalid_argument");
+
+    // research_export exports the completed job in markdown, html and docx.
+    let md = harness
+        .payload(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-done", "format": "markdown" }),
+        )
+        .await;
+    assert_eq!(md["format"], "markdown");
+    assert_eq!(md["encoding"], "utf-8");
+    assert!(md["suggestedFileName"].as_str().unwrap().ends_with(".md"));
+    assert!(md["content"].as_str().unwrap().contains("Informe final"));
+
+    let html = harness
+        .payload(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-done", "format": "html" }),
+        )
+        .await;
+    assert_eq!(html["format"], "html");
+    assert!(html["content"]
+        .as_str()
+        .unwrap()
+        .contains("<!DOCTYPE html>"));
+
+    let docx = harness
+        .payload(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-done", "format": "docx" }),
+        )
+        .await;
+    assert_eq!(docx["format"], "docx");
+    assert_eq!(docx["encoding"], "base64");
+    assert!(docx["byteLength"].as_u64().unwrap() > 100);
+
+    // Invalid format -> invalid_argument; job without report -> invalid_state.
+    let bad_fmt = harness
+        .refusal(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-done", "format": "pdf" }),
+        )
+        .await;
+    assert_eq!(bad_fmt["error"], "invalid_argument");
+
+    let no_report = harness
+        .refusal(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-paused", "format": "markdown" }),
+        )
+        .await;
+    assert_eq!(no_report["error"], "invalid_state");
 }

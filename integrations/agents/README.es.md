@@ -102,7 +102,7 @@ ENTROPIA_DEV_PROFILE=agents pnpm exec tauri dev
 cargo run --manifest-path crates/entropia-agent-connector/Cargo.toml -- --client cl_... --profile agents --check
 ```
 
-## Catálogo de las 29 herramientas MCP implementadas
+## Catálogo de las 30 herramientas MCP implementadas
 
 Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. Todas rechazan campos desconocidos (`deny_unknown_fields`) y devuelven errores estructurados (`forbidden_scope`, `not_found`, `invalid_argument`, `unavailable`, `revision_conflict`).
 
@@ -144,13 +144,14 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 | `processing_control` | `local_write` / `remote_spend` | Solo `resume` y `retry` | `pause` y `cancel` aplican de inmediato (`local_write`); `resume` y `retry` requieren `remote_spend`, `revision` y aprobación en la app. |
 | `approvals_status` | `read` | No | Consulta el estado de una solicitud de aprobación (`pending`, `approved`, `failed`, `rejected`, `expired`). |
 
-### Investigación (3 herramientas)
+### Investigación (4 herramientas)
 
 | Herramienta | Ámbito | Aprobación en app | Propósito |
 |---|---|---|---|
 | `research_start` | `remote_spend` | **Sí** (`ResearchStart`) | Prevalida pregunta, colecciones/bibliotecas, presupuesto y modalidad, y abre un diálogo de aprobación en EntropIA antes de crear e iniciar la investigación. |
 | `research_get` | `read` | No | Devuelve el estado de una investigación mapeado a estados MCP Tasks (`working`, `input_required`, `completed`, `failed`, `cancelled`), presupuesto, gate humano pendiente (`clarification_round` o `plan`) e informe opcional (`includeReport: true`). |
 | `research_cancel` | `local_write` | No | Solicita cancelar una investigación activa o pausada (idempotente si ya está cancelada). |
+| `research_export` | `read` | No | Exporta el informe final en `markdown`, `html` (`utf-8`) o `docx` (`base64`) con nombre sugerido, sin escribir en disco. |
 
 ### Navegador (1 herramienta)
 
@@ -167,7 +168,7 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 
 ### Solo para el chat de ayuda interno
 
-El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). `manual_search` cuenta entre las 29 herramientas publicadas; el puente oculta su copia y el chat lo ofrece una sola vez, sin aprobación. En el chat de ayuda, `research_get` con `includeReport: true` exige permiso de contenido («Buscar en mis documentos»). Dos herramientas tienen un comportamiento propio de ayuda:
+El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). `manual_search` cuenta entre las 30 herramientas publicadas; el puente oculta su copia y el chat lo ofrece una sola vez, sin aprobación. En el chat de ayuda, `research_get` con `includeReport: true` y `research_export` exigen permiso de contenido («Buscar en mis documentos»). Dos herramientas tienen un comportamiento propio de ayuda:
 
 - `documents_import` de ayuda (`help_documents_import`, en `automation/mcp.rs`; esquema en `help/mcp_bridge.rs`): acepta rutas completas escritas por la persona en el chat, en cualquier carpeta, no solo archivos de las carpetas de entrada autorizadas. La persona aprueba igualmente la lista de archivos. Nunca se sirve por HTTP ni por la tubería: cualquier otro llamador recibe `forbidden_scope`, de modo que los asistentes externos conservan la regla de las carpetas autorizadas.
 - `navegador_open`: el chat usa su propia herramienta (`help/navegador_tool.rs`), que abre la página de inmediato porque la persona es quien escribe. La copia MCP del puente se oculta al modelo (`help/gate.rs`) y, sin el ámbito `web`, se rechazaría.
