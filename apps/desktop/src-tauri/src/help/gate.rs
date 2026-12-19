@@ -51,6 +51,8 @@ const READ_TOOLS: &[&str] = &[
     // The on-demand manual reader (S22, D19): answered from the local
     // index, no approval, with or without the documents box.
     "manual_search",
+    // In-app UI navigation (S6 / T-41): read-only, no approval.
+    "ui_open_item",
 ];
 
 /// CONTENT tools: they return the user's document text (`documents_get_text`
@@ -345,6 +347,9 @@ pub(crate) struct HelpGateExecutor<E, A, H = ReqwestFetch> {
     /// Delivers `navegador_open` to the in-app browser; without it the
     /// tool is not offered.
     navegador: Option<NavegadorOpener>,
+    /// Delivers `ui_open_item` to the active app pane; without it the tool
+    /// is not offered.
+    ui_open: Option<super::ui_open_tool::UiOpenHandler>,
 }
 
 impl<E, A> HelpGateExecutor<E, A, ReqwestFetch> {
@@ -358,6 +363,7 @@ impl<E, A> HelpGateExecutor<E, A, ReqwestFetch> {
             web: WebTools::new(ReqwestFetch::default()),
             manual,
             navegador: None,
+            ui_open: None,
         }
     }
 }
@@ -382,6 +388,7 @@ impl<E, A, H: HttpFetch> HelpGateExecutor<E, A, H> {
             web,
             manual,
             navegador: None,
+            ui_open: None,
         }
     }
 
@@ -389,6 +396,13 @@ impl<E, A, H: HttpFetch> HelpGateExecutor<E, A, H> {
     /// `opener` (the `navegador_open` tool).
     pub(crate) fn with_navegador(mut self, opener: NavegadorOpener) -> Self {
         self.navegador = Some(opener);
+        self
+    }
+
+    /// Lets the agent navigate EntropIA's active pane through `handler`
+    /// (the `ui_open_item` tool).
+    pub(crate) fn with_ui_open(mut self, handler: super::ui_open_tool::UiOpenHandler) -> Self {
+        self.ui_open = Some(handler);
         self
     }
 
@@ -453,6 +467,9 @@ where
         if self.navegador.is_some() {
             out.push(navegador_tool_spec());
         }
+        if self.ui_open.is_some() {
+            out.push(super::ui_open_tool::ui_open_tool_spec());
+        }
         out
     }
 
@@ -471,6 +488,14 @@ where
         if is_navegador_tool(name) {
             return match &self.navegador {
                 Some(opener) => super::navegador_tool::call(opener, &args),
+                None => ToolOutcome::Denied {
+                    reason: format!("herramienta desconocida '{name}'"),
+                },
+            };
+        }
+        if super::ui_open_tool::is_ui_open_tool(name) {
+            return match &self.ui_open {
+                Some(handler) => super::ui_open_tool::call(handler, &args),
                 None => ToolOutcome::Denied {
                     reason: format!("herramienta desconocida '{name}'"),
                 },

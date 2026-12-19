@@ -37,6 +37,8 @@
     type HelpTurn,
   } from '$lib/help'
   import { ActionIcon, Button, Checkbox, ConfirmDialog, Textarea, tooltip } from '@entropia/ui'
+  import { captureScreenContext } from '$lib/help-screen-context'
+  import { workspace } from '$lib/workspace'
   import HelpApprovalDialog from '../components/HelpApprovalDialog.svelte'
 
   const navigation = getNavigation()
@@ -452,6 +454,7 @@
     includeDocuments = false
     const remote = localEngine && useRemote
     useRemote = false
+    const screenContext = captureScreenContext(workspace.activeNavigation.current)
     try {
       const answer = await helpAsk(question, history, diagnostics, {
         ...(withDocuments ? { documents: true as const } : {}),
@@ -459,6 +462,7 @@
         requestId,
         conversationId,
         locale: $currentLocale,
+        screenContext,
       })
       if (answer.conversationId) conversationId = answer.conversationId
       messages = [

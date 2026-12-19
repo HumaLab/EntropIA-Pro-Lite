@@ -21,4 +21,5 @@ pub(crate) mod screenmap;
 pub(crate) mod settings;
 pub(crate) mod smalltalk;
 pub(crate) mod text;
+pub(crate) mod ui_open_tool;
 pub(crate) mod web_tools;
