@@ -57,7 +57,7 @@ pub(super) async fn stream(
     let cancelled = tokio_util::sync::CancellationToken::new();
     let _cancel_on_drop = cancelled.clone().drop_guard();
     let mut whisper = None;
-    run(input, stop, preview, async |pcm: Vec<i16>| {
+    run(input, stop, preview, async move |pcm: Vec<i16>| {
         let path = db_path.clone();
         let cancelled = cancelled.clone();
         match engine.as_str() {
@@ -287,6 +287,32 @@ mod tests {
 
     use super::*;
     use std::cell::RefCell;
+
+    /// Offline check with installed weights and synthesized Spanish speech.
+    /// Set PARAKEET_BENCH_MODELS to the model directory and PARAKEET_TEST_PCM
+    /// to mono 16 kHz signed little-endian PCM (at least two preview intervals).
+    #[cfg(feature = "local-ml")]
+    #[test]
+    #[ignore = "requires local Parakeet weights and synthetic speech"]
+    fn live_parakeet_pcm() {
+        let config = ParakeetConfig {
+            model_dir: std::env::var_os("PARAKEET_BENCH_MODELS").unwrap().into(),
+            language: TRANSCRIPTION_LANGUAGE.into(),
+        };
+        let bytes = std::fs::read(std::env::var_os("PARAKEET_TEST_PCM").unwrap()).unwrap();
+        assert_eq!(bytes.len() % 2, 0);
+        let samples: Vec<_> = bytes
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+            .collect();
+        assert!(samples.len() > 2 * STEP);
+        let mut engine = ParakeetEngine::init(config, |_, _| {}).unwrap();
+        let partial = engine.transcribe_pcm(samples[..2 * STEP].to_vec()).unwrap();
+        let final_text = engine.transcribe_pcm(samples).unwrap();
+        assert!(!partial.trim().is_empty());
+        assert!(!final_text.trim().is_empty());
+        eprintln!("partial: {partial}\nfinal: {final_text}");
+    }
 
     #[tokio::test]
     async fn coalesces_while_busy_and_replaces_the_preview_with_the_final_tail() {
