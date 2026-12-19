@@ -30,30 +30,48 @@ fn label(id: &str) -> &str {
         "codex" => "Codex",
         "opencode" => "OpenCode",
         "pi" => "Pi",
+        "antigravity" => "Antigravity",
+        "gemini" => "Gemini CLI / Code Assist",
+        "copilot" => "GitHub Copilot",
+        "cursor" => "Cursor",
         _ => id,
     }
 }
 
 /// Paths are injected so registration tests never inspect the owner's config.
+/// Each is the directory holding the assistant's user-level MCP file.
 pub struct ConfigPaths {
     pub opencode: PathBuf,
     pub pi: PathBuf,
+    pub antigravity: PathBuf,
+    pub gemini: PathBuf,
+    pub copilot: PathBuf,
+    pub cursor: PathBuf,
 }
 impl ConfigPaths {
-    pub fn from_home(home: &Path, pi_override: Option<std::ffi::OsString>) -> Self {
-        let pi = pi_override
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .map(|p| {
-                p.to_str()
-                    .and_then(|s| s.strip_prefix("~/").or_else(|| s.strip_prefix("~\\")))
-                    .map(|s| home.join(s))
-                    .unwrap_or(p)
-            })
-            .unwrap_or_else(|| home.join(".pi/agent"));
+    /// `env` looks up the assistants' directory overrides (`PI_CODING_AGENT_DIR`,
+    /// `GEMINI_CLI_HOME`, `COPILOT_HOME`); an empty value counts as unset.
+    pub fn from_home(home: &Path, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Self {
+        let dir = |name: &str| {
+            env(name)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .map(|p| {
+                    p.to_str()
+                        .and_then(|s| s.strip_prefix("~/").or_else(|| s.strip_prefix("~\\")))
+                        .map(|s| home.join(s))
+                        .unwrap_or(p)
+                })
+        };
         Self {
             opencode: home.join(".config/opencode"),
-            pi,
+            pi: dir("PI_CODING_AGENT_DIR").unwrap_or_else(|| home.join(".pi/agent")),
+            antigravity: home.join(".gemini").join("config"),
+            gemini: dir("GEMINI_CLI_HOME")
+                .unwrap_or_else(|| home.to_path_buf())
+                .join(".gemini"),
+            copilot: dir("COPILOT_HOME").unwrap_or_else(|| home.join(".copilot")),
+            cursor: home.join(".cursor"),
         }
     }
 }
@@ -348,6 +366,35 @@ pub async fn install(
             "mcpServers",
             json!({"command":connector,"args":client}),
         ),
+        "antigravity" => merge(
+            assistant,
+            &paths.antigravity,
+            "mcp_config.json",
+            "mcpServers",
+            json!({"command":connector,"args":client}),
+        ),
+        "gemini" => merge(
+            assistant,
+            &paths.gemini,
+            "settings.json",
+            "mcpServers",
+            json!({"command":connector,"args":client}),
+        ),
+        // `tools` is written explicitly: its `*` default is documented only for `copilot mcp add`.
+        "copilot" => merge(
+            assistant,
+            &paths.copilot,
+            "mcp-config.json",
+            "mcpServers",
+            json!({"type":"stdio","command":connector,"args":client,"tools":["*"]}),
+        ),
+        "cursor" => merge(
+            assistant,
+            &paths.cursor,
+            "mcp.json",
+            "mcpServers",
+            json!({"type":"stdio","command":connector,"args":client}),
+        ),
         _ => Err(SetupError::new("not_found", assistant, "")),
     }
 }
@@ -462,6 +509,55 @@ mod tests {
         ConfigPaths {
             opencode: dir.join("opencode"),
             pi: dir.join("pi"),
+            antigravity: dir.join("antigravity"),
+            gemini: dir.join("gemini"),
+            copilot: dir.join("copilot"),
+            cursor: dir.join("cursor"),
+        }
+    }
+    /// Every file-merged assistant: id, its directory, file and servers key.
+    fn json_targets(paths: &ConfigPaths) -> Vec<(&'static str, &Path, &'static str, &'static str)> {
+        vec![
+            ("opencode", &paths.opencode, "opencode.json", "mcp"),
+            ("pi", &paths.pi, "mcp.json", "mcpServers"),
+            (
+                "antigravity",
+                &paths.antigravity,
+                "mcp_config.json",
+                "mcpServers",
+            ),
+            ("gemini", &paths.gemini, "settings.json", "mcpServers"),
+            ("copilot", &paths.copilot, "mcp-config.json", "mcpServers"),
+            ("cursor", &paths.cursor, "mcp.json", "mcpServers"),
+        ]
+    }
+    /// The exact entry pairing writes for `args` (connector `/connector`).
+    fn expected_entry(assistant: &str, args: &[&str]) -> serde_json::Value {
+        match assistant {
+            "opencode" => {
+                let command = [&["/connector"], args].concat();
+                json!({"type":"local","command":command})
+            }
+            "copilot" => {
+                json!({"type":"stdio","command":"/connector","args":args,"tools":["*"]})
+            }
+            "cursor" => json!({"type":"stdio","command":"/connector","args":args}),
+            _ => json!({"command":"/connector","args":args}),
+        }
+    }
+    #[test]
+    fn labels_name_every_assistant() {
+        for (id, label) in [
+            ("claude", "Claude Code"),
+            ("codex", "Codex"),
+            ("opencode", "OpenCode"),
+            ("pi", "Pi"),
+            ("antigravity", "Antigravity"),
+            ("gemini", "Gemini CLI / Code Assist"),
+            ("copilot", "GitHub Copilot"),
+            ("cursor", "Cursor"),
+        ] {
+            assert_eq!(SetupError::new("io", id, "").assistant, label);
         }
     }
     #[tokio::test]
@@ -593,9 +689,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = paths(dir.path());
         let runner = Fake::default();
-        std::fs::create_dir_all(&paths.opencode).unwrap();
-        std::fs::create_dir_all(&paths.pi).unwrap();
-        for assistant in ["codex", "claude", "opencode", "pi"] {
+        for (_, folder, _, _) in json_targets(&paths) {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        for assistant in [
+            "codex",
+            "claude",
+            "opencode",
+            "pi",
+            "antigravity",
+            "gemini",
+            "copilot",
+            "cursor",
+        ] {
             install(
                 assistant,
                 "cl_test",
@@ -622,10 +728,13 @@ mod tests {
             read(&paths.opencode, "opencode.json")["mcp"]["entropia"],
             json!({"type":"local","command":["/connector","--client","cl_test","--profile","lab"]})
         );
-        assert_eq!(
-            read(&paths.pi, "mcp.json")["mcpServers"]["entropia"],
-            json!({"command":"/connector","args":["--client","cl_test","--profile","lab"]})
-        );
+        for (assistant, folder, file, key) in json_targets(&paths) {
+            assert_eq!(
+                read(folder, file)[key]["entropia"],
+                expected_entry(assistant, &["--client", "cl_test", "--profile", "lab"]),
+                "{assistant}"
+            );
+        }
     }
     #[tokio::test]
     async fn connector_paths_with_spaces_and_accents_stay_one_argument_and_round_trip() {
@@ -635,10 +744,20 @@ mod tests {
         ] {
             let dir = tempfile::tempdir().unwrap();
             let paths = paths(dir.path());
-            std::fs::create_dir_all(&paths.opencode).unwrap();
-            std::fs::create_dir_all(&paths.pi).unwrap();
+            for (_, folder, _, _) in json_targets(&paths) {
+                std::fs::create_dir_all(folder).unwrap();
+            }
             let runner = Fake::default();
-            for assistant in ["codex", "claude", "opencode", "pi"] {
+            for assistant in [
+                "codex",
+                "claude",
+                "opencode",
+                "pi",
+                "antigravity",
+                "gemini",
+                "copilot",
+                "cursor",
+            ] {
                 install(assistant, "cl_test", None, connector, &paths, &runner)
                     .await
                     .unwrap();
@@ -656,10 +775,14 @@ mod tests {
                 read(paths.opencode.join("opencode.json"))["mcp"]["entropia"]["command"][0],
                 connector
             );
-            assert_eq!(
-                read(paths.pi.join("mcp.json"))["mcpServers"]["entropia"]["command"],
-                connector
-            );
+            for (assistant, folder, file, key) in json_targets(&paths) {
+                if assistant == "opencode" {
+                    continue;
+                }
+                let entry = &read(folder.join(file))[key]["entropia"];
+                assert_eq!(entry["command"], connector, "{assistant}");
+                assert_eq!(entry["args"], json!(["--client", "cl_test"]), "{assistant}");
+            }
         }
     }
     #[cfg(windows)]
@@ -668,10 +791,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = paths(dir.path());
         let runner = Fake::default();
-        for (assistant, folder, file) in [
-            ("opencode", &paths.opencode, "opencode.json"),
-            ("pi", &paths.pi, "mcp.json"),
-        ] {
+        for (assistant, folder, file, _) in json_targets(&paths) {
             std::fs::create_dir_all(folder).unwrap();
             let path = folder.join(file);
             let original = "{\"theme\":\"dark\"}";
@@ -699,22 +819,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = paths(dir.path());
         let runner = Fake::default();
-        for (assistant, folder, file, key, entry) in [
-            (
-                "opencode",
-                &paths.opencode,
-                "opencode.json",
-                "mcp",
-                json!({"type":"local","command":["/connector","--client","cl_test"]}),
-            ),
-            (
-                "pi",
-                &paths.pi,
-                "mcp.json",
-                "mcpServers",
-                json!({"command":"/connector","args":["--client","cl_test"]}),
-            ),
-        ] {
+        for (assistant, folder, file, key) in json_targets(&paths) {
+            let entry = expected_entry(assistant, &["--client", "cl_test"]);
             assert_eq!(
                 install(assistant, "cl_test", None, "/connector", &paths, &runner)
                     .await
@@ -741,7 +847,15 @@ mod tests {
                 value,
                 json!({"theme":"dark",key:{"other":{"command":"keep"},"entropia":entry}})
             );
-            for invalid in ["not JSON", "[]", "{\"mcp\":false,\"mcpServers\":false}"] {
+            // Comments (JSONC) are not strict JSON: refused, never rewritten.
+            let commented =
+                format!("// mine\n{{\"{key}\":{{\"other\":{{\"command\":\"keep\"}}}}}}");
+            for invalid in [
+                "not JSON",
+                "[]",
+                "{\"mcp\":false,\"mcpServers\":false}",
+                commented.as_str(),
+            ] {
                 std::fs::write(&path, invalid).unwrap();
                 assert_eq!(
                     install(assistant, "cl_test", None, "/connector", &paths, &runner)
@@ -776,21 +890,44 @@ mod tests {
         );
     }
     #[test]
-    fn config_paths_use_the_documented_home_and_pi_override() {
+    fn config_paths_use_the_documented_home_and_overrides() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path();
-        let defaults = ConfigPaths::from_home(home, None);
+        let defaults = ConfigPaths::from_home(home, |_| None);
         assert_eq!(defaults.opencode, home.join(".config/opencode"));
         assert_eq!(defaults.pi, home.join(".pi/agent"));
-        let custom = home.join("custom-agent");
-        assert_eq!(
-            ConfigPaths::from_home(home, Some(custom.clone().into_os_string())).pi,
-            custom
-        );
-        assert_eq!(
-            ConfigPaths::from_home(home, Some("~/custom-agent".into())).pi,
-            home.join("custom-agent")
-        );
+        assert_eq!(defaults.antigravity, home.join(".gemini").join("config"));
+        assert_eq!(defaults.gemini, home.join(".gemini"));
+        assert_eq!(defaults.copilot, home.join(".copilot"));
+        assert_eq!(defaults.cursor, home.join(".cursor"));
+        let with = |name: &'static str, value: std::ffi::OsString| {
+            ConfigPaths::from_home(home, move |key| (key == name).then(|| value.clone()))
+        };
+        let custom = home.join("custom");
+        let pi = with("PI_CODING_AGENT_DIR", custom.clone().into_os_string());
+        assert_eq!(pi.pi, custom);
+        let gemini = with("GEMINI_CLI_HOME", custom.clone().into_os_string());
+        assert_eq!(gemini.gemini, custom.join(".gemini"));
+        // GEMINI_CLI_HOME is Gemini's only: Antigravity keeps the real home.
+        assert_eq!(gemini.antigravity, home.join(".gemini").join("config"));
+        let copilot = with("COPILOT_HOME", custom.clone().into_os_string());
+        assert_eq!(copilot.copilot, custom);
+        for (name, read) in [
+            (
+                "PI_CODING_AGENT_DIR",
+                (|p: &ConfigPaths| p.pi.clone()) as fn(&ConfigPaths) -> PathBuf,
+            ),
+            ("GEMINI_CLI_HOME", |p| p.gemini.clone()),
+            ("COPILOT_HOME", |p| p.copilot.clone()),
+        ] {
+            // An empty value counts as unset.
+            assert_eq!(read(&with(name, "".into())), read(&defaults), "{name}");
+            // `~/` and `~\` name the home directory.
+            for tilde in ["~/custom", "~\\custom"] {
+                let expected = read(&with(name, custom.clone().into_os_string()));
+                assert_eq!(read(&with(name, tilde.into())), expected, "{name} {tilde}");
+            }
+        }
     }
 
     #[cfg(windows)]

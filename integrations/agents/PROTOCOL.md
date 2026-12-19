@@ -25,7 +25,7 @@ Source of truth, by concern:
 | Piece | State |
 |---|---|
 | App endpoint (`automation/server.rs`) | Implemented. Loopback, stateless. Read tools, plus processing tools gated by owner-granted scopes and, for paid work, the owner's approval in the app. Same code in Pro and Lite. |
-| Connector crate (`crates/entropia-agent-connector`) | Implemented. **Bundled with every installer** (Pro and Lite; NSIS/MSI, MSIX through the `entropia-agent-connector.exe` execution alias, `.deb`, macOS `.app`/`.dmg`) through the `tauri.connector.conf.json` / `tauri.connector.pro.conf.json` overlays. Code signing of the extra executable is not integrated for any binary. |
+| Connector crate (`crates/entropia-agent-connector`) | Implemented. **Bundled with every installer** (Pro and Lite; NSIS/MSI, MSIX through the `entropia-agent-connector.exe` execution alias, `.deb`, macOS `.app`/`.dmg`) through the `tauri.connector.conf.json` / `tauri.connector.pro.conf.json` overlays. Code signing of the extra executable is not integrated for any binary. On Windows the app also stages it under `~/.entropia/connector` at every start and repoints paired assistants' `entropia` entries there; see `README.md` › “Startup migration to the stable connector copy”. |
 | Skill (`integrations/agents/skill/`) | **Planned** (stage 6). No code, no contract, no version declared yet. |
 | Processing tools (prepare, follow, control, ask to start) | Implemented (stage 3, processing half). |
 | Corpus write, research, library, writing tools | **Planned** (stages 3-5). See `INVENTORY.md`. |
@@ -267,7 +267,12 @@ table list and only blob paths under `assets/`).
   see above) first and records the hash second; a persistence failure deletes
   the orphan token. The panel then shows the client id and
   `<connector> --client <id>` (the connector installed for that build, by
-  absolute path or MSIX alias) plus one ready-to-copy line per client.
+  absolute path or MSIX alias) plus one ready-to-copy line per client: Claude
+  Code, Codex, OpenCode, Pi, Antigravity, Gemini CLI / Code Assist, GitHub
+  Copilot and Cursor (`connectorRecipes` in `apps/desktop/src/lib/agent-access.ts`).
+  One-click pairing for the same eight, its config files and entries, and the
+  Windows startup migration are described in `README.md` › “Pair a client” and
+  “Startup migration to the stable connector copy”.
 - Client ids look like `cl_` + 12 hex characters.
 - Revocation removes and persists the record **first**, then deletes the stored
   token: the keyring entry for a keyring client, the file for a file client. A
