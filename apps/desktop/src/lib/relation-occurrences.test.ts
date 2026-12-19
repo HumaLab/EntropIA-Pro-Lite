@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildEntityTargets,
   buildNodeTargets,
+  nodePassages,
   buildRelationTargets,
   locateOccurrences,
 } from './relation-occurrences'
@@ -49,6 +50,46 @@ describe('occurrence targets', () => {
       buildRelationTargets('josé', 'lima', triples, () => context)
     )
   })
+})
+
+it('opens a large node without preparing every relation passage and preserves directed evidence', () => {
+  const hub = Array.from({ length: 1661 }, (_, i) => ({
+    id: `${i}`,
+    itemId: `doc-${i}`,
+    assetId: null,
+    subject: 'Alias',
+    predicate: `visita ${i}`,
+    object: `Lugar ${i % 29}`,
+    evidenceText: `pasaje ${i}`,
+    evidenceStart: 10,
+    evidenceEnd: 20,
+  }))
+  const rows = [
+    ...hub,
+    { ...hub[0]!, id: 'other', subject: 'Otra', itemId: 'other' },
+    { ...hub[0]!, id: 'reverse', subject: 'Lugar 0', object: 'José' },
+  ]
+  const alias = (name: string) => (name === 'Alias' ? 'José' : name)
+  let lookups = 0
+  const detail = nodePassages(
+    'josé',
+    'José',
+    [],
+    rows,
+    () => {
+      lookups++
+      return context
+    },
+    alias
+  )
+  expect(detail.targets).toHaveLength(1661)
+  expect(lookups).toBe(1661)
+  const first = detail.forRelation('José', 'Lugar 0', ' VISITA  0 ')
+  expect(first).toEqual(buildRelationTargets('José', 'Lugar 0', [hub[0]!], () => context, alias))
+  expect(lookups).toBe(1662)
+  expect(detail.forRelation('José', 'Lugar 0', '')).toEqual(
+    buildRelationTargets('José', 'Lugar 0', rows, () => context, alias)
+  )
 })
 
 describe('buildNodeTargets', () => {

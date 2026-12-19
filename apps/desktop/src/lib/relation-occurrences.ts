@@ -186,6 +186,36 @@ export function buildNodeTargets(
   return targets.sort((a, b) => compare(addressKey(a), addressKey(b)))
 }
 
+/** Only the node count is needed immediately. Prepare a row's evidence on click. */
+export function nodePassages(
+  id: string,
+  label: string,
+  entities: readonly EntityRow[],
+  triples: readonly TripleRow[],
+  context: ContextForItem,
+  resolveAlias: EntityAliasResolver
+) {
+  const mentions = entities.filter((row) => key(resolveAlias(row.value)) === id)
+  const incident = triples.filter(
+    (row) => key(resolveAlias(row.subject)) === id || key(resolveAlias(row.object)) === id
+  )
+  return {
+    targets: buildNodeTargets(label, mentions, incident, context, resolveAlias),
+    forRelation(subject: string, object: string, predicate: string) {
+      const source = key(resolveAlias(subject))
+      const target = key(resolveAlias(object))
+      const verb = key(predicate)
+      const rows = incident.filter(
+        (row) =>
+          (!predicate || key(row.predicate) === verb) &&
+          key(resolveAlias(row.subject)) === source &&
+          key(resolveAlias(row.object)) === target
+      )
+      return buildRelationTargets(subject, object, rows, context, resolveAlias)
+    },
+  }
+}
+
 /** Directed subject → object pair, with a stable representative predicate per asset. */
 export function buildRelationTargets(
   subject: string,

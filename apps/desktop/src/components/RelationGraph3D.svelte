@@ -32,7 +32,7 @@
   import { graphStructureKey, type GraphSettings } from '$lib/analysis-settings'
   import { layoutConfig } from '$lib/graph-layouts'
   import {
-    buildNodeTargets,
+    nodePassages,
     buildRelationTargets,
     type OccurrenceContext,
     type OccurrenceTarget,
@@ -90,8 +90,8 @@
   // What a click needs, kept from the last load: the raw rows (with their
   // item and asset, so a click can reach the passage), document titles, and
   // the entity type each name was tagged with (first one wins).
-  let tripleRows: Triple[] = []
-  let entityRows: Entity[] = []
+  let tripleRows = $state.raw<Triple[]>([])
+  let entityRows = $state.raw<Entity[]>([])
   let titles = new Map<string, string>()
   let types = $state.raw(new Map<string, string>())
   let selected = $state<ResolvedSelection | null>(null)
@@ -235,13 +235,6 @@
       collectionName: current.name === 'collection' ? current.collectionName : '',
       itemTitle: titles.get(itemId) ?? '',
     }
-  }
-
-  function nodeTargets(id: string, labelText: string): OccurrenceTarget[] {
-    const rows = tripleRows.filter(
-      (row) => nameKey(resolveAlias(row.subject)) === id || nameKey(resolveAlias(row.object)) === id
-    )
-    return buildNodeTargets(labelText, entityRows, rows, occurrenceContext, resolveAlias)
   }
 
   function relationTargets(
@@ -781,19 +774,16 @@
     {/if}
     {#if selected}
       {@const heading = selectionHeading(selected)}
-      {#snippet relationRow(relation: NodeRelation)}
-        {@const relationTargetsFor = relationTargets(
-          relation.subject,
-          relation.object,
-          relation.predicate
-        )}
+      {#snippet relationRow(relation: NodeRelation, passages: ReturnType<typeof nodePassages>)}
         <li>
           <button
             type="button"
             class="relation-graph__relation"
-            disabled={relationTargetsFor.length === 0}
+            disabled={!nameKey(resolveAlias(relation.subject)) || !nameKey(resolveAlias(relation.object))}
             use:tooltip={t('collectionAnalysis.graphOpenRelation')}
-            onclick={() => openOccurrences('relation', relationTargetsFor)}
+            onclick={() => openOccurrences('relation', passages.forRelation(
+              relation.subject, relation.object, relation.predicate
+            ))}
           >
             <span class="relation-graph__subject">{relation.subject}</span>
             <em>{relation.predicate}</em>
@@ -838,7 +828,15 @@
 
         {#if selected.kind === 'node'}
           {@const node = selected.node}
-          {@const targets = nodeTargets(node.id, node.label)}
+          {@const passages = nodePassages(
+            node.id,
+            node.label,
+            entityRows,
+            tripleRows,
+            occurrenceContext,
+            resolveAlias
+          )}
+          {@const targets = passages.targets}
           <button
             type="button"
             class="relation-graph__open"
@@ -856,7 +854,7 @@
           <h4>{t('collectionAnalysis.graphRelationsShown', { count: split.shown.length })}</h4>
           <ul>
             {#each split.shown as relation, index (index)}
-              {@render relationRow(relation)}
+              {@render relationRow(relation, passages)}
             {/each}
           </ul>
           {#if split.hidden.length || expanded.includes(node.id)}
@@ -876,7 +874,7 @@
             </button>
             <ul class="relation-graph__hidden">
               {#each split.hidden as relation, index (index)}
-                {@render relationRow(relation)}
+                {@render relationRow(relation, passages)}
               {/each}
             </ul>
           {/if}
