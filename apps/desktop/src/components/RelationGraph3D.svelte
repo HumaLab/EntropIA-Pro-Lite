@@ -11,7 +11,7 @@
    */
   import { onDestroy, untrack } from 'svelte'
   import { ActionIcon, IconButton, tooltip } from '@entropia/ui'
-  import type { Entity, Triple } from '@entropia/store'
+  import type { Triple, TripleRepo } from '@entropia/store'
   import { getStore } from '$lib/db'
   import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
   import { collectionGraph, previewGraph } from '$lib/collection-graph'
@@ -91,7 +91,8 @@
   // item and asset, so a click can reach the passage), document titles, and
   // the entity type each name was tagged with (first one wins).
   let tripleRows = $state.raw<Triple[]>([])
-  let entityRows = $state.raw<Entity[]>([])
+  type Mentions = Awaited<ReturnType<TripleRepo['findGraphPassages']>>['entities']
+  let entityRows = $state.raw<Mentions>([])
   let titles = new Map<string, string>()
   let types = $state.raw(new Map<string, string>())
   let selected = $state<ResolvedSelection | null>(null)
@@ -647,7 +648,7 @@
           showGraph()
           return cached
         }),
-        getStore().triples.findGraphRows(collectionId),
+        getStore().triples.findGraphPassages(collectionId),
         getStore().entityAliases.list().catch(() => null),
       ])
       if (generation !== request || !container) return

@@ -327,6 +327,33 @@ describe('EntityRepo', () => {
       )
     })
 
+    it('ships only passage fields for the viewer without losing evidence or mention order', async () => {
+      sqlite.exec(`
+        INSERT INTO triples (id, item_id, subject, predicate, object, created_at, evidence_text, evidence_start, evidence_end)
+        VALUES ('t', 'item-1', 'A', 'p', 'B', 1, 'A p B', 0, 5);
+        INSERT INTO entities (id, item_id, asset_id, entity_type, value, source, created_at, start_offset, end_offset) VALUES
+          ('z', 'item-1', 'page', 'person', 'A', 'manual', 0, 0, 1),
+          ('y', 'item-1', NULL, 'organization', 'A', NULL, 0, 0, 1),
+          ('x', 'item-1', NULL, 'place', 'C', 'manual_deleted', 0, 0, 1);
+      `)
+      const client = shim(sqlite)
+      const reads = vi.spyOn(client, 'selectRows')
+      const repo = new TripleRepo(createDrizzleClient(client))
+      const full = await repo.findGraphRows('col-1')
+      reads.mockClear()
+      const view = await repo.findGraphPassages('col-1')
+      expect(view.items).toEqual(full.items)
+      expect(view.triples).toEqual(full.triples)
+      expect(view.entities).toEqual(full.entities.map(
+        ({ itemId, assetId, entityType, value, startOffset, endOffset }) =>
+          ({ itemId, assetId, entityType, value, startOffset, endOffset })
+      ))
+      expect(reads).toHaveBeenCalledTimes(3)
+      const mentions = await reads.mock.results[2]!.value
+      expect(mentions).toHaveLength(2)
+      expect(mentions[0]).toHaveLength(6)
+    })
+
     function seed(value: string, type: string, source: string | null, count: number): void {
       const insert = sqlite.prepare(
         `INSERT INTO entities (id, item_id, entity_type, value, source, created_at)
