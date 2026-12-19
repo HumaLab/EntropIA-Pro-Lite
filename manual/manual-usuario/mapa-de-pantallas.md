@@ -3291,6 +3291,7 @@
 - «Deshabilitado: nada se envía a {service}. La dirección, la clave y los modelos quedan guardados.» `settings.provider.enabledOff`
 - «Detección de diseño de página» `settings.layoutThreshold.title`
 - «Detectar hablantes» `settings.sttLocalDiarize.label`
+- «Dictado en vivo» `settings.liveDictation`
 - «Dirección de tu servidor (vLLM, Ollama, pasarela propia). Cada tarea manda el modelo que tiene en Model Params, así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.» `settings.openaiCompatibleBaseUrl.description`
 - «Disponible» `settings.badge.available`
 - «El índice de búsqueda se actualiza en segundo plano.» `settings.searchIndex.rebuilding`
@@ -3298,6 +3299,7 @@
 - «En el texto de OCR, «trabaja-» al final de una línea y «dores» al comienzo de la siguiente se buscan como «trabajadores». El texto guardado no cambia.» `settings.searchIndex.rejoinHyphens.description`
 - «English» `settings.languageOptionEn`
 - «Entre 0,1 y 0,9; recomendado {value}. Más bajo encuentra más cajas, también ruido de los márgenes; más alto puede perder títulos.» `settings.layoutThreshold.hint`
+- «EntropIA envía el audio a AssemblyAI mientras hablás. AssemblyAI cobra por el tiempo de conexión. Si desactivás esta opción, la transcripción empieza al detener el dictado.» `settings.liveDictationHint`
 - «EntropIA usa {service} cuando una función lo necesita.» `settings.apiSwitch.on`
 - «EntropIA usa {service} en las tareas que lo eligen.» `settings.provider.enabledOn`
 - «Español» `settings.languageOptionEs`
@@ -3318,14 +3320,14 @@
 - «Model Params» `settings.modelParamsTab`
 - «Modelo generativo» `settings.model`
 - «Modelo no encontrado» `settings.badge.notFound`
+
+### Varios (3/4)
+
 - «Modelos PP-OCRv6 Tiny instalados.» `settings.ppocrV6Local.modelsReady`
 - «Modelos PaddleOCR-VL instalados.» `settings.paddleVlLocal.modelsReady`
 - «Modelos locales» `settings.localModelsTab`
 - «Modelos sugeridos desde OpenRouter» `settings.suggestedModels`
 - «Modo LLM» `settings.llmModeTitle`
-
-### Varios (3/4)
-
 - «Modo OCRH» `settings.ocrhModeTitle`
 - «Modo STT» `settings.sttModeTitle`
 - «Mostrar API key» `settings.showApiKey`
@@ -3358,14 +3360,14 @@
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
+
+### Varios (4/4)
+
 - «Usar esta API» `settings.apiSwitch.label`
 - «Usar este proveedor» `settings.provider.enabled`
 - «Ver modelos por tarea» `settings.openaiCompatibleBaseUrl.openModelParams`
 - «aai-...» `settings.assemblyAiApiKeyPlaceholder`
 - «openai/gpt-6-luna» `settings.modelPlaceholder`
-
-### Varios (4/4)
-
 - «sk-or-v1-...» `settings.apiKeyPlaceholder`
 - «zai-... / sk-...» `settings.glmOcrApiKeyPlaceholder`
 - «{count} más: seguí escribiendo para acotar» `settings.modelList.moreMatches`
