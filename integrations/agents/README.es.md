@@ -39,7 +39,7 @@ Ninguna acción destructiva, de importación, de sustitución de texto o de gast
 
 1. Abrir **Configuración → Asistentes** y activar **«Permitir asistentes externos»**.
 2. En **«Conectar un asistente»**, elegir una de las tres vías:
-   - **Un clic:** pulsar **Conectar Claude Code**, **Codex**, **OpenCode**, **Pi**, **Antigravity**, **Gemini CLI / Code Assist**, **GitHub Copilot** o **Cursor**. EntropIA empareja un cliente de solo lectura y registra el servidor `entropia` en ese asistente (`automation/setup.rs`): usa `claude mcp add` o `codex mcp add`, o edita solo la entrada `entropia` del JSON de usuario del asistente (tabla abajo) y conserva el resto. Un asistente con archivo JSON se empareja solo si su carpeta ya existe; si no, el panel dice «no encontré … en esta computadora» (`not_found`). Un archivo que no es JSON estricto (comentarios, JSONC) se rechaza con `invalid_config` y queda idéntico byte a byte. Si el registro falla, revoca automáticamente el cliente recién creado. En un perfil de desarrollo (`ENTROPIA_DEV_PROFILE`) no se empareja.
+   - **Un clic:** pulsar el botón del asistente, que muestra su nombre: **Claude Code**, **Codex**, **OpenCode**, **Pi**, **Antigravity**, **Gemini CLI / Code Assist**, **GitHub Copilot** o **Cursor**. EntropIA empareja un cliente de solo lectura y registra el servidor `entropia` en ese asistente (`automation/setup.rs`): usa `claude mcp add` o `codex mcp add`, o edita solo la entrada `entropia` del JSON de usuario del asistente (tabla abajo) y conserva el resto. Un asistente con archivo JSON se empareja solo si su carpeta ya existe; si no, el panel dice «no encontré … en esta computadora» (`not_found`). La edición cambia solo los bytes de la entrada `entropia` (o la agrega); el orden de las claves, el formato y los demás servidores quedan iguales byte a byte. Un archivo que no es JSON estricto (comentarios, JSONC), no es un objeto o repite una clave en la raíz, en la lista de servidores o en la entrada `entropia` se rechaza con `invalid_config` y queda idéntico byte a byte. El archivo se escribe solo si no cambió desde que se leyó: si otro programa lo modificó mientras tanto, queda como lo dejó ese programa, no se reintenta y el panel dice «… cambió su configuración mientras la editaba; no toqué nada. Probá conectar de nuevo.» (`config_changed`). Si el registro falla, revoca automáticamente el cliente recién creado. En un perfil de desarrollo (`ENTROPIA_DEV_PROFILE`) no se empareja.
    - **Cualquier asistente MCP:** escribir un nombre y pulsar **«Copiar instrucción para cualquier asistente»**. Genera una instrucción sin secretos con configuraciones JSON/TOML, comandos CLI y comando `--check` de verificación.
    - **Manual:** crear el cliente en la lista y copiar la línea generada por el panel (siempre con el ID `cl_...`, nunca con el token).
 
@@ -51,10 +51,10 @@ Ninguna acción destructiva, de importación, de sustitución de texto o de gast
 |---|---|---|---|
 | OpenCode | `~/.config/opencode/opencode.json` | `mcp.entropia` = `{"type":"local","command":[…]}` | Linux y Windows |
 | Pi | `$PI_CODING_AGENT_DIR/mcp.json`, si no `~/.pi/agent/mcp.json` | `mcpServers.entropia` = `{command, args}` | Linux y Windows |
-| Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers.entropia` = `{command, args}` | Todavía no verificado con el cliente |
-| Gemini CLI / Gemini Code Assist (un solo archivo compartido) | `$GEMINI_CLI_HOME/.gemini/settings.json` (`GEMINI_CLI_HOME` es la raíz que contiene `.gemini`), si no `~/.gemini/settings.json` | `mcpServers.entropia` = `{command, args}` | Todavía no verificado con el cliente |
-| GitHub Copilot | `$COPILOT_HOME/mcp-config.json`, si no `~/.copilot/mcp-config.json` | `mcpServers.entropia` = `{"type":"stdio", command, args, "tools":["*"]}` | Todavía no verificado con el cliente |
-| Cursor | `~/.cursor/mcp.json` | `mcpServers.entropia` = `{"type":"stdio", command, args}` | Todavía no verificado con el cliente |
+| Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers.entropia` = `{command, args}` | Windows: `agy mcp list` lee la entrada |
+| Gemini CLI / Gemini Code Assist (un solo archivo compartido) | `$GEMINI_CLI_HOME/.gemini/settings.json` (`GEMINI_CLI_HOME` es la raíz que contiene `.gemini`), si no `~/.gemini/settings.json` | `mcpServers.entropia` = `{command, args}` | Windows: `gemini mcp list` (0.74.1) lee la entrada; Gemini la activa solo en carpetas de confianza |
+| GitHub Copilot | `$COPILOT_HOME/mcp-config.json`, si no `~/.copilot/mcp-config.json` | `mcpServers.entropia` = `{"type":"stdio", command, args, "tools":["*"]}` | Windows: `copilot mcp list` (Copilot CLI 1.0.129) lee la entrada |
+| Cursor | `~/.cursor/mcp.json` | `mcpServers.entropia` = `{"type":"stdio", command, args}` | No verificado en Cursor; Windows: Grok Build (que lee `.cursor/mcp.json`) carga la entrada |
 
 ## Migración al arrancar a la copia estable del conector
 
@@ -63,7 +63,7 @@ En Windows, en cada arranque la aplicación copia el conector incluido a `~/.ent
 - Solo se toca la entrada `entropia`, y solo si su `command` apunta al conector de esta variante (el alias MSIX, la ruta incluida, una ruta MSIX de la misma familia o una generación copiada y verificada) y sus `args` llevan un `--client` emparejado. Las entradas con otra forma no se tocan (Antigravity, Gemini, Pi, Cursor: `type` ausente o `stdio`; Copilot: ausente, `stdio` o `local`).
 - El archivo se escribe solo si no cambió desde que se leyó: si otro programa lo modificó, gana ese programa y no se reintenta.
 - Una falla pasajera al abrir, bloquear o leer el archivo (por ejemplo, otro programa que lo tiene abierto) se reintenta, hasta 3 intentos. Una falla cuando la escritura ya empezó no se reintenta.
-- Un archivo que no es JSON estricto (comentarios, JSONC) queda sin cambios y cuenta como ilegible: en ese arranque no se limpian copias viejas del conector.
+- Un archivo que no es JSON estricto (comentarios, JSONC) queda sin cambios. Si su texto no menciona `entropia` en ningún lado no puede apuntar a una copia, y la limpieza sigue. Si lo menciona, o una configuración no se puede leer (no es un archivo común, no es UTF-8, falla la lectura), en ese arranque no se limpian copias viejas del conector y el log dice qué asistente y qué archivo lo frenó (`connector copy cleanup skipped: …`, target `automation`, sin el contenido del archivo).
 - Las copias viejas se borran solo cuando se leyeron todas las configuraciones y ninguna las nombra.
 - Un perfil de desarrollo (`ENTROPIA_DEV_PROFILE`) nunca empareja ni migra.
 

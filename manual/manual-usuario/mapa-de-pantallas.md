@@ -147,6 +147,7 @@
 - «No pude confirmar la revocación; el emparejamiento podría seguir activo. Revisá los clientes emparejados: {detail}»
 - «no encontré {assistant} en esta computadora»
 - «o copiá el comando»
+- «{assistant} cambió su configuración mientras la editaba; no toqué nada. Probá conectar de nuevo.»
 - «{assistant} conectado»
 - «{assistant} está instalado mediante un script que no puedo ejecutar de forma segura; usá el comando para copiar»
 - «{assistant} no respondió en 30 segundos; usá el comando para copiar»

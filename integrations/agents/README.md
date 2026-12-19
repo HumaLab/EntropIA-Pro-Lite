@@ -69,16 +69,25 @@ The user manual covers this flow for end users, in Spanish and English:
 [`manual-usuario.md` § 13.4](../../manual/manual-usuario/manual-usuario.md#asistentes-externos) /
 [`manual-usuario.en.md` § 13.4](../../manual/manual-usuario/manual-usuario.en.md#asistentes-externos).
 
-**One click.** Under **"Conectar un asistente"**, the **Conectar Claude Code /
-Codex / OpenCode / Pi / Antigravity / Gemini CLI / Code Assist / GitHub Copilot /
-Cursor** buttons pair a read-only client and register the `entropia` server in
-that assistant (`automation/setup.rs`): they run `claude mcp add -s user …`
-(after removing any old `entropia` entry) or `codex mcp add …`, or edit only the
+**One click.** Under **"Conectar un asistente"**, each assistant has a button
+with its name (**Claude Code**, **Codex**, **OpenCode**, **Pi**, **Antigravity**,
+**Gemini CLI / Code Assist**, **GitHub Copilot**, **Cursor**). The button pairs a
+read-only client and registers the `entropia` server in that assistant
+(`automation/setup.rs`): it runs `claude mcp add -s user …`
+(after removing any old `entropia` entry) or `codex mcp add …`, or edits only the
 `entropia` entry of the assistant's user-level JSON config (table below), keeping
 the rest. No token is read or written. A JSON-config assistant is paired only
 when its folder already exists; otherwise the panel says «no encontré … en esta
-computadora» (`not_found`). A config that is not strict JSON (comments, JSONC)
-is refused with `invalid_config` and left byte-identical. If registration fails
+computadora» (`not_found`). The edit changes only the bytes of the `entropia`
+entry (or inserts it); key order, formatting and other servers stay byte for
+byte, line endings included. A config that is not strict JSON (comments,
+JSONC), is not an object, or repeats a key at the top level, in the server list
+or in the `entropia` entry is refused with `invalid_config` and left
+byte-identical. The file
+is written only if it did not change since it was read: if another program
+changed it meanwhile, it stays as that program left it, the app does not retry,
+and the panel says «… cambió su configuración mientras la editaba; no toqué
+nada. Probá conectar de nuevo.» (`config_changed`). If registration fails
 —assistant not found, installed through a wrapper script the app will not run,
 no answer in 30 s, an invalid or symlinked config— the backend revokes the
 client it just paired and reports why (`assistants.install.*` messages); if even
@@ -132,10 +141,10 @@ describes the Lite debug run, where `<connector>` was
 | Codex | `codex mcp add entropia -- <connector> --client cl_…` | Linux — `codex exec` called `entropia_status`. Windows — handshake and `tools/list` completed (the model call itself failed on that machine's account). Codex starts MCP servers with a reduced environment; the connector copes on both |
 | OpenCode | `{"mcp":{"entropia":{"type":"local","command":["<connector>","--client","cl_…"]}}}` | Linux and Windows — `opencode mcp list` reported **connected** |
 | Pi | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Linux and Windows — `pi mcp list` reported **connected** with 5 tools |
-| Antigravity | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
-| Gemini CLI / Code Assist | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
-| GitHub Copilot | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"],"tools":["*"]}}}` | Not yet verified with the client |
-| Cursor | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
+| Antigravity | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Windows: `agy mcp list` reads the entry |
+| Gemini CLI / Code Assist | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Windows: `gemini mcp list` (0.74.1) reads the entry; Gemini enables it only in trusted folders |
+| GitHub Copilot | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"],"tools":["*"]}}}` | Windows: `copilot mcp list` (Copilot CLI 1.0.129) reads the entry |
+| Cursor | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"]}}}` | Not verified in Cursor itself; Windows: Grok Build (which reads `.cursor/mcp.json`) loads the entry |
 
 "No token in the config" held for the four verified clients, and every line
 above names only the client id.
@@ -172,8 +181,12 @@ Cursor files from the table under “Pair a client”. Rules:
 - A transient failure to open, lock or read the file (for example, another
   program holding it open) is retried, up to 3 attempts. A failure once writing
   has started is not retried.
-- A file that is not strict JSON (comments, JSONC) is left unchanged and counts
-  as unreadable: old connector copies are not cleaned up on that start.
+- A file that is not strict JSON (comments, JSONC) is left unchanged. If its
+  text never mentions `entropia` it cannot launch a copy, so cleanup goes on.
+  If it mentions `entropia`, or a config cannot be read at all (not a regular
+  file, not UTF-8, unreadable), old connector copies are not cleaned up on that
+  start and the log says which assistant and file stopped it
+  (`connector copy cleanup skipped: …`, target `automation`, no file contents).
 - Old copies are pruned only when every config was read and none references
   them.
 - A dev profile (`ENTROPIA_DEV_PROFILE`) never pairs or migrates.
