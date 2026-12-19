@@ -1,6 +1,6 @@
 {
   "productName": "EntropIA Pro",
-  "version": "1.9.17",
+  "version": "1.9.18",
   "identifier": "com.entropia.pro.desktop",
   "build": {
     "beforeDevCommand": "pnpm --filter @entropia-pro/desktop dev",
