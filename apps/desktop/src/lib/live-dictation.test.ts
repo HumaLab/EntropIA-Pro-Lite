@@ -27,6 +27,24 @@ it.each([
   expect(ipc).toHaveBeenCalledTimes(enabled ? 1 : 0)
 })
 
+it('returns to batch on stalled preferences and ignores a late opt-in', async () => {
+  vi.useFakeTimers()
+  try {
+    let resolve!: (value: Record<string, string>) => void
+    preferences.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    const ipc = vi.mocked(invoke).mockReset()
+    const result = vi.fn()
+    const pending = transcribeDictation.startLive(48000, vi.fn(), vi.fn()).then(result)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(result).toHaveBeenCalledExactlyOnceWith(null)
+    resolve({ stt_mode: 'assemblyai', stt_live_dictation: 'true' })
+    await pending
+    expect(ipc).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('keeps batch available when preferences cannot be read', async () => {
   preferences.mockRejectedValueOnce(new Error('unavailable'))
   const ipc = vi.mocked(invoke).mockReset()

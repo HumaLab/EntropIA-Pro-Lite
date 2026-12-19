@@ -11,9 +11,14 @@ export async function startLiveDictation(
   onFailure: () => void
 ) {
   const { STT_MODE, STT_LIVE_DICTATION, STT_LIVE_DICTATION_LOCAL } = SETTINGS_KEYS
-  const settings = await settingsGetMany([
-    STT_MODE, STT_LIVE_DICTATION, STT_LIVE_DICTATION_LOCAL,
-  ]).catch(() => null)
+  // A stalled preference read must not block ordinary dictation on Stop.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const settings = await Promise.race([
+    settingsGetMany([STT_MODE, STT_LIVE_DICTATION, STT_LIVE_DICTATION_LOCAL]).catch(() => null),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 2000)
+    }),
+  ]).finally(() => clearTimeout(timer))
   if (!settings) return null
 
   const mode = import.meta.env.VITE_LOCAL_ML === '1'
