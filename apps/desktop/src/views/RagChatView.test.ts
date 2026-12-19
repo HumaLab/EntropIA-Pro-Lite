@@ -8,6 +8,7 @@ import { listen } from '@tauri-apps/api/event'
 import { locale } from '$lib/i18n'
 import type { RagAnswer, RagChunkCoverage, RagConversation, RagConversationSummary } from '$lib/rag'
 import { ragChat } from '$lib/rag-chat'
+import { dictate } from '$lib/dictation-test'
 import RagChatView from './RagChatView.svelte'
 
 const { navigateMock, downloadRagConversationPdfMock, storeMock } = vi.hoisted(() => ({
@@ -199,6 +200,28 @@ beforeEach(() => {
 })
 
 describe('RagChatView', () => {
+  it('keeps the typed draft and bounds dictation without sending', async () => {
+    setupBackend()
+    render(RagChatView)
+    const prefix = 'a'.repeat(3997)
+    await fireEvent.input(getComposer(), { target: { value: prefix } })
+    await dictate('hola')
+    await waitFor(() => expect(getComposer()).toHaveValue(prefix + ' ho'))
+    expect(callsFor('rag_ask')).toHaveLength(0)
+  })
+
+  it('drops pending dictation when starting another blank conversation', async () => {
+    setupBackend()
+    render(RagChatView)
+    const result = deferred<string>()
+    await dictate(result.promise)
+    await fireEvent.click(screen.getByRole('button', { name: 'Nueva conversación' }))
+    result.resolve('anterior')
+    await result.promise
+    await tick()
+    expect(getComposer()).toHaveValue('')
+  })
+
   // The space above the status bar belongs to the shared `.page-shell` class
   // (page-shell.test.ts), not to each view.
   it('keeps bottom spacing below the research chat composer', () => {
@@ -219,7 +242,7 @@ describe('RagChatView', () => {
         'Hacé una pregunta sobre tus transcripciones y documentos. Las respuestas citan las fuentes.'
       )
     ).toBeInTheDocument()
-    expect(getComposer()).toBeInTheDocument()
+    expect(getComposer()).toHaveAttribute('rows', '1')
     expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Nueva conversación' })).toBeInTheDocument()
 
@@ -227,7 +250,7 @@ describe('RagChatView', () => {
     const newConversation = screen.getByRole('button', { name: 'Nueva conversación' })
 
     expect(send).toHaveAttribute('data-tooltip', 'Enviar')
-    expect(send.querySelector('svg')).not.toBeNull()
+    expect(send.querySelector('[data-action-icon="arrow-up"]')).not.toBeNull()
     expect(send.textContent?.trim()).toBe('')
     expect(newConversation).toHaveAttribute('data-tooltip', 'Nueva conversación')
     expect(newConversation.querySelector('svg')).not.toBeNull()

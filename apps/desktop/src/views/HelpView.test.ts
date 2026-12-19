@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { locale } from '$lib/i18n'
 import { HELP_MANUAL_URL } from '$lib/help'
+import { dictate } from '$lib/dictation-test'
 import HelpView from './HelpView.svelte'
 
 const mockInvoke = vi.mocked(invoke)
@@ -122,6 +123,19 @@ describe('HelpView', () => {
     navigationRef.navigate.mockReset()
     navigationRef.openRootSection.mockReset()
     mockInvoke.mockReset()
+  })
+
+  it('appends dictation to the live draft without asking', async () => {
+    const asks = backend({ hasKey: true })
+    render(HelpView)
+    const input = await composer()
+    let finish!: (text: string) => void
+    await dictate(new Promise<string>((resolve) => { finish = resolve }))
+    expect(screen.getByRole('button', { name: 'Procesando dictado...' })).toBeDisabled()
+    await fireEvent.input(input, { target: { value: 'Mi duda' } })
+    finish('  sobre notas  ')
+    await waitFor(() => expect(input).toHaveValue('Mi duda sobre notas'))
+    expect(asks).toHaveLength(0)
   })
 
   // R22: `llm_mode = local` in Pro answers with the configured local model,
@@ -776,9 +790,10 @@ describe('HelpView', () => {
       const input = await composer()
 
       expect(input.closest('.help-view__composer')).not.toBeNull()
-      expect(
-        screen.getByRole('button', { name: 'Enviar' }).closest('.help-view__composer')
-      ).not.toBeNull()
+      const send = screen.getByRole('button', { name: 'Enviar' })
+      expect(send.closest('.help-view__composer')).not.toBeNull()
+      expect(input).toHaveAttribute('rows', '1')
+      expect(send.querySelector('[data-action-icon="arrow-up"]')).not.toBeNull()
     })
 
     it('the diagnostics preview renders inside the scrolling messages region', async () => {
@@ -1323,15 +1338,17 @@ describe('HelpView', () => {
 
     it('normal and maximized sizes keep the opt-ins in one row container', async () => {
       backend({ hasKey: true })
-      const { unmount } = render(HelpView)
+      const { unmount } = render(HelpView, { props: { embedded: true } })
       await composer()
       expect(document.querySelectorAll('.help-view__optins')).toHaveLength(1)
+      expect(document.querySelector('.help-view__optins')).toHaveClass('help-view__optins--compact')
       unmount()
 
       backend({ hasKey: true })
       render(HelpView, { props: { embedded: true, maximized: true } })
       await composer()
       expect(document.querySelectorAll('.help-view__optins')).toHaveLength(1)
+      expect(document.querySelector('.help-view__optins')).not.toHaveClass('help-view__optins--compact')
     })
 
     it('hints live on superscript info icons as tooltips, not in paragraphs', async () => {
@@ -1361,7 +1378,7 @@ describe('HelpView', () => {
       expect(docsIcon.querySelector('svg[data-action-icon="info"]')).not.toBeNull()
     })
 
-    it('the opt-ins wrap instead of hiding past the panel edge (stylesheet contract)', async () => {
+    it('the floating panel keeps all four controls on one line (stylesheet contract)', async () => {
       const { readFileSync } = await import('node:fs')
       const { resolve } = await import('node:path')
       const styles = readFileSync(resolve(import.meta.dirname, 'HelpView.svelte'), 'utf-8')
@@ -1374,13 +1391,12 @@ describe('HelpView', () => {
         expect(match, `${selector} is no longer in the stylesheet`).not.toBeNull()
         return match?.[2] ?? ''
       }
-      // The 400 px floating panel cannot hold the four options on one line:
-      // the row wraps so every option stays in sight, and it never scrolls
-      // sideways (1.8.5 hid «Mis documentos» past the panel edge that way).
       const row = rule('.help-view__optins')
       expect(row).toMatch(/flex-wrap:\s*wrap\b/)
-      expect(row).not.toMatch(/overflow(-x)?:\s*(auto|scroll|hidden)/)
-      // Each option keeps its label whole when the row wraps.
+      const floating = rule('.help-view__optins--compact')
+      expect(floating).toMatch(/flex-wrap:\s*nowrap\b/)
+      expect(floating).toMatch(/white-space:\s*nowrap\b/)
+      expect(row + floating).not.toMatch(/overflow(-x)?:\s*(auto|scroll|hidden|clip)/)
       const option = rule('.help-view__optin')
       expect(option).toMatch(/white-space:\s*nowrap/)
       expect(option).toMatch(/flex-shrink:\s*0/)

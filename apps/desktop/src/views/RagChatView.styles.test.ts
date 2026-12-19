@@ -6,6 +6,11 @@ const SOURCE = readFileSync(resolve(import.meta.dirname, 'RagChatView.svelte'), 
 const STYLES = SOURCE.slice(SOURCE.indexOf('<style>')).replace(/\/\*[\s\S]*?\*\//g, '')
 
 describe('RagChatView builds its controls on the design system', () => {
+  it('loads the shared Help and RAG composer styles at startup', () => {
+    const appStyles = readFileSync(resolve(import.meta.dirname, '../app.css'), 'utf-8')
+    expect(appStyles).toContain("@import './views/chat-composer.css';")
+  })
+
   it('writes the question in Textarea, not a raw textarea', () => {
     // docs/AUDITORIA_ESTILOS.md R2.
     expect(SOURCE).not.toMatch(/<textarea\b/)

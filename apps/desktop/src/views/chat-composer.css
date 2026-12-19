@@ -1,0 +1,48 @@
+.chat-composer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-dialog);
+  transition: border-color var(--transition-smooth), box-shadow var(--transition-smooth);
+}
+
+.chat-composer:focus-within {
+  border-color: var(--color-border-strong);
+  box-shadow: var(--focus-ring);
+}
+
+/* Keep the focus treatment on the whole composer, not the field inside it. */
+.chat-composer textarea.textarea-field__control,
+.chat-composer textarea.textarea-field__control:focus {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.chat-composer__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.chat-composer button[type='submit'] {
+  --control-primary-bg: var(--color-text-primary);
+  --control-primary-bg-hover: var(--color-text-secondary);
+  --control-primary-bg-active: var(--color-text-primary);
+  --control-primary-text: var(--color-surface-raised);
+  --control-primary-border: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-composer {
+    transition: none;
+  }
+}

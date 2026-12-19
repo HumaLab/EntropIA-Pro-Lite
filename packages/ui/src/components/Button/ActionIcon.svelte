@@ -117,6 +117,7 @@
   import IconSearch from '@tabler/icons-svelte-runes/icons/search'
   import IconSearchOff from '@tabler/icons-svelte-runes/icons/search-off'
   import IconSend from '@tabler/icons-svelte-runes/icons/send'
+  import IconArrowUp from '@tabler/icons-svelte-runes/icons/arrow-up'
   import IconSettings from '@tabler/icons-svelte-runes/icons/settings'
   import IconSquare from '@tabler/icons-svelte-runes/icons/square'
   import IconSquareRoundedLetterT from '@tabler/icons-svelte-runes/icons/square-rounded-letter-t'
@@ -324,6 +325,7 @@
     search: IconSearch,
     'search-x': IconSearchOff,
     send: IconSend,
+    'arrow-up': IconArrowUp,
     settings: IconSettings,
     'skip-back': IconPlayerSkipBack,
     'skip-forward': IconPlayerSkipForward,
