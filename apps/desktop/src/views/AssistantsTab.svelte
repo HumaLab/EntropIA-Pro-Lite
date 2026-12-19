@@ -245,6 +245,7 @@
       'unsafe_wrapper',
       'timeout',
       'invalid_config',
+      'config_changed',
       'invalid_client',
       'command_failed',
       'io',

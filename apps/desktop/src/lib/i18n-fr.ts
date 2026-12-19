@@ -1497,6 +1497,8 @@ export const fr: PartialDictionary = {
     '{assistant} n’a pas répondu en 30 secondes ; utilisez plutôt la commande à copier',
   'assistants.install.invalid_config':
     '{assistant} : la configuration n’est pas un objet JSON valide ou est un lien ; elle n’a pas été modifiée : {detail}',
+  'assistants.install.config_changed':
+    '{assistant} a modifié sa configuration pendant que je la modifiais ; je n’ai rien changé. Essayez de vous connecter à nouveau.',
   'assistants.install.invalid_client': '{assistant} : le client n’est plus associé',
   'assistants.install.command_failed': '{assistant} : code de sortie {exitCode} ; {detail}',
   'assistants.install.io': '{assistant} : {detail}',

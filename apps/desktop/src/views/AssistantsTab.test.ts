@@ -317,6 +317,28 @@ describe('AssistantsTab', () => {
     }
   )
 
+  it('tells the owner nothing changed when the config changed while pairing', async () => {
+    const routes = { ...reconnectRoutes(), agent_client_revoke: ACTIVE_STATUS }
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'agent_connector_location') return Promise.resolve(MISSING_CONNECTOR)
+      if (command === 'agent_assistant_connect')
+        return Promise.reject({
+          code: 'config_changed',
+          assistant: 'Cursor',
+          detail: '',
+          rollback: null,
+        })
+      return Promise.resolve(routes[command as keyof typeof routes])
+    })
+    render(AssistantsTab)
+    const button = await screen.findByRole('button', { name: 'Conectar Claude Code' })
+    await waitFor(() => expect(button).toBeEnabled())
+    await fireEvent.click(button)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Cursor cambió su configuración mientras la editaba; no toqué nada. Probá conectar de nuevo.'
+    )
+  })
+
   it('shows the endpoint state and the paired clients on open', async () => {
     respond({ agent_access_status: ACTIVE_STATUS })
     render(AssistantsTab)

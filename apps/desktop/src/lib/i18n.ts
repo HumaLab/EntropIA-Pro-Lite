@@ -117,6 +117,8 @@ const es = {
     '{assistant} no respondió en 30 segundos; usá el comando para copiar',
   'assistants.install.invalid_config':
     '{assistant}: la configuración no es un objeto JSON válido o es un enlace; no la modifiqué: {detail}',
+  'assistants.install.config_changed':
+    '{assistant} cambió su configuración mientras la editaba; no toqué nada. Probá conectar de nuevo.',
   'assistants.install.invalid_client': '{assistant}: el cliente ya no está emparejado',
   'assistants.install.command_failed': '{assistant}: salida {exitCode}; {detail}',
   'assistants.install.io': '{assistant}: {detail}',
@@ -4290,6 +4292,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     '{assistant} did not respond within 30 seconds; use the copy command instead',
   'assistants.install.invalid_config':
     '{assistant}: the configuration is not a valid JSON object or is a link; it was not changed: {detail}',
+  'assistants.install.config_changed':
+    '{assistant} changed its configuration while I was editing it; I did not change anything. Try connecting again.',
   'assistants.install.invalid_client': '{assistant}: the client is no longer paired',
   'assistants.install.command_failed': '{assistant}: exit {exitCode}; {detail}',
   'assistants.install.io': '{assistant}: {detail}',

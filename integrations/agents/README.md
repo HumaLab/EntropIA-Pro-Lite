@@ -77,8 +77,14 @@ that assistant (`automation/setup.rs`): they run `claude mcp add -s user …`
 `entropia` entry of the assistant's user-level JSON config (table below), keeping
 the rest. No token is read or written. A JSON-config assistant is paired only
 when its folder already exists; otherwise the panel says «no encontré … en esta
-computadora» (`not_found`). A config that is not strict JSON (comments, JSONC)
-is refused with `invalid_config` and left byte-identical. If registration fails
+computadora» (`not_found`). The edit changes only the bytes of the `entropia`
+entry (or inserts it); key order, formatting and other servers stay byte for
+byte. A config that is not strict JSON (comments, JSONC), is not an object or
+repeats a key is refused with `invalid_config` and left byte-identical. The file
+is written only if it did not change since it was read: if another program
+changed it meanwhile, it stays as that program left it, the app does not retry,
+and the panel says «… cambió su configuración mientras la editaba; no toqué
+nada. Probá conectar de nuevo.» (`config_changed`). If registration fails
 —assistant not found, installed through a wrapper script the app will not run,
 no answer in 30 s, an invalid or symlinked config— the backend revokes the
 client it just paired and reports why (`assistants.install.*` messages); if even
@@ -172,8 +178,12 @@ Cursor files from the table under “Pair a client”. Rules:
 - A transient failure to open, lock or read the file (for example, another
   program holding it open) is retried, up to 3 attempts. A failure once writing
   has started is not retried.
-- A file that is not strict JSON (comments, JSONC) is left unchanged and counts
-  as unreadable: old connector copies are not cleaned up on that start.
+- A file that is not strict JSON (comments, JSONC) is left unchanged. If its
+  text never mentions `entropia` it cannot launch a copy, so cleanup goes on.
+  If it mentions `entropia`, or a config cannot be read at all (not a regular
+  file, not UTF-8, unreadable), old connector copies are not cleaned up on that
+  start and the log says which assistant and file stopped it
+  (`connector copy cleanup skipped: …`, target `automation`, no file contents).
 - Old copies are pruned only when every config was read and none references
   them.
 - A dev profile (`ENTROPIA_DEV_PROFILE`) never pairs or migrates.

@@ -433,21 +433,92 @@ fn merge(
     if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(invalid());
     }
-    let mut value: Value = match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| invalid())?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
-        Err(e) => return Err(SetupError::new("io", assistant, e)),
+    commit(assistant, &path, |original| match original {
+        Some(bytes) => std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|text| plan_entry(text, key, &entry))
+            .map(String::into_bytes)
+            .ok_or_else(invalid),
+        None => serde_json::to_vec_pretty(&json!({ key: { "entropia": entry } }))
+            .map_err(|e| SetupError::new("io", assistant, e)),
+    })
+}
+
+/// Write `plan`'s bytes only if the file is still as read; another writer wins.
+fn commit(
+    assistant: &str,
+    path: &Path,
+    plan: impl FnMut(Option<&[u8]>) -> Result<Vec<u8>, SetupError>,
+) -> Result<(), SetupError> {
+    use super::config_migration::Outcome;
+    match super::config_migration::edit_if_unchanged(path, plan)? {
+        Outcome::Modified => Err(SetupError::new("config_changed", assistant, path.display())),
+        Outcome::Failed(error) => Err(SetupError::new("io", assistant, error)),
+        Outcome::Migrated | Outcome::Unchanged | Outcome::Absent => Ok(()),
+    }
+}
+
+/// `text` with `<key>.entropia` set to `entry`; every other byte is kept. None
+/// for anything but a strict JSON object whose `<key>` is an object, or when
+/// the root, `<key>` or `entropia` repeats a key.
+fn plan_entry(text: &str, key: &str, entry: &Value) -> Option<String> {
+    use super::config_migration::{json_span, object};
+    let entry = serde_json::to_string(entry).ok()?;
+    let root_raw: &serde_json::value::RawValue = serde_json::from_str(text).ok()?;
+    let root = object(root_raw.get())?;
+    let Some(servers_raw) = root.0.get(key) else {
+        let member = format!(
+            "{}: {{\"entropia\": {entry}}}",
+            serde_json::to_string(key).ok()?
+        );
+        return Some(insert_member(text, root_raw.get(), &root, &member));
     };
-    let root = value.as_object_mut().ok_or_else(invalid)?;
-    let servers = root
-        .entry(key)
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or_else(invalid)?;
-    servers.insert("entropia".into(), entry);
-    let bytes =
-        serde_json::to_vec_pretty(&value).map_err(|e| SetupError::new("io", assistant, e))?;
-    super::access::write_atomic(&path, &bytes).map_err(|e| SetupError::new("io", assistant, e))
+    let servers = object(servers_raw.get())?;
+    let Some(old) = servers.0.get("entropia") else {
+        let member = format!("\"entropia\": {entry}");
+        return Some(insert_member(text, servers_raw.get(), &servers, &member));
+    };
+    if old.get().starts_with('{') {
+        object(old.get())?;
+    }
+    let mut output = text.to_owned();
+    output.replace_range(json_span(text, old.get()), &entry);
+    Some(output)
+}
+
+/// Add `member` after the object's last member, on its own line with that
+/// member's indentation when the object spans lines.
+fn insert_member(
+    text: &str,
+    raw: &str,
+    object: &super::config_migration::Object<'_>,
+    member: &str,
+) -> String {
+    use super::config_migration::json_span;
+    let span = json_span(text, raw);
+    let last = object
+        .0
+        .values()
+        .map(|value| json_span(text, value.get()))
+        .max_by_key(|value| value.end);
+    let (at, insertion) = match last {
+        None => (span.start + 1, member.to_owned()),
+        Some(last) => {
+            let line = text[..last.start].rfind('\n').map_or(0, |i| i + 1);
+            if line > span.start {
+                let indent: String = text[line..]
+                    .chars()
+                    .take_while(|c| *c == ' ' || *c == '\t')
+                    .collect();
+                (last.end, format!(",\n{indent}{member}"))
+            } else {
+                (last.end, format!(", {member}"))
+            }
+        }
+    };
+    let mut output = text.to_owned();
+    output.insert_str(at, &insertion);
+    output
 }
 
 #[cfg(test)]
@@ -869,6 +940,114 @@ mod tests {
             }
         }
         assert!(runner.calls.lock().unwrap().is_empty());
+    }
+    #[tokio::test]
+    async fn pairing_changes_only_the_entropia_bytes_of_every_json_assistant() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let runner = Fake::default();
+        for (assistant, folder, file, key) in json_targets(&paths) {
+            std::fs::create_dir_all(folder).unwrap();
+            let path = folder.join(file);
+            let entry = serde_json::to_string(&expected_entry(assistant, &["--client", "cl_test"]))
+                .unwrap();
+            for (original, expected) in [
+                // Replace: only the old value's bytes change.
+                (
+                    format!("{{\n  \"theme\": \"dark\",\n  \"{key}\": {{\n    \"zeta\": {{\"command\": \"keep\"}},\n    \"entropia\": {{\"old\": true}},\n    \"alpha\": 1\n  }}\n}}\n"),
+                    format!("{{\n  \"theme\": \"dark\",\n  \"{key}\": {{\n    \"zeta\": {{\"command\": \"keep\"}},\n    \"entropia\": {entry},\n    \"alpha\": 1\n  }}\n}}\n"),
+                ),
+                // Insert after the last server, with the file's own indentation.
+                (
+                    format!("{{\n  \"zeta\": 1,\n  \"{key}\": {{\n    \"other\": {{\"command\": \"keep\"}}\n  }},\n  \"alpha\": 2\n}}\n"),
+                    format!("{{\n  \"zeta\": 1,\n  \"{key}\": {{\n    \"other\": {{\"command\": \"keep\"}},\n    \"entropia\": {entry}\n  }},\n  \"alpha\": 2\n}}\n"),
+                ),
+                // Insert into an empty servers object.
+                (
+                    format!("{{\"{key}\": {{}}, \"zeta\": 0}}"),
+                    format!("{{\"{key}\": {{\"entropia\": {entry}}}, \"zeta\": 0}}"),
+                ),
+                // Insert the servers object when the key is missing.
+                (
+                    "{\n  \"zeta\": 0,\n  \"alpha\": [1, 2]\n}\n".to_string(),
+                    format!("{{\n  \"zeta\": 0,\n  \"alpha\": [1, 2],\n  \"{key}\": {{\"entropia\": {entry}}}\n}}\n"),
+                ),
+                // Insert into an empty root.
+                (
+                    "{}".to_string(),
+                    format!("{{\"{key}\": {{\"entropia\": {entry}}}}}"),
+                ),
+            ] {
+                std::fs::write(&path, &original).unwrap();
+                install(assistant, "cl_test", None, "/connector", &paths, &runner)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    std::fs::read_to_string(&path).unwrap(),
+                    expected,
+                    "{assistant}: {original}"
+                );
+                assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+            }
+        }
+    }
+    #[test]
+    fn a_config_another_program_changes_meanwhile_is_left_as_it_left_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        for existed in [true, false] {
+            if existed {
+                std::fs::write(&path, "{}").unwrap();
+            }
+            let mut attempts = 0;
+            let error = commit("cursor", &path, |_| {
+                attempts += 1;
+                // Another program writes between our read and our commit.
+                std::fs::write(&path, "{\"theirs\": true}").unwrap();
+                Ok(b"{\"ours\": true}".to_vec())
+            })
+            .unwrap_err();
+            assert_eq!(error.code, "config_changed", "existed: {existed}");
+            assert_eq!(error.assistant, "Cursor");
+            assert_eq!(attempts, 1, "a changed config is never retried");
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                "{\"theirs\": true}"
+            );
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+            std::fs::remove_file(&path).unwrap();
+        }
+    }
+    #[tokio::test]
+    async fn duplicate_keys_are_refused_and_left_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let runner = Fake::default();
+        for (assistant, folder, file, key) in json_targets(&paths) {
+            std::fs::create_dir_all(folder).unwrap();
+            let path = folder.join(file);
+            for duplicated in [
+                format!("{{\"theme\": 1, \"theme\": 2, \"{key}\": {{}}}}"),
+                format!("{{\"{key}\": {{\"a\": {{}}}}, \"{key}\": {{}}}}"),
+                format!("{{\"{key}\": {{\"x\": {{}}, \"x\": {{}}}}}}"),
+                format!("{{\"{key}\": {{\"entropia\": {{}}, \"entropia\": {{}}}}}}"),
+                format!(
+                    "{{\"{key}\": {{\"entropia\": {{\"command\": \"a\", \"command\": \"b\"}}}}}}"
+                ),
+            ] {
+                std::fs::write(&path, &duplicated).unwrap();
+                assert_eq!(
+                    install(assistant, "cl_test", None, "/connector", &paths, &runner)
+                        .await
+                        .unwrap_err()
+                        .code,
+                    "invalid_config",
+                    "{assistant}: {duplicated}"
+                );
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), duplicated);
+                assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+            }
+        }
     }
     #[test]
     fn npm_and_pnpm_shims_are_parsed_not_executed() {
