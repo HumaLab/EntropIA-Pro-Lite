@@ -10,6 +10,11 @@ pub enum Assistant {
     Claude,
     OpenCode,
     Codex,
+    Pi,
+    Antigravity,
+    Gemini,
+    Copilot,
+    Cursor,
 }
 
 // Unlike serde_json::Value, reject duplicate keys on every object we inspect.
@@ -55,9 +60,9 @@ fn json_entry(input: &str, assistant: Assistant) -> Option<(String, Vec<String>,
     let servers = object(field(
         &root,
         match assistant {
-            Assistant::Claude => "mcpServers",
             Assistant::OpenCode => "mcp",
             Assistant::Codex => return None,
+            _ => "mcpServers",
         },
     )?)?;
     let entry = object(field(&servers, "entropia")?)?;
@@ -65,18 +70,7 @@ fn json_entry(input: &str, assistant: Assistant) -> Option<(String, Vec<String>,
         return None;
     }
     let (command, args) = match assistant {
-        Assistant::Claude => {
-            if let Some(kind) = entry.0.get("type") {
-                if string(kind.get())?.as_str() != "stdio" {
-                    return None;
-                }
-            }
-            let command = field(&entry, "command")?;
-            (
-                command,
-                serde_json::from_str::<Vec<String>>(field(&entry, "args")?).ok()?,
-            )
-        }
+        Assistant::Codex => return None,
         Assistant::OpenCode => {
             if string(field(&entry, "type")?)? != "local" {
                 return None;
@@ -90,7 +84,22 @@ fn json_entry(input: &str, assistant: Assistant) -> Option<(String, Vec<String>,
                     .collect::<Option<Vec<_>>>()?,
             )
         }
-        Assistant::Codex => return None,
+        // Claude's shape: `command` string plus `args` array.
+        _ => {
+            if let Some(kind) = entry.0.get("type") {
+                // Copilot CLI names a stdio server `local`.
+                match string(kind.get())?.as_str() {
+                    "stdio" => {}
+                    "local" if assistant == Assistant::Copilot => {}
+                    _ => return None,
+                }
+            }
+            let command = field(&entry, "command")?;
+            (
+                command,
+                serde_json::from_str::<Vec<String>>(field(&entry, "args")?).ok()?,
+            )
+        }
     };
     Some((string(command)?, args, json_span(input, command)))
 }
@@ -203,16 +212,46 @@ pub struct ConfigTargets {
     pub claude: std::path::PathBuf,
     pub opencode: std::path::PathBuf,
     pub codex: std::path::PathBuf,
+    pub pi: std::path::PathBuf,
+    pub antigravity: std::path::PathBuf,
+    pub gemini: std::path::PathBuf,
+    pub copilot: std::path::PathBuf,
+    pub cursor: std::path::PathBuf,
 }
 
 #[cfg(any(windows, test))]
 impl ConfigTargets {
-    pub fn from_home(home: &std::path::Path) -> Self {
+    /// `paths` are the directories pairing writes to, overrides included.
+    pub fn from_paths(home: &std::path::Path, paths: &super::setup::ConfigPaths) -> Self {
         Self {
             claude: home.join(".claude.json"),
             opencode: home.join(".config").join("opencode").join("opencode.json"),
             codex: home.join(".codex").join("config.toml"),
+            pi: paths.pi.join("mcp.json"),
+            antigravity: paths.antigravity.join("mcp_config.json"),
+            gemini: paths.gemini.join("settings.json"),
+            copilot: paths.copilot.join("mcp-config.json"),
+            cursor: paths.cursor.join("mcp.json"),
         }
+    }
+
+    #[cfg(test)]
+    pub fn from_home(home: &std::path::Path) -> Self {
+        Self::from_paths(home, &super::setup::ConfigPaths::from_home(home, |_| None))
+    }
+
+    /// Every target, in the order startup migrates and scans them.
+    fn all(&self) -> [(Assistant, &std::path::Path); 8] {
+        [
+            (Assistant::Claude, &self.claude),
+            (Assistant::OpenCode, &self.opencode),
+            (Assistant::Codex, &self.codex),
+            (Assistant::Pi, &self.pi),
+            (Assistant::Antigravity, &self.antigravity),
+            (Assistant::Gemini, &self.gemini),
+            (Assistant::Copilot, &self.copilot),
+            (Assistant::Cursor, &self.cursor),
+        ]
     }
 }
 
@@ -335,18 +374,16 @@ pub fn migrate_configs(
     access: &super::access::AgentAccess,
     targets: &ConfigTargets,
 ) -> Vec<(Assistant, Outcome)> {
-    [
-        (Assistant::Claude, &targets.claude),
-        (Assistant::OpenCode, &targets.opencode),
-        (Assistant::Codex, &targets.codex),
-    ]
-    .into_iter()
-    .map(|(assistant, path)| {
-        let outcome =
-            retry_commit(|| migrate_config_once(home, payload, profile, access, assistant, path));
-        (assistant, outcome)
-    })
-    .collect()
+    targets
+        .all()
+        .into_iter()
+        .map(|(assistant, path)| {
+            let outcome = retry_commit(|| {
+                migrate_config_once(home, payload, profile, access, assistant, path)
+            });
+            (assistant, outcome)
+        })
+        .collect()
 }
 
 #[cfg(any(windows, test))]
@@ -384,19 +421,18 @@ pub fn migrate_at_startup(
     payload: &std::path::Path,
     profile: Option<&str>,
     access: &super::access::AgentAccess,
-    pi_dir: &std::path::Path,
+    targets: &ConfigTargets,
 ) -> Result<Vec<(Assistant, Outcome)>, String> {
     if profile.is_some() {
         return Ok(Vec::new());
     }
     let current = super::connector_copy::stage(home, None, payload)?;
-    let targets = ConfigTargets::from_home(home);
-    let outcomes = migrate_configs(home, payload, None, access, &targets);
+    let outcomes = migrate_configs(home, payload, None, access, targets);
     if outcomes
         .iter()
         .all(|(_, outcome)| !matches!(outcome, Outcome::Modified | Outcome::Failed(_)))
     {
-        if let Some(referenced) = startup_config_commands(&targets, &pi_dir.join("mcp.json")) {
+        if let Some(referenced) = startup_config_commands(targets) {
             super::connector_copy::prune_generations(home, profile, &current, &referenced);
         }
     }
@@ -404,20 +440,12 @@ pub fn migrate_at_startup(
 }
 
 #[cfg(any(windows, test))]
-/// The `entropia` command of every config `setup::install` writes: the three
-/// migration targets plus Pi's `mcp.json`, which startup never rewrites, so a
-/// generation Pi still launches is never pruned.
-fn startup_config_commands(
-    targets: &ConfigTargets,
-    pi_mcp: &std::path::Path,
-) -> Option<Vec<String>> {
+/// The `entropia` command of every config `setup::install` writes, including
+/// entries startup left unchanged, so a generation any of them still launches is
+/// never pruned. None when any existing config cannot be read or parsed.
+fn startup_config_commands(targets: &ConfigTargets) -> Option<Vec<String>> {
     let mut commands = Vec::new();
-    for (assistant, path) in [
-        (Some(Assistant::Claude), targets.claude.as_path()),
-        (Some(Assistant::OpenCode), targets.opencode.as_path()),
-        (Some(Assistant::Codex), targets.codex.as_path()),
-        (None, pi_mcp),
-    ] {
+    for (assistant, path) in targets.all() {
         match std::fs::symlink_metadata(path) {
             Ok(metadata) if metadata.file_type().is_file() => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -430,12 +458,10 @@ fn startup_config_commands(
         };
         let text = std::str::from_utf8(&bytes).ok()?;
         let command = match assistant {
-            // Pi's mcp.json has Claude's shape (`mcpServers.entropia.command`).
-            Some(Assistant::Claude) | None => {
-                json_config_command(text, "mcpServers", false).ok()?
-            }
-            Some(Assistant::OpenCode) => json_config_command(text, "mcp", true).ok()?,
-            Some(Assistant::Codex) => toml_config_command(text).ok()?,
+            Assistant::OpenCode => json_config_command(text, "mcp", true).ok()?,
+            Assistant::Codex => toml_config_command(text).ok()?,
+            // Every other target has Claude's shape (`mcpServers.entropia.command`).
+            _ => json_config_command(text, "mcpServers", false).ok()?,
         };
         if let Some(command) = command {
             commands.push(command);
@@ -508,14 +534,14 @@ pub fn run_at_startup(app: &tauri::AppHandle, access: &super::access::AgentAcces
     if !payload.is_file() {
         return;
     }
-    let pi_dir =
-        super::setup::ConfigPaths::from_home(&home, std::env::var_os("PI_CODING_AGENT_DIR")).pi;
+    let paths = super::setup::ConfigPaths::from_home(&home, |name| std::env::var_os(name));
+    let targets = ConfigTargets::from_paths(&home, &paths);
     let outcomes = match migrate_at_startup(
         &home,
         &payload,
         crate::dev_profile::active(),
         access,
-        &pi_dir,
+        &targets,
     ) {
         Ok(outcomes) => outcomes,
         Err(error) => {
@@ -623,7 +649,73 @@ mod tests {
             (Assistant::Claude, format!("{{\n  \"other\": 1, \"mcpServers\": {{\"other\": {{\"command\":\"x\"}}, \"entropia\": {{\"type\": \"stdio\", \"command\": \"{alias}\", \"args\": [\"--client\", \"cl_123\", \"--profile\", \"lab\"]}}}}\n}}\n")),
             (Assistant::OpenCode, format!("{{\n \"mcp\": {{\"other\": {{\"type\":\"remote\"}}, \"entropia\": {{\"type\":\"local\", \"command\":[\"{alias}\", \"--client\", \"cl_123\", \"--profile\", \"lab\"]}}}}, \"theme\":\"dark\"\n}}\n")),
             (Assistant::Codex, format!("# keep\n[mcp_servers.other]\ncommand = 'x'\n\n[mcp_servers.entropia]\ncommand = \"{alias}\" # retain\nargs = [\"--client\", \"cl_123\", \"--profile\", \"lab\"]\n")),
+            (Assistant::Pi, format!("{{\"mcpServers\": {{\"entropia\": {{\"command\": \"{alias}\", \"args\": [\"--client\", \"cl_123\", \"--profile\", \"lab\"]}}}}, \"settings\": {{\"x\": 1}}}}\n")),
+            (Assistant::Antigravity, format!("{{\n  \"mcpServers\": {{\n    \"github\": {{\"serverUrl\": \"https://x\"}},\n    \"entropia\": {{\"command\": \"{alias}\", \"args\": [\"--client\", \"cl_123\", \"--profile\", \"lab\"], \"env\": {{}}}}\n  }}\n}}\n")),
+            (Assistant::Gemini, format!("{{\"theme\": \"GitHub\", \"mcpServers\": {{\"entropia\": {{\"command\": \"{alias}\", \"args\": [\"--client\", \"cl_123\", \"--profile\", \"lab\"], \"trust\": false}}}}}}")),
+            (Assistant::Copilot, format!("{{\"mcpServers\": {{\"entropia\": {{\"type\": \"local\", \"command\": \"{alias}\", \"args\": [\"--client\", \"cl_123\", \"--profile\", \"lab\"], \"tools\": [\"*\"]}}}}}}\n")),
+            (Assistant::Cursor, format!("{{\"mcpServers\": {{\"other\": {{\"url\": \"https://x\"}}, \"entropia\": {{\"type\": \"stdio\", \"command\": \"{alias}\", \"args\": [\"--client\", \"cl_123\", \"--profile\", \"lab\"]}}}}}}\n")),
         ]
+    }
+
+    #[test]
+    fn every_assistant_has_a_fixture() {
+        let covered: Vec<Assistant> = fixtures().into_iter().map(|(a, _)| a).collect();
+        assert_eq!(
+            covered,
+            vec![
+                Assistant::Claude,
+                Assistant::OpenCode,
+                Assistant::Codex,
+                Assistant::Pi,
+                Assistant::Antigravity,
+                Assistant::Gemini,
+                Assistant::Copilot,
+                Assistant::Cursor,
+            ]
+        );
+    }
+
+    #[test]
+    fn entry_type_is_accepted_only_where_the_assistant_documents_it() {
+        let entry = |kind: Option<&str>| {
+            let kind = kind.map_or(String::new(), |k| format!("\"type\":\"{k}\","));
+            format!(
+                r#"{{"mcpServers":{{"entropia":{{{kind}"command":"{CONNECTOR_ALIAS}","args":["--client","cl_123"]}}}}}}"#
+            )
+        };
+        let run = |assistant, input: &str| migrate(assistant, input, "new", None, &["cl_123"], &[]);
+        for assistant in [
+            Assistant::Claude,
+            Assistant::Pi,
+            Assistant::Antigravity,
+            Assistant::Gemini,
+            Assistant::Copilot,
+            Assistant::Cursor,
+        ] {
+            for kind in [None, Some("stdio")] {
+                assert!(
+                    run(assistant, &entry(kind)).is_some(),
+                    "{assistant:?} {kind:?}"
+                );
+            }
+            for kind in ["http", "sse", "streamable-http"] {
+                assert_eq!(
+                    run(assistant, &entry(Some(kind))),
+                    None,
+                    "{assistant:?} {kind}"
+                );
+            }
+            let local = run(assistant, &entry(Some("local")));
+            assert_eq!(
+                local.is_some(),
+                assistant == Assistant::Copilot,
+                "{assistant:?}"
+            );
+            let remote = format!(
+                r#"{{"mcpServers":{{"entropia":{{"url":"https://x","command":"{CONNECTOR_ALIAS}","args":["--client","cl_123"]}}}}}}"#
+            );
+            assert_eq!(run(assistant, &remote), None, "{assistant:?} url");
+        }
     }
 
     #[test]
@@ -991,7 +1083,7 @@ mod tests {
             &payload,
             None,
             &access,
-            &home.path().join(".pi").join("agent"),
+            &ConfigTargets::from_home(home.path()),
         )
         .unwrap();
         let current =
@@ -1017,8 +1109,55 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&targets.claude).unwrap(), config);
     }
 
+    /// Targets whose Pi directory is `custom`, as PI_CODING_AGENT_DIR allows.
+    fn targets_with_pi_dir(home: &std::path::Path, custom: &std::path::Path) -> ConfigTargets {
+        let custom = custom.as_os_str().to_owned();
+        ConfigTargets::from_paths(
+            home,
+            &crate::automation::setup::ConfigPaths::from_home(home, |name| {
+                (name == "PI_CODING_AGENT_DIR").then(|| custom.clone())
+            }),
+        )
+    }
+
     #[test]
-    fn startup_keeps_the_generation_pi_still_launches() {
+    fn startup_migrates_pi_under_its_custom_directory() {
+        let home = tempfile::tempdir().unwrap();
+        let (access, id) = access_with_client(home.path());
+        let payload = home.path().join("payload.exe");
+        std::fs::write(&payload, b"connector").unwrap();
+        let pi_dir = home.path().join("custom-pi");
+        std::fs::create_dir_all(&pi_dir).unwrap();
+        let targets = targets_with_pi_dir(home.path(), &pi_dir);
+        assert_eq!(targets.pi, pi_dir.join("mcp.json"));
+        let pi_config = format!(
+            r#"{{"mcpServers":{{"entropia":{{"command":"{CONNECTOR_ALIAS}","args":["--client","{id}"]}}}}}}"#
+        );
+        std::fs::write(&targets.pi, &pi_config).unwrap();
+
+        let outcomes = migrate_at_startup(home.path(), &payload, None, &access, &targets).unwrap();
+
+        assert!(
+            outcomes.contains(&(Assistant::Pi, Outcome::Migrated)),
+            "{outcomes:?}"
+        );
+        let staged = crate::automation::connector_copy::stage(home.path(), None, &payload).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&targets.pi).unwrap(),
+            pi_config.replacen(
+                &format!("\"{CONNECTOR_ALIAS}\""),
+                &serde_json::to_string(staged.to_str().unwrap()).unwrap(),
+                1
+            )
+        );
+        assert!(
+            !home.path().join(".pi").exists(),
+            "the default Pi directory was created"
+        );
+    }
+
+    #[test]
+    fn startup_keeps_a_generation_an_unpaired_pi_entry_still_launches() {
         let home = tempfile::tempdir().unwrap();
         let (access, _) = access_with_client(home.path());
         let payload = home.path().join("payload.exe");
@@ -1026,25 +1165,26 @@ mod tests {
         let pi_generation =
             crate::automation::connector_copy::stage(home.path(), None, &payload).unwrap();
         std::fs::write(&payload, b"current generation").unwrap();
-        // A Pi directory outside the default, as PI_CODING_AGENT_DIR allows.
         let pi_dir = home.path().join("custom-pi");
         std::fs::create_dir_all(&pi_dir).unwrap();
+        let targets = targets_with_pi_dir(home.path(), &pi_dir);
         let pi_config = format!(
             r#"{{"mcpServers":{{"entropia":{{"command":{},"args":["--client","cl_unpaired"]}}}}}}"#,
             serde_json::to_string(pi_generation.to_str().unwrap()).unwrap()
         );
-        std::fs::write(pi_dir.join("mcp.json"), &pi_config).unwrap();
+        std::fs::write(&targets.pi, &pi_config).unwrap();
 
-        migrate_at_startup(home.path(), &payload, None, &access, &pi_dir).unwrap();
+        let outcomes = migrate_at_startup(home.path(), &payload, None, &access, &targets).unwrap();
 
+        assert!(
+            outcomes.contains(&(Assistant::Pi, Outcome::Unchanged)),
+            "{outcomes:?}"
+        );
         assert!(
             pi_generation.is_file(),
             "the generation Pi launches was pruned"
         );
-        assert_eq!(
-            std::fs::read_to_string(pi_dir.join("mcp.json")).unwrap(),
-            pi_config
-        );
+        assert_eq!(std::fs::read_to_string(&targets.pi).unwrap(), pi_config);
     }
 
     #[test]
@@ -1055,16 +1195,79 @@ mod tests {
         std::fs::write(&payload, b"old generation").unwrap();
         let old = crate::automation::connector_copy::stage(home.path(), None, &payload).unwrap();
         std::fs::write(&payload, b"current generation").unwrap();
-        let pi_dir = home.path().join(".pi").join("agent");
-        std::fs::create_dir_all(&pi_dir).unwrap();
-        std::fs::write(pi_dir.join("mcp.json"), b"{not json").unwrap();
+        let targets = ConfigTargets::from_home(home.path());
+        std::fs::create_dir_all(targets.pi.parent().unwrap()).unwrap();
+        std::fs::write(&targets.pi, b"{not json").unwrap();
 
-        migrate_at_startup(home.path(), &payload, None, &access, &pi_dir).unwrap();
+        migrate_at_startup(home.path(), &payload, None, &access, &targets).unwrap();
 
         assert!(
             old.is_file(),
             "pruned although Pi's config could not be read"
         );
+    }
+
+    #[test]
+    fn startup_scans_gemini_under_gemini_cli_home() {
+        let home = tempfile::tempdir().unwrap();
+        let custom = home.path().join("gh").into_os_string();
+        let paths = crate::automation::setup::ConfigPaths::from_home(home.path(), |name| {
+            (name == "GEMINI_CLI_HOME").then(|| custom.clone())
+        });
+        let targets = ConfigTargets::from_paths(home.path(), &paths);
+        assert_eq!(
+            targets.gemini,
+            home.path().join("gh").join(".gemini").join("settings.json")
+        );
+        std::fs::create_dir_all(targets.gemini.parent().unwrap()).unwrap();
+        std::fs::write(&targets.gemini, b"// comment\n{}").unwrap();
+        assert!(startup_config_commands(&targets).is_none());
+    }
+
+    #[test]
+    fn a_commented_config_of_any_new_assistant_blocks_pruning_and_stays_byte_identical() {
+        let new_targets = |t: &ConfigTargets| {
+            [
+                (Assistant::Pi, t.pi.clone()),
+                (Assistant::Antigravity, t.antigravity.clone()),
+                (Assistant::Gemini, t.gemini.clone()),
+                (Assistant::Copilot, t.copilot.clone()),
+                (Assistant::Cursor, t.cursor.clone()),
+            ]
+        };
+        for index in 0..5 {
+            let home = tempfile::tempdir().unwrap();
+            let (access, id) = access_with_client(home.path());
+            let payload = home.path().join("payload.exe");
+            std::fs::write(&payload, b"old generation").unwrap();
+            let old =
+                crate::automation::connector_copy::stage(home.path(), None, &payload).unwrap();
+            std::fs::write(&payload, b"current generation").unwrap();
+            let targets = ConfigTargets::from_home(home.path());
+            let (assistant, path) = new_targets(&targets)[index].clone();
+            let commented = format!(
+                "// mine\n{{\"mcpServers\":{{\"entropia\":{{\"command\":\"{CONNECTOR_ALIAS}\",\"args\":[\"--client\",\"{id}\"]}}}}}}\n"
+            );
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &commented).unwrap();
+
+            let outcomes =
+                migrate_at_startup(home.path(), &payload, None, &access, &targets).unwrap();
+
+            assert!(
+                outcomes.contains(&(assistant, Outcome::Unchanged)),
+                "{assistant:?}: {outcomes:?}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                commented,
+                "{assistant:?}"
+            );
+            assert!(
+                old.is_file(),
+                "{assistant:?}: pruned past an unreadable config"
+            );
+        }
     }
 
     #[cfg(windows)]
@@ -1088,7 +1291,7 @@ mod tests {
             &payload,
             None,
             &access,
-            &home.path().join(".pi").join("agent"),
+            &ConfigTargets::from_home(home.path()),
         )
         .unwrap();
         assert!(old.is_file(), "a locked generation must be skipped");
@@ -1098,7 +1301,7 @@ mod tests {
             &payload,
             None,
             &access,
-            &home.path().join(".pi").join("agent"),
+            &ConfigTargets::from_home(home.path()),
         )
         .unwrap();
         assert!(
@@ -1182,12 +1385,23 @@ mod tests {
         let claude = format!("{{\n  \"keep\": [1, 2],\n  \"mcpServers\": {{\"other\": {{\"command\": \"x\"}}, \"entropia\": {{\"command\": \"{alias}\", \"args\": [\"--client\", \"{id}\"]}}}}\n}}\n");
         let opencode = format!("{{\"theme\":\"dark\",\"mcp\":{{\"entropia\":{{\"type\":\"local\",\"command\":[\"{alias}\",\"--client\",\"{id}\"]}}}}}}");
         let codex = format!("# mine\n[mcp_servers.entropia]\ncommand = \"{alias}\" # keep\nargs = [\"--client\", \"{id}\"]\n[other]\nx = 1\n");
+        let pi = format!("{{\"mcpServers\":{{\"entropia\":{{\"command\":\"{alias}\",\"args\":[\"--client\",\"{id}\"]}}}}}}");
+        let antigravity = format!("{{\n  \"mcpServers\": {{\"other\": {{\"command\": \"x\"}}, \"entropia\": {{\"command\": \"{alias}\", \"args\": [\"--client\", \"{id}\"]}}}}\n}}\n");
+        let gemini = format!("{{\"theme\":\"GitHub\",\"mcpServers\":{{\"entropia\":{{\"command\":\"{alias}\",\"args\":[\"--client\",\"{id}\"]}}}}}}");
+        let copilot = format!("{{\"mcpServers\":{{\"entropia\":{{\"type\":\"stdio\",\"command\":\"{alias}\",\"args\":[\"--client\",\"{id}\"],\"tools\":[\"*\"]}}}}}}");
+        let cursor = format!("{{\"mcpServers\":{{\"entropia\":{{\"type\":\"stdio\",\"command\":\"{alias}\",\"args\":[\"--client\",\"{id}\"]}}}}}}");
         let jsonc = format!("// comment\n{opencode}");
-        for (path, text) in [
+        let configs = [
             (&targets.claude, &claude),
             (&targets.opencode, &opencode),
             (&targets.codex, &codex),
-        ] {
+            (&targets.pi, &pi),
+            (&targets.antigravity, &antigravity),
+            (&targets.gemini, &gemini),
+            (&targets.copilot, &copilot),
+            (&targets.cursor, &cursor),
+        ];
+        for (path, text) in configs {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
@@ -1199,9 +1413,10 @@ mod tests {
             &payload,
             None,
             &access,
-            &home.path().join(".pi").join("agent"),
+            &ConfigTargets::from_home(home.path()),
         )
         .unwrap();
+        assert_eq!(first.len(), 8, "{first:?}");
         assert!(
             first
                 .iter()
@@ -1210,11 +1425,7 @@ mod tests {
         );
         let staged = crate::automation::connector_copy::stage(home.path(), None, &payload).unwrap();
         let encoded = serde_json::to_string(staged.to_str().unwrap()).unwrap();
-        for (path, text) in [
-            (&targets.claude, &claude),
-            (&targets.opencode, &opencode),
-            (&targets.codex, &codex),
-        ] {
+        for (path, text) in configs {
             assert_eq!(
                 std::fs::read_to_string(path).unwrap(),
                 text.replacen(&format!("\"{alias}\""), &encoded, 1)
@@ -1226,16 +1437,16 @@ mod tests {
             "JSONC is left alone"
         );
 
-        let migrated: Vec<Vec<u8>> = [&targets.claude, &targets.opencode, &targets.codex]
+        let migrated: Vec<Vec<u8>> = configs
             .iter()
-            .map(|p| std::fs::read(p).unwrap())
+            .map(|(p, _)| std::fs::read(p).unwrap())
             .collect();
         let second = migrate_at_startup(
             home.path(),
             &payload,
             None,
             &access,
-            &home.path().join(".pi").join("agent"),
+            &ConfigTargets::from_home(home.path()),
         )
         .unwrap();
         assert!(
@@ -1244,9 +1455,9 @@ mod tests {
                 .all(|(_, outcome)| *outcome == Outcome::Unchanged),
             "{second:?}"
         );
-        let after: Vec<Vec<u8>> = [&targets.claude, &targets.opencode, &targets.codex]
+        let after: Vec<Vec<u8>> = configs
             .iter()
-            .map(|p| std::fs::read(p).unwrap())
+            .map(|(p, _)| std::fs::read(p).unwrap())
             .collect();
         assert_eq!(migrated, after);
 
@@ -1256,7 +1467,7 @@ mod tests {
             &payload,
             None,
             &access,
-            &home.path().join(".pi").join("agent"),
+            &ConfigTargets::from_home(home.path()),
         )
         .unwrap();
         assert!(
@@ -1281,16 +1492,30 @@ mod tests {
             r#"{{"mcpServers":{{"entropia":{{"command":"{CONNECTOR_ALIAS}","args":["--client","{id}","--profile","lab"]}}}}}}"#
         );
         std::fs::write(&targets.claude, &claude).unwrap();
+        let others = [
+            &targets.pi,
+            &targets.antigravity,
+            &targets.gemini,
+            &targets.copilot,
+            &targets.cursor,
+        ];
+        for path in others {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, &claude).unwrap();
+        }
         let outcomes = migrate_at_startup(
             home.path(),
             &payload,
             Some("lab"),
             &access,
-            &home.path().join(".pi").join("agent"),
+            &ConfigTargets::from_home(home.path()),
         )
         .unwrap();
         assert!(outcomes.is_empty());
         assert_eq!(std::fs::read_to_string(&targets.claude).unwrap(), claude);
+        for path in others {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), claude, "{path:?}");
+        }
         assert!(
             !home.path().join(".entropia").exists(),
             "a dev profile stages nothing at startup"
@@ -1300,6 +1525,20 @@ mod tests {
         assert_eq!(direct[0], (Assistant::Claude, Outcome::Migrated));
         assert_eq!(direct[1], (Assistant::OpenCode, Outcome::Absent));
         assert_eq!(direct[2], (Assistant::Codex, Outcome::Absent));
+        assert_eq!(
+            direct[3..].iter().map(|(a, _)| *a).collect::<Vec<_>>(),
+            vec![
+                Assistant::Pi,
+                Assistant::Antigravity,
+                Assistant::Gemini,
+                Assistant::Copilot,
+                Assistant::Cursor
+            ]
+        );
+        assert!(
+            direct[3..].iter().all(|(_, o)| *o == Outcome::Migrated),
+            "{direct:?}"
+        );
         // A missing payload is reported, not fatal, and nothing is rewritten.
         let shared = format!(
             r#"{{"mcpServers":{{"entropia":{{"command":"{CONNECTOR_ALIAS}","args":["--client","{id}"]}}}}}}"#
@@ -1310,7 +1549,7 @@ mod tests {
             &home.path().join("missing.exe"),
             None,
             &access,
-            &home.path().join(".pi").join("agent")
+            &ConfigTargets::from_home(home.path())
         )
         .is_err());
         assert_eq!(std::fs::read_to_string(&targets.claude).unwrap(), shared);

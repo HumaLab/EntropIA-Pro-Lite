@@ -560,7 +560,7 @@ pub async fn agent_assistant_connect(
         .path()
         .home_dir()
         .map_err(|e| SetupError::new("io", &assistant, e))?;
-    let paths = ConfigPaths::from_home(&home, std::env::var_os("PI_CODING_AGENT_DIR"));
+    let paths = ConfigPaths::from_home(&home, |name| std::env::var_os(name));
     let payload = std::env::current_exe().ok().and_then(|exe| {
         exe.parent()
             .map(|dir| dir.join(super::connector::connector_file_name()))
@@ -660,7 +660,7 @@ mod tests {
             );
             let existing = create_client(&access, &endpoint, "Existing").unwrap();
             let token = secrets.token(&existing.client.id).unwrap();
-            let paths = super::super::setup::ConfigPaths::from_home(dir.path(), None);
+            let paths = super::super::setup::ConfigPaths::from_home(dir.path(), |_| None);
             let error = connect_assistant(
                 &access,
                 &endpoint,
@@ -694,7 +694,7 @@ mod tests {
     #[tokio::test]
     async fn connecting_success_returns_the_read_only_pairing() {
         let harness = harness();
-        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), None);
+        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), |_| None);
         let created = connect_assistant(
             &harness.access,
             &harness.endpoint,
@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn a_dev_profile_connect_is_refused_without_changing_shared_state() {
         let harness = harness();
-        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), None);
+        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), |_| None);
         std::fs::create_dir_all(&paths.opencode).unwrap();
         let config = paths.opencode.join("opencode.json");
         let original = br#"{"theme":"dark","mcp":{"entropia":{"command":["/installed","--client","cl_installed"]}}}"#;
@@ -766,7 +766,7 @@ mod tests {
             path: path.map(str::to_owned),
             kind: ConnectorKind::MsixAlias,
         };
-        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), None);
+        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), |_| None);
 
         let program = pairing_connector(
             harness.dir.path(),
