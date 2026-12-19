@@ -36,7 +36,11 @@
   import { requestSettingsTab } from '$lib/settings-tab-request'
   import { writing, isReusableBlankDocument } from '$lib/writing'
   import { ragChat } from '$lib/rag-chat'
-  import { requestCreateCollection } from '$lib/document-explorer'
+  import {
+    DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT,
+    DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT,
+    requestCreateCollection,
+  } from '$lib/document-explorer'
   import ActiveProcessBand from './ActiveProcessBand.svelte'
   import ImportSourcesFlow from './ImportSourcesFlow.svelte'
   import { ActionIcon, Button, formatRelativeDate, type ActionIconName } from '@entropia/ui'
@@ -125,11 +129,14 @@
     }
   }
 
+  let snapshotRead = 0
+
   async function loadSnapshot(allowAutoload = true) {
+    const read = ++snapshotRead
     const processing = processingHandlers()
     let continuarPublished = false
     const continuar = async (next: HomePanels['continuar']) => {
-      if (!mounted || continuarPublished) return
+      if (!mounted || read !== snapshotRead || continuarPublished) return
       continuarPublished = true
       continuarPanel = next
       autoloading = allowAutoload && next.isFirstRun
@@ -157,6 +164,7 @@
         error: next.errors.continuar ?? null,
       })
     } catch (caught) {
+      if (read !== snapshotRead) return
       showLoadError(caught)
       if (mounted) autoloading = false
     }
@@ -169,6 +177,11 @@
     // Idempotent (BatchStore memoizes the bootstrap): safe even when
     // BatchStatusIndicator already initialized the same singleton.
     void batchStore.initialize()
+
+    // Collection edits in another pane affect all panels, unlike queue progress.
+    const collectionsChanged = () => void loadSnapshot(false)
+    window.addEventListener(DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT, collectionsChanged)
+    window.addEventListener(DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT, collectionsChanged)
 
     let unlistenProcessingChanged: UnlistenFn | null = null
     let processingRefreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -199,6 +212,8 @@
 
     return () => {
       mounted = false
+      window.removeEventListener(DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT, collectionsChanged)
+      window.removeEventListener(DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT, collectionsChanged)
       unlistenProcessingChanged?.()
       if (processingRefreshTimer !== null) clearTimeout(processingRefreshTimer)
       unsubscribeBatch()

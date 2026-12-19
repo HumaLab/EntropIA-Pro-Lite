@@ -282,15 +282,7 @@ async function loadCollectionSources(
   store: ReturnType<typeof getStore>
 ): Promise<{ sources: HomeCollectionSource[]; error: string | null }> {
   try {
-    const rows = await store.collections.findAll()
-    const sources: HomeCollectionSource[] = await Promise.all(
-      rows.map(async (collection) => ({
-        id: collection.id,
-        name: collection.name,
-        updatedAt: collection.updatedAt,
-        itemCount: await store.collections.countItems(collection.id),
-      }))
-    )
+    const sources = await store.collections.findAllWithItemCounts()
     return { sources, error: null }
   } catch (caught) {
     return { sources: [], error: errorMessage(caught) }

@@ -9,7 +9,11 @@ import * as research from '$lib/research'
 import type { HomeSnapshot, HomeActivityEntry, HomeRecentActivitySource } from '$lib/home'
 import type { SyncStatus } from '$lib/sync'
 import type { BatchGlobalSummary, BatchSummary } from '$lib/batch-processing'
-import { CREATE_COLLECTION_EVENT } from '$lib/document-explorer'
+import {
+  CREATE_COLLECTION_EVENT,
+  DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT,
+  DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT,
+} from '$lib/document-explorer'
 import { LOCAL_ML } from '$lib/capabilities'
 import HomeView from './HomeView.svelte'
 import { onSettingsTabRequest } from '$lib/settings-tab-request'
@@ -439,8 +443,8 @@ describe('HomeView', () => {
   describe('panel loading and processing refresh', () => {
     const corpus = vi.fn<() => Promise<NonNullable<HomeSnapshot['stats']>>>()
     const recent = vi.fn<() => Promise<HomeRecentActivitySource[]>>()
-    const findAll = vi.fn()
-    const countItems = vi.fn()
+    const findAllWithItemCounts = vi.fn()
+    const collection = { id: 'col-1', name: 'Historia argentina', updatedAt: now.getTime(), itemCount: 19 }
     const acta: HomeRecentActivitySource = {
       id: 'item-1',
       title: 'Acta fundacional',
@@ -456,13 +460,10 @@ describe('HomeView', () => {
       homeRef.refreshHomeProcessing.mockImplementation(home.refreshHomeProcessing)
       corpus.mockReset().mockResolvedValue(makeSnapshot().stats!)
       recent.mockReset().mockResolvedValue([acta])
-      findAll.mockReset().mockResolvedValue([
-        { id: 'col-1', name: 'Historia argentina', updatedAt: now.getTime() },
-      ])
-      countItems.mockReset().mockResolvedValue(19)
+      findAllWithItemCounts.mockReset().mockResolvedValue([collection])
       vi.spyOn(db, 'getStore').mockReturnValue({
         items: { getCorpusStats: corpus, findRecentActivity: recent },
-        collections: { findAll, countItems },
+        collections: { findAllWithItemCounts },
       } as unknown as ReturnType<typeof db.getStore>)
       vi.spyOn(research, 'researchList').mockResolvedValue({
         jobs: [],
@@ -479,9 +480,28 @@ describe('HomeView', () => {
       vi.useRealTimers()
     })
 
+    it('keeps cross-pane collection changes when the initial read arrives late', async () => {
+      const initial = deferred<Array<typeof collection>>()
+      findAllWithItemCounts.mockReturnValueOnce(initial.promise)
+      const view = render(HomeView)
+      await vi.waitFor(() => expect(findAllWithItemCounts).toHaveBeenCalledTimes(1))
+      findAllWithItemCounts.mockResolvedValueOnce([{ ...collection, name: 'Archivo nuevo' }])
+      window.dispatchEvent(new Event(DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT))
+      expect(await screen.findByRole('button', { name: /Archivo nuevo/ })).toBeInTheDocument()
+      initial.resolve([collection])
+      await homeRef.loadHomeSnapshot.mock.results[0]!.value
+      await tick()
+      expect(screen.getByRole('button', { name: /Archivo nuevo/ })).toBeInTheDocument()
+      window.dispatchEvent(new Event(DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT))
+      expect(await screen.findByRole('button', { name: /Historia argentina/ })).toBeInTheDocument()
+      view.unmount()
+      window.dispatchEvent(new Event(DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT))
+      expect(findAllWithItemCounts).toHaveBeenCalledTimes(3)
+    })
+
     it('opens recent activity and shows corpus numbers while Continuar is still loading', async () => {
-      const slowContinuar = deferred<number>()
-      countItems.mockReturnValueOnce(slowContinuar.promise)
+      const slowContinuar = deferred<Array<typeof collection>>()
+      findAllWithItemCounts.mockReturnValueOnce(slowContinuar.promise)
       render(HomeView)
 
       await vi.waitFor(() => expect(screen.queryByText('2.193')).toBeInTheDocument())
@@ -490,7 +510,7 @@ describe('HomeView', () => {
       await fireEvent.keyDown(row, { key: 'Enter' })
       expect(workspaceRef.navigateActive).toHaveBeenCalledWith(ACTIVITY_ENTRIES[0]!.view)
 
-      slowContinuar.resolve(19)
+      slowContinuar.resolve([collection])
       expect(await screen.findByRole('button', { name: /Historia argentina/ })).toBeInTheDocument()
     })
 
@@ -523,7 +543,7 @@ describe('HomeView', () => {
       const stats = makeSnapshot().stats!
       corpus.mockReturnValueOnce(initialCorpus.promise).mockResolvedValueOnce({ ...stats, items: 9 })
       recent.mockReturnValueOnce(initialActivity.promise)
-      findAll.mockResolvedValueOnce([])
+      findAllWithItemCounts.mockResolvedValueOnce([])
       sampleRef.loadSampleCollection.mockClear()
       settingsRef.values.delete('sample_collection_autoloaded')
       render(HomeView)
@@ -567,8 +587,7 @@ describe('HomeView', () => {
       await tick()
       expect(corpus).toHaveBeenCalledTimes(2)
       expect(recent).toHaveBeenCalledTimes(2)
-      expect(findAll).toHaveBeenCalledTimes(1)
-      expect(countItems).toHaveBeenCalledTimes(1)
+      expect(findAllWithItemCounts).toHaveBeenCalledTimes(1)
       expect(writingRef.listDocuments).toHaveBeenCalledTimes(1)
       expect(research.researchList).toHaveBeenCalledTimes(1)
       expect(screen.getByText('2.194')).toBeInTheDocument()
@@ -591,8 +610,7 @@ describe('HomeView', () => {
       await vi.advanceTimersByTimeAsync(2000)
       expect(corpus).toHaveBeenCalledTimes(3)
       expect(recent).toHaveBeenCalledTimes(3)
-      expect(findAll).toHaveBeenCalledTimes(1)
-      expect(countItems).toHaveBeenCalledTimes(1)
+      expect(findAllWithItemCounts).toHaveBeenCalledTimes(1)
       expect(writingRef.listDocuments).toHaveBeenCalledTimes(1)
       expect(research.researchList).toHaveBeenCalledTimes(1)
     })

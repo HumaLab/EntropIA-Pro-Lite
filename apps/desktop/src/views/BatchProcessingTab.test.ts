@@ -23,8 +23,7 @@ const { storeRef } = vi.hoisted(() => ({
   storeRef: {
     current: {
       collections: {
-        findAll: vi.fn(),
-        countItems: vi.fn(),
+        findAllWithItemCounts: vi.fn(),
       },
     },
   },
@@ -159,8 +158,9 @@ function bibliographyTask(taskId: string, itemsSeen: number | null, remoteTotal:
 }
 
 beforeEach(() => {
-  storeRef.current.collections.findAll.mockResolvedValue(COLLECTIONS)
-  storeRef.current.collections.countItems.mockResolvedValue(3)
+  storeRef.current.collections.findAllWithItemCounts.mockReset().mockResolvedValue(
+    COLLECTIONS.map((collection) => ({ ...collection, itemCount: 3 }))
+  )
   mockInvoke.mockImplementation(async (command: string) => {
     switch (command) {
       case 'processing_list_batches':
@@ -218,6 +218,7 @@ describe('batch list loading', () => {
     history.mockReturnValue(pending.promise)
     render(BatchProcessingTab)
 
+    expect(storeRef.current.collections.findAllWithItemCounts).toHaveBeenCalledTimes(1)
     expect.soft(active).toHaveBeenCalledTimes(1)
     expect.soft(history).toHaveBeenCalledTimes(1)
     expect.soft(screen.queryAllByText('Sin trabajo pendiente')).toHaveLength(0)

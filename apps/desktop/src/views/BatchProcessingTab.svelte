@@ -391,15 +391,8 @@
     collectionsLoading = true
     try {
       const store = getStore()
-      const rows = await store.collections.findAll()
-      const withCounts = await Promise.all(
-        rows.map(async (collection) => ({
-          id: collection.id,
-          name: collection.name,
-          items: await store.collections.countItems(collection.id),
-        }))
-      )
-      collections = withCounts
+      const rows = await store.collections.findAllWithItemCounts()
+      collections = rows.map(({ id, name, itemCount }) => ({ id, name, items: itemCount }))
     } catch (error) {
       loadError = error instanceof Error ? error.message : String(error)
     } finally {
