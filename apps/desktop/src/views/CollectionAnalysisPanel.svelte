@@ -73,6 +73,9 @@
   // svelte-ignore state_referenced_locally
   let activeTab = $state<'viz' | 'phrases' | 'graph' | 'settings'>(restore?.tab ?? 'viz')
 
+  // Returning from a passage restores the graph, which doesn't need the corpus.
+  // svelte-ignore state_referenced_locally
+  let needsCorpus = $state(activeTab !== 'graph')
   const fetchGuard = new LatestRequestGuard()
   const computeGuard = new LatestRequestGuard()
   // matches the settings loaded above
@@ -157,7 +160,7 @@
       settings = loaded
       stopwordsInput = loaded.customStopwords.join(', ')
     }
-    void loadCorpus()
+    if (needsCorpus) void loadCorpus()
   })
 
   $effect(() => {
@@ -299,6 +302,7 @@
           active={activeTab === 'viz'}
           class="analysis-panel-tab"
           onclick={() => {
+            needsCorpus = true
             activeTab = 'viz'
           }}
         >
@@ -308,6 +312,7 @@
           active={activeTab === 'phrases'}
           class="analysis-panel-tab"
           onclick={() => {
+            needsCorpus = true
             activeTab = 'phrases'
           }}
         >

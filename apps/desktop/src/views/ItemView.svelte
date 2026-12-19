@@ -1481,13 +1481,16 @@
   let textOtherVersion = $derived(
     staleText && staleText.assetId === selectedAssetId ? staleText : null
   )
+  // A passage can display the stored text before the independent queue probe finishes.
+  let sourceRead = $state.raw<{ assetId: string; text: string | null } | null>(null)
   let textPanelOcrState = $derived(
     selectedAsset && selectedAsset.type !== 'audio' ? getOcrState(selectedAsset.id) : null
   )
   let textPanelOcrEditedText = $derived.by(() => {
     if (!selectedAsset || selectedAsset.type === 'audio') return ''
     const ocr = getOcrState(selectedAsset.id)
-    return ocrEditedText.get(selectedAsset.id) ?? ocr.textContent ?? ''
+    const preview = occurrenceSession && sourceRead?.assetId === selectedAsset.id ? sourceRead.text : null
+    return ocrEditedText.get(selectedAsset.id) ?? ocr.textContent ?? preview ?? ''
   })
   let textPanelTranscriptionState = $derived(
     selectedAsset && selectedAsset.type === 'audio' ? getTranscriptionState(selectedAsset.id) : null
@@ -3333,6 +3336,9 @@
   }
   let occurrenceSteps = $state.raw<OccurrenceStep[]>([])
   let occurrencesLoading = $state(false)
+  const sourceError = $derived(
+    occurrenceSession !== null && sourceRead?.assetId === selectedAssetId && sourceRead?.text === null
+  )
 
   // Resolve item-level rows across visible pages, not an arbitrary first image.
   // This is read-only; a session owns a snapshot and never writes extracted text.
@@ -3353,7 +3359,8 @@
       for (const [targetIndex, target] of targets.entries()) {
         let pendingAssets = itemAssets.get(target.itemId)
         if (!pendingAssets) {
-          pendingAssets = store.assets.findByItem(target.itemId).then(visibleAssets)
+          // A failed document or page must not erase passages already found elsewhere.
+          pendingAssets = store.assets.findByItem(target.itemId).then(visibleAssets, () => [])
           itemAssets.set(target.itemId, pendingAssets)
         }
         const available = await pendingAssets
@@ -3369,7 +3376,7 @@
               asset.type === 'audio'
                 ? store.transcriptions.findByAsset(asset.id)
                 : store.extractions.findByAsset(asset.id)
-            ).then((row) => row?.textContent ?? '')
+            ).then((row) => row?.textContent ?? '', () => '')
             texts.set(asset.id, pendingText)
           }
           const rawText = await pendingText
@@ -3394,6 +3401,10 @@
           })
         }
         steps.push(...found)
+        // Mark the first source without waiting for the remaining documents.
+        if (targetIndex === 0 && targets.length > 1 && occurrenceSession?.index === 0) {
+          occurrenceSteps = [...found]
+        }
       }
       if (!cancelled) occurrenceSteps = steps
     })()
@@ -3428,6 +3439,14 @@
     )
   )
   const occurrenceStep = $derived(occurrenceSteps[occurrenceStepIndex] ?? null)
+  // A document-level target can still be moving from an empty cover to its passage.
+  const sourcePending = $derived.by(() => {
+    if (!occurrenceSession || !selectedAssetId) return false
+    if (sourceRead?.assetId !== selectedAssetId) return true
+    if (occurrenceSession.targets[occurrenceSession.index]?.assetId) return false
+    if (!occurrenceStep) return occurrencesLoading
+    return !!occurrenceStep.passage && occurrenceStep.assetId !== selectedAssetId
+  })
   const occurrenceText = $derived(
     selectedAsset?.type === 'audio' ? textPanelTranscriptionEditedText : textPanelOcrEditedText
   )
@@ -3465,7 +3484,7 @@
 
   $effect(() => {
     const step = occurrenceStep
-    if (!step || occurrencesLoading || loading || !occurrenceSession) return
+    if (!step || loading || !occurrenceSession || step.targetIndex !== occurrenceSession.index) return
     const current = $navigation.current
     if (current.name === 'item' && current.itemId === itemId && current.assetId !== step.assetId) {
       untrack(() => navigateOccurrence(occurrenceStepIndex))
@@ -4036,6 +4055,12 @@
     const asset = untrack(() => selectedAsset)
     if (!asset) return
     const requestToken = selectedAssetStateLoadGuard.next()
+    sourceRead = null
+    const publishRead = (text: string | null) => {
+      if (selectedAssetStateLoadGuard.isCurrent(requestToken) && isCurrentSelectedAsset(asset)) {
+        sourceRead = { assetId: asset.id, text }
+      }
+    }
     untrack(() => restoreInflightJobs(asset.id))
 
     const samePanelItem = panelItemId === asset.itemId
@@ -4056,8 +4081,12 @@
     // and coming back a running OCRH would otherwise show the old text as
     // DONE (R16). The previous text stays visible while the new one runs.
     const store = getStore()
+    const extractionRead = store.extractions.findByAsset(asset.id)
+    if (asset.type !== 'audio') {
+      void extractionRead.then((row) => publishRead(row?.textContent ?? ''), () => publishRead(null))
+    }
     void Promise.all([
-      store.extractions.findByAsset(asset.id),
+      extractionRead,
       asset.type === 'audio'
         ? Promise.resolve(null)
         : processingAssetActiveTask(asset.id, 'ocr').catch(() => null),
@@ -4089,14 +4118,19 @@
         ocrStore._updateState(asset.id, { ...previous, status: 'done', progress: 100 })
       }
       ocrTick++
+      // The store now owns the text. A later deletion must not revive the preview.
+      if (asset.type !== 'audio') publishRead('')
       // The native-text restore is offered only while the file keeps a
       // quality layer behind OCR text nobody corrected by hand.
       void loadNativeRestoreAvailability(asset)
+    }, () => {
+      // The read failure is reported by the source panel, not as empty text.
     })
 
     // Load existing transcription for audio assets
     if (asset.type === 'audio') {
       void store.transcriptions.findByAsset(asset.id).then((transcription) => {
+        publishRead(transcription?.textContent ?? '')
         if (
           selectedAssetStateLoadGuard.isCurrent(requestToken) &&
           isCurrentSelectedAsset(asset) &&
@@ -4114,7 +4148,7 @@
           })
           transcriptionTick++
         }
-      })
+      }, () => publishRead(null))
     }
   })
 
@@ -4392,7 +4426,7 @@
           index={occurrenceStepIndex}
           total={occurrenceSteps.length}
           kind={occurrenceSession.kind}
-          status={occurrencesLoading
+          status={occurrencesLoading || sourcePending
             ? 'loading'
             : !occurrencePassage
               ? 'none'
@@ -4430,6 +4464,8 @@
         {citationRange}
         {citationSeconds}
         occurrenceActive={occurrenceSession !== null}
+        {sourcePending}
+        {sourceError}
         occurrenceRanges={occurrencePassage?.ranges ?? []}
         transcriptionState={textPanelTranscriptionState}
         transcriptionEditedText={textPanelTranscriptionEditedText}

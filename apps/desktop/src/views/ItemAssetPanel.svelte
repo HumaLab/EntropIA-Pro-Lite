@@ -72,6 +72,8 @@
     citationRange = null,
     citationSeconds = null,
     occurrenceActive = false,
+    sourcePending = false,
+    sourceError = false,
     occurrenceRanges = [],
     transcriptionState,
     transcriptionEditedText,
@@ -135,6 +137,8 @@
     /** Audio only: the second a chat citation of the transcript starts at. */
     citationSeconds?: number | null
     occurrenceActive?: boolean
+    sourcePending?: boolean
+    sourceError?: boolean
     occurrenceRanges?: LabeledRange[]
     transcriptionState: AssetTranscriptionState | null
     transcriptionEditedText: string
@@ -554,7 +558,9 @@
       {#if occurrenceActive && occurrenceMarkFailed}
         <p role="status">{translate('occurrence.none')}</p>
       {/if}
-      {#if selectedAsset.type !== 'audio'}
+      {#if (sourcePending || sourceError) && !(selectedAsset.type === 'audio' ? transcriptionEditedText : ocrEditedText).trim()}
+        <p role="status">{translate(sourceError ? 'item.error.generic' : 'item.similarAssetPreview.loadingText')}</p>
+      {:else if selectedAsset.type !== 'audio'}
         <section class="left-text-panel-section">
           <div class="left-text-panel-card">
             {#if ocrEditedText.trim() || canRestoreOriginalOcr}

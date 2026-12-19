@@ -14,11 +14,10 @@
   import type { Entity, Triple } from '@entropia/store'
   import { getStore } from '$lib/db'
   import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
-  import { collectionGraph } from '$lib/collection-graph'
+  import { collectionGraph, previewGraph } from '$lib/collection-graph'
   import { locale, t, type I18nKey } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
   import {
-    buildRelationGraph,
     describeNode,
     linkLabelText,
     splitRelations,
@@ -69,7 +68,7 @@
   } = $props()
 
   const currentLocale = locale
-  let status = $state<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  let status = $state<'idle' | 'loading' | 'preview' | 'ready' | 'error'>('idle')
   let graph = $state<RelationGraph | null>(null)
   let container: HTMLDivElement | undefined = $state()
   type ForceGraph3DConstructor = (typeof import('3d-force-graph'))['default']
@@ -181,6 +180,7 @@
     }
     const camera = readCamera()
     return {
+      graphId,
       structureKey: builtStructureKey,
       positions,
       // A broken camera must not come back with «Volver»: the view is framed anew.
@@ -252,9 +252,8 @@
     const first = targets[0]
     if (!first) return
     const current = navigation.current
-    if (current.name === 'collection') {
-      navigation.replace({ ...current, analysis: { tab: 'graph', graph: captureSnapshot() } })
-    }
+    if (status !== 'ready' || current.name !== 'collection' || current.id !== collectionId) return
+    navigation.replace({ ...current, analysis: { tab: 'graph', graph: captureSnapshot() } })
     navigation.navigate({
       name: 'item',
       collectionId: first.collectionId,
@@ -600,30 +599,63 @@
       .linkDirectionalParticleWidth(2)
   }
 
+  let graphId: number | undefined
+  let aliasRows: Parameters<typeof collectionGraph>[4] = []
+  let generation = 0
+
   function rebuild() {
-    graph = buildRelationGraph(tripleRows, settings.structure, expanded, resolveAlias)
+    const result = collectionGraph(collectionId, tripleRows, settings.structure, expanded, aliasRows)
+    graphId = result.id
+    graph = result.graph
     draw()
+  }
+
+  function showGraph() {
+    if (!container || !ForceGraph) return
+    if (!instance) createInstance(ForceGraph)
+    if (!observer) {
+      observer = new ResizeObserver(() => syncVisibility())
+      observer.observe(container)
+    }
+    configureInstance()
+    appliedPhysics = ''
+    applyRender(settings)
+    draw()
+    syncVisibility()
   }
 
   async function render() {
     const loadKey = `${collectionId}:${refreshToken}`
     if (!container || loadedFor === loadKey) return
     loadedFor = loadKey
+    const request = ++generation
     status = 'loading'
     try {
-      const [{ default: ForceGraph3D }, rows, aliases] = await Promise.all([
-        import('3d-force-graph'),
+      const [preview, rows, liveAliases] = await Promise.all([
+        import('3d-force-graph').then(({ default: renderer }) => {
+          if (generation !== request || !container) return
+          ForceGraph = renderer
+          expanded = pendingSnapshot?.expanded ?? []
+          selected = null
+          if (!pendingSnapshot || pendingSnapshot.structureKey !== viewKey()) return
+          const cached = previewGraph(collectionId, pendingSnapshot.graphId)
+          if (!cached) return
+          graph = cached
+          graphId = pendingSnapshot.graphId
+          status = 'preview'
+          showGraph()
+          return cached
+        }),
         getStore().triples.findGraphRows(collectionId),
-        getStore().entityAliases.list().catch(() => []),
+        getStore().entityAliases.list().catch(() => null),
       ])
-      if (loadedFor !== loadKey || !container) return
-      ForceGraph = ForceGraph3D
+      if (generation !== request || !container) return
+      if (preview && !liveAliases) throw new Error('Cannot validate graph aliases')
+      const aliases = liveAliases ?? []
       tripleRows = rows.triples
       entityRows = rows.entities
       titles = new Map(rows.items.map((item) => [item.id, item.title]))
-      selected = null
-      // A restored view brings back the entities the user had expanded.
-      expanded = pendingSnapshot?.expanded ?? []
+      aliasRows = aliases
       const result = collectionGraph(collectionId, tripleRows, settings.structure, expanded, aliases)
       resolveAlias = result.resolveAlias
       const byName = new Map<string, string>()
@@ -632,20 +664,15 @@
         if (!byName.has(k)) byName.set(k, entity.entityType)
       }
       types = byName
-      graph = result.graph
       status = 'ready'
-      if (!instance) createInstance(ForceGraph3D)
-      if (!observer) {
-        observer = new ResizeObserver(() => syncVisibility())
-        observer.observe(container)
-      }
-      configureInstance()
-      appliedPhysics = ''
-      applyRender(settings)
-      draw()
-      syncVisibility()
+      if (preview === result.graph) return
+      if (preview) pendingSnapshot = captureSnapshot()
+      graphId = result.id
+      graph = result.graph
+      showGraph()
     } catch (failure) {
-      if (loadedFor !== loadKey || !container) return
+      if (generation !== request || !container) return
+      generation++
       console.warn('[RelationGraph3D] failed to build the graph:', failure)
       status = 'error'
       loadedFor = ''
@@ -719,13 +746,14 @@
   })
 
   onDestroy(() => {
+    generation++
     observer?.disconnect()
     disposeInstance()
   })
 </script>
 
 <div class="relation-graph">
-  {#if status === 'loading'}
+  {#if status === 'loading' || status === 'preview'}
     <p class="relation-graph__note">{$currentLocale && t('collectionAnalysis.graphLoading')}</p>
   {:else if status === 'error'}
     <p class="relation-graph__note">{$currentLocale && t('collectionAnalysis.graphError')}</p>
@@ -755,7 +783,7 @@
   <div class="relation-graph__stage">
     <div
       class="relation-graph__canvas"
-      class:is-empty={status !== 'ready' || !graph?.nodes.length}
+      class:is-empty={(status !== 'ready' && status !== 'preview') || !graph?.nodes.length}
       bind:this={container}
     ></div>
     {#if status === 'ready' && graph?.nodes.length}
@@ -772,7 +800,7 @@
         </IconButton>
       </div>
     {/if}
-    {#if selected}
+    {#if selected && status === 'ready'}
       {@const heading = selectionHeading(selected)}
       {#snippet relationRow(relation: NodeRelation, passages: ReturnType<typeof nodePassages>)}
         <li>

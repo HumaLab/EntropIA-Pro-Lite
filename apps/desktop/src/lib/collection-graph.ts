@@ -4,11 +4,19 @@ import type { GraphStructureSettings } from './analysis-settings'
 import { buildRelationGraph, type RelationGraph, type RelationTriple } from './relation-graph'
 
 // Passage evidence and WebGL state stay in the view.
+let nextId = 0
 const graphs = analysisSlot<{
+  id: number
   key: string
   graph: RelationGraph
   resolveAlias: ReturnType<typeof buildAliasResolver>
 }>()
+
+export function previewGraph(collectionId: string, id: number | undefined) {
+  if (id === undefined) return
+  const cached = graphs.get(collectionId)
+  return cached?.id === id ? cached.graph : undefined
+}
 
 export function collectionGraph(
   collectionId: string,
@@ -29,7 +37,7 @@ export function collectionGraph(
   if (previous?.key === key) return previous
   const resolveAlias = buildAliasResolver(aliases)
   const graph = buildRelationGraph(rows, structure, expanded, resolveAlias)
-  const result = { key, graph, resolveAlias }
+  const result = { id: ++nextId, key, graph, resolveAlias }
   const bytes =
     2 * (key.length + JSON.stringify(graph).length) +
     192 * (graph.nodes.length + graph.links.length + aliases.length)

@@ -1,6 +1,16 @@
 import { expect, it } from 'vitest'
 import { DEFAULT_GRAPH_SETTINGS } from './analysis-settings'
-import { collectionGraph } from './collection-graph'
+import { collectionGraph, previewGraph } from './collection-graph'
+
+it('previews only the exact graph left on this history entry', () => {
+  const rows = [{ subject: 'A', predicate: 'p', object: 'B' }]
+  const first = collectionGraph('preview', rows, DEFAULT_GRAPH_SETTINGS.structure, [], [])
+  expect(previewGraph('preview', first.id)).toBe(first.graph)
+  expect(previewGraph('another', first.id)).toBeUndefined()
+  collectionGraph('preview', [], DEFAULT_GRAPH_SETTINGS.structure, [], [])
+  expect(previewGraph('preview', first.id)).toBeUndefined()
+  expect(previewGraph('preview', undefined)).toBeUndefined()
+})
 
 it('reuses the last graph only for the same ordered relations, aliases and structure', () => {
   const rows = [

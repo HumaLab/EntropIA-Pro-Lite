@@ -349,12 +349,13 @@ const storeRef: { current: ReturnType<typeof createStore> } = {
   current: createStore(),
 }
 
-const { highlightCitationRangeMock } = vi.hoisted(() => ({
+const { highlightCitationRangeMock, passageMark } = vi.hoisted(() => ({
+  passageMark: vi.fn(() => true),
   highlightCitationRangeMock: vi.fn(),
 }))
 vi.mock('$lib/highlight-fragment', () => ({
   highlightCitationRange: highlightCitationRangeMock,
-  highlightLabeledRanges: vi.fn(() => true),
+  highlightLabeledRanges: passageMark,
   clearHighlight: vi.fn(),
 }))
 
@@ -728,6 +729,102 @@ describe('ItemView multi-asset navigation', () => {
     )
     workspace.activeNavigation.back()
     expect(workspace.activeNavigation.current).toEqual(collection)
+  })
+
+  it('shows the passage text before the queue probe finishes, never an empty placeholder while reading', async () => {
+    const read = deferred<{ textContent: string; method: string }>()
+    const queue = deferred<null>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+      command === 'processing_asset_active_task' ? queue.promise : fallback?.(command, args)
+    )
+    storeRef.current.extractions.findByAsset.mockImplementation(async (id: string) =>
+      id === 'asset-page-1' ? read.promise : null
+    )
+    const target = {
+      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
+      itemId: 'item-1', itemTitle: 'Acta histórica', assetId: 'asset-page-1',
+    }
+    workspace.activeNavigation.navigate({
+      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    try {
+      await screen.findByRole('tab', { name: 'Texto extraído' })
+      expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
+      expect(await screen.findByText('Cargando texto completo...')).toBeVisible()
+      read.resolve({ textContent: 'José en el archivo', method: 'light' })
+      await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('José en el archivo'))
+      expect(screen.queryByText('Cargando texto completo...')).toBeNull()
+    } finally {
+      queue.resolve(null)
+    }
+  })
+
+  it.each(['audio', 'empty', 'error'])('waits for a confirmed passage read: %s', async (result) => {
+    const audio = result === 'audio'
+    const read = deferred<{ textContent: string } | null>()
+    storeRef.current = createStore({
+      assetsRows: [{ id: 'source', itemId: 'item-1', path: audio ? 'a.mp3' : 'a.jpg',
+        type: audio ? 'audio' : 'image', createdAt: 1 }],
+    })
+    const repo = audio ? storeRef.current.transcriptions : storeRef.current.extractions
+    repo.findByAsset.mockReturnValue(read.promise)
+    const target = {
+      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
+      itemId: 'item-1', itemTitle: 'Acta histórica', assetId: 'source',
+    }
+    workspace.activeNavigation.navigate({
+      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    const empty = 'Todavía no hay texto extraído para este documento.'
+    expect(await screen.findByText('Cargando texto completo...')).toBeVisible()
+    expect(screen.queryByText(empty)).toBeNull()
+    if (result === 'error') {
+      read.reject(new Error('read failed'))
+      expect(await screen.findByText('No se pudo cargar el documento')).toBeVisible()
+      expect(screen.queryByText(empty)).toBeNull()
+    } else if (audio) {
+      read.resolve({ textContent: 'José en la entrevista' })
+      await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('José en la entrevista'))
+    } else {
+      read.resolve(null)
+      expect(await screen.findByText(empty)).toBeVisible()
+    }
+    expect(screen.queryByText('Cargando texto completo...')).toBeNull()
+  })
+
+  it.each([false, true])('keeps a second-page passage when a later read fails: %s', async (failLater) => {
+    const page = deferred<{ textContent: string; method: string }>()
+    const later = deferred<null>()
+    passageMark.mockClear()
+    storeRef.current.extractions.findByAsset.mockImplementation(async (id: string) =>
+      id === 'asset-page-2' ? page.promise : id === 'asset-page-1' && failLater ? later.promise : null
+    )
+    const target = {
+      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
+      itemId: 'item-1', itemTitle: 'Acta histórica', assetId: failLater ? 'asset-page-2' : null,
+    }
+    const targets = failLater ? [target, { ...target, assetId: 'asset-page-1' }] : [target]
+    workspace.activeNavigation.navigate({
+      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets, index: 0 },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByRole('tab', { name: 'Texto extraído' })
+    await waitFor(() => expect(storeRef.current.extractions.findByAsset).toHaveBeenCalledWith('asset-page-2'))
+    expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
+    page.resolve({ textContent: 'José en la segunda página', method: 'light' })
+    await waitFor(() => expect(passageMark).toHaveBeenCalledWith(
+      expect.any(HTMLElement), 'José en la segunda página',
+      expect.arrayContaining([{ start: 0, end: 4, role: 'passage' }])
+    ))
+    if (failLater) {
+      later.reject(new Error('unreadable'))
+      await screen.findByText('Aparición 1 de 2')
+      expect(screen.queryByText('No se encontró el pasaje en el texto disponible.')).toBeNull()
+    }
+    expect(workspace.activeNavigation.current).toMatchObject({ assetId: 'asset-page-2' })
   })
 
   it('keeps the missing-passage notice for an unavailable occurrence asset', async () => {
