@@ -1,6 +1,38 @@
 import { expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { transcribeDictation } from './transcription'
+import * as settings from './settings'
+
+const preferences = vi.spyOn(settings, 'settingsGetMany').mockResolvedValue({
+  stt_mode: 'assemblyai', stt_live_dictation: 'true',
+})
+const pro = import.meta.env.VITE_LOCAL_ML === '1'
+
+it.each([
+  [null, null, null, false],
+  ['assemblyai', 'false', 'true', false],
+  ['local', 'true', null, !pro],
+  ['auto', 'true', 'true', !pro],
+  ['local', null, 'true', pro],
+  [null, null, 'true', pro],
+] as const)('gates live IPC for mode=%s cloud=%s local=%s', async (mode, cloud, local, enabled) => {
+  preferences.mockResolvedValueOnce({
+    stt_mode: mode, stt_live_dictation: cloud, stt_live_dictation_local: local,
+  })
+  const ipc = vi.mocked(invoke).mockReset().mockResolvedValue(null)
+  expect(await transcribeDictation.startLive(48000, vi.fn(), vi.fn())).toBeNull()
+  expect(preferences).toHaveBeenCalledWith(expect.arrayContaining([
+    'stt_mode', 'stt_live_dictation', 'stt_live_dictation_local',
+  ]))
+  expect(ipc).toHaveBeenCalledTimes(enabled ? 1 : 0)
+})
+
+it('keeps batch available when preferences cannot be read', async () => {
+  preferences.mockRejectedValueOnce(new Error('unavailable'))
+  const ipc = vi.mocked(invoke).mockReset()
+  expect(await transcribeDictation.startLive(48000, vi.fn(), vi.fn())).toBeNull()
+  expect(ipc).not.toHaveBeenCalled()
+})
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),

@@ -567,7 +567,9 @@ export function createDictation(options: DictationOptions) {
       const strategy = chooseDictationCaptureStrategy({
         userAgent: navigator.userAgent,
         platform: navigator.platform,
-        hasMediaRecorder: typeof MediaRecorder !== 'undefined',
+        // Live sessions need PCM; keep MediaRecorder available without Web Audio.
+        hasMediaRecorder: typeof MediaRecorder !== 'undefined' &&
+          !(options.ondictate?.startLive && typeof audioContextConstructor === 'function'),
         hasAudioContext: typeof audioContextConstructor === 'function',
         hasTauriRuntime: '__TAURI_INTERNALS__' in window,
       })

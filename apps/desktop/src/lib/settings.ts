@@ -156,6 +156,7 @@ export const SETTINGS_KEYS = {
   ASSEMBLYAI_SPEAKER_LABELS: 'assemblyai_role_speaker_identification',
   STT_MODE: 'stt_mode',
   STT_LIVE_DICTATION: 'stt_live_dictation',
+  STT_LIVE_DICTATION_LOCAL: 'stt_live_dictation_local',
   STT_LOCAL_ENGINE: 'stt_local_engine',
   STT_LOCAL_DIARIZE: 'stt_local_diarize',
   GLM_OCR_API_KEY: 'glm_ocr_api_key',

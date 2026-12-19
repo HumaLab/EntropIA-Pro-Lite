@@ -37,6 +37,7 @@ function setup() {
 
 it('buffers opening speech, previews only the latest partial and inserts once on stop', async () => {
   const { controller, session, open, record, startLive, ontext, release, batch } = setup()
+  vi.stubGlobal('MediaRecorder', class { start() {} })
   const starting = controller.toggle()
   expect(startLive).not.toHaveBeenCalled()
   await starting

@@ -1,5 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 
+import { DEFAULT_STT_MODE, SETTINGS_KEYS, settingsGetMany } from './settings'
+
 const RATE = 16000
 const FRAME = RATE / 10
 
@@ -8,6 +10,20 @@ export async function startLiveDictation(
   preview: (text: string) => void,
   onFailure: () => void
 ) {
+  const { STT_MODE, STT_LIVE_DICTATION, STT_LIVE_DICTATION_LOCAL } = SETTINGS_KEYS
+  const settings = await settingsGetMany([
+    STT_MODE, STT_LIVE_DICTATION, STT_LIVE_DICTATION_LOCAL,
+  ]).catch(() => null)
+  if (!settings) return null
+
+  const mode = import.meta.env.VITE_LOCAL_ML === '1'
+    ? settings[STT_MODE] ?? DEFAULT_STT_MODE
+    : 'assemblyai'
+  const enabled = mode === 'assemblyai'
+    ? settings[STT_LIVE_DICTATION] === 'true'
+    : mode === 'local' && settings[STT_LIVE_DICTATION_LOCAL] === 'true'
+  if (!enabled) return null
+
   const onPartial = new Channel<string>()
   onPartial.onmessage = preview
   const sessionId = await invoke<string | null>('live_dictation_start', { onPartial })
