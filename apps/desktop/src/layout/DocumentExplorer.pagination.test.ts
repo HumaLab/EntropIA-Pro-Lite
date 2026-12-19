@@ -20,12 +20,7 @@ const state = vi.hoisted(() => {
 
   const store = {
     collections: {
-      findAll: vi
-        .fn()
-        .mockResolvedValue([
-          { id: 'col-1', name: 'Colección 1', description: null, createdAt: 1, updatedAt: 1 },
-        ]),
-      countItems: vi.fn().mockResolvedValue(3),
+      findAllWithItemCounts: vi.fn(),
     },
     items: {
       findCardSummariesPage,
@@ -146,10 +141,9 @@ describe('DocumentExplorer pagination', () => {
     locale.set('es')
     localStorage.clear()
     vi.clearAllMocks()
-    state.store.collections.findAll.mockResolvedValue([
-      { id: 'col-1', name: 'Colección 1', description: null, createdAt: 1, updatedAt: 1 },
+    state.store.collections.findAllWithItemCounts.mockResolvedValue([
+      { id: 'col-1', name: 'Colección 1', description: null, createdAt: 1, updatedAt: 1, itemCount: 3 },
     ])
-    state.store.collections.countItems.mockResolvedValue(3)
     state.store.assets.findByItem.mockResolvedValue([])
   })
 

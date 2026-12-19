@@ -31,11 +31,8 @@ const state = vi.hoisted(() => {
 
   const store = {
     collections: {
-      findAll: vi.fn().mockResolvedValue([
-        { id: 'col-1', name: 'Colección 1', description: null, createdAt: 1, updatedAt: 1 },
-        { id: 'col-2', name: 'Colección 2', description: null, createdAt: 1, updatedAt: 1 },
-      ]),
-      countItems: vi.fn().mockImplementation(async (id: string) => (id === 'col-1' ? 2 : 1)),
+      findAllWithItemCounts: vi.fn(),
+      countItems: vi.fn(),
     },
     items: {
       findCardSummariesByCollection: vi.fn().mockImplementation(async (collectionId: string) => {
@@ -351,17 +348,13 @@ describe('DocumentExplorer', () => {
     state.snapshotB.history = [{ name: 'collections' as const }]
     state.snapshotB.canGoBack = false
     state.snapshotB.breadcrumb = ['Colecciones']
-    state.store.collections.findAll.mockClear()
     // Restored, not just cleared: tests that reshape the collection list must
     // not leak that list into the next one.
-    state.store.collections.findAll.mockResolvedValue([
-      { id: 'col-1', name: 'Colección 1', description: null, createdAt: 1, updatedAt: 1 },
-      { id: 'col-2', name: 'Colección 2', description: null, createdAt: 1, updatedAt: 1 },
+    state.store.collections.findAllWithItemCounts.mockReset().mockResolvedValue([
+      { id: 'col-1', name: 'Colección 1', description: null, createdAt: 1, updatedAt: 1, itemCount: 2 },
+      { id: 'col-2', name: 'Colección 2', description: null, createdAt: 1, updatedAt: 1, itemCount: 1 },
     ])
-    state.store.collections.countItems.mockClear()
-    state.store.collections.countItems.mockImplementation(async (id: string) =>
-      id === 'col-1' ? 2 : 1
-    )
+    state.store.collections.countItems.mockReset()
     state.store.items.findCardSummariesByCollection.mockClear()
     state.store.items.findByCollection.mockClear()
     state.store.assets.findByItem.mockClear()
@@ -953,9 +946,7 @@ describe('DocumentExplorer', () => {
         ]
       }
     )
-    state.store.collections.countItems.mockImplementation(async (id: string) =>
-      id === 'col-1' ? 1 : 1
-    )
+    state.store.collections.countItems.mockResolvedValue(1)
 
     window.dispatchEvent(
       new CustomEvent('entropia:document-explorer-collection-changed', {
@@ -967,6 +958,8 @@ describe('DocumentExplorer', () => {
     expect(screen.queryByText('Acta 1')).not.toBeInTheDocument()
     expect(screen.queryByText('Acta 2')).not.toBeInTheDocument()
     expect(screen.queryByText('2')).not.toBeInTheDocument()
+    expect(state.store.collections.countItems).toHaveBeenCalledExactlyOnceWith('col-1')
+    expect(state.store.collections.findAllWithItemCounts).toHaveBeenCalledOnce()
   })
 
   it('renders the whole collection list on the collections root with nothing marked active', async () => {
@@ -975,11 +968,15 @@ describe('DocumentExplorer', () => {
 
     expect(await screen.findByRole('treeitem', { name: 'Colección 1' })).toBeInTheDocument()
     expect(screen.getByRole('treeitem', { name: 'Colección 2' })).toBeInTheDocument()
+    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.getByText('1')).toBeInTheDocument()
+    expect(state.store.collections.findAllWithItemCounts).toHaveBeenCalledOnce()
+    expect(state.store.collections.countItems).not.toHaveBeenCalled()
     expect(document.querySelector('[aria-current="true"]')).toBeNull()
   })
 
   it('loads the collection list once even when there are no collections yet', async () => {
-    state.store.collections.findAll.mockResolvedValueOnce([])
+    state.store.collections.findAllWithItemCounts.mockResolvedValueOnce([])
     setCollectionsRootView()
     render(DocumentExplorer)
 
@@ -987,7 +984,17 @@ describe('DocumentExplorer', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50))
 
-    expect(state.store.collections.findAll).toHaveBeenCalledTimes(1)
+    expect(state.store.collections.findAllWithItemCounts).toHaveBeenCalledOnce()
+  })
+
+  it('shows an error when the collection list fails to load', async () => {
+    state.store.collections.findAllWithItemCounts.mockRejectedValueOnce(new Error('db locked'))
+    setCollectionsRootView()
+    render(DocumentExplorer)
+
+    expect(await screen.findByText('db locked')).toBeInTheDocument()
+    expect(screen.queryByRole('tree')).not.toBeInTheDocument()
+    expect(state.store.collections.countItems).not.toHaveBeenCalled()
   })
 
   it('reloads the collection list when a collection is created, renamed, or deleted', async () => {
@@ -996,15 +1003,16 @@ describe('DocumentExplorer', () => {
 
     await screen.findByText('Colección 2')
 
-    state.store.collections.findAll.mockResolvedValue([
+    state.store.collections.findAllWithItemCounts.mockResolvedValue([
       {
         id: 'col-1',
         name: 'Colección 1 renombrada',
         description: null,
         createdAt: 1,
         updatedAt: 1,
+        itemCount: 2,
       },
-      { id: 'col-3', name: 'Colección 3', description: null, createdAt: 1, updatedAt: 1 },
+      { id: 'col-3', name: 'Colección 3', description: null, createdAt: 1, updatedAt: 1, itemCount: 0 },
     ])
 
     window.dispatchEvent(new CustomEvent('entropia:document-explorer-collections-changed'))

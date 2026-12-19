@@ -28,8 +28,8 @@ const { storeRef } = vi.hoisted(() => ({
       assets: { findByItem: vi.fn(), deleteWithCascade: vi.fn() },
       // Only what the root breadcrumb crumb's landing view (`collections`,
       // plural — the one real, eagerly-mounted view these tests ever visit)
-      // needs on mount. An empty list means `countItems` is never called.
-      collections: { findAll: vi.fn() },
+      // needs on mount.
+      collections: { findAll: vi.fn(), findAllWithItemCounts: vi.fn().mockResolvedValue([]) },
     },
   },
 }))

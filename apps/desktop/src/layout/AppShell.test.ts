@@ -21,6 +21,7 @@ const { invokeMock, listenMock, storeRef } = vi.hoisted(() => ({
     current: {
       collections: {
         findAll: vi.fn().mockResolvedValue([]),
+        findAllWithItemCounts: vi.fn().mockResolvedValue([]),
         countItems: vi.fn().mockResolvedValue(0),
         findById: vi.fn().mockResolvedValue(null),
       },
