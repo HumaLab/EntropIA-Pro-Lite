@@ -1,6 +1,6 @@
-import { eq, and, or, isNull } from 'drizzle-orm'
+import { eq, and, or, isNull, getTableColumns, ne, sql } from 'drizzle-orm'
 import type { DrizzleClient } from '../types'
-import { triples } from '../schema'
+import { entities, items, triples } from '../schema'
 
 export type Triple = typeof triples.$inferSelect
 
@@ -16,6 +16,28 @@ export type TripleUpdate = Partial<Pick<NewTriple, 'subject' | 'predicate' | 'ob
 
 export class TripleRepo {
   constructor(private db: DrizzleClient) {}
+
+  /** Keep document order and first-seen ties without one IPC per document. */
+  async findGraphRows(collectionId: string) {
+    const scope = eq(items.collectionId, collectionId)
+    const order = [sql`${items.title} COLLATE NOCASE`, items.id]
+    const [documents, relations, mentions] = await Promise.all([
+      this.db.select({ id: items.id, title: items.title }).from(items).where(scope).orderBy(...order),
+      this.db
+        .select(getTableColumns(triples))
+        .from(items)
+        .innerJoin(triples, eq(triples.itemId, items.id))
+        .where(scope)
+        .orderBy(...order, sql`${triples}.rowid`),
+      this.db
+        .select(getTableColumns(entities))
+        .from(items)
+        .innerJoin(entities, eq(entities.itemId, items.id))
+        .where(and(scope, or(isNull(entities.source), ne(entities.source, 'manual_deleted'))))
+        .orderBy(...order, entities.createdAt, entities.startOffset, entities.value, sql`${entities}.rowid`),
+    ])
+    return { items: documents, triples: relations, entities: mentions }
+  }
 
   async findByItemId(itemId: string): Promise<Triple[]> {
     return this.db.select().from(triples).where(eq(triples.itemId, itemId))

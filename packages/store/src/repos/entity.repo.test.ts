@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EntityRepo } from './entity.repo'
+import { TripleRepo } from './triple.repo'
 import { applyMigrations } from '../runner'
 import { createDrizzleClient } from '../client'
 import type { DbClient, DrizzleClient } from '../types'
@@ -253,7 +254,7 @@ describe('EntityRepo', () => {
     })
   })
 
-  describe('listDistinctValues (T5 suggestions)', () => {
+  describe('collection queries with SQLite', () => {
     let sqlite: DatabaseSync
     let realRepo: EntityRepo
 
@@ -295,6 +296,35 @@ describe('EntityRepo', () => {
 
     afterEach(() => {
       sqlite.close()
+    })
+
+    it('loads graph rows in three reads with the same order and exclusions as item queries', async () => {
+      sqlite.exec(`
+        INSERT INTO collections (id, name, created_at, updated_at) VALUES ('other', 'Other', 0, 0);
+        INSERT INTO items (id, title, collection_id, created_at, updated_at) VALUES
+          ('b', 'abc', 'col-1', 0, 0), ('a', 'ABC', 'col-1', 0, 0), ('c', 'C', 'other', 0, 0);
+        INSERT INTO triples (id, item_id, subject, predicate, object, created_at) VALUES
+          ('x', 'c', 'X', 'p', 'Y', 0), ('z', 'b', 'B', 'p', 'C', 0),
+          ('t', 'a', 'A', 'p', 'B', 0), ('s', 'a', 'A', 'p', 'C', 0);
+        INSERT INTO entities (id, item_id, entity_type, value, source, created_at) VALUES
+          ('1', 'b', 'place', 'B', NULL, 0), ('2', 'a', 'person', 'A', 'manual', 0),
+          ('3', 'a', 'place', 'C', 'manual_deleted', 0), ('4', 'c', 'place', 'X', NULL, 0);
+      `)
+      const client = shim(sqlite)
+      const reads = vi.spyOn(client, 'selectRows')
+      const repo = new TripleRepo(createDrizzleClient(client))
+      const rows = await repo.findGraphRows('col-1')
+      expect(reads).toHaveBeenCalledTimes(3)
+      expect(rows.items).toEqual([
+        { id: 'a', title: 'ABC' },
+        { id: 'b', title: 'abc' },
+        { id: 'item-1', title: 'Doc' },
+      ])
+      const ids = rows.items.map((item) => item.id)
+      expect(rows.triples).toEqual((await Promise.all(ids.map((id) => repo.findByItemId(id)))).flat())
+      expect(rows.entities).toEqual(
+        (await Promise.all(ids.map((id) => realRepo.findByItemId(id)))).flat()
+      )
     })
 
     function seed(value: string, type: string, source: string | null, count: number): void {

@@ -122,29 +122,6 @@
     selected?.kind === 'node' ? describeNode(selected.node.id, tripleRows, resolveAlias) : null
   )
 
-  async function loadRows(): Promise<void> {
-    const store = getStore()
-    const items = await store.items.findByCollection(collectionId)
-    // ponytail: one query per item, like the JSON export; a collection-wide
-    // query in the store if large collections make this slow.
-    const [perItem, entities] = await Promise.all([
-      Promise.all(
-        items.map((item) => store.triples?.findByItemId?.(item.id) ?? Promise.resolve([]))
-      ),
-      Promise.all(
-        items.map((item) => store.entities?.findByItemId?.(item.id) ?? Promise.resolve([]))
-      ),
-    ])
-    tripleRows = perItem.flat()
-    entityRows = entities.flat()
-    titles = new Map(items.map((item) => [item.id, item.title]))
-    types = new Map()
-    for (const entity of entityRows) {
-      const k = nameKey(resolveAlias(entity.value))
-      if (!types.has(k)) types.set(k, entity.entityType)
-    }
-  }
-
   function typeLabel(type: string): string {
     return t(`item.entityType.${type}` as I18nKey)
   }
@@ -644,14 +621,26 @@
     loadedFor = loadKey
     status = 'loading'
     try {
-      const [{ default: ForceGraph3D }] = await Promise.all([import('3d-force-graph'), loadRows()])
-      ForceGraph = ForceGraph3D
+      const [{ default: ForceGraph3D }, rows, aliases] = await Promise.all([
+        import('3d-force-graph'),
+        getStore().triples.findGraphRows(collectionId),
+        loadEntityAliasResolver(),
+      ])
       if (loadedFor !== loadKey || !container) return
+      ForceGraph = ForceGraph3D
+      tripleRows = rows.triples
+      entityRows = rows.entities
+      titles = new Map(rows.items.map((item) => [item.id, item.title]))
+      resolveAlias = aliases
+      const byName = new Map<string, string>()
+      for (const entity of entityRows) {
+        const k = nameKey(resolveAlias(entity.value))
+        if (!byName.has(k)) byName.set(k, entity.entityType)
+      }
+      types = byName
       selected = null
       // A restored view brings back the entities the user had expanded.
       expanded = pendingSnapshot?.expanded ?? []
-      // Alias failures fall back to identity inside the loader.
-      resolveAlias = await loadEntityAliasResolver()
       graph = buildRelationGraph(tripleRows, settings.structure, expanded, resolveAlias)
       status = 'ready'
       if (!instance) createInstance(ForceGraph3D)
@@ -665,6 +654,7 @@
       draw()
       syncVisibility()
     } catch (failure) {
+      if (loadedFor !== loadKey || !container) return
       console.warn('[RelationGraph3D] failed to build the graph:', failure)
       status = 'error'
       loadedFor = ''
