@@ -161,6 +161,10 @@ pub async fn live_dictation_stop(
     cancel: bool,
 ) -> Result<String, String> {
     let session = sessions.0.lock().await.remove(&session_id);
+    finish(session, cancel).await
+}
+
+async fn finish(session: Option<Session>, cancel: bool) -> Result<String, String> {
     let Some(Session {
         audio,
         stop,
@@ -175,13 +179,14 @@ pub async fn live_dictation_stop(
         };
     };
     let _ = stop.send(cancel);
-    drop(audio);
+    // Keep audio open: the worker may have polled stop just before the send.
     let budget = if cancel { STOP_TIMEOUT } else { finish_timeout };
     let result = timeout(budget, &mut worker).await;
     if result.is_err() {
         worker.abort();
         let _ = worker.await;
     }
+    drop(audio);
     if cancel {
         return Ok(String::new());
     }
@@ -333,6 +338,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn stop_between_worker_polls_preserves_transcript() {
+        let (audio, mut input) = mpsc::channel(1);
+        let (stop, mut stopped) = oneshot::channel::<bool>();
+        let (ready, polled) = oneshot::channel();
+        let (resume, paused) = oneshot::channel();
+        let worker = tokio::spawn(async move {
+            assert!(futures_util::poll!(&mut stopped).is_pending());
+            ready.send(()).unwrap();
+            paused.await.unwrap();
+            // The audio branch runs before the next biased poll of stop.
+            if let Some(frame) = input.recv().now_or_never() {
+                frame.ok_or(FAILED)?;
+            }
+            assert!(!stopped.await.unwrap());
+            Ok("Hola mundo".to_owned())
+        });
+        let session = Session {
+            audio,
+            stop,
+            finish_timeout: STOP_TIMEOUT,
+            worker,
+        };
+        polled.await.unwrap();
+        let mut finishing = Box::pin(finish(Some(session), false));
+        assert!(futures_util::poll!(&mut finishing).is_pending());
+        resume.send(()).unwrap();
+        assert_eq!(finishing.await, Ok("Hola mundo".to_owned()));
     }
 
     async fn exercise(cancel: bool) {
