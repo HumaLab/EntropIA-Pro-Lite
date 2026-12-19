@@ -3940,24 +3940,18 @@ pub fn list_batches(
         rows.into_iter().take(limit as usize)
     {
         let operations: Vec<String> = serde_json::from_str(&operations).unwrap_or_default();
-        let counts = |task_state: &str| -> Result<i64, String> {
-            conn.query_row(
-                "SELECT COUNT(*) FROM processing_batch_tasks l
+        let (active, failed_units, succeeded_units) = conn
+            .query_row(
+                "SELECT COUNT(*) FILTER (WHERE t.state IN ('pending', 'blocked', 'running', 'retry_wait', 'interrupted')),
+                        COUNT(*) FILTER (WHERE t.state = 'failed'),
+                        COUNT(*) FILTER (WHERE t.state = 'succeeded')
+                 FROM processing_batch_tasks l
                  JOIN processing_tasks t ON t.id = l.task_id
-                 WHERE l.batch_id = ?1 AND t.state = ?2",
-                rusqlite::params![id, task_state],
-                |row| row.get(0),
+                 WHERE l.batch_id = ?1",
+                [&id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
-            .map_err(|e| format!("Failed to count units of {id}: {e}"))
-        };
-        let active = ["pending", "blocked", "running", "retry_wait", "interrupted"]
-            .iter()
-            .map(|s| counts(s))
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .sum();
-        let failed_units = counts("failed")?;
-        let succeeded_units = counts("succeeded")?;
+            .map_err(|e| format!("Failed to count units of {id}: {e}"))?;
         summaries.push(BatchSummary {
             id,
             state,
@@ -10632,6 +10626,45 @@ mod tests {
     }
 
     #[test]
+    fn batch_history_counts_each_task_state_once() {
+        let (_dir, conn) = batch_db();
+        insert_batch(&conn, "b1", "req-1", r#"["ocr", "embeddings"]"#);
+        let states = [
+            "pending",
+            "blocked",
+            "running",
+            "retry_wait",
+            "interrupted",
+            "failed",
+            "succeeded",
+            "cancelled",
+        ];
+        for (i, state) in states.iter().enumerate() {
+            let id = format!("task-{i}");
+            conn.execute(
+                "INSERT INTO processing_tasks (id, kind, asset_id_snapshot, subject_id, state, created_at, updated_at)
+                 VALUES (?1, 'ocr', ?1, ?1, ?2, 10, 11)",
+                rusqlite::params![id, state],
+            ).expect("insert task");
+            conn.execute(
+                "INSERT INTO processing_batch_tasks (batch_id, task_id, kind, asset_id_snapshot, request_state)
+                 VALUES ('b1', ?1, 'ocr', ?1, 'active')",
+                [&id],
+            ).expect("link task");
+        }
+        let (batches, _) = list_batches(&conn, None, None, 20).expect("history");
+        let batch = &batches[0];
+        assert_eq!(
+            (
+                batch.active_units,
+                batch.failed_units,
+                batch.succeeded_units
+            ),
+            (5, 1, 1)
+        );
+    }
+
+    #[test]
     fn snapshots_list_and_detail_read_durable_state() {
         let (_dir, conn) = batch_db();
         insert_batch(&conn, "b1", "req-1", r#"["ocr", "embeddings"]"#);
@@ -11147,6 +11180,9 @@ mod tests {
         let (page1, cursor) = list_batches(&conn, None, None, 2).expect("page 1");
         assert_eq!(page1.len(), 2);
         assert_eq!(page1[0].id, "b2");
+        assert!(page1.iter().all(|batch| batch.active_units == 0
+            && batch.failed_units == 0
+            && batch.succeeded_units == 0));
         let cursor = cursor.expect("more pages");
         let (page2, cursor) = list_batches(&conn, None, Some(cursor), 2).expect("page 2");
         assert_eq!(page2.len(), 1);
