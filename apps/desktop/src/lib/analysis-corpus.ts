@@ -50,6 +50,9 @@ const possibleMarkup = /[<|#>`]|!\[|---|\*\*|__/
 const needsWhitespaceCleanup = /\r|^\p{White_Space}|\p{White_Space}$|\n{3}|(?!\n)\p{White_Space}\n/u
 
 async function plainTexts(id: string, texts: string[]): Promise<string[]> {
+  // nlp/commands.rs::MAX_PLAIN_TEXTS applies to the complete collection.
+  // Above it the original command rejects the batch and analysis uses raw text.
+  if (texts.length > 20_000) return texts
   const indices: number[] = []
   texts.forEach((text, i) => {
     if (possibleMarkup.test(text) || needsWhitespaceCleanup.test(text)) indices.push(i)

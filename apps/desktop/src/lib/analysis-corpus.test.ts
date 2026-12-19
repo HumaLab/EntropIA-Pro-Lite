@@ -51,6 +51,18 @@ it('converts only possible markup and noncanonical whitespace in their original 
   expect(corpus.map(({ text }) => text)).toEqual(converted.flatMap((s) => ['simple', s]))
 })
 
+it('preserves the raw fallback when the full collection exceeds the conversion limit', async () => {
+  invoke.mockImplementation(async (_command, { texts }) => {
+    if (texts.length > 20_000) throw new Error('too many texts')
+    return ['José']
+  })
+  const pages = Array.from({ length: 20_000 }, (_, i) => row(String(i), 'plain'))
+  pages.push(row('markup', '<p>José</p>'))
+  const corpus = await buildAnalysisCorpus('oversized', pages, [])
+  expect(corpus).toHaveLength(20_001)
+  expect(corpus.at(-1)?.text).toBe('<p>José</p>')
+})
+
 it('keeps only the newest text of each asset', async () => {
   invoke.mockImplementationOnce(async (_command: string, args: { texts: string[] }) => args.texts)
 
