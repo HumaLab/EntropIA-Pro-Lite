@@ -33,6 +33,24 @@ it('analyses OCR text without its layout markup', async () => {
   ])
 })
 
+it('does not send already plain pages to the OCR converter, even on a cold start', async () => {
+  const texts = ['Una página\ncon dos líneas.', 'Año 1950-1951\n\nMar del Plata', '']
+  const corpus = await buildAnalysisCorpus('plain', texts.map((s, i) => row(String(i), s)), [])
+  expect(invoke).not.toHaveBeenCalled()
+  expect(corpus).toEqual(texts.map((text) => ({ text, kind: 'extraction' })))
+})
+
+it('converts only possible markup and noncanonical whitespace in their original order', async () => {
+  const raw = ['<p>A</p>', '![](img)', '---', '# T', '> Q', '**B**', '__U__', '`C`', '|a|b|',
+    'X\r\nY', 'A\u0085\nB', 'A\n\n\nB', ' A', 'B\u00a0']
+  const converted = raw.map((_, i) => `result ${i}`)
+  invoke.mockResolvedValueOnce(converted)
+  const pages = raw.flatMap((s, i) => [row(`p${i}`, 'simple'), row(`m${i}`, s)])
+  const corpus = await buildAnalysisCorpus('mixed', pages, [])
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('ocr_plain_texts', { texts: raw })
+  expect(corpus.map(({ text }) => text)).toEqual(converted.flatMap((s) => ['simple', s]))
+})
+
 it('keeps only the newest text of each asset', async () => {
   invoke.mockImplementationOnce(async (_command: string, args: { texts: string[] }) => args.texts)
 
@@ -58,10 +76,11 @@ it('asks the backend nothing without OCR text', async () => {
 it('skips unchanged OCR across collections and converts edited text again', async () => {
   invoke.mockImplementation(async (_command, { texts }) => texts)
   for (const id of ['one', 'two', 'three', 'one']) {
-    await buildAnalysisCorpus(id, [row('a', id)], [])
+    await buildAnalysisCorpus(id, [row('a', `<p>${id}</p>`)], [])
   }
   expect(invoke).toHaveBeenCalledTimes(3)
-  const edited = await buildAnalysisCorpus('one', [row('a', 'edited')], [row('b', 'new')])
+  invoke.mockResolvedValueOnce(['edited'])
+  const edited = await buildAnalysisCorpus('one', [row('a', '<p>edited</p>')], [row('b', 'new')])
   expect(invoke).toHaveBeenCalledTimes(4)
   expect(edited.map((item) => item.text)).toEqual(['edited', 'new'])
 })

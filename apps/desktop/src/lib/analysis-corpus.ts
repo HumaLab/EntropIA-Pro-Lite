@@ -23,7 +23,7 @@ function dedupeByAsset(rows: TextRow[]): string[] {
  * conversion is the backend's, the same the search index uses. When it fails
  * the texts are analysed as stored rather than not at all.
  */
-async function plainTexts(id: string, texts: string[]): Promise<string[]> {
+async function convertMarkup(id: string, texts: string[]): Promise<string[]> {
   if (texts.length === 0) return texts
   const previous = conversions.get(id)
   if (
@@ -41,6 +41,26 @@ async function plainTexts(id: string, texts: string[]): Promise<string[]> {
     console.error('[analysis-corpus] plain text conversion failed:', error)
     return texts
   }
+}
+
+// Conservative identity check for ocr/markup.rs::ocr_plain_text. Leave any
+// possible HTML, Markdown or whitespace normalization to the backend. Rust's
+// trim uses Unicode White_Space (including U+0085), not JavaScript's \s.
+const possibleMarkup = /[<|#>`]|!\[|---|\*\*|__/
+const needsWhitespaceCleanup = /\r|^\p{White_Space}|\p{White_Space}$|\n{3}|(?!\n)\p{White_Space}\n/u
+
+async function plainTexts(id: string, texts: string[]): Promise<string[]> {
+  const indices: number[] = []
+  texts.forEach((text, i) => {
+    if (possibleMarkup.test(text) || needsWhitespaceCleanup.test(text)) indices.push(i)
+  })
+  if (!indices.length) return texts
+  const converted = await convertMarkup(id, indices.map((i) => texts[i]!))
+  // dedupeByAsset created this array for this call; the rows stay untouched.
+  indices.forEach((index, i) => {
+    texts[index] = converted[i]!
+  })
+  return texts
 }
 
 /** A collection's texts, ready for frequency, phrase and collocate analysis. */
