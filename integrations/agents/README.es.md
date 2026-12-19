@@ -51,10 +51,10 @@ Ninguna acción destructiva, de importación, de sustitución de texto o de gast
 |---|---|---|---|
 | OpenCode | `~/.config/opencode/opencode.json` | `mcp.entropia` = `{"type":"local","command":[…]}` | Linux y Windows |
 | Pi | `$PI_CODING_AGENT_DIR/mcp.json`, si no `~/.pi/agent/mcp.json` | `mcpServers.entropia` = `{command, args}` | Linux y Windows |
-| Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers.entropia` = `{command, args}` | Todavía no verificado con el cliente |
+| Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers.entropia` = `{command, args}` | Windows: `agy mcp list` lee la entrada |
 | Gemini CLI / Gemini Code Assist (un solo archivo compartido) | `$GEMINI_CLI_HOME/.gemini/settings.json` (`GEMINI_CLI_HOME` es la raíz que contiene `.gemini`), si no `~/.gemini/settings.json` | `mcpServers.entropia` = `{command, args}` | Todavía no verificado con el cliente |
 | GitHub Copilot | `$COPILOT_HOME/mcp-config.json`, si no `~/.copilot/mcp-config.json` | `mcpServers.entropia` = `{"type":"stdio", command, args, "tools":["*"]}` | Todavía no verificado con el cliente |
-| Cursor | `~/.cursor/mcp.json` | `mcpServers.entropia` = `{"type":"stdio", command, args}` | Todavía no verificado con el cliente |
+| Cursor | `~/.cursor/mcp.json` | `mcpServers.entropia` = `{"type":"stdio", command, args}` | No verificado en Cursor; Windows: Grok Build (que lee `.cursor/mcp.json`) carga la entrada |
 
 ## Migración al arrancar a la copia estable del conector
 

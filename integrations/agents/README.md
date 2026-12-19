@@ -140,10 +140,10 @@ describes the Lite debug run, where `<connector>` was
 | Codex | `codex mcp add entropia -- <connector> --client cl_…` | Linux — `codex exec` called `entropia_status`. Windows — handshake and `tools/list` completed (the model call itself failed on that machine's account). Codex starts MCP servers with a reduced environment; the connector copes on both |
 | OpenCode | `{"mcp":{"entropia":{"type":"local","command":["<connector>","--client","cl_…"]}}}` | Linux and Windows — `opencode mcp list` reported **connected** |
 | Pi | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Linux and Windows — `pi mcp list` reported **connected** with 5 tools |
-| Antigravity | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
+| Antigravity | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Windows: `agy mcp list` reads the entry |
 | Gemini CLI / Code Assist | `{"mcpServers":{"entropia":{"command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
 | GitHub Copilot | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"],"tools":["*"]}}}` | Not yet verified with the client |
-| Cursor | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"]}}}` | Not yet verified with the client |
+| Cursor | `{"mcpServers":{"entropia":{"type":"stdio","command":"<connector>","args":["--client","cl_…"]}}}` | Not verified in Cursor itself; Windows: Grok Build (which reads `.cursor/mcp.json`) loads the entry |
 
 "No token in the config" held for the four verified clients, and every line
 above names only the client id.
