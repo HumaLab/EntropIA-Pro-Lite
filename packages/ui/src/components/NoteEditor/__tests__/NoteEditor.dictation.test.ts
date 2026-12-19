@@ -170,7 +170,7 @@ describe('NoteEditor dictation', () => {
     const { rerender } = render(NoteEditor, { props: {} })
     expect(screen.queryByRole('button', { name: 'Start dictation' })).not.toBeInTheDocument()
 
-    rerender({ ondictate: vi.fn() })
+    rerender({ ondictate: vi.fn(async () => '') })
     expect(screen.getByRole('button', { name: 'Start dictation' })).toBeInTheDocument()
   })
 

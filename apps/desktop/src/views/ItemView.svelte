@@ -2802,10 +2802,6 @@
     })
   }
 
-  async function handleTranscribeDictation(audio: Blob): Promise<string> {
-    return transcribeDictation(audio)
-  }
-
   function getOcrState(assetId: string) {
     // Depend on ocrTick to trigger Svelte reactivity when events arrive
     void ocrTick
@@ -4662,7 +4658,7 @@
               {translate}
               onTopicsChange={handleTopicsChange}
               onSaveNote={handleSaveNote}
-              onTranscribeDictation={handleTranscribeDictation}
+              onTranscribeDictation={transcribeDictation}
               onDictationHelp={dictationHelp}
               onSaveEdit={handleSaveEdit}
               onCancelEdit={handleCancelEdit}

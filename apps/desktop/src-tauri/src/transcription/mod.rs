@@ -3,6 +3,9 @@ mod assemblyai;
 mod audio;
 pub mod commands;
 mod engine;
+pub mod live_dictation;
+#[cfg(any(feature = "local-ml", test))]
+mod live_local;
 #[cfg(feature = "local-ml")]
 pub(crate) mod parakeet;
 pub(crate) mod versions;

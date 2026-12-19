@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DraftDictation from '../components/DraftDictation.svelte'
   import { onMount } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
   import { copyLocale, locale, t } from '$lib/i18n'
@@ -89,6 +90,8 @@
   let status = $state<'loading' | 'no-key' | 'ready'>('loading')
   let messages = $state<HelpMessage[]>([])
   let draft = $state('')
+  let dictationPreview = $state('')
+  let dictationField = $state<HTMLTextAreaElement>()
   let sending = $state(false)
   // The run in flight (T24): its frontend-generated id keys the live
   // `help://step` events and `helpStop`. Steps accumulate here as they
@@ -248,6 +251,7 @@
   // question, continued by every following one. Null until the first
   // send; «Nueva conversación» clears it back to null.
   let conversationId = $state<string | null>(null)
+  let blankConversation = $state(0)
   // «Historial» (S19): collapsed by default, never persisted open —
   // every mount starts collapsed.
   let historyOpen = $state(false)
@@ -291,6 +295,7 @@
   function startNewConversation(): void {
     if (sending) return
     messages = []
+    blankConversation++
     conversationId = null
     error = null
   }
@@ -809,7 +814,7 @@
         void send()
       }}
     >
-      <div class="help-view__optins">
+      <div class="help-view__optins" class:help-view__optins--compact={embedded && !maximized}>
         {#if localEngine && hasOpenrouterKey}
           <div
             class="help-view__optin"
@@ -886,40 +891,52 @@
           {$currentLocale && (previewOpen ? t('help.previewHide') : t('help.previewToggle'))}
         </button>
       </div>
-      <div class="help-view__input-row">
-        <div class="help-view__input">
-          <Textarea
-            rows={2}
-            bind:value={draft}
-            placeholder={$currentLocale && t('help.placeholder')}
-            aria-label={$currentLocale && t('help.placeholder')}
-            onkeydown={handleComposerKeydown}
-            disabled={sending}
-          />
+      <div class="chat-composer">
+        <Textarea
+          rows={1}
+          autosize
+          maxRows={6}
+          bind:element={dictationField}
+          value={draft}
+          oninput={(event) => (draft = event.currentTarget.value)}
+          placeholder={dictationPreview ? undefined : $currentLocale && t('help.placeholder')}
+          aria-label={$currentLocale && t('help.placeholder')}
+          onkeydown={handleComposerKeydown}
+          disabled={sending}
+        />
+        <div class="chat-composer__actions">
+          {#if sending}
+            <Button
+              variant="primary"
+              type="button"
+              aria-label={$currentLocale && t('help.stop')}
+              title={$currentLocale && t('help.stop')}
+              disabled={stopping}
+              onclick={() => void stop()}
+            >
+              {$currentLocale && t('help.stop')}
+            </Button>
+          {:else}
+            {#key conversationId ?? blankConversation}
+              <DraftDictation
+                bind:preview={dictationPreview}
+                field={dictationField}
+                value={draft}
+                onchange={(value) => (draft = value)}
+              />
+            {/key}
+            <Button
+              variant="primary"
+              iconOnly
+              type="submit"
+              aria-label={$currentLocale && t('help.send')}
+              title={$currentLocale && t('help.send')}
+              disabled={!canSend}
+            >
+              <ActionIcon name="arrow-up" size={20} />
+            </Button>
+          {/if}
         </div>
-        {#if sending}
-          <Button
-            variant="primary"
-            type="button"
-            aria-label={$currentLocale && t('help.stop')}
-            title={$currentLocale && t('help.stop')}
-            disabled={stopping}
-            onclick={() => void stop()}
-          >
-            {$currentLocale && t('help.stop')}
-          </Button>
-        {:else}
-          <Button
-            variant="primary"
-            iconOnly
-            type="submit"
-            aria-label={$currentLocale && t('help.send')}
-            title={$currentLocale && t('help.send')}
-            disabled={!canSend}
-          >
-            <ActionIcon name="send" size={20} />
-          </Button>
-        {/if}
       </div>
       {#if localEngine && localModelName}
         <p class="help-view__note">
@@ -1323,11 +1340,7 @@
     border-top: 1px solid var(--border-subtle);
   }
 
-  /* Opt-ins (T28): the OpenRouter switch, the diagnostics and the documents.
-     They share one line wherever it fits (the maximized panel); where it does
-     not (the 400 px floating panel), the row wraps, so every option stays in
-     sight. Each option keeps its label whole. Never a sideways scroll: it hid
-     «Mis documentos» past the panel edge in 1.8.5. */
+  /* Standalone and maximized views can wrap whole options. */
   .help-view__optins {
     display: flex;
     flex-wrap: wrap;
@@ -1402,6 +1415,38 @@
     text-decoration: underline;
     text-underline-offset: 0.15em;
     cursor: pointer;
+  }
+
+  /* Scale the four controls with the floating panel's usable width, not
+     the viewport. Keep both 24px hint targets beside their labels. */
+  .help-view__optins--compact {
+    container-type: inline-size;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    gap: 1%;
+  }
+
+  .help-view__optins--compact .help-view__optin {
+    gap: 0;
+  }
+
+  .help-view__optins--compact :global(.checkbox),
+  .help-view__optins--compact .help-view__preview-toggle {
+    font-size: calc(3.5cqi - 2px);
+  }
+
+  .help-view__optins--compact :global(.checkbox) {
+    padding: var(--space-1) 0;
+    gap: 0.6cqi;
+  }
+
+  .help-view__optins--compact :global(.checkbox input) {
+    inline-size: 3.3cqi;
+    block-size: 3.3cqi;
+  }
+
+  .help-view__optins--compact .help-view__info {
+    margin-inline-start: 0;
   }
 
   .help-view__preview-toggle:focus-visible {
@@ -1498,16 +1543,5 @@
     flex-shrink: 0;
     color: var(--color-text-secondary);
     font-size: var(--font-size-xs);
-  }
-
-  .help-view__input-row {
-    display: flex;
-    align-items: flex-end;
-    gap: var(--space-2);
-  }
-
-  .help-view__input {
-    flex: 1;
-    min-width: 0;
   }
 </style>

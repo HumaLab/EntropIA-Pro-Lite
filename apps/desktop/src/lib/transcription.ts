@@ -10,6 +10,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { join } from '@tauri-apps/api/path'
 import { mkdir, remove, writeFile } from '@tauri-apps/plugin-fs'
 import { t } from '$lib/i18n'
+import { startLiveDictation } from './live-dictation'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -301,7 +302,11 @@ export async function restoreTranscriptionVersion(versionId: string): Promise<st
   return invoke<string>('restore_transcription_version', { versionId })
 }
 
-export async function transcribeDictation(blob: Blob): Promise<string> {
+export const transcribeDictation = Object.assign(transcribeRecording, {
+  startLive: startLiveDictation,
+})
+
+async function transcribeRecording(blob: Blob): Promise<string> {
   const tempPath = await createDictationTempPath(blob)
 
   try {

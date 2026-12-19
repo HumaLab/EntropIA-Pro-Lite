@@ -39,6 +39,7 @@ vi.mock('@entropia/ui', async () => {
   }
 })
 
+import { dictate } from '$lib/dictation-test'
 import ResearchView from './ResearchView.svelte'
 
 /** The collection scope is a Disclosure, collapsed until the person opens it. */
@@ -310,6 +311,22 @@ describe('ResearchView alcance de la investigación', () => {
         (args as { request?: { op?: string } } | undefined)?.request?.op === 'create'
     )
   }
+
+  it('dictates only into the question, clearing validation without creating a job', async () => {
+    backend()
+    render(ResearchView)
+    await screen.findByText('Conflicto SOIP 1965-66')
+    const question = questionBox()
+    await fireEvent.submit(question.form!)
+    const validation = screen.getByText(
+      'Escribí una pregunta sobre material que ya esté en el archivo.'
+    )
+    expect(validation).toHaveAttribute('role', 'alert')
+    await dictate('¿Qué pasó?')
+    await waitFor(() => expect(question).toHaveValue('¿Qué pasó?'))
+    expect(validation).not.toBeInTheDocument()
+    expect(createCalls()).toHaveLength(0)
+  })
 
   it('manda alcance y bibliotecas cuando el alcance es Biblioteca', async () => {
     backend()

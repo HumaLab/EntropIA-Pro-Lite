@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DraftDictation from '../components/DraftDictation.svelte'
   import { tooltip } from '@entropia/ui'
   import { onDestroy, onMount, untrack } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
@@ -78,6 +79,8 @@
 
   let title = $state('')
   let question = $state('')
+  let dictationPreview = $state('')
+  let dictationField = $state<HTMLTextAreaElement>()
   let project = $state('investigación')
   let selectedCollectionIds = $state<string[]>([])
   /**
@@ -388,6 +391,11 @@
     )
   }
 
+  function updateQuestion(value: string) {
+    question = value
+    submitError = null
+  }
+
   function applyHandoff(draft: ResearchHandoffDraft | null) {
     if (!draft) return
     handoff = draft
@@ -596,17 +604,30 @@
               bind:value={title}
             />
           </label>
-          <label class="research-form__field">
+          <div class="research-form__field">
             <Textarea
               rows={4}
+              bind:element={dictationField}
               value={question}
-              placeholder={$currentLocale && t('research.questionPlaceholder')}
-              oninput={(event) => {
-                question = event.currentTarget.value
-                submitError = null
-              }}
+              aria-label={$currentLocale && t('research.questionPlaceholder')}
+              placeholder={dictationPreview
+                ? undefined
+                : $currentLocale && t('research.questionPlaceholder')}
+              oninput={(event) => updateQuestion(event.currentTarget.value)}
             />
-          </label>
+            {#if !creating}
+              <div class="research-form__dictation">
+                {#key handoff}
+                  <DraftDictation
+                    bind:preview={dictationPreview}
+                    field={dictationField}
+                    value={question}
+                    onchange={updateQuestion}
+                  />
+                {/key}
+              </div>
+            {/if}
+          </div>
 
           <!-- El modelo del trabajo: catálogo fusionado (ENT-004b); el pin
                `research_provider` decide la ruta del backend y el id viaja
@@ -921,6 +942,13 @@
   .research-form__copy {
     display: grid;
     gap: var(--space-1);
+  }
+
+  .research-form__dictation {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
   }
 
   .research-form__field,
