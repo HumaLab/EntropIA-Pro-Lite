@@ -456,7 +456,7 @@
     margin: 0 0 var(--space-3);
     color: var(--color-text-secondary);
     font-size: var(--font-size-sm);
-    line-height: 1.5;
+    line-height: var(--line-height-base);
   }
 
   .share-panel__account {
@@ -480,7 +480,7 @@
     border-radius: var(--radius-control);
     background: var(--color-success-soft);
     font-size: var(--font-size-sm);
-    line-height: 1.5;
+    line-height: var(--line-height-base);
   }
 
   .share-panel__notice p {
