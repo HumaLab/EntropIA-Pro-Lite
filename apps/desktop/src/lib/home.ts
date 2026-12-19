@@ -255,14 +255,21 @@ export interface HomeSnapshot {
   errors: HomeSnapshotErrors
 }
 
+export interface HomePanels {
+  stats: { stats: CorpusStats | null; error: string | null }
+  continuar: { continuar: HomeRecentEntry[]; isFirstRun: boolean; error: string | null }
+  activity: { activity: HomeActivityEntry[]; error: string | null }
+}
+
+type PanelHandlers = { [Panel in keyof HomePanels]?: (result: HomePanels[Panel]) => void }
+type ProcessingHandlers = Pick<PanelHandlers, 'stats' | 'activity'>
+
 function errorMessage(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught)
 }
 
 /** Never throws: a corpus-stats failure is reported, not thrown (T3l). */
-async function loadCorpusStats(
-  store: ReturnType<typeof getStore>
-): Promise<{ stats: CorpusStats | null; error: string | null }> {
+async function loadCorpusStats(store: ReturnType<typeof getStore>): Promise<HomePanels['stats']> {
   try {
     return { stats: await store.items.getCorpusStats(), error: null }
   } catch (caught) {
@@ -328,34 +335,20 @@ async function loadResearchSources(): Promise<{
 }
 
 /** Never throws: a source that fails to load is treated as empty, error reported (T3l). */
-async function loadRecentActivitySources(
-  store: ReturnType<typeof getStore>
-): Promise<{ sources: HomeRecentActivitySource[]; error: string | null }> {
+async function loadRecentActivity(store: ReturnType<typeof getStore>): Promise<HomePanels['activity']> {
   try {
-    return { sources: await store.items.findRecentActivity(5), error: null }
+    return { activity: mapRecentActivity(await store.items.findRecentActivity(5)), error: null }
   } catch (caught) {
-    return { sources: [], error: errorMessage(caught) }
+    return { activity: [], error: errorMessage(caught) }
   }
 }
 
-/**
- * Loads the whole home overview: corpus stats, the merged Continuar list and
- * the Actividad reciente list. Never rejects (T3l): stats,
- * Continuar's three inputs and Actividad each load independently, and a
- * failing source is reported in `errors` rather than failing the others or
- * being silently treated as "nothing to show".
- */
-export async function loadHomeSnapshot(): Promise<HomeSnapshot> {
-  const store = getStore()
-
-  const [statsResult, collectionsResult, writingResult, researchResult, activityResult] =
-    await Promise.all([
-      loadCorpusStats(store),
-      loadCollectionSources(store),
-      loadWritingSources(),
-      loadResearchSources(),
-      loadRecentActivitySources(store),
-    ])
+async function loadContinuar(store: ReturnType<typeof getStore>): Promise<HomePanels['continuar']> {
+  const [collectionsResult, writingResult, researchResult] = await Promise.all([
+    loadCollectionSources(store),
+    loadWritingSources(),
+    loadResearchSources(),
+  ])
 
   const continuar = attachContinuarWordCounts(
     mergeRecentActivity({
@@ -366,25 +359,52 @@ export async function loadHomeSnapshot(): Promise<HomeSnapshot> {
     writingResult.sources
   )
 
-  const activity = mapRecentActivity(activityResult.sources)
+  const error = collectionsResult.error ?? writingResult.error ?? researchResult.error
+  // A failed source must never read as "the archive is empty" (T3l).
+  return { continuar, isFirstRun: !error && continuar.length === 0, error }
+}
 
-  const continuarError = collectionsResult.error ?? writingResult.error ?? researchResult.error
+function loadProcessingPanels(store: ReturnType<typeof getStore>, handlers: ProcessingHandlers) {
+  return Promise.all([
+    loadCorpusStats(store).then((result) => {
+      handlers.stats?.(result)
+      return result
+    }),
+    loadRecentActivity(store).then((result) => {
+      handlers.activity?.(result)
+      return result
+    }),
+  ])
+}
 
-  // A failed source must never read as "the archive is empty" (T3l): only
-  // count this as first-run when every Continuar input genuinely loaded and
-  // came back empty.
-  const isFirstRun =
-    !continuarError &&
-    collectionsResult.sources.length === 0 &&
-    writingResult.sources.length === 0 &&
-    researchResult.sources.length === 0
+/** Processing changes affect the corpus totals and item activity, not the workspace list. */
+export async function refreshHomeProcessing(handlers: ProcessingHandlers): Promise<void> {
+  await loadProcessingPanels(getStore(), handlers)
+}
+
+/** Publishes each panel as it settles, while still returning the complete snapshot. */
+export async function loadHomeSnapshot(handlers: PanelHandlers = {}): Promise<HomeSnapshot> {
+  const store = getStore()
+  const [[stats, activity], continuar] = await Promise.all([
+    loadProcessingPanels(store, handlers),
+    loadContinuar(store).then((result) => {
+      handlers.continuar?.(result)
+      return result
+    }),
+  ])
 
   const errors: HomeSnapshotErrors = {}
-  if (statsResult.error) errors.stats = statsResult.error
-  if (continuarError) errors.continuar = continuarError
-  if (activityResult.error) errors.activity = activityResult.error
+  if (stats.error) errors.stats = stats.error
+  if (continuar.error) errors.continuar = continuar.error
+  if (activity.error) errors.activity = activity.error
 
-  return { stats: statsResult.stats, continuar, activity, isFirstRun, errors }
+  return {
+    stats: stats.stats,
+    continuar: continuar.continuar,
+    activity: activity.activity,
+    isFirstRun: continuar.isFirstRun,
+    errors,
+  }
 }
 
 /**

@@ -2,8 +2,11 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { tick } from 'svelte'
+import * as db from '$lib/db'
 import { locale } from '$lib/i18n'
-import type { HomeSnapshot, HomeActivityEntry } from '$lib/home'
+import * as research from '$lib/research'
+import type { HomeSnapshot, HomeActivityEntry, HomeRecentActivitySource } from '$lib/home'
 import type { SyncStatus } from '$lib/sync'
 import type { BatchGlobalSummary, BatchSummary } from '$lib/batch-processing'
 import { CREATE_COLLECTION_EVENT } from '$lib/document-explorer'
@@ -36,6 +39,7 @@ const {
 } = vi.hoisted(() => ({
   homeRef: {
     loadHomeSnapshot: vi.fn(),
+    refreshHomeProcessing: vi.fn(),
     resumePausedEmbeddings: vi.fn(),
   },
   navigationRef: {
@@ -47,12 +51,14 @@ const {
   },
   writingRef: {
     createDocument: vi.fn(),
+    listDocuments: vi.fn(),
     // Plain mutable snapshot, read once per click (not a live subscription):
     // tests set it directly before firing the "Escribir" action.
     snapshot: { open: null, content: null, refusal: null } as {
       open: { id: string; title: string } | null
       content: unknown
       refusal: unknown
+      documents?: []
     },
   },
   ragChatRef: {
@@ -80,6 +86,7 @@ vi.mock('$lib/home', async (importOriginal) => {
   return {
     ...actual,
     loadHomeSnapshot: homeRef.loadHomeSnapshot,
+    refreshHomeProcessing: homeRef.refreshHomeProcessing,
     resumePausedEmbeddings: homeRef.resumePausedEmbeddings,
   }
 })
@@ -188,10 +195,12 @@ function setSyncStatus(status: SyncStatus) {
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
     resolve = res
+    reject = rej
   })
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
 const now = new Date('2026-09-23T12:00:00Z')
@@ -362,6 +371,7 @@ describe('HomeView', () => {
     syncStoreRef.status = { state: 'disabled' } as SyncStatus
     syncStoreRef.subscribers.clear()
     homeRef.loadHomeSnapshot.mockReset()
+    homeRef.refreshHomeProcessing.mockReset().mockResolvedValue(undefined)
     writingRef.createDocument.mockReset()
     writingRef.snapshot = { open: null, content: null, refusal: null }
     ragChatRef.initialize.mockReset().mockResolvedValue(undefined)
@@ -423,6 +433,168 @@ describe('HomeView', () => {
 
       resolve(makeSnapshot())
       await waitFor(() => expect(screen.getByText('2.193')).toBeInTheDocument())
+    })
+  })
+
+  describe('panel loading and processing refresh', () => {
+    const corpus = vi.fn<() => Promise<NonNullable<HomeSnapshot['stats']>>>()
+    const recent = vi.fn<() => Promise<HomeRecentActivitySource[]>>()
+    const findAll = vi.fn()
+    const countItems = vi.fn()
+    const acta: HomeRecentActivitySource = {
+      id: 'item-1',
+      title: 'Acta fundacional',
+      collectionId: 'col-1',
+      collectionName: 'Historia argentina',
+      process: 'ocr',
+      activityAt: now.getTime(),
+    }
+
+    beforeEach(async () => {
+      const home = await vi.importActual<typeof import('$lib/home')>('$lib/home')
+      homeRef.loadHomeSnapshot.mockImplementation(home.loadHomeSnapshot)
+      homeRef.refreshHomeProcessing.mockImplementation(home.refreshHomeProcessing)
+      corpus.mockReset().mockResolvedValue(makeSnapshot().stats!)
+      recent.mockReset().mockResolvedValue([acta])
+      findAll.mockReset().mockResolvedValue([
+        { id: 'col-1', name: 'Historia argentina', updatedAt: now.getTime() },
+      ])
+      countItems.mockReset().mockResolvedValue(19)
+      vi.spyOn(db, 'getStore').mockReturnValue({
+        items: { getCorpusStats: corpus, findRecentActivity: recent },
+        collections: { findAll, countItems },
+      } as unknown as ReturnType<typeof db.getStore>)
+      vi.spyOn(research, 'researchList').mockResolvedValue({
+        jobs: [],
+        collections: [],
+        modalidades: [],
+      })
+      writingRef.listDocuments.mockReset().mockResolvedValue(undefined)
+      writingRef.snapshot.documents = []
+    })
+
+    afterEach(() => {
+      vi.mocked(db.getStore).mockRestore()
+      vi.mocked(research.researchList).mockRestore()
+      vi.useRealTimers()
+    })
+
+    it('opens recent activity and shows corpus numbers while Continuar is still loading', async () => {
+      const slowContinuar = deferred<number>()
+      countItems.mockReturnValueOnce(slowContinuar.promise)
+      render(HomeView)
+
+      await vi.waitFor(() => expect(screen.queryByText('2.193')).toBeInTheDocument())
+      const row = screen.getByRole('row', { name: /Acta fundacional/ })
+      expect(screen.queryByRole('button', { name: /Historia argentina/ })).not.toBeInTheDocument()
+      await fireEvent.keyDown(row, { key: 'Enter' })
+      expect(workspaceRef.navigateActive).toHaveBeenCalledWith(ACTIVITY_ENTRIES[0]!.view)
+
+      slowContinuar.resolve(19)
+      expect(await screen.findByRole('button', { name: /Historia argentina/ })).toBeInTheDocument()
+    })
+
+    it('opens Continuar while corpus and activity are pending, then reports a corpus failure locally', async () => {
+      const slowCorpus = deferred<NonNullable<HomeSnapshot['stats']>>()
+      const slowActivity = deferred<HomeRecentActivitySource[]>()
+      corpus.mockReturnValueOnce(slowCorpus.promise)
+      recent.mockReturnValueOnce(slowActivity.promise)
+      render(HomeView)
+
+      await vi.waitFor(() =>
+        expect(screen.queryByRole('button', { name: /Historia argentina/ })).toBeInTheDocument()
+      )
+      const entry = screen.getByRole('button', { name: /Historia argentina/ })
+      expect(screen.queryByText('2.193')).not.toBeInTheDocument()
+      expect(screen.queryByRole('table', { name: 'Actividad reciente' })).not.toBeInTheDocument()
+      await fireEvent.click(entry)
+      expect(workspaceRef.navigateActive).toHaveBeenCalledWith(makeSnapshot().continuar[0]!.view)
+
+      slowCorpus.reject(new Error('stats unavailable'))
+      expect(await screen.findByRole('alert')).toHaveTextContent('stats unavailable')
+      expect(entry).toBeInTheDocument()
+      slowActivity.resolve([acta])
+      expect(await screen.findByRole('row', { name: /Acta fundacional/ })).toBeInTheDocument()
+    })
+
+    it('autoloads once when Continuar is empty without waiting for the other panels', async () => {
+      const initialCorpus = deferred<NonNullable<HomeSnapshot['stats']>>()
+      const initialActivity = deferred<HomeRecentActivitySource[]>()
+      const stats = makeSnapshot().stats!
+      corpus.mockReturnValueOnce(initialCorpus.promise).mockResolvedValueOnce({ ...stats, items: 9 })
+      recent.mockReturnValueOnce(initialActivity.promise)
+      findAll.mockResolvedValueOnce([])
+      sampleRef.loadSampleCollection.mockClear()
+      settingsRef.values.delete('sample_collection_autoloaded')
+      render(HomeView)
+
+      await vi.waitFor(() => expect(corpus).toHaveBeenCalledTimes(2))
+      expect(sampleRef.loadSampleCollection).toHaveBeenCalledTimes(1)
+      expect(await screen.findByRole('button', { name: /Historia argentina/ })).toBeInTheDocument()
+      expect(screen.getByText('9')).toBeInTheDocument()
+      expect(screen.queryByText('Empezá con EntropIA')).not.toBeInTheDocument()
+
+      initialCorpus.resolve(stats)
+      initialActivity.resolve([{ ...acta, title: 'Acta anterior' }])
+      await homeRef.loadHomeSnapshot.mock.results[0]!.value
+      await tick()
+      expect(screen.getByRole('row', { name: /Acta fundacional/ })).toBeInTheDocument()
+      expect(screen.getByText('9')).toBeInTheDocument()
+      expect(screen.queryByRole('row', { name: /Acta anterior/ })).not.toBeInTheDocument()
+    })
+
+    it('coalesces processing events, updates only processing data, and rejects older responses', async () => {
+      const slowActivity = deferred<HomeRecentActivitySource[]>()
+      const stats = makeSnapshot().stats!
+      const view = render(HomeView)
+      await screen.findByRole('row', { name: /Acta fundacional/ })
+      const entry = await screen.findByRole('button', { name: /Historia argentina/ })
+      entry.focus()
+      corpus
+        .mockResolvedValueOnce({ ...stats, items: 2194 })
+        .mockResolvedValueOnce({ ...stats, items: 2195 })
+      recent.mockReturnValueOnce(slowActivity.promise).mockResolvedValueOnce([
+        { ...acta, title: 'Acta actualizada' },
+      ])
+
+      vi.useFakeTimers()
+      const event = processingEventRef.listeners.get('processing:changed')!
+      event({ payload: null })
+      event({ payload: null })
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(corpus).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      await tick()
+      expect(corpus).toHaveBeenCalledTimes(2)
+      expect(recent).toHaveBeenCalledTimes(2)
+      expect(findAll).toHaveBeenCalledTimes(1)
+      expect(countItems).toHaveBeenCalledTimes(1)
+      expect(writingRef.listDocuments).toHaveBeenCalledTimes(1)
+      expect(research.researchList).toHaveBeenCalledTimes(1)
+      expect(screen.getByText('2.194')).toBeInTheDocument()
+      expect(screen.getByRole('row', { name: /Acta fundacional/ })).toBeInTheDocument()
+
+      event({ payload: null })
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(screen.getByText('2.195')).toBeInTheDocument()
+      expect(screen.getByRole('row', { name: /Acta actualizada/ })).toBeInTheDocument()
+      slowActivity.resolve([{ ...acta, title: 'Acta anterior' }])
+      await vi.advanceTimersByTimeAsync(0)
+      await tick()
+      expect(screen.getByRole('row', { name: /Acta actualizada/ })).toBeInTheDocument()
+      expect(screen.queryByRole('row', { name: /Acta anterior/ })).not.toBeInTheDocument()
+      expect(entry).toHaveFocus()
+
+      event({ payload: null })
+      view.unmount()
+      expect(processingEventRef.listeners.has('processing:changed')).toBe(false)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(corpus).toHaveBeenCalledTimes(3)
+      expect(recent).toHaveBeenCalledTimes(3)
+      expect(findAll).toHaveBeenCalledTimes(1)
+      expect(countItems).toHaveBeenCalledTimes(1)
+      expect(writingRef.listDocuments).toHaveBeenCalledTimes(1)
+      expect(research.researchList).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -640,28 +812,6 @@ describe('HomeView', () => {
       expect(screen.queryByRole('button', { name: 'Reanudar' })).not.toBeInTheDocument()
     })
 
-    it('refreshes corpus stats on throttled processing:changed events', async () => {
-      const initial = makeSnapshot()
-      const updated = makeSnapshot({
-        stats: { ...initial.stats!, items: initial.stats!.items + 1 },
-      })
-      homeRef.loadHomeSnapshot.mockResolvedValueOnce(initial).mockResolvedValueOnce(updated)
-      const view = render(HomeView)
-
-      expect(await screen.findByText('2.193')).toBeInTheDocument()
-      await waitFor(() => expect(processingEventRef.listeners.has('processing:changed')).toBe(true))
-
-      const onProcessingChanged = processingEventRef.listeners.get('processing:changed')!
-      onProcessingChanged({ payload: null })
-      onProcessingChanged({ payload: null })
-
-      expect(await screen.findByText('2.194', {}, { timeout: 4000 })).toBeInTheDocument()
-      expect(homeRef.loadHomeSnapshot).toHaveBeenCalledTimes(2)
-
-      view.unmount()
-      expect(processingEventRef.listeners.has('processing:changed')).toBe(false)
-    })
-
     it('keeps rendering when the processing event API is unavailable outside Tauri', async () => {
       processingEventRef.listen.mockRejectedValueOnce(new Error('not running in Tauri'))
       homeRef.loadHomeSnapshot.mockResolvedValue(makeSnapshot())
@@ -690,13 +840,11 @@ describe('HomeView', () => {
       ).toBeInTheDocument()
       expect(screen.queryByText(/pendientes de embeddings/)).not.toBeInTheDocument()
 
-      const callsBefore = homeRef.loadHomeSnapshot.mock.calls.length
       await fireEvent.click(screen.getByRole('button', { name: 'Reanudar' }))
 
       expect(homeRef.resumePausedEmbeddings).toHaveBeenCalledTimes(1)
-      await waitFor(() =>
-        expect(homeRef.loadHomeSnapshot.mock.calls.length).toBeGreaterThan(callsBefore)
-      )
+      await waitFor(() => expect(homeRef.refreshHomeProcessing).toHaveBeenCalledTimes(1))
+      expect(homeRef.loadHomeSnapshot).toHaveBeenCalledTimes(1)
     })
 
     it('says why paused embeddings could not be resumed', async () => {
