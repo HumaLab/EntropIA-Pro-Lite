@@ -311,7 +311,6 @@ mod tests {
         let final_text = engine.transcribe_pcm(samples).unwrap();
         assert!(!partial.trim().is_empty());
         assert!(!final_text.trim().is_empty());
-        eprintln!("partial: {partial}\nfinal: {final_text}");
     }
 
     #[tokio::test]
