@@ -272,7 +272,7 @@ impl CommitFailure {
     }
 
     fn is_retryable(&self) -> bool {
-        // Once an in-place write begins, do not retry: a failure may have
+        // A failed write is not retried: in place (the migration) it may have
         // partially written the file. `write_all` already handles Interrupted.
         if self.operation == "write" || self.operation == "plan" {
             return false;
@@ -357,13 +357,28 @@ fn commit_once(
 }
 
 /// Pairing's edit: read `path` (None when absent), let `plan` compute the new
-/// bytes, then write them only if nobody changed the file meanwhile. An absent
-/// file is created without clobbering one that appeared since. `plan` refusing
-/// leaves the file as found. Transient read/lock failures are retried like the
-/// migration; `Modified` never is.
+/// bytes, then write them only if nobody changed the file meanwhile. The new
+/// bytes are staged in a synced sibling temp file and published whole (rename
+/// over an existing file, hard link for an absent one, which never clobbers a
+/// file that appeared since), so the target holds either its old or its new
+/// bytes and a failure leaves no temp file. A file that vanished meanwhile is
+/// `Modified`. `plan` refusing leaves the file as found. Transient read/lock
+/// failures are retried like the migration; `Modified` never is.
 pub fn edit_if_unchanged<E>(
     path: &std::path::Path,
+    plan: impl FnMut(Option<&[u8]>) -> Result<Vec<u8>, E>,
+) -> Result<Outcome, E> {
+    use std::io::Write;
+    edit_with(path, plan, &mut |file, bytes| file.write_all(bytes))
+}
+
+/// Fills the staged temp file; tests inject a failing one.
+type WriteTemp<'a> = &'a mut dyn FnMut(&mut std::fs::File, &[u8]) -> std::io::Result<()>;
+
+fn edit_with<E>(
+    path: &std::path::Path,
     mut plan: impl FnMut(Option<&[u8]>) -> Result<Vec<u8>, E>,
+    write: WriteTemp,
 ) -> Result<Outcome, E> {
     let mut refused = None;
     let outcome = retry_commit(|| {
@@ -380,8 +395,8 @@ pub fn edit_if_unchanged<E>(
             }
         };
         match original {
-            Some(original) => commit_once(path, &original, &new),
-            None => create_once(path, &new),
+            Some(original) => replace_once(path, &original, &new, &mut *write),
+            None => create_once(path, &new, &mut *write),
         }
     });
     match refused {
@@ -390,23 +405,107 @@ pub fn edit_if_unchanged<E>(
     }
 }
 
-fn create_once(path: &std::path::Path, new: &[u8]) -> Result<Outcome, CommitFailure> {
-    use std::io::Write;
-    let mut file = match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            return Ok(Outcome::Modified);
-        }
-        Err(error) => return Err(CommitFailure::new("create", error)),
+fn create_once(
+    path: &std::path::Path,
+    new: &[u8],
+    write: WriteTemp,
+) -> Result<Outcome, CommitFailure> {
+    let temp = stage(path, new, None, write)?;
+    // A hard link publishes the complete file and fails if `path` exists.
+    // Dropping `temp` then removes only its own name.
+    match std::fs::hard_link(&temp, path) {
+        Ok(()) => Ok(Outcome::Migrated),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(Outcome::Modified),
+        Err(error) => Err(CommitFailure::new("publish", error)),
+    }
+}
+
+/// Replace `path` with `new` only if it still holds `expected`. The verifying
+/// handle stays open until the rename: on Windows it shares read and delete
+/// only, so no other writer can open the file but the replace goes through.
+fn replace_once(
+    path: &std::path::Path,
+    expected: &[u8],
+    new: &[u8],
+    write: WriteTemp,
+) -> Result<Outcome, CommitFailure> {
+    use std::io::Read;
+    let not_found = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if not_found(&error) => return Ok(Outcome::Modified),
+        Err(error) => return Err(CommitFailure::new("inspect", error)),
     };
-    file.write_all(new)
-        .and_then(|()| file.sync_all())
-        .map_err(|error| CommitFailure::new("write", error))?;
+    if !meta.file_type().is_file() {
+        return Err(CommitFailure::permanent("inspect", "not a regular file"));
+    }
+    // A rename would replace a read-only file that an in-place write cannot.
+    if meta.permissions().readonly() {
+        return Err(CommitFailure::new(
+            "inspect",
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "read-only file"),
+        ));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 0x1;
+        const FILE_SHARE_DELETE: u32 = 0x4;
+        options.share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE);
+    }
+    let mut file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if not_found(&error) => return Ok(Outcome::Modified),
+        Err(error) => return Err(CommitFailure::new("lock", error)),
+    };
+    let mut current = Vec::new();
+    file.read_to_end(&mut current)
+        .map_err(|error| CommitFailure::new("re-read", error))?;
+    if current != expected {
+        return Ok(Outcome::Modified);
+    }
+    let mut temp = stage(path, new, Some(meta.permissions()), write)?;
+    std::fs::rename(&temp, path).map_err(|error| CommitFailure::new("replace", error))?;
+    temp.disable_cleanup(true);
+    drop(file);
     Ok(Outcome::Migrated)
+}
+
+/// A synced sibling of `path` holding `new`, deleted on drop unless published.
+/// On Unix it takes `permissions` (the replaced file's mode).
+fn stage(
+    path: &std::path::Path,
+    new: &[u8],
+    permissions: Option<std::fs::Permissions>,
+    write: WriteTemp,
+) -> Result<tempfile::TempPath, CommitFailure> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| CommitFailure::permanent("stage", "no parent directory"))?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(".entropia-pair-")
+        .make_in(dir, |temp| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(temp)
+        })
+        .map_err(|error| CommitFailure::new("stage", error))?;
+    #[cfg(unix)]
+    if let Some(permissions) = permissions {
+        temp.as_file()
+            .set_permissions(permissions)
+            .map_err(|error| CommitFailure::new("stage", error))?;
+    }
+    #[cfg(not(unix))]
+    let _ = permissions;
+    let written = write(temp.as_file_mut(), new).and_then(|()| temp.as_file().sync_all());
+    // Close the handle first so the temp file can be deleted on every platform.
+    let temp = temp.into_temp_path();
+    written.map_err(|error| CommitFailure::new("write", error))?;
+    Ok(temp)
 }
 
 /// Stage the connector and move each recognized `entropia` entry to it. Every
@@ -1096,6 +1195,67 @@ mod tests {
             commit_if_unchanged(&dir.path().join("gone.json"), b"x", b"y"),
             Outcome::Failed(_)
         ));
+    }
+
+    #[test]
+    fn a_failed_publish_leaves_the_config_and_its_folder_as_found() {
+        use std::io::Write;
+        for existed in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = dir.path().join("mcp.json");
+            if existed {
+                std::fs::write(&config, b"{\"a\":1}").unwrap();
+            }
+            let mut writes = 0;
+            let outcome = edit_with(
+                &config,
+                |_| Ok::<_, ()>(b"XXXXXXXXXXXX".to_vec()),
+                &mut |file, bytes| {
+                    writes += 1;
+                    file.write_all(&bytes[..4])?;
+                    Err(std::io::Error::other("disk full"))
+                },
+            )
+            .unwrap();
+            assert!(
+                matches!(outcome, Outcome::Failed(_)),
+                "existed {existed}: {outcome:?}"
+            );
+            assert_eq!(writes, 1, "a failed write is not retried");
+            if existed {
+                assert_eq!(std::fs::read(&config).unwrap(), b"{\"a\":1}");
+            } else {
+                assert!(!config.exists(), "nothing is published");
+            }
+            assert_eq!(
+                std::fs::read_dir(dir.path()).unwrap().count(),
+                usize::from(existed),
+                "existed {existed}: no temp file left"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_verifying_handle_blocks_other_writers_and_lets_the_replace_through() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("mcp.json");
+        std::fs::write(&config, b"{\"a\":1}").unwrap();
+        let outcome = edit_with(
+            &config,
+            |_| Ok::<_, ()>(b"{\"a\":2}".to_vec()),
+            &mut |file, bytes| {
+                // Runs while the verified handle is held.
+                let writer = std::fs::OpenOptions::new().write(true).open(&config);
+                assert_eq!(writer.err().and_then(|e| e.raw_os_error()), Some(32));
+                file.write_all(bytes)
+            },
+        )
+        .unwrap();
+        assert_eq!(outcome, Outcome::Migrated);
+        assert_eq!(std::fs::read(&config).unwrap(), b"{\"a\":2}");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[cfg(windows)]

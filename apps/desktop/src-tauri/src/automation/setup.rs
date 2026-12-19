@@ -1048,6 +1048,45 @@ mod tests {
             std::fs::remove_file(&path).unwrap();
         }
     }
+    #[test]
+    fn a_config_deleted_before_the_commit_is_reported_as_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        std::fs::write(&path, "{}").unwrap();
+        let mut attempts = 0;
+        let error = commit("cursor", &path, |_| {
+            attempts += 1;
+            std::fs::remove_file(&path).unwrap();
+            Ok(b"{\"ours\": true}".to_vec())
+        })
+        .unwrap_err();
+        assert_eq!(error.code, "config_changed");
+        assert_eq!(attempts, 1, "a changed config is never retried");
+        assert!(!path.exists(), "left as the other program left it");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+    #[cfg(windows)]
+    #[test]
+    fn a_config_another_program_holds_exclusively_is_reported_and_left_unchanged() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        std::fs::write(&path, "{\"theme\":\"dark\"}").unwrap();
+        let holder = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        let error = commit("cursor", &path, |_| Ok(b"{}".to_vec())).unwrap_err();
+        drop(holder);
+        assert_eq!(error.code, "io");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\"theme\":\"dark\"}"
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
     #[tokio::test]
     async fn duplicate_keys_are_refused_and_left_unchanged() {
         let dir = tempfile::tempdir().unwrap();
