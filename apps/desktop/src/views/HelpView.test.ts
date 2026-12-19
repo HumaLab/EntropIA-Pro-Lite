@@ -281,6 +281,7 @@ describe('HelpView', () => {
       requestId: expect.any(String),
       conversationId: expect.any(String),
       locale: 'es',
+      screenContext: { view: 'home' },
     })
     expect('diagnostics' in (askCalls[0] as Record<string, unknown>)).toBe(false)
     expect(await screen.findByText('Respuesta de ayuda')).toBeInTheDocument()
@@ -323,6 +324,7 @@ describe('HelpView', () => {
       requestId: expect.any(String),
       conversationId: expect.any(String),
       locale: 'es',
+      screenContext: { view: 'home' },
     })
     expect(screen.getByRole('checkbox', { name: 'Mis documentos' })).not.toBeChecked()
   })
@@ -581,6 +583,7 @@ describe('HelpView', () => {
       requestId: expect.any(String),
       conversationId: expect.any(String),
       locale: 'es',
+      screenContext: { view: 'home' },
     })
     // The preview is reused, not fetched again for the send.
     expect(
@@ -605,6 +608,7 @@ describe('HelpView', () => {
       requestId: expect.any(String),
       conversationId: expect.any(String),
       locale: 'es',
+      screenContext: { view: 'home' },
     })
   })
 

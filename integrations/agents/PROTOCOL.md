@@ -285,21 +285,21 @@ are the `snake_case` names (`automation/access.rs`).
 
 | Scope | Meaning | Granted today |
 |---|---|---|
-| `read` | Read the archive through the read tools | **Yes**, every paired client |
-| `local_write` | Change the local archive: prepare, pause, cancel processing jobs; create and rename collections; edit item titles and metadata; propose imports, text replacements and deletions, each still approved by the owner | By the owner, per client: «Preparar procesamiento y editar el corpus» |
-| `remote_spend` | Ask for paid provider work (start, resume, retry); each request still needs the owner's approval | By the owner, per client: «Pedir procesamiento pago» |
+| `read` | Read the archive and bundled EntropIA manual through the read tools | **Yes**, every paired client |
+| `local_write` | Change the local archive: prepare, reprioritize, pause, cancel and prepare one-document processing jobs; create and rename collections; edit item titles and metadata; propose imports, text replacements and deletions, each still approved by the owner | By the owner, per client: «Preparar procesamiento y editar el corpus» |
+| `remote_spend` | Ask for paid provider work (start, resume, retry, or `documents_process` operations that may spend); each request still needs the owner's approval | By the owner, per client: «Pedir procesamiento pago» |
 | `external_write` | Write outside EntropIA (Zotero, publication) | No |
 | `admin` | Change access, keys, maintenance | No |
-| `web` | Browse external sites with the Navegador (network egress) | No |
+| `web` | Ask to open a page or a web search in the Navegador (network egress): `navegador_open` | By the owner, per client: «Navegar la web» |
 
 `create_client` always grants exactly `["read"]`. The owner adds or withdraws
-`local_write` and `remote_spend` in Settings › Asistentes (`agent_client_set_grants`,
+`local_write`, `remote_spend` and `web` in Settings › Asistentes (`agent_client_set_grants`,
 `AgentAccess::set_grants`): granting asks for a confirmation, withdrawing applies
 at once, and `read` and every other scope stay as they are. The endpoint reads a
 client's scopes on every request, so a withdrawn scope fails on the next call. No
 tool, document or assistant can grant a scope. A tool a client may not use
 answers the tool error `forbidden_scope` **before** any archive is touched, so a
-refusal cannot leak whether a row exists.
+refusal cannot leak whether a row exists. `manual_search` also requires `read`.
 
 ## Tool catalogue
 
@@ -307,13 +307,15 @@ Every reading tool is published with `readOnlyHint: true`; the tools that change
 the archive declare `readOnlyHint: false` and, except for the two delete tools,
 `destructiveHint: false` (`documents_delete` and `collections_delete` declare it
 `true`: what they run destroys rows and files, and it only runs after the owner
-approves). Every tool declares `openWorldHint: false`: nothing reaches outside
-this machine through the tool itself. Clients rely on this; Codex cancels a
+approves). Every tool declares `openWorldHint: false` except `navegador_open`,
+which declares `openWorldHint: true` (with `readOnlyHint: false` and
+`destructiveHint: false`): it asks to open a web page, so the web is reached
+once the owner approves. Clients rely on these hints; Codex cancels a
 non-interactive call to a tool that does not declare itself read-only, so it asks
 before calling a writing tool.
 
-Twenty-three tools are served (`automation/mcp.rs`; `tools/list` order is
-alphabetical). The seven archive tools:
+Thirty-five tools are served (`automation/mcp.rs`; `tools/list` order is
+alphabetical). The archive and Biblioteca read tools:
 
 | Tool | Arguments | Result |
 |---|---|---|
@@ -323,7 +325,19 @@ alphabetical). The seven archive tools:
 | `items_get` | `itemId` | `{id, title, collectionId, metadata, createdAt, updatedAt, assets:[{id, type, path, sortIndex, size, pageNumber, createdAt}…]}` — metadata and file list, **never** extracted text |
 | `search_items` | `query`, `collectionId?`, `limit?` | `{records:[{id, title, collectionId, updatedAt, rank}], matches}` — FTS5/BM25, any-term matching, best first |
 | `documents_get_text` | `itemId`, `assetId?`, `cursor?`, `maxChars?` | `{item:{id,title}, pages:[{assetId, type, pageNumber, source, method, textHash, totalChars, startChar, endChar, text, segments}], nextCursor}` — page text in windows (see below) |
-| `search_passages` | `query`, `collectionId?`, `itemId?`, `limit?` | `{records:[{itemId, title, collectionId, assetId, pageNumber, source, startChar, endChar, textHash, current, text, rank}], matches, coverage:{itemsInScope, itemsWithPassages}}` — passage FTS5/BM25, best first |
+| `search_passages` | `query`, `collectionId?`, `itemId?`, `limit?`, `includeLibrary?` (default `false`), `zoteroLibraryType?` + `zoteroLibraryId?` (both or neither) | `{records:[{itemId, title, collectionId, assetId, pageNumber, source, startChar, endChar, textHash, current, text, rank}], matches, coverage:{itemsInScope, itemsWithPassages}, library?:{passages:[…], notice, noticeDetail}}` — corpus passage FTS5/BM25; `library` appears only when requested and reports synced Zotero passages and any notice |
+| `library_status` | none — any field is refused | `{libraries:[{libraryType, libraryId, name, works, passages}], vectorReady}` — synced-library counts and whether an active vector generation exists |
+| `library_works_list` | `offset?`, `limit?` (1–200, default 50), `query?`, `sort?` (`title` default or `recent`), `zoteroLibraryType?` + `zoteroLibraryId?` | `{works:[{itemId, itemKey, libraryRowId, title, authors, year, libraryName, libraryType, libraryNativeId, cslJson}], total}` — metadata-only paging over synced works |
+| `library_works_get` | `itemId` | Catalog work metadata and `item` projection (collections, tags and attachment metadata only); no local paths, annotations, file opening or open-history write; an unknown id is `not_found` |
+
+The bundled-manual reader is also published to every paired client:
+
+| Tool | Scope | Approval | Arguments | Result |
+|---|---|---|---|---|
+| `manual_search` | `read` | No | `query`, `limit?` (1-4, default 4) | `{excerpts}` — ranked excerpts from the bundled manual and screen map, headed by chapter and title; uses the help chat's shared local index. A missing or blank query is `invalid_argument`. |
+
+`manual_search` is read-only (`readOnlyHint: true`) and closed-world
+(`openWorldHint: false`). It never reads archive documents or requests approval.
 
 Contract details that hold for every tool:
 
@@ -487,7 +501,11 @@ along.
   (`rag_chunks_fts`), so only documents processed with embeddings have passages;
   `coverage` says how many items of the scope do. `current: false` means the page
   text changed after the passage was indexed: read the page again before citing
-  it. Only the query's length is audited.
+  it. `includeLibrary: true` adds the Biblioteca leg through the app's retrieval
+  rules; a library scope must provide both Zotero identity fields. The query is
+  embedded only for the local provider or a caller with `remote_spend`; otherwise
+  no remote embedder is called and the library leg returns its notice. Only the
+  query's length is audited.
 
 ### Processing tools
 
@@ -501,9 +519,15 @@ unchanged. A "job" is a batch.
 | `jobs_list` | `read` | `states?`, `cursor?`, `limit?` | `{records:[{id, state, desiredState, operations, revision, priority, createdAt, updatedAt, activeUnits, failedUnits, succeededUnits}], nextCursor}`, newest first; system containers (library sync, repairs) are not listed |
 | `jobs_get` | `read` | `jobId`, `taskState?`, `taskKind?`, `tasksCursor?`, `tasksLimit?` | `{job:{id, state, desiredState, operations, revision, planningDone, membersTotal, progressDone, progressTotal, tasksByState, tasksByKind, collections, …}, tasks:[…], nextTasksCursor}` |
 | `processing_prepare` | `local_write` | `requestId`, `collectionIds?`, `itemIds?`, `operations` | `{jobId, created, files, operations, state, revision, costNote, nextStep}` — a **paused** draft; nothing is spent |
+| `processing_set_priority` | `local_write` | `jobId`, `priority` (`background` = 0, `high` = 1, `interactive` = 2), `revision?` | Same job summary as `jobs_get`; changes only the priority of a non-terminal job and increments its revision; no approval and no work is created or started |
+| `documents_process` | `local_write`; also `remote_spend` for operations that may spend | `requestId`, `itemId`, `operation` (`ocr`, `ocr_correction`, `summary`, `embeddings`) | A pending start approval once bounded planning reaches `ready`; otherwise the prepared job (`state: "preparing"`) and instructions to call `processing_start` later. Replays reuse the same job/approval; nothing starts before approval |
 | `processing_start` | `remote_spend` | `jobId`, `revision` | An approval (below) with `status: "pending"`; nothing starts until the owner approves |
 | `processing_control` | see below | `jobId`, `action`, `revision?`, `taskId?`, `failedOnly?` | `{jobId, action, outcome, job, approval}` |
 | `approvals_status` | `read` | `approvalId` | The approval, for the client that asked for it only |
+| `research_start` | `remote_spend` | `question`, `title?`, `alcance?`, `collectionIds?`, `bibliotecas?`, `maxLlmCalls?`, `maxCost?`, `modalidad?`, `modelo?` | An approval (`ResearchStart`) with `status: "pending"`; nothing starts until the owner approves (then `approvals_status` reports `jobId`) |
+| `research_get` | `read` | `jobId`, `includeReport?` | `{jobId, title, question, state, engineStatus, phase, closeReason, cancelRequested, budget, pendingInput, hasReport, report, lastError}` |
+| `research_cancel` | `local_write` | `jobId` | `{jobId, state, engineStatus, cancelRequested}` — stops an active/paused research job immediately (idempotent if already cancelled) |
+| `research_export` | `read` | `jobId`, `format` (`"markdown"` \| `"html"` \| `"docx"`) | `{jobId, format, suggestedFileName, mimeType, encoding, content, byteLength}` — read-only export (`utf-8` for Markdown/HTML, `base64` OOXML for DOCX) |
 
 - **Prepare.** `operations` are `ocr`, `embeddings`, `ner`, `triples`,
   `ocr_correction` (LLM OCR correction per page), `summary` (one summary per
@@ -520,6 +544,8 @@ unchanged. A "job" is a batch.
   the OpenRouter key, as in the tab: without it the answer is
   `provider_not_configured`. Only the stored reference is checked; the secret is
   never read.
+- **One-document processing.** `documents_process` accepts exactly one item and one operation (`ocr`, `ocr_correction`, `summary` or `embeddings`) and uses the same prepare rules, queue and per-client `requestId` idempotency. In Lite, operations that need OpenRouter keep the same key pre-flight; they also need `remote_spend`. The tool drives a fixed bound of planning passes inline and sets `interactive` priority when ready. If it remains `preparing`, it returns that job without approval; poll `jobs_get` and call `processing_start` after it reaches `ready`. Otherwise it asks for the same revision-bound `Start` approval as `processing_start`. It never starts work itself.
+- **Priority.** `processing_set_priority` maps only `background`/`high`/`interactive` to 0/1/2. It uses the same revision-fenced service as the Procesamiento tab; accepted updates increment the revision. Unknown jobs are `not_found`, stale revisions are `revision_conflict`, terminal jobs are `invalid_state`, and unsupported values are `invalid_argument`.
 - **Control.** `pause` and `cancel` need `local_write` and apply at once to that
   one job (never "all jobs"); they only withdraw demand — running units finish
   their current step and confirmed results are kept. `resume` and `retry` spend
@@ -531,8 +557,8 @@ unchanged. A "job" is a batch.
 
 ### Approvals
 
-An assistant can never start, resume or retry paid work by itself. `processing_start`
-and the paying `processing_control` actions create an approval
+An assistant can never start, resume or retry paid work by itself. `processing_start`,
+`documents_process` when planning is ready, and the paying `processing_control` actions create an approval
 (`automation/approvals.rs`) bound to the client, the action, the job and the job
 `revision` the assistant named. The app is told (`agent-approvals:changed`), its
 window is unminimized and brought to the front, and a dialog shows who asks, the
@@ -558,8 +584,13 @@ outside does nothing.
 `{"kind": "retry", "task_id": …, "failed_only": …}`,
 `{"kind": "replace_text", "item_id": …, "asset_id": …, "text_hash": …, "new_text_hash": …}`,
 `{"kind": "import_files", "collection_id": …, "files": …, "plan_hash": …}`,
-`{"kind": "delete_items", "item_ids": […], "set_hash": …}` or
-`{"kind": "delete_collection", "collection_id": …, "set_hash": …}`.
+`{"kind": "delete_items", "item_ids": […], "set_hash": …}`,
+`{"kind": "delete_collection", "collection_id": …, "set_hash": …}` or
+`{"kind": "open_page", "url": …, "query": …, "new_tab": …}` (the `OpenPage`
+kind of `navegador_open`: exactly one of `url` and `query` is set, `jobId` is empty),
+or `{"kind": "research_start", "question": …, "alcance": …, "max_llm_calls": …, "max_cost_cents": …, "modalidad": …, "request_hash": …}`
+(the `ResearchStart` kind of `research_start`; once approved, `jobId` holds the created research job id)
+and `revision` is 0).
 For `import_files`, `jobId` is empty, `revision` is 0, `importFiles` lists the files and
 `importResult` is filled once it ran. For `replace_text`, `jobId` is empty, `revision` is 0 and `preview` holds the first
 400 characters of the proposed text; the whole text is never returned. For both delete kinds,
@@ -595,11 +626,46 @@ A success is a normal MCP tool result with `structuredContent` and
 | `unavailable` | The archive could not be opened or read right now; a processing error the contract has no code for also lands here, with its detail kept in the app log | `read.rs`, `jobs.rs`, `mcp.rs` |
 | `internal_error` | A request reached a tool without an authenticated principal — a server bug, never something the caller caused | `mcp.rs` (`caller`) |
 
+### Opening a page (`navegador_open`)
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `navegador_open` | exactly one of `url` or `query`; `newTab?` (`true` opens a new tab) | An approval (`action.kind: "open_page"`) waiting for the owner |
+
+It needs the `web` scope, which the owner ticks per assistant in Settings ›
+Asistentes («Navegar la web»). A client without `web` is refused with
+`forbidden_scope` **before** anything else: the arguments are not even read and no
+approval or dialog is created (the refusal is audited like any other). With
+`web`, each page still needs the owner: the tool only creates an `OpenPage`
+approval, and nothing opens until the owner presses «Aprobar» in the dialog,
+which shows the address (or the search text) asked for. On approval EntropIA
+shows the Navegador with that page, in a new tab when `newTab` is `true`.
+`query` is resolved with the search engine the owner chose in the Navegador. It
+refuses (`invalid_argument`, no approval) both arguments at once, neither,
+a `query` over the length limit, a non-`http(s)` scheme and local or private
+network addresses, the same rules as the address bar
+(`navegador/agent_open.rs`). It opens the page for the person to read; it does not
+return the page content to the assistant. The approval is fenced like the others:
+single use, expires after ten minutes, not kept across a restart. Poll
+`approvals_status`.
+
+The in-app help chat does not use this tool: it has its own `navegador_open`
+(`help/navegador_tool.rs`) that opens the page at once, because the owner is
+the one typing in the chat. The help layer hides the bridge's copy from the model
+(`help/gate.rs`), and the synthetic «Ayuda» principal does not hold `web`, so
+that copy would be refused anyway.
+
 ### Local models (`models_setup`)
 
 `models_setup` takes `action: "status" | "install"`. `status` (read scope)
-reports each local component (runtime, Gemma, GLM-OCR, Qwen3-VL, BGE-M3
-embeddings, reranker), whether it is installed and what it enables. `install`
+reports each local component, whether it is installed and what it enables.
+The component ids, in inventory order, are `runtime`, `llm`, `embeddings`,
+`reranker`, `parakeet`, `llama_server`, `glm_ocr`, `paddle_vl` and
+`qwen_correct` (`automation/models_setup.rs`, `COMPONENT_IDS`). An optional
+`components` list restricts `install` to some of them; an unknown id is not
+refused but reported in `started` (`<id>: componente desconocido (ids válidos:
+…)`). A component this machine cannot use carries an `unavailableReason`, one no
+download can fix a `blockedReason`; `install` skips both. `install`
 (needs `local_write`) starts the same background downloads as the Settings
 buttons and returns what it started; poll `status` to follow progress. It
 spends nothing paid, so it has no approval of its own, but it downloads
@@ -625,15 +691,29 @@ never read or written through this tool. In Lite `engines` is empty and only
 The in-app help chat (`src-tauri/src/help/`) drives this same
 server in-process: an `rmcp` client over an in-memory duplex talks to an
 `AgentServer` built with a synthetic principal named **Ayuda** (stable client
-id, scopes `read` + `local_write` + `remote_spend`). Only in-process code can
+id, scopes `read` + `local_write` + `remote_spend`; no `web`). Only in-process code can
 insert that principal into the request extensions; HTTP and pipe requests
 still authenticate by bearer token. The help layer adds its own gate on top:
 tools that read document text are offered only when the person ticks «Buscar
 en mis documentos» for that question, tools that change something without an
 approval of their own wait for an inline approval, and file-system paths in
-results are replaced before reaching the model. Its calls are audited like any
+results are replaced before reaching the model. `manual_search` is one of the
+35 published tools; the gate hides the bridge's copy and offers it once through
+the local help searcher, without approval. Its calls are audited like any
 client's, labelled Ayuda. It does not depend on the «Permitir asistentes
 externos» switch.
+
+**Help-only `documents_import`.** The bridge replaces the published
+`documents_import` with a help-only variant (`help_documents_import` in
+`automation/mcp.rs`, its schema in `help/mcp_bridge.rs`): the arguments are
+`collectionId`, `files` (1-200) and an optional `folder`, and each entry of
+`files` may be a full path the person typed in the chat, in any folder, not only
+a file inside an enabled import folder. The owner still approves the list of
+files in the same `import_files` dialog. This path is never served over HTTP or
+the pipe: the function refuses any caller other than the «Ayuda» principal with
+`forbidden_scope` («Solo la ayuda de EntropIA puede importar archivos por su
+ruta.»), so an external assistant keeps the enabled-folder rule of the MCP
+`documents_import` above.
 
 ### Diagnosing a connection (`--check`)
 
@@ -645,6 +725,52 @@ same codes as the table below (plus `timeout` when the app does not answer and
 on success and `1` otherwise. The setup instruction the app copies for any
 assistant ends with this command.
 
+### Staying connected while EntropIA is closed
+
+An assistant marks an MCP server as failed when `initialize` fails and does not
+try again during that session, so the connector never fails the handshake
+because the app is closed: with EntropIA closed the assistant still shows the
+server as connected, and everything works once the app is opened, without
+reconnecting or restarting the agent (`src/relay.rs`, `src/snapshot.rs`).
+
+When the app cannot be reached (`app_absent`: no discovery file, nothing on its
+port, or an instance that cannot prove itself, so no token is sent), the
+connector answers three requests by itself:
+
+| Request | Answer |
+|---|---|
+| `initialize` | The last `initialize` result the app gave, with `capabilities.tools.listChanged` set to `true`. The client's `protocolVersion` is echoed when the app has answered that version before; otherwise the app's last version. With no snapshot the answer is minimal (`serverInfo.name` `entropia-agent-connector`, no tools of its own) and echoes the client's version only if it is one the app's server supports through `initialize` (`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`, the versions of its `rmcp`); any other value, or none, gets `2025-11-25` |
+| `tools/list` | The last complete tool list, or an empty list when there is none |
+| `ping` | An empty result (`{}`), without leaving a trace |
+
+Every live `initialize` and every complete `tools/list` (one without a `cursor`
+and whose result has no `nextCursor`, or has `nextCursor: null`) is written to
+`agent-connector-snapshot-<client_id>.json` in the data directory, next to
+`agent-endpoint.json`, so each data directory and dev profile has its own. That
+includes `--check`, which seeds the snapshot when a client is paired. The file is
+replaced whole (temporary file and rename) and holds only what the server
+published: name, version, capabilities, instructions and tool definitions. It
+never holds a credential, the instance key or a header. The locked rmcp 3.13
+models `nextCursor` as an optional cursor: `null` deserializes as no cursor, just
+like an omitted field, so it marks a complete first page. A file that is missing,
+damaged or from a build that wrote it differently is the same as no file.
+
+After serving a tool list without the app, the connector checks the discovery
+file at most every 5 seconds, with no deadline and for as long as the agent runs.
+When the app is back it asks for the live list (after the D12 proof, like any
+request), keeps waiting if the reply is a partial page, and, if the complete list
+differs from what the agent was given, sends one
+`notifications/tools/list_changed`. It stops when the live list replaces the
+stale one or stdin closes, and also on a refusal waiting cannot fix (`401`,
+`403`, or no usable credential), logging one line to stderr.
+
+Everything else stays an error. `tools/call`, and any other request, with the
+app closed is answered with `-32001` / `app_absent` and the message «abrí la
+aplicación…»: a call is never answered from the snapshot. A `401`, a `403`, a
+credential error and `protocol_incompatible` are not absence, so they are never
+softened into a snapshot answer on any path, `initialize` and `tools/list`
+included.
+
 ## Connector errors
 
 The connector turns every failure into a JSON-RPC error response for requests
@@ -654,7 +780,7 @@ person and a stable `data.code` for the agent
 
 | JSON-RPC code | `data.code` | Meaning | What the person should do |
 |---|---|---|---|
-| `-32001` | `app_absent` | No discovery file, an unreadable one, nothing listening on its port, or an endpoint that could not prove the discovery file's `instanceKey` | Open EntropIA and turn on Settings › Asistentes; if it persists, the file may be stale after a crash — the running app rewrites it on the next start |
+| `-32001` | `app_absent` | No discovery file, an unreadable one, nothing listening on its port, or an endpoint that could not prove the discovery file's `instanceKey`. Not returned for `initialize`, `tools/list` or `ping`, which the connector answers itself (see above); it is for `tools/call` and every other request | Open EntropIA and turn on Settings › Asistentes; if it persists, the file may be stale after a crash — the running app rewrites it on the next start |
 | `-32002` | `unauthorized` | HTTP 401 for a token: not paired, or revoked. A disabled endpoint is not this error — turning the switch off stops the listener and removes the discovery file, so the connector reports `app_absent` | Pair the assistant again in Settings › Asistentes |
 | `-32003` | `forbidden` | HTTP 403 from the loopback guard (`forbidden_host`, `forbidden_origin`) | Use the connector; do not call the endpoint from a browser or another host name |
 | `-32004` | `protocol_incompatible` | Discovery `protocol` is not `entropia-agent/1`, or it has no usable `instanceKey` | Update the app and the connector |
@@ -691,7 +817,7 @@ the app's local cache directory (`automation/audit.rs`, wired in `lib.rs`).
 | `status` | `ok` or `error` |
 | `errorCode` | Present only on `error`: the stable code above |
 | `objectIds` | Ids the call returned or touched (for a paid request, the job id and the approval id) |
-| `queryChars` | Present only for `search_items`: the query **length** |
+| `queryChars` | Present only for `search_items` and `manual_search`: the query **length** |
 | `decision` | Present only on `owner_decision` lines: `approved`, `failed` (approved, but the job had changed and nothing ran) or `rejected` |
 
 When the owner answers a request in the app, the trail gets one line with

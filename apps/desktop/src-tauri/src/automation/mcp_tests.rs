@@ -176,9 +176,31 @@ impl Harness {
                 Grants {
                     local_write,
                     remote_spend,
+                    web: false,
                 },
             )
             .unwrap();
+    }
+
+    /// Give a paired client the `web` scope the owner ticks as «Navegar la web».
+    fn grant_web(&self, client_id: &str) {
+        self.access
+            .set_grants(
+                client_id,
+                Grants {
+                    web: true,
+                    ..Grants::default()
+                },
+            )
+            .unwrap();
+    }
+
+    fn grant_remote_spend(&self, client_id: &str) {
+        self.grant(client_id, false, true);
+    }
+
+    fn grant_local_write(&self, client_id: &str) {
+        self.grant(client_id, true, false);
     }
 
     fn audit_lines(&self) -> Vec<Value> {
@@ -200,6 +222,7 @@ async fn harness() -> Harness {
         root.path().to_path_buf(),
         db_path,
         root.path().join("cache"),
+        None,
         None,
     ));
     endpoint.sync(&access).await.unwrap();
@@ -292,6 +315,7 @@ async fn entropia_status_reports_the_archive_counts_and_the_tool_list() {
             "documents_get_text",
             "documents_import",
             "documents_index",
+            "documents_process",
             "documents_text_update",
             "engines_setup",
             "entropia_status",
@@ -301,15 +325,88 @@ async fn entropia_status_reports_the_archive_counts_and_the_tool_list() {
             "items_update",
             "jobs_get",
             "jobs_list",
+            "library_status",
+            "library_works_get",
+            "library_works_list",
+            "manual_search",
             "models_setup",
             "navegador_open",
             "processing_control",
             "processing_prepare",
+            "processing_set_priority",
             "processing_start",
+            "research_cancel",
+            "research_export",
+            "research_get",
+            "research_start",
             "search_items",
             "search_passages"
         ])
     );
+}
+
+#[tokio::test]
+async fn manual_search_is_published_read_only_and_requires_read_scope() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    let listed = harness
+        .rpc(
+            &token,
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+        )
+        .await;
+    let tools = listed["result"]["tools"].as_array().expect("tools");
+    let manual = tools
+        .iter()
+        .find(|tool| tool["name"] == "manual_search")
+        .expect("manual_search is published for external agents");
+    assert_eq!(manual["annotations"]["readOnlyHint"], true);
+    assert_eq!(manual["annotations"]["openWorldHint"], false);
+    assert_eq!(manual["inputSchema"]["required"], json!(["query"]));
+
+    harness.access.set_scopes(&id, Vec::<Scope>::new()).unwrap();
+    let denied = harness
+        .refusal(&token, "manual_search", json!({ "query": "importar" }))
+        .await;
+    assert_eq!(denied["error"], ERROR_FORBIDDEN_SCOPE);
+    assert!(!denied["message"].as_str().unwrap_or_default().is_empty());
+}
+
+#[tokio::test]
+async fn manual_search_returns_ranked_excerpts_and_refuses_missing_or_empty_query() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("OpenCode");
+
+    let result = harness
+        .payload(
+            &token,
+            "manual_search",
+            json!({ "query": "importar archivos pdf" }),
+        )
+        .await;
+    let excerpts = result["excerpts"]
+        .as_str()
+        .expect("manual excerpts are returned as text");
+    let manual_hit = excerpts
+        .find("## Capítulo 1. Inicio rápido › 1.1. Importar archivos")
+        .expect("the relevant manual section is returned");
+    let screen_hit = excerpts
+        .find("## Mapa de pantallas")
+        .expect("the matching screen-map excerpt is included");
+    assert!(
+        manual_hit < screen_hit,
+        "manual hits rank before screen map: {excerpts}"
+    );
+    assert!(
+        excerpts.contains("Arrastrá los PDF"),
+        "excerpt body is returned: {excerpts}"
+    );
+
+    for arguments in [json!({}), json!({ "query": "   " })] {
+        let refused = harness.refusal(&token, "manual_search", arguments).await;
+        assert_eq!(refused["error"], ERROR_INVALID_ARGUMENT);
+        assert!(!refused["message"].as_str().unwrap_or_default().is_empty());
+    }
 }
 
 #[tokio::test]
@@ -781,11 +878,15 @@ async fn every_tool_declares_whether_it_changes_the_archive_and_stays_closed_wor
         )
         .await;
     let tools = body["result"]["tools"].as_array().expect("tools").clone();
-    assert_eq!(tools.len(), 25);
+    assert_eq!(tools.len(), 35);
     let writes = [
         "processing_prepare",
+        "processing_set_priority",
+        "documents_process",
         "processing_start",
         "processing_control",
+        "research_start",
+        "research_cancel",
         "collections_create",
         "collections_delete",
         "collections_update",
@@ -838,7 +939,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         .expect("tools/list answers with an array")
         .clone();
 
-    let expected: [(&str, &[&str]); 25] = [
+    let expected: [(&str, &[&str]); 35] = [
         ("approvals_status", &["approvalId"]),
         ("collections_create", &["description", "name", "requestId"]),
         ("collections_delete", &["collectionId"]),
@@ -854,6 +955,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         ),
         ("documents_import", &["collectionId", "files", "folder"]),
         ("documents_index", &["itemId"]),
+        ("documents_process", &["itemId", "operation", "requestId"]),
         (
             "documents_text_update",
             &["assetId", "itemId", "text", "textHash"],
@@ -878,6 +980,20 @@ async fn every_tool_publishes_a_strict_input_schema() {
             ],
         ),
         ("jobs_list", &["cursor", "limit", "states"]),
+        ("library_status", &[]),
+        ("library_works_get", &["itemId"]),
+        (
+            "library_works_list",
+            &[
+                "limit",
+                "offset",
+                "query",
+                "sort",
+                "zoteroLibraryId",
+                "zoteroLibraryType",
+            ],
+        ),
+        ("manual_search", &["limit", "query"]),
         ("models_setup", &["action", "components"]),
         ("navegador_open", &["newTab", "query", "url"]),
         (
@@ -888,11 +1004,40 @@ async fn every_tool_publishes_a_strict_input_schema() {
             "processing_prepare",
             &["collectionIds", "itemIds", "operations", "requestId"],
         ),
+        (
+            "processing_set_priority",
+            &["jobId", "priority", "revision"],
+        ),
         ("processing_start", &["jobId", "revision"]),
+        ("research_cancel", &["jobId"]),
+        ("research_export", &["format", "jobId"]),
+        ("research_get", &["includeReport", "jobId"]),
+        (
+            "research_start",
+            &[
+                "alcance",
+                "bibliotecas",
+                "collectionIds",
+                "maxCost",
+                "maxLlmCalls",
+                "modalidad",
+                "modelo",
+                "question",
+                "title",
+            ],
+        ),
         ("search_items", &["collectionId", "limit", "query"]),
         (
             "search_passages",
-            &["collectionId", "itemId", "limit", "query"],
+            &[
+                "collectionId",
+                "includeLibrary",
+                "itemId",
+                "limit",
+                "query",
+                "zoteroLibraryId",
+                "zoteroLibraryType",
+            ],
         ),
     ];
     assert_eq!(tools.len(), expected.len(), "no tool beyond D10's list");
@@ -1306,6 +1451,272 @@ async fn prepare_refuses_correction_without_the_openrouter_key_in_every_variant(
         records(&jobs).is_empty(),
         "the refused request created no batch"
     );
+}
+
+#[tokio::test]
+async fn processing_set_priority_updates_a_job_through_jobs_get() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant_local_write(&id);
+    let job_id = harness.prepare("priority-success", ALFA);
+    let before = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await;
+    let before_revision = before["job"]["revision"].as_i64().unwrap();
+
+    let changed = harness
+        .payload(
+            &token,
+            "processing_set_priority",
+            json!({ "jobId": job_id, "priority": "interactive", "revision": before_revision }),
+        )
+        .await;
+    assert_eq!(keys(&changed), sorted(&["job", "tasks", "nextTasksCursor"]));
+    assert_eq!(changed["job"]["priority"], 2);
+    assert_eq!(changed["job"]["revision"], before_revision + 1);
+    assert_eq!(changed["job"]["id"], job_id);
+
+    let observed = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await;
+    assert_eq!(observed["job"]["priority"], 2);
+    assert_eq!(observed["job"]["revision"], before_revision + 1);
+}
+
+#[tokio::test]
+async fn processing_set_priority_refuses_invalid_targets_without_changing_the_job() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant_local_write(&id);
+    let job_id = harness.prepare("priority-invalid", ALFA);
+    let before = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await["job"]
+        .clone();
+    let revision = before["revision"].as_i64().unwrap();
+
+    let unknown = harness
+        .refusal(
+            &token,
+            "processing_set_priority",
+            json!({ "jobId": "batch-missing", "priority": "high" }),
+        )
+        .await;
+    assert_eq!(unknown["error"], ERROR_NOT_FOUND);
+
+    let stale = harness
+        .refusal(
+            &token,
+            "processing_set_priority",
+            json!({ "jobId": job_id, "priority": "high", "revision": revision + 1 }),
+        )
+        .await;
+    assert_eq!(stale["error"], "revision_conflict");
+    let unchanged = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await;
+    assert_eq!(unchanged["job"]["priority"], before["priority"]);
+    assert_eq!(unchanged["job"]["revision"], before["revision"]);
+
+    let conn = crate::processing::commands::open_ready(&harness.db_path()).unwrap();
+    conn.execute(
+        "UPDATE processing_batches SET state = 'completed' WHERE id = ?1",
+        [&job_id],
+    )
+    .unwrap();
+    let terminal_before = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await["job"]
+        .clone();
+    let terminal = harness
+        .refusal(
+            &token,
+            "processing_set_priority",
+            json!({ "jobId": job_id, "priority": "background" }),
+        )
+        .await;
+    assert_eq!(terminal["error"], "invalid_state");
+    let terminal_after = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await["job"]
+        .clone();
+    assert_eq!(terminal_after["priority"], terminal_before["priority"]);
+    assert_eq!(terminal_after["revision"], terminal_before["revision"]);
+
+    for priority in [json!("urgent"), json!(3)] {
+        let refusal = harness
+            .refusal(
+                &token,
+                "processing_set_priority",
+                json!({ "jobId": job_id, "priority": priority }),
+            )
+            .await;
+        assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT);
+    }
+    let after_bad_values = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await;
+    assert_eq!(
+        after_bad_values["job"]["priority"],
+        terminal_before["priority"]
+    );
+    assert_eq!(
+        after_bad_values["job"]["revision"],
+        terminal_before["revision"]
+    );
+}
+
+#[tokio::test]
+async fn processing_set_priority_needs_local_write_and_changes_nothing_without_it() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let job_id = harness.prepare("priority-scope", ALFA);
+    let before = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await["job"]
+        .clone();
+
+    let refusal = harness
+        .refusal(
+            &token,
+            "processing_set_priority",
+            json!({ "jobId": job_id, "priority": "interactive", "revision": before["revision"] }),
+        )
+        .await;
+    assert_eq!(refusal["error"], ERROR_FORBIDDEN_SCOPE);
+    let after = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await;
+    assert_eq!(after["job"]["priority"], before["priority"]);
+    assert_eq!(after["job"]["revision"], before["revision"]);
+}
+
+fn document_process_args(request_id: &str, item_id: &str, operation: &str) -> Value {
+    json!({ "requestId": request_id, "itemId": item_id, "operation": operation })
+}
+
+#[tokio::test]
+async fn documents_process_creates_one_paused_document_job_and_reuses_its_approval() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant(&id, true, true);
+    let item_id = test_archive::item_id(ALFA, 1);
+    let args = document_process_args("doc-ocr", &item_id, "ocr");
+
+    let asked = harness
+        .payload(&token, "documents_process", args.clone())
+        .await;
+    assert_eq!(asked["status"], "pending");
+    assert_eq!(asked["action"], json!({ "kind": "start" }));
+    let job_id = asked["jobId"].as_str().expect("job id").to_string();
+    assert_eq!(asked["files"], 2);
+    assert_eq!(
+        harness.desired_state(&job_id),
+        "pause",
+        "nothing starts before approval"
+    );
+    assert_eq!(harness.endpoint.approvals().pending().len(), 1);
+
+    let job = harness
+        .payload(&token, "jobs_get", json!({ "jobId": job_id }))
+        .await;
+    assert_eq!(job["job"]["state"], "ready");
+    assert_eq!(job["job"]["desiredState"], "pause");
+    assert_eq!(job["job"]["planningDone"], true);
+    assert_eq!(job["job"]["priority"], 2);
+    assert_eq!(job["job"]["operations"], json!(["ocr"]));
+    assert_eq!(job["job"]["membersTotal"], 2);
+    assert_eq!(
+        job["job"]["collections"],
+        json!([{ "id": ALFA, "name": "Alfa" }])
+    );
+    assert!(job["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|task| task["state"] != "running"));
+    let jobs = harness.payload(&token, "jobs_list", json!({})).await;
+    assert_eq!(ids(&jobs), vec![job_id.clone()], "one item, one job");
+
+    let replay = harness.payload(&token, "documents_process", args).await;
+    assert_eq!(replay["id"], asked["id"], "same requestId reuses approval");
+    assert_eq!(replay["jobId"], job_id);
+    assert_eq!(harness.endpoint.approvals().pending().len(), 1);
+}
+
+#[tokio::test]
+async fn documents_process_rejects_missing_items_and_operations_without_creating_jobs() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant(&id, true, true);
+
+    let missing = harness
+        .refusal(
+            &token,
+            "documents_process",
+            document_process_args("missing-item", "ite_missing", "ocr"),
+        )
+        .await;
+    assert_eq!(missing["error"], ERROR_NOT_FOUND);
+    let unknown_operation = harness
+        .refusal(
+            &token,
+            "documents_process",
+            document_process_args("unknown-op", &test_archive::item_id(ALFA, 1), "shell"),
+        )
+        .await;
+    assert_eq!(unknown_operation["error"], ERROR_INVALID_ARGUMENT);
+    let jobs = harness.payload(&token, "jobs_list", json!({})).await;
+    assert!(records(&jobs).is_empty());
+    assert!(harness.endpoint.approvals().pending().is_empty());
+}
+
+#[tokio::test]
+async fn documents_process_checks_both_scopes_before_creating_a_batch() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    let item_id = test_archive::item_id(ALFA, 1);
+
+    let local_refusal = harness
+        .refusal(
+            &token,
+            "documents_process",
+            document_process_args("no-local", &item_id, "ocr"),
+        )
+        .await;
+    assert_eq!(local_refusal["error"], ERROR_FORBIDDEN_SCOPE);
+
+    harness.grant_local_write(&id);
+    let spend_refusal = harness
+        .refusal(
+            &token,
+            "documents_process",
+            document_process_args("no-spend", &item_id, "ocr_correction"),
+        )
+        .await;
+    assert_eq!(spend_refusal["error"], ERROR_FORBIDDEN_SCOPE);
+    let jobs = harness.payload(&token, "jobs_list", json!({})).await;
+    assert!(records(&jobs).is_empty());
+    assert!(harness.endpoint.approvals().pending().is_empty());
+}
+
+#[cfg(not(feature = "local-ml"))]
+#[tokio::test]
+async fn documents_process_keeps_lite_provider_preflight_before_creating_a_batch() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant(&id, true, true);
+    let refusal = harness
+        .refusal(
+            &token,
+            "documents_process",
+            document_process_args("no-key", &test_archive::item_id(ALFA, 1), "summary"),
+        )
+        .await;
+    assert_eq!(refusal["error"], "provider_not_configured");
+    let jobs = harness.payload(&token, "jobs_list", json!({})).await;
+    assert!(records(&jobs).is_empty());
+    assert!(harness.endpoint.approvals().pending().is_empty());
 }
 
 #[tokio::test]
@@ -1961,6 +2372,204 @@ async fn search_passages_is_scoped_and_refuses_bad_requests() {
         .refusal(&token, "search_passages", json!({ "query": "acción" }))
         .await;
     assert_eq!(refusal["error"], ERROR_FORBIDDEN_SCOPE);
+}
+
+#[tokio::test]
+async fn library_status_reports_synced_work_and_passage_counts() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let mut conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    let works = test_archive::seed_bibliographic_works(&mut conn);
+    test_archive::seed_bibliographic_chunk(&conn, &works[0]);
+
+    let status = harness.payload(&token, "library_status", json!({})).await;
+    assert_eq!(keys(&status), sorted(&["libraries", "vectorReady"]));
+    assert_eq!(status["vectorReady"], false);
+    assert_eq!(
+        status["libraries"],
+        json!([{
+            "libraryType": "user",
+            "libraryId": "0",
+            "name": "Mi biblioteca",
+            "works": 3,
+            "passages": 1,
+        }])
+    );
+}
+
+#[tokio::test]
+async fn library_works_list_pages_sorts_filters_and_rejects_invalid_sort() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let mut conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    test_archive::seed_bibliographic_works(&mut conn);
+
+    let first = harness
+        .payload(&token, "library_works_list", json!({ "limit": 2 }))
+        .await;
+    assert_eq!(first["total"], 3);
+    assert_eq!(
+        first["works"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|work| work["title"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["Alpha", "Beta"]
+    );
+    let next = harness
+        .payload(
+            &token,
+            "library_works_list",
+            json!({ "offset": 2, "limit": 2, "zoteroLibraryType": "user", "zoteroLibraryId": "0" }),
+        )
+        .await;
+    assert_eq!(next["total"], 3);
+    assert_eq!(next["works"][0]["title"], "Gamma");
+
+    let recent = harness
+        .payload(&token, "library_works_list", json!({ "sort": "recent" }))
+        .await;
+    assert_eq!(
+        recent["works"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|work| work["title"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["Alpha", "Gamma", "Beta"]
+    );
+    let filtered = harness
+        .payload(&token, "library_works_list", json!({ "query": "amm" }))
+        .await;
+    assert_eq!(filtered["total"], 1);
+    assert_eq!(filtered["works"][0]["title"], "Gamma");
+
+    for arguments in [
+        json!({ "sort": "oldest" }),
+        json!({ "limit": 0 }),
+        json!({ "limit": 201 }),
+        json!({ "zoteroLibraryType": "user" }),
+    ] {
+        let refusal = harness
+            .refusal(&token, "library_works_list", arguments.clone())
+            .await;
+        assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT, "{arguments}");
+    }
+}
+
+#[tokio::test]
+async fn library_works_get_is_read_only_and_never_returns_paths_or_annotations() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let mut conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    let works = test_archive::seed_bibliographic_works(&mut conn);
+    test_archive::seed_bibliographic_attachment(&mut conn, &works[0]);
+    let before = crate::settings::get_setting(&conn, crate::settings::RECENTLY_OPENED_SETTING_KEY);
+    drop(conn);
+
+    let detail = harness
+        .payload(&token, "library_works_get", json!({ "itemId": works[0] }))
+        .await;
+    assert_eq!(detail["title"], "Alpha");
+    assert_eq!(detail["item"]["attachments"][0]["filename"], "lectura.pdf");
+    fn contains_key(value: &Value, key: &str) -> bool {
+        match value {
+            Value::Object(object) => {
+                object.contains_key(key) || object.values().any(|value| contains_key(value, key))
+            }
+            Value::Array(values) => values.iter().any(|value| contains_key(value, key)),
+            _ => false,
+        }
+    }
+    assert!(!contains_key(&detail, "path"));
+    assert!(!contains_key(&detail, "nativePath"));
+    assert!(!contains_key(&detail, "annotations"));
+
+    let missing = harness
+        .refusal(
+            &token,
+            "library_works_get",
+            json!({ "itemId": "not-a-work" }),
+        )
+        .await;
+    assert_eq!(missing["error"], ERROR_NOT_FOUND);
+    let conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    assert_eq!(
+        crate::settings::get_setting(&conn, crate::settings::RECENTLY_OPENED_SETTING_KEY),
+        before,
+        "a metadata read never records an open"
+    );
+}
+
+#[tokio::test]
+async fn search_passages_can_include_library_and_rejects_half_a_library_scope() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let found = harness
+        .payload(
+            &token,
+            "search_passages",
+            json!({ "query": "acción", "includeLibrary": true }),
+        )
+        .await;
+    assert_eq!(found["library"]["passages"], json!([]));
+    assert_eq!(found["library"]["notice"], "no_library_synced");
+
+    let refusal = harness
+        .refusal(
+            &token,
+            "search_passages",
+            json!({
+                "query": "acción",
+                "includeLibrary": true,
+                "zoteroLibraryType": "user",
+            }),
+        )
+        .await;
+    assert_eq!(refusal["error"], ERROR_INVALID_ARGUMENT);
+}
+
+#[tokio::test]
+async fn search_passages_does_not_embed_for_read_only_api_provider() {
+    let harness = harness().await;
+    let (_id, token) = harness.pair("Claude Code");
+    let mut conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    crate::settings::set_setting(&conn, "embedding_provider", "api").unwrap();
+    test_archive::seed_bibliographic_works(&mut conn);
+    test_archive::activate_bibliographic_generation(&mut conn);
+
+    let found = harness
+        .payload(
+            &token,
+            "search_passages",
+            json!({ "query": "unmatched phrase", "includeLibrary": true }),
+        )
+        .await;
+    assert_eq!(
+        found["library"]["notice"], "embedding_unavailable",
+        "the active vector leg reached the no-remote-spend policy closure"
+    );
+    assert_eq!(
+        found["library"]["noticeDetail"],
+        "Failed to embed passage query: Se necesita remote_spend para consultar embeddings de un proveedor remoto."
+    );
+}
+
+#[tokio::test]
+async fn library_tools_require_read_scope() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.access.set_scopes(&id, Vec::<Scope>::new()).unwrap();
+
+    for (tool, arguments) in [
+        ("library_status", json!({})),
+        ("library_works_list", json!({})),
+        ("library_works_get", json!({ "itemId": "not-a-work" })),
+    ] {
+        let refusal = harness.refusal(&token, tool, arguments).await;
+        assert_eq!(refusal["error"], ERROR_FORBIDDEN_SCOPE, "{tool}");
+    }
 }
 
 impl Harness {
@@ -3415,9 +4024,49 @@ async fn engines_setup_reads_freely_and_set_needs_the_write_scope() {
 }
 
 #[tokio::test]
-async fn navegador_open_asks_the_owner_and_opens_only_once_approved() {
+async fn navegador_open_without_the_web_scope_is_refused_before_any_approval() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    // Read is not enough, and neither are the processing grants.
+    harness.grant(&id, true, true);
+    let refused = harness
+        .refusal(&token, "navegador_open", json!({ "url": "hlab.com.ar" }))
+        .await;
+    assert_eq!(refused["error"], "forbidden_scope");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("Navegar la web"),
+        "the refusal names the box the owner ticks: {refused}"
+    );
+    assert!(
+        harness.endpoint.approvals().pending().is_empty(),
+        "no approval dialog appears for a client without web"
+    );
+    let audit = harness.audit_lines();
+    let line = audit
+        .iter()
+        .find(|line| line["tool"] == "navegador_open")
+        .expect("the refusal is audited");
+    assert_eq!(line["status"], "error");
+    assert_eq!(line["errorCode"], "forbidden_scope");
+}
+
+#[tokio::test]
+async fn navegador_open_refuses_without_web_even_when_the_arguments_are_invalid() {
     let harness = harness().await;
     let (_id, token) = harness.pair("Claude Code");
+    let refused = harness.refusal(&token, "navegador_open", json!({})).await;
+    assert_eq!(refused["error"], "forbidden_scope", "scope comes first");
+    assert!(harness.endpoint.approvals().pending().is_empty());
+}
+
+#[tokio::test]
+async fn navegador_open_asks_the_owner_and_opens_only_once_approved() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant_web(&id);
     let asked = harness
         .payload(
             &token,
@@ -3473,7 +4122,8 @@ async fn navegador_open_asks_the_owner_and_opens_only_once_approved() {
 #[tokio::test]
 async fn a_rejected_navegador_open_opens_nothing() {
     let harness = harness().await;
-    let (_id, token) = harness.pair("Claude Code");
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant_web(&id);
     let asked = harness
         .payload(
             &token,
@@ -3499,7 +4149,8 @@ async fn a_rejected_navegador_open_opens_nothing() {
 #[tokio::test]
 async fn navegador_open_refuses_local_addresses_and_two_targets_without_asking() {
     let harness = harness().await;
-    let (_id, token) = harness.pair("Claude Code");
+    let (id, token) = harness.pair("Claude Code");
+    harness.grant_web(&id);
     for arguments in [
         json!({ "url": "http://127.0.0.1:8787" }),
         json!({ "url": "file:///C:/Windows" }),
@@ -3512,4 +4163,226 @@ async fn navegador_open_refuses_local_addresses_and_two_targets_without_asking()
         assert_eq!(refused["error"], "invalid_argument", "{arguments}");
     }
     assert!(harness.endpoint.approvals().pending().is_empty());
+}
+
+#[tokio::test]
+async fn research_start_requires_remote_spend_and_creates_deduplicated_approval() {
+    let harness = harness().await;
+    {
+        let conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+        conn.execute(
+            "INSERT INTO rag_chunks (id, asset_id, item_id, source_kind, source_id, chunk_ordinal, text_content, start_char, end_char, source_text_hash, chunking_contract, embedding, embedding_model, embedding_contract, dimensions)
+             VALUES ('chk_1', 'ast_alfa_1', 'ite_alfa_1', 'extraction', 'ast_alfa_1', 0, 'texto alfa', 0, 10, 'h', 'v1', X'00000000', 'm', 'v1', 1)",
+            [],
+        )
+        .unwrap();
+    }
+    let (id, token) = harness.pair("Claude Code");
+
+    // Without remote_spend -> forbidden_scope before touching the archive.
+    let refused = harness
+        .refusal(
+            &token,
+            "research_start",
+            json!({
+                "question": "¿Qué ocurrió en Alfa?",
+                "collectionIds": [test_archive::ALFA]
+            }),
+        )
+        .await;
+    assert_eq!(refused["error"], "forbidden_scope");
+    assert!(harness.endpoint.approvals().pending().is_empty());
+
+    // Grant remote_spend -> pre-validates and opens a single pending approval.
+    harness.grant_remote_spend(&id);
+    let args = json!({
+        "question": "¿Qué ocurrió en Alfa?",
+        "collectionIds": [test_archive::ALFA],
+        "maxLlmCalls": 15,
+        "maxCost": 1.25,
+        "modalidad": "cronologia"
+    });
+    let first = harness
+        .payload(&token, "research_start", args.clone())
+        .await;
+    assert_eq!(first["status"], "pending");
+    assert_eq!(first["action"]["kind"], "research_start");
+    assert_eq!(first["action"]["question"], "¿Qué ocurrió en Alfa?");
+    assert_eq!(first["action"]["alcance"], "corpus");
+    assert_eq!(first["action"]["max_llm_calls"], 15);
+    assert_eq!(first["action"]["max_cost_cents"], 125);
+    assert_eq!(first["action"]["modalidad"], "cronologia");
+    assert_eq!(first["collections"], json!(["Alfa"]));
+    assert!(
+        first.get("researchRequest").is_none(),
+        "raw engine payload is never serialized"
+    );
+
+    // Repeating the same request returns the same pending approval.
+    let second = harness.payload(&token, "research_start", args).await;
+    assert_eq!(second["id"], first["id"]);
+
+    // Approving + finishing records the job id on approvals_status.
+    let approval_id = first["id"].as_str().unwrap();
+    let decided = crate::automation::commands::decide_approval(
+        &harness.endpoint,
+        &harness.access,
+        &harness.db_path(),
+        approval_id,
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        decided.status,
+        crate::automation::approvals::ApprovalStatus::Approved
+    );
+    let finished = harness
+        .endpoint
+        .approvals()
+        .finish_research_start(approval_id, Ok("job-res-42".to_string()))
+        .unwrap();
+    assert_eq!(finished.job_id, "job-res-42");
+
+    let polled = harness
+        .payload(
+            &token,
+            "approvals_status",
+            json!({ "approvalId": approval_id }),
+        )
+        .await;
+    assert_eq!(polled["status"], "approved");
+    assert_eq!(polled["jobId"], "job-res-42");
+}
+
+#[tokio::test]
+async fn research_get_and_cancel_reflect_engine_state_and_idempotency() {
+    let harness = harness().await;
+    let (id, token) = harness.pair("Claude Code");
+
+    // Seed two jobs directly in the research state db under root/research/estado.sqlite.
+    let state_path = harness.root.path().join("research").join("estado.sqlite");
+    let conn = rusqlite::Connection::open(&state_path).expect("research state db");
+    conn.execute(
+        "INSERT INTO jobs (id, modo, pregunta, status, close_reason, config_snapshot,
+                           corpus_snapshot_id, project, corpus, plan_json, created_at, updated_at)
+         VALUES ('job-paused', 'research', '¿Qué pasó?', 'paused', NULL, '{}',
+                 'snap-1', 'desktop', 'desktop', '{\"step\":2,\"collections\":[\"col_alfa\"],\"model\":null}',
+                 100, 200)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO jobs (id, modo, pregunta, status, close_reason, config_snapshot,
+                           corpus_snapshot_id, project, corpus, plan_json, created_at, updated_at)
+         VALUES ('job-done', 'research', '¿Qué pasó?', 'done', 'completed', '{}',
+                 'snap-1', 'desktop', 'desktop', '{\"step\":9,\"collections\":[\"col_alfa\"],\"model\":null}',
+                 100, 200)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO artifacts (id, job_id, tipo, path, padre, version, created_at, content_json)
+         VALUES ('art-done', 'job-done', 'report', '', NULL, 1, 200,
+                 '{\"markdown\":\"# Informe final\\n\\nHallazgo verificado.\"}')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    // research_get works with Scope::Read and maps paused -> input_required.
+    let got = harness
+        .payload(&token, "research_get", json!({ "jobId": "job-paused" }))
+        .await;
+    assert_eq!(got["jobId"], "job-paused");
+    assert_eq!(got["state"], "input_required");
+    assert_eq!(got["engineStatus"], "paused");
+
+    // Unknown job -> not_found.
+    let missing = harness
+        .refusal(&token, "research_get", json!({ "jobId": "job-nope" }))
+        .await;
+    assert_eq!(missing["error"], "not_found");
+
+    // research_cancel requires LocalWrite.
+    let refused = harness
+        .refusal(&token, "research_cancel", json!({ "jobId": "job-paused" }))
+        .await;
+    assert_eq!(refused["error"], "forbidden_scope");
+
+    // With LocalWrite: cancelling a paused job succeeds and a second cancel is idempotent.
+    harness.grant_local_write(&id);
+    let cancelled = harness
+        .payload(&token, "research_cancel", json!({ "jobId": "job-paused" }))
+        .await;
+    assert_eq!(cancelled["jobId"], "job-paused");
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(cancelled["engineStatus"], "done");
+
+    let cancelled_again = harness
+        .payload(&token, "research_cancel", json!({ "jobId": "job-paused" }))
+        .await;
+    assert_eq!(cancelled_again["state"], "cancelled");
+    assert_eq!(cancelled_again["cancelRequested"], false);
+
+    // Cancelling an already completed job returns invalid_argument.
+    let refused_done = harness
+        .refusal(&token, "research_cancel", json!({ "jobId": "job-done" }))
+        .await;
+    assert_eq!(refused_done["error"], "invalid_argument");
+
+    // research_export exports the completed job in markdown, html and docx.
+    let md = harness
+        .payload(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-done", "format": "markdown" }),
+        )
+        .await;
+    assert_eq!(md["format"], "markdown");
+    assert_eq!(md["encoding"], "utf-8");
+    assert!(md["suggestedFileName"].as_str().unwrap().ends_with(".md"));
+    assert!(md["content"].as_str().unwrap().contains("Informe final"));
+
+    let html = harness
+        .payload(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-done", "format": "html" }),
+        )
+        .await;
+    assert_eq!(html["format"], "html");
+    assert!(html["content"]
+        .as_str()
+        .unwrap()
+        .contains("<!DOCTYPE html>"));
+
+    let docx = harness
+        .payload(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-done", "format": "docx" }),
+        )
+        .await;
+    assert_eq!(docx["format"], "docx");
+    assert_eq!(docx["encoding"], "base64");
+    assert!(docx["byteLength"].as_u64().unwrap() > 100);
+
+    // Invalid format -> invalid_argument; job without report -> invalid_state.
+    let bad_fmt = harness
+        .refusal(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-done", "format": "pdf" }),
+        )
+        .await;
+    assert_eq!(bad_fmt["error"], "invalid_argument");
+
+    let no_report = harness
+        .refusal(
+            &token,
+            "research_export",
+            json!({ "jobId": "job-paused", "format": "markdown" }),
+        )
+        .await;
+    assert_eq!(no_report["error"], "invalid_state");
 }

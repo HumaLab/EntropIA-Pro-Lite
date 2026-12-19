@@ -1030,6 +1030,7 @@ export const fr: PartialDictionary = {
   'item.layoutCopiedBbox': 'BBox copiée.',
   'item.layoutCopiedJson': 'JSON copié.',
   'item.layoutLabel': 'Étiquette',
+  'item.layoutLabelSaveError': 'Impossible d’enregistrer l’étiquette.',
   'item.layoutOrder': 'Ordre',
   'item.layoutPage': 'Page',
   'item.layoutGroup': 'Groupe',
@@ -1043,8 +1044,9 @@ export const fr: PartialDictionary = {
   'item.layoutUnavailableForAudio': 'La mise en page n’est pas disponible pour l’audio.',
   'item.layoutBoxEditTitle': 'Corriger la zone',
   'item.layoutBoxEditHelp':
-    'Si GLM-OCR a coupé ou omis du texte, ajustez la zone sur le document et relancez la reconnaissance. Le bloc garde sa place dans l’ordre de lecture.',
+    'Ajustez la zone ou ajoutez-en une avant ou après. OCRL lit la zone sur votre appareil. Le bloc garde sa place dans l’ordre de lecture.',
   'item.layoutBoxEditAdjust': 'Ajuster la zone',
+  'item.layoutBoxEditInsertBefore': 'Nouvelle zone avant celle-ci',
   'item.layoutBoxEditInsert': 'Nouvelle zone après celle-ci',
   'item.layoutBoxEditDragHint':
     'Faites glisser les bords ou les coins de la zone en surbrillance sur le document ; faites glisser son intérieur pour la déplacer.',

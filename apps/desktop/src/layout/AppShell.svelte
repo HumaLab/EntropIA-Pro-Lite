@@ -34,6 +34,7 @@
   import { LOCAL_ML } from '$lib/capabilities'
   import { installNavegadorLifecycle } from '$lib/navegador-lifecycle'
   import { installHelpNavegador } from '$lib/help-navegador'
+  import { installHelpUiOpen } from '$lib/help-ui-open'
   import { APP_VERSION, GITHUB_REPO_URL, PRODUCT_NAME, PRODUCT_NAME_BADGE } from '$lib/product'
   import { watchSplitFit } from '$lib/resize-split-fit'
   import { clampSplitRatio } from '$lib/split-ratio'
@@ -453,6 +454,7 @@
   let unlistenRuntimeProgress: (() => void) | undefined
   let stopNavegadorLifecycle: (() => void) | undefined
   let stopHelpNavegador: (() => void) | undefined
+  let stopHelpUiOpen: (() => void) | undefined
 
   // The first-paint `runtime_get_status` rides a blocking catalog fetch (up
   // to ~15 s) and used to share one single-shot `Promise.all` with the uv
@@ -527,6 +529,8 @@
     stopNavegadorLifecycle = installNavegadorLifecycle(workspace)
     // The help agent opens pages in the Navegador (`navegador_open`).
     stopHelpNavegador = installHelpNavegador(workspace)
+    // The help agent opens documents, collections and views (`ui_open_item`).
+    stopHelpUiOpen = installHelpUiOpen(workspace)
 
     // Running processes keep their "in progress" state across views.
     void startInflightEventTracking()
@@ -596,6 +600,7 @@
     unlistenRuntimeProgress?.()
     stopNavegadorLifecycle?.()
     stopHelpNavegador?.()
+    stopHelpUiOpen?.()
   })
 
   function goToDepSettings() {

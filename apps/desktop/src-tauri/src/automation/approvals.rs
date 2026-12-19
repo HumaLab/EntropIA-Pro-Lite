@@ -88,6 +88,17 @@ pub enum ApprovalAction {
         query: Option<String>,
         new_tab: bool,
     },
+    /// Start a new research job. Bound to the exact `op: "create"` payload
+    /// (`request_hash`) the assistant validated; executing it runs
+    /// asynchronously through `ResearchState::request`.
+    ResearchStart {
+        question: String,
+        alcance: String,
+        max_llm_calls: i64,
+        max_cost_cents: Option<u64>,
+        modalidad: String,
+        request_hash: String,
+    },
 }
 
 /// What the Navegador should load for an approval the owner approved: only an
@@ -200,7 +211,7 @@ pub enum ApprovalStatus {
 
 /// One approval as both the app and the assistant see it. It carries ids,
 /// names and counts only: never a token, never document content.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Approval {
     pub id: String,
@@ -257,6 +268,11 @@ pub struct Approval {
     pub import_named: bool,
     /// What an approved import did, file by file.
     pub import_result: Option<ImportResult>,
+    /// The `op: "create"` payload for an approved `research_start`. Kept in
+    /// memory until `finish_research_start` runs; never serialized.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub research_request: Option<serde_json::Value>,
 }
 
 /// What the endpoint knows when an assistant asks.
@@ -280,6 +296,9 @@ pub struct ApprovalRequest {
     /// What a delete would remove, for the dialog; absent for every other
     /// action.
     pub delete: Option<DeletePlan>,
+    /// The `op: "create"` payload for `research_start`; absent for every other
+    /// action.
+    pub research_request: Option<serde_json::Value>,
 }
 
 /// Called after every change, so the app can show the request and come to the
@@ -412,6 +431,7 @@ impl ApprovalStore {
                 delete_impact: request.delete.as_ref().map(|plan| plan.impact),
                 document_titles: request.delete.as_ref().map(|plan| plan.titles.clone()),
                 delete_targets: request.delete.map(|plan| plan.targets),
+                research_request: request.research_request,
             };
             approvals.insert(approval.id.clone(), approval.clone());
             approval
@@ -533,6 +553,33 @@ impl ApprovalStore {
             .cloned()
             .ok_or_else(|| format!("unknown_approval: no request {approval_id}"))
     }
+
+    /// Record the asynchronous outcome of an approved `research_start`:
+    /// writes back `job_id` on `Ok`, or flips `status` to `Failed` with a
+    /// human failure sentence on `Err`, then emits `ApprovalChange::Decided`.
+    pub fn finish_research_start(
+        &self,
+        approval_id: &str,
+        outcome: Result<String, String>,
+    ) -> Option<Approval> {
+        let updated = {
+            let mut approvals = self.lock();
+            let stored = approvals.get_mut(approval_id)?;
+            stored.research_request = None;
+            match outcome {
+                Ok(job_id) => {
+                    stored.job_id = job_id;
+                }
+                Err(error) => {
+                    stored.status = ApprovalStatus::Failed;
+                    stored.failure = Some(failure_sentence(&error));
+                }
+            }
+            stored.clone()
+        };
+        self.notify(ApprovalChange::Decided);
+        Some(updated)
+    }
 }
 
 /// Run an approved action with the revision it was approved at.
@@ -594,6 +641,9 @@ fn execute(conn: &Connection, approval: &Approval) -> Result<(), String> {
         // The Navegador view loads the page once the app hears of the answer
         // (`agent_approval_decide`); the archive has nothing to run.
         ApprovalAction::OpenPage { .. } => Ok(()),
+        // Research creation runs asynchronously in `agent_approval_decide` via
+        // `ResearchState::request`, which then calls `finish_research_start`.
+        ApprovalAction::ResearchStart { .. } => Ok(()),
     }
 }
 
@@ -830,6 +880,7 @@ mod tests {
             import_plan: None,
             import_folders: Vec::new(),
             delete: None,
+            research_request: None,
         }
     }
 
@@ -865,6 +916,7 @@ mod tests {
             import_plan: None,
             import_folders: Vec::new(),
             delete: None,
+            research_request: None,
         }
     }
 
@@ -988,6 +1040,7 @@ mod tests {
             import_plan: Some(plan),
             import_folders: folders,
             delete: None,
+            research_request: None,
         }
     }
 
@@ -1140,6 +1193,7 @@ mod tests {
             import_plan: Some(plan),
             import_folders: folders(true),
             delete: None,
+            research_request: None,
         });
         // The dialog names the file by its path below the enabled root.
         let json = serde_json::to_value(&approval).unwrap();

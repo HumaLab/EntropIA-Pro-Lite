@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex, OnceLock,
+    Arc, Mutex,
 };
 use std::time::Duration;
 
@@ -23,14 +23,13 @@ use super::diagnostics::{
 };
 use super::faq;
 use super::gate::{ApprovalAnswer, HelpApprover, HelpGateExecutor};
-use super::index::{index_file_name, HelpIndex, Hit};
+use super::index::{HelpIndex, Hit};
 use super::manual::ManualLocale;
 use super::manual_tool::ManualSearch;
 use super::mcp_bridge::HelpMcpBridge;
 use super::prompt::{
-    agent_step_status_wire, build_agent_system, build_help_prompt, normalize_history_capped,
-    pick_sections_with_budget, validate_question, HelpAnswer, HelpDocument, HelpSource, HelpStatus,
-    HelpStep, HelpTurn,
+    agent_step_status_wire, normalize_history_capped, pick_sections_with_budget, validate_question,
+    HelpAnswer, HelpDocument, HelpSource, HelpStatus, HelpStep, HelpTurn,
 };
 use crate::automation::access::AgentAccess;
 use crate::automation::server::AgentEndpointState;
@@ -47,6 +46,19 @@ fn tauri_navegador_opener(app: tauri::AppHandle) -> super::navegador_tool::Naveg
         app.emit(crate::navegador::agent_open::OPEN_REQUEST_EVENT, request)
             .map_err(|error| format!("No pude avisarle al Navegador: {error}"))
     })
+}
+
+fn tauri_ui_opener(
+    app: tauri::AppHandle,
+    db_path: std::path::PathBuf,
+) -> super::ui_open_tool::UiOpenHandler {
+    super::ui_open_tool::UiOpenHandler {
+        db_path,
+        opener: Arc::new(move |request: &super::ui_open_tool::UiOpenRequest| {
+            app.emit(super::ui_open_tool::UI_OPEN_REQUEST_EVENT, request)
+                .map_err(|error| format!("No pude avisarle a la interfaz: {error}"))
+        }),
+    }
 }
 
 /// `help_ask` fails with exactly this when `llm_mode = local` but the local
@@ -384,46 +396,14 @@ pub(crate) fn tools_unsupported_error(message: &str) -> bool {
             || lower.contains("function call"))
 }
 
-/// The help index, opened lazily once per process (D6): the first question
-/// after start hashes the bundled manual and rebuilds
-/// `<cache_dir>/help-index.sqlite` when it changed, later questions reuse it.
-/// Shared as an `Arc`, so the agent run answers `manual_search` from the
-/// same handle with only a per-call lock (S22, D19): no long-held guard
-/// across awaits, no second open.
-/// One index per interface language (`locale`): each holds that edition of
-/// the manual and the FAQ, in its own cache file.
-static HELP_INDEX_ES: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
-static HELP_INDEX_EN: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
-static HELP_INDEX_PT: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
-static HELP_INDEX_FR: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
-
+/// The help index, opened lazily once per process. `manual_tool` owns the
+/// shared per-locale handle so the chat and MCP reader use the same index.
 fn help_index_shared(
     app: &tauri::AppHandle,
     locale: ManualLocale,
 ) -> Result<Arc<Mutex<HelpIndex>>, String> {
-    let cell = match locale {
-        ManualLocale::Es => &HELP_INDEX_ES,
-        ManualLocale::En => &HELP_INDEX_EN,
-        ManualLocale::Pt => &HELP_INDEX_PT,
-        ManualLocale::Fr => &HELP_INDEX_FR,
-    };
-    // Built at most twice under a race (both open the same file, the loser
-    // is dropped); opening is idempotent, so no fallible once-cell API is
-    // needed.
-    if cell.get().is_none() {
-        let dir = crate::path_utils::cache_dir(app)?;
-        std::fs::create_dir_all(&dir)
-            .map_err(|error| format!("No se pudo crear la caché de ayuda: {error}"))?;
-        let fresh = HelpIndex::open(
-            &dir.join(index_file_name(locale)),
-            &HelpIndex::bundled_docs_for(locale),
-        )
-        .map(|index| Arc::new(Mutex::new(index)))?;
-        let _ = cell.set(fresh);
-    }
-    cell.get()
-        .cloned()
-        .ok_or_else(|| "help index unavailable".to_string())
+    let dir = crate::path_utils::cache_dir(app)?;
+    super::manual_tool::shared_manual_index(&dir, locale)
 }
 
 /// Whether the assistant can run on the user's own OpenRouter key (S3, S6),
@@ -588,6 +568,7 @@ pub async fn help_ask(
     conversation_id: Option<String>,
     remote: Option<bool>,
     locale: Option<String>,
+    screen_context: Option<super::prompt::ScreenContext>,
     db: tauri::State<'_, crate::db::state::AppDbState>,
     endpoint: tauri::State<'_, Arc<AgentEndpointState>>,
     access: tauri::State<'_, Arc<AgentAccess>>,
@@ -712,7 +693,13 @@ pub async fn help_ask(
         if with_documents {
             return Err(HELP_LOCAL_NO_DOCUMENTS.to_string());
         }
-        let prompt = build_help_prompt(&question, &history, &picked, diagnostics.as_deref());
+        let prompt = super::prompt::build_help_prompt_with_screen(
+            &question,
+            &history,
+            &picked,
+            diagnostics.as_deref(),
+            screen_context.as_ref(),
+        );
         let answer =
             local_help_answer(&app, &db.db_path, prompt, help.max_tokens, help.temperature)
                 .await
@@ -750,10 +737,11 @@ pub async fn help_ask(
     // diagnostics when opted in. Manual excerpts travel only through
     // `manual_search` (D19). Document text is never injected here (D16):
     // with the box ticked the model reads it through the CONTENT tools.
-    let system = build_agent_system(
+    let system = super::prompt::build_agent_system_with_screen(
         &now,
         diagnostics.as_deref(),
         super::intent::is_action_request(&question),
+        screen_context.as_ref(),
     );
     // The fallback's sources: the excerpts the plain prompt injects. The
     // agent path reports only what `manual_search` returned instead.
@@ -767,6 +755,7 @@ pub async fn help_ask(
         endpoint.corpus_events(),
         Arc::clone(&access),
         Some(app.clone()),
+        endpoint.research(),
     )
     .await?;
     // S19, T27: the question joins the stored conversation now, so an
@@ -803,7 +792,8 @@ pub async fn help_ask(
             help.context_chars,
         ),
     )
-    .with_navegador(tauri_navegador_opener(app.clone()));
+    .with_navegador(tauri_navegador_opener(app.clone()))
+    .with_ui_open(tauri_ui_opener(app.clone(), db.db_path.clone()));
     let inputs = AgentInputs {
         system,
         history: history.clone(),
@@ -950,7 +940,13 @@ pub async fn help_ask(
             // tools (plain answer as before, no actions) and say so in the
             // metadata. Document titles stay empty: without the CONTENT
             // tools no document text travelled (D16).
-            let prompt = build_help_prompt(&question, &history, &picked, diagnostics.as_deref());
+            let prompt = super::prompt::build_help_prompt_with_screen(
+                &question,
+                &history,
+                &picked,
+                diagnostics.as_deref(),
+                screen_context.as_ref(),
+            );
             let params = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
                 help.max_tokens,
                 help.temperature,
@@ -1031,6 +1027,7 @@ mod tests {
     use super::super::agent_llm::{
         ChatRequest, ChatResponse, ChatTransport, HelpToolExecutor, ToolCall, ToolOutcome, ToolSpec,
     };
+    use super::super::prompt::build_agent_system;
     use super::*;
     use std::collections::VecDeque;
 

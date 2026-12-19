@@ -50,6 +50,7 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 |---|---|---|---|---|---|
 | Instance identity, variant, active profile | `entropia_status` (`automation/mcp.rs`) | `entropia_status` | read | Both | implemented |
 | How much the archive holds | `automation/read.rs` (`counts`) | `entropia_status.archive` | read | Both | implemented |
+| Search the bundled manual and screen map | `help/index.rs`, `help/manual_tool.rs` | `manual_search` | read | Both | implemented: ranked excerpts from the shared local index; no approval |
 | Dependency and runtime diagnosis | `deps/*` (`deps_check_all`, `deps_get_cached_statuses`, `deps_install_all`, `deps_install_one`, `deps_get_uv_status`, `deps_reset`), `runtime/*` (`runtime_get_status`, `runtime_get_bootstrap_plan`, `runtime_repair`, `runtime_bootstrap_start`, `runtime_cancel_download`) | `runtime_status` | read | Both (Pro runtime pack only in Pro) | planned (stage 5) |
 | Guided repair | `runtime::runtime_repair` | `runtime_repair_prepare` → approval → job | admin | Both | planned (stage 5), approval per D13 |
 | Providers configured / verified / failing | `settings.rs` (`settings_get`, `settings_get_all`, `settings_set`, `settings_delete`), `llm::test_openrouter_connection`, `llm::test_vercel_connection`, `transcription::test_assemblyai_connection`, `ocr::test_glm_ocr_connection`, `zotero_web::zotero_verify_key`, `llm_is_available`, `llm_ocr_correction_is_available` | `providers_status` (never a key, only configured/verified/error) | read | Both | planned (stage 4) |
@@ -84,9 +85,9 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 
 | Product operation | Where it lives today | Planned tool | Scope | Pro/Lite | Status |
 |---|---|---|---|---|---|
-| Remote OCR (OCRH / GLM-OCR) | `ocr/commands.rs` (`extract_text`, `test_glm_ocr_connection`, `is_scanned_pdf`, `probe_pdf`) | as a batch: `processing_prepare` with `ocr`, then `processing_start`; a per-document `documents_ocr_start` stays planned | remote_spend | Both | implemented as a batch (stage 3) |
+| Remote OCR (OCRH / GLM-OCR) | `ocr/commands.rs` (`extract_text`, `test_glm_ocr_connection`, `is_scanned_pdf`, `probe_pdf`) | as a batch: `processing_prepare` with `ocr`, then `processing_start`; one-document shortcut: `documents_process` with `operation: ocr` | remote_spend for batch start; `documents_process` follows operation spend rules | Both | implemented as a batch and one-document shortcut (T7/S8) |
 | Local OCR | `ocr/pdf.rs`, gated by `local-ml` | `documents_ocr_start` | local_write | Pro only | planned (stage 3) |
-| OCR correction and summaries with a provider | `llm/commands.rs` (`llm_correct_ocr`, `llm_correct_ocr_asset`, `llm_summarize`, `llm_summarize_asset`, `llm_get_results`, `llm_get_result`, `llm_can_restore_original_ocr_asset`, `llm_restore_original_ocr_asset`) | as a batch: `processing_prepare` with `ocr_correction` or `summary`; a per-document `documents_transform_start` stays planned | remote_spend | Both | implemented as a batch (stage 3) |
+| OCR correction and summaries with a provider | `llm/commands.rs` (`llm_correct_ocr`, `llm_correct_ocr_asset`, `llm_summarize`, `llm_summarize_asset`, `llm_get_results`, `llm_get_result`, `llm_can_restore_original_ocr_asset`, `llm_restore_original_ocr_asset`) | as a batch: `processing_prepare`; one-document shortcut: `documents_process` with `ocr_correction` or `summary` | `local_write`; also `remote_spend` when the operation may spend | Both | implemented as a batch and one-document shortcut (T7/S8) |
 | Edit or restore recognized text | `corpus::replace_page_text` (agent; owner approval, backup kept), `ocr::update_extraction_text_cmd` (app), `llm_restore_original_ocr_asset` (undo) | `documents_text_update` (recognized text; transcriptions stay planned) | local_write + owner approval | Both | implemented for recognized text |
 | Read extracted text, layout or transcript | `automation::read::document_text` (same rule as `lib/page-text.ts`), `layout.repo.ts`, `ocr::render_pdf_pages` | `documents_get_text` (windows, never the whole file); `documents_get_layout` stays planned | read | Both | implemented (text and transcript); layout planned (stage 3) |
 | Crop, rotate, cover a region, split pages | `ocr::crop_pdf`, `edit_pdf`, `split_pdf_pages`, `image_edit::crop_image`, `rotate_image`, `rotate_image_degrees`, `erase_region` | `documents_edit` | local_write | Both | planned (stage 3) |
@@ -99,7 +100,7 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 | Product operation | Where it lives today | Planned tool | Scope | Pro/Lite | Status |
 |---|---|---|---|---|---|
 | INDEX: prepare text for lexical search | `corpus::reindex_item` (`nlp::fts::index_item_from_db`), `nlp::commands::index_fts` | `documents_index` | local_write | Both | implemented |
-| EMBED: prepare embeddings | `nlp::commands::embed_asset`, `backfill_asset_embeddings`, `packages/store/src/repos/rag-chunk.repo.ts` | as a batch: `processing_prepare` with `embeddings`; a per-document `documents_embed` stays planned | remote_spend | Both (local embeddings in Pro) | implemented as a batch (stage 3) |
+| EMBED: prepare embeddings | `nlp::commands::embed_asset`, `backfill_asset_embeddings`, `packages/store/src/repos/rag-chunk.repo.ts` | as a batch: `processing_prepare`; one-document shortcut: `documents_process` with `embeddings` | `local_write`; also `remote_spend` when the operation may spend | Both (local embeddings in Pro) | implemented as a batch and one-document shortcut (T7/S8) |
 | Similar assets | `nlp::commands::similar_assets` | `search_similar` | read | Both | planned (stage 4) |
 | NER: entities | `nlp::commands::extract_entities`, `extract_entities_for_asset`, `llm_extract_entities`, `llm_extract_entities_asset`, `enrich_item`, `packages/store/src/repos/entity.repo.ts` | `analysis_entities_start` | remote_spend | Both | planned (stage 4) |
 | TRIPLET: relations | `nlp::commands::extract_triples`, `extract_triples_for_asset`, `llm_extract_triples`, `llm_extract_triples_asset`, `packages/store/src/repos/triple.repo.ts` | `analysis_triples_start` | remote_spend | Both | planned (stage 4) |
@@ -117,7 +118,7 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 | Start a batch | `processing::commands::start_batch` | `processing_start` → owner approval in the app (`automation/approvals.rs`) | remote_spend | Both | implemented |
 | Batch, task and progress read | `processing::commands::{list_batches_page, batch_snapshot, list_batch_tasks}`, `apps/desktop/src/lib/batch-pagination.ts` | `jobs_get`, `jobs_list` | read | Both | implemented |
 | Pause, resume, cancel | `processing::commands::control_batches` | `processing_control` (pause/cancel: local_write, at once; resume: remote_spend + owner approval) | local_write, remote_spend | Both | implemented |
-| Priority | `processing::commands::set_priority` | `processing_set_priority` | local_write | Both | planned (stage 3): the service is shared, the tool is not exposed yet |
+| Priority | `processing::commands::set_priority` | `processing_set_priority` | local_write | Both | implemented (T7/S8): uses the shared revision-fenced service; no job is created or started |
 | Retry failed work | `processing::commands::retry_batch` | `processing_control` action `retry` (owner approval) | remote_spend | Both | implemented |
 | Recovery after closing the app | `batch-processing.ts`, `processing_*` state machines | `jobs_get` (jobs persist; approvals do not survive a restart) | read | Both | implemented |
 | Custom schema extraction and CSV | `processing::schema_extract::extraction_schemas_list`, `extraction_schema_save`, `extraction_schema_delete`, `extraction_records_list`, `packages/store/src/repos/extraction.repo.ts` | `schemas_list`, `schemas_save`, `schemas_extract_start` | remote_spend | Both | planned (stage 4) |
@@ -131,7 +132,7 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 | Chat over documents and/or Library | `rag/commands.rs` (`rag_ask`), `rag-chunk.repo.ts` | `chat_ask` | remote_spend | Both | planned (stage 4) |
 | Conversations: list, read, search, rename, delete | `rag_list_conversations`, `rag_get_conversation`, `rag_search_conversations`, `rag_update_conversation_title`, `rag_delete_conversation`, `rag_generate_conversation_title` | `conversations_list`, `conversations_get`, `conversations_delete` | read / local_write | Both | planned (stage 4) |
 | Staged research with plan, sources and report | `research::research_request`, `apps/desktop/src/lib/research.ts` | `research_start`, `research_get` | remote_spend | Both | planned (stage 4) |
-| Citable passages | corpus: `automation::read::passages` over `rag_chunks_fts`; library: `bibliography::bibliography_search_passages`, `bibliography_passage_context`, `bibliography_open_passage`, `writing::writing_corpus_retrieve` | `search_passages` | read | Both | implemented for Colecciones; Biblioteca passages planned (stage 4) |
+| Citable passages | corpus: `automation::read::passages` over `rag_chunks_fts`; library: `bibliography::bibliography_search_passages`, `bibliography_passage_context`, `bibliography_open_passage`, `writing::writing_corpus_retrieve` | `search_passages` (`includeLibrary: true` for Biblioteca) | read | Both | implemented for Colecciones and optional Biblioteca passages (T6/S7) |
 | Report export (Markdown, HTML, DOCX) | `research::research_request` output, `apps/desktop/src/lib/export.ts` | `research_export` | read | Both | planned (stage 5) |
 | Generic LLM actions (ask, summarize, classify) | `llm::commands::llm_ask`, `llm_summarize`, `llm_classify`, `llm_get_results` | not exposed | — | Both | not exposed (owner decision D13): the agent uses its own model; EntropIA spends provider credit only through named business operations |
 | Chunk coverage diagnostics | `rag::commands::rag_chunk_coverage` | not exposed | — | Both | not exposed: diagnostic, not a product intent |
@@ -140,8 +141,8 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 
 | Product operation | Where it lives today | Planned tool | Scope | Pro/Lite | Status |
 |---|---|---|---|---|---|
-| Library status and Zotero connection | `bibliography_library_status`, `zotero_web::zotero_verify_key`, `bibliography::zotero_data_dir_grant`, `apps/desktop/src/lib/bibliography-library.ts` | `library_status` | read | Both | planned (stage 4) |
-| Browse and search works | `bibliography_list_works`, `bibliography_search_works`, `bibliography_work_detail`, `apps/desktop/src/lib/bibliography-search.ts` | `library_works_list`, `library_works_get` | read | Both | planned (stage 4) |
+| Library status and Zotero connection | `bibliography_library_status`, `zotero_web::zotero_verify_key`, `bibliography::zotero_data_dir_grant`, `apps/desktop/src/lib/bibliography-library.ts` | `library_status` | read | Both | implemented: synced-library work/passage counts and vector readiness (T6/S7) |
+| Browse and search works | `bibliography_list_works`, `bibliography_search_works`, `bibliography_work_detail`, `apps/desktop/src/lib/bibliography-search.ts` | `library_works_list`, `library_works_get` | read | Both | partly implemented: metadata listing/filtering and pure detail are shipped (T6/S7); semantic work search remains planned |
 | Open an attachment | `bibliography_open_work_attachment` | `library_open_attachment` | read | Both | planned (stage 4) |
 | Annotations: list, create, update, delete, restore, resolve, sync | `bibliography::annotations::commands::bibliography_annotations_*`, `apps/desktop/src/lib/bibliography-annotations.ts`, `bibliography-annotation-markups.ts` | `library_annotations_list`, `library_annotations_create`, `library_annotations_sync` | external_write (Web API) | Both | planned (stage 4) |
 | Reprocess damaged text | `bibliography_reprocess_candidates`, `bibliography_reprocess_candidates_cancel`, `bibliography_reprocess_preview`, `bibliography_reprocess_preview_cancel`, `bibliography_reprocess_confirm`, `apps/desktop/src/lib/bibliography-reprocess.ts` | `library_reprocess_prepare`, `library_reprocess_start` | remote_spend | Both | planned (stage 4) |
@@ -151,7 +152,7 @@ Two facts explain most of the "where it lives" column and shape stages 3-5:
 
 | Product operation | Where it lives today | Planned tool | Scope | Pro/Lite | Status |
 |---|---|---|---|---|---|
-| Navigate: open, tabs, back, forward, reload | `navegador::commands::navegador_open`, `navigate`, `back`, `forward`, `reload`, `new_tab`, `activate_tab`, `close_tab`, `close`, `state` | `browser_navigate`, `browser_state` | web (page content is untrusted data; D13) | Both | planned (stage 4) |
+| Navigate: open, tabs, back, forward, reload | `navegador::commands::navegador_open`, `navigate`, `back`, `forward`, `reload`, `new_tab`, `activate_tab`, `close_tab`, `close`, `state` | `navegador_open` (open a `url` or a `query`, optionally in a new tab), planned `browser_state` | web (page content is untrusted data; D13) | Both | partly implemented: `navegador_open` requires the `web` scope the owner ticks per assistant («Navegar la web») and creates an `OpenPage` approval, so the page opens only once the owner approves; it declares `openWorldHint: true` and opens the page for the person, it returns no page content. Tabs, back, forward, reload, close and `browser_state` are planned (stage 4) |
 | Capture a page or a selection | `navegador_capture_page`, `navegador_capture_selection`, `navegador_save_capture`, `navegador_pdf_file` | `browser_capture` | local_write | Both | planned (stage 4) |
 | Downloads | `navegador_save_download`, `navegador_download_dir`, `navegador_set_download_dir`, `navegador_discard_draft` | `browser_download` | local_write | Both | planned (stage 4) |
 | Saved sources | `navegador_list_sources`, `navegador_source_detail`, `navegador_delete_source` | `browser_sources_list`, `browser_sources_delete` | read / local_write | Both | planned (stage 4) |
@@ -228,7 +229,10 @@ These were open at stage 1 and are now settled (feature document D13):
 - **Local models and runtime.** Plan with size and free space → approval in the
   app → queryable job.
 - **Navegador.** A sixth scope, `web`, separate from `read`: a read-only client
-  cannot browse or send requests to external sites. Internet Archive search
+  cannot browse or send requests to external sites. `navegador_open` is the first
+  tool behind it (33 tools are served in total, `PROTOCOL.md`, including
+  `research_start`, `research_get`, `research_cancel`, and `research_export`); the owner grants
+  `web` per assistant, and each page still needs an approval. Internet Archive search
   stays `read` (one fixed API host, no arbitrary navigation).
 - **Generic LLM actions (`llm_run`).** Not exposed.
 - **Writing agent actions.** Only as reviewable proposals the person accepts or

@@ -11,7 +11,7 @@ import { agentSetupCopy } from './i18n'
 
 /**
  * What a paired client may do. Every pairing gets `read`; the owner can add
- * `local_write` and `remote_spend` (see {@link AgentGrants}).
+ * `local_write`, `remote_spend` and `web` (see {@link AgentGrants}).
  */
 export type AgentScope =
   'read' | 'local_write' | 'remote_spend' | 'external_write' | 'admin' | 'web'
@@ -68,13 +68,15 @@ export interface CreatedAgentClient {
 
 /**
  * The scopes the owner can grant from this panel. `read` comes with every
- * pairing and the other scopes are not offered.
+ * pairing and the remaining scopes (`external_write`, `admin`) are not offered.
  */
 export interface AgentGrants {
   /** Prepare, pause, cancel and reprioritize processing batches. */
   localWrite: boolean
   /** Ask to start paid processing; each request is still approved in the app. */
   remoteSpend: boolean
+  /** Ask to open a page in the Navegador; each page is still approved in the app. */
+  web: boolean
 }
 
 /** The grants a client currently holds. */
@@ -82,6 +84,7 @@ export function grantsOf(client: AgentClient): AgentGrants {
   return {
     localWrite: client.scopes.includes('local_write'),
     remoteSpend: client.scopes.includes('remote_spend'),
+    web: client.scopes.includes('web'),
   }
 }
 
@@ -132,6 +135,15 @@ export type AgentApprovalAction =
   | { kind: 'delete_items'; item_ids: string[]; set_hash: string }
   | { kind: 'delete_collection'; collection_id: string; set_hash: string }
   | { kind: 'open_page'; url: string | null; query: string | null; new_tab: boolean }
+  | {
+      kind: 'research_start'
+      question: string
+      alcance: string
+      max_llm_calls: number
+      max_cost_cents: number | null
+      modalidad: string
+      request_hash: string
+    }
 
 /**
  * What deleting a request's scope would remove, as the dialog says it. The

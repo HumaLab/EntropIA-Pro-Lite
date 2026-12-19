@@ -6,10 +6,12 @@
 //! and every returned section is recorded: `HelpAnswer.sources` lists ONLY
 //! what the model actually consulted.
 
-use std::sync::{Arc, Mutex};
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use super::agent_llm::{ToolOutcome, ToolSpec};
-use super::index::{HelpIndex, Hit, Source};
+use super::index::{index_file_name, HelpIndex, Hit, Source};
+use super::manual::ManualLocale;
 use super::prompt::pick_sections_with_budget;
 
 /// The tool name the model calls.
@@ -18,6 +20,38 @@ pub(crate) const MANUAL_SEARCH_TOOL_NAME: &str = "manual_search";
 /// injection used ([`super::prompt::MAX_RANKED_SECTIONS`]).
 pub(crate) const MANUAL_SEARCH_DEFAULT_LIMIT: usize = super::prompt::MAX_RANKED_SECTIONS;
 pub(crate) const MANUAL_SEARCH_MAX_LIMIT: usize = super::prompt::MAX_RANKED_SECTIONS;
+
+static HELP_INDEX_ES: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
+static HELP_INDEX_EN: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
+static HELP_INDEX_PT: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
+static HELP_INDEX_FR: OnceLock<Arc<Mutex<HelpIndex>>> = OnceLock::new();
+
+/// The one shared local index for the help chat and MCP manual reader, per
+/// interface language. Its content hash refreshes the bundled sources.
+pub(crate) fn shared_manual_index(
+    cache_dir: &Path,
+    locale: ManualLocale,
+) -> Result<Arc<Mutex<HelpIndex>>, String> {
+    let cell = match locale {
+        ManualLocale::Es => &HELP_INDEX_ES,
+        ManualLocale::En => &HELP_INDEX_EN,
+        ManualLocale::Pt => &HELP_INDEX_PT,
+        ManualLocale::Fr => &HELP_INDEX_FR,
+    };
+    if cell.get().is_none() {
+        std::fs::create_dir_all(cache_dir)
+            .map_err(|error| format!("No se pudo crear la caché de ayuda: {error}"))?;
+        let fresh = HelpIndex::open(
+            &cache_dir.join(index_file_name(locale)),
+            &HelpIndex::bundled_docs_for(locale),
+        )
+        .map(|index| Arc::new(Mutex::new(index)))?;
+        let _ = cell.set(fresh);
+    }
+    cell.get()
+        .cloned()
+        .ok_or_else(|| "help index unavailable".to_string())
+}
 
 /// Whether the gate answers `name` from the local index.
 pub(crate) fn is_manual_tool(name: &str) -> bool {
@@ -49,6 +83,23 @@ pub(crate) struct ManualSearch {
     consulted: Arc<Mutex<Vec<Hit>>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ManualSearchError {
+    InvalidQuery,
+    Unavailable,
+}
+
+impl ManualSearchError {
+    pub(crate) fn message(self) -> &'static str {
+        match self {
+            Self::InvalidQuery => {
+                "manual_search necesita el parámetro «query» con lo que buscás en el manual."
+            }
+            Self::Unavailable => "El índice del manual no está disponible.",
+        }
+    }
+}
+
 impl ManualSearch {
     pub(crate) fn new(index: Arc<Mutex<HelpIndex>>, budget_chars: usize) -> Self {
         Self {
@@ -58,22 +109,32 @@ impl ManualSearch {
         }
     }
 
-    /// Answers one `manual_search` call: the ranked excerpts headed by
-    /// `chapter › title`, exactly as the injected excerpts looked. A missing
-    /// or blank `query` is `Failed` (never searched); a question with no
-    /// hits answers `Ok` with a marker and records nothing.
-    pub(crate) async fn call(&self, args: serde_json::Value) -> ToolOutcome {
+    #[cfg(not(test))]
+    pub(crate) fn from_cache(
+        cache_dir: &Path,
+        locale: ManualLocale,
+        budget_chars: usize,
+    ) -> Result<Self, String> {
+        Ok(Self::new(
+            shared_manual_index(cache_dir, locale)?,
+            budget_chars,
+        ))
+    }
+
+    /// Answers one `manual_search` call using the same ranked local index as
+    /// the help chat. A missing or blank `query` is refused (never searched);
+    /// a query with no hits returns a marker and records nothing.
+    pub(crate) async fn search(
+        &self,
+        args: serde_json::Value,
+    ) -> Result<String, ManualSearchError> {
         let query = args
             .get("query")
             .and_then(|value| value.as_str())
             .map(str::trim)
             .unwrap_or("");
         if query.is_empty() {
-            return ToolOutcome::Failed {
-                message:
-                    "manual_search necesita el parámetro «query» con lo que buscás en el manual."
-                        .to_string(),
-            };
+            return Err(ManualSearchError::InvalidQuery);
         }
         let limit = args
             .get("limit")
@@ -84,29 +145,33 @@ impl ManualSearch {
         // The same ranking the prompts used to inject: troubleshooting
         // leads on failures, manual first, at most one screen-map hit.
         let hits = {
-            let index = match self.index.lock() {
-                Ok(index) => index,
-                Err(_) => {
-                    return ToolOutcome::Failed {
-                        message: "El índice del manual no está disponible.".to_string(),
-                    };
-                }
-            };
+            let index = self
+                .index
+                .lock()
+                .map_err(|_| ManualSearchError::Unavailable)?;
             pick_sections_with_budget(&index, query, false, self.budget_chars)
                 .into_iter()
                 .take(limit)
                 .collect::<Vec<_>>()
         };
         if hits.is_empty() {
-            return ToolOutcome::Ok {
-                content:
-                    "(la búsqueda en el manual no encontró fragmentos relevantes para esa consulta)"
-                        .to_string(),
-            };
+            return Ok(
+                "(la búsqueda en el manual no encontró fragmentos relevantes para esa consulta)"
+                    .to_string(),
+            );
         }
         self.record(&hits);
-        ToolOutcome::Ok {
-            content: format_hits(&hits),
+        Ok(format_hits(&hits))
+    }
+
+    /// Help-agent adapter: preserve the tool outcome convention used by the
+    /// gate while MCP maps the same search errors to structured codes.
+    pub(crate) async fn call(&self, args: serde_json::Value) -> ToolOutcome {
+        match self.search(args).await {
+            Ok(content) => ToolOutcome::Ok { content },
+            Err(error) => ToolOutcome::Failed {
+                message: error.message().to_string(),
+            },
         }
     }
 

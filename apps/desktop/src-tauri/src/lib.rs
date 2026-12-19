@@ -1276,7 +1276,7 @@ pub fn run() {
 
             let research = research::ResearchState::new(app_dir.clone(), db_path.clone())
                 .map_err(|e| fail("No se pudo abrir el estado de investigaciones.", e))?;
-            app.manage(research);
+            app.manage(research.clone());
 
             // OCR worker connection
             let worker_conn = db::open::open_archive_connection(&db_path).map_err(|e| {
@@ -1360,6 +1360,7 @@ pub fn run() {
                         db_path.clone(),
                         cache_dir.clone(),
                         Some(app.handle().clone()),
+                        Some(research.clone()),
                     ),
                 );
                 // A request from an assistant reaches the person at once: the
@@ -1390,6 +1391,20 @@ pub fn run() {
                     }));
                 app.manage(agent_access.clone());
                 app.manage(agent_endpoint.clone());
+                // Windows: keep the connector copy agents launch outside the
+                // package current and point the `entropia` entry at it. Never
+                // fatal; a dev profile touches no real assistant config.
+                #[cfg(windows)]
+                {
+                    let migration_handle = app.handle().clone();
+                    let migration_access = agent_access.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        automation::config_migration::run_at_startup(
+                            &migration_handle,
+                            &migration_access,
+                        );
+                    });
+                }
                 tauri::async_runtime::spawn(async move {
                     if let Err(error) = agent_endpoint.sync(&agent_access).await {
                         log::warn!(

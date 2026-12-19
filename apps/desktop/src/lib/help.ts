@@ -101,6 +101,18 @@ export function helpDiagnosticsPreview(): Promise<string> {
 /** Upper bound of `help_history_turns` (D10); Rust trims to the setting. */
 export const HELP_HISTORY_MAX_TURNS = 12
 
+/** Metadata-only snapshot of the currently open screen (Spec S6 / Card T-41). */
+export interface HelpScreenContext {
+  view: string
+  collectionId?: string
+  collectionName?: string
+  itemId?: string
+  itemTitle?: string
+  assetId?: string
+  pageNumber?: number
+  selectionLength?: number
+}
+
 export function helpAsk(
   question: string,
   history: HelpTurn[] = [],
@@ -113,6 +125,8 @@ export function helpAsk(
     remote?: boolean
     /** Interface language: picks the FAQ that may answer locally. */
     locale?: Locale
+    /** Current screen metadata (never carries private document text). */
+    screenContext?: HelpScreenContext
   }
 ): Promise<HelpAnswer> {
   const kept = history.slice(-HELP_HISTORY_MAX_TURNS)
@@ -123,6 +137,7 @@ export function helpAsk(
     conversationId?: string
     remote?: boolean
     locale?: Locale
+    screenContext?: HelpScreenContext
   } = {}
   if (diagnostics) extra.diagnostics = diagnostics
   if (options?.documents) extra.documents = true
@@ -130,6 +145,7 @@ export function helpAsk(
   if (options?.conversationId) extra.conversationId = options.conversationId
   if (options?.remote) extra.remote = true
   if (options?.locale) extra.locale = options.locale
+  if (options?.screenContext) extra.screenContext = options.screenContext
   return invoke<HelpAnswer>('help_ask', { question, history: kept, ...extra })
 }
 
@@ -393,6 +409,17 @@ export function describeHelpStep(step: HelpStep, locale: HelpStepLocale): string
       else label = en ? 'Opened the Navegador' : 'Abrió el Navegador'
       break
     }
+    case 'ui_open_item': {
+      const targetItem = stepField(parsed, ['itemId'])
+      const targetCol = stepField(parsed, ['collectionId'])
+      const targetView = stepField(parsed, ['view'])
+      if (targetItem.length > 0) label = en ? 'Opened a document' : 'Abrió un documento'
+      else if (targetCol.length > 0) label = en ? 'Opened a collection' : 'Abrió una colección'
+      else if (targetView.length > 0)
+        label = en ? `Opened ${targetView}` : `Abrió la vista ${targetView}`
+      else label = en ? 'Opened a screen' : 'Abrió una pantalla'
+      break
+    }
     default:
       label = step.tool
       break
@@ -413,6 +440,7 @@ function isApprovalStep(tool: string, args: Record<string, unknown>): boolean {
     tool === 'documents_delete' ||
     tool === 'documents_text_update' ||
     tool === 'documents_import' ||
+    tool === 'documents_process' ||
     tool === 'processing_start'
   ) {
     return true
@@ -512,6 +540,25 @@ function approvalStepLabel(
       if (status === 'expired')
         return en ? `The import request expired${into}` : `El pedido para importar venció${into}`
       return en ? `Could not import ${what}${into}` : `No se pudo importar ${what}${into}`
+    }
+    case 'documents_process': {
+      const what = hasTarget
+        ? en
+          ? `the ${quoted} document`
+          : `el documento ${quoted}`
+        : en
+          ? 'a document'
+          : 'un documento'
+      if (status === 'pending') return en ? `Asked to process ${what}` : `Pidió procesar ${what}`
+      if (status === 'ok')
+        return en ? `Started processing ${what}` : `Inició el procesamiento de ${what}`
+      if (status === 'denied')
+        return en ? `Processing rejected: ${what}` : `Procesamiento rechazado: ${what}`
+      if (status === 'expired')
+        return en
+          ? `The processing request expired: ${what}`
+          : `El pedido para procesar ${what} venció`
+      return en ? `Could not process ${what}` : `No se pudo procesar ${what}`
     }
     case 'processing_start': {
       if (status === 'pending')

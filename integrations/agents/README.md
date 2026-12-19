@@ -11,9 +11,9 @@ and Lite.
 
 Status: the endpoint and the connector exist and were exercised end to end
 against a real Lite debug build (isolated dev profile, one seeded client):
-OpenCode, Claude Code and Pi connected and listed the five tools, and a
-non-interactive Codex session (`codex exec`) called `entropia_status` through the
-connector. The connector now ships **with every installer** — Pro and
+OpenCode, Claude Code and Pi connected and listed five tools at the time; the
+current registry publishes 35, including `manual_search` and `research_*`. A non-interactive
+Codex session (`codex exec`) called `entropia_status` through the connector. The connector now ships **with every installer** — Pro and
 Lite, Windows NSIS/MSI and MSIX, Linux `.deb`, macOS `.app`/`.dmg` — and Settings ›
 Asistentes names its absolute path. See the **Verified** column under “Pair a
 client” for what exactly was and was not proven, and “Where the connector is
@@ -137,18 +137,30 @@ by page in windows (native text, OCR or the transcription of an audio), and
 `search_passages` finds passages across the archive. Both give each passage its
 page and character offsets plus a hash of the page text, so the assistant can cite
 precisely and notice when a text changed. Passages exist only for documents
-processed with embeddings; the answer says how many are.
+processed with embeddings; the answer says how many are. The endpoint publishes
+**35 tools**. `processing_set_priority` reorders an existing non-terminal job without starting it. `documents_process` prepares one supported operation for one document, plans inline with a bound and either returns a pending owner approval or the still-preparing job. `search_passages` keeps its corpus results unchanged by default;
+`includeLibrary: true` adds synced Zotero passages, optionally scoped by the
+paired `zoteroLibraryType` and `zoteroLibraryId`. `library_status` reports synced
+libraries and their work/passage counts, `library_works_list` pages and filters
+work metadata, and `library_works_get` reads one catalog record without opening
+files or returning local paths or annotations. These are all `read` tools.
+`manual_search` (scope `read`, no approval) searches the bundled manual and screen
+map. `research_start` (`remote_spend`, owner approval), `research_get` (`read`),
+`research_cancel` (`local_write`), and `research_export` (`read`,
+Markdown/HTML/DOCX) start, poll, cancel, and export Research jobs built on
+`research::research_request`.
 
 ## Let an assistant process documents
 
 A paired assistant can only read. Under each assistant in Settings › Asistentes,
-two boxes add more; granting one asks for a confirmation, unticking it applies at
+three boxes add more; granting one asks for a confirmation, unticking it applies at
 once and the next request is refused.
 
 | Box | Scope | What the assistant can do |
 |---|---|---|
-| **Preparar procesamiento y editar el corpus** | `local_write` | Prepare a paused job over collections or items (`processing_prepare`), pause or cancel it (`processing_control`); create and rename collections (`collections_create`, `collections_update`); edit item titles and metadata (`items_update`); propose a correction of a page's recognized text (`documents_text_update`, which you approve, and «Restaurar original» undoes); propose importing files from your «Carpetas de entrada» (`import_sources_list`, `documents_import`, which you approve seeing the list of files; optional subfolders, relative paths and paging beyond 500); propose deleting documents (`documents_delete`) or a whole collection (`collections_delete`), which you approve seeing how many pages, notes and annotations are lost. Nothing is spent. |
-| **Pedir procesamiento pago** | `remote_spend` | Ask to start, resume or retry a job (`processing_start`, `processing_control`). Each request waits for you. |
+| **Preparar procesamiento y editar el corpus** | `local_write` | Prepare a paused job over collections or items (`processing_prepare`), change priority (`processing_set_priority`), prepare one document/one operation (`documents_process`), pause or cancel jobs (`processing_control`); create and rename collections (`collections_create`, `collections_update`); edit item titles and metadata (`items_update`); propose a correction of a page's recognized text (`documents_text_update`, which you approve, and «Restaurar original» undoes); propose importing files from your «Carpetas de entrada» (`import_sources_list`, `documents_import`, which you approve seeing the list of files; optional subfolders, relative paths and paging beyond 500); propose deleting documents (`documents_delete`) or a whole collection (`collections_delete`), which you approve seeing how many pages, notes and annotations are lost. |
+| **Pedir procesamiento pago** | `remote_spend` | Ask to start, resume or retry jobs (`processing_start`, `processing_control`, `research_start`); `documents_process` also needs this scope for operations that may spend. The owner approves each start. |
+| **Navegar la web** | `web` | Ask to open a web page or a search in the Navegador (`navegador_open`, the only tool that declares `openWorldHint: true`). Without this box the request is refused before any dialog appears; with it, each page still waits for your approval and shows the address first. |
 
 In **Carpetas de entrada**, each folder can optionally include subfolders.
 `import_sources_list` returns nested files with relative paths and supports
@@ -163,6 +175,10 @@ request nobody answers expires after ten minutes. If the job changed between the
 request and your answer (another priority, a pause), nothing runs and the
 assistant has to ask again. Approvals are not kept across a restart.
 
+A page request (`navegador_open`) shows the address, or the search text, and opens
+it in the Navegador only if you approve; local and private-network addresses and
+non-`http(s)` schemes are refused outright.
+
 A request to delete looks the same, with **Borrar** instead of **Aprobar**: it
 names the collection and the documents, and says what is lost («Se pierden: 3
 documentos, 14 páginas, 2 notas, 5 anotaciones y su texto reconocido») and that it
@@ -170,10 +186,13 @@ cannot be undone and deletes on every device. If a document changed, or a
 collection gained or lost one, between the request and your answer, nothing is
 deleted.
 
-The flow an assistant follows: `processing_prepare` → poll `jobs_get` until the
-job is `ready` (planning counts the pages and units) → `processing_start` with
-that `revision` → poll `approvals_status` until `approved` → follow progress with
-`jobs_get`. Jobs it prepares show up in Procesamiento like your own. See
+For a single document, `documents_process` prepares one operation and asks for
+approval once planning reaches `ready`; if its bounded planning is still running,
+poll `jobs_get` and call `processing_start` after it is ready. For larger scopes,
+the flow is `processing_prepare` → poll `jobs_get` until `ready` →
+`processing_start` with that `revision` → poll `approvals_status` until `approved`
+→ follow progress with `jobs_get`. Nothing starts before approval. Jobs appear in
+Procesamiento like your own. See
 `PROTOCOL.md` for every argument and error code.
 
 ## Try it against an isolated dev profile
@@ -241,8 +260,9 @@ the installer workflows run it before every Tauri build, `smoke-linux.sh` assert
 the `.deb` really installed it, and the MSIX repack asserts the packaged bytes and
 the alias.
 
-A failure you will recognize: `app_absent` means the app is not running, the
-switch is off (a disabled endpoint is stopped and its discovery file removed), or
+A failure you will recognize: `app_absent` (on a tool call; `initialize`,
+`tools/list` and `ping` are answered without the app, see Known issues) means the
+app is not running, the switch is off (a disabled endpoint is stopped and its discovery file removed), or
 the process holding the advertised port could not prove the discovery file's
 instance key; `unauthorized` means the client was revoked or was never paired;
 `protocol_incompatible` means the discovery file names another protocol version or
@@ -264,6 +284,23 @@ never the detail. Claude Code records that stderr per server: on Windows
 `%LOCALAPPDATA%\claude-cli-nodejs\Cache\<project>\mcp-logs-entropia\*.jsonl`; on
 Linux `~/.cache/claude-cli-nodejs/<project>/mcp-logs-entropia/` (the per-project
 cache directory exists on this machine, with one `mcp-logs-<server>` per server).
+
+### Known issues
+
+- **EntropIA closed: the assistant still shows "connected".** That is intended,
+  not a stale status: the connector answers `initialize`, `tools/list` and `ping`
+  itself while the app is closed, so the assistant never marks the server as
+  failed and never needs reconnecting. It serves the last answers the app gave,
+  kept in `agent-connector-snapshot-<client_id>.json` in the data directory
+  (written on every live `initialize` and complete `tools/list`, `--check` included; it
+  holds no credential), or a minimal answer and an empty tool list when there is
+  none yet. The connector advertises `tools.listChanged` and sends
+  `notifications/tools/list_changed` once the app returns with a different list.
+  A tool call (`tools/call`) and any other request with the app closed still
+  answers `app_absent` (`-32001`, «abrí la aplicación…»); open EntropIA and the
+  next call goes through, with no restart. `401`/`403`, credential errors and
+  `protocol_incompatible` stay errors. If the list looks short, open EntropIA once
+  with the assistant connected (or run `--check`) to refresh the snapshot.
 
 ### Known issues on Windows
 
@@ -290,7 +327,7 @@ cache directory exists on this machine, with one `mcp-logs-<server>` per server)
 ## Read next
 
 - [`PROTOCOL.md`](PROTOCOL.md) — protocol version and compatibility policy,
-  transport and guard order, discovery file, credentials, scopes, the twenty-two
+  transport and guard order, discovery file, credentials, scopes, the thirty-five
   tools and the approvals, every error code, and the audit format.
 - [`INVENTORY.md`](INVENTORY.md) — what each product operation maps to today,
   which tool would expose it, and what is deliberately not exposed.

@@ -335,6 +335,7 @@ function createStore({
       removeTopicFromItem: vi.fn().mockResolvedValue(undefined),
     },
     layouts: {
+      changeBlockLabel: vi.fn(),
       findByAssetId: vi.fn().mockResolvedValue(null),
       deleteByAssetId: vi.fn().mockResolvedValue(undefined),
     },
@@ -514,6 +515,9 @@ vi.mock('@entropia/ui', async () => {
     Dialog: ActualDialog,
     IconButton: ActualIconButton,
     Input: ActualInput,
+    SelectTrigger: (
+      await import('../../../../packages/ui/src/components/SelectTrigger/SelectTrigger.svelte')
+    ).default,
     MapViewer: MockMapViewer,
     ProgressBar: ActualProgressBar,
     Textarea: ActualTextarea,
@@ -5546,7 +5550,54 @@ describe('ItemView image annotations', () => {
     expect(screen.getByTestId('layout-inspector-copy-message')).toHaveTextContent('JSON copiado.')
   })
 
-  it('shows V4 blocks and their coordinates without exposing GLM box editing', async () => {
+  it.each([
+    ['glm_ocr', 'formula'],
+    ['PP-DocLayoutV4', 'aside_text'],
+    ['paddle', 'paragraph_title'],
+    ['paddle_vl', 'table_caption'],
+    ['glm_ocr_local', 'figure_title'],
+  ])('changes a %s label from the fixed list without re-OCR', async (model, label) => {
+    const layout = { ...layoutFixture, model }
+    getLayoutByAssetMock.mockResolvedValue(layout)
+    storeRef.current = createStore({
+      assetsRows: [
+        {
+          id: layout.assetId,
+          itemId: 'item-1',
+          path: 'docs/photo-a.jpg',
+          type: 'image',
+          createdAt: 1,
+        },
+      ],
+    })
+    const save = storeRef.current.layouts.changeBlockLabel
+    save.mockRejectedValueOnce(new Error('stale')).mockResolvedValueOnce({
+      ...layout,
+      blocks: layout.blocks.map((block, i) => (i === 2 ? { ...block, label } : block)),
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    const block = await screen.findByTestId('layout-block-item-layout-block-2')
+    await fireEvent.click(block)
+    const trigger = screen.getByTestId('layout-inspector-label')
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
+    expect(trigger).toHaveTextContent('table')
+    await fireEvent.click(trigger)
+    const choices = screen.getAllByRole('menuitemradio').map((option) => option.textContent?.trim())
+    expect(choices).toContain(label)
+    if (model === 'glm_ocr') expect(choices).toEqual(['title', 'text', 'table', 'image', 'formula'])
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: label }))
+    expect(await screen.findByText('No se pudo guardar la etiqueta.')).toBeInTheDocument()
+    expect(trigger).toHaveTextContent('table')
+    await fireEvent.click(trigger)
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: label }))
+    expect(save).toHaveBeenLastCalledWith(layout, 2, label)
+    await waitFor(() => expect(trigger).toHaveTextContent(label))
+    expect(block).toHaveTextContent(label)
+    expect(screen.getByTestId('layout-inspector-content')).toHaveTextContent('Bloque tabla')
+    expect(invokeMock.mock.calls.some(([command]) => command === 'reocr_layout_block')).toBe(false)
+  })
+
+  function setupV4Layout() {
     getLayoutByAssetMock.mockResolvedValue({ ...layoutFixture, model: 'PP-DocLayoutV4' })
     storeRef.current = createStore({
       assetsRows: [
@@ -5557,8 +5608,19 @@ describe('ItemView image annotations', () => {
           type: 'image',
           createdAt: 1,
         },
+        {
+          id: 'asset-image-2',
+          itemId: 'item-1',
+          path: 'docs/photo-b.jpg',
+          type: 'image',
+          createdAt: 2,
+        },
       ],
     })
+  }
+
+  it('shows V4 blocks and their coordinates with local OCRL box editing', async () => {
+    setupV4Layout()
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
 
     await screen.findByTestId('mock-document-viewer')
@@ -5567,9 +5629,87 @@ describe('ItemView image annotations', () => {
     await fireEvent.click(block)
     expect(screen.getByTestId('layout-inspector-bbox')).toHaveTextContent('x:8 y:18 w:180 h:70')
     expect(screen.getByTestId('layout-inspector-content')).toHaveTextContent('Bloque título')
-    expect(screen.queryByTestId('layout-box-edit')).not.toBeInTheDocument()
+    expect(screen.getByTestId('layout-box-edit')).toHaveTextContent('OCRL')
     expect(screen.getByTestId('viewer-editable-layout-region')).toHaveTextContent('none')
     expect(invokeMock.mock.calls.some(([command]) => command === 'reocr_layout_block')).toBe(false)
+  })
+
+  async function applyV4Box(action: string, installed: boolean | Promise<boolean> = true) {
+    setupV4Layout()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'ppocr_v6_local_info') {
+        return { installed: await installed, download_bytes: 70_242_664 }
+      }
+      if (command === 'ppocr_v6_download_models') {
+        installed = true
+        return 'complete'
+      }
+      if (command === 'reocr_layout_block') throw new Error('Crop failed')
+      return fallback?.(command, args)
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByTestId('mock-document-viewer')
+    await fireEvent.click(screen.getByRole('tab', { name: 'Layout' }))
+    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
+    await fireEvent.click(screen.getByTestId(`layout-box-edit-${action}`))
+    await fireEvent.click(screen.getByRole('button', { name: 'Stretch editable layout region' }))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-apply'))
+  }
+
+  it.each([
+    ['adjust', 'replace', 138],
+    ['insert-before', 'insert_before', 24],
+    ['insert', 'insert_after', 252],
+  ] as const)(
+    'applies V4 %s locally and preserves the draft on failure',
+    async (action, mode, y) => {
+      await applyV4Box(action)
+      expect(await screen.findByTestId('layout-box-edit-message')).toHaveTextContent('Crop failed')
+      expect(invokeMock).toHaveBeenCalledWith('reocr_layout_block', {
+        request: {
+          assetId: 'asset-image-1',
+          blockIndex: 1,
+          expectedBbox: { x: 28, y: 138, width: 250, height: 110 },
+          bbox: { x: 28, y, width: 250, height: 150 },
+          mode,
+          currentText: '',
+        },
+      })
+      expect(screen.getByTestId('layout-box-edit-apply')).toBeEnabled()
+      expect(extractTextMock).not.toHaveBeenCalled()
+      if (LOCAL_ML) expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_local_info')
+      expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
+    }
+  )
+
+  it.skipIf(LOCAL_ML)(
+    'discards a crop when switching assets during the package check',
+    async () => {
+      const installed = deferred<boolean>()
+      await applyV4Box('adjust', installed.promise)
+      expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_local_info')
+      await fireEvent.click(screen.getByRole('button', { name: /Página siguiente/i }))
+      await findAssetPage(2, 2)
+      await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
+      installed.resolve(true)
+      await waitFor(() => expect(screen.getByTestId('layout-box-edit-adjust')).toBeEnabled())
+      expect(screen.getByTestId('viewer-editable-layout-region')).toHaveTextContent('none')
+      expect(invokeMock).not.toHaveBeenCalledWith('reocr_layout_block', expect.anything())
+    }
+  )
+
+  it.skipIf(LOCAL_ML)('requires consent and a fresh apply for a missing crop package', async () => {
+    await applyV4Box('adjust', false)
+    const dialog = await screen.findByRole('dialog', { name: 'PP-OCRv6 Tiny · Local' })
+    expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
+    await screen.findByText('Modelos PP-OCRv6 Tiny instalados.')
+    expect(invokeMock).not.toHaveBeenCalledWith('reocr_layout_block', expect.anything())
+    await fireEvent.click(screen.getByRole('tab', { name: 'Layout' }))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-apply'))
+    expect(await screen.findByTestId('layout-box-edit-message')).toHaveTextContent('Crop failed')
+    expect(extractTextMock).not.toHaveBeenCalled()
   })
 
   it('re-recognizes a stretched layout box and splices its text in reading order', async () => {
@@ -5590,6 +5730,7 @@ describe('ItemView image annotations', () => {
     })
     const defaultInvoke = invokeMock.getMockImplementation()
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'ppocr_v6_local_info') return { installed: true }
       if (command === 'reocr_layout_block') {
         return {
           textContent: 'Bloque título\n\nBloque cuerpo completo',
@@ -5682,6 +5823,68 @@ describe('ItemView image annotations', () => {
     })
   })
 
+  it('draws and recognizes a box before the reference and selects the new block', async () => {
+    getLayoutByAssetMock.mockResolvedValue(layoutFixture)
+    const currentText = 'Bloque título\n\nBloque cuerpo'
+    storeRef.current = createStore({
+      assetsRows: [
+        {
+          id: 'asset-image-1',
+          itemId: 'item-1',
+          path: 'docs/photo-a.jpg',
+          type: 'image',
+          createdAt: 1,
+        },
+      ],
+      extractionsByAsset: {
+        'asset-image-1': { textContent: currentText, method: 'glm_ocr' },
+      },
+    })
+    const bbox = { x: 28, y: 24, width: 250, height: 110 }
+    const defaultInvoke = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'ppocr_v6_local_info') return { installed: true }
+      if (command !== 'reocr_layout_block') return defaultInvoke?.(command, args)
+      const [title, body] = layoutFixture.blocks
+      getLayoutByAssetMock.mockResolvedValue({
+        ...layoutFixture,
+        blocks: [title, { ...body, bbox, content: 'Nuevo' }, { ...body, order: 3 }],
+      })
+      return {
+        textContent: 'Bloque título\n\nNuevo\n\nBloque cuerpo',
+        blockContent: 'Nuevo',
+        blockIndex: 1,
+        anchored: true,
+      }
+    })
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByTestId('mock-document-viewer')
+    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-insert-before'))
+    expect(screen.getByTestId('viewer-editable-layout-region')).toHaveTextContent(
+      'layout-block-draft::overlay'
+    )
+    const regions = JSON.parse(screen.getByTestId('viewer-layout-regions').textContent ?? '[]')
+    expect(regions.at(-1)).toMatchObject({ id: 'layout-block-draft::overlay', ...bbox })
+    await fireEvent.click(screen.getByTestId('layout-box-edit-apply'))
+    await screen.findByTestId('layout-box-edit-message')
+    expect(invokeMock).toHaveBeenCalledWith('reocr_layout_block', {
+      request: {
+        assetId: 'asset-image-1',
+        blockIndex: 1,
+        expectedBbox: { x: 28, y: 138, width: 250, height: 110 },
+        bbox,
+        mode: 'insert_before',
+        currentText,
+      },
+    })
+    expect(screen.getByTestId('layout-inspector-content')).toHaveTextContent('Nuevo')
+    expect(screen.getByTestId('viewer-selected-layout-region')).toHaveTextContent(
+      'layout-block-1::overlay'
+    )
+  })
+
   it('draws a new box after the selected block without selecting it away', async () => {
     getLayoutByAssetMock.mockResolvedValue(layoutFixture)
     storeRef.current = createStore({
@@ -5719,6 +5922,60 @@ describe('ItemView image annotations', () => {
     expect(screen.getByTestId('viewer-selected-layout-region')).toHaveTextContent(
       'layout-block-0::overlay'
     )
+  })
+
+  it('refreshes a committed PDF crop without disturbing the page selected during recognition', async () => {
+    const [title, body] = layoutFixture.blocks
+    const layout = {
+      ...layoutFixture,
+      assetId: 'asset-pdf-1',
+      blocks: [title, { ...body, page: 2 }],
+      regions: [layoutFixture.regions[0], { ...layoutFixture.regions[1], page: 2 }],
+    }
+    getLayoutByAssetMock.mockResolvedValue(layout)
+    storeRef.current = createStore({
+      assetsRows: [
+        { id: layout.assetId, itemId: 'item-1', path: 'docs/acta.pdf', type: 'pdf', createdAt: 1 },
+      ],
+      extractionsByAsset: {
+        [layout.assetId]: { textContent: 'Bloque título\n\nBloque cuerpo', method: 'glm_ocr' },
+      },
+    })
+    const crop = deferred<void>()
+    const blockContent = 'Título corregido'
+    const textContent = `${blockContent}\n\nBloque cuerpo`
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'ppocr_v6_local_info') return { installed: true }
+      if (command !== 'reocr_layout_block') return fallback?.(command, args)
+      await crop.promise
+      getLayoutByAssetMock.mockResolvedValue({
+        ...layout,
+        blocks: [{ ...title, content: blockContent }, layout.blocks[1]],
+      })
+      return { textContent, blockContent, blockIndex: 0, anchored: true }
+    })
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-0'))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-adjust'))
+    await fireEvent.click(screen.getByTestId('layout-box-edit-apply'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(invokeMock).toHaveBeenCalledWith('reocr_layout_block', expect.anything())
+    await fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }))
+    await fireEvent.click(await screen.findByTestId('layout-block-item-layout-block-1'))
+
+    crop.resolve()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(embedAssetMock).toHaveBeenCalledWith('item-1', layout.assetId)
+    expect(indexFtsMock).toHaveBeenCalledWith('item-1')
+    expect(screen.getByTestId('viewer-current-page')).toHaveTextContent('2')
+    expect(screen.getByTestId('layout-inspector-content')).toHaveTextContent('Bloque cuerpo')
+    expect(screen.queryByTestId('layout-box-edit-message')).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByTestId('layout-page-chip-1'))
+    expect(screen.getByTestId('layout-block-item-layout-block-0')).toHaveTextContent(blockContent)
+    await fireEvent.click(screen.getByRole('tab', { name: /^Texto$/ }))
+    expect(screen.getByDisplayValue(/Título corregido/)).toHaveValue(textContent)
   })
 
   it('tracks a page-aware layoutActivePage for multi-page pdf layouts', async () => {

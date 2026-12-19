@@ -29,6 +29,7 @@ export type View =
       itemTitle: string
       assetId?: string | null
       assetLabel?: string | null
+      pageNumber?: number | null
       /**
        * The right-panel tab to show on arrival at `assetId`, when the view
        * was opened to work on it (Mantenimiento opens a stale layout on the

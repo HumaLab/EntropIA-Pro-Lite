@@ -18,13 +18,14 @@ La integración está **desactivada por defecto**, escucha **únicamente en el e
 
 ## Ámbitos de permiso y aprobaciones en la aplicación
 
-Todo asistente recién emparejado comienza con permiso **solo de lectura (`read`)**. En **Configuración → Asistentes** se pueden activar dos casillas adicionales por cliente (desmarcarlas surte efecto inmediato):
+Todo asistente recién emparejado comienza con permiso **solo de lectura (`read`)**. En **Configuración → Asistentes** se pueden activar tres casillas adicionales por cliente (desmarcarlas surte efecto inmediato):
 
 | Casilla en Configuración | Ámbito | Qué habilita |
 |---|---|---|
 | *(predeterminado al emparejar)* | `read` | Consultar estado, colecciones, ítems, texto por páginas, pasajes indexados, trabajos, aprobaciones y estado de modelos/motores. |
-| **Preparar procesamiento y editar el corpus** | `local_write` | Preparar lotes pausados, pausar/cancelar lotes, crear/editar colecciones y metadatos, reindexar, listar carpetas de entrada, instalar modelos locales (Pro), cambiar motores/APIs (sin ver ni escribir claves) y **solicitar** (con aprobación en la app) importaciones, edición de texto reconocido y borrados. |
-| **Pedir procesamiento pago** | `remote_spend` | **Solicitar** el inicio, reanudación o reintento de trabajos de procesamiento (`processing_start`, `processing_control` con `resume`/`retry`). |
+| **Preparar procesamiento y editar el corpus** | `local_write` | Preparar lotes pausados, cambiar prioridad, procesar un documento y una operación, pausar/cancelar lotes, crear/editar colecciones y metadatos, reindexar, listar carpetas de entrada, instalar modelos locales (Pro), cambiar motores/APIs (sin ver ni escribir claves) y **solicitar** (con aprobación en la app) importaciones, edición de texto reconocido y borrados. |
+| **Pedir procesamiento pago** | `remote_spend` | **Solicitar** el inicio, reanudación o reintento de trabajos de procesamiento o investigación (`processing_start`, `processing_control` con `resume`/`retry`, `research_start`); `documents_process` también necesita este ámbito para las operaciones que pueden gastar. |
+| **Navegar la web** | `web` | **Solicitar** que se abra una página o una búsqueda web en el Navegador integrado (`navegador_open`). Sin esta casilla la solicitud se rechaza con `forbidden_scope` antes de que aparezca ningún diálogo; con ella, cada página sigue necesitando tu aprobación. |
 
 ### Diálogo de aprobación humana
 
@@ -73,11 +74,15 @@ entropia-agent-connector --client cl_... --check
 
 Errores más frecuentes reportados en `stderr` y en el resultado de `--check`:
 
-- `app_absent`: EntropIA no está abierta, el interruptor está apagado o el proceso en el puerto no superó la prueba HMAC.
+- `app_absent`: EntropIA no está abierta, el interruptor está apagado o el proceso en el puerto no superó la prueba HMAC (en una llamada a herramienta; `initialize`, `tools/list` y `ping` se responden sin la aplicación, ver «Problemas conocidos»).
 - `unauthorized` / `credential_missing`: cliente revocado o sin token en el llavero.
 - `protocol_incompatible`: versión distinta de `entropia-agent/1` o falta `instanceKey`; actualizar aplicación y conector.
 - `credential_insecure`: el archivo alternativo de tokens tiene permisos demasiado abiertos (corregir a `chmod 600` o reemparejar).
 - `credential_store_unavailable`: el proceso del asistente no puede acceder al llavero (en Linux verificar `DBUS_SESSION_BUS_ADDRESS`; en Windows ejecutar desde la sesión de escritorio, no por SSH).
+
+### Problemas conocidos
+
+- **Con EntropIA cerrada, el asistente sigue mostrando «conectado».** Es lo previsto, no un estado viejo: con la aplicación cerrada el conector responde por sí mismo `initialize`, `tools/list` y `ping`, así que el asistente nunca marca el servidor como fallido ni hace falta reconectarlo. Sirve las últimas respuestas que dio la aplicación, guardadas en `agent-connector-snapshot-<client_id>.json` dentro del directorio de datos (se escribe en cada `initialize` y cada `tools/list` completo reales, también con `--check`; no contiene ninguna credencial), o una respuesta mínima y una lista de herramientas vacía si todavía no hay ninguna. El conector anuncia `tools.listChanged` y envía `notifications/tools/list_changed` cuando la aplicación vuelve con una lista distinta. Una llamada a una herramienta (`tools/call`) y cualquier otra solicitud con la aplicación cerrada siguen respondiendo `app_absent` (`-32001`, «abrí la aplicación…»); al abrir EntropIA la siguiente llamada funciona, sin reiniciar nada. `401`/`403`, los errores de credencial y `protocol_incompatible` siguen siendo errores. Si la lista parece corta, abrí EntropIA una vez con el asistente conectado (o ejecutá `--check`) para refrescar la instantánea.
 
 ### Notas conocidas en Windows
 
@@ -97,11 +102,11 @@ ENTROPIA_DEV_PROFILE=agents pnpm exec tauri dev
 cargo run --manifest-path crates/entropia-agent-connector/Cargo.toml -- --client cl_... --profile agents --check
 ```
 
-## Catálogo de las 24 herramientas MCP implementadas
+## Catálogo de las 35 herramientas MCP implementadas
 
 Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. Todas rechazan campos desconocidos (`deny_unknown_fields`) y devuelven errores estructurados (`forbidden_scope`, `not_found`, `invalid_argument`, `unavailable`, `revision_conflict`).
 
-### Lectura del archivo y del texto (9 herramientas)
+### Lectura del archivo, la Biblioteca, el texto y el manual (13 herramientas)
 
 | Herramienta | Ámbito | Aprobación en app | Propósito |
 |---|---|---|---|
@@ -111,9 +116,13 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 | `items_get` | `read` | No | Detalle de un ítem: título, colección, metadatos, revisión y lista de archivos adjuntos (sin el texto). |
 | `search_items` | `read` | No | Búsqueda léxica (FTS) sobre títulos, metadatos y texto indexado, ordenada por relevancia. |
 | `documents_get_text` | `read` | No | Lectura por ventanas (`maxChars` hasta 20 000) del texto nativo, OCR o transcripción de un ítem, con `textHash` y rangos Unicode. |
-| `search_passages` | `read` | No | Búsqueda de pasajes citables en documentos del corpus procesados con embeddings, con `startChar`/`endChar`, `textHash` y métricas de cobertura. |
+| `search_passages` | `read` | No | Búsqueda de pasajes citables del corpus; `includeLibrary: true` agrega pasajes de la Biblioteca sincronizada y acepta juntos `zoteroLibraryType` + `zoteroLibraryId`. Sin esa opción, el resultado mantiene el formato actual. |
+| `library_status` | `read` | No | Informa bibliotecas Zotero sincronizadas, recuentos de obras/pasajes y disponibilidad de una generación vectorial. |
+| `library_works_list` | `read` | No | Lista obras con paginación (`offset`, `limit`), filtro `query`, orden `title`/`recent` y alcance opcional de biblioteca. |
+| `library_works_get` | `read` | No | Lee metadatos de una obra del catálogo sin registrar apertura, abrir adjuntos, exponer rutas locales ni incluir anotaciones. |
 | `jobs_list` | `read` | No | Lista paginada de trabajos de procesamiento por lotes, filtrable por estado. |
 | `jobs_get` | `read` | No | Estado, progreso, `revision` y página de tareas de un trabajo de procesamiento concreto. |
+| `manual_search` | `read` | No | Busca fragmentos ordenados por relevancia en el manual incluido y el mapa de pantallas; reutiliza el índice local del chat de ayuda. |
 
 ### Escritura e importación del corpus (9 herramientas)
 
@@ -129,14 +138,31 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 | `documents_import` | `local_write` | **Sí** | Solicita importar de 1 a 200 archivos desde una carpeta de entrada autorizada a una colección, con deduplicación; acepta los `relativePath` de archivos anidados y siempre requiere aprobación. |
 | `documents_delete` | `local_write` | **Sí** | Solicita eliminar de 1 a 200 documentos con sus archivos, páginas, notas y anotaciones. |
 
-### Lotes, trabajos y aprobaciones (4 herramientas)
+### Lotes, trabajos y aprobaciones (6 herramientas)
 
 | Herramienta | Ámbito | Aprobación en app | Propósito |
 |---|---|---|---|
-| `processing_prepare` | `local_write` | No | Prepara un lote pausado (`ocr`, `embeddings`, `ner`, `triples`, `ocr_correction`, `summary`, `schema:<id>`) de forma idempotente (`requestId`), sin gasto. |
+| `processing_prepare` | `local_write` | No | Prepara un lote pausado (`ocr`, `embeddings`, `ner`, `triples`, `ocr_correction`, `summary`, `schema:<id>`) de forma idempotente (`requestId`). |
+| `processing_set_priority` | `local_write` | No | Cambia a `background` (0), `high` (1) o `interactive` (2) la prioridad de un trabajo no terminal; usa `revision` opcional y devuelve el resumen de `jobs_get`. No crea trabajo ni lo inicia. |
+| `documents_process` | `local_write`; `remote_spend` si la operación puede gastar | **Sí cuando queda listo** | Prepara una sola operación (`ocr`, `ocr_correction`, `summary` o `embeddings`) para un `itemId`; planifica hasta un límite, asigna prioridad interactiva y solicita la aprobación habitual de inicio. Si sigue `preparing`, devuelve el trabajo sin pedir aprobación. `requestId` hace idempotente el pedido y se conserva el preflight de clave de Lite. |
 | `processing_start` | `remote_spend` | **Sí** | Solicita iniciar un trabajo preparado (`ready`) en la `revision` exacta devuelta por `jobs_get`. |
 | `processing_control` | `local_write` / `remote_spend` | Solo `resume` y `retry` | `pause` y `cancel` aplican de inmediato (`local_write`); `resume` y `retry` requieren `remote_spend`, `revision` y aprobación en la app. |
 | `approvals_status` | `read` | No | Consulta el estado de una solicitud de aprobación (`pending`, `approved`, `failed`, `rejected`, `expired`). |
+
+### Investigación (4 herramientas)
+
+| Herramienta | Ámbito | Aprobación en app | Propósito |
+|---|---|---|---|
+| `research_start` | `remote_spend` | **Sí** (`ResearchStart`) | Prevalida pregunta, colecciones/bibliotecas, presupuesto y modalidad, y abre un diálogo de aprobación en EntropIA antes de crear e iniciar la investigación. |
+| `research_get` | `read` | No | Devuelve el estado de una investigación mapeado a estados MCP Tasks (`working`, `input_required`, `completed`, `failed`, `cancelled`), presupuesto, gate humano pendiente (`clarification_round` o `plan`) e informe opcional (`includeReport: true`). |
+| `research_cancel` | `local_write` | No | Solicita cancelar una investigación activa o pausada (idempotente si ya está cancelada). |
+| `research_export` | `read` | No | Exporta el informe final en `markdown`, `html` (`utf-8`) o `docx` (`base64`) con nombre sugerido, sin escribir en disco. |
+
+### Navegador (1 herramienta)
+
+| Herramienta | Ámbito | Aprobación en app | Propósito |
+|---|---|---|---|
+| `navegador_open` | `web` | **Sí** (`OpenPage`) | Solicita abrir una página (`url`) o una búsqueda web (`query`, con el buscador que eligió la persona) en el Navegador integrado; `newTab: true` la abre en una solapa nueva. Exige exactamente uno de `url` o `query`, rechaza direcciones locales o de red privada y esquemas distintos de `http(s)`. Declara `openWorldHint: true` (es la única herramienta que lo hace; las demás declaran `false`). No abre nada hasta que la persona aprueba el diálogo, que muestra la dirección. |
 
 ### Configuración de modelos y motores (2 herramientas)
 
@@ -145,15 +171,22 @@ Verificadas directamente sobre `apps/desktop/src-tauri/src/automation/mcp.rs`. T
 | `models_setup` | `read` (`status`) / `local_write` (`install`) | No | Solo Pro para instalación: consulta qué componentes locales están instalados (`runtime`, `llm`, `glm_ocr`, `paddle_vl`, `qwen_correct`, `embeddings`, `reranker`, `parakeet`, `llama_server`) o inicia la descarga en segundo plano de los faltantes. |
 | `engines_setup` | `read` (`status`) / `local_write` (`set`) | No | Consulta dónde corre cada capacidad y qué APIs están activas; con `set` cambia motores locales (Pro) o enciende/apaga APIs (`openrouter`, `vercel`, `assemblyai`, `glm_ocr`, `zotero`) sin leer ni escribir jamás las claves secretas. |
 
+### Solo para el chat de ayuda interno
+
+El chat de ayuda de EntropIA usa este mismo servidor en proceso con el principal sintético **Ayuda** (`read`, `local_write` y `remote_spend`; no `web`). `manual_search` cuenta entre las 35 herramientas publicadas; el puente oculta su copia y el chat lo ofrece una sola vez, sin aprobación. En el chat de ayuda, `research_get` con `includeReport: true` y `research_export` exigen permiso de contenido («Buscar en mis documentos»). Dos herramientas tienen un comportamiento propio de ayuda:
+
+- `documents_import` de ayuda (`help_documents_import`, en `automation/mcp.rs`; esquema en `help/mcp_bridge.rs`): acepta rutas completas escritas por la persona en el chat, en cualquier carpeta, no solo archivos de las carpetas de entrada autorizadas. La persona aprueba igualmente la lista de archivos. Nunca se sirve por HTTP ni por la tubería: cualquier otro llamador recibe `forbidden_scope`, de modo que los asistentes externos conservan la regla de las carpetas autorizadas.
+- `navegador_open`: el chat usa su propia herramienta (`help/navegador_tool.rs`), que abre la página de inmediato porque la persona es quien escribe. La copia MCP del puente se oculta al modelo (`help/gate.rs`) y, sin el ámbito `web`, se rechazaría.
+
 ## Qué todavía no está expuesto por MCP
 
 Las siguientes áreas de EntropIA **no tienen herramientas MCP implementadas** actualmente (algunas están planificadas para etapas futuras y otras excluidas por decisión de seguridad; véase el detalle completo en [INVENTORY.md](./INVENTORY.md)):
 
 - **Escritura:** creación, edición, versiones, citas CSL, agente de redacción, exportación y publicación en `hlab.com.ar`.
-- **Biblioteca Zotero:** consulta de obras, búsqueda de pasajes de Biblioteca, apertura de adjuntos, anotaciones bidireccionales, reprocesamiento y sincronización de Biblioteca.
+- **Biblioteca Zotero:** ya están implementadas las lecturas `library_status`, `library_works_list`, `library_works_get` y la búsqueda opcional de pasajes desde `search_passages`; siguen pendientes la apertura de adjuntos, las anotaciones bidireccionales, el reprocesamiento y la sincronización de Biblioteca.
 - **Chat RAG:** envío de preguntas (`rag_ask`) y gestión de conversaciones.
 - **Agente de Investigación:** inicio, seguimiento y exportación de investigaciones por etapas.
-- **Navegador integrado:** navegación web, capturas, descargas, fuentes guardadas y copia a Zotero.
+- **Navegador integrado:** solo existe la apertura de páginas (`navegador_open`); no hay herramientas para pestañas, capturas, descargas, fuentes guardadas ni copia a Zotero.
 - **Internet Archive:** búsqueda, resolución de identificadores e importación de PDFs.
 - **Notas y anotaciones del corpus:** creación, edición y borrado de notas, temas y anotaciones (tampoco hay herramientas dedicadas de entidades, tripletas, grafo de relaciones o geocodificación fuera de preparar lotes).
 - **Sincronización entre dispositivos:** gestión de cuenta, ejecución de sincronización, conflictos, dispositivos y manuscritos compartidos.

@@ -42,6 +42,9 @@ const READ_TOOLS: &[&str] = &[
     "items_list",
     "jobs_get",
     "jobs_list",
+    "library_status",
+    "library_works_list",
+    "library_works_get",
     "search_items",
     // The read-only web tools (T23, S16, D14): public repo and HLab page,
     // no approval, with or without the documents box.
@@ -51,12 +54,14 @@ const READ_TOOLS: &[&str] = &[
     // The on-demand manual reader (S22, D19): answered from the local
     // index, no approval, with or without the documents box.
     "manual_search",
+    // In-app UI navigation (S6 / T-41): read-only, no approval.
+    "ui_open_item",
 ];
 
 /// CONTENT tools: they return the user's document text (`documents_get_text`
 /// pages, `search_passages` fragments), so the gate only offers them with
 /// the documents box ticked (S12).
-const CONTENT_TOOLS: &[&str] = &["documents_get_text", "search_passages"];
+const CONTENT_TOOLS: &[&str] = &["documents_get_text", "search_passages", "research_export"];
 
 /// Local writes with no MCP approval of their own: the inline card asks
 /// before anything is forwarded.
@@ -66,6 +71,8 @@ const LOCAL_WRITE_TOOLS: &[&str] = &[
     "items_update",
     "documents_index",
     "processing_prepare",
+    "processing_set_priority",
+    "research_cancel",
 ];
 
 /// Changes that open their own MCP approval: forwarded as is, and the tool
@@ -75,7 +82,9 @@ const MCP_APPROVAL_TOOLS: &[&str] = &[
     "documents_text_update",
     "documents_import",
     "documents_delete",
+    "documents_process",
     "processing_start",
+    "research_start",
 ];
 
 /// Which class a call belongs to. `processing_control` splits on its
@@ -124,6 +133,19 @@ pub(crate) fn classify_call(name: &str, args: &serde_json::Value) -> ToolClass {
             Some("pause") | Some("cancel") => ToolClass::LocalWrite,
             Some("resume") | Some("retry") => ToolClass::McpApproval,
             _ => ToolClass::LocalWrite,
+        };
+    }
+    if name == "research_get" {
+        // Metadata and status are READ; including the report can carry
+        // verbatim document quotes, so it requires «Buscar en mis documentos».
+        return if args
+            .get("includeReport")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
+        {
+            ToolClass::Content
+        } else {
+            ToolClass::Read
         };
     }
     // A tool the gate does not know but the bridge offers — a future tool —
@@ -181,6 +203,20 @@ pub(crate) fn approval_summary(tool: &str, args: &serde_json::Value) -> String {
             "" => fallback(),
             id => format!("Reindexar «{id}» para la búsqueda"),
         },
+        "processing_set_priority" => {
+            let job = field("jobId");
+            let priority = match field("priority") {
+                "background" => "de fondo",
+                "high" => "alta",
+                "interactive" => "interactiva",
+                _ => "",
+            };
+            if job.is_empty() || priority.is_empty() {
+                fallback()
+            } else {
+                format!("Cambiar la prioridad del procesamiento «{job}» a {priority}")
+            }
+        }
         "processing_prepare" => {
             let operations = args
                 .get("operations")
@@ -249,13 +285,18 @@ pub(crate) fn approval_summary(tool: &str, args: &serde_json::Value) -> String {
                 _ => fallback(),
             }
         }
+        "research_cancel" => match field("jobId") {
+            "" => fallback(),
+            job => format!("Cancelar la investigación «{job}»"),
+        },
         _ => fallback(),
     }
 }
 
 /// The titles of the user's documents a CONTENT result carried, for
 /// `HelpAnswer.documents`: `documents_get_text` reports `item.title`,
-/// `search_passages` reports one `title` per record. Lenient on purpose:
+/// `search_passages` reports titles from both corpus records and optional
+/// `library.passages`. Lenient on purpose:
 /// anything unparsable yields no titles, never an error.
 pub(crate) fn collect_content_titles(tool: &str, content: &str) -> Vec<String> {
     let value: serde_json::Value = match serde_json::from_str(content) {
@@ -281,6 +322,14 @@ pub(crate) fn collect_content_titles(tool: &str, content: &str) -> Vec<String> {
             if let Some(records) = value.get("records").and_then(|records| records.as_array()) {
                 for record in records {
                     push(record.get("title").and_then(|title| title.as_str()));
+                }
+            }
+            if let Some(passages) = value
+                .pointer("/library/passages")
+                .and_then(|passages| passages.as_array())
+            {
+                for passage in passages {
+                    push(passage.get("title").and_then(|title| title.as_str()));
                 }
             }
         }
@@ -326,6 +375,9 @@ pub(crate) struct HelpGateExecutor<E, A, H = ReqwestFetch> {
     /// Delivers `navegador_open` to the in-app browser; without it the
     /// tool is not offered.
     navegador: Option<NavegadorOpener>,
+    /// Delivers `ui_open_item` to the active app pane; without it the tool
+    /// is not offered.
+    ui_open: Option<super::ui_open_tool::UiOpenHandler>,
 }
 
 impl<E, A> HelpGateExecutor<E, A, ReqwestFetch> {
@@ -339,6 +391,7 @@ impl<E, A> HelpGateExecutor<E, A, ReqwestFetch> {
             web: WebTools::new(ReqwestFetch::default()),
             manual,
             navegador: None,
+            ui_open: None,
         }
     }
 }
@@ -363,6 +416,7 @@ impl<E, A, H: HttpFetch> HelpGateExecutor<E, A, H> {
             web,
             manual,
             navegador: None,
+            ui_open: None,
         }
     }
 
@@ -370,6 +424,13 @@ impl<E, A, H: HttpFetch> HelpGateExecutor<E, A, H> {
     /// `opener` (the `navegador_open` tool).
     pub(crate) fn with_navegador(mut self, opener: NavegadorOpener) -> Self {
         self.navegador = Some(opener);
+        self
+    }
+
+    /// Lets the agent navigate EntropIA's active pane through `handler`
+    /// (the `ui_open_item` tool).
+    pub(crate) fn with_ui_open(mut self, handler: super::ui_open_tool::UiOpenHandler) -> Self {
+        self.ui_open = Some(handler);
         self
     }
 
@@ -406,12 +467,14 @@ where
     fn tools(&self) -> Vec<ToolSpec> {
         // The bridge's `navegador_open` asks the owner like an external
         // assistant's; the help chat drives the Navegador through its own
-        // opener instead (below), so the bridge's copy is never offered.
+        // opener instead (below). The bridge also publishes `manual_search`,
+        // but the gate runs its shared local searcher directly. Hide both
+        // bridge copies so neither tool is offered twice.
         let all: Vec<ToolSpec> = self
             .inner
             .tools()
             .into_iter()
-            .filter(|tool| !is_navegador_tool(&tool.name))
+            .filter(|tool| !is_navegador_tool(&tool.name) && !is_manual_tool(&tool.name))
             .collect();
         let mut out: Vec<ToolSpec> = if self.with_documents {
             all
@@ -432,6 +495,9 @@ where
         if self.navegador.is_some() {
             out.push(navegador_tool_spec());
         }
+        if self.ui_open.is_some() {
+            out.push(super::ui_open_tool::ui_open_tool_spec());
+        }
         out
     }
 
@@ -450,6 +516,14 @@ where
         if is_navegador_tool(name) {
             return match &self.navegador {
                 Some(opener) => super::navegador_tool::call(opener, &args),
+                None => ToolOutcome::Denied {
+                    reason: format!("herramienta desconocida '{name}'"),
+                },
+            };
+        }
+        if super::ui_open_tool::is_ui_open_tool(name) {
+            return match &self.ui_open {
+                Some(handler) => super::ui_open_tool::call(handler, &args),
                 None => ToolOutcome::Denied {
                     reason: format!("herramienta desconocida '{name}'"),
                 },
@@ -659,16 +733,26 @@ mod tests {
         "items_update",
         "jobs_get",
         "jobs_list",
+        "library_status",
+        "library_works_get",
+        "library_works_list",
+        "manual_search",
         "documents_get_text",
         "documents_text_update",
         "documents_import",
         "documents_delete",
         "documents_index",
+        "documents_process",
         "search_items",
         "search_passages",
         "processing_prepare",
+        "processing_set_priority",
         "processing_start",
         "processing_control",
+        "research_start",
+        "research_get",
+        "research_cancel",
+        "research_export",
         "models_setup",
         "engines_setup",
     ];
@@ -709,9 +793,10 @@ mod tests {
                 .iter()
                 .map(|tool| tool.name.clone())
                 .collect();
-            assert!(
-                names.contains(&"manual_search".to_string()),
-                "con documentos={with_documents}: falta manual_search"
+            assert_eq!(
+                names.iter().filter(|name| name.as_str() == "manual_search").count(),
+                1,
+                "con documentos={with_documents}: manual_search debe aparecer una sola vez: {names:?}"
             );
         }
         assert_eq!(
@@ -782,8 +867,8 @@ mod tests {
         assert!(names.contains(&"search_passages".to_string()));
         assert_eq!(
             names.len(),
-            ALL_TOOLS.len() - 1 + 4,
-            "sin el navegador_open del puente, más las tres web y manual_search"
+            ALL_TOOLS.len() - 2 + 4,
+            "sin navegador_open ni el manual_search del puente, más las tres web y manual_search local"
         );
     }
 
@@ -1067,6 +1152,7 @@ mod tests {
             "items_update",
             "documents_index",
             "processing_prepare",
+            "processing_set_priority",
         ] {
             assert_eq!(
                 classify_call(tool, &serde_json::Value::Null),
@@ -1074,6 +1160,13 @@ mod tests {
                 "{tool} changes data with no MCP approval of its own"
             );
         }
+        assert_eq!(
+            approval_summary(
+                "processing_set_priority",
+                &serde_json::json!({"jobId": "batch-1", "priority": "interactive"})
+            ),
+            "Cambiar la prioridad del procesamiento «batch-1» a interactiva"
+        );
         assert_eq!(
             classify_call(
                 "processing_control",
@@ -1099,6 +1192,7 @@ mod tests {
             "documents_text_update",
             "documents_import",
             "documents_delete",
+            "documents_process",
             "processing_start",
         ] {
             assert_eq!(
@@ -1241,10 +1335,51 @@ mod tests {
             vec!["Crónica del puerto".to_string(), "Revista".to_string()],
             "one title per document, in first-seen order"
         );
+        let library = serde_json::json!({
+            "records": [{"title": "Documento"}],
+            "library": {"passages": [
+                {"title": "Obra de Biblioteca"},
+                {"title": "Obra de Biblioteca"},
+                {"title": "Otra obra"},
+            ]},
+        })
+        .to_string();
+        assert_eq!(
+            collect_content_titles("search_passages", &library),
+            vec![
+                "Documento".to_string(),
+                "Obra de Biblioteca".to_string(),
+                "Otra obra".to_string(),
+            ],
+            "include library passage titles once, in first-seen order"
+        );
         assert!(
             collect_content_titles("search_passages", "no es json").is_empty(),
             "unparsable content yields no titles, never an error"
         );
+    }
+
+    #[test]
+    fn library_mcp_tools_are_read_and_available_without_the_documents_box() {
+        for tool in ["library_status", "library_works_list", "library_works_get"] {
+            assert_eq!(
+                classify_call(tool, &serde_json::Value::Null),
+                ToolClass::Read,
+                "{tool} is metadata read"
+            );
+        }
+        let (executor, _, _) = harness(false, vec![]);
+        let names: Vec<String> = executor
+            .tools()
+            .iter()
+            .map(|tool| tool.name.clone())
+            .collect();
+        for tool in ["library_status", "library_works_list", "library_works_get"] {
+            assert!(
+                names.contains(&tool.to_string()),
+                "{tool} is available with documents off"
+            );
+        }
     }
 
     // -- Web tools (T23, S16, D14): the READ class --------------------------
@@ -1393,5 +1528,41 @@ mod tests {
             other => panic!("expected Denied, got {other:?}"),
         }
         assert!(approver.requests().is_empty());
+    }
+
+    #[test]
+    fn research_tools_are_classified_and_summarized_safely() {
+        assert_eq!(
+            classify_call("research_start", &serde_json::json!({})),
+            ToolClass::McpApproval
+        );
+        assert_eq!(
+            classify_call("research_cancel", &serde_json::json!({ "jobId": "job-1" })),
+            ToolClass::LocalWrite
+        );
+        assert_eq!(
+            approval_summary("research_cancel", &serde_json::json!({ "jobId": "job-1" })),
+            "Cancelar la investigación «job-1»"
+        );
+        // `research_get` is READ for status/metadata, CONTENT when requesting
+        // the full report (which can carry verbatim document quotes).
+        assert_eq!(
+            classify_call("research_get", &serde_json::json!({ "jobId": "job-1" })),
+            ToolClass::Read
+        );
+        assert_eq!(
+            classify_call(
+                "research_get",
+                &serde_json::json!({ "jobId": "job-1", "includeReport": false })
+            ),
+            ToolClass::Read
+        );
+        assert_eq!(
+            classify_call(
+                "research_get",
+                &serde_json::json!({ "jobId": "job-1", "includeReport": true })
+            ),
+            ToolClass::Content
+        );
     }
 }

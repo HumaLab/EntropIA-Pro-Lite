@@ -400,23 +400,62 @@ pub fn agent_approvals_pending(endpoint: State<'_, Arc<AgentEndpointState>>) -> 
     pending_approvals(endpoint.inner())
 }
 
+/// Executes an approved `research_start` asynchronously against
+/// [`crate::research::ResearchState`] and records the outcome (`job_id` or
+/// `Failed`) back on the approval store.
+pub async fn finish_approved_research_start(
+    endpoint: &AgentEndpointState,
+    research: &crate::research::ResearchState,
+    app: Option<&tauri::AppHandle>,
+    decided: Approval,
+) -> Approval {
+    if decided.status != super::approvals::ApprovalStatus::Approved
+        || !matches!(
+            decided.action,
+            super::approvals::ApprovalAction::ResearchStart { .. }
+        )
+    {
+        return decided;
+    }
+    let outcome = match decided.research_request.clone() {
+        Some(payload) => match research.request(payload, app).await {
+            Ok(response) => response["job"]["id"]
+                .as_str()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| "Motor devolvió una investigación sin ID".to_string()),
+            Err(error) => Err(error),
+        },
+        None => Err("invalid_transition: the research payload is gone".to_string()),
+    };
+    endpoint
+        .approvals()
+        .finish_research_start(&decided.id, outcome)
+        .unwrap_or(decided)
+}
+
 #[tauri::command]
 pub async fn agent_approval_decide(
     app: tauri::AppHandle,
     endpoint: State<'_, Arc<AgentEndpointState>>,
     access: State<'_, Arc<AgentAccess>>,
     db: State<'_, crate::db::state::AppDbState>,
+    research: State<'_, crate::research::ResearchState>,
     approval_id: String,
     approve: bool,
 ) -> Result<Approval, String> {
     let endpoint = endpoint.inner().clone();
     let access = access.inner().clone();
     let db_path = db.db_path.clone();
+    let research = research.inner().clone();
+    let decide_endpoint = endpoint.clone();
     let decided = tokio::task::spawn_blocking(move || {
-        decide_approval(&endpoint, &access, &db_path, &approval_id, approve)
+        decide_approval(&decide_endpoint, &access, &db_path, &approval_id, approve)
     })
     .await
     .map_err(|e| format!("the approval task did not finish: {e}"))??;
+    let decided = finish_approved_research_start(&endpoint, &research, Some(&app), decided).await;
     // An approved `navegador_open` runs in the Navegador view: it is the one
     // that measures the page area the webview needs.
     if let Some(request) = super::approvals::approved_open_request(&decided) {
@@ -437,9 +476,30 @@ pub fn agent_connector_location() -> ConnectorLocation {
     current_location()
 }
 
+/// The program a new pairing registers (T11, S12). On Windows it is the staged
+/// stable copy of the bundled connector, so the registration survives a package
+/// update; when staging fails, or off Windows, it is what the panel reports, or
+/// the bare command when nothing is installed. `payload` is the bundled file.
+pub fn pairing_connector(
+    home: &std::path::Path,
+    payload: Option<&std::path::Path>,
+    current: ConnectorLocation,
+) -> String {
+    let program = match payload {
+        Some(payload) => super::connector_copy::pairing_program(
+            home,
+            super::server::profile_name().as_deref(),
+            payload,
+            current.path,
+        ),
+        None => current.path,
+    };
+    program.unwrap_or_else(|| "entropia-agent-connector".into())
+}
+
 /// Own pairing and rollback together: only the id created here can be revoked.
 /// Reuse the same pairing and revocation functions as the manual panel flow.
-pub async fn connect_assistant(
+async fn connect_assistant(
     access: &AgentAccess,
     endpoint: &AgentEndpointState,
     assistant: &str,
@@ -468,6 +528,21 @@ pub async fn connect_assistant(
     Ok(created)
 }
 
+fn ensure_connect_allowed(
+    assistant: &str,
+    profile: Option<&str>,
+) -> Result<(), super::setup::SetupError> {
+    if profile.is_some() {
+        Err(super::setup::SetupError::new(
+            "io",
+            assistant,
+            "No se puede conectar un asistente desde un perfil de desarrollo: cambiaría la configuración global del asistente. Cerrá el perfil de desarrollo y abrí la app instalada para conectar.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 /// One backend-owned operation, independent of the webview's lifetime. Dropping
 /// the IPC waiter does not cancel the spawned pairing/installation/rollback task.
 #[tauri::command]
@@ -480,14 +555,17 @@ pub async fn agent_assistant_connect(
 ) -> Result<CreatedClientView, super::setup::SetupError> {
     use super::setup::{ConfigPaths, ProcessRunner, SetupError};
     use tauri::Manager;
+    ensure_connect_allowed(&assistant, super::server::profile_name().as_deref())?;
     let home = app
         .path()
         .home_dir()
         .map_err(|e| SetupError::new("io", &assistant, e))?;
     let paths = ConfigPaths::from_home(&home, std::env::var_os("PI_CODING_AGENT_DIR"));
-    let program = current_location()
-        .path
-        .unwrap_or_else(|| "entropia-agent-connector".into());
+    let payload = std::env::current_exe().ok().and_then(|exe| {
+        exe.parent()
+            .map(|dir| dir.join(super::connector::connector_file_name()))
+    });
+    let program = pairing_connector(&home, payload.as_deref(), current_location());
     let access = access.inner().clone();
     let endpoint = endpoint.inner().clone();
     let task_assistant = assistant.clone();
@@ -536,6 +614,7 @@ mod tests {
             dir.path().join("archive.db"),
             dir.path().join("cache"),
             None,
+            None,
         );
         Harness {
             dir,
@@ -576,6 +655,7 @@ mod tests {
                 dir.path(),
                 dir.path().join("archive.db"),
                 dir.path().join("cache"),
+                None,
                 None,
             );
             let existing = create_client(&access, &endpoint, "Existing").unwrap();
@@ -635,6 +715,109 @@ mod tests {
         assert_eq!(created.status.clients, vec![created.client.clone()]);
         let token = harness.secrets.token(&created.client.id).unwrap();
         assert!(!serde_json::to_string(&created).unwrap().contains(&token));
+    }
+
+    #[test]
+    fn a_dev_profile_connect_is_refused_without_changing_shared_state() {
+        let harness = harness();
+        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), None);
+        std::fs::create_dir_all(&paths.opencode).unwrap();
+        let config = paths.opencode.join("opencode.json");
+        let original = br#"{"theme":"dark","mcp":{"entropia":{"command":["/installed","--client","cl_installed"]}}}"#;
+        std::fs::write(&config, original).unwrap();
+        let before = status(&harness.access, &harness.endpoint).unwrap();
+
+        let error = ensure_connect_allowed("opencode", Some("lab")).unwrap_err();
+
+        assert_eq!(error.code, "io");
+        assert_eq!(
+            error.detail,
+            "No se puede conectar un asistente desde un perfil de desarrollo: cambiaría la configuración global del asistente. Cerrá el perfil de desarrollo y abrí la app instalada para conectar."
+        );
+        assert!(ensure_connect_allowed("opencode", None).is_ok());
+        assert_eq!(status(&harness.access, &harness.endpoint).unwrap(), before);
+        assert_eq!(std::fs::read(&config).unwrap(), original);
+        assert!(harness.secrets.tokens.lock().unwrap().is_empty());
+    }
+
+    struct RecordingRunner(std::sync::Mutex<Vec<Vec<String>>>);
+    impl super::super::setup::Runner for RecordingRunner {
+        async fn run(
+            &self,
+            _: &str,
+            args: &[String],
+        ) -> Result<super::super::setup::RunOutput, super::super::setup::SetupError> {
+            self.0.lock().unwrap().push(args.to_vec());
+            Ok(super::super::setup::RunOutput {
+                code: Some(0),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_pairing_registers_the_staged_connector_on_windows() {
+        use crate::automation::connector::{ConnectorKind, CONNECTOR_ALIAS};
+        let harness = harness();
+        let payload = harness.dir.path().join("bundled-connector");
+        std::fs::write(&payload, b"connector").unwrap();
+        let location = |path: Option<&str>| ConnectorLocation {
+            installed: path.is_some(),
+            path: path.map(str::to_owned),
+            kind: ConnectorKind::MsixAlias,
+        };
+        let paths = super::super::setup::ConfigPaths::from_home(harness.dir.path(), None);
+
+        let program = pairing_connector(
+            harness.dir.path(),
+            Some(&payload),
+            location(Some(CONNECTOR_ALIAS)),
+        );
+        let runner = RecordingRunner(Default::default());
+        connect_assistant(
+            &harness.access,
+            &harness.endpoint,
+            "codex",
+            "Codex",
+            &program,
+            &paths,
+            &runner,
+        )
+        .await
+        .unwrap();
+        let registered = runner.0.lock().unwrap()[0].join(" ");
+        if cfg!(windows) {
+            let staged = crate::automation::connector_copy::stage(
+                harness.dir.path(),
+                super::super::server::profile_name().as_deref(),
+                &payload,
+            )
+            .unwrap();
+            assert_eq!(program, staged.to_str().unwrap());
+            assert!(registered.contains(staged.to_str().unwrap()));
+        } else {
+            assert_eq!(program, CONNECTOR_ALIAS);
+            assert!(registered.contains(CONNECTOR_ALIAS));
+        }
+
+        // A failed staging never makes pairing worse than the reported location.
+        let missing = harness.dir.path().join("missing");
+        assert_eq!(
+            pairing_connector(
+                harness.dir.path(),
+                Some(&missing),
+                location(Some(CONNECTOR_ALIAS))
+            ),
+            CONNECTOR_ALIAS
+        );
+        assert_eq!(
+            pairing_connector(harness.dir.path(), None, location(Some(CONNECTOR_ALIAS))),
+            CONNECTOR_ALIAS
+        );
+        assert_eq!(
+            pairing_connector(harness.dir.path(), None, location(None)),
+            "entropia-agent-connector"
+        );
     }
 
     #[test]
@@ -751,6 +934,7 @@ mod tests {
             Grants {
                 local_write: true,
                 remote_spend: false,
+                web: false,
             },
         )
         .unwrap();
@@ -778,6 +962,7 @@ mod tests {
             dir.path().to_path_buf(),
             db_path.clone(),
             dir.path().join("cache"),
+            None,
             None,
         );
         let conn = batches::open_ready(&db_path).unwrap();
@@ -810,6 +995,7 @@ mod tests {
             import_plan: None,
             import_folders: Vec::new(),
             delete: None,
+            research_request: None,
         });
 
         assert_eq!(pending_approvals(&endpoint), vec![asked.clone()]);

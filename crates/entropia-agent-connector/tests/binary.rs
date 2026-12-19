@@ -55,7 +55,11 @@ fn a_refused_request_is_also_written_to_stderr_with_its_code_and_detail() {
         .unwrap();
     {
         let mut stdin = child.stdin.take().unwrap();
-        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":7,"method":"tools/list"}}"#).unwrap();
+        writeln!(
+            stdin,
+            r#"{{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{{"name":"x"}}}}"#
+        )
+        .unwrap();
     }
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "{:?}", output.status);

@@ -185,6 +185,14 @@ fn initialize(id: u64) -> String {
     .to_string()
 }
 
+fn tools_call(id: u64) -> String {
+    json!({
+        "jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": { "name": "documents_list", "arguments": {} }
+    })
+    .to_string()
+}
+
 fn tools_list(id: u64) -> String {
     json!({ "jsonrpc": "2.0", "id": id, "method": "tools/list" }).to_string()
 }
@@ -521,7 +529,7 @@ async fn a_403_becomes_a_forbidden_error() {
 async fn no_discovery_file_means_the_app_is_absent() {
     let dir = tempfile::tempdir().unwrap();
 
-    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_list(9)]).await;
+    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(9)]).await;
 
     assert_eq!(outcome.lines.len(), 1, "{:?}", outcome.lines);
     let response = parse(&outcome.lines[0]);
@@ -537,7 +545,7 @@ async fn no_discovery_file_means_the_app_is_absent() {
 async fn a_refused_request_is_reported_on_diagnostics_with_its_code_and_detail() {
     let dir = tempfile::tempdir().unwrap();
 
-    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_list(9)]).await;
+    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(9)]).await;
 
     assert_eq!(outcome.lines.len(), 1, "{:?}", outcome.lines);
     let response = parse(&outcome.lines[0]);
@@ -585,7 +593,7 @@ async fn a_discovery_port_nothing_listens_on_means_the_app_is_absent() {
     assert_ne!(unused, app.port);
     write_discovery(dir.path(), "entropia-agent/1", unused);
 
-    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_list(10)]).await;
+    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(10)]).await;
 
     assert_eq!(outcome.lines.len(), 1, "{:?}", outcome.lines);
     let response = parse(&outcome.lines[0]);
@@ -1036,7 +1044,7 @@ async fn a_process_that_takes_over_a_verified_port_never_sees_the_token() {
     // the same port without holding the instance key.
     for (mode, id) in [(Proof::Wrong, 2), (Proof::Missing, 3)] {
         app.set_proof(mode);
-        harness.send(&tools_list(id)).await;
+        harness.send(&tools_call(id)).await;
         let response = parse(&harness.next_line().await);
         assert_eq!(response["id"], id);
         assert_eq!(error_code(&response), "app_absent", "{mode:?}");
@@ -1107,7 +1115,7 @@ async fn a_changed_instance_key_is_verified_again_and_a_mismatch_is_app_absent()
     // connector verified, so the token must not be sent to it either.
     let other_key = "ee".repeat(32);
     write_discovery_with_key(dir.path(), "entropia-agent/1", app.port, &other_key);
-    harness.send(&tools_list(2)).await;
+    harness.send(&tools_call(2)).await;
     let response = parse(&harness.next_line().await);
     assert_eq!(response["id"], 2);
     assert_eq!(error_code(&response), "app_absent");
@@ -1132,7 +1140,7 @@ async fn a_wrong_proof_means_the_app_is_absent_and_the_token_never_leaves() {
     let app = FakeApp::start_with(Proof::Wrong, |_| Reply::json("{}")).await;
     write_discovery(dir.path(), "entropia-agent/1", app.port);
 
-    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_list(40)]).await;
+    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(40)]).await;
 
     assert_eq!(outcome.lines.len(), 1, "{:?}", outcome.lines);
     let response = parse(&outcome.lines[0]);
@@ -1157,7 +1165,7 @@ async fn a_missing_proof_means_the_app_is_absent_and_the_token_never_leaves() {
     let app = FakeApp::start_with(Proof::Missing, |_| Reply::json("{}")).await;
     write_discovery(dir.path(), "entropia-agent/1", app.port);
 
-    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_list(41)]).await;
+    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(41)]).await;
 
     assert_eq!(outcome.lines.len(), 1, "{:?}", outcome.lines);
     let response = parse(&outcome.lines[0]);
@@ -1186,7 +1194,7 @@ async fn a_discovery_without_an_instance_key_is_protocol_incompatible() {
         }),
     );
 
-    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_list(42)]).await;
+    let outcome = relay_once(discovery_file(dir.path()), Some(TOKEN), &[tools_call(42)]).await;
 
     assert_eq!(outcome.lines.len(), 1, "{:?}", outcome.lines);
     let response = parse(&outcome.lines[0]);

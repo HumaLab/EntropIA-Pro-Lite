@@ -648,7 +648,7 @@ impl ResearchState {
         .await
         .map_err(|e| format!("Falló el proceso de investigación: {e}"))?
     }
-    fn schedule(&self, id: String, app: AppHandle) -> Result<(), String> {
+    fn schedule(&self, id: String, app: Option<AppHandle>) -> Result<(), String> {
         let control = Arc::new(AtomicU8::new(0));
         {
             let mut active = self
@@ -677,7 +677,7 @@ impl ResearchState {
                 // Cierre terminal del avance programado: capturar ANTES de que
                 // el resultado se consuma en el match de abajo.
                 if let Ok(value) = &result {
-                    this.capture_closed_job(&app, value).await;
+                    this.capture_closed_job(app.as_ref(), value).await;
                 }
                 match &result {
                     Ok(value) if value["job"]["status"] == "running" && op == "advance" => {}
@@ -706,7 +706,7 @@ impl ResearchState {
                                 .execute(json!({"op":"cancel","job_id":id}), false)
                                 .await
                             {
-                                this.capture_closed_job(&app, &value).await;
+                                this.capture_closed_job(app.as_ref(), &value).await;
                             }
                         }
                         break;
@@ -719,7 +719,11 @@ impl ResearchState {
         });
         Ok(())
     }
-    async fn request(&self, request: Value, app: &AppHandle) -> Result<Value, String> {
+    pub(crate) async fn request(
+        &self,
+        request: Value,
+        app: Option<&AppHandle>,
+    ) -> Result<Value, String> {
         let op = request["op"].as_str().ok_or("Falta op")?;
         if matches!(op, "list" | "get" | "source") {
             return self.execute(request, false).await;
@@ -756,7 +760,7 @@ impl ResearchState {
                 .as_str()
                 .ok_or("Motor devolvió un job sin ID")?
                 .to_owned();
-            self.schedule(id, app.clone())?;
+            self.schedule(id, app.cloned())?;
         } else {
             // Una mutación exitosa que dejó el job en terminal (`done`/`failed`)
             // — ediciones a mano, informes, cierres — queda en la outbox de
@@ -768,7 +772,7 @@ impl ResearchState {
     /// Encola en la outbox de sync un job que acaba de cerrar. No-op cuando la
     /// respuesta no es un cierre terminal; un error de captura real se registra
     /// en los logs de la aplicación en vez de descartarse.
-    async fn capture_closed_job(&self, app: &AppHandle, response: &Value) {
+    async fn capture_closed_job(&self, app: Option<&AppHandle>, response: &Value) {
         let Some(job_id) = terminal_job_id(response) else {
             return;
         };
@@ -783,11 +787,13 @@ impl ResearchState {
             Ok(Err(error)) => error,
             Err(error) => format!("Falló la captura de cierre: {error}"),
         };
-        crate::app_logs::warn(
-            app,
-            "research",
-            format!("No se pudo encolar la investigación cerrada para sincronizar: {error}"),
-        );
+        let message =
+            format!("No se pudo encolar la investigación cerrada para sincronizar: {error}");
+        if let Some(app) = app {
+            crate::app_logs::warn(app, "research", message);
+        } else {
+            log::warn!(target: "research", "{message}");
+        }
     }
     /// Borra una investigación dejando la baja registrada para sincronizar.
     ///
@@ -797,7 +803,7 @@ impl ResearchState {
     /// se encola una baja para un pedido fallido. Si el borrado tuvo éxito pero
     /// el asentamiento falla, la intención queda registrada y se puede
     /// asentar después — el error se informa en vez de ocultarse.
-    async fn delete_job(&self, app: &AppHandle, id: &str) -> Result<Value, String> {
+    async fn delete_job(&self, app: Option<&AppHandle>, id: &str) -> Result<Value, String> {
         self.begin_delete_intent(id).await?;
         let engine = self
             .execute(json!({"op": "delete", "job_id": id}), false)
@@ -815,7 +821,11 @@ impl ResearchState {
         .await
         .map_err(|e| format!("Falló el asentamiento de la baja: {e}"))??;
         if let Some(warning) = outcome.leftover {
-            crate::app_logs::warn(app, "research", warning);
+            if let Some(app) = app {
+                crate::app_logs::warn(app, "research", warning);
+            } else {
+                log::warn!(target: "research", "{warning}");
+            }
         }
         Ok(outcome.response)
     }
@@ -896,7 +906,7 @@ pub async fn research_request(
     app_handle: AppHandle,
     state: State<'_, ResearchState>,
 ) -> Result<Value, String> {
-    state.request(request, &app_handle).await
+    state.request(request, Some(&app_handle)).await
 }
 
 /// Los valores por defecto del motor para la solapa Agente.

@@ -1006,6 +1006,7 @@ export const pt: PartialDictionary = {
   'item.layoutCopiedBbox': 'BBox copiada.',
   'item.layoutCopiedJson': 'JSON copiado.',
   'item.layoutLabel': 'Rótulo',
+  'item.layoutLabelSaveError': 'Não foi possível salvar o rótulo.',
   'item.layoutOrder': 'Ordem',
   'item.layoutPage': 'Página',
   'item.layoutGroup': 'Grupo',
@@ -1019,8 +1020,9 @@ export const pt: PartialDictionary = {
   'item.layoutUnavailableForAudio': 'O layout não está disponível para áudio.',
   'item.layoutBoxEditTitle': 'Corrigir caixa',
   'item.layoutBoxEditHelp':
-    'Se o GLM-OCR cortou ou deixou passar algum texto, ajuste a caixa sobre o documento e reconheça de novo. O bloco mantém seu lugar na ordem de leitura.',
+    'Ajuste a caixa ou adicione uma antes ou depois dela. O OCRL reconhece o recorte no seu dispositivo. O bloco mantém seu lugar na ordem de leitura.',
   'item.layoutBoxEditAdjust': 'Ajustar caixa',
+  'item.layoutBoxEditInsertBefore': 'Nova caixa antes desta',
   'item.layoutBoxEditInsert': 'Nova caixa depois desta',
   'item.layoutBoxEditDragHint':
     'Arraste as bordas ou os cantos da caixa destacada no documento; arraste o interior para movê-la.',

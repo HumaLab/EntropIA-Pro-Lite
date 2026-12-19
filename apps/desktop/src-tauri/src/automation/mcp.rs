@@ -75,10 +75,16 @@ const TOOL_ITEMS_GET: &str = "items_get";
 const TOOL_SEARCH_ITEMS: &str = "search_items";
 const TOOL_DOCUMENTS_GET_TEXT: &str = "documents_get_text";
 const TOOL_SEARCH_PASSAGES: &str = "search_passages";
+const TOOL_LIBRARY_STATUS: &str = "library_status";
+const TOOL_LIBRARY_WORKS_LIST: &str = "library_works_list";
+const TOOL_LIBRARY_WORKS_GET: &str = "library_works_get";
+const TOOL_MANUAL_SEARCH: &str = "manual_search";
 const TOOL_JOBS_LIST: &str = "jobs_list";
 const TOOL_JOBS_GET: &str = "jobs_get";
 const TOOL_PROCESSING_PREPARE: &str = "processing_prepare";
+const TOOL_PROCESSING_SET_PRIORITY: &str = "processing_set_priority";
 const TOOL_PROCESSING_START: &str = "processing_start";
+const TOOL_DOCUMENTS_PROCESS: &str = "documents_process";
 const TOOL_PROCESSING_CONTROL: &str = "processing_control";
 const TOOL_APPROVALS_STATUS: &str = "approvals_status";
 const TOOL_COLLECTIONS_CREATE: &str = "collections_create";
@@ -93,8 +99,13 @@ const TOOL_COLLECTIONS_DELETE: &str = "collections_delete";
 const TOOL_MODELS_SETUP: &str = "models_setup";
 const TOOL_ENGINES_SETUP: &str = "engines_setup";
 const TOOL_NAVEGADOR_OPEN: &str = "navegador_open";
+const TOOL_RESEARCH_START: &str = "research_start";
+const TOOL_RESEARCH_GET: &str = "research_get";
+const TOOL_RESEARCH_CANCEL: &str = "research_cancel";
+const TOOL_RESEARCH_EXPORT: &str = "research_export";
 
 const REFUSE_LOCAL_WRITE: &str = "Este asistente no tiene permiso para preparar ni controlar procesamiento: la persona puede dárselo en Configuración › Asistentes («Preparar procesamiento y editar el corpus»).";
+const REFUSE_WEB: &str = "Este asistente no tiene permiso para abrir páginas en el Navegador: la persona puede dárselo en Configuración › Asistentes («Navegar la web»).";
 const REFUSE_REMOTE_SPEND: &str = "Este asistente no tiene permiso para pedir procesamiento pago: la persona puede dárselo en Configuración › Asistentes («Pedir procesamiento pago»).";
 
 /// `entropia_status`'s payload: this instance, this archive, this caller.
@@ -194,8 +205,49 @@ pub struct SearchPassagesParams {
     pub collection_id: Option<String>,
     /// Only passages of this item.
     pub item_id: Option<String>,
-    /// How many passages to return, 1 to 200; the default is 50.
+    /// How many corpus passages to return, 1 to 200; the default is 50.
     pub limit: Option<u32>,
+    /// Also search synced Zotero libraries; defaults to false.
+    pub include_library: Option<bool>,
+    /// Limit the library leg to this Zotero library; both scope fields or neither.
+    pub zotero_library_type: Option<String>,
+    pub zotero_library_id: Option<String>,
+}
+
+/// `library_works_list` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LibraryWorksListParams {
+    /// Zero-based offset; defaults to zero.
+    pub offset: Option<i64>,
+    /// Page size from 1 to 200; defaults to 50.
+    #[schemars(range(min = 1, max = 200))]
+    pub limit: Option<i64>,
+    /// Optional substring over work titles and creators.
+    pub query: Option<String>,
+    /// `title` (the default) or `recent`.
+    pub sort: Option<String>,
+    /// Optional Zotero library scope; both fields or neither.
+    pub zotero_library_type: Option<String>,
+    pub zotero_library_id: Option<String>,
+}
+
+/// `manual_search` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManualSearchParams {
+    /// What to look for in the bundled manual and screen map.
+    pub query: String,
+    /// Excerpts to return, 1 to 4; the default is 4.
+    #[schemars(range(min = 1, max = 4))]
+    pub limit: Option<u32>,
+}
+
+/// Ranked excerpts returned by `manual_search`.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualSearchReport {
+    pub excerpts: String,
 }
 
 /// `documents_get_text` arguments.
@@ -401,6 +453,58 @@ where
     Option::<String>::deserialize(deserializer).map(Some)
 }
 
+/// Scheduling priority exposed by `processing_set_priority`.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProcessingPriority {
+    Background,
+    High,
+    Interactive,
+}
+
+impl ProcessingPriority {
+    fn value(self) -> i64 {
+        match self {
+            Self::Background => 0,
+            Self::High => 1,
+            Self::Interactive => 2,
+        }
+    }
+}
+
+/// `processing_set_priority` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProcessingSetPriorityParams {
+    /// The job whose scheduling order should change.
+    pub job_id: String,
+    /// `background` (0), `high` (1), or `interactive` (2).
+    pub priority: ProcessingPriority,
+    /// The `revision` from `jobs_get`; omit only when no read is available.
+    pub revision: Option<i64>,
+}
+
+/// `documents_process` arguments: exactly one item and one batch operation.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentsProcessParams {
+    /// Your own id for this request; resending the same request returns the same job.
+    pub request_id: String,
+    /// The single item to process.
+    pub item_id: String,
+    /// `ocr`, `ocr_correction`, `summary`, or `embeddings`.
+    pub operation: String,
+}
+
+/// A pending start approval, or the prepared job if bounded planning is not
+/// finished yet.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum DocumentsProcessResult {
+    Approval(Box<Approval>),
+    Preparing(PrepareReport),
+}
+
 /// `processing_start` arguments.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -443,8 +547,9 @@ pub struct ModelsSetupParams {
     /// `status` inspects without changing anything; `install` queues the
     /// missing downloads in the background (same as the Settings buttons).
     pub action: String,
-    /// Component ids to install (`runtime`, `llm`, `glm_ocr`, `paddle_vl`,
-    /// `qwen_correct`, `embeddings`, `reranker`); omit for all missing.
+    /// Component ids to install (`runtime`, `llm`, `embeddings`, `reranker`,
+    /// `parakeet`, `llama_server`, `glm_ocr`, `paddle_vl`, `qwen_correct`);
+    /// omit for all missing.
     pub components: Option<Vec<String>>,
 }
 
@@ -462,6 +567,59 @@ pub struct EnginesSetupParams {
     /// API id -> switched on (`openrouter`, `vercel`, `assemblyai`,
     /// `glm_ocr`, `zotero`). Off keeps the key but sends nothing.
     pub apis: Option<std::collections::BTreeMap<String, bool>>,
+}
+
+/// `research_start` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResearchStartParams {
+    /// Research question to investigate.
+    pub question: String,
+    /// Optional short title shown in EntropIA's Investigación list.
+    pub title: Option<String>,
+    /// Evidence scope: `corpus` (default), `biblioteca`, or `ambos`.
+    pub alcance: Option<String>,
+    /// Collection ids to investigate (required when `alcance` is `corpus` or `ambos`).
+    pub collection_ids: Option<Vec<String>>,
+    /// Zotero library references such as `user:123` or `group:456` (required when `alcance` is `biblioteca` or `ambos`).
+    pub bibliotecas: Option<Vec<String>>,
+    /// Maximum LLM calls budget (> 0; default 25).
+    pub max_llm_calls: Option<i64>,
+    /// Optional maximum cost in USD (finite > 0).
+    pub max_cost: Option<f64>,
+    /// Report modality: `general` (default), `trayectorias`, or `cronologia`.
+    pub modalidad: Option<String>,
+    /// Optional model identifier to freeze on the job.
+    pub modelo: Option<String>,
+}
+
+/// `research_get` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResearchGetParams {
+    /// The research job id returned once the start approval was approved.
+    pub job_id: String,
+    /// Include the full report payload when the job is `completed` (default false).
+    #[serde(default)]
+    pub include_report: bool,
+}
+
+/// `research_cancel` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResearchCancelParams {
+    /// The research job id to cancel.
+    pub job_id: String,
+}
+
+/// `research_export` arguments.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResearchExportParams {
+    /// Research job identifier whose completed report will be exported.
+    pub job_id: String,
+    /// Export format: `"markdown"`, `"html"`, or `"docx"`.
+    pub format: String,
 }
 
 /// Arguments that deserialize strictly but fail as a tool error.
@@ -505,8 +663,12 @@ pub struct AgentServer {
     /// Who may connect and which folders imports may read.
     access: Arc<AgentAccess>,
     audit: AuditLog,
+    /// Shared bundled-manual index; absent only if local initialization failed.
+    manual_search: Option<crate::help::manual_tool::ManualSearch>,
     /// `None` in tests, where installs cannot run.
     app_handle: Option<tauri::AppHandle>,
+    /// Durable research engine state; shared with the app.
+    research: Option<crate::research::ResearchState>,
 }
 
 impl AgentServer {
@@ -519,8 +681,23 @@ impl AgentServer {
         corpus_events: Arc<CorpusEvents>,
         access: Arc<AgentAccess>,
         app_handle: Option<tauri::AppHandle>,
+        research: Option<crate::research::ResearchState>,
     ) -> Self {
         let db_path = db_path.into();
+        let cache_dir = cache_dir.into();
+        let research = research.or_else(|| {
+            let parent = db_path.parent()?.to_path_buf();
+            crate::research::ResearchState::new(parent, db_path.clone()).ok()
+        });
+        #[cfg(test)]
+        let manual_search = Some(crate::help::manual_tool::memory_searcher());
+        #[cfg(not(test))]
+        let manual_search = crate::help::manual_tool::ManualSearch::from_cache(
+            &cache_dir,
+            crate::help::manual::ManualLocale::Es,
+            crate::help::settings::HELP_CONTEXT_CHARS_DEFAULT,
+        )
+        .ok();
         Self {
             tool_router: Self::tool_router(),
             approvals,
@@ -529,8 +706,10 @@ impl AgentServer {
             jobs: JobsArchive::new(db_path.clone()),
             reader: ArchiveReader::new(db_path.clone()),
             db_path,
-            audit: AuditLog::new(cache_dir.into().join("logs")),
+            audit: AuditLog::new(cache_dir.join("logs")),
+            manual_search,
             app_handle,
+            research,
         }
     }
 
@@ -987,7 +1166,7 @@ impl AgentServer {
 
     #[tool(
         name = "search_passages",
-        description = "Busca pasajes del texto de los documentos (fragmentos, no ítems enteros), del más al menos relevante, cada uno con su ítem, archivo, página, posiciones `startChar`/`endChar` y `textHash` para citarlo; `current` es false si el texto de esa página cambió después de indexarlo. Solo tienen pasajes los documentos procesados con embeddings: `coverage` dice cuántos ítems del alcance los tienen. Filtra por `collectionId` o `itemId` y limita con `limit` (1 a 200, por defecto 50).",
+        description = "Busca pasajes del texto de los documentos (fragmentos, no ítems enteros), del más al menos relevante, cada uno con su ítem, archivo, página, posiciones `startChar`/`endChar` y `textHash` para citarlo; `current` es false si el texto de esa página cambió después de indexarlo. Solo tienen pasajes los documentos procesados con embeddings: `coverage` dice cuántos ítems del alcance los tienen. Filtra por `collectionId` o `itemId` y limita con `limit` (1 a 200, por defecto 50). Con `includeLibrary: true` agrega pasajes de las bibliotecas Zotero sincronizadas; `zoteroLibraryType` y `zoteroLibraryId` se envían juntos para limitar esa búsqueda.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn search_passages(
@@ -998,14 +1177,36 @@ impl AgentServer {
         let caller = self.guard(&context, TOOL_SEARCH_PASSAGES)?;
         let args = self.arguments(&caller, TOOL_SEARCH_PASSAGES, args)?;
         let query_chars = Some(args.query.chars().count());
+        if let Err(error) = crate::automation::library_tools::validate_library_scope(
+            args.zotero_library_type.as_deref(),
+            args.zotero_library_id.as_deref(),
+        ) {
+            return Err(self.read_failure(&caller, TOOL_SEARCH_PASSAGES, error, query_chars));
+        }
+        let include_library = args.include_library.unwrap_or(false);
+        let may_use_remote = caller.has(Scope::RemoteSpend);
         let reader = self.reader.clone();
+        let db_path = self.db_path.clone();
         let results = match Self::on_archive(move || {
-            reader.passages(
+            let mut results = reader.passages(
                 &args.query,
                 args.collection_id.as_deref(),
                 args.item_id.as_deref(),
                 args.limit,
-            )
+            )?;
+            if include_library {
+                let conn = reader.connection()?;
+                results.library = Some(crate::automation::library_tools::search_library_passages(
+                    &conn,
+                    &args.query,
+                    args.limit.unwrap_or(12).clamp(1, 50) as usize,
+                    args.zotero_library_type.as_deref(),
+                    args.zotero_library_id.as_deref(),
+                    db_path,
+                    may_use_remote,
+                ));
+            }
+            Ok(results)
         })
         .await
         {
@@ -1020,8 +1221,166 @@ impl AgentServer {
                 object_ids.push(record.item_id.clone());
             }
         }
+        if let Some(library) = &results.library {
+            for passage in &library.passages {
+                if !object_ids.contains(&passage.item_id) {
+                    object_ids.push(passage.item_id.clone());
+                }
+            }
+        }
         self.audit_ok(&caller, TOOL_SEARCH_PASSAGES, object_ids, query_chars);
         Ok(Json(results))
+    }
+
+    #[tool(
+        name = "library_status",
+        description = "Informa qué bibliotecas de Zotero están sincronizadas, cuántas obras y pasajes registra cada una y si hay una generación vectorial activa. Solo lee metadatos locales; requiere `read`.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn library_status(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<StatusParams>>,
+    ) -> Result<Json<crate::automation::library_tools::LibraryStatusReport>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_LIBRARY_STATUS)?;
+        let _args = self.arguments(&caller, TOOL_LIBRARY_STATUS, args)?;
+        let reader = self.reader.clone();
+        let result = match Self::on_archive(move || {
+            let conn = reader.connection()?;
+            crate::automation::library_tools::library_status(&conn)
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(error) => return Err(self.read_failure(&caller, TOOL_LIBRARY_STATUS, error, None)),
+        };
+        let object_ids = result
+            .libraries
+            .iter()
+            .map(|library| format!("{}:{}", library.library_type, library.library_id))
+            .collect();
+        self.audit_ok(&caller, TOOL_LIBRARY_STATUS, object_ids, None);
+        Ok(Json(result))
+    }
+
+    #[tool(
+        name = "library_works_list",
+        description = "Lista obras de las bibliotecas Zotero sincronizadas, ordenadas por título (`title`, predeterminado) o más recientes (`recent`). Admite `offset`, `limit` (1–200, predeterminado 50), filtro de texto `query` y alcance opcional `zoteroLibraryType` + `zoteroLibraryId`; devuelve metadatos, nunca archivos ni anotaciones.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn library_works_list(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<LibraryWorksListParams>>,
+    ) -> Result<Json<crate::automation::library_tools::LibraryWorksPage>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_LIBRARY_WORKS_LIST)?;
+        let args = self.arguments(&caller, TOOL_LIBRARY_WORKS_LIST, args)?;
+        let query_chars = args.query.as_ref().map(|query| query.chars().count());
+        let reader = self.reader.clone();
+        let result = match Self::on_archive(move || {
+            let conn = reader.connection()?;
+            crate::automation::library_tools::library_works_list(
+                &conn,
+                args.offset.unwrap_or(0),
+                args.limit.unwrap_or(50),
+                args.query.as_deref(),
+                args.sort.as_deref(),
+                args.zotero_library_type.as_deref(),
+                args.zotero_library_id.as_deref(),
+            )
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                return Err(self.read_failure(&caller, TOOL_LIBRARY_WORKS_LIST, error, query_chars))
+            }
+        };
+        let object_ids = result
+            .works
+            .iter()
+            .map(|work| work.item_id.clone())
+            .collect();
+        self.audit_ok(&caller, TOOL_LIBRARY_WORKS_LIST, object_ids, query_chars);
+        Ok(Json(result))
+    }
+
+    #[tool(
+        name = "library_works_get",
+        description = "Lee la ficha de metadatos de una obra Zotero por su `itemId` de catálogo. No registra una apertura, no devuelve rutas locales de adjuntos ni anotaciones y no abre archivos.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn library_works_get(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ItemsGetParams>>,
+    ) -> Result<Json<crate::automation::library_tools::LibraryWorkDetail>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_LIBRARY_WORKS_GET)?;
+        let args = self.arguments(&caller, TOOL_LIBRARY_WORKS_GET, args)?;
+        let item_id = args.item_id.clone();
+        let reader = self.reader.clone();
+        let result = match Self::on_archive(move || {
+            let conn = reader.connection()?;
+            crate::automation::library_tools::library_work_detail(&conn, &args.item_id)
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                return Err(self.read_failure(&caller, TOOL_LIBRARY_WORKS_GET, error, None))
+            }
+        };
+        self.audit_ok(&caller, TOOL_LIBRARY_WORKS_GET, vec![item_id], None);
+        Ok(Json(result))
+    }
+
+    #[tool(
+        name = "manual_search",
+        description = "Busca en el manual incluido de EntropIA y el mapa de pantallas; devuelve los fragmentos más relevantes con capítulo y título. Requiere `read` y no pide aprobación.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn manual_search(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ManualSearchParams>>,
+    ) -> Result<Json<ManualSearchReport>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_MANUAL_SEARCH)?;
+        let args = self.arguments(&caller, TOOL_MANUAL_SEARCH, args)?;
+        let query_chars = Some(args.query.chars().count());
+        let Some(search) = &self.manual_search else {
+            self.audit_error(&caller, TOOL_MANUAL_SEARCH, ERROR_UNAVAILABLE, query_chars);
+            return Err(tool_error(
+                ERROR_UNAVAILABLE,
+                "El índice del manual no está disponible.".to_string(),
+            ));
+        };
+        match search
+            .search(serde_json::json!({ "query": args.query, "limit": args.limit }))
+            .await
+        {
+            Ok(excerpts) => {
+                self.audit_ok(&caller, TOOL_MANUAL_SEARCH, Vec::new(), query_chars);
+                Ok(Json(ManualSearchReport { excerpts }))
+            }
+            Err(crate::help::manual_tool::ManualSearchError::InvalidQuery) => {
+                let error = crate::help::manual_tool::ManualSearchError::InvalidQuery;
+                self.audit_error(
+                    &caller,
+                    TOOL_MANUAL_SEARCH,
+                    ERROR_INVALID_ARGUMENT,
+                    query_chars,
+                );
+                Err(tool_error(
+                    ERROR_INVALID_ARGUMENT,
+                    error.message().to_string(),
+                ))
+            }
+            Err(crate::help::manual_tool::ManualSearchError::Unavailable) => {
+                let error = crate::help::manual_tool::ManualSearchError::Unavailable;
+                self.audit_error(&caller, TOOL_MANUAL_SEARCH, ERROR_UNAVAILABLE, query_chars);
+                Err(tool_error(ERROR_UNAVAILABLE, error.message().to_string()))
+            }
+        }
     }
 
     #[tool(
@@ -1315,9 +1674,11 @@ impl AgentServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<Strict<NavegadorOpenParams>>,
     ) -> Result<Json<Approval>, CallToolResult> {
-        // Any paired assistant may ask; nothing happens until the owner
-        // approves in the app, and the archive is never touched.
-        let caller = self.guard(&context, TOOL_NAVEGADOR_OPEN)?;
+        // Only an assistant the owner let browse (`web`) may ask, and it is
+        // refused before the arguments are read or any dialog is created.
+        // Nothing opens until the owner approves each page in the app, and the
+        // archive is never touched.
+        let caller = self.guard_scope(&context, TOOL_NAVEGADOR_OPEN, Scope::Web, REFUSE_WEB)?;
         let args = self.arguments(&caller, TOOL_NAVEGADOR_OPEN, args)?;
         let request = crate::navegador::agent_open::validate(
             args.url.as_deref(),
@@ -1343,6 +1704,7 @@ impl AgentServer {
             import_plan: None,
             import_folders: Vec::new(),
             delete: None,
+            research_request: None,
         });
         self.audit_ok(
             &caller,
@@ -1606,6 +1968,116 @@ impl AgentServer {
             None,
         );
         Ok(Json(indexed))
+    }
+
+    #[tool(
+        name = "processing_set_priority",
+        description = "Cambia la prioridad de un trabajo existente: `background` (0), `high` (1) o `interactive` (2). No crea trabajo ni lo inicia; devuelve el mismo resumen de `jobs_get`. `revision` es opcional, pero si la enviás debe coincidir con la revisión actual. Los trabajos terminados no se pueden reordenar. Necesita el permiso «Preparar procesamiento y editar el corpus».",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn processing_set_priority(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ProcessingSetPriorityParams>>,
+    ) -> Result<Json<JobDetail>, CallToolResult> {
+        let caller = self.guard_scope(
+            &context,
+            TOOL_PROCESSING_SET_PRIORITY,
+            Scope::LocalWrite,
+            REFUSE_LOCAL_WRITE,
+        )?;
+        let args = self.arguments(&caller, TOOL_PROCESSING_SET_PRIORITY, args)?;
+        let jobs = self.jobs.clone();
+        let detail = match Self::on_jobs(move || {
+            jobs.set_priority(&args.job_id, args.priority.value(), args.revision)
+        })
+        .await
+        {
+            Ok(detail) => detail,
+            Err(error) => {
+                return Err(self.jobs_failure(&caller, TOOL_PROCESSING_SET_PRIORITY, error))
+            }
+        };
+        self.audit_ok(
+            &caller,
+            TOOL_PROCESSING_SET_PRIORITY,
+            vec![detail.job.id.clone()],
+            None,
+        );
+        Ok(Json(detail))
+    }
+
+    #[tool(
+        name = "documents_process",
+        description = "Prepara una sola operación (`ocr`, `ocr_correction`, `summary` o `embeddings`) para un único `itemId`, planifica hasta un límite y deja el trabajo con prioridad interactiva. Si queda en `preparing`, devuelve el trabajo y podés pedir `processing_start` cuando `jobs_get` muestre `ready`. Si queda listo, devuelve la solicitud de aprobación de inicio; nada se ejecuta hasta que la persona la apruebe en EntropIA. `requestId` hace idempotente el pedido. Necesita `local_write`; las operaciones que pueden gastar además necesitan `remote_spend` y la clave del proveedor, igual que el flujo de lotes.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn documents_process(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<DocumentsProcessParams>>,
+    ) -> Result<Json<DocumentsProcessResult>, CallToolResult> {
+        let caller = self.guard_scope(
+            &context,
+            TOOL_DOCUMENTS_PROCESS,
+            Scope::LocalWrite,
+            REFUSE_LOCAL_WRITE,
+        )?;
+        let args = self.arguments(&caller, TOOL_DOCUMENTS_PROCESS, args)?;
+        if !matches!(
+            args.operation.as_str(),
+            "ocr" | "ocr_correction" | "summary" | "embeddings"
+        ) {
+            return Err(self.refuse_argument(
+                &caller,
+                TOOL_DOCUMENTS_PROCESS,
+                "Operación desconocida: usá ocr, ocr_correction, summary o embeddings.",
+            ));
+        }
+        if crate::automation::jobs::operation_requires_remote_spend(&args.operation)
+            && !caller.has(Scope::RemoteSpend)
+        {
+            return Err(self.refuse_scope(&caller, TOOL_DOCUMENTS_PROCESS, REFUSE_REMOTE_SPEND));
+        }
+        let jobs = self.jobs.clone();
+        let client_id = caller.client_id.clone();
+        let report = match Self::on_jobs(move || {
+            jobs.prepare_document(&client_id, &args.request_id, &args.item_id, &args.operation)
+        })
+        .await
+        {
+            Ok(report) => report,
+            Err(error) => return Err(self.jobs_failure(&caller, TOOL_DOCUMENTS_PROCESS, error)),
+        };
+        if report.state != "ready" {
+            self.audit_ok(
+                &caller,
+                TOOL_DOCUMENTS_PROCESS,
+                vec![report.job_id.clone()],
+                None,
+            );
+            return Ok(Json(DocumentsProcessResult::Preparing(report)));
+        }
+        let approval = self
+            .ask_owner(
+                &caller,
+                TOOL_DOCUMENTS_PROCESS,
+                ApprovalAction::Start,
+                report.job_id,
+                report.revision,
+            )
+            .await?;
+        Ok(Json(DocumentsProcessResult::Approval(Box::new(approval))))
     }
 
     #[tool(
@@ -1927,6 +2399,202 @@ impl AgentServer {
                 Err(tool_error(ERROR_UNAVAILABLE, error))
             }
         }
+    }
+
+    #[tool(
+        name = "research_start",
+        description = "Pide iniciar una investigación duradera sobre el corpus (`alcance: corpus`), la biblioteca Zotero (`biblioteca`) o ambos (`ambos`). No inicia nada por sí solo: valida los argumentos, la cobertura y el proveedor y crea un pedido de aprobación que la persona responde en EntropIA; consultalo con `approvals_status` (cuando se aprueba, `jobId` trae el id del trabajo). Repetir el mismo pedido devuelve el mismo. Necesita el permiso «Pedir procesamiento pago».",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn research_start(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ResearchStartParams>>,
+    ) -> Result<Json<Approval>, CallToolResult> {
+        let caller = self.guard_scope(
+            &context,
+            TOOL_RESEARCH_START,
+            Scope::RemoteSpend,
+            REFUSE_REMOTE_SPEND,
+        )?;
+        let args = self.arguments(&caller, TOOL_RESEARCH_START, args)?;
+        let db_path = self.db_path.clone();
+        let input = super::research_tools::ResearchStartInput {
+            question: args.question,
+            title: args.title,
+            alcance: args.alcance,
+            collection_ids: args.collection_ids,
+            bibliotecas: args.bibliotecas,
+            max_llm_calls: args.max_llm_calls,
+            max_cost: args.max_cost,
+            modalidad: args.modalidad,
+            modelo: args.modelo,
+        };
+        let prepared = match Self::on_jobs(move || {
+            super::research_tools::prepare_start(&db_path, input)
+        })
+        .await
+        {
+            Ok(prepared) => prepared,
+            Err(error) => return Err(self.jobs_failure(&caller, TOOL_RESEARCH_START, error)),
+        };
+        let approval = self.approvals.request(ApprovalRequest {
+            client_id: caller.client_id.clone(),
+            client_name: caller.name.clone(),
+            action: ApprovalAction::ResearchStart {
+                question: prepared.question,
+                alcance: prepared.alcance,
+                max_llm_calls: prepared.max_llm_calls,
+                max_cost_cents: prepared.max_cost_cents,
+                modalidad: prepared.modalidad,
+                request_hash: prepared.request_hash,
+            },
+            job_id: String::new(),
+            revision: 0,
+            operations: vec![TOOL_RESEARCH_START.to_string()],
+            collections: prepared.scope_labels,
+            files: prepared.files,
+            preview: None,
+            text: None,
+            import_plan: None,
+            import_folders: Vec::new(),
+            delete: None,
+            research_request: Some(prepared.payload),
+        });
+        self.audit_ok(
+            &caller,
+            TOOL_RESEARCH_START,
+            vec![approval.id.clone()],
+            None,
+        );
+        Ok(Json(approval))
+    }
+
+    #[tool(
+        name = "research_get",
+        description = "Estado de una investigación por su `jobId`: estado (`working`, `input_required`, `completed`, `cancelled`, `failed`), estado del motor, fase, presupuesto consumido, preguntas o plan pendientes (`pendingInput` cuando espera a la persona en EntropIA) y último error. Pasá `includeReport: true` para traer el informe completo cuando ya está `completed`.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn research_get(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ResearchGetParams>>,
+    ) -> Result<Json<super::research_tools::ResearchGetReport>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_RESEARCH_GET)?;
+        let args = self.arguments(&caller, TOOL_RESEARCH_GET, args)?;
+        let Some(research) = &self.research else {
+            self.audit_error(&caller, TOOL_RESEARCH_GET, ERROR_UNAVAILABLE, None);
+            return Err(tool_error(
+                ERROR_UNAVAILABLE,
+                "El motor de investigación no está disponible en este momento.".to_string(),
+            ));
+        };
+        let report =
+            match super::research_tools::get_job(research, &args.job_id, args.include_report).await
+            {
+                Ok(report) => report,
+                Err(error) => return Err(self.jobs_failure(&caller, TOOL_RESEARCH_GET, error)),
+            };
+        self.audit_ok(
+            &caller,
+            TOOL_RESEARCH_GET,
+            vec![report.job_id.clone()],
+            None,
+        );
+        Ok(Json(report))
+    }
+
+    #[tool(
+        name = "research_cancel",
+        description = "Cancela una investigación en curso, pausada o esperando entrada humana. Idempotente si ya estaba cancelada; rechaza con `invalid_argument` si ya terminó o falló. No gasta. Necesita el permiso «Preparar procesamiento y editar el corpus».",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn research_cancel(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ResearchCancelParams>>,
+    ) -> Result<Json<super::research_tools::ResearchCancelReport>, CallToolResult> {
+        let caller = self.guard_scope(
+            &context,
+            TOOL_RESEARCH_CANCEL,
+            Scope::LocalWrite,
+            REFUSE_LOCAL_WRITE,
+        )?;
+        let args = self.arguments(&caller, TOOL_RESEARCH_CANCEL, args)?;
+        let Some(research) = &self.research else {
+            self.audit_error(&caller, TOOL_RESEARCH_CANCEL, ERROR_UNAVAILABLE, None);
+            return Err(tool_error(
+                ERROR_UNAVAILABLE,
+                "El motor de investigación no está disponible en este momento.".to_string(),
+            ));
+        };
+        let report = match super::research_tools::cancel_job(
+            research,
+            &args.job_id,
+            self.app_handle.as_ref(),
+        )
+        .await
+        {
+            Ok(report) => report,
+            Err(error) => return Err(self.jobs_failure(&caller, TOOL_RESEARCH_CANCEL, error)),
+        };
+        self.audit_ok(
+            &caller,
+            TOOL_RESEARCH_CANCEL,
+            vec![report.job_id.clone()],
+            None,
+        );
+        Ok(Json(report))
+    }
+
+    #[tool(
+        name = "research_export",
+        description = "Exporta el informe final de una investigación terminada en formato `markdown`, `html` o `docx`. Devuelve el contenido (`utf-8` para markdown/html, `base64` para docx) y un nombre de archivo sugerido sin escribir en el disco. Solo lectura.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn research_export(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<ResearchExportParams>>,
+    ) -> Result<Json<super::research_export::ResearchExportReport>, CallToolResult> {
+        let caller = self.guard(&context, TOOL_RESEARCH_EXPORT)?;
+        let args = self.arguments(&caller, TOOL_RESEARCH_EXPORT, args)?;
+        let Some(research) = &self.research else {
+            self.audit_error(&caller, TOOL_RESEARCH_EXPORT, ERROR_UNAVAILABLE, None);
+            return Err(tool_error(
+                ERROR_UNAVAILABLE,
+                "El motor de investigación no está disponible en este momento.".to_string(),
+            ));
+        };
+        let report =
+            match super::research_export::export_research(research, &args.job_id, &args.format)
+                .await
+            {
+                Ok(report) => report,
+                Err(error) => return Err(self.jobs_failure(&caller, TOOL_RESEARCH_EXPORT, error)),
+            };
+        self.audit_ok(
+            &caller,
+            TOOL_RESEARCH_EXPORT,
+            vec![report.job_id.clone()],
+            None,
+        );
+        Ok(Json(report))
     }
 }
 

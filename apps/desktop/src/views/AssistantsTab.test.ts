@@ -467,7 +467,7 @@ describe('AssistantsTab', () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('agent_client_set_grants', {
         clientId: 'cl_abc123',
-        grants: { localWrite: true, remoteSpend: false },
+        grants: { localWrite: true, remoteSpend: false, web: false },
       })
     )
     await waitFor(() =>
@@ -489,6 +489,33 @@ describe('AssistantsTab', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('no gasta nada hasta que lo apruebes')
   })
 
+  it('grants web browsing only after the confirmation, and says every page is approved', async () => {
+    const granted: AgentClient = { ...CLAUDE, scopes: ['read', 'web'] }
+    respond({
+      agent_access_status: ACTIVE_STATUS,
+      agent_client_set_grants: { ...ACTIVE_STATUS, clients: [granted] },
+    })
+    render(AssistantsTab)
+
+    const web = await screen.findByRole('checkbox', { name: 'Navegar la web: Claude Code' })
+    expect(web).not.toBeChecked()
+    await fireEvent.click(web)
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('no se abre nada hasta que lo apruebes')
+    expect(invokeMock).not.toHaveBeenCalledWith('agent_client_set_grants', expect.anything())
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Permitir' }))
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('agent_client_set_grants', {
+        clientId: 'cl_abc123',
+        grants: { localWrite: false, remoteSpend: false, web: true },
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'Navegar la web: Claude Code' })).toBeChecked()
+    )
+  })
+
   it('withdraws a grant at once, without asking', async () => {
     const both: AgentClient = { ...CLAUDE, scopes: ['read', 'local_write', 'remote_spend'] }
     const prepareOnly: AgentClient = { ...CLAUDE, scopes: ['read', 'local_write'] }
@@ -507,7 +534,7 @@ describe('AssistantsTab', () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('agent_client_set_grants', {
         clientId: 'cl_abc123',
-        grants: { localWrite: true, remoteSpend: false },
+        grants: { localWrite: true, remoteSpend: false, web: false },
       })
     )
     await waitFor(() =>
