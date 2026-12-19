@@ -1,4 +1,8 @@
-import type { DictationHandler, DictationLabels, DictationLogLevel } from '../Dictation/dictation.svelte'
+import type {
+  DictationHandler,
+  DictationLabels,
+  DictationLogLevel,
+} from '../Dictation/dictation.svelte'
 import type { CanonicalDocument, ValidationFailure } from './document-contract'
 import type { WritingColorLabelKey } from './writing-colors'
 

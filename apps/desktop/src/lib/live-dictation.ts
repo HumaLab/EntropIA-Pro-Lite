@@ -21,12 +21,12 @@ export async function startLiveDictation(
   ]).finally(() => clearTimeout(timer))
   if (!settings) return null
 
-  const mode = import.meta.env.VITE_LOCAL_ML === '1'
-    ? settings[STT_MODE] ?? DEFAULT_STT_MODE
-    : 'assemblyai'
-  const enabled = mode === 'assemblyai'
-    ? settings[STT_LIVE_DICTATION] === 'true'
-    : mode === 'local' && settings[STT_LIVE_DICTATION_LOCAL] === 'true'
+  const mode =
+    import.meta.env.VITE_LOCAL_ML === '1' ? (settings[STT_MODE] ?? DEFAULT_STT_MODE) : 'assemblyai'
+  const enabled =
+    mode === 'assemblyai'
+      ? settings[STT_LIVE_DICTATION] === 'true'
+      : mode === 'local' && settings[STT_LIVE_DICTATION_LOCAL] === 'true'
   if (!enabled) return null
 
   const onPartial = new Channel<string>()
@@ -89,7 +89,10 @@ export async function startLiveDictation(
       // Destruction can overtake a normal stop while it waits for queued audio.
       if (stopped) return ''
       stopped = true
-      const text = await invoke<string>('live_dictation_stop', { sessionId, cancel: cancel || failed })
+      const text = await invoke<string>('live_dictation_stop', {
+        sessionId,
+        cancel: cancel || failed,
+      })
       if (failed && !cancel) throw new Error()
       return text
     },

@@ -6,7 +6,13 @@
   import { transcribeDictation } from '$lib/transcription'
   import { writingEditorLabels } from '$lib/writing-editor-labels'
 
-  let { value, onchange, maxlength, preview = $bindable(''), field }: {
+  let {
+    value,
+    onchange,
+    maxlength,
+    preview = $bindable(''),
+    field,
+  }: {
     value: string
     onchange: (value: string) => void
     maxlength?: number
@@ -21,7 +27,10 @@
   )
   function suffix(text: string) {
     const space = value && !/\s$/.test(value) && !/^[,.;:!?)]/.test(text) ? ' ' : ''
-    return (space + text).slice(0, maxlength == null ? undefined : Math.max(0, maxlength - value.length))
+    return (space + text).slice(
+      0,
+      maxlength == null ? undefined : Math.max(0, maxlength - value.length)
+    )
   }
 
   const dictation = createDictation({
@@ -56,11 +65,21 @@
     prefix.setAttribute('aria-hidden', 'true')
     layer.append(prefix, preview)
     Object.assign(layer.style, {
-      gridArea: '1 / 1', zIndex: '1', pointerEvents: 'none', whiteSpace: 'pre-wrap',
-      overflowWrap: 'anywhere', overflow: 'hidden', maxHeight: '6lh',
-      fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight,
-      lineHeight: style.lineHeight, color: style.color, minWidth: '0',
-      padding: style.padding, border: `${style.borderTopWidth} solid transparent`,
+      gridArea: '1 / 1',
+      zIndex: '1',
+      pointerEvents: 'none',
+      whiteSpace: 'pre-wrap',
+      overflowWrap: 'anywhere',
+      overflow: 'hidden',
+      maxHeight: '6lh',
+      fontFamily: style.fontFamily,
+      fontSize: style.fontSize,
+      fontWeight: style.fontWeight,
+      lineHeight: style.lineHeight,
+      color: style.color,
+      minWidth: '0',
+      padding: style.padding,
+      border: `${style.borderTopWidth} solid transparent`,
     })
     parent.style.display = 'grid'
     input.style.gridArea = '1 / 1'
@@ -79,7 +98,9 @@
     const events = ['focus', 'blur', 'scroll']
     for (const event of events) input.addEventListener(event, align)
     align()
-    void tick().then(() => { if (layer.isConnected) align() })
+    void tick().then(() => {
+      if (layer.isConnected) align()
+    })
     return () => {
       for (const event of events) input.removeEventListener(event, align)
       layer.remove()

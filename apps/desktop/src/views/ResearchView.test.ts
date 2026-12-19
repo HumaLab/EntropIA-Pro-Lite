@@ -318,7 +318,9 @@ describe('ResearchView alcance de la investigación', () => {
     await screen.findByText('Conflicto SOIP 1965-66')
     const question = questionBox()
     await fireEvent.submit(question.form!)
-    const validation = screen.getByText('Escribí una pregunta sobre material que ya esté en el archivo.')
+    const validation = screen.getByText(
+      'Escribí una pregunta sobre material que ya esté en el archivo.'
+    )
     expect(validation).toHaveAttribute('role', 'alert')
     await dictate('¿Qué pasó?')
     await waitFor(() => expect(question).toHaveValue('¿Qué pasó?'))

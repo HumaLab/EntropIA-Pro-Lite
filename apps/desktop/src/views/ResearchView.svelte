@@ -610,7 +610,9 @@
               bind:element={dictationField}
               value={question}
               aria-label={$currentLocale && t('research.questionPlaceholder')}
-              placeholder={dictationPreview ? undefined : $currentLocale && t('research.questionPlaceholder')}
+              placeholder={dictationPreview
+                ? undefined
+                : $currentLocale && t('research.questionPlaceholder')}
               oninput={(event) => updateQuestion(event.currentTarget.value)}
             />
             {#if !creating}
@@ -619,7 +621,9 @@
                   <DraftDictation
                     bind:preview={dictationPreview}
                     field={dictationField}
-                    value={question} onchange={updateQuestion} />
+                    value={question}
+                    onchange={updateQuestion}
+                  />
                 {/key}
               </div>
             {/if}

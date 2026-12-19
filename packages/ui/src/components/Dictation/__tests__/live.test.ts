@@ -9,35 +9,66 @@ function setup() {
   vi.stubGlobal('navigator', {
     mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: release }] }) },
   })
-  const processor = { connect: vi.fn(), disconnect: vi.fn(), onaudioprocess: null as
-    null | ((event: { inputBuffer: { getChannelData(): Float32Array } }) => void) }
+  const processor = {
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    onaudioprocess: null as
+      null | ((event: { inputBuffer: { getChannelData(): Float32Array } }) => void),
+  }
   vi.stubGlobal('MediaRecorder', undefined)
-  vi.stubGlobal('AudioContext', class {
-    sampleRate = 48000
-    createMediaStreamSource() { return { connect: vi.fn(), disconnect: vi.fn() } }
-    createScriptProcessor() { return processor }
-    createGain() { return { gain: {}, connect: vi.fn() } }
-    close = vi.fn()
-  })
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      sampleRate = 48000
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() }
+      }
+      createScriptProcessor() {
+        return processor
+      }
+      createGain() {
+        return { gain: {}, connect: vi.fn() }
+      }
+      close = vi.fn()
+    }
+  )
   const session = { push: vi.fn(), stop: vi.fn(async () => ' Final ') }
   let open!: (value: typeof session | null) => void
-  const pending = new Promise<typeof session | null>((resolve) => { open = resolve })
-  const startLive = vi.fn((_rate: number, _partial: (text: string) => void, _fail: () => void) => pending)
-  const batch = Object.assign(vi.fn(async (_audio: Blob) => 'Batch'), { startLive })
+  const pending = new Promise<typeof session | null>((resolve) => {
+    open = resolve
+  })
+  const startLive = vi.fn(
+    (_rate: number, _partial: (text: string) => void, _fail: () => void) => pending
+  )
+  const batch = Object.assign(
+    vi.fn(async (_audio: Blob) => 'Batch'),
+    { startLive }
+  )
   const ontext = vi.fn()
   const controller = createDictation({
-    insertion: 'plain-text', ontext, ondictate: batch, maxSeconds: 300,
-    labels, logPrefix: '[test]', onlog: undefined,
+    insertion: 'plain-text',
+    ontext,
+    ondictate: batch,
+    maxSeconds: 300,
+    labels,
+    logPrefix: '[test]',
+    onlog: undefined,
   })
-  const record = () => processor.onaudioprocess!({
-    inputBuffer: { getChannelData: () => Float32Array.of(0.5) },
-  })
+  const record = () =>
+    processor.onaudioprocess!({
+      inputBuffer: { getChannelData: () => Float32Array.of(0.5) },
+    })
   return { controller, session, open, record, startLive, ontext, release, batch }
 }
 
 it('buffers opening speech, previews only the latest partial and inserts once on stop', async () => {
   const { controller, session, open, record, startLive, ontext, release, batch } = setup()
-  vi.stubGlobal('MediaRecorder', class { start() {} })
+  vi.stubGlobal(
+    'MediaRecorder',
+    class {
+      start() {}
+    }
+  )
   const starting = controller.toggle()
   expect(startLive).not.toHaveBeenCalled()
   await starting
@@ -65,7 +96,9 @@ it('keeps the full WAV if the gate returns null after stop', async () => {
   const stopping = controller.toggle()
   open(null)
   await stopping
-  expect(batch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'audio/wav', size: 46 }))
+  expect(batch).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ type: 'audio/wav', size: 46 })
+  )
   expect(ontext).toHaveBeenCalledExactlyOnceWith('Batch')
 })
 
@@ -84,7 +117,11 @@ it('cancels a late session without forwarding buffered audio after destroy', asy
 it('cancels pending writes on destroy during stop and discards the result', async () => {
   const { controller, session, open, record, ontext } = setup()
   let resolve!: (text: string) => void
-  session.stop.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+  session.stop.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done
+    })
+  )
   await controller.toggle()
   open(session)
   record()

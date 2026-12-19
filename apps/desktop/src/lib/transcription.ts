@@ -302,7 +302,9 @@ export async function restoreTranscriptionVersion(versionId: string): Promise<st
   return invoke<string>('restore_transcription_version', { versionId })
 }
 
-export const transcribeDictation = Object.assign(transcribeRecording, { startLive: startLiveDictation })
+export const transcribeDictation = Object.assign(transcribeRecording, {
+  startLive: startLiveDictation,
+})
 
 async function transcribeRecording(blob: Blob): Promise<string> {
   const tempPath = await createDictationTempPath(blob)

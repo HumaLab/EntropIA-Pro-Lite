@@ -11,17 +11,24 @@ export async function dictate(result: string | Promise<string>) {
     platform: navigator.platform,
     mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) },
   })
-  vi.stubGlobal('MediaRecorder', class {
-    state = 'inactive'
-    ondataavailable?: (event: { data: Blob }) => void
-    onstop?: (event: Event) => void
-    start() { this.state = 'recording' }
-    requestData() { this.ondataavailable?.({ data: new Blob(['audio']) }) }
-    stop() {
-      this.state = 'inactive'
-      this.onstop?.(new Event('stop'))
+  vi.stubGlobal(
+    'MediaRecorder',
+    class {
+      state = 'inactive'
+      ondataavailable?: (event: { data: Blob }) => void
+      onstop?: (event: Event) => void
+      start() {
+        this.state = 'recording'
+      }
+      requestData() {
+        this.ondataavailable?.({ data: new Blob(['audio']) })
+      }
+      stop() {
+        this.state = 'inactive'
+        this.onstop?.(new Event('stop'))
+      }
     }
-  })
+  )
   onTestFinished(() => {
     transcribe.mockReset()
     vi.unstubAllGlobals()
@@ -48,16 +55,27 @@ export async function startLivePreview(final: string) {
     mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) },
   })
   const processor = {
-    connect: vi.fn(), disconnect: vi.fn(),
-    onaudioprocess: null as ((event: { inputBuffer: { getChannelData(): Float32Array } }) => void) | null,
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    onaudioprocess: null as
+      ((event: { inputBuffer: { getChannelData(): Float32Array } }) => void) | null,
   }
-  vi.stubGlobal('AudioContext', class {
-    sampleRate = 16000
-    createMediaStreamSource() { return { connect: vi.fn(), disconnect: vi.fn() } }
-    createScriptProcessor() { return processor }
-    createGain() { return { gain: {}, connect: vi.fn() } }
-    close = vi.fn()
-  })
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      sampleRate = 16000
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() }
+      }
+      createScriptProcessor() {
+        return processor
+      }
+      createGain() {
+        return { gain: {}, connect: vi.fn() }
+      }
+      close = vi.fn()
+    }
+  )
   onTestFinished(() => {
     Reflect.deleteProperty(transcribeDictation, 'startLive')
     vi.unstubAllGlobals()

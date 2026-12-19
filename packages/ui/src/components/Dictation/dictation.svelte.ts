@@ -406,28 +406,39 @@ export function createDictation(options: DictationOptions) {
       resetDictationTimer()
       cancelLive(live)
       live = null
-      void failDictationCapture(options.labels.dictationTranscriptionFailed, 'live dictation failed')
+      void failDictationCapture(
+        options.labels.dictationTranscriptionFailed,
+        'live dictation failed'
+      )
     }
 
-    opening = start(dictationSampleRate, (text) => {
-      if (!destroyed && dictationProcessorNode === node) {
-        // Only editor toolbars need a short preview. Plain text renders inside the field.
-        dictationMessage = options.insertion !== 'plain-text' && text.length > 100 ? '…' + text.slice(-100) : text
+    opening = start(
+      dictationSampleRate,
+      (text) => {
+        if (!destroyed && dictationProcessorNode === node) {
+          // Only editor toolbars need a short preview. Plain text renders inside the field.
+          dictationMessage =
+            options.insertion !== 'plain-text' && text.length > 100 ? '…' + text.slice(-100) : text
+        }
+      },
+      fail
+    ).then(
+      (session) => {
+        if (!session) return
+        if (destroyed) {
+          cancelLive(session)
+          return
+        }
+        live = session
+        for (const chunk of dictationPcmChunks) session.push(chunk)
+        dictationPcmChunks = []
+      },
+      () => {
+        // Stop may already be waiting for the gate with its processor disconnected.
+        liveFailed = true
+        fail()
       }
-    }, fail).then((session) => {
-      if (!session) return
-      if (destroyed) {
-        cancelLive(session)
-        return
-      }
-      live = session
-      for (const chunk of dictationPcmChunks) session.push(chunk)
-      dictationPcmChunks = []
-    }, () => {
-      // Stop may already be waiting for the gate with its processor disconnected.
-      liveFailed = true
-      fail()
-    })
+    )
   }
 
   async function finalizePcmDictation() {
@@ -449,7 +460,9 @@ export function createDictation(options: DictationOptions) {
       if (!receivedAudio || silent) {
         cancelLive(session)
         setDictationMessage(
-          receivedAudio ? options.labels.dictationSilentMicrophone : options.labels.dictationNoAudio,
+          receivedAudio
+            ? options.labels.dictationSilentMicrophone
+            : options.labels.dictationNoAudio,
           'error',
           receivedAudio
         )
@@ -568,7 +581,8 @@ export function createDictation(options: DictationOptions) {
         userAgent: navigator.userAgent,
         platform: navigator.platform,
         // Live sessions need PCM; keep MediaRecorder available without Web Audio.
-        hasMediaRecorder: typeof MediaRecorder !== 'undefined' &&
+        hasMediaRecorder:
+          typeof MediaRecorder !== 'undefined' &&
           !(options.ondictate?.startLive && typeof audioContextConstructor === 'function'),
         hasAudioContext: typeof audioContextConstructor === 'function',
         hasTauriRuntime: '__TAURI_INTERNALS__' in window,

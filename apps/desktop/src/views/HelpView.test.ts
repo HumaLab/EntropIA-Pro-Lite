@@ -131,7 +131,9 @@ describe('HelpView', () => {
     const input = await composer()
     const preview = await startLivePreview('Hola')
     preview('Hola')
-    await waitFor(() => expect(input.parentElement?.querySelector('[role=status]')).toHaveTextContent('Hola'))
+    await waitFor(() =>
+      expect(input.parentElement?.querySelector('[role=status]')).toHaveTextContent('Hola')
+    )
     input.focus()
     expect(input).toBeVisible()
     expect(input).toHaveFocus()
@@ -167,7 +169,9 @@ describe('HelpView', () => {
     const visible = () => input.parentElement?.querySelector('[role=status]')?.textContent
     preview('sobre')
     await waitFor(() => expect(visible()).toBe('Mi duda sobre'))
-    expect(input.closest('.chat-composer')?.querySelector('.chat-composer__actions')).not.toHaveTextContent('sobre')
+    expect(
+      input.closest('.chat-composer')?.querySelector('.chat-composer__actions')
+    ).not.toHaveTextContent('sobre')
     expect(input).not.toHaveAttribute('readonly')
     await fireEvent.focus(input)
     expect(visible()).toBe('Mi duda sobre')
@@ -192,7 +196,11 @@ describe('HelpView', () => {
     render(HelpView)
     const input = await composer()
     let finish!: (text: string) => void
-    await dictate(new Promise<string>((resolve) => { finish = resolve }))
+    await dictate(
+      new Promise<string>((resolve) => {
+        finish = resolve
+      })
+    )
     expect(screen.getByRole('button', { name: 'Procesando dictado...' })).toBeDisabled()
     await fireEvent.input(input, { target: { value: 'Mi duda' } })
     finish('  sobre notas  ')
@@ -1410,7 +1418,9 @@ describe('HelpView', () => {
       render(HelpView, { props: { embedded: true, maximized: true } })
       await composer()
       expect(document.querySelectorAll('.help-view__optins')).toHaveLength(1)
-      expect(document.querySelector('.help-view__optins')).not.toHaveClass('help-view__optins--compact')
+      expect(document.querySelector('.help-view__optins')).not.toHaveClass(
+        'help-view__optins--compact'
+      )
     })
 
     it('hints live on superscript info icons as tooltips, not in paragraphs', async () => {

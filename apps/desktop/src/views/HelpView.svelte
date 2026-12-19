@@ -921,7 +921,9 @@
               <DraftDictation
                 bind:preview={dictationPreview}
                 field={dictationField}
-                value={draft} onchange={(value) => (draft = value)} />
+                value={draft}
+                onchange={(value) => (draft = value)}
+              />
             {/key}
             <Button
               variant="primary"

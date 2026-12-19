@@ -6,24 +6,38 @@ function setup() {
   const stop = vi.fn()
   const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop }] }))
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
-  vi.stubGlobal('MediaRecorder', class {
-    state = 'inactive'
-    ondataavailable?: (event: { data: Blob }) => void
-    onstop?: (event: Event) => void
-    start() { this.state = 'recording' }
-    requestData() { this.ondataavailable?.({ data: new Blob(['audio']) }) }
-    stop() {
-      this.state = 'inactive'
-      this.onstop?.(new Event('stop'))
+  vi.stubGlobal(
+    'MediaRecorder',
+    class {
+      state = 'inactive'
+      ondataavailable?: (event: { data: Blob }) => void
+      onstop?: (event: Event) => void
+      start() {
+        this.state = 'recording'
+      }
+      requestData() {
+        this.ondataavailable?.({ data: new Blob(['audio']) })
+      }
+      stop() {
+        this.state = 'inactive'
+        this.onstop?.(new Event('stop'))
+      }
     }
-  })
+  )
   let resolve!: (text: string) => void
-  const result = new Promise<string>((done) => { resolve = done })
+  const result = new Promise<string>((done) => {
+    resolve = done
+  })
   const ondictate = vi.fn(() => result)
   const ontext = vi.fn()
   const controller = createDictation({
-    insertion: 'plain-text', ontext, ondictate, maxSeconds: 300,
-    labels: DEFAULT_WRITING_EDITOR_LABELS, logPrefix: '[test]', onlog: undefined,
+    insertion: 'plain-text',
+    ontext,
+    ondictate,
+    maxSeconds: 300,
+    labels: DEFAULT_WRITING_EDITOR_LABELS,
+    logPrefix: '[test]',
+    onlog: undefined,
   })
   return { controller, getUserMedia, stop, ondictate, ontext, resolve }
 }
