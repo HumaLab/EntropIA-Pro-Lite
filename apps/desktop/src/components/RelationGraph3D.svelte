@@ -13,11 +13,8 @@
   import { ActionIcon, IconButton, tooltip } from '@entropia/ui'
   import type { Entity, Triple } from '@entropia/store'
   import { getStore } from '$lib/db'
-  import {
-    identityEntityAliasResolver,
-    loadEntityAliasResolver,
-    type EntityAliasResolver,
-  } from '$lib/entity-aliases'
+  import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
+  import { collectionGraph } from '$lib/collection-graph'
   import { locale, t, type I18nKey } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
   import {
@@ -624,24 +621,25 @@
       const [{ default: ForceGraph3D }, rows, aliases] = await Promise.all([
         import('3d-force-graph'),
         getStore().triples.findGraphRows(collectionId),
-        loadEntityAliasResolver(),
+        getStore().entityAliases.list().catch(() => []),
       ])
       if (loadedFor !== loadKey || !container) return
       ForceGraph = ForceGraph3D
       tripleRows = rows.triples
       entityRows = rows.entities
       titles = new Map(rows.items.map((item) => [item.id, item.title]))
-      resolveAlias = aliases
+      selected = null
+      // A restored view brings back the entities the user had expanded.
+      expanded = pendingSnapshot?.expanded ?? []
+      const result = collectionGraph(collectionId, tripleRows, settings.structure, expanded, aliases)
+      resolveAlias = result.resolveAlias
       const byName = new Map<string, string>()
       for (const entity of entityRows) {
         const k = nameKey(resolveAlias(entity.value))
         if (!byName.has(k)) byName.set(k, entity.entityType)
       }
       types = byName
-      selected = null
-      // A restored view brings back the entities the user had expanded.
-      expanded = pendingSnapshot?.expanded ?? []
-      graph = buildRelationGraph(tripleRows, settings.structure, expanded, resolveAlias)
+      graph = result.graph
       status = 'ready'
       if (!instance) createInstance(ForceGraph3D)
       if (!observer) {
