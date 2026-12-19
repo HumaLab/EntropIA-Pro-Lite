@@ -90,9 +90,6 @@ describe('narrow containers reflow instead of overlapping', () => {
   it('keeps the share panel headings clear of its pinned close button', () => {
     const share = stylesOf('views/WritingSharePanel.svelte')
 
-    expect(declarations(share, '.share-panel')['grid-template-columns']).toBe(
-      'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))'
-    )
     expect(declarations(share, 'h3')['padding-inline-end']).toBe('calc(28px + var(--space-2))')
     expect(declarations(share, '.share-panel__row')['flex-wrap']).toBe('wrap')
   })

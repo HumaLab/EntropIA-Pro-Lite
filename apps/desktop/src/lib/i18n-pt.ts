@@ -1896,6 +1896,12 @@ export const pt: PartialDictionary = {
   'writing.siteTitle': 'Publicar no meu site',
   'writing.siteHint':
     'Chega ao seu site do EntropIA Web como um capítulo oculto: você revisa e publica por lá. Se enviar de novo, o mesmo capítulo é atualizado; se já estava publicado, a alteração entra no ar.',
+  'writing.siteConnect': 'Conectar minha conta',
+  'writing.siteConnectHint':
+    'Conecte sua conta do EntropIA Web uma única vez. O navegador abre para você aprovar e depois você volta para cá.',
+  'writing.siteConnected': 'Pronto, você já está conectado como {email}.',
+  'writing.siteConnectedNext': 'Escolha o site e clique em “Enviar para o meu site”.',
+  'writing.siteChecking': 'Verificando sua conexão com o EntropIA Web…',
   'writing.siteChoose': 'Site',
   'writing.siteNew': 'Criar um novo site',
   'writing.siteNewName': 'Nome do site',

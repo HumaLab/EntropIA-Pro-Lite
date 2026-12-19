@@ -17,6 +17,11 @@ export interface PublishedCollection {
 
 const RECONNECT = new Set(['entropia_web_not_connected', 'entropia_web_rejected'])
 
+/** The site does not know this computer: connecting is the way forward. */
+export function needsConnection(error: unknown): boolean {
+  return RECONNECT.has(String(error))
+}
+
 function connectionCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24))
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
@@ -34,7 +39,7 @@ async function connected<T>(action: () => Promise<T>, onConnecting: () => void):
   try {
     return await action()
   } catch (error) {
-    if (!RECONNECT.has(String(error))) throw error
+    if (!needsConnection(error)) throw error
     onConnecting()
     await connectEntropiaWeb()
     return action()
@@ -77,8 +82,10 @@ export interface PublishedChapter {
 
 export type ChapterTarget = { siteId: number } | { newSite: string }
 
-export function listWebSites(documentId: string, onConnecting: () => void): Promise<WebSites> {
-  return connected(() => invoke<WebSites>('entropia_web_sites', { documentId }), onConnecting)
+/** Without `onConnecting` it only asks: it never opens the browser. */
+export function listWebSites(documentId: string, onConnecting?: () => void): Promise<WebSites> {
+  const ask = () => invoke<WebSites>('entropia_web_sites', { documentId })
+  return onConnecting ? connected(ask, onConnecting) : ask()
 }
 
 export function publishChapter(

@@ -8,6 +8,7 @@ vi.mock('$lib/settings', async (original) => ({
   settingsGet: (...args: unknown[]) => settingsGet(...args),
 }))
 
+import WritingShareMenu from './WritingShareMenu.svelte'
 import WritingSharePanel from './WritingSharePanel.svelte'
 
 const site = { id: 12, titulo: 'Mi tesis', publicado: false, tiene_documento: true }
@@ -28,11 +29,18 @@ function answer(replies: Record<string, unknown>) {
 
 function open() {
   return render(WritingSharePanel, {
+    mode: 'site',
     documentId: 'doc-1',
     title: 'Conserveros',
     articleHtml: () => Promise.resolve('<p>Texto</p>'),
     onclose: () => {},
   })
+}
+
+async function send() {
+  const button = await screen.findByRole('button', { name: 'Enviar a mi sitio' })
+  await waitFor(() => expect(button).toBeEnabled())
+  await fireEvent.click(button)
 }
 
 const sent = () =>
@@ -51,8 +59,7 @@ describe('WritingSharePanel: publish to my site', () => {
       entropia_web_publish_writing: chapter,
     })
     open()
-    await fireEvent.click(screen.getByRole('button', { name: 'Publicar en mi sitio' }))
-    await fireEvent.click(await screen.findByRole('button', { name: 'Enviar a mi sitio' }))
+    await send()
 
     expect(await screen.findByText(/oculto hasta que lo publiques/)).toBeInTheDocument()
     expect(sent()[0]?.[1]).toEqual({
@@ -72,9 +79,8 @@ describe('WritingSharePanel: publish to my site', () => {
       entropia_web_publish_writing: chapter,
     })
     open()
-    await fireEvent.click(screen.getByRole('button', { name: 'Publicar en mi sitio' }))
     expect(await screen.findByLabelText('Nombre del sitio')).toHaveValue('Conserveros')
-    await fireEvent.click(screen.getByRole('button', { name: 'Enviar a mi sitio' }))
+    await send()
     await waitFor(() =>
       expect(sent()[0]?.[1]).toMatchObject({ siteId: null, newSite: 'Conserveros' })
     )
@@ -90,8 +96,7 @@ describe('WritingSharePanel: publish to my site', () => {
       entropia_web_publish_writing: chapter,
     })
     open()
-    await fireEvent.click(screen.getByRole('button', { name: 'Publicar en mi sitio' }))
-    await fireEvent.click(await screen.findByRole('button', { name: 'Enviar a mi sitio' }))
+    await send()
     expect(await screen.findByText(/oculto hasta que lo publiques/)).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -101,19 +106,49 @@ describe('WritingSharePanel: publish to my site', () => {
       entropia_web_sites: () => Promise.reject('EntropIA Web respondió 404: No existe.'),
     })
     open()
-    await fireEvent.click(screen.getByRole('button', { name: 'Publicar en mi sitio' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('No existe.')
   })
 
-  it('shows the HLab blog only where its key was saved', async () => {
-    answer({})
-    const { unmount } = open()
-    await waitFor(() => expect(settingsGet).toHaveBeenCalled())
-    expect(screen.queryByRole('button', { name: 'Enviar a hlab.com.ar' })).not.toBeInTheDocument()
+  it('asks to connect without opening the browser, then says the account is connected', async () => {
+    let connected = false
+    answer({
+      entropia_web_sites: () =>
+        connected
+          ? Promise.resolve({ cuenta: 'yo@ejemplo.org', sitios: [site] })
+          : Promise.reject('entropia_web_not_connected'),
+      entropia_web_connect_url: 'https://hlab.com.ar/conectar-entropia/x',
+      entropia_web_connect: () => {
+        connected = true
+        return Promise.resolve('yo@ejemplo.org')
+      },
+    })
+    open()
+    const button = await screen.findByRole('button', { name: 'Conectar mi cuenta' })
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(invoke).not.toHaveBeenCalledWith('open_external_url', expect.anything())
+    await fireEvent.click(button)
+    expect(await screen.findByText(/ya estás conectado como yo@ejemplo.org/)).toBeInTheDocument()
+    await send()
+    await waitFor(() => expect(sent()).toHaveLength(1))
+  })
+})
+
+describe('WritingShareMenu', () => {
+  it('lists the choices, with the HLab blog only where its key was saved', async () => {
+    settingsGet.mockReset().mockResolvedValue(null)
+    const onselect = vi.fn()
+    const { unmount } = render(WritingShareMenu, { mode: null, onselect })
+    await fireEvent.click(screen.getByRole('button', { name: 'Compartir y publicar' }))
+    expect(screen.getAllByRole('menuitem')).toHaveLength(2)
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Publicar en mi sitio' }))
+    expect(onselect).toHaveBeenCalledWith('site')
     unmount()
 
     settingsGet.mockResolvedValue('clave')
-    open()
-    expect(await screen.findByRole('button', { name: 'Enviar a hlab.com.ar' })).toBeInTheDocument()
+    render(WritingShareMenu, { mode: null, onselect })
+    await fireEvent.click(screen.getByRole('button', { name: 'Compartir y publicar' }))
+    expect(
+      await screen.findByRole('menuitem', { name: 'Enviar a hlab.com.ar' })
+    ).toBeInTheDocument()
   })
 })

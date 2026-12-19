@@ -927,8 +927,8 @@ You do not need to go to Settings to sync a manuscript: the **Sync now** button 
 
 To write as a pair, each person uses their own sync account and they share the same manuscript.
 
-1. With the manuscript open, click **Share and publish** on the bar (the paper-plane icon).
-2. In **Share with another account**, type the email of the other person's EntropIA account and click **Share**.
+1. With the manuscript open, click **Share and publish** on the bar (the paper-plane icon) and choose **Share with another account**.
+2. Type the email of the other person's EntropIA account and click **Share**.
 3. The other person receives it on their next sync. In the Writing list, shared manuscripts carry the **Shared** mark.
 
 From then on, what each of you writes reaches the other on sync. Avoid editing the same paragraph at the same time: if both change the manuscript between one sync and the next, the other version is kept as a separate manuscript, as between your own computers. Before applying received changes, the [version history](#historial-de-versiones) saves what you had. Moving the manuscript to the bin does so for both.
@@ -943,8 +943,8 @@ The collections the manuscript is linked to are not shared: each person sees onl
 
 This option is for the HLab team: it sends the manuscript to the hlab.com.ar blog without copying and pasting.
 
-1. Click **Share and publish** on the manuscript bar.
-2. The first time, under **Send to hlab.com.ar**, paste the **Key for publishing to hlab.com.ar** the team gave you and click **Save key**. It is stored in the system keyring.
+1. Click **Share and publish** on the manuscript bar and choose **Send to hlab.com.ar**. It appears on computers where the team's key was already saved.
+2. If the site rejects the saved key, paste the **Key for publishing to hlab.com.ar** the team gave you and click **Save key**. It is stored in the system keyring.
 3. Click **Send to hlab.com.ar**. When it finishes you see **Ready** and **Open in the admin panel** takes you to the article in the site's administration panel.
 
 The first send arrives as a **hidden draft**: nobody sees it until it is published from the site panel, where the category and image are also chosen. If you send the same manuscript again, the title and text are updated; if it was already published, the change goes live immediately. Citations are sent as footnotes, as in the HTML download. The site does not keep paragraph alignment.
@@ -954,8 +954,8 @@ The first send arrives as a **hidden draft**: nobody sees it until it is publish
 
 Use it to show your research results on a site of your own, without copying and pasting. You need an EntropIA Web account, which is free.
 
-1. Click **Share and publish** on the manuscript bar, then **Publish to my site**.
-2. The first time, the browser opens: sign in with your account (or create one) and approve the connection.
+1. Click **Share and publish** on the manuscript bar and choose **Publish to my site**.
+2. The first time, click **Connect my account**. The browser opens: sign in with your account (or create one) and approve the connection. EntropIA tells you that you are connected.
 3. Under **Site**, choose one of yours or **Create a new site** and type its name.
 4. Click **Send to my site**. When it finishes, **Review on my site** opens the chapter on the web.
 

@@ -3850,7 +3850,7 @@
 - «Restaurar «{title}»»
 - ««{title}» volvió a la lista.»
 
-### Varios (1/8)
+### Varios (1/9)
 
 - «(sin verificar)» `writing.zoteroLibraryUnverified`
 - «1 pieza de contexto enviada» `writing.agentSentCount.one`
@@ -3900,7 +3900,7 @@
 - «Búsqueda por significado no disponible: sin espacio semántico activo. Solo se muestran coincidencias de texto.» `writing.zoteroSemanticLexicalOnly`
 - «Cambios pendientes» `writing.status.pending`
 
-### Varios (2/8)
+### Varios (2/9)
 
 - «Cancelar» `writing.citeCancel, writing.discardCancel, writing.noteCreateCancel, writing.sectionDeleteCancel, writing.zoteroLibraryCancel`
 - «Capítulo» `writing.locatorChapter`
@@ -3916,6 +3916,9 @@
 - «Compartir» `writing.shareAdd`
 - «Compartir con otra cuenta» `writing.shareTitle`
 - «Compartir y publicar» `writing.shareToggle`
+- «Comprobando tu conexión con EntropIA Web…» `writing.siteChecking`
+- «Conectar mi cuenta» `writing.siteConnect`
+- «Conectá tu cuenta de EntropIA Web una sola vez. Se abre el navegador para que lo apruebes y volvés acá.» `writing.siteConnectHint`
 - «Consultando al modelo…» `writing.agentAsking`
 - «Copia local sin verificar ahora» `writing.zoteroDetailLocalCopy`
 - «Crear un sitio nuevo» `writing.siteNew`
@@ -3938,6 +3941,10 @@
 - «El texto queda independiente: si la nota cambia después, tu documento no.» `writing.notesCopyHelp`
 - «El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.» `writing.agentTargetChanged`
 - «El vínculo queda vivo: si la nota cambia, te lo avisamos sin tocar tu texto.» `writing.notesLinkHelp`
+- «Elegí el sitio y tocá «Enviar a mi sitio».» `writing.siteConnectedNext`
+
+### Varios (3/9)
+
 - «Elegí una acción» `writing.agentPick`
 - «Elegí una versión para verla.» `writing.historyPick`
 - «Eliminar» `writing.discardConfirm`
@@ -3945,9 +3952,6 @@
 - «Eliminar la sección y su contenido» `writing.sectionDelete`
 - «Eliminar «{title}»» `writing.discard`
 - «Empezá a escribir…» `writing.placeholder`
-
-### Varios (3/8)
-
 - «En pausa: Zotero no responde. Se reintenta solo cuando conteste.» `writing.zoteroBibliographySyncWaiting`
 - «En pausa: la API local de Zotero está apagada. Activala en Zotero y volvé a sincronizar.» `writing.zoteroBibliographySyncApiDisabled`
 - «En pausa: {detail}» `writing.zoteroBibliographySyncPaused`
@@ -3976,14 +3980,14 @@
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal}» `writing.zoteroBibliographySyncIndexingNoEta`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · {blocked} en espera: {reason}» `writing.zoteroBibliographySyncBlockedBacklog`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · ~{eta} restantes» `writing.zoteroBibliographySyncIndexing`
+
+### Varios (4/9)
+
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · ~{eta} restantes · {blocked} en espera: {reason}» `writing.zoteroBibliographySyncIndexingWaiting`
 - «Folio» `writing.locatorFolio`
 - «Formato de descarga» `writing.downloadFormats`
 - «Fuentes citadas» `writing.exportSources`
 - «Grupo» `writing.zoteroLibraryTypeGroup`
-
-### Varios (4/8)
-
 - «Guardado» `writing.status.saved`
 - «Guardado automático» `writing.historyAuto`
 - «Guardado en {path}» `writing.exportSaved`
@@ -4013,21 +4017,22 @@
 - «Leyendo la biblioteca…» `writing.zoteroLoading`
 - «Leyendo la ficha…» `writing.zoteroDetailLoading`
 - «Listo» `writing.citeDone`
+- «Listo, ya estás conectado como {email}.» `writing.siteConnected`
 - «Listo: el artículo está en hlab.com.ar.» `writing.publishDone`
 - «Listo: está en «{site}», oculto hasta que lo publiques.» `writing.siteDoneHidden`
 - «Listo: se actualizó en «{site}» y ya está a la vista.» `writing.siteDoneLive`
 - «Llega a tu sitio de EntropIA Web como un capítulo oculto: lo revisás y lo publicás desde ahí. Si lo volvés a enviar, se actualiza el mismo capítulo; si ya estaba publicado, el cambio sale al aire.» `writing.siteHint`
 - «Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.» `writing.publishHint`
 - «Lo seleccionado» `writing.agentWillSend`
+
+### Varios (5/9)
+
 - «Localizador» `writing.citeLocator`
 - «Línea» `writing.locatorLine`
 - «Mail de su cuenta de EntropIA» `writing.shareEmail`
 - «Markdown no tiene comentarios: al descargar en Markdown, los comentarios salen como nota al pie, y se avisa.» `writing.exportCiteMarkdownComment`
 - «Mi biblioteca» `writing.zoteroLibraryPersonal`
 - «Mostrar tags automáticos ({count})» `writing.zoteroAutomaticTagsShow`
-
-### Varios (5/8)
-
 - «Mostrar u ocultar el esquema» `writing.toggleOutline`
 - «Mostrar u ocultar el panel de investigación» `writing.toggleResearch`
 - «Motivo: {reason}» `writing.zoteroDetailReason`
@@ -4054,14 +4059,14 @@
 - «Nota insertada en el manuscrito.» `writing.notesInserted`
 - «Obra no disponible en Zotero» `writing.zoteroDetailLost`
 - «Ocultar tags automáticos» `writing.zoteroAutomaticTagsHide`
+
+### Varios (6/9)
+
 - «Otra ventana guardó este documento mientras escribías, así que reintentar pisaría ese trabajo. Lo que escribiste sigue acá y en el registro de recuperación: copialo antes de volver a abrir el documento.» `writing.saveConflict`
 - «Para compartir hace falta tener la sincronización activa.» `writing.shareNeedsSync`
 - «Para sincronizar, Zotero tiene que estar respondiendo en el puerto local.» `writing.zoteroBibliographySyncNeedsZotero`
 - «Parámetros del modelo» `writing.agentModelParams`
 - «Pedirle al agente» `writing.agentAsk`
-
-### Varios (6/8)
-
 - «Por contenido» `writing.zoteroContentTag`
 - «Por qué» `writing.agentRationale`
 - «Por significado» `writing.searchFoundMeaning, writing.zoteroSemanticTag`
@@ -4093,6 +4098,9 @@
 - «Se quitaron {count} marcador(es) de nota al pie sin nota asociada, que impedían abrir el documento. El cambio se guarda con tu próxima edición.» `writing.repaired`
 - «Sección» `writing.locatorSection`
 - «Seleccioná el fragmento que querés citar.» `writing.corpusSelectFirst`
+
+### Varios (7/9)
+
 - «Seleccioná un pasaje del documento para guardarlo como nota.» `writing.noteCreateNoSelection`
 - «Seleccioná un pasaje del documento para pedirle algo al agente.» `writing.agentNoSelection`
 - «Sin copia de los metadatos.» `writing.zoteroDetailNoSnapshot`
@@ -4100,9 +4108,6 @@
 - «Sin notas para esa búsqueda.» `writing.notesEmpty`
 - «Sin número de página» `writing.corpusPageUnnumbered`
 - «Sin recuperación sobre el corpus: las acciones que buscan evidencia no están disponibles en esta variante.» `writing.agentNoRetrieval`
-
-### Varios (7/8)
-
 - «Sin resultados para esa búsqueda.» `writing.corpusEmpty`
 - «Sin título» `writing.newDocumentTitle`
 - «Sin títulos todavía.» `writing.outlineEmpty`
@@ -4131,6 +4136,9 @@
 - «Todavía no hay versiones guardadas. Se guarda una cada diez minutos de trabajo y otra antes de recibir cambios de otra cuenta.» `writing.historyEmpty`
 - «Todos los apartados» `writing.historySectionAll`
 - «Tu biblioteca aparece acá cuando Zotero responde.» `writing.zoteroStart`
+
+### Varios (8/9)
+
 - «Tu documento sigue diciendo lo que insertaste — no lo tocamos. Así dice la nota ahora:» `writing.noteChangedBody`
 - «Tu texto no se modificó y el fragmento sigue acá. Esto es lo que quedó registrado cuando la vinculaste:» `writing.noteMissingBody`
 - «Título del documento» `writing.titleLabel`
@@ -4140,9 +4148,6 @@
 - «Ver ficha» `writing.zoteroDetails`
 - «Ver y editar los prompts» `writing.agentEditPrompts`
 - «Versión guardada» `writing.historyOther`
-
-### Varios (8/8)
-
 - «Volumen» `writing.locatorVolume`
 - «Volver a las notas» `writing.notesBack`
 - «Volver a los documentos» `writing.backToList`
@@ -4170,6 +4175,9 @@
 - «{hours} h {minutes} min» `writing.zoteroEtaHoursMinutes`
 - «{minutes} min» `writing.zoteroEtaMinutes`
 - «{provider} · {model}» `writing.agentModel`
+
+### Varios (9/9)
+
 - ««{title}» pasa a la papelera, al pie de la lista. Su contenido, sus versiones y su historial se conservan, y desde ahí lo podés restaurar.» `writing.discardMessage`
 - «¿Eliminar el documento?» `writing.discardTitle`
 - «¿Eliminar esta sección?» `writing.sectionDeleteTitle`

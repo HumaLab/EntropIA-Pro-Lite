@@ -2051,6 +2051,12 @@ const es = {
   'writing.siteTitle': 'Publicar en mi sitio',
   'writing.siteHint':
     'Llega a tu sitio de EntropIA Web como un capítulo oculto: lo revisás y lo publicás desde ahí. Si lo volvés a enviar, se actualiza el mismo capítulo; si ya estaba publicado, el cambio sale al aire.',
+  'writing.siteConnect': 'Conectar mi cuenta',
+  'writing.siteConnectHint':
+    'Conectá tu cuenta de EntropIA Web una sola vez. Se abre el navegador para que lo apruebes y volvés acá.',
+  'writing.siteConnected': 'Listo, ya estás conectado como {email}.',
+  'writing.siteConnectedNext': 'Elegí el sitio y tocá «Enviar a mi sitio».',
+  'writing.siteChecking': 'Comprobando tu conexión con EntropIA Web…',
   'writing.siteChoose': 'Sitio',
   'writing.siteNew': 'Crear un sitio nuevo',
   'writing.siteNewName': 'Nombre del sitio',
@@ -4875,6 +4881,12 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.siteTitle': 'Publish to my site',
   'writing.siteHint':
     'It arrives at your EntropIA Web site as a hidden chapter: you review and publish it there. Sending it again updates the same chapter; if it was already published, the change goes live.',
+  'writing.siteConnect': 'Connect my account',
+  'writing.siteConnectHint':
+    'Connect your EntropIA Web account just once. The browser opens for you to approve it, and you come back here.',
+  'writing.siteConnected': 'Done, you are connected as {email}.',
+  'writing.siteConnectedNext': 'Choose the site and press “Send to my site”.',
+  'writing.siteChecking': 'Checking your connection to EntropIA Web…',
   'writing.siteChoose': 'Site',
   'writing.siteNew': 'Create a new site',
   'writing.siteNewName': 'Site name',

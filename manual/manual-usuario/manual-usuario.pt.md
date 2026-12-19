@@ -927,8 +927,8 @@ Não é preciso ir às Configurações para sincronizar um manuscrito: o botão 
 
 Para escrever a quatro mãos, cada pessoa usa sua própria conta de sincronização e as duas compartilham o mesmo manuscrito.
 
-1. Com o manuscrito aberto, clique em **Compartilhar e publicar** na barra (o ícone do avião de papel).
-2. Em **Compartilhar com outra conta**, digite o e-mail da conta do EntropIA da outra pessoa e clique em **Compartilhar**.
+1. Com o manuscrito aberto, clique em **Compartilhar e publicar** na barra (o ícone do avião de papel) e escolha **Compartilhar com outra conta**.
+2. Digite o e-mail da conta do EntropIA da outra pessoa e clique em **Compartilhar**.
 3. A outra pessoa o recebe na próxima sincronização. Na lista de Escrita, os manuscritos compartilhados levam a marca **Compartilhado**.
 
 A partir desse momento, o que cada um escreve chega ao outro ao sincronizar. É melhor não editar o mesmo parágrafo ao mesmo tempo: se os dois alterarem o manuscrito entre uma sincronização e a seguinte, a outra versão é mantida como manuscrito à parte, igual ao que acontece entre seus computadores. Antes de aplicar as alterações recebidas, o [histórico de versões](#historial-de-versiones) guarda o que você tinha. Mandar o manuscrito para a lixeira o manda para os dois.
@@ -943,8 +943,8 @@ As coleções às quais o manuscrito está vinculado não são compartilhadas: c
 
 Esta opção é para a equipe do HLab: envia o manuscrito para o blog de hlab.com.ar sem copiar e colar.
 
-1. Clique em **Compartilhar e publicar** na barra do manuscrito.
-2. Na primeira vez, em **Enviar para hlab.com.ar**, cole a **Chave para publicar em hlab.com.ar** que a equipe lhe passou e clique em **Salvar chave**. Ela fica guardada no armazenamento de chaves do sistema.
+1. Clique em **Compartilhar e publicar** na barra do manuscrito e escolha **Enviar para hlab.com.ar**. A opção aparece nos computadores onde a chave da equipe já foi salva.
+2. Se o site recusar a chave salva, cole a **Chave para publicar em hlab.com.ar** que a equipe lhe passou e clique em **Salvar chave**. Ela fica guardada no armazenamento de chaves do sistema.
 3. Clique em **Enviar para hlab.com.ar**. Quando terminar, aparece **Pronto** e **Abrir no painel de administração** leva ao artigo no painel de administração do site.
 
 O primeiro envio chega como **rascunho oculto**: ninguém o vê até que seja publicado pelo painel do site, onde também se escolhem a categoria e a imagem. Se você enviar o mesmo manuscrito de novo, o título e o texto são atualizados; se ele já estava publicado, a alteração vai ao ar na hora. As citações são enviadas como notas de rodapé, igual ao download em HTML. O site não preserva o alinhamento dos parágrafos.
@@ -954,8 +954,8 @@ O primeiro envio chega como **rascunho oculto**: ninguém o vê até que seja pu
 
 Serve para mostrar os resultados da sua pesquisa em um site próprio, sem copiar e colar. É preciso ter uma conta do EntropIA Web, que é gratuita.
 
-1. Clique em **Compartilhar e publicar** na barra do manuscrito e depois em **Publicar no meu site**.
-2. Na primeira vez, o navegador é aberto: entre com sua conta (ou crie uma) e aprove a conexão.
+1. Clique em **Compartilhar e publicar** na barra do manuscrito e escolha **Publicar no meu site**.
+2. Na primeira vez, clique em **Conectar minha conta**. O navegador é aberto: entre com sua conta (ou crie uma) e aprove a conexão. O EntropIA avisa que você já está conectado.
 3. Em **Site**, escolha um dos seus ou **Criar um novo site** e escreva o nome.
 4. Clique em **Enviar para o meu site**. Quando terminar, **Revisar no meu site** abre o capítulo na web.
 

@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::db::commands::run_blocking_db_task;
 use crate::db::state::AppDbState;
@@ -64,6 +64,7 @@ pub fn entropia_web_connect_url(code: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn entropia_web_connect(
     code: String,
+    app: tauri::AppHandle,
     db: State<'_, AppDbState>,
 ) -> Result<String, String> {
     if !valid_code(&code) {
@@ -118,6 +119,12 @@ pub async fn entropia_web_connect(
         )
     })
     .await?;
+
+    // The person is still in the browser: bring them back to where they left off.
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
     Ok(collected.cuenta)
 }
 
