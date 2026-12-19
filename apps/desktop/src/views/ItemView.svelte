@@ -72,7 +72,11 @@
   import ItemMapViewer from './ItemMapViewer.svelte'
   import ItemAssetPanel from './ItemAssetPanel.svelte'
   import OccurrenceStepper from './OccurrenceStepper.svelte'
-  import { locateOccurrences, type OccurrencePassage } from '$lib/relation-occurrences'
+  import {
+    locateOccurrences,
+    type OccurrencePassage,
+    type OccurrenceTarget,
+  } from '$lib/relation-occurrences'
   import {
     buildLayoutBlockViews,
     countLayoutBlocksByFilter,
@@ -3345,68 +3349,82 @@
   $effect(() => {
     const targets = occurrenceTargets
     occurrenceSteps = []
-    if (!targets) {
+    const first = targets?.[0]
+    if (!targets || !first) {
       occurrencesLoading = false
       return
     }
     occurrencesLoading = true
     let cancelled = false
+    const isCancelled = () => cancelled
     const store = getStore()
-    const itemAssets = new Map<string, Promise<Asset[]>>()
-    const texts = new Map<string, Promise<string>>()
-    void (async () => {
-      const steps: OccurrenceStep[] = []
-      for (const [targetIndex, target] of targets.entries()) {
-        let pendingAssets = itemAssets.get(target.itemId)
-        if (!pendingAssets) {
-          // A failed document or page must not erase passages already found elsewhere.
-          pendingAssets = store.assets.findByItem(target.itemId).then(visibleAssets, () => [])
-          itemAssets.set(target.itemId, pendingAssets)
-        }
-        const available = await pendingAssets
-        if (cancelled) return
-        const candidates = target.assetId
-          ? available.filter((asset) => asset.id === target.assetId)
-          : available
-        const found: OccurrenceStep[] = []
-        for (const asset of candidates) {
-          let pendingText = texts.get(asset.id)
-          if (!pendingText) {
-            pendingText = (
-              asset.type === 'audio'
-                ? store.transcriptions.findByAsset(asset.id)
-                : store.extractions.findByAsset(asset.id)
-            ).then((row) => row?.textContent ?? '', () => '')
-            texts.set(asset.id, pendingText)
-          }
-          const rawText = await pendingText
+    const texts = new Map<string, string>()
+    const steps: OccurrenceStep[] = []
+    const candidatesFor = (target: OccurrenceTarget, available: Asset[]) =>
+      target.assetId ? available.filter((asset) => asset.id === target.assetId) : available
+
+    async function appendSteps(target: OccurrenceTarget, targetIndex: number, candidates: Asset[]) {
+      let matchIndex = 0
+      for (const asset of candidates) {
+        let rawText = texts.get(asset.id)
+        if (rawText === undefined) {
+          rawText = await (
+            asset.type === 'audio'
+              ? store.transcriptions.findByAsset(asset.id)
+              : store.extractions.findByAsset(asset.id)
+          ).then((row) => row?.textContent ?? '', () => '')
           if (cancelled) return
-          for (const passage of locateOccurrences(rawText, target)) {
-            found.push({
-              targetIndex,
-              matchIndex: found.length,
-              assetId: asset.id,
-              rawText,
-              passage,
-            })
-          }
+          texts.set(asset.id, rawText)
         }
-        if (!found.length) {
-          found.push({
-            targetIndex,
-            matchIndex: 0,
-            assetId: target.assetId ?? candidates[0]?.id ?? null,
-            rawText: '',
-            passage: null,
-          })
-        }
-        steps.push(...found)
-        // Mark the first source without waiting for the remaining documents.
-        if (targetIndex === 0 && targets.length > 1 && occurrenceSession?.index === 0) {
-          occurrenceSteps = [...found]
+        for (const passage of locateOccurrences(rawText, target)) {
+          steps.push({ targetIndex, matchIndex: matchIndex++, assetId: asset.id, rawText, passage })
         }
       }
-      if (!cancelled) occurrenceSteps = steps
+      if (!matchIndex) {
+        steps.push({
+          targetIndex,
+          matchIndex: 0,
+          assetId: target.assetId ?? candidates[0]?.id ?? null,
+          rawText: '',
+          passage: null,
+        })
+      }
+    }
+
+    void (async () => {
+      const firstAssets = await store.assets.findByItem(first.itemId).then(visibleAssets, () => [])
+      if (cancelled) return
+      await appendSteps(first, 0, candidatesFor(first, firstAssets))
+      if (cancelled) return
+      const remaining = targets.slice(1)
+      if (remaining.length) {
+        // Mark the first source without waiting for the remaining documents.
+        if (occurrenceSession?.index === 0) occurrenceSteps = [...steps]
+        const otherItems = [...new Set(remaining.map((target) => target.itemId))].filter(
+          (id) => id !== first.itemId
+        )
+        const available = await store.assets.findByItems(otherItems, isCancelled)
+        if (cancelled) return
+        for (const [id, rows] of available) available.set(id, visibleAssets(rows))
+        available.set(first.itemId, firstAssets)
+        const remainingCandidates = remaining.map((target) =>
+          candidatesFor(target, available.get(target.itemId) ?? [])
+        )
+        const pageIds = new Set<string>()
+        for (const candidates of remainingCandidates) {
+          for (const asset of candidates) {
+            if (asset.type !== 'audio' && !texts.has(asset.id)) pageIds.add(asset.id)
+          }
+        }
+        const extracted = await store.assets.findExtractionTexts([...pageIds], isCancelled)
+        if (cancelled) return
+        for (const id of pageIds) texts.set(id, extracted.get(id) ?? '')
+        for (const [index, target] of remaining.entries()) {
+          await appendSteps(target, index + 1, remainingCandidates[index]!)
+          if (cancelled) return
+        }
+      }
+      occurrenceSteps = steps
     })()
       .catch(() => {
         // Missing/deleted/unreadable text is evidence unavailable, never an exact match.

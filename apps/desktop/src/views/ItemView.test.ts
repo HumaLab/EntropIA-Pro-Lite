@@ -247,6 +247,15 @@ function createStore({
     },
     assets: {
       findByItem: vi.fn().mockResolvedValue(assetsRows),
+      findByItems: vi.fn(async (ids: string[]) =>
+        new Map(ids.map((id) => [id, assetsRows.filter((asset) => asset.itemId === id)]))
+      ),
+      findExtractionTexts: vi.fn(async (ids: string[]) =>
+        new Map(ids.flatMap((id) => {
+          const row = extractionsByAsset[id]
+          return row ? [[id, row.textContent] as const] : []
+        }))
+      ),
       create: vi.fn().mockImplementation(async (data) => ({
         ...data,
         id: 'asset-pdf-crop-1',
@@ -731,6 +740,142 @@ describe('ItemView multi-asset navigation', () => {
     expect(workspace.activeNavigation.current).toEqual(collection)
   })
 
+  it('marks the first passage before batching only the remaining visible document pages', async () => {
+    const first = deferred<{ textContent: string; method: string }>()
+    const remaining = deferred<Map<string, string>>()
+    passageMark.mockClear()
+    const otherAssets = [
+      { id: 'cover', itemId: 'item-2', path: 'container.pdf', type: 'pdf' as const, createdAt: 1 },
+      { id: 'audio', itemId: 'item-2', path: 'interview.mp3', type: 'audio' as const, createdAt: 2 },
+      { id: 'page', itemId: 'item-2', path: 'scan.png', type: 'image' as const, createdAt: 3,
+        parentAssetId: 'cover', pageNumber: 1 },
+    ]
+    const store = createStore({
+      assetsRows: [...multiPageAssets, ...otherAssets],
+      transcriptionsByAsset: { audio: { textContent: 'José en audio' } },
+    })
+    storeRef.current = store
+    store.assets.findByItem.mockImplementation(async (id: string) =>
+      id === 'item-1' ? multiPageAssets : otherAssets
+    )
+    store.assets.findExtractionTexts.mockReturnValue(remaining.promise)
+    store.extractions.findByAsset.mockImplementation(async (id: string) =>
+      id === 'asset-page-2' ? first.promise : null
+    )
+    const target = {
+      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
+      itemId: 'item-1', itemTitle: 'Primer documento', assetId: 'asset-page-2',
+    }
+    const targets = [
+      target,
+      { ...target, itemId: 'item-2', itemTitle: 'Segundo documento', assetId: null },
+      { ...target, assetId: 'asset-page-1' },
+      target,
+    ]
+    const collection: View = { name: 'collection', id: 'col-1', collectionName: 'Colección 1' }
+    workspace.activeNavigation.resetToPath([
+      collection,
+      { name: 'item', ...target, occurrenceSession: { kind: 'entity', targets, index: 0 } },
+    ])
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await waitFor(() => expect(store.extractions.findByAsset).toHaveBeenCalledWith('asset-page-2'))
+    expect(store.assets.findByItems).not.toHaveBeenCalled()
+    expect(store.assets.findExtractionTexts).not.toHaveBeenCalled()
+
+    first.resolve({ textContent: 'José en el primero', method: 'light' })
+    await waitFor(() => expect(passageMark).toHaveBeenCalledWith(
+      expect.any(HTMLElement), 'José en el primero',
+      expect.arrayContaining([{ start: 0, end: 4, role: 'passage' }])
+    ))
+    expect(screen.getByText('Aparición 1 de 1')).toBeVisible()
+    expect(store.assets.findByItems).toHaveBeenCalledOnce()
+    expect(store.assets.findByItems.mock.calls[0]?.[0]).toEqual(['item-2'])
+    expect(store.assets.findExtractionTexts).toHaveBeenCalledOnce()
+    expect(store.assets.findExtractionTexts.mock.calls[0]?.[0]).toEqual(['page', 'asset-page-1'])
+
+    remaining.resolve(new Map([
+      ['asset-page-1', 'José en otro folio'],
+      ['page', 'José y José'],
+    ]))
+    expect(await screen.findByText('Aparición 1 de 6')).toBeVisible()
+    expect(store.transcriptions.findByAsset).toHaveBeenCalledWith('audio')
+    expect(store.extractions.findByAsset).not.toHaveBeenCalledWith('page')
+    expect(store.extractions.findByAsset).not.toHaveBeenCalledWith('cover')
+    expect(store.extractions.findByAsset).not.toHaveBeenCalledWith('asset-page-1')
+    await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+    expect(workspace.activeNavigation.current).toMatchObject({
+      itemId: 'item-2', assetId: 'audio', occurrenceSession: { index: 1, matchIndex: 0 },
+    })
+    workspace.activeNavigation.back()
+    expect(workspace.activeNavigation.current).toEqual(collection)
+  })
+
+  it('does not mark an occurrence from a batch if the opened page has since been edited', async () => {
+    const store = createStore({
+      assetsRows: multiPageAssets,
+      extractionsByAsset: {
+        'asset-page-1': { textContent: 'José en el primero' },
+        'asset-page-2': { textContent: 'Texto editado' },
+      },
+    })
+    storeRef.current = store
+    store.assets.findExtractionTexts.mockResolvedValue(new Map([
+      ['asset-page-2', 'José antes de la edición'],
+    ]))
+    const target = {
+      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
+      itemId: 'item-1', itemTitle: 'Primer documento', assetId: 'asset-page-1',
+    }
+    const targets = [target, { ...target, assetId: 'asset-page-2' }]
+    workspace.activeNavigation.navigate({
+      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets, index: 0 },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByText('Aparición 1 de 2')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Siguiente' })).toBeEnabled())
+    passageMark.mockClear()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+    expect(await screen.findByText('No se encontró el pasaje en el texto disponible.')).toBeVisible()
+    await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('Texto editado'))
+    expect(screen.getByText('Aparición 2 de 2')).toBeVisible()
+    expect(passageMark).not.toHaveBeenCalled()
+  })
+
+  it('discards a superseded occurrence batch before reading its pages', async () => {
+    const assets = deferred<Map<string, typeof multiPageAssets>>()
+    const store = createStore({
+      assetsRows: multiPageAssets,
+      extractionsByAsset: {
+        'asset-page-1': { textContent: 'José' },
+        'asset-page-2': { textContent: 'Ana' },
+      },
+    })
+    storeRef.current = store
+    store.assets.findByItems.mockReturnValue(assets.promise)
+    const target = {
+      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
+      itemId: 'item-1', itemTitle: 'Primer documento', assetId: 'asset-page-1',
+    }
+    const next = { ...target, value: 'Ana', assetId: 'asset-page-2' }
+    workspace.activeNavigation.navigate({
+      name: 'item', ...target, occurrenceSession: {
+        kind: 'entity', targets: [target, { ...target, itemId: 'item-2' }], index: 0,
+      },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await waitFor(() => expect(store.assets.findByItems).toHaveBeenCalledOnce())
+
+    workspace.activeNavigation.replace({
+      name: 'item', ...next, occurrenceSession: { kind: 'entity', targets: [next], index: 0 },
+    })
+    assets.resolve(new Map([['item-2', multiPageAssets]]))
+    await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('Ana'))
+    expect(screen.getByText('Aparición 1 de 1')).toBeVisible()
+    expect(store.assets.findExtractionTexts).not.toHaveBeenCalled()
+    expect(workspace.activeNavigation.current).toMatchObject({ assetId: 'asset-page-2' })
+  })
+
   it('shows the passage text before the queue probe finishes, never an empty placeholder while reading', async () => {
     const read = deferred<{ textContent: string; method: string }>()
     const queue = deferred<null>()
@@ -800,8 +945,13 @@ describe('ItemView multi-asset navigation', () => {
     const later = deferred<null>()
     passageMark.mockClear()
     storeRef.current.extractions.findByAsset.mockImplementation(async (id: string) =>
-      id === 'asset-page-2' ? page.promise : id === 'asset-page-1' && failLater ? later.promise : null
+      id === 'asset-page-2' ? page.promise : null
     )
+    storeRef.current.assets.findExtractionTexts.mockImplementation(async () => {
+      // The repository reports only successful page reads in the batch.
+      await later.promise.catch(() => null)
+      return new Map()
+    })
     const target = {
       kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
       itemId: 'item-1', itemTitle: 'Acta histórica', assetId: failLater ? 'asset-page-2' : null,
