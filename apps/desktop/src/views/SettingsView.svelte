@@ -17,6 +17,7 @@
     sttMode: string
     sttLocalEngine: string
     sttLocalDiarize: boolean
+    liveDictationLocal: boolean
     ocrhMode: string
     ocrhLocalEngine: string
     ocrlProfile: string
@@ -351,7 +352,8 @@
   let showAssemblyAiApiKey = $state(false)
   let assemblyAiCollectionSpeakerLabels = $state(true)
   let liveDictation = $state(false)
-  const canUseLiveDictation = $derived(!LOCAL_ML || sttMode === 'assemblyai')
+  let liveDictationLocal = $state(false)
+  const canUseCloudLiveDictation = $derived(!LOCAL_ML || sttMode === 'assemblyai')
   let glmOcrApiKey = $state('')
   let maskedGlmOcrApiKey = $state('')
   let showGlmOcrApiKey = $state(false)
@@ -904,6 +906,7 @@
       sttMode,
       sttLocalEngine,
       sttLocalDiarize,
+      liveDictationLocal,
       ocrhMode,
       ocrhLocalEngine,
       ocrlProfile,
@@ -947,6 +950,7 @@
     | 'sttMode'
     | 'sttLocalEngine'
     | 'sttLocalDiarize'
+    | 'liveDictationLocal'
     | 'ocrhMode'
     | 'ocrhLocalEngine'
     | 'ocrlProfile'
@@ -969,6 +973,7 @@
       sttMode !== baseline.sttMode ||
       sttLocalEngine !== baseline.sttLocalEngine ||
       sttLocalDiarize !== baseline.sttLocalDiarize ||
+      liveDictationLocal !== baseline.liveDictationLocal ||
       ocrhMode !== baseline.ocrhMode ||
       ocrhLocalEngine !== baseline.ocrhLocalEngine ||
       ocrlProfile !== baseline.ocrlProfile ||
@@ -1108,6 +1113,7 @@
         SETTINGS_KEYS.LLM_MODE,
         SETTINGS_KEYS.STT_MODE,
         SETTINGS_KEYS.STT_LIVE_DICTATION,
+        SETTINGS_KEYS.STT_LIVE_DICTATION_LOCAL,
         SETTINGS_KEYS.STT_LOCAL_ENGINE,
         SETTINGS_KEYS.STT_LOCAL_DIARIZE,
         SETTINGS_KEYS.OCRH_MODE,
@@ -1183,6 +1189,7 @@
       if (storedMode) llmMode = storedMode as LlmMode
       if (storedSttMode) sttMode = storedSttMode as SttMode
       liveDictation = stored[SETTINGS_KEYS.STT_LIVE_DICTATION] === 'true'
+      liveDictationLocal = stored[SETTINGS_KEYS.STT_LIVE_DICTATION_LOCAL] === 'true'
       if (storedSttLocalEngine === 'parakeet' || storedSttLocalEngine === 'whisper') {
         sttLocalEngine = storedSttLocalEngine
       }
@@ -1214,6 +1221,7 @@
         sttMode,
         sttLocalEngine,
         sttLocalDiarize,
+        liveDictationLocal,
         ocrhMode,
         ocrhLocalEngine,
         ocrlProfile,
@@ -2366,8 +2374,10 @@
           )
         ),
       ]
-      if (canUseLiveDictation) {
+      if (canUseCloudLiveDictation) {
         writes.push(settingsSet(SETTINGS_KEYS.STT_LIVE_DICTATION, String(liveDictation)))
+      } else if (sttMode === 'local') {
+        writes.push(settingsSet(SETTINGS_KEYS.STT_LIVE_DICTATION_LOCAL, String(liveDictationLocal)))
       }
       // Pro is local-first: persist the user-selected modes, not hardcoded
       // cloud ones. Lite shows none of these controls and never writes them:
@@ -3217,6 +3227,13 @@
                         wrapDescription
                       />
                     </RadioGroup>
+                    <Checkbox bind:checked={liveDictationLocal}>
+                      <strong>{t('settings.liveDictation')}</strong>
+                      <span class="settings__check-desc">
+                        {t('settings.liveDictationScope')}
+                        {t('settings.liveDictationLocalHint')}
+                      </span>
+                    </Checkbox>
                     {#if sttLocalEngine === 'parakeet'}
                       <!-- Checkbox is its own label: no wrapping label around it. -->
                       <Checkbox bind:checked={sttLocalDiarize}>
@@ -4380,10 +4397,13 @@
                 </div>
                 <p class="settings__hint">{t('settings.assemblyAiSpeakerLabelsHint')}</p>
               </div>
-              {#if canUseLiveDictation}
+              {#if canUseCloudLiveDictation}
                 <Checkbox bind:checked={liveDictation}>
                   <strong>{t('settings.liveDictation')}</strong>
-                  <span class="settings__check-desc">{t('settings.liveDictationHint')}</span>
+                  <span class="settings__check-desc">
+                    {t('settings.liveDictationScope')}
+                    {t('settings.liveDictationHint')}
+                  </span>
                 </Checkbox>
               {/if}
             </section>

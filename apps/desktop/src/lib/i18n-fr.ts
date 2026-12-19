@@ -663,6 +663,10 @@ export const fr: PartialDictionary = {
   'settings.sttPrivacyNotice':
     'Confidentialité : si vous utilisez AssemblyAI ou le mode automatique avec secours cloud, l’audio est envoyé à un fournisseur externe pour la transcription.',
   'settings.liveDictation': 'Dictée en direct',
+  'settings.liveDictationScope':
+    'Uniquement pour la dictée au micro. Cette option ne modifie pas la transcription des fichiers audio importés.',
+  'settings.liveDictationLocalHint':
+    'Parakeet et Whisper affichent des transcriptions partielles pendant que vous parlez, sans envoyer le son dans le cloud. Le délai dépend de votre matériel.',
   'settings.liveDictationHint':
     'EntropIA envoie l’audio à AssemblyAI pendant que vous parlez. AssemblyAI facture la durée de connexion. Si cette option est désactivée, la transcription commence à la fin de la dictée.',
   'settings.assemblyAiSpeakerLabels':

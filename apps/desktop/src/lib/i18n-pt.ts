@@ -645,6 +645,10 @@ export const pt: PartialDictionary = {
   'settings.sttPrivacyNotice':
     'Privacidade: se você usar o AssemblyAI ou o modo automático com alternativa na nuvem, o áudio é enviado a um provedor externo para transcrição.',
   'settings.liveDictation': 'Ditado ao vivo',
+  'settings.liveDictationScope':
+    'Apenas para ditado com o microfone. Esta opção não altera a transcrição de áudios importados.',
+  'settings.liveDictationLocalHint':
+    'Parakeet e Whisper mostram transcrições parciais enquanto você fala, sem enviar áudio para a nuvem. O tempo de resposta depende do seu equipamento.',
   'settings.liveDictationHint':
     'O EntropIA envia o áudio ao AssemblyAI enquanto você fala. O AssemblyAI cobra pelo tempo de conexão. Com esta opção desativada, a transcrição começa quando você encerra o ditado.',
   'settings.assemblyAiSpeakerLabels': 'Identificação de falantes no áudio da coleção',

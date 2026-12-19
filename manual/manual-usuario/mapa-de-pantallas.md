@@ -3339,6 +3339,7 @@
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
 - «Para elegir un modelo de la lista, primero cargá la clave de OpenRouter.» `settings.modelList.noKey`
+- «Parakeet y Whisper muestran transcripciones parciales mientras hablás, sin enviar audio a la nube. La demora depende de tu equipo.» `settings.liveDictationLocalHint`
 - «Português» `settings.languageOptionPt`
 - «Preferencias» `settings.preferences`
 - «Privacidad: si usás AssemblyAI o modo automático con fallback cloud, el audio se envía a un proveedor externo para transcribirlo.» `settings.sttPrivacyNotice`
@@ -3356,13 +3357,14 @@
 - «Servidor OpenAI-compatible (opcional)» `settings.openaiCompatibleBaseUrl.label`
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
+- «Solo para dictar con el micrófono. No cambia la transcripción de audios importados.» `settings.liveDictationScope`
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
-- «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
-- «Umbral de detección de cajas» `settings.layoutThreshold.label`
-- «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
 
 ### Varios (4/4)
 
+- «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
+- «Umbral de detección de cajas» `settings.layoutThreshold.label`
+- «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
 - «Usar esta API» `settings.apiSwitch.label`
 - «Usar este proveedor» `settings.provider.enabled`
 - «Ver modelos por tarea» `settings.openaiCompatibleBaseUrl.openModelParams`

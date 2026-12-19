@@ -1292,6 +1292,10 @@ const es = {
   'settings.sttPrivacyNotice':
     'Privacidad: si usás AssemblyAI o modo automático con fallback cloud, el audio se envía a un proveedor externo para transcribirlo.',
   'settings.liveDictation': 'Dictado en vivo',
+  'settings.liveDictationScope':
+    'Solo para dictar con el micrófono. No cambia la transcripción de audios importados.',
+  'settings.liveDictationLocalHint':
+    'Parakeet y Whisper muestran transcripciones parciales mientras hablás, sin enviar audio a la nube. La demora depende de tu equipo.',
   'settings.liveDictationHint':
     'EntropIA envía el audio a AssemblyAI mientras hablás. AssemblyAI cobra por el tiempo de conexión. Si desactivás esta opción, la transcripción empieza al detener el dictado.',
   'settings.assemblyAiSpeakerLabels': 'Identificación de hablantes en audio de colección',
@@ -6024,6 +6028,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.sttPrivacyNotice':
     'Privacy: if you use AssemblyAI or automatic mode with cloud fallback, audio is sent to an external provider for transcription.',
   'settings.liveDictation': 'Live dictation',
+  'settings.liveDictationScope':
+    'For microphone dictation only. This does not affect transcription of imported audio.',
+  'settings.liveDictationLocalHint':
+    'Parakeet and Whisper show partial transcripts as you speak without sending audio to the cloud. The delay depends on your hardware.',
   'settings.liveDictationHint':
     'EntropIA sends audio to AssemblyAI as you speak. AssemblyAI bills for connection time. When this is off, transcription starts when you stop dictating.',
   'settings.assemblyAiSpeakerLabels': 'Collection audio speaker identification',
