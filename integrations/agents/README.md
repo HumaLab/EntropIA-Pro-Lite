@@ -69,11 +69,12 @@ The user manual covers this flow for end users, in Spanish and English:
 [`manual-usuario.md` § 13.4](../../manual/manual-usuario/manual-usuario.md#asistentes-externos) /
 [`manual-usuario.en.md` § 13.4](../../manual/manual-usuario/manual-usuario.en.md#asistentes-externos).
 
-**One click.** Under **"Conectar un asistente"**, the **Conectar Claude Code /
-Codex / OpenCode / Pi / Antigravity / Gemini CLI / Code Assist / GitHub Copilot /
-Cursor** buttons pair a read-only client and register the `entropia` server in
-that assistant (`automation/setup.rs`): they run `claude mcp add -s user …`
-(after removing any old `entropia` entry) or `codex mcp add …`, or edit only the
+**One click.** Under **"Conectar un asistente"**, each assistant has a button
+with its name (**Claude Code**, **Codex**, **OpenCode**, **Pi**, **Antigravity**,
+**Gemini CLI / Code Assist**, **GitHub Copilot**, **Cursor**). The button pairs a
+read-only client and registers the `entropia` server in that assistant
+(`automation/setup.rs`): it runs `claude mcp add -s user …`
+(after removing any old `entropia` entry) or `codex mcp add …`, or edits only the
 `entropia` entry of the assistant's user-level JSON config (table below), keeping
 the rest. No token is read or written. A JSON-config assistant is paired only
 when its folder already exists; otherwise the panel says «no encontré … en esta

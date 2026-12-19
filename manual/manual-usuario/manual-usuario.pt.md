@@ -1118,7 +1118,7 @@ Além dos seus próprios agentes, o EntropIA pode atender a um **assistente exte
 
 ![Captura de Configurações → Assistentes: o interruptor Permitir assistentes externos ativo em 127.0.0.1, um assistente pareado com a permissão Preparar processamento e editar o corpus marcada, uma pasta de entrada e as linhas de conexão para Claude Code, Codex, OpenCode e Pi com o caminho do conector instalado.](images/EntropIA-Asistentes.webp)
 
-*A captura é da versão 1.3.0. Desde a 1.5.0 o painel acrescenta os botões **Conectar Claude Code**, **Conectar Codex**, **Conectar OpenCode** e **Conectar Pi** (e desde a 1.9.19 Antigravity, Gemini, GitHub Copilot e Cursor) e **Copiar instrução de configuração para qualquer assistente**; copie sempre as linhas do painel.*
+*A captura é da versão 1.3.0. Desde a 1.5.0 o painel acrescenta, em **Conectar un asistente**, um botão por assistente para conectá-lo com um clique: Claude Code, Codex, OpenCode e Pi (e desde a 1.9.19 Antigravity, Gemini, GitHub Copilot e Cursor; desde essa versão cada botão mostra só o nome do assistente) e **Copiar instrução de configuração para qualquer assistente**; copie sempre as linhas do painel.*
 
 #### Como funciona a conexão
 
@@ -1141,7 +1141,7 @@ A conexão vem **desligada de fábrica**. Com o interruptor desligado, não há 
 
 #### Conectar com um clique
 
-Em **Conectar un asistente** (*Conectar um assistente*), clique no botão do seu: **Conectar Claude Code**, **Conectar Codex**, **Conectar OpenCode**, **Conectar Pi**, **Conectar Antigravity**, **Conectar Gemini CLI / Code Assist**, **Conectar GitHub Copilot** ou **Conectar Cursor**. O EntropIA cria um cliente **somente leitura** com esse nome e registra o servidor `entropia` na configuração desse assistente:
+Em **Conectar un asistente** (*Conectar um assistente*), clique no botão do seu assistente: **Claude Code**, **Codex**, **OpenCode**, **Pi**, **Antigravity**, **Gemini CLI / Code Assist**, **GitHub Copilot** ou **Cursor**. O EntropIA cria um cliente **somente leitura** com esse nome e registra o servidor `entropia` na configuração desse assistente:
 
 - **Claude Code** e **Codex**: executa por você o comando `mcp add` deles (no Claude Code, no nível do usuário, para funcionar a partir de qualquer pasta; antes, remove um registro `entropia` anterior).
 - **OpenCode**, **Pi**, **Antigravity**, **Gemini**, **GitHub Copilot** e **Cursor**: acrescenta ou substitui só a entrada `entropia` no arquivo de configuração de usuário deles e deixa o resto do arquivo exatamente como estava (ordem e formato). Os arquivos são: OpenCode `~/.config/opencode/opencode.json`; Pi `~/.pi/agent/mcp.json` (ou `mcp.json` na pasta de `PI_CODING_AGENT_DIR`); Antigravity `~/.gemini/config/mcp_config.json`; o Gemini CLI e o Gemini Code Assist compartilham `~/.gemini/settings.json` (ou `.gemini/settings.json` dentro da pasta de `GEMINI_CLI_HOME`); GitHub Copilot `~/.copilot/mcp-config.json` (ou `mcp-config.json` na pasta de `COPILOT_HOME`); Cursor `~/.cursor/mcp.json`. A pasta do assistente precisa já existir; senão, ele diz **não foi possível encontrar … neste computador**. Um arquivo com comentários não é tocado: é recusado e fica como estava.
@@ -1237,7 +1237,7 @@ Verifique primeiro se o EntropIA está aberto e se **Permitir asistentes externo
 | «No pude acceder al llavero del sistema desde este proceso» (*não consegui acessar o chaveiro do sistema a partir deste processo*, código `-32007`). | O conector não alcança o chaveiro. No **Windows**, o Gerenciador de Credenciais só responde dentro da sessão da área de trabalho: não funciona a partir de uma sessão SSH nem de um serviço. No **macOS**, desbloqueie o chaveiro em **Acesso às Chaves**. No **Linux**, execute o assistente dentro da sessão da área de trabalho com o chaveiro desbloqueado. |
 | «La versión de este conector no coincide con la de EntropIA» (*a versão deste conector não coincide com a do EntropIA*, código `-32004`). | Atualize o EntropIA: o conector é instalado com ele. Depois, conecte de novo. |
 | `timeout: EntropIA no respondió a tiempo` (no `--check`). | O EntropIA está fechado, travado ou iniciando. Abra-o, espere carregar e repita. |
-| `MCP server entropia already exists` (Claude Code). | É um registro feito com uma versão anterior à 1.4.0. Use **Conectar Claude Code** ou copie de novo a linha do painel: ela remove o registro antigo antes de acrescentar o novo. |
+| `MCP server entropia already exists` (Claude Code). | É um registro feito com uma versão anterior à 1.4.0. Use o botão **Claude Code** de **Conectar un asistente** ou copie de novo a linha do painel: ela remove o registro antigo antes de acrescentar o novo. |
 | O assistente desiste ao iniciar o conector (Windows). | Alguns antivírus atrasam a primeira inicialização. Desde a 1.5.0 o conector usa um pipe nomeado que as proteções de rede não bloqueiam; se mesmo assim acontecer, aumente o tempo de espera de servidores MCP do assistente ou exclua a pasta do EntropIA no antivírus. |
 
 <a id="ayuda-en-la-app"></a>
@@ -1813,7 +1813,7 @@ O link guarda um instantâneo e permite consultar a nota de novo; ele não atual
 
 1. Instale o assistente no seu computador e confira se ele funciona por conta própria.
 2. No EntropIA, abra **Configurações → Assistentes** e ative **Permitir asistentes externos** (*permitir assistentes externos*).
-3. Clique em **Conectar Claude Code** (ou no do seu assistente). Se ele não estiver na lista, digite o nome dele, use **Copiar instrução de configuração para qualquer assistente** e cole-a no chat dele.
+3. Em **Conectar un asistente**, clique no botão do seu assistente (por exemplo **Claude Code**). Se ele não estiver na lista, digite o nome dele, use **Copiar instrução de configuração para qualquer assistente** e cole-a no chat dele.
 4. Reinicie o assistente e peça a ele «Mostre o estado do EntropIA»: ele deve responder com a versão e a quantidade de coleções.
 5. Se você quiser que ele também prepare lotes, marque **Preparar procesamiento y editar el corpus** (*preparar processamento e editar o corpus*) abaixo do nome dele; para que ele possa pedir processamento pago, **Pedir procesamiento pago** (*pedir processamento pago*). Cada gasto, importação, substituição de texto ou exclusão será aprovado por você em um quadro do EntropIA.
 6. Quando não for mais usá-lo, clique em **Revogar**.
@@ -1874,7 +1874,7 @@ O link guarda um instantâneo e permite consultar a nota de novo; ele não atual
 | Ao fechar aparece **Otimizando o arquivo…** | O EntropIA recupera espaço em disco da sua base. Não desligue o computador: a janela se fecha sozinha ao terminar. |
 | Não sei como fazer algo e não encontro no manual | Abra a [ajuda](#ayuda-en-la-app) com a bolha da barra inferior e pergunte a ela. Para um erro, marque **Diagnóstico**. |
 | A ajuda só responde perguntas frequentes | Falta a chave do OpenRouter ou a conta não tem crédito. Cadastre-a em **Configurações → APIs remotas → OpenRouter** ([13.5](#ayuda-en-la-app)). |
-| **Conectar Claude Code** (ou outro) diz que não o encontra ou não responde | Use **ou copie o comando** e cole a linha à mão, ou **Copiar instrução de configuração para qualquer assistente**. Confira a conexão com `--check` ([13.4](#asistentes-externos)). |
+| O botão do seu assistente em **Conectar un asistente** (por exemplo **Claude Code**) diz que não o encontra ou não responde | Use **ou copie o comando** e cole a linha à mão, ou **Copiar instrução de configuração para qualquer assistente**. Confira a conexão com `--check` ([13.4](#asistentes-externos)). |
 | Meu assistente não é Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot nem Cursor | Use **Copiar instrução de configuração para qualquer assistente** e cole-a no chat dele ([13.4](#asistentes-externos)). |
 | Um aviso diz que o layout ou o texto correspondem a **outra versão da imagem** | Clique em **Executar o layout novamente** ou **Executar o OCR novamente**, ou escolha a versão certa em **Metadados → Versões da imagem**. Para muitos documentos, use **Configurações → Manutenção** ([16.6](#mantenimiento)). |
 | Ao refazer o OCR ou transcrever de novo, o EntropIA pergunta se deve continuar | No OCR, a página tem correções feitas à mão que serão substituídas; no áudio, **Transcrever novamente** sempre pede confirmação quando já existe uma transcrição (guardando até 10 **Versões anteriores** locais). Cancele se não quiser substituí-la. Os lotes nunca sobrescrevem um texto corrigido à mão. |

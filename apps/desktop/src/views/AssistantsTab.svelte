@@ -617,9 +617,10 @@
             variant="primary"
             size="sm"
             disabled={busy || !status}
+            aria-label={t('assistants.install.connect', { assistant: assistant.label })}
             onclick={() => connectAssistant(assistant)}
           >
-            {t('assistants.install.connect', { assistant: assistant.label })}
+            {assistant.label}
           </Button>
         {/each}
       </div>

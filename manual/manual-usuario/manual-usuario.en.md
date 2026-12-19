@@ -1118,7 +1118,7 @@ Besides its own agents, EntropIA can serve an **external assistant** installed o
 
 ![Screenshot of Settings → Assistants: the Allow external assistants switch on at 127.0.0.1, a paired assistant with the Prepare processing and edit the corpus permission ticked, an import folder and the connection lines for Claude Code, Codex, OpenCode and Pi with the path of the installed connector.](images/EntropIA-Asistentes.webp)
 
-*The screenshot is from version 1.3.0. Since 1.5.0 the panel adds the **Conectar Claude Code**, **Conectar Codex**, **Conectar OpenCode** and **Conectar Pi** buttons (and since 1.9.19 Antigravity, Gemini, GitHub Copilot and Cursor) and **Copy setup instruction for any assistant**; always copy the lines from the panel. Most of this panel's labels are shown in Spanish in both interface languages; this section gives the Spanish label with its meaning.*
+*The screenshot is from version 1.3.0. Since 1.5.0 the panel adds, under **Conectar un asistente**, one button per assistant to connect it with one click: Claude Code, Codex, OpenCode and Pi (and since 1.9.19 Antigravity, Gemini, GitHub Copilot and Cursor; since that version each button shows only the assistant's name) and **Copy setup instruction for any assistant**; always copy the lines from the panel. Most of this panel's labels are shown in Spanish in both interface languages; this section gives the Spanish label with its meaning.*
 
 #### How the connection works
 
@@ -1141,7 +1141,7 @@ The connection is **off by default**. With the switch off, nothing is listening.
 
 #### Connect with one click
 
-Under **Conectar un asistente** (*Connect an assistant*), click your assistant's button: **Conectar Claude Code**, **Conectar Codex**, **Conectar OpenCode**, **Conectar Pi**, **Conectar Antigravity**, **Conectar Gemini CLI / Code Assist**, **Conectar GitHub Copilot** or **Conectar Cursor** (in English: **Connect Claude Code**, etc.). EntropIA creates a **read-only** client with that name and registers the `entropia` server in that assistant's configuration:
+Under **Conectar un asistente** (*Connect an assistant*), click your assistant's button: **Claude Code**, **Codex**, **OpenCode**, **Pi**, **Antigravity**, **Gemini CLI / Code Assist**, **GitHub Copilot** or **Cursor**. EntropIA creates a **read-only** client with that name and registers the `entropia` server in that assistant's configuration:
 
 - **Claude Code** and **Codex**: it runs their `mcp add` command for you (in Claude Code, at user scope so it works from any folder; it first removes any earlier `entropia` registration).
 - **OpenCode**, **Pi**, **Antigravity**, **Gemini**, **GitHub Copilot** and **Cursor**: it adds or replaces only the `entropia` entry in their user configuration file and keeps the rest of the file exactly as it was (order and format). The files are: OpenCode `~/.config/opencode/opencode.json`; Pi `~/.pi/agent/mcp.json` (or `mcp.json` in the folder named by `PI_CODING_AGENT_DIR`); Antigravity `~/.gemini/config/mcp_config.json`; Gemini CLI and Gemini Code Assist share `~/.gemini/settings.json` (or `.gemini/settings.json` inside the folder named by `GEMINI_CLI_HOME`); GitHub Copilot `~/.copilot/mcp-config.json` (or `mcp-config.json` in the folder named by `COPILOT_HOME`); Cursor `~/.cursor/mcp.json`. The assistant's folder must already exist; otherwise it says **… not found on this computer**. A file with comments is not touched: it is refused and left as it was.
@@ -1237,7 +1237,7 @@ First check that EntropIA is open and **Permitir asistentes externos** is still 
 | "No pude acceder al llavero del sistema desde este proceso" (*I could not access the system keyring from this process*, code `-32007`). | The connector cannot reach the keyring. On **Windows**, Credential Manager only answers within the desktop session: it does not work from an SSH session or a service. On **macOS**, unlock the keychain from **Keychain Access**. On **Linux**, run the assistant within the desktop session with the keyring unlocked. |
 | "La versión de este conector no coincide con la de EntropIA" (*this connector's version does not match EntropIA's*, code `-32004`). | Update EntropIA: the connector is installed with it. Then connect again. |
 | `timeout: EntropIA no respondió a tiempo` (in `--check`). | EntropIA is closed, hung or starting. Open it, wait for it to load and repeat. |
-| `MCP server entropia already exists` (Claude Code). | It is a registration made with a version before 1.4.0. Use **Conectar Claude Code** or copy the panel's line again: it removes the old registration before adding the new one. |
+| `MCP server entropia already exists` (Claude Code). | It is a registration made with a version before 1.4.0. Use the **Claude Code** button under **Conectar un asistente** or copy the panel's line again: it removes the old registration before adding the new one. |
 | The assistant gives up while starting the connector (Windows). | Some antivirus products delay the first start. Since 1.5.0 the connector uses a named pipe that network shields do not block; if it still happens, increase the assistant's MCP server timeout or exclude the EntropIA folder in the antivirus. |
 
 <a id="ayuda-en-la-app"></a>
@@ -1791,7 +1791,7 @@ The link keeps a snapshot and lets you consult the note again; it does not autom
 
 1. Install the assistant on your computer and check that it works on its own.
 2. In EntropIA, open **Settings → Assistants** and turn on **Permitir asistentes externos**.
-3. Click **Conectar Claude Code** (or your assistant's button). If it is not on the list, type its name, use **Copy setup instruction for any assistant** and paste it into its chat.
+3. Under **Conectar un asistente**, click your assistant's button (for example **Claude Code**). If it is not on the list, type its name, use **Copy setup instruction for any assistant** and paste it into its chat.
 4. Restart the assistant and ask it "Show me EntropIA's status": it should answer with the version and the number of collections.
 5. If you also want it to prepare batches, tick **Preparar procesamiento y editar el corpus** under its name; for it to request paid processing, **Pedir procesamiento pago**. You will approve every expense, import, text replacement or deletion in an EntropIA dialog.
 6. When you no longer use it, click **Revocar**.
@@ -1852,7 +1852,7 @@ The link keeps a snapshot and lets you consult the note again; it does not autom
 | **Optimizing the archive…** appears when closing | EntropIA is reclaiming disk space from its database. Do not turn the computer off: the window closes by itself when it finishes. |
 | I do not know how to do something and cannot find it in the manual | Open the [help](#ayuda-en-la-app) with the bubble on the status bar and ask. For an error, tick **Diagnostics**. |
 | The help only answers frequent questions | It is missing the OpenRouter key or the account has no credit. Load it in **Settings → Remote APIs → OpenRouter** ([13.5](#ayuda-en-la-app)). |
-| **Conectar Claude Code** (or another) says it cannot find it or it does not respond | Use **or copy the command** and paste the line by hand, or **Copy setup instruction for any assistant**. Check the connection with `--check` ([13.4](#asistentes-externos)). |
+| Your assistant's button under **Conectar un asistente** (for example **Claude Code**) says it cannot find it or it does not respond | Use **or copy the command** and paste the line by hand, or **Copy setup instruction for any assistant**. Check the connection with `--check` ([13.4](#asistentes-externos)). |
 | My assistant is not Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot or Cursor | Use **Copy setup instruction for any assistant** and paste it into its chat ([13.4](#asistentes-externos)). |
 | A notice says the layout or the text belongs to **another version of the image** | Click **Run the layout again** or **Run the OCR again**, or choose the right version in **Metadata → Image versions**. For many documents, use **Settings → Maintenance** ([16.6](#mantenimiento)). |
 | When running OCR or transcribing again, EntropIA asks whether to continue | The text has manual corrections that will be replaced. Cancel if you want to keep them. Batches never overwrite them. |
