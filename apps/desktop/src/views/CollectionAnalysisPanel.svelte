@@ -15,7 +15,7 @@
   } from '$lib/text-analysis'
   import { collectionFrequencies } from '$lib/collection-frequencies'
   import PhraseAnalysis from '../components/PhraseAnalysis.svelte'
-  import { layoutWordCloud, CLOUD_FONT_STACK, CLOUD_FONT_WEIGHT } from '$lib/cloud-layout'
+  import { collectionCloud, CLOUD_FONT_STACK, CLOUD_FONT_WEIGHT } from '$lib/cloud-layout'
   import {
     clampCloudTermCount,
     loadAnalysisSettings,
@@ -91,7 +91,7 @@
   const CLOUD_H = 320
   const PNG_EXPORT_SCALE = 3
 
-  let placedWords = $derived(layoutWordCloud(cloudWords, { width: CLOUD_W, height: CLOUD_H }))
+  let placedWords = $derived(collectionCloud(collectionId, cloudWords, CLOUD_W, CLOUD_H))
 
   // Bar chart geometry (SVG viewBox units)
   const CHART_W = 480
@@ -129,7 +129,7 @@
         store.transcriptions.findTextByCollection(collectionId),
       ])
       if (!fetchGuard.isCurrent(requestToken)) return
-      const texts = await buildAnalysisCorpus(extractionRows, transcriptionRows)
+      const texts = await buildAnalysisCorpus(collectionId, extractionRows, transcriptionRows)
       if (!fetchGuard.isCurrent(requestToken)) return
       corpus = texts
     } catch (e) {
@@ -143,7 +143,7 @@
 
   async function recompute(texts: CorpusText[], customStopwords: string[]) {
     const requestToken = computeGuard.next()
-    const result = await collectionFrequencies(texts, customStopwords)
+    const result = await collectionFrequencies(collectionId, texts, customStopwords)
     if (!computeGuard.isCurrent(requestToken)) return
     frequencies = result
     status = 'ready'

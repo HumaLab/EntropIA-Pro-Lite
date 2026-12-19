@@ -1,13 +1,14 @@
 import { buildAliasResolver, type AliasResolverRow } from '@entropia/store'
+import { analysisSlot } from './analysis-cache'
 import type { GraphStructureSettings } from './analysis-settings'
 import { buildRelationGraph, type RelationGraph, type RelationTriple } from './relation-graph'
 
-// Only retain the last calculation. Passage evidence and WebGL state stay in the view.
-let last: {
+// Passage evidence and WebGL state stay in the view.
+const graphs = analysisSlot<{
   key: string
   graph: RelationGraph
   resolveAlias: ReturnType<typeof buildAliasResolver>
-} | undefined
+}>()
 
 export function collectionGraph(
   collectionId: string,
@@ -24,9 +25,14 @@ export function collectionGraph(
     aliases,
     rows.map(({ subject, predicate, object }) => [subject, predicate, object]),
   ])
-  if (last?.key === key) return last
+  const previous = graphs.get(collectionId)
+  if (previous?.key === key) return previous
   const resolveAlias = buildAliasResolver(aliases)
   const graph = buildRelationGraph(rows, structure, expanded, resolveAlias)
-  last = { key, graph, resolveAlias }
-  return last
+  const result = { key, graph, resolveAlias }
+  const bytes =
+    2 * (key.length + JSON.stringify(graph).length) +
+    192 * (graph.nodes.length + graph.links.length + aliases.length)
+  graphs.set(collectionId, result, bytes)
+  return result
 }

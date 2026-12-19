@@ -1,12 +1,17 @@
+import { analysisSlot, textBytes } from './analysis-cache'
 import { DEFAULT_STOPWORDS } from './stopwords'
 import { buildFrequenciesAsync, type CorpusText, type WordFrequency } from './text-analysis'
 
-// Keep only the last completed count. Compare the prepared corpus so that OCR
+// Compare the prepared corpus so that OCR
 // corrections and transcription edits invalidate it even with unchanged IDs.
-let last: { texts: CorpusText[]; words: string[]; result: WordFrequency[] } | undefined
+const counts = analysisSlot<{ texts: CorpusText[]; words: string[]; result: WordFrequency[] }>()
 
-export async function collectionFrequencies(texts: CorpusText[], customStopwords: string[]) {
-  const previous = last
+export async function collectionFrequencies(
+  collectionId: string,
+  texts: CorpusText[],
+  customStopwords: string[]
+) {
+  const previous = counts.get(collectionId)
   if (
     previous &&
     previous.words.length === customStopwords.length &&
@@ -21,6 +26,9 @@ export async function collectionFrequencies(texts: CorpusText[], customStopwords
   const words = [...customStopwords]
   const stopwords = words.length ? new Set([...DEFAULT_STOPWORDS, ...words]) : undefined
   const result = await buildFrequenciesAsync(snapshot, stopwords ? { stopwords } : undefined)
-  last = { texts: snapshot, words, result }
+  const bytes =
+    snapshot.reduce((sum, row) => sum + 80 + 2 * row.text.length, textBytes(words)) +
+    result.reduce((sum, row) => sum + 96 + 2 * row.word.length, 0)
+  counts.set(collectionId, { texts: snapshot, words, result }, bytes)
   return result
 }

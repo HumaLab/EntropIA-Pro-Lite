@@ -21,7 +21,15 @@ it('reuses the last graph only for the same ordered relations, aliases and struc
   expect(expanded.graph.nodes).toHaveLength(3)
   expect(collectionGraph('two', rows, strict, ['alpha'], aliases)).not.toBe(expanded)
   rows[0]!.predicate = 'edited'
-  expect(collectionGraph('two', rows, strict, ['alpha'], aliases).graph.links[0]?.predicates).toEqual([
-    'edited',
-  ])
+  expect(
+    collectionGraph('two', rows, strict, ['alpha'], aliases).graph.links[0]?.predicates
+  ).toEqual(['edited'])
+})
+
+it('keeps a graph when two other collections are opened', () => {
+  const get = (id: string) => collectionGraph(id, [], DEFAULT_GRAPH_SETTINGS.structure, [], [])
+  const first = get('a')
+  get('b')
+  get('c')
+  expect(get('a')).toBe(first)
 })
