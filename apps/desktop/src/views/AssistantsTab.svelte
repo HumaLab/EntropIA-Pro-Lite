@@ -611,8 +611,8 @@
     <div class="assistants-tab__field">
       <span class="assistants-tab__label">Conectar un asistente</span>
       <p class="assistants-tab__meta">{t('assistants.install.help')}</p>
-      {#each assistants as assistant (assistant.id)}
-        <div>
+      <div class="assistants-tab__connect">
+        {#each assistants as assistant (assistant.id)}
           <Button
             variant="primary"
             size="sm"
@@ -621,8 +621,8 @@
           >
             {t('assistants.install.connect', { assistant: assistant.label })}
           </Button>
-        </div>
-      {/each}
+        {/each}
+      </div>
       {#if connectedAssistant}
         <p class="assistants-tab__copied" role="status">
           {t('assistants.install.connected', { assistant: connectedAssistant })}
@@ -813,6 +813,13 @@
   .assistants-tab__grow {
     flex: 1;
     min-width: 0;
+  }
+
+  /* One button per assistant, side by side, wrapping to the next line on narrow windows. */
+  .assistants-tab__connect {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
 
   .assistants-tab__label {
