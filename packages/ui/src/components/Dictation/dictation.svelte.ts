@@ -8,7 +8,7 @@ import {
 } from './dictation'
 
 /**
- * Microphone dictation for a Tiptap editor: capture, the state machine, the
+ * Microphone dictation for editors and plain text fields: capture, the state machine, the
  * duration limit, and putting the transcription into the document.
  *
  * Editor-agnostic on purpose. NoteEditor and WritingEditor both dictate, and
@@ -51,20 +51,23 @@ export type DictationInsertion = 'append-unless-caret' | 'caret'
  * Read through getters, so a component can hand over its props and the
  * controller always sees their current value.
  */
-export interface DictationOptions {
-  readonly editor: Editor | null | undefined
-  readonly editorElement: HTMLElement | null | undefined
-  readonly isEditorFocused: boolean
+export type DictationOptions = {
   readonly ondictate: ((audio: Blob) => Promise<string>) | undefined
   readonly onlog: ((level: DictationLogLevel, message: string) => void | Promise<void>) | undefined
   readonly maxSeconds: number
   readonly labels: DictationLabels
   /** Prefixes console output, e.g. `[NoteEditor/dictation]`. */
   readonly logPrefix: string
-  readonly insertion: DictationInsertion
-  /** Called after the text went in. */
-  readonly oninserted?: (() => void) | undefined
-}
+} & (
+  | {
+      readonly insertion: DictationInsertion
+      readonly editor: Editor | null | undefined
+      readonly editorElement: HTMLElement | null | undefined
+      readonly isEditorFocused: boolean
+      readonly oninserted?: (() => void) | undefined
+    }
+  | { readonly insertion: 'plain-text'; readonly ontext: (text: string) => void }
+)
 
 type Range = { from: number; to: number }
 
@@ -95,6 +98,8 @@ export function createDictation(options: DictationOptions) {
   let dictationSeconds = $state(0)
   let dictationMessage = $state<string | null>(null)
   let dictationMicrophoneFault = $state(false)
+  let destroyed = false
+  let starting = false
   let dictationAutoStopped = false
   let dictationStrategy: DictationCaptureStrategy | null = null
   let mediaRecorder: MediaRecorder | null = null
@@ -239,6 +244,10 @@ export function createDictation(options: DictationOptions) {
   }
 
   function insertDictationText(text: string) {
+    if (options.insertion === 'plain-text') {
+      options.ontext(text)
+      return
+    }
     const editor = options.editor
     if (!editor) return
 
@@ -273,6 +282,7 @@ export function createDictation(options: DictationOptions) {
     const wasAutoStopped = dictationAutoStopped
 
     await resetDictationCaptureState()
+    if (destroyed) return
 
     logDictation(
       'info',
@@ -311,6 +321,7 @@ export function createDictation(options: DictationOptions) {
     try {
       logDictation('info', `transcription callback started; blobBytes=${audioBlob.size}`)
       const text = (await ondictate(audioBlob)).trim()
+      if (destroyed) return
       logDictation('info', `transcription callback resolved; textLength=${text.length}`)
       if (text) {
         insertDictationText(text)
@@ -325,6 +336,7 @@ export function createDictation(options: DictationOptions) {
         setDictationMessage(options.labels.dictationNoText, 'error')
       }
     } catch (error) {
+      if (destroyed) return
       logDictation('error', `transcription callback failed; error=${describeDictationError(error)}`)
       // Tauri rejects `invoke` with the backend's message as a plain string,
       // not an Error: show it instead of the generic label.
@@ -410,6 +422,7 @@ export function createDictation(options: DictationOptions) {
   }
 
   function captureSelection(): Range | null {
+    if (options.insertion === 'plain-text') return null
     const editor = options.editor
     if (!editor) return null
 
@@ -451,6 +464,10 @@ export function createDictation(options: DictationOptions) {
       logDictation('info', 'requesting microphone access via getUserMedia')
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       mediaStream = stream
+      if (destroyed) {
+        stopMediaStreamTracks()
+        return
+      }
       const tracks = stream.getTracks()
       const trackDetails = tracks.map((track, index) => formatTrackDetails(track, index)).join('; ')
       logDictation(
@@ -505,13 +522,13 @@ export function createDictation(options: DictationOptions) {
         processor.connect(silentOutput)
         silentOutput.connect(audioContext.destination)
 
-        if (audioContext.state === 'suspended') {
-          await audioContext.resume()
-        }
-
         dictationAudioContext = audioContext
         dictationSourceNode = source
         dictationProcessorNode = processor
+        if (audioContext.state === 'suspended') {
+          await audioContext.resume()
+          if (destroyed) return
+        }
         dictationSampleRate = audioContext.sampleRate
         logDictation(
           'info',
@@ -592,6 +609,7 @@ export function createDictation(options: DictationOptions) {
         }
       }, 1000)
     } catch (error) {
+      if (destroyed) return
       await failDictationCapture(
         error instanceof Error ? error.message : options.labels.dictationNoMicrophone,
         `getUserMedia failed; error=${describeDictationError(error)}`
@@ -600,16 +618,22 @@ export function createDictation(options: DictationOptions) {
   }
 
   async function toggle() {
-    if (dictationState === 'transcribing') return
+    if (destroyed || starting || dictationState === 'transcribing') return
     if (dictationState === 'recording') {
       await stopDictation()
       return
     }
-    await startDictation()
+    starting = true
+    try {
+      await startDictation()
+    } finally {
+      starting = false
+    }
   }
 
   /** Releases the microphone; call from the component's onDestroy. */
   function destroy() {
+    destroyed = true
     resetDictationTimer()
     if (mediaRecorder?.state === 'recording') {
       mediaRecorder.stop()
