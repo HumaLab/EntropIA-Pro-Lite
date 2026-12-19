@@ -20,6 +20,30 @@ const STEP: usize = 15 * FRAME;
 const WINDOW: usize = 200 * FRAME;
 const FAILED: &str = "No se pudo completar el dictado local en vivo.";
 
+fn whisper_model_dir(cache: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let installed = |dir: &std::path::Path| {
+        ["model.bin", "config.json", "tokenizer.json"]
+            .iter()
+            .all(|file| dir.join(file).is_file())
+    };
+    let flat = cache.join("Systran--faster-whisper-base");
+    if installed(&flat) {
+        return Ok(flat);
+    }
+
+    // Runtime packs can contain the snapshots without the Hugging Face refs.
+    let repo = cache.join("models--Systran--faster-whisper-base");
+    let main = std::fs::read_to_string(repo.join("refs/main")).unwrap_or_default();
+    std::fs::read_dir(repo.join("snapshots"))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|dir| installed(dir))
+        .max_by_key(|dir| (dir.file_name() == Some(main.trim().as_ref()), dir.clone()))
+        .ok_or_else(|| "Whisper no está instalado.".to_string())
+}
+
 #[cfg(feature = "local-ml")]
 pub(super) async fn stream(
     app: tauri::AppHandle,
@@ -68,16 +92,11 @@ pub(super) async fn stream(
                         // Unlike the batch setup, never bootstrap a runtime or fetch weights.
                         let root = RuntimeManager::new().hydrated_runtime_root(&handle)?;
                         let cache = crate::path_utils::cache_dir(&handle).map_err(|_| FAILED)?;
-                        let model =
-                            super::resolve_transcription_model_cache_dir(root.as_deref(), &cache)?
-                                .join("Systran--faster-whisper-base");
-                        if !model.join("model.bin").is_file()
-                            || !model.join("tokenizer.json").is_file()
-                        {
-                            return Err("Whisper no está instalado.".to_string());
-                        }
+                        let models =
+                            super::resolve_transcription_model_cache_dir(root.as_deref(), &cache)?;
+                        let model = whisper_model_dir(&models)?;
                         let python = super::which_python(Some(&path)).ok_or(FAILED)?;
-                        Ok((python, model))
+                        Ok::<_, String>((python, model))
                     })
                     .await
                     .map_err(|_| FAILED)??;
@@ -243,6 +262,29 @@ fn join(prefix: &str, tail: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn whisper_accepts_flat_and_snapshot_installations_offline() {
+        let cache = tempfile::tempdir().unwrap();
+        let repo = cache.path().join("models--Systran--faster-whisper-base");
+        let revision = "0123456789abcdef0123456789abcdef01234567";
+        std::fs::create_dir_all(repo.join("refs")).unwrap();
+        std::fs::write(repo.join("refs/main"), revision).unwrap();
+        for dir in [
+            repo.join("snapshots").join(revision),
+            cache.path().join("Systran--faster-whisper-base"),
+        ] {
+            std::fs::create_dir_all(&dir).unwrap();
+            for file in ["model.bin", "config.json", "tokenizer.json"] {
+                std::fs::write(dir.join(file), file).unwrap();
+            }
+            assert_eq!(super::whisper_model_dir(cache.path()).unwrap(), dir);
+            if dir.starts_with(&repo) {
+                std::fs::remove_file(repo.join("refs/main")).unwrap();
+                assert_eq!(super::whisper_model_dir(cache.path()).unwrap(), dir);
+            }
+        }
+    }
+
     use super::*;
     use std::cell::RefCell;
 
