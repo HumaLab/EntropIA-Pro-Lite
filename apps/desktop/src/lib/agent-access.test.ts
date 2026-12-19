@@ -80,16 +80,22 @@ describe('universal assistant instruction', () => {
 describe('assistant installation IPC', () => {
   beforeEach(() => invokeMock.mockReset().mockResolvedValue(undefined))
 
-  it.each(['claude', 'codex', 'opencode', 'pi'] as const)(
-    'connects %s with only its name',
-    async (assistant) => {
-      await agentAssistantConnect(assistant, 'New assistant')
-      expect(invokeMock).toHaveBeenCalledExactlyOnceWith('agent_assistant_connect', {
-        assistant,
-        name: 'New assistant',
-      })
-    }
-  )
+  it.each([
+    'claude',
+    'codex',
+    'opencode',
+    'pi',
+    'antigravity',
+    'gemini',
+    'copilot',
+    'cursor',
+  ] as const)('connects %s with only its name', async (assistant) => {
+    await agentAssistantConnect(assistant, 'New assistant')
+    expect(invokeMock).toHaveBeenCalledExactlyOnceWith('agent_assistant_connect', {
+      assistant,
+      name: 'New assistant',
+    })
+  })
 
   it('preserves pairing normalization and revocation payloads', async () => {
     await agentClientCreate('  Codex  ')
@@ -100,9 +106,29 @@ describe('assistant installation IPC', () => {
     ])
   })
 
-  it('preserves all four copy recipes', () => {
+  it('offers a copy recipe for every supported assistant, in a stable order', () => {
     const recipes = connectorRecipes('cl_test')
-    expect(recipes.map(({ id }) => id)).toEqual(['claude', 'codex', 'opencode', 'pi'])
+    expect(recipes.map(({ id }) => id)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+      'pi',
+      'antigravity',
+      'gemini',
+      'copilot',
+      'cursor',
+    ])
+    expect(recipes.map(({ label }) => label)).toEqual([
+      'Claude Code',
+      'Codex',
+      'OpenCode',
+      'Pi',
+      'Antigravity',
+      'Gemini CLI / Code Assist',
+      'GitHub Copilot',
+      'Cursor',
+    ])
+    expect(recipes.slice(2).every(({ kind }) => kind === 'config')).toBe(true)
     expect(recipes.every(({ line }) => line.includes('cl_test'))).toBe(true)
     expect(JSON.parse(recipes[2]!.line)).toEqual({
       mcp: {
@@ -114,5 +140,44 @@ describe('assistant installation IPC', () => {
         entropia: { command: 'entropia-agent-connector', args: ['--client', 'cl_test'] },
       },
     })
+    const plain = {
+      mcpServers: {
+        entropia: { command: 'entropia-agent-connector', args: ['--client', 'cl_test'] },
+      },
+    }
+    expect(JSON.parse(recipes[4]!.line)).toEqual(plain)
+    expect(JSON.parse(recipes[5]!.line)).toEqual(plain)
+    expect(JSON.parse(recipes[6]!.line)).toEqual({
+      mcpServers: {
+        entropia: {
+          type: 'stdio',
+          command: 'entropia-agent-connector',
+          args: ['--client', 'cl_test'],
+          tools: ['*'],
+        },
+      },
+    })
+    expect(JSON.parse(recipes[7]!.line)).toEqual({
+      mcpServers: {
+        entropia: {
+          type: 'stdio',
+          command: 'entropia-agent-connector',
+          args: ['--client', 'cl_test'],
+        },
+      },
+    })
+  })
+
+  it('names the profile in every new JSON recipe', () => {
+    const recipes = connectorRecipes('cl_test', null, 'work')
+    expect(recipes.slice(4)).toHaveLength(4)
+    for (const recipe of recipes.slice(4)) {
+      expect(JSON.parse(recipe.line).mcpServers.entropia.args).toEqual([
+        '--client',
+        'cl_test',
+        '--profile',
+        'work',
+      ])
+    }
   })
 })
