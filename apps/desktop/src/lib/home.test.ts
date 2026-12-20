@@ -425,6 +425,8 @@ describe('loadHomeSnapshot', () => {
     collections.findAllWithItemCounts.mockImplementationOnce(() => Promise.resolve().then(dispatch))
     const snapshot = loadHomeSnapshot()
     await Promise.resolve()
+    expect(items.getCorpusStats).toHaveBeenCalledTimes(1)
+    expect(items.findRecentActivity).toHaveBeenCalledTimes(1)
     expect(dispatch).toHaveBeenCalledBefore(items.getCorpusStats)
     expect(dispatch).toHaveBeenCalledBefore(items.findRecentActivity)
     finish()
