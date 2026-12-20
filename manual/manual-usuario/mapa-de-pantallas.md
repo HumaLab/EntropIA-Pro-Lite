@@ -662,6 +662,7 @@
 
 - «Abrir en EntropIA Web»
 - «Es pesada: va a salir en {count} o más tandas, una detrás de otra. Todas quedan en la misma colección de la web.»
+- «Incluir las imágenes y los PDF»
 - «La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la publicaste antes, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.»
 - «No llegó la aprobación desde el navegador. Volvé a apretar «Publicar en EntropIA Web».»
 - «Preparando la colección...»
@@ -671,6 +672,8 @@
 - «Publicar»
 - «Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
 - «Se publicó, pero {count} archivo(s) no se pudieron leer del disco y quedaron sin su imagen.»
+- «Suma {count} imagen(es) o PDF, unos {size} además del texto. Sin esta opción se publica el texto, pero no las imágenes.»
+- «Va a tu cuenta de EntropIA Web: {email}.»
 
 ### social
 
