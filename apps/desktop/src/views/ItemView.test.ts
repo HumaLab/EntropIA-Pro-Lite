@@ -8537,7 +8537,7 @@ describe('ItemView every-page OCR run notice', () => {
     expect(screen.queryByTestId('ocr-all-pages-notice')).toBeNull()
   })
 
-  it.each([3, 65])('recovers a delayed selected-page probe after group failure (%i pages)', async (count) => {
+  it.each([3, 65, 66])('recovers a delayed selected-page probe after group failure (%i pages)', async (count) => {
     cleanup()
     const pages = Array.from({ length: count }, (_, index) => ({
       ...runAssets[0]!, id: `page-${index + 1}`, path: `page_${index + 1}.png`, createdAt: index + 1,
@@ -8561,10 +8561,28 @@ describe('ItemView every-page OCR run notice', () => {
     await findAssetPage(1, count)
     await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
     expect(attempts).toBe(2)
+    if (count > 64) {
+      expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+        'Leyendo con OCR · página 1 de 1'
+      )
+    }
+    if (count === 66) {
+      vi.useFakeTimers()
+      try {
+        nlpEventHandlers.get('ocr:complete')?.({
+          payload: { asset_id: 'page-65', method: 'paddle', text_content: 'texto' },
+        })
+        await tick()
+        await vi.advanceTimersByTimeAsync(6100)
+        expect(screen.getByTestId('ocr-all-pages-notice')).toBeVisible()
+      } finally {
+        vi.useRealTimers()
+      }
+    }
     single.resolve({ taskId: 'one', state: 'running' })
-    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
-      `Leyendo con OCR · página 1 de ${count === 65 ? 2 : 1}`
-    )
+    await waitFor(() => expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      `Leyendo con OCR · página ${count === 66 ? 2 : 1} de ${count > 64 ? 2 : 1}`
+    ))
     expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'processing_asset_active_task')).toHaveLength(1)
   })
 

@@ -383,6 +383,7 @@
   let pendingCpuOcrhAllPages = $state<{ mode: OcrMode; forced: boolean } | null>(null)
   // The last "every page" request, followed live until it ends and is closed.
   let ocrAllPagesRun = $state<OcrAllPagesRun | null>(null)
+  const provisionalNotices = new WeakSet<OcrAllPagesRun>()
   // A run being planned and admitted right now, before its pages are known:
   // the notice and the locked buttons appear at the click, not after every
   // page is admitted. Cleared when the run takes over or planning ends.
@@ -2597,11 +2598,12 @@
     startedForItem: string,
     requestToken: number
   ) {
+    let provisional: OcrAllPagesRun | null = null
     const canRestore = () =>
       itemLoadGuard.isCurrent(requestToken) &&
       itemId === startedForItem &&
       ocrAllPagesStarting === null &&
-      ocrAllPagesRun === null
+      ocrAllPagesRun === provisional
     if (pages.length < 2 || !canRestore()) return
     const pageIds = pages.map((page) => page.id)
     const startedAtEvent = ocrEventSequence
@@ -2625,10 +2627,38 @@
         for (const id of ids) unknown.add(id)
       }
     }
-    // Reuse the selected page's read only if its own group failed, even when
-    // other groups found active tasks. Healthy openings never wait on it.
+    function showConfirmed(activeIds: string[]) {
+      const rebuilt = reconstructOcrAllPagesRun(pageIds, activeIds)
+      if (!rebuilt) return
+      // The notice reads each page's own state: reflect the queue now, with the
+      // same mapping the open page gets above, so the segments and the page
+      // badges agree until the events take over.
+      pages.forEach((page) => {
+        const activeOcr = probed.get(page.id)
+        if (!activeOcr || hasNewerEvent(page.id)) return
+        const running = activeOcr.state === 'running'
+        ocrStore._updateState(page.id, {
+          status: running ? 'running' : 'pending',
+          progress:
+            running && activeOcr.progressTotal
+              ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
+              : 0,
+          stage: running ? 'running' : 'queued',
+          startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
+        })
+      })
+      ocrTick++
+      ocrAllPagesRun = rebuilt
+    }
     const probe = selectedOcrProbe
     if (probe && unknown.has(probe.id)) {
+      // Never hold confirmed work behind a slow fallback. Only replace this
+      // notice if it still belongs to us when the selected page answers.
+      if (probed.size) {
+        showConfirmed([...probed.keys()])
+        provisional = ocrAllPagesRun
+        if (provisional) provisionalNotices.add(provisional)
+      }
       const task = await probe.result
       if (!canRestore()) return
       if (task && selectedOcrProbe === probe) {
@@ -2700,27 +2730,7 @@
     // No usable memory of the run: forget the stale entry, if any, and fall
     // back to the live queue alone.
     if (!saved?.assetIds.some((id) => unknown.has(id))) clearOcrAllPagesRun(startedForItem)
-    const rebuilt = reconstructOcrAllPagesRun(pageIds, activeIds)
-    if (!rebuilt) return
-    // The notice reads each page's own state: reflect the queue now, with the
-    // same mapping the open page gets above, so the segments and the page
-    // badges agree until the events take over.
-    pages.forEach((page) => {
-      const activeOcr = probed.get(page.id)
-      if (!activeOcr || hasNewerEvent(page.id)) return
-      const running = activeOcr.state === 'running'
-      ocrStore._updateState(page.id, {
-        status: running ? 'running' : 'pending',
-        progress:
-          running && activeOcr.progressTotal
-            ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
-            : 0,
-        stage: running ? 'running' : 'queued',
-        startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
-      })
-    })
-    ocrTick++
-    ocrAllPagesRun = rebuilt
+    showConfirmed(activeIds)
   }
 
   const ocrAllPagesProgress = $derived(
@@ -2734,6 +2744,8 @@
   const OCR_ALL_PAGES_CLOSE_MS = 6000
   $effect(() => {
     const phase = ocrAllPagesProgress?.phase
+    // A finished subset cannot end the run while the fallback is outstanding.
+    if (ocrAllPagesRun && provisionalNotices.has(ocrAllPagesRun)) return
     if (phase !== 'done' && phase !== 'nothing') return
     // The run ended: forget it now, so reopening the document finds nothing
     // to restore. The notice itself lingers a moment longer, then closes.
