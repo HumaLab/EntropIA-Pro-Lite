@@ -87,6 +87,16 @@ const aliases = [{ aliasKey: 'alias', canonical: 'Autora' }]
 const pendingNote = 'Armando el grafo…'
 const nodePanel = () => screen.queryByRole('region', { name: 'Autora' })
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((accept, fail) => {
+    resolve = accept
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
 async function mountReturn() {
   readRows.mockResolvedValue(rows('old'))
   readAliases.mockResolvedValue(aliases)
@@ -105,8 +115,8 @@ async function mountReturn() {
   navigate.mockClear()
   moveCamera.mockClear()
 
-  const passages = Promise.withResolvers<ReturnType<typeof rows>>()
-  const liveAliases = Promise.withResolvers<typeof aliases>()
+  const passages = deferred<ReturnType<typeof rows>>()
+  const liveAliases = deferred<typeof aliases>()
   readRows.mockReturnValue(passages.promise)
   readAliases.mockReturnValue(liveAliases.promise)
   return { snapshot, passages, liveAliases }
@@ -215,8 +225,8 @@ it.each([
   const view = render(RelationGraph3D, { ...props, snapshot })
   await settleRenderer()
   expect(nodePanel()).toBeInTheDocument()
-  const currentPassages = Promise.withResolvers<ReturnType<typeof rows>>()
-  const currentAliases = Promise.withResolvers<typeof aliases>()
+  const currentPassages = deferred<ReturnType<typeof rows>>()
+  const currentAliases = deferred<typeof aliases>()
   readRows.mockReturnValue(currentPassages.promise)
   readAliases.mockReturnValue(currentAliases.promise)
   await view.rerender(change)
