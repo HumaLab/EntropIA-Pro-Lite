@@ -1,5 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
 import { locale, t } from '$lib/i18n'
+import { writing } from '$lib/writing'
 import type {
   HomeCollectionSource,
   HomeResearchJobSource,
@@ -8,23 +10,12 @@ import type {
   HomeRecentEntry,
 } from './home'
 
-const { getStoreMock, storeRef, writingRef, researchListMock } = vi.hoisted(() => ({
+const { getStoreMock, storeRef, researchListMock } = vi.hoisted(() => ({
   getStoreMock: vi.fn(),
   storeRef: {
     current: {
       items: { getCorpusStats: vi.fn(), findRecentActivity: vi.fn() },
       collections: { findAllWithItemCounts: vi.fn() },
-    },
-  },
-  writingRef: {
-    listDocuments: vi.fn(),
-    snapshot: {
-      documents: [] as Array<{
-        id: string
-        title: string
-        updated_at: number
-        current_content_json?: string
-      }>,
     },
   },
   researchListMock: vi.fn(),
@@ -33,14 +24,6 @@ const { getStoreMock, storeRef, writingRef, researchListMock } = vi.hoisted(() =
 vi.mock('$lib/db', () => ({
   getStore: getStoreMock,
 }))
-
-vi.mock('$lib/writing', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('$lib/writing')>()
-  return {
-    ...actual,
-    writing: writingRef,
-  }
-})
 
 vi.mock('$lib/research', () => ({
   researchList: researchListMock,
@@ -382,6 +365,8 @@ describe('attachContinuarWordCounts', () => {
 })
 
 describe('loadHomeSnapshot', () => {
+  const defaultInvoke = vi.mocked(invoke).getMockImplementation()!
+
   beforeEach(() => {
     getStoreMock.mockReset().mockReturnValue(storeRef.current)
     storeRef.current.items.getCorpusStats.mockReset().mockResolvedValue({
@@ -395,22 +380,19 @@ describe('loadHomeSnapshot', () => {
     })
     storeRef.current.items.findRecentActivity.mockReset().mockResolvedValue([])
     storeRef.current.collections.findAllWithItemCounts.mockReset().mockResolvedValue([])
-    writingRef.listDocuments.mockReset().mockResolvedValue(undefined)
-    writingRef.snapshot.documents = []
+    vi.mocked(invoke).mockClear().mockResolvedValue([])
     researchListMock.mockReset().mockResolvedValue({ jobs: [], collections: [], modalidades: [] })
+  })
+
+  afterEach(() => {
+    vi.mocked(invoke).mockImplementation(defaultInvoke)
   })
 
   it('combines corpus stats, collections, writing documents and research jobs into Continuar', async () => {
     storeRef.current.collections.findAllWithItemCounts.mockResolvedValue([
       { id: 'c1', name: 'Archivo', description: null, createdAt: 0, updatedAt: 2_000, itemCount: 7 },
     ])
-    writingRef.snapshot.documents = [
-      { id: 'w1', title: 'Borrador', updated_at: 4_000 } as {
-        id: string
-        title: string
-        updated_at: number
-      },
-    ]
+    vi.mocked(invoke).mockResolvedValue([{ id: 'w1', title: 'Borrador', updated_at: 4_000 }])
     researchListMock.mockResolvedValue({
       jobs: [{ id: 'j1', title: 'Pregunta' }],
       collections: [],
@@ -498,7 +480,7 @@ describe('loadHomeSnapshot', () => {
   })
 
   it('tolerates the writing source failing without failing the whole snapshot', async () => {
-    writingRef.listDocuments.mockRejectedValue(new Error('writing backend unavailable'))
+    vi.mocked(invoke).mockRejectedValue({ code: 'db', message: 'writing backend unavailable' })
     researchListMock.mockResolvedValue({
       jobs: [{ id: 'j1', title: 'Pregunta' }],
       collections: [],
@@ -508,17 +490,33 @@ describe('loadHomeSnapshot', () => {
     const snapshot = await loadHomeSnapshot()
 
     expect(snapshot.continuar.map((entry) => entry.id)).toEqual(['j1'])
+    expect(snapshot.errors.continuar).toBe('writing backend unavailable')
+  })
+
+  it('does not use an earlier Writing snapshot or treat a failed Writing read as empty', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce([{ id: 'old', title: 'Anterior', updated_at: 2000 }])
+    await writing.listDocuments()
+    const writingBefore = writing.snapshot
+    vi.mocked(invoke).mockRejectedValueOnce({ code: 'db', message: 'writing backend unavailable' })
+
+    const snapshot = await loadHomeSnapshot()
+
+    expect(snapshot.continuar).toEqual([])
+    expect(snapshot.isFirstRun).toBe(false)
+    expect(snapshot.errors.continuar).toBe('writing backend unavailable')
+    expect(writing.snapshot).toBe(writingBefore)
+    expect(invoke).toHaveBeenLastCalledWith('writing_list_documents', { statuses: ['active'] })
   })
 
   it('attaches a word count to a Continuar writing entry from its already-loaded content', async () => {
-    writingRef.snapshot.documents = [
+    vi.mocked(invoke).mockResolvedValue([
       {
         id: 'w1',
         title: 'Borrador',
         updated_at: 4_000,
         current_content_json: manuscriptJson('uno dos tres cuatro'),
       },
-    ]
+    ])
 
     const snapshot = await loadHomeSnapshot()
 
@@ -527,7 +525,7 @@ describe('loadHomeSnapshot', () => {
   })
 
   it('leaves the word count null when a writing document carries no content', async () => {
-    writingRef.snapshot.documents = [{ id: 'w1', title: 'Borrador', updated_at: 4_000 }]
+    vi.mocked(invoke).mockResolvedValue([{ id: 'w1', title: 'Borrador', updated_at: 4_000 }])
 
     const snapshot = await loadHomeSnapshot()
 
@@ -597,7 +595,7 @@ describe('loadHomeSnapshot', () => {
 
   it('reports a Continuar error and skips the first-run block when every Continuar source fails', async () => {
     storeRef.current.collections.findAllWithItemCounts.mockRejectedValue(new Error('collections unavailable'))
-    writingRef.listDocuments.mockRejectedValue(new Error('writing unavailable'))
+    vi.mocked(invoke).mockRejectedValue(new Error('writing unavailable'))
     researchListMock.mockRejectedValue(new Error('research unavailable'))
 
     const snapshot = await loadHomeSnapshot()

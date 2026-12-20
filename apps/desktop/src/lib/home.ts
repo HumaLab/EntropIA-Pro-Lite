@@ -7,7 +7,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { CorpusStats } from '@entropia/store'
 import { getStore } from './db'
-import { writing } from './writing'
 import { researchList } from './research'
 import type { View } from './navigation'
 
@@ -22,7 +21,7 @@ export interface HomeWritingDocumentSource {
   id: string
   title: string
   updated_at: number
-  /** Already loaded by `listDocuments()` — reused here for the Continuar word count (T3f). */
+  /** Returned with the document row — reused here for the Continuar word count (T3f). */
   current_content_json: string
 }
 
@@ -263,6 +262,7 @@ export interface HomePanels {
 
 type PanelHandlers = { [Panel in keyof HomePanels]?: (result: HomePanels[Panel]) => void }
 type ProcessingHandlers = Pick<PanelHandlers, 'stats' | 'activity'>
+type ContinuarProgress = (entries: HomeRecentEntry[]) => void
 
 function errorMessage(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught)
@@ -295,18 +295,17 @@ async function loadWritingSources(): Promise<{
   error: string | null
 }> {
   try {
-    await writing.listDocuments()
-    return {
-      sources: writing.snapshot.documents.map((document) => ({
-        id: document.id,
-        title: document.title,
-        updated_at: document.updated_at,
-        current_content_json: document.current_content_json,
-      })),
-      error: null,
-    }
+    // Read this request's active rows, not Writing's shared snapshot, which
+    // can still hold old documents after a failed or overlapping read.
+    const sources = await invoke<HomeWritingDocumentSource[]>('writing_list_documents', {
+      statuses: ['active'],
+    })
+    return { sources, error: null }
   } catch (caught) {
-    return { sources: [], error: errorMessage(caught) }
+    const error = caught && typeof caught === 'object' && 'message' in caught
+      ? String(caught.message)
+      : errorMessage(caught)
+    return { sources: [], error }
   }
 }
 
@@ -335,25 +334,40 @@ async function loadRecentActivity(store: ReturnType<typeof getStore>): Promise<H
   }
 }
 
-async function loadContinuar(store: ReturnType<typeof getStore>): Promise<HomePanels['continuar']> {
+async function loadContinuar(
+  store: ReturnType<typeof getStore>,
+  onProgress?: ContinuarProgress
+): Promise<HomePanels['continuar']> {
+  const sources: HomeRecentSources = { collections: [], writing: [], research: [] }
+  const entries = () => attachContinuarWordCounts(mergeRecentActivity(sources), sources.writing)
+  let pending = 3
+  function datedReady(added: number) {
+    if (--pending > 0 && added > 0) onProgress?.(entries())
+  }
+
   const [collectionsResult, writingResult, researchResult] = await Promise.all([
-    loadCollectionSources(store),
-    loadWritingSources(),
-    loadResearchSources(),
+    loadCollectionSources(store).then((result) => {
+      sources.collections = result.sources
+      datedReady(result.sources.length)
+      return result
+    }),
+    loadWritingSources().then((result) => {
+      sources.writing = result.sources
+      datedReady(result.sources.length)
+      return result
+    }),
+    loadResearchSources().then((result) => {
+      pending--
+      return result
+    }),
   ])
 
-  const continuar = attachContinuarWordCounts(
-    mergeRecentActivity({
-      collections: collectionsResult.sources,
-      writing: writingResult.sources,
-      research: researchResult.sources,
-    }),
-    writingResult.sources
-  )
-
+  // Undated research jobs belong only in the complete list, after dated rows.
+  sources.research = researchResult.sources
+  const continuar = entries()
   const error = collectionsResult.error ?? writingResult.error ?? researchResult.error
   // A failed source must never read as "the archive is empty" (T3l).
-  return { continuar, isFirstRun: !error && continuar.length === 0, error }
+  return { continuar, isFirstRun: error === null && continuar.length === 0, error }
 }
 
 function loadProcessingPanels(store: ReturnType<typeof getStore>, handlers: ProcessingHandlers) {
@@ -374,12 +388,14 @@ export async function refreshHomeProcessing(handlers: ProcessingHandlers): Promi
   await loadProcessingPanels(getStore(), handlers)
 }
 
-/** Publishes each panel as it settles, while still returning the complete snapshot. */
-export async function loadHomeSnapshot(handlers: PanelHandlers = {}): Promise<HomeSnapshot> {
+/** Publishes settled panels and, on request, dated Continuar rows before completion. */
+export async function loadHomeSnapshot(
+  handlers: PanelHandlers & { continuarProgress?: ContinuarProgress } = {}
+): Promise<HomeSnapshot> {
   const store = getStore()
   const [[stats, activity], continuar] = await Promise.all([
     loadProcessingPanels(store, handlers),
-    loadContinuar(store).then((result) => {
+    loadContinuar(store, handlers.continuarProgress).then((result) => {
       handlers.continuar?.(result)
       return result
     }),

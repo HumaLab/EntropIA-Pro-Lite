@@ -3,10 +3,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tick } from 'svelte'
+import { invoke } from '@tauri-apps/api/core'
 import * as db from '$lib/db'
 import { locale } from '$lib/i18n'
 import * as research from '$lib/research'
-import type { HomeSnapshot, HomeActivityEntry, HomeRecentActivitySource } from '$lib/home'
+import type {
+  HomeSnapshot,
+  HomeActivityEntry,
+  HomeRecentActivitySource,
+  HomeWritingDocumentSource,
+} from '$lib/home'
 import type { SyncStatus } from '$lib/sync'
 import type { BatchGlobalSummary, BatchSummary } from '$lib/batch-processing'
 import {
@@ -55,14 +61,12 @@ const {
   },
   writingRef: {
     createDocument: vi.fn(),
-    listDocuments: vi.fn(),
     // Plain mutable snapshot, read once per click (not a live subscription):
     // tests set it directly before firing the "Escribir" action.
     snapshot: { open: null, content: null, refusal: null } as {
       open: { id: string; title: string } | null
       content: unknown
       refusal: unknown
-      documents?: []
     },
   },
   ragChatRef: {
@@ -444,6 +448,8 @@ describe('HomeView', () => {
     const corpus = vi.fn<() => Promise<NonNullable<HomeSnapshot['stats']>>>()
     const recent = vi.fn<() => Promise<HomeRecentActivitySource[]>>()
     const findAllWithItemCounts = vi.fn()
+    const readWriting = vi.fn<() => Promise<HomeWritingDocumentSource[]>>()
+    const defaultInvoke = vi.mocked(invoke).getMockImplementation()!
     const collection = { id: 'col-1', name: 'Historia argentina', updatedAt: now.getTime(), itemCount: 19 }
     const acta: HomeRecentActivitySource = {
       id: 'item-1',
@@ -470,28 +476,104 @@ describe('HomeView', () => {
         collections: [],
         modalidades: [],
       })
-      writingRef.listDocuments.mockReset().mockResolvedValue(undefined)
-      writingRef.snapshot.documents = []
+      readWriting.mockReset().mockResolvedValue([])
+      vi.mocked(invoke).mockImplementation((command, args, options) =>
+        command === 'writing_list_documents' ? readWriting() : defaultInvoke(command, args, options)
+      )
     })
 
     afterEach(() => {
       vi.mocked(db.getStore).mockRestore()
       vi.mocked(research.researchList).mockRestore()
+      vi.mocked(invoke).mockImplementation(defaultInvoke)
       vi.useRealTimers()
+    })
+
+    it('renders fresh dated rows before a slow source and keeps focus as the final list fills in', async () => {
+      vi.useFakeTimers()
+      const started = Date.now()
+      const collections = deferred<typeof collection[]>()
+      const writing = deferred<HomeWritingDocumentSource[]>()
+      const jobs = deferred<Awaited<ReturnType<typeof research.researchList>>>()
+      findAllWithItemCounts.mockReturnValueOnce(collections.promise)
+      readWriting.mockReturnValueOnce(writing.promise)
+      vi.mocked(research.researchList).mockReturnValueOnce(jobs.promise)
+      setTimeout(() => collections.resolve([collection]), 20)
+      setTimeout(() => writing.resolve([{
+        id: 'doc-1',
+        title: 'Manuscrito reciente',
+        updated_at: collection.updatedAt + 1,
+        current_content_json: JSON.stringify({ doc: { content: [{ text: 'dos palabras' }] } }),
+      }]), 1500)
+      setTimeout(() => jobs.resolve({
+        jobs: [{
+          id: 'job-1', title: 'Pregunta abierta', question: 'Pregunta abierta',
+          status: 'done', phase: 'report', llm_calls: 0, max_llm_calls: null,
+          cost: null, max_cost: null, close_reason: null,
+        }],
+        collections: [],
+        modalidades: [],
+      }), 6000)
+      render(HomeView)
+      const section = within(screen.getByRole('region', { name: 'Continuar' }))
+      const timeline: Array<{ ms: number; rows: string[] }> = []
+      function observeRows() {
+        timeline.push({
+          ms: Date.now() - started,
+          rows: section.queryAllByRole('button').map((row) =>
+            row.querySelector('.home-view__continuar-row-title')!.textContent!
+          ),
+        })
+      }
+
+      await vi.advanceTimersByTimeAsync(20)
+      await tick()
+      observeRows()
+      const firstRow = section.queryByRole('button', { name: /Historia argentina/ })
+      firstRow?.focus()
+
+      await vi.advanceTimersByTimeAsync(1480)
+      await tick()
+      observeRows()
+      if (firstRow) expect(firstRow).toHaveFocus()
+
+      await vi.advanceTimersByTimeAsync(4500)
+      await tick()
+      observeRows()
+      expect(timeline).toEqual([
+        { ms: 20, rows: ['Historia argentina'] },
+        { ms: 1500, rows: ['Manuscrito reciente', 'Historia argentina'] },
+        { ms: 6000, rows: ['Manuscrito reciente', 'Historia argentina', 'Pregunta abierta'] },
+      ])
+      expect(section.getByText(/2 palabras/)).toBeInTheDocument()
+      expect(section.getByRole('button', { name: /Historia argentina/ })).toBe(firstRow)
+      expect(firstRow).toHaveFocus()
+      await fireEvent.click(firstRow!)
+      expect(workspaceRef.navigateActive).toHaveBeenCalledWith(makeSnapshot().continuar[0]!.view)
     })
 
     it('keeps cross-pane collection changes when the initial read arrives late', async () => {
       const initial = deferred<Array<typeof collection>>()
+      const initialJobs = deferred<Awaited<ReturnType<typeof research.researchList>>>()
       findAllWithItemCounts.mockReturnValueOnce(initial.promise)
+      vi.mocked(research.researchList).mockReturnValueOnce(initialJobs.promise)
       const view = render(HomeView)
       await vi.waitFor(() => expect(findAllWithItemCounts).toHaveBeenCalledTimes(1))
+      const refresh = deferred<Awaited<ReturnType<typeof research.researchList>>>()
       findAllWithItemCounts.mockResolvedValueOnce([{ ...collection, name: 'Archivo nuevo' }])
+      vi.mocked(research.researchList).mockReturnValueOnce(refresh.promise)
       window.dispatchEvent(new Event(DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT))
-      expect(await screen.findByRole('button', { name: /Archivo nuevo/ })).toBeInTheDocument()
       initial.resolve([collection])
+      await vi.waitFor(() => expect(findAllWithItemCounts).toHaveBeenCalledTimes(2))
+      await tick()
+      expect(screen.queryByRole('button', { name: /Historia argentina|Archivo nuevo/ })).toBeNull()
+      refresh.resolve({ jobs: [], collections: [], modalidades: [] })
+      expect(await screen.findByRole('button', { name: /Archivo nuevo/ })).toBeInTheDocument()
+      initialJobs.resolve({ jobs: [], collections: [], modalidades: [] })
       await homeRef.loadHomeSnapshot.mock.results[0]!.value
       await tick()
       expect(screen.getByRole('button', { name: /Archivo nuevo/ })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Historia argentina/ })).not.toBeInTheDocument()
       window.dispatchEvent(new Event(DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT))
       expect(await screen.findByRole('button', { name: /Historia argentina/ })).toBeInTheDocument()
       view.unmount()
@@ -544,10 +626,17 @@ describe('HomeView', () => {
       corpus.mockReturnValueOnce(initialCorpus.promise).mockResolvedValueOnce({ ...stats, items: 9 })
       recent.mockReturnValueOnce(initialActivity.promise)
       findAllWithItemCounts.mockResolvedValueOnce([])
+      const remaining = deferred<Awaited<ReturnType<typeof research.researchList>>>()
+      vi.mocked(research.researchList).mockReturnValueOnce(remaining.promise)
       sampleRef.loadSampleCollection.mockClear()
       settingsRef.values.delete('sample_collection_autoloaded')
       render(HomeView)
 
+      await vi.waitFor(() => expect(research.researchList).toHaveBeenCalledTimes(1))
+      expect(screen.queryByText('Empezá con EntropIA')).not.toBeInTheDocument()
+      expect(sampleRef.loadSampleCollection).not.toHaveBeenCalled()
+      expect(settingsRef.values.has('sample_collection_autoloaded')).toBe(false)
+      remaining.resolve({ jobs: [], collections: [], modalidades: [] })
       await vi.waitFor(() => expect(corpus).toHaveBeenCalledTimes(2))
       expect(sampleRef.loadSampleCollection).toHaveBeenCalledTimes(1)
       expect(await screen.findByRole('button', { name: /Historia argentina/ })).toBeInTheDocument()
@@ -588,7 +677,7 @@ describe('HomeView', () => {
       expect(corpus).toHaveBeenCalledTimes(2)
       expect(recent).toHaveBeenCalledTimes(2)
       expect(findAllWithItemCounts).toHaveBeenCalledTimes(1)
-      expect(writingRef.listDocuments).toHaveBeenCalledTimes(1)
+      expect(readWriting).toHaveBeenCalledTimes(1)
       expect(research.researchList).toHaveBeenCalledTimes(1)
       expect(screen.getByText('2.194')).toBeInTheDocument()
       expect(screen.getByRole('row', { name: /Acta fundacional/ })).toBeInTheDocument()
@@ -611,7 +700,7 @@ describe('HomeView', () => {
       expect(corpus).toHaveBeenCalledTimes(3)
       expect(recent).toHaveBeenCalledTimes(3)
       expect(findAllWithItemCounts).toHaveBeenCalledTimes(1)
-      expect(writingRef.listDocuments).toHaveBeenCalledTimes(1)
+      expect(readWriting).toHaveBeenCalledTimes(1)
       expect(research.researchList).toHaveBeenCalledTimes(1)
     })
   })

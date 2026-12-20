@@ -155,7 +155,17 @@
     }
 
     try {
-      const next = await loadHomeSnapshot({ ...processing, continuar })
+      const next = await loadHomeSnapshot({
+        ...processing,
+        continuar,
+        // Only the initial read publishes partial rows; refresh replaces the full list.
+        continuarProgress: allowAutoload
+          ? (entries) => {
+              if (!mounted || read !== snapshotRead || continuarPublished) return
+              continuarPanel = { continuar: entries, isFirstRun: false, error: null }
+            }
+          : undefined,
+      })
       processing.stats({ stats: next.stats, error: next.errors.stats ?? null })
       processing.activity({ activity: next.activity, error: next.errors.activity ?? null })
       await continuar({
