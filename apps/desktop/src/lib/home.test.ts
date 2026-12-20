@@ -416,6 +416,21 @@ describe('loadHomeSnapshot', () => {
     expect(snapshot.errors).toEqual({})
   })
 
+  it('starts collections before corpus scans without serializing the panels', async () => {
+    const { collections, items } = storeRef.current
+    let finish!: () => void
+    const dispatch = vi.fn(() => new Promise<never[]>((resolve) => {
+      finish = () => resolve([])
+    }))
+    collections.findAllWithItemCounts.mockImplementationOnce(() => Promise.resolve().then(dispatch))
+    const snapshot = loadHomeSnapshot()
+    await Promise.resolve()
+    expect(dispatch).toHaveBeenCalledBefore(items.getCorpusStats)
+    expect(dispatch).toHaveBeenCalledBefore(items.findRecentActivity)
+    finish()
+    expect((await snapshot).isFirstRun).toBe(true)
+  })
+
   it('loads recently imported items into Actividad reciente, distinct from Continuar', async () => {
     storeRef.current.items.findRecentActivity.mockResolvedValue([
       {

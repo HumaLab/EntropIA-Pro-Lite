@@ -393,12 +393,16 @@ export async function loadHomeSnapshot(
   handlers: PanelHandlers & { continuarProgress?: ContinuarProgress } = {}
 ): Promise<HomeSnapshot> {
   const store = getStore()
-  const [[stats, activity], continuar] = await Promise.all([
+  const continuarRead = loadContinuar(store, handlers.continuarProgress).then((result) => {
+    handlers.continuar?.(result)
+    return result
+  })
+  // Drizzle dispatches the collection query via a thenable. Let it enter the
+  // shared UI connection queue before the raw scans, without awaiting its rows.
+  await Promise.resolve()
+  const [continuar, [stats, activity]] = await Promise.all([
+    continuarRead,
     loadProcessingPanels(store, handlers),
-    loadContinuar(store, handlers.continuarProgress).then((result) => {
-      handlers.continuar?.(result)
-      return result
-    }),
   ])
 
   const errors: HomeSnapshotErrors = {}
