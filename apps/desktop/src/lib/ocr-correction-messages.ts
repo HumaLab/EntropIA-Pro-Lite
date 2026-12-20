@@ -13,10 +13,13 @@ const REJECTION_KEYS: Record<string, I18nKey> = {
 }
 
 /**
- * The page message for a failed correction: why the acceptance check kept the
+ * The page message for a failed correction: why filtering or validation kept the
  * original, or the generic failure with the backend's error for anything else.
  */
 export function correctionErrorMessage(error: string): string {
+  if (error === 'OpenRouter returned no content (finish_reason: content_filter)') {
+    return t('item.ocrCorrectionContentFilter')
+  }
   const at = error.indexOf(REJECTED_PREFIX)
   if (at >= 0) {
     const code = error.slice(at + REJECTED_PREFIX.length).split(/\s/, 1)[0] ?? ''

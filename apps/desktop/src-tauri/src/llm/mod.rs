@@ -3289,8 +3289,9 @@ async fn execute_remote_job_request(
                 crate::ocr::init_pdfium_for_ocr_correction(app_handle);
             }
             let visual_source_path = visual_source_path.clone();
+            let provider = request.route.provider;
             let image = tokio::task::spawn_blocking(move || {
-                OpenRouterImage::from_validated_ocr_source(&visual_source_path)
+                OpenRouterImage::from_validated_ocr_source(&visual_source_path, provider)
             })
             .await
             .map_err(|error| format!("OCR correction visual preparation panicked: {error}"))??;
