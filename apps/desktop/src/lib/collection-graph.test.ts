@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { DEFAULT_GRAPH_SETTINGS } from './analysis-settings'
-import { collectionGraph, previewGraph } from './collection-graph'
+import { collectionGraph, graphEntityTypes, previewGraph } from './collection-graph'
 
 it('previews only the exact graph left on this history entry', () => {
   const rows = [{ subject: 'A', predicate: 'p', object: 'B' }]
@@ -25,6 +25,9 @@ it('reuses the last graph only for the same ordered relations, aliases and struc
   const aliases = [{ aliasKey: 'a', canonical: 'Alpha' }]
   const renamed = collectionGraph('one', rows, structure, [], aliases)
   expect(renamed.graph.nodes[0]?.label).toBe('Alpha')
+  const changed = collectionGraph('one', rows, structure, [], [{ aliasKey: 'a', canonical: 'Aleph' }])
+  expect(changed.resolveAlias('A')).toBe('Aleph')
+  expect(previewGraph('one', renamed.id)).toBeUndefined()
   const strict = { ...structure, minDegree: 10 }
   expect(collectionGraph('one', rows, strict, [], aliases).graph.nodes).toEqual([])
   const expanded = collectionGraph('one', rows, strict, ['alpha'], aliases)
@@ -34,6 +37,50 @@ it('reuses the last graph only for the same ordered relations, aliases and struc
   expect(
     collectionGraph('two', rows, strict, ['alpha'], aliases).graph.links[0]?.predicates
   ).toEqual(['edited'])
+})
+
+it('validates freshly read ordered triples without serializing their text again', () => {
+  const rows = Array.from({ length: 4096 }, (_, index) => ({
+    subject: 'Álvaro', predicate: 'visita', object: `Lugar ${index % 29}`,
+  }))
+  const id = 'warm-validation'
+  const structure = DEFAULT_GRAPH_SETTINGS.structure
+  const aliases = [{ aliasKey: 'álvaro', canonical: 'Álvaro Núñez' }]
+  const first = collectionGraph(id, rows, structure, [], aliases)
+  const freshRows = rows.map((row) => ({ ...row, evidenceText: 'new evidence' }))
+  const stringify = vi.spyOn(JSON, 'stringify')
+  let validated: typeof first
+  let serialized: number
+  try {
+    validated = collectionGraph(id, freshRows, structure, [], aliases)
+    serialized = stringify.mock.results.reduce(
+      (sum, result) => sum + (typeof result.value === 'string' ? result.value.length : 0),
+      0
+    )
+  } finally {
+    stringify.mockRestore()
+  }
+  expect(validated).toBe(first)
+  expect(serialized).toBe(JSON.stringify([id, structure, [], aliases]).length)
+  freshRows.at(-1)!.object = 'Último lugar'
+  expect(collectionGraph(id, freshRows, structure, [], aliases)).not.toBe(first)
+})
+
+it('uses the first type in mention order and resolves each distinct raw name once per read', () => {
+  const mentions = Array.from({ length: 4096 }, (_, index) => [
+    { value: 'Alias', entityType: 'person' },
+    { value: 'Álvaro', entityType: 'organization' },
+    { value: 'Lima', entityType: 'place' },
+    { value: 'Alias', entityType: 'organization' },
+  ][index % 4]!)
+  const resolveAlias = vi.fn((value: string) => value === 'Alias' ? 'Álvaro' : value)
+  expect(graphEntityTypes(mentions, resolveAlias)).toEqual(new Map([
+    ['álvaro', 'person'], ['lima', 'place'],
+  ]))
+  expect(resolveAlias).toHaveBeenCalledTimes(3)
+  expect(graphEntityTypes(mentions, (value) => value === 'Alias' ? 'Otro' : value)).toEqual(new Map([
+    ['otro', 'person'], ['álvaro', 'organization'], ['lima', 'place'],
+  ]))
 })
 
 it('keeps a graph when two other collections are opened', () => {

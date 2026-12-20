@@ -11,10 +11,10 @@
    */
   import { onDestroy, untrack } from 'svelte'
   import { ActionIcon, IconButton, tooltip } from '@entropia/ui'
-  import type { Triple, TripleRepo } from '@entropia/store'
+  import type { TripleRepo } from '@entropia/store'
   import { getStore } from '$lib/db'
   import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
-  import { collectionGraph, previewGraph } from '$lib/collection-graph'
+  import { collectionGraph, graphEntityTypes, previewGraph } from '$lib/collection-graph'
   import { loadRouteView } from '$lib/route-loader'
   import { locale, t, type I18nKey } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
@@ -90,9 +90,9 @@
   // What a click needs, kept from the last load: the raw rows (with their
   // item and asset, so a click can reach the passage), document titles, and
   // the entity type each name was tagged with (first one wins).
-  let tripleRows = $state.raw<Triple[]>([])
-  type Mentions = Awaited<ReturnType<TripleRepo['findGraphPassages']>>['entities']
-  let entityRows = $state.raw<Mentions>([])
+  type PassageRows = Awaited<ReturnType<TripleRepo['findGraphPassages']>>
+  let tripleRows = $state.raw<PassageRows['triples']>([])
+  let entityRows = $state.raw<PassageRows['entities']>([])
   let titles = new Map<string, string>()
   let types = $state.raw(new Map<string, string>())
   let selected = $state<ResolvedSelection | null>(null)
@@ -660,12 +660,7 @@
       aliasRows = aliases
       const result = collectionGraph(collectionId, tripleRows, settings.structure, expanded, aliases)
       resolveAlias = result.resolveAlias
-      const byName = new Map<string, string>()
-      for (const entity of entityRows) {
-        const k = nameKey(resolveAlias(entity.value))
-        if (!byName.has(k)) byName.set(k, entity.entityType)
-      }
-      types = byName
+      types = graphEntityTypes(entityRows, resolveAlias)
       status = 'ready'
       if (preview === result.graph) return
       if (preview) pendingSnapshot = captureSnapshot()

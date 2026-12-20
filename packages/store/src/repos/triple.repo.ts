@@ -15,6 +15,7 @@ export type NewTriple = {
 export type TripleUpdate = Partial<Pick<NewTriple, 'subject' | 'predicate' | 'object'>>
 
 const documentOrder = [sql`${items.title} COLLATE NOCASE`, items.id]
+const relationOrder = [...documentOrder, sql`${triples}.rowid`]
 const mentionOrder = [...documentOrder, entities.createdAt, entities.startOffset, entities.value, sql`${entities}.rowid`]
 function graphMentions(collectionId: string) {
   return and(
@@ -30,10 +31,13 @@ export class TripleRepo {
     const mentions = this.db.select(getTableColumns(entities)).from(items)
       .innerJoin(entities, eq(entities.itemId, items.id))
       .where(graphMentions(collectionId)).orderBy(...mentionOrder)
-    return this.graphRows(collectionId, mentions)
+    const relations = this.db.select(getTableColumns(triples)).from(items)
+      .innerJoin(triples, eq(triples.itemId, items.id))
+      .where(eq(items.collectionId, collectionId)).orderBy(...relationOrder)
+    return this.graphRows(collectionId, mentions, relations)
   }
 
-  /** The graph never uses geocoding, model or confidence metadata. */
+  /** Only the graph and passage fields; triple IDs still break ties in passage order. */
   findGraphPassages(collectionId: string) {
     const { itemId, assetId, entityType, value, startOffset, endOffset } = entities
     const mentions = this.db
@@ -41,22 +45,35 @@ export class TripleRepo {
       .from(items)
       .innerJoin(entities, eq(entities.itemId, items.id))
       .where(graphMentions(collectionId)).orderBy(...mentionOrder)
-    return this.graphRows(collectionId, mentions)
+    const relations = this.db
+      .select({
+        id: triples.id,
+        itemId: triples.itemId,
+        assetId: triples.assetId,
+        subject: triples.subject,
+        predicate: triples.predicate,
+        object: triples.object,
+        evidenceText: triples.evidenceText,
+        evidenceStart: triples.evidenceStart,
+        evidenceEnd: triples.evidenceEnd,
+      })
+      .from(items)
+      .innerJoin(triples, eq(triples.itemId, items.id))
+      .where(eq(items.collectionId, collectionId)).orderBy(...relationOrder)
+    return this.graphRows(collectionId, mentions, relations)
   }
 
   /** Keep document order and first-seen ties without one IPC per document. */
-  private async graphRows<T>(collectionId: string, query: PromiseLike<T[]>) {
-    const scope = eq(items.collectionId, collectionId)
-    const order = documentOrder
+  private async graphRows<T, U>(
+    collectionId: string,
+    mentionQuery: PromiseLike<T[]>,
+    relationQuery: PromiseLike<U[]>
+  ) {
     const [documents, relations, mentions] = await Promise.all([
-      this.db.select({ id: items.id, title: items.title }).from(items).where(scope).orderBy(...order),
-      this.db
-        .select(getTableColumns(triples))
-        .from(items)
-        .innerJoin(triples, eq(triples.itemId, items.id))
-        .where(scope)
-        .orderBy(...order, sql`${triples}.rowid`),
-      query,
+      this.db.select({ id: items.id, title: items.title }).from(items)
+        .where(eq(items.collectionId, collectionId)).orderBy(...documentOrder),
+      relationQuery,
+      mentionQuery,
     ])
     return { items: documents, triples: relations, entities: mentions }
   }
