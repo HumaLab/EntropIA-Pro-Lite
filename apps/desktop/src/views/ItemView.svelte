@@ -533,6 +533,10 @@
   })
   // Reactive tick counter: incremented on every OCR event to force Svelte re-evaluation
   let ocrTick = $state(0)
+  // Queue snapshots may finish after live events for the same page.
+  let ocrEventSequence = 0
+  const lastOcrEvent = new Map<string, number>()
+  let selectedOcrProbe: { id: string; result: Promise<AssetActiveTask | null> } | null = null
   // Edited text per asset — tracks user corrections to OCR output
   let ocrEditedText = $state(new Map<string, string>())
 
@@ -2583,7 +2587,7 @@
    * stored text (read) or their missing one (failed), never as waiting. With
    * no usable memory of the run — started before this build, ended while
    * closed, or gone from the document — the notice falls back to the live
-   * queue alone, with its neutral engine. Probes each page once, never
+   * queue alone, with its neutral engine. Retries a failed group once, never
    * polls: the live OCR events keep every page current from there on. A run
    * started here owns the notice, so this only fills the gap when nothing
    * tracks the queue yet.
@@ -2600,29 +2604,52 @@
       ocrAllPagesRun === null
     if (pages.length < 2 || !canRestore()) return
     const pageIds = pages.map((page) => page.id)
+    const startedAtEvent = ocrEventSequence
+    const hasNewerEvent = (id: string) => (lastOcrEvent.get(id) ?? 0) > startedAtEvent
+    const unknown = new Set<string>()
     const probed = new Map<string, AssetActiveTask>()
     // Only one group is outstanding per restore, not one IPC per page. The
     // selected-page reader can run independently while restoration is pending.
     for (let offset = 0; offset < pageIds.length; offset += OCR_ACTIVE_TASKS_BATCH_SIZE) {
-      const active = await processingAssetsActiveOcr(
-        pageIds.slice(offset, offset + OCR_ACTIVE_TASKS_BATCH_SIZE)
-      ).catch(() => null)
+      const ids = pageIds.slice(offset, offset + OCR_ACTIVE_TASKS_BATCH_SIZE)
+      let active = await processingAssetsActiveOcr(ids).catch(() => null)
       if (!canRestore()) return
-      if (!active) continue
-      for (const [id, task] of Object.entries(active)) probed.set(id, task)
+      if (!active) {
+        active = await processingAssetsActiveOcr(ids).catch(() => null)
+        if (!canRestore()) return
+      }
+      if (active) {
+        for (const [id, task] of Object.entries(active)) probed.set(id, task)
+      } else {
+        // An unreadable group is not proof that its pages left the queue.
+        for (const id of ids) unknown.add(id)
+      }
     }
-    const activeIds = pageIds.filter((id) => probed.has(id))
-    const remembered = restoreRememberedOcrAllPagesRun(
-      loadOcrAllPagesRun(startedForItem),
-      pageIds,
-      activeIds
-    )
+    // Reuse the selected page's read only if its own group failed, even when
+    // other groups found active tasks. Healthy openings never wait on it.
+    const probe = selectedOcrProbe
+    if (probe && unknown.has(probe.id)) {
+      const task = await probe.result
+      if (!canRestore()) return
+      if (task && selectedOcrProbe === probe) {
+        probed.set(probe.id, task)
+        unknown.delete(probe.id)
+      }
+    }
+    const activeIds = pageIds.filter((id) => {
+      if (probed.has(id)) return true
+      if (!unknown.has(id) && !hasNewerEvent(id)) return false
+      const { status } = ocrStore.getState(id)
+      return status === 'running' || status === 'pending'
+    })
+    const saved = loadOcrAllPagesRun(startedForItem)
+    const remembered = restoreRememberedOcrAllPagesRun(saved, pageIds, activeIds)
     if (remembered) {
       const active = new Set(activeIds)
       const storedTextById = new Map(
         await Promise.all(
           remembered.assetIds
-            .filter((assetId) => !active.has(assetId))
+            .filter((id) => !active.has(id) && !unknown.has(id) && !hasNewerEvent(id))
             .map(async (assetId) => {
               const extraction = await getStore()
                 .extractions.findByAsset(assetId)
@@ -2637,7 +2664,7 @@
       // the view was closed, with the same mapping the open page gets above,
       // so the segments and the page badges agree until the events take over.
       pages.forEach((page) => {
-        if (!remembered.assetIds.includes(page.id)) return
+        if (!remembered.assetIds.includes(page.id) || unknown.has(page.id) || hasNewerEvent(page.id)) return
         const activeOcr = probed.get(page.id)
         if (activeOcr) {
           const running = activeOcr.state === 'running'
@@ -2672,7 +2699,7 @@
     }
     // No usable memory of the run: forget the stale entry, if any, and fall
     // back to the live queue alone.
-    clearOcrAllPagesRun(startedForItem)
+    if (!saved?.assetIds.some((id) => unknown.has(id))) clearOcrAllPagesRun(startedForItem)
     const rebuilt = reconstructOcrAllPagesRun(pageIds, activeIds)
     if (!rebuilt) return
     // The notice reads each page's own state: reflect the queue now, with the
@@ -2680,7 +2707,7 @@
     // badges agree until the events take over.
     pages.forEach((page) => {
       const activeOcr = probed.get(page.id)
-      if (!activeOcr) return
+      if (!activeOcr || hasNewerEvent(page.id)) return
       const running = activeOcr.state === 'running'
       ocrStore._updateState(page.id, {
         status: running ? 'running' : 'pending',
@@ -4097,20 +4124,30 @@
     // and coming back a running OCRH would otherwise show the old text as
     // DONE (R16). The previous text stays visible while the new one runs.
     const store = getStore()
+    const readAtEvent = lastOcrEvent.get(asset.id)
     const extractionRead = store.extractions.findByAsset(asset.id)
     if (asset.type !== 'audio') {
       void extractionRead.then((row) => publishRead(row?.textContent ?? ''), () => publishRead(null))
     }
-    void Promise.all([
-      extractionRead,
-      asset.type === 'audio'
-        ? Promise.resolve(null)
-        : processingAssetActiveTask(asset.id, 'ocr').catch(() => null),
-    ]).then(([extraction, activeOcr]) => {
+    selectedOcrProbe = asset.type === 'audio' ? null : {
+      id: asset.id,
+      result: processingAssetActiveTask(asset.id, 'ocr').catch(() => null),
+    }
+    void Promise.all([extractionRead, selectedOcrProbe?.result ?? null]).then(([extraction, activeOcr]) => {
       if (!selectedAssetStateLoadGuard.isCurrent(requestToken) || !isCurrentSelectedAsset(asset)) {
         return
       }
       if (!extraction && !activeOcr) return
+      if (lastOcrEvent.get(asset.id) !== readAtEvent) {
+        // Progress/error events carry no text. Keep the stored text without
+        // replacing a newer completion or rolling back the live queue state.
+        if (extraction && ocrStore.getTextContent(asset.id) === undefined) {
+          ocrStore.setTextContent(asset.id, extraction.textContent)
+          ocrTick++
+        }
+        publishRead('')
+        return
+      }
       const previous = extraction
         ? {
             textLength: extraction.textContent.length,
@@ -4248,11 +4285,9 @@
   onMount(() => {
     ocrStore
       .startListening((eventName, callback) =>
-        listen(eventName, callback).then((unlisten) => {
-          // Wrap unlisten to also trigger reactivity tick
-          return () => {
-            unlisten()
-          }
+        listen<{ asset_id: string }>(eventName, (event) => {
+          lastOcrEvent.set(event.payload.asset_id, ++ocrEventSequence)
+          callback(event)
         })
       )
       .then(() => {

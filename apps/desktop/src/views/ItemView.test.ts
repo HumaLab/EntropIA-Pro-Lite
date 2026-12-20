@@ -8446,6 +8446,151 @@ describe('ItemView every-page OCR run notice', () => {
     expect(screen.getByText('Iniciando extracción…')).toBeInTheDocument()
   })
 
+  it('recovers live OCR when the only group fails once', async () => {
+    cleanup()
+    let attempts = 0
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command !== 'processing_assets_active_ocr') return fallback?.(command, args)
+      if (++attempts === 1) throw new Error('archive busy')
+      return {
+        'asset-page-2': { taskId: 'two', state: 'running', progressDone: 1, progressTotal: 3 },
+        'asset-page-3': { taskId: 'three', state: 'pending' },
+      }
+    })
+    await openAllPagesGroup()
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCR · página 1 de 2'
+    )
+    expect(attempts).toBe(2)
+    expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
+  })
+
+  it('excludes audio from both the OCR lookup and the restored count', async () => {
+    cleanup()
+    storeRef.current = createStore({
+      assetsRows: [runAssets[0]!, runAssets[1]!, { ...runAssets[2]!, type: 'audio', path: 'audio.mp3' }],
+    })
+    mockActiveOcrQueue({
+      'asset-page-1': { taskId: 'one', state: 'running' },
+      'asset-page-2': { taskId: 'two', state: 'pending' },
+      'asset-page-3': { taskId: 'audio', state: 'pending' },
+    })
+    await openAllPagesGroup()
+    expect(invokeMock).toHaveBeenCalledWith('processing_assets_active_ocr', {
+      assetIds: ['asset-page-1', 'asset-page-2'],
+    })
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCR · página 1 de 2'
+    )
+  })
+
+  it('keeps a completion received while the last OCR group is pending', async () => {
+    cleanup()
+    const pages = Array.from({ length: 65 }, (_, index) => ({
+      ...runAssets[0]!, id: `page-${index + 1}`, path: `page_${index + 1}.png`, createdAt: index + 1,
+    }))
+    storeRef.current = createStore({ assetsRows: pages })
+    const last = deferred<Record<string, never>>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command !== 'processing_assets_active_ocr') return fallback?.(command, args)
+      if ((args as { assetIds: string[] }).assetIds.length === 1) return last.promise
+      return {
+        'page-2': { taskId: 'two', state: 'running' },
+        'page-3': { taskId: 'three', state: 'pending' },
+      }
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 65)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('processing_assets_active_ocr', {
+      assetIds: ['page-65'],
+    }))
+    nlpEventHandlers.get('ocr:complete')?.({
+      payload: { asset_id: 'page-2', method: 'paddle', text_content: 'lectura nueva' },
+    })
+    last.resolve({})
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCR · página 2 de 2'
+    )
+  })
+
+  it('keeps the remembered run when the queue stays unavailable', async () => {
+    cleanup()
+    const key = 'entropia-ocr-all-pages:item-1'
+    const saved = JSON.stringify({
+      mode: 'high', assetIds: runAssets.map((page) => page.id), skipped: 0,
+      skippedByReason: { native: 0, previousOcr: 0, handEdited: 0, queued: 0, unreadable: 0 },
+    })
+    localStorage.setItem(key, saved)
+    const fallback = invokeMock.getMockImplementation()
+    let attempts = 0
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command !== 'processing_assets_active_ocr') return fallback?.(command, args)
+      attempts++
+      throw new Error('archive busy')
+    })
+    await openAllPagesGroup()
+    expect(localStorage.getItem(key)).toBe(saved)
+    expect(attempts).toBe(2)
+    expect(screen.queryByTestId('ocr-all-pages-notice')).toBeNull()
+  })
+
+  it.each([3, 65])('recovers a delayed selected-page probe after group failure (%i pages)', async (count) => {
+    cleanup()
+    const pages = Array.from({ length: count }, (_, index) => ({
+      ...runAssets[0]!, id: `page-${index + 1}`, path: `page_${index + 1}.png`, createdAt: index + 1,
+    }))
+    storeRef.current = createStore({ assetsRows: pages })
+    const single = deferred<{ taskId: string; state: string }>()
+    const fallback = invokeMock.getMockImplementation()
+    let attempts = 0
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === 'processing_asset_active_task') return single.promise
+      if (command === 'processing_assets_active_ocr') {
+        if ((args as { assetIds: string[] }).assetIds[0] === 'page-65') {
+          return { 'page-65': { taskId: 'last', state: 'pending' } }
+        }
+        attempts++
+        throw new Error('archive busy')
+      }
+      return fallback?.(command, args)
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, count)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+    expect(attempts).toBe(2)
+    single.resolve({ taskId: 'one', state: 'running' })
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      `Leyendo con OCR · página 1 de ${count === 65 ? 2 : 1}`
+    )
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'processing_asset_active_task')).toHaveLength(1)
+  })
+
+  it('keeps live completion ahead of the delayed selected-page probe', async () => {
+    cleanup()
+    const single = deferred<{ taskId: string; state: string }>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === 'processing_asset_active_task') return single.promise
+      if (command === 'processing_assets_active_ocr') return {
+        'asset-page-1': { taskId: 'one', state: 'running' },
+        'asset-page-2': { taskId: 'two', state: 'pending' },
+      }
+      return fallback?.(command, args)
+    })
+    await openAllPagesGroup()
+    const notice = await screen.findByTestId('ocr-all-pages-notice')
+    nlpEventHandlers.get('ocr:complete')?.({
+      payload: { asset_id: 'asset-page-1', method: 'paddle', text_content: 'texto reciente' },
+    })
+    await waitFor(() => expect(notice).toHaveTextContent('Leyendo con OCR · página 2 de 2'))
+    single.resolve({ taskId: 'one', state: 'running' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(notice).toHaveTextContent('Leyendo con OCR · página 2 de 2')
+  })
+
   it('bounds queue reads for 518 pages without holding up the selected text', async () => {
     cleanup()
     const largeDocument = Array.from({ length: 518 }, (_, index) => ({
@@ -8505,8 +8650,11 @@ describe('ItemView every-page OCR run notice', () => {
     expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
       'Leyendo con OCR · página 1 de 2'
     )
-    expect(groupedIds().map((group) => group.length)).toEqual([64, 64, 64, 64, 64, 64, 64, 64, 6])
-    expect(groupedIds().flat()).toEqual(ids)
+    const groups = groupedIds()
+    expect(groups[2]).toEqual(ids.slice(64, 128)) // only the rejected group is retried
+    const originalReads = groups.filter((_, index) => index !== 2)
+    expect(originalReads.map((group) => group.length)).toEqual([64, 64, 64, 64, 64, 64, 64, 64, 6])
+    expect(originalReads.flat()).toEqual(ids)
     expect(singleCalls()).toHaveLength(1)
   })
 
