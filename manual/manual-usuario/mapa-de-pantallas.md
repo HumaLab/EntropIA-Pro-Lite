@@ -658,6 +658,20 @@
 - «{count} texto recolectado»
 - «{count} textos recolectados»
 
+### publish
+
+- «Abrir en EntropIA Web»
+- «Es pesada: va a salir en {count} o más tandas, una detrás de otra. Todas quedan en la misma colección de la web.»
+- «La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la publicaste antes, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.»
+- «No llegó la aprobación desde el navegador. Volvé a apretar «Publicar en EntropIA Web».»
+- «Preparando la colección...»
+- «Publicada en EntropIA Web, en «{project}»: {count} documento(s).»
+- «Publicando en EntropIA Web...»
+- «Publicando en EntropIA Web: tanda {index} de {total}...»
+- «Publicar»
+- «Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
+- «Se publicó, pero {count} archivo(s) no se pudieron leer del disco y quedaron sin su imagen.»
+
 ### social
 
 - «Abrir este comentario»
@@ -690,20 +704,6 @@
 - «X (Twitter)»
 - «{count} comentarios»
 - «{count} reacciones»
-
-### publish
-
-- «Abrir en EntropIA Web»
-- «Es pesada: va a salir en {count} o más tandas, una detrás de otra. Todas quedan en la misma colección de la web.»
-- «La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la publicaste antes, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.»
-- «No llegó la aprobación desde el navegador. Volvé a apretar «Publicar en EntropIA Web».»
-- «Preparando la colección...»
-- «Publicada en EntropIA Web, en «{project}»: {count} documento(s).»
-- «Publicando en EntropIA Web...»
-- «Publicando en EntropIA Web: tanda {index} de {total}...»
-- «Publicar»
-- «Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
-- «Se publicó, pero {count} archivo(s) no se pudieron leer del disco y quedaron sin su imagen.»
 
 ### Varios
 
