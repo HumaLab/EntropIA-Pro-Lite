@@ -1832,6 +1832,7 @@ pub fn run() {
             db::commands::db_execute_transaction,
             db::commands::db_select,
             db::commands::db_select_rows,
+            db::commands::graph::db_graph_passages,
             db::commands::db_browser_list_tables,
             db::commands::db_browser_describe_table,
             db::commands::db_browser_query_rows,

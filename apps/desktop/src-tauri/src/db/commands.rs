@@ -1,3 +1,5 @@
+pub mod graph;
+
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use rusqlite::types::Value;
 use rusqlite::Connection;

@@ -14,6 +14,7 @@
     "allow-db-execute-transaction",
     "allow-db-select",
     "allow-db-select-rows",
+    "allow-db-graph-passages",
     "allow-db-browser-list-tables",
     "allow-db-browser-describe-table",
     "allow-db-browser-query-rows",
