@@ -32,7 +32,7 @@
     type ExportAiConfig,
   } from '$lib/export'
   import { openExternalUrl } from '$lib/external-links'
-  import { publishToEntropiaWeb, type PublishedCollection } from '$lib/entropia-web'
+  import { listWebSites, publishToEntropiaWeb, type PublishedCollection } from '$lib/entropia-web'
   import {
     CollectionOcrExportEmptyError,
     exportCollectionOcrText,
@@ -119,6 +119,8 @@
   /** What publishing is doing now; null when idle. */
   let publishStatus = $state<string | null>(null)
   let publishResult = $state<PublishedCollection | null>(null)
+  /** The account the collection goes to; null until known or when not connected. */
+  let publishAccount = $state<string | null>(null)
   const exportBatchCount = $derived(exportEstimate?.batches.length ?? 1)
   /** Reading the files, before the import itself reports its progress. */
   let socialReading = $state(false)
@@ -1015,6 +1017,16 @@
     const preparation = ++exportPreparation
     exportPublishing = publishing
     showExportDialog = true
+    publishAccount = null
+    if (publishing) {
+      // Only asks, never opens the browser: not connected yet, the line just stays out.
+      // ponytail: the sites list carries the account; a whoami route if the web adds one.
+      void listWebSites(collectionId)
+        .then((sites) => {
+          if (preparation === exportPreparation) publishAccount = sites.cuenta
+        })
+        .catch(() => {})
+    }
     exportIncludeAssets = false
     exportIncludeAiKey = false
     exportEstimate = null
@@ -1811,11 +1823,20 @@
         oncancel={closeExportDialog}
         onconfirm={exportPublishing ? handlePublishConfirm : handleExportConfirm}
       >
+        {#if exportPublishing && publishAccount}
+          <p class="export-option__hint">
+            {t('collection.publish.account', { email: publishAccount })}
+          </p>
+        {/if}
         <Checkbox
           bind:checked={exportIncludeAssets}
           disabled={(exportEstimate?.assetCount ?? 0) === 0}
         >
-          {t('collection.exportDialog.includeAssets')}
+          {t(
+            exportPublishing
+              ? 'collection.publish.includeAssets'
+              : 'collection.exportDialog.includeAssets'
+          )}
         </Checkbox>
         <p class="export-option__hint">
           {#if estimatingExport}
@@ -1825,10 +1846,13 @@
           {:else if !exportEstimate || exportEstimate.assetCount === 0}
             {t('collection.exportDialog.noAssets')}
           {:else}
-            {t('collection.exportDialog.estimate', {
-              count: exportEstimate.assetCount,
-              size: formatBytes(exportEstimate.encodedBytes),
-            })}
+            {t(
+              exportPublishing ? 'collection.publish.estimate' : 'collection.exportDialog.estimate',
+              {
+                count: exportEstimate.assetCount,
+                size: formatBytes(exportEstimate.encodedBytes),
+              }
+            )}
           {/if}
         </p>
         {#if exportIncludeAssets && exportBatchCount > 1}

@@ -3266,6 +3266,10 @@ export const pt: PartialDictionary = {
   'collection.publishWeb': 'Publicar no EntropIA Web',
   'collection.publish.message':
     'A coleção vai direto para a sua conta do EntropIA Web, com os documentos, o texto, os nomes, as relações e as notas. Se você já a publicou antes, ela se soma à mesma. Na primeira vez, o navegador abre para você entrar com a sua conta e aprovar este computador.',
+  'collection.publish.account': 'Vai para a sua conta do EntropIA Web: {email}.',
+  'collection.publish.includeAssets': 'Incluir as imagens e os PDF',
+  'collection.publish.estimate':
+    'Soma {count} imagem(ns) ou PDF, cerca de {size} além do texto. Sem esta opção o texto é publicado, mas não as imagens.',
   'collection.publish.confirm': 'Publicar',
   'collection.publish.splitNotice':
     'É pesada: vai sair em {count} ou mais lotes, um depois do outro. Todos ficam na mesma coleção da web.',

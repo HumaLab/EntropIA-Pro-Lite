@@ -2779,6 +2779,10 @@ const es = {
   'collection.publishWeb': 'Publicar en EntropIA Web',
   'collection.publish.message':
     'La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la publicaste antes, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.',
+  'collection.publish.account': 'Va a tu cuenta de EntropIA Web: {email}.',
+  'collection.publish.includeAssets': 'Incluir las imágenes y los PDF',
+  'collection.publish.estimate':
+    'Suma {count} imagen(es) o PDF, unos {size} además del texto. Sin esta opción se publica el texto, pero no las imágenes.',
   'collection.publish.confirm': 'Publicar',
   'collection.publish.splitNotice':
     'Es pesada: va a salir en {count} o más tandas, una detrás de otra. Todas quedan en la misma colección de la web.',
@@ -7033,6 +7037,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'collection.publishWeb': 'Publish to EntropIA Web',
   'collection.publish.message':
     'The collection goes straight to your EntropIA Web account, with the documents, their text, names, relations and notes. If you published it before, it is added to the same one. The first time, your browser opens so you sign in and approve this computer.',
+  'collection.publish.account': 'It goes to your EntropIA Web account: {email}.',
+  'collection.publish.includeAssets': 'Include the images and PDFs',
+  'collection.publish.estimate':
+    'Adds {count} image(s) or PDF(s), about {size} on top of the text. Without this option the text is published, but not the images.',
   'collection.publish.confirm': 'Publish',
   'collection.publish.splitNotice':
     'It is large: it will go out in {count} or more batches, one after another. All of them end up in the same collection on the web.',

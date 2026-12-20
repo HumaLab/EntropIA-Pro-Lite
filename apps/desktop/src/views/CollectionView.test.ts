@@ -201,7 +201,12 @@ const { exportRef } = vi.hoisted(() => ({
 vi.mock('$lib/export', () => exportRef)
 
 const { publishRef } = vi.hoisted(() => ({
-  publishRef: { publishToEntropiaWeb: vi.fn() },
+  publishRef: {
+    publishToEntropiaWeb: vi.fn(),
+    listWebSites: vi.fn((): Promise<{ cuenta: string; sitios: [] }> =>
+      Promise.reject(new Error('entropia_web_not_connected'))
+    ),
+  },
 }))
 
 vi.mock('$lib/entropia-web', () => publishRef)
@@ -2414,12 +2419,17 @@ describe('CollectionView export flow', () => {
       documentos: 3,
       imagenes: 2,
     })
+    publishRef.listWebSites.mockResolvedValueOnce({ cuenta: 'ana@example.org', sitios: [] })
     render(CollectionView, { collectionId: 'col-1' })
     await fireEvent.click(await screen.findByRole('button', { name: 'Publicar en EntropIA Web' }))
 
     await waitFor(() => {
       expect(screen.getByRole('checkbox', { name: /imágenes y los PDF/ })).toBeChecked()
     })
+    expect(
+      await screen.findByText('Va a tu cuenta de EntropIA Web: ana@example.org.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/archivo/)).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /llave de IA/ })).not.toBeInTheDocument()
 
     await fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
