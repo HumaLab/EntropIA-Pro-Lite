@@ -2075,6 +2075,7 @@
 - «Editar tripleta {subject}» `item.tripleEditAria`
 - «Editar valor de entidad» `item.entityEditValueAria`
 - «Ejecutando…» `item.extractionInProgress`
+- «El filtro de contenido del proveedor bloqueó la respuesta. Se conservó el texto original del OCR.» `item.ocrCorrectionContentFilter`
 - «El texto tiene correcciones hechas a mano. Si volvés a correr el OCR, se reemplazan. ¿Continuar?» `item.reocrWarning`
 - «Eliminar entidad» `item.entityDeleteTitle`
 - «Eliminar entidad {value}» `item.entityDeleteAria`
@@ -2095,10 +2096,10 @@
 - «Este audio no tiene versiones anteriores.» `item.transcriptVersionsEmpty`
 - «Este audio ya tiene una transcripción. Si lo volvés a transcribir, se reemplaza; la actual, con sus nombres de hablante, queda en «Versiones anteriores» y la podés restaurar. ¿Continuar?» `item.retranscribeExistingWarning`
 - «Este equipo no tiene una GPU que alcance para el corrector local (NVIDIA, o AMD, Intel o Apple con 6 GB). Configurá OpenRouter para corregir con un modelo remoto.» `item.ocrCorrectUnavailableHardware`
-- «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página. OCRL tarda segundos.» `item.ocrhCpuWarning`
 
 ### Varios (3/7)
 
+- «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página. OCRL tarda segundos.» `item.ocrhCpuWarning`
 - «Este layout corresponde a otra versión de la imagen ({width}×{height}); la actual mide {currentWidth}×{currentHeight}.» `item.layoutOtherVersionSized`
 - «Este layout corresponde a otra versión de la imagen.» `item.layoutOtherVersion`
 - «Este texto se extrajo de otra versión de la imagen. Puede no coincidir con lo que ves.» `item.textOtherVersion`
@@ -2139,10 +2140,10 @@
 - «La corrección agregó mucho texto ({ratio} veces las palabras del OCR). Revisala; si no corresponde, usá «{restore}».» `item.ocrCorrectionGrown`
 - «La corrección agregó texto que no está en el OCR y no vio la imagen; se conservó el original.» `item.ocrCorrectionRejected.grew`
 - «La corrección borró buena parte del texto; se conservó el original.» `item.ocrCorrectionRejected.deleted`
-- «La corrección devolvió el texto repetido; se conservó el original.» `item.ocrCorrectionRejected.repeated`
 
 ### Varios (4/7)
 
+- «La corrección devolvió el texto repetido; se conservó el original.» `item.ocrCorrectionRejected.repeated`
 - «La corrección se quedó repitiendo el mismo párrafo; se conservó el original.» `item.ocrCorrectionRejected.loop`
 - «La similitud semántica requiere OpenRouter configurado en Configuración.» `item.searchReadiness.openRouterNeeded`
 - «La transcripción tiene correcciones hechas a mano. Si la volvés a transcribir, se reemplaza; la versión corregida queda en «Versiones anteriores». ¿Continuar?» `item.retranscribeWarning`
@@ -2183,12 +2184,12 @@
 - «OCR de alta precisión» `item.ocrHighTitle`
 - «OCRC» `item.ocrCorrectAction, item.pdfCorrectAction`
 - «OCRH» `item.ocrHighAction`
-- «OCRH local sin GPU» `item.ocrhCpuTitle`
-- «OCRL» `item.ocrFastAction`
-- «OCRR» `item.summaryAction, item.summaryPdfAction`
 
 ### Varios (5/7)
 
+- «OCRH local sin GPU» `item.ocrhCpuTitle`
+- «OCRL» `item.ocrFastAction`
+- «OCRR» `item.summaryAction, item.summaryPdfAction`
 - «Objeto de la nueva tripleta» `item.newTripleObjectAria`
 - «Objeto de la tripleta» `item.tripleObjectAria`
 - «Ocultar» `item.renameSpeakersHide`
@@ -2236,11 +2237,11 @@
 - «Restaurar» `item.transcriptVersionRestore`
 - «Restaurar OCR original» `item.restoreOriginalOcr`
 - «Restaurar texto nativo» `item.ocrRestoreNative`
-- «Restaurar versión original del OCR» `item.restoreOriginalOcrAria`
-- «Resumen» `item.summary, item.summaryAudioAction`
 
 ### Varios (6/7)
 
+- «Restaurar versión original del OCR» `item.restoreOriginalOcrAria`
+- «Resumen» `item.summary, item.summaryAudioAction`
 - «Retroceder 5 segundos» `item.audioSkipBack`
 - «STT» `item.transcribeShortAction`
 - «STTR» `item.transcribeBusyAction`
@@ -2276,11 +2277,11 @@
 - «Todavía no hay procesos registrados para este documento. Los documentos importados antes de la versión con historial no tienen sus procesos anteriores.» `item.processHistoryEmpty`
 - «Todavía no hay páginas similares. Generá embeddings para esta página y compararla contra el resto.» `item.similarAssetsEmpty`
 - «Todavía no hay texto extraído para este documento.» `item.noExtractedText`
-- «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
-- «Transcribiendo…» `item.transcribing`
 
 ### Varios (7/7)
 
+- «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
+- «Transcribiendo…» `item.transcribing`
 - «Transcribiendo… {progress}%» `item.transcriptionRunning`
 - «Transcribir» `item.transcribeAction`
 - «Transcribir de nuevo» `item.retranscribeAction`
