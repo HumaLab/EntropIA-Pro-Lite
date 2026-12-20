@@ -1,5 +1,6 @@
 use std::{io::Cursor, path::Path, sync::RwLock, time::Duration};
 
+use super::route::FlowProvider;
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use image::GenericImageView;
 use serde::{Deserialize, Serialize};
@@ -329,7 +330,9 @@ pub struct ModelInfo {
     pub context_length: u64,
 }
 
-const MAX_MULTIMODAL_IMAGE_BYTES: usize = 10_000_000;
+// Bedrock via OpenRouter caps the base64 field at 5 MiB, four bytes per three input bytes.
+const OPENROUTER_IMAGE_BYTES: usize = 5 * 1024 * 1024 / 4 * 3;
+const CUSTOM_IMAGE_BYTES: usize = 10_000_000;
 const MAX_MULTIMODAL_SOURCE_BYTES: u64 = 50_000_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -350,10 +353,10 @@ impl OpenRouterImage {
         };
         let canonical = crate::path_utils::ensure_within_dir(candidate, app_data_dir)
             .map_err(|error| format!("OCR correction image path is not allowed: {error}"))?;
-        Self::from_validated_file(&canonical)
+        Self::from_validated_file(&canonical, FlowProvider::OpenRouter)
     }
 
-    pub(crate) fn from_validated_file(path: &Path) -> Result<Self, String> {
+    pub(crate) fn from_validated_file(path: &Path, provider: FlowProvider) -> Result<Self, String> {
         if !path.is_file() {
             return Err(format!(
                 "OCR correction image is not a file: {}",
@@ -377,15 +380,18 @@ impl OpenRouterImage {
         // file as it is on disk.
         let bytes = crate::image_orient::oriented_bytes(raw)
             .map_err(|error| format!("Failed to orient OCR correction image: {error}"))?;
-        Self::from_bytes(&bytes)
+        Self::from_bytes(&bytes, provider)
     }
 
-    pub(crate) fn from_validated_ocr_source(path: &Path) -> Result<Self, String> {
+    pub(crate) fn from_validated_ocr_source(
+        path: &Path,
+        provider: FlowProvider,
+    ) -> Result<Self, String> {
         if !path
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
         {
-            return Self::from_validated_file(path);
+            return Self::from_validated_file(path, provider);
         }
 
         if !path.is_file() {
@@ -408,10 +414,15 @@ impl OpenRouterImage {
             .map_err(|error| format!("Failed to read OCR correction PDF: {error}"))?;
         let page_image = crate::ocr::render_pdf_first_page_for_ocr_correction(&bytes)
             .map_err(|error| format!("Failed to render OCR correction PDF: {error}"))?;
-        Self::from_bytes(&page_image)
+        Self::from_bytes(&page_image, provider)
     }
 
-    fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+    fn from_bytes(bytes: &[u8], provider: FlowProvider) -> Result<Self, String> {
+        let limit = if provider == FlowProvider::OpenRouter {
+            OPENROUTER_IMAGE_BYTES
+        } else {
+            CUSTOM_IMAGE_BYTES
+        };
         let format = image::guess_format(bytes)
             .map_err(|error| format!("Could not detect OCR correction image format: {error}"))?;
         let direct_mime = match format {
@@ -422,14 +433,14 @@ impl OpenRouterImage {
             _ => None,
         };
 
-        let (mime, payload) = if bytes.len() <= MAX_MULTIMODAL_IMAGE_BYTES {
+        let (mime, payload) = if bytes.len() <= limit {
             if let Some(mime) = direct_mime {
                 (mime, bytes.to_vec())
             } else {
-                ("image/png", normalize_image_as_bounded_png(bytes)?)
+                ("image/png", normalize_image_as_bounded_png(bytes, limit)?)
             }
         } else {
-            ("image/png", normalize_image_as_bounded_png(bytes)?)
+            ("image/png", normalize_image_as_bounded_png(bytes, limit)?)
         };
 
         let payload_bytes = payload.len();
@@ -449,7 +460,7 @@ impl OpenRouterImage {
     }
 }
 
-fn normalize_image_as_bounded_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn normalize_image_as_bounded_png(bytes: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     let mut candidate = image::load_from_memory(bytes)
         .map_err(|error| format!("Failed to decode OCR correction image: {error}"))?;
 
@@ -458,14 +469,14 @@ fn normalize_image_as_bounded_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
         candidate
             .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
             .map_err(|error| format!("Failed to encode OCR correction image as PNG: {error}"))?;
-        if png.len() <= MAX_MULTIMODAL_IMAGE_BYTES {
+        if png.len() <= limit {
             return Ok(png);
         }
 
         let (width, height) = candidate.dimensions();
         if width == 1 && height == 1 {
             return Err(format!(
-                "OCR correction image exceeds the {MAX_MULTIMODAL_IMAGE_BYTES} byte request limit even at 1x1 pixels"
+                "OCR correction image exceeds the {limit} byte request limit even at 1x1 pixels"
             ));
         }
         candidate = candidate.resize(
@@ -1357,6 +1368,41 @@ mod tests {
     }
 
     #[test]
+    fn ocr_attachment_fits_the_provider_limit_after_base64_encoding() {
+        let mut page = Vec::new();
+        image::DynamicImage::new_rgb8(64, 96)
+            .write_to(&mut Cursor::new(&mut page), image::ImageFormat::Png)
+            .unwrap();
+        // Padding after IEND reproduces the reported wire size without a private scan.
+        page.resize(9_835_194, 0);
+        assert_eq!(BASE64_STANDARD.encode(&page).len(), 13_113_592);
+        let custom = OpenRouterImage::from_bytes(&page, FlowProvider::Custom).unwrap();
+        assert!(payload_of(&custom) == page);
+        let image = OpenRouterImage::from_bytes(&page, FlowProvider::OpenRouter).unwrap();
+        let (_, encoded) = image.data_url.split_once(";base64,").unwrap();
+        assert!(
+            encoded.len() <= 5 * 1024 * 1024,
+            "{} bytes sent",
+            encoded.len()
+        );
+        let sent = payload_of(&image);
+        assert_eq!(image.payload_bytes(), sent.len());
+        assert_eq!(
+            image.mime_type(),
+            image::guess_format(&sent).unwrap().to_mime_type()
+        );
+        assert_eq!(
+            image::load_from_memory(&sent).unwrap().dimensions(),
+            (64, 96)
+        );
+
+        // A supported attachment at the exact boundary must remain byte-identical.
+        page.truncate(3_932_160);
+        let image = OpenRouterImage::from_bytes(&page, FlowProvider::OpenRouter).unwrap();
+        assert!(payload_of(&image) == page);
+    }
+
+    #[test]
     fn sends_a_camera_photo_upright_and_an_untagged_image_as_stored() {
         use crate::image_orient::test_support::{
             assert_upright_quadrants, camera_jpeg, encode_jpeg, upright_quadrants,
@@ -1366,7 +1412,8 @@ mod tests {
         let photo_path = app_data.path().join("photo.jpg");
         let photo = camera_jpeg(&upright_quadrants(64, 32), 6);
         std::fs::write(&photo_path, &photo).unwrap();
-        let image = OpenRouterImage::from_validated_file(&photo_path).unwrap();
+        let image =
+            OpenRouterImage::from_validated_file(&photo_path, FlowProvider::OpenRouter).unwrap();
         assert_eq!(image.mime_type(), "image/jpeg");
         let sent = payload_of(&image);
         assert_eq!(crate::image_orient::exif_orientation_bytes(&sent), 1);
@@ -1378,7 +1425,8 @@ mod tests {
         let scan_path = app_data.path().join("scan.jpg");
         let scan = encode_jpeg(upright_quadrants(64, 32));
         std::fs::write(&scan_path, &scan).unwrap();
-        let image = OpenRouterImage::from_validated_file(&scan_path).unwrap();
+        let image =
+            OpenRouterImage::from_validated_file(&scan_path, FlowProvider::OpenRouter).unwrap();
         assert_eq!(payload_of(&image), scan);
     }
 
