@@ -11,6 +11,7 @@
 pub mod commands;
 pub mod delete;
 pub mod ingest;
+pub mod social;
 
 pub use commands::{
     create_collection, import_path, reindex_item, replace_page_text, update_collection,

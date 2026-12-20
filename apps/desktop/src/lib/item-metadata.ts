@@ -21,6 +21,13 @@ export const APP_PACKAGE_METADATA_KEY = '__entropia_app_package'
 export const APP_PACKAGE_REMOVED_METADATA_KEY = '__entropia_app_package_removed'
 
 /**
+ * A post or news note with its comments, one per page (`corpus/social.rs`):
+ * platform, author, date, and for each comment its page, author and the
+ * comment it answers.
+ */
+export const SOCIAL_THREAD_METADATA_KEY = '__entropia_social'
+
+/**
  * Keys that are not the person's own metadata: the editor never shows them and a
  * save writes them back untouched. The custom-metadata editor only handles flat
  * string fields, so a reserved object that went through it would come back as
@@ -32,6 +39,7 @@ const RESERVED_METADATA_KEYS = [
   WEB_CAPTURE_METADATA_KEY,
   APP_PACKAGE_METADATA_KEY,
   APP_PACKAGE_REMOVED_METADATA_KEY,
+  SOCIAL_THREAD_METADATA_KEY,
 ] as const
 
 /** Mirrors `WebCaptureProvenance` in `navegador/sources.rs`. */

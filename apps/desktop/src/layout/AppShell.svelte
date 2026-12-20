@@ -53,6 +53,7 @@
   import EntropicConstellation from './EntropicConstellation.svelte'
   import SyncStatusIndicator from './SyncStatusIndicator.svelte'
   import BatchStatusIndicator from './BatchStatusIndicator.svelte'
+  import SocialImportIndicator from './SocialImportIndicator.svelte'
   import NotificationBell from './NotificationBell.svelte'
   import HelpBubble from '../components/HelpBubble.svelte'
   import WorkPane from './WorkPane.svelte'
@@ -1022,6 +1023,7 @@
       <div class="statusbar__right">
         <SyncStatusIndicator />
         <BatchStatusIndicator />
+        <SocialImportIndicator />
         <NotificationBell />
         <span>
           {t('appshell.developedBy')}
