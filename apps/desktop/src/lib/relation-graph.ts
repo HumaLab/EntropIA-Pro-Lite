@@ -241,13 +241,33 @@ export function describeNode(
   triples: readonly RelationTriple[],
   resolveAlias: EntityAliasResolver = identityAlias
 ): NodeDetails {
+  const itemIds = new Set<string>()
+  const relations = collectNodeRelations(
+    id,
+    triples,
+    (name) => key(resolveAlias(name)),
+    (row, self) => {
+      if (!self && row.itemId) itemIds.add(row.itemId)
+    }
+  )
+  return { relations, itemIds: [...itemIds] }
+}
+
+/** Self-references supply passage targets, but never a relation or a document in describeNode. */
+export function collectNodeRelations<T extends RelationTriple>(
+  id: string,
+  triples: readonly T[],
+  endpointKey: (name: string) => string,
+  onIncident: (row: T, self: boolean) => void
+): NodeRelation[] {
   const relations: NodeRelation[] = []
   const seen = new Map<string, NodeRelation>()
-  const itemIds: string[] = []
   for (const triple of triples) {
-    const source = key(resolveAlias(triple.subject))
-    const target = key(resolveAlias(triple.object))
-    if (source === target || (source !== id && target !== id)) continue
+    const source = endpointKey(triple.subject)
+    const target = endpointKey(triple.object)
+    if (source !== id && target !== id) continue
+    onIncident(triple, source === target)
+    if (source === target) continue
     const relationKey = relationKeyOf(source, triple.predicate, target)
     const known = seen.get(relationKey)
     if (known) {
@@ -262,9 +282,8 @@ export function describeNode(
       seen.set(relationKey, relation)
       relations.push(relation)
     }
-    if (triple.itemId && !itemIds.includes(triple.itemId)) itemIds.push(triple.itemId)
   }
-  return { relations, itemIds }
+  return relations
 }
 
 /** A link's hover text: its predicates, each with ×N when stated more than once. */

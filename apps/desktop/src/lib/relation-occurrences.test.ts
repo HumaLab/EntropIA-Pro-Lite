@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { describeNode } from './relation-graph'
 import {
+  prepareNode,
   buildEntityTargets,
   buildNodeTargets,
   nodePassages,
@@ -90,6 +92,63 @@ it('opens a large node without preparing every relation passage and preserves di
   expect(detail.forRelation('José', 'Lugar 0', '')).toEqual(
     buildRelationTargets('José', 'Lugar 0', rows, () => context, alias)
   )
+})
+
+it('shares one collection scan and resolves each repeated name once for a large node', () => {
+  let unrelatedReads = 0
+  let resolutions = 0
+  const alias = (value: string) => {
+    resolutions++
+    return value === 'Alias' ? 'José' : value
+  }
+  const rows = Array.from({ length: 15_946 }, (_, i) => ({
+    id: `${i}`, itemId: `doc-${i}`, assetId: null,
+    get subject() {
+      if (i < 1661) return 'Alias'
+      unrelatedReads++
+      return 'Otra'
+    },
+    predicate: `visita ${i}`, object: `Lugar ${i % 29}`,
+  }))
+  const node = prepareNode('josé', 'José', [], rows, () => context, alias)
+  expect(node.targets).toHaveLength(1661)
+  expect(node.relations).toHaveLength(1661)
+  expect({ unrelatedReads, resolutions }).toEqual({
+    unrelatedReads: rows.length - 1661,
+    resolutions: 32, // Alias, José, Otra and 29 places
+  })
+})
+
+it('keeps alias groups, self-only targets, offsets and ordered directed evidence', () => {
+  const alias = (value: string) => value.trim() === 'Alias' ? 'José' : value
+  const mention = { itemId: 'z', assetId: 'a', value: 'Alias', startOffset: 10, endOffset: 15 }
+  const mentions = [mention, { ...mention, value: 'José', startOffset: 0, endOffset: 4 }, mention]
+  const first = {
+    id: '2', itemId: 'z', assetId: 'a', subject: ' Alias ', predicate: 'visita',
+    object: 'Lima', evidenceText: 'segunda',
+  }
+  const rows = [
+    first,
+    { ...first, id: '1', subject: 'José', predicate: ' VISITA ', evidenceText: 'primera' },
+    { ...first, id: '3' },
+    { ...first, id: '4', subject: 'Lima', object: 'José', evidenceText: 'inversa' },
+    { ...first, id: '5', predicate: 'conoce', evidenceText: 'otra' },
+    { ...first, id: '6', itemId: 'a', assetId: null, object: 'José' },
+    { ...first, id: '7', itemId: 'b', object: '' },
+  ]
+  const expected = nodePassages('josé', 'José', mentions, rows, () => context, alias)
+  const node = prepareNode('josé', 'José', mentions, rows, () => context, alias)
+  expect(node.targets).toEqual(expected.targets)
+  expect(node.targets.map((target) => target.itemId)).toEqual(['a', 'b', 'z'])
+  const details = describeNode('josé', rows, alias)
+  expect(details.itemIds).toEqual(['z', 'b'])
+  expect(node.relations).toEqual(details.relations)
+  for (const { subject, object, predicate } of node.relations) {
+    expect(node.forRelation(subject, object, predicate)).toEqual(
+      expected.forRelation(subject, object, predicate)
+    )
+  }
+  expect(node.forRelation('José', 'Lima', '')).toEqual(expected.forRelation('José', 'Lima', ''))
 })
 
 describe('buildNodeTargets', () => {

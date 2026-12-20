@@ -21,7 +21,6 @@
   import { locale, t, type I18nKey } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
   import {
-    describeNode,
     linkLabelText,
     splitRelations,
     key as nameKey,
@@ -33,7 +32,7 @@
   import { graphStructureKey, type GraphSettings } from '$lib/analysis-settings'
   import { layoutConfig } from '$lib/graph-layouts'
   import {
-    nodePassages,
+    prepareNode,
     buildRelationTargets,
     type OccurrenceContext,
     type OccurrenceTarget,
@@ -122,11 +121,16 @@
   function toggleExpanded(id: string) {
     expanded = expanded.includes(id) ? expanded.filter((other) => other !== id) : [...expanded, id]
   }
-  const nodeRelations = $derived(
+  const nodeDetail = $derived(
     status === 'ready' && selected?.kind === 'node' && graph
-      ? splitRelations(
-          describeNode(selected.node.id, tripleRows, resolveAlias).relations, graph, resolveAlias
+      ? prepareNode(
+          selected.node.id, selected.node.label, entityRows, tripleRows, occurrenceContext, resolveAlias
         )
+      : null
+  )
+  const nodeRelations = $derived(
+    nodeDetail && graph
+      ? splitRelations(nodeDetail.relations, graph, resolveAlias)
       : { shown: [], hidden: [] }
   )
 
@@ -851,7 +855,7 @@
       </section>
     {:else if selected && status === 'ready'}
       {@const heading = selectionHeading(selected)}
-      {#snippet relationRow(relation: NodeRelation, passages: ReturnType<typeof nodePassages>)}
+      {#snippet relationRow(relation: NodeRelation, passages: ReturnType<typeof prepareNode>)}
         <li>
           <button
             type="button"
@@ -898,14 +902,7 @@
 
         {#if selected.kind === 'node'}
           {@const node = selected.node}
-          {@const passages = nodePassages(
-            node.id,
-            node.label,
-            entityRows,
-            tripleRows,
-            occurrenceContext,
-            resolveAlias
-          )}
+          {@const passages = nodeDetail!}
           {@const targets = passages.targets}
           <button
             type="button"

@@ -1,4 +1,4 @@
-import { key } from './relation-graph'
+import { collectNodeRelations, key } from './relation-graph'
 import type { EntityAliasResolver } from './entity-aliases'
 
 /**
@@ -105,8 +105,14 @@ export function buildEntityTargets(
   // node contributes its rows, and the value is the canonical name.
   const canonical = resolveAlias(label).trim()
   const canonicalKey = key(canonical)
+  const mentions = rows.filter((row) => canonicalKey && key(resolveAlias(row.value)) === canonicalKey)
+  return groupEntityTargets(canonical, mentions, context)
+}
+
+function groupEntityTargets(canonical: string, mentions: EntityRow[], context: ContextForItem) {
+  const canonicalKey = key(canonical)
   const groups = new Map<string, Extract<OccurrenceTarget, { kind: 'entity' }>>()
-  const ordered = [...rows].sort(
+  const ordered = mentions.sort(
     (a, b) =>
       compare(addressKey(a), addressKey(b)) ||
       a.startOffset - b.startOffset ||
@@ -114,7 +120,6 @@ export function buildEntityTargets(
       compare(a.value, b.value)
   )
   for (const row of ordered) {
-    if (!canonicalKey || key(resolveAlias(row.value)) !== canonicalKey) continue
     const id = addressKey(row)
     let target = groups.get(id)
     if (!target) {
@@ -161,19 +166,26 @@ export function buildNodeTargets(
   const targets = buildEntityTargets(label, entityRows, context, resolveAlias)
   const canonical = resolveAlias(label).trim()
   const canonicalKey = key(canonical)
-  const seen = new Set(targets.map(addressKey))
-  for (const row of tripleRows) {
-    if (
-      !canonicalKey ||
-      (key(resolveAlias(row.subject)) !== canonicalKey &&
-        key(resolveAlias(row.object)) !== canonicalKey)
-    ) {
-      continue
-    }
+  const incident = tripleRows.filter(
+    (row) => canonicalKey && (
+      key(resolveAlias(row.subject)) === canonicalKey || key(resolveAlias(row.object)) === canonicalKey
+    )
+  )
+  return addTripleTargets(targets, canonical, incident, context)
+}
+
+function addTripleTargets(
+  targets: OccurrenceTarget[],
+  canonical: string,
+  incident: readonly TripleRow[],
+  context: ContextForItem
+) {
+  // Reuse the deduplication keys for sorting instead of serializing each comparison.
+  const byAddress = new Map(targets.map((target) => [addressKey(target), target]))
+  for (const row of incident) {
     const id = addressKey(row)
-    if (seen.has(id)) continue
-    seen.add(id)
-    targets.push({
+    if (byAddress.has(id)) continue
+    byAddress.set(id, {
       ...context(row.itemId),
       itemId: row.itemId,
       assetId: row.assetId,
@@ -183,7 +195,38 @@ export function buildNodeTargets(
       surfaceForms: [],
     })
   }
-  return targets.sort((a, b) => compare(addressKey(a), addressKey(b)))
+  return [...byAddress.keys()].sort(compare).map((id) => byAddress.get(id)!)
+}
+
+/** One live selection: share endpoint keys and incident rows, never the preview's evidence. */
+export function prepareNode(
+  id: string,
+  label: string,
+  entities: readonly EntityRow[],
+  triples: readonly TripleRow[],
+  context: ContextForItem,
+  resolveAlias: EntityAliasResolver
+) {
+  const canonical = resolveAlias(label).trim()
+  const canonicalKey = key(canonical)
+  const keys = new Map([[label, canonicalKey]])
+  function endpointKey(name: string) {
+    let normalized = keys.get(name)
+    if (normalized === undefined) {
+      normalized = key(resolveAlias(name))
+      keys.set(name, normalized)
+    }
+    return normalized
+  }
+  const incident: TripleRow[] = []
+  const relations = collectNodeRelations(id, triples, endpointKey, (row) => incident.push(row))
+  const mentions = entities.filter((row) => endpointKey(row.value) === id)
+  // Only skip the target builders' second membership check for a matching canonical label.
+  const targets =
+    canonicalKey && canonicalKey === id
+      ? addTripleTargets(groupEntityTargets(canonical, mentions, context), canonical, incident, context)
+      : buildNodeTargets(label, mentions, incident, context, resolveAlias)
+  return { relations, ...passagesForRows(targets, incident, context, resolveAlias) }
 }
 
 /** Only the node count is needed immediately. Prepare a row's evidence on click. */
@@ -199,8 +242,18 @@ export function nodePassages(
   const incident = triples.filter(
     (row) => key(resolveAlias(row.subject)) === id || key(resolveAlias(row.object)) === id
   )
+  const targets = buildNodeTargets(label, mentions, incident, context, resolveAlias)
+  return passagesForRows(targets, incident, context, resolveAlias)
+}
+
+function passagesForRows(
+  targets: OccurrenceTarget[],
+  incident: readonly TripleRow[],
+  context: ContextForItem,
+  resolveAlias: EntityAliasResolver
+) {
   return {
-    targets: buildNodeTargets(label, mentions, incident, context, resolveAlias),
+    targets,
     forRelation(subject: string, object: string, predicate: string) {
       const source = key(resolveAlias(subject))
       const target = key(resolveAlias(object))

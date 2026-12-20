@@ -127,6 +127,27 @@ async function settleRenderer() {
   await tick()
 }
 
+it('scans unrelated triples only once when enabling node passages', async () => {
+  const data = rows('fresh')
+  let reads = 0
+  data.triples.push({
+    ...data.triples[0]!, id: 'unrelated', object: 'Otro lugar',
+    get subject() {
+      reads++
+      return 'Otra autora'
+    },
+  })
+  readRows.mockResolvedValue(data)
+  readAliases.mockResolvedValue(aliases)
+  render(RelationGraph3D, props)
+  await screen.findByRole('button', { name: 'Guardar la red para Gephi (.gexf)' })
+  reads = 0
+  canvas.select({ id: 'autora' })
+  const panel = await screen.findByRole('region', { name: 'Autora' })
+  expect(within(panel).getAllByRole('listitem')).toHaveLength(11)
+  expect(reads).toBe(1)
+})
+
 it('shows a bounded, ordered node list before enabling controls from fresh same-topology data', async () => {
   const { snapshot, passages, liveAliases } = await mountReturn()
   vi.useFakeTimers({ toFake: ['performance'] })
