@@ -740,6 +740,46 @@ describe('ItemView multi-asset navigation', () => {
     expect(workspace.activeNavigation.current).toEqual(collection)
   })
 
+  it('opens the passage on PDF page 338 of 518 while queue restoration is pending', async () => {
+    const pages = Array.from({ length: 518 }, (_, i) => ({
+      id: `pdf-${i + 1}`, itemId: 'item-1', type: 'pdf' as const,
+      path: `docs/archive_page_${i + 1}.pdf`, createdAt: i + 1,
+    }))
+    const textContent = 'José en el archivo. ' + 'Texto de la página. '.repeat(38)
+    storeRef.current = createStore({
+      assetsRows: pages,
+      extractionsByAsset: { 'pdf-338': { textContent } },
+    })
+    const queue = deferred<Record<string, never>>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) =>
+      command === 'processing_assets_active_ocr' ? queue.promise : fallback?.(command, args)
+    )
+    const target = {
+      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
+      itemId: 'item-1', itemTitle: 'Acta histórica', assetId: 'pdf-338',
+    }
+    workspace.activeNavigation.navigate({
+      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
+    })
+    const { unmount } = render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    try {
+      // Occurrence navigation replaces the page picker. Only page 338 has this text.
+      expect(await screen.findByText('Aparición 1 de 1')).toBeVisible()
+      expect(invokeMock).toHaveBeenCalledWith('processing_asset_active_task', {
+        assetId: 'pdf-338', kind: 'ocr',
+      })
+      await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('José en el archivo'))
+      expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
+      expect(invokeMock).toHaveBeenCalledWith('processing_assets_active_ocr', {
+        assetIds: pages.slice(0, 64).map((page) => page.id),
+      })
+    } finally {
+      unmount()
+      queue.resolve({})
+    }
+  })
+
   it('marks the first passage before batching only the remaining visible document pages', async () => {
     const first = deferred<{ textContent: string; method: string }>()
     const remaining = deferred<Map<string, string>>()
@@ -8342,6 +8382,22 @@ describe('ItemView every-page OCR run notice', () => {
     await findAssetPage(page, 3)
   }
 
+  function mockActiveOcrQueue(activeByAsset: Record<string, unknown>) {
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === 'processing_asset_active_task') {
+        return activeByAsset[(args as { assetId: string }).assetId] ?? null
+      }
+      if (command === 'processing_assets_active_ocr') {
+        const { assetIds } = args as { assetIds: string[] }
+        return Object.fromEntries(
+          assetIds.filter((id) => id in activeByAsset).map((id) => [id, activeByAsset[id]])
+        )
+      }
+      return fallback?.(command, args)
+    })
+  }
+
   it('shows the notice from the click, even while planning stalls and across pages', async () => {
     cleanup()
     // Planning never answers: the "in queue" probe hangs for every page.
@@ -8390,10 +8446,73 @@ describe('ItemView every-page OCR run notice', () => {
     expect(screen.getByText('Iniciando extracción…')).toBeInTheDocument()
   })
 
+  it('bounds queue reads for 518 pages without holding up the selected text', async () => {
+    cleanup()
+    const largeDocument = Array.from({ length: 518 }, (_, index) => ({
+      ...runAssets[0]!,
+      id: `large-page-${index + 1}`,
+      path: `docs/large-page-${index + 1}.png`,
+      createdAt: index + 1,
+    }))
+    const ids = largeDocument.map((asset) => asset.id)
+    storeRef.current = createStore({
+      assetsRows: largeDocument,
+      extractionsByAsset: { 'large-page-1': { textContent: 'Texto de la primera página' } },
+    })
+    const firstGroup = deferred<Record<string, never>>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command !== 'processing_assets_active_ocr') return fallback?.(command, args)
+      const { assetIds } = args as { assetIds: string[] }
+      if (assetIds[0] === 'large-page-1') return firstGroup.promise
+      if (assetIds[0] === 'large-page-65') throw new Error('archive busy')
+      return Object.fromEntries(
+        assetIds
+          .filter((id) => id === 'large-page-517' || id === 'large-page-518')
+          .map((id) => [
+            id,
+            { taskId: id, state: 'pending', progressDone: 0, progressTotal: null, queuedAt: 1 },
+          ])
+      )
+    })
+    const singleCalls = () =>
+      invokeMock.mock.calls.filter(([command]) => command === 'processing_asset_active_task')
+    const groupedIds = () =>
+      invokeMock.mock.calls.flatMap(([command, args]) =>
+        command === 'processing_assets_active_ocr' ? [(args as { assetIds: string[] }).assetIds] : []
+      )
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    try {
+      await findAssetPage(1, 518)
+      await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+      await waitFor(() =>
+        expect(document.querySelector('.left-text-panel-body')).toHaveTextContent(
+          'Texto de la primera página'
+        )
+      )
+      expect(singleCalls()).toHaveLength(1)
+      expect(singleCalls()[0]).toEqual([
+        'processing_asset_active_task',
+        { assetId: 'large-page-1', kind: 'ocr' },
+      ])
+      expect(groupedIds()).toEqual([ids.slice(0, 64)])
+      expect(screen.queryByTestId('ocr-all-pages-notice')).not.toBeInTheDocument()
+    } finally {
+      firstGroup.resolve({})
+    }
+
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCR · página 1 de 2'
+    )
+    expect(groupedIds().map((group) => group.length)).toEqual([64, 64, 64, 64, 64, 64, 64, 64, 6])
+    expect(groupedIds().flat()).toEqual(ids)
+    expect(singleCalls()).toHaveLength(1)
+  })
+
   it('rebuilds the run notice from the queue when the document is reopened', async () => {
     cleanup()
-    const fallback = invokeMock.getMockImplementation()
-    const activeByAsset: Record<string, unknown> = {
+    mockActiveOcrQueue({
       'asset-page-1': {
         taskId: 'ocr-1',
         state: 'running',
@@ -8409,12 +8528,7 @@ describe('ItemView every-page OCR run notice', () => {
         progressTotal: null,
         queuedAt: 2,
       },
-    }
-    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-      command === 'processing_asset_active_task'
-        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
-        : fallback?.(command, args)
-    )
+    })
     storeRef.current = createStore({
       assetsRows: runAssets,
       extractionsByAsset: {
@@ -8470,8 +8584,7 @@ describe('ItemView every-page OCR run notice', () => {
         },
       })
     )
-    const fallback = invokeMock.getMockImplementation()
-    const activeByAsset: Record<string, unknown> = {
+    mockActiveOcrQueue({
       'asset-page-2': {
         taskId: 'ocr-2',
         state: 'running',
@@ -8487,12 +8600,7 @@ describe('ItemView every-page OCR run notice', () => {
         progressTotal: null,
         queuedAt: 3,
       },
-    }
-    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-      command === 'processing_asset_active_task'
-        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
-        : fallback?.(command, args)
-    )
+    })
     storeRef.current = createStore({
       assetsRows: runAssets,
       extractionsByAsset: {
@@ -8530,8 +8638,7 @@ describe('ItemView every-page OCR run notice', () => {
         },
       })
     )
-    const fallback = invokeMock.getMockImplementation()
-    const activeByAsset: Record<string, unknown> = {
+    mockActiveOcrQueue({
       'asset-page-3': {
         taskId: 'ocr-3',
         state: 'pending',
@@ -8539,12 +8646,7 @@ describe('ItemView every-page OCR run notice', () => {
         progressTotal: null,
         queuedAt: 3,
       },
-    }
-    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-      command === 'processing_asset_active_task'
-        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
-        : fallback?.(command, args)
-    )
+    })
     storeRef.current = createStore({
       assetsRows: runAssets,
       extractionsByAsset: {
@@ -8571,8 +8673,7 @@ describe('ItemView every-page OCR run notice', () => {
   it('falls back to the neutral queue notice when the remembered entry is malformed', async () => {
     cleanup()
     localStorage.setItem('entropia-ocr-all-pages:item-1', 'not json at all')
-    const fallback = invokeMock.getMockImplementation()
-    const activeByAsset: Record<string, unknown> = {
+    mockActiveOcrQueue({
       'asset-page-1': {
         taskId: 'ocr-1',
         state: 'running',
@@ -8588,12 +8689,7 @@ describe('ItemView every-page OCR run notice', () => {
         progressTotal: null,
         queuedAt: 2,
       },
-    }
-    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-      command === 'processing_asset_active_task'
-        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
-        : fallback?.(command, args)
-    )
+    })
 
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     await findAssetPage(1, 3)
@@ -8640,16 +8736,9 @@ describe('ItemView every-page OCR run notice', () => {
     async () => {
       cleanup()
       const fallback = invokeMock.getMockImplementation()
-      let reopened = false
-      invokeMock.mockImplementation(async (command: string, args?: unknown) => {
-        if (command === 'ppocr_v6_local_info') return { installed: true }
-        if (reopened && command === 'processing_asset_active_task') {
-          return (args as { assetId: string }).assetId === 'asset-page-3'
-            ? { taskId: 'ocr-3', state: 'running', progressDone: 1, progressTotal: 2, startedAt: 1 }
-            : null
-        }
-        return fallback?.(command, args)
-      })
+      invokeMock.mockImplementation(async (command, args) =>
+        command === 'ppocr_v6_local_info' ? { installed: true } : fallback?.(command, args)
+      )
       const previous = { textContent: 'Texto previo', method: 'paddle' }
       storeRef.current = createStore({
         assetsRows: runAssets,
@@ -8668,7 +8757,15 @@ describe('ItemView every-page OCR run notice', () => {
       )
 
       cleanup()
-      reopened = true
+      mockActiveOcrQueue({
+        'asset-page-3': {
+          taskId: 'ocr-3',
+          state: 'running',
+          progressDone: 1,
+          progressTotal: 2,
+          startedAt: 1,
+        },
+      })
       storeRef.current = createStore({
         assetsRows: runAssets,
         extractionsByAsset: { 'asset-page-1': previous, 'asset-page-2': previous },

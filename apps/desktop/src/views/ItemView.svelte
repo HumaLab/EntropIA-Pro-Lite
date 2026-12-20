@@ -163,7 +163,12 @@
     llmGetResults,
   } from '$lib/llm'
   import { GeoStore, geocodeEntity } from '$lib/geo'
-  import { processingAssetActiveTask } from '$lib/batch-processing'
+  import {
+    OCR_ACTIVE_TASKS_BATCH_SIZE,
+    processingAssetActiveTask,
+    processingAssetsActiveOcr,
+    type AssetActiveTask,
+  } from '$lib/batch-processing'
   import {
     clearOcrAllPagesRun,
     loadOcrAllPagesRun,
@@ -2588,25 +2593,25 @@
     startedForItem: string,
     requestToken: number
   ) {
-    if (ocrAllPagesStarting !== null || ocrAllPagesRun !== null) return
-    if (pages.length < 2) return
-    const probed = await Promise.all(
-      pages.map(async (page) =>
-        page.type === 'audio'
-          ? null
-          : await processingAssetActiveTask(page.id, 'ocr').catch(() => null)
-      )
-    )
-    if (
-      !itemLoadGuard.isCurrent(requestToken) ||
-      itemId !== startedForItem ||
-      ocrAllPagesStarting !== null ||
-      ocrAllPagesRun !== null
-    ) {
-      return
-    }
+    const canRestore = () =>
+      itemLoadGuard.isCurrent(requestToken) &&
+      itemId === startedForItem &&
+      ocrAllPagesStarting === null &&
+      ocrAllPagesRun === null
+    if (pages.length < 2 || !canRestore()) return
     const pageIds = pages.map((page) => page.id)
-    const activeIds = pages.filter((_, index) => probed[index] !== null).map((page) => page.id)
+    const probed = new Map<string, AssetActiveTask>()
+    // Only one group is outstanding per restore, not one IPC per page. The
+    // selected-page reader can run independently while restoration is pending.
+    for (let offset = 0; offset < pageIds.length; offset += OCR_ACTIVE_TASKS_BATCH_SIZE) {
+      const active = await processingAssetsActiveOcr(
+        pageIds.slice(offset, offset + OCR_ACTIVE_TASKS_BATCH_SIZE)
+      ).catch(() => null)
+      if (!canRestore()) return
+      if (!active) continue
+      for (const [id, task] of Object.entries(active)) probed.set(id, task)
+    }
+    const activeIds = pageIds.filter((id) => probed.has(id))
     const remembered = restoreRememberedOcrAllPagesRun(
       loadOcrAllPagesRun(startedForItem),
       pageIds,
@@ -2626,21 +2631,14 @@
             })
         )
       )
-      if (
-        !itemLoadGuard.isCurrent(requestToken) ||
-        itemId !== startedForItem ||
-        ocrAllPagesStarting !== null ||
-        ocrAllPagesRun !== null
-      ) {
-        return
-      }
+      if (!canRestore()) return
       // The notice reads each page's own state: reflect the queue now for the
       // pages still in it, and the stored text for the ones that ended while
       // the view was closed, with the same mapping the open page gets above,
       // so the segments and the page badges agree until the events take over.
-      pages.forEach((page, index) => {
+      pages.forEach((page) => {
         if (!remembered.assetIds.includes(page.id)) return
-        const activeOcr = probed[index]
+        const activeOcr = probed.get(page.id)
         if (activeOcr) {
           const running = activeOcr.state === 'running'
           ocrStore._updateState(page.id, {
@@ -2680,8 +2678,8 @@
     // The notice reads each page's own state: reflect the queue now, with the
     // same mapping the open page gets above, so the segments and the page
     // badges agree until the events take over.
-    pages.forEach((page, index) => {
-      const activeOcr = probed[index]
+    pages.forEach((page) => {
+      const activeOcr = probed.get(page.id)
       if (!activeOcr) return
       const running = activeOcr.state === 'running'
       ocrStore._updateState(page.id, {

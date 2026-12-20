@@ -68,6 +68,7 @@ const APP_COMMANDS: &[&str] = &[
     "processing_list_batches",
     "processing_get_batch",
     "processing_asset_active_task",
+    "processing_assets_active_ocr",
     "processing_list_tasks",
     "processing_get_task",
     "writing_is_ready",
