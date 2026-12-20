@@ -5,6 +5,7 @@ import type { EntityAliasResolver } from './entity-aliases'
 import {
   buildRelationGraph,
   key as nameKey,
+  type NodeRelation,
   type RelationGraph,
   type RelationTriple,
 } from './relation-graph'
@@ -39,6 +40,38 @@ export function previewGraph(collectionId: string, id: number | undefined) {
   if (id === undefined) return
   const cached = graphs.get(collectionId)
   return cached?.id === id ? cached.graph : undefined
+}
+
+// One small display-only prefix per collection, charged to the same LRU as its graph.
+const nodeLists = analysisSlot<{
+  graphId: number
+  nodeId: string
+  count: number
+  rows: Pick<NodeRelation, 'subject' | 'predicate' | 'object' | 'count'>[]
+} | undefined>()
+
+export function rememberNodeList(
+  collectionId: string,
+  graphId: number | undefined,
+  nodeId: string,
+  shown: readonly NodeRelation[]
+) {
+  if (graphId === undefined || !shown.length || !previewGraph(collectionId, graphId)) return
+  const rows = shown.slice(0, 8).map(({ subject, predicate, object, count }) => ({
+    subject, predicate, object, count,
+  }))
+  const bytes = textBytes([nodeId, ...rows.flatMap(({ subject, predicate, object }) => [
+    subject, predicate, object,
+  ])]) + 64 * (rows.length + 1)
+  nodeLists.set(collectionId, { graphId, nodeId, count: shown.length, rows }, bytes)
+}
+
+/** The canvas must already have matched the snapshot; a list never supplies evidence. */
+export function takeNodeList(collectionId: string, graphId: number | undefined, nodeId: string) {
+  const list = nodeLists.get(collectionId)
+  if (!list || list.graphId !== graphId || list.nodeId !== nodeId) return
+  nodeLists.set(collectionId, undefined, 0)
+  return list
 }
 
 export function collectionGraph(
