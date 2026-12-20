@@ -33,6 +33,8 @@
 
   let leftPanelTab = $state<'document' | 'text'>('document')
   let currentAssetId = $state<string | null>(null)
+  // A hidden PDF still starts PDF.js. Keep it mounted once opened to retain zoom and scroll.
+  let documentOpened = $state(false)
   let downloadMenuOpen = $state(false)
   let copyFeedback = $state<'idle' | 'success' | 'error'>('idle')
   let exportingFormat = $state<OcrExportFormat | null>(null)
@@ -226,6 +228,11 @@
     }
   })
 
+  const enterOnText = $derived(citationRange !== null || occurrenceActive)
+  const mountViewer = $derived(
+    viewerType !== 'pdf' || (currentAssetId === selectedAsset?.id ? documentOpened : !enterOnText)
+  )
+
   $effect(() => {
     const nextAssetId = selectedAsset?.id ?? null
     const citationArrived = citationRange !== null && citationRange !== currentCitationRange
@@ -234,7 +241,8 @@
 
     if (nextAssetId !== currentAssetId) {
       currentAssetId = nextAssetId
-      leftPanelTab = citationRange || occurrenceActive ? 'text' : 'document'
+      documentOpened = !enterOnText
+      leftPanelTab = enterOnText ? 'text' : 'document'
       downloadMenuOpen = false
       copyFeedback = 'idle'
       copyGeneration += 1
@@ -444,6 +452,7 @@
       class="left-panel-tab"
       aria-controls="left-panel-document"
       onclick={() => {
+        documentOpened = true
         leftPanelTab = 'document'
         downloadMenuOpen = false
       }}
@@ -472,52 +481,54 @@
       class:is-hidden={leftPanelTab !== 'document'}
     >
       <div class="left-panel-viewer">
-        <DocumentViewer
-          path={selectedAsset.path}
-          assetUrl={viewerSrc}
-          type={viewerType}
-          {annotations}
-          {layoutRegions}
-          {showLayoutOverlay}
-          {hoveredLayoutRegionId}
-          {selectedLayoutRegionId}
-          {editableLayoutRegionId}
-          {layoutReferenceWidth}
-          {layoutReferenceHeight}
-          {selectedAnnotationId}
-          {annotationTool}
-          {annotationColor}
-          {editTool}
-          {canUndo}
-          {canRedo}
-          currentPage={viewerPage}
-          {onAnnotationsChange}
-          {onSelectedAnnotationIdChange}
-          {onAnnotationToolChange}
-          {onAnnotationColorChange}
-          {onLayoutRegionHoverChange}
-          {onLayoutRegionSelect}
-          {onLayoutRegionGeometryChange}
-          {onEditSelect}
-          {onEditToolChange}
-          {onRotateLeft}
-          {onRotateRight}
-          {onFineRotateCommit}
-          {onPreprocess}
-          {preprocessDisabled}
-          {onUnwarp}
-          {unwarping}
-          {onUndo}
-          {onRedo}
-          {onDuplicateAsset}
-          {duplicateAssetDisabled}
-          {onPageChange}
-          {onDimensionsChange}
-          audioFallbackBlobLoader={loadAudioFallbackBlob}
-          audioStartAtSeconds={citationSeconds}
-          labels={documentViewerLabels}
-          {annotationToolbarLabels}
-        />
+        {#if mountViewer}
+          <DocumentViewer
+            path={selectedAsset.path}
+            assetUrl={viewerSrc}
+            type={viewerType}
+            {annotations}
+            {layoutRegions}
+            {showLayoutOverlay}
+            {hoveredLayoutRegionId}
+            {selectedLayoutRegionId}
+            {editableLayoutRegionId}
+            {layoutReferenceWidth}
+            {layoutReferenceHeight}
+            {selectedAnnotationId}
+            {annotationTool}
+            {annotationColor}
+            {editTool}
+            {canUndo}
+            {canRedo}
+            currentPage={viewerPage}
+            {onAnnotationsChange}
+            {onSelectedAnnotationIdChange}
+            {onAnnotationToolChange}
+            {onAnnotationColorChange}
+            {onLayoutRegionHoverChange}
+            {onLayoutRegionSelect}
+            {onLayoutRegionGeometryChange}
+            {onEditSelect}
+            {onEditToolChange}
+            {onRotateLeft}
+            {onRotateRight}
+            {onFineRotateCommit}
+            {onPreprocess}
+            {preprocessDisabled}
+            {onUnwarp}
+            {unwarping}
+            {onUndo}
+            {onRedo}
+            {onDuplicateAsset}
+            {duplicateAssetDisabled}
+            {onPageChange}
+            {onDimensionsChange}
+            audioFallbackBlobLoader={loadAudioFallbackBlob}
+            audioStartAtSeconds={citationSeconds}
+            labels={documentViewerLabels}
+            {annotationToolbarLabels}
+          />
+        {/if}
         <!-- An overlay on the viewer, never a row item: its text would take width
              from the viewer and push the toolbar column sideways. -->
         {#if preprocessNotice}
