@@ -168,6 +168,21 @@ describe('buildFrequencies', () => {
 describe('buildFrequenciesAsync', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('yields through the WebView scheduler without waiting for a timer', async () => {
+    const yieldTask = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('scheduler', { yield: yieldTask })
+    vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(8)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const texts: CorpusText[] = [
+      { kind: 'extraction', text: 'historia archivo' },
+      { kind: 'transcription', text: 'Hablante 1: archivo' },
+    ]
+    expect(await buildFrequenciesAsync(texts)).toEqual(buildFrequencies(texts))
+    expect(yieldTask).toHaveBeenCalledTimes(1)
+    expect(timers).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -178,6 +193,7 @@ describe('buildFrequenciesAsync', () => {
     msPerPage,
     yields,
   }) => {
+    vi.stubGlobal('scheduler', undefined)
     let elapsed = 0
     vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
     const timers = vi.spyOn(globalThis, 'setTimeout')

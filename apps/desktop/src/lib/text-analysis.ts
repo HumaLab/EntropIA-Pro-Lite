@@ -107,7 +107,9 @@ export async function buildFrequenciesAsync(
   for (let i = 0; i < texts.length; i++) {
     countTokens(texts[i]!, opts, counts)
     if (i + 1 < texts.length && performance.now() - sliceStart >= ASYNC_SLICE_MS) {
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      // Avoid the minimum delay imposed on nested timers in Chromium.
+      if (typeof globalThis.scheduler?.yield === 'function') await globalThis.scheduler.yield()
+      else await new Promise((resolve) => setTimeout(resolve, 0))
       sliceStart = performance.now()
     }
   }
