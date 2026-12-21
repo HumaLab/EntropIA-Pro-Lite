@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import { SelectTrigger, ToolbarMenu } from '@entropia/ui'
+  import { SelectTrigger, ToolbarMenu, tooltip } from '@entropia/ui'
   import { formatNumber, t } from '$lib/i18n'
   import type { ModelRoute } from '$lib/model-fields'
   import { reasoningHintText, reasoningMenuItems, reasoningValueText } from '$lib/reasoning-menu'
@@ -173,6 +173,7 @@
   <div
     class="model"
     bind:this={modelField}
+    use:tooltip={editing ? undefined : local ? t('settings.modelPicker.localHint') : shown}
     onfocusout={() => (editing = false)}
     role="group"
     aria-label={modelLabel}
@@ -193,7 +194,6 @@
       <SelectTrigger
         bind:element={modelButton}
         label={shown}
-        title={local ? t('settings.modelPicker.localHint') : shown}
         aria-label="{modelLabel}: {shown}"
         size="sm"
         variant="quiet"
@@ -205,16 +205,17 @@
   {#key disabled || !remoteReady || support === 'none'}
     <ToolbarMenu label={reasoningLabel} {items}>
       {#snippet trigger(props, { open })}
-        <SelectTrigger
-          {...props}
-          size="sm"
-          variant="quiet"
-          {open}
-          label={value}
-          aria-label="{reasoningLabel}: {value}"
-          title={reasoningHintText(support)}
-          disabled={disabled || !remoteReady || support === 'none'}
-        />
+        <span use:tooltip={reasoningHintText(support)}>
+          <SelectTrigger
+            {...props}
+            size="sm"
+            variant="quiet"
+            {open}
+            label={value}
+            aria-label="{reasoningLabel}: {value}"
+            disabled={disabled || !remoteReady || support === 'none'}
+          />
+        </span>
       {/snippet}
     </ToolbarMenu>
   {/key}
@@ -222,7 +223,7 @@
     class="context"
     role="img"
     aria-label={details}
-    title={details}
+    use:tooltip={details}
     style:--used="{percent ?? 0}%"
   >{percent === null ? '—' : percent < 1 ? '<1%' : `${Math.round(percent)}%`}</span>
 </div>
@@ -269,6 +270,6 @@
     height: 1em;
     border-radius: 50%;
     border: 1px solid currentColor;
-    background: conic-gradient(currentColor var(--used), transparent 0);
+    background: conic-gradient(currentColor var(--used, 0%), transparent 0);
   }
 </style>

@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { TooltipLayer } from '@entropia/ui'
 import { locale } from '$lib/i18n'
 import ComposerControls from './ComposerControls.svelte'
 
@@ -112,31 +113,37 @@ it('shows measured input and the exact last model window, even after changing th
     disabled: true,
     usage: { modelId: props.modelId, inputTokens: 64000 },
   })
+  render(TooltipLayer)
   const meter = await screen.findByText('32%')
-  expect(meter.title).toContain('Última llamada · vendor/current')
-  expect(meter.title).toContain('Ventana de contexto: 200.000 tokens')
-  expect(meter.title).toContain('Usados: 64.000 tokens')
-  expect(meter.title).toContain('Disponibles: 136.000 tokens')
+  const details = meter.getAttribute('aria-label')
+  expect(details).toContain('Última llamada · vendor/current')
+  expect(details).toContain('Ventana de contexto: 200.000 tokens (Catálogo)')
+  expect(details).toContain('Usados: 64.000 tokens')
+  expect(details).toContain('Disponibles: 136.000 tokens')
+  await fireEvent.pointerEnter(meter)
+  expect((await screen.findByRole('tooltip')).textContent).toBe(details)
+  await fireEvent.pointerLeave(meter)
+  expect(screen.queryByRole('tooltip')).toBeNull()
   expect(screen.getAllByRole('button').every((button) => button.hasAttribute('disabled'))).toBe(true)
 })
 
 it('prefers a reported window and does not round small positive usage to zero', () => {
   render(ComposerControls, { ...props, usage: { modelId: props.modelId, inputTokens: 1, contextLimit: 5000 } })
-  expect(screen.getByText('<1%').title).toContain('Disponibles: 4.999 tokens')
+  expect(screen.getByText('<1%').getAttribute('aria-label')).toContain('Disponibles: 4.999 tokens')
 })
 
 it('never infers a window from a similar model id', async () => {
   render(ComposerControls, { ...props, usage: { modelId: 'vendor/CURRENT', inputTokens: 64000 } })
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('llm_model_catalog', expect.anything()))
   const meter = screen.getByText('—')
-  expect(meter.title).toContain('Usados: 64.000 tokens')
-  expect(meter.title).toContain('Disponibles: —')
+  expect(meter.getAttribute('aria-label')).toContain('Usados: 64.000 tokens')
+  expect(meter.getAttribute('aria-label')).toContain('Disponibles: —')
 })
 
 it.each([null, { modelId: props.modelId, inputTokens: null }])('shows only a known window without input telemetry (%j)', async (usage) => {
   render(ComposerControls, { ...props, usage, draft: 'A draft is not a measurement' })
   const meter = screen.getByText('—')
-  await waitFor(() => expect(meter.title).toContain('Ventana de contexto: 200.000 tokens'))
-  expect(meter.title).toContain('Usados: —')
-  expect(meter.title).toContain('Disponibles: —')
+  await waitFor(() => expect(meter.getAttribute('aria-label')).toContain('Ventana de contexto: 200.000 tokens'))
+  expect(meter.getAttribute('aria-label')).toContain('Usados: —')
+  expect(meter.getAttribute('aria-label')).toContain('Disponibles: —')
 })

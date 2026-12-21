@@ -751,6 +751,19 @@
 - «{count} documentos» `collections.cardDocumentCount.other`
 - «¿Estás seguro que querés eliminar la colección "{name}"? Se eliminarán todos sus documentos y datos asociados.» `collections.deleteMessage`
 
+## composer
+
+### Varios
+
+- «Catálogo» `composer.catalog`
+- «Disponibles: {value}» `composer.available`
+- «Proveedor» `composer.provider`
+- «Sin datos de consumo» `composer.unknownUsage`
+- «Usados: {value}» `composer.used`
+- «Ventana de contexto: {value}» `composer.window`
+- «{count} tokens» `composer.tokens`
+- «Última llamada» `composer.lastCall`
+
 ## Base de datos
 
 ### Varios
