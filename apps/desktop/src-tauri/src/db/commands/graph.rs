@@ -162,7 +162,8 @@ mod tests {
                 "INSERT INTO entities VALUES
                ('a','second','person','Ada',0,3,2,NULL),
                ('a','first','person','Ada',0,3,2,NULL),
-               ('a','early','place','Zulu',5,9,1,NULL);",
+               ('a','early','place','Zulu',5,9,1,NULL),
+               ('a','later','person','Abel',7,11,2,NULL);",
             )
             .unwrap();
         let data = snapshot(&db, "c", None);
@@ -172,7 +173,10 @@ mod tests {
             .iter()
             .map(|row| row["assetId"].as_str().unwrap())
             .collect();
-        assert_eq!(assets, ["early", "second", "first", "asset", "asset"]);
+        assert_eq!(
+            assets,
+            ["early", "second", "first", "asset", "later", "asset"]
+        );
     }
 
     #[test]
