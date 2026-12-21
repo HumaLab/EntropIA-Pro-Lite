@@ -270,13 +270,28 @@ fn aplicar_parametros_guardados(request: &mut Value, guardado: Option<&str>) {
 ///
 /// Solo un `create` los lleva: es el único que los congela. Un job en curso
 /// corre con los suyos, así que cambiar la solapa no lo toca.
-fn pedido_del_motor(request: Value, guardado: Option<&str>) -> Value {
-    let mut request = request;
+fn pedido_del_motor(mut request: Value, guardado: Option<&str>) -> Result<Value, String> {
     if request["op"].as_str() != Some("create") {
-        return request;
+        return Ok(request);
     }
     aplicar_parametros_guardados(&mut request, guardado);
-    request
+    // El control del compositor cambia un solo campo del snapshot, no los
+    // demás ajustes de la solapa Agente ni los parámetros de otros trabajos.
+    if let Some(razonamiento) = request
+        .as_object_mut()
+        .and_then(|r| r.remove("razonamiento"))
+    {
+        let parameters = &mut request["parameters"];
+        if parameters.is_null() {
+            *parameters = json!({});
+        }
+        parameters
+            .as_object_mut()
+            .ok_or("Se esperaba un objeto de parámetros")?
+            .insert("razonamiento".into(), razonamiento);
+        ParametrosAgente::desde_valor(parameters)?;
+    }
+    Ok(request)
 }
 
 /// Los parámetros del agente que gobiernan el cliente de este pedido.
@@ -507,7 +522,7 @@ impl ResearchState {
                 let pedido = pedido_del_motor(
                     request,
                     crate::settings::get_setting(&conn, RESEARCH_AGENT_PARAMETERS).as_deref(),
-                );
+                )?;
                 let (pedido, ids) = colecciones_de_contexto(pedido);
                 con_contexto_del_proyecto(pedido, &crate::llm::project_context::load(&conn, &ids))
             } else {
@@ -1288,12 +1303,41 @@ mod tests {
     }
 
     #[test]
+    fn el_create_solo_cambia_el_razonamiento_del_trabajo() {
+        let pedido = pedido_del_motor(
+            json!({"op":"create","modelo":"acme/research","razonamiento":"high"}),
+            Some(r#"{"max_tokens_salida":8192,"temperatura":0.9,"razonamiento":"low"}"#),
+        )
+        .expect("pedido válido");
+        assert_eq!(
+            pedido,
+            json!({
+                "op":"create", "modelo":"acme/research",
+                "parameters":{"max_tokens_salida":8192,"temperatura":0.9,"razonamiento":"high"}
+            })
+        );
+        let congelados = pedido["parameters"].to_string();
+        let cliente = parametros_del_trabajo("advance", &json!({}), Some(&congelados))
+            .expect("parámetros del trabajo");
+        assert_eq!(
+            serde_json::to_value(cliente).expect("parámetros")["razonamiento"],
+            "high"
+        );
+
+        let sin_ajustes = pedido_del_motor(json!({"op":"create","razonamiento":"none"}), None)
+            .expect("sin parámetros guardados");
+        assert_eq!(sin_ajustes["parameters"], json!({"razonamiento":"none"}));
+        assert!(pedido_del_motor(json!({"op":"create","razonamiento":"inválido"}), None).is_err());
+    }
+
+    #[test]
     fn el_create_manda_los_parametros_de_la_solapa_agente() {
         let guardado = r#"{"max_tokens_salida":8192,"temperatura":0.9}"#;
         let request = pedido_del_motor(
             json!({"op":"create","question":"¿Qué pasó?"}),
             Some(guardado),
-        );
+        )
+        .expect("ajustes guardados");
         assert_eq!(
             request["parameters"],
             json!({"max_tokens_salida": 8192, "temperatura": 0.9})
@@ -1302,11 +1346,13 @@ mod tests {
         let explicito = pedido_del_motor(
             json!({"op":"create","parameters":{"max_tokens_salida":4096}}),
             Some(guardado),
-        );
+        )
+        .expect("ajustes explícitos");
         assert_eq!(explicito["parameters"], json!({"max_tokens_salida": 4096}));
         // Ningún otro pedido lleva parámetros: un job en curso usa los suyos.
         for op in ["advance", "resume", "pause", "rewrite_section"] {
-            let pedido = pedido_del_motor(json!({"op": op, "job_id": "job-1"}), Some(guardado));
+            let pedido = pedido_del_motor(json!({"op": op, "job_id": "job-1"}), Some(guardado))
+                .expect("otro pedido");
             assert!(pedido.get("parameters").is_none(), "{op}");
         }
     }
@@ -1314,12 +1360,12 @@ mod tests {
     #[test]
     fn sin_parametros_guardados_el_create_viaja_como_siempre() {
         let como_hoy = json!({"op":"create","question":"¿Qué pasó?"});
-        let sin_clave = pedido_del_motor(como_hoy.clone(), None);
+        let sin_clave = pedido_del_motor(como_hoy.clone(), None).expect("sin clave");
         assert_eq!(sin_clave, como_hoy);
         assert!(sin_clave.get("parameters").is_none());
         // Un valor corrupto no viaja a medias: el motor usa sus defaults.
         assert_eq!(
-            pedido_del_motor(como_hoy.clone(), Some("no es json")),
+            pedido_del_motor(como_hoy.clone(), Some("no es json")).expect("ajuste ilegible"),
             como_hoy
         );
     }

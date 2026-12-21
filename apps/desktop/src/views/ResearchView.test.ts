@@ -75,7 +75,7 @@ describe('ResearchView', () => {
     invokeMock.mockReset()
     invokeMock.mockImplementation(async (command: string) => {
       if (command === 'settings_get') return null
-      if (command === 'test_openrouter_connection') return []
+      if (command === 'llm_model_catalog') return []
       return listPayload()
     })
   })
@@ -133,7 +133,7 @@ describe('ResearchView', () => {
     const [conflicto] = listPayload().collections
     invokeMock.mockImplementation(async (command: string) => {
       if (command === 'settings_get') return null
-      if (command === 'test_openrouter_connection') return []
+      if (command === 'llm_model_catalog') return []
       return { ...listPayload(), collections: [conflicto] }
     })
     await vi.advanceTimersByTimeAsync(5000)
@@ -212,7 +212,7 @@ describe('ResearchView job deletion', () => {
         })
       }
       if (command === 'settings_get') return null
-      if (command === 'test_openrouter_connection') return []
+      if (command === 'llm_model_catalog') return []
       return listPayloadWithJob()
     })
 
@@ -235,7 +235,7 @@ describe('ResearchView job deletion', () => {
       const op = (args as { request?: { op?: string } } | undefined)?.request?.op
       if (command === 'research_request' && op === 'delete') return {}
       if (command === 'settings_get') return null
-      if (command === 'test_openrouter_connection') return []
+      if (command === 'llm_model_catalog') return []
       return listPayloadWithJob()
     })
 
@@ -254,7 +254,7 @@ describe('ResearchView job deletion', () => {
         throw new Error('backend unavailable')
       }
       if (command === 'settings_get') return null
-      if (command === 'test_openrouter_connection') return []
+      if (command === 'llm_model_catalog') return []
       return listPayloadWithJob()
     })
 
@@ -288,7 +288,7 @@ describe('ResearchView alcance de la investigación', () => {
         return { libraries, vectorReady: true }
       }
       if (command === 'settings_get') return null
-      if (command === 'test_openrouter_connection') return []
+      if (command === 'llm_model_catalog') return []
       if (command === 'research_request' && request?.op === 'create') {
         return { job: jobFixture() }
       }
@@ -427,6 +427,13 @@ describe('ResearchView alcance de la investigación', () => {
   })
 })
 
+async function openModelPicker() {
+  const trigger = await screen.findByRole('button', { name: /^Modelo:/ })
+  await waitFor(() => expect(trigger).toBeEnabled())
+  await fireEvent.click(trigger)
+  await screen.findByRole('combobox', { name: 'Modelo' })
+}
+
 describe('ResearchView modelo de la investigación', () => {
   beforeEach(() => {
     locale.set('es')
@@ -446,6 +453,8 @@ describe('ResearchView modelo de la investigación', () => {
   } = {}) {
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
       const request = (args as { request?: { op?: string } } | undefined)?.request
+      if (command === 'research_parameters_defaults') return { razonamiento: 'medium' }
+      if (command === 'llm_model_reasoning_support') return 'levels'
       if (command === 'settings_get') {
         const key = (args as { key?: string } | undefined)?.key
         if (key === 'rag_model') return ragModel
@@ -494,9 +503,30 @@ describe('ResearchView modelo de la investigación', () => {
     return createCalls()[0]![1] as { request: Record<string, unknown> }
   }
 
+  it('muestra los ajustes efectivos junto al dictado sin simular consumo al escribir', async () => {
+    const gemma = { id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 }
+    backend({ ragModel: gemma.id, models: [gemma] })
+    const { container } = render(ResearchView)
+    const actions = container.querySelector('.chat-composer__actions')
+    await waitFor(() => expect(actions).toHaveTextContent(gemma.id))
+    expect(actions).toContainElement(screen.getByRole('button', { name: /Razonamiento.*Medio/ }))
+    expect(actions).toContainElement(screen.getByRole('button', { name: 'Iniciar dictado' }))
+    await writeQuestion()
+    const meter = screen.getByText('—', { selector: '[aria-label]' })
+    await waitFor(() => expect(meter.getAttribute('aria-label')).toContain('Usados: —'))
+    expect(meter.getAttribute('aria-label')).toContain('Disponibles: —')
+    await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))
+    await waitFor(() => expect(createCalls()).toHaveLength(1))
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'settings_set')).toEqual([])
+    const { request } = sentRequest()
+    expect(request.modelo).toBe(gemma.id)
+    expect(request.razonamiento).toBeUndefined()
+  })
+
   it('manda en el create el modelo efectivo por defecto', async () => {
     backend({ ragModel: 'google/gemma-4-26b-a4b-it' })
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(modelValue()).toBe('google/gemma-4-26b-a4b-it'))
 
     await writeQuestion()
@@ -511,6 +541,7 @@ describe('ResearchView modelo de la investigación', () => {
   it('sin rag_model el modelo efectivo es el general de OpenRouter', async () => {
     backend({ openrouterModel: 'openrouter/mistral-7b' })
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(modelValue()).toBe('openrouter/mistral-7b'))
   })
 
@@ -520,6 +551,7 @@ describe('ResearchView modelo de la investigación', () => {
       models: [{ id: 'meta/llama-3.3-70b', name: 'Llama 3.3 70B', context_length: 131072 }],
     })
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(modelValue()).toBe('google/gemma-4-26b-a4b-it'))
 
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Modelo' })).toBeEnabled())
@@ -528,7 +560,7 @@ describe('ResearchView modelo de la investigación', () => {
       expect(screen.getByRole('option', { name: /meta\/llama-3.3-70b/ })).toBeInTheDocument()
     )
     await fireEvent.keyDown(modelBox(), { key: 'Enter' })
-    expect(modelValue()).toBe('meta/llama-3.3-70b')
+    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent('meta/llama-3.3-70b')
 
     await writeQuestion()
     await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))
@@ -542,6 +574,7 @@ describe('ResearchView modelo de la investigación', () => {
   it('sin modelo escrito el create no manda ninguno y el backend resuelve', async () => {
     backend()
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(screen.getByText('Conflicto SOIP 1965-66')).toBeInTheDocument())
     expect(modelValue()).toBe('')
     // The field is empty because no model of its own is chosen: the blank
@@ -564,6 +597,7 @@ describe('ResearchView modelo de la investigación', () => {
       ],
     })
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(modelValue()).toBe('google/gemma-4-26b-a4b-it'))
 
     await fireEvent.focus(modelBox())
@@ -579,7 +613,7 @@ describe('ResearchView modelo de la investigación', () => {
 
     await typeModel('qwen')
     await fireEvent.click(screen.getByRole('option', { name: /qwen\/qwen-2.5-7b/ }))
-    expect(modelValue()).toBe('qwen/qwen-2.5-7b')
+    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent('qwen/qwen-2.5-7b')
   })
 })
 
@@ -596,6 +630,8 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
   function providerBackend({ settings = {}, openrouter = [], custom = [] }: ProviderStored = {}) {
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
       const request = (args as { request?: { op?: string } } | undefined)?.request
+      if (command === 'research_parameters_defaults') return { razonamiento: 'medium' }
+      if (command === 'llm_model_reasoning_support') return 'levels'
       if (command === 'settings_get') {
         const key = (args as { key?: string } | undefined)?.key ?? ''
         return settings[key] ?? null
@@ -647,6 +683,36 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
     navigateMock.mockReset()
   })
 
+  it('elige modelo y razonamiento solo para el trabajo sin cambiar de proveedor', async () => {
+    const gemma = { id: 'google/gemma-4-26b-a4b-it', name: 'Gemma', context_length: 131072 }
+    const llama = { id: 'meta/llama-3.3-70b', name: 'Llama', context_length: 131072 }
+    const custom = { id: 'acme/research-9', name: 'Research 9', context_length: 32768 }
+    providerBackend({
+      settings: {
+        rag_model: gemma.id,
+        openai_compatible_enabled: 'off',
+        research_agent_parameters: JSON.stringify({ razonamiento: 'low', temperatura: 0.9 }),
+        openai_compatible_base_url: CUSTOM_URL,
+      },
+      openrouter: [gemma, llama],
+      custom: [custom],
+    })
+    render(ResearchView)
+    await fireEvent.click(await screen.findByRole('button', { name: /google\/gemma/ }))
+    const option = await screen.findByRole('option', { name: /meta\/llama/ })
+    expect(screen.queryByRole('option', { name: /acme/ })).toBeNull()
+    await fireEvent.click(option)
+    await fireEvent.click(await screen.findByRole('button', { name: /Razonamiento.*Bajo/ }))
+    await fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Alto' }))
+    await providerWriteQuestion()
+    await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))
+    await waitFor(() => expect(providerCreateCalls()).toHaveLength(1))
+    expect(providerSettingsSets()).toHaveLength(0)
+    const { request } = providerCreateCalls()[0]![1] as { request: Record<string, unknown> }
+    expect(request).toMatchObject({ op: 'create', modelo: llama.id, razonamiento: 'high' })
+    expect(request.parameters).toBeUndefined()
+  })
+
   it('lists both enabled providers with badges and persists the pin on pick', async () => {
     providerBackend({
       settings: {
@@ -657,6 +723,7 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
       custom: [{ id: 'acme/research-9', name: 'Research 9', context_length: 32768 }],
     })
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(providerModelBox().value).toBe('google/gemma-4-26b-a4b-it'))
 
     await fireEvent.focus(providerModelBox())
@@ -673,7 +740,7 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
     // the create payload; the shared RAG slots are never touched.
     await fireEvent.input(providerModelBox(), { target: { value: 'research-9' } })
     await fireEvent.keyDown(providerModelBox(), { key: 'Enter' })
-    expect(providerModelBox().value).toBe('acme/research-9')
+    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent('acme/research-9')
     await waitFor(() =>
       expect(providerSettingsSets()).toContainEqual([
         'settings_set',
@@ -707,6 +774,7 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
       custom: [{ id: 'acme/research-9', name: 'Research 9', context_length: 32768 }],
     })
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(providerModelBox().value).toBe('acme/research-9'))
 
     await providerWriteQuestion()
@@ -732,6 +800,7 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
       custom: [],
     })
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(screen.getByText('Conflicto SOIP 1965-66')).toBeInTheDocument())
     expect(providerModelBox().value).toBe('')
 
@@ -754,6 +823,7 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
       custom: [{ id: 'acme/research-9', name: 'Research 9', context_length: 32768 }],
     })
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(screen.getByText('Conflicto SOIP 1965-66')).toBeInTheDocument())
 
     // The merged catalogs load after mount; typing before they land would
@@ -762,7 +832,7 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
     await fireEvent.input(providerModelBox(), { target: { value: 'gemma-4' } })
     await fireEvent.keyDown(providerModelBox(), { key: 'Enter' })
-    expect(providerModelBox().value).toBe('google/gemma-4-26b-a4b-it')
+    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent('google/gemma-4-26b-a4b-it')
     await waitFor(() =>
       expect(providerSettingsSets()).toContainEqual([
         'settings_set',
@@ -788,6 +858,7 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
       custom: [],
     })
     render(ResearchView)
+    await openModelPicker()
     await waitFor(() => expect(screen.getByText('Conflicto SOIP 1965-66')).toBeInTheDocument())
     expect(providerModelBox().value).toBe('')
     await waitFor(() =>
@@ -813,11 +884,12 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
     })
 
     // Un pick deliberado sigue permitido: escribir y Enter sí escribe el pin.
+    await openModelPicker()
     await fireEvent.focus(providerModelBox())
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
     await fireEvent.input(providerModelBox(), { target: { value: 'gemma' } })
     await fireEvent.keyDown(providerModelBox(), { key: 'Enter' })
-    expect(providerModelBox().value).toBe('google/gemma-4-26b-a4b-it')
+    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent('google/gemma-4-26b-a4b-it')
     await waitFor(() =>
       expect(providerSettingsSets()).toContainEqual([
         'settings_set',
