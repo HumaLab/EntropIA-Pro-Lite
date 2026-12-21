@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { locale } from '$lib/i18n'
-import { HELP_MANUAL_URL } from '$lib/help'
+import { helpAsk, HELP_MANUAL_URL } from '$lib/help'
 import { dictate, startLivePreview } from '$lib/dictation-test'
 import HelpView from './HelpView.svelte'
 
@@ -85,6 +85,9 @@ function backend(options: {
     }
     if (command === 'llm_local_model_ids') {
       return { generation: 'otro-modelo.gguf', ocrCorrection: 'otro-corrector.gguf' }
+    }
+    if (command === 'llm_model_catalog') {
+      return [{ id: 'vendor/reported', name: 'Reported', context_length: 8000 }]
     }
     if (command === 'help_ask') {
       askCalls.push(args)
@@ -235,6 +238,7 @@ describe('HelpView', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/Gemma/)).toBeNull()
     expect(askCalls[0]).not.toHaveProperty('remote')
+    expect(askCalls[0]).not.toHaveProperty('composer')
     expect(askCalls[0]).not.toHaveProperty('documents')
   })
 
@@ -309,12 +313,46 @@ describe('HelpView', () => {
   })
 
   it('names the OpenRouter model when the agent answers remotely', async () => {
-    backend({ hasKey: true, status: { localEngine: false, model: 'openai/gpt-5.6-luna' } })
+    backend({
+      hasKey: true,
+      status: { provider: 'openrouter', localEngine: false, model: 'openai/gpt-5.6-luna' },
+    })
     render(HelpView)
 
-    expect(
-      await screen.findByText('Responde openai/gpt-5.6-luna vía OpenRouter.')
-    ).toBeInTheDocument()
+    const actions = (await composer())
+      .closest('.chat-composer')
+      ?.querySelector('.chat-composer__actions')
+    await waitFor(() => expect(actions).toHaveTextContent(/gpt-5.6-luna/i))
+    expect(screen.queryByText('Responde openai/gpt-5.6-luna vía OpenRouter.')).toBeNull()
+  })
+
+  it('uses the final reported model for fallback usage and clears it on a new conversation', async () => {
+    backend({
+      hasKey: true,
+      status: { provider: 'openrouter', model: 'vendor/requested' },
+      ask: {
+        ...answer('Respuesta sin herramientas'),
+        toolsUnavailable: true,
+        usage: { modelId: 'vendor/reported', inputTokens: 4000 },
+      },
+    })
+    render(HelpView)
+    await sendQuestion('Necesito ayuda')
+    await screen.findByText('Respuesta sin herramientas')
+    expect(screen.getByText('50%').getAttribute('aria-label')).toContain('vendor/reported')
+    await fireEvent.click(screen.getByRole('button', { name: 'Nueva conversación' }))
+    expect(screen.queryByText('50%')).toBeNull()
+  })
+
+  it('sends only the requested Help override without changing the next request', async () => {
+    const calls = backend({ hasKey: true })
+    const composer = { provider: 'custom', modelId: 'my-model', reasoning: 'medium' } as const
+    await helpAsk('primera', [], null, { composer })
+    await helpAsk('segunda')
+    expect(calls).toEqual([
+      { question: 'primera', history: [], composer },
+      { question: 'segunda', history: [] },
+    ])
   })
 
   it('checks for an OpenRouter key and loads the faq starters on mount', async () => {

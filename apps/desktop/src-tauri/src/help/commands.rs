@@ -29,10 +29,11 @@ use super::manual_tool::ManualSearch;
 use super::mcp_bridge::HelpMcpBridge;
 use super::prompt::{
     agent_step_status_wire, normalize_history_capped, pick_sections_with_budget, validate_question,
-    HelpAnswer, HelpDocument, HelpSource, HelpStatus, HelpStep, HelpTurn,
+    HelpAnswer, HelpDocument, HelpSource, HelpStatus, HelpStep, HelpTurn, HelpUsage,
 };
 use crate::automation::access::AgentAccess;
 use crate::automation::server::AgentEndpointState;
+use crate::llm::generation::{parse_reasoning_setting, ReasoningConfig, REASONING_MODEL_DEFAULT};
 
 /// The event the frontend listens to for live agent steps (T24): the
 /// payload carries `{ requestId, tool, args, status }`, one per executed
@@ -210,6 +211,7 @@ pub(crate) fn is_stop_error(message: &str) -> bool {
 pub(crate) fn stopped_answer(steps: Vec<HelpStep>) -> AgentOutcome {
     AgentOutcome {
         answer: "Detenido.".to_string(),
+        usage: None,
         steps,
         round_limit_reached: false,
     }
@@ -321,6 +323,7 @@ pub(crate) struct AgentInputs {
     pub history: Vec<HelpTurn>,
     pub question: String,
     pub model: String,
+    pub reasoning: Option<ReasoningConfig>,
     pub max_tokens: i32,
     pub temperature: f32,
     pub max_rounds: usize,
@@ -331,6 +334,7 @@ pub(crate) struct AgentInputs {
 #[derive(Debug)]
 pub(crate) struct AgentOutcome {
     pub answer: String,
+    pub usage: Option<HelpUsage>,
     pub steps: Vec<HelpStep>,
     pub round_limit_reached: bool,
 }
@@ -354,6 +358,7 @@ where
 {
     let request = AgentRequest {
         model: inputs.model,
+        reasoning: inputs.reasoning,
         system: inputs.system,
         history: inputs
             .history
@@ -368,6 +373,7 @@ where
     let result = run_agent(transport, executor, request, stop, on_step).await?;
     Ok(AgentOutcome {
         answer: result.answer,
+        usage: Some(result.usage),
         steps: result
             .steps
             .iter()
@@ -425,12 +431,13 @@ pub async fn help_status(
         });
         // ENT-004b D1: the status names the model that would actually run —
         // the pinned provider's slot, not always the OpenRouter one.
-        let local_engine = help.local_engine;
-        let model = crate::llm::route::resolve_flow_route(&guard, crate::llm::route::Flow::Help)
-            .map(|route| route.model)
-            .unwrap_or(help.model);
+        let route = crate::llm::route::resolve_flow_route(&guard, crate::llm::route::Flow::Help);
+        let provider = route.as_ref().ok().map(|route| route.provider);
+        let local_engine = use_local_help_engine(help.local_engine, false, provider);
+        let model = route.map(|route| route.model).unwrap_or(help.model);
         Ok(HelpStatus {
             has_openrouter_key: present,
+            provider: provider.map(|value| value.as_str().to_string()),
             model,
             local_engine,
             local_model_ready: local_model_ready(&guard, &db_path),
@@ -451,6 +458,32 @@ fn local_model_ready(conn: &rusqlite::Connection, db_path: &std::path::Path) -> 
     {
         let _ = (conn, db_path);
         false
+    }
+}
+
+/// The provider is a guard against stale UI state, never a routing input.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct HelpComposer {
+    provider: String,
+    model_id: String,
+    reasoning: String,
+}
+
+impl HelpComposer {
+    fn validate(&self, provider: &str) -> Result<Option<ReasoningConfig>, String> {
+        if self.provider != provider
+            || self.model_id.trim().is_empty()
+            || self.model_id.len() > 256
+            || self.model_id.chars().any(char::is_control)
+        {
+            return Err("Modelo de ayuda no válido para el proveedor actual.".into());
+        }
+        let reasoning = parse_reasoning_setting(Some(&self.reasoning), None);
+        if reasoning.is_none() && self.reasoning != REASONING_MODEL_DEFAULT {
+            return Err("Esfuerzo de razonamiento no válido.".into());
+        }
+        Ok(reasoning)
     }
 }
 
@@ -567,6 +600,7 @@ pub async fn help_ask(
     request_id: Option<String>,
     conversation_id: Option<String>,
     remote: Option<bool>,
+    composer: Option<HelpComposer>,
     locale: Option<String>,
     screen_context: Option<super::prompt::ScreenContext>,
     db: tauri::State<'_, crate::db::state::AppDbState>,
@@ -612,6 +646,7 @@ pub async fn help_ask(
                     tools_unavailable: false,
                     local_model: false,
                     conversation_id: None,
+                    usage: None,
                 },
             ));
         }
@@ -665,6 +700,7 @@ pub async fn help_ask(
                 tools_unavailable: false,
                 local_model: false,
                 conversation_id: None,
+                usage: None,
             },
         ));
     }
@@ -729,10 +765,16 @@ pub async fn help_ask(
                 tools_unavailable: false,
                 local_model: true,
                 conversation_id: None,
+                usage: None,
             },
         ));
     }
-    let (api_key, model, remote_endpoint) = help_remote_parts(route_result)?;
+    let (api_key, mut model, remote_endpoint) = help_remote_parts(route_result)?;
+    let mut reasoning = None;
+    if let (Some(choice), Some(provider)) = (composer, provider) {
+        reasoning = choice.validate(provider.as_str())?;
+        model = choice.model_id.trim().to_string();
+    }
     // The agent system prompt (T22, S22): the local date and time plus
     // diagnostics when opted in. Manual excerpts travel only through
     // `manual_search` (D19). Document text is never injected here (D16):
@@ -799,6 +841,7 @@ pub async fn help_ask(
         history: history.clone(),
         question: question.clone(),
         model: model.clone(),
+        reasoning,
         max_tokens: help.max_tokens,
         temperature: help.temperature,
         max_rounds: help.max_rounds,
@@ -902,6 +945,7 @@ pub async fn help_ask(
     let answer = match outcome {
         Ok(outcome) => Ok(HelpAnswer {
             answer: outcome.answer,
+            usage: outcome.usage,
             sources: consulted_sources,
             local: false,
             documents: gate
@@ -933,6 +977,7 @@ pub async fn help_ask(
                 tools_unavailable: false,
                 local_model: false,
                 conversation_id: None,
+                usage: None,
             })
         }
         Err(error) if tools_unsupported_error(&error) => {
@@ -947,16 +992,17 @@ pub async fn help_ask(
                 diagnostics.as_deref(),
                 screen_context.as_ref(),
             );
-            let params = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
+            let mut params = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
                 help.max_tokens,
                 help.temperature,
             );
+            params.reasoning = reasoning;
             let answer = crate::llm::openrouter::OpenRouterClient::new(api_key, model)
                 .with_custom_endpoint(remote_endpoint)
-                .generate(&prompt, &params)
+                .generate_with_usage(&prompt, &params)
                 .await?;
             Ok(HelpAnswer {
-                answer,
+                answer: answer.text,
                 sources: fallback_sources,
                 local: false,
                 documents: Vec::new(),
@@ -965,6 +1011,10 @@ pub async fn help_ask(
                 tools_unavailable: true,
                 local_model: false,
                 conversation_id: None,
+                usage: Some(HelpUsage {
+                    model_id: answer.model_id,
+                    input_tokens: answer.input_tokens,
+                }),
             })
         }
         Err(error) => Err(error),
@@ -1030,6 +1080,28 @@ mod tests {
     use super::super::prompt::build_agent_system;
     use super::*;
     use std::collections::VecDeque;
+
+    #[test]
+    fn composer_only_overrides_the_resolved_remote_provider() {
+        let mut choice = HelpComposer {
+            provider: "custom".into(),
+            model_id: "custom/other".into(),
+            reasoning: "high".into(),
+        };
+        assert_eq!(
+            choice.validate("custom").unwrap(),
+            Some(ReasoningConfig::HIGH)
+        );
+        assert!(choice.validate("openrouter").is_err());
+        choice.reasoning = "invalid".into();
+        assert!(choice.validate("custom").is_err());
+        choice.reasoning = "model".into();
+        assert_eq!(choice.validate("custom").unwrap(), None);
+        for model in [" ", "bad\nid", &"x".repeat(257)] {
+            choice.model_id = model.into();
+            assert!(choice.validate("custom").is_err());
+        }
+    }
 
     /// ENT-004b D1: the route error for a missing OpenRouter key keeps the
     /// frontend's fixed no-key page; every other routing failure travels
@@ -1241,6 +1313,7 @@ mod tests {
             history: Vec::new(),
             question: question.to_string(),
             model: "vendor/modelo".to_string(),
+            reasoning: None,
             max_tokens: 200,
             temperature: 0.2,
             max_rounds: super::super::settings::HELP_MAX_ROUNDS_DEFAULT,
@@ -1250,6 +1323,8 @@ mod tests {
     fn answer(content: &str) -> ChatResponse {
         ChatResponse {
             content: Some(content.to_string()),
+            model_id: None,
+            input_tokens: None,
             tool_calls: Vec::new(),
         }
     }
@@ -1257,6 +1332,8 @@ mod tests {
     fn tool_call(id: &str, name: &str, args: &str) -> ChatResponse {
         ChatResponse {
             content: None,
+            model_id: None,
+            input_tokens: None,
             tool_calls: vec![ToolCall {
                 id: id.to_string(),
                 name: name.to_string(),
