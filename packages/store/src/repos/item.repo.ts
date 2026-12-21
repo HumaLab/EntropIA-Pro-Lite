@@ -1216,11 +1216,11 @@ export class ItemRepo {
           -- rejects any.
           extraction_text AS (
             SELECT e.asset_id,
-                   MAX(e.method = 'native' AND TRIM(e.text_content) <> '') AS has_native,
+                   MAX(e.method = 'native') AS has_native,
                    -- OCR-derived text: any extraction method other than 'native'.
-                   MAX(e.method <> 'native' AND TRIM(e.text_content) <> '') AS has_ocr
+                   MAX(e.method <> 'native') AS has_ocr
               FROM extractions e
-             WHERE e.text_content IS NOT NULL
+             WHERE TRIM(e.text_content) <> ''
              GROUP BY e.asset_id
           ),
           transcription_text AS (
@@ -1264,28 +1264,25 @@ export class ItemRepo {
                    -- Embeddings: a vector without text must never count.
                    COALESCE(SUM(has_text AND has_vec), 0) AS embed_count
               FROM classified
+          ),
+          -- Match the active-task partial index once, including blocked OCR.
+          task_counts AS (
+            SELECT COUNT(*) FILTER (WHERE pt.kind = 'ocr') AS pending_ocr_count,
+                   COUNT(*) FILTER (
+                     WHERE pt.kind = 'embedding' AND pt.state <> 'blocked'
+                   ) AS pending_embed_count,
+                   COUNT(*) FILTER (
+                     WHERE pt.kind = 'embedding' AND pt.state = 'blocked'
+                       AND pt.outcome IN ('configuration_changed', 'source_unstable')
+                   ) AS paused_embed_count
+              FROM processing_tasks pt
+             WHERE pt.state NOT IN ('succeeded', 'failed', 'skipped', 'cancelled')
           )
           SELECT
             (SELECT COUNT(*) FROM collections) AS collections_count,
             (SELECT COUNT(*) FROM items) AS items_count,
-            totals.*,
-            (SELECT COUNT(*)
-               FROM processing_tasks pt
-              WHERE pt.kind = 'ocr'
-                AND pt.state NOT IN ('succeeded', 'failed', 'skipped', 'cancelled')
-            ) AS pending_ocr_count,
-            (SELECT COUNT(*)
-               FROM processing_tasks pt
-              WHERE pt.kind = 'embedding'
-                AND pt.state NOT IN ('succeeded', 'failed', 'skipped', 'cancelled', 'blocked')
-            ) AS pending_embed_count,
-            (SELECT COUNT(*)
-               FROM processing_tasks pt
-              WHERE pt.kind = 'embedding'
-                AND pt.state = 'blocked'
-                AND pt.outcome IN ('configuration_changed', 'source_unstable')
-            ) AS paused_embed_count
-            FROM totals
+            totals.*, task_counts.*
+            FROM totals CROSS JOIN task_counts
         `)
 
       const row = rows[0] ?? ({} as CorpusStatsRow)
@@ -1456,30 +1453,42 @@ export class ItemRepo {
    */
   async findRecentActivity(limit: number): Promise<RecentActivityItem[]> {
     if (this.rawClient) {
+      // Walk the (asset_id, created_at) index backwards for each asset with
+      // history. Only resolve processes for the winning documents, keeping
+      // the old event scan's rowid order for ties between non-imports.
       const marks = RECENT_ACTIVITY_PROCESSES.map(() => '?').join(', ')
       const rows = await this.rawClient.select<RecentActivityItemRow>(
-        `WITH touched AS (
-           SELECT a.item_id AS item_id, e.process AS process, e.created_at AS at
-             FROM asset_process_events e
-             JOIN assets a ON a.id = e.asset_id
-            WHERE e.process IN (${marks})
+        `WITH eligible AS NOT MATERIALIZED (
+           SELECT rowid AS event_order, asset_id, process, created_at
+             FROM asset_process_events
+            WHERE process IN (${marks})
+         ), touched AS (
+           SELECT a.item_id,
+                  (SELECT MAX(e.created_at) FROM eligible e WHERE e.asset_id = h.asset_id) AS at
+             FROM (SELECT DISTINCT asset_id FROM asset_process_events) h
+             JOIN assets a ON a.id = h.asset_id
            UNION ALL
-           SELECT id, 'import', created_at FROM items
-         ), ranked AS (
-           SELECT item_id, process, at,
-                  ROW_NUMBER() OVER (
-                    PARTITION BY item_id ORDER BY at DESC, (process = 'import') ASC
-                  ) AS rn
-             FROM touched
+           SELECT id, created_at FROM items
+         ), latest AS (
+           SELECT item_id, MAX(at) AS at FROM touched GROUP BY item_id
+         ), recent AS (
+           SELECT i.id, i.title, i.collection_id, c.name AS collection_name, r.at
+             FROM latest r
+             JOIN items i ON i.id = r.item_id
+             JOIN collections c ON c.id = i.collection_id
+            ORDER BY r.at DESC, i.id DESC
+            LIMIT ?
          )
-         SELECT i.id, i.title, i.collection_id, c.name AS collection_name,
-                r.process, r.at AS activity_at
-           FROM ranked r
-           JOIN items i ON i.id = r.item_id
-           JOIN collections c ON c.id = i.collection_id
-          WHERE r.rn = 1
-          ORDER BY r.at DESC, i.id DESC
-          LIMIT ?`,
+         SELECT r.id, r.title, r.collection_id, r.collection_name,
+                COALESCE((
+                  SELECT e.process
+                    FROM assets a JOIN eligible e ON e.asset_id = a.id
+                   WHERE a.item_id = r.id AND e.created_at = r.at
+                   ORDER BY (e.process = 'import'), e.event_order
+                   LIMIT 1
+                ), 'import') AS process, r.at AS activity_at
+           FROM recent r
+          ORDER BY r.at DESC, r.id DESC`,
         [...RECENT_ACTIVITY_PROCESSES, limit]
       )
 
