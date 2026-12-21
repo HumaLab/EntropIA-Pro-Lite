@@ -203,8 +203,7 @@ describe('SettingsView', () => {
       return undefined
     })
     settingsGetMock.mockReset()
-    // S2: the view reads its settings through one bulk call (34 keys with
-    // the ENT-004b coexistence pins); the tests answer it from the same
+    // The view reads its settings through one bulk call; tests use the same
     // per-key backend as `settingsGetMock`.
     settingsGetManyMock.mockReset().mockImplementation(async (keys: string[]) => {
       const out: Record<string, string | null> = {}
@@ -2336,6 +2335,109 @@ describe('SettingsView', () => {
     }
   )
 
+  it('opts into live dictation only after explaining audio transmission and billing', async () => {
+    await renderLoadedSettingsView()
+    const toggle = screen.getByRole('checkbox', { name: /Dictado en vivo/ })
+    expect(toggle).not.toBeChecked()
+    expect(toggle).toHaveAccessibleName(/AssemblyAI mientras hablás.*tiempo de conexión/)
+    expect(toggle).toHaveAccessibleName(/Solo para dictar con el micrófono.*audios importados/)
+    await fireEvent.click(toggle)
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(settingsSetMock).toHaveBeenCalledWith('stt_live_dictation', 'true')
+    expect(settingsSetMock).toHaveBeenCalledWith('assemblyai_role_speaker_identification', 'true')
+  })
+
+  it('loads live dictation and lets users return to transcription on stop', async () => {
+    const defaultGet = settingsGetMock.getMockImplementation()!
+    settingsGetMock.mockImplementation(async (key: string) => {
+      if (key === 'stt_live_dictation') return 'true'
+      if (key === 'assemblyai_api_key') return 'secret_ref:assemblyai_api_key'
+      return defaultGet(key)
+    })
+    await renderLoadedSettingsView()
+    const toggle = screen.getByRole('checkbox', { name: /Dictado en vivo/ })
+    expect(toggle).toBeChecked()
+    await fireEvent.click(toggle)
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(settingsSetMock).toHaveBeenCalledWith('stt_live_dictation', 'false')
+    expect(settingsSetMock).not.toHaveBeenCalledWith('assemblyai_api_key', expect.anything())
+  })
+
+  it('never uses saved local consent for cloud dictation', async () => {
+    const defaultGet = settingsGetMock.getMockImplementation()!
+    settingsGetMock.mockImplementation(async (key: string) => {
+      if (key === 'stt_mode') return 'local'
+      if (key === 'stt_live_dictation_local') return 'true'
+      return defaultGet(key)
+    })
+    await renderLoadedSettingsView()
+    if (LOCAL_ML) {
+      await openTab('Motores')
+      expect(screen.getByRole('checkbox', { name: /Dictado en vivo/ })).toBeChecked()
+      await fireEvent.click(screen.getByRole('radio', { name: 'AssemblyAI' }))
+      await openTab('APIs remotas')
+    }
+    expect(screen.getByRole('checkbox', { name: /Dictado en vivo/ })).not.toBeChecked()
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(settingsSetMock).toHaveBeenCalledWith('stt_live_dictation', 'false')
+    expect(settingsSetMock).not.toHaveBeenCalledWith('stt_live_dictation_local', expect.anything())
+  })
+
+  it.runIf(LOCAL_ML)(
+    'shares local microphone consent across Parakeet and Whisper only',
+    async () => {
+      await renderLoadedSettingsView()
+      await openTab('Motores')
+      const modes = within(screen.getByRole('radiogroup', { name: 'Modo STT' }))
+      await fireEvent.click(modes.getByRole('radio', { name: 'Local' }))
+      expect(screen.getByRole('radio', { name: /Parakeet/ })).toBeChecked()
+      const toggle = screen.getByRole('checkbox', { name: /Dictado en vivo/ })
+      expect(toggle).not.toBeChecked()
+      expect(toggle).toHaveAccessibleName(/Solo para dictar con el micrófono.*audios importados/)
+      expect(toggle).toHaveAccessibleName(/parciales.*sin enviar.*nube.*depende de tu equipo/)
+      await fireEvent.click(toggle)
+      await fireEvent.click(screen.getByRole('radio', { name: 'Whisper' }))
+      expect(screen.getByRole('checkbox', { name: /Dictado en vivo/ })).toBeChecked()
+      await fireEvent.click(modes.getByRole('radio', { name: 'Automático' }))
+      expect(screen.queryByRole('checkbox', { name: /Dictado en vivo/ })).not.toBeInTheDocument()
+      await fireEvent.click(modes.getByRole('radio', { name: 'Local' }))
+      expect(screen.getByRole('checkbox', { name: /Dictado en vivo/ })).toBeChecked()
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+      expect(settingsSetMock).toHaveBeenCalledWith('stt_live_dictation_local', 'true')
+      expect(settingsSetMock).not.toHaveBeenCalledWith('stt_live_dictation', expect.anything())
+    }
+  )
+
+  it.each(['local', 'auto'])('respects a shared Pro STT mode of %s', async (mode) => {
+    const defaultGet = settingsGetMock.getMockImplementation()!
+    settingsGetMock.mockImplementation(async (key: string) => {
+      if (key === 'stt_mode') return mode
+      if (key === 'stt_live_dictation') return 'true'
+      return defaultGet(key)
+    })
+    await renderLoadedSettingsView()
+    const toggle = screen.queryByRole('checkbox', { name: /Dictado en vivo/ })
+    if (LOCAL_ML) {
+      expect(toggle).not.toBeInTheDocument()
+      await openTab('Motores')
+      const local = screen.queryByRole('checkbox', { name: /Dictado en vivo/ })
+      if (mode === 'auto') expect(local).not.toBeInTheDocument()
+      else expect(local).not.toBeChecked()
+    } else expect(toggle).toBeChecked()
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    if (!LOCAL_ML || mode === 'auto') {
+      expect(settingsSetMock).not.toHaveBeenCalledWith(
+        'stt_live_dictation_local',
+        expect.anything()
+      )
+    }
+    if (LOCAL_ML) {
+      expect(settingsSetMock).not.toHaveBeenCalledWith('stt_live_dictation', expect.anything())
+    } else {
+      expect(settingsSetMock).not.toHaveBeenCalledWith('stt_mode', expect.anything())
+    }
+  })
+
   it('loads collection audio AssemblyAI speaker labels enabled by default and saves it', async () => {
     render(SettingsView)
 
@@ -2913,14 +3015,20 @@ describe('SettingsView', () => {
         render(SettingsView)
         await openTab('Motores')
 
-        // One bulk read, not 22 serialized single reads.
+        // One bulk read, not serialized single reads.
         await waitFor(() => expect(settingsGetManyMock).toHaveBeenCalledTimes(1))
         const bulkKeys = settingsGetManyMock.mock.calls[0]?.[0]
-        // 22 base keys plus the ENT-004b coexistence keys (two switches, one
+        // 24 base keys plus the ENT-004b coexistence keys (two switches, one
         // pin per flow) plus the 15 writing-agent prompt keys.
-        expect(bulkKeys).toHaveLength(49)
+        expect(bulkKeys).toHaveLength(51)
         expect(bulkKeys).toEqual(
-          expect.arrayContaining(['llm_mode', 'ocr_layout_threshold', 'stt_local_engine'])
+          expect.arrayContaining([
+            'llm_mode',
+            'ocr_layout_threshold',
+            'stt_local_engine',
+            'stt_live_dictation',
+            'stt_live_dictation_local',
+          ])
         )
 
         // The panel renders from the bulk read alone: stored values, no
@@ -3481,6 +3589,8 @@ describe('settings dirty detection helpers', () => {
     localModelFilename: '',
     assemblyAiApiKey: '',
     assemblyAiCollectionSpeakerLabels: true,
+    liveDictation: false,
+    liveDictationLocal: false,
     glmOcrApiKey: '',
     zoteroApiKey: '',
     enabledApis: { openrouter: true, assemblyai: true, glmOcr: true, zotero: true },

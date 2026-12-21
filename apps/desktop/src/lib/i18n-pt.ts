@@ -644,6 +644,13 @@ export const pt: PartialDictionary = {
   'settings.assemblyAiConnectionReady': 'Conexão pronta · o AssemblyAI validou sua conta.',
   'settings.sttPrivacyNotice':
     'Privacidade: se você usar o AssemblyAI ou o modo automático com alternativa na nuvem, o áudio é enviado a um provedor externo para transcrição.',
+  'settings.liveDictation': 'Ditado ao vivo',
+  'settings.liveDictationScope':
+    'Apenas para ditado com o microfone. Esta opção não altera a transcrição de áudios importados.',
+  'settings.liveDictationLocalHint':
+    'Parakeet e Whisper mostram transcrições parciais enquanto você fala, sem enviar áudio para a nuvem. O tempo de resposta depende do seu equipamento.',
+  'settings.liveDictationHint':
+    'O EntropIA envia o áudio ao AssemblyAI enquanto você fala. O AssemblyAI cobra pelo tempo de conexão. Com esta opção desativada, a transcrição começa quando você encerra o ditado.',
   'settings.assemblyAiSpeakerLabels': 'Identificação de falantes no áudio da coleção',
   'settings.assemblyAiSpeakerLabelsHint':
     'Só se aplica ao STT de áudio da coleção. O ditado de notas sempre envia speaker_labels=false.',
@@ -1465,6 +1472,8 @@ export const pt: PartialDictionary = {
   'assistants.install.timeout': '{assistant} não respondeu em 30 segundos; use o comando de cópia',
   'assistants.install.invalid_config':
     '{assistant}: a configuração não é um objeto JSON válido ou é um link; ela não foi alterada: {detail}',
+  'assistants.install.config_changed':
+    '{assistant} alterou a configuração enquanto eu a editava; não mudei nada. Tente conectar de novo.',
   'assistants.install.invalid_client': '{assistant}: o cliente não está mais pareado',
   'assistants.install.command_failed': '{assistant}: saída {exitCode}; {detail}',
   'assistants.install.io': '{assistant}: {detail}',

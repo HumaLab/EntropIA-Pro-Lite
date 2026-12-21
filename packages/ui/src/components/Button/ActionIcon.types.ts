@@ -123,6 +123,7 @@ export const ACTION_ICON_NAMES = [
   'search',
   'search-x',
   'send',
+  'arrow-up',
   'settings',
   'skip-back',
   'skip-forward',

@@ -18,7 +18,7 @@ pub enum Assistant {
 }
 
 // Unlike serde_json::Value, reject duplicate keys on every object we inspect.
-struct Object<'a>(HashMap<String, &'a RawValue>);
+pub(super) struct Object<'a>(pub(super) HashMap<String, &'a RawValue>);
 impl<'de> Deserialize<'de> for Object<'de> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct ObjectVisitor;
@@ -41,7 +41,7 @@ impl<'de> Deserialize<'de> for Object<'de> {
     }
 }
 
-fn object(input: &str) -> Option<Object<'_>> {
+pub(super) fn object(input: &str) -> Option<Object<'_>> {
     serde_json::from_str(input).ok()
 }
 fn field<'a>(object: &Object<'a>, name: &str) -> Option<&'a str> {
@@ -50,7 +50,7 @@ fn field<'a>(object: &Object<'a>, name: &str) -> Option<&'a str> {
 fn string(input: &str) -> Option<String> {
     serde_json::from_str(input).ok()
 }
-fn json_span(input: &str, raw: &str) -> Range<usize> {
+pub(super) fn json_span(input: &str, raw: &str) -> Range<usize> {
     let start = raw.as_ptr() as usize - input.as_ptr() as usize;
     start..start + raw.len()
 }
@@ -190,10 +190,9 @@ pub fn migrate_with_generation(
 }
 
 /// What happened to one assistant's configuration. Nothing here is fatal to startup.
-#[cfg(any(windows, test))]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// The `entropia` command now names the staged connector.
+    /// The new bytes were written (migration: the `entropia` command now names the staged connector).
     Migrated,
     /// Nothing to change: not an `entropia` entry we may rewrite, or already current.
     Unchanged,
@@ -255,13 +254,11 @@ impl ConfigTargets {
     }
 }
 
-#[cfg(any(windows, test))]
 struct CommitFailure {
     operation: &'static str,
     source: std::io::Error,
 }
 
-#[cfg(any(windows, test))]
 impl CommitFailure {
     fn new(operation: &'static str, source: std::io::Error) -> Self {
         Self { operation, source }
@@ -275,7 +272,7 @@ impl CommitFailure {
     }
 
     fn is_retryable(&self) -> bool {
-        // Once an in-place write begins, do not retry: a failure may have
+        // A failed write is not retried: in place (the migration) it may have
         // partially written the file. `write_all` already handles Interrupted.
         if self.operation == "write" || self.operation == "plan" {
             return false;
@@ -298,12 +295,9 @@ impl CommitFailure {
     }
 }
 
-#[cfg(any(windows, test))]
 const COMMIT_RETRY_ATTEMPTS: usize = 3;
-#[cfg(any(windows, test))]
 const COMMIT_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(40);
 
-#[cfg(any(windows, test))]
 fn retry_commit(mut attempt: impl FnMut() -> Result<Outcome, CommitFailure>) -> Outcome {
     for index in 0..COMMIT_RETRY_ATTEMPTS {
         match attempt() {
@@ -323,12 +317,10 @@ fn retry_commit(mut attempt: impl FnMut() -> Result<Outcome, CommitFailure>) -> 
 /// its bytes while holding that lock, and rewrites/truncates/syncs in place
 /// before releasing the handle so no concurrent writer can land between verify
 /// and commit. A file that differs or is held open is never modified.
-#[cfg(any(windows, test))]
 pub fn commit_if_unchanged(path: &std::path::Path, expected: &[u8], new: &[u8]) -> Outcome {
     retry_commit(|| commit_once(path, expected, new))
 }
 
-#[cfg(any(windows, test))]
 fn commit_once(
     path: &std::path::Path,
     expected: &[u8],
@@ -362,6 +354,158 @@ fn commit_once(
         .and_then(|()| file.sync_all())
         .map_err(|error| CommitFailure::new("write", error))?;
     Ok(Outcome::Migrated)
+}
+
+/// Pairing's edit: read `path` (None when absent), let `plan` compute the new
+/// bytes, then write them only if nobody changed the file meanwhile. The new
+/// bytes are staged in a synced sibling temp file and published whole (rename
+/// over an existing file, hard link for an absent one, which never clobbers a
+/// file that appeared since), so the target holds either its old or its new
+/// bytes and a failure leaves no temp file. A file that vanished meanwhile is
+/// `Modified`. `plan` refusing leaves the file as found. Transient read/lock
+/// failures are retried like the migration; `Modified` never is.
+pub fn edit_if_unchanged<E>(
+    path: &std::path::Path,
+    plan: impl FnMut(Option<&[u8]>) -> Result<Vec<u8>, E>,
+) -> Result<Outcome, E> {
+    use std::io::Write;
+    edit_with(path, plan, &mut |file, bytes| file.write_all(bytes))
+}
+
+/// Fills the staged temp file; tests inject a failing one.
+type WriteTemp<'a> = &'a mut dyn FnMut(&mut std::fs::File, &[u8]) -> std::io::Result<()>;
+
+fn edit_with<E>(
+    path: &std::path::Path,
+    mut plan: impl FnMut(Option<&[u8]>) -> Result<Vec<u8>, E>,
+    write: WriteTemp,
+) -> Result<Outcome, E> {
+    let mut refused = None;
+    let outcome = retry_commit(|| {
+        let original = match std::fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(CommitFailure::new("read", error)),
+        };
+        let new = match plan(original.as_deref()) {
+            Ok(new) => new,
+            Err(error) => {
+                refused = Some(error);
+                return Ok(Outcome::Unchanged);
+            }
+        };
+        match original {
+            Some(original) => replace_once(path, &original, &new, &mut *write),
+            None => create_once(path, &new, &mut *write),
+        }
+    });
+    match refused {
+        Some(error) => Err(error),
+        None => Ok(outcome),
+    }
+}
+
+fn create_once(
+    path: &std::path::Path,
+    new: &[u8],
+    write: WriteTemp,
+) -> Result<Outcome, CommitFailure> {
+    let temp = stage(path, new, None, write)?;
+    // A hard link publishes the complete file and fails if `path` exists.
+    // Dropping `temp` then removes only its own name.
+    match std::fs::hard_link(&temp, path) {
+        Ok(()) => Ok(Outcome::Migrated),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(Outcome::Modified),
+        Err(error) => Err(CommitFailure::new("publish", error)),
+    }
+}
+
+/// Replace `path` with `new` only if it still holds `expected`. The verifying
+/// handle stays open until the rename: on Windows it shares read and delete
+/// only, so no other writer can open the file but the replace goes through.
+fn replace_once(
+    path: &std::path::Path,
+    expected: &[u8],
+    new: &[u8],
+    write: WriteTemp,
+) -> Result<Outcome, CommitFailure> {
+    use std::io::Read;
+    let not_found = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if not_found(&error) => return Ok(Outcome::Modified),
+        Err(error) => return Err(CommitFailure::new("inspect", error)),
+    };
+    if !meta.file_type().is_file() {
+        return Err(CommitFailure::permanent("inspect", "not a regular file"));
+    }
+    // A rename would replace a read-only file that an in-place write cannot.
+    if meta.permissions().readonly() {
+        return Err(CommitFailure::new(
+            "inspect",
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "read-only file"),
+        ));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 0x1;
+        const FILE_SHARE_DELETE: u32 = 0x4;
+        options.share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE);
+    }
+    let mut file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if not_found(&error) => return Ok(Outcome::Modified),
+        Err(error) => return Err(CommitFailure::new("lock", error)),
+    };
+    let mut current = Vec::new();
+    file.read_to_end(&mut current)
+        .map_err(|error| CommitFailure::new("re-read", error))?;
+    if current != expected {
+        return Ok(Outcome::Modified);
+    }
+    let mut temp = stage(path, new, Some(meta.permissions()), write)?;
+    std::fs::rename(&temp, path).map_err(|error| CommitFailure::new("replace", error))?;
+    temp.disable_cleanup(true);
+    drop(file);
+    Ok(Outcome::Migrated)
+}
+
+/// A synced sibling of `path` holding `new`, deleted on drop unless published.
+/// On Unix it takes `permissions` (the replaced file's mode).
+fn stage(
+    path: &std::path::Path,
+    new: &[u8],
+    permissions: Option<std::fs::Permissions>,
+    write: WriteTemp,
+) -> Result<tempfile::TempPath, CommitFailure> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| CommitFailure::permanent("stage", "no parent directory"))?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(".entropia-pair-")
+        .make_in(dir, |temp| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(temp)
+        })
+        .map_err(|error| CommitFailure::new("stage", error))?;
+    #[cfg(unix)]
+    if let Some(permissions) = permissions {
+        temp.as_file()
+            .set_permissions(permissions)
+            .map_err(|error| CommitFailure::new("stage", error))?;
+    }
+    #[cfg(not(unix))]
+    let _ = permissions;
+    let written = write(temp.as_file_mut(), new).and_then(|()| temp.as_file().sync_all());
+    // Close the handle first so the temp file can be deleted on every platform.
+    let temp = temp.into_temp_path();
+    written.map_err(|error| CommitFailure::new("write", error))?;
+    Ok(temp)
 }
 
 /// Stage the connector and move each recognized `entropia` entry to it. Every
@@ -432,8 +576,13 @@ pub fn migrate_at_startup(
         .iter()
         .all(|(_, outcome)| !matches!(outcome, Outcome::Modified | Outcome::Failed(_)))
     {
-        if let Some(referenced) = startup_config_commands(targets) {
-            super::connector_copy::prune_generations(home, profile, &current, &referenced);
+        match startup_config_commands(targets) {
+            Ok(referenced) => {
+                super::connector_copy::prune_generations(home, profile, &current, &referenced);
+            }
+            Err((assistant, path, reason)) => {
+                log::warn!(target: "automation", "connector copy cleanup skipped: {assistant:?} config {} {reason}", path.display());
+            }
         }
     }
     Ok(outcomes)
@@ -442,32 +591,41 @@ pub fn migrate_at_startup(
 #[cfg(any(windows, test))]
 /// The `entropia` command of every config `setup::install` writes, including
 /// entries startup left unchanged, so a generation any of them still launches is
-/// never pruned. None when any existing config cannot be read or parsed.
-fn startup_config_commands(targets: &ConfigTargets) -> Option<Vec<String>> {
+/// never pruned. Fails with the assistant, file and reason when an existing
+/// config cannot be read, or cannot be parsed while its text mentions `entropia`:
+/// a text that never mentions it cannot launch a connector copy.
+fn startup_config_commands(
+    targets: &ConfigTargets,
+) -> Result<Vec<String>, (Assistant, std::path::PathBuf, &'static str)> {
     let mut commands = Vec::new();
     for (assistant, path) in targets.all() {
+        let blocked = |reason| (assistant, path.to_path_buf(), reason);
         match std::fs::symlink_metadata(path) {
             Ok(metadata) if metadata.file_type().is_file() => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            _ => return None,
+            Ok(_) => return Err(blocked("is not a regular file")),
+            Err(_) => return Err(blocked("cannot be inspected")),
         }
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => return None,
+            Err(_) => return Err(blocked("cannot be read")),
         };
-        let text = std::str::from_utf8(&bytes).ok()?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| blocked("is not UTF-8"))?;
         let command = match assistant {
-            Assistant::OpenCode => json_config_command(text, "mcp", true).ok()?,
-            Assistant::Codex => toml_config_command(text).ok()?,
+            Assistant::OpenCode => json_config_command(text, "mcp", true),
+            Assistant::Codex => toml_config_command(text),
             // Every other target has Claude's shape (`mcpServers.entropia.command`).
-            _ => json_config_command(text, "mcpServers", false).ok()?,
+            _ => json_config_command(text, "mcpServers", false),
         };
-        if let Some(command) = command {
-            commands.push(command);
+        match command {
+            Ok(Some(command)) => commands.push(command),
+            Ok(None) => {}
+            Err(()) if !text.contains("entropia") => {}
+            Err(()) => return Err(blocked("cannot be parsed and mentions entropia")),
         }
     }
-    Some(commands)
+    Ok(commands)
 }
 
 #[cfg(any(windows, test))]
@@ -1039,6 +1197,67 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_failed_publish_leaves_the_config_and_its_folder_as_found() {
+        use std::io::Write;
+        for existed in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = dir.path().join("mcp.json");
+            if existed {
+                std::fs::write(&config, b"{\"a\":1}").unwrap();
+            }
+            let mut writes = 0;
+            let outcome = edit_with(
+                &config,
+                |_| Ok::<_, ()>(b"XXXXXXXXXXXX".to_vec()),
+                &mut |file, bytes| {
+                    writes += 1;
+                    file.write_all(&bytes[..4])?;
+                    Err(std::io::Error::other("disk full"))
+                },
+            )
+            .unwrap();
+            assert!(
+                matches!(outcome, Outcome::Failed(_)),
+                "existed {existed}: {outcome:?}"
+            );
+            assert_eq!(writes, 1, "a failed write is not retried");
+            if existed {
+                assert_eq!(std::fs::read(&config).unwrap(), b"{\"a\":1}");
+            } else {
+                assert!(!config.exists(), "nothing is published");
+            }
+            assert_eq!(
+                std::fs::read_dir(dir.path()).unwrap().count(),
+                usize::from(existed),
+                "existed {existed}: no temp file left"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_verifying_handle_blocks_other_writers_and_lets_the_replace_through() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("mcp.json");
+        std::fs::write(&config, b"{\"a\":1}").unwrap();
+        let outcome = edit_with(
+            &config,
+            |_| Ok::<_, ()>(b"{\"a\":2}".to_vec()),
+            &mut |file, bytes| {
+                // Runs while the verified handle is held.
+                let writer = std::fs::OpenOptions::new().write(true).open(&config);
+                assert_eq!(writer.err().and_then(|e| e.raw_os_error()), Some(32));
+                file.write_all(bytes)
+            },
+        )
+        .unwrap();
+        assert_eq!(outcome, Outcome::Migrated);
+        assert_eq!(std::fs::read(&config).unwrap(), b"{\"a\":2}");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_writer_holding_the_config_open_is_never_overwritten() {
@@ -1196,8 +1415,12 @@ mod tests {
         let old = crate::automation::connector_copy::stage(home.path(), None, &payload).unwrap();
         std::fs::write(&payload, b"current generation").unwrap();
         let targets = ConfigTargets::from_home(home.path());
-        std::fs::create_dir_all(targets.pi.parent().unwrap()).unwrap();
-        std::fs::write(&targets.pi, b"{not json").unwrap();
+        // A directory where the file should be cannot be read as a config.
+        std::fs::create_dir_all(&targets.pi).unwrap();
+        assert_eq!(
+            startup_config_commands(&targets),
+            Err((Assistant::Pi, targets.pi.clone(), "is not a regular file"))
+        );
 
         migrate_at_startup(home.path(), &payload, None, &access, &targets).unwrap();
 
@@ -1220,8 +1443,18 @@ mod tests {
             home.path().join("gh").join(".gemini").join("settings.json")
         );
         std::fs::create_dir_all(targets.gemini.parent().unwrap()).unwrap();
-        std::fs::write(&targets.gemini, b"// comment\n{}").unwrap();
-        assert!(startup_config_commands(&targets).is_none());
+        std::fs::write(
+            &targets.gemini,
+            b"// comment\n{\"mcpServers\":{\"entropia\":{}}}",
+        )
+        .unwrap();
+        let blocked = |reason| Err((Assistant::Gemini, targets.gemini.clone(), reason));
+        assert_eq!(
+            startup_config_commands(&targets),
+            blocked("cannot be parsed and mentions entropia")
+        );
+        std::fs::write(&targets.gemini, b"{\"theme\":\"\xff\"}").unwrap();
+        assert_eq!(startup_config_commands(&targets), blocked("is not UTF-8"));
     }
 
     #[test]
@@ -1250,6 +1483,15 @@ mod tests {
             );
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &commented).unwrap();
+            // The text mentions entropia, so it may launch a copy: pruning stops and says which.
+            assert_eq!(
+                startup_config_commands(&targets),
+                Err((
+                    assistant,
+                    path.clone(),
+                    "cannot be parsed and mentions entropia"
+                ))
+            );
 
             let outcomes =
                 migrate_at_startup(home.path(), &payload, None, &access, &targets).unwrap();
@@ -1267,6 +1509,41 @@ mod tests {
                 old.is_file(),
                 "{assistant:?}: pruned past an unreadable config"
             );
+        }
+    }
+
+    #[test]
+    fn a_commented_config_without_entropia_does_not_block_pruning() {
+        for assistant in [Assistant::Gemini, Assistant::Cursor] {
+            let home = tempfile::tempdir().unwrap();
+            let (access, _) = access_with_client(home.path());
+            let payload = home.path().join("payload.exe");
+            std::fs::write(&payload, b"old generation").unwrap();
+            let old =
+                crate::automation::connector_copy::stage(home.path(), None, &payload).unwrap();
+            std::fs::write(&payload, b"current generation").unwrap();
+            let targets = ConfigTargets::from_home(home.path());
+            let path = match assistant {
+                Assistant::Gemini => targets.gemini.clone(),
+                _ => targets.cursor.clone(),
+            };
+            let commented =
+                "// mine\n{\"theme\": \"dark\", \"mcpServers\": {\"other\": {\"command\": \"x\"}}}\n";
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, commented).unwrap();
+
+            let outcomes =
+                migrate_at_startup(home.path(), &payload, None, &access, &targets).unwrap();
+
+            assert!(
+                outcomes.contains(&(assistant, Outcome::Unchanged)),
+                "{assistant:?}: {outcomes:?}"
+            );
+            assert!(
+                !old.exists(),
+                "{assistant:?}: an unreferenced generation was kept"
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), commented);
         }
     }
 

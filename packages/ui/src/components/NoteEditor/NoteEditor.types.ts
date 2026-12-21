@@ -1,9 +1,11 @@
+import type { DictationHandler } from '../Dictation/dictation.svelte'
+
 export interface NoteEditorProps {
   content?: string
   placeholder?: string
   onsave?: (content: string) => void | Promise<void>
   oncancel?: () => void
-  ondictate?: (audio: Blob) => Promise<string>
+  ondictate?: DictationHandler
   ondictationlog?: (level: 'info' | 'warn' | 'error', message: string) => void | Promise<void>
   /** Shown as a button next to a failed dictation, to open the app's fix. */
   ondictationhelp?: () => void

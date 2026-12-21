@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DraftDictation from '../components/DraftDictation.svelte'
   import { tooltip } from '@entropia/ui'
   import { onDestroy, tick, untrack } from 'svelte'
   import { listen } from '@tauri-apps/api/event'
@@ -461,6 +462,10 @@
   $effect(() => {
     void ragChat.initialize()
   })
+  const draftLimit = 4000
+  let dictationPreview = $state('')
+  let dictationField = $state<HTMLTextAreaElement>()
+  let blankConversation = $state(0)
   let previousConversationId: string | null | undefined
   let previousMessageCount = -1
 
@@ -820,7 +825,10 @@
         iconOnly
         aria-label={$currentLocale && t('ragChat.clear')}
         title={$currentLocale && t('ragChat.clear')}
-        onclick={() => ragChat.startNew()}
+        onclick={() => {
+          blankConversation++
+          ragChat.startNew()
+        }}
       >
         <ActionIcon name="message-circle-plus" size={20} />
       </Button>
@@ -1032,34 +1040,48 @@
           </p>
         {/if}
         <form
-          class="rag-chat__composer"
+          class="chat-composer"
           onsubmit={(event) => {
             event.preventDefault()
             handleSend()
           }}
         >
-          <div class="rag-chat__input">
-            <Textarea
-              rows={2}
-              maxlength={4000}
-              value={$ragChat.draft}
-              oninput={(event) => ragChat.setDraft(event.currentTarget.value)}
-              placeholder={$currentLocale && t('ragChat.placeholder')}
-              aria-label={$currentLocale && t('ragChat.placeholder')}
-              onkeydown={handleComposerKeydown}
-              disabled={$ragChat.loading}
-            />
+          <Textarea
+            rows={1}
+            autosize
+            maxRows={6}
+            maxlength={draftLimit}
+            bind:element={dictationField}
+            value={$ragChat.draft}
+            oninput={(event) => ragChat.setDraft(event.currentTarget.value)}
+            placeholder={dictationPreview ? undefined : $currentLocale && t('ragChat.placeholder')}
+            aria-label={$currentLocale && t('ragChat.placeholder')}
+            onkeydown={handleComposerKeydown}
+            disabled={$ragChat.loading}
+          />
+          <div class="chat-composer__actions">
+            {#if !$ragChat.loading}
+              {#key $ragChat.activeConversationId ?? blankConversation}
+                <DraftDictation
+                  bind:preview={dictationPreview}
+                  field={dictationField}
+                  value={$ragChat.draft}
+                  maxlength={draftLimit}
+                  onchange={(value) => ragChat.setDraft(value)}
+                />
+              {/key}
+            {/if}
+            <Button
+              variant="primary"
+              iconOnly
+              type="submit"
+              aria-label={$currentLocale && t('ragChat.send')}
+              title={$currentLocale && t('ragChat.send')}
+              disabled={!canSend}
+            >
+              <ActionIcon name="arrow-up" size={20} />
+            </Button>
           </div>
-          <Button
-            variant="primary"
-            iconOnly
-            type="submit"
-            aria-label={$currentLocale && t('ragChat.send')}
-            title={$currentLocale && t('ragChat.send')}
-            disabled={!canSend}
-          >
-            <ActionIcon name="send" size={20} />
-          </Button>
         </form>
       </div>
     </div>
@@ -1745,19 +1767,6 @@
     overflow-wrap: anywhere;
   }
 
-  .rag-chat__composer {
-    display: flex;
-    align-items: flex-end;
-    gap: var(--space-2);
-    flex-shrink: 0;
-  }
-
-  /* The composer row's flexible cell; Textarea draws the field. */
-  .rag-chat__input {
-    flex: 1;
-    min-width: 0;
-  }
-
   /* Keyed to this pane's own width, not the window's: in a narrow split pane
      a viewport query never fired, and the 280px conversation list squeezed
      the messages down to a few pixels. */
@@ -1769,11 +1778,6 @@
     .rag-chat :global(.rag-chat__sidebar) {
       width: 100%;
       max-height: 12rem;
-    }
-
-    .rag-chat__composer {
-      flex-direction: column;
-      align-items: stretch;
     }
   }
 </style>

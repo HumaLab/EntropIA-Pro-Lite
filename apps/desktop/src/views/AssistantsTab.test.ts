@@ -28,6 +28,9 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ open: openDialogMock }))
 
 const SCOPES: AgentScope[] = ['read']
 
+/** Text inside buttons, skipped when a test looks for a name outside them. */
+const BUTTON_TEXT = 'script, style, button, button *'
+
 const CLAUDE: AgentClient = {
   id: 'cl_abc123',
   name: 'Claude Code',
@@ -233,6 +236,8 @@ describe('AssistantsTab', () => {
     })
     render(AssistantsTab)
     const button = await screen.findByRole('button', { name: `Conectar ${label}` })
+    // The section title already says "Conectar un asistente": the button shows only the name.
+    expect(button.textContent?.trim()).toBe(label)
     await waitFor(() => expect(button).toBeEnabled())
     await fireEvent.click(button)
     expect(await screen.findByText(`${label} conectado`)).toBeInTheDocument()
@@ -317,6 +322,28 @@ describe('AssistantsTab', () => {
     }
   )
 
+  it('tells the owner nothing changed when the config changed while pairing', async () => {
+    const routes = { ...reconnectRoutes(), agent_client_revoke: ACTIVE_STATUS }
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'agent_connector_location') return Promise.resolve(MISSING_CONNECTOR)
+      if (command === 'agent_assistant_connect')
+        return Promise.reject({
+          code: 'config_changed',
+          assistant: 'Cursor',
+          detail: '',
+          rollback: null,
+        })
+      return Promise.resolve(routes[command as keyof typeof routes])
+    })
+    render(AssistantsTab)
+    const button = await screen.findByRole('button', { name: 'Conectar Claude Code' })
+    await waitFor(() => expect(button).toBeEnabled())
+    await fireEvent.click(button)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Cursor cambió su configuración mientras la editaba; no toqué nada. Probá conectar de nuevo.'
+    )
+  })
+
   it('shows the endpoint state and the paired clients on open', async () => {
     respond({ agent_access_status: ACTIVE_STATUS })
     render(AssistantsTab)
@@ -324,7 +351,8 @@ describe('AssistantsTab', () => {
     await waitFor(() => expect(endpointState()).toHaveTextContent('Activo en 127.0.0.1:41123'))
     expect(invokeMock).toHaveBeenCalledWith('agent_access_status')
     expect(enabledSwitch()).toBeChecked()
-    expect(screen.getByText('Claude Code')).toBeInTheDocument()
+    // The one-click buttons also read "Claude Code": look at the paired list only.
+    expect(screen.getByText('Claude Code', { ignore: BUTTON_TEXT })).toBeInTheDocument()
     expect(screen.getByTestId('assistants-client-created-cl_abc123')).toHaveTextContent(
       '2026-01-01'
     )
@@ -430,7 +458,9 @@ describe('AssistantsTab', () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('agent_client_revoke', { clientId: 'cl_abc123' })
     )
-    await waitFor(() => expect(screen.queryByText('Claude Code')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByText('Claude Code', { ignore: BUTTON_TEXT })).not.toBeInTheDocument()
+    )
   })
 
   it('grants processing only after the confirmation', async () => {

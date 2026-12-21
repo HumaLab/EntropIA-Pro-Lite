@@ -1700,6 +1700,7 @@ pub fn run() {
             // Each job spawns a Python process, no persistent state needed.
             let (transcription_queue, transcription_receiver) = TranscriptionQueue::new();
             app.manage(transcription_queue);
+            app.manage(transcription::live_dictation::Sessions::default());
             TranscriptionQueue::start_worker(
                 db_path.clone(),
                 transcription_receiver,
@@ -2009,6 +2010,9 @@ pub fn run() {
             transcription::commands::transcribe_audio,
             transcription::commands::transcription_is_edited_by_hand,
             transcription::commands::transcribe_dictation,
+            transcription::live_dictation::live_dictation_start,
+            transcription::live_dictation::live_dictation_audio,
+            transcription::live_dictation::live_dictation_stop,
             transcription::commands::stt_parakeet_model_info,
             transcription::commands::stt_parakeet_download_model,
             transcription::commands::test_assemblyai_connection,

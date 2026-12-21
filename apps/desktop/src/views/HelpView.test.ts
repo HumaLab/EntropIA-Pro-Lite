@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { locale } from '$lib/i18n'
 import { HELP_MANUAL_URL } from '$lib/help'
+import { dictate, startLivePreview } from '$lib/dictation-test'
 import HelpView from './HelpView.svelte'
 
 const mockInvoke = vi.mocked(invoke)
@@ -122,6 +123,89 @@ describe('HelpView', () => {
     navigationRef.navigate.mockReset()
     navigationRef.openRootSection.mockReset()
     mockInvoke.mockReset()
+  })
+
+  it('keeps the empty field and caret visible during live speech', async () => {
+    backend({ hasKey: true })
+    render(HelpView)
+    const input = await composer()
+    const preview = await startLivePreview('Hola')
+    preview('Hola')
+    await waitFor(() =>
+      expect(input.parentElement?.querySelector('[role=status]')).toHaveTextContent('Hola')
+    )
+    input.focus()
+    expect(input).toBeVisible()
+    expect(input).toHaveFocus()
+    expect(input).not.toHaveAttribute('placeholder')
+  })
+
+  it('keeps speech aligned when scrolling and editing an earlier line', async () => {
+    backend({ hasKey: true })
+    render(HelpView)
+    const input = await composer()
+    const draft = 'Una línea\n'.repeat(15)
+    await fireEvent.input(input, { target: { value: draft } })
+    const preview = await startLivePreview('fin')
+    preview('primera')
+    const layer = () => input.parentElement?.querySelector('[role=status]')
+    await waitFor(() => expect(layer()?.textContent).toBe(draft + 'primera'))
+    input.focus()
+    input.scrollTop = 40
+    await fireEvent.scroll(input)
+    expect(layer()?.scrollTop).toBe(40)
+    preview('segunda')
+    await waitFor(() => expect(layer()?.textContent).toBe(draft + 'segunda'))
+    expect(layer()?.scrollTop).toBe(input.scrollTop)
+    expect(input).toHaveValue(draft)
+  })
+
+  it('shows cumulative speech inline without sending or committing provisional words', async () => {
+    const asks = backend({ hasKey: true })
+    render(HelpView)
+    const input = await composer()
+    await fireEvent.input(input, { target: { value: 'Mi duda' } })
+    const preview = await startLivePreview('sobre notas.')
+    const visible = () => input.parentElement?.querySelector('[role=status]')?.textContent
+    preview('sobre')
+    await waitFor(() => expect(visible()).toBe('Mi duda sobre'))
+    expect(
+      input.closest('.chat-composer')?.querySelector('.chat-composer__actions')
+    ).not.toHaveTextContent('sobre')
+    expect(input).not.toHaveAttribute('readonly')
+    await fireEvent.focus(input)
+    expect(visible()).toBe('Mi duda sobre')
+    preview('sobre el tema')
+    await waitFor(() => expect(visible()).toBe('Mi duda sobre el tema'))
+    expect(input).toHaveValue('Mi duda')
+    await fireEvent.input(input, { target: { value: 'Otra duda' } })
+    await waitFor(() => expect(visible()).toBe('Otra duda sobre el tema'))
+    await fireEvent.blur(input)
+    const long = 'sobre las notas de investigación '.repeat(4).trim()
+    preview(long)
+    await waitFor(() => expect(visible()).toBe(`Otra duda ${long}`))
+    expect(input).toHaveValue('Otra duda')
+    await fireEvent.click(screen.getByRole('button', { name: 'Detener dictado' }))
+    await waitFor(() => expect(input).toHaveValue('Otra duda sobre notas.'))
+    expect(input).not.toHaveAttribute('readonly')
+    expect(asks).toHaveLength(0)
+  })
+
+  it('appends dictation to the live draft without asking', async () => {
+    const asks = backend({ hasKey: true })
+    render(HelpView)
+    const input = await composer()
+    let finish!: (text: string) => void
+    await dictate(
+      new Promise<string>((resolve) => {
+        finish = resolve
+      })
+    )
+    expect(screen.getByRole('button', { name: 'Procesando dictado...' })).toBeDisabled()
+    await fireEvent.input(input, { target: { value: 'Mi duda' } })
+    finish('  sobre notas  ')
+    await waitFor(() => expect(input).toHaveValue('Mi duda sobre notas'))
+    expect(asks).toHaveLength(0)
   })
 
   // R22: `llm_mode = local` in Pro answers with the configured local model,
@@ -776,9 +860,10 @@ describe('HelpView', () => {
       const input = await composer()
 
       expect(input.closest('.help-view__composer')).not.toBeNull()
-      expect(
-        screen.getByRole('button', { name: 'Enviar' }).closest('.help-view__composer')
-      ).not.toBeNull()
+      const send = screen.getByRole('button', { name: 'Enviar' })
+      expect(send.closest('.help-view__composer')).not.toBeNull()
+      expect(input).toHaveAttribute('rows', '1')
+      expect(send.querySelector('[data-action-icon="arrow-up"]')).not.toBeNull()
     })
 
     it('the diagnostics preview renders inside the scrolling messages region', async () => {
@@ -1323,15 +1408,19 @@ describe('HelpView', () => {
 
     it('normal and maximized sizes keep the opt-ins in one row container', async () => {
       backend({ hasKey: true })
-      const { unmount } = render(HelpView)
+      const { unmount } = render(HelpView, { props: { embedded: true } })
       await composer()
       expect(document.querySelectorAll('.help-view__optins')).toHaveLength(1)
+      expect(document.querySelector('.help-view__optins')).toHaveClass('help-view__optins--compact')
       unmount()
 
       backend({ hasKey: true })
       render(HelpView, { props: { embedded: true, maximized: true } })
       await composer()
       expect(document.querySelectorAll('.help-view__optins')).toHaveLength(1)
+      expect(document.querySelector('.help-view__optins')).not.toHaveClass(
+        'help-view__optins--compact'
+      )
     })
 
     it('hints live on superscript info icons as tooltips, not in paragraphs', async () => {
@@ -1361,7 +1450,7 @@ describe('HelpView', () => {
       expect(docsIcon.querySelector('svg[data-action-icon="info"]')).not.toBeNull()
     })
 
-    it('the opt-ins wrap instead of hiding past the panel edge (stylesheet contract)', async () => {
+    it('the floating panel keeps all four controls on one line (stylesheet contract)', async () => {
       const { readFileSync } = await import('node:fs')
       const { resolve } = await import('node:path')
       const styles = readFileSync(resolve(import.meta.dirname, 'HelpView.svelte'), 'utf-8')
@@ -1374,13 +1463,12 @@ describe('HelpView', () => {
         expect(match, `${selector} is no longer in the stylesheet`).not.toBeNull()
         return match?.[2] ?? ''
       }
-      // The 400 px floating panel cannot hold the four options on one line:
-      // the row wraps so every option stays in sight, and it never scrolls
-      // sideways (1.8.5 hid «Mis documentos» past the panel edge that way).
       const row = rule('.help-view__optins')
       expect(row).toMatch(/flex-wrap:\s*wrap\b/)
-      expect(row).not.toMatch(/overflow(-x)?:\s*(auto|scroll|hidden)/)
-      // Each option keeps its label whole when the row wraps.
+      const floating = rule('.help-view__optins--compact')
+      expect(floating).toMatch(/flex-wrap:\s*nowrap\b/)
+      expect(floating).toMatch(/white-space:\s*nowrap\b/)
+      expect(row + floating).not.toMatch(/overflow(-x)?:\s*(auto|scroll|hidden|clip)/)
       const option = rule('.help-view__optin')
       expect(option).toMatch(/white-space:\s*nowrap/)
       expect(option).toMatch(/flex-shrink:\s*0/)
