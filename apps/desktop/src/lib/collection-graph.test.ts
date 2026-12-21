@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { DEFAULT_GRAPH_SETTINGS } from './analysis-settings'
-import { collectionGraph, indexGraphEntities, previewGraph } from './collection-graph'
+import { collectionEntityIndex, collectionGraph, indexGraphEntities, previewGraph } from './collection-graph'
 
 it('previews only the exact graph left on this history entry', () => {
   const rows = [{ subject: 'A', predicate: 'p', object: 'B' }]
@@ -85,6 +85,30 @@ it('uses the first type in mention order and resolves each distinct raw name onc
   expect(next.types).toEqual(new Map([
     ['otro', 'person'], ['álvaro', 'organization'], ['lima', 'place'],
   ]))
+})
+
+it('reuses only the same ordered names and types under the verified alias mapping', () => {
+  const id = 'return-to-node'
+  const rows = [{ subject: 'Alias', predicate: 'visita', object: 'Lima' }]
+  const graph = (canonical: string) => collectionGraph(id, rows, DEFAULT_GRAPH_SETTINGS.structure, [], [
+    { aliasKey: 'alias', canonical },
+  ])
+  const mentions = [
+    { value: 'Alias', entityType: 'person' },
+    { value: 'José', entityType: 'organization' },
+  ]
+  const initial = collectionEntityIndex(id, mentions, graph('José'))
+  expect(initial.types.get('josé')).toBe('person')
+  expect(collectionEntityIndex(id, structuredClone(mentions), graph('José'))).toBe(initial)
+  const renamed = collectionEntityIndex(id, mentions, graph('Otro'))
+  expect(renamed.keys.get('Alias')).toBe('otro')
+  expect(renamed.types.get('josé')).toBe('organization')
+  mentions[0]!.value = 'José'
+  expect(collectionEntityIndex(id, mentions, graph('Otro')).keys.has('Alias')).toBe(false)
+  mentions.reverse()
+  expect(collectionEntityIndex(id, mentions, graph('Otro')).types.get('josé')).toBe('organization')
+  mentions[0]!.entityType = 'place'
+  expect(collectionEntityIndex(id, mentions, graph('Otro')).types.get('josé')).toBe('place')
 })
 
 it('keeps a graph when two other collections are opened', () => {

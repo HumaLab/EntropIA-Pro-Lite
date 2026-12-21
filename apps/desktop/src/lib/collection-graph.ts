@@ -26,6 +26,36 @@ export function indexGraphEntities(
   return { types, keys }
 }
 
+const entityIndexes = analysisSlot<{
+  graphId: number
+  inputs: string[]
+  index: ReturnType<typeof indexGraphEntities>
+}>()
+
+/** Called after the live read. Graph identity covers aliases, not mention order or types. */
+export function collectionEntityIndex(
+  collectionId: string,
+  entities: Parameters<typeof indexGraphEntities>[0],
+  graph: ReturnType<typeof collectionGraph>
+) {
+  const previous = entityIndexes.get(collectionId)
+  if (
+    previous?.graphId === graph.id &&
+    previous.inputs.length === entities.length * 2 &&
+    entities.every(({ value, entityType }, i) =>
+      value === previous.inputs[i * 2] && entityType === previous.inputs[i * 2 + 1]
+    )
+  ) return previous.index
+
+  const index = indexGraphEntities(entities, graph.resolveAlias)
+  const inputs: string[] = []
+  for (const { value, entityType } of entities) inputs.push(value, entityType)
+  let bytes = textBytes(inputs) + 96 * (index.keys.size + index.types.size)
+  for (const key of index.keys.values()) bytes += 2 * key.length
+  entityIndexes.setIfFits(collectionId, { graphId: graph.id, inputs, index }, bytes)
+  return index
+}
+
 // This slot holds topology only. Passage evidence is revalidated independently.
 let nextId = 0
 const graphs = analysisSlot<{

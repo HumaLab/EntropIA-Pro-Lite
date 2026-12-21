@@ -16,7 +16,7 @@
   import { readGraphPassages } from '$lib/graph-passages'
   import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
   import {
-    collectionGraph, indexGraphEntities, previewGraph, rememberNodeList, takeNodeList,
+    collectionEntityIndex, collectionGraph, indexGraphEntities, previewGraph, rememberNodeList, takeNodeList,
   } from '$lib/collection-graph'
   import { loadRouteView } from '$lib/route-loader'
   import { locale, t, type I18nKey } from '$lib/i18n'
@@ -692,7 +692,7 @@
       aliasRows = aliases
       const result = collectionGraph(collectionId, tripleRows, settings.structure, expanded, aliases)
       resolveAlias = result.resolveAlias
-      entityIndex = indexGraphEntities(entityRows, resolveAlias)
+      entityIndex = collectionEntityIndex(collectionId, entityRows, result)
       status = 'ready'
       if (preview === result.graph) return
       if (preview) pendingSnapshot = captureSnapshot()

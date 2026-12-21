@@ -25,6 +25,14 @@ export function analysisSlot<T>() {
     get(id: string): T | undefined {
       return touch(id)?.get(key)?.value as T | undefined
     },
+    /** Optional derived results must not displace the inputs they speed up. */
+    setIfFits(id: string, value: T, bytes: number) {
+      const parts = recent.get(id)
+      if (!parts && recent.size >= MAX_COLLECTIONS) return
+      if (retained - (parts?.get(key)?.bytes ?? 0) + bytes <= MAX_BYTES) {
+        this.set(id, value, bytes)
+      }
+    },
     set(id: string, value: T, bytes: number) {
       if (bytes > MAX_BYTES) return
       const parts = touch(id) ?? new Map<symbol, Entry>()

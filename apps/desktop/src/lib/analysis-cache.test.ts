@@ -18,6 +18,17 @@ it('shares a 64 MiB budget across analysis parts and skips oversized results', (
   expect(b.get('one')).toBe('extra')
 })
 
+it('does not evict validated passages to retain a derived index', () => {
+  const passages = analysisSlot<string>()
+  const index = analysisSlot<string>()
+  passages.set('large', 'validated', 64 * 1024 * 1024 - 10)
+  index.setIfFits('large', 'small', 10)
+  expect(index.get('large')).toBe('small')
+  index.setIfFits('large', 'larger', 11)
+  expect(passages.get('large')).toBe('validated')
+  expect(index.get('large')).toBe('small')
+})
+
 it('reuses cloud positions until the visible words, counts or dimensions change', () => {
   const words = [{ word: 'archivo', count: 5 }]
   const first = collectionCloud('a', words, 480, 320)
