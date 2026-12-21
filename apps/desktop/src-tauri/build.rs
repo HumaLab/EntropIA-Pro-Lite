@@ -198,6 +198,7 @@ const APP_COMMANDS: &[&str] = &[
     "llm_download_model",
     "geocode_entity",
     "geocode_item_entities",
+    "rag_composer_route",
     "rag_ask",
     "help_status",
     "help_diagnostics_preview",

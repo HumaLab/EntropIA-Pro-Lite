@@ -190,6 +190,7 @@
     "allow-llm-download-model",
     "allow-geocode-entity",
     "allow-geocode-item-entities",
+    "allow-rag-composer-route",
     "allow-rag-ask",
     "allow-help-status",
     "allow-help-diagnostics-preview",
