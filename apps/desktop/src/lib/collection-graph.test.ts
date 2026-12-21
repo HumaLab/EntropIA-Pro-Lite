@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { DEFAULT_GRAPH_SETTINGS } from './analysis-settings'
-import { collectionGraph, graphEntityTypes, previewGraph } from './collection-graph'
+import { collectionGraph, indexGraphEntities, previewGraph } from './collection-graph'
 
 it('previews only the exact graph left on this history entry', () => {
   const rows = [{ subject: 'A', predicate: 'p', object: 'B' }]
@@ -74,11 +74,15 @@ it('uses the first type in mention order and resolves each distinct raw name onc
     { value: 'Alias', entityType: 'organization' },
   ][index % 4]!)
   const resolveAlias = vi.fn((value: string) => value === 'Alias' ? 'Álvaro' : value)
-  expect(graphEntityTypes(mentions, resolveAlias)).toEqual(new Map([
+  const initial = indexGraphEntities(mentions, resolveAlias)
+  expect(initial.keys.get('Alias')).toBe('álvaro')
+  expect(initial.types).toEqual(new Map([
     ['álvaro', 'person'], ['lima', 'place'],
   ]))
   expect(resolveAlias).toHaveBeenCalledTimes(3)
-  expect(graphEntityTypes(mentions, (value) => value === 'Alias' ? 'Otro' : value)).toEqual(new Map([
+  const next = indexGraphEntities(mentions, (value) => value === 'Alias' ? 'Otro' : value)
+  expect(next.keys.get('Alias')).toBe('otro')
+  expect(next.types).toEqual(new Map([
     ['otro', 'person'], ['álvaro', 'organization'], ['lima', 'place'],
   ]))
 })

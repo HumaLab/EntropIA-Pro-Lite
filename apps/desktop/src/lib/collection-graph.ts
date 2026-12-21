@@ -10,20 +10,20 @@ import {
   type RelationTriple,
 } from './relation-graph'
 
-/** Only the first mention of each raw name can supply a type. */
-export function graphEntityTypes(
+/** Resolve mentions once per live read. The first type wins for each canonical name. */
+export function indexGraphEntities(
   entities: readonly { value: string; entityType: string }[],
   resolveAlias: EntityAliasResolver
 ) {
-  const byName = new Map<string, string>()
-  const seen = new Set<string>()
+  const types = new Map<string, string>()
+  const keys = new Map<string, string>()
   for (const { value, entityType } of entities) {
-    if (seen.has(value)) continue
-    seen.add(value)
+    if (keys.has(value)) continue
     const k = nameKey(resolveAlias(value))
-    if (!byName.has(k)) byName.set(k, entityType)
+    keys.set(value, k)
+    if (!types.has(k)) types.set(k, entityType)
   }
-  return byName
+  return { types, keys }
 }
 
 // This slot holds topology only. Passage evidence is revalidated independently.

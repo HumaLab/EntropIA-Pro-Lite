@@ -16,7 +16,7 @@
   import { readGraphPassages } from '$lib/graph-passages'
   import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
   import {
-    collectionGraph, graphEntityTypes, previewGraph, rememberNodeList, takeNodeList,
+    collectionGraph, indexGraphEntities, previewGraph, rememberNodeList, takeNodeList,
   } from '$lib/collection-graph'
   import { loadRouteView } from '$lib/route-loader'
   import { locale, t, type I18nKey } from '$lib/i18n'
@@ -100,7 +100,8 @@
   let tripleRows = $state.raw<PassageRows['triples']>([])
   let entityRows = $state.raw<PassageRows['entities']>([])
   let titles = new Map<string, string>()
-  let types = $state.raw(new Map<string, string>())
+  let entityIndex = $state.raw(indexGraphEntities([], identityEntityAliasResolver))
+  const types = $derived(entityIndex.types)
   let selected = $state<ResolvedSelection | null>(null)
   /** Entities the user asked to see whole, past the caps (view state). */
   let expanded = $state<string[]>([])
@@ -125,7 +126,8 @@
   const nodeDetail = $derived(
     status === 'ready' && selected?.kind === 'node' && graph
       ? prepareNode(
-          selected.node.id, selected.node.label, entityRows, tripleRows, occurrenceContext, resolveAlias
+          selected.node.id, selected.node.label, entityRows, tripleRows, occurrenceContext,
+          resolveAlias, entityIndex.keys
         )
       : null
   )
@@ -690,7 +692,7 @@
       aliasRows = aliases
       const result = collectionGraph(collectionId, tripleRows, settings.structure, expanded, aliases)
       resolveAlias = result.resolveAlias
-      types = graphEntityTypes(entityRows, resolveAlias)
+      entityIndex = indexGraphEntities(entityRows, resolveAlias)
       status = 'ready'
       if (preview === result.graph) return
       if (preview) pendingSnapshot = captureSnapshot()

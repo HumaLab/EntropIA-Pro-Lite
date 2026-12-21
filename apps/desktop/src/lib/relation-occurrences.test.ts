@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { indexGraphEntities } from './collection-graph'
 import { describeNode } from './relation-graph'
 import {
   prepareNode,
@@ -117,6 +118,25 @@ it('shares one collection scan and resolves each repeated name once for a large 
     unrelatedReads: rows.length - 1661,
     resolutions: 32, // Alias, José, Otra and 29 places
   })
+})
+
+it('reuses live mention keys on the first click and still resolves triple-only names', () => {
+  const mentions = Array.from({ length: 1024 }, (_, i) => ({
+    itemId: `${i}`, assetId: null, entityType: 'person', value: i ? `Other ${i}` : 'Alias', startOffset: 0, endOffset: 5,
+  }))
+  const alias = (value: string) => value === 'Alias' ? 'José' : value
+  const { keys } = indexGraphEntities(mentions, alias)
+  const triples = mentions.map(({ itemId, value }) => ({
+    id: itemId, itemId, assetId: null, subject: value, predicate: 'visita', object: 'Lima',
+  }))
+  const resolved: string[] = []
+  const node = prepareNode('josé', 'José', mentions, triples, () => context, (name) => {
+    resolved.push(name)
+    return alias(name)
+  }, keys)
+  expect(resolved).toEqual(['José', 'Lima'])
+  expect(node.relations).toEqual(describeNode('josé', triples, alias).relations)
+  expect(node.targets).toEqual(buildNodeTargets('José', mentions, triples, () => context, alias))
 })
 
 it('keeps alias groups, self-only targets, offsets and ordered directed evidence', () => {

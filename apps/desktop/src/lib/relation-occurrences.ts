@@ -205,13 +205,15 @@ export function prepareNode(
   entities: readonly EntityRow[],
   triples: readonly TripleRow[],
   context: ContextForItem,
-  resolveAlias: EntityAliasResolver
+  resolveAlias: EntityAliasResolver,
+  mentionKeys?: ReadonlyMap<string, string>
 ) {
   const canonical = resolveAlias(label).trim()
   const canonicalKey = key(canonical)
   const keys = new Map([[label, canonicalKey]])
   function endpointKey(name: string) {
-    let normalized = keys.get(name)
+    // Triple-only names still need resolution; keep those local to this selection.
+    let normalized = mentionKeys?.get(name) ?? keys.get(name)
     if (normalized === undefined) {
       normalized = key(resolveAlias(name))
       keys.set(name, normalized)
