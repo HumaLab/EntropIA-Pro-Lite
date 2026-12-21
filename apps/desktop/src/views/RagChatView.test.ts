@@ -227,9 +227,11 @@ describe('RagChatView', () => {
     await sendQuestion('draft')
     expect(callsFor('rag_ask')).toHaveLength(0)
     expect(getComposer()).toHaveValue('draft')
-    await waitFor(() => expect(callsFor('llm_model_catalog')).toEqual([
-      ['llm_model_catalog', { source: 'custom', baseUrl: state.baseUrl }],
-    ]))
+    await waitFor(() =>
+      expect(callsFor('llm_model_catalog')).toEqual([
+        ['llm_model_catalog', { source: 'custom', baseUrl: state.baseUrl }],
+      ])
+    )
     expect(callsFor('llm_model_reasoning_support')).toEqual([
       ['llm_model_reasoning_support', { model: 'second', baseUrl: state.baseUrl }],
     ])
@@ -455,7 +457,12 @@ describe('RagChatView', () => {
     expect(callsFor('rag_ask')).toEqual([
       [
         'rag_ask',
-        { question: '¿Cuándo comenzó la huelga?', expectedProvider: 'openrouter', conversationId: undefined, topK: undefined },
+        {
+          question: '¿Cuándo comenzó la huelga?',
+          expectedProvider: 'openrouter',
+          conversationId: undefined,
+          topK: undefined,
+        },
       ],
     ])
 

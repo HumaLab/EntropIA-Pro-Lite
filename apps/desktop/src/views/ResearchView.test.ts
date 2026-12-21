@@ -651,7 +651,12 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
   }
 
   /** Backend with per-key settings and per-provider catalogs. */
-  function providerBackend({ savePin, settings = {}, openrouter = [], custom = [] }: ProviderStored = {}) {
+  function providerBackend({
+    savePin,
+    settings = {},
+    openrouter = [],
+    custom = [],
+  }: ProviderStored = {}) {
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
       const request = (args as { request?: { op?: string } } | undefined)?.request
       if (command === 'research_parameters_defaults') return { razonamiento: 'medium' }
@@ -892,7 +897,9 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
     await fireEvent.input(providerModelBox(), { target: { value: 'gemma-4' } })
     await fireEvent.keyDown(providerModelBox(), { key: 'Enter' })
-    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent('google/gemma-4-26b-a4b-it')
+    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent(
+      'google/gemma-4-26b-a4b-it'
+    )
     await waitFor(() =>
       expect(providerSettingsSets()).toContainEqual([
         'settings_set',
@@ -949,7 +956,9 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument())
     await fireEvent.input(providerModelBox(), { target: { value: 'gemma' } })
     await fireEvent.keyDown(providerModelBox(), { key: 'Enter' })
-    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent('google/gemma-4-26b-a4b-it')
+    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent(
+      'google/gemma-4-26b-a4b-it'
+    )
     await waitFor(() =>
       expect(providerSettingsSets()).toContainEqual([
         'settings_set',

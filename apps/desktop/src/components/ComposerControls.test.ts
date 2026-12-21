@@ -43,7 +43,11 @@ it('selects an active-provider model and reasoning level without saving settings
   await fireEvent.click(screen.getByRole('button', { name: /Razonamiento.*Medio/ }))
   await fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Alto' }))
   expect(props.onreasoning).toHaveBeenCalledWith('high')
-  expect(invoke.mock.calls.every(([cmd]) => ['llm_model_catalog', 'llm_model_reasoning_support'].includes(cmd))).toBe(true)
+  expect(
+    invoke.mock.calls.every(([cmd]) =>
+      ['llm_model_catalog', 'llm_model_reasoning_support'].includes(cmd)
+    )
+  ).toBe(true)
 })
 
 it('uses only the custom endpoint for the picker, window and toggle support', async () => {
@@ -51,9 +55,13 @@ it('uses only the custom endpoint for the picker, window and toggle support', as
   await fireEvent.click(await screen.findByRole('button', { name: /vendor\/current/ }))
   await screen.findByRole('option', { name: /vendor\/other/ })
   const baseUrl = 'https://custom.invalid/v1'
-  expect(invoke).toHaveBeenCalledWith('llm_model_reasoning_support', { model: props.modelId, baseUrl })
-  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'llm_model_catalog').map(([, args]) => args))
-    .toEqual(expect.arrayContaining([{ source: 'custom', baseUrl }]))
+  expect(invoke).toHaveBeenCalledWith('llm_model_reasoning_support', {
+    model: props.modelId,
+    baseUrl,
+  })
+  expect(
+    invoke.mock.calls.filter(([cmd]) => cmd === 'llm_model_catalog').map(([, args]) => args)
+  ).toEqual(expect.arrayContaining([{ source: 'custom', baseUrl }]))
   expect(invoke.mock.calls.some(([, args]) => args.source === 'openrouter')).toBe(false)
   await fireEvent.click(screen.getByRole('button', { name: /Razonamiento/ }))
   expect(await screen.findAllByRole('menuitemradio')).toHaveLength(3)
@@ -68,7 +76,9 @@ it('routes explicit merged picks through the provider callback but checks only a
     emptyLabel: 'Heredar',
   })
   await fireEvent.click(await screen.findByRole('button', { name: /vendor\/current/ }))
-  await fireEvent.click(await screen.findByRole('option', { name: /vendor\/other.*Servidor propio/ }))
+  await fireEvent.click(
+    await screen.findByRole('option', { name: /vendor\/other.*Servidor propio/ })
+  )
   expect(onproviderpick).toHaveBeenCalledWith({ provider: 'custom', modelId: 'vendor/other' })
   expect(invoke).toHaveBeenCalledWith('llm_model_catalog', {
     source: 'custom',
@@ -137,11 +147,16 @@ it('shows measured input and the exact last model window, even after changing th
   expect((await screen.findByRole('tooltip')).textContent).toBe(details)
   await fireEvent.pointerLeave(meter)
   expect(screen.queryByRole('tooltip')).toBeNull()
-  expect(screen.getAllByRole('button').every((button) => button.hasAttribute('disabled'))).toBe(true)
+  expect(screen.getAllByRole('button').every((button) => button.hasAttribute('disabled'))).toBe(
+    true
+  )
 })
 
 it('prefers a reported window and does not round small positive usage to zero', () => {
-  render(ComposerControls, { ...props, usage: { modelId: props.modelId, inputTokens: 1, contextLimit: 5000 } })
+  render(ComposerControls, {
+    ...props,
+    usage: { modelId: props.modelId, inputTokens: 1, contextLimit: 5000 },
+  })
   expect(screen.getByText('<1%').getAttribute('aria-label')).toContain('Disponibles: 4.999 tokens')
 })
 
@@ -153,10 +168,15 @@ it('never infers a window from a similar model id', async () => {
   expect(meter.getAttribute('aria-label')).toContain('Disponibles: —')
 })
 
-it.each([null, { modelId: props.modelId, inputTokens: null }])('shows only a known window without input telemetry (%j)', async (usage) => {
-  render(ComposerControls, { ...props, usage, draft: 'A draft is not a measurement' })
-  const meter = screen.getByText('—')
-  await waitFor(() => expect(meter.getAttribute('aria-label')).toContain('Ventana de contexto: 200.000 tokens'))
-  expect(meter.getAttribute('aria-label')).toContain('Usados: —')
-  expect(meter.getAttribute('aria-label')).toContain('Disponibles: —')
-})
+it.each([null, { modelId: props.modelId, inputTokens: null }])(
+  'shows only a known window without input telemetry (%j)',
+  async (usage) => {
+    render(ComposerControls, { ...props, usage, draft: 'A draft is not a measurement' })
+    const meter = screen.getByText('—')
+    await waitFor(() =>
+      expect(meter.getAttribute('aria-label')).toContain('Ventana de contexto: 200.000 tokens')
+    )
+    expect(meter.getAttribute('aria-label')).toContain('Usados: —')
+    expect(meter.getAttribute('aria-label')).toContain('Disponibles: —')
+  }
+)

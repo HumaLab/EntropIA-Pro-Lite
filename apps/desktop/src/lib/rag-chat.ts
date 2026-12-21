@@ -490,7 +490,8 @@ export class RagChatStore {
     if (
       defaults?.provider !== this._defaults?.provider ||
       defaults?.endpointId !== this._defaults?.endpointId
-    ) this.clearComposerChoices()
+    )
+      this.clearComposerChoices()
     if (!this._overrides.modelOverride && defaults?.modelId !== this._defaults?.modelId) {
       this._contextUsage = null
     }

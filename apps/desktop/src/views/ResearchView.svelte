@@ -124,7 +124,13 @@
     submitError = null
   }
 
-  async function chooseResearchProvider({ provider, modelId }: { provider: ModelRoute; modelId: string }) {
+  async function chooseResearchProvider({
+    provider,
+    modelId,
+  }: {
+    provider: ModelRoute
+    modelId: string
+  }) {
     if (provider === 'local' || savingProvider) return
     if (provider !== researchProvider) {
       savingProvider = true

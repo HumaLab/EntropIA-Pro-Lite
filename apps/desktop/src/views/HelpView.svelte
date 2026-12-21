@@ -408,7 +408,8 @@
         localEngine = result.localEngine === true
         localModelReady = result.localModelReady !== false
         // The local Gemma needs no key (R22): only the OpenRouter agent does.
-        status = result.hasOpenrouterKey || localEngine || provider === 'custom' ? 'ready' : 'no-key'
+        status =
+          result.hasOpenrouterKey || localEngine || provider === 'custom' ? 'ready' : 'no-key'
       },
       () => {
         // A failed check is not a missing key: let the user ask, and let
@@ -947,7 +948,7 @@
         />
         <div class="chat-composer__actions">
           <ComposerControls
-            provider={localComposerModel ? 'local' : remoteProvider ?? null}
+            provider={localComposerModel ? 'local' : (remoteProvider ?? null)}
             modelId={localComposerModel || modelId}
             {reasoning}
             {usage}

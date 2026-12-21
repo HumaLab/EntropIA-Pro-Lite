@@ -249,8 +249,16 @@ describe('HelpView', () => {
   it('sends one question to OpenRouter when asked, documents included', async () => {
     const askCalls = backend({
       hasKey: true,
-      status: { provider: 'openrouter', localEngine: true, localModelReady: true, model: 'vendor/requested' },
-      ask: { ...answer('Respuesta de ayuda'), usage: { modelId: 'vendor/reported', inputTokens: 4000 } },
+      status: {
+        provider: 'openrouter',
+        localEngine: true,
+        localModelReady: true,
+        model: 'vendor/requested',
+      },
+      ask: {
+        ...answer('Respuesta de ayuda'),
+        usage: { modelId: 'vendor/reported', inputTokens: 4000 },
+      },
     })
     render(HelpView)
 

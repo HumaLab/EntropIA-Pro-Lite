@@ -59,12 +59,15 @@
   const baseUrl = $derived(provider === 'custom' ? customUrl : '')
   const remoteReady = $derived(provider === 'openrouter' || !!baseUrl)
   const canPick = $derived(
-    remoteReady || (!!provider && !local && !!onproviderpick && enabledProviders?.includes('openrouter'))
+    remoteReady ||
+      (!!provider && !local && !!onproviderpick && enabledProviders?.includes('openrouter'))
   )
   const modelLabel = $derived(t('settings.help.label.model'))
   const shown = $derived(
-    !provider ? modelLabel :
-      modelId || (local ? localId || t('settings.modelPicker.provider.local') : emptyLabel || modelLabel)
+    !provider
+      ? modelLabel
+      : modelId ||
+          (local ? localId || t('settings.modelPicker.provider.local') : emptyLabel || modelLabel)
   )
   const reasoningLabel = $derived(t('settings.modelParams.reasoning.label'))
   const value = $derived(provider ? reasoningValueText(support, reasoning) : reasoningLabel)
@@ -232,7 +235,9 @@
     aria-label={details}
     use:tooltip={details}
     style:--used="{percent ?? 0}%"
-  >{percent === null ? '—' : percent < 1 ? '<1%' : `${Math.round(percent)}%`}</span>
+  >
+    {percent === null ? '—' : percent < 1 ? '<1%' : `${Math.round(percent)}%`}
+  </span>
 </div>
 
 <style>
