@@ -17,7 +17,7 @@
   import ModelPicker from './ModelPicker.svelte'
 
   interface Props {
-    provider: ModelRoute
+    provider: ModelRoute | null
     modelId: string
     reasoning: ReasoningChoice
     onmodel: (id: string) => void
@@ -55,19 +55,21 @@
   const baseUrl = $derived(provider === 'custom' ? customUrl : '')
   const remoteReady = $derived(provider === 'openrouter' || !!baseUrl)
   const canPick = $derived(
-    remoteReady || (!local && !!onproviderpick && enabledProviders?.includes('openrouter'))
+    remoteReady || (!!provider && !local && !!onproviderpick && enabledProviders?.includes('openrouter'))
   )
   const modelLabel = $derived(t('settings.help.label.model'))
   const shown = $derived(
-    modelId || (local ? localId || t('settings.modelPicker.provider.local') : emptyLabel || modelLabel)
+    !provider ? modelLabel :
+      modelId || (local ? localId || t('settings.modelPicker.provider.local') : emptyLabel || modelLabel)
   )
   const reasoningLabel = $derived(t('settings.modelParams.reasoning.label'))
-  const value = $derived(reasoningValueText(support, reasoning))
+  const value = $derived(provider ? reasoningValueText(support, reasoning) : reasoningLabel)
   const items = $derived(reasoningMenuItems(support, reasoning, onreasoning))
 
   $effect(() => {
     customUrl = ''
     localId = ''
+    if (!provider) return
     let active = true
     if (provider === 'custom' || (onproviderpick && enabledProviders?.includes('custom'))) {
       settingsGet(SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL)
@@ -89,7 +91,7 @@
 
   $effect(() => {
     catalog = []
-    if (!remoteReady || provider === 'local') return
+    if (!provider || !remoteReady || provider === 'local') return
     let active = true
     llmModelCatalog(provider, baseUrl)
       .then((models) => {
@@ -149,7 +151,7 @@
   }
 
   // A draft is not the prompt. Never mix the next model's window with the last call.
-  const contextModel = $derived(usage ? usage.modelId : modelId)
+  const contextModel = $derived(usage ? usage.modelId : provider ? modelId : '')
   const reported = $derived(tokenCount(usage?.contextLimit))
   const limit = $derived(
     reported ?? tokenCount(catalog.find((m) => m.id === contextModel)?.context_length)
@@ -178,7 +180,7 @@
     role="group"
     aria-label={modelLabel}
   >
-    {#if editing && canPick && !disabled}
+    {#if provider && editing && canPick && !disabled}
       <ModelPicker
         route={provider}
         value={modelId}
@@ -194,7 +196,7 @@
       <SelectTrigger
         bind:element={modelButton}
         label={shown}
-        aria-label="{modelLabel}: {shown}"
+        aria-label={provider ? `${modelLabel}: ${shown}` : modelLabel}
         size="sm"
         variant="quiet"
         disabled={disabled || !canPick}
@@ -205,14 +207,14 @@
   {#key disabled || !remoteReady || support === 'none'}
     <ToolbarMenu label={reasoningLabel} {items}>
       {#snippet trigger(props, { open })}
-        <span use:tooltip={reasoningHintText(support)}>
+        <span use:tooltip={provider ? reasoningHintText(support) : undefined}>
           <SelectTrigger
             {...props}
             size="sm"
             variant="quiet"
             {open}
             label={value}
-            aria-label="{reasoningLabel}: {value}"
+            aria-label={provider ? `${reasoningLabel}: ${value}` : reasoningLabel}
             disabled={disabled || !remoteReady || support === 'none'}
           />
         </span>

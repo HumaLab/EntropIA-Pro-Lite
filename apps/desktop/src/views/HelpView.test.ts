@@ -220,6 +220,9 @@ describe('HelpView', () => {
       ask: { ...answer('Desde el manual'), localModel: true },
     })
     render(HelpView)
+    expect((await screen.findByText('otro-modelo.gguf')).closest('button')).toBeDisabled()
+    expect(screen.getByText('No razona').closest('button')).toBeDisabled()
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd.startsWith('llm_model_'))).toEqual([])
 
     expect(
       await screen.findByText(
@@ -365,7 +368,10 @@ describe('HelpView', () => {
   })
 
   it('the no-key page keeps the key explanation and still offers starters and input', async () => {
-    backend({ hasKey: false })
+    backend({
+      hasKey: false,
+      status: { provider: null, localEngine: false, model: 'openai/gpt-5.6-luna' },
+    })
     render(HelpView)
 
     expect(await screen.findByText('La ayuda usa tu cuenta de OpenRouter')).toBeInTheDocument()
@@ -374,6 +380,11 @@ describe('HelpView', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Abrir Configuración' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ver el manual en línea' })).toBeInTheDocument()
+    const actions = within(document.querySelector<HTMLElement>('.chat-composer__actions')!)
+    expect(actions.getByText('Modelo').closest('button')).toBeDisabled()
+    expect(actions.getByText('Razonamiento').closest('button')).toBeDisabled()
+    expect(actions.getByRole('img', { name: /Ventana de contexto: —/ })).toHaveTextContent('—')
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd.startsWith('llm_model_'))).toEqual([])
     // Local answers still work without a key (S6, S10): the input stays.
     expect(await composer()).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '¿Cómo importo un PDF?' })).toBeInTheDocument()
@@ -2036,6 +2047,32 @@ describe('messages follow the newest answer', () => {
     region.scrollTop = top
     region.dispatchEvent(new Event('scroll'))
   }
+
+  it('keeps the first question visible when the compact panel loads its FAQ', async () => {
+    let loadFaq!: (faq: typeof DEFAULT_FAQ) => void
+    backend({ hasKey: true, faq: new Promise((resolve) => (loadFaq = resolve)) })
+    render(HelpView, { props: { embedded: true } })
+    await composer()
+    const region = simulateOverflow()
+
+    loadFaq(DEFAULT_FAQ)
+    await screen.findByRole('button', { name: '¿Cómo creo mi primera colección?' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(region.scrollTop).toBe(0)
+  })
+
+  it('returns to the first FAQ when the mounted compact panel reopens', async () => {
+    backend({ hasKey: true })
+    const { rerender } = render(HelpView, { props: { embedded: true, open: true } })
+    await composer()
+    const region = simulateOverflow()
+    readerScrollsTo(region, CONTENT_PX - VIEW_PX)
+
+    await rerender({ embedded: true, open: false })
+    expect(region.scrollTop).toBe(CONTENT_PX - VIEW_PX)
+    await rerender({ embedded: true, open: true })
+    expect(region.scrollTop).toBe(0)
+  })
 
   it('shows the whole answer: sending scrolls to the end and the answer keeps it there', async () => {
     backend({ hasKey: true, ask: answer('Respuesta completa', []) })

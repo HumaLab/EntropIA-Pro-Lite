@@ -56,8 +56,11 @@
    * `maximized` (S21) centres the conversation in one column: the panel owns
    * the state (HelpBubble) and the view only renders the contract.
    */
-  let { embedded = false, maximized = false }: { embedded?: boolean; maximized?: boolean } =
-    $props()
+  let {
+    embedded = false,
+    maximized = false,
+    open = true,
+  }: { embedded?: boolean; maximized?: boolean; open?: boolean } = $props()
 
   /** One decided MCP approval following an answer (T26): how it ended
    * and the backend's clear Spanish message naming the target. */
@@ -103,6 +106,18 @@
   // Bumped when the reader starts or opens a conversation: the messages
   // region re-pins to its end even if it was scrolled up before.
   let scrollPin = $state(0)
+  const hasMessages = $derived(messages.length > 0)
+
+  function followConversation(node: HTMLElement) {
+    if (!hasMessages) {
+      if (open) node.scrollTop = 0
+      return
+    }
+    const follow = followBottom(node)
+    $effect(() => follow.update({ pin: scrollPin }))
+    return follow.destroy
+  }
+
   let currentRequestId = $state<string | null>(null)
   let stopping = $state(false)
   let error = $state<string | null>(null)
@@ -127,6 +142,7 @@
   let useRemote = $state(false)
   // The local engine cannot use tools, so documents need OpenRouter.
   const documentsAvailable = $derived(!localEngine || useRemote)
+  const localComposerModel = $derived(localEngine && !useRemote ? localModelName : null)
   const remoteProvider = $derived(
     documentsAvailable && provider !== 'local' && modelId ? provider : null
   )
@@ -593,7 +609,7 @@
           </p>
           <div class="help-view__suggestions-list">
             {#each starters as starter (starter)}
-              <Button variant="secondary" size="sm" onclick={() => void send(starter)}>
+              <Button variant="secondary" size="sm" wrap onclick={() => void send(starter)}>
                 {starter}
               </Button>
             {/each}
@@ -811,7 +827,7 @@
     </div>
     <div
       class="help-view__messages"
-      use:followBottom={{ pin: scrollPin }}
+      {@attach followConversation}
       role="log"
       aria-live="polite"
       aria-label={$currentLocale && t('help.title')}
@@ -928,25 +944,23 @@
           disabled={sending}
         />
         <div class="chat-composer__actions">
-          {#if remoteProvider}
-            <ComposerControls
-              provider={remoteProvider}
-              {modelId}
-              {reasoning}
-              {usage}
-              {draft}
-              disabled={sending}
-              onmodel={(id) => {
-                selectedModel = id
-                reasoning = 'model'
-                usage = undefined
-              }}
-              onreasoning={(choice) => {
-                reasoning = choice
-                usage = undefined
-              }}
-            />
-          {/if}
+          <ComposerControls
+            provider={localComposerModel ? 'local' : remoteProvider ?? null}
+            modelId={localComposerModel || modelId}
+            {reasoning}
+            {usage}
+            {draft}
+            disabled={sending}
+            onmodel={(id) => {
+              selectedModel = id
+              reasoning = 'model'
+              usage = undefined
+            }}
+            onreasoning={(choice) => {
+              reasoning = choice
+              usage = undefined
+            }}
+          />
           {#if sending}
             <Button
               variant="primary"
@@ -1149,6 +1163,15 @@
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-1);
+  }
+
+  /* Fit up to four questions in the available conversation width. */
+  .help-view--maximized .help-view__suggestions-list {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(14rem, (100% - 3 * var(--space-1)) / 4)), 1fr)
+    );
   }
 
   .help-view__bubble {

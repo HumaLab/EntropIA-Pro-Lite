@@ -99,6 +99,19 @@ it('discards uncommitted picker input on Escape and blur', async () => {
   expect(props.onmodel).not.toHaveBeenCalled()
 })
 
+it('shows disabled labels without looking up a provider or presenting fallback values', () => {
+  render(ComposerControls, {
+    ...props,
+    provider: null,
+    enabledProviders: ['openrouter', 'custom'],
+    onproviderpick: vi.fn(),
+  })
+  expect(screen.getByText('Modelo').closest('button')?.disabled).toBe(true)
+  expect(screen.getByText('Razonamiento').closest('button')?.disabled).toBe(true)
+  expect(screen.getByRole('img').getAttribute('aria-label')).not.toContain(props.modelId)
+  expect(invoke).not.toHaveBeenCalled()
+})
+
 it('keeps local model and unsupported reasoning read-only without probing a remote provider', () => {
   render(ComposerControls, { ...props, provider: 'local', modelId: 'on-device' })
   expect(screen.getByText('on-device').closest('button')?.disabled).toBe(true)

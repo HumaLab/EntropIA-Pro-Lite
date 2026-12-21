@@ -383,7 +383,7 @@
   </div>
   <div class="help-bubble__body">
     {#if chatMounted}
-      <HelpView embedded maximized={maximized && !docked} />
+      <HelpView embedded {open} maximized={maximized && !docked} />
     {/if}
   </div>
 </div>
@@ -484,6 +484,7 @@
   .help-bubble__panel--maximized {
     width: auto;
     height: auto;
+    background: color-mix(in srgb, var(--color-surface-elevated) 85%, transparent);
   }
 
   .help-bubble__panel[hidden] {

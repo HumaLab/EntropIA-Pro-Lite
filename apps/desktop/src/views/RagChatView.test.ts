@@ -1,5 +1,5 @@
 import { tick } from 'svelte'
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -50,6 +50,7 @@ function deferred<T>() {
 
 interface BackendState {
   route: import('$lib/rag').RagComposerRoute
+  routeError?: Error
   baseUrl?: string
   storedActiveId: string | null
   summaries: RagConversationSummary[]
@@ -79,6 +80,7 @@ function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
   mockInvoke.mockImplementation((async (command: string, args?: Record<string, unknown>) => {
     switch (command) {
       case 'rag_composer_route':
+        if (state.routeError) throw state.routeError
         return state.route
       case 'llm_model_catalog':
         return []
@@ -231,6 +233,18 @@ describe('RagChatView', () => {
     expect(callsFor('llm_model_reasoning_support')).toEqual([
       ['llm_model_reasoning_support', { model: 'second', baseUrl: state.baseUrl }],
     ])
+  })
+
+  it('keeps disabled controls in the composer when no route resolves', async () => {
+    setupBackend({ routeError: new Error('No OpenRouter API key') })
+    const { container } = render(RagChatView)
+    await waitFor(() => expect(callsFor('rag_composer_route')).toHaveLength(1))
+    const actions = within(container.querySelector<HTMLElement>('.chat-composer__actions')!)
+    expect(actions.getByText('Modelo').closest('button')).toBeDisabled()
+    expect(actions.getByText('Razonamiento').closest('button')).toBeDisabled()
+    expect(actions.getByRole('img', { name: /Ventana de contexto: —/ })).toHaveTextContent('—')
+    expect(callsFor('llm_model_catalog')).toEqual([])
+    expect(callsFor('llm_model_reasoning_support')).toEqual([])
   })
 
   it('shows the resolved local GGUF without probing remote model metadata', async () => {

@@ -1065,20 +1065,18 @@
             disabled={$ragChat.loading}
           />
           <div class="chat-composer__actions">
-            {#if $ragChat.composer && composerProvider}
-              {#key $ragChat.composer.endpointId}
-                <ComposerControls
-                  provider={composerProvider}
-                  modelId={composerModel}
-                  reasoning={$ragChat.composer.reasoning}
-                  draft={$ragChat.draft}
-                  usage={$ragChat.contextUsage}
-                  disabled={$ragChat.loading || !$ragChat.initialized}
-                  onmodel={(id) => ragChat.setModel(id)}
-                  onreasoning={(choice) => ragChat.setReasoning(choice)}
-                />
-              {/key}
-            {/if}
+            {#key $ragChat.composer?.endpointId}
+              <ComposerControls
+                provider={composerProvider ?? null}
+                modelId={composerModel}
+                reasoning={$ragChat.composer?.reasoning ?? 'model'}
+                draft={$ragChat.draft}
+                usage={$ragChat.contextUsage}
+                disabled={$ragChat.loading || !$ragChat.initialized}
+                onmodel={(id) => ragChat.setModel(id)}
+                onreasoning={(choice) => ragChat.setReasoning(choice)}
+              />
+            {/key}
             {#if !$ragChat.loading}
               {#key $ragChat.activeConversationId ?? blankConversation}
                 <DraftDictation

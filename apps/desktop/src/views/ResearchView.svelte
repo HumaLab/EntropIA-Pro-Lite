@@ -603,7 +603,9 @@
           </label>
           <div class="chat-composer">
             <Textarea
-              rows={4}
+              rows={1}
+              autosize
+              maxRows={6}
               bind:element={dictationField}
               value={question}
               aria-label={$currentLocale && t('research.questionPlaceholder')}

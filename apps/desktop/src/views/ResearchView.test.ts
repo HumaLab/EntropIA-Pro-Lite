@@ -312,11 +312,34 @@ describe('ResearchView alcance de la investigación', () => {
     )
   }
 
+  it('grows the question from one row to six before scrolling', async () => {
+    backend()
+    render(ResearchView)
+    await screen.findByText('Conflicto SOIP 1965-66')
+    const question = questionBox()
+    expect(question.rows).toBe(1)
+
+    // jsdom does not measure text, so supply the dimensions for each line.
+    question.style.cssText = 'line-height: 20px; padding: 0; border: 0'
+    Object.defineProperty(question, 'scrollHeight', {
+      get: () => question.value.split('\n').length * 20,
+    })
+    await fireEvent.input(question, { target: { value: 'Primera\nSegunda' } })
+    expect(question.style.height).toBe('40px')
+    expect(question.style.overflowY).toBe('hidden')
+
+    await fireEvent.input(question, { target: { value: '1\n2\n3\n4\n5\n6\n7' } })
+    expect(question.style.height).toBe('120px')
+    expect(question.style.overflowY).toBe('auto')
+  })
+
   it('dictates only into the question, clearing validation without creating a job', async () => {
     backend()
     render(ResearchView)
     await screen.findByText('Conflicto SOIP 1965-66')
     const question = questionBox()
+    const actions = question.closest('.chat-composer')?.querySelector('.chat-composer__actions')
+    expect(actions).toContainElement(screen.getByRole('button', { name: 'Iniciar dictado' }))
     await fireEvent.submit(question.form!)
     const validation = screen.getByText(
       'Escribí una pregunta sobre material que ya esté en el archivo.'
