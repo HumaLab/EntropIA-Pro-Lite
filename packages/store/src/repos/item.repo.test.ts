@@ -867,6 +867,26 @@ describe('ItemRepo', () => {
       })
     })
 
+    it('scans collection assets once and still counts documents without files', async () => {
+      const sqlite = createStatsSqlite()
+      let reads = 0
+      sqlite.function('read_item', (itemId) => {
+        reads++
+        return itemId
+      })
+      sqlite.exec(`
+        INSERT INTO items VALUES ('empty','Empty','col-1',NULL,0,0);
+        CREATE TEMP VIEW assets AS
+          SELECT id, read_item(item_id) AS item_id, type, parent_asset_id FROM main.assets;
+      `)
+      const result = await repoOver(sqlite).getCollectionStats('col-1')
+      expect(result).toEqual({
+        items: 4, assets: 5, ocr: 2, embeddings: 2, ner: 2, triples: 4,
+        pdfPages: 1, images: 2, audios: 2, stt: 1,
+      })
+      expect(reads).toBeLessThanOrEqual(7)
+    })
+
     it('maps raw row counts into the typed result', async () => {
       const rawSelectMock = vi.fn().mockResolvedValue([
         {
@@ -891,14 +911,6 @@ describe('ItemRepo', () => {
       const result = await repoWithRaw.getCollectionStats('col-1')
 
       expect(rawSelectMock).toHaveBeenCalledWith(expect.stringContaining('FROM extractions e'), [
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
         'col-1',
         'col-1',
       ])

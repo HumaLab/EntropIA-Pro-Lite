@@ -961,103 +961,38 @@ export class ItemRepo {
       const rows = await this.rawClient.select<CollectionStatsRow>(
         `
           WITH viewable_assets AS (
-            SELECT a.id, a.item_id, a.type AS type
-              FROM assets a
-             WHERE NOT EXISTS (
-               SELECT 1 FROM assets child WHERE child.parent_asset_id = a.id
-             )
+            SELECT a.id, i.id AS item_id, a.type
+              FROM items i
+              JOIN assets a ON a.item_id = i.id
+             WHERE i.collection_id = ?
+               AND NOT EXISTS (SELECT 1 FROM assets child WHERE child.parent_asset_id = a.id)
           )
           SELECT
-            (SELECT COUNT(*)
-               FROM items i
-              WHERE i.collection_id = ?
-            ) AS items_count,
-            (SELECT COUNT(*)
-               FROM viewable_assets va
-               JOIN items i ON i.id = va.item_id
-              WHERE i.collection_id = ?
-            ) AS assets_count,
-            (SELECT COUNT(DISTINCT va.id)
-               FROM viewable_assets va
-               JOIN items i ON i.id = va.item_id
-              WHERE i.collection_id = ?
-                AND EXISTS (
-                  SELECT 1 FROM extractions e WHERE e.asset_id = va.id
-                )
-            ) AS ocr_count,
-            (SELECT COUNT(DISTINCT va.id)
-               FROM viewable_assets va
-               JOIN items i ON i.id = va.item_id
-              WHERE i.collection_id = ?
-                AND EXISTS (
-                  SELECT 1 FROM vec_assets v WHERE v.asset_id = va.id
-                )
-            ) AS embed_count,
-            (SELECT COUNT(DISTINCT va.id)
-               FROM viewable_assets va
-               JOIN items i ON i.id = va.item_id
-              WHERE i.collection_id = ?
-                AND (
-                  EXISTS (SELECT 1 FROM entities en WHERE en.asset_id = va.id)
-                  OR EXISTS (
-                    SELECT 1 FROM entities en
-                    WHERE en.item_id = i.id AND en.asset_id IS NULL
-                  )
-                )
+            (SELECT COUNT(*) FROM items WHERE collection_id = ?) AS items_count,
+            COUNT(*) AS assets_count,
+            COUNT(*) FILTER (WHERE EXISTS (
+              SELECT 1 FROM extractions e WHERE e.asset_id = va.id
+            )) AS ocr_count,
+            COUNT(*) FILTER (WHERE EXISTS (
+              SELECT 1 FROM vec_assets v WHERE v.asset_id = va.id
+            )) AS embed_count,
+            COUNT(*) FILTER (WHERE
+              EXISTS (SELECT 1 FROM entities en WHERE en.asset_id = va.id)
+              OR EXISTS (SELECT 1 FROM entities en WHERE en.item_id = va.item_id AND en.asset_id IS NULL)
             ) AS ner_count,
-            (SELECT COUNT(DISTINCT va.id)
-               FROM viewable_assets va
-               JOIN items i ON i.id = va.item_id
-              WHERE i.collection_id = ?
-                AND (
-                  EXISTS (SELECT 1 FROM triples tr WHERE tr.asset_id = va.id)
-                  OR EXISTS (
-                    SELECT 1 FROM triples tr
-                    WHERE tr.item_id = i.id AND tr.asset_id IS NULL
-                  )
-                )
+            COUNT(*) FILTER (WHERE
+              EXISTS (SELECT 1 FROM triples tr WHERE tr.asset_id = va.id)
+              OR EXISTS (SELECT 1 FROM triples tr WHERE tr.item_id = va.item_id AND tr.asset_id IS NULL)
             ) AS triples_count,
-            (SELECT COUNT(*)
-               FROM viewable_assets va
-               JOIN items i ON i.id = va.item_id
-              WHERE i.collection_id = ?
-                AND va.type = 'pdf'
-            ) AS pdf_pages_count,
-            (SELECT COUNT(*)
-               FROM viewable_assets va
-               JOIN items i ON i.id = va.item_id
-              WHERE i.collection_id = ?
-                AND va.type = 'image'
-            ) AS images_count,
-            (SELECT COUNT(*)
-               FROM viewable_assets va
-               JOIN items i ON i.id = va.item_id
-              WHERE i.collection_id = ?
-                AND va.type = 'audio'
-            ) AS audios_count,
-            (SELECT COUNT(DISTINCT va.id)
-               FROM viewable_assets va
-               JOIN items i ON i.id = va.item_id
-              WHERE i.collection_id = ?
-                AND EXISTS (
-                  SELECT 1 FROM transcriptions t
-                   WHERE t.asset_id = va.id
-                     AND t.text_content IS NOT NULL AND TRIM(t.text_content) <> ''
-                )
-            ) AS stt_count
+            COUNT(*) FILTER (WHERE va.type = 'pdf') AS pdf_pages_count,
+            COUNT(*) FILTER (WHERE va.type = 'image') AS images_count,
+            COUNT(*) FILTER (WHERE va.type = 'audio') AS audios_count,
+            COUNT(*) FILTER (WHERE EXISTS (
+              SELECT 1 FROM transcriptions t WHERE t.asset_id = va.id AND TRIM(t.text_content) <> ''
+            )) AS stt_count
+          FROM viewable_assets va
         `,
-        [
-          collectionId,
-          collectionId,
-          collectionId,
-          collectionId,
-          collectionId,
-          collectionId,
-          collectionId,
-          collectionId,
-          collectionId,
-          collectionId,
-        ]
+        [collectionId, collectionId]
       )
 
       const row = rows[0] ?? ({} as CollectionStatsRow)
