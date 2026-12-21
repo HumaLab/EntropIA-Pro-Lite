@@ -88,18 +88,34 @@ impl RagAnswerMode {
         &self,
         model: &mut String,
         params: &mut RagParams,
+        expected_provider: Option<&str>,
         model_override: Option<&str>,
         reasoning: Option<&str>,
-    ) {
-        #[cfg(feature = "local-ml")]
-        if matches!(self, Self::Local) {
-            return;
+    ) -> Result<(), String> {
+        use crate::llm::generation::{parse_reasoning_setting, REASONING_MODEL_DEFAULT};
+
+        if model_override.is_none() && reasoning.is_none() {
+            return Ok(());
         }
-        if let Some(id) = model_override.map(str::trim).filter(|id| !id.is_empty()) {
-            *model = id.to_owned();
+        if expected_provider != Some(self.engine_used()) || self.engine_used() == "local" {
+            return Err("El proveedor del chat cambió o no admite esta selección.".to_owned());
         }
-        params.reasoning =
-            crate::llm::generation::parse_reasoning_setting(reasoning, params.reasoning);
+        if let Some(id) = model_override {
+            if id.trim().is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
+                return Err("El modelo del chat no es válido.".to_owned());
+            }
+        }
+        if let Some(choice) = reasoning {
+            let parsed = parse_reasoning_setting(Some(choice), None);
+            if parsed.is_none() && choice.trim() != REASONING_MODEL_DEFAULT {
+                return Err("El esfuerzo de razonamiento no es válido.".to_owned());
+            }
+            params.reasoning = parsed;
+        }
+        if let Some(id) = model_override {
+            *model = id.trim().to_owned();
+        }
+        Ok(())
     }
 
     /// The engine that actually answers, for `RagAnswer::engine_used`
@@ -352,6 +368,42 @@ pub async fn rag_embedding_queue(
     .map_err(|e| format!("Embedding queue task panicked: {e}"))?
 }
 
+/// Public projection of the same route used by rag_ask. Never expose the
+/// resolved client, credentials or custom endpoint to the composer.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RagComposerRoute {
+    provider: &'static str,
+    model_id: String,
+    reasoning: &'static str,
+}
+
+fn composer_route(conn: &Connection) -> Result<RagComposerRoute, String> {
+    let (mode, model_id) = resolve_answer_mode(conn)?;
+    let reasoning = rag_params_from_settings(conn)
+        .reasoning
+        .map(|config| config.effort)
+        .unwrap_or(crate::llm::generation::REASONING_MODEL_DEFAULT);
+    Ok(RagComposerRoute {
+        provider: mode.engine_used(),
+        model_id,
+        reasoning,
+    })
+}
+
+#[tauri::command]
+pub async fn rag_composer_route(
+    db: tauri::State<'_, crate::db::state::AppDbState>,
+) -> Result<RagComposerRoute, String> {
+    let conn_arc = db.worker_conn.clone();
+    tokio::task::spawn_blocking(move || {
+        let conn = conn_arc.lock().map_err(|e| e.to_string())?;
+        composer_route(&conn)
+    })
+    .await
+    .map_err(|e| format!("RAG composer route task panicked: {e}"))?
+}
+
 // Each argument is a field of the IPC payload: grouping them would change it.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
@@ -362,6 +414,7 @@ pub async fn rag_ask(
     scope: Option<String>,
     libraries: Option<Vec<RagLibraryRef>>,
     collections: Option<Vec<String>>,
+    expected_provider: Option<String>,
     model_override: Option<String>,
     reasoning: Option<String>,
     app_handle: tauri::AppHandle,
@@ -393,9 +446,10 @@ pub async fn rag_ask(
         mode.apply_overrides(
             &mut model,
             &mut params,
+            expected_provider.as_deref(),
             model_override.as_deref(),
             reasoning.as_deref(),
-        );
+        )?;
         params.top_k = resolve_top_k(requested_top_k, params.top_k);
         let retrieval_unit_setting = crate::settings::get_setting(&conn, "rag_retrieval_unit");
         let history = match history_conversation_id.as_deref() {
@@ -917,9 +971,9 @@ pub async fn rag_ask(
 
 #[cfg(feature = "local-ml")]
 impl RagContextUsage {
-    fn local(n_ctx: u32) -> Self {
+    fn local(model_id: String, n_ctx: u32) -> Self {
         Self {
-            model_id: crate::llm::MODEL_FILENAME.to_owned(),
+            model_id,
             input_tokens: None,
             context_limit: Some(n_ctx),
         }
@@ -933,8 +987,9 @@ async fn generate_remote_answer(
     prompt: &str,
     params: &RagParams,
 ) -> Result<(String, RagContextUsage), String> {
-    let client = crate::llm::openrouter::OpenRouterClient::new(api_key.to_owned(), model.to_owned())
-        .with_custom_endpoint(endpoint.map(str::to_owned));
+    let client =
+        crate::llm::openrouter::OpenRouterClient::new(api_key.to_owned(), model.to_owned())
+            .with_custom_endpoint(endpoint.map(str::to_owned));
     let mut generation = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
         params.max_tokens,
         params.temperature,
@@ -975,9 +1030,7 @@ async fn generate_answer(
 ) -> Result<(String, RagContextUsage), String> {
     match mode {
         RagAnswerMode::OpenRouter {
-            api_key,
-            endpoint,
-            ..
+            api_key, endpoint, ..
         } => {
             // Branch remoto gateado por `llm_mode` + el pin del flujo `rag`.
             // El prompt remoto usa el texto crudo (sin wrapping Gemma).
@@ -1002,6 +1055,7 @@ async fn generate_answer(
             let question = question.to_string();
             let sources = sources.to_vec();
             let history = history.to_vec();
+            let model = model.to_owned();
             let params = *params;
             tokio::task::spawn_blocking(move || {
                 let conn = crate::db::open::open_archive_connection(&db_path).map_err(|error| {
@@ -1044,7 +1098,7 @@ async fn generate_answer(
                     params.temperature,
                     "[rag][local]",
                 )?;
-                Ok((text, RagContextUsage::local(n_ctx)))
+                Ok((text, RagContextUsage::local(model, n_ctx)))
             })
             .await
             .map_err(|e| format!("Local RAG generation task panicked: {e}"))?
@@ -1065,9 +1119,7 @@ async fn generate_direct_answer(
 ) -> Result<(String, RagContextUsage), String> {
     match mode {
         RagAnswerMode::OpenRouter {
-            api_key,
-            endpoint,
-            ..
+            api_key, endpoint, ..
         } => {
             let history =
                 format_history(history, params.history_turns, params.history_turn_max_chars);
@@ -1080,6 +1132,7 @@ async fn generate_direct_answer(
             let db_path = db_path.to_path_buf();
             let question = question.to_string();
             let history = history.to_vec();
+            let model = model.to_owned();
             let params = *params;
             tokio::task::spawn_blocking(move || {
                 let conn = crate::db::open::open_archive_connection(&db_path).map_err(|error| {
@@ -1105,7 +1158,7 @@ async fn generate_direct_answer(
                     params.temperature,
                     "[rag][direct]",
                 )?;
-                Ok((text, RagContextUsage::local(n_ctx)))
+                Ok((text, RagContextUsage::local(model, n_ctx)))
             })
             .await
             .map_err(|error| format!("Local direct generation task panicked: {error}"))?
@@ -1592,6 +1645,12 @@ fn resolve_answer_mode(conn: &Connection) -> Result<(RagAnswerMode, String), Str
 #[cfg(feature = "local-ml")]
 fn resolve_answer_mode(conn: &Connection) -> Result<(RagAnswerMode, String), String> {
     use crate::llm::route::{Flow, FlowProvider};
+    let local = || {
+        (
+            RagAnswerMode::Local,
+            crate::llm::resolve_local_model_filename(Some(conn)),
+        )
+    };
     let llm_mode = crate::settings::get_setting(conn, "llm_mode")
         .map(|value| value.trim().to_lowercase())
         .filter(|value| !value.is_empty())
@@ -1603,15 +1662,13 @@ fn resolve_answer_mode(conn: &Connection) -> Result<(RagAnswerMode, String), Str
                 "llm_mode desconocido ({llm_mode}); usando el motor Gemma local"
             );
         }
-        return Ok((RagAnswerMode::Local, crate::llm::MODEL_FILENAME.to_string()));
+        return Ok(local());
     }
     match crate::llm::route::resolve_flow_route(conn, Flow::Rag) {
         Ok(route) => match route.provider {
             // An explicit `local` pin answers locally even when `llm_mode`
             // asked for remote: the pin is the newer, more specific choice.
-            FlowProvider::Local => {
-                Ok((RagAnswerMode::Local, crate::llm::MODEL_FILENAME.to_string()))
-            }
+            FlowProvider::Local => Ok(local()),
             FlowProvider::OpenRouter | FlowProvider::Custom => {
                 let model = route.model.clone();
                 Ok((
@@ -1632,7 +1689,7 @@ fn resolve_answer_mode(conn: &Connection) -> Result<(RagAnswerMode, String), Str
                 target: "rag",
                 "RAG remote provider unusable ({error}); using the local Gemma fallback"
             );
-            Ok((RagAnswerMode::Local, crate::llm::MODEL_FILENAME.to_string()))
+            Ok(local())
         }
         Err(error) => Err(error.to_string()),
     }
@@ -2257,6 +2314,33 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "local-ml")]
+    #[test]
+    fn composer_uses_configured_gguf_for_local_despite_pin_and_auto_fallback() {
+        for mode in ["local", "auto"] {
+            let conn = conn_with_settings(&[
+                ("llm_mode", mode),
+                (
+                    "openrouter_api_key",
+                    if mode == "local" { "test" } else { "" },
+                ),
+                ("rag_provider", "openrouter"),
+                ("rag_model", "vendor/remote"),
+                (crate::llm::LOCAL_MODEL_FILENAME_KEY, "custom.gguf"),
+            ]);
+            let route = composer_route(&conn).unwrap();
+            assert_eq!(route.provider, "local");
+            assert_eq!(route.model_id, "custom.gguf");
+            let (mode, mut model) = resolve_answer_mode(&conn).unwrap();
+            let mut params = rag_params_from_settings(&conn);
+            assert!(mode
+                .apply_overrides(&mut model, &mut params, Some("local"), Some("other"), None)
+                .is_err());
+            assert_eq!(model, route.model_id);
+            assert_eq!(RagContextUsage::local(model, 8192).model_id, "custom.gguf");
+        }
+    }
+
     #[test]
     fn composer_changes_only_the_final_request_on_the_resolved_route() {
         use crate::llm::generation::ReasoningConfig;
@@ -2269,17 +2353,42 @@ mod tests {
         ]);
         let (mode, mut model) = resolve_answer_mode(&conn).unwrap();
         let mut params = rag_params_from_settings(&conn);
-        mode.apply_overrides(&mut model, &mut params, Some(" custom/chat "), Some("high"));
+        assert_eq!(
+            serde_json::to_value(composer_route(&conn).unwrap()).unwrap(),
+            serde_json::json!({"provider":"custom","modelId":"custom/default","reasoning":"low"})
+        );
+        let provider = Some("custom");
+        mode.apply_overrides(
+            &mut model,
+            &mut params,
+            provider,
+            Some(" custom/chat "),
+            Some("high"),
+        )
+        .unwrap();
         assert_eq!(model, "custom/chat");
         assert_eq!(params.reasoning, Some(ReasoningConfig::HIGH));
         assert_eq!(mode.engine_used(), "custom");
         assert!(
             matches!(&mode, RagAnswerMode::OpenRouter { model, .. } if model == "custom/default")
         );
-        mode.apply_overrides(&mut model, &mut params, Some("  "), Some("unknown"));
-        assert_eq!(model, "custom/chat");
-        assert_eq!(params.reasoning, Some(ReasoningConfig::HIGH));
-        mode.apply_overrides(&mut model, &mut params, None, Some("model"));
+        let long = "x".repeat(257);
+        for (expected, id, effort) in [
+            (None, "other", "low"),
+            (Some("openrouter"), "other", "low"),
+            (provider, "  ", "low"),
+            (provider, "bad\nmodel", "low"),
+            (provider, long.as_str(), "low"),
+            (provider, "other", "unknown"),
+        ] {
+            assert!(mode
+                .apply_overrides(&mut model, &mut params, expected, Some(id), Some(effort))
+                .is_err());
+            assert_eq!(model, "custom/chat");
+            assert_eq!(params.reasoning, Some(ReasoningConfig::HIGH));
+        }
+        mode.apply_overrides(&mut model, &mut params, provider, None, Some("model"))
+            .unwrap();
         assert_eq!(params.reasoning, None);
         assert_eq!(resolve_answer_mode(&conn).unwrap().1, "custom/default");
         assert_eq!(

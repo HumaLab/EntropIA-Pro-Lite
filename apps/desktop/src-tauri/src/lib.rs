@@ -2015,6 +2015,7 @@ pub fn run() {
             llm::commands::llm_download_model,
             geo::commands::geocode_entity,
             geo::commands::geocode_item_entities,
+            rag::commands::rag_composer_route,
             rag::commands::rag_ask,
             help::commands::help_status,
             help::commands::help_diagnostics_preview,

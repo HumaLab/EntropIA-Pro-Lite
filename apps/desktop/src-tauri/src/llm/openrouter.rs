@@ -561,7 +561,9 @@ impl OpenRouterClient {
         prompt: &str,
         params: &OpenRouterGenerationParams,
     ) -> Result<String, String> {
-        self.generate_with_usage(prompt, params).await.map(|r| r.text)
+        self.generate_with_usage(prompt, params)
+            .await
+            .map(|r| r.text)
     }
 
     pub(crate) async fn generate_with_usage(
@@ -585,10 +587,7 @@ impl OpenRouterClient {
 
     /// When OpenRouter fails for reasons of its own and a Vercel AI Gateway key
     /// is stored, the same request goes there once (T-45).
-    async fn send_request(
-        &self,
-        request: ChatCompletionRequest,
-    ) -> Result<ChatCompletion, String> {
+    async fn send_request(&self, request: ChatCompletionRequest) -> Result<ChatCompletion, String> {
         if let Some(url) = self.custom_endpoint.as_deref() {
             // A user-pointed server (local vLLM/Ollama): one attempt, no
             // auth headers (those servers run without keys by default), no
@@ -1037,8 +1036,10 @@ mod tests {
 
     #[test]
     fn an_unreadable_body_quotes_the_parse_error_and_a_bounded_excerpt() {
-        let message =
-            payload_message(parse_chat_completion_body("<html>Bad gateway</html>", "requested"));
+        let message = payload_message(parse_chat_completion_body(
+            "<html>Bad gateway</html>",
+            "requested",
+        ));
         assert!(
             message.starts_with("Failed to parse OpenRouter response: expected value"),
             "unexpected: {message}"

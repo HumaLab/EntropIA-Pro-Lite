@@ -18,7 +18,7 @@ function deferred<T>() {
 }
 
 interface BackendState {
-  settings?: Record<string, string>
+  route?: RagChatSnapshot['composer']
   storedActiveId: string | null
   summaries: RagConversationSummary[]
   conversations: Record<string, RagConversation>
@@ -69,10 +69,9 @@ function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
 
   mockInvoke.mockImplementation((async (command: string, args?: Record<string, unknown>) => {
     switch (command) {
-      case 'settings_get_many':
-        return state.settings ?? {}
-      case 'llm_local_model_ids':
-        return { generation: 'local-model' }
+      case 'rag_composer_route':
+        if (!state.route) throw new Error('provider_unavailable')
+        return state.route
       case 'settings_get':
         return args?.key === 'rag_active_conversation' ? state.storedActiveId : null
       case 'settings_set':
@@ -133,12 +132,7 @@ describe('RagChatStore composer', () => {
   it('uses only the pinned slot and sends explicit choices until changing chats', async () => {
     const usage = { modelId: 'chosen', inputTokens: 64000, contextLimit: 200000 }
     const state = setupBackend({
-      settings: {
-        rag_provider: 'custom',
-        rag_model: 'wrong-provider',
-        openrouter_model_custom_server: 'inherited',
-        rag_reasoning: 'low',
-      },
+      route: { provider: 'custom', modelId: 'inherited', reasoning: 'low' },
       conversations: { other: conversation('other', 'Other') },
       ask: () => ({ ...answer(null), contextUsage: usage }),
     })
@@ -152,7 +146,11 @@ describe('RagChatStore composer', () => {
     store.setModel('chosen')
     store.setReasoning('model')
     await store.send('one')
-    expect(lastAskPayload(1)).toMatchObject({ modelOverride: 'chosen', reasoning: 'model' })
+    expect(lastAskPayload(1)).toMatchObject({
+      expectedProvider: 'custom',
+      modelOverride: 'chosen',
+      reasoning: 'model',
+    })
     expect(callsFor('settings_set')).toEqual([])
     expect(snapshotOf(store).contextUsage).toEqual(usage)
     state.ask = () => answer(null)
@@ -168,9 +166,17 @@ describe('RagChatStore composer', () => {
     expect(payload).not.toHaveProperty('reasoning')
   })
 
+  it('does not invent a route when the backend cannot resolve one', async () => {
+    setupBackend()
+    const store = new RagChatStore()
+    await store.refreshComposer()
+    expect(callsFor('rag_composer_route')).toHaveLength(1)
+    expect(snapshotOf(store).composer).toBeNull()
+  })
+
   it('drops usage on a model change and never sends remote choices to local', async () => {
     const state = setupBackend({
-      settings: { rag_provider: 'openrouter', rag_model: 'remote' },
+      route: { provider: 'openrouter', modelId: 'remote', reasoning: 'medium' },
       ask: () => ({ ...answer(null), contextUsage: { modelId: 'remote', inputTokens: 10 } }),
     })
     const store = new RagChatStore()
@@ -180,7 +186,7 @@ describe('RagChatStore composer', () => {
     store.setModel('different')
     expect(snapshotOf(store).contextUsage).toBeNull()
     store.setReasoning('high')
-    state.settings = { rag_provider: 'local' }
+    state.route = { provider: 'local', modelId: 'local-model', reasoning: 'medium' }
     state.ask = () => answer(null)
     await store.send('two')
     expect(snapshotOf(store).composer).toMatchObject({ provider: 'local', modelId: 'local-model' })
@@ -193,7 +199,7 @@ describe('RagChatStore composer', () => {
   it('keeps usage from the actual answering model only in the current chat', async () => {
     const usage = { modelId: 'resolved-model', inputTokens: 64000, contextLimit: 200000 }
     setupBackend({
-      settings: { rag_provider: 'openrouter', rag_model: 'alias' },
+      route: { provider: 'openrouter', modelId: 'alias', reasoning: 'medium' },
       conversations: { other: conversation('other', 'Other') },
       ask: () => ({ ...answer(null), model: usage.modelId, contextUsage: usage }),
     })
@@ -564,7 +570,7 @@ describe('RagChatStore.send', () => {
     state.ask = () => pendingAsk.promise
     const store = new RagChatStore()
     await store.initialize()
-    state.settings = { rag_provider: 'openrouter', rag_model: 'test-model' }
+    state.route = { provider: 'openrouter', modelId: 'test-model', reasoning: 'medium' }
     await store.refreshComposer()
 
     const sendPromise = store.send('pregunta tardía')

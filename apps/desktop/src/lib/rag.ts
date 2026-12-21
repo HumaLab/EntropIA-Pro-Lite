@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { ModelRoute } from './model-fields'
 import type { ReasoningChoice } from './settings'
 
 export interface RagSourceProvenance {
@@ -126,7 +127,18 @@ export interface RagConversation {
   messages: RagMessage[]
 }
 
+export interface RagComposerRoute {
+  provider: ModelRoute
+  modelId: string
+  reasoning: ReasoningChoice
+}
+
+export function ragComposerRoute(): Promise<RagComposerRoute> {
+  return invoke<RagComposerRoute>('rag_composer_route')
+}
+
 export interface RagAskOptions {
+  expectedProvider?: ModelRoute
   modelOverride?: string
   reasoning?: ReasoningChoice
   scope?: RagScope
@@ -146,8 +158,9 @@ export function ragAsk(
     question,
     conversationId,
     topK,
-    ...(options.modelOverride ? { modelOverride: options.modelOverride } : {}),
-    ...(options.reasoning ? { reasoning: options.reasoning } : {}),
+    ...(options.expectedProvider ? { expectedProvider: options.expectedProvider } : {}),
+    ...(options.modelOverride !== undefined ? { modelOverride: options.modelOverride } : {}),
+    ...(options.reasoning !== undefined ? { reasoning: options.reasoning } : {}),
     scope: options.scope,
     libraries: options.libraries ?? undefined,
     collections: options.collections ?? undefined,

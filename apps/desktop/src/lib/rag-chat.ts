@@ -8,6 +8,8 @@
 import { t } from './i18n'
 import {
   ragAsk,
+  ragComposerRoute,
+  type RagComposerRoute,
   ragDeleteConversation,
   ragGenerateConversationTitle,
   ragRenameConversation,
@@ -22,67 +24,13 @@ import {
   type RagSource,
 } from './rag'
 import { noCollectionsChosen } from './rag-scope'
-import { providerKeyFor, routeFor, type ModelRoute } from './model-fields'
 import {
-  DEFAULT_LLM_MODE,
-  DEFAULT_OPENROUTER_MODEL,
-  DEFAULT_RAG_REASONING,
-  isReasoningChoice,
-  llmLocalModelIds,
   settingsDelete,
   settingsGet,
-  settingsGetMany,
   settingsSet,
   SETTINGS_KEYS,
   type ReasoningChoice,
 } from './settings'
-
-interface ComposerDefaults {
-  provider: ModelRoute
-  modelId: string
-  reasoning: ReasoningChoice
-}
-
-async function readComposerDefaults(): Promise<ComposerDefaults> {
-  const keys = SETTINGS_KEYS
-  const pin = providerKeyFor('rag')
-  const values = await settingsGetMany([
-    pin,
-    keys.LLM_MODE,
-    keys.RAG_MODEL,
-    keys.OPENROUTER_MODEL,
-    keys.RAG_MODEL_CUSTOM_SERVER,
-    keys.OPENROUTER_MODEL_CUSTOM_SERVER,
-    keys.RAG_REASONING,
-  ])
-  const mode = values[keys.LLM_MODE]
-  const provider = routeFor('rag', {
-    variant: import.meta.env.VITE_LOCAL_ML === '1' ? 'pro' : 'lite',
-    llmMode: mode === 'local' || mode === 'openrouter' || mode === 'auto' ? mode : DEFAULT_LLM_MODE,
-    customUrl: '', // RAG uses a custom server only with an explicit pin.
-    providers: { rag: values[pin] ?? '' },
-  })
-  let modelId: string
-  if (provider === 'local') {
-    modelId = (await llmLocalModelIds()).generation
-  } else if (provider === 'custom') {
-    modelId =
-      values[keys.RAG_MODEL_CUSTOM_SERVER]?.trim() ||
-      values[keys.OPENROUTER_MODEL_CUSTOM_SERVER]?.trim() ||
-      ''
-  } else {
-    modelId =
-      values[keys.RAG_MODEL]?.trim() ||
-      values[keys.OPENROUTER_MODEL]?.trim() ||
-      DEFAULT_OPENROUTER_MODEL
-  }
-  const reasoning = values[keys.RAG_REASONING]?.trim()
-  return {
-    provider,
-    modelId,
-    reasoning: isReasoningChoice(reasoning) ? reasoning : DEFAULT_RAG_REASONING,
-  }
-}
 
 export interface UiMessage {
   role: 'user' | 'assistant'
@@ -102,7 +50,7 @@ export interface UiMessage {
 }
 
 export interface RagChatSnapshot {
-  composer: ComposerDefaults | null
+  composer: RagComposerRoute | null
   contextUsage: NonNullable<RagAnswer['contextUsage']> | null
   conversations: RagConversationSummary[]
   activeConversationId: string | null
@@ -149,7 +97,7 @@ export class RagChatStore {
   private _error: string | null = null
   private _errorSource: RagChatErrorSource | null = null
   private _draft = ''
-  private _defaults: ComposerDefaults | null = null
+  private _defaults: RagComposerRoute | null = null
   private _composerSequence = 0
   private _overrides: Pick<RagAskOptions, 'modelOverride' | 'reasoning'> = {}
   private _contextUsage: RagChatSnapshot['contextUsage'] = null
@@ -531,7 +479,7 @@ export class RagChatStore {
 
   async refreshComposer(): Promise<void> {
     const sequence = ++this._composerSequence
-    const defaults = await readComposerDefaults().catch(() => null)
+    const defaults = await ragComposerRoute().catch(() => null)
     if (sequence !== this._composerSequence) return
     if (defaults?.provider !== this._defaults?.provider) this.clearComposerChoices()
     if (!this._overrides.modelOverride && defaults?.modelId !== this._defaults?.modelId) {
@@ -565,6 +513,9 @@ export class RagChatStore {
       this._scope === 'corpus'
         ? { ...this._overrides }
         : { ...this._overrides, scope: this._scope, libraries: this._libraries }
+    if (options.modelOverride !== undefined || options.reasoning !== undefined) {
+      options.expectedProvider = this._defaults?.provider
+    }
     // An empty list is never sent: the backend reads it as the whole corpus.
     return collections && collections.length > 0 ? { ...options, collections } : options
   }

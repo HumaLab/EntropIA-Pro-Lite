@@ -49,6 +49,7 @@ function deferred<T>() {
 }
 
 interface BackendState {
+  route: { provider: 'openrouter' | 'local'; modelId: string; reasoning: 'medium' }
   storedActiveId: string | null
   summaries: RagConversationSummary[]
   searchResults?: RagConversationSummary[]
@@ -64,6 +65,7 @@ interface BackendState {
 
 function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
   const state: BackendState = {
+    route: { provider: 'openrouter', modelId: 'composer-model', reasoning: 'medium' },
     storedActiveId: null,
     summaries: [],
     conversations: {},
@@ -75,8 +77,8 @@ function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
 
   mockInvoke.mockImplementation((async (command: string, args?: Record<string, unknown>) => {
     switch (command) {
-      case 'settings_get_many':
-        return { rag_provider: 'openrouter', rag_model: 'composer-model' }
+      case 'rag_composer_route':
+        return state.route
       case 'llm_model_catalog':
         return []
       case 'llm_model_reasoning_support':
@@ -206,6 +208,17 @@ beforeEach(() => {
 })
 
 describe('RagChatView', () => {
+  it('shows the resolved local GGUF without probing remote model metadata', async () => {
+    setupBackend({ route: { provider: 'local', modelId: 'custom.gguf', reasoning: 'medium' } })
+    const { container } = render(RagChatView)
+    await waitFor(() =>
+      expect(container.querySelector('.chat-composer__actions')).toHaveTextContent('custom.gguf')
+    )
+    expect(callsFor('settings_get_many')).toEqual([])
+    expect(callsFor('llm_model_catalog')).toEqual([])
+    expect(callsFor('llm_model_reasoning_support')).toEqual([])
+  })
+
   it('shows the configured RAG model in the composer actions', async () => {
     setupBackend()
     const { container } = render(RagChatView)
