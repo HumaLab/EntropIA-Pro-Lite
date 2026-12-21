@@ -36,6 +36,7 @@
     workLine,
   } from '$lib/rag-scope'
   import { downloadRagConversationPdf } from '$lib/rag-chat-export'
+  import ComposerControls from '../components/ComposerControls.svelte'
   import { ragChat, type UiMessage } from '$lib/rag-chat'
   import {
     RAG_PROGRESS_EVENT,
@@ -128,6 +129,9 @@
   // A primitive derived value: the effect below reruns when the scope changes,
   // not on every store emission (each keystroke of the draft emits one).
   const scope = $derived($ragChat.scope)
+  // Draft and loading updates must not retrigger metadata requests on the old server.
+  const composerProvider = $derived($ragChat.composer?.provider)
+  const composerModel = $derived($ragChat.composer?.modelId ?? '')
   let libraryStatus = $state<BibliographyLibraryStatus | null>(null)
   let libraryStatusLoading = $state(false)
   let libraryStatusFailed = $state(false)
@@ -461,6 +465,7 @@
 
   $effect(() => {
     void ragChat.initialize()
+    void ragChat.refreshComposer()
   })
   const draftLimit = 4000
   let dictationPreview = $state('')
@@ -1060,6 +1065,18 @@
             disabled={$ragChat.loading}
           />
           <div class="chat-composer__actions">
+            {#key $ragChat.composer?.endpointId}
+              <ComposerControls
+                provider={composerProvider ?? null}
+                modelId={composerModel}
+                reasoning={$ragChat.composer?.reasoning ?? 'model'}
+                draft={$ragChat.draft}
+                usage={$ragChat.contextUsage}
+                disabled={$ragChat.loading || !$ragChat.initialized}
+                onmodel={(id) => ragChat.setModel(id)}
+                onreasoning={(choice) => ragChat.setReasoning(choice)}
+              />
+            {/key}
             {#if !$ragChat.loading}
               {#key $ragChat.activeConversationId ?? blankConversation}
                 <DraftDictation

@@ -764,6 +764,14 @@ export const fr: PartialDictionary = {
   'settings.modelParams.invalidParam': 'Paramètre non valide dans {flow} : {param}',
   'settings.modelParams.stopSequencesPlaceholder': 'Une séquence par ligne',
   'settings.modelParams.restoreDefaults': 'Rétablir les valeurs par défaut',
+  'composer.lastCall': 'Dernier appel',
+  'composer.unknownUsage': 'Consommation inconnue',
+  'composer.window': 'Fenêtre de contexte: {value}',
+  'composer.used': 'Utilisés: {value}',
+  'composer.available': 'Disponibles: {value}',
+  'composer.tokens': '{count} tokens',
+  'composer.catalog': 'Catalogue',
+  'composer.provider': 'Fournisseur',
   'settings.modelParams.reasoning.label': 'Raisonnement',
   'settings.modelParams.reasoning.model': 'Par défaut du modèle',
   'settings.modelParams.reasoning.none': 'Désactivé',
@@ -2915,6 +2923,8 @@ export const fr: PartialDictionary = {
   'ragChat.emptyState':
     'Posez une question sur vos transcriptions et documents. Les réponses citent leurs sources.',
   'ragChat.errorGeneric': 'Un problème est survenu lors de la requête.',
+  'ragChat.providerChanged':
+    'Le fournisseur a changé. Vérifiez le modèle et renvoyez votre question.',
   'ragChat.clear': 'Nouvelle conversation',
   'ragChat.openSource': 'Ouvrir la source',
   'ragChat.scopeLabel': 'Rechercher dans',

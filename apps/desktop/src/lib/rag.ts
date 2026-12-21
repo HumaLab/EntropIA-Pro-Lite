@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { ModelRoute } from './model-fields'
+import type { ReasoningChoice } from './settings'
 
 export interface RagSourceProvenance {
   retrievalUnit: string
@@ -60,6 +62,11 @@ export interface RagLibraryRef {
 }
 
 export interface RagAnswer {
+  contextUsage?: {
+    modelId: string
+    inputTokens: number | null
+    contextLimit?: number | null
+  } | null
   answer: string
   sources: RagSource[]
   model: string
@@ -120,7 +127,22 @@ export interface RagConversation {
   messages: RagMessage[]
 }
 
+export interface RagComposerRoute {
+  endpointId?: string
+  provider: ModelRoute
+  modelId: string
+  reasoning: ReasoningChoice
+}
+
+export function ragComposerRoute(): Promise<RagComposerRoute> {
+  return invoke<RagComposerRoute>('rag_composer_route')
+}
+
 export interface RagAskOptions {
+  expectedProvider?: ModelRoute
+  expectedEndpointId?: string
+  modelOverride?: string
+  reasoning?: ReasoningChoice
   scope?: RagScope
   /** Libraries to search; absent or empty means every synced one. */
   libraries?: RagLibraryRef[] | null
@@ -138,6 +160,10 @@ export function ragAsk(
     question,
     conversationId,
     topK,
+    ...(options.expectedEndpointId ? { expectedEndpointId: options.expectedEndpointId } : {}),
+    ...(options.expectedProvider ? { expectedProvider: options.expectedProvider } : {}),
+    ...(options.modelOverride !== undefined ? { modelOverride: options.modelOverride } : {}),
+    ...(options.reasoning !== undefined ? { reasoning: options.reasoning } : {}),
     scope: options.scope,
     libraries: options.libraries ?? undefined,
     collections: options.collections ?? undefined,

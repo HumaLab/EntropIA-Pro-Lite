@@ -1,9 +1,10 @@
 <script lang="ts">
+  import ComposerControls from '../components/ComposerControls.svelte'
   import DraftDictation from '../components/DraftDictation.svelte'
   import { onMount } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
   import { copyLocale, locale, t } from '$lib/i18n'
-  import { llmLocalModelIds } from '$lib/settings'
+  import { llmLocalModelIds, type ReasoningChoice } from '$lib/settings'
   import { renderMarkdown } from '$lib/markdown'
   import { followBottom } from '$lib/follow-bottom'
   import {
@@ -28,7 +29,9 @@
     newHelpConversationId,
     newHelpRequestId,
     openHelpManual,
+    type HelpAnswer,
     type HelpApprovalOutcome,
+    type HelpStatus,
     type HelpApprovalRequest,
     type HelpDocument,
     type HelpHistoryItem,
@@ -53,8 +56,11 @@
    * `maximized` (S21) centres the conversation in one column: the panel owns
    * the state (HelpBubble) and the view only renders the contract.
    */
-  let { embedded = false, maximized = false }: { embedded?: boolean; maximized?: boolean } =
-    $props()
+  let {
+    embedded = false,
+    maximized = false,
+    open = true,
+  }: { embedded?: boolean; maximized?: boolean; open?: boolean } = $props()
 
   /** One decided MCP approval following an answer (T26): how it ended
    * and the backend's clear Spanish message naming the target. */
@@ -100,6 +106,18 @@
   // Bumped when the reader starts or opens a conversation: the messages
   // region re-pins to its end even if it was scrolled up before.
   let scrollPin = $state(0)
+  const hasMessages = $derived(messages.length > 0)
+
+  function followConversation(node: HTMLElement) {
+    if (!hasMessages) {
+      if (open) node.scrollTop = 0
+      return
+    }
+    const follow = followBottom(node)
+    $effect(() => follow.update({ pin: scrollPin }))
+    return follow.destroy
+  }
+
   let currentRequestId = $state<string | null>(null)
   let stopping = $state(false)
   let error = $state<string | null>(null)
@@ -115,10 +133,20 @@
   /** The configured local text model the help answers name (never a fixed one). */
   let localModelName = $state<string | null>(null)
   let hasOpenrouterKey = $state(false)
+  let provider = $state<HelpStatus['provider']>()
   let remoteModel = $state('')
+  let selectedModel = $state('')
+  let reasoning = $state<ReasoningChoice>('model')
+  let usage = $state<HelpAnswer['usage']>()
+  let answeringProvider = $state<HelpStatus['provider']>()
+  const modelId = $derived(selectedModel || remoteModel)
   let useRemote = $state(false)
   // The local engine cannot use tools, so documents need OpenRouter.
   const documentsAvailable = $derived(!localEngine || useRemote)
+  const localComposerModel = $derived(localEngine && !useRemote ? localModelName : null)
+  const remoteProvider = $derived(
+    documentsAvailable && provider !== 'local' && modelId ? provider : null
+  )
   let preview = $state<string | null>(null)
   let previewOpen = $state(false)
   let previewLoading = $state(false)
@@ -279,6 +307,7 @@
     historyError = null
     try {
       const detail = await helpHistoryGet(id)
+      usage = undefined
       conversationId = detail.id
       messages = (detail.messages ?? []).map(historyMessageToMessage)
       scrollPin += 1
@@ -295,6 +324,7 @@
   function startNewConversation(): void {
     if (sending) return
     messages = []
+    usage = undefined
     blankConversation++
     conversationId = null
     error = null
@@ -308,6 +338,7 @@
       await helpHistoryDelete(id)
       if (id === conversationId) {
         messages = []
+        usage = undefined
         conversationId = null
       }
       await refreshHistory()
@@ -322,6 +353,7 @@
     try {
       await helpHistoryClear()
       messages = []
+      usage = undefined
       conversationId = null
       error = null
       await refreshHistory()
@@ -371,11 +403,13 @@
     void helpStatus().then(
       (result) => {
         hasOpenrouterKey = result.hasOpenrouterKey
+        provider = result.provider
         remoteModel = result.model ?? ''
         localEngine = result.localEngine === true
         localModelReady = result.localModelReady !== false
         // The local Gemma needs no key (R22): only the OpenRouter agent does.
-        status = result.hasOpenrouterKey || localEngine ? 'ready' : 'no-key'
+        status =
+          result.hasOpenrouterKey || localEngine || provider === 'custom' ? 'ready' : 'no-key'
       },
       () => {
         // A failed check is not a missing key: let the user ask, and let
@@ -422,6 +456,8 @@
     // The input stays usable with no key (S6, S10): local answers still
     // work, and help_ask reports the key rejection for the rest.
     if (!question || sending || status === 'loading') return
+    usage = undefined
+    answeringProvider = remoteProvider
     sending = true
     error = null
     // S19: the conversation is created with the first question; every
@@ -457,6 +493,10 @@
     // Same pattern as diagnostics (S5): every send starts unsubscribed again.
     const withDocuments = includeDocuments && documentsAvailable
     includeDocuments = false
+    const composer =
+      remoteProvider && (selectedModel || reasoning !== 'model')
+        ? { provider: remoteProvider, modelId, reasoning }
+        : undefined
     const remote = localEngine && useRemote
     useRemote = false
     const screenContext = captureScreenContext(workspace.activeNavigation.current)
@@ -464,12 +504,14 @@
       const answer = await helpAsk(question, history, diagnostics, {
         ...(withDocuments ? { documents: true as const } : {}),
         ...(remote ? { remote: true as const } : {}),
+        ...(composer ? { composer } : {}),
         requestId,
         conversationId,
         locale: $currentLocale,
         screenContext,
       })
       if (answer.conversationId) conversationId = answer.conversationId
+      usage = answer.usage
       messages = [
         ...messages,
         {
@@ -570,7 +612,7 @@
           </p>
           <div class="help-view__suggestions-list">
             {#each starters as starter (starter)}
-              <Button variant="secondary" size="sm" onclick={() => void send(starter)}>
+              <Button variant="secondary" size="sm" wrap onclick={() => void send(starter)}>
                 {starter}
               </Button>
             {/each}
@@ -788,7 +830,7 @@
     </div>
     <div
       class="help-view__messages"
-      use:followBottom={{ pin: scrollPin }}
+      {@attach followConversation}
       role="log"
       aria-live="polite"
       aria-label={$currentLocale && t('help.title')}
@@ -815,10 +857,10 @@
       }}
     >
       <div class="help-view__optins" class:help-view__optins--compact={embedded && !maximized}>
-        {#if localEngine && hasOpenrouterKey}
+        {#if localEngine && hasOpenrouterKey && provider !== 'local'}
           <div
             class="help-view__optin"
-            use:tooltip={$currentLocale && t('help.useRemoteHint', { model: remoteModel })}
+            use:tooltip={$currentLocale && t('help.useRemoteHint', { model: modelId })}
           >
             <Checkbox
               bind:checked={useRemote}
@@ -905,6 +947,24 @@
           disabled={sending}
         />
         <div class="chat-composer__actions">
+          <ComposerControls
+            provider={localComposerModel ? 'local' : (remoteProvider ?? null)}
+            modelId={localComposerModel || modelId}
+            {reasoning}
+            {usage}
+            usageProvider={sending || usage ? answeringProvider : null}
+            {draft}
+            disabled={sending}
+            onmodel={(id) => {
+              selectedModel = id
+              reasoning = 'model'
+              usage = undefined
+            }}
+            onreasoning={(choice) => {
+              reasoning = choice
+              usage = undefined
+            }}
+          />
           {#if sending}
             <Button
               variant="primary"
@@ -938,16 +998,12 @@
           {/if}
         </div>
       </div>
-      {#if localEngine && localModelName}
+      {#if localEngine && !useRemote && localModelName}
         <p class="help-view__note">
           {$currentLocale &&
             (localModelReady
               ? t('help.engineLocal', { model: localModelName ?? '' })
               : t('help.engineLocalMissing', { model: localModelName ?? '' }))}
-        </p>
-      {:else if remoteModel}
-        <p class="help-view__note">
-          {$currentLocale && t('help.engineRemote', { model: remoteModel })}
         </p>
       {/if}
     </form>
@@ -1111,6 +1167,15 @@
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-1);
+  }
+
+  /* Fit up to four questions in the available conversation width. */
+  .help-view--maximized .help-view__suggestions-list {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(14rem, (100% - 3 * var(--space-1)) / 4)), 1fr)
+    );
   }
 
   .help-view__bubble {

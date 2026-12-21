@@ -827,6 +827,19 @@
 - «{count} documentos» `collections.cardDocumentCount.other`
 - «¿Estás seguro que querés eliminar la colección "{name}"? Se eliminarán todos sus documentos y datos asociados.» `collections.deleteMessage`
 
+## composer
+
+### Varios
+
+- «Catálogo» `composer.catalog`
+- «Disponibles: {value}» `composer.available`
+- «Proveedor» `composer.provider`
+- «Sin datos de consumo» `composer.unknownUsage`
+- «Usados: {value}» `composer.used`
+- «Ventana de contexto: {value}» `composer.window`
+- «{count} tokens» `composer.tokens`
+- «Última llamada» `composer.lastCall`
+
 ## Base de datos
 
 ### Varios
@@ -2730,7 +2743,7 @@
 
 ## Chat
 
-### Varios (1/2)
+### Varios (1/3)
 
 - «1 documento espera sus pasajes: se indexa en segundo plano y, hasta que termine, el chat no encuentra su texto nuevo.» `ragChat.embeddingQueueOne`
 - «Abrir fuente» `ragChat.openSource`
@@ -2744,6 +2757,7 @@
 - «Buscar conversaciones» `ragChat.searchConversations`
 - «Buscar en» `ragChat.scopeLabel`
 - «Buscar por título o contenido…» `ragChat.searchConversationsPlaceholder`
+- «Cambió el proveedor. Revisá el modelo y volvé a enviar la pregunta.» `ragChat.providerChanged`
 - «Captura web guardada: se muestra su texto, con el pasaje citado marcado.» `ragChat.passageOriginalSnapshotNote`
 - «Cargando el pasaje…» `ragChat.passageLoading`
 - «Cerrar» `ragChat.passageClose`
@@ -2770,11 +2784,11 @@
 - «Fuentes» `ragChat.sources`
 - «Generando PDF…» `ragChat.downloadingConversation`
 - «Hacé una pregunta sobre tus transcripciones y documentos. Las respuestas citan las fuentes.» `ragChat.emptyState`
+
+### Varios (2/3)
+
 - «Hay bibliotecas sincronizadas, pero todavía no tienen vectores para buscar por significado: los pasajes no se pueden consultar hasta que termine el indexado.» `ragChat.libraryStatusNoEmbeddings`
 - «Leyendo las fuentes y escribiendo la respuesta…» `ragChat.stage.writing`
-
-### Varios (2/2)
-
 - «Limpiar búsqueda» `ragChat.searchClear`
 - «Motor: {engine}» `ragChat.engineNote`
 - «Ninguna colección» `ragChat.collectionsNone`
@@ -2806,6 +2820,9 @@
 - «{count} documentos» `ragChat.collectionItemsMany`
 - «{count} documentos esperan sus pasajes: se indexan en segundo plano y, hasta que terminen, el chat no encuentra su texto nuevo.» `ragChat.embeddingQueueMany`
 - «{works} obras · {passages} pasajes» `ragChat.libraryCounts`
+
+### Varios (3/3)
+
 - «¿Eliminar esta conversación?» `ragChat.deleteConversationTitle`
 
 ## Investigación

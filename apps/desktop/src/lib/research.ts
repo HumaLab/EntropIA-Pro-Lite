@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { ReasoningChoice } from './settings'
 
 export type ResearchJobStatus =
   'planned' | 'running' | 'paused' | 'awaiting_human' | 'done' | 'failed'
@@ -300,6 +301,8 @@ export interface ResearchCreateRequest {
   /** Modelo elegido para el trabajo; el motor lo congela al crearlo.
    *  Ausente, el motor usa el modelo configurado. */
   modelo?: string
+  /** Solo al cambiarlo: se superpone al razonamiento guardado al congelar el trabajo. */
+  razonamiento?: ReasoningChoice
 }
 
 /** Contenido del artefacto `design`: lo que la ronda muestra y deja editar. */
