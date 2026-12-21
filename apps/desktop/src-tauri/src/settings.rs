@@ -51,18 +51,21 @@ pub const GLM_OCR_API_KEY: &str = "glm_ocr_api_key";
 pub const ZOTERO_API_KEY: &str = "zotero_api_key";
 /// Key for publishing Escritura documents to hlab.com.ar (`writing::publish`).
 pub const HLAB_PUBLISH_KEY: &str = "hlab_publish_key";
+/// The account key for «Publicar en EntropIA Web» (`entropia_web`).
+pub const ENTROPIA_WEB_KEY: &str = "entropia_web_key";
 /// Vercel AI Gateway key, the fallback when OpenRouter fails (T-45).
 pub const VERCEL_AI_GATEWAY_API_KEY: &str = "vercel_ai_gateway_api_key";
 /// The Zotero account id the stored key was last verified for. Not a secret, but
 /// only meaningful next to that key, so a new or cleared key forgets it.
 pub const ZOTERO_USER_ID_KEY: &str = "zotero_user_id";
-const SECRET_SETTING_KEYS: [&str; 6] = [
+const SECRET_SETTING_KEYS: [&str; 7] = [
     OPENROUTER_API_KEY,
     ASSEMBLYAI_API_KEY,
     GLM_OCR_API_KEY,
     ZOTERO_API_KEY,
     HLAB_PUBLISH_KEY,
     VERCEL_AI_GATEWAY_API_KEY,
+    ENTROPIA_WEB_KEY,
 ];
 
 /// Provider keys the person can switch off without deleting them (Settings →
@@ -313,6 +316,17 @@ fn ensure_renderer_writable_setting(key: &str) -> Result<(), String> {
 /// connection ([`resume_work_after_setting_change_outside_ui_conn`]): the
 /// repository re-reads the configuration, including secrets that live in the
 /// credential store, so it must not run while `ui_conn` is held (A-05b).
+/// A secret the backend itself obtained (not typed in Settings), stored the
+/// same way as one set from the interface.
+pub(crate) fn set_backend_secret(
+    ui_conn: &Mutex<rusqlite::Connection>,
+    key: &str,
+    value: &str,
+    store: &dyn SecretStore,
+) -> Result<(), String> {
+    set_setting_with_store(ui_conn, key, value, store)
+}
+
 fn set_setting_with_store(
     ui_conn: &Mutex<rusqlite::Connection>,
     key: &str,

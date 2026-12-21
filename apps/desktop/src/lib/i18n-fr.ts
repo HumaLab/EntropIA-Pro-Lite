@@ -1937,6 +1937,30 @@ export const fr: PartialDictionary = {
   'writing.shareUnavailable':
     'Le serveur de synchronisation ne prend pas encore en charge le partage.',
   'writing.shareNeedsSync': 'Le partage nécessite que la synchronisation soit activée.',
+  'writing.siteTitle': 'Publier sur mon site',
+  'writing.siteHint':
+    'Votre texte arrive sur votre site EntropIA Web comme chapitre masqué : personne d’autre ne le voit tant que vous ne l’affichez pas depuis le web.',
+  'writing.siteChoose': 'Vers quel site l’envoyer ?',
+  'writing.siteAccount': 'Connecté en tant que {email}',
+  'writing.siteConnected': 'C’est fait, vous êtes connecté. Choisissez le site et envoyez-le.',
+  'writing.siteUpdates':
+    'Ce texte est déjà sur ce site : le même chapitre est mis à jour. S’il est visible, la modification apparaît aussitôt.',
+  'writing.siteDone': 'Votre texte est maintenant dans « {site} »',
+  'writing.siteDoneHidden':
+    'Il est masqué. Relisez-le et affichez-le au public depuis le site quand vous le souhaitez.',
+  'writing.siteDoneLive': 'Il est visible : tout le monde peut lire cette version.',
+  'writing.siteAgain': 'Envoyer à nouveau',
+  'writing.siteConnect': 'Connecter mon compte',
+  'writing.siteConnectHint':
+    'Connectez votre compte EntropIA Web une seule fois. Le navigateur s’ouvre pour que vous l’approuviez, puis vous revenez ici.',
+  'writing.siteChecking': 'Vérification de votre connexion à EntropIA Web…',
+  'writing.siteNew': 'Créer un nouveau site',
+  'writing.siteNewName': 'Nom du site',
+  'writing.siteSend': 'Envoyer vers mon site',
+  'writing.siteConnecting':
+    'Le navigateur s’est ouvert : connectez-vous à votre compte et approuvez la connexion.',
+  'writing.siteConnectTimeout': 'La connexion n’a pas été approuvée dans le navigateur. Réessayez.',
+  'writing.siteOpen': 'Relire sur mon site',
   'writing.publishTitle': 'Envoyer vers hlab.com.ar',
   'writing.publishHint':
     'Il arrive comme brouillon masqué. S’il était déjà publié, la modification est mise en ligne.',
@@ -3264,6 +3288,8 @@ export const fr: PartialDictionary = {
   'collection.pipelineCount.images.other': '{count} images',
   'collection.pipelineCount.audios.one': '{count} audio',
   'collection.pipelineCount.audios.other': '{count} fichiers audio',
+  'collection.pipelineCount.texts.one': '{count} texte collecté',
+  'collection.pipelineCount.texts.other': '{count} textes collectés',
   'collection.pipelineCount.ocr': '{count} OCR',
   'collection.pipelineCount.stt': '{count} STT',
   'collection.pipelineCount.embed': '{count} Embed',
@@ -3272,9 +3298,98 @@ export const fr: PartialDictionary = {
   'collection.searchPlaceholder': 'Rechercher des documents...',
   'collection.import': 'Importer un document',
   'collection.importFromInternetArchive': 'Importer depuis Internet Archive',
+  'collection.social.import':
+    'Importer des publications et des commentaires (Facebook, Instagram, X, CSV)',
+  'collection.social.filter': 'Publications et commentaires',
+  'collection.social.card': '{count} commentaires',
+  'collection.social.commentsHeading': 'Commentaires ({count})',
+  'collection.social.anonymous': 'Sans nom',
+  'collection.social.replyTo': 'Répond à {name}',
+  'collection.social.reactions': '{count} réactions',
+  'collection.social.showMore': 'Afficher plus ({shown} sur {total})',
+  'collection.social.openPost': 'Voir la publication originale',
+  'collection.social.openNote': 'Ouvrir l’article',
+  'collection.social.openComment': 'Voir le commentaire original',
+  'collection.social.openDetail': 'Ouvrir ce commentaire',
+  'collection.social.backToThread': 'Revenir à la conversation',
+  'collection.social.postLabel': 'Publication',
+  'collection.social.position': 'Commentaire {index} sur {total}',
+  'collection.social.previous': 'Précédent',
+  'collection.social.next': 'Suivant',
+  'collection.social.inPost': 'Dans la publication',
+  'collection.social.answers': 'Répond à ce commentaire',
+  'collection.social.platform.facebook': 'Facebook',
+  'collection.social.platform.instagram': 'Instagram',
+  'collection.social.platform.x': 'X (Twitter)',
+  'collection.social.platform.web': 'Site d’actualités',
+  'collection.social.footer': 'Importation des publications dans « {name} » : {done} sur {total}',
+  'collection.social.footerOpen': 'Aller à la collection',
+  'collection.social.reading': 'Lecture des fichiers...',
+  'collection.social.progress': 'Importation des publications : {done} sur {total}...',
+  'collection.social.done':
+    'C’est fait : {count} publication(s) avec {comments} commentaire(s), chaque commentaire sur sa page. {duplicates} étaient déjà dans la collection.',
+  'collection.social.empty': 'Ces fichiers ne contiennent aucune publication avec du texte.',
+  'collection.social.failed': '{count} publication(s) n’ont pas pu être importées : {detail}',
+  'collection.social.unknown':
+    'Le format de « {name} » n’est pas reconnu. Sont acceptés la collecte des réseaux (publicaciones.json et comentarios.json ensemble), l’extension FB Comment Scraper, l’archive de X (tweets.js) ou un CSV avec une colonne « texte ».',
+  'collection.social.error': 'Impossible d’importer les publications : {message}',
   'collection.importing': 'Importation...',
-  'collection.export': 'Exporter en JSON',
+  'collection.export': 'Enregistrer un fichier pour EntropIA Web',
   'collection.exporting': 'Exportation...',
+  'collection.publishWeb': 'Publier sur EntropIA Web',
+  'collection.publish.message':
+    'La collection va directement sur votre compte EntropIA Web, avec les documents, leur texte, les noms, les relations et les notes. Si vous l’avez déjà publiée, elle s’ajoute à la même. La première fois, le navigateur s’ouvre pour que vous vous connectiez et approuviez cet ordinateur.',
+  'collection.publish.account': 'Elle part vers votre compte EntropIA Web : {email}.',
+  'collection.publish.includeAssets': 'Inclure les images et les PDF',
+  'collection.publish.estimate':
+    'Ajoute {count} image(s) ou PDF, environ {size} en plus du texte. Sans cette option, le texte est publié, mais pas les images.',
+  'collection.publish.confirm': 'Publier',
+  'collection.publish.splitNotice':
+    'Elle est lourde : elle partira en {count} lots ou plus, l’un après l’autre. Tous arrivent dans la même collection sur le web.',
+  'collection.publish.preparing': 'Préparation de la collection...',
+  'collection.publish.sending': 'Publication sur EntropIA Web...',
+  'collection.publish.sendingPart': 'Publication sur EntropIA Web : lot {index} sur {total}...',
+  'collection.publish.connecting':
+    'Le navigateur s’est ouvert : connectez-vous et cliquez sur « Conectar ». La publication continue ensuite toute seule.',
+  'collection.publish.done': 'Publiée sur EntropIA Web, dans « {project} » : {count} document(s).',
+  'collection.publish.open': 'Ouvrir dans EntropIA Web',
+  'collection.publish.skippedAssets':
+    'Publiée, mais {count} fichier(s) n’ont pas pu être lus sur le disque et sont partis sans leur image.',
+  'collection.publish.timeout':
+    'L’approbation du navigateur n’est pas arrivée. Cliquez de nouveau sur « Publier sur EntropIA Web ».',
+  'collection.publish.error': 'Impossible de publier sur EntropIA Web : {message}',
+  'collection.exportDialog.title': 'Emporter vers EntropIA Web',
+  'collection.exportDialog.message':
+    'Enregistre sur votre ordinateur un fichier avec les documents, leur texte, les noms, les relations et les notes. Vous le téléversez ensuite sur https://hlab.com.ar/investigacion/importar-entropia : cette étape n’envoie rien sur internet.',
+  'collection.exportDialog.confirm': 'Enregistrer le fichier',
+  'collection.exportDialog.includeAssets': 'Inclure les images et les PDF dans le fichier',
+  'collection.exportDialog.estimating': 'Calcul du poids des images...',
+  'collection.exportDialog.noAssets': 'Cette collection n’a ni images ni PDF à inclure.',
+  'collection.exportDialog.estimate':
+    'Ajoute {count} fichier(s), environ {size} en plus du texte. Sans cette option, le texte voyage mais pas les images.',
+  'collection.exportDialog.splitNotice':
+    'Elle ne tient pas dans un seul fichier (la limite est de 64 Mo) : elle sera enregistrée en {count} fichiers numérotés ou plus, dans le dossier de votre choix. Téléversez-les tous sur EntropIA Web. À partir du deuxième, vérifiez que le même projet est choisi.',
+  'collection.exportDialog.oversizedItems':
+    'Attention : {count} document(s) pèsent à eux seuls plus de 64 Mo. Ils ne peuvent pas être découpés et le web refusera ces fichiers.',
+  'collection.exportDialog.skippedAssets':
+    'Enregistré, mais {count} fichier(s) n’ont pas pu être lus sur le disque et voyagent sans leur image.',
+  'collection.exportDialog.includeAiKey': 'Inclure ma clé d’IA (pour ne pas la saisir à nouveau)',
+  'collection.exportDialog.noAiKey':
+    'Pour l’inclure, EntropIA devrait la lire et ne le peut pas ici : soit aucune n’est enregistrée, soit elle est protégée dans le coffre de mots de passe du système. Saisissez-la à la main dans EntropIA Web.',
+  'collection.exportDialog.aiKeyWarning':
+    'Attention : le fichier contiendra votre clé. Quiconque l’a peut dépenser avec votre compte. Ne l’envoyez que par un canal privé.',
+  'collection.exportDialog.aiKeyName': 'Clé OpenRouter d’EntropIA',
+  'collection.exportDialog.aiKeyFilenameMarker': 'avec clé',
+  'collection.exportDialog.prepareError':
+    'Impossible de calculer le poids des images. Vous pouvez enregistrer seulement le texte.',
+  'collection.exportDialog.saved':
+    'C’est fait : {path}. Ouvrez maintenant EntropIA Web et téléversez-y le fichier.',
+  'collection.exportDialog.savedParts':
+    'C’est fait : {count} fichiers dans {path}. Ouvrez maintenant EntropIA Web et téléversez-les tous.',
+  'collection.exportDialog.openWeb': 'Ouvrir hlab.com.ar/investigacion/importar-entropia',
+  'collection.exportDialog.partOf': '{index} sur {total}',
+  'collection.exportDialog.filesExist':
+    'Ce dossier contient déjà un fichier du même nom. Choisissez un autre dossier.',
   'collection.ocrExport.trigger': 'Télécharger le texte de la collection',
   'collection.ocrExport.txt': 'Texte (.txt)',
   'collection.ocrExport.markdown': 'Markdown (.md)',

@@ -387,6 +387,8 @@
 {#if selectedAsset && selectedAsset.type !== 'audio' && ocrState}
   {@const busy = ocrState.status === 'pending' || ocrState.status === 'running'}
   {@const isPdfAsset = selectedAsset.type === 'pdf'}
+  <!-- A text page (a post or a comment) has nothing to read off an image. -->
+  {@const isTextAsset = selectedAsset.type === 'text'}
   <section class="section">
     <h3>
       {translate('item.textExtraction')}{#if assetsCount > 1}
@@ -405,7 +407,9 @@
           </StatusBadge>
         </span>
         <div class="ocr-btn-group">
-          {#if localOcrAvailable}
+          {#if isTextAsset}
+            <!-- no OCR to run -->
+          {:else if localOcrAvailable}
             <Button
               variant="secondary"
               size="sm"
@@ -430,17 +434,19 @@
               {tinyLabel}
             </Button>
           {/if}
-          <Button
-            variant="secondary"
-            size="sm"
-            class="ocr-btn"
-            disabled={busy}
-            processing={busy && !ocrFromAllPages && ocrRequestedMode === 'high'}
-            onclick={() => onExtractText(selectedAsset, 'high')}
-            title={busy ? translate('item.ocrHighBusyTitle') : translate('item.ocrHighTitle')}
-          >
-            {translate('item.ocrHighAction')}
-          </Button>
+          {#if !isTextAsset}
+            <Button
+              variant="secondary"
+              size="sm"
+              class="ocr-btn"
+              disabled={busy}
+              processing={busy && !ocrFromAllPages && ocrRequestedMode === 'high'}
+              onclick={() => onExtractText(selectedAsset, 'high')}
+              title={busy ? translate('item.ocrHighBusyTitle') : translate('item.ocrHighTitle')}
+            >
+              {translate('item.ocrHighAction')}
+            </Button>
+          {/if}
           {#if canRestoreNativeText && onRestoreNativeText}
             <Button
               variant="secondary"
@@ -454,7 +460,7 @@
               {translate('item.ocrRestoreNative')}
             </Button>
           {/if}
-          {#if !isOcrCorrected}
+          {#if !isOcrCorrected && !isTextAsset}
             <Button
               variant="secondary"
               size="sm"

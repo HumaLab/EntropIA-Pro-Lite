@@ -421,7 +421,7 @@ En la colección, **Buscar documentos...** consulta nombres, datos y contenido i
 La colección ofrece dos descargas:
 
 - **Descargar el texto de la colección** junta en un solo archivo el texto extraído de todos sus documentos, en orden: **Texto (.txt)**, **Markdown (.md)**, **PDF (.pdf)**, **Word (.docx)** o **CSV (.csv)**. Las páginas con texto nativo del PDF se marcan **(texto nativo del PDF)**; en el CSV, cada fila lleva **documento**, **archivo**, **origen** (`ocr` o `nativo`) y **texto**. Si ningún documento tiene texto, se avisa y no se descarga nada. Al terminar, un aviso confirma la ruta exacta donde quedó guardado el archivo (**Texto de la colección guardado en …**). Sirve para leer, compartir o llevar el corpus a otra herramienta de análisis.
-- **Exportar JSON** guarda datos de la colección y sus documentos, textos y análisis, pero no incluye los PDF, imágenes o audios originales.
+- **Llevar a EntropIA Web** guarda en un archivo los datos de la colección, sus documentos, textos y análisis. Podés sumar las imágenes y los PDF; los audios no viajan, sí su transcripción. Después subís el archivo en <https://hlab.com.ar/investigacion/importar-entropia>.
 
 Ninguna de las dos sirve para reconstruir la colección en EntropIA. Para guardar todo, incluidos los archivos, usá las [copias de seguridad](#copias-de-seguridad).
 
@@ -927,8 +927,8 @@ No hace falta ir a Configuración para sincronizar un manuscrito: el botón **Si
 
 Para escribir de a dos, cada persona usa su propia cuenta de sincronización y comparten el mismo manuscrito.
 
-1. Con el manuscrito abierto, pulsá **Compartir y publicar** en la barra (el ícono del avión de papel).
-2. En **Compartir con otra cuenta**, escribí el mail de la cuenta de EntropIA de la otra persona y pulsá **Compartir**.
+1. Con el manuscrito abierto, pulsá **Compartir y publicar** en la barra (el ícono del avión de papel) y elegí **Compartir con otra cuenta**.
+2. Escribí el mail de la cuenta de EntropIA de la otra persona y pulsá **Compartir**.
 3. La otra persona lo recibe en su próxima sincronización. En la lista de Escritura, los manuscritos compartidos llevan la marca **Compartido**.
 
 Desde ese momento, lo que escribe cada uno le llega al otro al sincronizar. Conviene no editar el mismo párrafo a la vez: si los dos cambian el manuscrito entre una sincronización y la siguiente, se conserva la otra versión como manuscrito aparte, igual que entre tus equipos. Antes de aplicar los cambios recibidos, el [historial de versiones](#historial-de-versiones) guarda lo que tenías. Mandar el manuscrito a la papelera lo manda para los dos.
@@ -943,11 +943,23 @@ Las colecciones a las que está vinculado el manuscrito no se comparten: cada un
 
 Esta opción es para el equipo de HLab: manda el manuscrito al blog de hlab.com.ar sin copiar y pegar.
 
-1. Pulsá **Compartir y publicar** en la barra del manuscrito.
-2. La primera vez, en **Enviar a hlab.com.ar**, pegá la **Clave para publicar en hlab.com.ar** que te pasó el equipo y pulsá **Guardar clave**. Queda guardada en el almacén de claves del sistema.
+1. Pulsá **Compartir y publicar** en la barra del manuscrito y elegí **Enviar a hlab.com.ar**. Aparece en los equipos donde ya se guardó la clave del equipo.
+2. Si el sitio rechaza la clave guardada, pegá la **Clave para publicar en hlab.com.ar** que te pasó el equipo y pulsá **Guardar clave**. Queda guardada en el almacén de claves del sistema.
 3. Pulsá **Enviar a hlab.com.ar**. Cuando termina aparece **Listo** y **Abrir en el panel** lleva al artículo en el panel de administración del sitio.
 
 El primer envío llega como **borrador oculto**: nadie lo ve hasta que se publica desde el panel del sitio, donde también se eligen la categoría y la imagen. Si volvés a enviar el mismo manuscrito, se actualizan el título y el texto; si ya estaba publicado, el cambio sale al aire en el momento. Las citas se envían como notas al pie, igual que en la descarga HTML. El sitio no conserva la alineación de los párrafos.
+
+<a id="publicar-en-mi-sitio"></a>
+### 11.10. Publicar un manuscrito en tu sitio de EntropIA Web
+
+Sirve para mostrar los resultados de tu investigación en un sitio propio, sin copiar y pegar. Hace falta una cuenta de EntropIA Web, que es gratuita.
+
+1. Pulsá **Compartir y publicar** en la barra del manuscrito y elegí **Publicar en mi sitio**.
+2. La primera vez, pulsá **Conectar mi cuenta**. Se abre el navegador: entrá con tu cuenta (o creala) y aprobá la conexión. EntropIA avisa que ya estás conectado.
+3. En **¿A qué sitio lo mandamos?**, elegí uno de los tuyos o **Crear un sitio nuevo** y escribí su nombre.
+4. Pulsá **Enviar a mi sitio**. Cuando termina, **Revisar en mi sitio** abre el capítulo en la web.
+
+El manuscrito llega como un **capítulo oculto**: nadie lo ve hasta que lo publicás desde la web. Si lo volvés a enviar al mismo sitio, se actualiza ese capítulo; si ya estaba publicado, el cambio sale al aire en el momento. Las citas se envían como notas al pie, igual que en la descarga HTML.
 
 ---
 
@@ -1648,7 +1660,7 @@ Elegí el formato según lo que quieras conservar. Los botones de exportación n
 | Desde | Acción/formato | Qué guardar o tener en cuenta |
 |---|---|---|
 | Colección | **Descargar el texto de la colección**: TXT, Markdown, PDF, Word o CSV. | Todo el texto extraído de la colección en un archivo, documento por documento, marcando el texto nativo. |
-| Colección | **Exportar JSON** | Guarda datos de la colección, pero no incluye los PDF, imágenes ni audios originales. No podés usarlo para reconstruir la colección. |
+| Colección | **Llevar a EntropIA Web** | Guarda datos de la colección y, si lo marcás, sus imágenes y PDF. No incluye los audios. No podés usarlo para reconstruir la colección. |
 | Documento → **Texto extraído sobre el visor**, en PDF/imágenes | **Copiar** y **Descargar** como Markdown, PDF o Word (`.docx`). | Texto OCR de la página seleccionada. La transcripción de audio no tiene ese menú; copiá su campo editable manualmente. |
 | Chat de investigación | Descargar conversación como PDF desde el historial. | Guarda en Descargas las preguntas, respuestas y títulos de fuentes, no los archivos originales. |
 | Investigación | Descargar como Markdown, HTML o Word (`.docx`). | Guarda el informe y las fuentes disponibles; no hay opción PDF en esa pantalla. |

@@ -76,6 +76,15 @@ export class ExtractionRepo {
       .where(eq(items.collectionId, collectionId))
   }
 
+  /** Every page text of one item in one query, keyed by asset. */
+  async findTextByItem(itemId: string): Promise<Array<{ assetId: string; textContent: string }>> {
+    return this.db
+      .select({ assetId: extractions.assetId, textContent: extractions.textContent })
+      .from(extractions)
+      .innerJoin(assets, eq(assets.id, extractions.assetId))
+      .where(eq(assets.itemId, itemId))
+  }
+
   async delete(id: string): Promise<void> {
     await this.db.delete(extractions).where(eq(extractions.id, id))
   }

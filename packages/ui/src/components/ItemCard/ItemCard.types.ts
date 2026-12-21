@@ -1,4 +1,4 @@
-export type AssetType = 'image' | 'pdf' | 'audio'
+export type AssetType = 'image' | 'pdf' | 'audio' | 'text'
 
 export interface ItemCardProps {
   id: string

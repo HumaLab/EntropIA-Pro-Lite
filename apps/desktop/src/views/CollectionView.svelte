@@ -8,6 +8,14 @@
   import { currentPaneRects } from '$lib/pane-rects'
   import { locale, t, type I18nKey } from '$lib/i18n'
   import { pickFiles } from '$lib/file-import'
+  import {
+    importSocialThreads,
+    parseSocialFiles,
+    socialImportProgress,
+    UnknownSocialFormatError,
+  } from '$lib/social-import'
+  import { open as openDialog } from '@tauri-apps/plugin-dialog'
+  import { readFile } from '@tauri-apps/plugin-fs'
   import { getAssetUrl, generateImageThumbnail, generatePdfThumbnail } from '$lib/file-import'
   import {
     importClassifiedPathsIntoCollection,
@@ -16,7 +24,15 @@
     type ImportProgress,
     type ImportStage,
   } from '$lib/collection-import'
-  import { exportCollectionById } from '$lib/export'
+  import {
+    exportCollectionById,
+    estimateCollectionEmbeddedAssets,
+    loadExportAiConfig,
+    type EmbeddedAssetEstimate,
+    type ExportAiConfig,
+  } from '$lib/export'
+  import { openExternalUrl } from '$lib/external-links'
+  import { listWebSites, publishToEntropiaWeb, type PublishedCollection } from '$lib/entropia-web'
   import {
     CollectionOcrExportEmptyError,
     exportCollectionOcrText,
@@ -40,6 +56,7 @@
     StatusBadge,
     ToolbarMenu,
     VirtualGrid,
+    Checkbox,
   } from '@entropia/ui'
   import type { ToolbarMenuItem } from '@entropia/ui'
   import CollectionAnalysisPanel from './CollectionAnalysisPanel.svelte'
@@ -86,6 +103,38 @@
   let textExportMenuOpen = $state(false)
   /** Where the last collection text export was written; cleared on dismiss or a new export. */
   let textExportSavedPath = $state<string | null>(null)
+  const ENTROPIA_WEB_IMPORT_URL = 'https://hlab.com.ar/investigacion/importar-entropia'
+  let showExportDialog = $state(false)
+  let exportIncludeAssets = $state(false)
+  let exportIncludeAiKey = $state(false)
+  let exportEstimate = $state<EmbeddedAssetEstimate | null>(null)
+  let exportAiConfig = $state<ExportAiConfig | null>(null)
+  let estimatingExport = $state(false)
+  let exportPrepareFailed = $state(false)
+  let exportPreparation = 0
+  /** Files of the last export to EntropIA Web; cleared on dismiss or a new export. */
+  let webExportPaths = $state<string[]>([])
+  /** The dialog sends the collection to EntropIA Web instead of saving a file. */
+  let exportPublishing = $state(false)
+  /** What publishing is doing now; null when idle. */
+  let publishStatus = $state<string | null>(null)
+  let publishResult = $state<PublishedCollection | null>(null)
+  /** The account the collection goes to; null until known or when not connected. */
+  let publishAccount = $state<string | null>(null)
+  const exportBatchCount = $derived(exportEstimate?.batches.length ?? 1)
+  /** Reading the files, before the import itself reports its progress. */
+  let socialReading = $state(false)
+  /** The import's progress, also when it was started before leaving and coming back. */
+  const socialStatus = $derived.by(() => {
+    $currentLocale
+    const progress = $socialImportProgress
+    if (progress && progress.collectionId === collectionId) {
+      return t('collection.social.progress', { done: progress.done, total: progress.total })
+    }
+    return socialReading ? t('collection.social.reading') : null
+  })
+  /** The outcome of the last import of posts and comments. */
+  let socialSummary = $state<string | null>(null)
   const TEXT_EXPORT_FORMATS: Array<{ format: CollectionOcrExportFormat; label: I18nKey }> = [
     { format: 'txt', label: 'collection.ocrExport.txt' },
     { format: 'markdown', label: 'collection.ocrExport.markdown' },
@@ -314,6 +363,13 @@
           : t('collection.pipelineCount.audios.other', { count: collectionStats.audios })
       )
     }
+    if (collectionStats.texts > 0) {
+      mediaLabels.push(
+        collectionStats.texts === 1
+          ? t('collection.pipelineCount.texts.one', { count: collectionStats.texts })
+          : t('collection.pipelineCount.texts.other', { count: collectionStats.texts })
+      )
+    }
 
     return [
       itemsLabel,
@@ -466,8 +522,9 @@
           primaryAssetType = pdfAsset.type
         } else {
           const thumbAsset = primaryAsset
-          const isAudio = thumbAsset?.type === 'audio'
-          thumbnailUrl = !isAudio && thumbAsset ? getAssetUrl(thumbAsset.path) : null
+          // Audio and text pages have no picture to show.
+          const pictureless = thumbAsset?.type === 'audio' || thumbAsset?.type === 'text'
+          thumbnailUrl = !pictureless && thumbAsset ? getAssetUrl(thumbAsset.path) : null
           primaryAssetType = thumbAsset?.type ?? null
         }
 
@@ -703,6 +760,10 @@
     pagination = createPaginationState()
     collectionStats = null
     searchQuery = ''
+    closeExportDialog()
+    webExportPaths = []
+    publishResult = null
+    socialSummary = null
     error = null
     importSummary = null
     importProgress = null
@@ -859,6 +920,61 @@
     ownImporting = false
   }
 
+  /** Posts and news notes with their comments, from files already on disk. */
+  async function handleImportSocial() {
+    const picked = await openDialog({
+      multiple: true,
+      filters: [{ name: t('collection.social.filter'), extensions: ['json', 'js', 'csv'] }],
+    })
+    const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked]
+    if (paths.length === 0) return
+    const targetId = collectionId
+    ownImporting = true
+    error = null
+    socialSummary = null
+    socialReading = true
+    try {
+      const files = await Promise.all(
+        paths.map(async (path) => ({
+          name: path.split(/[\\/]/).pop() ?? path,
+          text: new TextDecoder().decode(await readFile(path)),
+        }))
+      )
+      const threads = parseSocialFiles(files)
+      socialReading = false
+      if (threads.length === 0) {
+        error = t('collection.social.empty')
+        return
+      }
+      const result = await trackInflight(importKey, () =>
+        importSocialThreads(targetId, collectionTitle, threads)
+      )
+      if (targetId !== collectionId) return
+      socialSummary = t('collection.social.done', {
+        count: result.imported.length,
+        comments: result.imported.reduce((sum, thread) => sum + thread.comments, 0),
+        duplicates: result.duplicates,
+      })
+      if (result.failed.length > 0) {
+        error = t('collection.social.failed', {
+          count: result.failed.length,
+          detail: result.failed.slice(0, 3).join(' · '),
+        })
+      }
+      await loadItems()
+      notifyExplorerCollectionChanged()
+      analysisRefreshToken++
+    } catch (e) {
+      error =
+        e instanceof UnknownSocialFormatError
+          ? t('collection.social.unknown', { name: e.fileName })
+          : t('collection.social.error', { message: e instanceof Error ? e.message : String(e) })
+    } finally {
+      ownImporting = false
+      socialReading = false
+    }
+  }
+
   async function handleImportFromDroppedPaths(paths: string[]) {
     ownImporting = true
     error = null
@@ -884,16 +1000,150 @@
     analysisRefreshToken++
   }
 
-  async function handleExportJson() {
+  function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`
+    const units = ['KB', 'MB', 'GB']
+    let value = bytes / 1024
+    let unit = 0
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024
+      unit += 1
+    }
+    return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
+  }
+
+  /** Opens the dialog and weighs the files, so the size is seen before deciding. */
+  async function handleExportJson(publishing = false) {
+    const preparation = ++exportPreparation
+    exportPublishing = publishing
+    showExportDialog = true
+    publishAccount = null
+    if (publishing) {
+      // Only asks, never opens the browser: not connected yet, the line just stays out.
+      // ponytail: the sites list carries the account; a whoami route if the web adds one.
+      void listWebSites(collectionId)
+        .then((sites) => {
+          if (preparation === exportPreparation) publishAccount = sites.cuenta
+        })
+        .catch(() => {})
+    }
+    exportIncludeAssets = false
+    exportIncludeAiKey = false
+    exportEstimate = null
+    exportAiConfig = null
+    exportPrepareFailed = false
+    estimatingExport = true
+    // The key is read fresh each time, and only here: nothing automatic carries it.
+    const [estimate, aiConfig] = await Promise.allSettled([
+      estimateCollectionEmbeddedAssets(getStore(), collectionId),
+      loadExportAiConfig(t('collection.exportDialog.aiKeyName')),
+    ])
+    // Closed or reopened meanwhile: a stale answer must not fill it in.
+    if (preparation !== exportPreparation) return
+    if (estimate.status === 'fulfilled') exportEstimate = estimate.value
+    else exportPrepareFailed = true
+    // Published, the pictures are what people come to see: they go unless unticked.
+    if (publishing && (exportEstimate?.assetCount ?? 0) > 0) exportIncludeAssets = true
+    if (aiConfig.status === 'fulfilled') exportAiConfig = aiConfig.value
+    estimatingExport = false
+  }
+
+  function closeExportDialog() {
+    exportPreparation++
+    showExportDialog = false
+    exportIncludeAiKey = false
+    exportAiConfig = null
+  }
+
+  async function handleExportConfirm() {
+    const options = {
+      includeAssetData: exportIncludeAssets,
+      aiConfig: exportIncludeAiKey ? exportAiConfig : null,
+      aiConfigFilenameMarker: t('collection.exportDialog.aiKeyFilenameMarker'),
+    }
+    const exportedId = collectionId
+    closeExportDialog()
+    webExportPaths = []
     try {
       ownExporting = true
       error = null
       const store = getStore()
-      await trackInflight(exportKey, () => exportCollectionById(store, collectionId))
+      const result = await trackInflight(exportKey, () =>
+        exportCollectionById(store, exportedId, options)
+      )
+      // Cancelled save dialog: nothing was written, nothing to report.
+      if (!result?.paths.length || exportedId !== collectionId) return
+      webExportPaths = result.paths
+      const warnings: string[] = []
+      if (result.skippedAssetIds.length > 0) {
+        warnings.push(
+          t('collection.exportDialog.skippedAssets', { count: result.skippedAssetIds.length })
+        )
+      }
+      if (result.oversizedItemIds.length > 0) {
+        warnings.push(
+          t('collection.exportDialog.oversizedItems', { count: result.oversizedItemIds.length })
+        )
+      }
+      if (warnings.length > 0) error = warnings.join(' ')
     } catch (e) {
       error = e instanceof Error ? e.message : 'Failed to export collection'
     } finally {
       ownExporting = false
+    }
+  }
+
+  async function handlePublishConfirm() {
+    const includeAssetData = exportIncludeAssets
+    const publishedId = collectionId
+    closeExportDialog()
+    webExportPaths = []
+    publishResult = null
+    let last: PublishedCollection | null = null
+    let documents = 0
+    try {
+      ownExporting = true
+      error = null
+      publishStatus = t('collection.publish.preparing')
+      const result = await trackInflight(exportKey, () =>
+        exportCollectionById(getStore(), publishedId, {
+          includeAssetData,
+          publish: async (json, part) => {
+            publishStatus = part
+              ? t('collection.publish.sendingPart', { index: part.index, total: part.total })
+              : t('collection.publish.sending')
+            const sent = await publishToEntropiaWeb(json, () => {
+              publishStatus = t('collection.publish.connecting')
+            })
+            documents += sent.documentos
+            last = sent
+          },
+        })
+      )
+      const published = last as PublishedCollection | null
+      if (!published || publishedId !== collectionId) return
+      publishResult = { ...published, documentos: documents }
+      const warnings: string[] = []
+      if (result && result.skippedAssetIds.length > 0) {
+        warnings.push(
+          t('collection.publish.skippedAssets', { count: result.skippedAssetIds.length })
+        )
+      }
+      if (result && result.oversizedItemIds.length > 0) {
+        warnings.push(
+          t('collection.exportDialog.oversizedItems', { count: result.oversizedItemIds.length })
+        )
+      }
+      if (warnings.length > 0) error = warnings.join(' ')
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      error =
+        message === 'entropia_web_connect_timeout'
+          ? t('collection.publish.timeout')
+          : t('collection.publish.error', { message })
+    } finally {
+      ownExporting = false
+      publishStatus = null
     }
   }
 
@@ -1188,9 +1438,29 @@
         <Button
           variant="secondary"
           iconOnly
+          aria-label={$currentLocale && t('collection.publishWeb')}
+          title={$currentLocale && t('collection.publishWeb')}
+          onclick={() => void handleExportJson(true)}
+          disabled={exporting}
+        >
+          <ActionIcon name="send" size={20} />
+        </Button>
+        <Button
+          variant="secondary"
+          iconOnly
+          aria-label={$currentLocale && t('collection.social.import')}
+          title={$currentLocale && t('collection.social.import')}
+          onclick={() => void handleImportSocial()}
+          disabled={importing}
+        >
+          <ActionIcon name="message-circle-plus" size={20} />
+        </Button>
+        <Button
+          variant="secondary"
+          iconOnly
           aria-label={$currentLocale && t('collection.export')}
           title={$currentLocale && t('collection.export')}
-          onclick={handleExportJson}
+          onclick={() => void handleExportJson()}
           disabled={exporting}
         >
           <ActionIcon name="export" size={20} />
@@ -1218,6 +1488,85 @@
 
     {#if error}
       <p class="surface-message surface-message--error">{error}</p>
+    {/if}
+
+    {#if publishStatus}
+      <p class="surface-message" role="status">{publishStatus}</p>
+    {/if}
+
+    {#if publishResult}
+      <div class="collection-text-export-notice">
+        <p class="surface-message surface-message--success" role="status">
+          {t('collection.publish.done', {
+            project: publishResult.proyecto,
+            count: publishResult.documentos,
+          })}
+        </p>
+        <Button
+          variant="secondary"
+          size="sm"
+          onclick={() => void openExternalUrl(publishResult?.url ?? '')}
+        >
+          {t('collection.publish.open')}
+        </Button>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={t('collection.ocrExport.dismiss')}
+          title={t('collection.ocrExport.dismiss')}
+          onclick={() => (publishResult = null)}
+        >
+          <ActionIcon name="close" size={14} />
+        </IconButton>
+      </div>
+    {/if}
+
+    {#if webExportPaths.length > 0}
+      <div class="collection-text-export-notice">
+        <p class="surface-message surface-message--success" role="status">
+          {webExportPaths.length === 1
+            ? t('collection.exportDialog.saved', { path: webExportPaths[0] ?? '' })
+            : t('collection.exportDialog.savedParts', {
+                count: webExportPaths.length,
+                path: (webExportPaths[0] ?? '').replace(/[\\/][^\\/]*$/, ''),
+              })}
+        </p>
+        <Button
+          variant="secondary"
+          size="sm"
+          onclick={() => void openExternalUrl(ENTROPIA_WEB_IMPORT_URL)}
+        >
+          {t('collection.exportDialog.openWeb')}
+        </Button>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={t('collection.ocrExport.dismiss')}
+          title={t('collection.ocrExport.dismiss')}
+          onclick={() => (webExportPaths = [])}
+        >
+          <ActionIcon name="close" size={14} />
+        </IconButton>
+      </div>
+    {/if}
+
+    {#if socialStatus}
+      <p class="surface-message" role="status">{socialStatus}</p>
+    {/if}
+
+    {#if socialSummary}
+      <div class="collection-text-export-notice">
+        <p class="surface-message surface-message--success" role="status">{socialSummary}</p>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={t('collection.ocrExport.dismiss')}
+          title={t('collection.ocrExport.dismiss')}
+          onclick={() => (socialSummary = null)}
+        >
+          <ActionIcon name="close" size={14} />
+        </IconButton>
+      </div>
     {/if}
 
     {#if textExportSavedPath}
@@ -1399,17 +1748,19 @@
             id={entry.id}
             title={entry.title}
             assetCount={meta.assetCount}
-            countLabel={buildDocumentCountLabel(
-              {
-                pdfPageCount: meta.pdfPageCount,
-                imageCount: meta.imageCount,
-                audioCount: meta.audioCount,
-              },
-              t
-            )}
+            countLabel={meta.primaryAssetType === 'text'
+              ? t('collection.social.card', { count: Math.max(meta.assetCount - 1, 0) })
+              : buildDocumentCountLabel(
+                  {
+                    pdfPageCount: meta.pdfPageCount,
+                    imageCount: meta.imageCount,
+                    audioCount: meta.audioCount,
+                  },
+                  t
+                )}
             thumbnailPath={meta.thumbnailUrl ?? undefined}
-            primaryAssetType={(meta.primaryAssetType as 'image' | 'pdf' | 'audio' | undefined) ??
-              undefined}
+            primaryAssetType={(meta.primaryAssetType as
+              'image' | 'pdf' | 'audio' | 'text' | undefined) ?? undefined}
             note={meta.foundAs?.length
               ? t('collection.foundAs', { words: meta.foundAs.join(', ') })
               : undefined}
@@ -1454,6 +1805,86 @@
         onClose={() => (showIaDialog = false)}
         onImported={handleIaImported}
       />
+    {/if}
+
+    <!-- Export options modal -->
+    {#if showExportDialog}
+      <ConfirmDialog
+        title={t(exportPublishing ? 'collection.publishWeb' : 'collection.exportDialog.title')}
+        titleId="export-modal-title"
+        message={t(
+          exportPublishing ? 'collection.publish.message' : 'collection.exportDialog.message'
+        )}
+        cancelLabel={t('collections.cancel')}
+        confirmLabel={t(
+          exportPublishing ? 'collection.publish.confirm' : 'collection.exportDialog.confirm'
+        )}
+        confirmDisabled={exporting || (exportPublishing && estimatingExport)}
+        oncancel={closeExportDialog}
+        onconfirm={exportPublishing ? handlePublishConfirm : handleExportConfirm}
+      >
+        {#if exportPublishing && publishAccount}
+          <p class="export-option__hint">
+            {t('collection.publish.account', { email: publishAccount })}
+          </p>
+        {/if}
+        <Checkbox
+          bind:checked={exportIncludeAssets}
+          disabled={(exportEstimate?.assetCount ?? 0) === 0}
+        >
+          {t(
+            exportPublishing
+              ? 'collection.publish.includeAssets'
+              : 'collection.exportDialog.includeAssets'
+          )}
+        </Checkbox>
+        <p class="export-option__hint">
+          {#if estimatingExport}
+            {t('collection.exportDialog.estimating')}
+          {:else if exportPrepareFailed}
+            {t('collection.exportDialog.prepareError')}
+          {:else if !exportEstimate || exportEstimate.assetCount === 0}
+            {t('collection.exportDialog.noAssets')}
+          {:else}
+            {t(
+              exportPublishing ? 'collection.publish.estimate' : 'collection.exportDialog.estimate',
+              {
+                count: exportEstimate.assetCount,
+                size: formatBytes(exportEstimate.encodedBytes),
+              }
+            )}
+          {/if}
+        </p>
+        {#if exportIncludeAssets && exportBatchCount > 1}
+          <p class="export-option__warning">
+            {t(
+              exportPublishing
+                ? 'collection.publish.splitNotice'
+                : 'collection.exportDialog.splitNotice',
+              { count: exportBatchCount }
+            )}
+          </p>
+        {/if}
+        {#if exportIncludeAssets && (exportEstimate?.oversizedItemIds.length ?? 0) > 0}
+          <p class="export-option__warning">
+            {t('collection.exportDialog.oversizedItems', {
+              count: exportEstimate?.oversizedItemIds.length ?? 0,
+            })}
+          </p>
+        {/if}
+        {#if !exportPublishing}
+          <div class="export-option--spaced">
+            <Checkbox bind:checked={exportIncludeAiKey} disabled={!exportAiConfig}>
+              {t('collection.exportDialog.includeAiKey')}
+            </Checkbox>
+          </div>
+          {#if !estimatingExport && !exportAiConfig}
+            <p class="export-option__hint">{t('collection.exportDialog.noAiKey')}</p>
+          {:else if exportIncludeAiKey}
+            <p class="export-option__warning">{t('collection.exportDialog.aiKeyWarning')}</p>
+          {/if}
+        {/if}
+      </ConfirmDialog>
     {/if}
 
     <!-- Delete confirmation modal -->
@@ -1511,6 +1942,21 @@
 </div>
 
 <style>
+  .export-option--spaced {
+    margin-top: var(--space-3);
+  }
+
+  .export-option__hint,
+  .export-option__warning {
+    margin: var(--space-1) 0 0;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+
+  .export-option__warning {
+    color: var(--color-warning);
+  }
+
   .collection-text-export-notice {
     display: flex;
     align-items: center;

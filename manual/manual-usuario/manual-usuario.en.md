@@ -423,7 +423,7 @@ In the collection, **Search documents...** looks at names, data and indexed cont
 The collection offers two downloads:
 
 - **Download the collection text** puts the extracted text of all its documents into a single file, in order: **Text (.txt)**, **Markdown (.md)**, **PDF (.pdf)**, **Word (.docx)** or **CSV (.csv)**. Pages with native PDF text are marked **(native PDF text)**; in the CSV each row carries **document**, **file**, **origin** (`ocr` or `native`) and **text**. If no document has text, you are told and nothing is downloaded. Use it to read, share or take the corpus to another analysis tool.
-- **Export JSON** saves data about the collection and its documents, texts and analyses, but does not include the original PDFs, images or audio.
+- **Send to EntropIA Web** saves the collection's data, documents, texts and analyses to a file. You can add the images and PDFs; audio does not travel, its transcription does. Then upload the file at <https://hlab.com.ar/investigacion/importar-entropia>.
 
 Neither can be used to rebuild the collection in EntropIA. To keep everything, files included, use [backups](#copias-de-seguridad).
 
@@ -927,8 +927,8 @@ You do not need to go to Settings to sync a manuscript: the **Sync now** button 
 
 To write as a pair, each person uses their own sync account and they share the same manuscript.
 
-1. With the manuscript open, click **Share and publish** on the bar (the paper-plane icon).
-2. In **Share with another account**, type the email of the other person's EntropIA account and click **Share**.
+1. With the manuscript open, click **Share and publish** on the bar (the paper-plane icon) and choose **Share with another account**.
+2. Type the email of the other person's EntropIA account and click **Share**.
 3. The other person receives it on their next sync. In the Writing list, shared manuscripts carry the **Shared** mark.
 
 From then on, what each of you writes reaches the other on sync. Avoid editing the same paragraph at the same time: if both change the manuscript between one sync and the next, the other version is kept as a separate manuscript, as between your own computers. Before applying received changes, the [version history](#historial-de-versiones) saves what you had. Moving the manuscript to the bin does so for both.
@@ -943,11 +943,23 @@ The collections the manuscript is linked to are not shared: each person sees onl
 
 This option is for the HLab team: it sends the manuscript to the hlab.com.ar blog without copying and pasting.
 
-1. Click **Share and publish** on the manuscript bar.
-2. The first time, under **Send to hlab.com.ar**, paste the **Key for publishing to hlab.com.ar** the team gave you and click **Save key**. It is stored in the system keyring.
+1. Click **Share and publish** on the manuscript bar and choose **Send to hlab.com.ar**. It appears on computers where the team's key was already saved.
+2. If the site rejects the saved key, paste the **Key for publishing to hlab.com.ar** the team gave you and click **Save key**. It is stored in the system keyring.
 3. Click **Send to hlab.com.ar**. When it finishes you see **Ready** and **Open in the admin panel** takes you to the article in the site's administration panel.
 
 The first send arrives as a **hidden draft**: nobody sees it until it is published from the site panel, where the category and image are also chosen. If you send the same manuscript again, the title and text are updated; if it was already published, the change goes live immediately. Citations are sent as footnotes, as in the HTML download. The site does not keep paragraph alignment.
+
+<a id="publicar-en-mi-sitio"></a>
+### 11.10. Publish a manuscript to your EntropIA Web site
+
+Use it to show your research results on a site of your own, without copying and pasting. You need an EntropIA Web account, which is free.
+
+1. Click **Share and publish** on the manuscript bar and choose **Publish to my site**.
+2. The first time, click **Connect my account**. The browser opens: sign in with your account (or create one) and approve the connection. EntropIA tells you that you are connected.
+3. Under **Which site should it go to?**, choose one of yours or **Create a new site** and type its name.
+4. Click **Send to my site**. When it finishes, **Review on my site** opens the chapter on the web.
+
+The manuscript arrives as a **hidden chapter**: nobody sees it until you publish it on the web. If you send it to the same site again, that chapter is updated; if it was already published, the change goes live immediately. Citations are sent as footnotes, as in the HTML download.
 
 ---
 
@@ -1626,7 +1638,7 @@ Choose the format according to what you want to keep. The export buttons are not
 | From | Action/format | What it keeps or what to bear in mind |
 |---|---|---|
 | Collection | **Download the collection text**: TXT, Markdown, PDF, Word or CSV. | All of the collection's extracted text in one file, document by document, marking native text. |
-| Collection | **Export JSON** | Saves collection data but does not include the original PDFs, images or audio. You cannot use it to rebuild the collection. |
+| Collection | **Send to EntropIA Web** | Saves collection data and, if you tick it, its images and PDFs. Audio is not included. You cannot use it to rebuild the collection. |
 | Document → **Extracted text above the viewer**, for PDFs/images | **Copy** and **Download** as Markdown, PDF or Word (`.docx`). | OCR text of the selected page. Audio transcription has no such menu; copy its editable field by hand. |
 | Research chat | Download the conversation as PDF from the history. | Saves questions, answers and source titles to Downloads, not the original files. |
 | Research | Download as Markdown, HTML or Word (`.docx`). | Saves the report and the available sources; there is no PDF option on that screen. |

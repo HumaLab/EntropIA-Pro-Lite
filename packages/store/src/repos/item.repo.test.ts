@@ -799,12 +799,14 @@ describe('ItemRepo', () => {
           ('a4','i3','p','image',0),
           ('a5','i4','p','image',0),
           ('a6','i3','p','audio',0),
-          ('a7','i3','p','audio',0);
+          ('a7','i3','p','audio',0),
+          ('a8','i4','p','text',0);
         UPDATE assets SET parent_asset_id = 'a2', page_number = 1 WHERE id = 'a3';
         INSERT INTO extractions VALUES
           ('e1','a1','text','ocr',0.9,0),
           ('e2','a3','text','native',0.9,0),
-          ('e3','a2','text','ocr',0.9,0);
+          ('e3','a2','text','ocr',0.9,0),
+          ('e4','a8','comment','native',1,0);
         INSERT INTO transcriptions (id, asset_id, text_content, model, created_at) VALUES
           ('tr1','a6','audio text','whisper',0),
           ('tr2','a7','','whisper',0);
@@ -848,14 +850,16 @@ describe('ItemRepo', () => {
         pdfPages: 1,
         images: 2,
         audios: 2,
+        texts: 0,
         stt: 1,
       })
 
-      // Rows outside the collection are never counted.
+      // Rows outside the collection are never counted. col-2's imported
+      // comment page a8 carries its text, yet it is no OCR: it counts in texts.
       const otherCollection = await repoWithRaw.getCollectionStats('col-2')
       expect(otherCollection).toEqual({
         items: 1,
-        assets: 1,
+        assets: 2,
         ocr: 0,
         embeddings: 0,
         ner: 0,
@@ -863,6 +867,7 @@ describe('ItemRepo', () => {
         pdfPages: 0,
         images: 1,
         audios: 0,
+        texts: 1,
         stt: 0,
       })
     })
@@ -879,6 +884,7 @@ describe('ItemRepo', () => {
           pdf_pages_count: 9,
           images_count: 5,
           audios_count: 2,
+          texts_count: 4,
           stt_count: 1,
         },
       ])
@@ -891,6 +897,7 @@ describe('ItemRepo', () => {
       const result = await repoWithRaw.getCollectionStats('col-1')
 
       expect(rawSelectMock).toHaveBeenCalledWith(expect.stringContaining('FROM extractions e'), [
+        'col-1',
         'col-1',
         'col-1',
         'col-1',
@@ -916,6 +923,7 @@ describe('ItemRepo', () => {
       expect(sql).toContain("va.type = 'image'")
       expect(sql).toContain("va.type = 'audio'")
       expect(sql).toContain('transcriptions')
+      expect(sql).toContain("va.type = 'text'")
       expect(result).toEqual({
         items: 3,
         assets: 16,
@@ -926,6 +934,7 @@ describe('ItemRepo', () => {
         pdfPages: 9,
         images: 5,
         audios: 2,
+        texts: 4,
         stt: 1,
       })
     })
@@ -965,6 +974,7 @@ describe('ItemRepo', () => {
         pdfPages: 0,
         images: 0,
         audios: 0,
+        texts: 0,
         stt: 0,
       })
     })

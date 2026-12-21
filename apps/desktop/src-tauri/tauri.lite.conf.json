@@ -24,6 +24,7 @@
     },
     "windows": [
       {
+        "create": false,
         "title": "EntropIA Lite",
         "width": 1280,
         "height": 800,

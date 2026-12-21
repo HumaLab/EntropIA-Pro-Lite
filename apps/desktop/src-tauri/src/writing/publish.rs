@@ -26,7 +26,7 @@ pub struct PublishedPost {
 
 /// The site to publish to. A dev profile never reaches the real site: it needs
 /// the local one named explicitly.
-fn hlab_base() -> Result<String, String> {
+pub(crate) fn hlab_base() -> Result<String, String> {
     let local = if cfg!(debug_assertions) {
         std::env::var(DEV_HLAB_URL_VAR)
             .ok()
