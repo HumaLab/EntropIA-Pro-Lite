@@ -1,8 +1,8 @@
-// One LRU for all analysis views. Evict a collection as a unit, not four
-// different sets of three collections. Charges estimate retained JS payloads.
+// One LRU for all analysis views. Charges estimate retained JS payloads.
 const MAX_COLLECTIONS = 3
 const MAX_BYTES = 64 * 1024 * 1024
 interface Entry {
+  optional: boolean
   value: unknown
   bytes: number
 }
@@ -21,6 +21,31 @@ function touch(id: string) {
 /** A private key keeps each view's result type paired with its writer. */
 export function analysisSlot<T>() {
   const key = Symbol()
+
+  function store(id: string, entry: Entry) {
+    const parts = touch(id) ?? new Map<symbol, Entry>()
+    retained += entry.bytes - (parts.get(key)?.bytes ?? 0)
+    parts.delete(key)
+    parts.set(key, entry)
+    recent.set(id, parts)
+    for (const [oldest, entries] of recent) {
+      if (recent.size <= MAX_COLLECTIONS && retained <= MAX_BYTES) break
+      if (oldest === id) {
+        // Only this collection remains. Drop optional indexes first, then the
+        // oldest writes. The incoming part fits on its own and was added last.
+        const victims = [...entries].sort(([, a], [, b]) => Number(b.optional) - Number(a.optional))
+        for (const [slot, victim] of victims) {
+          if (retained <= MAX_BYTES) break
+          retained -= victim.bytes
+          entries.delete(slot)
+        }
+        break
+      }
+      for (const part of entries.values()) retained -= part.bytes
+      recent.delete(oldest)
+    }
+  }
+
   return {
     get(id: string): T | undefined {
       return touch(id)?.get(key)?.value as T | undefined
@@ -30,20 +55,12 @@ export function analysisSlot<T>() {
       const parts = recent.get(id)
       if (!parts && recent.size >= MAX_COLLECTIONS) return
       if (retained - (parts?.get(key)?.bytes ?? 0) + bytes <= MAX_BYTES) {
-        this.set(id, value, bytes)
+        store(id, { value, bytes, optional: true })
       }
     },
     set(id: string, value: T, bytes: number) {
       if (bytes > MAX_BYTES) return
-      const parts = touch(id) ?? new Map<symbol, Entry>()
-      retained += bytes - (parts.get(key)?.bytes ?? 0)
-      parts.set(key, { value, bytes })
-      recent.set(id, parts)
-      for (const [oldest, entries] of recent) {
-        if (recent.size <= MAX_COLLECTIONS && retained <= MAX_BYTES) break
-        for (const entry of entries.values()) retained -= entry.bytes
-        recent.delete(oldest)
-      }
+      store(id, { value, bytes, optional: false })
     },
   }
 }
