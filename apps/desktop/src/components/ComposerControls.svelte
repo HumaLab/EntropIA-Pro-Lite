@@ -1,0 +1,274 @@
+<script lang="ts">
+  import { tick } from 'svelte'
+  import { SelectTrigger, ToolbarMenu } from '@entropia/ui'
+  import { formatNumber, t } from '$lib/i18n'
+  import type { ModelRoute } from '$lib/model-fields'
+  import { reasoningHintText, reasoningMenuItems, reasoningValueText } from '$lib/reasoning-menu'
+  import {
+    llmLocalModelIds,
+    llmModelCatalog,
+    llmModelReasoningSupport,
+    SETTINGS_KEYS,
+    settingsGet,
+    type ModelInfo,
+    type ReasoningChoice,
+    type ReasoningSupport,
+  } from '$lib/settings'
+  import ModelPicker from './ModelPicker.svelte'
+
+  interface Props {
+    provider: ModelRoute
+    modelId: string
+    reasoning: ReasoningChoice
+    onmodel: (id: string) => void
+    onreasoning: (choice: ReasoningChoice) => void
+    usage?: { modelId: string; inputTokens: number | null; contextLimit?: number | null } | null
+    disabled?: boolean
+    draft?: string
+    enabledProviders?: ModelRoute[]
+    onproviderpick?: (selection: { provider: ModelRoute; modelId: string }) => void
+    emptyLabel?: string
+  }
+
+  let {
+    provider,
+    modelId,
+    reasoning,
+    onmodel,
+    onreasoning,
+    usage,
+    disabled = false,
+    enabledProviders,
+    onproviderpick,
+    emptyLabel = '',
+  }: Props = $props()
+
+  let customUrl = $state('')
+  let localId = $state('')
+  let catalog = $state.raw<ModelInfo[]>([])
+  let support = $state<ReasoningSupport | null>(null)
+  let editing = $state(false)
+  let modelField: HTMLDivElement
+  let modelButton = $state<HTMLButtonElement>()
+
+  const local = $derived(provider === 'local')
+  const baseUrl = $derived(provider === 'custom' ? customUrl : '')
+  const remoteReady = $derived(provider === 'openrouter' || !!baseUrl)
+  const canPick = $derived(
+    remoteReady || (!local && !!onproviderpick && enabledProviders?.includes('openrouter'))
+  )
+  const modelLabel = $derived(t('settings.help.label.model'))
+  const shown = $derived(
+    modelId || (local ? localId || t('settings.modelPicker.provider.local') : emptyLabel || modelLabel)
+  )
+  const reasoningLabel = $derived(t('settings.modelParams.reasoning.label'))
+  const value = $derived(reasoningValueText(support, reasoning))
+  const items = $derived(reasoningMenuItems(support, reasoning, onreasoning))
+
+  $effect(() => {
+    customUrl = ''
+    localId = ''
+    let active = true
+    if (provider === 'custom' || (onproviderpick && enabledProviders?.includes('custom'))) {
+      settingsGet(SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL)
+        .then((url) => {
+          if (active) customUrl = url?.trim() ?? ''
+        })
+        .catch(() => {})
+    } else if (local && !modelId) {
+      llmLocalModelIds()
+        .then((ids) => {
+          if (active) localId = ids.generation
+        })
+        .catch(() => {})
+    }
+    return () => {
+      active = false
+    }
+  })
+
+  $effect(() => {
+    catalog = []
+    if (!remoteReady || provider === 'local') return
+    let active = true
+    llmModelCatalog(provider, baseUrl)
+      .then((models) => {
+        if (active) catalog = models
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  })
+
+  $effect(() => {
+    support = local ? 'none' : null
+    if (!remoteReady || !modelId) return
+    let active = true
+    llmModelReasoningSupport(modelId, baseUrl)
+      .then((result) => {
+        if (active) support = result
+      })
+      .catch(() => {
+        if (active) support = 'unknown'
+      })
+    return () => {
+      active = false
+    }
+  })
+
+  async function editModel() {
+    editing = true
+    await tick()
+    const input = modelField.querySelector('input')
+    if (!input) return
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') void finishEditing()
+    })
+    input.focus()
+  }
+
+  function pickProvider(selection: { provider: ModelRoute; modelId: string }) {
+    onproviderpick?.(selection)
+    void finishEditing()
+  }
+
+  async function finishEditing(id?: string) {
+    editing = false
+    if (id !== undefined) onmodel(id)
+    await tick()
+    modelButton?.focus()
+  }
+
+  function tokenCount(count?: number | null) {
+    return count != null && Number.isSafeInteger(count) && count > 0 ? count : null
+  }
+
+  function tokens(count: number | null) {
+    return count === null ? '—' : t('composer.tokens', { count: formatNumber(count) })
+  }
+
+  // A draft is not the prompt. Never mix the next model's window with the last call.
+  const contextModel = $derived(usage ? usage.modelId : modelId)
+  const reported = $derived(tokenCount(usage?.contextLimit))
+  const limit = $derived(
+    reported ?? tokenCount(catalog.find((m) => m.id === contextModel)?.context_length)
+  )
+  const used = $derived(tokenCount(usage?.inputTokens))
+  const available = $derived(used && limit ? Math.max(0, limit - used) : null)
+  const percent = $derived(used && limit ? (100 * used) / limit : null)
+  const details = $derived.by(() => {
+    const source = t(usage ? 'composer.lastCall' : 'composer.unknownUsage')
+    const window = t('composer.window', { value: tokens(limit) })
+    return [
+      [source, contextModel].filter(Boolean).join(' · '),
+      limit ? `${window} (${t(reported ? 'composer.provider' : 'composer.catalog')})` : window,
+      t('composer.used', { value: tokens(used) }),
+      t('composer.available', { value: tokens(available) }),
+    ].join('\n')
+  })
+</script>
+
+<div class="composer-controls">
+  <div
+    class="model"
+    bind:this={modelField}
+    onfocusout={() => (editing = false)}
+    role="group"
+    aria-label={modelLabel}
+  >
+    {#if editing && canPick && !disabled}
+      <ModelPicker
+        route={provider}
+        value={modelId}
+        label={modelLabel}
+        {customUrl}
+        {enabledProviders}
+        {emptyLabel}
+        allowEmpty={!!emptyLabel}
+        onpick={onproviderpick ? pickProvider : undefined}
+        onchoose={finishEditing}
+      />
+    {:else}
+      <SelectTrigger
+        bind:element={modelButton}
+        label={shown}
+        title={local ? t('settings.modelPicker.localHint') : shown}
+        aria-label="{modelLabel}: {shown}"
+        size="sm"
+        variant="quiet"
+        disabled={disabled || !canPick}
+        onclick={editModel}
+      />
+    {/if}
+  </div>
+  {#key disabled || !remoteReady || support === 'none'}
+    <ToolbarMenu label={reasoningLabel} {items}>
+      {#snippet trigger(props, { open })}
+        <SelectTrigger
+          {...props}
+          size="sm"
+          variant="quiet"
+          {open}
+          label={value}
+          aria-label="{reasoningLabel}: {value}"
+          title={reasoningHintText(support)}
+          disabled={disabled || !remoteReady || support === 'none'}
+        />
+      {/snippet}
+    </ToolbarMenu>
+  {/key}
+  <span
+    class="context"
+    role="img"
+    aria-label={details}
+    title={details}
+    style:--used="{percent ?? 0}%"
+  >{percent === null ? '—' : percent < 1 ? '<1%' : `${Math.round(percent)}%`}</span>
+</div>
+
+<style>
+  .composer-controls {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .model {
+    max-width: min(100%, 13rem);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .model :global(.model-picker__label) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .model :global(input) {
+    height: var(--control-height-sm);
+    font-size: var(--font-size-xs);
+  }
+
+  .context {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--color-text-secondary);
+    font: var(--font-size-xs) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    cursor: help;
+  }
+
+  .context::before {
+    content: '';
+    width: 1em;
+    height: 1em;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+    background: conic-gradient(currentColor var(--used), transparent 0);
+  }
+</style>
