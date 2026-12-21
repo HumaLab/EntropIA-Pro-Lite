@@ -3368,6 +3368,9 @@
     $navigation.current.name === 'item' ? ($navigation.current.occurrenceSession ?? null) : null
   )
   const occurrenceTargets = $derived(occurrenceSession?.targets)
+  const deferSimilarAssets = $derived(
+    occurrenceSession !== null && (!rightPanelOpen || rightPanelTab !== 'search')
+  )
   type OccurrenceStep = {
     targetIndex: number
     matchIndex: number
@@ -3640,7 +3643,7 @@
     if (options.triples) {
       reloads.push(loadTriples(asset))
     }
-    if (options.similarAssets) {
+    if (options.similarAssets && !deferSimilarAssets) {
       reloads.push(loadSimilarAssets(asset))
     }
     if (options.embedded) {
@@ -4217,6 +4220,17 @@
     }
   })
 
+  // Keep the vector scan off the occurrence reader's connection until Search
+  // is visible. A retained Search tab also needs fresh results on page changes.
+  $effect(() => {
+    similarAssets = []
+    if (!selectedAssetId || deferSimilarAssets) {
+      similarAssetsLoadGuard.invalidate()
+      return
+    }
+    void loadSimilarAssets(untrack(() => selectedAsset))
+  })
+
   // Reload analysis data when the selected asset changes (keyed on the asset
   // ID for the same reason as the asset-scoped effect above).
   $effect(() => {
@@ -4225,7 +4239,6 @@
     if (!asset) return
     void reloadEntitiesAndGeoMarkers(asset)
     void loadTriples(asset)
-    void loadSimilarAssets(asset)
     void loadAssetEmbedded(asset)
     // Load persisted LLM results for this asset so previous
     // asset-level results (summarize, correct_ocr, etc.) are visible.
@@ -4718,8 +4731,9 @@
             active={rightPanelTab === 'search'}
             class="right-panel-tab"
             onclick={() => {
+              // A deferred search starts in the visibility effect above.
+              if (!deferSimilarAssets) void loadSimilarAssets()
               rightPanelTab = 'search'
-              loadSimilarAssets()
               loadFtsStats()
             }}
           >

@@ -828,6 +828,7 @@ describe('ItemView multi-asset navigation', () => {
       expect.arrayContaining([{ start: 0, end: 4, role: 'passage' }])
     ))
     expect(screen.getByText('Aparición 1 de 1')).toBeVisible()
+    expect(similarAssetsMock).not.toHaveBeenCalled()
     expect(store.assets.findByItems).toHaveBeenCalledOnce()
     expect(store.assets.findByItems.mock.calls[0]?.[0]).toEqual(['item-2'])
     expect(store.assets.findExtractionTexts).toHaveBeenCalledOnce()
@@ -838,6 +839,7 @@ describe('ItemView multi-asset navigation', () => {
       ['page', 'José y José'],
     ]))
     expect(await screen.findByText('Aparición 1 de 6')).toBeVisible()
+    expect(similarAssetsMock).not.toHaveBeenCalled()
     expect(store.transcriptions.findByAsset).toHaveBeenCalledWith('audio')
     expect(store.extractions.findByAsset).not.toHaveBeenCalledWith('page')
     expect(store.extractions.findByAsset).not.toHaveBeenCalledWith('cover')
@@ -848,6 +850,67 @@ describe('ItemView multi-asset navigation', () => {
     })
     workspace.activeNavigation.back()
     expect(workspace.activeNavigation.current).toEqual(collection)
+  })
+
+  it('loads similarity only for visible occurrence searches and discards stale page results', async () => {
+    const store = createStore({
+      assetsRows: multiPageAssets,
+      extractionsByAsset: {
+        'asset-page-1': { textContent: 'José en el primero' },
+        'asset-page-2': { textContent: 'José en el segundo' },
+      },
+    })
+    storeRef.current = store
+    const target = {
+      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
+      itemId: 'item-1', itemTitle: 'Primer documento', assetId: 'asset-page-1',
+    }
+    const targets = [target, { ...target, assetId: 'asset-page-2' }]
+    workspace.activeNavigation.navigate({
+      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets, index: 0 },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    expect(await screen.findByText('Aparición 1 de 2')).toBeVisible()
+    const finishEmbedding = () => nlpEventHandlers.get('nlp:complete')?.({
+      payload: { item_id: 'item-1', asset_id: 'asset-page-1', job: 'embed' },
+    })
+    finishEmbedding()
+    expect(store.assets.hasEmbedding).toHaveBeenCalledTimes(2)
+    expect(similarAssetsMock).not.toHaveBeenCalled()
+
+    const result = {
+      assetId: 'match', itemId: 'item-2', collectionId: 'col-1', title: 'Carta',
+      assetPath: 'carta.jpg', assetType: 'image', similarity: 0.9,
+    }
+    similarAssetsMock.mockResolvedValueOnce([result])
+    await fireEvent.click(screen.getByRole('tab', { name: 'Búsquedas' }))
+    expect(await screen.findByText('Carta')).toBeVisible()
+    expect(similarAssetsMock.mock.calls).toEqual([['asset-page-1', 5]])
+
+    const refresh = deferred<typeof result[]>()
+    const pageTwo = deferred<typeof result[]>()
+    similarAssetsMock.mockReturnValueOnce(refresh.promise).mockReturnValueOnce(pageTwo.promise)
+    finishEmbedding()
+    expect(similarAssetsMock).toHaveBeenNthCalledWith(2, 'asset-page-1', 5)
+    await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+    expect(screen.getByText('Aparición 2 de 2')).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'Búsquedas' })).toHaveAttribute('aria-selected', 'true')
+    expect(similarAssetsMock).toHaveBeenNthCalledWith(3, 'asset-page-2', 5)
+    expect(screen.queryByText('Carta')).toBeNull()
+    pageTwo.resolve([{ ...result, title: 'Diario' }])
+    expect(await screen.findByText('Diario')).toBeVisible()
+    refresh.resolve([result])
+    await tick()
+    expect(screen.getByText('Diario')).toBeVisible()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Ocultar panel derecho' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Anterior' }))
+    expect(screen.getByText('Aparición 1 de 2')).toBeVisible()
+    expect(similarAssetsMock).toHaveBeenCalledTimes(3)
+    await fireEvent.click(screen.getByRole('button', { name: 'Mostrar panel derecho' }))
+    expect(similarAssetsMock).toHaveBeenCalledTimes(4)
+    expect(similarAssetsMock).toHaveBeenLastCalledWith('asset-page-1', 5)
+    expect(screen.queryByText('Diario')).toBeNull()
   })
 
   it('does not mark an occurrence from a batch if the opened page has since been edited', async () => {
@@ -2628,6 +2691,9 @@ describe('ItemView asset-level embedding and similarity', () => {
       expect(similarAssetsMock).toHaveBeenCalledWith('asset-source-1', 5)
     })
 
+    expect(similarAssetsMock).toHaveBeenCalledOnce()
+    await fireEvent.click(screen.getByRole('tab', { name: 'Búsquedas' }))
+    expect(similarAssetsMock).toHaveBeenNthCalledWith(2, 'asset-source-1', 5)
     expect(await screen.findByText('Páginas similares')).toBeInTheDocument()
     const resultCard = await screen.findByTestId('similar-asset-asset-sim-2')
     expect(resultCard).toBeInTheDocument()
