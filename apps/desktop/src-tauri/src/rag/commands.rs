@@ -82,6 +82,23 @@ enum RagAnswerMode {
 }
 
 impl RagAnswerMode {
+    // Process-local equality tag: never expose a custom URL to the composer.
+    fn endpoint_id(&self) -> Option<String> {
+        use std::hash::{BuildHasher, RandomState};
+        static HASH: std::sync::LazyLock<RandomState> = std::sync::LazyLock::new(RandomState::new);
+        match self {
+            Self::OpenRouter { endpoint, .. } => endpoint
+                .as_ref()
+                .map(|url| format!("{:016x}", HASH.hash_one(url))),
+            #[cfg(feature = "local-ml")]
+            Self::Local => None,
+        }
+    }
+
+    fn matches_route(&self, provider: &str, endpoint_id: Option<&str>) -> bool {
+        provider == self.engine_used() && endpoint_id == self.endpoint_id().as_deref()
+    }
+
     // Keep the configured route (including its helper model) immutable. Local
     // Gemma accepts neither model selection nor a reasoning effort.
     fn apply_overrides(
@@ -374,6 +391,8 @@ pub async fn rag_embedding_queue(
 #[serde(rename_all = "camelCase")]
 pub struct RagComposerRoute {
     provider: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    endpoint_id: Option<String>,
     model_id: String,
     reasoning: &'static str,
 }
@@ -386,6 +405,7 @@ fn composer_route(conn: &Connection) -> Result<RagComposerRoute, String> {
         .unwrap_or(crate::llm::generation::REASONING_MODEL_DEFAULT);
     Ok(RagComposerRoute {
         provider: mode.engine_used(),
+        endpoint_id: mode.endpoint_id(),
         model_id,
         reasoning,
     })
@@ -415,6 +435,7 @@ pub async fn rag_ask(
     libraries: Option<Vec<RagLibraryRef>>,
     collections: Option<Vec<String>>,
     expected_provider: Option<String>,
+    expected_endpoint_id: Option<String>,
     model_override: Option<String>,
     reasoning: Option<String>,
     app_handle: tauri::AppHandle,
@@ -438,6 +459,13 @@ pub async fn rag_ask(
         let conn = conn_arc.lock().map_err(|e| e.to_string())?;
         let trace = rag_trace_from_settings(&conn);
         let (mode, mut model) = resolve_answer_mode(&conn)?;
+        if let Some(provider) = expected_provider.as_deref() {
+            if !mode.matches_route(provider, expected_endpoint_id.as_deref()) {
+                return Err(
+                    "Cambió el proveedor. Revisá el modelo y volvé a enviar la pregunta.".into(),
+                );
+            }
+        }
         #[cfg(not(feature = "local-ml"))]
         let reranker_model = super::reranker::resolve_reranker_model(&conn);
         #[cfg(feature = "local-ml")]
@@ -2365,9 +2393,20 @@ mod tests {
         ]);
         let (mode, mut model) = resolve_answer_mode(&conn).unwrap();
         let mut params = rag_params_from_settings(&conn);
+        let route = composer_route(&conn).unwrap();
+        let id = route.endpoint_id.as_deref().unwrap();
+        assert!(!id.contains("127.0.0.1"));
+        assert!(mode.matches_route("custom", Some(id)));
+        assert!(!mode.matches_route("custom", None));
+        let other = RagAnswerMode::OpenRouter {
+            api_key: String::new(),
+            model: model.clone(),
+            endpoint: Some("http://other.test/v1/chat/completions".into()),
+        };
+        assert!(!other.matches_route("custom", Some(id)));
         assert_eq!(
-            serde_json::to_value(composer_route(&conn).unwrap()).unwrap(),
-            serde_json::json!({"provider":"custom","modelId":"custom/default","reasoning":"low"})
+            serde_json::to_value(&route).unwrap(),
+            serde_json::json!({"provider":"custom","modelId":"custom/default","reasoning":"low","endpointId":id})
         );
         let provider = Some("custom");
         mode.apply_overrides(

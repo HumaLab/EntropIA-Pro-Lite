@@ -129,6 +129,9 @@
   // A primitive derived value: the effect below reruns when the scope changes,
   // not on every store emission (each keystroke of the draft emits one).
   const scope = $derived($ragChat.scope)
+  // Draft and loading updates must not retrigger metadata requests on the old server.
+  const composerProvider = $derived($ragChat.composer?.provider)
+  const composerModel = $derived($ragChat.composer?.modelId ?? '')
   let libraryStatus = $state<BibliographyLibraryStatus | null>(null)
   let libraryStatusLoading = $state(false)
   let libraryStatusFailed = $state(false)
@@ -1062,15 +1065,19 @@
             disabled={$ragChat.loading}
           />
           <div class="chat-composer__actions">
-            {#if $ragChat.composer}
-              <ComposerControls
-                {...$ragChat.composer}
-                draft={$ragChat.draft}
-                usage={$ragChat.contextUsage}
-                disabled={$ragChat.loading || !$ragChat.initialized}
-                onmodel={(id) => ragChat.setModel(id)}
-                onreasoning={(choice) => ragChat.setReasoning(choice)}
-              />
+            {#if $ragChat.composer && composerProvider}
+              {#key $ragChat.composer.endpointId}
+                <ComposerControls
+                  provider={composerProvider}
+                  modelId={composerModel}
+                  reasoning={$ragChat.composer.reasoning}
+                  draft={$ragChat.draft}
+                  usage={$ragChat.contextUsage}
+                  disabled={$ragChat.loading || !$ragChat.initialized}
+                  onmodel={(id) => ragChat.setModel(id)}
+                  onreasoning={(choice) => ragChat.setReasoning(choice)}
+                />
+              {/key}
             {/if}
             {#if !$ragChat.loading}
               {#key $ragChat.activeConversationId ?? blankConversation}

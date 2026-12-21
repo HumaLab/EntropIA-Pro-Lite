@@ -174,6 +174,19 @@ describe('RagChatStore composer', () => {
     expect(snapshotOf(store).composer).toBeNull()
   })
 
+  it('guards the displayed custom server even without overrides', async () => {
+    const route = { provider: 'custom', modelId: 'one', reasoning: 'low', endpointId: 'a' } as const
+    const state = setupBackend({ route, ask: () => answer(null) })
+    const store = new RagChatStore()
+    await store.refreshComposer()
+    state.route = { ...route, endpointId: 'b', modelId: 'two' }
+    await store.send('question')
+    expect(callsFor('rag_ask')).toHaveLength(0)
+    expect(snapshotOf(store).errorSource).toBe('send')
+    await store.send('question')
+    expect(lastAskPayload(1)).toMatchObject({ expectedProvider: 'custom', expectedEndpointId: 'b' })
+  })
+
   it('stops on a provider change and keeps the draft for a deliberate resend', async () => {
     const state = setupBackend({
       route: { provider: 'openrouter', modelId: 'remote', reasoning: 'medium' },

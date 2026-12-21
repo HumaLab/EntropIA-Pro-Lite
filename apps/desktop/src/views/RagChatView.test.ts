@@ -49,7 +49,8 @@ function deferred<T>() {
 }
 
 interface BackendState {
-  route: { provider: 'openrouter' | 'local'; modelId: string; reasoning: 'medium' }
+  route: import('$lib/rag').RagComposerRoute
+  baseUrl?: string
   storedActiveId: string | null
   summaries: RagConversationSummary[]
   searchResults?: RagConversationSummary[]
@@ -84,6 +85,7 @@ function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
       case 'llm_model_reasoning_support':
         return 'levels'
       case 'settings_get':
+        if (args?.key === 'openai_compatible_base_url') return state.baseUrl
         return args?.key === 'rag_active_conversation' ? state.storedActiveId : null
       case 'settings_set':
       case 'settings_delete':
@@ -208,6 +210,29 @@ beforeEach(() => {
 })
 
 describe('RagChatView', () => {
+  it('stops a custom server switch and reloads the picker only from the new server', async () => {
+    const state = setupBackend({
+      route: { provider: 'custom', endpointId: 'a', modelId: 'first', reasoning: 'medium' },
+      baseUrl: 'http://a.test',
+    })
+    render(RagChatView)
+    await waitFor(() => expect(callsFor('llm_model_catalog')).toHaveLength(1))
+    ragChat.setModel('only-on-a')
+    await tick()
+    mockInvoke.mockClear()
+    state.baseUrl = 'http://b.test'
+    state.route = { ...state.route, endpointId: 'b', modelId: 'second' }
+    await sendQuestion('draft')
+    expect(callsFor('rag_ask')).toHaveLength(0)
+    expect(getComposer()).toHaveValue('draft')
+    await waitFor(() => expect(callsFor('llm_model_catalog')).toEqual([
+      ['llm_model_catalog', { source: 'custom', baseUrl: state.baseUrl }],
+    ]))
+    expect(callsFor('llm_model_reasoning_support')).toEqual([
+      ['llm_model_reasoning_support', { model: 'second', baseUrl: state.baseUrl }],
+    ])
+  })
+
   it('shows the resolved local GGUF without probing remote model metadata', async () => {
     setupBackend({ route: { provider: 'local', modelId: 'custom.gguf', reasoning: 'medium' } })
     const { container } = render(RagChatView)
@@ -416,7 +441,7 @@ describe('RagChatView', () => {
     expect(callsFor('rag_ask')).toEqual([
       [
         'rag_ask',
-        { question: '¿Cuándo comenzó la huelga?', conversationId: undefined, topK: undefined },
+        { question: '¿Cuándo comenzó la huelga?', expectedProvider: 'openrouter', conversationId: undefined, topK: undefined },
       ],
     ])
 

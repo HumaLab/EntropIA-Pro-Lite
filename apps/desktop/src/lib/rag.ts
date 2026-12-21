@@ -128,6 +128,7 @@ export interface RagConversation {
 }
 
 export interface RagComposerRoute {
+  endpointId?: string
   provider: ModelRoute
   modelId: string
   reasoning: ReasoningChoice
@@ -139,6 +140,7 @@ export function ragComposerRoute(): Promise<RagComposerRoute> {
 
 export interface RagAskOptions {
   expectedProvider?: ModelRoute
+  expectedEndpointId?: string
   modelOverride?: string
   reasoning?: ReasoningChoice
   scope?: RagScope
@@ -158,6 +160,7 @@ export function ragAsk(
     question,
     conversationId,
     topK,
+    ...(options.expectedEndpointId ? { expectedEndpointId: options.expectedEndpointId } : {}),
     ...(options.expectedProvider ? { expectedProvider: options.expectedProvider } : {}),
     ...(options.modelOverride !== undefined ? { modelOverride: options.modelOverride } : {}),
     ...(options.reasoning !== undefined ? { reasoning: options.reasoning } : {}),

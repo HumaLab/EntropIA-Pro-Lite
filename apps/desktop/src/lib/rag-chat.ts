@@ -133,7 +133,7 @@ export class RagChatStore {
       errorSource: this._errorSource,
       draft: this._draft,
       composer: this._defaults && {
-        provider: this._defaults.provider,
+        ...this._defaults,
         modelId: this._overrides.modelOverride ?? this._defaults.modelId,
         reasoning: this._overrides.reasoning ?? this._defaults.reasoning,
       },
@@ -270,15 +270,16 @@ export class RagChatStore {
       if (this._defaults) {
         await this.refreshComposer()
         if (!this.isRequestCurrent(requestId, requestConversationId)) return
-        if (options.expectedProvider && options.expectedProvider !== this._defaults?.provider) {
+        if (
+          options.expectedProvider !== this._defaults?.provider ||
+          options.expectedEndpointId !== this._defaults?.endpointId
+        ) {
           throw new Error(t('ragChat.providerChanged'))
         }
       }
       this._messages = [...this._messages, { role: 'user', content: question }]
       this._draft = ''
       this.emit()
-      // Corpus is the backend's default: an untouched chat sends exactly the
-      // payload it always did.
       const response = await ragAsk(
         question,
         requestConversationId ?? undefined,
@@ -486,7 +487,10 @@ export class RagChatStore {
     const sequence = ++this._composerSequence
     const defaults = await ragComposerRoute().catch(() => null)
     if (sequence !== this._composerSequence) return
-    if (defaults?.provider !== this._defaults?.provider) this.clearComposerChoices()
+    if (
+      defaults?.provider !== this._defaults?.provider ||
+      defaults?.endpointId !== this._defaults?.endpointId
+    ) this.clearComposerChoices()
     if (!this._overrides.modelOverride && defaults?.modelId !== this._defaults?.modelId) {
       this._contextUsage = null
     }
@@ -518,9 +522,8 @@ export class RagChatStore {
       this._scope === 'corpus'
         ? { ...this._overrides }
         : { ...this._overrides, scope: this._scope, libraries: this._libraries }
-    if (options.modelOverride !== undefined || options.reasoning !== undefined) {
-      options.expectedProvider = this._defaults?.provider
-    }
+    options.expectedProvider = this._defaults?.provider
+    options.expectedEndpointId = this._defaults?.endpointId
     // An empty list is never sent: the backend reads it as the whole corpus.
     return collections && collections.length > 0 ? { ...options, collections } : options
   }
