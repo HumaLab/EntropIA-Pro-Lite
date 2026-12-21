@@ -259,8 +259,7 @@ export class RagChatStore {
     const requestId = ++this._requestId
     const requestConversationId = this._activeConversationId
 
-    this._messages = [...this._messages, { role: 'user', content: question }]
-    this._draft = ''
+    const options = this.askOptions()
     this._error = null
     this._errorSource = null
     this._loading = true
@@ -271,14 +270,20 @@ export class RagChatStore {
       if (this._defaults) {
         await this.refreshComposer()
         if (!this.isRequestCurrent(requestId, requestConversationId)) return
+        if (options.expectedProvider && options.expectedProvider !== this._defaults?.provider) {
+          throw new Error(t('ragChat.providerChanged'))
+        }
       }
+      this._messages = [...this._messages, { role: 'user', content: question }]
+      this._draft = ''
+      this.emit()
       // Corpus is the backend's default: an untouched chat sends exactly the
       // payload it always did.
       const response = await ragAsk(
         question,
         requestConversationId ?? undefined,
         undefined,
-        this.askOptions()
+        options
       )
       if (!this.isRequestCurrent(requestId, requestConversationId)) {
         // La respuesta llegó tarde para esta vista, pero la base SÍ cambió:

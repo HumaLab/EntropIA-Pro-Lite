@@ -529,6 +529,10 @@ pub async fn rag_ask(
         )
         .await?;
         let answer = validate_direct_answer(answer)?;
+        #[cfg(feature = "local-ml")]
+        if matches!(phase.mode, RagAnswerMode::Local) {
+            phase.model.clone_from(&usage.model_id);
+        }
         trace_stage(
             phase.trace,
             "direct_generation",
@@ -925,6 +929,10 @@ pub async fn rag_ask(
         &phase.params,
     )
     .await?;
+    #[cfg(feature = "local-ml")]
+    if matches!(phase.mode, RagAnswerMode::Local) {
+        phase.model.clone_from(&usage.model_id);
+    }
     trace_stage(
         trace,
         "generation",
@@ -1055,7 +1063,6 @@ async fn generate_answer(
             let question = question.to_string();
             let sources = sources.to_vec();
             let history = history.to_vec();
-            let model = model.to_owned();
             let params = *params;
             tokio::task::spawn_blocking(move || {
                 let conn = crate::db::open::open_archive_connection(&db_path).map_err(|error| {
@@ -1088,7 +1095,7 @@ async fn generate_answer(
                     &history,
                     &params,
                 );
-                let text = crate::llm::generate_local_chat(
+                let result = crate::llm::generate_local_chat_with_model(
                     &conn,
                     &db_path,
                     &app_handle,
@@ -1098,7 +1105,10 @@ async fn generate_answer(
                     params.temperature,
                     "[rag][local]",
                 )?;
-                Ok((text, RagContextUsage::local(model, n_ctx)))
+                Ok((
+                    result.text,
+                    RagContextUsage::local(result.model_id, result.context_limit),
+                ))
             })
             .await
             .map_err(|e| format!("Local RAG generation task panicked: {e}"))?
@@ -1132,7 +1142,6 @@ async fn generate_direct_answer(
             let db_path = db_path.to_path_buf();
             let question = question.to_string();
             let history = history.to_vec();
-            let model = model.to_owned();
             let params = *params;
             tokio::task::spawn_blocking(move || {
                 let conn = crate::db::open::open_archive_connection(&db_path).map_err(|error| {
@@ -1148,7 +1157,7 @@ async fn generate_direct_answer(
                 };
                 let prompt =
                     build_local_direct_prompt(n_ctx, max_tokens, &question, &history, &params);
-                let text = crate::llm::generate_local_chat(
+                let result = crate::llm::generate_local_chat_with_model(
                     &conn,
                     &db_path,
                     &app_handle,
@@ -1158,7 +1167,10 @@ async fn generate_direct_answer(
                     params.temperature,
                     "[rag][direct]",
                 )?;
-                Ok((text, RagContextUsage::local(model, n_ctx)))
+                Ok((
+                    result.text,
+                    RagContextUsage::local(result.model_id, result.context_limit),
+                ))
             })
             .await
             .map_err(|error| format!("Local direct generation task panicked: {error}"))?

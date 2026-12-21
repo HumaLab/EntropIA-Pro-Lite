@@ -174,7 +174,7 @@ describe('RagChatStore composer', () => {
     expect(snapshotOf(store).composer).toBeNull()
   })
 
-  it('drops usage on a model change and never sends remote choices to local', async () => {
+  it('stops on a provider change and keeps the draft for a deliberate resend', async () => {
     const state = setupBackend({
       route: { provider: 'openrouter', modelId: 'remote', reasoning: 'medium' },
       ask: () => ({ ...answer(null), contextUsage: { modelId: 'remote', inputTokens: 10 } }),
@@ -188,9 +188,22 @@ describe('RagChatStore composer', () => {
     store.setReasoning('high')
     state.route = { provider: 'local', modelId: 'local-model', reasoning: 'medium' }
     state.ask = () => answer(null)
-    await store.send('two')
-    expect(snapshotOf(store).composer).toMatchObject({ provider: 'local', modelId: 'local-model' })
-    expect(snapshotOf(store).contextUsage).toBeNull()
+    store.setDraft(' two ')
+    const messages = snapshotOf(store).messages
+    await store.send(snapshotOf(store).draft)
+    expect(callsFor('rag_ask')).toHaveLength(1)
+    expect(snapshotOf(store)).toMatchObject({
+      composer: { provider: 'local', modelId: 'local-model' },
+      contextUsage: null,
+      draft: ' two ',
+      messages,
+      loading: false,
+      errorSource: 'send',
+      error: 'Cambió el proveedor. Revisá el modelo y volvé a enviar la pregunta.',
+    })
+    await store.send(snapshotOf(store).draft)
+    expect(snapshotOf(store).error).toBeNull()
+    expect(snapshotOf(store).draft).toBe('')
     const payload = lastAskPayload(2)
     expect(payload).not.toHaveProperty('modelOverride')
     expect(payload).not.toHaveProperty('reasoning')

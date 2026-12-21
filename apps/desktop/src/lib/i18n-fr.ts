@@ -2899,6 +2899,7 @@ export const fr: PartialDictionary = {
   'ragChat.emptyState':
     'Posez une question sur vos transcriptions et documents. Les réponses citent leurs sources.',
   'ragChat.errorGeneric': 'Un problème est survenu lors de la requête.',
+  'ragChat.providerChanged': 'Le fournisseur a changé. Vérifiez le modèle et renvoyez votre question.',
   'ragChat.clear': 'Nouvelle conversation',
   'ragChat.openSource': 'Ouvrir la source',
   'ragChat.scopeLabel': 'Rechercher dans',

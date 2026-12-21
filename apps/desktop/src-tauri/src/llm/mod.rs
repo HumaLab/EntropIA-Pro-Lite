@@ -367,6 +367,38 @@ pub(crate) fn generate_local_chat(
     temperature: f32,
     log_prefix: &str,
 ) -> Result<String, String> {
+    generate_local_chat_with_model(
+        conn,
+        db_path,
+        app_handle,
+        instruction,
+        max_tokens,
+        n_ctx,
+        temperature,
+        log_prefix,
+    )
+    .map(|result| result.text)
+}
+
+#[cfg(feature = "local-ml")]
+pub(crate) struct LocalChatResult {
+    pub text: String,
+    pub model_id: String,
+    pub context_limit: u32,
+}
+
+#[cfg(feature = "local-ml")]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn generate_local_chat_with_model(
+    conn: &rusqlite::Connection,
+    db_path: &std::path::Path,
+    app_handle: &AppHandle,
+    instruction: &str,
+    max_tokens: i32,
+    n_ctx: u32,
+    temperature: f32,
+    log_prefix: &str,
+) -> Result<LocalChatResult, String> {
     let started = std::time::Instant::now();
     let fallback = match gemma_gpu::generate(
         app_handle,
@@ -389,7 +421,12 @@ pub(crate) fn generate_local_chat(
                     started.elapsed().as_secs_f32()
                 ),
             );
-            return Ok(text);
+            // gemma_gpu::generate rejects every filename except MODEL_FILENAME.
+            return Ok(LocalChatResult {
+                text,
+                model_id: MODEL_FILENAME.to_owned(),
+                context_limit: gemma_gpu::request_window(n_ctx),
+            });
         }
         Err(fallback) => fallback,
     };
@@ -399,7 +436,7 @@ pub(crate) fn generate_local_chat(
         "llm-local",
         format!("{log_prefix} Gemma cpu: {fallback}"),
     );
-    let engine = get_or_init_local_gemma_engine(conn, db_path, app_handle)?;
+    let (engine, model_id) = local_gemma_engine_with_model(conn, db_path, app_handle)?;
     let engine = engine
         .lock()
         .map_err(|error| format!("Local LLM engine lock poisoned: {error}"))?;
@@ -413,7 +450,22 @@ pub(crate) fn generate_local_chat(
             started.elapsed().as_secs_f32()
         ),
     );
-    Ok(text)
+    Ok(LocalChatResult {
+        text,
+        model_id,
+        context_limit: n_ctx,
+    })
+}
+
+#[cfg(any(feature = "local-ml", test))]
+fn resolve_gemma_engine_model(db_path: &std::path::Path) -> (PathBuf, String) {
+    let model_path = resolve_model_path(db_path);
+    let model = model_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_owned();
+    (model_path, model)
 }
 
 #[cfg(feature = "local-ml")]
@@ -422,6 +474,15 @@ pub(crate) fn get_or_init_local_gemma_engine(
     db_path: &std::path::Path,
     app_handle: &AppHandle,
 ) -> Result<SharedLocalLlmEngine, String> {
+    local_gemma_engine_with_model(conn, db_path, app_handle).map(|(engine, _)| engine)
+}
+
+#[cfg(feature = "local-ml")]
+fn local_gemma_engine_with_model(
+    conn: &rusqlite::Connection,
+    db_path: &std::path::Path,
+    app_handle: &AppHandle,
+) -> Result<(SharedLocalLlmEngine, String), String> {
     let mut cached = LOCAL_GEMMA_ENGINE
         .lock()
         .map_err(|error| format!("Local Gemma engine cache lock poisoned: {error}"))?;
@@ -430,16 +491,11 @@ pub(crate) fn get_or_init_local_gemma_engine(
         let (engine, model) = (Arc::clone(engine), model.clone());
         drop(cached);
         crate::processing::usage::select_model(conn, &model);
-        return Ok(engine);
+        return Ok((engine, model));
     }
 
     ensure_default_model_downloaded_if_missing(conn, db_path, app_handle)?;
-    let model_path = resolve_model_path(db_path);
-    let model = model_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_owned();
+    let (model_path, model) = resolve_gemma_engine_model(db_path);
     log::info!(target: "llm-local", "OCRC configured as text-only (multimodal disabled)");
     let engine = LlmEngine::init(LlmConfig {
         model_path,
@@ -458,7 +514,7 @@ pub(crate) fn get_or_init_local_gemma_engine(
     *cached = Some((Arc::clone(&engine), model.clone()));
     drop(cached);
     crate::processing::usage::select_model(conn, &model);
-    Ok(engine)
+    Ok((engine, model))
 }
 
 /// Whether the local Gemma file is already on disk. Unlike
@@ -4447,7 +4503,9 @@ mod tests {
         let legacy_file = models_dir.join("google_gemma-3-4b-it-Q4_K_M.gguf");
         std::fs::write(&legacy_file, b"legacy gguf").unwrap();
 
-        let resolved = resolve_model_path(&db_path);
+        let (resolved, model_id) = resolve_gemma_engine_model(&db_path);
+        assert_eq!(model_id, "google_gemma-3-4b-it-Q4_K_M.gguf");
+        assert_ne!(model_id, MODEL_FILENAME);
         assert_eq!(resolved, legacy_file);
         assert!(resolved.exists());
     }

@@ -1519,6 +1519,7 @@ const es = {
   'ragChat.emptyState':
     'Hacé una pregunta sobre tus transcripciones y documentos. Las respuestas citan las fuentes.',
   'ragChat.errorGeneric': 'Ocurrió un error al consultar.',
+  'ragChat.providerChanged': 'Cambió el proveedor. Revisá el modelo y volvé a enviar la pregunta.',
   'ragChat.clear': 'Nueva conversación',
   'ragChat.openSource': 'Abrir fuente',
   'ragChat.scopeLabel': 'Buscar en',
@@ -6261,6 +6262,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'ragChat.emptyState':
     'Ask a question about your transcriptions and documents. Answers cite their sources.',
   'ragChat.errorGeneric': 'Something went wrong while querying.',
+  'ragChat.providerChanged': 'The provider changed. Check the model and send your question again.',
   'ragChat.clear': 'New conversation',
   'ragChat.openSource': 'Open source',
   'ragChat.scopeLabel': 'Search in',
