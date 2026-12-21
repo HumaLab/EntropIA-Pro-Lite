@@ -258,15 +258,16 @@ export function collectNodeRelations<T extends RelationTriple>(
   id: string,
   triples: readonly T[],
   endpointKey: (name: string) => string,
-  onIncident: (row: T, self: boolean) => void
+  onIncident: (row: T, self: boolean, index: number) => void
 ): NodeRelation[] {
   const relations: NodeRelation[] = []
   const seen = new Map<string, NodeRelation>()
-  for (const triple of triples) {
+  for (let index = 0; index < triples.length; index++) {
+    const triple = triples[index]!
     const source = endpointKey(triple.subject)
     const target = endpointKey(triple.object)
     if (source !== id && target !== id) continue
-    onIncident(triple, source === target)
+    onIncident(triple, source === target, index)
     if (source === target) continue
     const relationKey = relationKeyOf(source, triple.predicate, target)
     const known = seen.get(relationKey)

@@ -1,3 +1,4 @@
+import { analysisSlot, textBytes } from './analysis-cache'
 import { collectNodeRelations, key } from './relation-graph'
 import type { EntityAliasResolver } from './entity-aliases'
 
@@ -198,6 +199,10 @@ function addTripleTargets(
   return [...byAddress.keys()].sort(compare).map((id) => byAddress.get(id)!)
 }
 
+// Only the last node per collection. A verified graph id covers ordered endpoints
+// and aliases, not evidence, item/asset ids or mentions. Never retain those rows.
+const nodePositions = analysisSlot<{ graphId: number; nodeId: string; positions: Uint32Array }>()
+
 /** One live selection: share endpoint keys and incident rows, never the preview's evidence. */
 export function prepareNode(
   id: string,
@@ -206,7 +211,8 @@ export function prepareNode(
   triples: readonly TripleRow[],
   context: ContextForItem,
   resolveAlias: EntityAliasResolver,
-  mentionKeys?: ReadonlyMap<string, string>
+  mentionKeys?: ReadonlyMap<string, string>,
+  verified?: { collectionId: string; graphId: number }
 ) {
   const canonical = resolveAlias(label).trim()
   const canonicalKey = key(canonical)
@@ -221,7 +227,21 @@ export function prepareNode(
     return normalized
   }
   const incident: TripleRow[] = []
-  const relations = collectNodeRelations(id, triples, endpointKey, (row) => incident.push(row))
+  const last = verified && nodePositions.get(verified.collectionId)
+  const positions = last && last.graphId === verified?.graphId && last.nodeId === id
+    ? last.positions : undefined
+  const candidates = positions ? Array.from(positions, (i) => triples[i]!) : triples
+  const found: number[] = []
+  const relations = collectNodeRelations(id, candidates, endpointKey, (row, _self, index) => {
+    incident.push(row)
+    if (verified && !positions) found.push(index)
+  })
+  if (verified && !positions) {
+    const indexes = Uint32Array.from(found)
+    nodePositions.setIfFits(verified.collectionId, {
+      graphId: verified.graphId, nodeId: id, positions: indexes,
+    }, indexes.byteLength + textBytes([id]) + 128)
+  }
   const mentions = entities.filter((row) => endpointKey(row.value) === id)
   // Only skip the target builders' second membership check for a matching canonical label.
   const targets =

@@ -72,6 +72,7 @@
   const currentLocale = locale
   let status = $state<'idle' | 'loading' | 'preview' | 'ready' | 'error'>('idle')
   let graph = $state<RelationGraph | null>(null)
+  let graphId: number | undefined
   let container: HTMLDivElement | undefined = $state()
   type ForceGraph3DConstructor = (typeof import('3d-force-graph'))['default']
   let instance: ForceGraph3DInstance | null = null
@@ -127,7 +128,8 @@
     status === 'ready' && selected?.kind === 'node' && graph
       ? prepareNode(
           selected.node.id, selected.node.label, entityRows, tripleRows, occurrenceContext,
-          resolveAlias, entityIndex.keys
+          resolveAlias, entityIndex.keys,
+          graphId === undefined ? undefined : { collectionId, graphId }
         )
       : null
   )
@@ -621,7 +623,6 @@
       .linkDirectionalParticleWidth(2)
   }
 
-  let graphId: number | undefined
   let aliasRows: Parameters<typeof collectionGraph>[4] = []
   let generation = 0
 

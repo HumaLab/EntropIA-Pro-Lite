@@ -97,8 +97,8 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-async function mountReturn() {
-  readRows.mockResolvedValue(rows('old'))
+async function mountReturn(initial = rows('old')) {
+  readRows.mockResolvedValue(initial)
   readAliases.mockResolvedValue(aliases)
   const original = render(RelationGraph3D, props)
   await screen.findByRole('button', { name: 'Guardar la red para Gephi (.gexf)' })
@@ -146,6 +146,44 @@ it('scans unrelated triples only once when enabling node passages', async () => 
   const panel = await screen.findByRole('region', { name: 'Autora' })
   expect(within(panel).getAllByRole('listitem')).toHaveLength(11)
   expect(reads).toBe(1)
+})
+
+it('reads unrelated endpoints only for topology validation on consecutive returns', async () => {
+  let unrelatedReads = 0
+  function data(version: 'old' | 'fresh') {
+    const result = rows(version)
+    result.triples.splice(1, 0, {
+      ...result.triples[0]!, id: 'unrelated', object: 'Otro lugar',
+      get subject() { unrelatedReads++; return 'Otra autora' },
+    })
+    return result
+  }
+  const { snapshot, passages, liveAliases } = await mountReturn(data('old'))
+  const fresh = data('fresh')
+  passages.resolve(fresh)
+  liveAliases.resolve(aliases)
+  for (let turn = 0; turn < 2; turn++) {
+    unrelatedReads = 0
+    const view = render(RelationGraph3D, { ...props, snapshot })
+    const relation = await screen.findByRole('button', { name: 'Alias relación 0 Lugar ×2' })
+    expect(unrelatedReads).toBe(1)
+    await fireEvent.click(relation)
+    expect(navigate).toHaveBeenCalledTimes(turn + 1)
+    expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({
+      itemId: 'fresh', assetId: 'fresh-asset', itemTitle: 'fresh title',
+    }))
+    view.unmount()
+  }
+
+  // The same ordered triples with a new alias have different incident positions.
+  readAliases.mockResolvedValue([...aliases, { aliasKey: 'otra autora', canonical: 'Autora' }])
+  render(RelationGraph3D, { ...props, snapshot })
+  const added = await screen.findByRole('button', { name: 'Otra autora relación 0 Otro lugar' })
+  await fireEvent.click(added)
+  expect(navigate).toHaveBeenCalledTimes(3)
+  expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({
+    itemId: 'fresh', assetId: 'fresh-asset', itemTitle: 'fresh title',
+  }))
 })
 
 it('shows a bounded, ordered node list before enabling controls from fresh same-topology data', async () => {
