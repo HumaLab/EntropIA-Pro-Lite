@@ -724,6 +724,7 @@ export const pt: PartialDictionary = {
     'Os valores exibidos são os padrões efetivos enviados ao OpenRouter para a correção de OCR, o resumo, as entidades (NER), as triplas e o agente de escrita.',
   'settings.modelParams.flow.ocrCorrection': 'Correção de OCR',
   'settings.modelParams.flow.summary': 'Resumo',
+  'settings.modelParams.flow.schema': 'Esquemas',
   'settings.modelParams.flow.ner': 'Entidades (NER)',
   'settings.modelParams.flow.triplets': 'Triplas',
   'settings.modelParams.flow.writingAgent': 'Agente de escrita',

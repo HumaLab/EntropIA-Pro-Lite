@@ -82,6 +82,9 @@
         value={currentModel()}
         onpick={onModelPick}
         label="model"
+        allowEmpty={flow === 'schema'}
+        emptyLabel={flow === 'schema' ? t('batch.schemaModelPlaceholder') : ''}
+        emptyProvider={flow === 'schema' && provider === 'custom' ? 'custom' : 'openrouter'}
         localSlot={flow === 'ocrCorrection' ? 'ocrCorrection' : 'generation'}
         hint={t('settings.modelParams.hint.model')}
         autoNote={showAutoNote && !isAgent}
