@@ -26,7 +26,7 @@ export function graphEntityTypes(
   return byName
 }
 
-// Passage evidence and WebGL state stay in the view.
+// This slot holds topology only. Passage evidence is revalidated independently.
 let nextId = 0
 const graphs = analysisSlot<{
   id: number

@@ -14,9 +14,9 @@ const { readRows, readAliases, replace, navigate, canvas, moveCamera } = vi.hois
   moveCamera: vi.fn(),
 }))
 
+vi.mock('$lib/graph-passages', () => ({ readGraphPassages: readRows }))
 vi.mock('$lib/db', () => ({
   getStore: () => ({
-    triples: { findGraphPassages: readRows },
     entityAliases: { list: readAliases },
   }),
 }))

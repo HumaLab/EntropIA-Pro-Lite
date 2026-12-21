@@ -13,6 +13,7 @@
   import { ActionIcon, IconButton, tooltip } from '@entropia/ui'
   import type { TripleRepo } from '@entropia/store'
   import { getStore } from '$lib/db'
+  import { readGraphPassages } from '$lib/graph-passages'
   import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
   import {
     collectionGraph, graphEntityTypes, previewGraph, rememberNodeList, takeNodeList,
@@ -672,7 +673,7 @@
           showGraph()
           return cached
         }),
-        getStore().triples.findGraphPassages(collectionId),
+        readGraphPassages(collectionId),
         getStore().entityAliases.list().catch(() => {
           aliasesFailed = true
           if (generation === request) nodePreview = undefined
