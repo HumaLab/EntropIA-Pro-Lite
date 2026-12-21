@@ -29,7 +29,7 @@ use tauri::Emitter;
 use super::intent::{format_history, IntentProvider, IntentRoute};
 use super::params::{rag_params_from_settings, RagParams, TOP_K_MAX, TOP_K_MIN};
 use super::scope::{self, RagLibraryRef, RagScope};
-use super::{retrieval, store};
+use super::{retrieval, store, RagContextUsage};
 use super::{RagAnswer, RagChatTurn, RagConversation, RagConversationSummary, RagSource};
 
 const QUESTION_MAX_CHARS: usize = 4000;
@@ -82,6 +82,26 @@ enum RagAnswerMode {
 }
 
 impl RagAnswerMode {
+    // Keep the configured route (including its helper model) immutable. Local
+    // Gemma accepts neither model selection nor a reasoning effort.
+    fn apply_overrides(
+        &self,
+        model: &mut String,
+        params: &mut RagParams,
+        model_override: Option<&str>,
+        reasoning: Option<&str>,
+    ) {
+        #[cfg(feature = "local-ml")]
+        if matches!(self, Self::Local) {
+            return;
+        }
+        if let Some(id) = model_override.map(str::trim).filter(|id| !id.is_empty()) {
+            *model = id.to_owned();
+        }
+        params.reasoning =
+            crate::llm::generation::parse_reasoning_setting(reasoning, params.reasoning);
+    }
+
     /// The engine that actually answers, for `RagAnswer::engine_used`
     /// (ENT-004b D3): `llm_mode=auto` may fall back to local, and the UI
     /// must show what ran, not what the settings asked for.
@@ -342,6 +362,8 @@ pub async fn rag_ask(
     scope: Option<String>,
     libraries: Option<Vec<RagLibraryRef>>,
     collections: Option<Vec<String>>,
+    model_override: Option<String>,
+    reasoning: Option<String>,
     app_handle: tauri::AppHandle,
     db: tauri::State<'_, crate::db::state::AppDbState>,
 ) -> Result<RagAnswer, String> {
@@ -362,12 +384,18 @@ pub async fn rag_ask(
         let settings_started = std::time::Instant::now();
         let conn = conn_arc.lock().map_err(|e| e.to_string())?;
         let trace = rag_trace_from_settings(&conn);
-        let (mode, model) = resolve_answer_mode(&conn)?;
+        let (mode, mut model) = resolve_answer_mode(&conn)?;
         #[cfg(not(feature = "local-ml"))]
         let reranker_model = super::reranker::resolve_reranker_model(&conn);
         #[cfg(feature = "local-ml")]
         let reranker_model = String::new();
         let mut params = rag_params_from_settings(&conn);
+        mode.apply_overrides(
+            &mut model,
+            &mut params,
+            model_override.as_deref(),
+            reasoning.as_deref(),
+        );
         params.top_k = resolve_top_k(requested_top_k, params.top_k);
         let retrieval_unit_setting = crate::settings::get_setting(&conn, "rag_retrieval_unit");
         let history = match history_conversation_id.as_deref() {
@@ -436,10 +464,11 @@ pub async fn rag_ask(
     if intent_route == IntentRoute::Direct {
         emit_progress(&app_handle, RagProgressStage::Writing);
         let generation_started = std::time::Instant::now();
-        let answer = generate_direct_answer(
+        let (answer, usage) = generate_direct_answer(
             &app_handle,
             &db_path,
             &phase.mode,
+            &phase.model,
             &question,
             &phase.history,
             &phase.params,
@@ -473,6 +502,7 @@ pub async fn rag_ask(
             answer,
             sources: Vec::new(),
             model: phase.model,
+            context_usage: Some(usage),
             engine_used: phase.mode.engine_used().to_string(),
             conversation_id,
             bibliography_notice: None,
@@ -829,11 +859,12 @@ pub async fn rag_ask(
 
     emit_progress(&app_handle, RagProgressStage::Writing);
     let generation_started = std::time::Instant::now();
-    let answer = generate_answer(
+    let (answer, usage) = generate_answer(
         &phase.project_context,
         &app_handle,
         &db_path,
         &phase.mode,
+        &phase.model,
         &question,
         &sources,
         &phase.history,
@@ -875,12 +906,49 @@ pub async fn rag_ask(
         answer,
         sources,
         model: phase.model,
+        context_usage: Some(usage),
         engine_used: phase.mode.engine_used().to_string(),
         conversation_id,
         bibliography_notice,
         bibliography_notice_detail,
         retrieval_degradation,
     })
+}
+
+#[cfg(feature = "local-ml")]
+impl RagContextUsage {
+    fn local(n_ctx: u32) -> Self {
+        Self {
+            model_id: crate::llm::MODEL_FILENAME.to_owned(),
+            input_tokens: None,
+            context_limit: Some(n_ctx),
+        }
+    }
+}
+
+async fn generate_remote_answer(
+    api_key: &str,
+    endpoint: Option<&str>,
+    model: &str,
+    prompt: &str,
+    params: &RagParams,
+) -> Result<(String, RagContextUsage), String> {
+    let client = crate::llm::openrouter::OpenRouterClient::new(api_key.to_owned(), model.to_owned())
+        .with_custom_endpoint(endpoint.map(str::to_owned));
+    let mut generation = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
+        params.max_tokens,
+        params.temperature,
+    );
+    generation.reasoning = params.reasoning;
+    let completion = client.generate_with_usage(prompt, &generation).await?;
+    Ok((
+        completion.text,
+        RagContextUsage {
+            model_id: completion.model_id,
+            input_tokens: completion.input_tokens,
+            context_limit: None,
+        },
+    ))
 }
 
 /// Genera la respuesta del LLM según el modo resuelto. El camino por defecto
@@ -899,16 +967,17 @@ async fn generate_answer(
     app_handle: &tauri::AppHandle,
     db_path: &std::path::Path,
     mode: &RagAnswerMode,
+    model: &str,
     question: &str,
     sources: &[RagSource],
     history: &[RagChatTurn],
     params: &RagParams,
-) -> Result<String, String> {
+) -> Result<(String, RagContextUsage), String> {
     match mode {
         RagAnswerMode::OpenRouter {
             api_key,
-            model,
             endpoint,
+            ..
         } => {
             // Branch remoto gateado por `llm_mode` + el pin del flujo `rag`.
             // El prompt remoto usa el texto crudo (sin wrapping Gemma).
@@ -921,16 +990,7 @@ async fn generate_answer(
                 &context,
                 &history_block,
             );
-            let client =
-                crate::llm::openrouter::OpenRouterClient::new(api_key.clone(), model.clone())
-                    .with_custom_endpoint(endpoint.clone());
-            let mut generation =
-                crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
-                    params.max_tokens,
-                    params.temperature,
-                );
-            generation.reasoning = params.reasoning;
-            client.generate(&prompt, &generation).await
+            generate_remote_answer(api_key, endpoint.as_deref(), model, &prompt, params).await
         }
         #[cfg(feature = "local-ml")]
         RagAnswerMode::Local => {
@@ -943,7 +1003,7 @@ async fn generate_answer(
             let sources = sources.to_vec();
             let history = history.to_vec();
             let params = *params;
-            tokio::task::spawn_blocking(move || -> Result<String, String> {
+            tokio::task::spawn_blocking(move || {
                 let conn = crate::db::open::open_archive_connection(&db_path).map_err(|error| {
                     format!("Failed to open DB for local RAG generation: {error}")
                 })?;
@@ -974,7 +1034,7 @@ async fn generate_answer(
                     &history,
                     &params,
                 );
-                crate::llm::generate_local_chat(
+                let text = crate::llm::generate_local_chat(
                     &conn,
                     &db_path,
                     &app_handle,
@@ -983,7 +1043,8 @@ async fn generate_answer(
                     n_ctx,
                     params.temperature,
                     "[rag][local]",
-                )
+                )?;
+                Ok((text, RagContextUsage::local(n_ctx)))
             })
             .await
             .map_err(|e| format!("Local RAG generation task panicked: {e}"))?
@@ -997,29 +1058,21 @@ async fn generate_direct_answer(
     app_handle: &tauri::AppHandle,
     db_path: &std::path::Path,
     mode: &RagAnswerMode,
+    model: &str,
     question: &str,
     history: &[RagChatTurn],
     params: &RagParams,
-) -> Result<String, String> {
+) -> Result<(String, RagContextUsage), String> {
     match mode {
         RagAnswerMode::OpenRouter {
             api_key,
-            model,
             endpoint,
+            ..
         } => {
             let history =
                 format_history(history, params.history_turns, params.history_turn_max_chars);
             let prompt = crate::llm::prompt::raw_direct_chat_answer(question, &history);
-            let client =
-                crate::llm::openrouter::OpenRouterClient::new(api_key.clone(), model.clone())
-                    .with_custom_endpoint(endpoint.clone());
-            let mut generation =
-                crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
-                    params.max_tokens,
-                    params.temperature,
-                );
-            generation.reasoning = params.reasoning;
-            client.generate(&prompt, &generation).await
+            generate_remote_answer(api_key, endpoint.as_deref(), model, &prompt, params).await
         }
         #[cfg(feature = "local-ml")]
         RagAnswerMode::Local => {
@@ -1028,7 +1081,7 @@ async fn generate_direct_answer(
             let question = question.to_string();
             let history = history.to_vec();
             let params = *params;
-            tokio::task::spawn_blocking(move || -> Result<String, String> {
+            tokio::task::spawn_blocking(move || {
                 let conn = crate::db::open::open_archive_connection(&db_path).map_err(|error| {
                     format!("Failed to open DB for local direct generation: {error}")
                 })?;
@@ -1042,7 +1095,7 @@ async fn generate_direct_answer(
                 };
                 let prompt =
                     build_local_direct_prompt(n_ctx, max_tokens, &question, &history, &params);
-                crate::llm::generate_local_chat(
+                let text = crate::llm::generate_local_chat(
                     &conn,
                     &db_path,
                     &app_handle,
@@ -1051,7 +1104,8 @@ async fn generate_direct_answer(
                     n_ctx,
                     params.temperature,
                     "[rag][direct]",
-                )
+                )?;
+                Ok((text, RagContextUsage::local(n_ctx)))
             })
             .await
             .map_err(|error| format!("Local direct generation task panicked: {error}"))?
@@ -1662,6 +1716,7 @@ fn empty_answer(model: String, engine_used: String, conversation_id: Option<Stri
         answer: String::new(),
         sources: Vec::new(),
         model,
+        context_usage: None,
         engine_used,
         conversation_id,
         bibliography_notice: None,
@@ -2203,6 +2258,42 @@ mod tests {
     }
 
     #[test]
+    fn composer_changes_only_the_final_request_on_the_resolved_route() {
+        use crate::llm::generation::ReasoningConfig;
+        let conn = conn_with_settings(&[
+            ("llm_mode", "openrouter"),
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("rag_provider", "custom"),
+            ("rag_model_custom_server", "custom/default"),
+            ("rag_reasoning", "low"),
+        ]);
+        let (mode, mut model) = resolve_answer_mode(&conn).unwrap();
+        let mut params = rag_params_from_settings(&conn);
+        mode.apply_overrides(&mut model, &mut params, Some(" custom/chat "), Some("high"));
+        assert_eq!(model, "custom/chat");
+        assert_eq!(params.reasoning, Some(ReasoningConfig::HIGH));
+        assert_eq!(mode.engine_used(), "custom");
+        assert!(
+            matches!(&mode, RagAnswerMode::OpenRouter { model, .. } if model == "custom/default")
+        );
+        mode.apply_overrides(&mut model, &mut params, Some("  "), Some("unknown"));
+        assert_eq!(model, "custom/chat");
+        assert_eq!(params.reasoning, Some(ReasoningConfig::HIGH));
+        mode.apply_overrides(&mut model, &mut params, None, Some("model"));
+        assert_eq!(params.reasoning, None);
+        assert_eq!(resolve_answer_mode(&conn).unwrap().1, "custom/default");
+        assert_eq!(
+            rag_params_from_settings(&conn).reasoning,
+            Some(ReasoningConfig::LOW)
+        );
+    }
+
+    #[tokio::test]
+    async fn final_chat_usage_tracks_the_successful_response_on_each_route() {
+        crate::llm::openrouter::exercise_chat_usage_responses().await;
+    }
+
+    #[test]
     fn resolve_answer_mode_openrouter_uses_the_rag_model_override() {
         let conn = conn_with_settings(&[
             ("llm_mode", "openrouter"),
@@ -2582,6 +2673,10 @@ mod tests {
         assert!(answer.answer.is_empty());
         assert!(answer.sources.is_empty());
         assert_eq!(answer.model, "modelo-x");
+        assert!(serde_json::to_value(&answer)
+            .unwrap()
+            .get("contextUsage")
+            .is_none());
         assert_eq!(answer.engine_used, "openrouter");
         assert_eq!(answer.conversation_id.as_deref(), Some("conv-1"));
     }

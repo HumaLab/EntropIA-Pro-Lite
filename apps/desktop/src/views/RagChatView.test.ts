@@ -75,6 +75,12 @@ function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
 
   mockInvoke.mockImplementation((async (command: string, args?: Record<string, unknown>) => {
     switch (command) {
+      case 'settings_get_many':
+        return { rag_provider: 'openrouter', rag_model: 'composer-model' }
+      case 'llm_model_catalog':
+        return []
+      case 'llm_model_reasoning_support':
+        return 'levels'
       case 'settings_get':
         return args?.key === 'rag_active_conversation' ? state.storedActiveId : null
       case 'settings_set':
@@ -200,6 +206,14 @@ beforeEach(() => {
 })
 
 describe('RagChatView', () => {
+  it('shows the configured RAG model in the composer actions', async () => {
+    setupBackend()
+    const { container } = render(RagChatView)
+    await waitFor(() =>
+      expect(container.querySelector('.chat-composer__actions')).toHaveTextContent('composer-model')
+    )
+  })
+
   it('keeps the typed draft and bounds dictation without sending', async () => {
     setupBackend()
     render(RagChatView)

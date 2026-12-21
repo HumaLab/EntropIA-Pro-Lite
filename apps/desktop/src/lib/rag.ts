@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { ReasoningChoice } from './settings'
 
 export interface RagSourceProvenance {
   retrievalUnit: string
@@ -60,6 +61,11 @@ export interface RagLibraryRef {
 }
 
 export interface RagAnswer {
+  contextUsage?: {
+    modelId: string
+    inputTokens: number | null
+    contextLimit?: number | null
+  } | null
   answer: string
   sources: RagSource[]
   model: string
@@ -121,6 +127,8 @@ export interface RagConversation {
 }
 
 export interface RagAskOptions {
+  modelOverride?: string
+  reasoning?: ReasoningChoice
   scope?: RagScope
   /** Libraries to search; absent or empty means every synced one. */
   libraries?: RagLibraryRef[] | null
@@ -138,6 +146,8 @@ export function ragAsk(
     question,
     conversationId,
     topK,
+    ...(options.modelOverride ? { modelOverride: options.modelOverride } : {}),
+    ...(options.reasoning ? { reasoning: options.reasoning } : {}),
     scope: options.scope,
     libraries: options.libraries ?? undefined,
     collections: options.collections ?? undefined,

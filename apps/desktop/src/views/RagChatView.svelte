@@ -36,6 +36,7 @@
     workLine,
   } from '$lib/rag-scope'
   import { downloadRagConversationPdf } from '$lib/rag-chat-export'
+  import ComposerControls from '../components/ComposerControls.svelte'
   import { ragChat, type UiMessage } from '$lib/rag-chat'
   import {
     RAG_PROGRESS_EVENT,
@@ -461,6 +462,7 @@
 
   $effect(() => {
     void ragChat.initialize()
+    void ragChat.refreshComposer()
   })
   const draftLimit = 4000
   let dictationPreview = $state('')
@@ -1060,6 +1062,16 @@
             disabled={$ragChat.loading}
           />
           <div class="chat-composer__actions">
+            {#if $ragChat.composer}
+              <ComposerControls
+                {...$ragChat.composer}
+                draft={$ragChat.draft}
+                usage={$ragChat.contextUsage}
+                disabled={$ragChat.loading || !$ragChat.initialized}
+                onmodel={(id) => ragChat.setModel(id)}
+                onreasoning={(choice) => ragChat.setReasoning(choice)}
+              />
+            {/if}
             {#if !$ragChat.loading}
               {#key $ragChat.activeConversationId ?? blankConversation}
                 <DraftDictation

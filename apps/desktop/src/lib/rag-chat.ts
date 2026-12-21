@@ -13,6 +13,7 @@ import {
   ragRenameConversation,
   ragGetConversation,
   ragListConversations,
+  type RagAnswer,
   type RagAskOptions,
   type RagConversationSummary,
   type RagLibraryRef,
@@ -21,7 +22,67 @@ import {
   type RagSource,
 } from './rag'
 import { noCollectionsChosen } from './rag-scope'
-import { settingsDelete, settingsGet, settingsSet, SETTINGS_KEYS } from './settings'
+import { providerKeyFor, routeFor, type ModelRoute } from './model-fields'
+import {
+  DEFAULT_LLM_MODE,
+  DEFAULT_OPENROUTER_MODEL,
+  DEFAULT_RAG_REASONING,
+  isReasoningChoice,
+  llmLocalModelIds,
+  settingsDelete,
+  settingsGet,
+  settingsGetMany,
+  settingsSet,
+  SETTINGS_KEYS,
+  type ReasoningChoice,
+} from './settings'
+
+interface ComposerDefaults {
+  provider: ModelRoute
+  modelId: string
+  reasoning: ReasoningChoice
+}
+
+async function readComposerDefaults(): Promise<ComposerDefaults> {
+  const keys = SETTINGS_KEYS
+  const pin = providerKeyFor('rag')
+  const values = await settingsGetMany([
+    pin,
+    keys.LLM_MODE,
+    keys.RAG_MODEL,
+    keys.OPENROUTER_MODEL,
+    keys.RAG_MODEL_CUSTOM_SERVER,
+    keys.OPENROUTER_MODEL_CUSTOM_SERVER,
+    keys.RAG_REASONING,
+  ])
+  const mode = values[keys.LLM_MODE]
+  const provider = routeFor('rag', {
+    variant: import.meta.env.VITE_LOCAL_ML === '1' ? 'pro' : 'lite',
+    llmMode: mode === 'local' || mode === 'openrouter' || mode === 'auto' ? mode : DEFAULT_LLM_MODE,
+    customUrl: '', // RAG uses a custom server only with an explicit pin.
+    providers: { rag: values[pin] ?? '' },
+  })
+  let modelId: string
+  if (provider === 'local') {
+    modelId = (await llmLocalModelIds()).generation
+  } else if (provider === 'custom') {
+    modelId =
+      values[keys.RAG_MODEL_CUSTOM_SERVER]?.trim() ||
+      values[keys.OPENROUTER_MODEL_CUSTOM_SERVER]?.trim() ||
+      ''
+  } else {
+    modelId =
+      values[keys.RAG_MODEL]?.trim() ||
+      values[keys.OPENROUTER_MODEL]?.trim() ||
+      DEFAULT_OPENROUTER_MODEL
+  }
+  const reasoning = values[keys.RAG_REASONING]?.trim()
+  return {
+    provider,
+    modelId,
+    reasoning: isReasoningChoice(reasoning) ? reasoning : DEFAULT_RAG_REASONING,
+  }
+}
 
 export interface UiMessage {
   role: 'user' | 'assistant'
@@ -41,6 +102,8 @@ export interface UiMessage {
 }
 
 export interface RagChatSnapshot {
+  composer: ComposerDefaults | null
+  contextUsage: NonNullable<RagAnswer['contextUsage']> | null
   conversations: RagConversationSummary[]
   activeConversationId: string | null
   messages: UiMessage[]
@@ -86,6 +149,10 @@ export class RagChatStore {
   private _error: string | null = null
   private _errorSource: RagChatErrorSource | null = null
   private _draft = ''
+  private _defaults: ComposerDefaults | null = null
+  private _composerSequence = 0
+  private _overrides: Pick<RagAskOptions, 'modelOverride' | 'reasoning'> = {}
+  private _contextUsage: RagChatSnapshot['contextUsage'] = null
   private _initialized = false
   private _scope: RagScope = 'corpus'
   private _libraries: RagLibraryRef[] | null = null
@@ -117,6 +184,12 @@ export class RagChatStore {
       error: this._error,
       errorSource: this._errorSource,
       draft: this._draft,
+      composer: this._defaults && {
+        provider: this._defaults.provider,
+        modelId: this._overrides.modelOverride ?? this._defaults.modelId,
+        reasoning: this._overrides.reasoning ?? this._defaults.reasoning,
+      },
+      contextUsage: this._contextUsage,
       initialized: this._initialized,
       scope: this._scope,
       libraries: this._libraries ? [...this._libraries] : null,
@@ -246,6 +319,11 @@ export class RagChatStore {
     this.emit()
 
     try {
+      // Settings can change in another pane while this composer stays mounted.
+      if (this._defaults) {
+        await this.refreshComposer()
+        if (!this.isRequestCurrent(requestId, requestConversationId)) return
+      }
       // Corpus is the backend's default: an untouched chat sends exactly the
       // payload it always did.
       const response = await ragAsk(
@@ -266,6 +344,8 @@ export class RagChatStore {
       if (response.conversationId) {
         this._activeConversationId = response.conversationId
       }
+      // An alias or fallback can resolve to a different model than the one requested.
+      this._contextUsage = response.contextUsage ?? null
       this._messages = [
         ...this._messages,
         {
@@ -316,6 +396,7 @@ export class RagChatStore {
     if (conversationId === this._activeConversationId) return
 
     const requestId = ++this._requestId
+    this.clearComposerChoices()
     this._loading = true
     this._error = null
     this._errorSource = null
@@ -348,6 +429,7 @@ export class RagChatStore {
    * creates one on the first send.
    */
   startNew(): void {
+    this.clearComposerChoices()
     this._requestId++
     this._activeConversationId = null
     this._messages = []
@@ -442,6 +524,36 @@ export class RagChatStore {
     this.emit()
   }
 
+  private clearComposerChoices(): void {
+    this._overrides = {}
+    this._contextUsage = null
+  }
+
+  async refreshComposer(): Promise<void> {
+    const sequence = ++this._composerSequence
+    const defaults = await readComposerDefaults().catch(() => null)
+    if (sequence !== this._composerSequence) return
+    if (defaults?.provider !== this._defaults?.provider) this.clearComposerChoices()
+    if (!this._overrides.modelOverride && defaults?.modelId !== this._defaults?.modelId) {
+      this._contextUsage = null
+    }
+    this._defaults = defaults
+    this.emit()
+  }
+
+  setModel(modelId: string): void {
+    if (!this._defaults || this._defaults.provider === 'local' || this._loading) return
+    this._overrides.modelOverride = modelId
+    this._contextUsage = null
+    this.emit()
+  }
+
+  setReasoning(reasoning: ReasoningChoice): void {
+    if (!this._defaults || this._defaults.provider === 'local' || this._loading) return
+    this._overrides.reasoning = reasoning
+    this.emit()
+  }
+
   /**
    * What the question carries besides its text: only the choices that apply
    * to the scope. Libraries mean nothing on the corpus, collections nothing
@@ -450,7 +562,9 @@ export class RagChatStore {
   private askOptions(): RagAskOptions {
     const collections = this._scope === 'biblioteca' ? null : this._collections
     const options: RagAskOptions =
-      this._scope === 'corpus' ? {} : { scope: this._scope, libraries: this._libraries }
+      this._scope === 'corpus'
+        ? { ...this._overrides }
+        : { ...this._overrides, scope: this._scope, libraries: this._libraries }
     // An empty list is never sent: the backend reads it as the whole corpus.
     return collections && collections.length > 0 ? { ...options, collections } : options
   }
@@ -468,6 +582,9 @@ export class RagChatStore {
 
   /** Test-only: restore pristine state so suites can isolate the singleton. */
   reset(): void {
+    this._composerSequence++
+    this._defaults = null
+    this.clearComposerChoices()
     this._conversationGeneration += 1
     this._requestId++
     this._pendingConversationRefreshes.clear()
