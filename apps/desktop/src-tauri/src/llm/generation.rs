@@ -19,6 +19,7 @@ pub enum GenerationFlow {
     Summary,
     Ner,
     Triplets,
+    Schema,
 }
 
 /// OpenRouter's `reasoning` request object, which Ollama's OpenAI-compatible
@@ -159,6 +160,21 @@ impl GenerationFlow {
                 default_model: DEFAULT_NER_OPENROUTER_MODEL,
                 default_max_tokens: 4096,
             },
+            Self::Schema => FlowSettings {
+                prompt: "prompt_schema",
+                model: "llm_schema_model",
+                temperature: "llm_schema_temperature",
+                max_tokens: "llm_schema_max_tokens",
+                top_p: "llm_schema_top_p",
+                top_k: "llm_schema_top_k",
+                presence_penalty: "llm_schema_presence_penalty",
+                frequency_penalty: "llm_schema_frequency_penalty",
+                stop_sequences: "llm_schema_stop_sequences",
+                reasoning: "llm_schema_reasoning",
+                default_prompt: prompt::DEFAULT_SCHEMA_PROMPT,
+                default_model: settings::DEFAULT_OPENROUTER_MODEL,
+                default_max_tokens: 2048,
+            },
             Self::Triplets => FlowSettings {
                 prompt: "prompt_triplets",
                 model: "llm_triplets_model",
@@ -183,7 +199,7 @@ impl GenerationFlow {
     pub fn default_reasoning(self) -> Option<ReasoningConfig> {
         match self {
             Self::Ner => Some(ReasoningConfig::NONE),
-            Self::OcrCorrection | Self::Summary | Self::Triplets => None,
+            Self::OcrCorrection | Self::Summary | Self::Triplets | Self::Schema => None,
         }
     }
 
@@ -191,21 +207,29 @@ impl GenerationFlow {
         let settings = self.settings();
         FlowGenerationConfig {
             model: settings.default_model.to_string(),
-            params: OpenRouterGenerationParams {
-                max_tokens: settings.default_max_tokens,
-                temperature: DEFAULT_TEMPERATURE,
-                top_p: Some(DEFAULT_TOP_P),
-                top_k: Some(DEFAULT_TOP_K),
-                presence_penalty: Some(DEFAULT_PRESENCE_PENALTY),
-                frequency_penalty: Some(DEFAULT_FREQUENCY_PENALTY),
-                stop: Vec::new(),
-                reasoning: self.default_reasoning(),
+            // Schema requests historically omitted optional sampling fields.
+            params: if self == Self::Schema {
+                OpenRouterGenerationParams::provider_defaults(
+                    settings.default_max_tokens,
+                    DEFAULT_TEMPERATURE,
+                )
+            } else {
+                OpenRouterGenerationParams {
+                    max_tokens: settings.default_max_tokens,
+                    temperature: DEFAULT_TEMPERATURE,
+                    top_p: Some(DEFAULT_TOP_P),
+                    top_k: Some(DEFAULT_TOP_K),
+                    presence_penalty: Some(DEFAULT_PRESENCE_PENALTY),
+                    frequency_penalty: Some(DEFAULT_FREQUENCY_PENALTY),
+                    stop: Vec::new(),
+                    reasoning: self.default_reasoning(),
+                }
             },
         }
     }
 
     fn accepts_prompt(self, template: &str) -> bool {
-        if !template.contains("{text}") {
+        if self != Self::Schema && !template.contains("{text}") {
             return false;
         }
 
@@ -216,7 +240,7 @@ impl GenerationFlow {
             Self::Triplets => ["subject", "predicate", "object"]
                 .iter()
                 .all(|key| template.contains(key)),
-            Self::OcrCorrection | Self::Summary => true,
+            Self::OcrCorrection | Self::Summary | Self::Schema => true,
         }
     }
 
@@ -267,54 +291,16 @@ pub fn generation_config_from_settings(
     FlowGenerationConfig {
         model,
         params: OpenRouterGenerationParams {
-            max_tokens: parse_i32_setting(
-                conn,
-                keys.max_tokens,
-                defaults.params.max_tokens,
-                1,
-                16_000,
-            ),
-            temperature: parse_f32_setting(
-                conn,
-                keys.temperature,
-                defaults.params.temperature,
-                0.0,
-                2.0,
-            ),
-            top_p: Some(parse_f32_setting(
-                conn,
-                keys.top_p,
-                defaults.params.top_p.unwrap_or(DEFAULT_TOP_P),
-                0.0,
-                1.0,
-            )),
-            top_k: Some(parse_i32_setting(
-                conn,
-                keys.top_k,
-                defaults.params.top_k.unwrap_or(DEFAULT_TOP_K),
-                0,
-                1000,
-            )),
-            presence_penalty: Some(parse_f32_setting(
-                conn,
-                keys.presence_penalty,
-                defaults
-                    .params
-                    .presence_penalty
-                    .unwrap_or(DEFAULT_PRESENCE_PENALTY),
-                -2.0,
-                2.0,
-            )),
-            frequency_penalty: Some(parse_f32_setting(
-                conn,
-                keys.frequency_penalty,
-                defaults
-                    .params
-                    .frequency_penalty
-                    .unwrap_or(DEFAULT_FREQUENCY_PENALTY),
-                -2.0,
-                2.0,
-            )),
+            max_tokens: parse_i32_setting(conn, keys.max_tokens, 1, 16_000)
+                .unwrap_or(defaults.params.max_tokens),
+            temperature: parse_f32_setting(conn, keys.temperature, 0.0, 2.0)
+                .unwrap_or(defaults.params.temperature),
+            top_p: parse_f32_setting(conn, keys.top_p, 0.0, 1.0).or(defaults.params.top_p),
+            top_k: parse_i32_setting(conn, keys.top_k, 0, 1000).or(defaults.params.top_k),
+            presence_penalty: parse_f32_setting(conn, keys.presence_penalty, -2.0, 2.0)
+                .or(defaults.params.presence_penalty),
+            frequency_penalty: parse_f32_setting(conn, keys.frequency_penalty, -2.0, 2.0)
+                .or(defaults.params.frequency_penalty),
             stop: settings::get_setting(conn, keys.stop_sequences)
                 .unwrap_or_default()
                 .lines()
@@ -341,13 +327,14 @@ fn non_empty_setting(conn: &Connection, key: &str) -> Option<String> {
 /// flow's own custom slot, then the shared custom fallback. Never the
 /// OpenRouter keys or defaults: a missing custom model is an error, so a
 /// custom URL with no custom model fails instead of billing OpenRouter.
-/// Maps the four queue flows onto the resolver's flow ids.
+/// Maps the queue flows onto the resolver's flow ids.
 fn route_flow(flow: GenerationFlow) -> super::route::Flow {
     match flow {
         GenerationFlow::OcrCorrection => super::route::Flow::OcrCorrection,
         GenerationFlow::Summary => super::route::Flow::Summary,
         GenerationFlow::Ner => super::route::Flow::Ner,
         GenerationFlow::Triplets => super::route::Flow::Triplets,
+        GenerationFlow::Schema => super::route::Flow::Schema,
     }
 }
 
@@ -390,18 +377,16 @@ pub fn generation_config_and_route_for_remote_request(
     Ok((config, route))
 }
 
-fn parse_i32_setting(conn: &Connection, key: &str, default: i32, min: i32, max: i32) -> i32 {
+fn parse_i32_setting(conn: &Connection, key: &str, min: i32, max: i32) -> Option<i32> {
     settings::get_setting(conn, key)
         .and_then(|value| value.trim().parse::<i32>().ok())
         .filter(|value| *value >= min && *value <= max)
-        .unwrap_or(default)
 }
 
-fn parse_f32_setting(conn: &Connection, key: &str, default: f32, min: f32, max: f32) -> f32 {
+fn parse_f32_setting(conn: &Connection, key: &str, min: f32, max: f32) -> Option<f32> {
     settings::get_setting(conn, key)
         .and_then(|value| value.trim().parse::<f32>().ok())
         .filter(|value| value.is_finite() && *value >= min && *value <= max)
-        .unwrap_or(default)
 }
 
 #[cfg(test)]
@@ -526,6 +511,33 @@ mod tests {
             assert_eq!(config.model, model);
             assert_eq!(config.params.max_tokens, max_tokens);
         }
+    }
+
+    #[test]
+    fn schema_omits_missing_sampling_settings_but_sends_explicit_neutral_values() {
+        let conn = settings_conn();
+        let params = || generation_config_from_settings(&conn, GenerationFlow::Schema).params;
+        let legacy = OpenRouterGenerationParams::provider_defaults(2048, 0.3);
+        assert_eq!(params(), legacy);
+
+        for (key, value) in [
+            ("llm_schema_top_p", "1"),
+            ("llm_schema_top_k", "0"),
+            ("llm_schema_presence_penalty", "0"),
+            ("llm_schema_frequency_penalty", "0"),
+        ] {
+            settings::set_setting(&conn, key, value).unwrap();
+        }
+        assert_eq!(
+            params(),
+            OpenRouterGenerationParams {
+                top_p: Some(1.0),
+                top_k: Some(0),
+                presence_penalty: Some(0.0),
+                frequency_penalty: Some(0.0),
+                ..legacy
+            }
+        );
     }
 
     #[test]

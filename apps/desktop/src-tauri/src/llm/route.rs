@@ -170,7 +170,8 @@ impl Flow {
     /// schema id is prepended by [`resolve_schema_route`]).
     pub fn openrouter_keys(self) -> &'static [&'static str] {
         match self {
-            Self::General | Self::Schema => &["openrouter_model"],
+            Self::General => &["openrouter_model"],
+            Self::Schema => &["llm_schema_model", "openrouter_model"],
             Self::OcrCorrection => &["llm_ocr_correction_model", "openrouter_model"],
             Self::Summary => &["llm_summary_model", "openrouter_model"],
             Self::Ner => &["openrouter_ner_model", "openrouter_model"],
@@ -195,7 +196,7 @@ impl Flow {
     }
 
     /// The flow's own custom-server slot. The general flow's slot *is* the
-    /// shared fallback; the schema flow's slot is per-schema id (see
+    /// shared fallback; the schema flow also has per-schema overrides (see
     /// [`schema_custom_key`]).
     pub fn custom_slot(self) -> Option<&'static str> {
         match self {
@@ -207,7 +208,7 @@ impl Flow {
             Self::Rag | Self::Research => Some(RAG_MODEL_CUSTOM_SERVER_KEY),
             Self::Help => Some(HELP_MODEL_CUSTOM_SERVER_KEY),
             Self::WritingAgent => Some(WRITING_AGENT_MODEL_CUSTOM_SERVER_KEY),
-            Self::Schema => None,
+            Self::Schema => Some("llm_schema_model_custom_server"),
         }
     }
 }
@@ -415,7 +416,7 @@ fn resolve_inner(
                     if let Some(model) = non_empty_setting(conn, &own) {
                         model
                     } else {
-                        custom_model_for_keys(conn, None, &own)?
+                        custom_model_for_keys(conn, flow.custom_slot(), &own)?
                     }
                 }
                 None => custom_model_for_keys(
@@ -462,7 +463,7 @@ pub fn resolve_flow_route(conn: &Connection, flow: Flow) -> Result<FlowRoute, Ro
 }
 
 /// Routes one extraction schema: the schema's own model on OpenRouter, its
-/// per-schema custom slot (then the shared fallback) on a custom server.
+/// per-schema custom slot (then the flow and shared defaults) on a custom server.
 pub fn resolve_schema_route(
     conn: &Connection,
     schema_id: &str,
@@ -481,7 +482,7 @@ pub fn resolve_schema_route(
 /// Routes the schema job the LLM queue runs: the executor already folded the
 /// per-schema custom slot into `model_override` (the custom-slot value on a
 /// custom server, the schema's own model on OpenRouter, or nothing), so the
-/// custom branch here only applies the override, then the shared fallback —
+/// custom branch here applies the override, then the flow and shared defaults —
 /// never another provider's slot. A missing custom model is
 /// `no_model_for_provider`, never a silent OpenRouter run.
 pub fn resolve_schema_job_route(
@@ -500,7 +501,11 @@ pub fn resolve_schema_job_route(
             let endpoint = custom_endpoint(conn)?;
             let model = match present {
                 Some(model) => model.to_string(),
-                None => custom_model_for_keys(conn, None, "a per-schema custom model")?,
+                None => custom_model_for_keys(
+                    conn,
+                    Flow::Schema.custom_slot(),
+                    "a per-schema custom model",
+                )?,
             };
             let api_key = settings::get_setting(conn, "openrouter_api_key").unwrap_or_default();
             Ok(FlowRoute {
