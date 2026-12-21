@@ -242,13 +242,15 @@ describe('HelpView', () => {
     expect(screen.queryByText(/Gemma/)).toBeNull()
     expect(askCalls[0]).not.toHaveProperty('remote')
     expect(askCalls[0]).not.toHaveProperty('composer')
+    expect(mockInvoke.mock.calls.some(([cmd]) => cmd === 'llm_model_catalog')).toBe(false)
     expect(askCalls[0]).not.toHaveProperty('documents')
   })
 
   it('sends one question to OpenRouter when asked, documents included', async () => {
     const askCalls = backend({
       hasKey: true,
-      status: { localEngine: true, localModelReady: true, model: 'openai/gpt-5.6-luna' },
+      status: { provider: 'openrouter', localEngine: true, localModelReady: true, model: 'vendor/requested' },
+      ask: { ...answer('Respuesta de ayuda'), usage: { modelId: 'vendor/reported', inputTokens: 4000 } },
     })
     render(HelpView)
 
@@ -266,6 +268,8 @@ describe('HelpView', () => {
     expect(askCalls[0]).toMatchObject({ remote: true, documents: true })
     // One question only: the next one goes back to the local Gemma.
     await screen.findByText('Respuesta de ayuda')
+    expect(screen.getByRole('checkbox', { name: 'OpenRouter' })).not.toBeChecked()
+    expect((await screen.findByText('50%')).getAttribute('aria-label')).toContain('vendor/reported')
     await sendQuestion('¿Y la fecha?')
     await waitFor(() => expect(askCalls).toHaveLength(2))
     expect(askCalls[1]).not.toHaveProperty('remote')

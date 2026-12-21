@@ -472,7 +472,8 @@ pub(crate) struct HelpComposer {
 
 impl HelpComposer {
     fn validate(&self, provider: &str) -> Result<Option<ReasoningConfig>, String> {
-        if self.provider != provider
+        if provider == "local"
+            || self.provider != provider
             || self.model_id.trim().is_empty()
             || self.model_id.len() > 256
             || self.model_id.chars().any(char::is_control)
@@ -723,6 +724,9 @@ pub async fn help_ask(
     // by the per-question `remote` flag) decides.
     let provider = route_result.as_ref().ok().map(|route| route.provider);
     if use_local_help_engine(help.local_engine, remote.unwrap_or(false), provider) {
+        if let Some(choice) = &composer {
+            choice.validate("local")?;
+        }
         // Documents reach the model only through the CONTENT tools (D16),
         // which the local engine cannot drive. The UI does not offer the
         // box here; this guards older clients.
@@ -1093,6 +1097,10 @@ mod tests {
             Some(ReasoningConfig::HIGH)
         );
         assert!(choice.validate("openrouter").is_err());
+        assert!(choice.validate("local").is_err());
+        choice.provider = "local".into();
+        assert!(choice.validate("local").is_err());
+        choice.provider = "custom".into();
         choice.reasoning = "invalid".into();
         assert!(choice.validate("custom").is_err());
         choice.reasoning = "model".into();

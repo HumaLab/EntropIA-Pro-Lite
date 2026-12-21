@@ -138,6 +138,7 @@
   let selectedModel = $state('')
   let reasoning = $state<ReasoningChoice>('model')
   let usage = $state<HelpAnswer['usage']>()
+  let answeringProvider = $state<HelpStatus['provider']>()
   const modelId = $derived(selectedModel || remoteModel)
   let useRemote = $state(false)
   // The local engine cannot use tools, so documents need OpenRouter.
@@ -455,6 +456,7 @@
     // work, and help_ask reports the key rejection for the rest.
     if (!question || sending || status === 'loading') return
     usage = undefined
+    answeringProvider = remoteProvider
     sending = true
     error = null
     // S19: the conversation is created with the first question; every
@@ -949,6 +951,7 @@
             modelId={localComposerModel || modelId}
             {reasoning}
             {usage}
+            usageProvider={sending || usage ? answeringProvider : null}
             {draft}
             disabled={sending}
             onmodel={(id) => {

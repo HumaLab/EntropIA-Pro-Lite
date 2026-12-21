@@ -22,6 +22,7 @@
     reasoning: ReasoningChoice
     onmodel: (id: string) => void
     onreasoning: (choice: ReasoningChoice) => void
+    usageProvider?: ModelRoute | null
     usage?: { modelId: string; inputTokens: number | null; contextLimit?: number | null } | null
     disabled?: boolean
     draft?: string
@@ -37,6 +38,7 @@
     onmodel,
     onreasoning,
     usage,
+    usageProvider,
     disabled = false,
     enabledProviders,
     onproviderpick,
@@ -52,6 +54,8 @@
   let modelButton = $state<HTMLButtonElement>()
 
   const local = $derived(provider === 'local')
+  const catalogProvider = $derived(usageProvider ?? provider)
+  const catalogUrl = $derived(catalogProvider === 'custom' ? customUrl : '')
   const baseUrl = $derived(provider === 'custom' ? customUrl : '')
   const remoteReady = $derived(provider === 'openrouter' || !!baseUrl)
   const canPick = $derived(
@@ -69,9 +73,9 @@
   $effect(() => {
     customUrl = ''
     localId = ''
-    if (!provider) return
+    if (!catalogProvider) return
     let active = true
-    if (provider === 'custom' || (onproviderpick && enabledProviders?.includes('custom'))) {
+    if (catalogProvider === 'custom' || (onproviderpick && enabledProviders?.includes('custom'))) {
       settingsGet(SETTINGS_KEYS.OPENAI_COMPATIBLE_BASE_URL)
         .then((url) => {
           if (active) customUrl = url?.trim() ?? ''
@@ -91,9 +95,10 @@
 
   $effect(() => {
     catalog = []
-    if (!provider || !remoteReady || provider === 'local') return
+    if (!catalogProvider || catalogProvider === 'local') return
+    if (catalogProvider === 'custom' && !catalogUrl) return
     let active = true
-    llmModelCatalog(provider, baseUrl)
+    llmModelCatalog(catalogProvider, catalogUrl)
       .then((models) => {
         if (active) catalog = models
       })

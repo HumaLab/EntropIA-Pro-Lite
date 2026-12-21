@@ -644,13 +644,14 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
   const CUSTOM_URL = 'http://127.0.0.1:11434'
 
   interface ProviderStored {
+    savePin?: () => Promise<void>
     settings?: Record<string, string | null>
     openrouter?: Array<{ id: string; name: string; context_length: number }>
     custom?: Array<{ id: string; name: string; context_length: number }>
   }
 
   /** Backend with per-key settings and per-provider catalogs. */
-  function providerBackend({ settings = {}, openrouter = [], custom = [] }: ProviderStored = {}) {
+  function providerBackend({ savePin, settings = {}, openrouter = [], custom = [] }: ProviderStored = {}) {
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
       const request = (args as { request?: { op?: string } } | undefined)?.request
       if (command === 'research_parameters_defaults') return { razonamiento: 'medium' }
@@ -659,7 +660,7 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
         const key = (args as { key?: string } | undefined)?.key ?? ''
         return settings[key] ?? null
       }
-      if (command === 'settings_set') return undefined
+      if (command === 'settings_set') return savePin?.()
       if (command === 'llm_model_catalog') {
         const source = (args as { source?: string } | undefined)?.source
         const baseUrl = (args as { baseUrl?: string } | undefined)?.baseUrl ?? ''
@@ -734,6 +735,42 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
     const { request } = providerCreateCalls()[0]![1] as { request: Record<string, unknown> }
     expect(request).toMatchObject({ op: 'create', modelo: llama.id, razonamiento: 'high' })
     expect(request.parameters).toBeUndefined()
+  })
+
+  it('blocks picks and sends while saving, keeps the old model on failure and retries', async () => {
+    let fail!: () => void
+    const pending = new Promise<void>((_, reject) => {
+      fail = () => reject(new Error('locked'))
+    })
+    providerBackend({
+      savePin: vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined),
+      settings: { rag_model: 'google/gemma', openai_compatible_base_url: CUSTOM_URL },
+      openrouter: [{ id: 'google/gemma', name: 'Gemma', context_length: 131072 }],
+      custom: [{ id: 'acme/research-9', name: 'Research 9', context_length: 32768 }],
+    })
+    render(ResearchView)
+    await providerWriteQuestion()
+    const pick = async () => {
+      await openModelPicker()
+      await screen.findByRole('option', { name: /research-9/ })
+      await fireEvent.input(providerModelBox(), { target: { value: 'research-9' } })
+      await fireEvent.keyDown(providerModelBox(), { key: 'Enter' })
+    }
+    await pick()
+    const model = screen.getByRole('button', { name: /^Modelo:/ })
+    const send = screen.getByRole('button', { name: 'Investigar' })
+    expect(model).toBeDisabled()
+    expect(send).toBeDisabled()
+    await fireEvent.click(send)
+    expect(providerCreateCalls()).toHaveLength(0)
+    fail()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/No se pudo guardar/)
+    expect(model).toHaveTextContent('google/gemma')
+    expect(send).toBeEnabled()
+    await pick()
+    expect(providerSettingsSets()).toHaveLength(2)
+    expect(screen.getByRole('button', { name: /^Modelo:/ })).toHaveTextContent('acme/research-9')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('lists both enabled providers with badges and persists the pin on pick', async () => {

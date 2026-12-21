@@ -101,6 +101,7 @@
   // Solo cambiar explícitamente de proveedor modifica la ruta de Investigación.
   let researchProvider = $state<ModelRoute | null>(null)
   let researchModel = $state('')
+  let savingProvider = $state(false)
   let savedReasoning = $state<ReasoningChoice>('medium')
   let jobReasoning = $state<ReasoningChoice>()
 
@@ -123,11 +124,22 @@
     submitError = null
   }
 
-  function chooseResearchProvider({ provider, modelId }: { provider: ModelRoute; modelId: string }) {
-    if (provider === 'local') return
+  async function chooseResearchProvider({ provider, modelId }: { provider: ModelRoute; modelId: string }) {
+    if (provider === 'local' || savingProvider) return
     if (provider !== researchProvider) {
-      researchProvider = provider
-      settingsSet(providerKeyFor('research'), provider).catch(() => {})
+      savingProvider = true
+      submitError = null
+      try {
+        await settingsSet(providerKeyFor('research'), provider)
+        researchProvider = provider
+      } catch {
+        submitError = translate('settings.searchIndex.saveFailed', {
+          error: translate('settings.help.label.model'),
+        })
+        return
+      } finally {
+        savingProvider = false
+      }
     }
     chooseResearchModel(modelId)
   }
@@ -311,6 +323,7 @@
     const parsedCalls = Number.parseInt(maxLlmCalls, 10)
     return (
       !creating &&
+      !savingProvider &&
       trimmedQuestion.length > 0 &&
       // Cada alcance exige lo que realmente usa: las colecciones alimentan la
       // pierna del corpus y las bibliotecas, la de la Biblioteca.
@@ -619,6 +632,7 @@
                 {#if researchProvider && researchProvider !== 'local'}
                   <ComposerControls
                     provider={researchProvider}
+                    disabled={savingProvider}
                     modelId={researchModel}
                     reasoning={jobReasoning ?? savedReasoning}
                     draft={question}
