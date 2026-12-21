@@ -3384,6 +3384,10 @@
     occurrenceSession !== null && sourceRead?.assetId === selectedAssetId && sourceRead?.text === null
   )
 
+  // Both opening effects need the same asset list. Share only within this
+  // flush: a later navigation or reload must read the archive again.
+  let openingAssets: { itemId: string; rows: Promise<Asset[]> } | null = null
+
   // Resolve item-level rows across visible pages, not an arbitrary first image.
   // This is read-only; a session owns a snapshot and never writes extracted text.
   $effect(() => {
@@ -3432,7 +3436,12 @@
     }
 
     void (async () => {
-      const firstAssets = await store.assets.findByItem(first.itemId).then(visibleAssets, () => [])
+      const rows = store.assets.findByItem(first.itemId)
+      openingAssets = { itemId: first.itemId, rows }
+      queueMicrotask(() => {
+        if (openingAssets?.rows === rows) openingAssets = null
+      })
+      const firstAssets = await rows.then(visibleAssets, () => [])
       if (cancelled) return
       await appendSteps(first, 0, candidatesFor(first, firstAssets))
       if (cancelled) return
@@ -3775,7 +3784,7 @@
       const store = getStore()
       const [loadedItem, loadedAssets, loadedCollection] = await Promise.all([
         store.items.findById(itemId),
-        store.assets.findByItem(itemId),
+        openingAssets?.itemId === itemId ? openingAssets.rows : store.assets.findByItem(itemId),
         store.collections.findById(collectionId),
       ])
       // Discard stale responses: a newer navigation may have started another

@@ -819,6 +819,7 @@ describe('ItemView multi-asset navigation', () => {
     ])
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     await waitFor(() => expect(store.extractions.findByAsset).toHaveBeenCalledWith('asset-page-2'))
+    expect(store.assets.findByItem.mock.calls).toEqual([['item-1']])
     expect(store.assets.findByItems).not.toHaveBeenCalled()
     expect(store.assets.findExtractionTexts).not.toHaveBeenCalled()
 

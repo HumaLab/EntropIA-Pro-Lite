@@ -415,6 +415,32 @@ describe('WorkPane', () => {
       expect(screen.getByRole('button', { name: 'Documento siguiente' })).toBeEnabled()
     })
 
+    it('keeps the sibling controls when only the page breadcrumb changes', async () => {
+      const items = storeRef.current.items
+      items.findPreviousCardSummary.mockResolvedValue({ id: 'item-0', title: 'Acta 0' })
+      items.findNextCardSummary.mockResolvedValue({ id: 'item-2', title: 'Acta 2' })
+      const nav = workspace.activeNavigation
+      nav.navigate(itemView({ assetId: 'page-1' }))
+      render(WorkPane, { paneId: workspace.activeTabId })
+      const previous = screen.getByRole('button', { name: 'Documento anterior' })
+      const next = screen.getByRole('button', { name: 'Documento siguiente' })
+      await waitFor(() => expect(previous).toBeEnabled())
+
+      nav.replace(itemView({ assetId: 'page-1', assetLabel: 'Acta.png', pageNumber: 1 }))
+      expect(await screen.findByText('Acta.png')).toBeVisible()
+      expect(items.findPreviousCardSummary).toHaveBeenCalledTimes(1)
+      expect(items.findNextCardSummary).toHaveBeenCalledTimes(1)
+      expect(previous).toBeEnabled()
+      expect(next).toBeEnabled()
+
+      nav.replace(itemView({ itemTitle: 'Zeta', assetId: 'page-2', assetLabel: 'Zeta.png' }))
+      const cursor = { id: 'item-1', title: 'Zeta' }
+      await waitFor(() =>
+        expect(items.findPreviousCardSummary).toHaveBeenLastCalledWith('col-1', cursor)
+      )
+      expect(items.findNextCardSummary).toHaveBeenLastCalledWith('col-1', cursor)
+    })
+
     it('disables the edge control that has no sibling', async () => {
       storeRef.current.items.findPreviousCardSummary.mockResolvedValue(null)
       storeRef.current.items.findNextCardSummary.mockResolvedValue({

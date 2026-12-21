@@ -628,6 +628,8 @@
   }
 
   async function loadItems() {
+    // An import from an earlier visit can settle after this view is gone.
+    if (destroyed) return
     const requestId = ++itemsLoadRequestId
     try {
       loading = true
@@ -1115,6 +1117,8 @@
 
   onDestroy(() => {
     destroyed = true
+    // A late first page must not start a stats scan on the shared UI connection.
+    itemsLoadRequestId++
     if (statsRefreshTimer !== null) clearTimeout(statsRefreshTimer)
     window.removeEventListener(
       DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT,
