@@ -2,33 +2,30 @@ use super::{run_blocking_db_task, select_rows_on, AppDbState};
 use sha2::{Digest, Sha256};
 
 // Match TripleRepo.findGraphPassages, including document and first-seen order.
-// One statement keeps all three projections in the same SQLite read snapshot.
+// Read documents in index order within one snapshot. Each correlated lookup
+// can follow its item_id index, sorting only the mentions of that document.
 const GRAPH_SQL: &str = r#"
-SELECT
-    (SELECT json_group_array(json_object('id', id, 'title', title)) FROM (
-        SELECT id, title FROM items WHERE collection_id = ?1
-        ORDER BY title COLLATE NOCASE, id
-    )),
-    (SELECT json_group_array(json_object(
+SELECT json_object('id', i.id, 'title', i.title),
+    (SELECT coalesce(group_concat(json_object(
         'id', id, 'itemId', item_id, 'assetId', asset_id,
         'subject', subject, 'predicate', predicate, 'object', object,
         'evidenceText', evidence_text, 'evidenceStart', evidence_start, 'evidenceEnd', evidence_end
-    )) FROM (
+    )), '') FROM (
         SELECT t.id, t.item_id, t.asset_id, t.subject, t.predicate, t.object,
                t.evidence_text, t.evidence_start, t.evidence_end
-        FROM items i JOIN triples t ON t.item_id = i.id
-        WHERE i.collection_id = ?1
-        ORDER BY i.title COLLATE NOCASE, i.id, t.rowid
+        FROM triples t WHERE t.item_id = i.id
+        ORDER BY t.rowid
     )),
-    (SELECT json_group_array(json_object(
+    (SELECT coalesce(group_concat(json_object(
         'itemId', item_id, 'assetId', asset_id, 'entityType', entity_type,
         'value', value, 'startOffset', start_offset, 'endOffset', end_offset
-    )) FROM (
+    )), '') FROM (
         SELECT e.item_id, e.asset_id, e.entity_type, e.value, e.start_offset, e.end_offset
-        FROM items i JOIN entities e ON e.item_id = i.id
-        WHERE i.collection_id = ?1 AND (e.source IS NULL OR e.source <> 'manual_deleted')
-        ORDER BY i.title COLLATE NOCASE, i.id, e.created_at, e.start_offset, e.value, e.rowid
+        FROM entities e WHERE e.item_id = i.id AND (e.source IS NULL OR e.source <> 'manual_deleted')
+        ORDER BY e.created_at, e.start_offset, e.value, e.rowid
     ))
+FROM items i WHERE i.collection_id = ?1
+ORDER BY i.title COLLATE NOCASE, i.id
 "#;
 
 fn read_graph(
@@ -37,14 +34,29 @@ fn read_graph(
     known: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     // Reuse both renderer SQL guards and release the connection before hashing.
-    let result = select_rows_on(db, GRAPH_SQL, &[collection_id.into()])?;
-    // A scalar subquery can lose its JSON subtype in SQLite. Keep the arrays
-    // separate rather than letting an outer json_object quote them as strings.
-    use serde_json::Value::String as Text;
-    let Some([Text(items), Text(triples), Text(entities)]) = result.first().map(Vec::as_slice)
-    else {
-        return Err("Expected three graph projections".into());
-    };
+    let rows = select_rows_on(db, GRAPH_SQL, &[collection_id.into()])?;
+    // Join SQLite's JSON fragments without parsing or re-escaping them. The
+    // three arrays must remain byte-identical to the collection projection.
+    let mut arrays = [String::from("["), String::from("["), String::from("[")];
+    for row in rows {
+        use serde_json::Value::String as Text;
+        let [Text(item), Text(triples), Text(entities)] = row.as_slice() else {
+            return Err("Expected three graph projections".into());
+        };
+        for (array, part) in arrays.iter_mut().zip([item, triples, entities]) {
+            if part.is_empty() {
+                continue;
+            }
+            if array.len() > 1 {
+                array.push(',');
+            }
+            array.push_str(part);
+        }
+    }
+    for array in &mut arrays {
+        array.push(']');
+    }
+    let [items, triples, entities] = &arrays;
     let mut hash = Sha256::new();
     for array in [items, triples, entities] {
         hash.update((array.len() as u64).to_le_bytes());
@@ -118,6 +130,16 @@ mod tests {
         let db = archive();
         let first = snapshot(&db, "c", None);
         let revision = first["revision"].as_str().unwrap();
+        // Revisions from the original collection-wide projection, including
+        // a document with no triples and a collection with no documents.
+        assert_eq!(
+            revision,
+            "e19ef7f3a4a9e4c4954d4be7981af8c947dfc2c3c9f2b8d70a359db05128ee69"
+        );
+        assert_eq!(
+            snapshot(&db, "empty", None)["revision"],
+            "a671620725d6d70e48f2c7dd7e31598f49ad979617af694e7600fecf863bd9dd"
+        );
         assert_eq!(
             first["rows"]["items"],
             json!([
