@@ -9,6 +9,8 @@ pub struct AppDbState {
     pub worker_conn: Arc<Mutex<Connection>>,
     /// Path to the SQLite file — needed by subsystems that open their own connections.
     pub db_path: PathBuf,
+    #[cfg(all(debug_assertions, not(feature = "local-ml")))]
+    pub(crate) graph_marks: Option<Arc<super::commands::graph::marks::Marks>>,
 }
 
 impl AppDbState {
@@ -16,6 +18,11 @@ impl AppDbState {
         Self {
             ui_conn: Arc::new(Mutex::new(ui_conn)),
             worker_conn: Arc::new(Mutex::new(worker_conn)),
+            #[cfg(all(debug_assertions, not(feature = "local-ml")))]
+            graph_marks: (crate::dev_profile::active() == Some("latency-real-01")
+                && crate::dev_profile::sync_disabled()
+                && db_path.ends_with("dev-profiles/latency-real-01/entropia.sqlite"))
+            .then(Default::default),
             db_path,
         }
     }

@@ -74,6 +74,30 @@ pub(crate) fn authorize(ctx: &AuthContext<'_>) -> Authorization {
         // directly or through a view/trigger.
         _ if action_table(&ctx.action).is_some_and(is_sensitive_table) => Authorization::Deny,
 
+        // Only the exact local invalidation triggers may rotate a stamp.
+        #[cfg(all(debug_assertions, not(feature = "local-ml")))]
+        _ if action_table(&ctx.action)
+            .is_some_and(|t| t.eq_ignore_ascii_case(super::commands::graph::marks::TABLE)) =>
+        {
+            if ctx.database_name == Some("main")
+                && super::commands::graph::marks::trusted_trigger(ctx.accessor)
+                && matches!(
+                    ctx.action,
+                    AuthAction::Read {
+                        column_name: "id",
+                        ..
+                    } | AuthAction::Update {
+                        column_name: "stamp",
+                        ..
+                    }
+                )
+            {
+                Authorization::Allow
+            } else {
+                Authorization::Deny
+            }
+        }
+
         // Sync bookkeeping is engine-owned (DESIGN §6.2). The capture triggers
         // are the one legitimate writer of `sync_oplog`: SQLite reports their
         // body with the trigger as `accessor`.

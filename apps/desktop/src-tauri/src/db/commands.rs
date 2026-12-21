@@ -11,9 +11,12 @@ use crate::db::sql_split::split_sql_statements;
 use crate::db::state::AppDbState;
 use crate::db::util::{is_safe_identifier, json_to_sql_param, quote_identifier};
 
-/// Tables that exist but must never reach the renderer: `app_settings` holds
-/// API keys (see [`sql_references_sensitive_table`]).
-const DB_BROWSER_HIDDEN_TABLES: &[&str] = &["app_settings"];
+/// Never expose credentials or the private development cache token.
+const DB_BROWSER_HIDDEN_TABLES: &[&str] = &[
+    "app_settings",
+    #[cfg(all(debug_assertions, not(feature = "local-ml")))]
+    graph::marks::TABLE,
+];
 
 /// Every ordinary table and view of the main schema, read from SQLite itself
 /// so a table added by a migration shows up without touching this file.
@@ -684,13 +687,10 @@ fn strip_sql_comments(sql: &str) -> Result<String, String> {
     }
 }
 
-/// True when a statement references the sensitive `app_settings` table, which
-/// holds API keys and other secrets. EntropIA Pro is 100% local, so these
-/// secrets live in the same SQLite file as user data; the renderer must never
-/// reach them through the generic db_* IPC surface.
+/// The renderer must not reach private tables through generic db_* IPC.
 fn sql_references_sensitive_table(sql: &str) -> bool {
     sql.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
-        .any(|token| token == "app_settings")
+        .any(|token| DB_BROWSER_HIDDEN_TABLES.contains(&token))
 }
 
 /// Error returned when the renderer tries to write the sync state (DESIGN §6.2).

@@ -1,6 +1,9 @@
 use super::{run_blocking_db_task, select_rows_on, AppDbState};
 use sha2::{Digest, Sha256};
 
+#[cfg(all(debug_assertions, not(feature = "local-ml")))]
+pub(crate) mod marks;
+
 // Match TripleRepo.findGraphPassages, including document and first-seen order.
 // Read documents in index order within one snapshot. Each correlated lookup
 // can follow its item_id index, sorting only the mentions of that document.
@@ -33,6 +36,18 @@ fn read_graph(
     collection_id: &str,
     known: Option<&str>,
 ) -> Result<Vec<u8>, String> {
+    #[cfg(all(debug_assertions, not(feature = "local-ml")))]
+    let pending = db.graph_marks.as_ref().and_then(|marks| {
+        marks
+            .sample(db, collection_id)
+            .map(|sample| (marks, sample))
+    });
+    #[cfg(all(debug_assertions, not(feature = "local-ml")))]
+    if let Some((marks, sample)) = pending {
+        if let Some(revision) = marks.hit(&sample, collection_id, known) {
+            return Ok(confirmed(&revision));
+        }
+    }
     // Reuse both renderer SQL guards and release the connection before hashing.
     let rows = select_rows_on(db, GRAPH_SQL, &[collection_id.into()])?;
     // Join SQLite's JSON fragments without parsing or re-escaping them. The
@@ -63,16 +78,22 @@ fn read_graph(
         hash.update(array.as_bytes());
     }
     let revision = hex::encode(hash.finalize());
+    #[cfg(all(debug_assertions, not(feature = "local-ml")))]
+    if let Some((marks, sample)) = pending {
+        marks.remember(db, collection_id, sample, &revision);
+    }
     // Only the native hex digest and SQLite-generated JSON enter this response.
     // Never interpolate the caller's revision or collection ID.
-    let body = if known == Some(&revision) {
-        format!(r#"{{"revision":"{revision}"}}"#)
-    } else {
-        format!(
-            r#"{{"revision":"{revision}","rows":{{"items":{items},"triples":{triples},"entities":{entities}}}}}"#
-        )
-    };
-    Ok(body.into_bytes())
+    if known == Some(&revision) {
+        return Ok(confirmed(&revision));
+    }
+    Ok(format!(
+        r#"{{"revision":"{revision}","rows":{{"items":{items},"triples":{triples},"entities":{entities}}}}}"#
+    ).into_bytes())
+}
+
+fn confirmed(revision: &str) -> Vec<u8> {
+    format!(r#"{{"revision":"{revision}"}}"#).into_bytes()
 }
 
 #[tauri::command]
@@ -86,6 +107,9 @@ pub async fn db_graph_passages(
         .await
         .map(tauri::ipc::Response::new)
 }
+
+#[cfg(all(test, debug_assertions, not(feature = "local-ml")))]
+mod marker_tests;
 
 #[cfg(test)]
 mod tests {
