@@ -1,4 +1,6 @@
-//! Local experiment, never part of the sync schema or a release build.
+//! Device-local graph invalidation. Keep the original experimental object names
+//! so an existing archive never gets a second set of triggers. Neither the
+//! migration registry nor the sync capture allowlist includes this cache.
 use rusqlite::{Connection, TransactionBehavior};
 use std::sync::{Mutex, OnceLock};
 
@@ -66,10 +68,48 @@ fn schema(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("PRAGMA main.schema_version", [], |row| row.get(0))
 }
 
+// REPLACE can displace a row without firing DELETE triggers. The owner lookup
+// above handles id and rowid only; don't trust a legacy or future extra key.
+fn supported_indexes(conn: &Connection) -> rusqlite::Result<bool> {
+    for table in ["items", "triples", "entities", TABLE] {
+        let extra: bool = conn.query_row(
+            r#"SELECT EXISTS(SELECT 1 FROM pragma_index_list(?1,'main')
+               WHERE origin <> 'pk' AND ("unique" OR ?1=?2))"#,
+            [table, TABLE],
+            |r| r.get(0),
+        )?;
+        if extra {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Only archives that have opened a graph need the local triggers. Build their
+/// reference definitions in memory, never from SQL taken from the archive.
+/// An absent or incompatible table leaves no canonical triggers: the audit
+/// drops any dangling ones rather than letting them break ordinary writes.
+pub(crate) fn include_in_audit(
+    conn: &Connection,
+    canonical: &mut Connection,
+) -> rusqlite::Result<()> {
+    let compatible: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?1 AND sql=?2)",
+        [TABLE, CREATE],
+        |r| r.get(0),
+    )?;
+    if compatible && supported_indexes(conn)? {
+        install(canonical)?;
+    }
+    Ok(())
+}
+
 fn install(conn: &mut Connection) -> rusqlite::Result<i64> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    // The startup audit may have removed the experimental triggers. Never
-    // trust an existing object just because its name happens to match.
+    if !supported_indexes(&tx)? {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    // Check definitions again under the write lock, including after a downgrade.
     for (name, sql) in [(TABLE, CREATE.to_owned())]
         .into_iter()
         .chain(TRIGGERS.map(|n| (n, trigger(n))))
@@ -85,8 +125,10 @@ fn install(conn: &mut Connection) -> rusqlite::Result<i64> {
             _ => return Err(rusqlite::Error::InvalidQuery),
         }
     }
+    // A previous session or an older client may have removed collections.
     tx.execute(
-        "INSERT OR IGNORE INTO dev_graph_marks SELECT id,randomblob(16) FROM collections",
+        "DELETE FROM dev_graph_marks WHERE NOT EXISTS
+         (SELECT 1 FROM collections WHERE id=dev_graph_marks.id)",
         [],
     )?;
     let installed = schema(&tx)?;
@@ -119,13 +161,33 @@ impl Marks {
             return None;
         }
         let expected = (*self.installed.get_or_init(|| install(&mut conn).ok()))?;
-        let stamp = conn
-            .query_row(
-                "SELECT stamp FROM main.dev_graph_marks WHERE id=?1",
-                [id],
-                |r| r.get::<_, [u8; 16]>(0),
-            )
-            .ok()?;
+        let stamp = match conn.query_row(
+            "SELECT stamp FROM main.dev_graph_marks WHERE id=?1",
+            [id],
+            |r| r.get::<_, [u8; 16]>(0),
+        ) {
+            Ok(stamp) => stamp,
+            Err(rusqlite::Error::QueryReturnedNoRows) => {
+                // Seed only real collections, including ones added by a later pull.
+                let tx = conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .ok()?;
+                if schema(&tx).ok()? != expected {
+                    return None;
+                }
+                let stamp = tx
+                    .query_row(
+                        "INSERT OR IGNORE INTO main.dev_graph_marks SELECT id,randomblob(16)
+                     FROM main.collections WHERE id=?1 RETURNING stamp",
+                        [id],
+                        |r| r.get(0),
+                    )
+                    .ok()?;
+                tx.commit().ok()?;
+                stamp
+            }
+            Err(_) => return None,
+        };
         (schema(&conn).ok()? == expected).then(|| Sample {
             stamp,
             changes: conn.total_changes(),

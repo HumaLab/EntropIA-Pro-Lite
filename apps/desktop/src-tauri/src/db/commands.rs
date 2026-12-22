@@ -11,12 +11,8 @@ use crate::db::sql_split::split_sql_statements;
 use crate::db::state::AppDbState;
 use crate::db::util::{is_safe_identifier, json_to_sql_param, quote_identifier};
 
-/// Never expose credentials or the private development cache token.
-const DB_BROWSER_HIDDEN_TABLES: &[&str] = &[
-    "app_settings",
-    #[cfg(all(debug_assertions, not(feature = "local-ml")))]
-    graph::marks::TABLE,
-];
+/// Never expose credentials or private collection stamps.
+const DB_BROWSER_HIDDEN_TABLES: &[&str] = &["app_settings", graph::marks::TABLE];
 
 /// Every ordinary table and view of the main schema, read from SQLite itself
 /// so a table added by a migration shows up without touching this file.
@@ -374,7 +370,11 @@ fn list_db_browser_tables(conn: &Connection) -> Result<Vec<DbBrowserTableInfo>, 
     // everything the selector offers can actually be opened.
     Ok(names
         .into_iter()
-        .filter(|name| !DB_BROWSER_HIDDEN_TABLES.contains(&name.as_str()))
+        .filter(|name| {
+            !DB_BROWSER_HIDDEN_TABLES
+                .iter()
+                .any(|hidden| name.eq_ignore_ascii_case(hidden))
+        })
         .filter(|name| is_safe_identifier(name))
         .map(|name| DbBrowserTableInfo { name })
         .collect())
@@ -1111,6 +1111,8 @@ mod tests {
                     Some("sqlite internal")
                 } else if name == "app_settings" {
                     Some("secrets")
+                } else if name.eq_ignore_ascii_case(graph::marks::TABLE) {
+                    Some("local graph stamps")
                 } else if virtual_tables.contains(&name.as_str()) {
                     Some("virtual (FTS5)")
                 } else if virtual_tables

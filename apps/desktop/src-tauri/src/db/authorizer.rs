@@ -75,7 +75,6 @@ pub(crate) fn authorize(ctx: &AuthContext<'_>) -> Authorization {
         _ if action_table(&ctx.action).is_some_and(is_sensitive_table) => Authorization::Deny,
 
         // Only the exact local invalidation triggers may rotate a stamp.
-        #[cfg(all(debug_assertions, not(feature = "local-ml")))]
         _ if action_table(&ctx.action)
             .is_some_and(|t| t.eq_ignore_ascii_case(super::commands::graph::marks::TABLE)) =>
         {

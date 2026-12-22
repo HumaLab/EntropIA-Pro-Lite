@@ -27,9 +27,7 @@ fn fixture() -> (tempfile::TempDir, AppDbState) {
          INSERT INTO triples(id,item_id) SELECT x,'a' FROM n;",
     )
     .unwrap();
-    let mut db = AppDbState::new(conn, Connection::open(&path).unwrap(), path);
-    assert!(db.graph_marks.is_none());
-    db.graph_marks = Some(Default::default());
+    let db = AppDbState::new(conn, Connection::open(&path).unwrap(), path);
     (dir, db)
 }
 
@@ -163,4 +161,156 @@ fn losing_a_trigger_disables_reuse_and_preserves_projection_errors() {
         .execute_batch("DROP TABLE triples")
         .unwrap();
     assert!(read_graph(&db, "A", refreshed["revision"].as_str()).is_err());
+}
+
+fn synced_archive() -> (tempfile::TempDir, AppDbState) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive.sqlite");
+    let mut conn = Connection::open(&path).unwrap();
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+        .unwrap();
+    crate::db::repairs::migrate_archive(&mut conn).unwrap();
+    crate::db::schema_audit::audit_and_repair(&mut conn, dir.path()).unwrap();
+    conn.execute_batch(
+        "INSERT INTO collections(id,name,created_at,updated_at) VALUES('A','Collection',1,1);
+         WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<120)
+         INSERT INTO items(id,title,collection_id,created_at,updated_at)
+         SELECT 'i'||x,'Title','A',1,1 FROM n;",
+    )
+    .unwrap();
+    crate::sync::test_support::set_session_with_capture(&conn);
+    let worker = Connection::open(&path).unwrap();
+    worker.execute_batch("PRAGMA foreign_keys=ON").unwrap();
+    (dir, AppDbState::new(conn, worker, path))
+}
+
+#[test]
+fn local_marks_follow_pull_and_tombstones_without_echo_or_tag_changes() {
+    use crate::sync::{
+        apply::{apply_page, ApplyContext},
+        engine::read_schema_tag,
+        http::PullRow,
+        test_support::{oplog_count, oplog_count_for, trg_sync_count},
+    };
+    let (dir, db) = synced_archive();
+    let worker = db.worker_conn.lock().unwrap();
+    let tag = read_schema_tag(&worker).unwrap();
+    assert!(!tag.is_empty());
+    let first = read(&db, None);
+    let known = first["revision"].as_str().unwrap();
+    assert_hit(&db, known);
+    let mut ctx = ApplyContext::new(dir.path());
+    let mut change = PullRow {
+        table: "items".into(),
+        row_id: "i1".into(),
+        server_seq: 1,
+        deleted: false,
+        changed_at: 2,
+        device_id: "other".into(),
+        payload: Some(
+            json!({"id":"i1","title":"Changed","collection_id":"A","created_at":1,"updated_at":2}),
+        ),
+    };
+    assert_eq!(
+        apply_page(&worker, &mut ctx, std::slice::from_ref(&change), 1)
+            .unwrap()
+            .applied,
+        1
+    );
+    let updated = read(&db, Some(known));
+    assert_eq!(
+        updated["rows"]["items"][0],
+        json!({"id":"i1","title":"Changed"})
+    );
+    let known = updated["revision"].as_str().unwrap();
+    assert_hit(&db, known);
+    change.deleted = true;
+    change.payload = None;
+    change.server_seq = 2;
+    assert_eq!(
+        apply_page(&worker, &mut ctx, &[change], 2).unwrap().applied,
+        1
+    );
+    let deleted = read(&db, Some(known));
+    assert_eq!(deleted["rows"]["items"].as_array().unwrap().len(), 119);
+    assert_eq!(oplog_count(&worker), 0);
+    execute_on(&db, "UPDATE items SET title='Local' WHERE id='i2'", &[]).unwrap();
+    assert_eq!(oplog_count_for(&worker, "items"), 1);
+    assert_eq!(oplog_count_for(&worker, "dev_graph_marks"), 0);
+    assert_eq!(trg_sync_count(&worker), 57);
+    assert_eq!(read_schema_tag(&worker).unwrap(), tag);
+}
+
+#[test]
+fn audit_restores_only_canonical_triggers_and_reopening_starts_cold() {
+    use crate::db::schema_audit::audit_and_repair;
+    let (dir, db) = synced_archive();
+    let first = read(&db, None);
+    let known = first["revision"].as_str().unwrap();
+    let path = db.db_path.clone();
+    drop(db);
+    let mut conn = Connection::open(&path).unwrap();
+    assert!(audit_and_repair(&mut conn, dir.path()).unwrap().is_clean());
+    conn.execute_batch(
+        "DROP TRIGGER dev_graph_items_update;
+         UPDATE items SET title='Earlier build' WHERE id='i1';
+         CREATE TRIGGER dev_graph_items_update BEFORE UPDATE ON items BEGIN SELECT 1; END;
+         DROP TRIGGER dev_graph_entities_delete;",
+    )
+    .unwrap();
+    let report = audit_and_repair(&mut conn, dir.path()).unwrap();
+    assert_eq!(
+        report.recreated,
+        ["dev_graph_entities_delete", "dev_graph_items_update"]
+    );
+    assert!(audit_and_repair(&mut conn, dir.path()).unwrap().is_clean());
+    let db = AppDbState::new(conn, Connection::open(&path).unwrap(), path);
+    let fresh = read(&db, Some(known));
+    assert_eq!(fresh["rows"]["items"][0]["title"], "Earlier build");
+    assert_hit(&db, fresh["revision"].as_str().unwrap());
+    let mut conn = db.worker_conn.lock().unwrap();
+    conn.execute_batch("DROP TABLE dev_graph_marks; CREATE TABLE dev_graph_marks(unrelated TEXT)")
+        .unwrap();
+    audit_and_repair(&mut conn, dir.path()).unwrap();
+    conn.execute_batch("UPDATE items SET title='Fallback' WHERE id='i1'")
+        .unwrap();
+    assert_eq!(
+        read(&db, fresh["revision"].as_str())["rows"]["items"][0]["title"],
+        "Fallback"
+    );
+}
+
+#[test]
+fn collections_created_after_first_read_can_reuse_verified_rows() {
+    let (_dir, db) = fixture();
+    db.worker_conn
+        .lock()
+        .unwrap()
+        .execute_batch("DELETE FROM collections WHERE id='A'")
+        .unwrap();
+    read_graph(&db, "B", None).unwrap();
+    db.worker_conn
+        .lock()
+        .unwrap()
+        .execute_batch("INSERT INTO collections VALUES('A')")
+        .unwrap();
+    let fresh = read(&db, None);
+    assert_hit(&db, fresh["revision"].as_str().unwrap());
+}
+
+#[test]
+fn replace_through_an_extra_unique_index_cannot_hide_a_displaced_owner() {
+    let (_dir, db) = fixture();
+    let worker = db.worker_conn.lock().unwrap();
+    worker
+        .execute_batch("CREATE UNIQUE INDEX legacy_key ON triples(evidence_text)")
+        .unwrap();
+    let first = read(&db, None);
+    worker
+        .execute_batch(
+            "INSERT OR REPLACE INTO triples(id,item_id,evidence_text) VALUES('moved','b','first')",
+        )
+        .unwrap();
+    let fresh = read(&db, first["revision"].as_str());
+    assert_eq!(fresh["rows"]["triples"].as_array().unwrap().len(), 500);
 }

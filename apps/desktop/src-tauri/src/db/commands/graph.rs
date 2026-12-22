@@ -1,7 +1,6 @@
 use super::{run_blocking_db_task, select_rows_on, AppDbState};
 use sha2::{Digest, Sha256};
 
-#[cfg(all(debug_assertions, not(feature = "local-ml")))]
 pub(crate) mod marks;
 
 // Match TripleRepo.findGraphPassages, including document and first-seen order.
@@ -36,14 +35,9 @@ fn read_graph(
     collection_id: &str,
     known: Option<&str>,
 ) -> Result<Vec<u8>, String> {
-    #[cfg(all(debug_assertions, not(feature = "local-ml")))]
-    let pending = db.graph_marks.as_ref().and_then(|marks| {
-        marks
-            .sample(db, collection_id)
-            .map(|sample| (marks, sample))
-    });
-    #[cfg(all(debug_assertions, not(feature = "local-ml")))]
-    if let Some((marks, sample)) = pending {
+    let marks = &db.graph_marks;
+    let pending = marks.sample(db, collection_id);
+    if let Some(sample) = pending {
         if let Some(revision) = marks.hit(&sample, collection_id, known) {
             return Ok(confirmed(&revision));
         }
@@ -78,8 +72,7 @@ fn read_graph(
         hash.update(array.as_bytes());
     }
     let revision = hex::encode(hash.finalize());
-    #[cfg(all(debug_assertions, not(feature = "local-ml")))]
-    if let Some((marks, sample)) = pending {
+    if let Some(sample) = pending {
         marks.remember(db, collection_id, sample, &revision);
     }
     // Only the native hex digest and SQLite-generated JSON enter this response.
@@ -108,7 +101,7 @@ pub async fn db_graph_passages(
         .map(tauri::ipc::Response::new)
 }
 
-#[cfg(all(test, debug_assertions, not(feature = "local-ml")))]
+#[cfg(test)]
 mod marker_tests;
 
 #[cfg(test)]

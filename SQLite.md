@@ -10,7 +10,7 @@ Guía operativa del esquema SQLite actual, su creación en runtime y las consult
 | Capa | Autoridad | Qué crea |
 |---|---|---|
 | Esquema migrado | `packages/store/src/migrations/*.sql` (`0001`..`0066`), aplicado por Rust (`apps/desktop/src-tauri/src/db/migrations.rs`); fixture `schema_full.sql` | Tablas de negocio, procesamiento por lotes, Escritura, Zotero/Biblioteca, capturas web, esquemas propios, historial de procesos, alias, versiones de transcripción, `vec_assets`, `rag_chunks`, FTS e índices/triggers de migración |
-| Inicio/runtime Rust | `db/repairs.rs`, `db/schema_audit.rs`, `settings.rs`, `nlp/embeddings.rs`, `sync/schema.rs` | Reparaciones idempotentes, auditoría de triggers/vistas, `app_settings`, `rag_asset_embedding_state` y trece tablas `sync_*` |
+| Inicio/runtime Rust | `db/repairs.rs`, `db/schema_audit.rs`, `db/commands/graph/marks.rs`, `settings.rs`, `nlp/embeddings.rs`, `sync/schema.rs` | Reparaciones idempotentes, auditoría de triggers/vistas, `app_settings`, `rag_asset_embedding_state` y trece tablas `sync_*` |
 | Internas de SQLite/FTS5 | SQLite | `sqlite_sequence` y tablas shadow de `fts_items`, `rag_chunks_fts` y `bibliographic_profile_fts` |
 
 `packages/store/src/schema.ts` es un modelo ORM parcial. No reemplaza al DDL migrado ni al DDL creado por Rust. El registro de migraciones que usa el renderer (`packages/store/src/migrations.generated.ts`) se genera desde los `.sql` con `pnpm --filter @entropia/store generate-migrations`; las notas de diseño de cada migración están en `packages/store/src/migrations/NOTES.md`.
@@ -55,7 +55,7 @@ Las copias de seguridad (**Configuración → Copias**) son carpetas `entropia-b
 5. El renderer ejecuta `runMigrations()` solo como verificación: comprueba que el horizonte esté aplicado y no ejecuta DDL. Desde la Fase 4.4a un authorizer de SQLite rechaza toda sentencia de esquema (CREATE/DROP/ALTER, REINDEX, ANALYZE) que venga del renderer.
 6. Al cerrar, si conviene, la app compacta la base con `VACUUM` y la pasa a `auto_vacuum = INCREMENTAL` (`db/compact.rs`); desde entonces recupera páginas libres de a tramos al iniciar.
 
-`apps/desktop/src-tauri/tests/fixtures/schema_full.sql` representa el resultado migrado de una instalación nueva y `schema_canonical.json` es el volcado canónico que ata el runner de Rust al de TypeScript. No incluyen las tablas exclusivamente runtime (`app_settings`, `rag_asset_embedding_state`, `sync_*`) ni las tablas shadow que SQLite crea al materializar FTS5.
+`apps/desktop/src-tauri/tests/fixtures/schema_full.sql` representa el resultado migrado de una instalación nueva y `schema_canonical.json` es el volcado canónico que ata el runner de Rust al de TypeScript. No incluyen las tablas exclusivamente runtime (`app_settings`, `dev_graph_marks`, `rag_asset_embedding_state`, `sync_*`) ni las tablas shadow que SQLite crea al materializar FTS5.
 
 ## Clasificación de tablas
 
@@ -100,6 +100,8 @@ Cada columna nueva de una tabla sincronizada y cada migración nueva elevan el `
 `_migrations`, `vec_assets`, `rag_chunks`, `fts_items`, `fts_items_vocab`, `rag_chunks_fts`.
 
 ### Creadas o gestionadas en runtime Rust
+
+La primera lectura del grafo en Lite o Pro instala `dev_graph_marks` y nueve disparadores locales. Pese al nombre histórico, esta tabla privada no es exclusiva de desarrollo. Guarda una marca aleatoria por colección consultada, no el contenido de los pasajes. No entra en `_migrations` ni en `sync_oplog` y no eleva `schema_tag`. Al reabrir, la auditoría verifica las definiciones de los disparadores y el grafo debe volver a validar el contenido.
 
 `app_settings`, `rag_asset_embedding_state` y trece tablas `sync_*`: `sync_meta`, `sync_oplog`, `sync_row_versions`, `sync_conflicts`, `sync_pending_rows`, `sync_pending_blobs`, `sync_web_pending_blobs`, `sync_pending_fts`, `sync_topic_aliases`, `sync_blob_index`, `sync_derived_vectors`, `sync_derived_ocr_pages`, `sync_derived_contracts`.
 
@@ -200,6 +202,7 @@ entropia.sqlite
 │   └── bibliographic_profile_fts: item_id, canonical_text
 ├── runtime Rust
 │   ├── app_settings: key, value
+│   ├── dev_graph_marks: id, stamp
 │   ├── rag_asset_embedding_state: asset_id, item_id, rag_incomplete, failure_count, next_retry_at_ms, last_error, updated_at_ms
 │   ├── sync_meta: key, value
 │   ├── sync_oplog: seq, table_name, row_id, op, changed_at
@@ -396,6 +399,7 @@ SQLite también crea índices automáticos para PK/UNIQUE; no se enumeran porque
 | `trg_processing_extractions_*`, `trg_processing_transcriptions_*` | 6 | INSERT/UPDATE/DELETE sobre `extractions` y `transcriptions` | Marcan la revisión de origen del asset en `processing_asset_revisions` para que el lote invalide embeddings viejos |
 | `processing_tasks_settle_dependents` | 1 | `processing_tasks` | Cuando una tarea termina, pasa a `pending` las tareas bloqueadas que dependían de ella o, si no tuvo éxito, las marca `failed` con `dependency_failed` |
 | `bibliographic_profile_fts_*` | 3 | INSERT/UPDATE/DELETE sobre `bibliographic_semantic_profiles` | Mantienen `bibliographic_profile_fts` |
+| `dev_graph_*` | 9 | `items`, `triples`, `entities` | Renuevan las marcas de las colecciones afectadas incluso durante un pull, sin generar envíos |
 | `trg_sync_*` | 57 | 19 tablas x INSERT/UPDATE/DELETE | Agrega operaciones a `sync_oplog` cuando capture está habilitado y no se está aplicando un pull |
 
 La allowlist sync exacta (`SYNCED_TABLES` en `apps/desktop/src-tauri/src/sync/capture.rs`) es: `collections`, `items`, `assets`, `notes`, `annotations`, `extractions`, `transcriptions`, `layouts`, `entities`, `triples`, `topics`, `item_topics`, `llm_results`, `rag_conversations`, `rag_messages`, `vec_assets`, `web_sources`, `web_captures` (estas dos solo viajan si el servidor anuncia la capacidad `web-capture-v1`) y `entity_aliases` (habilitada por la capacidad `entity-aliases-v1`).
