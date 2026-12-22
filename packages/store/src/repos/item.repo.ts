@@ -958,6 +958,8 @@ export class ItemRepo {
    */
   async getCollectionStats(collectionId: string): Promise<CollectionStats> {
     if (this.rawClient) {
+      // A single indexed NULL check per table lets SQLite skip per-page
+      // document lookups when all annotations belong to individual files.
       const rows = await this.rawClient.select<CollectionStatsRow>(
         `
           WITH viewable_assets AS (
@@ -978,11 +980,17 @@ export class ItemRepo {
             )) AS embed_count,
             COUNT(*) FILTER (WHERE
               EXISTS (SELECT 1 FROM entities en WHERE en.asset_id = va.id)
-              OR EXISTS (SELECT 1 FROM entities en WHERE en.item_id = va.item_id AND en.asset_id IS NULL)
+              OR (
+                EXISTS (SELECT 1 FROM entities WHERE asset_id IS NULL)
+                AND EXISTS (SELECT 1 FROM entities en WHERE en.item_id = va.item_id AND en.asset_id IS NULL)
+              )
             ) AS ner_count,
             COUNT(*) FILTER (WHERE
               EXISTS (SELECT 1 FROM triples tr WHERE tr.asset_id = va.id)
-              OR EXISTS (SELECT 1 FROM triples tr WHERE tr.item_id = va.item_id AND tr.asset_id IS NULL)
+              OR (
+                EXISTS (SELECT 1 FROM triples WHERE asset_id IS NULL)
+                AND EXISTS (SELECT 1 FROM triples tr WHERE tr.item_id = va.item_id AND tr.asset_id IS NULL)
+              )
             ) AS triples_count,
             COUNT(*) FILTER (WHERE va.type = 'pdf') AS pdf_pages_count,
             COUNT(*) FILTER (WHERE va.type = 'image') AS images_count,

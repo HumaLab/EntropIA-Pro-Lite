@@ -820,6 +820,38 @@ describe('ItemRepo', () => {
       return db
     }
 
+    it('skips document lookups when all entities and triples belong to individual files', async () => {
+      const db = createStatsSqlite()
+      let documentReads = 0
+      db.function('read_item', (value) => {
+        documentReads++
+        return value
+      })
+      // Count real SQLite evaluations, not elapsed time or a particular query plan.
+      for (const table of ['entities', 'triples']) {
+        db.exec(`
+          DELETE FROM ${table} WHERE asset_id IS NULL;
+          ALTER TABLE ${table} RENAME TO stored_${table};
+          CREATE VIEW ${table} AS
+            SELECT read_item(item_id) AS item_id, asset_id FROM stored_${table};
+        `)
+      }
+
+      expect(await repoOver(db).getCollectionStats('col-1')).toEqual({
+        items: 3,
+        assets: 5,
+        ocr: 2,
+        embeddings: 2,
+        ner: 1,
+        triples: 1,
+        pdfPages: 1,
+        images: 2,
+        audios: 2,
+        stt: 1,
+      })
+      expect(documentReads).toBe(0)
+    })
+
     it('counts items, all assets, and processed assets across real SQLite rows', async () => {
       const db = createStatsSqlite()
       const rawClient = {
