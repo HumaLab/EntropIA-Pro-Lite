@@ -3312,11 +3312,13 @@ export const pt: PartialDictionary = {
   'collection.publish.confirm': 'Publicar',
   'collection.publish.splitNotice':
     'É pesada: vai sair em {count} ou mais lotes, um depois do outro. Todos ficam na mesma coleção da web.',
-  'collection.publish.preparing': 'Preparando a coleção...',
-  'collection.publish.sending': 'Publicando no EntropIA Web...',
-  'collection.publish.sendingPart': 'Publicando no EntropIA Web: lote {index} de {total}...',
-  'collection.publish.connecting':
+  'entropiaWeb.sending.preparing': 'Preparando «{name}» para o EntropIA Web...',
+  'entropiaWeb.sending.upload': 'Enviando «{name}» ao EntropIA Web: {percent} %',
+  'entropiaWeb.sending.saving': 'O EntropIA Web está salvando «{name}»...',
+  'entropiaWeb.sending.part': '(lote {index} de {total})',
+  'entropiaWeb.sending.connecting':
     'O navegador abriu: entre com a sua conta e clique em «Conectar». A publicação continua sozinha depois.',
+  'entropiaWeb.sending.open': 'Ver o que está sendo enviado',
   'collection.publish.done': 'Publicada no EntropIA Web, em «{project}»: {count} documento(s).',
   'collection.publish.open': 'Abrir no EntropIA Web',
   'collection.publish.skippedAssets':

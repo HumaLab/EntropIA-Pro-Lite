@@ -2,8 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const invoke = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }))
+const { uploadHandlers } = vi.hoisted(() => ({
+  uploadHandlers: [] as Array<(event: { payload: { sent: number; total: number } }) => void>,
+}))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (_name: string, handler: (typeof uploadHandlers)[number]) => {
+    uploadHandlers.push(handler)
+    return Promise.resolve(() => uploadHandlers.splice(uploadHandlers.indexOf(handler), 1))
+  },
+}))
 
-import { publishToEntropiaWeb } from './entropia-web'
+import { get } from 'svelte/store'
+import { publishToEntropiaWeb, sendingLabel, webSending, whileSending } from './entropia-web'
 
 const published = { proyecto: 'Cartas', url: 'https://x', creado: true, documentos: 2, imagenes: 0 }
 
@@ -45,5 +55,41 @@ describe('publishToEntropiaWeb', () => {
     const failure = await publishToEntropiaWeb('{}', onConnecting).catch((error: unknown) => error)
     expect(failure).toBe('EntropIA Web respondió 422: sin items')
     expect(onConnecting).not.toHaveBeenCalled()
+  })
+})
+
+describe('whileSending', () => {
+  const label = () => {
+    const sending = get(webSending)
+    return sending ? sendingLabel(sending) : null
+  }
+  const upload = (sent: number, total: number) =>
+    uploadHandlers.forEach((handler) => handler({ payload: { sent, total } }))
+
+  it('shows each step of the send in the footer and clears it at the end', async () => {
+    let finish: () => void = () => {}
+    const done = whileSending({ kind: 'collection', id: 'c1', name: 'Cartas' }, (update) => {
+      update({ part: { index: 2, total: 3 } })
+      return new Promise<void>((resolve) => (finish = resolve))
+    })
+    await vi.waitFor(() => expect(get(webSending)?.part).toBeDefined())
+
+    expect(label()).toBe('Preparando «Cartas» para EntropIA Web... (tanda 2 de 3)')
+    upload(400, 1000)
+    expect(label()).toBe('Enviando «Cartas» a EntropIA Web: 40 % (tanda 2 de 3)')
+    upload(1000, 1000)
+    expect(label()).toBe('EntropIA Web está guardando «Cartas»... (tanda 2 de 3)')
+
+    finish()
+    await done
+    expect(get(webSending)).toBeNull()
+    expect(uploadHandlers).toHaveLength(0)
+  })
+
+  it('clears the footer when the send fails', async () => {
+    await expect(
+      whileSending({ kind: 'writing', id: 'w1', name: 'Tesis' }, () => Promise.reject('caído'))
+    ).rejects.toBe('caído')
+    expect(get(webSending)).toBeNull()
   })
 })

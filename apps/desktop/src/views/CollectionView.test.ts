@@ -211,7 +211,10 @@ const { publishRef } = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('$lib/entropia-web', () => publishRef)
+vi.mock('$lib/entropia-web', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/entropia-web')>()),
+  ...publishRef,
+}))
 
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: vi.fn(() => ({
@@ -2474,6 +2477,7 @@ describe('CollectionView export flow', () => {
     expect(
       await screen.findByText('Publicada en EntropIA Web, en «Cartas»: 3 documento(s).')
     ).toBeInTheDocument()
+    expect(screen.queryByText(/EntropIA Web está guardando/)).not.toBeInTheDocument()
     expect(publishRef.publishToEntropiaWeb).toHaveBeenCalledWith(
       '{"items":[]}',
       expect.any(Function)
