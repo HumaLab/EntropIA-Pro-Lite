@@ -238,6 +238,15 @@ fn valid_output_example(json: &str, fields: &[SchemaField]) -> bool {
     records.iter().all(|record| example_matches(record, fields))
 }
 
+fn example_has_content(value: &Value) -> bool {
+    match value {
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(items) => items.iter().any(example_has_content),
+        Value::Object(child) => child.values().any(example_has_content),
+        _ => false,
+    }
+}
+
 fn example_matches(record: &Map<String, Value>, fields: &[SchemaField]) -> bool {
     record.len() == fields.len()
         && fields.iter().all(|field| {
@@ -248,6 +257,13 @@ fn example_matches(record: &Map<String, Value>, fields: &[SchemaField]) -> bool 
                 _ => item.is_string(),
             };
             match record.get(&field.name) {
+                Some(value)
+                    if field.required
+                        && field.field_type == FieldType::Group
+                        && !example_has_content(value) =>
+                {
+                    false
+                }
                 Some(Value::Array(items)) if field.repeatable => items.iter().all(matches_item),
                 Some(item) if !field.repeatable => item.is_null() || matches_item(item),
                 _ => false,
@@ -1913,6 +1929,17 @@ mod tests {
             {"goods":[{"name":null,"lots":[{"qty":"bad","unit":null}]}],"people":[],"_issues":[
                 {"field":"goods[0].name","code":"missing_required"},{"field":"goods[0].lots[0].qty","code":"invalid_number"}]}
         ]).as_array().unwrap().clone());
+    }
+
+    #[test]
+    fn required_group_examples_need_content_in_at_least_one_occurrence() {
+        let fields = nested_schema().fields;
+        for example in [
+            r#"[{"goods":[],"people":[]}]"#,
+            r#"[{"goods":[{"name":" ","lots":[]}],"people":[]}]"#,
+        ] {
+            assert!(!valid_output_example(example, &fields));
+        }
     }
 
     #[test]
