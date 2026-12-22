@@ -211,6 +211,7 @@ static REGISTRY: &[Migration] = &[
     migration!("0067_extraction_schema_versions", Atomic),
     migration!("0068_processing_preprocess_tasks", Atomic),
     migration!("0069_extractions_edited_by_hand", Atomic),
+    migration!("0070_schema_guidance", Atomic),
 ];
 
 // ---------------------------------------------------------------------------
@@ -700,8 +701,8 @@ mod tests {
         );
         assert_eq!(
             from_registry.len(),
-            69,
-            "the Phase 4 shell must keep all 69 migrations"
+            70,
+            "the Phase 4 shell must keep all 70 migrations"
         );
     }
 
@@ -724,7 +725,7 @@ mod tests {
         );
         assert_eq!(
             expected.len(),
-            38,
+            39,
             "the TS atomic condition changed shape; re-check the extractor"
         );
     }
@@ -736,7 +737,7 @@ mod tests {
             apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply everything");
         assert_eq!(
             report.applied.len(),
-            69,
+            70,
             "every registry migration must run once"
         );
         assert_matches_canonical_fixture(
@@ -874,7 +875,8 @@ mod tests {
                 "0066_transcription_versions",
                 "0067_extraction_schema_versions",
                 "0068_processing_preprocess_tasks",
-                "0069_extractions_edited_by_hand"
+                "0069_extractions_edited_by_hand",
+                "0070_schema_guidance"
             ]
         );
 
@@ -985,7 +987,10 @@ mod tests {
 
         let report = apply_migrations_with(&mut conn, REGISTRY, &fixed_clock())
             .expect("apply migration 0069");
-        assert_eq!(report.applied, vec!["0069_extractions_edited_by_hand"]);
+        assert_eq!(
+            report.applied,
+            vec!["0069_extractions_edited_by_hand", "0070_schema_guidance"]
+        );
 
         let marker = |asset_id: &str| {
             conn.query_row(
@@ -1021,7 +1026,8 @@ mod tests {
                 "0066_transcription_versions",
                 "0067_extraction_schema_versions",
                 "0068_processing_preprocess_tasks",
-                "0069_extractions_edited_by_hand"
+                "0069_extractions_edited_by_hand",
+                "0070_schema_guidance"
             ]
         );
         assert!(table_exists(&conn, "entity_aliases"));
@@ -1430,7 +1436,8 @@ mod tests {
             vec![
                 "0067_extraction_schema_versions",
                 "0068_processing_preprocess_tasks",
-                "0069_extractions_edited_by_hand"
+                "0069_extractions_edited_by_hand",
+                "0070_schema_guidance"
             ]
         );
         assert!(table_exists(&conn, "extraction_schema_versions"));

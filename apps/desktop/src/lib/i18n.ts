@@ -654,10 +654,15 @@ const es = {
   'batch.schemaDelete': 'Borrar el esquema y sus resultados',
   'batch.schemaResults': 'Ver resultados',
   'batch.schemaName': 'Nombre del esquema',
+  'batch.schemaClarifications': 'Aclaraciones o advertencias (opcional)',
+  'batch.schemaOutputExample': 'Ejemplo de salida JSON (opcional)',
+  'batch.schemaInvalidExample':
+    'Usá un array JSON de objetos con todos los campos del esquema y ningún otro. Usá texto o null y, para campos repetibles, listas de textos.',
   'batch.schemaModel': 'Modelo',
   'batch.schemaModelPlaceholder': 'El modelo general',
+  'batch.schemaModelDefault': 'Modelo predeterminado de Esquemas',
   'batch.schemaModelHint':
-    'Opcional. Un modelo de OpenRouter solo para este esquema, por ejemplo anthropic/claude-sonnet-4.5.',
+    'Opcional. Si lo dejás vacío, se usa el modelo de Esquemas o, si no está definido, el general del mismo proveedor.',
   'batch.schemaFieldName': 'Campo',
   'batch.schemaFieldDescription': 'Qué es (ayuda al modelo)',
   'batch.schemaFieldRepeatable': 'Puede repetirse',
@@ -5544,10 +5549,15 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.schemaDelete': 'Delete the schema and its results',
   'batch.schemaResults': 'Show results',
   'batch.schemaName': 'Schema name',
+  'batch.schemaClarifications': 'Clarifications or warnings (optional)',
+  'batch.schemaOutputExample': 'JSON output example (optional)',
+  'batch.schemaInvalidExample':
+    'Use a JSON array of objects with exactly the schema fields. Use strings or null, and arrays of strings for repeatable fields.',
   'batch.schemaModel': 'Model',
   'batch.schemaModelPlaceholder': 'The general model',
+  'batch.schemaModelDefault': 'Default Schemas model',
   'batch.schemaModelHint':
-    'Optional. An OpenRouter model just for this schema, for example anthropic/claude-sonnet-4.5.',
+    'Optional. Leave blank to use the Schemas model or, if unset, the general model from the same provider.',
   'batch.schemaFieldName': 'Field',
   'batch.schemaFieldDescription': 'What it is (helps the model)',
   'batch.schemaFieldRepeatable': 'Can repeat',

@@ -177,6 +177,7 @@
 - «1 ya procesado» `batch.planDone.one`
 - «Abrir procesamiento por lote» `batch.openBatchTab`
 - «Acciones» `batch.colActions`
+- «Aclaraciones o advertencias (opcional)» `batch.schemaClarifications`
 - «Agregar campo» `batch.schemaFieldAdd`
 - «Alta» `batch.priorityHigh`
 - «Analizando selección…» `batch.preparing`
@@ -204,11 +205,11 @@
 - «Cancelando…» `batch.cancelling`
 - «Cancelar» `batch.cancel, batch.schemaCancel`
 - «Cancelar lote» `batch.confirmCancel, batch.confirmCancelTitle`
-- «Cargar más» `batch.loadMore`
-- «Ciclo de reintento {n}» `batch.cycle`
 
 ### Varios (2/6)
 
+- «Cargar más» `batch.loadMore`
+- «Ciclo de reintento {n}» `batch.cycle`
 - «Colecciones» `batch.collections`
 - «Compartida con {ids}» `batch.sharedWith`
 - «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
@@ -230,6 +231,7 @@
 - «Documento» `batch.colDocument, batch.schemaDocument`
 - «Duplicar» `batch.schemaFieldDuplicate`
 - «Editar» `batch.schemaEdit`
+- «Ejemplo de salida JSON (opcional)» `batch.schemaOutputExample`
 - «El modelo general» `batch.schemaModelPlaceholder`
 - «Elegir a mano» `batch.flowNone`
 - «Eliminar campo» `batch.schemaFieldRemove`
@@ -248,11 +250,11 @@
 - «Esquema propio» `batch.schema`
 - «Estado» `batch.colState, batch.filterState`
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página.» `batch.ocrhCpuNotice`
-- «Extrae relaciones sujeto-verbo-objeto de cada documento con texto. Saltea los que ya tienen tripletes.» `batch.opTriplesHint`
-- «Fecha» `batch.colDate, batch.schemaFieldTypeDate`
 
 ### Varios (3/6)
 
+- «Extrae relaciones sujeto-verbo-objeto de cada documento con texto. Saltea los que ya tienen tripletes.» `batch.opTriplesHint`
+- «Fecha» `batch.colDate, batch.schemaFieldTypeDate`
 - «Flujo guardado» `batch.flow`
 - «Fondo» `batch.priorityBackground`
 - «Gasto (US$)» `batch.usageCost`
@@ -280,6 +282,7 @@
 - «Mantener pausados» `batch.keepPaused`
 - «Mensaje» `batch.colMessage`
 - «Modelo» `batch.schemaModel, batch.usageModel`
+- «Modelo predeterminado de Esquemas» `batch.schemaModelDefault`
 - «Modelo utilizado» `batch.usageUsedModel`
 - «Mostrar desglose» `batch.usageShow`
 - «Ninguno» `batch.schemaNone`
@@ -295,17 +298,17 @@
 - «Obligatorio» `batch.schemaFieldRequired`
 - «Ocultar desglose» `batch.usageHide`
 - «Omitidos» `batch.stateSkipped`
-- «Opcional. Un modelo de OpenRouter solo para este esquema, por ejemplo anthropic/claude-sonnet-4.5.» `batch.schemaModelHint`
+- «Opcional. Si lo dejás vacío, se usa el modelo de Esquemas o, si no está definido, el general del mismo proveedor.» `batch.schemaModelHint`
 - «OpenRouter está desactivada en Configuración → APIs remotas («Usar esta API»). Activala para pedir embeddings, entidades, tripletes, correcciones o esquemas.» `batch.openrouterDisabled`
 - «Operaciones» `batch.operations`
 - «Operación» `batch.colOperation`
 - «Paginación de tareas» `batch.pagination`
-- «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
-- «Pausado» `batch.batchStatePaused, batch.paused`
-- «Pausando» `batch.batchStatePausing`
 
 ### Varios (4/6)
 
+- «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
+- «Pausado» `batch.batchStatePaused, batch.paused`
+- «Pausando» `batch.batchStatePausing`
 - «Pausando…» `batch.pausing`
 - «Pausar» `batch.pause`
 - «Pendientes» `batch.statePending, batch.summaryPending`
@@ -346,15 +349,15 @@
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
 - «Solo con problemas» `batch.schemaIssuesOnly`
 - «Subir» `batch.schemaFieldMoveUp`
+
+### Varios (5/6)
+
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
 - «Tareas del lote» `batch.tasksTable`
 - «Texto» `batch.schemaFieldTypeText`
 - «Tipo» `batch.schemaFieldType`
 - «Todas las versiones» `batch.schemaVersionAll`
 - «Todavía no hay datos de consumo de OpenRouter.» `batch.usageEmpty`
-
-### Varios (5/6)
-
 - «Todavía no hay resultados con este esquema: corré un lote con él.» `batch.schemaNoResults`
 - «Todos» `batch.filterAll`
 - «Tokens» `batch.usageTokens`
@@ -363,6 +366,7 @@
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
+- «Usá un array JSON de objetos con todos los campos del esquema y ningún otro. Usá texto o null y, para campos repetibles, listas de textos.» `batch.schemaInvalidExample`
 - «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
 - «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
@@ -389,6 +393,9 @@
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
+
+### Varios (6/6)
+
 - «{count} seleccionadas» `batch.selectedCount`
 - «{count} ya procesados» `batch.planDone.other`
 - «{done} de {total} páginas o fragmentos procesados» `batch.unitsOf`
@@ -397,9 +404,6 @@
 - «{done} registros sincronizados; total remoto desconocido» `batch.bibliographyProgressUnknown`
 - «{from}–{to} de {total}» `batch.pageRange`
 - «{model} · previsto» `batch.usagePlannedModel`
-
-### Varios (6/6)
-
 - «{name} movido a la posición {position} de {total}» `batch.schemaFieldMoved`
 - «Última página» `batch.lastPage`
 

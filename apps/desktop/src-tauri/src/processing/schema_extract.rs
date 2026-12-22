@@ -68,6 +68,10 @@ pub struct ExtractionSchema {
     pub id: String,
     pub name: String,
     pub fields: Vec<SchemaField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clarifications: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_example_json: Option<String>,
     /// OpenRouter model for this schema; empty uses the general one.
     #[serde(default)]
     pub model: String,
@@ -87,24 +91,37 @@ pub struct SchemaComputeOutput {
 }
 
 fn load_schema(conn: &Connection, schema_id: &str) -> Result<Option<ExtractionSchema>, String> {
-    let row: Option<(String, String, String)> = conn
+    let row = conn
         .query_row(
-            "SELECT name, fields_json, model FROM extraction_schemas WHERE id = ?1",
+            "SELECT name, fields_json, model, clarifications, output_example_json
+             FROM extraction_schemas WHERE id = ?1",
             [schema_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()
         .map_err(|e| format!("Failed to read schema {schema_id}: {e}"))?;
-    row.map(|(name, fields_json, model)| {
-        serde_json::from_str(&fields_json)
-            .map(|fields| ExtractionSchema {
-                id: schema_id.to_string(),
-                name,
-                fields,
-                model,
-            })
-            .map_err(|e| format!("Schema {schema_id} has invalid fields: {e}"))
-    })
+    row.map(
+        |(name, fields_json, model, clarifications, output_example_json)| {
+            serde_json::from_str(&fields_json)
+                .map(|fields| ExtractionSchema {
+                    id: schema_id.to_string(),
+                    name,
+                    fields,
+                    model,
+                    clarifications,
+                    output_example_json,
+                })
+                .map_err(|e| format!("Schema {schema_id} has invalid fields: {e}"))
+        },
+    )
     .transpose()
 }
 
@@ -145,6 +162,20 @@ pub fn protocol_hash(fields: &[SchemaField], model: &str) -> String {
     crate::asset_history::sha256_hex(canonical.as_bytes())
 }
 
+fn guided_hash(
+    fields: &[SchemaField],
+    model: &str,
+    clarifications: Option<&str>,
+    example: Option<&str>,
+) -> String {
+    let base = protocol_hash(fields, model);
+    if clarifications.is_none() && example.is_none() {
+        return base;
+    }
+    let canonical = serde_json::json!([base, clarifications, example]).to_string();
+    crate::asset_history::sha256_hex(canonical.as_bytes())
+}
+
 /// One immutable content version of a schema: what the saver stored when
 /// that version became current.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,6 +184,8 @@ pub(crate) struct SchemaVersion {
     pub version_no: i64,
     pub fields_json: String,
     pub model: String,
+    pub clarifications: Option<String>,
+    pub output_example_json: Option<String>,
 }
 
 /// The newest version row of a schema, if any. Every saver path writes v1
@@ -164,7 +197,8 @@ pub(crate) fn latest_schema_version(
     schema_id: &str,
 ) -> Result<Option<SchemaVersion>, String> {
     conn.query_row(
-        "SELECT id, version_no, fields_json, COALESCE(model, '') FROM extraction_schema_versions
+        "SELECT id, version_no, fields_json, COALESCE(model, ''), clarifications, output_example_json
+           FROM extraction_schema_versions
           WHERE schema_id = ?1 ORDER BY version_no DESC LIMIT 1",
         [schema_id],
         |row| {
@@ -173,11 +207,31 @@ pub(crate) fn latest_schema_version(
                 version_no: row.get(1)?,
                 fields_json: row.get(2)?,
                 model: row.get(3)?,
+                clarifications: row.get(4)?,
+                output_example_json: row.get(5)?,
             })
         },
     )
     .optional()
     .map_err(|e| format!("Failed to read versions of schema {schema_id}: {e}"))
+}
+
+fn nonblank(value: &Option<String>) -> Option<&str> {
+    value.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn valid_output_example(json: &str, fields: &[SchemaField]) -> bool {
+    let Ok(records) = serde_json::from_str::<Vec<Map<String, Value>>>(json) else {
+        return false;
+    };
+    records.iter().all(|record| {
+        record.len() == fields.len()
+            && fields.iter().all(|field| match record.get(&field.name) {
+                Some(Value::Array(items)) if field.repeatable => items.iter().all(Value::is_string),
+                Some(Value::String(_) | Value::Null) => !field.repeatable,
+                _ => false,
+            })
+    })
 }
 
 /// Stores the schema row and, in the same transaction, appends an immutable
@@ -195,23 +249,37 @@ pub(crate) fn store_schema_versioned(
     now: i64,
 ) -> Result<(), String> {
     let fields_json = serde_json::to_string(&schema.fields).map_err(|e| e.to_string())?;
-    let new_hash = protocol_hash(&schema.fields, &schema.model);
+    let clarifications = nonblank(&schema.clarifications);
+    let example = nonblank(&schema.output_example_json);
+    if example.is_some_and(|json| !valid_output_example(json, &schema.fields)) {
+        return Err("invalid_schema: invalid output_example_json".into());
+    }
+    let new_hash = guided_hash(&schema.fields, &schema.model, clarifications, example);
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
     let stored = (|| -> Result<(), String> {
         conn.execute(
-            "INSERT INTO extraction_schemas (id, name, fields_json, model, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+            "INSERT INTO extraction_schemas
+               (id, name, fields_json, model, created_at, updated_at, clarifications, output_example_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, fields_json = excluded.fields_json,
-               model = excluded.model, updated_at = excluded.updated_at",
-            params![schema.id, schema.name, fields_json, schema.model, now],
+               model = excluded.model, updated_at = excluded.updated_at,
+               clarifications = excluded.clarifications, output_example_json = excluded.output_example_json",
+            params![schema.id, schema.name, fields_json, schema.model, now, clarifications, example],
         )
         .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
         let latest = latest_schema_version(conn, &schema.id)?;
         let changed = match &latest {
             None => true,
             Some(version) => match serde_json::from_str::<Vec<SchemaField>>(&version.fields_json) {
-                Ok(old_fields) => protocol_hash(&old_fields, &version.model) != new_hash,
+                Ok(old_fields) => {
+                    guided_hash(
+                        &old_fields,
+                        &version.model,
+                        version.clarifications.as_deref(),
+                        version.output_example_json.as_deref(),
+                    ) != new_hash
+                }
                 Err(_) => true,
             },
         };
@@ -219,8 +287,9 @@ pub(crate) fn store_schema_versioned(
             let next_no = latest.map(|version| version.version_no + 1).unwrap_or(1);
             conn.execute(
                 "INSERT INTO extraction_schema_versions
-                   (id, schema_id, version_no, fields_json, model, protocol_hash, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                   (id, schema_id, version_no, fields_json, model, protocol_hash, created_at,
+                    clarifications, output_example_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     uuid::Uuid::new_v4().to_string(),
                     schema.id,
@@ -228,7 +297,9 @@ pub(crate) fn store_schema_versioned(
                     fields_json,
                     schema.model,
                     new_hash,
-                    now
+                    now,
+                    clarifications,
+                    example
                 ],
             )
             .map_err(|e| format!("Failed to version schema {}: {e}", schema.id))?;
@@ -734,6 +805,8 @@ impl Executor for SchemaExtractExecutor {
             &task.asset_id,
             fields,
             model_override,
+            schema.clarifications.unwrap_or_default(),
+            schema.output_example_json.unwrap_or_default(),
         ) {
             Ok(raw) => {
                 let records = parse_records(&raw, &schema.fields);
@@ -830,6 +903,8 @@ pub async fn extraction_schema_save(
     }
     schema.name = schema.name.trim().to_string();
     schema.model = schema.model.trim().to_string();
+    schema.clarifications = nonblank(&schema.clarifications).map(str::to_owned);
+    schema.output_example_json = nonblank(&schema.output_example_json).map(str::to_owned);
     validate(&schema)?;
     if schema.id.is_empty() {
         schema.id = uuid::Uuid::new_v4().to_string();
@@ -1514,6 +1589,8 @@ mod tests {
             id: id.to_string(),
             name: "Schema".to_string(),
             fields: Vec::new(),
+            clarifications: None,
+            output_example_json: None,
             model: model.to_string(),
         }
     }
@@ -1643,6 +1720,8 @@ mod tests {
             id: id.to_string(),
             name: "Ficha".to_string(),
             fields: fields(),
+            clarifications: None,
+            output_example_json: None,
             model: "vendor/model".to_string(),
         }
     }
@@ -1674,6 +1753,69 @@ mod tests {
         let mut flipped = fields();
         flipped[1].repeatable = false;
         assert_ne!(first, protocol_hash(&flipped, "vendor/model"));
+    }
+
+    #[test]
+    fn guidance_is_optional_and_versioned_with_the_schema() {
+        let conn = migrated_conn();
+        let mut schema = versioned_schema("s");
+        store_schema_versioned(&conn, &schema, 1).unwrap();
+        let legacy = protocol_hash(&schema.fields, &schema.model);
+
+        schema.clarifications = Some("No inferir".into());
+        store_schema_versioned(&conn, &schema, 2).unwrap();
+        let v2 = latest_schema_version(&conn, "s").unwrap().unwrap();
+        assert_eq!(v2.clarifications, schema.clarifications);
+        assert_eq!(v2.output_example_json, None);
+
+        schema.output_example_json = Some(r#"[{"barco":null,"carga":["té"]}]"#.into());
+        store_schema_versioned(&conn, &schema, 3).unwrap();
+        let loaded = load_schema(&conn, "s").unwrap().unwrap();
+        assert_eq!(loaded.clarifications, schema.clarifications);
+        assert_eq!(loaded.output_example_json, schema.output_example_json);
+        let v3 = latest_schema_version(&conn, "s").unwrap().unwrap();
+        assert_eq!(v3.output_example_json, schema.output_example_json);
+        store_schema_versioned(&conn, &loaded, 4).unwrap();
+        let versions = version_rows(&conn, "s");
+        assert_eq!(versions.len(), 3);
+        assert_eq!(versions[0].2, legacy);
+        assert_ne!(versions[0].2, versions[1].2);
+        assert_ne!(versions[1].2, versions[2].2);
+
+        schema.clarifications = Some(" ".into());
+        schema.output_example_json = Some(" ".into());
+        store_schema_versioned(&conn, &schema, 5).unwrap();
+        let cleared = load_schema(&conn, "s").unwrap().unwrap();
+        assert_eq!(cleared.clarifications, None);
+        assert_eq!(cleared.output_example_json, None);
+        assert_eq!(version_rows(&conn, "s")[3].2, legacy);
+    }
+
+    #[test]
+    fn invalid_examples_leave_schema_and_versions_unchanged() {
+        let conn = migrated_conn();
+        let mut schema = versioned_schema("s");
+        store_schema_versioned(&conn, &schema, 1).unwrap();
+        let versions = version_rows(&conn, "s");
+        schema.name = "Changed".into();
+        for example in [
+            "[",
+            "{}",
+            "[null]",
+            "[{}]",
+            r#"[{"barco":"A","otro":[]}]"#,
+            r#"[{"barco":[],"carga":[]}]"#,
+            r#"[{"barco":"A","carga":"té"}]"#,
+            r#"[{"barco":"A","carga":[1]}]"#,
+        ] {
+            schema.output_example_json = Some(example.into());
+            assert_eq!(
+                store_schema_versioned(&conn, &schema, 2).unwrap_err(),
+                "invalid_schema: invalid output_example_json"
+            );
+            assert_eq!(load_schema(&conn, "s").unwrap().unwrap().name, "Ficha");
+            assert_eq!(version_rows(&conn, "s"), versions);
+        }
     }
 
     #[test]
@@ -2166,6 +2308,8 @@ mod tests {
             id: "s-1".to_string(),
             name: "Ficha".to_string(),
             fields: revalidate_v1(),
+            clarifications: None,
+            output_example_json: None,
             model: "m".to_string(),
         };
         store_schema_versioned(&conn, &legacy, 100).expect("save v1");
@@ -2215,6 +2359,8 @@ mod tests {
             id: "s-2".to_string(),
             name: "Otra".to_string(),
             fields: revalidate_v1(),
+            clarifications: None,
+            output_example_json: None,
             model: "m".to_string(),
         };
         store_schema_versioned(&conn, &other, 100).expect("save the other schema");
@@ -2337,6 +2483,8 @@ mod tests {
             id: "s-3".to_string(),
             name: "Vacía".to_string(),
             fields: revalidate_v1(),
+            clarifications: None,
+            output_example_json: None,
             model: "m".to_string(),
         };
         store_schema_versioned(&conn, &empty, 100).expect("save an empty schema");
@@ -2351,6 +2499,8 @@ mod tests {
             id: "s-1".to_string(),
             name: "Ficha".to_string(),
             fields: revalidate_v2(),
+            clarifications: None,
+            output_example_json: None,
             model: "m".to_string(),
         };
         store_schema_versioned(&conn, &schema, 100).expect("save the schema");
