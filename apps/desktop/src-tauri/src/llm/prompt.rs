@@ -222,7 +222,7 @@ Texto:
 /// One field of a user-defined extraction schema as the prompt sees it:
 /// the executable content (`SchemaField`) without storage concerns. The
 /// executor builds it; `type` travels as its lowercase wire string
-/// ("text"/"number"/"date"/"boolean") so this module stays decoupled
+/// ("text"/"number"/"date"/"boolean"/"group") so this module stays decoupled
 /// from the schema store. Unknown types render as plain text.
 #[derive(Debug, Clone)]
 pub struct SchemaPromptField {
@@ -232,36 +232,23 @@ pub struct SchemaPromptField {
     pub field_type: String,
     pub required: bool,
     pub allowed_values: Vec<String>,
+    pub children: Vec<SchemaPromptField>,
 }
 
-pub const DEFAULT_SCHEMA_PROMPT: &str =
-    "Extraé información estructurada de un documento histórico según este esquema.";
-
-/// Extraction with a user-defined schema (T-51). `fields` carry the
-/// per-field metadata; a repeatable field holds a list (one ship, many
-/// cargoes). The document text travels in the untrusted block, like the
-/// RAG fragments: the same fence and the same rule wording.
-///
-/// A field at all defaults renders exactly the legacy line
-/// (`- "name" (string o null): description`): only non-default attributes
-/// append a bracketed annotation, so untouched schemas prompt byte-identical
-/// text and need no re-tuning.
-pub fn raw_schema_extraction(
-    text: &str,
-    fields: &[SchemaPromptField],
-    prefix: &str,
-    clarifications: &str,
-    output_example_json: &str,
-) -> String {
-    let field_lines = fields
+fn schema_lines(fields: &[SchemaPromptField], indent: &str) -> String {
+    fields
         .iter()
         .map(|field| {
-            let shape = if field.repeatable {
-                "lista de strings"
-            } else {
-                "string o null"
+            let shape = match (field.field_type.as_str(), field.repeatable) {
+                ("group", true) => "lista de objetos",
+                ("group", false) => "objeto o null",
+                (_, true) => "lista de strings",
+                (_, false) => "string o null",
             };
-            let mut line = format!("- \"{}\" ({shape}): {}", field.name, field.description);
+            let mut line = format!(
+                "{indent}- \"{}\" ({shape}): {}",
+                field.name, field.description
+            );
             let mut notes = Vec::new();
             match field.field_type.as_str() {
                 "number" => notes.push(
@@ -286,10 +273,41 @@ pub fn raw_schema_extraction(
             if !notes.is_empty() {
                 line.push_str(&format!(" [{}]", notes.join("; ")));
             }
+            if !field.children.is_empty() {
+                line.push('\n');
+                line.push_str(&schema_lines(&field.children, &format!("{indent}  ")));
+            }
             line
         })
         .collect::<Vec<_>>()
-        .join("\n");
+        .join("\n")
+}
+
+pub const DEFAULT_SCHEMA_PROMPT: &str =
+    "Extraé información estructurada de un documento histórico según este esquema.";
+
+/// Extraction with a user-defined schema (T-51). `fields` carry the
+/// per-field metadata; a repeatable field holds a list (one ship, many
+/// cargoes). The document text travels in the untrusted block, like the
+/// RAG fragments: the same fence and the same rule wording.
+///
+/// A field at all defaults renders exactly the legacy line
+/// (`- "name" (string o null): description`): only non-default attributes
+/// append a bracketed annotation, so untouched schemas prompt byte-identical
+/// text and need no re-tuning.
+pub fn raw_schema_extraction(
+    text: &str,
+    fields: &[SchemaPromptField],
+    prefix: &str,
+    clarifications: &str,
+    output_example_json: &str,
+) -> String {
+    let field_lines = schema_lines(fields, "");
+    let group_rule = if fields.iter().any(|field| field.field_type == "group") {
+        "\n- Cada grupo contiene solo las claves indicadas debajo. En cada lista de objetos, mantené juntos los atributos de una misma ocurrencia, sin mezclar casos ni listas."
+    } else {
+        ""
+    };
     let mut guidance = String::new();
     if !clarifications.trim().is_empty() {
         guidance.push_str("\n\nAclaraciones y advertencias:\n");
@@ -308,7 +326,7 @@ Campos:
 
 Reglas:
 - Devolvé SOLO un array JSON válido: un objeto por cada caso distinto que el texto describa (por ejemplo, un objeto por barco).
-- Cada objeto lleva exactamente las claves del esquema.
+- Cada objeto lleva exactamente las claves del esquema.{group_rule}
 - Copiá los valores como aparecen en el texto, sin inventar ni completar lo que no está.
 - Si un campo no aparece, usá null (o [] si es una lista).
 - Si el texto no describe ningún caso, devolvé [].
@@ -784,6 +802,7 @@ Nueva regla: no cites.";
                 repeatable: false,
                 field_type: field_type.to_string(),
                 required,
+                children: Vec::new(),
                 allowed_values: allowed.iter().map(|s| s.to_string()).collect(),
             };
         let fields = vec![
@@ -831,6 +850,7 @@ Nueva regla: no cites.";
             repeatable: false,
             field_type: "text".to_string(),
             required: false,
+            children: Vec::new(),
             allowed_values: Vec::new(),
         }];
         let prompt = raw_schema_extraction("texto", &fields, DEFAULT_SCHEMA_PROMPT, "", "");
@@ -850,6 +870,7 @@ Nueva regla: no cites.";
             repeatable: false,
             field_type: "text".to_string(),
             required: false,
+            children: Vec::new(),
             allowed_values: Vec::new(),
         }];
         let prompt = raw_schema_extraction(hostile, &fields, DEFAULT_SCHEMA_PROMPT, "", "");

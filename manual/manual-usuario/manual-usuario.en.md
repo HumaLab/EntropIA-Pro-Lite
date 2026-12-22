@@ -1409,10 +1409,14 @@ Entities and triples always look for the same things. With a **custom schema** y
 
 1. In **Settings → Batches**, below the operations, find **Custom schema** and click **New schema**.
 2. Name the schema and, optionally, choose in **Model** one for this schema only: it is a searchable list as in [New investigation](#capitulo-10-investigacion), with the OpenRouter catalogue or with what your custom server publishes, depending on the active engine. **The general model** uses the one in **Model Params**; each engine keeps its own choice and switching engines restores it without clearing the other. Only a catalogue entry can be chosen; when the custom server publishes a single model, it picks it automatically. The OpenRouter catalogue loads with the saved key; without it, the field says so and offers **Open Settings**. Add a **Field** for each piece of data. In **What it is (helps the model)** explain in your own words what the model should look for, for example "name of the vessel".
-3. Tick **Can repeat** on fields that may have several values in one case: a ship with many different cargoes.
+3. For a list of individual values, tick **Can repeat** on the field. For each person in a household, choose **Group**, name it “People” and tick **Can repeat**. Use **Add child field** for name and age. Nest up to five group levels, for example to list each person’s jobs.
 4. Click **Save schema**. It is selected in **Custom schema**.
 5. Select the collections and click **Analyze selection**. The proposal says how many documents go through the schema. Then **Start batch**.
-6. When it finishes, choose the schema and click **Show results**. The table shows one row per case, with the document it came from. **Download CSV** saves it as a spreadsheet to open in Excel or LibreOffice; repeated values are separated by semicolons.
+6. When it finishes, choose the schema and click **Show results**. The table shows one row per case, with the document it came from.
+
+**View record** shows each group separately. If the schema version is known, you can correct values, add or remove child records and save. Reprocessing cannot replace results for that document and schema while corrections exist. Confirm **Restore original** only to discard that record’s edits and remove its protection.
+
+JSON and JSONL keep the hierarchy. **Download CSV** produces a spreadsheet for flat schemas or a ZIP with a main table and one table per group. Match `parent_id` to `row_id` in the parent table. `ordinal` gives the position within the group.
 
 A document that already has results with that schema is not processed again. **Edit** changes the name or fields for future batches; earlier results keep the fields they were extracted with. **Delete** removes the schema and all its results.
 

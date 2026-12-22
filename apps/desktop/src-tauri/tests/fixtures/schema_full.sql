@@ -3868,3 +3868,6 @@ ALTER TABLE extraction_schemas ADD COLUMN clarifications TEXT;
 ALTER TABLE extraction_schemas ADD COLUMN output_example_json TEXT;
 ALTER TABLE extraction_schema_versions ADD COLUMN clarifications TEXT;
 ALTER TABLE extraction_schema_versions ADD COLUMN output_example_json TEXT;
+
+-- 0071_extraction_record_original
+ALTER TABLE extraction_records ADD COLUMN original_record_json TEXT;

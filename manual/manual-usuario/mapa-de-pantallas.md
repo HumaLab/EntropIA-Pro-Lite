@@ -179,6 +179,8 @@
 - «Acciones» `batch.colActions`
 - «Aclaraciones o advertencias (opcional)» `batch.schemaClarifications`
 - «Agregar campo» `batch.schemaFieldAdd`
+- «Agregar campo hijo» `batch.schemaFieldAddChild`
+- «Agregar {field}» `batch.schemaRecordAdd`
 - «Alta» `batch.priorityHigh`
 - «Analizando selección…» `batch.preparing`
 - «Analizar selección» `batch.analyze`
@@ -198,6 +200,11 @@
 - «Borrar este flujo» `batch.flowDelete`
 - «Busca personas, lugares y organizaciones en cada documento con texto. Saltea los que ya tienen entidades.» `batch.opNerHint`
 - «Buscar en los resultados» `batch.schemaResultsSearch, batch.schemaResultsSearchLabel`
+- «Cada grupo necesita al menos un campo. Usá nombres únicos en cada nivel, sin dejar campos hijos en blanco ni usar _issues. Máximo: cinco niveles de grupos.» `batch.schemaInvalidFields`
+
+### Varios (2/6)
+
+- «Cada repetición reúne los valores de sus campos hijos. Para cambiar el tipo, eliminá primero los hijos.» `batch.schemaGroupHint`
 - «Campo» `batch.schemaFieldName`
 - «Cancelado» `batch.attemptCancelled, batch.batchStateCancelled`
 - «Cancelados» `batch.stateCancelled`
@@ -205,9 +212,6 @@
 - «Cancelando…» `batch.cancelling`
 - «Cancelar» `batch.cancel, batch.schemaCancel`
 - «Cancelar lote» `batch.confirmCancel, batch.confirmCancelTitle`
-
-### Varios (2/6)
-
 - «Cargar más» `batch.loadMore`
 - «Ciclo de reintento {n}» `batch.cycle`
 - «Colecciones» `batch.collections`
@@ -218,6 +222,7 @@
 - «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Consumo del lote» `batch.usageTitle`
 - «Corrección OCR» `batch.opOcrCorrection`
+- «Corregido» `batch.schemaRecordEdited`
 - «Corrige el texto OCR de cada página con el modelo de Prompts; guarda el original.» `batch.opOcrCorrectionHint`
 - «Código de error» `batch.colErrorCode`
 - «Definí los campos que querés sacar de cada documento (por ejemplo barco, carga, destino) y el lote arma una tabla con una fila por caso.» `batch.schemaHint`
@@ -242,6 +247,9 @@
 - «En esta versión cada uno es una consulta paga a OpenRouter.» `batch.extractionPaidNotice`
 - «En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissingOne`
 - «En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissing`
+
+### Varios (3/6)
+
 - «Endereza las imágenes (orientación automática y perspectiva) antes del OCR. Solo imágenes: los PDF se saltean.» `batch.opPreprocessHint`
 - «Entidades» `batch.opNer`
 - «Entrada» `batch.usageInput`
@@ -250,9 +258,6 @@
 - «Esquema propio» `batch.schema`
 - «Estado» `batch.colState, batch.filterState`
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página.» `batch.ocrhCpuNotice`
-
-### Varios (3/6)
-
 - «Extrae relaciones sujeto-verbo-objeto de cada documento con texto. Saltea los que ya tienen tripletes.» `batch.opTriplesHint`
 - «Fecha» `batch.colDate, batch.schemaFieldTypeDate`
 - «Flujo guardado» `batch.flow`
@@ -260,6 +265,7 @@
 - «Gasto (US$)» `batch.usageCost`
 - «Gasto confirmado · OpenRouter» `batch.usageConfirmedCost`
 - «Genera embeddings cuando el OCR produzca texto. Si lo destildás, esas páginas no se vectorizan solas y quedan fuera de la búsqueda semántica hasta que las vectorices.» `batch.opEmbeddingsHint`
+- «Grupo» `batch.schemaFieldTypeGroup`
 - «Guardar» `batch.flowSave`
 - «Guardar como flujo» `batch.flowSaveAs`
 - «Guardar esquema» `batch.schemaSave`
@@ -294,6 +300,9 @@
 - «Nuevo lote» `batch.newBatch`
 - «Número» `batch.schemaFieldTypeNumber`
 - «OCR» `batch.colOcrShort, batch.opOcr`
+
+### Varios (4/6)
+
 - «OCRH local» `batch.opOcrLocalHigh`
 - «Obligatorio» `batch.schemaFieldRequired`
 - «Ocultar desglose» `batch.usageHide`
@@ -303,9 +312,6 @@
 - «Operaciones» `batch.operations`
 - «Operación» `batch.colOperation`
 - «Paginación de tareas» `batch.pagination`
-
-### Varios (4/6)
-
 - «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
 - «Pausado» `batch.batchStatePaused, batch.paused`
 - «Pausando» `batch.batchStatePausing`
@@ -326,16 +332,22 @@
 - «Puede repetirse» `batch.schemaFieldRepeatable`
 - «Página anterior» `batch.prevPage`
 - «Página siguiente» `batch.nextPage`
+- «Quitar» `batch.schemaRecordRemove`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
 - «Reanudar» `batch.resume, batch.resumeSelected`
 - «Registro con observaciones: {issues}» `batch.schemaRecordIssues`
 - «Reintentando…» `batch.retrying`
 - «Reintentar» `batch.retry`
+- «Restaurar original» `batch.schemaRecordRestore`
 - «Resueltos» `batch.summarySettled`
 - «Resúmenes» `batch.opSummary`
 - «Revalidar con las reglas actuales» `batch.schemaRevalidate`
 - «Salida» `batch.usageOutput`
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
+- «Se perderán las correcciones manuales y el reprocesamiento podrá reemplazar este registro. ¿Querés restaurar el original?» `batch.schemaRecordRestoreWarning`
+
+### Varios (5/6)
+
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
 - «Se suma cada respuesta recibida, incluidos los reintentos.» `batch.usageIncludesRetries`
@@ -349,9 +361,6 @@
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
 - «Solo con problemas» `batch.schemaIssuesOnly`
 - «Subir» `batch.schemaFieldMoveUp`
-
-### Varios (5/6)
-
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
 - «Tareas del lote» `batch.tasksTable`
 - «Texto» `batch.schemaFieldTypeText`
@@ -366,11 +375,12 @@
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
-- «Usá un array JSON de objetos con todos los campos del esquema y ningún otro. Usá texto o null y, para campos repetibles, listas de textos.» `batch.schemaInvalidExample`
+- «Usá un array JSON con los campos exactos de cada nivel. Usá texto para los valores y objetos para los grupos. Si se repiten, usá listas; si faltan, null o una lista vacía.» `batch.schemaInvalidExample`
 - «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
 - «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
+- «Ver registro» `batch.schemaRecordDetails`
 - «Ver resultados» `batch.schemaResults`
 - «Versión» `batch.schemaVersionColumn, batch.schemaVersionFilter`
 - «Vuelve a revisar los resultados guardados con las reglas de la versión actual, sin usar el modelo» `batch.schemaRevalidateHint`
@@ -380,6 +390,9 @@
 - «valor no permitido» `batch.schemaIssue_not_allowed`
 - «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
 - «vía {providers}» `batch.usageProviders`
+
+### Varios (6/6)
+
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
@@ -393,9 +406,6 @@
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
-
-### Varios (6/6)
-
 - «{count} seleccionadas» `batch.selectedCount`
 - «{count} ya procesados» `batch.planDone.other`
 - «{done} de {total} páginas o fragmentos procesados» `batch.unitsOf`

@@ -467,6 +467,54 @@ describe('BatchSchemaPanel field cards (reorder)', () => {
     return screen.getByRole('group', { name })
   }
 
+  it('edita y duplica grupos sin compartir hijos ni perder el orden', async () => {
+    await openEditorWith(['items'])
+    await fireEvent.input(screen.getByLabelText('Nombre del esquema'), {
+      target: { value: 'Ficha' },
+    })
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Puede repetirse' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Tipo Texto' }))
+    await fireEvent.click(await screen.findByText('Grupo'))
+    expect(screen.getByRole('button', { name: 'Tipo Grupo' })).toBeDisabled()
+    const save = screen.getByRole('button', { name: /Guardar esquema/ })
+    await fireEvent.click(save)
+    expect(screen.getByRole('alert')).toHaveTextContent(/grupo/)
+    expect(saveSchemaMock).not.toHaveBeenCalled()
+    const names = () => screen.getAllByLabelText('Campo')
+    await fireEvent.input(names()[1]!, { target: { value: 'nombre' } })
+    await fireEvent.input(screen.getByLabelText(/Valores permitidos/), {
+      target: { value: 'a, b' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Agregar campo hijo' }))
+    await fireEvent.input(names()[2]!, { target: { value: 'cantidad' } })
+    await fireEvent.click(within(card('Campo 2: cantidad')).getByRole('button', { name: 'Subir' }))
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Duplicar' })[0]!)
+    await fireEvent.input(names()[4]!, { target: { value: 'otra' } })
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Eliminar campo' })[5]!)
+    listSchemasMock.mockImplementation(async () => [
+      { ...saveSchemaMock.mock.calls[0]![0], id: 'schema-1' },
+    ])
+    await fireEvent.click(save)
+    const { fields } = saveSchemaMock.mock.calls[0]![0]
+    expect(fields).toMatchObject([
+      {
+        type: 'group',
+        repeatable: true,
+        children: [{ name: 'cantidad' }, { name: 'nombre', allowed_values: ['a', 'b'] }],
+      },
+      { type: 'group', children: [{ name: 'otra' }] },
+    ])
+    expect(JSON.stringify(fields)).not.toContain('"key":')
+    await fireEvent.click(await screen.findByRole('button', { name: /Editar/ }))
+    expect(names().map((input) => (input as HTMLInputElement).value)).toEqual([
+      'items',
+      'cantidad',
+      'nombre',
+      fields[1].name,
+      'otra',
+    ])
+  })
+
   it('mueve un campo hacia abajo con todos sus atributos y anuncia la posición', async () => {
     await openEditorWith(['sujeto', 'carga', 'destino'])
 

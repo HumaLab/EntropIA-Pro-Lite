@@ -2319,7 +2319,20 @@ export const fr: PartialDictionary = {
   'batch.schemaClarifications': 'Précisions ou avertissements (facultatif)',
   'batch.schemaOutputExample': 'Exemple de sortie JSON (facultatif)',
   'batch.schemaInvalidExample':
-    'Utilisez un tableau JSON d’objets avec exactement les champs du schéma. Utilisez du texte ou null et, pour les champs répétables, des listes de textes.',
+    'Utilisez un tableau JSON avec les champs exacts à chaque niveau. Utilisez du texte pour les valeurs, des objets pour les groupes et des listes pour les répétitions. En cas d’absence, utilisez null ou une liste vide.',
+  'batch.schemaFieldTypeGroup': 'Groupe',
+  'batch.schemaFieldAddChild': 'Ajouter un champ enfant',
+  'batch.schemaRecordDetails': 'Voir la fiche',
+  'batch.schemaRecordEdited': 'Corrigé',
+  'batch.schemaRecordAdd': 'Ajouter {field}',
+  'batch.schemaRecordRemove': 'Retirer',
+  'batch.schemaRecordRestore': 'Restaurer l’original',
+  'batch.schemaRecordRestoreWarning':
+    'Les corrections manuelles seront perdues et un nouveau traitement pourra remplacer cette fiche. Restaurer l’original ?',
+  'batch.schemaGroupHint':
+    'Chaque occurrence réunit les valeurs de ses champs enfants. Pour changer de type, supprimez d’abord les champs enfants.',
+  'batch.schemaInvalidFields':
+    'Chaque groupe doit contenir au moins un champ. Utilisez des noms uniques à chaque niveau, sans nom vide ni _issues. Maximum : cinq niveaux de groupes.',
   'batch.schemaModel': 'Modèle',
   'batch.schemaModelPlaceholder': 'Le modèle général',
   'batch.schemaModelDefault': 'Modèle par défaut de Schémas',

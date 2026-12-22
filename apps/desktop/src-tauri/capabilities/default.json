@@ -23,6 +23,8 @@
     "allow-extraction-schema-save",
     "allow-extraction-schema-delete",
     "allow-extraction-records-list",
+    "allow-extraction-record-edit",
+    "allow-extraction-record-restore",
     "allow-extraction-records-page",
     "allow-extraction-records-revalidate",
     "allow-extraction-schema-versions-list",
