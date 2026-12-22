@@ -276,7 +276,10 @@ export function recordIssues(record: ExtractionRecord): FieldIssue[] {
     unexpected shapes read as empty (they are never data columns). */
 export function recordCell(record: ExtractionRecord, name: string): string | string[] | null {
   if (name.startsWith('_')) return null
-  const value = record[name]
+  return scalarCell(record[name])
+}
+
+export function scalarCell(value: ExtractionRecord[string] | undefined): string | string[] | null {
   if (typeof value === 'string' || value === null || value === undefined) return value ?? null
   if (Array.isArray(value) && value.every((item) => typeof item === 'string')) return value
   return null
