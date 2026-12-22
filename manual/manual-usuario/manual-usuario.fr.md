@@ -1408,10 +1408,14 @@ Les entités et les triplets cherchent toujours la même chose. Avec un **schém
 
 1. Dans **Paramètres → Lots**, sous les opérations, repérez **Schéma personnalisé** et cliquez sur **Nouveau schéma**.
 2. Donnez un nom au schéma et, si vous le souhaitez, choisissez dans **Modèle** un modèle réservé à ce schéma : c’est une liste avec recherche comme dans [Nouvelle enquête](#capitulo-10-investigacion), avec le catalogue OpenRouter ou avec ce que publie votre serveur propre selon le moteur actif. **Le modèle général** utilise celui de **Paramètres du modèle** ; chaque moteur garde son choix et changer de moteur le restaure sans effacer l’autre. Seul un modèle du catalogue peut être choisi ; quand le serveur propre ne publie qu’un seul modèle, il le choisit seul. Le catalogue OpenRouter se charge avec la clé enregistrée ; sans elle, le champ l’indique et propose **Ouvrir les Paramètres**. Ajoutez un **Champ** par donnée. Dans **Ce que c’est**, expliquez avec vos propres mots ce que le modèle doit chercher, par exemple « nom du navire ».
-3. Cochez **Peut se répéter** pour les champs qui peuvent avoir plusieurs valeurs dans un même cas : un navire avec de nombreuses cargaisons différentes.
+3. Pour une liste de valeurs simples, cochez **Peut se répéter** sur le champ. Pour décrire chaque personne d’un ménage, choisissez **Groupe**, nommez-le « Personnes » et cochez **Peut se répéter**. Utilisez **Ajouter un champ enfant** pour le nom et l’âge. Vous pouvez imbriquer jusqu’à cinq niveaux de groupes, par exemple pour indiquer les emplois de chaque personne.
 4. Cliquez sur **Enregistrer le schéma**. Il est alors sélectionné dans **Schéma personnalisé**.
 5. Sélectionnez les collections et cliquez sur **Analyser la sélection**. La proposition indique combien de documents passent par le schéma. Ensuite, **Lancer le lot**.
-6. Une fois le lot terminé, choisissez le schéma et cliquez sur **Afficher les résultats**. Le tableau affiche une ligne par cas, avec le document dont il provient. **Télécharger le CSV** l’enregistre comme feuille de calcul à ouvrir dans Excel ou LibreOffice ; les valeurs répétées sont séparées par des points-virgules.
+6. Une fois le lot terminé, choisissez le schéma et cliquez sur **Afficher les résultats**. Le tableau affiche une ligne par cas, avec le document dont il provient.
+
+**Voir la fiche** affiche chaque groupe séparément. Si la version du schéma est connue, vous pouvez corriger les valeurs, ajouter ou retirer des fiches enfants et enregistrer. Tant qu’il reste des corrections, un nouveau traitement ne remplace pas les résultats de ce document pour ce schéma. Confirmez **Restaurer l’original** uniquement pour abandonner les corrections de cette fiche et retirer sa protection.
+
+JSON et JSONL conservent les groupes. **Télécharger le CSV** produit un tableau pour les schémas simples ou un ZIP contenant le tableau principal et un tableau par groupe. Reliez `parent_id` au `row_id` du tableau parent. `ordinal` indique la position dans le groupe.
 
 Un document qui a déjà des résultats avec ce schéma n’est pas traité à nouveau. **Modifier** change le nom ou les champs pour les prochains lots ; les résultats antérieurs conservent les champs avec lesquels ils ont été extraits. **Supprimer** efface le schéma et tous ses résultats.
 

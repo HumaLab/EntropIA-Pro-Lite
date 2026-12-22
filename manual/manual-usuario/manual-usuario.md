@@ -1408,10 +1408,14 @@ Las entidades y los tripletes buscan siempre lo mismo. Con un **esquema propio**
 
 1. En **Configuración → Lotes**, debajo de las operaciones, buscá **Esquema propio** y pulsá **Nuevo esquema**.
 2. Poné un nombre al esquema y, si querés, elegí en **Modelo** uno solo para este esquema: es una lista con búsqueda como en [Nueva investigación](#capitulo-10-investigacion), con el catálogo de OpenRouter o con lo que publica tu servidor propio según el motor activo. **El modelo general** usa el de **Model Params**; cada motor guarda su elección y cambiar de motor la restaura sin borrar la otra. Solo se puede elegir un modelo del catálogo; si el servidor propio publica uno solo, lo elige solo. El catálogo de OpenRouter se carga con la clave guardada; sin ella, el campo lo indica y ofrece **Ir a Configuración**. Agregá un **Campo** por cada dato. En **Qué es** explicá con tus palabras qué tiene que buscar el modelo, por ejemplo «nombre de la embarcación».
-3. Marcá **Puede repetirse** en los campos que pueden tener varios valores en un mismo caso: un barco con muchas cargas distintas.
+3. Si solo necesitás una lista de valores, marcá **Puede repetirse** en el campo. Para extraer varios datos de cada persona en un hogar, elegí **Grupo**, llamalo «Personas» y marcá **Puede repetirse**. Usá **Agregar campo hijo** para incluir nombre y edad. Podés anidar hasta cinco niveles de grupos, por ejemplo para registrar los empleos de cada persona.
 4. Pulsá **Guardar esquema**. Queda elegido en **Esquema propio**.
 5. Seleccioná las colecciones y pulsá **Analizar selección**. La propuesta dice cuántos documentos pasan por el esquema. Después, **Iniciar lote**.
-6. Cuando termine, elegí el esquema y pulsá **Ver resultados**. La tabla muestra una fila por caso, con el documento del que salió. **Descargar CSV** la guarda como planilla para abrirla en Excel o LibreOffice; los valores repetidos van separados por punto y coma.
+6. Cuando termine, elegí el esquema y pulsá **Ver resultados**. La tabla muestra una fila por caso, con el documento del que salió.
+
+**Ver registro** muestra cada grupo por separado. Si se conoce la versión del esquema, podés corregir valores, agregar o quitar registros hijos y guardar. Mientras haya correcciones, el reprocesamiento no reemplaza los resultados de ese documento y esquema. Confirmá **Restaurar original** solo si querés descartar las correcciones de ese registro y quitar su protección.
+
+JSON y JSONL conservan los grupos. **Descargar CSV** genera una planilla para esquemas planos o un ZIP con una tabla principal y otra por cada grupo. Para reunirlas, vinculá `parent_id` con `row_id` de la tabla superior. `ordinal` indica la posición dentro del grupo.
 
 Un documento que ya tiene resultados con ese esquema no se vuelve a procesar. **Editar** cambia el nombre o los campos para los próximos lotes; los resultados anteriores conservan los campos con los que se sacaron. **Borrar** elimina el esquema y todos sus resultados.
 
