@@ -28,6 +28,26 @@ fn allow_missing_content(fields: &mut [SchemaField]) {
     }
 }
 
+// IPC uses text leaves. Project numeric JSON before JS can round it, both when
+// reading the record and when comparing it under the write lock. The stored
+// JSON itself remains untouched until save and is retained verbatim for restore.
+pub(super) fn desktop_record(json: &str) -> serde_json::Result<Value> {
+    fn project(value: &mut Value) {
+        match value {
+            Value::Number(number) => {
+                let text = number.to_string();
+                *value = Value::String(text.strip_suffix(".0").unwrap_or(&text).to_owned());
+            }
+            Value::Array(items) => items.iter_mut().for_each(project),
+            Value::Object(fields) => fields.values_mut().for_each(project),
+            _ => {}
+        }
+    }
+    let mut record = serde_json::from_str(json)?;
+    project(&mut record);
+    Ok(record)
+}
+
 fn change_record(
     conn: &mut Connection,
     id: &str,
@@ -50,7 +70,7 @@ fn change_record(
         .optional()
         .map_err(|e| e.to_string())?
         .ok_or("Extraction record or matching schema version not found")?;
-    let mut current: Value = serde_json::from_str(&stored).map_err(|e| e.to_string())?;
+    let mut current = desktop_record(&stored).map_err(|e| e.to_string())?;
     if &current != expected {
         return Err("Extraction record has changed".into());
     }
@@ -188,6 +208,33 @@ mod tests {
         assert_eq!(snapshot(&conn), expected);
         change_record(&mut conn, &id, &expected.0, None).unwrap();
         assert_eq!(snapshot(&conn), before);
+    }
+
+    #[test]
+    fn numeric_leaves_survive_desktop_round_trip_without_false_conflicts() {
+        let (mut conn, id, _) = fixture();
+        let stored = json!({"goods":[{"name":"A","lots":[{"qty":12.0,"unit":"Kg"}]}],"people":[]});
+        conn.execute(
+            "UPDATE extraction_records SET record_json = ?1",
+            [stored.to_string()],
+        )
+        .unwrap();
+        let read = |conn: &Connection| {
+            page_records(conn, "nested", None, None, &RecordsFilter::default())
+                .unwrap()
+                .records
+                .remove(0)
+                .record
+        };
+        let expected = read(&conn);
+        assert_eq!(expected["goods"][0]["lots"][0]["qty"], "12");
+        let mut correction = expected.clone();
+        correction["goods"][0]["name"] = json!("B");
+        change_record(&mut conn, &id, &expected, Some(correction.clone())).unwrap();
+        assert_eq!(read(&conn), correction);
+        assert!(change_record(&mut conn, &id, &expected, None).is_err());
+        change_record(&mut conn, &id, &correction, None).unwrap();
+        assert_eq!(snapshot(&conn).0, stored);
     }
 
     #[test]

@@ -1149,7 +1149,7 @@ fn read_record_row(row: &rusqlite::Row) -> rusqlite::Result<ExtractionRecordRow>
         item_id: row.get(0)?,
         item_title: row.get(1)?,
         asset_id: row.get(2)?,
-        record: serde_json::from_str(&json).unwrap_or(Value::Null),
+        record: edits::desktop_record(&json).unwrap_or(Value::Null),
         version_no: row.get(4)?,
         run_created_at: row.get(5)?,
         id: row.get(6)?,
