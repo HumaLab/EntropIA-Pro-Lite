@@ -54,6 +54,7 @@
   import SyncStatusIndicator from './SyncStatusIndicator.svelte'
   import BatchStatusIndicator from './BatchStatusIndicator.svelte'
   import SocialImportIndicator from './SocialImportIndicator.svelte'
+  import WebSendingIndicator from './WebSendingIndicator.svelte'
   import NotificationBell from './NotificationBell.svelte'
   import HelpBubble from '../components/HelpBubble.svelte'
   import WorkPane from './WorkPane.svelte'
@@ -1024,6 +1025,7 @@
         <SyncStatusIndicator />
         <BatchStatusIndicator />
         <SocialImportIndicator />
+        <WebSendingIndicator />
         <NotificationBell />
         <span>
           {t('appshell.developedBy')}

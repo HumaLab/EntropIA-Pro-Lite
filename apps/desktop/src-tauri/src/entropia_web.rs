@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::db::commands::run_blocking_db_task;
 use crate::db::state::AppDbState;
@@ -176,10 +176,47 @@ async fn send<T: serde::de::DeserializeOwned>(
     }
 }
 
+/// How much of a send has left this computer, for the footer
+/// (`src/lib/entropia-web.ts`). Once `sent` reaches `total`, the site is saving.
+pub const UPLOAD_EVENT: &str = "entropia-web://upload";
+const UPLOAD_CHUNK: usize = 256 * 1024;
+
+#[derive(Clone, Serialize)]
+struct UploadProgress {
+    sent: u64,
+    total: u64,
+}
+
+/// The body in chunks, reporting each one as the connection takes it. The
+/// length goes in the header so the site receives an ordinary upload.
+fn tracked_upload(
+    request: reqwest::RequestBuilder,
+    app: AppHandle,
+    body: Vec<u8>,
+) -> reqwest::RequestBuilder {
+    let total = body.len();
+    let body = bytes::Bytes::from(body);
+    let chunks = (0..total).step_by(UPLOAD_CHUNK).map(move |start| {
+        let end = (start + UPLOAD_CHUNK).min(total);
+        let _ = app.emit(
+            UPLOAD_EVENT,
+            UploadProgress {
+                sent: end as u64,
+                total: total as u64,
+            },
+        );
+        Ok::<_, std::io::Error>(body.slice(start..end))
+    });
+    request
+        .header(reqwest::header::CONTENT_LENGTH, total)
+        .body(reqwest::Body::wrap_stream(futures_util::stream::iter(chunks)))
+}
+
 /// Sends one file of the export.
 #[tauri::command]
 pub async fn entropia_web_publish(
     json: String,
+    app: AppHandle,
     db: State<'_, AppDbState>,
 ) -> Result<PublishedCollection, String> {
     let key = account_key(db.inner().clone()).await?;
@@ -189,9 +226,8 @@ pub async fn entropia_web_publish(
             "{}/api/entropia/colecciones",
             crate::writing::publish::hlab_base()?
         ))
-        .header("Content-Type", "application/json")
-        .body(json);
-    send(request, &key).await
+        .header("Content-Type", "application/json");
+    send(tracked_upload(request, app, json.into_bytes()), &key).await
 }
 
 /// One of the account's own sites (`/sitios/...`).
@@ -269,12 +305,14 @@ pub async fn entropia_web_publish_writing(
     html: String,
     site_id: Option<u64>,
     new_site: Option<String>,
+    app: AppHandle,
     db: State<'_, AppDbState>,
 ) -> Result<PublishedChapter, String> {
     if !valid_document_id(&document_id) {
         return Err(format!("invalid document id {document_id:?}"));
     }
-    let body = chapter_body(&title, &html, site_id, new_site.as_deref())?;
+    let body = serde_json::to_vec(&chapter_body(&title, &html, site_id, new_site.as_deref())?)
+        .map_err(|e| e.to_string())?;
     let key = account_key(db.inner().clone()).await?;
     // Images travel inside the HTML: give a slow upload room.
     let request = client(Duration::from_secs(5 * 60))?
@@ -282,8 +320,8 @@ pub async fn entropia_web_publish_writing(
             "{}/api/entropia/escritura/{document_id}",
             crate::writing::publish::hlab_base()?
         ))
-        .json(&body);
-    send(request, &key).await
+        .header("Content-Type", "application/json");
+    send(tracked_upload(request, app, body), &key).await
 }
 
 #[cfg(test)]

@@ -32,7 +32,15 @@
     type ExportAiConfig,
   } from '$lib/export'
   import { openExternalUrl } from '$lib/external-links'
-  import { listWebSites, publishToEntropiaWeb, type PublishedCollection } from '$lib/entropia-web'
+  import {
+    listWebSites,
+    publishToEntropiaWeb,
+    sendingLabel,
+    sendingPercent,
+    webSending,
+    whileSending,
+    type PublishedCollection,
+  } from '$lib/entropia-web'
   import {
     CollectionOcrExportEmptyError,
     exportCollectionOcrText,
@@ -116,8 +124,14 @@
   let webExportPaths = $state<string[]>([])
   /** The dialog sends the collection to EntropIA Web instead of saving a file. */
   let exportPublishing = $state(false)
-  /** What publishing is doing now; null when idle. */
-  let publishStatus = $state<string | null>(null)
+  /** This collection on its way to EntropIA Web, also after leaving and coming back. */
+  const ownSending = $derived(
+    $webSending?.kind === 'collection' && $webSending.id === collectionId ? $webSending : null
+  )
+  const ownSendingLabel = $derived.by(() => {
+    $currentLocale
+    return ownSending ? sendingLabel(ownSending) : ''
+  })
   let publishResult = $state<PublishedCollection | null>(null)
   /** The account the collection goes to; null until known or when not connected. */
   let publishAccount = $state<string | null>(null)
@@ -1104,21 +1118,22 @@
     try {
       ownExporting = true
       error = null
-      publishStatus = t('collection.publish.preparing')
-      const result = await trackInflight(exportKey, () =>
-        exportCollectionById(getStore(), publishedId, {
-          includeAssetData,
-          publish: async (json, part) => {
-            publishStatus = part
-              ? t('collection.publish.sendingPart', { index: part.index, total: part.total })
-              : t('collection.publish.sending')
-            const sent = await publishToEntropiaWeb(json, () => {
-              publishStatus = t('collection.publish.connecting')
+      const result = await whileSending(
+        { kind: 'collection', id: publishedId, name: collectionTitle },
+        (update) =>
+          trackInflight(exportKey, () =>
+            exportCollectionById(getStore(), publishedId, {
+              includeAssetData,
+              publish: async (json, part) => {
+                update({ part: part ?? undefined, sent: 0, total: 0 })
+                const sent = await publishToEntropiaWeb(json, () => update({ connecting: true }))
+                documents += sent.documentos
+                last = sent
+                // Building the next part shows as preparing, not as the site saving.
+                update({ sent: 0, total: 0 })
+              },
             })
-            documents += sent.documentos
-            last = sent
-          },
-        })
+          )
       )
       const published = last as PublishedCollection | null
       if (!published || publishedId !== collectionId) return
@@ -1143,7 +1158,6 @@
           : t('collection.publish.error', { message })
     } finally {
       ownExporting = false
-      publishStatus = null
     }
   }
 
@@ -1490,8 +1504,17 @@
       <p class="surface-message surface-message--error">{error}</p>
     {/if}
 
-    {#if publishStatus}
-      <p class="surface-message" role="status">{publishStatus}</p>
+    {#if ownSending}
+      {@const percent = sendingPercent(ownSending)}
+      <div class="collection-publish-progress" role="status">
+        <p class="surface-message">{ownSendingLabel}</p>
+        <ProgressBar
+          size="sm"
+          value={percent ?? 0}
+          indeterminate={percent === null || percent === 100}
+          label={ownSendingLabel}
+        />
+      </div>
     {/if}
 
     {#if publishResult}
@@ -1955,6 +1978,12 @@
 
   .export-option__warning {
     color: var(--color-warning);
+  }
+
+  .collection-publish-progress {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
   }
 
   .collection-text-export-notice {

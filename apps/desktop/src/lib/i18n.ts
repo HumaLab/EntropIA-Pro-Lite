@@ -2804,11 +2804,13 @@ const es = {
   'collection.publish.confirm': 'Publicar',
   'collection.publish.splitNotice':
     'Es pesada: va a salir en {count} o más tandas, una detrás de otra. Todas quedan en la misma colección de la web.',
-  'collection.publish.preparing': 'Preparando la colección...',
-  'collection.publish.sending': 'Publicando en EntropIA Web...',
-  'collection.publish.sendingPart': 'Publicando en EntropIA Web: tanda {index} de {total}...',
-  'collection.publish.connecting':
+  'entropiaWeb.sending.preparing': 'Preparando «{name}» para EntropIA Web...',
+  'entropiaWeb.sending.upload': 'Enviando «{name}» a EntropIA Web: {percent} %',
+  'entropiaWeb.sending.saving': 'EntropIA Web está guardando «{name}»...',
+  'entropiaWeb.sending.part': '(tanda {index} de {total})',
+  'entropiaWeb.sending.connecting':
     'Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.',
+  'entropiaWeb.sending.open': 'Ver qué se está enviando',
   'collection.publish.done': 'Publicada en EntropIA Web, en «{project}»: {count} documento(s).',
   'collection.publish.open': 'Abrir en EntropIA Web',
   'collection.publish.skippedAssets':
@@ -7080,11 +7082,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'collection.publish.confirm': 'Publish',
   'collection.publish.splitNotice':
     'It is large: it will go out in {count} or more batches, one after another. All of them end up in the same collection on the web.',
-  'collection.publish.preparing': 'Preparing the collection...',
-  'collection.publish.sending': 'Publishing to EntropIA Web...',
-  'collection.publish.sendingPart': 'Publishing to EntropIA Web: batch {index} of {total}...',
-  'collection.publish.connecting':
+  'entropiaWeb.sending.preparing': 'Preparing «{name}» for EntropIA Web...',
+  'entropiaWeb.sending.upload': 'Sending «{name}» to EntropIA Web: {percent}%',
+  'entropiaWeb.sending.saving': 'EntropIA Web is saving «{name}»...',
+  'entropiaWeb.sending.part': '(batch {index} of {total})',
+  'entropiaWeb.sending.connecting':
     'Your browser opened: sign in and press «Conectar». Publishing continues on its own afterwards.',
+  'entropiaWeb.sending.open': 'See what is being sent',
   'collection.publish.done': 'Published to EntropIA Web, in «{project}»: {count} document(s).',
   'collection.publish.open': 'Open in EntropIA Web',
   'collection.publish.skippedAssets':

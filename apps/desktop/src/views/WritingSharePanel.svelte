@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Button, IconButton, ActionIcon, Input, Panel, Select } from '@entropia/ui'
+  import { Button, IconButton, ActionIcon, Input, Panel, ProgressBar, Select } from '@entropia/ui'
   import { t } from '$lib/i18n'
   import { describeSyncError, syncNow } from '$lib/sync'
   import { openExternalUrl } from '$lib/external-links'
@@ -9,6 +9,11 @@
     listWebSites,
     needsConnection,
     publishChapter,
+    sendingLabel,
+    sendingPercent,
+    webSending,
+    whileSending,
+    type ChapterTarget,
     type PublishedChapter,
     type WebSites,
   } from '$lib/entropia-web'
@@ -57,6 +62,10 @@
     webSites?.sitios.some((site) => String(site.id) === target && site.tiene_documento) ?? false
   )
   let connecting = $state(false)
+  /** This manuscript on its way, also when the panel was closed and opened again. */
+  const ownSending = $derived(
+    $webSending?.kind === 'writing' && $webSending.id === documentId ? $webSending : null
+  )
   /** The site does not know this computer yet (or forgot it). */
   let disconnected = $state(false)
   /** Just approved in the browser: says so, and what comes next. */
@@ -182,12 +191,15 @@
     chapter = null
     justConnected = false
     return runSite(async () => {
-      chapter = await publishChapter(
-        documentId,
-        title,
-        await articleHtml(),
-        target === NEW_SITE ? { newSite: newSite.trim() } : { siteId: Number(target) },
-        () => (connecting = true)
+      const destination: ChapterTarget =
+        target === NEW_SITE ? { newSite: newSite.trim() } : { siteId: Number(target) }
+      chapter = await whileSending(
+        { kind: 'writing', id: documentId, name: title },
+        async (update) =>
+          publishChapter(documentId, title, await articleHtml(), destination, () => {
+            connecting = true
+            update({ connecting: true })
+          })
       )
       // A site created by this send is now one to choose, not to create again.
       // The chapter already arrived: a failed refresh only means choosing anew.
@@ -335,6 +347,18 @@
             <ActionIcon name={busy ? 'loader' : 'send'} size={14} />
             {t('writing.siteSend')}
           </Button>
+          {#if ownSending && !ownSending.connecting}
+            {@const percent = sendingPercent(ownSending)}
+            <div class="share-panel__progress" role="status">
+              <p class="share-panel__hint">{sendingLabel(ownSending)}</p>
+              <ProgressBar
+                size="sm"
+                value={percent ?? 0}
+                indeterminate={percent === null || percent === 100}
+                label={sendingLabel(ownSending)}
+              />
+            </div>
+          {/if}
         {:else if disconnected}
           {#if !connecting}
             <p class="share-panel__hint">{t('writing.siteConnectHint')}</p>
@@ -393,6 +417,12 @@
 </Panel>
 
 <style>
+  .share-panel__progress {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
   /* What this is on the left, what to do on the right; stacked once each
      column would get less than 18rem. The end padding keeps both clear of the
      close button pinned to the corner (its 28px plus a gap). */
