@@ -666,12 +666,8 @@
 - «Incluir las imágenes y los PDF»
 - «La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la publicaste antes, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.»
 - «No llegó la aprobación desde el navegador. Volvé a apretar «Publicar en EntropIA Web».»
-- «Preparando la colección...»
 - «Publicada en EntropIA Web, en «{project}»: {count} documento(s).»
-- «Publicando en EntropIA Web...»
-- «Publicando en EntropIA Web: tanda {index} de {total}...»
 - «Publicar»
-- «Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
 - «Se publicó, pero {count} archivo(s) no se pudieron leer del disco y quedaron sin su imagen.»
 - «Suma {count} imagen(es) o PDF, unos {size} además del texto. Sin esta opción se publica el texto, pero no las imágenes.»
 - «Va a tu cuenta de EntropIA Web: {email}.»
@@ -1011,6 +1007,17 @@
 - «Todavía no hay alias: cuando dos menciones nombran a la misma entidad, unificalas con «Es la misma entidad que…».» `entityAliases.empty`
 - ««{alias}» dejará de resolverse como «{canonical}». Las menciones no cambian.» `entityAliases.deleteMessage`
 - «¿Eliminar el alias?» `entityAliases.deleteTitle`
+
+## entropiaWeb
+
+### sending
+
+- «(tanda {index} de {total})»
+- «EntropIA Web está guardando «{name}»...»
+- «Enviando «{name}» a EntropIA Web: {percent} %»
+- «Preparando «{name}» para EntropIA Web...»
+- «Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
+- «Ver qué se está enviando»
 
 ## Errores
 
