@@ -60,8 +60,10 @@ type CollectionItemCardSummaryRow = {
  *   (`assets.type`). A split PDF page always carries `type = 'pdf'` — see
  *   `splitPdfIntoPageAssets` — so a viewable asset's own type already tells
  *   the media apart; the container that owns those pages is never viewable,
- *   so it never needs a separate marker. `pdfPages + images + audios ===
- *   assets` (every viewable asset is exactly one of the three).
+ *   so it never needs a separate marker. `pdfPages + images + audios +
+ *   texts === assets` (every viewable asset is exactly one of the four).
+ *   `texts` are pages imported with their text (posts and comments): they
+ *   hold no OCR, so `ocr` leaves them out.
  * - ocr / embeddings / ner / triples: distinct viewable assets that have
  *   that analysis stage applied. NER and triples can be stored at item level
  *   (asset_id NULL); in that case every asset of the item counts.
@@ -79,6 +81,8 @@ export type CollectionStats = {
   pdfPages: number
   images: number
   audios: number
+  /** Pages imported with their text already loaded (posts and comments). */
+  texts: number
   stt: number
 }
 
@@ -92,6 +96,7 @@ type CollectionStatsRow = {
   pdf_pages_count: number | null
   images_count: number | null
   audios_count: number | null
+  texts_count: number | null
   stt_count: number | null
 }
 
@@ -972,7 +977,7 @@ export class ItemRepo {
           SELECT
             (SELECT COUNT(*) FROM items WHERE collection_id = ?) AS items_count,
             COUNT(*) AS assets_count,
-            COUNT(*) FILTER (WHERE EXISTS (
+            COUNT(*) FILTER (WHERE va.type <> 'text' AND EXISTS (
               SELECT 1 FROM extractions e WHERE e.asset_id = va.id
             )) AS ocr_count,
             COUNT(*) FILTER (WHERE EXISTS (
@@ -995,6 +1000,7 @@ export class ItemRepo {
             COUNT(*) FILTER (WHERE va.type = 'pdf') AS pdf_pages_count,
             COUNT(*) FILTER (WHERE va.type = 'image') AS images_count,
             COUNT(*) FILTER (WHERE va.type = 'audio') AS audios_count,
+            COUNT(*) FILTER (WHERE va.type = 'text') AS texts_count,
             COUNT(*) FILTER (WHERE EXISTS (
               SELECT 1 FROM transcriptions t WHERE t.asset_id = va.id AND TRIM(t.text_content) <> ''
             )) AS stt_count
@@ -1014,6 +1020,7 @@ export class ItemRepo {
         pdfPages: Number(row.pdf_pages_count ?? 0),
         images: Number(row.images_count ?? 0),
         audios: Number(row.audios_count ?? 0),
+        texts: Number(row.texts_count ?? 0),
         stt: Number(row.stt_count ?? 0),
       }
     }
@@ -1034,6 +1041,7 @@ export class ItemRepo {
       pdfPagesRows,
       imagesRows,
       audiosRows,
+      textsRows,
       sttRows,
     ] = await Promise.all([
       this.db
@@ -1053,6 +1061,7 @@ export class ItemRepo {
           and(
             eq(items.collectionId, collectionId),
             leafFilter,
+            sql`${assets.type} <> 'text'`,
             sql`EXISTS (SELECT 1 FROM extractions e WHERE e.asset_id = ${assets.id})`
           )
         ),
@@ -1120,6 +1129,11 @@ export class ItemRepo {
         .select({ count: sql<number>`count(*)` })
         .from(assets)
         .innerJoin(items, eq(assets.itemId, items.id))
+        .where(and(eq(items.collectionId, collectionId), leafFilter, eq(assets.type, 'text'))),
+      this.db
+        .select({ count: sql<number>`count(*)` })
+        .from(assets)
+        .innerJoin(items, eq(assets.itemId, items.id))
         .where(
           and(
             eq(items.collectionId, collectionId),
@@ -1143,6 +1157,7 @@ export class ItemRepo {
       pdfPages: Number(pdfPagesRows[0]?.count ?? 0),
       images: Number(imagesRows[0]?.count ?? 0),
       audios: Number(audiosRows[0]?.count ?? 0),
+      texts: Number(textsRows[0]?.count ?? 0),
       stt: Number(sttRows[0]?.count ?? 0),
     }
   }

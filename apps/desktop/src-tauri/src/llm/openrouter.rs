@@ -224,12 +224,25 @@ fn should_drop_reasoning(failure: &RequestFailure, request: &ChatCompletionReque
         )
 }
 
+#[derive(Debug)]
+pub(crate) struct ChatCompletion {
+    pub text: String,
+    pub model_id: String,
+    pub input_tokens: Option<u64>,
+}
+
 /// The success body, read leniently: OpenRouter sends `200 OK` before the
 /// model produces a token, so a provider failure after that point arrives as
 /// a `200` whose body holds an `error` (top-level or on the choice) and maybe
 /// no `choices` or a `null` content.
+
 #[derive(Deserialize)]
 struct ChatCompletionBody {
+    // Optional metadata from compatible servers must never invalidate an answer.
+    #[serde(default)]
+    model: serde_json::Value,
+    #[serde(default)]
+    usage: serde_json::Value,
     #[serde(default)]
     choices: Vec<ChatChoice>,
     #[serde(default)]
@@ -283,7 +296,10 @@ const BODY_EXCERPT_CHARS: usize = 300;
 
 /// Reads the answer out of a `200` body, turning every way it can carry no
 /// answer into a failure that says why.
-fn parse_chat_completion_body(body: &str) -> Result<String, RequestFailure> {
+fn parse_chat_completion_body(
+    body: &str,
+    requested_model: &str,
+) -> Result<ChatCompletion, RequestFailure> {
     let parsed: ChatCompletionBody = serde_json::from_str(body).map_err(|error| {
         let excerpt: String = body.trim().chars().take(BODY_EXCERPT_CHARS).collect();
         RequestFailure::Payload(format!(
@@ -302,7 +318,17 @@ fn parse_chat_completion_body(body: &str) -> Result<String, RequestFailure> {
         return Err(RequestFailure::Payload(error.describe()));
     }
     match choice.message.and_then(|message| message.content) {
-        Some(content) => Ok(content.trim().to_string()),
+        Some(content) => Ok(ChatCompletion {
+            text: content.trim().to_owned(),
+            model_id: parsed
+                .model
+                .as_str()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .unwrap_or(requested_model)
+                .to_owned(),
+            input_tokens: parsed.usage["prompt_tokens"].as_u64(),
+        }),
         None => Err(RequestFailure::Payload(format!(
             "OpenRouter returned no content (finish_reason: {})",
             choice.finish_reason.as_deref().unwrap_or("unknown")
@@ -546,6 +572,16 @@ impl OpenRouterClient {
         prompt: &str,
         params: &OpenRouterGenerationParams,
     ) -> Result<String, String> {
+        self.generate_with_usage(prompt, params)
+            .await
+            .map(|r| r.text)
+    }
+
+    pub(crate) async fn generate_with_usage(
+        &self,
+        prompt: &str,
+        params: &OpenRouterGenerationParams,
+    ) -> Result<ChatCompletion, String> {
         self.send_request(self.build_request(prompt, params)).await
     }
 
@@ -557,11 +593,12 @@ impl OpenRouterClient {
     ) -> Result<String, String> {
         self.send_request(self.build_multimodal_request(prompt, image, params))
             .await
+            .map(|r| r.text)
     }
 
     /// When OpenRouter fails for reasons of its own and a Vercel AI Gateway key
     /// is stored, the same request goes there once (T-45).
-    async fn send_request(&self, request: ChatCompletionRequest) -> Result<String, String> {
+    async fn send_request(&self, request: ChatCompletionRequest) -> Result<ChatCompletion, String> {
         if let Some(url) = self.custom_endpoint.as_deref() {
             // A user-pointed server (local vLLM/Ollama): one attempt, no
             // auth headers (those servers run without keys by default), no
@@ -611,7 +648,7 @@ impl OpenRouterClient {
     async fn send_to_openrouter(
         &self,
         request: &ChatCompletionRequest,
-    ) -> Result<String, RequestFailure> {
+    ) -> Result<ChatCompletion, RequestFailure> {
         // A copy, so a rejected `reasoning` override can be removed for the
         // resend without losing what the caller built.
         let mut current = request.clone();
@@ -655,7 +692,7 @@ impl OpenRouterClient {
         url: &str,
         api_key: Option<&str>,
         request: &ChatCompletionRequest,
-    ) -> Result<String, RequestFailure> {
+    ) -> Result<ChatCompletion, RequestFailure> {
         let mut call = self.client.post(url);
         // OpenRouter/Vercel need Bearer auth plus app headers; a custom
         // local server typically runs without keys, so send it bare JSON.
@@ -679,7 +716,7 @@ impl OpenRouterClient {
         url: &str,
         requested_model: &str,
         response: reqwest::Response,
-    ) -> Result<String, RequestFailure> {
+    ) -> Result<ChatCompletion, RequestFailure> {
         let status = response.status();
         // Read the body as text first: a decode error must be able to say
         // what actually came back.
@@ -710,7 +747,7 @@ impl OpenRouterClient {
                 crate::nlp::embeddings::error_chain(&error)
             ))
         })?;
-        parse_chat_completion_body(&body)
+        parse_chat_completion_body(&body, requested_model)
     }
 
     fn build_request(
@@ -888,7 +925,23 @@ pub(crate) async fn exercise_chat_usage_responses() {
             .await
             .map_err(|failure| failure.message())
             .unwrap();
-        assert_eq!(output, "done");
+        assert_eq!(output.text, "done");
+        assert_eq!(output.model_id, "reported/chat");
+        assert_eq!(output.input_tokens, Some(3));
+    }
+    for usage in ["null", r#"{"prompt_tokens":-1}"#, r#"{"total_tokens":6}"#] {
+        let response = tauri::http::Response::builder()
+            .body(reqwest::Body::from(format!(
+                r#"{{"choices":[{{"message":{{"content":" done "}}}}],"usage":{usage}}}"#
+            )))
+            .unwrap();
+        let output = client
+            .handle_chat_response(VERCEL_AI_GATEWAY_URL, "gateway/model", response.into())
+            .await
+            .unwrap();
+        assert_eq!(output.text, "done");
+        assert_eq!(output.model_id, "gateway/model");
+        assert_eq!(output.input_tokens, None);
     }
 }
 
@@ -938,7 +991,7 @@ mod tests {
         assert!(normalize_custom_endpoint("http://ho st:11434").is_err());
     }
 
-    fn payload_message(result: Result<String, RequestFailure>) -> String {
+    fn payload_message(result: Result<ChatCompletion, RequestFailure>) -> String {
         match result {
             Err(RequestFailure::Payload(message)) => message,
             Err(other) => panic!("expected a payload failure, got {other:?}"),
@@ -949,7 +1002,10 @@ mod tests {
     #[test]
     fn a_completion_body_yields_its_trimmed_content() {
         let body = r#"{"id":"gen-1","choices":[{"message":{"role":"assistant","content":"  [] \n"},"finish_reason":"stop"}]}"#;
-        assert_eq!(parse_chat_completion_body(body).unwrap(), "[]");
+        assert_eq!(
+            parse_chat_completion_body(body, "requested").unwrap().text,
+            "[]"
+        );
     }
 
     #[test]
@@ -958,7 +1014,7 @@ mod tests {
         // 200 went out: an `error` object and no `choices`.
         let body = r#"{"id":"gen-2","error":{"code":502,"message":"Provider disconnected","metadata":{"error_type":"provider_unavailable"}}}"#;
         assert_eq!(
-            payload_message(parse_chat_completion_body(body)),
+            payload_message(parse_chat_completion_body(body, "requested")),
             "OpenRouter provider error (502): Provider disconnected"
         );
     }
@@ -967,7 +1023,7 @@ mod tests {
     fn an_error_on_the_choice_reports_the_provider_error() {
         let body = r#"{"choices":[{"message":{"role":"assistant","content":"[{\"value\":"},"finish_reason":"error","error":{"code":429,"message":"Rate limit exceeded"}}]}"#;
         assert_eq!(
-            payload_message(parse_chat_completion_body(body)),
+            payload_message(parse_chat_completion_body(body, "requested")),
             "OpenRouter provider error (429): Rate limit exceeded"
         );
     }
@@ -976,7 +1032,7 @@ mod tests {
     fn a_null_content_names_the_finish_reason() {
         let body = r#"{"choices":[{"message":{"role":"assistant","content":null},"finish_reason":"length"}]}"#;
         assert_eq!(
-            payload_message(parse_chat_completion_body(body)),
+            payload_message(parse_chat_completion_body(body, "requested")),
             "OpenRouter returned no content (finish_reason: length)"
         );
     }
@@ -984,14 +1040,17 @@ mod tests {
     #[test]
     fn an_empty_choice_list_keeps_its_legacy_message() {
         assert_eq!(
-            payload_message(parse_chat_completion_body(r#"{"choices":[]}"#)),
+            payload_message(parse_chat_completion_body(r#"{"choices":[]}"#, "requested")),
             "OpenRouter returned no choices"
         );
     }
 
     #[test]
     fn an_unreadable_body_quotes_the_parse_error_and_a_bounded_excerpt() {
-        let message = payload_message(parse_chat_completion_body("<html>Bad gateway</html>"));
+        let message = payload_message(parse_chat_completion_body(
+            "<html>Bad gateway</html>",
+            "requested",
+        ));
         assert!(
             message.starts_with("Failed to parse OpenRouter response: expected value"),
             "unexpected: {message}"
@@ -1002,7 +1061,7 @@ mod tests {
         );
 
         let long = "x".repeat(BODY_EXCERPT_CHARS * 3);
-        let message = payload_message(parse_chat_completion_body(&long));
+        let message = payload_message(parse_chat_completion_body(&long, "requested"));
         let excerpt = message.split("body: ").nth(1).unwrap();
         assert_eq!(excerpt.chars().count(), BODY_EXCERPT_CHARS);
     }

@@ -147,6 +147,7 @@
 - «No pude confirmar la revocación; el emparejamiento podría seguir activo. Revisá los clientes emparejados: {detail}»
 - «no encontré {assistant} en esta computadora»
 - «o copiá el comando»
+- «{assistant} cambió su configuración mientras la editaba; no toqué nada. Probá conectar de nuevo.»
 - «{assistant} conectado»
 - «{assistant} está instalado mediante un script que no puedo ejecutar de forma segura; usá el comando para copiar»
 - «{assistant} no respondió en 30 segundos; usá el comando para copiar»
@@ -176,7 +177,10 @@
 - «1 ya procesado» `batch.planDone.one`
 - «Abrir procesamiento por lote» `batch.openBatchTab`
 - «Acciones» `batch.colActions`
+- «Aclaraciones o advertencias (opcional)» `batch.schemaClarifications`
 - «Agregar campo» `batch.schemaFieldAdd`
+- «Agregar campo hijo» `batch.schemaFieldAddChild`
+- «Agregar {field}» `batch.schemaRecordAdd`
 - «Alta» `batch.priorityHigh`
 - «Analizando selección…» `batch.preparing`
 - «Analizar selección» `batch.analyze`
@@ -196,6 +200,11 @@
 - «Borrar este flujo» `batch.flowDelete`
 - «Busca personas, lugares y organizaciones en cada documento con texto. Saltea los que ya tienen entidades.» `batch.opNerHint`
 - «Buscar en los resultados» `batch.schemaResultsSearch, batch.schemaResultsSearchLabel`
+- «Cada grupo necesita al menos un campo. Usá nombres únicos en cada nivel, sin dejar campos hijos en blanco ni usar _issues. Máximo: cinco niveles de grupos.» `batch.schemaInvalidFields`
+
+### Varios (2/6)
+
+- «Cada repetición reúne los valores de sus campos hijos. Para cambiar el tipo, eliminá primero los hijos.» `batch.schemaGroupHint`
 - «Campo» `batch.schemaFieldName`
 - «Cancelado» `batch.attemptCancelled, batch.batchStateCancelled`
 - «Cancelados» `batch.stateCancelled`
@@ -205,9 +214,6 @@
 - «Cancelar lote» `batch.confirmCancel, batch.confirmCancelTitle`
 - «Cargar más» `batch.loadMore`
 - «Ciclo de reintento {n}» `batch.cycle`
-
-### Varios (2/6)
-
 - «Colecciones» `batch.collections`
 - «Compartida con {ids}» `batch.sharedWith`
 - «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
@@ -216,6 +222,7 @@
 - «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Consumo del lote» `batch.usageTitle`
 - «Corrección OCR» `batch.opOcrCorrection`
+- «Corregido» `batch.schemaRecordEdited`
 - «Corrige el texto OCR de cada página con el modelo de Prompts; guarda el original.» `batch.opOcrCorrectionHint`
 - «Código de error» `batch.colErrorCode`
 - «Definí los campos que querés sacar de cada documento (por ejemplo barco, carga, destino) y el lote arma una tabla con una fila por caso.» `batch.schemaHint`
@@ -229,6 +236,7 @@
 - «Documento» `batch.colDocument, batch.schemaDocument`
 - «Duplicar» `batch.schemaFieldDuplicate`
 - «Editar» `batch.schemaEdit`
+- «Ejemplo de salida JSON (opcional)» `batch.schemaOutputExample`
 - «El modelo general» `batch.schemaModelPlaceholder`
 - «Elegir a mano» `batch.flowNone`
 - «Eliminar campo» `batch.schemaFieldRemove`
@@ -239,6 +247,9 @@
 - «En esta versión cada uno es una consulta paga a OpenRouter.» `batch.extractionPaidNotice`
 - «En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissingOne`
 - «En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissing`
+
+### Varios (3/6)
+
 - «Endereza las imágenes (orientación automática y perspectiva) antes del OCR. Solo imágenes: los PDF se saltean.» `batch.opPreprocessHint`
 - «Entidades» `batch.opNer`
 - «Entrada» `batch.usageInput`
@@ -249,14 +260,12 @@
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página.» `batch.ocrhCpuNotice`
 - «Extrae relaciones sujeto-verbo-objeto de cada documento con texto. Saltea los que ya tienen tripletes.» `batch.opTriplesHint`
 - «Fecha» `batch.colDate, batch.schemaFieldTypeDate`
-
-### Varios (3/6)
-
 - «Flujo guardado» `batch.flow`
 - «Fondo» `batch.priorityBackground`
 - «Gasto (US$)» `batch.usageCost`
 - «Gasto confirmado · OpenRouter» `batch.usageConfirmedCost`
 - «Genera embeddings cuando el OCR produzca texto. Si lo destildás, esas páginas no se vectorizan solas y quedan fuera de la búsqueda semántica hasta que las vectorices.» `batch.opEmbeddingsHint`
+- «Grupo» `batch.schemaFieldTypeGroup`
 - «Guardar» `batch.flowSave`
 - «Guardar como flujo» `batch.flowSaveAs`
 - «Guardar esquema» `batch.schemaSave`
@@ -279,6 +288,7 @@
 - «Mantener pausados» `batch.keepPaused`
 - «Mensaje» `batch.colMessage`
 - «Modelo» `batch.schemaModel, batch.usageModel`
+- «Modelo predeterminado de Esquemas» `batch.schemaModelDefault`
 - «Modelo utilizado» `batch.usageUsedModel`
 - «Mostrar desglose» `batch.usageShow`
 - «Ninguno» `batch.schemaNone`
@@ -290,11 +300,14 @@
 - «Nuevo lote» `batch.newBatch`
 - «Número» `batch.schemaFieldTypeNumber`
 - «OCR» `batch.colOcrShort, batch.opOcr`
+
+### Varios (4/6)
+
 - «OCRH local» `batch.opOcrLocalHigh`
 - «Obligatorio» `batch.schemaFieldRequired`
 - «Ocultar desglose» `batch.usageHide`
 - «Omitidos» `batch.stateSkipped`
-- «Opcional. Un modelo de OpenRouter solo para este esquema, por ejemplo anthropic/claude-sonnet-4.5.» `batch.schemaModelHint`
+- «Opcional. Si lo dejás vacío, se usa el modelo de Esquemas o, si no está definido, el general del mismo proveedor.» `batch.schemaModelHint`
 - «OpenRouter está desactivada en Configuración → APIs remotas («Usar esta API»). Activala para pedir embeddings, entidades, tripletes, correcciones o esquemas.» `batch.openrouterDisabled`
 - «Operaciones» `batch.operations`
 - «Operación» `batch.colOperation`
@@ -302,9 +315,6 @@
 - «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
 - «Pausado» `batch.batchStatePaused, batch.paused`
 - «Pausando» `batch.batchStatePausing`
-
-### Varios (4/6)
-
 - «Pausando…» `batch.pausing`
 - «Pausar» `batch.pause`
 - «Pendientes» `batch.statePending, batch.summaryPending`
@@ -322,16 +332,22 @@
 - «Puede repetirse» `batch.schemaFieldRepeatable`
 - «Página anterior» `batch.prevPage`
 - «Página siguiente» `batch.nextPage`
+- «Quitar» `batch.schemaRecordRemove`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
 - «Reanudar» `batch.resume, batch.resumeSelected`
 - «Registro con observaciones: {issues}» `batch.schemaRecordIssues`
 - «Reintentando…» `batch.retrying`
 - «Reintentar» `batch.retry`
+- «Restaurar original» `batch.schemaRecordRestore`
 - «Resueltos» `batch.summarySettled`
 - «Resúmenes» `batch.opSummary`
 - «Revalidar con las reglas actuales» `batch.schemaRevalidate`
 - «Salida» `batch.usageOutput`
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
+- «Se perderán las correcciones manuales y el reprocesamiento podrá reemplazar este registro. ¿Querés restaurar el original?» `batch.schemaRecordRestoreWarning`
+
+### Varios (5/6)
+
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
 - «Se suma cada respuesta recibida, incluidos los reintentos.» `batch.usageIncludesRetries`
@@ -351,9 +367,6 @@
 - «Tipo» `batch.schemaFieldType`
 - «Todas las versiones» `batch.schemaVersionAll`
 - «Todavía no hay datos de consumo de OpenRouter.» `batch.usageEmpty`
-
-### Varios (5/6)
-
 - «Todavía no hay resultados con este esquema: corré un lote con él.» `batch.schemaNoResults`
 - «Todos» `batch.filterAll`
 - «Tokens» `batch.usageTokens`
@@ -362,10 +375,12 @@
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
+- «Usá un array JSON con los campos exactos de cada nivel. Usá texto para los valores y objetos para los grupos. Si se repiten, usá listas; si faltan, null o una lista vacía.» `batch.schemaInvalidExample`
 - «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
 - «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
+- «Ver registro» `batch.schemaRecordDetails`
 - «Ver resultados» `batch.schemaResults`
 - «Versión» `batch.schemaVersionColumn, batch.schemaVersionFilter`
 - «Vuelve a revisar los resultados guardados con las reglas de la versión actual, sin usar el modelo» `batch.schemaRevalidateHint`
@@ -375,6 +390,9 @@
 - «valor no permitido» `batch.schemaIssue_not_allowed`
 - «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
 - «vía {providers}» `batch.usageProviders`
+
+### Varios (6/6)
+
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
@@ -396,9 +414,6 @@
 - «{done} registros sincronizados; total remoto desconocido» `batch.bibliographyProgressUnknown`
 - «{from}–{to} de {total}» `batch.pageRange`
 - «{model} · previsto» `batch.usagePlannedModel`
-
-### Varios (6/6)
-
 - «{name} movido a la posición {position} de {total}» `batch.schemaFieldMoved`
 - «Última página» `batch.lastPage`
 
@@ -571,6 +586,29 @@
 
 ## Colección
 
+### exportDialog
+
+- «Abrir hlab.com.ar/investigacion/importar-entropia»
+- «Calculando el peso de las imágenes...»
+- «Cuidado: el archivo va a contener tu llave. Cualquiera que lo tenga puede gastar con tu cuenta. Mandalo sólo por un canal privado.»
+- «En esa carpeta ya hay un archivo con el mismo nombre. Elegí otra carpeta.»
+- «Esta colección no tiene imágenes ni PDF para incluir.»
+- «Guardar archivo»
+- «Incluir las imágenes y los PDF dentro del archivo»
+- «Incluir mi llave de IA (para no cargarla de nuevo)»
+- «Listo: {count} archivos en {path}. Ahora abrí EntropIA Web y subilos todos.»
+- «Listo: {path}. Ahora abrí EntropIA Web y subí ahí el archivo.»
+- «Llave de OpenRouter de EntropIA»
+- «Llevar a EntropIA Web»
+- «No entra en un solo archivo (el tope es 64 MB): se va a guardar en {count} o más archivos numerados, en la carpeta que elijas. Subilos todos a EntropIA Web. Desde el segundo, revisá que esté elegido el mismo proyecto.»
+- «Ojo: {count} documento(s) pesan más de 64 MB por sí solos. No se pueden partir y la web va a rechazar esos archivos.»
+- «Para incluirla, EntropIA tendría que leerla y acá no puede: o no hay ninguna cargada, o está protegida en el almacén de claves del sistema. Cargala a mano en EntropIA Web.»
+- «Se guarda en tu computadora un archivo con los documentos, su texto, los nombres, las relaciones y las notas. Después lo subís vos en https://hlab.com.ar/investigacion/importar-entropia: este paso no manda nada por internet.»
+- «Se guardó, pero {count} archivo(s) no se pudieron leer del disco y viajan sin su imagen.»
+- «Suma {count} archivo(s) adentro, unos {size} además del texto. Sin esta opción viaja el texto, pero no las imágenes.»
+- «con llave»
+- «{index} de {total}»
+
 ### importSummary
 
 - «Abrimos el último documento importado: {title}.»
@@ -632,6 +670,58 @@
 - «{count} imágenes»
 - «{count} página»
 - «{count} páginas»
+- «{count} texto recolectado»
+- «{count} textos recolectados»
+
+### publish
+
+- «Abrir en EntropIA Web»
+- «Es pesada: va a salir en {count} o más tandas, una detrás de otra. Todas quedan en la misma colección de la web.»
+- «Incluir las imágenes y los PDF»
+- «La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la publicaste antes, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.»
+- «No llegó la aprobación desde el navegador. Volvé a apretar «Publicar en EntropIA Web».»
+- «Preparando la colección...»
+- «Publicada en EntropIA Web, en «{project}»: {count} documento(s).»
+- «Publicando en EntropIA Web...»
+- «Publicando en EntropIA Web: tanda {index} de {total}...»
+- «Publicar»
+- «Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
+- «Se publicó, pero {count} archivo(s) no se pudieron leer del disco y quedaron sin su imagen.»
+- «Suma {count} imagen(es) o PDF, unos {size} además del texto. Sin esta opción se publica el texto, pero no las imágenes.»
+- «Va a tu cuenta de EntropIA Web: {email}.»
+
+### social
+
+- «Abrir este comentario»
+- «Abrir la nota»
+- «Anterior»
+- «Comentario {index} de {total}»
+- «Comentarios ({count})»
+- «En la publicación»
+- «Esos archivos no traen ninguna publicación con texto.»
+- «Facebook»
+- «Importando publicaciones en «{name}»: {done} de {total}»
+- «Importando publicaciones: {done} de {total}...»
+- «Importar publicaciones y comentarios (Facebook, Instagram, X, CSV)»
+- «Instagram»
+- «Ir a la colección»
+- «Leyendo los archivos...»
+- «Listo: {count} publicación(es) con {comments} comentario(s), cada comentario en su página. {duplicates} ya estaban en la colección.»
+- «Mostrar más ({shown} de {total})»
+- «No reconozco el formato de «{name}». Sirven la recolección de redes (publicaciones.json y comentarios.json juntos), la extensión FB Comment Scraper, el archivo de X (tweets.js) o un CSV con una columna «texto».»
+- «Portal de noticias»
+- «Publicaciones y comentarios»
+- «Publicación»
+- «Responde a este comentario»
+- «Responde a {name}»
+- «Siguiente»
+- «Sin nombre»
+- «Ver comentario original»
+- «Ver publicación original»
+- «Volver a la conversación»
+- «X (Twitter)»
+- «{count} comentarios»
+- «{count} reacciones»
 
 ### Varios
 
@@ -648,7 +738,7 @@
 - «Eliminar página» `collection.deleteAssetAria, collection.deleteAssetTitle`
 - «Esta página está citada en {count} documento(s) de Escritura: {documents}. Las citas no se borran — conservan el fragmento y los metadatos que registraste — pero dejan de poder abrir la fuente.» `collection.deleteAssetCited`
 - «Exportando...» `collection.exporting`
-- «Exportar JSON» `collection.export`
+- «Guardar un archivo para EntropIA Web» `collection.export`
 - «Importando...» `collection.importing`
 - «Importar desde Internet Archive» `collection.importFromInternetArchive`
 - «Importar documento» `collection.import`
@@ -656,6 +746,7 @@
 - «Limpiar búsqueda» `collection.searchClear`
 - «No encontramos documentos para esa búsqueda. Probá ajustando el texto o limpiando el filtro.» `collection.emptySearch`
 - «No hay más documentos» `collection.endOfCollection`
+- «Publicar en EntropIA Web» `collection.publishWeb`
 - «Reintentar» `collection.retryPage`
 - «Soltá archivos acá para importarlos a esta colección.» `collection.dropHint`
 - «Todavía no hay documentos en esta colección. Importá archivos para empezar a trabajar.» `collection.empty`
@@ -749,6 +840,19 @@
 - «{count} documento» `collections.cardDocumentCount.one`
 - «{count} documentos» `collections.cardDocumentCount.other`
 - «¿Estás seguro que querés eliminar la colección "{name}"? Se eliminarán todos sus documentos y datos asociados.» `collections.deleteMessage`
+
+## composer
+
+### Varios
+
+- «Catálogo» `composer.catalog`
+- «Disponibles: {value}» `composer.available`
+- «Proveedor» `composer.provider`
+- «Sin datos de consumo» `composer.unknownUsage`
+- «Usados: {value}» `composer.used`
+- «Ventana de contexto: {value}» `composer.window`
+- «{count} tokens» `composer.tokens`
+- «Última llamada» `composer.lastCall`
 
 ## Base de datos
 
@@ -939,16 +1043,20 @@
 - «Formato no soportado: {files}»
 - «No se encontró una página para eliminar en este documento.»
 - «No se pudieron cargar los documentos»
+- «No se pudieron importar las publicaciones: {message}»
 - «No se pudieron importar los archivos»
 - «No se pudieron importar los archivos soltados»
+- «No se pudo calcular el peso de las imágenes. Podés guardar sólo el texto.»
 - «No se pudo eliminar el documento. No se eliminó ningún archivo: {message}»
 - «No se pudo eliminar la página: {message}»
 - «No se pudo exportar el texto de la colección»
 - «No se pudo exportar la colección»
+- «No se pudo publicar en EntropIA Web: {message}»
 - «creando documento»
 - «error: {message}»
 - «importando {name}»
 - «seleccionando archivos»
+- «{count} publicación(es) no se pudieron importar: {detail}»
 
 ### entityAliases
 
@@ -2650,7 +2758,7 @@
 
 ## Chat
 
-### Varios (1/2)
+### Varios (1/3)
 
 - «1 documento espera sus pasajes: se indexa en segundo plano y, hasta que termine, el chat no encuentra su texto nuevo.» `ragChat.embeddingQueueOne`
 - «Abrir fuente» `ragChat.openSource`
@@ -2664,6 +2772,7 @@
 - «Buscar conversaciones» `ragChat.searchConversations`
 - «Buscar en» `ragChat.scopeLabel`
 - «Buscar por título o contenido…» `ragChat.searchConversationsPlaceholder`
+- «Cambió el proveedor. Revisá el modelo y volvé a enviar la pregunta.» `ragChat.providerChanged`
 - «Captura web guardada: se muestra su texto, con el pasaje citado marcado.» `ragChat.passageOriginalSnapshotNote`
 - «Cargando el pasaje…» `ragChat.passageLoading`
 - «Cerrar» `ragChat.passageClose`
@@ -2690,11 +2799,11 @@
 - «Fuentes» `ragChat.sources`
 - «Generando PDF…» `ragChat.downloadingConversation`
 - «Hacé una pregunta sobre tus transcripciones y documentos. Las respuestas citan las fuentes.» `ragChat.emptyState`
+
+### Varios (2/3)
+
 - «Hay bibliotecas sincronizadas, pero todavía no tienen vectores para buscar por significado: los pasajes no se pueden consultar hasta que termine el indexado.» `ragChat.libraryStatusNoEmbeddings`
 - «Leyendo las fuentes y escribiendo la respuesta…» `ragChat.stage.writing`
-
-### Varios (2/2)
-
 - «Limpiar búsqueda» `ragChat.searchClear`
 - «Motor: {engine}» `ragChat.engineNote`
 - «Ninguna colección» `ragChat.collectionsNone`
@@ -2726,6 +2835,9 @@
 - «{count} documentos» `ragChat.collectionItemsMany`
 - «{count} documentos esperan sus pasajes: se indexan en segundo plano y, hasta que terminen, el chat no encuentra su texto nuevo.» `ragChat.embeddingQueueMany`
 - «{works} obras · {passages} pasajes» `ragChat.libraryCounts`
+
+### Varios (3/3)
+
 - «¿Eliminar esta conversación?» `ragChat.deleteConversationTitle`
 
 ## Investigación
@@ -3043,6 +3155,7 @@
 - «Cuánto piensa el modelo antes de responder. Lo que piensa cuenta dentro de maxTokens: si lo agota, la respuesta llega vacía o tarda demasiado. No se aplica al motor local de Pro.»
 - «Encendido»
 - «Entidades (NER)»
+- «Esquemas»
 - «Este modelo no razona: no hay nada que ajustar.»
 - «Este modelo solo prende o apaga el razonamiento: no distingue niveles. Lo que piensa cuenta dentro de maxTokens.»
 - «Los valores mostrados son los defaults efectivos enviados a OpenRouter para la corrección OCR, el resumen, las entidades (NER), las tripletas y el agente de escritura.»
@@ -3292,6 +3405,7 @@
 - «Deshabilitado: nada se envía a {service}. La dirección, la clave y los modelos quedan guardados.» `settings.provider.enabledOff`
 - «Detección de diseño de página» `settings.layoutThreshold.title`
 - «Detectar hablantes» `settings.sttLocalDiarize.label`
+- «Dictado en vivo» `settings.liveDictation`
 - «Dirección de tu servidor (vLLM, Ollama, pasarela propia). Cada tarea manda el modelo que tiene en Model Params, así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.» `settings.openaiCompatibleBaseUrl.description`
 - «Disponible» `settings.badge.available`
 - «El índice de búsqueda se actualiza en segundo plano.» `settings.searchIndex.rebuilding`
@@ -3299,6 +3413,7 @@
 - «En el texto de OCR, «trabaja-» al final de una línea y «dores» al comienzo de la siguiente se buscan como «trabajadores». El texto guardado no cambia.» `settings.searchIndex.rejoinHyphens.description`
 - «English» `settings.languageOptionEn`
 - «Entre 0,1 y 0,9; recomendado {value}. Más bajo encuentra más cajas, también ruido de los márgenes; más alto puede perder títulos.» `settings.layoutThreshold.hint`
+- «EntropIA envía el audio a AssemblyAI mientras hablás. AssemblyAI cobra por el tiempo de conexión. Si desactivás esta opción, la transcripción empieza al detener el dictado.» `settings.liveDictationHint`
 - «EntropIA usa {service} cuando una función lo necesita.» `settings.apiSwitch.on`
 - «EntropIA usa {service} en las tareas que lo eligen.» `settings.provider.enabledOn`
 - «Español» `settings.languageOptionEs`
@@ -3319,14 +3434,14 @@
 - «Model Params» `settings.modelParamsTab`
 - «Modelo generativo» `settings.model`
 - «Modelo no encontrado» `settings.badge.notFound`
+
+### Varios (3/4)
+
 - «Modelos PP-OCRv6 Tiny instalados.» `settings.ppocrV6Local.modelsReady`
 - «Modelos PaddleOCR-VL instalados.» `settings.paddleVlLocal.modelsReady`
 - «Modelos locales» `settings.localModelsTab`
 - «Modelos sugeridos desde OpenRouter» `settings.suggestedModels`
 - «Modo LLM» `settings.llmModeTitle`
-
-### Varios (3/4)
-
 - «Modo OCRH» `settings.ocrhModeTitle`
 - «Modo STT» `settings.sttModeTitle`
 - «Mostrar API key» `settings.showApiKey`
@@ -3338,6 +3453,7 @@
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
 - «Para elegir un modelo de la lista, primero cargá la clave de OpenRouter.» `settings.modelList.noKey`
+- «Parakeet y Whisper muestran transcripciones parciales mientras hablás, sin enviar audio a la nube. La demora depende de tu equipo.» `settings.liveDictationLocalHint`
 - «Português» `settings.languageOptionPt`
 - «Preferencias» `settings.preferences`
 - «Privacidad: si usás AssemblyAI o modo automático con fallback cloud, el audio se envía a un proveedor externo para transcribirlo.» `settings.sttPrivacyNotice`
@@ -3355,7 +3471,11 @@
 - «Servidor OpenAI-compatible (opcional)» `settings.openaiCompatibleBaseUrl.label`
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
+- «Solo para dictar con el micrófono. No cambia la transcripción de audios importados.» `settings.liveDictationScope`
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
+
+### Varios (4/4)
+
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
@@ -3364,9 +3484,6 @@
 - «Ver modelos por tarea» `settings.openaiCompatibleBaseUrl.openModelParams`
 - «aai-...» `settings.assemblyAiApiKeyPlaceholder`
 - «openai/gpt-6-luna» `settings.modelPlaceholder`
-
-### Varios (4/4)
-
 - «sk-or-v1-...» `settings.apiKeyPlaceholder`
 - «zai-... / sk-...» `settings.glmOcrApiKeyPlaceholder`
 - «{count} más: seguí escribiendo para acotar» `settings.modelList.moreMatches`
@@ -3811,7 +3928,7 @@
 - «Restaurar «{title}»»
 - ««{title}» volvió a la lista.»
 
-### Varios (1/8)
+### Varios (1/9)
 
 - «(sin verificar)» `writing.zoteroLibraryUnverified`
 - «1 pieza de contexto enviada» `writing.agentSentCount.one`
@@ -3861,7 +3978,7 @@
 - «Búsqueda por significado no disponible: sin espacio semántico activo. Solo se muestran coincidencias de texto.» `writing.zoteroSemanticLexicalOnly`
 - «Cambios pendientes» `writing.status.pending`
 
-### Varios (2/8)
+### Varios (2/9)
 
 - «Cancelar» `writing.citeCancel, writing.discardCancel, writing.noteCreateCancel, writing.sectionDeleteCancel, writing.zoteroLibraryCancel`
 - «Capítulo» `writing.locatorChapter`
@@ -3877,8 +3994,13 @@
 - «Compartir» `writing.shareAdd`
 - «Compartir con otra cuenta» `writing.shareTitle`
 - «Compartir y publicar» `writing.shareToggle`
+- «Comprobando tu conexión con EntropIA Web…» `writing.siteChecking`
+- «Conectado como {email}» `writing.siteAccount`
+- «Conectar mi cuenta» `writing.siteConnect`
+- «Conectá tu cuenta de EntropIA Web una sola vez. Se abre el navegador para que lo apruebes y volvés acá.» `writing.siteConnectHint`
 - «Consultando al modelo…» `writing.agentAsking`
 - «Copia local sin verificar ahora» `writing.zoteroDetailLocalCopy`
+- «Crear un sitio nuevo» `writing.siteNew`
 - «DOI» `writing.zoteroDetailDoi`
 - «Dejar de recibir cambios» `writing.shareLeave`
 - «Descargar» `writing.download`
@@ -3898,20 +4020,22 @@
 - «El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.» `writing.agentTargetChanged`
 - «El vínculo queda vivo: si la nota cambia, te lo avisamos sin tocar tu texto.» `writing.notesLinkHelp`
 - «Elegí una acción» `writing.agentPick`
+
+### Varios (3/9)
+
 - «Elegí una versión para verla.» `writing.historyPick`
 - «Eliminar» `writing.discardConfirm`
 - «Eliminar la sección» `writing.sectionDeleteConfirm`
 - «Eliminar la sección y su contenido» `writing.sectionDelete`
 - «Eliminar «{title}»» `writing.discard`
 - «Empezá a escribir…» `writing.placeholder`
-
-### Varios (3/8)
-
 - «En pausa: Zotero no responde. Se reintenta solo cuando conteste.» `writing.zoteroBibliographySyncWaiting`
 - «En pausa: la API local de Zotero está apagada. Activala en Zotero y volvé a sincronizar.» `writing.zoteroBibliographySyncApiDisabled`
 - «En pausa: {detail}» `writing.zoteroBibliographySyncPaused`
 - «Enlace» `writing.zoteroDetailUrl`
 - «Enviar a hlab.com.ar» `writing.publishSend, writing.publishTitle`
+- «Enviar a mi sitio» `writing.siteSend`
+- «Enviar otra vez» `writing.siteAgain`
 - «Esa biblioteca no se encontró en Zotero. Revisá el tipo y el ID.» `writing.zoteroLibraryNotFound`
 - «Escribir sin perder el camino hasta las fuentes.» `writing.subtitle`
 - «Escritura» `writing.eyebrow, writing.title`
@@ -3923,14 +4047,20 @@
 - «Esta página todavía no fue leída, así que no hay texto para citar.» `writing.corpusNoText`
 - «Esta sugerencia ya estaba resuelta, así que no se aplicó de nuevo.» `writing.agentAlreadyResolved`
 - «Este documento todavía no tiene páginas procesadas.» `writing.corpusNoPages`
+- «Este texto ya está en ese sitio: se actualiza el mismo capítulo. Si está a la vista, el cambio se ve enseguida.» `writing.siteUpdates`
 - «Estilo de cita» `writing.citeStyle`
 - «Esto es lo que se envió» `writing.agentSent`
+- «Está a la vista: cualquiera puede leer esta versión.» `writing.siteDoneLive`
+- «Está oculto. Revisalo y, cuando quieras, mostralo al público desde ahí.» `writing.siteDoneHidden`
 - «Etiquetas» `writing.zoteroDetailTags`
 - «Exacto: {words}» `writing.searchFoundExact`
 - «Exportando…» `writing.exportRunning`
 - «Falta la credencial de OpenRouter. Cargala en Configuración y el agente queda disponible.» `writing.agentNoCredential`
 - «Fecha» `writing.zoteroDetailDate`
 - «Ficha de la obra» `writing.zoteroDetailTitle`
+
+### Varios (4/9)
+
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal}» `writing.zoteroBibliographySyncIndexingNoEta`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · {blocked} en espera: {reason}» `writing.zoteroBibliographySyncBlockedBacklog`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · ~{eta} restantes» `writing.zoteroBibliographySyncIndexing`
@@ -3940,9 +4070,6 @@
 - «Fuentes citadas» `writing.exportSources`
 - «Grupo» `writing.zoteroLibraryTypeGroup`
 - «Guardado» `writing.status.saved`
-
-### Varios (4/8)
-
 - «Guardado automático» `writing.historyAuto`
 - «Guardado en {path}» `writing.exportSaved`
 - «Guardando» `writing.status.saving`
@@ -3971,8 +4098,12 @@
 - «Leyendo la biblioteca…» `writing.zoteroLoading`
 - «Leyendo la ficha…» `writing.zoteroDetailLoading`
 - «Listo» `writing.citeDone`
+- «Listo, ya estás conectado. Elegí el sitio y envialo.» `writing.siteConnected`
 - «Listo: el artículo está en hlab.com.ar.» `writing.publishDone`
 - «Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.» `writing.publishHint`
+
+### Varios (5/9)
+
 - «Lo seleccionado» `writing.agentWillSend`
 - «Localizador» `writing.citeLocator`
 - «Línea» `writing.locatorLine`
@@ -3984,9 +4115,6 @@
 - «Mostrar u ocultar el panel de investigación» `writing.toggleResearch`
 - «Motivo: {reason}» `writing.zoteroDetailReason`
 - «Nada responde en el puerto local de Zotero. No sabemos si está cerrado, si no está instalado o si algo bloquea el puerto: solo que no contesta.» `writing.zoteroStateUnavailable`
-
-### Varios (5/8)
-
 - «Ninguna de tus notas comparte palabras con este pasaje, así que no se consultó al modelo.» `writing.agentNoRelatedNotes`
 - «Ninguna referencia coincide con esa búsqueda.» `writing.zoteroEmpty`
 - «Ninguna versión cambió este apartado.» `writing.historySectionEmpty`
@@ -3995,18 +4123,23 @@
 - «No hay espacio para el esquema con este ancho.» `writing.outlineNoRoom`
 - «No hay sugerencias pendientes.» `writing.agentNonePending`
 - «No hay un modelo de chat configurado, así que el agente no puede proponer nada. Escribir a mano sigue funcionando igual.» `writing.agentNoModel`
+- «No se aprobó la conexión en el navegador. Probá de nuevo.» `writing.siteConnectTimeout`
 - «No se exportó nada. DOCX debe conservar {elements}, y con esta configuración se perdería. Corregilo o elegí otro formato.» `writing.exportRefused`
 - «No se pierde nada: lo que tenés ahora queda guardado como otra versión.» `writing.historyRestoreHint`
 - «No se pudo comprobar que la fuente siga igual.» `writing.sourceUnverifiable`
 - «No se pudo comprobar si la nota sigue igual.» `writing.noteUnverifiable`
 - «No se pudo leer el estado de la sincronización: {detail}» `writing.zoteroBibliographySyncUnreadable`
 - «No se pudo ubicar esa selección en el texto original. Probá seleccionando un poco distinto.» `writing.corpusSelectionUnmapped`
+- «Nombre del sitio» `writing.siteNewName`
 - «Nota» `writing.locatorNote`
 - «Nota al pie» `writing.exportCiteFootnote`
 - «Nota creada en «{item}».» `writing.noteCreated`
 - «Nota insertada en el manuscrito.» `writing.notesInserted`
 - «Obra no disponible en Zotero» `writing.zoteroDetailLost`
 - «Ocultar tags automáticos» `writing.zoteroAutomaticTagsHide`
+
+### Varios (6/9)
+
 - «Otra ventana guardó este documento mientras escribías, así que reintentar pisaría ese trabajo. Lo que escribiste sigue acá y en el registro de recuperación: copialo antes de volver a abrir el documento.» `writing.saveConflict`
 - «Para compartir hace falta tener la sincronización activa.» `writing.shareNeedsSync`
 - «Para sincronizar, Zotero tiene que estar respondiendo en el puerto local.» `writing.zoteroBibliographySyncNeedsZotero`
@@ -4019,10 +4152,8 @@
 - «Procesando «{title}» · ~{eta} restantes» `writing.zoteroBibliographyCurrentEta`
 - «Procesando «{title}»: página {done} de {total}» `writing.zoteroBibliographyCurrentPages`
 - «Procesando «{title}»: página {done} de {total} · ~{eta} restantes» `writing.zoteroBibliographyCurrentPagesEta`
-
-### Varios (6/8)
-
 - «Publicación» `writing.zoteroDetailPublication`
+- «Publicar en mi sitio» `writing.siteTitle`
 - «Página» `writing.locatorPage`
 - «Página {page}» `writing.corpusPage`
 - «Párrafo» `writing.locatorParagraph`
@@ -4038,11 +4169,16 @@
 - «Restaurar esta versión» `writing.historyRestore`
 - «Restaurar solo este apartado» `writing.historyRestoreSection`
 - «Resumen» `writing.zoteroDetailAbstract`
+- «Revisar en mi sitio» `writing.siteOpen`
 - «Revisión {revision}» `writing.revision`
+- «Se abrió el navegador: entrá con tu cuenta y aprobá la conexión.» `writing.siteConnecting`
 - «Se elimina «{title}» y todo lo que hay debajo: {words} palabra(s) en {headings} título(s). Se puede deshacer con Ctrl+Z, pero el autoguardado lo persiste enseguida.» `writing.sectionDeleteMessage`
 - «Se quitaron {count} marcador(es) de nota al pie sin nota asociada, que impedían abrir el documento. El cambio se guarda con tu próxima edición.» `writing.repaired`
 - «Sección» `writing.locatorSection`
 - «Seleccioná el fragmento que querés citar.» `writing.corpusSelectFirst`
+
+### Varios (7/9)
+
 - «Seleccioná un pasaje del documento para guardarlo como nota.» `writing.noteCreateNoSelection`
 - «Seleccioná un pasaje del documento para pedirle algo al agente.» `writing.agentNoSelection`
 - «Sin copia de los metadatos.» `writing.zoteroDetailNoSnapshot`
@@ -4060,9 +4196,6 @@
 - «Sincronizando…» `writing.zoteroBibliographySyncRunning`
 - «Sincronizando… {done} de {total} obras» `writing.zoteroBibliographySyncRunningOf`
 - «Sincronizar biblioteca» `writing.zoteroBibliographySync`
-
-### Varios (7/8)
-
 - «Sobre qué se apoya» `writing.agentEvidence`
 - «Solicita la sincronización del catálogo bibliográfico seleccionado en segundo plano. «Actualizar» solo renueva esta lista desde Zotero.» `writing.zoteroBibliographySyncHelp`
 - «Solicitando la sincronización…» `writing.zoteroBibliographySyncRequesting`
@@ -4080,8 +4213,13 @@
 - «Todavía no hay versiones guardadas. Se guarda una cada diez minutos de trabajo y otra antes de recibir cambios de otra cuenta.» `writing.historyEmpty`
 - «Todos los apartados» `writing.historySectionAll`
 - «Tu biblioteca aparece acá cuando Zotero responde.» `writing.zoteroStart`
+
+### Varios (8/9)
+
 - «Tu documento sigue diciendo lo que insertaste — no lo tocamos. Así dice la nota ahora:» `writing.noteChangedBody`
+- «Tu texto llega a tu sitio de EntropIA Web como un capítulo oculto: nadie más lo ve hasta que lo muestres desde la web.» `writing.siteHint`
 - «Tu texto no se modificó y el fragmento sigue acá. Esto es lo que quedó registrado cuando la vinculaste:» `writing.noteMissingBody`
+- «Tu texto ya está en «{site}»» `writing.siteDone`
 - «Título del documento» `writing.titleLabel`
 - «Título sin texto» `writing.outlineUntitled`
 - «Una nota siempre pertenece a un documento real del corpus. Elegí cuál.» `writing.noteCreateWhy`
@@ -4098,9 +4236,6 @@
 - «Ya nombré al autor en mi frase» `writing.citeSuppress`
 - «Zotero contestó algo que esta versión no sabe leer: {detail}» `writing.zoteroStateInvalid`
 - «Zotero está ahí, pero su API local está apagada. Activala en Zotero: Editar → Configuración → Avanzado → «Permitir que otras aplicaciones se comuniquen con Zotero».» `writing.zoteroStateDisabled`
-
-### Varios (8/8)
-
 - «Zotero responde y la biblioteca está accesible.» `writing.zoteroStateAvailable`
 - «Zotero tardó demasiado en responder. Está ahí, pero no llegó a contestar a tiempo.» `writing.zoteroStateTimeout`
 - «configurá GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonOcr`
@@ -4116,9 +4251,13 @@
 - «{count} referencia(s) leída(s).» `writing.zoteroLoaded`
 - «{element}: {count} caso(s) no se pueden representar en este formato.» `writing.exportDropped`
 - «{element}: {count} caso(s) van representados de otra manera.» `writing.exportSubstituted`
+
+### Varios (9/9)
+
 - «{hours} h {minutes} min» `writing.zoteroEtaHoursMinutes`
 - «{minutes} min» `writing.zoteroEtaMinutes`
 - «{provider} · {model}» `writing.agentModel`
 - ««{title}» pasa a la papelera, al pie de la lista. Su contenido, sus versiones y su historial se conservan, y desde ahí lo podés restaurar.» `writing.discardMessage`
+- «¿A qué sitio lo mandamos?» `writing.siteChoose`
 - «¿Eliminar el documento?» `writing.discardTitle`
 - «¿Eliminar esta sección?» `writing.sectionDeleteTitle`

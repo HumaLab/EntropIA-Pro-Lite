@@ -158,6 +158,33 @@ describe('BatchSchemaPanel custom-server slot (S3, S4)', () => {
     expect(settingsSetMock).toHaveBeenCalledWith('schema_provider', 'custom')
   })
 
+  it('al borrar el modelo propio hereda el de Esquemas sin cambiar de proveedor', async () => {
+    customBackend()
+    listSchemasMock.mockResolvedValue([
+      { id: 'schema-1', name: 'Ficha', model: 'openai/gpt-general', fields: [] },
+    ])
+    render(BatchSchemaPanel, { props: { schemaId: 'schema-1' } })
+    await fireEvent.click(await screen.findByRole('button', { name: /Editar/ }))
+    const model = screen.getByRole('combobox', { name: 'Modelo' })
+    await waitFor(() => expect(model).toHaveValue('acme/custom-x'))
+    await fireEvent.focus(model)
+    await fireEvent.click(
+      await screen.findByRole('option', { name: /Modelo predeterminado de Esquemas/ })
+    )
+    expect(model).toHaveValue('')
+    expect(model).toHaveAttribute('placeholder', 'Modelo predeterminado de Esquemas')
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+
+    await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('schema_provider', 'custom'))
+    expect(settingsSetMock).toHaveBeenCalledWith(
+      'extraction_schema_model_custom_server:schema-1',
+      ''
+    )
+    expect(saveSchemaMock).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'openai/gpt-general' })
+    )
+  })
+
   it('picking an OpenRouter row pins the flow back and keeps the column', async () => {
     customBackend()
     render(BatchSchemaPanel)
@@ -262,15 +289,71 @@ describe('BatchSchemaPanel model field', () => {
   })
 })
 
+async function keepFirstFields(count: number) {
+  const buttons = screen.getAllByRole('button', { name: 'Eliminar campo' })
+  for (const button of buttons.slice(count).reverse()) {
+    await fireEvent.click(button)
+  }
+}
+
+describe('BatchSchemaPanel schema guidance', () => {
+  it('valida el ejemplo antes de guardar y conserva la guía al editar', async () => {
+    render(BatchSchemaPanel)
+    await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
+    await fireEvent.input(screen.getByLabelText('Nombre del esquema'), {
+      target: { value: 'Ficha' },
+    })
+    await fireEvent.input(screen.getAllByLabelText('Campo')[0]!, { target: { value: ' barco ' } })
+    const notes = 'No inferir nombres'
+    await fireEvent.input(screen.getByLabelText(/Aclaraciones/), { target: { value: ' ' + notes } })
+    const example = screen.getByLabelText(/Ejemplo de salida/)
+    const save = screen.getByRole('button', { name: /Guardar esquema/ })
+    for (const value of ['[', '{}', '[null]', '[{}]', '[{"otro":null}]', '[{"barco":[]}]']) {
+      await fireEvent.input(example, { target: { value } })
+      await fireEvent.click(save)
+      expect(screen.getByRole('alert')).toHaveTextContent(/JSON/)
+      expect(saveSchemaMock).not.toHaveBeenCalled()
+      expect(settingsSetMock).not.toHaveBeenCalled()
+    }
+
+    const json = '[{"barco":"Luna"}]'
+    await fireEvent.input(example, { target: { value: json + ' ' } })
+    listSchemasMock.mockImplementation(async () => [
+      { ...saveSchemaMock.mock.calls[0]![0], id: 'schema-1' },
+    ])
+    await fireEvent.click(save)
+    expect(saveSchemaMock).toHaveBeenCalledWith(
+      expect.objectContaining({ clarifications: notes, output_example_json: json })
+    )
+    await fireEvent.click(await screen.findByRole('button', { name: /Editar/ }))
+    expect(screen.getByLabelText(/Aclaraciones/)).toHaveValue(notes)
+    expect(screen.getByLabelText(/Ejemplo de salida/)).toHaveValue(json)
+    for (const label of [/Aclaraciones/, /Ejemplo de salida/]) {
+      await fireEvent.input(screen.getByLabelText(label), { target: { value: '  ' } })
+    }
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+    expect(saveSchemaMock.mock.calls[1]![0]).not.toHaveProperty('clarifications')
+    expect(saveSchemaMock.mock.calls[1]![0]).not.toHaveProperty('output_example_json')
+  })
+})
+
 describe('BatchSchemaPanel field types (S-tipos)', () => {
+  it('abre un esquema nuevo con tres campos de texto vacíos', async () => {
+    render(BatchSchemaPanel)
+    await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
+
+    const inputs = screen.getAllByRole('textbox', { name: 'Campo' })
+    expect(inputs).toHaveLength(3)
+    for (const input of inputs) expect(input).toHaveValue('')
+    expect(screen.getAllByRole('button', { name: 'Tipo Texto' })).toHaveLength(3)
+  })
+
   it('edita tipo, obligatoriedad y valores permitidos, y los guarda normalizados', async () => {
     render(BatchSchemaPanel)
 
     await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
 
-    // One type select per field, defaulting to text.
-    const typeSelect = await screen.findByRole('button', { name: 'Tipo Texto' })
-    expect(typeSelect).toBeInTheDocument()
+    await keepFirstFields(1)
 
     await fireEvent.input(screen.getByRole('textbox', { name: 'Campo' }), {
       target: { value: 'puerto' },
@@ -372,9 +455,7 @@ describe('BatchSchemaPanel field cards (reorder)', () => {
   async function openEditorWith(names: string[]) {
     render(BatchSchemaPanel)
     await fireEvent.click(screen.getByRole('button', { name: /Nuevo esquema/ }))
-    for (let index = 1; index < names.length; index += 1) {
-      await fireEvent.click(screen.getByRole('button', { name: /Agregar campo/ }))
-    }
+    await keepFirstFields(names.length)
     const inputs = screen.getAllByRole('textbox', { name: 'Campo' })
     expect(inputs).toHaveLength(names.length)
     for (let index = 0; index < names.length; index += 1) {
@@ -385,6 +466,54 @@ describe('BatchSchemaPanel field cards (reorder)', () => {
   function card(name: string) {
     return screen.getByRole('group', { name })
   }
+
+  it('edita y duplica grupos sin compartir hijos ni perder el orden', async () => {
+    await openEditorWith(['items'])
+    await fireEvent.input(screen.getByLabelText('Nombre del esquema'), {
+      target: { value: 'Ficha' },
+    })
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Puede repetirse' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Tipo Texto' }))
+    await fireEvent.click(await screen.findByText('Grupo'))
+    expect(screen.getByRole('button', { name: 'Tipo Grupo' })).toBeDisabled()
+    const save = screen.getByRole('button', { name: /Guardar esquema/ })
+    await fireEvent.click(save)
+    expect(screen.getByRole('alert')).toHaveTextContent(/grupo/)
+    expect(saveSchemaMock).not.toHaveBeenCalled()
+    const names = () => screen.getAllByLabelText('Campo')
+    await fireEvent.input(names()[1]!, { target: { value: 'nombre' } })
+    await fireEvent.input(screen.getByLabelText(/Valores permitidos/), {
+      target: { value: 'a, b' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Agregar campo hijo' }))
+    await fireEvent.input(names()[2]!, { target: { value: 'cantidad' } })
+    await fireEvent.click(within(card('Campo 2: cantidad')).getByRole('button', { name: 'Subir' }))
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Duplicar' })[0]!)
+    await fireEvent.input(names()[4]!, { target: { value: 'otra' } })
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Eliminar campo' })[5]!)
+    listSchemasMock.mockImplementation(async () => [
+      { ...saveSchemaMock.mock.calls[0]![0], id: 'schema-1' },
+    ])
+    await fireEvent.click(save)
+    const { fields } = saveSchemaMock.mock.calls[0]![0]
+    expect(fields).toMatchObject([
+      {
+        type: 'group',
+        repeatable: true,
+        children: [{ name: 'cantidad' }, { name: 'nombre', allowed_values: ['a', 'b'] }],
+      },
+      { type: 'group', children: [{ name: 'otra' }] },
+    ])
+    expect(JSON.stringify(fields)).not.toContain('"key":')
+    await fireEvent.click(await screen.findByRole('button', { name: /Editar/ }))
+    expect(names().map((input) => (input as HTMLInputElement).value)).toEqual([
+      'items',
+      'cantidad',
+      'nombre',
+      fields[1].name,
+      'otra',
+    ])
+  })
 
   it('mueve un campo hacia abajo con todos sus atributos y anuncia la posición', async () => {
     await openEditorWith(['sujeto', 'carga', 'destino'])
@@ -680,7 +809,7 @@ describe('BatchSchemaPanel field cards (reorder)', () => {
     try {
       render(BatchSchemaPanel)
       await fireEvent.click(screen.getByRole('button', { name: /New schema/ }))
-      expect(screen.getByRole('group', { name: 'Field 1: Unnamed' })).toBeInTheDocument()
+      const first = within(screen.getByRole('group', { name: 'Field 1: Unnamed' }))
       for (const name of [
         'Move up',
         'Move down',
@@ -688,9 +817,9 @@ describe('BatchSchemaPanel field cards (reorder)', () => {
         'Duplicate',
         'Delete field',
       ]) {
-        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+        expect(first.getByRole('button', { name })).toBeInTheDocument()
       }
-      expect(screen.getByRole('button', { name: 'Drag to reorder' })).toHaveAttribute(
+      expect(first.getByRole('button', { name: 'Drag to reorder' })).toHaveAttribute(
         'data-tooltip',
         'Drag to reorder'
       )

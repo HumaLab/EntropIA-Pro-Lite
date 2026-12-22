@@ -1,4 +1,8 @@
-import type { DictationLabels, DictationLogLevel } from '../Dictation/dictation.svelte'
+import type {
+  DictationHandler,
+  DictationLabels,
+  DictationLogLevel,
+} from '../Dictation/dictation.svelte'
 import type { CanonicalDocument, ValidationFailure } from './document-contract'
 import type { WritingColorLabelKey } from './writing-colors'
 
@@ -52,7 +56,7 @@ export interface WritingEditorProps {
    * Transcribes a dictation. Without it there is no microphone in the toolbar;
    * with it, the transcription goes in at the caret, replacing any selection.
    */
-  ondictate?: (audio: Blob) => Promise<string>
+  ondictate?: DictationHandler
   /** Capture diagnostics, for the app log. */
   ondictationlog?: (level: DictationLogLevel, message: string) => void | Promise<void>
   /** Shown as a button next to a failed dictation, to open the app's fix. */

@@ -37,6 +37,7 @@
     placeholder = '',
     allowEmpty = false,
     emptyLabel = '',
+    emptyProvider = 'openrouter',
     customUrl = '',
     localSlot = 'generation',
     autoNote = false,
@@ -58,6 +59,7 @@
     allowEmpty?: boolean
     /** Label of the blank option. */
     emptyLabel?: string
+    emptyProvider?: 'openrouter' | 'custom'
     /** Custom server base URL, read when the route is `custom`. */
     customUrl?: string
     /** Which local id a `local` route shows. */
@@ -457,9 +459,8 @@
   const mergedShown = $derived(mergedOffered.slice(0, MAX_OPTIONS))
 
   const mergedOptions = $derived([
-    // The blank row inherits the general model on the OpenRouter route.
     ...(allowEmpty && !needle
-      ? [{ key: 'openrouter:', provider: 'openrouter' as const, id: '', label: emptyLabel }]
+      ? [{ key: `${emptyProvider}:`, provider: emptyProvider, id: '', label: emptyLabel }]
       : []),
     ...mergedShown.map((row) => ({
       key: `${row.provider}:${row.id}`,

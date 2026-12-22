@@ -210,6 +210,7 @@ describe('SettingsView model pickers across engines (S8)', () => {
       REMOTE_GENERAL,
       REMOTE_GENERAL,
       'anthropic/claude-sonnet-5.5',
+      '',
     ])
 
     await openTab('RAG Params')
@@ -410,6 +411,27 @@ describe('SettingsView model pickers across engines (S8)', () => {
     expect(settingsSetMock).toHaveBeenCalledWith('openrouter_model', REMOTE_GENERAL)
   })
 
+  it('clears the schema model within the custom server without changing its OpenRouter slot', async () => {
+    backend(
+      baseStored({
+        openai_compatible_base_url: CUSTOM_URL,
+        schema_provider: 'custom',
+        llm_schema_model: REMOTE_OCR,
+        llm_schema_model_custom_server: 'acme/server-2',
+      })
+    )
+    await renderLoadedSettingsView()
+    await openTab('Model Params')
+    const schema = screen.getByPlaceholderText('El modelo general')
+    expect(schema).toHaveValue('acme/server-2')
+    await fireEvent.input(schema, { target: { value: '' } })
+    await fireEvent.click(await screen.findByRole('option', { name: /El modelo general/ }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('schema_provider', 'custom'))
+    expect(settingsSetMock).toHaveBeenCalledWith('llm_schema_model_custom_server', '')
+    expect(settingsSetMock).toHaveBeenCalledWith('llm_schema_model', REMOTE_OCR)
+  })
+
   it('titles every Model Params card in the interface language', async () => {
     backend(baseStored())
     await renderLoadedSettingsView()
@@ -422,6 +444,7 @@ describe('SettingsView model pickers across engines (S8)', () => {
         'Entidades (NER)',
         'Tripletas',
         'Agente de escritura',
+        'Esquemas',
       ])
     )
     expect(screen.queryByRole('heading', { name: 'Writing agent' })).toBeNull()

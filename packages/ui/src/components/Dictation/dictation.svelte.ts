@@ -8,7 +8,7 @@ import {
 } from './dictation'
 
 /**
- * Microphone dictation for a Tiptap editor: capture, the state machine, the
+ * Microphone dictation for editors and plain text fields: capture, the state machine, the
  * duration limit, and putting the transcription into the document.
  *
  * Editor-agnostic on purpose. NoteEditor and WritingEditor both dictate, and
@@ -47,24 +47,41 @@ export interface DictationLabels {
  */
 export type DictationInsertion = 'append-unless-caret' | 'caret'
 
+interface LiveSession {
+  push(input: Float32Array): void
+  stop(cancel: boolean): Promise<string>
+}
+
+export interface DictationHandler {
+  (audio: Blob): Promise<string>
+  startLive?(
+    sampleRate: number,
+    preview: (text: string) => void,
+    onFailure: () => void
+  ): Promise<LiveSession | null>
+}
+
 /**
  * Read through getters, so a component can hand over its props and the
  * controller always sees their current value.
  */
-export interface DictationOptions {
-  readonly editor: Editor | null | undefined
-  readonly editorElement: HTMLElement | null | undefined
-  readonly isEditorFocused: boolean
-  readonly ondictate: ((audio: Blob) => Promise<string>) | undefined
+export type DictationOptions = {
+  readonly ondictate: DictationHandler | undefined
   readonly onlog: ((level: DictationLogLevel, message: string) => void | Promise<void>) | undefined
   readonly maxSeconds: number
   readonly labels: DictationLabels
   /** Prefixes console output, e.g. `[NoteEditor/dictation]`. */
   readonly logPrefix: string
-  readonly insertion: DictationInsertion
-  /** Called after the text went in. */
-  readonly oninserted?: (() => void) | undefined
-}
+} & (
+  | {
+      readonly insertion: DictationInsertion
+      readonly editor: Editor | null | undefined
+      readonly editorElement: HTMLElement | null | undefined
+      readonly isEditorFocused: boolean
+      readonly oninserted?: (() => void) | undefined
+    }
+  | { readonly insertion: 'plain-text'; readonly ontext: (text: string) => void }
+)
 
 type Range = { from: number; to: number }
 
@@ -95,6 +112,8 @@ export function createDictation(options: DictationOptions) {
   let dictationSeconds = $state(0)
   let dictationMessage = $state<string | null>(null)
   let dictationMicrophoneFault = $state(false)
+  let destroyed = false
+  let starting = false
   let dictationAutoStopped = false
   let dictationStrategy: DictationCaptureStrategy | null = null
   let mediaRecorder: MediaRecorder | null = null
@@ -106,6 +125,11 @@ export function createDictation(options: DictationOptions) {
   let dictationChunks: Blob[] = []
   let dictationPcmChunks: Float32Array[] = []
   let dictationSampleRate = 0
+  let live: LiveSession | null = null
+  let opening: Promise<void> | undefined
+  let liveFailed = false
+  let receivedAudio = false
+  let silent = true
   let dictationSelection: Range | null = null
 
   function logDictation(level: DictationLogLevel, message: string) {
@@ -141,6 +165,7 @@ export function createDictation(options: DictationOptions) {
   }
 
   async function teardownPcmDictation() {
+    if (dictationProcessorNode) dictationProcessorNode.onaudioprocess = null
     dictationProcessorNode?.disconnect()
     dictationSourceNode?.disconnect()
     dictationProcessorNode = null
@@ -239,6 +264,10 @@ export function createDictation(options: DictationOptions) {
   }
 
   function insertDictationText(text: string) {
+    if (options.insertion === 'plain-text') {
+      options.ontext(text)
+      return
+    }
     const editor = options.editor
     if (!editor) return
 
@@ -273,6 +302,7 @@ export function createDictation(options: DictationOptions) {
     const wasAutoStopped = dictationAutoStopped
 
     await resetDictationCaptureState()
+    if (destroyed) return
 
     logDictation(
       'info',
@@ -298,6 +328,11 @@ export function createDictation(options: DictationOptions) {
       return
     }
 
+    logDictation('info', `transcription callback started; blobBytes=${audioBlob.size}`)
+    await transcribe(() => ondictate(audioBlob), wasAutoStopped)
+  }
+
+  async function transcribe(run: () => Promise<string>, wasAutoStopped: boolean) {
     dictationState = 'transcribing'
     if (wasAutoStopped) {
       dictationMessage = withDuration(
@@ -309,8 +344,8 @@ export function createDictation(options: DictationOptions) {
     }
 
     try {
-      logDictation('info', `transcription callback started; blobBytes=${audioBlob.size}`)
-      const text = (await ondictate(audioBlob)).trim()
+      const text = (await run()).trim()
+      if (destroyed) return
       logDictation('info', `transcription callback resolved; textLength=${text.length}`)
       if (text) {
         insertDictationText(text)
@@ -325,6 +360,7 @@ export function createDictation(options: DictationOptions) {
         setDictationMessage(options.labels.dictationNoText, 'error')
       }
     } catch (error) {
+      if (destroyed) return
       logDictation('error', `transcription callback failed; error=${describeDictationError(error)}`)
       // Tauri rejects `invoke` with the backend's message as a plain string,
       // not an Error: show it instead of the generic label.
@@ -359,11 +395,86 @@ export function createDictation(options: DictationOptions) {
     )
   }
 
+  function cancelLive(session: LiveSession | null) {
+    void session?.stop(true).catch(() => logDictation('warn', 'live cancellation failed'))
+  }
+
+  function openLive(start: NonNullable<DictationHandler['startLive']>, node: ScriptProcessorNode) {
+    function fail() {
+      if (destroyed || dictationProcessorNode !== node) return
+      dictationState = 'transcribing'
+      resetDictationTimer()
+      cancelLive(live)
+      live = null
+      void failDictationCapture(
+        options.labels.dictationTranscriptionFailed,
+        'live dictation failed'
+      )
+    }
+
+    opening = start(
+      dictationSampleRate,
+      (text) => {
+        if (!destroyed && dictationProcessorNode === node) {
+          // Only editor toolbars need a short preview. Plain text renders inside the field.
+          dictationMessage =
+            options.insertion !== 'plain-text' && text.length > 100 ? '…' + text.slice(-100) : text
+        }
+      },
+      fail
+    ).then(
+      (session) => {
+        if (!session) return
+        if (destroyed) {
+          cancelLive(session)
+          return
+        }
+        live = session
+        for (const chunk of dictationPcmChunks) session.push(chunk)
+        dictationPcmChunks = []
+      },
+      () => {
+        // Stop may already be waiting for the gate with its processor disconnected.
+        liveFailed = true
+        fail()
+      }
+    )
+  }
+
   async function finalizePcmDictation() {
+    dictationState = 'transcribing'
+    dictationMessage = options.labels.dictationTranscribing
+    resetDictationTimer()
+    stopMediaStreamTracks()
+    await teardownPcmDictation()
+    await opening
+    if (destroyed) return
+    if (liveFailed) {
+      await failDictationCapture(options.labels.dictationTranscriptionFailed, 'live start failed')
+      return
+    }
+    if (live) {
+      const session = live
+      await resetDictationCaptureState()
+      if (destroyed) return
+      if (!receivedAudio || silent) {
+        cancelLive(session)
+        setDictationMessage(
+          receivedAudio
+            ? options.labels.dictationSilentMicrophone
+            : options.labels.dictationNoAudio,
+          'error',
+          receivedAudio
+        )
+      } else {
+        await transcribe(() => session.stop(false), dictationAutoStopped)
+      }
+      live = null
+      return
+    }
+
     const sampleCount = dictationPcmChunks.reduce((total, chunk) => total + chunk.length, 0)
     const sampleRate = dictationSampleRate || dictationAudioContext?.sampleRate || 44100
-
-    await teardownPcmDictation()
 
     const audioBlob =
       sampleCount > 0
@@ -372,7 +483,7 @@ export function createDictation(options: DictationOptions) {
     await finalizeCapturedAudio(
       audioBlob,
       `strategy=pcm-wav; chunks=${dictationPcmChunks.length}; sampleCount=${sampleCount}; sampleRate=${sampleRate}`,
-      sampleCount > 0 && isSilentPcm(dictationPcmChunks)
+      sampleCount > 0 && silent
     )
   }
 
@@ -410,6 +521,7 @@ export function createDictation(options: DictationOptions) {
   }
 
   function captureSelection(): Range | null {
+    if (options.insertion === 'plain-text') return null
     const editor = options.editor
     if (!editor) return null
 
@@ -451,6 +563,10 @@ export function createDictation(options: DictationOptions) {
       logDictation('info', 'requesting microphone access via getUserMedia')
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       mediaStream = stream
+      if (destroyed) {
+        stopMediaStreamTracks()
+        return
+      }
       const tracks = stream.getTracks()
       const trackDetails = tracks.map((track, index) => formatTrackDetails(track, index)).join('; ')
       logDictation(
@@ -464,7 +580,10 @@ export function createDictation(options: DictationOptions) {
       const strategy = chooseDictationCaptureStrategy({
         userAgent: navigator.userAgent,
         platform: navigator.platform,
-        hasMediaRecorder: typeof MediaRecorder !== 'undefined',
+        // Live sessions need PCM; keep MediaRecorder available without Web Audio.
+        hasMediaRecorder:
+          typeof MediaRecorder !== 'undefined' &&
+          !(options.ondictate?.startLive && typeof audioContextConstructor === 'function'),
         hasAudioContext: typeof audioContextConstructor === 'function',
         hasTauriRuntime: '__TAURI_INTERNALS__' in window,
       })
@@ -488,7 +607,12 @@ export function createDictation(options: DictationOptions) {
         }
 
         dictationPcmChunks = []
+        opening = undefined
+        liveFailed = false
+        receivedAudio = false
+        silent = true
         const audioContext = new audioContextConstructor()
+        dictationAudioContext = audioContext
         const source = audioContext.createMediaStreamSource(stream)
         const processor = audioContext.createScriptProcessor(4096, 1, 1)
         const silentOutput = audioContext.createGain()
@@ -496,23 +620,24 @@ export function createDictation(options: DictationOptions) {
 
         processor.onaudioprocess = (event) => {
           const input = event.inputBuffer.getChannelData(0)
-          const chunk = new Float32Array(input.length)
-          chunk.set(input)
-          dictationPcmChunks = [...dictationPcmChunks, chunk]
+          receivedAudio ||= input.length > 0
+          silent &&= isSilentPcm([input])
+          if (live) live.push(input)
+          else dictationPcmChunks.push(input.slice())
         }
 
         source.connect(processor)
         processor.connect(silentOutput)
         silentOutput.connect(audioContext.destination)
 
-        if (audioContext.state === 'suspended') {
-          await audioContext.resume()
-        }
-
-        dictationAudioContext = audioContext
         dictationSourceNode = source
         dictationProcessorNode = processor
+        if (audioContext.state === 'suspended') {
+          await audioContext.resume()
+          if (destroyed) return
+        }
         dictationSampleRate = audioContext.sampleRate
+        if (options.ondictate?.startLive) openLive(options.ondictate.startLive, processor)
         logDictation(
           'info',
           `PCM/WAV fallback started; sampleRate=${audioContext.sampleRate}; bufferSize=4096`
@@ -592,6 +717,7 @@ export function createDictation(options: DictationOptions) {
         }
       }, 1000)
     } catch (error) {
+      if (destroyed) return
       await failDictationCapture(
         error instanceof Error ? error.message : options.labels.dictationNoMicrophone,
         `getUserMedia failed; error=${describeDictationError(error)}`
@@ -600,16 +726,25 @@ export function createDictation(options: DictationOptions) {
   }
 
   async function toggle() {
-    if (dictationState === 'transcribing') return
+    if (destroyed || starting || dictationState === 'transcribing') return
     if (dictationState === 'recording') {
       await stopDictation()
       return
     }
-    await startDictation()
+    starting = true
+    try {
+      await startDictation()
+    } finally {
+      starting = false
+    }
   }
 
   /** Releases the microphone; call from the component's onDestroy. */
   function destroy() {
+    destroyed = true
+    cancelLive(live)
+    live = null
+    dictationPcmChunks = []
     resetDictationTimer()
     if (mediaRecorder?.state === 'recording') {
       mediaRecorder.stop()

@@ -35,6 +35,16 @@ pub struct RagChatTurn {
     pub content: String,
 }
 
+/// Only the final generation, never intent, rewrite, reranking or titling.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RagContextUsage {
+    pub model_id: String,
+    pub input_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_limit: Option<u32>,
+}
+
 /// Respuesta final que recibe el frontend. `conversation_id` es el id real
 /// de la conversación persistida (fresco si no existía o fue borrada).
 /// Es `None` cuando la persistencia falló DESPUÉS de una respuesta exitosa
@@ -45,6 +55,8 @@ pub struct RagAnswer {
     pub answer: String,
     pub sources: Vec<RagSource>,
     pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_usage: Option<RagContextUsage>,
     /// The engine that actually answered: `openrouter`, `custom` or `local`
     /// (ENT-004b D3). `llm_mode=auto` may fall back to the local Gemma when
     /// no remote provider is usable, so the UI reads what ran here instead
@@ -203,6 +215,11 @@ mod tests {
             answer: String::new(),
             sources: Vec::new(),
             model: "modelo".to_string(),
+            context_usage: Some(RagContextUsage {
+                model_id: "modelo".to_owned(),
+                input_tokens: None,
+                context_limit: Some(8192),
+            }),
             engine_used: "local".to_string(),
             conversation_id: None,
             bibliography_notice: None,
@@ -221,6 +238,10 @@ mod tests {
                 "code": "whole_pages_only",
                 "detail": "Proveedor de embeddings no soportado: mystery."
             }])
+        );
+        assert_eq!(
+            json["contextUsage"],
+            serde_json::json!({"modelId": "modelo", "inputTokens": null, "contextLimit": 8192})
         );
         // ENT-004b D3: the answer reports the engine that ran it.
         assert_eq!(json["engineUsed"], serde_json::json!("local"));

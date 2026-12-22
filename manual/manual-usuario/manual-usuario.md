@@ -421,7 +421,7 @@ En la colección, **Buscar documentos...** consulta nombres, datos y contenido i
 La colección ofrece dos descargas:
 
 - **Descargar el texto de la colección** junta en un solo archivo el texto extraído de todos sus documentos, en orden: **Texto (.txt)**, **Markdown (.md)**, **PDF (.pdf)**, **Word (.docx)** o **CSV (.csv)**. Las páginas con texto nativo del PDF se marcan **(texto nativo del PDF)**; en el CSV, cada fila lleva **documento**, **archivo**, **origen** (`ocr` o `nativo`) y **texto**. Si ningún documento tiene texto, se avisa y no se descarga nada. Al terminar, un aviso confirma la ruta exacta donde quedó guardado el archivo (**Texto de la colección guardado en …**). Sirve para leer, compartir o llevar el corpus a otra herramienta de análisis.
-- **Exportar JSON** guarda datos de la colección y sus documentos, textos y análisis, pero no incluye los PDF, imágenes o audios originales.
+- **Llevar a EntropIA Web** guarda en un archivo los datos de la colección, sus documentos, textos y análisis. Podés sumar las imágenes y los PDF; los audios no viajan, sí su transcripción. Después subís el archivo en <https://hlab.com.ar/investigacion/importar-entropia>.
 
 Ninguna de las dos sirve para reconstruir la colección en EntropIA. Para guardar todo, incluidos los archivos, usá las [copias de seguridad](#copias-de-seguridad).
 
@@ -927,8 +927,8 @@ No hace falta ir a Configuración para sincronizar un manuscrito: el botón **Si
 
 Para escribir de a dos, cada persona usa su propia cuenta de sincronización y comparten el mismo manuscrito.
 
-1. Con el manuscrito abierto, pulsá **Compartir y publicar** en la barra (el ícono del avión de papel).
-2. En **Compartir con otra cuenta**, escribí el mail de la cuenta de EntropIA de la otra persona y pulsá **Compartir**.
+1. Con el manuscrito abierto, pulsá **Compartir y publicar** en la barra (el ícono del avión de papel) y elegí **Compartir con otra cuenta**.
+2. Escribí el mail de la cuenta de EntropIA de la otra persona y pulsá **Compartir**.
 3. La otra persona lo recibe en su próxima sincronización. En la lista de Escritura, los manuscritos compartidos llevan la marca **Compartido**.
 
 Desde ese momento, lo que escribe cada uno le llega al otro al sincronizar. Conviene no editar el mismo párrafo a la vez: si los dos cambian el manuscrito entre una sincronización y la siguiente, se conserva la otra versión como manuscrito aparte, igual que entre tus equipos. Antes de aplicar los cambios recibidos, el [historial de versiones](#historial-de-versiones) guarda lo que tenías. Mandar el manuscrito a la papelera lo manda para los dos.
@@ -943,11 +943,23 @@ Las colecciones a las que está vinculado el manuscrito no se comparten: cada un
 
 Esta opción es para el equipo de HLab: manda el manuscrito al blog de hlab.com.ar sin copiar y pegar.
 
-1. Pulsá **Compartir y publicar** en la barra del manuscrito.
-2. La primera vez, en **Enviar a hlab.com.ar**, pegá la **Clave para publicar en hlab.com.ar** que te pasó el equipo y pulsá **Guardar clave**. Queda guardada en el almacén de claves del sistema.
+1. Pulsá **Compartir y publicar** en la barra del manuscrito y elegí **Enviar a hlab.com.ar**. Aparece en los equipos donde ya se guardó la clave del equipo.
+2. Si el sitio rechaza la clave guardada, pegá la **Clave para publicar en hlab.com.ar** que te pasó el equipo y pulsá **Guardar clave**. Queda guardada en el almacén de claves del sistema.
 3. Pulsá **Enviar a hlab.com.ar**. Cuando termina aparece **Listo** y **Abrir en el panel** lleva al artículo en el panel de administración del sitio.
 
 El primer envío llega como **borrador oculto**: nadie lo ve hasta que se publica desde el panel del sitio, donde también se eligen la categoría y la imagen. Si volvés a enviar el mismo manuscrito, se actualizan el título y el texto; si ya estaba publicado, el cambio sale al aire en el momento. Las citas se envían como notas al pie, igual que en la descarga HTML. El sitio no conserva la alineación de los párrafos.
+
+<a id="publicar-en-mi-sitio"></a>
+### 11.10. Publicar un manuscrito en tu sitio de EntropIA Web
+
+Sirve para mostrar los resultados de tu investigación en un sitio propio, sin copiar y pegar. Hace falta una cuenta de EntropIA Web, que es gratuita.
+
+1. Pulsá **Compartir y publicar** en la barra del manuscrito y elegí **Publicar en mi sitio**.
+2. La primera vez, pulsá **Conectar mi cuenta**. Se abre el navegador: entrá con tu cuenta (o creala) y aprobá la conexión. EntropIA avisa que ya estás conectado.
+3. En **¿A qué sitio lo mandamos?**, elegí uno de los tuyos o **Crear un sitio nuevo** y escribí su nombre.
+4. Pulsá **Enviar a mi sitio**. Cuando termina, **Revisar en mi sitio** abre el capítulo en la web.
+
+El manuscrito llega como un **capítulo oculto**: nadie lo ve hasta que lo publicás desde la web. Si lo volvés a enviar al mismo sitio, se actualiza ese capítulo; si ya estaba publicado, el cambio sale al aire en el momento. Las citas se envían como notas al pie, igual que en la descarga HTML.
 
 ---
 
@@ -1118,7 +1130,7 @@ Además de sus propios agentes, EntropIA puede atender a un **asistente externo*
 
 ![Captura de Configuración → Asistentes: el interruptor Permitir asistentes externos activo en 127.0.0.1, un asistente emparejado con el permiso Preparar procesamiento y editar el corpus marcado, una carpeta de entrada y las líneas de conexión para Claude Code, Codex, OpenCode y Pi con la ruta del conector instalado.](images/EntropIA-Asistentes.webp)
 
-*La captura es de la versión 1.3.0. Desde la 1.5.0 el panel suma los botones **Conectar Claude Code**, **Conectar Codex**, **Conectar OpenCode** y **Conectar Pi** (y desde la 1.9.19 Antigravity, Gemini, GitHub Copilot y Cursor) y **Copiar instrucción para cualquier asistente**; copiá siempre las líneas del panel.*
+*La captura es de la versión 1.3.0. Desde la 1.5.0 el panel suma, en **Conectar un asistente**, un botón por asistente para conectarlo con un clic: Claude Code, Codex, OpenCode y Pi (y desde la 1.9.19 Antigravity, Gemini, GitHub Copilot y Cursor; desde esa versión cada botón muestra solo el nombre del asistente) y **Copiar instrucción para cualquier asistente**; copiá siempre las líneas del panel.*
 
 #### Cómo funciona la conexión
 
@@ -1141,10 +1153,10 @@ La conexión está **apagada de entrada**. Con el interruptor apagado no hay nad
 
 #### Conectar con un clic
 
-En **Conectar un asistente**, pulsá el botón del tuyo: **Conectar Claude Code**, **Conectar Codex**, **Conectar OpenCode**, **Conectar Pi**, **Conectar Antigravity**, **Conectar Gemini CLI / Code Assist**, **Conectar GitHub Copilot** o **Conectar Cursor**. EntropIA crea un cliente de **solo lectura** con ese nombre y registra el servidor `entropia` en la configuración de ese asistente:
+En **Conectar un asistente**, pulsá el botón de tu asistente: **Claude Code**, **Codex**, **OpenCode**, **Pi**, **Antigravity**, **Gemini CLI / Code Assist**, **GitHub Copilot** o **Cursor**. EntropIA crea un cliente de **solo lectura** con ese nombre y registra el servidor `entropia` en la configuración de ese asistente:
 
 - **Claude Code** y **Codex**: ejecuta por vos su comando `mcp add` (en Claude Code, a nivel de usuario, así funciona desde cualquier carpeta; antes borra un registro `entropia` anterior).
-- **OpenCode**, **Pi**, **Antigravity**, **Gemini**, **GitHub Copilot** y **Cursor**: agrega o reemplaza solo la entrada `entropia` en su archivo de configuración de usuario y conserva el resto. Los archivos son: OpenCode `~/.config/opencode/opencode.json`; Pi `~/.pi/agent/mcp.json` (o `mcp.json` en la carpeta de `PI_CODING_AGENT_DIR`); Antigravity `~/.gemini/config/mcp_config.json`; Gemini CLI y Gemini Code Assist comparten `~/.gemini/settings.json` (o `.gemini/settings.json` dentro de la carpeta de `GEMINI_CLI_HOME`); GitHub Copilot `~/.copilot/mcp-config.json` (o `mcp-config.json` en la carpeta de `COPILOT_HOME`); Cursor `~/.cursor/mcp.json`. La carpeta del asistente tiene que existir; si no, dice **no encontré … en esta computadora**. Un archivo con comentarios no se toca: lo rechaza y queda igual.
+- **OpenCode**, **Pi**, **Antigravity**, **Gemini**, **GitHub Copilot** y **Cursor**: agrega o reemplaza solo la entrada `entropia` en su archivo de configuración de usuario y deja el resto del archivo exactamente como estaba (orden y formato). Los archivos son: OpenCode `~/.config/opencode/opencode.json`; Pi `~/.pi/agent/mcp.json` (o `mcp.json` en la carpeta de `PI_CODING_AGENT_DIR`); Antigravity `~/.gemini/config/mcp_config.json`; Gemini CLI y Gemini Code Assist comparten `~/.gemini/settings.json` (o `.gemini/settings.json` dentro de la carpeta de `GEMINI_CLI_HOME`); GitHub Copilot `~/.copilot/mcp-config.json` (o `mcp-config.json` en la carpeta de `COPILOT_HOME`); Cursor `~/.cursor/mcp.json`. La carpeta del asistente tiene que existir; si no, dice **no encontré … en esta computadora**. Un archivo con comentarios no se toca: lo rechaza y queda igual.
 
 **Al actualizar EntropIA.** En Windows, cada vez que EntropIA arranca guarda una copia estable del conector en `~/.entropia/connector` y actualiza solo la línea `entropia` de estos ocho asistentes, para que sigan funcionando después de una actualización de la Microsoft Store. Si otro programa cambió el archivo mientras tanto, lo deja como está. Un perfil de desarrollo nunca los cambia.
 
@@ -1158,6 +1170,7 @@ Si algo falla, EntropIA revoca el cliente que acababa de crear y te dice por qu�
 | **… está instalado mediante un script que no puedo ejecutar de forma segura** | Se instaló con un envoltorio (por ejemplo, un script de npm) que EntropIA no ejecuta. | Usá **o copiá el comando** (conexión manual). |
 | **… no respondió en 30 segundos** | El comando del asistente se colgó. | Usá la conexión manual. |
 | **la configuración no es un objeto JSON válido o es un enlace; no la modifiqué** | El archivo de OpenCode, Pi, Antigravity, Gemini, GitHub Copilot o Cursor tiene un error, tiene comentarios o es un enlace simbólico. | Corregí el archivo y probá otra vez, o agregá la entrada a mano. |
+| **… cambió su configuración mientras la editaba; no toqué nada. Probá conectar de nuevo.** | Otro programa (muchas veces el propio asistente) cambió su archivo de configuración mientras EntropIA agregaba la línea. EntropIA lo dejó como ese programa lo dejó. | Probá conectar de nuevo. |
 | **No pude confirmar la revocación** | Falló y además no se pudo deshacer el cliente. | Revisá **Asistentes emparejados** y revocalo a mano. |
 
 #### Conectar a mano y copiar las líneas
@@ -1172,6 +1185,10 @@ Si algo falla, EntropIA revoca el cliente que acababa de crear y te dice por qu�
 | **Codex** | Un comando. | Pegalo en una terminal y ejecutalo; reemplaza una entrada existente. | `codex mcp list` muestra `entropia`. |
 | **OpenCode** | Un fragmento de configuración (JSON). | En el archivo de configuración de OpenCode: el global (`~/.config/opencode/opencode.json`) o el `opencode.json` de un proyecto. Si ya tiene una sección `mcp`, agregá solo la entrada `entropia` dentro de ella. | `opencode mcp list` muestra `entropia` como conectado. |
 | **Pi** | Un fragmento de configuración (JSON). | Pi necesita una extensión MCP (por ejemplo, `pi-mcp-adapter`). Pegá la entrada `entropia` dentro de `mcpServers` en el archivo que esa extensión lee, habitualmente `~/.pi/agent/mcp.json`. | `pi mcp list` (o el panel MCP de la extensión) muestra `entropia` conectado. |
+| **Antigravity** | Un fragmento de configuración (JSON). | Pegá la entrada `entropia` dentro de `mcpServers` en `~/.gemini/config/mcp_config.json`. Si el archivo no existe, pegá el fragmento entero. | La lista de servidores MCP de Antigravity muestra `entropia`. |
+| **Gemini CLI / Code Assist** | Un fragmento de configuración (JSON). | Pegá la entrada `entropia` dentro de `mcpServers` en `~/.gemini/settings.json` (o `.gemini/settings.json` dentro de la carpeta de `GEMINI_CLI_HOME`), que comparten Gemini CLI y Gemini Code Assist. No borres el resto de la configuración. | `gemini mcp list` muestra `entropia`. |
+| **GitHub Copilot** | Un fragmento de configuración (JSON). | Pegá la entrada `entropia` dentro de `mcpServers` en `~/.copilot/mcp-config.json` (o `mcp-config.json` en la carpeta de `COPILOT_HOME`). La entrada trae `"type":"stdio"` y `"tools":["*"]`; dejalos. | Dentro de GitHub Copilot CLI, `/mcp show` lista `entropia`. |
+| **Cursor** | Un fragmento de configuración (JSON). | Pegá la entrada `entropia` dentro de `mcpServers` en `~/.cursor/mcp.json`. La entrada trae `"type":"stdio"`, que Cursor exige. | La sección MCP de la configuración de Cursor muestra `entropia`. |
 
 Las ubicaciones de OpenCode, Pi, Antigravity, Gemini, GitHub Copilot y Cursor son las que indica la documentación de cada asistente y pueden cambiar con sus versiones; si no coinciden, buscá en su ayuda dónde se declaran los servidores MCP. Copiá siempre la línea del panel en lugar de escribirla: incluye la ruta completa del conector de tu instalación, que cambia según el sistema y el instalador (en las versiones de Microsoft Store se usa el alias `entropia-agent-connector.exe` en Lite y `entropia-pro-agent-connector.exe` en Pro).
 
@@ -1232,7 +1249,7 @@ Comprobá primero que EntropIA esté abierta y que **Permitir asistentes externo
 | «No pude acceder al llavero del sistema desde este proceso» (código `-32007`). | El conector no llega al llavero. En **Windows**, el Administrador de credenciales solo responde dentro de la sesión de escritorio: no funciona desde una sesión SSH ni desde un servicio. En **macOS**, desbloqueá el llavero desde **Acceso a Llaveros**. En **Linux**, ejecutá el asistente dentro de la sesión de escritorio con el llavero desbloqueado. |
 | «La versión de este conector no coincide con la de EntropIA» (código `-32004`). | Actualizá EntropIA: el conector se instala con ella. Después volvé a conectar. |
 | `timeout: EntropIA no respondió a tiempo` (en `--check`). | EntropIA está cerrada, colgada o arrancando. Abrila, esperá a que cargue y repetí. |
-| `MCP server entropia already exists` (Claude Code). | Es un registro hecho con una versión anterior a la 1.4.0. Usá **Conectar Claude Code** o copiá de nuevo la línea del panel: borra el registro viejo antes de agregar el nuevo. |
+| `MCP server entropia already exists` (Claude Code). | Es un registro hecho con una versión anterior a la 1.4.0. Usá el botón **Claude Code** de **Conectar un asistente** o copiá de nuevo la línea del panel: borra el registro viejo antes de agregar el nuevo. |
 | El asistente se rinde al arrancar el conector (Windows). | Algunos antivirus demoran el primer arranque. Desde la 1.5.0 el conector usa una tubería con nombre que los escudos de red no bloquean; si igual pasa, ampliá el tiempo de espera de servidores MCP del asistente o excluí la carpeta de EntropIA en el antivirus. |
 
 <a id="ayuda-en-la-app"></a>
@@ -1391,10 +1408,14 @@ Las entidades y los tripletes buscan siempre lo mismo. Con un **esquema propio**
 
 1. En **Configuración → Lotes**, debajo de las operaciones, buscá **Esquema propio** y pulsá **Nuevo esquema**.
 2. Poné un nombre al esquema y, si querés, elegí en **Modelo** uno solo para este esquema: es una lista con búsqueda como en [Nueva investigación](#capitulo-10-investigacion), con el catálogo de OpenRouter o con lo que publica tu servidor propio según el motor activo. **El modelo general** usa el de **Model Params**; cada motor guarda su elección y cambiar de motor la restaura sin borrar la otra. Solo se puede elegir un modelo del catálogo; si el servidor propio publica uno solo, lo elige solo. El catálogo de OpenRouter se carga con la clave guardada; sin ella, el campo lo indica y ofrece **Ir a Configuración**. Agregá un **Campo** por cada dato. En **Qué es** explicá con tus palabras qué tiene que buscar el modelo, por ejemplo «nombre de la embarcación».
-3. Marcá **Puede repetirse** en los campos que pueden tener varios valores en un mismo caso: un barco con muchas cargas distintas.
+3. Si solo necesitás una lista de valores, marcá **Puede repetirse** en el campo. Para extraer varios datos de cada persona en un hogar, elegí **Grupo**, llamalo «Personas» y marcá **Puede repetirse**. Usá **Agregar campo hijo** para incluir nombre y edad. Podés anidar hasta cinco niveles de grupos, por ejemplo para registrar los empleos de cada persona.
 4. Pulsá **Guardar esquema**. Queda elegido en **Esquema propio**.
 5. Seleccioná las colecciones y pulsá **Analizar selección**. La propuesta dice cuántos documentos pasan por el esquema. Después, **Iniciar lote**.
-6. Cuando termine, elegí el esquema y pulsá **Ver resultados**. La tabla muestra una fila por caso, con el documento del que salió. **Descargar CSV** la guarda como planilla para abrirla en Excel o LibreOffice; los valores repetidos van separados por punto y coma.
+6. Cuando termine, elegí el esquema y pulsá **Ver resultados**. La tabla muestra una fila por caso, con el documento del que salió.
+
+**Ver registro** muestra cada grupo por separado. Si se conoce la versión del esquema, podés corregir valores, agregar o quitar registros hijos y guardar. Mientras haya correcciones, el reprocesamiento no reemplaza los resultados de ese documento y esquema. Confirmá **Restaurar original** solo si querés descartar las correcciones de ese registro y quitar su protección.
+
+JSON y JSONL conservan los grupos. **Descargar CSV** genera una planilla para esquemas planos o un ZIP con una tabla principal y otra por cada grupo. Para reunirlas, vinculá `parent_id` con `row_id` de la tabla superior. `ordinal` indica la posición dentro del grupo.
 
 Un documento que ya tiene resultados con ese esquema no se vuelve a procesar. **Editar** cambia el nombre o los campos para los próximos lotes; los resultados anteriores conservan los campos con los que se sacaron. **Borrar** elimina el esquema y todos sus resultados.
 
@@ -1643,7 +1664,7 @@ Elegí el formato según lo que quieras conservar. Los botones de exportación n
 | Desde | Acción/formato | Qué guardar o tener en cuenta |
 |---|---|---|
 | Colección | **Descargar el texto de la colección**: TXT, Markdown, PDF, Word o CSV. | Todo el texto extraído de la colección en un archivo, documento por documento, marcando el texto nativo. |
-| Colección | **Exportar JSON** | Guarda datos de la colección, pero no incluye los PDF, imágenes ni audios originales. No podés usarlo para reconstruir la colección. |
+| Colección | **Llevar a EntropIA Web** | Guarda datos de la colección y, si lo marcás, sus imágenes y PDF. No incluye los audios. No podés usarlo para reconstruir la colección. |
 | Documento → **Texto extraído sobre el visor**, en PDF/imágenes | **Copiar** y **Descargar** como Markdown, PDF o Word (`.docx`). | Texto OCR de la página seleccionada. La transcripción de audio no tiene ese menú; copiá su campo editable manualmente. |
 | Chat de investigación | Descargar conversación como PDF desde el historial. | Guarda en Descargas las preguntas, respuestas y títulos de fuentes, no los archivos originales. |
 | Investigación | Descargar como Markdown, HTML o Word (`.docx`). | Guarda el informe y las fuentes disponibles; no hay opción PDF en esa pantalla. |
@@ -1808,7 +1829,7 @@ El vínculo conserva una instantánea y permite volver a consultar la nota; no a
 
 1. Instalá el asistente en tu computadora y comprobá que funciona por su cuenta.
 2. En EntropIA, abrí **Configuración → Asistentes** y activá **Permitir asistentes externos**.
-3. Pulsá **Conectar Claude Code** (o el de tu asistente). Si no está en la lista, escribí su nombre y usá **Copiar instrucción para cualquier asistente**, y pegala en su chat.
+3. En **Conectar un asistente**, pulsá el botón de tu asistente (por ejemplo **Claude Code**). Si no está en la lista, escribí su nombre y usá **Copiar instrucción para cualquier asistente**, y pegala en su chat.
 4. Reiniciá el asistente y pedile «Mostrame el estado de EntropIA»: tiene que responder con la versión y la cantidad de colecciones.
 5. Si querés que también prepare lotes, marcá **Preparar procesamiento y editar el corpus** debajo de su nombre; para que pueda pedir procesamiento pago, **Pedir procesamiento pago**. Cada gasto, importación, reemplazo de texto o borrado lo vas a aprobar en un cuadro de EntropIA.
 6. Cuando ya no lo uses, pulsá **Revocar**.
@@ -1869,7 +1890,7 @@ El vínculo conserva una instantánea y permite volver a consultar la nota; no a
 | Al cerrar aparece **Optimizando el archivo…** | EntropIA recupera espacio en disco de su base. No apagues el equipo: la ventana se cierra sola al terminar. |
 | No sé cómo hacer algo y no lo encuentro en el manual | Abrí la [ayuda](#ayuda-en-la-app) con la burbuja de la barra inferior y preguntale. Para un error, marcá **Diagnóstico**. |
 | La ayuda solo responde preguntas frecuentes | Le falta la clave de OpenRouter o la cuenta no tiene crédito. Cargala en **Configuración → APIs remotas → OpenRouter** ([13.5](#ayuda-en-la-app)). |
-| **Conectar Claude Code** (u otro) dice que no lo encuentra o no responde | Usá **o copiá el comando** y pegá la línea a mano, o **Copiar instrucción para cualquier asistente**. Comprobá la conexión con `--check` ([13.4](#asistentes-externos)). |
+| El botón de tu asistente en **Conectar un asistente** (por ejemplo **Claude Code**) dice que no lo encuentra o no responde | Usá **o copiá el comando** y pegá la línea a mano, o **Copiar instrucción para cualquier asistente**. Comprobá la conexión con `--check` ([13.4](#asistentes-externos)). |
 | Mi asistente no es Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot ni Cursor | Usá **Copiar instrucción para cualquier asistente** y pegala en su chat ([13.4](#asistentes-externos)). |
 | Un aviso dice que el layout o el texto corresponden a **otra versión de la imagen** | Pulsá **Volver a correr el layout** o **Volver a correr el OCR**, o elegí la versión correcta en **Metadatos → Versiones de la imagen**. Para muchos documentos, usá **Configuración → Mantenimiento** ([16.6](#mantenimiento)). |
 | Al volver a hacer OCR o a transcribir, EntropIA pregunta si continuar | En OCR, la página tiene correcciones hechas a mano que se van a reemplazar; en audio, **Transcribir de nuevo** confirma siempre que ya exista una transcripción (conservando hasta 10 **Versiones anteriores** locales). Cancelá si no querés reemplazarla. Los lotes nunca pisan un texto corregido a mano. |

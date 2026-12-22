@@ -1,8 +1,10 @@
 <script lang="ts">
+  import ComposerControls from '../components/ComposerControls.svelte'
+  import DraftDictation from '../components/DraftDictation.svelte'
   import { onMount } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
   import { copyLocale, locale, t } from '$lib/i18n'
-  import { llmLocalModelIds } from '$lib/settings'
+  import { llmLocalModelIds, type ReasoningChoice } from '$lib/settings'
   import { renderMarkdown } from '$lib/markdown'
   import { followBottom } from '$lib/follow-bottom'
   import {
@@ -27,7 +29,9 @@
     newHelpConversationId,
     newHelpRequestId,
     openHelpManual,
+    type HelpAnswer,
     type HelpApprovalOutcome,
+    type HelpStatus,
     type HelpApprovalRequest,
     type HelpDocument,
     type HelpHistoryItem,
@@ -52,8 +56,11 @@
    * `maximized` (S21) centres the conversation in one column: the panel owns
    * the state (HelpBubble) and the view only renders the contract.
    */
-  let { embedded = false, maximized = false }: { embedded?: boolean; maximized?: boolean } =
-    $props()
+  let {
+    embedded = false,
+    maximized = false,
+    open = true,
+  }: { embedded?: boolean; maximized?: boolean; open?: boolean } = $props()
 
   /** One decided MCP approval following an answer (T26): how it ended
    * and the backend's clear Spanish message naming the target. */
@@ -89,6 +96,8 @@
   let status = $state<'loading' | 'no-key' | 'ready'>('loading')
   let messages = $state<HelpMessage[]>([])
   let draft = $state('')
+  let dictationPreview = $state('')
+  let dictationField = $state<HTMLTextAreaElement>()
   let sending = $state(false)
   // The run in flight (T24): its frontend-generated id keys the live
   // `help://step` events and `helpStop`. Steps accumulate here as they
@@ -97,6 +106,18 @@
   // Bumped when the reader starts or opens a conversation: the messages
   // region re-pins to its end even if it was scrolled up before.
   let scrollPin = $state(0)
+  const hasMessages = $derived(messages.length > 0)
+
+  function followConversation(node: HTMLElement) {
+    if (!hasMessages) {
+      if (open) node.scrollTop = 0
+      return
+    }
+    const follow = followBottom(node)
+    $effect(() => follow.update({ pin: scrollPin }))
+    return follow.destroy
+  }
+
   let currentRequestId = $state<string | null>(null)
   let stopping = $state(false)
   let error = $state<string | null>(null)
@@ -112,10 +133,20 @@
   /** The configured local text model the help answers name (never a fixed one). */
   let localModelName = $state<string | null>(null)
   let hasOpenrouterKey = $state(false)
+  let provider = $state<HelpStatus['provider']>()
   let remoteModel = $state('')
+  let selectedModel = $state('')
+  let reasoning = $state<ReasoningChoice>('model')
+  let usage = $state<HelpAnswer['usage']>()
+  let answeringProvider = $state<HelpStatus['provider']>()
+  const modelId = $derived(selectedModel || remoteModel)
   let useRemote = $state(false)
   // The local engine cannot use tools, so documents need OpenRouter.
   const documentsAvailable = $derived(!localEngine || useRemote)
+  const localComposerModel = $derived(localEngine && !useRemote ? localModelName : null)
+  const remoteProvider = $derived(
+    documentsAvailable && provider !== 'local' && modelId ? provider : null
+  )
   let preview = $state<string | null>(null)
   let previewOpen = $state(false)
   let previewLoading = $state(false)
@@ -248,6 +279,7 @@
   // question, continued by every following one. Null until the first
   // send; «Nueva conversación» clears it back to null.
   let conversationId = $state<string | null>(null)
+  let blankConversation = $state(0)
   // «Historial» (S19): collapsed by default, never persisted open —
   // every mount starts collapsed.
   let historyOpen = $state(false)
@@ -275,6 +307,7 @@
     historyError = null
     try {
       const detail = await helpHistoryGet(id)
+      usage = undefined
       conversationId = detail.id
       messages = (detail.messages ?? []).map(historyMessageToMessage)
       scrollPin += 1
@@ -291,6 +324,8 @@
   function startNewConversation(): void {
     if (sending) return
     messages = []
+    usage = undefined
+    blankConversation++
     conversationId = null
     error = null
   }
@@ -303,6 +338,7 @@
       await helpHistoryDelete(id)
       if (id === conversationId) {
         messages = []
+        usage = undefined
         conversationId = null
       }
       await refreshHistory()
@@ -317,6 +353,7 @@
     try {
       await helpHistoryClear()
       messages = []
+      usage = undefined
       conversationId = null
       error = null
       await refreshHistory()
@@ -366,11 +403,13 @@
     void helpStatus().then(
       (result) => {
         hasOpenrouterKey = result.hasOpenrouterKey
+        provider = result.provider
         remoteModel = result.model ?? ''
         localEngine = result.localEngine === true
         localModelReady = result.localModelReady !== false
         // The local Gemma needs no key (R22): only the OpenRouter agent does.
-        status = result.hasOpenrouterKey || localEngine ? 'ready' : 'no-key'
+        status =
+          result.hasOpenrouterKey || localEngine || provider === 'custom' ? 'ready' : 'no-key'
       },
       () => {
         // A failed check is not a missing key: let the user ask, and let
@@ -417,6 +456,8 @@
     // The input stays usable with no key (S6, S10): local answers still
     // work, and help_ask reports the key rejection for the rest.
     if (!question || sending || status === 'loading') return
+    usage = undefined
+    answeringProvider = remoteProvider
     sending = true
     error = null
     // S19: the conversation is created with the first question; every
@@ -452,6 +493,10 @@
     // Same pattern as diagnostics (S5): every send starts unsubscribed again.
     const withDocuments = includeDocuments && documentsAvailable
     includeDocuments = false
+    const composer =
+      remoteProvider && (selectedModel || reasoning !== 'model')
+        ? { provider: remoteProvider, modelId, reasoning }
+        : undefined
     const remote = localEngine && useRemote
     useRemote = false
     const screenContext = captureScreenContext(workspace.activeNavigation.current)
@@ -459,12 +504,14 @@
       const answer = await helpAsk(question, history, diagnostics, {
         ...(withDocuments ? { documents: true as const } : {}),
         ...(remote ? { remote: true as const } : {}),
+        ...(composer ? { composer } : {}),
         requestId,
         conversationId,
         locale: $currentLocale,
         screenContext,
       })
       if (answer.conversationId) conversationId = answer.conversationId
+      usage = answer.usage
       messages = [
         ...messages,
         {
@@ -565,7 +612,7 @@
           </p>
           <div class="help-view__suggestions-list">
             {#each starters as starter (starter)}
-              <Button variant="secondary" size="sm" onclick={() => void send(starter)}>
+              <Button variant="secondary" size="sm" wrap onclick={() => void send(starter)}>
                 {starter}
               </Button>
             {/each}
@@ -783,7 +830,7 @@
     </div>
     <div
       class="help-view__messages"
-      use:followBottom={{ pin: scrollPin }}
+      {@attach followConversation}
       role="log"
       aria-live="polite"
       aria-label={$currentLocale && t('help.title')}
@@ -809,11 +856,11 @@
         void send()
       }}
     >
-      <div class="help-view__optins">
-        {#if localEngine && hasOpenrouterKey}
+      <div class="help-view__optins" class:help-view__optins--compact={embedded && !maximized}>
+        {#if localEngine && hasOpenrouterKey && provider !== 'local'}
           <div
             class="help-view__optin"
-            use:tooltip={$currentLocale && t('help.useRemoteHint', { model: remoteModel })}
+            use:tooltip={$currentLocale && t('help.useRemoteHint', { model: modelId })}
           >
             <Checkbox
               bind:checked={useRemote}
@@ -886,51 +933,77 @@
           {$currentLocale && (previewOpen ? t('help.previewHide') : t('help.previewToggle'))}
         </button>
       </div>
-      <div class="help-view__input-row">
-        <div class="help-view__input">
-          <Textarea
-            rows={2}
-            bind:value={draft}
-            placeholder={$currentLocale && t('help.placeholder')}
-            aria-label={$currentLocale && t('help.placeholder')}
-            onkeydown={handleComposerKeydown}
+      <div class="chat-composer">
+        <Textarea
+          rows={1}
+          autosize
+          maxRows={6}
+          bind:element={dictationField}
+          value={draft}
+          oninput={(event) => (draft = event.currentTarget.value)}
+          placeholder={dictationPreview ? undefined : $currentLocale && t('help.placeholder')}
+          aria-label={$currentLocale && t('help.placeholder')}
+          onkeydown={handleComposerKeydown}
+          disabled={sending}
+        />
+        <div class="chat-composer__actions">
+          <ComposerControls
+            provider={localComposerModel ? 'local' : (remoteProvider ?? null)}
+            modelId={localComposerModel || modelId}
+            {reasoning}
+            {usage}
+            usageProvider={sending || usage ? answeringProvider : null}
+            {draft}
             disabled={sending}
+            onmodel={(id) => {
+              selectedModel = id
+              reasoning = 'model'
+              usage = undefined
+            }}
+            onreasoning={(choice) => {
+              reasoning = choice
+              usage = undefined
+            }}
           />
+          {#if sending}
+            <Button
+              variant="primary"
+              type="button"
+              aria-label={$currentLocale && t('help.stop')}
+              title={$currentLocale && t('help.stop')}
+              disabled={stopping}
+              onclick={() => void stop()}
+            >
+              {$currentLocale && t('help.stop')}
+            </Button>
+          {:else}
+            {#key conversationId ?? blankConversation}
+              <DraftDictation
+                bind:preview={dictationPreview}
+                field={dictationField}
+                value={draft}
+                onchange={(value) => (draft = value)}
+              />
+            {/key}
+            <Button
+              variant="primary"
+              iconOnly
+              type="submit"
+              aria-label={$currentLocale && t('help.send')}
+              title={$currentLocale && t('help.send')}
+              disabled={!canSend}
+            >
+              <ActionIcon name="arrow-up" size={20} />
+            </Button>
+          {/if}
         </div>
-        {#if sending}
-          <Button
-            variant="primary"
-            type="button"
-            aria-label={$currentLocale && t('help.stop')}
-            title={$currentLocale && t('help.stop')}
-            disabled={stopping}
-            onclick={() => void stop()}
-          >
-            {$currentLocale && t('help.stop')}
-          </Button>
-        {:else}
-          <Button
-            variant="primary"
-            iconOnly
-            type="submit"
-            aria-label={$currentLocale && t('help.send')}
-            title={$currentLocale && t('help.send')}
-            disabled={!canSend}
-          >
-            <ActionIcon name="send" size={20} />
-          </Button>
-        {/if}
       </div>
-      {#if localEngine && localModelName}
+      {#if localEngine && !useRemote && localModelName}
         <p class="help-view__note">
           {$currentLocale &&
             (localModelReady
               ? t('help.engineLocal', { model: localModelName ?? '' })
               : t('help.engineLocalMissing', { model: localModelName ?? '' }))}
-        </p>
-      {:else if remoteModel}
-        <p class="help-view__note">
-          {$currentLocale && t('help.engineRemote', { model: remoteModel })}
         </p>
       {/if}
     </form>
@@ -1094,6 +1167,15 @@
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-1);
+  }
+
+  /* Fit up to four questions in the available conversation width. */
+  .help-view--maximized .help-view__suggestions-list {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(14rem, (100% - 3 * var(--space-1)) / 4)), 1fr)
+    );
   }
 
   .help-view__bubble {
@@ -1323,11 +1405,7 @@
     border-top: 1px solid var(--border-subtle);
   }
 
-  /* Opt-ins (T28): the OpenRouter switch, the diagnostics and the documents.
-     They share one line wherever it fits (the maximized panel); where it does
-     not (the 400 px floating panel), the row wraps, so every option stays in
-     sight. Each option keeps its label whole. Never a sideways scroll: it hid
-     «Mis documentos» past the panel edge in 1.8.5. */
+  /* Standalone and maximized views can wrap whole options. */
   .help-view__optins {
     display: flex;
     flex-wrap: wrap;
@@ -1402,6 +1480,38 @@
     text-decoration: underline;
     text-underline-offset: 0.15em;
     cursor: pointer;
+  }
+
+  /* Scale the four controls with the floating panel's usable width, not
+     the viewport. Keep both 24px hint targets beside their labels. */
+  .help-view__optins--compact {
+    container-type: inline-size;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    gap: 1%;
+  }
+
+  .help-view__optins--compact .help-view__optin {
+    gap: 0;
+  }
+
+  .help-view__optins--compact :global(.checkbox),
+  .help-view__optins--compact .help-view__preview-toggle {
+    font-size: calc(3.5cqi - 2px);
+  }
+
+  .help-view__optins--compact :global(.checkbox) {
+    padding: var(--space-1) 0;
+    gap: 0.6cqi;
+  }
+
+  .help-view__optins--compact :global(.checkbox input) {
+    inline-size: 3.3cqi;
+    block-size: 3.3cqi;
+  }
+
+  .help-view__optins--compact .help-view__info {
+    margin-inline-start: 0;
   }
 
   .help-view__preview-toggle:focus-visible {
@@ -1498,16 +1608,5 @@
     flex-shrink: 0;
     color: var(--color-text-secondary);
     font-size: var(--font-size-xs);
-  }
-
-  .help-view__input-row {
-    display: flex;
-    align-items: flex-end;
-    gap: var(--space-2);
-  }
-
-  .help-view__input {
-    flex: 1;
-    min-width: 0;
   }
 </style>

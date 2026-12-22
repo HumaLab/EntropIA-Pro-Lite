@@ -15,6 +15,8 @@
     type ToolbarMenuItem,
   } from '@entropia/ui'
   import { t } from '$lib/i18n'
+  import { needsRelationalExport, recordsRelationalZip } from '../lib/schema-relational-export'
+  import SchemaRecordDialog from './SchemaRecordDialog.svelte'
   import {
     LEGACY_VERSION,
     RESULTS_PAGE_SIZE,
@@ -52,6 +54,7 @@
   let { schema }: Props = $props()
 
   let rows = $state<ExtractionRecordRow[]>([])
+  let selected = $state<ExtractionRecordRow | null>(null)
   let total = $state(0)
   let page = $state(1)
   let versions = $state<SchemaVersionRow[]>([])
@@ -65,6 +68,17 @@
   let error = $state('')
   let requestId = $state(0)
 
+  const columns = $derived([
+    ...new Set([
+      ...schema.fields.map((field) => field.name),
+      ...rows.flatMap((row) => Object.keys(row.record).filter((name) => !name.startsWith('_'))),
+    ]),
+  ])
+
+  function versionFields(row: ExtractionRecordRow) {
+    return versions.find((version) => version.version_no === row.version_no)?.fields
+  }
+
   const pageCount = $derived(Math.max(1, Math.ceil(total / RESULTS_PAGE_SIZE)))
   const safePage = $derived(Math.min(Math.max(1, page), pageCount))
   const hasActiveFilters = $derived(query.trim() !== '' || issuesOnly || versionSel !== 'all')
@@ -77,7 +91,7 @@
     return filters
   }
 
-  async function load(targetPage: number) {
+  async function load(targetPage: number): Promise<void> {
     requestId += 1
     const mine = requestId
     loading = true
@@ -92,13 +106,12 @@
       // A newer load started while this one was in flight: its rows belong
       // to older filters and must never paint over the current ones.
       if (mine !== requestId) return
+      const lastPage = Math.max(1, Math.ceil(pageResult.total / RESULTS_PAGE_SIZE))
+      if (targetPage > lastPage) return load(lastPage)
       rows = pageResult.records
       total = pageResult.total
       versions = versionRows
-      page = Math.min(
-        Math.max(1, targetPage),
-        Math.max(1, Math.ceil(pageResult.total / RESULTS_PAGE_SIZE))
-      )
+      page = targetPage
     } catch (failure) {
       if (mine !== requestId) return
       error = failure instanceof Error ? failure.message : String(failure)
@@ -129,6 +142,7 @@
       query = ''
       issuesOnly = false
       versionSel = 'all'
+      selected = null
       rows = []
       total = 0
       notice = ''
@@ -237,17 +251,22 @@
     exporting = true
     error = ''
     try {
-      const all = await fetchAllRecords(schema.id, currentFilters())
-      const name = kind === 'csv' ? 'CSV' : kind.toUpperCase()
-      const extension = kind === 'jsonl' ? 'jsonl' : kind
+      const source = schema
+      const all = await fetchAllRecords(source.id, currentFilters())
+      const extension = kind === 'csv' && needsRelationalExport(source, all) ? 'zip' : kind
+      const name = extension.toUpperCase()
       const path = await save({
-        defaultPath: `${schema.name}.${extension}`,
+        defaultPath: `${source.name}.${extension}`,
         filters: [{ name, extensions: [extension] }],
       })
       if (!path) return
+      if (extension === 'zip') {
+        await writeFile(path, recordsRelationalZip(source, all))
+        return
+      }
       const text =
         kind === 'csv'
-          ? recordsCsv(schema, all, t('batch.schemaDocument'), t('batch.schemaIssues'))
+          ? recordsCsv(source, all, t('batch.schemaDocument'), t('batch.schemaIssues'))
           : kind === 'json'
             ? recordsJson(all)
             : recordsJsonl(all)
@@ -324,7 +343,7 @@
       onclick={() => runExport('csv')}
     >
       <ActionIcon name="file-spreadsheet" size={14} />
-      {t('batch.schemaDownload')}
+      {t('batch.schemaDownload')}{needsRelationalExport(schema, rows) ? ' (ZIP)' : ''}
     </Button>
     <Button
       variant="ghost"
@@ -364,7 +383,7 @@
           <tr>
             <th>{t('batch.schemaDocument')}</th>
             <th>{t('batch.schemaVersionColumn')}</th>
-            {#each schema.fields as field (field.name)}<th>{field.name}</th>{/each}
+            {#each columns as name (name)}<th>{name}</th>{/each}
           </tr>
         </thead>
         <tbody>
@@ -373,6 +392,10 @@
             <tr>
               <td>
                 {row.item_title}
+                {#if row.edited}<strong>{t('batch.schemaRecordEdited')}</strong>{/if}
+                <Button size="sm" variant="ghost" onclick={() => (selected = row)}>
+                  {t('batch.schemaRecordDetails')}
+                </Button>
                 {#if problems.length > 0}
                   {@const label = issueLabel(problems)}
                   <span
@@ -386,8 +409,19 @@
                 {/if}
               </td>
               <td>{row.version_no ?? '—'}</td>
-              {#each schema.fields as field (field.name)}
-                <td>{cellText(recordCell(row.record, field.name))}</td>
+              {#each columns as name (name)}
+                {@const value = row.record[name]}
+                {@const group =
+                  versionFields(row)?.find((field) => field.name === name)?.type === 'group'}
+                <td>
+                  {#if Array.isArray(value) && (group || typeof value[0] === 'object')}
+                    {value.length}
+                  {:else if value && typeof value === 'object' && !Array.isArray(value)}
+                    1
+                  {:else}
+                    {cellText(recordCell(row.record, name))}
+                  {/if}
+                </td>
               {/each}
             </tr>
           {/each}
@@ -443,6 +477,19 @@
 
   {#if error}<p class="results-explorer__error" role="alert">{error}</p>{/if}
 </div>
+
+{#if selected}
+  <SchemaRecordDialog
+    row={selected}
+    fields={versionFields(selected)}
+    onclose={() => (selected = null)}
+    onsaved={() => {
+      selected = null
+      notice = ''
+      void load(safePage)
+    }}
+  />
+{/if}
 
 <style>
   .results-explorer {

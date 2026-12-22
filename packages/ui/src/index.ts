@@ -2,6 +2,7 @@
 export { colors, spacing, typography, radius, shadows } from './tokens/index'
 
 // Shared helpers
+export { createDictation } from './components/Dictation/dictation.svelte'
 export { pdfDocumentOptions } from './lib/pdf-document-options'
 export type { PdfDocumentOptions } from './lib/pdf-document-options'
 

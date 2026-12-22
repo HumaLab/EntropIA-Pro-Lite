@@ -37,9 +37,20 @@ describe('canonical schema fixture export', () => {
     ).toBe(norm(expected))
   })
 
-  it('records every migration name in order, ending with 0069_extractions_edited_by_hand', () => {
-    expect(dump.migrations).toHaveLength(69)
-    expect(dump.migrations.at(-1)).toBe('0069_extractions_edited_by_hand')
+  it('records every migration name in order, ending with 0071_extraction_record_original', () => {
+    expect(dump.migrations).toHaveLength(71)
+    expect(dump.migrations.at(-1)).toBe('0071_extraction_record_original')
+  })
+
+  it('keeps the original extraction JSON nullable until the first manual edit', () => {
+    const records = dump.tables.find((table) => table.name === 'extraction_records')
+    expect(records?.columns.find((column) => column.name === 'original_record_json')).toMatchObject(
+      {
+        type: 'TEXT',
+        notnull: 0,
+        dflt_value: null,
+      }
+    )
   })
 
   it('captures base tables, the FTS virtual table and the collection activity triggers', () => {

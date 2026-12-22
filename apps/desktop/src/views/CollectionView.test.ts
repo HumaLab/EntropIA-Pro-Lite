@@ -6,7 +6,6 @@ import {
   DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT,
   DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT,
 } from '$lib/document-explorer'
-import { exportCollectionById } from '$lib/export'
 import { exportCollectionOcrText } from '$lib/collection-ocr-export'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
@@ -127,6 +126,7 @@ function createStore(items: ItemRow[], assets: AssetRow[] = []) {
         pdfPages: 0,
         images: 0,
         audios: 0,
+        texts: 0,
         stt: 0,
       }),
     },
@@ -192,9 +192,26 @@ vi.mock('$lib/collection-ocr-export', () => {
   }
 })
 
-vi.mock('$lib/export', () => ({
-  exportCollectionById: vi.fn().mockResolvedValue(undefined),
+const { exportRef } = vi.hoisted(() => ({
+  exportRef: {
+    exportCollectionById: vi.fn(),
+    estimateCollectionEmbeddedAssets: vi.fn(),
+    loadExportAiConfig: vi.fn(),
+  },
 }))
+
+vi.mock('$lib/export', () => exportRef)
+
+const { publishRef } = vi.hoisted(() => ({
+  publishRef: {
+    publishToEntropiaWeb: vi.fn(),
+    listWebSites: vi.fn((): Promise<{ cuenta: string; sitios: [] }> =>
+      Promise.reject(new Error('entropia_web_not_connected'))
+    ),
+  },
+}))
+
+vi.mock('$lib/entropia-web', () => publishRef)
 
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: vi.fn(() => ({
@@ -298,12 +315,14 @@ describe('CollectionView consumer compatibility', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     const importAction = screen.getByRole('button', { name: 'Importar documento' })
-    const exportAction = screen.getByRole('button', { name: 'Exportar JSON' })
+    const exportAction = screen.getByRole('button', {
+      name: 'Guardar un archivo para EntropIA Web',
+    })
 
     expect(importAction).toHaveAttribute('data-tooltip', 'Importar documento')
     expect(importAction.querySelector('svg')).not.toBeNull()
     expect(importAction.textContent?.trim()).toBe('')
-    expect(exportAction).toHaveAttribute('data-tooltip', 'Exportar JSON')
+    expect(exportAction).toHaveAttribute('data-tooltip', 'Guardar un archivo para EntropIA Web')
     expect(exportAction.querySelector('svg')).not.toBeNull()
     expect(exportAction.textContent?.trim()).toBe('')
 
@@ -311,7 +330,13 @@ describe('CollectionView consumer compatibility', () => {
     expect(fileImportRef.pickFiles).toHaveBeenCalledOnce()
 
     await fireEvent.click(exportAction)
-    expect(exportCollectionById).toHaveBeenCalledWith(storeRef.current, 'col-1')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+    expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
+      storeRef.current,
+      'col-1',
+      expect.objectContaining({ includeAssetData: false, aiConfig: null })
+    )
   })
 
   it('downloads the collection text in the chosen format from the text export menu', async () => {
@@ -500,6 +525,7 @@ describe('CollectionView consumer compatibility', () => {
           pdfPages: 12,
           images: 3,
           audios: 1,
+          texts: 0,
           stt: 1,
         }),
       },
@@ -2341,5 +2367,328 @@ describe('CollectionView analysis panel', () => {
     // Back to the visualization: cloud title reflects the term count.
     await fireEvent.click(screen.getByRole('tab', { name: 'Visualización' }))
     expect(await screen.findByText('Top 100 palabras')).toBeInTheDocument()
+  })
+})
+
+describe('CollectionView export flow', () => {
+  beforeEach(() => {
+    locale.set('es')
+    navigationRef.navigate.mockReset()
+    exportRef.exportCollectionById.mockReset()
+    exportRef.exportCollectionById.mockResolvedValue({
+      paths: ['/exports/col.json'],
+      skippedAssetIds: [],
+      embeddedAssetCount: 0,
+      oversizedItemIds: [],
+    })
+    exportRef.loadExportAiConfig.mockReset()
+    exportRef.loadExportAiConfig.mockResolvedValue(null)
+    exportRef.estimateCollectionEmbeddedAssets.mockReset()
+    exportRef.estimateCollectionEmbeddedAssets.mockResolvedValue({
+      assetCount: 2,
+      bytes: 1024,
+      encodedBytes: 1365,
+      batches: [{ itemIds: ['item-1'], encodedBytes: 1365, exceedsWebLimit: false }],
+      oversizedItemIds: [],
+    })
+    storeRef.current = createStore([
+      {
+        id: 'item-1',
+        title: 'Acta',
+        createdAt: 1,
+        updatedAt: 2,
+        collectionId: 'col-1',
+        metadata: null,
+      },
+    ])
+  })
+
+  async function openExportDialog() {
+    render(CollectionView, { collectionId: 'col-1' })
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+      ).toBeInTheDocument()
+    })
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+    )
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    })
+  }
+
+  it('asks before exporting and leaves the images out by default', async () => {
+    await openExportDialog()
+
+    const checkbox = screen.getByRole('checkbox', { name: /imágenes y los PDF/ })
+    expect(checkbox).not.toBeChecked()
+    expect(exportRef.exportCollectionById).not.toHaveBeenCalled()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+
+    await waitFor(() => {
+      expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
+        expect.anything(),
+        'col-1',
+        expect.objectContaining({ includeAssetData: false })
+      )
+    })
+  })
+
+  it('publishes straight to EntropIA Web, images included, without offering the AI key', async () => {
+    exportRef.exportCollectionById.mockImplementation(
+      async (
+        _store: unknown,
+        _id: string,
+        options: { publish: (json: string, part: null) => Promise<void> }
+      ) => {
+        await options.publish('{"items":[]}', null)
+        return { paths: [], skippedAssetIds: [], embeddedAssetCount: 2, oversizedItemIds: [] }
+      }
+    )
+    publishRef.publishToEntropiaWeb.mockResolvedValue({
+      proyecto: 'Cartas',
+      url: 'https://hlab.com.ar/investigacion/projects/7/edit',
+      creado: true,
+      documentos: 3,
+      imagenes: 2,
+    })
+    publishRef.listWebSites.mockResolvedValueOnce({ cuenta: 'ana@example.org', sitios: [] })
+    render(CollectionView, { collectionId: 'col-1' })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Publicar en EntropIA Web' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('checkbox', { name: /imágenes y los PDF/ })).toBeChecked()
+    })
+    expect(
+      await screen.findByText('Va a tu cuenta de EntropIA Web: ana@example.org.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/archivo/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /llave de IA/ })).not.toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+
+    expect(
+      await screen.findByText('Publicada en EntropIA Web, en «Cartas»: 3 documento(s).')
+    ).toBeInTheDocument()
+    expect(publishRef.publishToEntropiaWeb).toHaveBeenCalledWith(
+      '{"items":[]}',
+      expect.any(Function)
+    )
+    expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
+      expect.anything(),
+      'col-1',
+      expect.objectContaining({ includeAssetData: true })
+    )
+  })
+
+  it('shows the estimated weight and embeds the images once the box is ticked', async () => {
+    await openExportDialog()
+
+    await waitFor(() => {
+      expect(screen.getByText(/2 archivo\(s\)/)).toBeInTheDocument()
+    })
+    expect(screen.getByText(/1\.3 KB/)).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('checkbox', { name: /imágenes y los PDF/ }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+
+    await waitFor(() => {
+      expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
+        expect.anything(),
+        'col-1',
+        expect.objectContaining({ includeAssetData: true })
+      )
+    })
+  })
+
+  it('announces the split into several files instead of blocking the export', async () => {
+    exportRef.estimateCollectionEmbeddedAssets.mockResolvedValue({
+      assetCount: 200,
+      bytes: 160 * 1024 * 1024,
+      encodedBytes: 214 * 1024 * 1024,
+      batches: [
+        { itemIds: ['i1'], encodedBytes: 60 * 1024 * 1024, exceedsWebLimit: false },
+        { itemIds: ['i2'], encodedBytes: 60 * 1024 * 1024, exceedsWebLimit: false },
+        { itemIds: ['i3'], encodedBytes: 60 * 1024 * 1024, exceedsWebLimit: false },
+      ],
+      oversizedItemIds: [],
+    })
+
+    await openExportDialog()
+    await fireEvent.click(screen.getByRole('checkbox', { name: /imágenes y los PDF/ }))
+
+    expect(screen.getByText(/se va a guardar en 3 o más archivos numerados/)).toBeInTheDocument()
+    expect(screen.getByText(/revisá que esté elegido el mismo proyecto/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardar archivo' })).not.toBeDisabled()
+  })
+
+  it('warns about documents that bust the ceiling on their own', async () => {
+    exportRef.estimateCollectionEmbeddedAssets.mockResolvedValue({
+      assetCount: 40,
+      bytes: 200 * 1024 * 1024,
+      encodedBytes: 267 * 1024 * 1024,
+      batches: [{ itemIds: ['huge'], encodedBytes: 267 * 1024 * 1024, exceedsWebLimit: true }],
+      oversizedItemIds: ['huge'],
+    })
+
+    await openExportDialog()
+    await fireEvent.click(screen.getByRole('checkbox', { name: /imágenes y los PDF/ }))
+
+    expect(screen.getByText(/1 documento\(s\) pesan más de 64 MB/)).toBeInTheDocument()
+  })
+
+  it('says where the file went and opens the page to upload it', async () => {
+    await openExportDialog()
+    expect(screen.getByText(/este paso no manda nada por internet/)).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+
+    expect(await screen.findByText(/Listo: \/exports\/col\.json/)).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole('button', { name: /importar-entropia/ }))
+    expect(invoke).toHaveBeenCalledWith('open_external_url', {
+      url: 'https://hlab.com.ar/investigacion/importar-entropia',
+    })
+  })
+
+  it('reports the files that could not be read after a partial export', async () => {
+    exportRef.exportCollectionById.mockResolvedValue({
+      paths: ['/exports/col.json'],
+      skippedAssetIds: ['a1', 'a2'],
+      embeddedAssetCount: 3,
+      oversizedItemIds: [],
+    })
+
+    await openExportDialog()
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/2 archivo\(s\) no se pudieron leer/)).toBeInTheDocument()
+    })
+  })
+})
+
+describe('CollectionView export flow — AI key', () => {
+  const aiConfig = {
+    provider: 'openrouter',
+    apiKey: 'sk-or-v1-secreta',
+    model: 'google/gemma-4-26b-a4b-it',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    name: 'Llave de OpenRouter de EntropIA',
+  }
+
+  beforeEach(() => {
+    locale.set('es')
+    navigationRef.navigate.mockReset()
+    exportRef.exportCollectionById.mockReset()
+    exportRef.exportCollectionById.mockResolvedValue({
+      paths: ['/exports/col.json'],
+      skippedAssetIds: [],
+      embeddedAssetCount: 0,
+      oversizedItemIds: [],
+    })
+    exportRef.estimateCollectionEmbeddedAssets.mockReset()
+    exportRef.estimateCollectionEmbeddedAssets.mockResolvedValue({
+      assetCount: 0,
+      bytes: 0,
+      encodedBytes: 0,
+      batches: [{ itemIds: ['item-1'], encodedBytes: 0, exceedsWebLimit: false }],
+      oversizedItemIds: [],
+    })
+    exportRef.loadExportAiConfig.mockReset()
+    exportRef.loadExportAiConfig.mockResolvedValue(aiConfig)
+    storeRef.current = createStore([
+      {
+        id: 'item-1',
+        title: 'Acta',
+        createdAt: 1,
+        updatedAt: 2,
+        collectionId: 'col-1',
+        metadata: null,
+      },
+    ])
+  })
+
+  async function openExportDialog() {
+    render(CollectionView, { collectionId: 'col-1' })
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+      ).toBeInTheDocument()
+    })
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+    )
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    })
+  }
+
+  function keyCheckbox() {
+    return screen.getByRole('checkbox', { name: /llave de IA/ })
+  }
+
+  it('leaves the key out by default and only carries it when ticked', async () => {
+    await openExportDialog()
+
+    await waitFor(() => expect(keyCheckbox()).not.toBeDisabled())
+    expect(keyCheckbox()).not.toBeChecked()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+
+    await waitFor(() => {
+      expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
+        expect.anything(),
+        'col-1',
+        expect.objectContaining({ aiConfig: null })
+      )
+    })
+  })
+
+  it('warns about the risk and hands the key over once ticked', async () => {
+    await openExportDialog()
+    await waitFor(() => expect(keyCheckbox()).not.toBeDisabled())
+
+    await fireEvent.click(keyCheckbox())
+
+    expect(screen.getByText(/puede gastar con tu cuenta/)).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+
+    await waitFor(() => {
+      expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
+        expect.anything(),
+        'col-1',
+        expect.objectContaining({ aiConfig, aiConfigFilenameMarker: 'con llave' })
+      )
+    })
+  })
+
+  it('disables the option when there is no key saved', async () => {
+    exportRef.loadExportAiConfig.mockResolvedValue(null)
+
+    await openExportDialog()
+
+    await waitFor(() => {
+      expect(screen.getByText(/Cargala a mano en EntropIA Web/)).toBeInTheDocument()
+    })
+    expect(keyCheckbox()).toBeDisabled()
+  })
+
+  it('starts unticked again every time the dialog is reopened', async () => {
+    await openExportDialog()
+    await waitFor(() => expect(keyCheckbox()).not.toBeDisabled())
+    await fireEvent.click(keyCheckbox())
+    expect(keyCheckbox()).toBeChecked()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    })
+    expect(keyCheckbox()).not.toBeChecked()
   })
 })

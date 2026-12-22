@@ -1,5 +1,5 @@
 import { tick } from 'svelte'
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +8,7 @@ import { listen } from '@tauri-apps/api/event'
 import { locale } from '$lib/i18n'
 import type { RagAnswer, RagChunkCoverage, RagConversation, RagConversationSummary } from '$lib/rag'
 import { ragChat } from '$lib/rag-chat'
+import { dictate } from '$lib/dictation-test'
 import RagChatView from './RagChatView.svelte'
 
 const { navigateMock, downloadRagConversationPdfMock, storeMock } = vi.hoisted(() => ({
@@ -49,6 +50,9 @@ function deferred<T>() {
 }
 
 interface BackendState {
+  route: import('$lib/rag').RagComposerRoute
+  routeError?: Error
+  baseUrl?: string
   storedActiveId: string | null
   summaries: RagConversationSummary[]
   searchResults?: RagConversationSummary[]
@@ -64,6 +68,7 @@ interface BackendState {
 
 function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
   const state: BackendState = {
+    route: { provider: 'openrouter', modelId: 'composer-model', reasoning: 'medium' },
     storedActiveId: null,
     summaries: [],
     conversations: {},
@@ -75,7 +80,15 @@ function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
 
   mockInvoke.mockImplementation((async (command: string, args?: Record<string, unknown>) => {
     switch (command) {
+      case 'rag_composer_route':
+        if (state.routeError) throw state.routeError
+        return state.route
+      case 'llm_model_catalog':
+        return []
+      case 'llm_model_reasoning_support':
+        return 'levels'
       case 'settings_get':
+        if (args?.key === 'openai_compatible_base_url') return state.baseUrl
         return args?.key === 'rag_active_conversation' ? state.storedActiveId : null
       case 'settings_set':
       case 'settings_delete':
@@ -200,6 +213,84 @@ beforeEach(() => {
 })
 
 describe('RagChatView', () => {
+  it('stops a custom server switch and reloads the picker only from the new server', async () => {
+    const state = setupBackend({
+      route: { provider: 'custom', endpointId: 'a', modelId: 'first', reasoning: 'medium' },
+      baseUrl: 'http://a.test',
+    })
+    render(RagChatView)
+    await waitFor(() => expect(callsFor('llm_model_catalog')).toHaveLength(1))
+    ragChat.setModel('only-on-a')
+    await tick()
+    mockInvoke.mockClear()
+    state.baseUrl = 'http://b.test'
+    state.route = { ...state.route, endpointId: 'b', modelId: 'second' }
+    await sendQuestion('draft')
+    expect(callsFor('rag_ask')).toHaveLength(0)
+    expect(getComposer()).toHaveValue('draft')
+    await waitFor(() =>
+      expect(callsFor('llm_model_catalog')).toEqual([
+        ['llm_model_catalog', { source: 'custom', baseUrl: state.baseUrl }],
+      ])
+    )
+    expect(callsFor('llm_model_reasoning_support')).toEqual([
+      ['llm_model_reasoning_support', { model: 'second', baseUrl: state.baseUrl }],
+    ])
+  })
+
+  it('keeps disabled controls in the composer when no route resolves', async () => {
+    setupBackend({ routeError: new Error('No OpenRouter API key') })
+    const { container } = render(RagChatView)
+    await waitFor(() => expect(callsFor('rag_composer_route')).toHaveLength(1))
+    const actions = within(container.querySelector<HTMLElement>('.chat-composer__actions')!)
+    expect(actions.getByText('Modelo').closest('button')).toBeDisabled()
+    expect(actions.getByText('Razonamiento').closest('button')).toBeDisabled()
+    expect(actions.getByRole('img', { name: /Ventana de contexto: —/ })).toHaveTextContent('—')
+    expect(callsFor('llm_model_catalog')).toEqual([])
+    expect(callsFor('llm_model_reasoning_support')).toEqual([])
+  })
+
+  it('shows the resolved local GGUF without probing remote model metadata', async () => {
+    setupBackend({ route: { provider: 'local', modelId: 'custom.gguf', reasoning: 'medium' } })
+    const { container } = render(RagChatView)
+    await waitFor(() =>
+      expect(container.querySelector('.chat-composer__actions')).toHaveTextContent('custom.gguf')
+    )
+    expect(callsFor('settings_get_many')).toEqual([])
+    expect(callsFor('llm_model_catalog')).toEqual([])
+    expect(callsFor('llm_model_reasoning_support')).toEqual([])
+  })
+
+  it('shows the configured RAG model in the composer actions', async () => {
+    setupBackend()
+    const { container } = render(RagChatView)
+    await waitFor(() =>
+      expect(container.querySelector('.chat-composer__actions')).toHaveTextContent('composer-model')
+    )
+  })
+
+  it('keeps the typed draft and bounds dictation without sending', async () => {
+    setupBackend()
+    render(RagChatView)
+    const prefix = 'a'.repeat(3997)
+    await fireEvent.input(getComposer(), { target: { value: prefix } })
+    await dictate('hola')
+    await waitFor(() => expect(getComposer()).toHaveValue(prefix + ' ho'))
+    expect(callsFor('rag_ask')).toHaveLength(0)
+  })
+
+  it('drops pending dictation when starting another blank conversation', async () => {
+    setupBackend()
+    render(RagChatView)
+    const result = deferred<string>()
+    await dictate(result.promise)
+    await fireEvent.click(screen.getByRole('button', { name: 'Nueva conversación' }))
+    result.resolve('anterior')
+    await result.promise
+    await tick()
+    expect(getComposer()).toHaveValue('')
+  })
+
   // The space above the status bar belongs to the shared `.page-shell` class
   // (page-shell.test.ts), not to each view.
   it('keeps bottom spacing below the research chat composer', () => {
@@ -220,7 +311,7 @@ describe('RagChatView', () => {
         'Hacé una pregunta sobre tus transcripciones y documentos. Las respuestas citan las fuentes.'
       )
     ).toBeInTheDocument()
-    expect(getComposer()).toBeInTheDocument()
+    expect(getComposer()).toHaveAttribute('rows', '1')
     expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Nueva conversación' })).toBeInTheDocument()
 
@@ -228,7 +319,7 @@ describe('RagChatView', () => {
     const newConversation = screen.getByRole('button', { name: 'Nueva conversación' })
 
     expect(send).toHaveAttribute('data-tooltip', 'Enviar')
-    expect(send.querySelector('svg')).not.toBeNull()
+    expect(send.querySelector('[data-action-icon="arrow-up"]')).not.toBeNull()
     expect(send.textContent?.trim()).toBe('')
     expect(newConversation).toHaveAttribute('data-tooltip', 'Nueva conversación')
     expect(newConversation.querySelector('svg')).not.toBeNull()
@@ -367,7 +458,12 @@ describe('RagChatView', () => {
     expect(callsFor('rag_ask')).toEqual([
       [
         'rag_ask',
-        { question: '¿Cuándo comenzó la huelga?', conversationId: undefined, topK: undefined },
+        {
+          question: '¿Cuándo comenzó la huelga?',
+          expectedProvider: 'openrouter',
+          conversationId: undefined,
+          topK: undefined,
+        },
       ],
     ])
 

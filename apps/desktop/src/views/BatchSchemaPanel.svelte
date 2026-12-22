@@ -6,6 +6,7 @@
     IconButton,
     Input,
     SelectTrigger,
+    Textarea,
     ToolbarMenu,
     type ToolbarMenuItem,
   } from '@entropia/ui'
@@ -26,10 +27,12 @@
     blankFieldDraft,
     deleteSchema,
     listSchemas,
-    newFieldKey,
+    MAX_GROUP_DEPTH,
+    validSchemaFields,
     saveSchema,
     stripFieldKeys,
     toFieldDrafts,
+    validOutputExample,
     type ExtractionSchema,
     type SchemaFieldDraft,
   } from '$lib/extraction-schemas'
@@ -190,7 +193,9 @@
       id: '',
       name: '',
       model: '',
-      fields: [blankFieldDraft()],
+      clarifications: '',
+      output_example_json: '',
+      fields: [blankFieldDraft(), blankFieldDraft(), blankFieldDraft()],
     }
   }
 
@@ -208,22 +213,10 @@
       .filter((part) => part !== '')
   }
 
-  // The allowed-values inputs edit plain text; the field holds the parsed
-  // list. Drafts live outside the schema so typing never mutates saved data,
-  // keyed by the field's client key so they follow the field across moves.
-  let allowedDrafts = $state<Record<string, string>>({})
-  // A new edit session drops the previous session's drafts; typing in the
-  // editor keeps the `editing` reference, so its own drafts survive it.
   $effect(() => {
     void editing
-    allowedDrafts = {}
-    draggingKey = null
-    dropSlot = null
+    handleReorderCancel()
   })
-
-  function allowedText(field: SchemaFieldDraft): string {
-    return allowedDrafts[field.key] ?? (field.allowed_values ?? []).join(', ')
-  }
 
   /** Focus a control of a field card after a move/insert/duplicate/delete.
       When the selector finds nothing (or a now-disabled button), focus
@@ -242,61 +235,32 @@
     announcement = t('batch.schemaFieldMoved', { name, position, total })
   }
 
-  function moveField(key: string, delta: -1 | 1) {
-    const draft = editing
-    if (!draft) return
-    const at = draft.fields.findIndex((field) => field.key === key)
+  function moveField(fields: SchemaFieldDraft[], at: number, delta: -1 | 1) {
     const other = at + delta
-    if (at < 0 || other < 0 || other >= draft.fields.length) return
-    const moved = draft.fields[at]!
-    draft.fields[at] = draft.fields[other]!
-    draft.fields[other] = moved
-    announceMove(moved, other + 1, draft.fields.length)
-    void focusFieldControl(key, `[data-action="${delta < 0 ? 'move-up' : 'move-down'}"]`)
+    if (other < 0 || other >= fields.length) return
+    const moved = fields[at]!
+    fields[at] = fields[other]!
+    fields[other] = moved
+    announceMove(moved, other + 1, fields.length)
+    void focusFieldControl(moved.key, `[data-action="${delta < 0 ? 'move-up' : 'move-down'}"]`)
   }
 
-  /** Insert an empty field below `key`, or append when `key` is null. */
-  function insertBelow(key: string | null) {
-    const draft = editing
-    if (!draft) return
-    const fresh = blankFieldDraft()
-    if (key === null) draft.fields.push(fresh)
-    else {
-      const at = draft.fields.findIndex((field) => field.key === key)
-      if (at < 0) return
-      draft.fields.splice(at + 1, 0, fresh)
-    }
+  function insertField(fields: SchemaFieldDraft[], at = fields.length, fresh = blankFieldDraft()) {
+    fields.splice(at, 0, fresh)
     void focusFieldControl(fresh.key, '[data-field="name"]')
   }
 
-  function duplicateField(key: string) {
-    const draft = editing
-    if (!draft) return
-    const at = draft.fields.findIndex((field) => field.key === key)
-    if (at < 0) return
-    const source = draft.fields[at]!
-    const copy: SchemaFieldDraft = {
-      ...source,
-      name: `${source.name}${t('batch.schemaFieldCopySuffix')}`,
-      allowed_values: [...(source.allowed_values ?? [])],
-      key: newFieldKey(),
-    }
-    allowedDrafts[copy.key] = allowedText(source)
-    draft.fields.splice(at + 1, 0, copy)
-    void focusFieldControl(copy.key, '[data-field="name"]')
+  function duplicateField(fields: SchemaFieldDraft[], at: number) {
+    const copy = toFieldDrafts([fields[at]!])[0]!
+    copy.name += t('batch.schemaFieldCopySuffix')
+    insertField(fields, at + 1, copy)
   }
 
-  function removeField(key: string) {
-    const draft = editing
-    if (!draft || draft.fields.length <= 1) return
-    const at = draft.fields.findIndex((field) => field.key === key)
-    if (at < 0) return
-    draft.fields.splice(at, 1)
-    delete allowedDrafts[key]
-    // Focus the card that took the deleted one's place (next, or previous
-    // when the last one went).
-    const next = draft.fields[Math.min(at, draft.fields.length - 1)]!
-    void focusFieldControl(next.key, null)
+  function removeField(fields: SchemaFieldDraft[], at: number, parentKey?: string) {
+    if (!parentKey && fields.length <= 1) return
+    fields.splice(at, 1)
+    const next = fields[Math.min(at, fields.length - 1)]
+    if (next || parentKey) void focusFieldControl(next?.key ?? parentKey!, null)
   }
 
   // Pointer reordering through the same keyed fields as the buttons: the
@@ -308,8 +272,9 @@
   // captures the pointer instead (see pointer-reorder.ts) and the panel
   // maps its height to a list slot from the card midpoints; the buttons
   // stay as the keyboard path, joined by ArrowUp/ArrowDown on the handle.
-  function cardMidpoints(): number[] {
-    const cards = editorRoot?.querySelectorAll<HTMLElement>('[data-field-key]')
+  function cardMidpoints(key: string): number[] {
+    const list = editorRoot?.querySelector(`[data-field-key="${key}"]`)?.parentElement
+    const cards = list?.querySelectorAll<HTMLElement>(':scope > [data-field-key]')
     if (!cards) return []
     return Array.from(cards, (card) => {
       const rect = card.getBoundingClientRect()
@@ -320,13 +285,13 @@
   function handleReorderStart(key: string, event: PointerEvent) {
     if (!editing) return
     draggingKey = key
-    dropSlot = slotFromPointerY(cardMidpoints(), event.clientY)
+    dropSlot = slotFromPointerY(cardMidpoints(key), event.clientY)
   }
 
   function handleReorderMove(key: string, event: PointerEvent) {
     if (!editing || draggingKey !== key) return
     event.preventDefault()
-    dropSlot = slotFromPointerY(cardMidpoints(), event.clientY)
+    dropSlot = slotFromPointerY(cardMidpoints(key), event.clientY)
   }
 
   function handleReorderCancel() {
@@ -334,49 +299,47 @@
     dropSlot = null
   }
 
-  function handleReorderEnd(key: string) {
-    const draft = editing
+  function handleReorderEnd(fields: SchemaFieldDraft[], key: string) {
     const dragged = draggingKey
     const slot = dropSlot
     handleReorderCancel()
-    if (!draft || !dragged || dragged !== key || slot === null) return
-    const from = draft.fields.findIndex((field) => field.key === dragged)
-    const landed =
-      from < 0 ? null : landingSlot({ from, rawSlot: slot, count: draft.fields.length })
+    if (!dragged || dragged !== key || slot === null) return
+    const from = fields.findIndex((field) => field.key === dragged)
+    const landed = from < 0 ? null : landingSlot({ from, rawSlot: slot, count: fields.length })
     // Dropping on the field's own slot is a no-op: no move, no announce.
     if (landed === null) return
-    const [moved] = draft.fields.splice(from, 1)
-    draft.fields.splice(landed, 0, moved!)
-    announceMove(moved!, landed + 1, draft.fields.length)
+    const [moved] = fields.splice(from, 1)
+    fields.splice(landed, 0, moved!)
+    announceMove(moved!, landed + 1, fields.length)
     void focusFieldControl(dragged, '[data-handle]')
   }
 
   /** The drop indicator for one card: a hovered slot lights the card it
       precedes (`before`), or the last card when the slot is the very end. */
-  function dropIndicatorFor(index: number): 'before' | 'after' | null {
+  function dropIndicatorFor(fields: SchemaFieldDraft[], index: number): 'before' | 'after' | null {
     if (draggingKey === null || dropSlot === null) return null
-    const count = editing?.fields.length ?? 0
+    if (!fields.some((field) => field.key === draggingKey)) return null
+    const count = fields.length
     if (dropSlot === index) return 'before'
     if (dropSlot === count && index === count - 1) return 'after'
     return null
   }
 
-  /** An edit session normalizes legacy fields (no type/required/allowed
-      keys) to their defaults and attaches fresh client keys, so the editor
-      binds to defined values that follow their field. */
   function startEditing(schema: ExtractionSchema) {
     const draft = structuredClone($state.snapshot(schema))
-    for (const field of draft.fields) {
-      field.type ??= 'text'
-      field.required ??= false
-      field.allowed_values ??= []
-    }
     announcement = ''
-    editing = { ...draft, fields: toFieldDrafts(draft.fields) }
+    editing = {
+      ...draft,
+      clarifications: draft.clarifications ?? '',
+      output_example_json: draft.output_example_json ?? '',
+      fields: toFieldDrafts(draft.fields),
+    }
   }
 
   function typeLabel(value: string): string {
     switch (value) {
+      case 'group':
+        return t('batch.schemaFieldTypeGroup')
       case 'number':
         return t('batch.schemaFieldTypeNumber')
       case 'date':
@@ -388,15 +351,36 @@
     }
   }
 
-  function typeItems(field: SchemaFieldDraft): ToolbarMenuItem[] {
-    return (['text', 'number', 'date', 'boolean'] as const).map((value) => ({
-      kind: 'radio' as const,
-      id: value,
-      label: typeLabel(value),
-      checked: (field.type ?? 'text') === value,
-      onselect: () => {
-        field.type = value
-      },
+  function typeItems(field: SchemaFieldDraft, depth: number): ToolbarMenuItem[] {
+    const types = ['text', 'number', 'date', 'boolean', 'group'] as const
+    return types
+      .filter((value) => value !== 'group' || depth < MAX_GROUP_DEPTH)
+      .map((value) => ({
+        kind: 'radio' as const,
+        id: value,
+        label: typeLabel(value),
+        checked: (field.type ?? 'text') === value,
+        onselect: () => {
+          if (field.children?.length) return
+          field.type = value
+          if (value === 'group') {
+            field.children = []
+            insertField(field.children)
+          } else delete field.children
+        },
+      }))
+  }
+
+  function prepareFields(fields: SchemaFieldDraft[]): SchemaFieldDraft[] {
+    return fields.map((field) => ({
+      ...field,
+      type: field.type ?? 'text',
+      required: field.required ?? false,
+      allowed_values:
+        field.type === 'group'
+          ? []
+          : parseAllowed(field.allowedText ?? (field.allowed_values ?? []).join(', ')),
+      ...(field.children && { children: prepareFields(field.children) }),
     }))
   }
 
@@ -426,20 +410,24 @@
     const draft = editing
     if (!draft) return
     return run(async () => {
+      const clarifications = draft.clarifications?.trim()
+      const example = draft.output_example_json?.trim()
+      const fields = draft.fields.filter((field) => field.type === 'group' || field.name.trim())
+      if (!validSchemaFields(fields)) {
+        error = t('batch.schemaInvalidFields')
+        return
+      }
+      if (example && !validOutputExample(example, fields)) {
+        error = t('batch.schemaInvalidExample')
+        return
+      }
       const saved = await saveSchema({
-        ...draft,
-        // Draft texts parse here, per field key; then empty names drop out.
-        // The client-only keys never leave the editor: the payload keeps
-        // exactly the old fields_json shape, in the new order.
-        fields: stripFieldKeys(
-          draft.fields.map((field) => ({
-            ...field,
-            required: field.required ?? false,
-            allowed_values: parseAllowed(
-              allowedDrafts[field.key] ?? (field.allowed_values ?? []).join(', ')
-            ),
-          }))
-        ).filter((field) => field.name.trim()),
+        id: draft.id,
+        name: draft.name,
+        model: draft.model,
+        ...(clarifications && { clarifications }),
+        ...(example && { output_example_json: example }),
+        fields: stripFieldKeys(prepareFields(fields)),
       })
       // The provider pin and the custom-server slot persist under the saved
       // id; the OpenRouter slot already traveled in the schema column.
@@ -535,37 +523,62 @@
           hint={t('batch.schemaModelHint')}
           {customUrl}
           allowEmpty
-          emptyLabel={t('batch.schemaModelPlaceholder')}
+          emptyLabel={t('batch.schemaModelDefault')}
+          emptyProvider={schemaRoute === 'custom' ? 'custom' : 'openrouter'}
         />
       </div>
-      <div class="schema-panel__fields">
-        {#each editing.fields as field, index (field.key)}
-          <SchemaFieldCard
-            {field}
-            {index}
-            total={editing.fields.length}
-            allowedText={allowedText(field)}
-            typeLabel={typeLabel(field.type ?? 'text')}
-            typeItems={typeItems(field)}
-            dragging={draggingKey === field.key}
-            dropIndicator={dropIndicatorFor(index)}
-            onmoveup={() => moveField(field.key, -1)}
-            onmovedown={() => moveField(field.key, 1)}
-            oninsertbelow={() => insertBelow(field.key)}
-            onduplicate={() => duplicateField(field.key)}
-            onremove={() => removeField(field.key)}
-            onallowedinput={(text) => {
-              allowedDrafts[field.key] = text
-            }}
-            onreorderstart={(event) => handleReorderStart(field.key, event)}
-            onreordermove={(event) => handleReorderMove(field.key, event)}
-            onreorderend={() => handleReorderEnd(field.key)}
-            onreordercancel={handleReorderCancel}
-          />
-        {/each}
-      </div>
+      <Textarea
+        label={t('batch.schemaClarifications')}
+        bind:value={editing.clarifications}
+        rows={2}
+      />
+      <Textarea
+        label={t('batch.schemaOutputExample')}
+        bind:value={editing.output_example_json}
+        font="mono"
+        spellcheck={false}
+      />
+      {#snippet fieldList(fields: SchemaFieldDraft[], depth: number, parentKey?: string)}
+        <div class="schema-panel__fields">
+          {#each fields as field, index (field.key)}
+            <SchemaFieldCard
+              bind:field={() => field, (next) => (fields[index] = next)}
+              {index}
+              total={fields.length}
+              nested={depth > 0}
+              allowedText={field.allowedText ?? (field.allowed_values ?? []).join(', ')}
+              typeLabel={typeLabel(field.type ?? 'text')}
+              typeItems={typeItems(field, depth)}
+              dragging={draggingKey === field.key}
+              dropIndicator={dropIndicatorFor(fields, index)}
+              onmoveup={() => moveField(fields, index, -1)}
+              onmovedown={() => moveField(fields, index, 1)}
+              oninsertbelow={() => insertField(fields, index + 1)}
+              onduplicate={() => duplicateField(fields, index)}
+              onremove={() => removeField(fields, index, parentKey)}
+              onallowedinput={(text) => (field.allowedText = text)}
+              onreorderstart={(event) => handleReorderStart(field.key, event)}
+              onreordermove={(event) => handleReorderMove(field.key, event)}
+              onreorderend={() => handleReorderEnd(fields, field.key)}
+              onreordercancel={handleReorderCancel}
+            >
+              {#if field.type === 'group' && field.children}
+                <p class="schema-panel__hint">{t('batch.schemaGroupHint')}</p>
+                {@render fieldList(field.children, depth + 1, field.key)}
+                <div class="schema-panel__row">
+                  <Button variant="ghost" size="sm" onclick={() => insertField(field.children!)}>
+                    <ActionIcon name="add" size={14} />
+                    {t('batch.schemaFieldAddChild')}
+                  </Button>
+                </div>
+              {/if}
+            </SchemaFieldCard>
+          {/each}
+        </div>
+      {/snippet}
+      {@render fieldList(editing.fields, 0)}
       <div class="schema-panel__row">
-        <Button variant="ghost" size="sm" onclick={() => insertBelow(null)}>
+        <Button variant="ghost" size="sm" onclick={() => editing && insertField(editing.fields)}>
           <ActionIcon name="add" size={14} />
           {t('batch.schemaFieldAdd')}
         </Button>

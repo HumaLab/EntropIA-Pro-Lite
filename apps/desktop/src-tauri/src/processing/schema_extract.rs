@@ -41,6 +41,7 @@ pub enum FieldType {
     Number,
     Date,
     Boolean,
+    Group,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +62,8 @@ pub struct SchemaField {
     /// accent-insensitively, stored in canonical form.
     #[serde(default)]
     pub allowed_values: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<SchemaField>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,6 +71,10 @@ pub struct ExtractionSchema {
     pub id: String,
     pub name: String,
     pub fields: Vec<SchemaField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clarifications: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_example_json: Option<String>,
     /// OpenRouter model for this schema; empty uses the general one.
     #[serde(default)]
     pub model: String,
@@ -87,24 +94,37 @@ pub struct SchemaComputeOutput {
 }
 
 fn load_schema(conn: &Connection, schema_id: &str) -> Result<Option<ExtractionSchema>, String> {
-    let row: Option<(String, String, String)> = conn
+    let row = conn
         .query_row(
-            "SELECT name, fields_json, model FROM extraction_schemas WHERE id = ?1",
+            "SELECT name, fields_json, model, clarifications, output_example_json
+             FROM extraction_schemas WHERE id = ?1",
             [schema_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()
         .map_err(|e| format!("Failed to read schema {schema_id}: {e}"))?;
-    row.map(|(name, fields_json, model)| {
-        serde_json::from_str(&fields_json)
-            .map(|fields| ExtractionSchema {
-                id: schema_id.to_string(),
-                name,
-                fields,
-                model,
-            })
-            .map_err(|e| format!("Schema {schema_id} has invalid fields: {e}"))
-    })
+    row.map(
+        |(name, fields_json, model, clarifications, output_example_json)| {
+            serde_json::from_str(&fields_json)
+                .map(|fields| ExtractionSchema {
+                    id: schema_id.to_string(),
+                    name,
+                    fields,
+                    model,
+                    clarifications,
+                    output_example_json,
+                })
+                .map_err(|e| format!("Schema {schema_id} has invalid fields: {e}"))
+        },
+    )
     .transpose()
 }
 
@@ -116,8 +136,15 @@ fn load_schema(conn: &Connection, schema_id: &str) -> Result<Option<ExtractionSc
 /// The newer attributes (`type`, `required`, `allowed_values`) join the
 /// canonical string only when non-default, so a legacy field hashes exactly
 /// as it did before them: saving an untouched schema creates no version.
-/// (`type` serializes lowercase: text/number/date/boolean.)
+/// Grouped schemas use the full ordered tree instead of flat separators.
 pub fn protocol_hash(fields: &[SchemaField], model: &str) -> String {
+    if fields
+        .iter()
+        .any(|field| field.field_type == FieldType::Group)
+    {
+        let tree = serde_json::json!(["group", fields, model]).to_string();
+        return crate::asset_history::sha256_hex(tree.as_bytes());
+    }
     let mut canonical = String::new();
     for field in fields {
         canonical.push_str(&field.name);
@@ -127,6 +154,7 @@ pub fn protocol_hash(fields: &[SchemaField], model: &str) -> String {
         canonical.push_str(if field.repeatable { "1" } else { "0" });
         match field.field_type {
             FieldType::Text => {}
+            FieldType::Group => unreachable!("grouped schemas use the tree hash"),
             FieldType::Number => canonical.push_str("\u{1f}number"),
             FieldType::Date => canonical.push_str("\u{1f}date"),
             FieldType::Boolean => canonical.push_str("\u{1f}boolean"),
@@ -145,6 +173,20 @@ pub fn protocol_hash(fields: &[SchemaField], model: &str) -> String {
     crate::asset_history::sha256_hex(canonical.as_bytes())
 }
 
+fn guided_hash(
+    fields: &[SchemaField],
+    model: &str,
+    clarifications: Option<&str>,
+    example: Option<&str>,
+) -> String {
+    let base = protocol_hash(fields, model);
+    if clarifications.is_none() && example.is_none() {
+        return base;
+    }
+    let canonical = serde_json::json!([base, clarifications, example]).to_string();
+    crate::asset_history::sha256_hex(canonical.as_bytes())
+}
+
 /// One immutable content version of a schema: what the saver stored when
 /// that version became current.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,6 +195,8 @@ pub(crate) struct SchemaVersion {
     pub version_no: i64,
     pub fields_json: String,
     pub model: String,
+    pub clarifications: Option<String>,
+    pub output_example_json: Option<String>,
 }
 
 /// The newest version row of a schema, if any. Every saver path writes v1
@@ -164,7 +208,8 @@ pub(crate) fn latest_schema_version(
     schema_id: &str,
 ) -> Result<Option<SchemaVersion>, String> {
     conn.query_row(
-        "SELECT id, version_no, fields_json, COALESCE(model, '') FROM extraction_schema_versions
+        "SELECT id, version_no, fields_json, COALESCE(model, ''), clarifications, output_example_json
+           FROM extraction_schema_versions
           WHERE schema_id = ?1 ORDER BY version_no DESC LIMIT 1",
         [schema_id],
         |row| {
@@ -173,11 +218,57 @@ pub(crate) fn latest_schema_version(
                 version_no: row.get(1)?,
                 fields_json: row.get(2)?,
                 model: row.get(3)?,
+                clarifications: row.get(4)?,
+                output_example_json: row.get(5)?,
             })
         },
     )
     .optional()
     .map_err(|e| format!("Failed to read versions of schema {schema_id}: {e}"))
+}
+
+fn nonblank(value: &Option<String>) -> Option<&str> {
+    value.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn valid_output_example(json: &str, fields: &[SchemaField]) -> bool {
+    let Ok(records) = serde_json::from_str::<Vec<Map<String, Value>>>(json) else {
+        return false;
+    };
+    records.iter().all(|record| example_matches(record, fields))
+}
+
+fn example_has_content(value: &Value) -> bool {
+    match value {
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(items) => items.iter().any(example_has_content),
+        Value::Object(child) => child.values().any(example_has_content),
+        _ => false,
+    }
+}
+
+fn example_matches(record: &Map<String, Value>, fields: &[SchemaField]) -> bool {
+    record.len() == fields.len()
+        && fields.iter().all(|field| {
+            let matches_item = |item: &Value| match field.field_type {
+                FieldType::Group => item
+                    .as_object()
+                    .is_some_and(|child| example_matches(child, &field.children)),
+                _ => item.is_string(),
+            };
+            match record.get(&field.name) {
+                Some(value)
+                    if field.required
+                        && field.field_type == FieldType::Group
+                        && !example_has_content(value) =>
+                {
+                    false
+                }
+                Some(Value::Array(items)) if field.repeatable => items.iter().all(matches_item),
+                Some(item) if !field.repeatable => item.is_null() || matches_item(item),
+                _ => false,
+            }
+        })
 }
 
 /// Stores the schema row and, in the same transaction, appends an immutable
@@ -194,24 +285,39 @@ pub(crate) fn store_schema_versioned(
     schema: &ExtractionSchema,
     now: i64,
 ) -> Result<(), String> {
+    validate(schema)?;
     let fields_json = serde_json::to_string(&schema.fields).map_err(|e| e.to_string())?;
-    let new_hash = protocol_hash(&schema.fields, &schema.model);
+    let clarifications = nonblank(&schema.clarifications);
+    let example = nonblank(&schema.output_example_json);
+    if example.is_some_and(|json| !valid_output_example(json, &schema.fields)) {
+        return Err("invalid_schema: invalid output_example_json".into());
+    }
+    let new_hash = guided_hash(&schema.fields, &schema.model, clarifications, example);
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
     let stored = (|| -> Result<(), String> {
         conn.execute(
-            "INSERT INTO extraction_schemas (id, name, fields_json, model, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+            "INSERT INTO extraction_schemas
+               (id, name, fields_json, model, created_at, updated_at, clarifications, output_example_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, fields_json = excluded.fields_json,
-               model = excluded.model, updated_at = excluded.updated_at",
-            params![schema.id, schema.name, fields_json, schema.model, now],
+               model = excluded.model, updated_at = excluded.updated_at,
+               clarifications = excluded.clarifications, output_example_json = excluded.output_example_json",
+            params![schema.id, schema.name, fields_json, schema.model, now, clarifications, example],
         )
         .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
         let latest = latest_schema_version(conn, &schema.id)?;
         let changed = match &latest {
             None => true,
             Some(version) => match serde_json::from_str::<Vec<SchemaField>>(&version.fields_json) {
-                Ok(old_fields) => protocol_hash(&old_fields, &version.model) != new_hash,
+                Ok(old_fields) => {
+                    guided_hash(
+                        &old_fields,
+                        &version.model,
+                        version.clarifications.as_deref(),
+                        version.output_example_json.as_deref(),
+                    ) != new_hash
+                }
                 Err(_) => true,
             },
         };
@@ -219,8 +325,9 @@ pub(crate) fn store_schema_versioned(
             let next_no = latest.map(|version| version.version_no + 1).unwrap_or(1);
             conn.execute(
                 "INSERT INTO extraction_schema_versions
-                   (id, schema_id, version_no, fields_json, model, protocol_hash, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                   (id, schema_id, version_no, fields_json, model, protocol_hash, created_at,
+                    clarifications, output_example_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     uuid::Uuid::new_v4().to_string(),
                     schema.id,
@@ -228,7 +335,9 @@ pub(crate) fn store_schema_versioned(
                     fields_json,
                     schema.model,
                     new_hash,
-                    now
+                    now,
+                    clarifications,
+                    example
                 ],
             )
             .map_err(|e| format!("Failed to version schema {}: {e}", schema.id))?;
@@ -372,6 +481,7 @@ fn validate_single(field: &SchemaField, text: &str) -> (String, Vec<&'static str
     let mut stored = text.to_string();
     match field.field_type {
         FieldType::Text => {}
+        FieldType::Group => unreachable!("groups are validated as objects"),
         FieldType::Number => match normalize_number(text) {
             Some(normalized) => stored = normalized,
             None => codes.push("invalid_number"),
@@ -401,7 +511,7 @@ fn validate_single(field: &SchemaField, text: &str) -> (String, Vec<&'static str
 /// the form and files the issues, revalidation files the issues and leaves
 /// the stored form alone, so the codes cannot drift between the two paths
 /// (see [`validate_single`], which owns the per-value predicates).
-fn check_field(field: &SchemaField, value: &Value) -> (Value, Vec<Value>) {
+fn check_scalar(field: &SchemaField, value: &Value, path: &str) -> (Value, Vec<Value>) {
     let mut codes = Vec::new();
     if field.repeatable {
         let items = match value {
@@ -410,7 +520,7 @@ fn check_field(field: &SchemaField, value: &Value) -> (Value, Vec<Value>) {
         };
         if items.is_empty() {
             if field.required {
-                codes.push(serde_json::json!({"field": field.name, "code": "missing_required"}));
+                codes.push(serde_json::json!({"field": path, "code": "missing_required"}));
             }
             return (Value::Array(Vec::new()), codes);
         }
@@ -421,7 +531,7 @@ fn check_field(field: &SchemaField, value: &Value) -> (Value, Vec<Value>) {
             };
             let (stored, item_codes) = validate_single(field, &text);
             for code in item_codes {
-                codes.push(serde_json::json!({"field": field.name, "code": code}));
+                codes.push(serde_json::json!({"field": path, "code": code}));
             }
             cleaned.push(Value::String(stored));
         }
@@ -431,14 +541,13 @@ fn check_field(field: &SchemaField, value: &Value) -> (Value, Vec<Value>) {
             Value::String(text) if !text.is_empty() => {
                 let (stored, field_codes) = validate_single(field, text);
                 for code in field_codes {
-                    codes.push(serde_json::json!({"field": field.name, "code": code}));
+                    codes.push(serde_json::json!({"field": path, "code": code}));
                 }
                 (Value::String(stored), codes)
             }
             _ => {
                 if field.required {
-                    codes
-                        .push(serde_json::json!({"field": field.name, "code": "missing_required"}));
+                    codes.push(serde_json::json!({"field": path, "code": "missing_required"}));
                 }
                 (Value::Null, codes)
             }
@@ -446,20 +555,95 @@ fn check_field(field: &SchemaField, value: &Value) -> (Value, Vec<Value>) {
     }
 }
 
-/// Deterministic validation after the reduction to declared keys: type
-/// checks, `allowed_values` mapping and `required` flags. Findings go under
-/// [`ISSUES_KEY`], present only when non-empty; values are never dropped.
-fn validate_record(fields: &[SchemaField], record: &mut Map<String, Value>) {
-    let mut issues = Vec::new();
+fn scalar_input(value: &Value, repeatable: bool) -> Value {
+    let text_of = |value: &Value| match value {
+        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    };
+    if repeatable {
+        let items = value
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_else(|| std::slice::from_ref(value));
+        Value::Array(
+            items
+                .iter()
+                .filter_map(text_of)
+                .map(Value::String)
+                .collect(),
+        )
+    } else {
+        text_of(value).map(Value::String).unwrap_or(Value::Null)
+    }
+}
+
+/// Keep findings at the root. During extraction, discarded empty children
+/// must neither consume an index nor leave missing-field issues behind.
+/// Revalidation instead addresses the original positions in stored data.
+fn validate_record(
+    fields: &[SchemaField],
+    object: &Map<String, Value>,
+    prefix: &str,
+    revalidating: bool,
+    issues: &mut Vec<Value>,
+) -> Option<Value> {
+    let mut record = Map::new();
+    let mut filled = false;
     for field in fields {
-        let value = record.get(&field.name).cloned().unwrap_or(Value::Null);
-        let (stored, codes) = check_field(field, &value);
-        record.insert(field.name.clone(), stored);
-        issues.extend(codes);
+        let value = object.get(&field.name).unwrap_or(&Value::Null);
+        let path = format!("{prefix}{}", field.name);
+        let cleaned = if field.field_type == FieldType::Group {
+            let mut children = Vec::new();
+            let items = if field.repeatable {
+                value.as_array().map(Vec::as_slice).unwrap_or_default()
+            } else {
+                std::slice::from_ref(value)
+            };
+            for (index, item) in items.iter().enumerate() {
+                let Some(child) = item.as_object() else {
+                    continue;
+                };
+                let index = if revalidating { index } else { children.len() };
+                let child_prefix = if field.repeatable {
+                    format!("{path}[{index}].")
+                } else {
+                    format!("{path}.")
+                };
+                let start = issues.len();
+                if let Some(row) =
+                    validate_record(&field.children, child, &child_prefix, revalidating, issues)
+                {
+                    children.push(row);
+                } else if !revalidating {
+                    issues.truncate(start);
+                }
+            }
+            if field.required && children.is_empty() {
+                issues.push(serde_json::json!({"field": path, "code": "missing_required"}));
+            }
+            if field.repeatable {
+                Value::Array(children)
+            } else {
+                children.pop().unwrap_or(Value::Null)
+            }
+        } else {
+            let input;
+            let value = if revalidating {
+                value
+            } else {
+                input = scalar_input(value, field.repeatable);
+                &input
+            };
+            let (stored, codes) = check_scalar(field, value, &path);
+            issues.extend(codes);
+            stored
+        };
+        filled |= !cleaned.is_null() && !cleaned.as_array().is_some_and(Vec::is_empty);
+        record.insert(field.name.clone(), cleaned);
     }
-    if !issues.is_empty() {
-        record.insert(ISSUES_KEY.to_string(), Value::Array(issues));
-    }
+    filled.then_some(Value::Object(record))
 }
 
 /// Re-checks one stored record against the current rules without touching
@@ -473,11 +657,7 @@ fn revalidated_record(fields: &[SchemaField], stored: &Map<String, Value>) -> Ma
     let mut record = stored.clone();
     record.remove(ISSUES_KEY);
     let mut issues = Vec::new();
-    for field in fields {
-        let value = record.get(&field.name).cloned().unwrap_or(Value::Null);
-        let (_, codes) = check_field(field, &value);
-        issues.extend(codes);
-    }
+    validate_record(fields, stored, "", true, &mut issues);
     if !issues.is_empty() {
         record.insert(ISSUES_KEY.to_string(), Value::Array(issues));
     }
@@ -485,9 +665,9 @@ fn revalidated_record(fields: &[SchemaField], stored: &Map<String, Value>) -> Ma
 }
 
 /// Keeps the objects of the first JSON array in `raw`, each reduced to the
-/// schema's keys and validated (see [`validate_record`]): a repeatable
-/// field always becomes a list, any other field a string or null. Records
-/// with every field empty are dropped.
+/// schema's keys and validated (see [`validate_record`]). Groups hold
+/// objects and scalar fields hold strings, each optionally repeated.
+/// Records with every field empty are dropped.
 ///
 /// The model wraps the array in prose, so the first balanced top-level
 /// array of objects wins: a `]` in trailing prose (or a `[` in leading
@@ -510,47 +690,16 @@ pub fn parse_records(raw: &str, fields: &[SchemaField]) -> Vec<Value> {
         serde_json::from_str::<Vec<Value>>(&raw[start..=end]).ok()
     };
     let items = balanced.or_else(legacy).unwrap_or_default();
-    let text_of = |value: &Value| match value {
-        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
-        Value::Number(n) => Some(n.to_string()),
-        Value::Bool(b) => Some(b.to_string()),
-        _ => None,
-    };
     items
         .iter()
         .filter_map(Value::as_object)
         .filter_map(|object| {
-            let mut record = Map::new();
-            let mut filled = false;
-            for field in fields {
-                let value = object.get(&field.name).unwrap_or(&Value::Null);
-                let cleaned = if field.repeatable {
-                    let list: Vec<Value> = match value {
-                        Value::Array(values) => values
-                            .iter()
-                            .filter_map(text_of)
-                            .map(Value::String)
-                            .collect(),
-                        other => text_of(other).map(Value::String).into_iter().collect(),
-                    };
-                    filled |= !list.is_empty();
-                    Value::Array(list)
-                } else {
-                    match text_of(value) {
-                        Some(text) => {
-                            filled = true;
-                            Value::String(text)
-                        }
-                        None => Value::Null,
-                    }
-                };
-                record.insert(field.name.clone(), cleaned);
+            let mut issues = Vec::new();
+            let mut record = validate_record(fields, object, "", false, &mut issues)?;
+            if !issues.is_empty() {
+                record[ISSUES_KEY] = Value::Array(issues);
             }
-            filled.then(|| {
-                let mut validated = record;
-                validate_record(fields, &mut validated);
-                Value::Object(validated)
-            })
+            Some(record)
         })
         .collect()
 }
@@ -565,6 +714,21 @@ pub fn publish_schema_output(
     output: &SchemaComputeOutput,
 ) -> Result<(), String> {
     let now = super::repository::now_ms();
+    // The scheduler holds BEGIN IMMEDIATE. Check here, not just when planning:
+    // a correction may have been saved while the model was running.
+    if !output.records.is_empty() {
+        let protected: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM extraction_records
+              WHERE schema_id = ?1 AND asset_id = ?2 AND original_record_json IS NOT NULL)",
+                params![output.schema_id, asset_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Failed to check corrected records: {e}"))?;
+        if protected {
+            return Err("schema_records_edited".into());
+        }
+    }
     let run_id = uuid::Uuid::new_v4().to_string();
     conn.execute(
         "INSERT INTO extraction_runs
@@ -710,30 +874,15 @@ impl Executor for SchemaExtractExecutor {
         if stop.stopped() {
             return done(ExecOutput::Stopped, None);
         }
-        let fields: Vec<crate::llm::prompt::SchemaPromptField> = schema
-            .fields
-            .iter()
-            .map(|f| crate::llm::prompt::SchemaPromptField {
-                name: f.name.clone(),
-                description: f.description.clone(),
-                repeatable: f.repeatable,
-                field_type: match f.field_type {
-                    FieldType::Text => "text",
-                    FieldType::Number => "number",
-                    FieldType::Date => "date",
-                    FieldType::Boolean => "boolean",
-                }
-                .to_string(),
-                required: f.required,
-                allowed_values: f.allowed_values.clone(),
-            })
-            .collect();
+        let fields = prompt_fields(&schema.fields);
         match crate::llm::extract_schema_for_asset_blocking(
             &self.app,
             &self.db_path,
             &task.asset_id,
             fields,
             model_override,
+            schema.clarifications.unwrap_or_default(),
+            schema.output_example_json.unwrap_or_default(),
         ) {
             Ok(raw) => {
                 let records = parse_records(&raw, &schema.fields);
@@ -776,6 +925,28 @@ fn open(db: &State<'_, AppDbState>) -> Result<Connection, String> {
     open_archive_connection(&db.db_path)
 }
 
+fn prompt_fields(fields: &[SchemaField]) -> Vec<crate::llm::prompt::SchemaPromptField> {
+    fields
+        .iter()
+        .map(|f| crate::llm::prompt::SchemaPromptField {
+            name: f.name.clone(),
+            description: f.description.clone(),
+            repeatable: f.repeatable,
+            field_type: match f.field_type {
+                FieldType::Text => "text",
+                FieldType::Number => "number",
+                FieldType::Date => "date",
+                FieldType::Boolean => "boolean",
+                FieldType::Group => "group",
+            }
+            .to_string(),
+            required: f.required,
+            allowed_values: f.allowed_values.clone(),
+            children: prompt_fields(&f.children),
+        })
+        .collect()
+}
+
 fn validate(schema: &ExtractionSchema) -> Result<(), String> {
     if schema.name.trim().is_empty() {
         return Err("invalid_schema: the schema needs a name".to_string());
@@ -783,12 +954,29 @@ fn validate(schema: &ExtractionSchema) -> Result<(), String> {
     if schema.fields.is_empty() {
         return Err("invalid_schema: the schema needs at least one field".to_string());
     }
+    validate_fields(&schema.fields, 0)
+}
+
+fn validate_fields(fields: &[SchemaField], depth: usize) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
-    for field in &schema.fields {
+    for field in fields {
         let name = field.name.trim();
+        if name == ISSUES_KEY {
+            return Err(format!("invalid_schema: reserved field name {name:?}"));
+        }
         if name.is_empty() || !seen.insert(name.to_lowercase()) {
             return Err(format!(
                 "invalid_schema: empty or repeated field name {name:?}"
+            ));
+        }
+        if field.field_type == FieldType::Group {
+            if depth >= 5 || field.children.is_empty() || !field.allowed_values.is_empty() {
+                return Err(format!("invalid_schema: invalid group {name:?}"));
+            }
+            validate_fields(&field.children, depth + 1)?;
+        } else if !field.children.is_empty() {
+            return Err(format!(
+                "invalid_schema: only groups can have children {name:?}"
             ));
         }
     }
@@ -812,14 +1000,8 @@ pub async fn extraction_schemas_list(
         .collect()
 }
 
-/// Creates the schema when `id` is empty, otherwise replaces its name and
-/// fields. Records already extracted keep the fields they were made with.
-#[tauri::command]
-pub async fn extraction_schema_save(
-    mut schema: ExtractionSchema,
-    db: State<'_, AppDbState>,
-) -> Result<ExtractionSchema, String> {
-    for field in &mut schema.fields {
+fn trim_fields(fields: &mut [SchemaField]) {
+    for field in fields {
         field.name = field.name.trim().to_string();
         field.description = field.description.trim().to_string();
         field.allowed_values = std::mem::take(&mut field.allowed_values)
@@ -827,10 +1009,22 @@ pub async fn extraction_schema_save(
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
             .collect();
+        trim_fields(&mut field.children);
     }
+}
+
+/// Creates the schema when `id` is empty, otherwise replaces its name and
+/// fields. Records already extracted keep the fields they were made with.
+#[tauri::command]
+pub async fn extraction_schema_save(
+    mut schema: ExtractionSchema,
+    db: State<'_, AppDbState>,
+) -> Result<ExtractionSchema, String> {
+    trim_fields(&mut schema.fields);
     schema.name = schema.name.trim().to_string();
     schema.model = schema.model.trim().to_string();
-    validate(&schema)?;
+    schema.clarifications = nonblank(&schema.clarifications).map(str::to_owned);
+    schema.output_example_json = nonblank(&schema.output_example_json).map(str::to_owned);
     if schema.id.is_empty() {
         schema.id = uuid::Uuid::new_v4().to_string();
     }
@@ -853,6 +1047,8 @@ pub async fn extraction_schema_delete(
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ExtractionRecordRow {
+    pub id: String,
+    pub edited: bool,
     pub item_id: String,
     pub item_title: String,
     pub asset_id: String,
@@ -886,6 +1082,7 @@ pub struct RecordsPage {
 /// were produced while it was current.
 #[derive(Debug, Serialize)]
 pub struct SchemaVersionRow {
+    pub fields: Vec<SchemaField>,
     pub id: String,
     pub version_no: i64,
     pub created_at: i64,
@@ -952,9 +1149,11 @@ fn read_record_row(row: &rusqlite::Row) -> rusqlite::Result<ExtractionRecordRow>
         item_id: row.get(0)?,
         item_title: row.get(1)?,
         asset_id: row.get(2)?,
-        record: serde_json::from_str(&json).unwrap_or(Value::Null),
+        record: edits::desktop_record(&json).unwrap_or(Value::Null),
         version_no: row.get(4)?,
         run_created_at: row.get(5)?,
+        id: row.get(6)?,
+        edited: row.get(7)?,
     })
 }
 
@@ -986,7 +1185,7 @@ pub(crate) fn page_records(
     let mut stmt = conn
         .prepare(&format!(
             "SELECT r.item_id, COALESCE(i.title, ''), r.asset_id, r.record_json, \
-                    v.version_no, run.created_at
+                    v.version_no, run.created_at, r.id, r.original_record_json IS NOT NULL
                FROM extraction_records r
                LEFT JOIN items i ON i.id = r.item_id
                LEFT JOIN extraction_schema_versions v ON v.id = r.schema_version_id
@@ -1011,7 +1210,7 @@ pub(crate) fn list_versions(
 ) -> Result<Vec<SchemaVersionRow>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT v.id, v.version_no, v.created_at, COUNT(r.id)
+            "SELECT v.id, v.version_no, v.created_at, COUNT(r.id), v.fields_json
                FROM extraction_schema_versions v
                LEFT JOIN extraction_records r ON r.schema_version_id = v.id
               WHERE v.schema_id = ?1
@@ -1025,6 +1224,13 @@ pub(crate) fn list_versions(
             version_no: row.get(1)?,
             created_at: row.get(2)?,
             record_count: row.get(3)?,
+            fields: serde_json::from_str(&row.get::<_, String>(4)?).map_err(|err| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    4,
+                    rusqlite::types::Type::Text,
+                    Box::new(err),
+                )
+            })?,
         })
     })
     .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
@@ -1082,30 +1288,30 @@ pub(crate) fn revalidate_schema_records(
     conn: &Connection,
     schema_id: &str,
 ) -> Result<RevalidateSummary, String> {
-    let fields: Vec<SchemaField> = match latest_schema_version(conn, schema_id)? {
-        Some(version) => serde_json::from_str(&version.fields_json)
-            .map_err(|e| format!("Schema {schema_id} has invalid version fields: {e}"))?,
-        // No version row survives only on hand-built databases that inserted
-        // the schema row directly: fall back to its live definition.
-        None => match load_schema(conn, schema_id)? {
-            Some(schema) => schema.fields,
-            None => {
-                return Err(format!(
-                    "Failed to revalidate records: schema {schema_id} not found"
-                ))
-            }
-        },
-    };
-    let mut stmt = conn
-        .prepare("SELECT id, record_json FROM extraction_records WHERE schema_id = ?1")
-        .map_err(|e| format!("Failed to revalidate records: {e}"))?;
-    let rows: Vec<(String, String)> = stmt
-        .query_map([schema_id], |row| Ok((row.get(0)?, row.get(1)?)))
-        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
-        .map_err(|e| format!("Failed to revalidate records: {e}"))?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|e| format!("Failed to revalidate records: {e}"))?;
     let outcome = (|| -> Result<RevalidateSummary, String> {
+        let fields: Vec<SchemaField> = match latest_schema_version(conn, schema_id)? {
+            Some(version) => serde_json::from_str(&version.fields_json)
+                .map_err(|e| format!("Schema {schema_id} has invalid version fields: {e}"))?,
+            // No version row survives only on hand-built databases that inserted
+            // the schema row directly: fall back to its live definition.
+            None => match load_schema(conn, schema_id)? {
+                Some(schema) => schema.fields,
+                None => {
+                    return Err(format!(
+                        "Failed to revalidate records: schema {schema_id} not found"
+                    ))
+                }
+            },
+        };
+        let mut stmt = conn
+            .prepare("SELECT id, record_json FROM extraction_records WHERE schema_id = ?1")
+            .map_err(|e| format!("Failed to revalidate records: {e}"))?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map([schema_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+            .map_err(|e| format!("Failed to revalidate records: {e}"))?;
         let mut summary = RevalidateSummary {
             checked: 0,
             with_issues: 0,
@@ -1160,7 +1366,7 @@ pub async fn extraction_records_list(
     let mut stmt = conn
         .prepare(
             "SELECT r.item_id, COALESCE(i.title, ''), r.asset_id, r.record_json, \
-                    v.version_no, run.created_at
+                    v.version_no, run.created_at, r.id, r.original_record_json IS NOT NULL
                FROM extraction_records r
                LEFT JOIN items i ON i.id = r.item_id
                LEFT JOIN extraction_schema_versions v ON v.id = r.schema_version_id
@@ -1174,6 +1380,8 @@ pub async fn extraction_records_list(
         .map_err(|e| format!("Failed to list records: {e}"))
 }
 
+pub mod edits;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1186,6 +1394,7 @@ mod tests {
                 repeatable: false,
                 field_type: FieldType::Text,
                 required: false,
+                children: Vec::new(),
                 allowed_values: Vec::new(),
             },
             SchemaField {
@@ -1194,6 +1403,7 @@ mod tests {
                 repeatable: true,
                 field_type: FieldType::Text,
                 required: false,
+                children: Vec::new(),
                 allowed_values: Vec::new(),
             },
         ]
@@ -1265,6 +1475,7 @@ mod tests {
             repeatable: false,
             field_type,
             required,
+            children: Vec::new(),
             allowed_values: allowed_values.iter().map(|s| s.to_string()).collect(),
         }
     }
@@ -1304,6 +1515,9 @@ mod tests {
         assert_eq!(legacy[0].field_type, FieldType::Text);
         assert!(!legacy[0].required);
         assert!(legacy[0].allowed_values.is_empty());
+        assert!(serde_json::to_value(&legacy).unwrap()[0]
+            .get("children")
+            .is_none());
         let mut canonical = String::new();
         canonical.push_str("barco");
         canonical.push('\u{1f}');
@@ -1514,6 +1728,8 @@ mod tests {
             id: id.to_string(),
             name: "Schema".to_string(),
             fields: Vec::new(),
+            clarifications: None,
+            output_example_json: None,
             model: model.to_string(),
         }
     }
@@ -1624,7 +1840,7 @@ mod tests {
 
     /// Archive migrated through the real registry, so the tables under test
     /// are the ones the app ships — never a hand copy of the DDL.
-    fn migrated_conn() -> Connection {
+    pub(super) fn migrated_conn() -> Connection {
         let mut conn = Connection::open_in_memory().expect("in-memory db");
         conn.execute_batch("PRAGMA foreign_keys=ON;")
             .expect("enable foreign keys");
@@ -1643,8 +1859,162 @@ mod tests {
             id: id.to_string(),
             name: "Ficha".to_string(),
             fields: fields(),
+            clarifications: None,
+            output_example_json: None,
             model: "vendor/model".to_string(),
         }
+    }
+
+    pub(super) fn nested_schema() -> ExtractionSchema {
+        serde_json::from_value(serde_json::json!({"id":"nested", "name":"Casos", "fields":[
+            {"name":"goods", "type":"group", "repeatable":true, "required":true, "children":[
+                {"name":"name", "required":true},
+                {"name":"lots", "type":"group", "repeatable":true, "children":[
+                    {"name":"qty", "type":"number"}, {"name":"unit", "allowed_values":["Kg"]}
+                ]}
+            ]},
+            {"name":"people", "type":"group", "repeatable":true, "children":[
+                {"name":"name"}, {"name":"info", "type":"group", "children":[{"name":"tags", "repeatable":true}]}
+            ]}
+        ]})).unwrap()
+    }
+
+    #[test]
+    fn nested_schema_prompt_shows_each_object_and_its_own_fields() {
+        let fields = prompt_fields(&nested_schema().fields);
+        let prompt = crate::llm::prompt::raw_schema_extraction("text", &fields, "", "", "");
+        assert!(prompt.contains("- \"goods\" (lista de objetos)"));
+        assert!(prompt.contains("\n  - \"lots\" (lista de objetos)"));
+        assert!(prompt.contains("\n    - \"qty\" (string o null):  [tipo número"));
+        assert!(prompt.contains("\n  - \"info\" (objeto o null)"));
+        assert!(prompt.contains("\n    - \"tags\" (lista de strings)"));
+    }
+
+    #[test]
+    fn nested_records_keep_occurrences_through_storage_and_revalidation() {
+        let conn = migrated_conn();
+        let mut schema = nested_schema();
+        let records = parse_records(
+            r#"[{"goods":[{"name":"A"},{"lots":[{"qty":"1,2","unit":"kg"},{"qty":"?"}]}],
+            "people":[{"name":" X ","info":{"tags":[true,2],"extra":1}},{"name":"Y"},{"name":"Z"}]}]"#,
+            &schema.fields,
+        );
+        assert_eq!(
+            records,
+            vec![serde_json::json!({
+                "goods":[{"name":"A","lots":[]},{"name":null,"lots":[{"qty":"1.2","unit":"Kg"},{"qty":"?","unit":null}]}],
+                "people":[{"name":"X","info":{"tags":["true","2"]}},{"name":"Y","info":null},{"name":"Z","info":null}],
+                "_issues":[{"field":"goods[1].name","code":"missing_required"},{"field":"goods[1].lots[1].qty","code":"invalid_number"}]
+            })]
+        );
+        store_schema_versioned(&conn, &schema, 1).unwrap();
+        let loaded = load_schema(&conn, "nested").unwrap().unwrap();
+        assert_eq!(loaded.fields, schema.fields);
+        store_schema_versioned(&conn, &loaded, 2).unwrap();
+        let version = latest_schema_version(&conn, "nested").unwrap().unwrap();
+        assert_eq!(version.version_no, 1);
+        publish_schema_output(
+            &conn,
+            "a1",
+            &SchemaComputeOutput {
+                item_id: "i1".into(),
+                schema_id: schema.id.clone(),
+                schema_version_id: Some(version.id),
+                provider: None,
+                model_id: None,
+                records: records.clone(),
+            },
+        )
+        .unwrap();
+        let read = || {
+            page_records(&conn, "nested", None, None, &no_filter())
+                .unwrap()
+                .records
+                .remove(0)
+        };
+        assert_eq!(read().record, records[0]);
+        let mut fields = serde_json::to_value(&schema.fields).unwrap();
+        fields[0]["children"][1]["children"][0]["type"] = Value::from("text");
+        schema.fields = serde_json::from_value(fields).unwrap();
+        store_schema_versioned(&conn, &schema, 3).unwrap();
+        assert_eq!(version_rows(&conn, "nested").len(), 2);
+        revalidate_schema_records(&conn, "nested").unwrap();
+        let mut expected = records[0].clone();
+        expected[ISSUES_KEY].as_array_mut().unwrap().pop();
+        assert_eq!(read().record, expected);
+        assert_eq!(read().version_no, Some(1));
+    }
+
+    #[test]
+    fn malformed_and_empty_groups_do_not_create_occurrences() {
+        let records = parse_records(
+            r#"[{"goods":[null,{}, {"name":" "}, {"other":"x"}]},
+            {"goods":{"name":"x"},"people":[{"name":"Y","info":[{}]}]},
+            {"goods":[false,{}, {"lots":[{"qty":"bad"}]}]}]"#,
+            &nested_schema().fields,
+        );
+        assert_eq!(records, serde_json::json!([
+            {"goods":[],"people":[{"name":"Y","info":null}],"_issues":[{"field":"goods","code":"missing_required"}]},
+            {"goods":[{"name":null,"lots":[{"qty":"bad","unit":null}]}],"people":[],"_issues":[
+                {"field":"goods[0].name","code":"missing_required"},{"field":"goods[0].lots[0].qty","code":"invalid_number"}]}
+        ]).as_array().unwrap().clone());
+    }
+
+    #[test]
+    fn required_group_examples_need_content_in_at_least_one_occurrence() {
+        let fields = nested_schema().fields;
+        for example in [
+            r#"[{"goods":[],"people":[]}]"#,
+            r#"[{"goods":[{"name":" ","lots":[]}],"people":[]}]"#,
+        ] {
+            assert!(!valid_output_example(example, &fields));
+        }
+    }
+
+    #[test]
+    fn nested_examples_and_schema_limits_are_checked_before_writing() {
+        use serde_json::json;
+        let conn = migrated_conn();
+        let mut schema = nested_schema();
+        schema.output_example_json = Some(
+            json!([{"goods":[{"name":null,"lots":[{"qty":"1","unit":"Kg"}]}],
+            "people":[{"name":"X","info":{"tags":["a"]}}]}])
+            .to_string(),
+        );
+        store_schema_versioned(&conn, &schema, 1).unwrap();
+        for lots in [
+            json!({}),
+            json!(["bad"]),
+            json!([{"qty":"1"}]),
+            json!([{"qty":1,"unit":"Kg"}]),
+        ] {
+            schema.output_example_json =
+                Some(json!([{"goods":[{"name":"A","lots":lots}],"people":[]}]).to_string());
+            assert!(store_schema_versioned(&conn, &schema, 2).is_err());
+        }
+        schema.output_example_json = None;
+        let group = |children: Value| json!({"name":"g","type":"group","children":children});
+        let mut deep = json!({"name":"leaf"});
+        for _ in 0..5 {
+            deep = group(json!([deep]));
+        }
+        schema.fields = serde_json::from_value(json!([deep])).unwrap();
+        validate(&schema).unwrap();
+        for field in [
+            group(json!([deep])),
+            group(json!([])),
+            group(json!([{"name":"_issues"}])),
+            group(json!([{"name":"X"},{"name":" x "}])),
+            json!({"name":"leaf","children":[{"name":"x"}]}),
+        ] {
+            schema.fields = serde_json::from_value(json!([field])).unwrap();
+            assert!(store_schema_versioned(&conn, &schema, 3).is_err());
+        }
+        assert_eq!(version_rows(&conn, "nested").len(), 1);
+        assert_eq!(
+            load_schema(&conn, "nested").unwrap().unwrap().fields,
+            nested_schema().fields
+        );
     }
 
     fn version_rows(conn: &Connection, schema_id: &str) -> Vec<(i64, String, String)> {
@@ -1674,6 +2044,90 @@ mod tests {
         let mut flipped = fields();
         flipped[1].repeatable = false;
         assert_ne!(first, protocol_hash(&flipped, "vendor/model"));
+    }
+
+    #[test]
+    fn guidance_is_optional_and_versioned_with_the_schema() {
+        let conn = migrated_conn();
+        let mut schema = versioned_schema("s");
+        store_schema_versioned(&conn, &schema, 1).unwrap();
+        let legacy = protocol_hash(&schema.fields, &schema.model);
+
+        schema.clarifications = Some("No inferir".into());
+        store_schema_versioned(&conn, &schema, 2).unwrap();
+        let v2 = latest_schema_version(&conn, "s").unwrap().unwrap();
+        assert_eq!(v2.clarifications, schema.clarifications);
+        assert_eq!(v2.output_example_json, None);
+
+        schema.output_example_json = Some(r#"[{"barco":null,"carga":["té"]}]"#.into());
+        store_schema_versioned(&conn, &schema, 3).unwrap();
+        let loaded = load_schema(&conn, "s").unwrap().unwrap();
+        assert_eq!(loaded.clarifications, schema.clarifications);
+        assert_eq!(loaded.output_example_json, schema.output_example_json);
+        let v3 = latest_schema_version(&conn, "s").unwrap().unwrap();
+        assert_eq!(v3.output_example_json, schema.output_example_json);
+        store_schema_versioned(&conn, &loaded, 4).unwrap();
+        let versions = version_rows(&conn, "s");
+        assert_eq!(versions.len(), 3);
+        assert_eq!(versions[0].2, legacy);
+        assert_ne!(versions[0].2, versions[1].2);
+        assert_ne!(versions[1].2, versions[2].2);
+
+        schema.clarifications = Some(" ".into());
+        schema.output_example_json = Some(" ".into());
+        store_schema_versioned(&conn, &schema, 5).unwrap();
+        let cleared = load_schema(&conn, "s").unwrap().unwrap();
+        assert_eq!(cleared.clarifications, None);
+        assert_eq!(cleared.output_example_json, None);
+        assert_eq!(version_rows(&conn, "s")[3].2, legacy);
+    }
+
+    #[test]
+    fn invalid_examples_leave_schema_and_versions_unchanged() {
+        let conn = migrated_conn();
+        let mut schema = versioned_schema("s");
+        store_schema_versioned(&conn, &schema, 1).unwrap();
+        let versions = version_rows(&conn, "s");
+        schema.name = "Changed".into();
+        for example in [
+            "[",
+            "{}",
+            "[null]",
+            "[{}]",
+            r#"[{"barco":"A","otro":[]}]"#,
+            r#"[{"barco":[],"carga":[]}]"#,
+            r#"[{"barco":"A","carga":"té"}]"#,
+            r#"[{"barco":"A","carga":[1]}]"#,
+        ] {
+            schema.output_example_json = Some(example.into());
+            assert_eq!(
+                store_schema_versioned(&conn, &schema, 2).unwrap_err(),
+                "invalid_schema: invalid output_example_json"
+            );
+            assert_eq!(load_schema(&conn, "s").unwrap().unwrap().name, "Ficha");
+            assert_eq!(version_rows(&conn, "s"), versions);
+        }
+    }
+
+    #[test]
+    fn only_exact_lowercase_issues_is_reserved_when_saving_a_flat_schema() {
+        let conn = migrated_conn();
+        let mut schema = versioned_schema("legacy-issues");
+        for name in ["_Issues", "_ISSUES"] {
+            schema.fields[0].name = name.into();
+            store_schema_versioned(&conn, &schema, 100).unwrap();
+            let loaded = load_schema(&conn, &schema.id).unwrap().unwrap();
+            assert_eq!(loaded.fields[0].name, name);
+        }
+        let versions = version_rows(&conn, &schema.id);
+        schema.fields[0].name = "_issues".into();
+        assert_eq!(
+            store_schema_versioned(&conn, &schema, 101).unwrap_err(),
+            "invalid_schema: reserved field name \"_issues\""
+        );
+        assert_eq!(version_rows(&conn, &schema.id), versions);
+        let loaded = load_schema(&conn, &schema.id).unwrap().unwrap();
+        assert_eq!(loaded.fields[0].name, "_ISSUES");
     }
 
     #[test]
@@ -1765,6 +2219,55 @@ mod tests {
             )
             .expect("the old record survives");
         assert_eq!(kept, "{\"barco\":\"Viejo\"}");
+    }
+
+    #[test]
+    fn publish_refuses_to_replace_an_asset_with_a_corrected_record() {
+        let conn = migrated_conn();
+        let schema = versioned_schema("s-1");
+        store_schema_versioned(&conn, &schema, 100).unwrap();
+        let output = SchemaComputeOutput {
+            item_id: "i1".into(),
+            schema_id: schema.id.clone(),
+            schema_version_id: Some(
+                latest_schema_version(&conn, &schema.id)
+                    .unwrap()
+                    .unwrap()
+                    .id,
+            ),
+            provider: None,
+            model_id: None,
+            records: vec![
+                serde_json::json!({"barco":"X","carga":[]}),
+                serde_json::json!({"barco":"Y","carga":[]}),
+            ],
+        };
+        publish_schema_output(&conn, "a1", &output).unwrap();
+        conn.execute("UPDATE extraction_records SET original_record_json=record_json, record_json=json_set(record_json,'$.barco','Z') WHERE json_extract(record_json,'$.barco')='X'", []).unwrap();
+        let read = || {
+            page_records(&conn, &schema.id, None, None, &no_filter())
+                .unwrap()
+                .records
+        };
+        let current = read();
+        assert_eq!(current.iter().filter(|row| row.edited).count(), 1);
+        assert!(current.iter().all(|row| !row.id.is_empty()));
+        assert_eq!(
+            list_versions(&conn, &schema.id).unwrap()[0].fields,
+            schema.fields
+        );
+        let before = serde_json::to_value(current).unwrap();
+        assert_eq!(
+            publish_schema_output(&conn, "a1", &output).unwrap_err(),
+            "schema_records_edited"
+        );
+        assert_eq!(serde_json::to_value(read()).unwrap(), before);
+        assert_eq!(
+            conn.query_row("SELECT COUNT(*) FROM extraction_runs", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
     }
 
     #[test]
@@ -2104,6 +2607,7 @@ mod tests {
                 repeatable: false,
                 field_type: FieldType::Text,
                 required: false,
+                children: Vec::new(),
                 allowed_values: Vec::new(),
             },
             SchemaField {
@@ -2112,6 +2616,7 @@ mod tests {
                 repeatable: false,
                 field_type: FieldType::Number,
                 required: false,
+                children: Vec::new(),
                 allowed_values: Vec::new(),
             },
         ]
@@ -2125,6 +2630,7 @@ mod tests {
                 repeatable: false,
                 field_type: FieldType::Text,
                 required: true,
+                children: Vec::new(),
                 allowed_values: Vec::new(),
             },
             SchemaField {
@@ -2133,6 +2639,7 @@ mod tests {
                 repeatable: false,
                 field_type: FieldType::Number,
                 required: false,
+                children: Vec::new(),
                 allowed_values: Vec::new(),
             },
             SchemaField {
@@ -2141,6 +2648,7 @@ mod tests {
                 repeatable: false,
                 field_type: FieldType::Date,
                 required: false,
+                children: Vec::new(),
                 allowed_values: Vec::new(),
             },
             SchemaField {
@@ -2149,6 +2657,7 @@ mod tests {
                 repeatable: false,
                 field_type: FieldType::Text,
                 required: false,
+                children: Vec::new(),
                 allowed_values: vec!["Montevideo".to_string(), "Colonia".to_string()],
             },
         ]
@@ -2166,6 +2675,8 @@ mod tests {
             id: "s-1".to_string(),
             name: "Ficha".to_string(),
             fields: revalidate_v1(),
+            clarifications: None,
+            output_example_json: None,
             model: "m".to_string(),
         };
         store_schema_versioned(&conn, &legacy, 100).expect("save v1");
@@ -2215,6 +2726,8 @@ mod tests {
             id: "s-2".to_string(),
             name: "Otra".to_string(),
             fields: revalidate_v1(),
+            clarifications: None,
+            output_example_json: None,
             model: "m".to_string(),
         };
         store_schema_versioned(&conn, &other, 100).expect("save the other schema");
@@ -2337,6 +2850,8 @@ mod tests {
             id: "s-3".to_string(),
             name: "Vacía".to_string(),
             fields: revalidate_v1(),
+            clarifications: None,
+            output_example_json: None,
             model: "m".to_string(),
         };
         store_schema_versioned(&conn, &empty, 100).expect("save an empty schema");
@@ -2351,6 +2866,8 @@ mod tests {
             id: "s-1".to_string(),
             name: "Ficha".to_string(),
             fields: revalidate_v2(),
+            clarifications: None,
+            output_example_json: None,
             model: "m".to_string(),
         };
         store_schema_versioned(&conn, &schema, 100).expect("save the schema");

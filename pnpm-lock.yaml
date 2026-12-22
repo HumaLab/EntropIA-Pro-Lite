@@ -209,6 +209,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.2
         version: 0.45.4
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       leaflet:
         specifier: 'catalog:'
         version: 1.9.4
@@ -246,9 +249,6 @@ importers:
       '@types/pdfmake':
         specifier: ^0.3.6
         version: 0.3.6
-      fflate:
-        specifier: 0.8.4
-        version: 0.8.4
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4

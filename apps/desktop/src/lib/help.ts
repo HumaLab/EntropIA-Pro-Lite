@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { Locale } from './i18n'
+import type { ModelRoute } from './model-fields'
+import type { ReasoningChoice } from './settings'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { openExternalUrl } from './external-links'
 
@@ -48,7 +50,14 @@ export interface HelpStep {
   approvalId?: string
 }
 
+export interface HelpComposer {
+  provider: Exclude<ModelRoute, 'local'>
+  modelId: string
+  reasoning: ReasoningChoice
+}
+
 export interface HelpAnswer {
+  usage?: { modelId: string; inputTokens: number | null }
   answer: string
   sources: HelpSource[]
   /** True when the backend answered from the bundled FAQ, with no network call (S10). */
@@ -69,7 +78,8 @@ export interface HelpAnswer {
 
 export interface HelpStatus {
   hasOpenrouterKey: boolean
-  /** The OpenRouter model the agent runs on. */
+  provider?: ModelRoute | null
+  /** The model of the resolved Help route. */
   model?: string
   /** True when `llm_mode = local` in Pro sends questions to the local Gemma (R22). */
   localEngine?: boolean
@@ -123,6 +133,7 @@ export function helpAsk(
     conversationId?: string
     /** Send this question to OpenRouter even when the local Gemma answers (R22). */
     remote?: boolean
+    composer?: HelpComposer
     /** Interface language: picks the FAQ that may answer locally. */
     locale?: Locale
     /** Current screen metadata (never carries private document text). */
@@ -136,6 +147,7 @@ export function helpAsk(
     requestId?: string
     conversationId?: string
     remote?: boolean
+    composer?: HelpComposer
     locale?: Locale
     screenContext?: HelpScreenContext
   } = {}
@@ -144,6 +156,7 @@ export function helpAsk(
   if (options?.requestId) extra.requestId = options.requestId
   if (options?.conversationId) extra.conversationId = options.conversationId
   if (options?.remote) extra.remote = true
+  if (options?.composer) extra.composer = options.composer
   if (options?.locale) extra.locale = options.locale
   if (options?.screenContext) extra.screenContext = options.screenContext
   return invoke<HelpAnswer>('help_ask', { question, history: kept, ...extra })

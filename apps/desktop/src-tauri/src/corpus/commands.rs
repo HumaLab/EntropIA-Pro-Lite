@@ -676,6 +676,32 @@ pub async fn corpus_import_path(
     blocking(move || import_path(&conn, &data_dir, &collection_id, &source_path, &overrides)).await
 }
 
+/// Bring posts and news notes with their comments into a collection, one item
+/// per thread (`corpus::social`). The frontend parsed the files and sends them
+/// in small groups, so it can show the progress.
+#[tauri::command]
+pub async fn corpus_import_social(
+    collection_id: String,
+    threads: Vec<super::social::SocialThread>,
+    db: State<'_, AppDbState>,
+) -> Result<super::social::SocialImport, String> {
+    let conn = open(&db)?;
+    let data_dir = db
+        .db_path
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .ok_or_else(|| "unavailable: the archive folder is unknown".to_string())?;
+    blocking(move || {
+        Ok(super::social::import_threads(
+            &conn,
+            &data_dir,
+            &collection_id,
+            &threads,
+        ))
+    })
+    .await
+}
+
 /// Open the folders among the paths the owner picked or dropped into the files
 /// beneath them, each with its path inside the folder, before the app imports
 /// them one by one through [`corpus_import_path`].

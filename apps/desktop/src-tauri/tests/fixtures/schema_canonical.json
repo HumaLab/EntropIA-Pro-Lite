@@ -706,7 +706,7 @@
       "type": "table",
       "name": "extraction_records",
       "tbl_name": "extraction_records",
-      "sql": "CREATE TABLE extraction_records (\n  id TEXT PRIMARY KEY,\n  schema_id TEXT NOT NULL REFERENCES extraction_schemas(id) ON DELETE CASCADE,\n  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,\n  item_id TEXT NOT NULL,\n  record_json TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n, run_id TEXT, schema_version_id TEXT)"
+      "sql": "CREATE TABLE extraction_records (\n  id TEXT PRIMARY KEY,\n  schema_id TEXT NOT NULL REFERENCES extraction_schemas(id) ON DELETE CASCADE,\n  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,\n  item_id TEXT NOT NULL,\n  record_json TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n, run_id TEXT, schema_version_id TEXT, original_record_json TEXT)"
     },
     {
       "type": "table",
@@ -718,13 +718,13 @@
       "type": "table",
       "name": "extraction_schema_versions",
       "tbl_name": "extraction_schema_versions",
-      "sql": "CREATE TABLE extraction_schema_versions (\n  id TEXT PRIMARY KEY,\n  schema_id TEXT NOT NULL REFERENCES extraction_schemas(id) ON DELETE CASCADE,\n  version_no INTEGER NOT NULL,\n  fields_json TEXT NOT NULL,\n  model TEXT,\n  protocol_hash TEXT NOT NULL,\n  created_at INTEGER NOT NULL,\n  UNIQUE(schema_id, version_no)\n)"
+      "sql": "CREATE TABLE extraction_schema_versions (\n  id TEXT PRIMARY KEY,\n  schema_id TEXT NOT NULL REFERENCES extraction_schemas(id) ON DELETE CASCADE,\n  version_no INTEGER NOT NULL,\n  fields_json TEXT NOT NULL,\n  model TEXT,\n  protocol_hash TEXT NOT NULL,\n  created_at INTEGER NOT NULL, clarifications TEXT, output_example_json TEXT,\n  UNIQUE(schema_id, version_no)\n)"
     },
     {
       "type": "table",
       "name": "extraction_schemas",
       "tbl_name": "extraction_schemas",
-      "sql": "CREATE TABLE extraction_schemas (\n  id TEXT PRIMARY KEY,\n  name TEXT NOT NULL,\n  fields_json TEXT NOT NULL,\n  -- OpenRouter model for this schema; '' uses the general one (T-26).\n  model TEXT NOT NULL DEFAULT '',\n  created_at INTEGER NOT NULL,\n  updated_at INTEGER NOT NULL\n)"
+      "sql": "CREATE TABLE extraction_schemas (\n  id TEXT PRIMARY KEY,\n  name TEXT NOT NULL,\n  fields_json TEXT NOT NULL,\n  -- OpenRouter model for this schema; '' uses the general one (T-26).\n  model TEXT NOT NULL DEFAULT '',\n  created_at INTEGER NOT NULL,\n  updated_at INTEGER NOT NULL\n, clarifications TEXT, output_example_json TEXT)"
     },
     {
       "type": "table",
@@ -3507,6 +3507,15 @@
           "dflt_value": null,
           "pk": 0,
           "hidden": 0
+        },
+        {
+          "cid": 8,
+          "name": "original_record_json",
+          "type": "TEXT",
+          "notnull": 0,
+          "dflt_value": null,
+          "pk": 0,
+          "hidden": 0
         }
       ],
       "foreign_keys": [
@@ -3700,6 +3709,24 @@
           "dflt_value": null,
           "pk": 0,
           "hidden": 0
+        },
+        {
+          "cid": 7,
+          "name": "clarifications",
+          "type": "TEXT",
+          "notnull": 0,
+          "dflt_value": null,
+          "pk": 0,
+          "hidden": 0
+        },
+        {
+          "cid": 8,
+          "name": "output_example_json",
+          "type": "TEXT",
+          "notnull": 0,
+          "dflt_value": null,
+          "pk": 0,
+          "hidden": 0
         }
       ],
       "foreign_keys": [
@@ -3770,6 +3797,24 @@
           "name": "updated_at",
           "type": "INTEGER",
           "notnull": 1,
+          "dflt_value": null,
+          "pk": 0,
+          "hidden": 0
+        },
+        {
+          "cid": 6,
+          "name": "clarifications",
+          "type": "TEXT",
+          "notnull": 0,
+          "dflt_value": null,
+          "pk": 0,
+          "hidden": 0
+        },
+        {
+          "cid": 7,
+          "name": "output_example_json",
+          "type": "TEXT",
+          "notnull": 0,
           "dflt_value": null,
           "pk": 0,
           "hidden": 0
@@ -12007,6 +12052,8 @@
     "0066_transcription_versions",
     "0067_extraction_schema_versions",
     "0068_processing_preprocess_tasks",
-    "0069_extractions_edited_by_hand"
+    "0069_extractions_edited_by_hand",
+    "0070_schema_guidance",
+    "0071_extraction_record_original"
   ]
 }

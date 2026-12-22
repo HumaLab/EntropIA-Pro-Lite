@@ -29,6 +29,7 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   writeFile: vi.fn(),
   remove: vi.fn(),
   stat: vi.fn().mockResolvedValue({ size: 0 }),
+  exists: vi.fn().mockResolvedValue(false),
 }))
 
 vi.mock('@tauri-apps/api/event', () => ({

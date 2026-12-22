@@ -1555,3 +1555,93 @@ fn the_walk_skips_hidden_files_and_never_follows_linked_folders() {
         );
     }
 }
+
+/// A social thread becomes one item: the post on page 1, a text page per
+/// comment with its text already there (emojis included); importing it again
+/// adds nothing.
+#[test]
+fn a_social_thread_is_one_item_with_a_page_per_comment() {
+    use super::social::{import_threads, SocialComment, SocialThread};
+    let f = fixture();
+    let comment = |author: &str, text: &str| SocialComment {
+        id: None,
+        author: Some(author.into()),
+        published: Some("2026-08-27 21:00".into()),
+        reactions: Some(1),
+        reply_to: None,
+        url: None,
+        text: text.into(),
+    };
+    let thread = SocialThread {
+        key: "facebook:p1".into(),
+        platform: "facebook".into(),
+        source: "pulso".into(),
+        title: "Rompieron alambrado e intentaron usurpar un terreno".into(),
+        author: Some("0223com".into()),
+        published: Some("2026-08-27 20:42".into()),
+        url: Some("https://www.facebook.com/0223com/posts/1".into()),
+        linked_url: None,
+        reactions: Some(9),
+        text: "Rompieron alambrado e intentaron usurpar un terreno en Chapadmalal".into(),
+        comments: vec![
+            comment("Ana", "PRIMERCOMENTARIO que vergüenza 😡"),
+            comment("Beto", "SEGUNDOCOMENTARIO coincido"),
+        ],
+    };
+
+    let first = import_threads(&f.conn, &f.data_dir, BETA, std::slice::from_ref(&thread));
+    assert!(first.failed.is_empty(), "{:?}", first.failed);
+    assert_eq!(first.imported.len(), 1);
+    let item_id = &first.imported[0].item_id;
+
+    let pages: Vec<(i64, String)> = f
+        .conn
+        .prepare(
+            "SELECT a.sort_index, e.text_content FROM assets a
+             JOIN extractions e ON e.asset_id = a.id
+             WHERE a.item_id = ?1 AND a.type = 'text' AND e.method = 'native'
+             ORDER BY a.sort_index",
+        )
+        .unwrap()
+        .query_map([item_id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(pages.len(), 3, "the post and one page per comment");
+    assert_eq!(pages[1].1, "PRIMERCOMENTARIO que vergüenza 😡");
+    assert_eq!(pages[2].1, "SEGUNDOCOMENTARIO coincido");
+    let on_disk: String = f
+        .conn
+        .query_row(
+            "SELECT path FROM assets WHERE item_id = ?1 AND sort_index = 1",
+            [item_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(f.data_dir.join(on_disk)).unwrap(),
+        "PRIMERCOMENTARIO que vergüenza 😡"
+    );
+
+    let key: String = f
+        .conn
+        .query_row(
+            "SELECT json_extract(metadata, '$.__entropia_social.comments[1].author') FROM items WHERE id = ?1",
+            [item_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(key, "Beto");
+
+    let again = import_threads(&f.conn, &f.data_dir, BETA, &[thread]);
+    assert_eq!((again.imported.len(), again.duplicates), (0, 1));
+    let items: i64 = f
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM items WHERE json_extract(metadata, '$.__entropia_social.key') = 'facebook:p1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(items, 1);
+}

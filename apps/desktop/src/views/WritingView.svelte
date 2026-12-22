@@ -29,6 +29,7 @@
   import { imageSize } from '$lib/image-dimensions'
   import WritingDownloadMenu from './WritingDownloadMenu.svelte'
   import WritingTrash from './WritingTrash.svelte'
+  import WritingShareMenu, { type ShareMode } from './WritingShareMenu.svelte'
   import WritingSharePanel from './WritingSharePanel.svelte'
   import WritingHistoryPanel from './WritingHistoryPanel.svelte'
   import { articleHtml, listWritingShares } from '$lib/writing-publish'
@@ -550,7 +551,7 @@
   let downloading = $state(false)
   let exportOutcome = $state<Exclude<DownloadOutcome, { kind: 'cancelled' }> | null>(null)
 
-  let sharePanelOpen = $state(false)
+  let shareMode = $state<ShareMode | null>(null)
   let historyPanelOpen = $state(false)
 
   /** What "Enviar a hlab.com.ar" sends: what is on screen, as in `download`. */
@@ -1239,16 +1240,7 @@
       </IconButton>
       {#if snapshot.content}
         <WritingDownloadMenu ondownload={download} busy={downloading} />
-        <IconButton
-          size="sm"
-          variant="ghost"
-          label={t('writing.shareToggle')}
-          title={t('writing.shareToggle')}
-          active={sharePanelOpen}
-          onclick={() => (sharePanelOpen = !sharePanelOpen)}
-        >
-          <ActionIcon name="send" size={14} />
-        </IconButton>
+        <WritingShareMenu mode={shareMode} onselect={(mode) => (shareMode = mode)} />
       {/if}
       {#if snapshot.content}
         <IconButton
@@ -1281,13 +1273,16 @@
       {/key}
     {/if}
 
-    {#if sharePanelOpen && openDocument}
-      <WritingSharePanel
-        documentId={openDocument.id}
-        title={openDocument.title || t('writing.untitled')}
-        articleHtml={currentArticleHtml}
-        onclose={() => (sharePanelOpen = false)}
-      />
+    {#if shareMode && openDocument}
+      {#key `${openDocument.id}:${shareMode}`}
+        <WritingSharePanel
+          mode={shareMode}
+          documentId={openDocument.id}
+          title={openDocument.title || t('writing.untitled')}
+          articleHtml={currentArticleHtml}
+          onclose={() => (shareMode = null)}
+        />
+      {/key}
     {/if}
 
     {#if exportOutcome}

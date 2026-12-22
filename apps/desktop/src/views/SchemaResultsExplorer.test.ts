@@ -1,11 +1,13 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { locale } from '$lib/i18n'
+import { locale, t } from '$lib/i18n'
 import type { ExtractionRecordRow, ExtractionSchema } from '$lib/extraction-schemas'
 
 const {
+  editMock,
+  restoreMock,
   pageRecordsMock,
   listVersionsMock,
   fetchAllRecordsMock,
@@ -13,6 +15,8 @@ const {
   writeFileMock,
   revalidateRecordsMock,
 } = vi.hoisted(() => ({
+  editMock: vi.fn(),
+  restoreMock: vi.fn(),
   pageRecordsMock: vi.fn(),
   listVersionsMock: vi.fn(),
   fetchAllRecordsMock: vi.fn(),
@@ -29,6 +33,8 @@ vi.mock('$lib/extraction-schemas', async () => {
     await vi.importActual<typeof import('$lib/extraction-schemas')>('$lib/extraction-schemas')
   return {
     ...actual,
+    editExtractionRecord: editMock,
+    restoreExtractionRecord: restoreMock,
     pageRecords: pageRecordsMock,
     listVersions: listVersionsMock,
     fetchAllRecords: fetchAllRecordsMock,
@@ -64,6 +70,8 @@ function row(title: string, overrides: Partial<ExtractionRecordRow> = {}): Extra
 
 beforeEach(() => {
   locale.set('es')
+  editMock.mockReset()
+  restoreMock.mockReset()
   pageRecordsMock.mockReset()
   listVersionsMock.mockReset()
   fetchAllRecordsMock.mockReset()
@@ -248,6 +256,145 @@ describe('SchemaResultsExplorer exports', () => {
       filters: [{ name: 'JSONL', extensions: ['jsonl'] }],
     })
     await waitFor(() => expect(writeFileMock).toHaveBeenCalledTimes(1))
+  })
+})
+
+const historical = row('Histórico', {
+  id: 'r1',
+  edited: true,
+  record: {
+    lotes: [{ origen: { lugar: 'Córdoba' } }, { origen: null }],
+    _issues: [{ field: 'lotes', code: 'missing_required' }],
+  },
+})
+
+async function openRecord(record = historical) {
+  listVersionsMock.mockResolvedValue([
+    {
+      version_no: 2,
+      fields: [
+        {
+          name: 'lotes',
+          type: 'group',
+          repeatable: true,
+          children: [
+            {
+              name: 'origen',
+              type: 'group',
+              repeatable: false,
+              children: [{ name: 'lugar', repeatable: false }],
+            },
+          ],
+        },
+      ],
+    },
+  ])
+  pageRecordsMock.mockResolvedValue({ records: [record], total: 1 })
+  render(SchemaResultsExplorer, { props: { schema } })
+  await fireEvent.click(await screen.findByRole('button', { name: t('batch.schemaRecordDetails') }))
+  return within(screen.getByRole('dialog'))
+}
+
+describe('SchemaResultsExplorer nested records', () => {
+  it('uses the producing version, keeps the draft on failure and only saves explicit changes', async () => {
+    const dialog = await openRecord()
+    expect(dialog.getByText('Córdoba')).toBeInTheDocument()
+    await fireEvent.click(dialog.getByText('Editar'))
+    await fireEvent.input(dialog.getByLabelText('lugar'), { target: { value: 'Rosario' } })
+    await fireEvent.click(
+      within(dialog.getByRole('group', { name: 'lotes 2' })).getByText(
+        t('batch.schemaRecordRemove')
+      )
+    )
+    await fireEvent.click(dialog.getByText(t('batch.schemaRecordAdd', { field: 'lotes' })))
+    await fireEvent.click(
+      within(dialog.getByRole('group', { name: 'lotes 2' })).getByText(
+        t('batch.schemaRecordAdd', { field: 'origen' })
+      )
+    )
+    await fireEvent.input(dialog.getAllByLabelText('lugar')[1]!, { target: { value: 'Salta' } })
+    expect(editMock).not.toHaveBeenCalled()
+    editMock.mockRejectedValueOnce(new Error('conflicto'))
+    await fireEvent.click(dialog.getByText('Guardar'))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('conflicto')
+    expect(dialog.getByDisplayValue('Rosario')).toBeInTheDocument()
+    expect(editMock).toHaveBeenCalledWith('r1', historical.record, {
+      lotes: [{ origen: { lugar: 'Rosario' } }, { origen: { lugar: 'Salta' } }],
+    })
+    expect(historical.record.lotes).toEqual([{ origen: { lugar: 'Córdoba' } }, { origen: null }])
+    await fireEvent.click(dialog.getByText('Guardar'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(pageRecordsMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('requires confirmation to release the correction', async () => {
+    const dialog = await openRecord()
+    const restore = t('batch.schemaRecordRestore')
+    await fireEvent.click(dialog.getByText(restore))
+    expect(restoreMock).not.toHaveBeenCalled()
+    expect(dialog.getByText(t('batch.schemaRecordRestoreWarning'))).toBeInTheDocument()
+    await fireEvent.click(dialog.getByText(restore))
+    expect(restoreMock).toHaveBeenCalledWith('r1', historical.record)
+    expect(pageRecordsMock).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([null, 99])('shows unknown version %s without edit or restore', async (version_no) => {
+    const dialog = await openRecord({ ...historical, version_no })
+    expect(dialog.getByText('Córdoba')).toBeInTheDocument()
+    expect(dialog.queryByText('Editar')).not.toBeInTheDocument()
+    expect(dialog.queryByText(t('batch.schemaRecordRestore'))).not.toBeInTheDocument()
+  })
+
+  it('keeps a flat download as a CSV', async () => {
+    pageRecordsMock.mockResolvedValue({ records: [row('Parte')], total: 1 })
+    fetchAllRecordsMock.mockResolvedValue([row('Parte')])
+    saveMock.mockResolvedValue('/tmp/Ficha.csv')
+    render(SchemaResultsExplorer, { props: { schema } })
+    await screen.findByText('Parte')
+    await fireEvent.click(screen.getByText('Descargar CSV'))
+    await waitFor(() => expect(writeFileMock).toHaveBeenCalledTimes(1))
+    expect(saveMock).toHaveBeenCalledWith({
+      defaultPath: 'Ficha.csv',
+      filters: [{ name: 'CSV', extensions: ['csv'] }],
+    })
+    expect(new TextDecoder().decode(writeFileMock.mock.calls[0]![1])).toContain(
+      '"Parte","Parte-barco",""'
+    )
+  })
+
+  it('returns to the previous filtered page when a correction clears its last issue', async () => {
+    listVersionsMock.mockResolvedValue([{ version_no: 2, fields: schema.fields }])
+    pageRecordsMock.mockResolvedValue({ records: [row('Parte', { id: 'r1' })], total: 51 })
+    render(SchemaResultsExplorer, { props: { schema } })
+    await screen.findByText('Parte')
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Solo con problemas' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }))
+    await fireEvent.click(screen.getByText(t('batch.schemaRecordDetails')))
+    await fireEvent.click(screen.getByText('Editar'))
+    await fireEvent.input(screen.getByLabelText('barco'), { target: { value: 'X' } })
+    pageRecordsMock
+      .mockResolvedValueOnce({ records: [], total: 50 })
+      .mockResolvedValue({ records: [row('Anterior')], total: 50 })
+    await fireEvent.click(screen.getByText('Guardar'))
+    expect(await screen.findByText('Anterior')).toBeInTheDocument()
+    expect(pageRecordsMock).toHaveBeenLastCalledWith('s1', 0, 50, { issues_only: true })
+  })
+
+  it('checks off-page matches before choosing CSV or ZIP', async () => {
+    pageRecordsMock.mockResolvedValue({ records: [row('Parte')], total: 51 })
+    fetchAllRecordsMock.mockResolvedValue([row('Parte'), historical])
+    saveMock.mockResolvedValue('/tmp/Ficha.zip')
+    render(SchemaResultsExplorer, { props: { schema } })
+    await screen.findByText('Parte')
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Solo con problemas' }))
+    await fireEvent.click(screen.getByText('Descargar CSV'))
+    await waitFor(() => expect(writeFileMock).toHaveBeenCalledTimes(1))
+    expect(fetchAllRecordsMock).toHaveBeenCalledWith('s1', { issues_only: true })
+    expect(saveMock).toHaveBeenCalledWith({
+      defaultPath: 'Ficha.zip',
+      filters: [{ name: 'ZIP', extensions: ['zip'] }],
+    })
+    expect(Array.from(writeFileMock.mock.calls[0]![1].slice(0, 2))).toEqual([80, 75])
   })
 })
 

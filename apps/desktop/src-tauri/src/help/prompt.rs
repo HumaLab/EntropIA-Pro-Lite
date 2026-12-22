@@ -23,6 +23,7 @@ pub(crate) const MAX_RANKED_SECTIONS: usize = 4;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HelpStatus {
     pub has_openrouter_key: bool,
+    pub provider: Option<String>,
     /// The model the agent runs on: the pinned provider's slot
     /// (`help_model` on OpenRouter, `help_model_custom_server` on custom).
     pub model: String,
@@ -111,6 +112,8 @@ pub(crate) fn agent_step_status_wire(status: &super::agent_llm::AgentStepStatus)
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HelpAnswer {
     pub answer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<HelpUsage>,
     pub sources: Vec<HelpSource>,
     pub local: bool,
     pub documents: Vec<HelpDocument>,
@@ -123,6 +126,14 @@ pub(crate) struct HelpAnswer {
     pub local_model: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
+}
+
+/// Input of the last agent call, never the sum over its tool rounds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HelpUsage {
+    pub model_id: String,
+    pub input_tokens: Option<u64>,
 }
 
 /// The trimmed question, or why it cannot be sent.

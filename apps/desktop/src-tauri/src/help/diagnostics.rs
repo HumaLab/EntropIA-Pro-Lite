@@ -47,6 +47,7 @@ pub(crate) const KEY_SETTINGS: &[(&str, &str)] = &[
     ("glm_ocr_api_key", "GLM-OCR"),
     ("zotero_api_key", "Zotero"),
     ("hlab_publish_key", "hlab"),
+    ("entropia_web_key", "EntropIA Web"),
 ];
 
 /// Longest single line kept; longer ones are cut and marked.

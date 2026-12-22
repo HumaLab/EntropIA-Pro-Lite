@@ -644,6 +644,13 @@ export const pt: PartialDictionary = {
   'settings.assemblyAiConnectionReady': 'Conexão pronta · o AssemblyAI validou sua conta.',
   'settings.sttPrivacyNotice':
     'Privacidade: se você usar o AssemblyAI ou o modo automático com alternativa na nuvem, o áudio é enviado a um provedor externo para transcrição.',
+  'settings.liveDictation': 'Ditado ao vivo',
+  'settings.liveDictationScope':
+    'Apenas para ditado com o microfone. Esta opção não altera a transcrição de áudios importados.',
+  'settings.liveDictationLocalHint':
+    'Parakeet e Whisper mostram transcrições parciais enquanto você fala, sem enviar áudio para a nuvem. O tempo de resposta depende do seu equipamento.',
+  'settings.liveDictationHint':
+    'O EntropIA envia o áudio ao AssemblyAI enquanto você fala. O AssemblyAI cobra pelo tempo de conexão. Com esta opção desativada, a transcrição começa quando você encerra o ditado.',
   'settings.assemblyAiSpeakerLabels': 'Identificação de falantes no áudio da coleção',
   'settings.assemblyAiSpeakerLabelsHint':
     'Só se aplica ao STT de áudio da coleção. O ditado de notas sempre envia speaker_labels=false.',
@@ -717,6 +724,7 @@ export const pt: PartialDictionary = {
     'Os valores exibidos são os padrões efetivos enviados ao OpenRouter para a correção de OCR, o resumo, as entidades (NER), as triplas e o agente de escrita.',
   'settings.modelParams.flow.ocrCorrection': 'Correção de OCR',
   'settings.modelParams.flow.summary': 'Resumo',
+  'settings.modelParams.flow.schema': 'Esquemas',
   'settings.modelParams.flow.ner': 'Entidades (NER)',
   'settings.modelParams.flow.triplets': 'Triplas',
   'settings.modelParams.flow.writingAgent': 'Agente de escrita',
@@ -737,6 +745,14 @@ export const pt: PartialDictionary = {
   'settings.modelParams.invalidParam': 'Parâmetro inválido em {flow}: {param}',
   'settings.modelParams.stopSequencesPlaceholder': 'Uma sequência por linha',
   'settings.modelParams.restoreDefaults': 'Restaurar padrões',
+  'composer.lastCall': 'Última chamada',
+  'composer.unknownUsage': 'Consumo indisponível',
+  'composer.window': 'Janela de contexto: {value}',
+  'composer.used': 'Usados: {value}',
+  'composer.available': 'Disponíveis: {value}',
+  'composer.tokens': '{count} tokens',
+  'composer.catalog': 'Catálogo',
+  'composer.provider': 'Provedor',
   'settings.modelParams.reasoning.label': 'Raciocínio',
   'settings.modelParams.reasoning.model': 'Padrão do modelo',
   'settings.modelParams.reasoning.none': 'Desligado',
@@ -1467,6 +1483,8 @@ export const pt: PartialDictionary = {
   'assistants.install.timeout': '{assistant} não respondeu em 30 segundos; use o comando de cópia',
   'assistants.install.invalid_config':
     '{assistant}: a configuração não é um objeto JSON válido ou é um link; ela não foi alterada: {detail}',
+  'assistants.install.config_changed':
+    '{assistant} alterou a configuração enquanto eu a editava; não mudei nada. Tente conectar de novo.',
   'assistants.install.invalid_client': '{assistant}: o cliente não está mais pareado',
   'assistants.install.command_failed': '{assistant}: saída {exitCode}; {detail}',
   'assistants.install.io': '{assistant}: {detail}',
@@ -1895,6 +1913,28 @@ export const pt: PartialDictionary = {
   'writing.shareFrom': 'Compartilhado por {email}',
   'writing.shareUnavailable': 'O servidor de sincronização ainda não suporta compartilhamento.',
   'writing.shareNeedsSync': 'Compartilhar requer a sincronização ativada.',
+  'writing.siteTitle': 'Publicar no meu site',
+  'writing.siteHint':
+    'Seu texto chega ao seu site do EntropIA Web como um capítulo oculto: ninguém mais o vê até você mostrá-lo pela web.',
+  'writing.siteChoose': 'Para qual site enviamos?',
+  'writing.siteAccount': 'Conectado como {email}',
+  'writing.siteConnected': 'Pronto, você já está conectado. Escolha o site e envie.',
+  'writing.siteUpdates':
+    'Este texto já está nesse site: o mesmo capítulo é atualizado. Se estiver visível, a alteração aparece na hora.',
+  'writing.siteDone': 'Seu texto já está em “{site}”',
+  'writing.siteDoneHidden': 'Está oculto. Revise e, quando quiser, mostre ao público por lá.',
+  'writing.siteDoneLive': 'Está visível: qualquer pessoa pode ler esta versão.',
+  'writing.siteAgain': 'Enviar de novo',
+  'writing.siteConnect': 'Conectar minha conta',
+  'writing.siteConnectHint':
+    'Conecte sua conta do EntropIA Web uma única vez. O navegador abre para você aprovar e depois você volta para cá.',
+  'writing.siteChecking': 'Verificando sua conexão com o EntropIA Web…',
+  'writing.siteNew': 'Criar um novo site',
+  'writing.siteNewName': 'Nome do site',
+  'writing.siteSend': 'Enviar para o meu site',
+  'writing.siteConnecting': 'O navegador foi aberto: entre com sua conta e aprove a conexão.',
+  'writing.siteConnectTimeout': 'A conexão não foi aprovada no navegador. Tente de novo.',
+  'writing.siteOpen': 'Revisar no meu site',
   'writing.publishTitle': 'Enviar para hlab.com.ar',
   'writing.publishHint':
     'Chega como rascunho oculto. Se já estava publicado, a alteração entra no ar.',
@@ -2233,10 +2273,28 @@ export const pt: PartialDictionary = {
   'batch.schemaDelete': 'Excluir o esquema e seus resultados',
   'batch.schemaResults': 'Mostrar resultados',
   'batch.schemaName': 'Nome do esquema',
+  'batch.schemaClarifications': 'Esclarecimentos ou avisos (opcional)',
+  'batch.schemaOutputExample': 'Exemplo de saída JSON (opcional)',
+  'batch.schemaInvalidExample':
+    'Use um array JSON com os campos exatos de cada nível. Use texto para os valores, objetos para os grupos e listas para as repetições. Para dados ausentes, use null ou uma lista vazia.',
+  'batch.schemaFieldTypeGroup': 'Grupo',
+  'batch.schemaFieldAddChild': 'Adicionar campo filho',
+  'batch.schemaRecordDetails': 'Ver registro',
+  'batch.schemaRecordEdited': 'Corrigido',
+  'batch.schemaRecordAdd': 'Adicionar {field}',
+  'batch.schemaRecordRemove': 'Remover',
+  'batch.schemaRecordRestore': 'Restaurar original',
+  'batch.schemaRecordRestoreWarning':
+    'As correções manuais serão perdidas e o reprocessamento poderá substituir este registro. Restaurar o original?',
+  'batch.schemaGroupHint':
+    'Cada ocorrência reúne os valores dos campos filhos. Para mudar o tipo, remova primeiro os campos filhos.',
+  'batch.schemaInvalidFields':
+    'Cada grupo precisa de pelo menos um campo. Use nomes únicos em cada nível, sem nomes vazios nem _issues. Máximo: cinco níveis de grupos.',
   'batch.schemaModel': 'Modelo',
   'batch.schemaModelPlaceholder': 'O modelo geral',
+  'batch.schemaModelDefault': 'Modelo padrão de Esquemas',
   'batch.schemaModelHint':
-    'Opcional. Um modelo do OpenRouter só para este esquema, por exemplo anthropic/claude-sonnet-4.5.',
+    'Opcional. Deixe em branco para usar o modelo de Esquemas ou, se não estiver definido, o modelo geral do mesmo provedor.',
   'batch.schemaFieldName': 'Campo',
   'batch.schemaFieldDescription': 'O que é (ajuda o modelo)',
   'batch.schemaFieldRepeatable': 'Pode se repetir',
@@ -2827,6 +2885,7 @@ export const pt: PartialDictionary = {
   'ragChat.emptyState':
     'Faça uma pergunta sobre suas transcrições e documentos. As respostas citam suas fontes.',
   'ragChat.errorGeneric': 'Algo deu errado durante a consulta.',
+  'ragChat.providerChanged': 'O provedor mudou. Confira o modelo e envie a pergunta novamente.',
   'ragChat.clear': 'Nova conversa',
   'ragChat.openSource': 'Abrir fonte',
   'ragChat.scopeLabel': 'Buscar em',
@@ -3196,6 +3255,8 @@ export const pt: PartialDictionary = {
   'collection.pipelineCount.images.other': '{count} imagens',
   'collection.pipelineCount.audios.one': '{count} áudio',
   'collection.pipelineCount.audios.other': '{count} arquivos de áudio',
+  'collection.pipelineCount.texts.one': '{count} texto coletado',
+  'collection.pipelineCount.texts.other': '{count} textos coletados',
   'collection.pipelineCount.ocr': '{count} OCR',
   'collection.pipelineCount.stt': '{count} STT',
   'collection.pipelineCount.embed': '{count} Embed',
@@ -3204,9 +3265,98 @@ export const pt: PartialDictionary = {
   'collection.searchPlaceholder': 'Pesquisar documentos...',
   'collection.import': 'Importar documento',
   'collection.importFromInternetArchive': 'Importar do Internet Archive',
+  'collection.social.import': 'Importar publicações e comentários (Facebook, Instagram, X, CSV)',
+  'collection.social.filter': 'Publicações e comentários',
+  'collection.social.card': '{count} comentários',
+  'collection.social.commentsHeading': 'Comentários ({count})',
+  'collection.social.anonymous': 'Sem nome',
+  'collection.social.replyTo': 'Responde a {name}',
+  'collection.social.reactions': '{count} reações',
+  'collection.social.showMore': 'Mostrar mais ({shown} de {total})',
+  'collection.social.openPost': 'Ver publicação original',
+  'collection.social.openNote': 'Abrir a matéria',
+  'collection.social.openComment': 'Ver comentário original',
+  'collection.social.openDetail': 'Abrir este comentário',
+  'collection.social.backToThread': 'Voltar à conversa',
+  'collection.social.postLabel': 'Publicação',
+  'collection.social.position': 'Comentário {index} de {total}',
+  'collection.social.previous': 'Anterior',
+  'collection.social.next': 'Próximo',
+  'collection.social.inPost': 'Na publicação',
+  'collection.social.answers': 'Responde a este comentário',
+  'collection.social.platform.facebook': 'Facebook',
+  'collection.social.platform.instagram': 'Instagram',
+  'collection.social.platform.x': 'X (Twitter)',
+  'collection.social.platform.web': 'Portal de notícias',
+  'collection.social.footer': 'Importando publicações em «{name}»: {done} de {total}',
+  'collection.social.footerOpen': 'Ir para a coleção',
+  'collection.social.reading': 'Lendo os arquivos...',
+  'collection.social.progress': 'Importando publicações: {done} de {total}...',
+  'collection.social.done':
+    'Pronto: {count} publicação(ões) com {comments} comentário(s), cada comentário na sua página. {duplicates} já estavam na coleção.',
+  'collection.social.empty': 'Esses arquivos não trazem nenhuma publicação com texto.',
+  'collection.social.failed': '{count} publicação(ões) não puderam ser importadas: {detail}',
+  'collection.social.unknown':
+    'Não reconheço o formato de «{name}». Servem a coleta de redes (publicaciones.json e comentarios.json juntos), a extensão FB Comment Scraper, o arquivo do X (tweets.js) ou um CSV com uma coluna «texto».',
+  'collection.social.error': 'Não foi possível importar as publicações: {message}',
   'collection.importing': 'Importando...',
-  'collection.export': 'Exportar JSON',
+  'collection.export': 'Salvar um arquivo para o EntropIA Web',
   'collection.exporting': 'Exportando...',
+  'collection.publishWeb': 'Publicar no EntropIA Web',
+  'collection.publish.message':
+    'A coleção vai direto para a sua conta do EntropIA Web, com os documentos, o texto, os nomes, as relações e as notas. Se você já a publicou antes, ela se soma à mesma. Na primeira vez, o navegador abre para você entrar com a sua conta e aprovar este computador.',
+  'collection.publish.account': 'Vai para a sua conta do EntropIA Web: {email}.',
+  'collection.publish.includeAssets': 'Incluir as imagens e os PDF',
+  'collection.publish.estimate':
+    'Soma {count} imagem(ns) ou PDF, cerca de {size} além do texto. Sem esta opção o texto é publicado, mas não as imagens.',
+  'collection.publish.confirm': 'Publicar',
+  'collection.publish.splitNotice':
+    'É pesada: vai sair em {count} ou mais lotes, um depois do outro. Todos ficam na mesma coleção da web.',
+  'collection.publish.preparing': 'Preparando a coleção...',
+  'collection.publish.sending': 'Publicando no EntropIA Web...',
+  'collection.publish.sendingPart': 'Publicando no EntropIA Web: lote {index} de {total}...',
+  'collection.publish.connecting':
+    'O navegador abriu: entre com a sua conta e clique em «Conectar». A publicação continua sozinha depois.',
+  'collection.publish.done': 'Publicada no EntropIA Web, em «{project}»: {count} documento(s).',
+  'collection.publish.open': 'Abrir no EntropIA Web',
+  'collection.publish.skippedAssets':
+    'Publicada, mas {count} arquivo(s) não puderam ser lidos do disco e ficaram sem a imagem.',
+  'collection.publish.timeout':
+    'A aprovação do navegador não chegou. Clique de novo em «Publicar no EntropIA Web».',
+  'collection.publish.error': 'Não foi possível publicar no EntropIA Web: {message}',
+  'collection.exportDialog.title': 'Levar ao EntropIA Web',
+  'collection.exportDialog.message':
+    'Salva no seu computador um arquivo com os documentos, o texto, os nomes, as relações e as notas. Depois você o envia em https://hlab.com.ar/investigacion/importar-entropia: este passo não manda nada pela internet.',
+  'collection.exportDialog.confirm': 'Salvar arquivo',
+  'collection.exportDialog.includeAssets': 'Incluir as imagens e os PDF dentro do arquivo',
+  'collection.exportDialog.estimating': 'Calculando o peso das imagens...',
+  'collection.exportDialog.noAssets': 'Esta coleção não tem imagens nem PDF para incluir.',
+  'collection.exportDialog.estimate':
+    'Soma {count} arquivo(s) dentro, uns {size} além do texto. Sem esta opção viaja o texto, mas não as imagens.',
+  'collection.exportDialog.splitNotice':
+    'Não cabe em um só arquivo (o limite é 64 MB): vai ser salva em {count} ou mais arquivos numerados, na pasta que você escolher. Envie todos ao EntropIA Web. A partir do segundo, confira que esteja escolhido o mesmo projeto.',
+  'collection.exportDialog.oversizedItems':
+    'Atenção: {count} documento(s) pesam mais de 64 MB sozinhos. Não podem ser divididos e a web vai recusar esses arquivos.',
+  'collection.exportDialog.skippedAssets':
+    'Foi salva, mas {count} arquivo(s) não puderam ser lidos do disco e viajam sem a imagem.',
+  'collection.exportDialog.includeAiKey':
+    'Incluir a minha chave de IA (para não cadastrá-la de novo)',
+  'collection.exportDialog.noAiKey':
+    'Para incluí-la, o EntropIA teria que lê-la e aqui não pode: ou não há nenhuma cadastrada, ou ela está protegida no cofre de senhas do sistema. Cadastre-a à mão no EntropIA Web.',
+  'collection.exportDialog.aiKeyWarning':
+    'Cuidado: o arquivo vai conter a sua chave. Qualquer pessoa que o tenha pode gastar com a sua conta. Envie-o só por um canal privado.',
+  'collection.exportDialog.aiKeyName': 'Chave do OpenRouter do EntropIA',
+  'collection.exportDialog.aiKeyFilenameMarker': 'com chave',
+  'collection.exportDialog.prepareError':
+    'Não foi possível calcular o peso das imagens. Você pode salvar só o texto.',
+  'collection.exportDialog.saved':
+    'Pronto: {path}. Agora abra o EntropIA Web e envie o arquivo lá.',
+  'collection.exportDialog.savedParts':
+    'Pronto: {count} arquivos em {path}. Agora abra o EntropIA Web e envie todos.',
+  'collection.exportDialog.openWeb': 'Abrir hlab.com.ar/investigacion/importar-entropia',
+  'collection.exportDialog.partOf': '{index} de {total}',
+  'collection.exportDialog.filesExist':
+    'Nessa pasta já há um arquivo com o mesmo nome. Escolha outra pasta.',
   'collection.ocrExport.trigger': 'Baixar o texto da coleção',
   'collection.ocrExport.txt': 'Texto (.txt)',
   'collection.ocrExport.markdown': 'Markdown (.md)',

@@ -8,7 +8,8 @@ import { DEFAULT_MODEL_PARAMS_BY_FLOW, SETTINGS_KEYS, isReasoningChoice } from '
  * settings keys, so a change in one place shows in the other.
  */
 
-export type ModelParamFlow = 'ocrCorrection' | 'summary' | 'ner' | 'triplets' | 'writingAgent'
+export type ModelParamFlow =
+  'ocrCorrection' | 'summary' | 'ner' | 'triplets' | 'writingAgent' | 'schema'
 
 export type EditableModelParams = {
   model: string
@@ -34,6 +35,7 @@ export const MODEL_PARAM_FLOWS: Array<{ id: ModelParamFlow; agent?: boolean }> =
   { id: 'ner' },
   { id: 'triplets' },
   { id: 'writingAgent', agent: true },
+  { id: 'schema' },
 ]
 
 export function maxTokensRange(flow: ModelParamFlow): [number, number] {
@@ -104,6 +106,18 @@ export const MODEL_PARAM_KEYS: Record<ModelParamFlow, ModelParamKeys> = {
     stopSequences: SETTINGS_KEYS.LLM_TRIPLETS_STOP_SEQUENCES,
     reasoning: SETTINGS_KEYS.LLM_TRIPLETS_REASONING,
   },
+  schema: {
+    model: SETTINGS_KEYS.LLM_SCHEMA_MODEL,
+    custom: SETTINGS_KEYS.LLM_SCHEMA_MODEL_CUSTOM_SERVER,
+    temperature: SETTINGS_KEYS.LLM_SCHEMA_TEMPERATURE,
+    maxTokens: SETTINGS_KEYS.LLM_SCHEMA_MAX_TOKENS,
+    topP: SETTINGS_KEYS.LLM_SCHEMA_TOP_P,
+    topK: SETTINGS_KEYS.LLM_SCHEMA_TOP_K,
+    presencePenalty: SETTINGS_KEYS.LLM_SCHEMA_PRESENCE_PENALTY,
+    frequencyPenalty: SETTINGS_KEYS.LLM_SCHEMA_FREQUENCY_PENALTY,
+    stopSequences: SETTINGS_KEYS.LLM_SCHEMA_STOP_SEQUENCES,
+    reasoning: SETTINGS_KEYS.LLM_SCHEMA_REASONING,
+  },
   writingAgent: {
     model: SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL,
     custom: SETTINGS_KEYS.LLM_WRITING_AGENT_MODEL_CUSTOM_SERVER,
@@ -149,8 +163,8 @@ export function readModelParamsFromSettings(
   const defaults = DEFAULT_MODEL_PARAMS_BY_FLOW[flow]
   const stored = (key: string | undefined) => (key ? (settingsMap.get(key) ?? null) : null)
   const [minTokens, maxTokens] = maxTokensRange(flow)
-  // The writing agent has its own default model, not the general one.
-  const inheritedModel = flow === 'writingAgent' ? null : effectiveGlobalModel
+  // Keep schema inheritance live: saving a blank must not pin today's general model.
+  const inheritedModel = flow === 'writingAgent' || flow === 'schema' ? null : effectiveGlobalModel
   return {
     model: settingsMap.get(keys.model)?.trim() || inheritedModel || defaults.model,
     temperature: validNumberText(stored(keys.temperature), 0, 2) ?? defaults.temperature,
@@ -181,7 +195,7 @@ export function validateModelParamsForFlow(
   const agent = flow === 'writingAgent'
   const [minTokens, maxTokens] = maxTokensRange(flow)
   const checks: Array<[string, string, (value: string) => boolean]> = [
-    ['model', params.model, (value) => value.trim().length > 0],
+    ['model', params.model, (value) => flow === 'schema' || value.trim().length > 0],
     ['temperature', params.temperature, (value) => validNumberText(value, 0, 2) !== null],
     [
       'maxTokens',

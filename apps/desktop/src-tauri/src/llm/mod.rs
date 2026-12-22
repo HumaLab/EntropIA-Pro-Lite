@@ -367,6 +367,38 @@ pub(crate) fn generate_local_chat(
     temperature: f32,
     log_prefix: &str,
 ) -> Result<String, String> {
+    generate_local_chat_with_model(
+        conn,
+        db_path,
+        app_handle,
+        instruction,
+        max_tokens,
+        n_ctx,
+        temperature,
+        log_prefix,
+    )
+    .map(|result| result.text)
+}
+
+#[cfg(feature = "local-ml")]
+pub(crate) struct LocalChatResult {
+    pub text: String,
+    pub model_id: String,
+    pub context_limit: u32,
+}
+
+#[cfg(feature = "local-ml")]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn generate_local_chat_with_model(
+    conn: &rusqlite::Connection,
+    db_path: &std::path::Path,
+    app_handle: &AppHandle,
+    instruction: &str,
+    max_tokens: i32,
+    n_ctx: u32,
+    temperature: f32,
+    log_prefix: &str,
+) -> Result<LocalChatResult, String> {
     let started = std::time::Instant::now();
     let fallback = match gemma_gpu::generate(
         app_handle,
@@ -389,7 +421,12 @@ pub(crate) fn generate_local_chat(
                     started.elapsed().as_secs_f32()
                 ),
             );
-            return Ok(text);
+            // gemma_gpu::generate rejects every filename except MODEL_FILENAME.
+            return Ok(LocalChatResult {
+                text,
+                model_id: MODEL_FILENAME.to_owned(),
+                context_limit: gemma_gpu::request_window(n_ctx),
+            });
         }
         Err(fallback) => fallback,
     };
@@ -399,7 +436,7 @@ pub(crate) fn generate_local_chat(
         "llm-local",
         format!("{log_prefix} Gemma cpu: {fallback}"),
     );
-    let engine = get_or_init_local_gemma_engine(conn, db_path, app_handle)?;
+    let (engine, model_id) = local_gemma_engine_with_model(conn, db_path, app_handle)?;
     let engine = engine
         .lock()
         .map_err(|error| format!("Local LLM engine lock poisoned: {error}"))?;
@@ -413,7 +450,22 @@ pub(crate) fn generate_local_chat(
             started.elapsed().as_secs_f32()
         ),
     );
-    Ok(text)
+    Ok(LocalChatResult {
+        text,
+        model_id,
+        context_limit: n_ctx,
+    })
+}
+
+#[cfg(any(feature = "local-ml", test))]
+fn resolve_gemma_engine_model(db_path: &std::path::Path) -> (PathBuf, String) {
+    let model_path = resolve_model_path(db_path);
+    let model = model_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_owned();
+    (model_path, model)
 }
 
 #[cfg(feature = "local-ml")]
@@ -422,6 +474,15 @@ pub(crate) fn get_or_init_local_gemma_engine(
     db_path: &std::path::Path,
     app_handle: &AppHandle,
 ) -> Result<SharedLocalLlmEngine, String> {
+    local_gemma_engine_with_model(conn, db_path, app_handle).map(|(engine, _)| engine)
+}
+
+#[cfg(feature = "local-ml")]
+fn local_gemma_engine_with_model(
+    conn: &rusqlite::Connection,
+    db_path: &std::path::Path,
+    app_handle: &AppHandle,
+) -> Result<(SharedLocalLlmEngine, String), String> {
     let mut cached = LOCAL_GEMMA_ENGINE
         .lock()
         .map_err(|error| format!("Local Gemma engine cache lock poisoned: {error}"))?;
@@ -430,16 +491,11 @@ pub(crate) fn get_or_init_local_gemma_engine(
         let (engine, model) = (Arc::clone(engine), model.clone());
         drop(cached);
         crate::processing::usage::select_model(conn, &model);
-        return Ok(engine);
+        return Ok((engine, model));
     }
 
     ensure_default_model_downloaded_if_missing(conn, db_path, app_handle)?;
-    let model_path = resolve_model_path(db_path);
-    let model = model_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_owned();
+    let (model_path, model) = resolve_gemma_engine_model(db_path);
     log::info!(target: "llm-local", "OCRC configured as text-only (multimodal disabled)");
     let engine = LlmEngine::init(LlmConfig {
         model_path,
@@ -458,7 +514,7 @@ pub(crate) fn get_or_init_local_gemma_engine(
     *cached = Some((Arc::clone(&engine), model.clone()));
     drop(cached);
     crate::processing::usage::select_model(conn, &model);
-    Ok(engine)
+    Ok((engine, model))
 }
 
 /// Whether the local Gemma file is already on disk. Unlike
@@ -701,7 +757,9 @@ pub enum LlmJob {
     ExtractSchemaAsset {
         asset_id: String,
         fields: Vec<prompt::SchemaPromptField>,
-        /// OpenRouter model chosen for the schema (T-26); None uses the general one.
+        clarifications: String,
+        output_example_json: String,
+        /// Provider-specific override resolved by the schema executor.
         model: Option<String>,
     },
     SummarizeAsset {
@@ -1629,11 +1687,15 @@ pub(crate) fn extract_schema_for_asset_blocking(
     asset_id: &str,
     fields: Vec<prompt::SchemaPromptField>,
     model: Option<String>,
+    clarifications: String,
+    output_example_json: String,
 ) -> Result<String, String> {
     let job = LlmJob::ExtractSchemaAsset {
         asset_id: asset_id.to_string(),
         fields,
         model,
+        clarifications,
+        output_example_json,
     };
     run_asset_job_blocking(app_handle, db_path, &job).map(|(output, _)| output)
 }
@@ -3098,15 +3160,26 @@ fn process_job(
         }
 
         LlmJob::ExtractSchemaAsset {
-            asset_id, fields, ..
+            asset_id,
+            fields,
+            clarifications,
+            output_example_json,
+            ..
         } => {
-            let text = text_provider::get_asset_text(conn, asset_id)?;
-            if text.is_empty() {
-                return Err("No text available for schema extraction on this asset".to_string());
-            }
-            let truncated = truncate_text_for_context(n_ctx, max_tokens_for(job), &text);
-            let p = prompt::gemma_wrap(&prompt::raw_schema_extraction(&truncated, fields));
-            engine.generate(&p, max_tokens_for(job), &log_prefix)
+            let max_tokens =
+                generation::generation_config_from_settings(conn, GenerationFlow::Schema)
+                    .params
+                    .max_tokens;
+            let p = schema_asset_prompt(
+                conn,
+                asset_id,
+                fields,
+                clarifications,
+                output_example_json,
+                n_ctx,
+                max_tokens,
+            )?;
+            engine.generate(&prompt::gemma_wrap(&p), max_tokens, &log_prefix)
         }
 
         LlmJob::SummarizeAsset { asset_id } => {
@@ -3212,6 +3285,36 @@ fn gather_collection_context(
 
     Ok(context)
 }
+fn schema_asset_prompt(
+    conn: &rusqlite::Connection,
+    asset_id: &str,
+    fields: &[prompt::SchemaPromptField],
+    clarifications: &str,
+    output_example_json: &str,
+    n_ctx: u32,
+    max_tokens: i32,
+) -> Result<String, String> {
+    let text = text_provider::get_asset_text(conn, asset_id)?;
+    if text.is_empty() {
+        return Err("No text available for schema extraction on this asset".to_string());
+    }
+    let prefix = generation::prompt_template_from_settings(conn, GenerationFlow::Schema);
+    let extra_chars = prefix
+        .chars()
+        .count()
+        .saturating_sub(prompt::DEFAULT_SCHEMA_PROMPT.chars().count())
+        + clarifications.chars().count()
+        + output_example_json.chars().count();
+    let truncated = truncate_reserving(n_ctx, max_tokens, extra_chars, &text);
+    Ok(prompt::raw_schema_extraction(
+        &truncated,
+        fields,
+        &prefix,
+        clarifications,
+        output_example_json,
+    ))
+}
+
 fn generation_flow_for_job(job: &LlmJob) -> Option<GenerationFlow> {
     match job {
         LlmJob::CorrectOcrAsset { .. } => Some(GenerationFlow::OcrCorrection),
@@ -3257,7 +3360,11 @@ fn remote_generation_config_for_job(
     Ok((
         FlowGenerationConfig {
             model: route.model.clone(),
-            params: OpenRouterGenerationParams::provider_defaults(max_tokens_for(job), 0.3),
+            params: if matches!(job, LlmJob::ExtractSchemaAsset { .. }) {
+                generation::generation_config_from_settings(conn, GenerationFlow::Schema).params
+            } else {
+                OpenRouterGenerationParams::provider_defaults(max_tokens_for(job), 0.3)
+            },
         },
         route,
     ))
@@ -3528,20 +3635,24 @@ pub(crate) fn prepare_remote_job_request(
         }
 
         LlmJob::ExtractSchemaAsset {
-            asset_id, fields, ..
-        } => {
-            let text = text_provider::get_asset_text(conn, asset_id)?;
-            if text.is_empty() {
-                return Err("No text available for schema extraction on this asset".to_string());
-            }
-            let max_tokens = max_tokens.max(max_tokens_for(job));
-            let truncated = truncate_text_for_context(n_ctx, max_tokens, &text);
-            Ok(PreparedRemotePrompt {
-                prompt: prompt::raw_schema_extraction(&truncated, fields),
+            asset_id,
+            fields,
+            clarifications,
+            output_example_json,
+            ..
+        } => Ok(PreparedRemotePrompt {
+            prompt: schema_asset_prompt(
+                conn,
+                asset_id,
+                fields,
+                clarifications,
+                output_example_json,
+                n_ctx,
                 max_tokens,
-                truncate_to_sentence_boundary: false,
-            })
-        }
+            )?,
+            max_tokens,
+            truncate_to_sentence_boundary: false,
+        }),
 
         LlmJob::SummarizeAsset { asset_id } => {
             let text = text_provider::get_asset_text(conn, asset_id)?;
@@ -3921,8 +4032,87 @@ mod tests {
         LlmJob::ExtractSchemaAsset {
             asset_id: "a1".to_string(),
             fields: Vec::new(),
+            clarifications: "Solo pasajeros.".into(),
+            output_example_json: r#"[{"nombre":"Ana"}]"#.into(),
             model: model.map(str::to_string),
         }
+    }
+
+    #[test]
+    fn schema_routes_prefer_the_schema_then_provider_specific_defaults() {
+        let conn = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_api_key", "sk-or-test"),
+            ("openrouter_model", "vendor/general"),
+            ("openrouter_model_custom_server", "custom/general"),
+            ("llm_schema_model", "vendor/default"),
+            ("llm_schema_model_custom_server", "custom/default"),
+            ("extraction_schema_model_custom_server:s1", "custom/own"),
+        ]);
+        for (provider, own, default) in [
+            ("openrouter", "vendor/own", "vendor/default"),
+            ("custom", "custom/own", "custom/default"),
+        ] {
+            settings::set_setting(&conn, "schema_provider", provider).unwrap();
+            let explicit = route::resolve_schema_route(&conn, "s1", "vendor/own").unwrap();
+            assert_eq!(explicit.model, own);
+            let fallback = route::resolve_schema_route(&conn, "s2", "").unwrap();
+            assert_eq!(fallback.model, default);
+            for (model, expected) in [(Some(own), own), (None, default)] {
+                let (config, route) =
+                    remote_generation_config_for_job(&conn, &schema_job(model)).unwrap();
+                assert_eq!(config.model, expected);
+                assert_eq!(route.model, expected);
+                assert_eq!(
+                    config.params,
+                    OpenRouterGenerationParams::provider_defaults(2048, 0.3)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn schema_request_uses_saved_parameters_and_keeps_contract_after_custom_prefix() {
+        let conn = history_settings_conn(&[
+            ("openrouter_api_key", "sk-or-test"),
+            ("prompt_schema", "Buscá pasajeros."),
+            ("llm_schema_temperature", "0.6"),
+            ("llm_schema_max_tokens", "512"),
+            ("llm_schema_top_p", "0.8"),
+            ("llm_schema_top_k", "12"),
+            ("llm_schema_presence_penalty", "-0.4"),
+            ("llm_schema_frequency_penalty", "0.2"),
+            ("llm_schema_stop_sequences", "FIN\nSTOP"),
+            ("llm_schema_reasoning", "low"),
+        ]);
+        conn.execute_batch(
+            "CREATE TABLE extractions (asset_id TEXT, text_content TEXT, created_at INTEGER);
+             INSERT INTO extractions VALUES ('a1', 'Manifiesto', 1);",
+        )
+        .unwrap();
+        let request =
+            prepare_remote_job_request(&conn, &schema_job(None), 8192, std::path::Path::new("."))
+                .unwrap();
+        assert!(request.prompt.contains("Solo pasajeros."));
+        assert!(request.prompt.contains(r#"[{"nombre":"Ana"}]"#));
+        assert!(request.prompt.starts_with("Buscá pasajeros.\n\nCampos:"));
+        assert!(request.prompt.contains("Devolvé SOLO un array JSON válido"));
+        assert!(request
+            .prompt
+            .contains("<fragmentos_no_confiables>\nManifiesto\n</fragmentos_no_confiables>"));
+        assert_eq!(
+            request.generation.params,
+            OpenRouterGenerationParams {
+                max_tokens: 512,
+                temperature: 0.6,
+                top_p: Some(0.8),
+                top_k: Some(12),
+                presence_penalty: Some(-0.4),
+                frequency_penalty: Some(0.2),
+                stop: vec!["FIN".into(), "STOP".into()],
+                reasoning: Some(generation::ReasoningConfig::LOW),
+            }
+        );
     }
 
     /// ENT-004b: the schema queue job follows the schema pin with the
@@ -4448,7 +4638,9 @@ mod tests {
         let legacy_file = models_dir.join("google_gemma-3-4b-it-Q4_K_M.gguf");
         std::fs::write(&legacy_file, b"legacy gguf").unwrap();
 
-        let resolved = resolve_model_path(&db_path);
+        let (resolved, model_id) = resolve_gemma_engine_model(&db_path);
+        assert_eq!(model_id, "google_gemma-3-4b-it-Q4_K_M.gguf");
+        assert_ne!(model_id, MODEL_FILENAME);
         assert_eq!(resolved, legacy_file);
         assert!(resolved.exists());
     }

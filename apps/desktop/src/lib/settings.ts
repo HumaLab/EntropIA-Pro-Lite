@@ -155,6 +155,8 @@ export const SETTINGS_KEYS = {
   ASSEMBLYAI_API_KEY: 'assemblyai_api_key',
   ASSEMBLYAI_SPEAKER_LABELS: 'assemblyai_role_speaker_identification',
   STT_MODE: 'stt_mode',
+  STT_LIVE_DICTATION: 'stt_live_dictation',
+  STT_LIVE_DICTATION_LOCAL: 'stt_live_dictation_local',
   STT_LOCAL_ENGINE: 'stt_local_engine',
   STT_LOCAL_DIARIZE: 'stt_local_diarize',
   GLM_OCR_API_KEY: 'glm_ocr_api_key',
@@ -195,6 +197,7 @@ export const SETTINGS_KEYS = {
   SUMMARY_PROMPT: 'prompt_summary',
   NER_PROMPT: 'prompt_ner',
   TRIPLETS_PROMPT: 'prompt_triplets',
+  SCHEMA_PROMPT: 'prompt_schema',
   /** Writing-agent rules. Mirrors `RULES_KEY` in `writing/agent_prompt.rs`. */
   PROMPT_WRITING_AGENT_RULES: 'prompt_writing_agent_rules',
   /** Writing-agent action instructions. Mirrors `action_prompt_key` in Rust. */
@@ -259,6 +262,16 @@ export const SETTINGS_KEYS = {
   LLM_TRIPLETS_FREQUENCY_PENALTY: 'llm_triplets_frequency_penalty',
   LLM_TRIPLETS_STOP_SEQUENCES: 'llm_triplets_stop_sequences',
   LLM_TRIPLETS_REASONING: 'llm_triplets_reasoning',
+  LLM_SCHEMA_MODEL: 'llm_schema_model',
+  LLM_SCHEMA_MODEL_CUSTOM_SERVER: 'llm_schema_model_custom_server',
+  LLM_SCHEMA_TEMPERATURE: 'llm_schema_temperature',
+  LLM_SCHEMA_MAX_TOKENS: 'llm_schema_max_tokens',
+  LLM_SCHEMA_TOP_P: 'llm_schema_top_p',
+  LLM_SCHEMA_TOP_K: 'llm_schema_top_k',
+  LLM_SCHEMA_PRESENCE_PENALTY: 'llm_schema_presence_penalty',
+  LLM_SCHEMA_FREQUENCY_PENALTY: 'llm_schema_frequency_penalty',
+  LLM_SCHEMA_STOP_SEQUENCES: 'llm_schema_stop_sequences',
+  LLM_SCHEMA_REASONING: 'llm_schema_reasoning',
   /** Writing agent (Escritura › Agente). Mirrors `writing/agent_prompt.rs`. */
   LLM_WRITING_AGENT_MODEL: 'llm_writing_agent_model',
   /** Custom-server slot of the writing agent (ENT-004b). Mirrors
@@ -424,6 +437,7 @@ Texto:
 
 Texto:
 {text}`,
+  schemaPrompt: 'Extraé información estructurada de un documento histórico según este esquema.',
   tripletsPrompt: `Extraé triples semánticos (sujeto-predicado-objeto) de este texto de documento histórico.
 
 Reglas obligatorias:
@@ -528,6 +542,7 @@ export const DEFAULT_MODEL_PARAMS_BY_FLOW = {
   // NER answers one JSON array: it turned thinking off before the setting existed.
   ner: { ...DEFAULT_MODEL_PARAMS, model: DEFAULT_OPENROUTER_NER_MODEL, reasoning: 'none' },
   triplets: { ...DEFAULT_MODEL_PARAMS },
+  schema: { ...DEFAULT_MODEL_PARAMS, model: '', maxTokens: '2048' },
   // The agent crate's own defaults (`ParametrosAgente`), with Sonnet 5.5.
   writingAgent: {
     ...DEFAULT_MODEL_PARAMS,

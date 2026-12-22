@@ -22,6 +22,7 @@ pub mod corpus;
 mod crash_trace;
 mod db;
 mod dev_profile;
+mod entropia_web;
 pub mod fs_scope;
 // `deps` is whole-file swapped by variant: the full managed-Python implementation
 // under local-ml, and Lite's self-contained API-only stub otherwise. The module name
@@ -186,6 +187,19 @@ fn show_setup_dialog(
     {
         dialog.blocking_show();
     }
+}
+
+/// Creates the main window from its `tauri*.conf.json` entry.
+fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .ok_or(tauri::Error::WindowNotFound)?;
+    tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+    Ok(())
 }
 
 /// Title for the main window in development.
@@ -965,9 +979,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
-            #[cfg(debug_assertions)]
-            apply_development_window_title(app)?;
-
             use tauri_plugin_dialog::MessageDialogKind;
             // On a clean/varied Windows PC the data dir or DB can be unreachable
             // (redirected/roaming AppData, read-only or full disk, AV locking the
@@ -1064,12 +1075,10 @@ pub fn run() {
             }
 
             // First thing on screen once this process owns the archive: the main
-            // window is configured hidden, so the startup mark stands in for it
-            // while the work below runs. The frontend closes it via
-            // `splash_finish` once it is ready; the watchdog reveals the main
-            // window anyway if that signal never arrives.
+            // window is created at the end of setup, and hidden, so the startup
+            // mark stands in for it while the work below runs. The frontend
+            // closes it via `splash_finish` once it is ready.
             splash::open(&app.handle().clone());
-            splash::start_watchdog(&app.handle().clone());
             let mut phases = startup_timing::StartupPhases::start();
 
             // An isolated dev profile starts empty: it never pulls a legacy
@@ -1691,6 +1700,7 @@ pub fn run() {
             // Each job spawns a Python process, no persistent state needed.
             let (transcription_queue, transcription_receiver) = TranscriptionQueue::new();
             app.manage(transcription_queue);
+            app.manage(transcription::live_dictation::Sessions::default());
             TranscriptionQueue::start_worker(
                 db_path.clone(),
                 transcription_receiver,
@@ -1777,6 +1787,18 @@ pub fn run() {
                 flush_acked: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             });
             app.manage(exit_watchdog::ExitWatchdog::new());
+            // Only now, with every state managed: creating a webview (the
+            // startup mark) or showing a dialog lets queued IPC run inside
+            // setup, and a page already loaded then calls commands whose state
+            // does not exist yet, which aborts the process. Hence
+            // `"create": false` in the `tauri*.conf.json` files.
+            create_main_window(app).map_err(|e| {
+                fail("No se pudo crear la ventana principal.", e.to_string())
+            })?;
+            // Reveals the main window anyway if the frontend never signals.
+            splash::start_watchdog(app.handle());
+            #[cfg(debug_assertions)]
+            apply_development_window_title(app)?;
             attach_close_orchestration(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 crash_trace::watch_webview_processes(&window);
@@ -1843,6 +1865,8 @@ pub fn run() {
             processing::schema_extract::extraction_schema_save,
             processing::schema_extract::extraction_schema_delete,
             processing::schema_extract::extraction_records_list,
+            processing::schema_extract::edits::extraction_record_edit,
+            processing::schema_extract::edits::extraction_record_restore,
             processing::schema_extract::extraction_records_page,
             processing::schema_extract::extraction_records_revalidate,
             processing::schema_extract::extraction_schema_versions_list,
@@ -1885,6 +1909,11 @@ pub fn run() {
             processing::commands::processing_get_task,
             writing::commands::writing_is_ready,
             writing::publish::writing_publish_hlab,
+            entropia_web::entropia_web_connect_url,
+            entropia_web::entropia_web_connect,
+            entropia_web::entropia_web_publish,
+            entropia_web::entropia_web_sites,
+            entropia_web::entropia_web_publish_writing,
             writing::commands::writing_create_document,
             writing::commands::writing_load_document,
             writing::commands::writing_list_documents,
@@ -1986,6 +2015,9 @@ pub fn run() {
             transcription::commands::transcribe_audio,
             transcription::commands::transcription_is_edited_by_hand,
             transcription::commands::transcribe_dictation,
+            transcription::live_dictation::live_dictation_start,
+            transcription::live_dictation::live_dictation_audio,
+            transcription::live_dictation::live_dictation_stop,
             transcription::commands::stt_parakeet_model_info,
             transcription::commands::stt_parakeet_download_model,
             transcription::commands::test_assemblyai_connection,
@@ -2014,6 +2046,7 @@ pub fn run() {
             llm::commands::llm_download_model,
             geo::commands::geocode_entity,
             geo::commands::geocode_item_entities,
+            rag::commands::rag_composer_route,
             rag::commands::rag_ask,
             help::commands::help_status,
             help::commands::help_diagnostics_preview,
@@ -2167,6 +2200,7 @@ pub fn run() {
             corpus::commands::corpus_collection_update,
             corpus::commands::corpus_item_update,
             corpus::commands::corpus_import_path,
+            corpus::commands::corpus_import_social,
             corpus::commands::corpus_expand_import_paths,
             corpus::commands::corpus_items_delete,
             corpus::commands::corpus_collection_delete,
@@ -3766,6 +3800,26 @@ mod tests {
             assert_eq!(
                 deny, expected_deny,
                 "{config} must deny the database and the saved capture HTML"
+            );
+        }
+    }
+
+    /// A main window that Tauri creates before `setup()` can call commands
+    /// whose state is not managed yet, which aborts the process.
+    #[test]
+    fn no_config_creates_the_main_window_before_setup() {
+        for config in [
+            "tauri.conf.json",
+            "tauri.lite.conf.json",
+            "tauri.dev.conf.json",
+        ] {
+            let raw = fs::read_to_string(config).unwrap_or_else(|e| panic!("read {config}: {e}"));
+            let parsed: serde_json::Value =
+                serde_json::from_str(&raw).unwrap_or_else(|e| panic!("parse {config}: {e}"));
+            assert_eq!(
+                parsed.pointer("/app/windows/0/create"),
+                Some(&serde_json::Value::Bool(false)),
+                "{config} must leave the main window to create_main_window"
             );
         }
     }

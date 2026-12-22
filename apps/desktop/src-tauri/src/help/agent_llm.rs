@@ -5,6 +5,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use super::prompt::HelpUsage;
+use crate::llm::generation::ReasoningConfig;
+
 // ---------------------------------------------------------------------------
 // Public contract (T21-T24 build on these names; keep them stable)
 // ---------------------------------------------------------------------------
@@ -78,6 +81,7 @@ pub(crate) struct ChatMessage {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ChatRequest {
     pub model: String,
+    pub reasoning: Option<ReasoningConfig>,
     pub messages: Vec<ChatMessage>,
     pub tools: Vec<ToolSpec>,
     pub tool_choice: String,
@@ -89,6 +93,8 @@ pub(crate) struct ChatRequest {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ChatResponse {
     pub content: Option<String>,
+    pub model_id: Option<String>,
+    pub input_tokens: Option<u64>,
     pub tool_calls: Vec<ToolCall>,
 }
 
@@ -106,6 +112,7 @@ pub(crate) trait ChatTransport: Send + Sync {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AgentRequest {
     pub model: String,
+    pub reasoning: Option<ReasoningConfig>,
     pub system: String,
     pub history: Vec<(String, String)>,
     pub question: String,
@@ -142,6 +149,7 @@ pub(crate) enum AgentStepStatus {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AgentResult {
     pub answer: String,
+    pub usage: HelpUsage,
     pub steps: Vec<AgentStep>,
     pub rounds_used: usize,
     pub round_limit_reached: bool,
@@ -237,14 +245,18 @@ pub(crate) fn chat_request_body(request: &ChatRequest) -> serde_json::Value {
             })
         })
         .collect();
-    serde_json::json!({
+    let mut body = serde_json::json!({
         "model": request.model,
         "messages": messages,
         "tools": tools,
         "tool_choice": request.tool_choice,
         "max_tokens": request.max_tokens,
         "temperature": request.temperature,
-    })
+    });
+    if let Some(reasoning) = request.reasoning {
+        body["reasoning"] = serde_json::json!(reasoning);
+    }
+    body
 }
 
 /// Spanish HTTP error for an OpenRouter status: 401 names the invalid key,
@@ -273,6 +285,10 @@ pub(crate) fn openrouter_status_message(status: u16, body: &str) -> String {
 struct WireBody {
     #[serde(default)]
     choices: Vec<WireChoice>,
+    #[serde(default)]
+    model: serde_json::Value,
+    #[serde(default)]
+    usage: serde_json::Value,
 }
 
 #[derive(serde::Deserialize)]
@@ -342,6 +358,13 @@ pub(crate) fn parse_chat_response(body: &str) -> Result<ChatResponse, String> {
         .collect();
     Ok(ChatResponse {
         content,
+        model_id: parsed
+            .model
+            .as_str()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
+        input_tokens: parsed.usage["prompt_tokens"].as_u64(),
         tool_calls,
     })
 }
@@ -485,6 +508,7 @@ where
         }
         let closing = ChatRequest {
             model: request.model.clone(),
+            reasoning: request.reasoning,
             messages: messages.clone(),
             tools: tools.clone(),
             tool_choice: TOOL_CHOICE_NONE.to_string(),
@@ -494,6 +518,10 @@ where
         let closing_response = transport.send(closing).await?;
         return Ok(AgentResult {
             answer: closing_response.content.unwrap_or_default(),
+            usage: HelpUsage {
+                model_id: closing_response.model_id.unwrap_or(request.model),
+                input_tokens: closing_response.input_tokens,
+            },
             steps,
             rounds_used: 0,
             round_limit_reached: false,
@@ -507,6 +535,7 @@ where
         }
         let outgoing = ChatRequest {
             model: request.model.clone(),
+            reasoning: request.reasoning,
             messages: messages.clone(),
             tools: tools.clone(),
             tool_choice: TOOL_CHOICE_AUTO.to_string(),
@@ -518,6 +547,10 @@ where
         if response.tool_calls.is_empty() {
             return Ok(AgentResult {
                 answer: response.content.unwrap_or_default(),
+                usage: HelpUsage {
+                    model_id: response.model_id.unwrap_or(request.model),
+                    input_tokens: response.input_tokens,
+                },
                 steps,
                 rounds_used,
                 round_limit_reached: false,
@@ -629,6 +662,7 @@ where
     });
     let closing = ChatRequest {
         model: request.model.clone(),
+        reasoning: request.reasoning,
         messages: messages.clone(),
         tools: tools.clone(),
         tool_choice: TOOL_CHOICE_NONE.to_string(),
@@ -638,6 +672,10 @@ where
     let closing_response = transport.send(closing).await?;
     Ok(AgentResult {
         answer: closing_response.content.unwrap_or_default(),
+        usage: HelpUsage {
+            model_id: closing_response.model_id.unwrap_or(request.model),
+            input_tokens: closing_response.input_tokens,
+        },
         steps,
         rounds_used,
         round_limit_reached: true,
@@ -739,6 +777,8 @@ mod tests {
     fn answer(content: &str) -> ChatResponse {
         ChatResponse {
             content: Some(content.to_string()),
+            model_id: None,
+            input_tokens: None,
             tool_calls: Vec::new(),
         }
     }
@@ -746,6 +786,8 @@ mod tests {
     fn tool_response(calls: Vec<ToolCall>) -> ChatResponse {
         ChatResponse {
             content: None,
+            model_id: None,
+            input_tokens: None,
             tool_calls: calls,
         }
     }
@@ -761,12 +803,63 @@ mod tests {
     fn agent_request(max_rounds: usize) -> AgentRequest {
         AgentRequest {
             model: "vendor/modelo".to_string(),
+            reasoning: None,
             system: "sos ayuda".to_string(),
             history: Vec::new(),
             question: "¿cómo sigo?".to_string(),
             max_rounds,
             max_tokens: 200,
             temperature: 0.2,
+        }
+    }
+
+    #[tokio::test]
+    async fn reasoning_follows_every_round_but_usage_only_the_final_response() {
+        for (rounds, usage, expected) in [
+            (1, serde_json::json!({"prompt_tokens": 42}), Some(42)),
+            (2, serde_json::Value::Null, None),
+            (2, serde_json::json!({"prompt_tokens": -1}), None),
+        ] {
+            let mut first = tool_response(vec![call("id", "leer", "{}")]);
+            first.input_tokens = Some(10);
+            first.model_id = Some("vendor/first".into());
+            let last = parse_chat_response(
+                &serde_json::json!({
+                    "choices": [{"message": {"content": "listo"}}],
+                    "usage": usage,
+                    "model": if rounds == 1 { Some(" vendor/final ") } else { None },
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let transport = MockTransport::new(vec![first, last]);
+            let mut request = agent_request(rounds);
+            request.reasoning = Some(ReasoningConfig::MEDIUM);
+            let result = run_agent(
+                &transport,
+                &MockExecutor::new(vec![tool("leer")]),
+                request,
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .await
+            .unwrap();
+            assert_eq!(result.usage.input_tokens, expected);
+            assert_eq!(
+                result.usage.model_id,
+                if rounds == 1 {
+                    "vendor/final"
+                } else {
+                    "vendor/modelo"
+                }
+            );
+            let recorded = transport.recorded();
+            assert_eq!(recorded.len(), 2);
+            for round in recorded {
+                let body = chat_request_body(&round);
+                assert_eq!(body["model"], "vendor/modelo");
+                assert_eq!(body["reasoning"]["effort"], "medium");
+            }
         }
     }
 
@@ -984,6 +1077,7 @@ mod tests {
     fn request_json_shape_carries_tools_and_choice() {
         let request = ChatRequest {
             model: "vendor/modelo".to_string(),
+            reasoning: None,
             messages: vec![ChatMessage {
                 role: "user".to_string(),
                 content: Some("hola".to_string()),
@@ -996,6 +1090,7 @@ mod tests {
             temperature: 0.2,
         };
         let body = chat_request_body(&request);
+        assert!(body.get("reasoning").is_none());
         let tools = body
             .get("tools")
             .and_then(|value| value.as_array())
@@ -1194,6 +1289,7 @@ mod tests {
         .to_string();
         let parsed = parse_chat_response(&body).expect("parse");
         assert_eq!(parsed.content.as_deref(), Some("hola"));
+        assert_eq!(parsed.model_id, None);
         assert_eq!(parsed.tool_calls.len(), 1);
         assert_eq!(parsed.tool_calls[0].id, "id-7");
         assert_eq!(parsed.tool_calls[0].name, "leer");

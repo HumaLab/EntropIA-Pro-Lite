@@ -872,6 +872,7 @@ mod tests {
         use super::super::prompt::{HelpAnswer, HelpDocument, HelpSource, HelpStep};
         let answer = HelpAnswer {
             answer: "Listo".to_string(),
+            usage: None,
             sources: vec![HelpSource {
                 chapter: "Capítulo 1".to_string(),
                 title: "1.1".to_string(),

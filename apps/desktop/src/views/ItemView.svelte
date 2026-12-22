@@ -71,6 +71,8 @@
   import ItemAnalysisPanel from './ItemAnalysisPanel.svelte'
   import ItemMapViewer from './ItemMapViewer.svelte'
   import ItemAssetPanel from './ItemAssetPanel.svelte'
+  import SocialThreadView from './SocialThreadView.svelte'
+  import { readSocialThread } from '$lib/social-import'
   import OccurrenceStepper from './OccurrenceStepper.svelte'
   import {
     locateOccurrences,
@@ -1408,6 +1410,30 @@
     selectedAsset?.type === 'pdf' ? 'pdf' : selectedAsset?.type === 'audio' ? 'audio' : 'image'
   )
   let allAssetsAreImages = $derived(assets.every((asset) => asset.type === 'image'))
+
+  // A post with its comments: pages that are text from the start, read in
+  // SocialThreadView instead of the document viewer.
+  let isTextItem = $derived(assets.length > 0 && assets.every((asset) => asset.type === 'text'))
+  let socialThread = $derived(isTextItem ? readSocialThread(item?.metadata) : null)
+  let pageTexts = $state<Map<string, string>>(new Map())
+  $effect(() => {
+    const itemId = item?.id
+    void ocrTick
+    if (!isTextItem || !itemId) return
+    void getStore()
+      .extractions.findTextByItem(itemId)
+      .then((rows) => {
+        if (item?.id === itemId) {
+          pageTexts = new Map(rows.map((row) => [row.assetId, row.textContent]))
+        }
+      })
+  })
+  function pageText(index: number): string {
+    // The text being edited in the right panel shows as it is typed.
+    if (index === selectedAssetIndex && textPanelOcrEditedText) return textPanelOcrEditedText
+    const asset = assets[index]
+    return asset ? (pageTexts.get(asset.id) ?? '') : ''
+  }
 
   let layoutBlocks = $derived(assetLayout ? buildLayoutBlockViews(assetLayout) : [])
   let layoutPages = $derived(getPagesFromLayout(assetLayout))
@@ -2844,10 +2870,6 @@
       },
       fallbackError: 'Transcription failed',
     })
-  }
-
-  async function handleTranscribeDictation(audio: Blob): Promise<string> {
-    return transcribeDictation(audio)
   }
 
   function getOcrState(assetId: string) {
@@ -4523,140 +4545,151 @@
           onchange={navigateOccurrence}
         />
       {/if}
-      <ItemAssetPanel
-        {selectedAsset}
-        {viewerSrc}
-        {viewerType}
-        {annotations}
-        {layoutRegions}
-        showLayoutOverlay={showLayout && layoutRegions.length > 0}
-        hoveredLayoutRegionId={layoutHoveredRegionId}
-        selectedLayoutRegionId={layoutSelectedRegionId}
-        {editableLayoutRegionId}
-        {layoutReferenceWidth}
-        {layoutReferenceHeight}
-        {selectedAnnotationId}
-        {annotationTool}
-        {annotationColor}
-        {editTool}
-        {canUndo}
-        {canRedo}
-        {viewerPage}
-        {annotationSaveError}
-        {editError}
-        ocrState={textPanelOcrState}
-        ocrEditedText={textPanelOcrEditedText}
-        {citationRange}
-        {citationSeconds}
-        occurrenceActive={occurrenceSession !== null}
-        {sourcePending}
-        {sourceError}
-        occurrenceRanges={occurrencePassage?.ranges ?? []}
-        transcriptionState={textPanelTranscriptionState}
-        transcriptionEditedText={textPanelTranscriptionEditedText}
-        canRestoreOriginalOcr={selectedAsset ? ocrRestorableAssets.has(selectedAsset.id) : false}
-        ocrProcessing={isOcrProcessing(selectedAsset?.id)}
-        restoringOriginalOcr={restoringOriginalOcrAssetId === selectedAsset?.id}
-        onRestoreOriginalOcr={handleRestoreOriginalOcr}
-        {documentViewerLabels}
-        {annotationToolbarLabels}
-        {translate}
-        onAnnotationsChange={handleAnnotationsChange}
-        onSelectedAnnotationIdChange={handleSelectedAnnotationIdChange}
-        onAnnotationToolChange={handleAnnotationToolChange}
-        onAnnotationColorChange={handleAnnotationColorChange}
-        onLayoutRegionHoverChange={syncLayoutHoverFromRegion}
-        onLayoutRegionSelect={setSelectedLayoutRegion}
-        onLayoutRegionGeometryChange={handleLayoutRegionGeometryChange}
-        onEditSelect={handleEditSelect}
-        onEditToolChange={(tool: EditTool) => {
-          editTool = tool
-          if (tool !== 'none') annotationTool = 'select'
-        }}
-        onRotateLeft={handleRotateLeft}
-        onRotateRight={handleRotateRight}
-        onFineRotateCommit={handleFineRotateCommit}
-        onPreprocess={selectedAsset?.type === 'image' ? () => handlePreprocess() : undefined}
-        preprocessDisabled={preprocessBusy ||
-          unwarpBusy ||
-          editInProgress ||
-          undoInProgress ||
-          duplicateAssetInProgress}
-        onUnwarp={selectedAsset?.type === 'image' ? () => handleUnwarp() : undefined}
-        unwarping={unwarpBusy ||
-          preprocessBusy ||
-          editInProgress ||
-          undoInProgress ||
-          duplicateAssetInProgress}
-        {preprocessNotice}
-        onDismissPreprocessNotice={(preprocessMessage || unwarpMessage) &&
-        preprocessDownloadPct === null &&
-        unwarpDownloadPct === null &&
-        !preprocessBusy &&
-        !unwarpBusy
-          ? () => {
-              preprocessMessage = null
-              unwarpMessage = null
-            }
-          : undefined}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onDuplicateAsset={handleDuplicateAsset}
-        duplicateAssetDisabled={duplicateAssetInProgress || editInProgress || undoInProgress}
-        onPageChange={(page: number, totalPages: number) => {
-          viewerPage = page
-          viewerTotalPages = totalPages
-        }}
-        onDimensionsChange={(dims: { width: number; height: number }) => {
-          imageNaturalW = dims.width
-          imageNaturalH = dims.height
-        }}
-      >
-        <!-- The left pane is where the text is read full-size: the notice goes
-             inside its text tab, above the text. -->
-        {#snippet textNotice()}
-          {#if textOtherVersion}
-            <OtherVersionNotice
-              testId="text-version-notice-reading"
-              message={translate('item.textOtherVersion')}
-              actionLabel={translate('item.textRerun')}
-              busy={textPanelOcrState?.status === 'pending' ||
-                textPanelOcrState?.status === 'running'}
-              busyTitle={translate('item.ocrHighBusyTitle')}
-              onRerun={rerunStaleText}
-            />
-          {/if}
-        {/snippet}
-      </ItemAssetPanel>
+      {#if isTextItem}
+        <SocialThreadView
+          thread={socialThread}
+          pageCount={assets.length}
+          textOf={pageText}
+          selectedIndex={selectedAssetIndex}
+          onSelect={(index: number) => (selectedAssetIndex = index)}
+          {translate}
+        />
+      {:else}
+        <ItemAssetPanel
+          {selectedAsset}
+          {viewerSrc}
+          {viewerType}
+          {annotations}
+          {layoutRegions}
+          showLayoutOverlay={showLayout && layoutRegions.length > 0}
+          hoveredLayoutRegionId={layoutHoveredRegionId}
+          selectedLayoutRegionId={layoutSelectedRegionId}
+          {editableLayoutRegionId}
+          {layoutReferenceWidth}
+          {layoutReferenceHeight}
+          {selectedAnnotationId}
+          {annotationTool}
+          {annotationColor}
+          {editTool}
+          {canUndo}
+          {canRedo}
+          {viewerPage}
+          {annotationSaveError}
+          {editError}
+          ocrState={textPanelOcrState}
+          ocrEditedText={textPanelOcrEditedText}
+          {citationRange}
+          {citationSeconds}
+          occurrenceActive={occurrenceSession !== null}
+          {sourcePending}
+          {sourceError}
+          occurrenceRanges={occurrencePassage?.ranges ?? []}
+          transcriptionState={textPanelTranscriptionState}
+          transcriptionEditedText={textPanelTranscriptionEditedText}
+          canRestoreOriginalOcr={selectedAsset ? ocrRestorableAssets.has(selectedAsset.id) : false}
+          ocrProcessing={isOcrProcessing(selectedAsset?.id)}
+          restoringOriginalOcr={restoringOriginalOcrAssetId === selectedAsset?.id}
+          onRestoreOriginalOcr={handleRestoreOriginalOcr}
+          {documentViewerLabels}
+          {annotationToolbarLabels}
+          {translate}
+          onAnnotationsChange={handleAnnotationsChange}
+          onSelectedAnnotationIdChange={handleSelectedAnnotationIdChange}
+          onAnnotationToolChange={handleAnnotationToolChange}
+          onAnnotationColorChange={handleAnnotationColorChange}
+          onLayoutRegionHoverChange={syncLayoutHoverFromRegion}
+          onLayoutRegionSelect={setSelectedLayoutRegion}
+          onLayoutRegionGeometryChange={handleLayoutRegionGeometryChange}
+          onEditSelect={handleEditSelect}
+          onEditToolChange={(tool: EditTool) => {
+            editTool = tool
+            if (tool !== 'none') annotationTool = 'select'
+          }}
+          onRotateLeft={handleRotateLeft}
+          onRotateRight={handleRotateRight}
+          onFineRotateCommit={handleFineRotateCommit}
+          onPreprocess={selectedAsset?.type === 'image' ? () => handlePreprocess() : undefined}
+          preprocessDisabled={preprocessBusy ||
+            unwarpBusy ||
+            editInProgress ||
+            undoInProgress ||
+            duplicateAssetInProgress}
+          onUnwarp={selectedAsset?.type === 'image' ? () => handleUnwarp() : undefined}
+          unwarping={unwarpBusy ||
+            preprocessBusy ||
+            editInProgress ||
+            undoInProgress ||
+            duplicateAssetInProgress}
+          {preprocessNotice}
+          onDismissPreprocessNotice={(preprocessMessage || unwarpMessage) &&
+          preprocessDownloadPct === null &&
+          unwarpDownloadPct === null &&
+          !preprocessBusy &&
+          !unwarpBusy
+            ? () => {
+                preprocessMessage = null
+                unwarpMessage = null
+              }
+            : undefined}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onDuplicateAsset={handleDuplicateAsset}
+          duplicateAssetDisabled={duplicateAssetInProgress || editInProgress || undoInProgress}
+          onPageChange={(page: number, totalPages: number) => {
+            viewerPage = page
+            viewerTotalPages = totalPages
+          }}
+          onDimensionsChange={(dims: { width: number; height: number }) => {
+            imageNaturalW = dims.width
+            imageNaturalH = dims.height
+          }}
+        >
+          <!-- The left pane is where the text is read full-size: the notice goes
+               inside its text tab, above the text. -->
+          {#snippet textNotice()}
+            {#if textOtherVersion}
+              <OtherVersionNotice
+                testId="text-version-notice-reading"
+                message={translate('item.textOtherVersion')}
+                actionLabel={translate('item.textRerun')}
+                busy={textPanelOcrState?.status === 'pending' ||
+                  textPanelOcrState?.status === 'running'}
+                busyTitle={translate('item.ocrHighBusyTitle')}
+                onRerun={rerunStaleText}
+              />
+            {/if}
+          {/snippet}
+        </ItemAssetPanel>
 
-      {#if assets.length > 1 && !occurrenceSession}
-        <div class="asset-pagination">
-          <IconButton
-            size="sm"
-            variant="secondary"
-            disabled={selectedAssetIndex <= 0}
-            onclick={() => (selectedAssetIndex = Math.max(0, selectedAssetIndex - 1))}
-            label={translate('item.previousPage')}
-          >
-            <ActionIcon name="chevron-left" size={14} />
-          </IconButton>
-          <PageJump
-            page={selectedAssetIndex + 1}
-            total={assets.length}
-            label={translate('paginator.pageInput')}
-            onNavigate={goToAssetPage}
-          />
-          <IconButton
-            size="sm"
-            variant="secondary"
-            disabled={selectedAssetIndex >= assets.length - 1}
-            onclick={() =>
-              (selectedAssetIndex = Math.min(assets.length - 1, selectedAssetIndex + 1))}
-            label={translate('item.nextPage')}
-          >
-            <ActionIcon name="chevron-right" size={14} />
-          </IconButton>
-        </div>
+        {#if assets.length > 1 && !occurrenceSession}
+          <div class="asset-pagination">
+            <IconButton
+              size="sm"
+              variant="secondary"
+              disabled={selectedAssetIndex <= 0}
+              onclick={() => (selectedAssetIndex = Math.max(0, selectedAssetIndex - 1))}
+              label={translate('item.previousPage')}
+            >
+              <ActionIcon name="chevron-left" size={14} />
+            </IconButton>
+            <PageJump
+              page={selectedAssetIndex + 1}
+              total={assets.length}
+              label={translate('paginator.pageInput')}
+              onNavigate={goToAssetPage}
+            />
+            <IconButton
+              size="sm"
+              variant="secondary"
+              disabled={selectedAssetIndex >= assets.length - 1}
+              onclick={() =>
+                (selectedAssetIndex = Math.min(assets.length - 1, selectedAssetIndex + 1))}
+              label={translate('item.nextPage')}
+            >
+              <ActionIcon name="chevron-right" size={14} />
+            </IconButton>
+          </div>
+        {/if}
       {/if}
     </Panel>
 
@@ -4784,7 +4817,7 @@
               {translate}
               onTopicsChange={handleTopicsChange}
               onSaveNote={handleSaveNote}
-              onTranscribeDictation={handleTranscribeDictation}
+              onTranscribeDictation={transcribeDictation}
               onDictationHelp={dictationHelp}
               onSaveEdit={handleSaveEdit}
               onCancelEdit={handleCancelEdit}

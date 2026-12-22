@@ -218,6 +218,14 @@ impl ParakeetEngine {
         })
     }
 
+    /// Live microphone PCM already has the model's sample rate and channel count.
+    pub(super) fn transcribe_pcm(&mut self, samples: Vec<f32>) -> Result<String, String> {
+        self.model
+            .transcribe_samples(samples, SAMPLE_RATE, 1, Some(TimestampMode::Sentences))
+            .map(|result| result.text)
+            .map_err(|e| format!("Parakeet transcription failed: {e}"))
+    }
+
     /// Transcribe an audio file. Same output shape as the Whisper path, plus
     /// speaker labels when `diarize` is set. Returns the result and an
     /// optional warning (e.g. more than [`MAX_LOCAL_SPEAKERS`] speakers:
