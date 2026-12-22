@@ -14,6 +14,7 @@
   import type { TripleRepo } from '@entropia/store'
   import { getStore } from '$lib/db'
   import { readGraphPassages } from '$lib/graph-passages'
+  import { loadGraphRenderer } from '$lib/graph-renderer'
   import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
   import {
     collectionEntityIndex, collectionGraph, indexGraphEntities, previewGraph, rememberNodeList, takeNodeList,
@@ -657,7 +658,7 @@
     status = 'loading'
     try {
       const [preview, rows, liveAliases] = await Promise.all([
-        import('3d-force-graph').then(({ default: renderer }) => {
+        loadGraphRenderer().then(({ default: renderer }) => {
           if (generation !== request || !container) return
           ForceGraph = renderer
           expanded = pendingSnapshot?.expanded ?? []

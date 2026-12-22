@@ -5,6 +5,7 @@
   import { getStore } from '$lib/db'
   import { buildAnalysisCorpus } from '$lib/analysis-corpus'
   import { prefetchGraphPassages } from '$lib/graph-passages'
+import { loadGraphRenderer } from '$lib/graph-renderer'
   import { locale, t, type I18nKey, type I18nParams } from '$lib/i18n'
   import { LatestRequestGuard } from '$lib/item-view-load-guards'
   import {
@@ -138,7 +139,11 @@
       ])
       if (!fetchGuard.isCurrent(requestToken)) return
       const building = buildAnalysisCorpus(collectionId, extractionRows, transcriptionRows)
-      if (graphVisitedFor !== collectionId) void prefetchGraphPassages(collectionId)
+      if (graphVisitedFor !== collectionId) {
+        void prefetchGraphPassages(collectionId)
+        // Speculative: the graph tab loads it again and reports its own failure.
+        void loadGraphRenderer().catch(() => undefined)
+      }
       const texts = await building
       if (!fetchGuard.isCurrent(requestToken)) return
       corpus = texts
