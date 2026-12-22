@@ -3166,7 +3166,10 @@ fn process_job(
             output_example_json,
             ..
         } => {
-            let max_tokens = max_tokens_for(job);
+            let max_tokens =
+                generation::generation_config_from_settings(conn, GenerationFlow::Schema)
+                    .params
+                    .max_tokens;
             let p = schema_asset_prompt(
                 conn,
                 asset_id,
@@ -3295,12 +3298,7 @@ fn schema_asset_prompt(
     if text.is_empty() {
         return Err("No text available for schema extraction on this asset".to_string());
     }
-    let saved = settings::get_setting(conn, "prompt_schema");
-    let prefix = saved
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(prompt::DEFAULT_SCHEMA_PROMPT);
+    let prefix = generation::prompt_template_from_settings(conn, GenerationFlow::Schema);
     let extra_chars = prefix
         .chars()
         .count()
@@ -3311,7 +3309,7 @@ fn schema_asset_prompt(
     Ok(prompt::raw_schema_extraction(
         &truncated,
         fields,
-        prefix,
+        &prefix,
         clarifications,
         output_example_json,
     ))
@@ -3362,7 +3360,11 @@ fn remote_generation_config_for_job(
     Ok((
         FlowGenerationConfig {
             model: route.model.clone(),
-            params: OpenRouterGenerationParams::provider_defaults(max_tokens_for(job), 0.3),
+            params: if matches!(job, LlmJob::ExtractSchemaAsset { .. }) {
+                generation::generation_config_from_settings(conn, GenerationFlow::Schema).params
+            } else {
+                OpenRouterGenerationParams::provider_defaults(max_tokens_for(job), 0.3)
+            },
         },
         route,
     ))
@@ -4036,9 +4038,52 @@ mod tests {
     }
 
     #[test]
-    fn schema_request_includes_guidance_and_keeps_the_output_contract() {
-        let conn = history_settings_conn(&[("openrouter_api_key", "sk-or-test")]);
-        crate::settings::set_setting(&conn, "prompt_schema", "Buscá pasajeros.").unwrap();
+    fn schema_routes_prefer_the_schema_then_provider_specific_defaults() {
+        let conn = history_settings_conn(&[
+            ("openai_compatible_base_url", "http://127.0.0.1:11434"),
+            ("openrouter_api_key", "sk-or-test"),
+            ("openrouter_model", "vendor/general"),
+            ("openrouter_model_custom_server", "custom/general"),
+            ("llm_schema_model", "vendor/default"),
+            ("llm_schema_model_custom_server", "custom/default"),
+            ("extraction_schema_model_custom_server:s1", "custom/own"),
+        ]);
+        for (provider, own, default) in [
+            ("openrouter", "vendor/own", "vendor/default"),
+            ("custom", "custom/own", "custom/default"),
+        ] {
+            settings::set_setting(&conn, "schema_provider", provider).unwrap();
+            let explicit = route::resolve_schema_route(&conn, "s1", "vendor/own").unwrap();
+            assert_eq!(explicit.model, own);
+            let fallback = route::resolve_schema_route(&conn, "s2", "").unwrap();
+            assert_eq!(fallback.model, default);
+            for (model, expected) in [(Some(own), own), (None, default)] {
+                let (config, route) =
+                    remote_generation_config_for_job(&conn, &schema_job(model)).unwrap();
+                assert_eq!(config.model, expected);
+                assert_eq!(route.model, expected);
+                assert_eq!(
+                    config.params,
+                    OpenRouterGenerationParams::provider_defaults(2048, 0.3)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn schema_request_uses_saved_parameters_and_keeps_contract_after_custom_prefix() {
+        let conn = history_settings_conn(&[
+            ("openrouter_api_key", "sk-or-test"),
+            ("prompt_schema", "Buscá pasajeros."),
+            ("llm_schema_temperature", "0.6"),
+            ("llm_schema_max_tokens", "512"),
+            ("llm_schema_top_p", "0.8"),
+            ("llm_schema_top_k", "12"),
+            ("llm_schema_presence_penalty", "-0.4"),
+            ("llm_schema_frequency_penalty", "0.2"),
+            ("llm_schema_stop_sequences", "FIN\nSTOP"),
+            ("llm_schema_reasoning", "low"),
+        ]);
         conn.execute_batch(
             "CREATE TABLE extractions (asset_id TEXT, text_content TEXT, created_at INTEGER);
              INSERT INTO extractions VALUES ('a1', 'Manifiesto', 1);",
@@ -4047,13 +4092,26 @@ mod tests {
         let request =
             prepare_remote_job_request(&conn, &schema_job(None), 8192, std::path::Path::new("."))
                 .unwrap();
-        assert!(request.prompt.starts_with("Buscá pasajeros.\n\nCampos:"));
         assert!(request.prompt.contains("Solo pasajeros."));
         assert!(request.prompt.contains(r#"[{"nombre":"Ana"}]"#));
+        assert!(request.prompt.starts_with("Buscá pasajeros.\n\nCampos:"));
         assert!(request.prompt.contains("Devolvé SOLO un array JSON válido"));
         assert!(request
             .prompt
             .contains("<fragmentos_no_confiables>\nManifiesto\n</fragmentos_no_confiables>"));
+        assert_eq!(
+            request.generation.params,
+            OpenRouterGenerationParams {
+                max_tokens: 512,
+                temperature: 0.6,
+                top_p: Some(0.8),
+                top_k: Some(12),
+                presence_penalty: Some(-0.4),
+                frequency_penalty: Some(0.2),
+                stop: vec!["FIN".into(), "STOP".into()],
+                reasoning: Some(generation::ReasoningConfig::LOW),
+            }
+        );
     }
 
     /// ENT-004b: the schema queue job follows the schema pin with the
