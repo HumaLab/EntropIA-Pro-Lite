@@ -44,11 +44,13 @@ describe('canonical schema fixture export', () => {
 
   it('keeps the original extraction JSON nullable until the first manual edit', () => {
     const records = dump.tables.find((table) => table.name === 'extraction_records')
-    expect(records?.columns.find((column) => column.name === 'original_record_json')).toMatchObject({
-      type: 'TEXT',
-      notnull: 0,
-      dflt_value: null,
-    })
+    expect(records?.columns.find((column) => column.name === 'original_record_json')).toMatchObject(
+      {
+        type: 'TEXT',
+        notnull: 0,
+        dflt_value: null,
+      }
+    )
   })
 
   it('captures base tables, the FTS virtual table and the collection activity triggers', () => {
