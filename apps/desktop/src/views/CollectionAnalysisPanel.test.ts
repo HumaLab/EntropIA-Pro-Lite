@@ -13,6 +13,8 @@ vi.mock('../components/RelationGraph3D.svelte', () => ({ default: () => {} }))
 
 const prefetch = vi.hoisted(() => vi.fn())
 vi.mock('$lib/graph-passages', () => ({ prefetchGraphPassages: prefetch }))
+const prefetchAliases = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+vi.mock('$lib/graph-alias-prefetch', () => ({ prefetchGraphAliases: prefetchAliases }))
 const loadRenderer = vi.hoisted(() => vi.fn(() => Promise.resolve({})))
 vi.mock('$lib/graph-renderer', () => ({ loadGraphRenderer: loadRenderer }))
 
@@ -41,6 +43,7 @@ it('does not prefetch after an early visit to the graph while texts are pending'
   await fireEvent.click(screen.getByRole('tab', { name: 'Visualización' }))
   finish([{ assetId: 'file', textContent: 'huelga', createdAt: 1 }])
   await screen.findAllByText('huelga')
+  expect(prefetchAliases).not.toHaveBeenCalled()
   expect(prefetch).not.toHaveBeenCalled()
   expect(loadRenderer).not.toHaveBeenCalled()
 })
@@ -54,6 +57,7 @@ it('does not start speculative work after the panel closes', async () => {
   finish([])
   await Promise.resolve()
   await Promise.resolve()
+  expect(prefetchAliases).not.toHaveBeenCalled()
   expect(prefetch).not.toHaveBeenCalled()
   expect(loadRenderer).not.toHaveBeenCalled()
 })
@@ -78,4 +82,45 @@ it('restores the graph without reading the corpus until the text tab opens', asy
   await fireEvent.click(screen.getByRole('tab', { name: 'Visualización' }))
   expect(findText).toHaveBeenCalledTimes(2)
   expect(prefetch).not.toHaveBeenCalled()
+})
+
+it('reads the aliases before the passages, which would hold the shared connection', async () => {
+  let finish!: () => void
+  prefetchAliases.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+  findText.mockResolvedValueOnce([{ assetId: 'file', textContent: 'taller', createdAt: 1 }])
+  render(CollectionAnalysisPanel, { collectionId: 'ordered', refreshToken: 0 })
+  // The cloud and the renderer do not wait for the aliases.
+  await screen.findAllByText('taller')
+  expect(prefetchAliases).toHaveBeenCalledExactlyOnceWith('ordered')
+  expect(loadRenderer).toHaveBeenCalledOnce()
+  expect(prefetch).not.toHaveBeenCalled()
+  finish()
+  await waitFor(() => expect(prefetch).toHaveBeenCalledExactlyOnceWith('ordered'))
+})
+
+it.each(['visited', 'closed'] as const)('skips the passages if the graph is %s during the alias read', async (change) => {
+  let finish!: () => void
+  prefetchAliases.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+  const panel = render(CollectionAnalysisPanel, { collectionId: `aliases-${change}`, refreshToken: 0 })
+  await waitFor(() => expect(prefetchAliases).toHaveBeenCalledOnce())
+  if (change === 'visited') await fireEvent.click(screen.getByRole('tab', { name: 'Relaciones 3D' }))
+  else panel.unmount()
+  finish()
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(prefetch).not.toHaveBeenCalled()
+})
+
+it.each([
+  { collectionId: 'switch-b' }, { refreshToken: 1 },
+])('starts only the current passages read after %j during the alias read', async (change) => {
+  let finish!: () => void
+  prefetchAliases.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+  const panel = render(CollectionAnalysisPanel, { collectionId: 'switch-a', refreshToken: 0 })
+  await waitFor(() => expect(prefetchAliases).toHaveBeenCalledOnce())
+  await panel.rerender(change)
+  const current = change.collectionId ?? 'switch-a'
+  await waitFor(() => expect(prefetch).toHaveBeenCalledExactlyOnceWith(current))
+  finish()
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(prefetch).toHaveBeenCalledExactlyOnceWith(current)
 })

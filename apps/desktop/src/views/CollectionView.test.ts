@@ -160,6 +160,8 @@ vi.mock('$lib/db', () => ({
   getStore: () => storeRef.current,
 }))
 
+// The analysis panel starts loading the 3D renderer early; these tests never draw it.
+vi.mock('$lib/graph-renderer', () => ({ loadGraphRenderer: () => new Promise(() => {}) }))
 vi.mock('$lib/pane-context', () => ({
   getNavigation: () => navigationRef,
   getPaneId: () => 'pane-test',

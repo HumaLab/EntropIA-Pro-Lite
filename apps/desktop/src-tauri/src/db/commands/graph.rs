@@ -1,4 +1,6 @@
 use super::{run_blocking_db_task, select_rows_on, AppDbState};
+use crate::db::open::BUSY_TIMEOUT_MS;
+use rusqlite::{Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 
 pub(crate) mod marks;
@@ -100,6 +102,72 @@ pub async fn db_graph_passages(
         .await
         .map(tauri::ipc::Response::new)
 }
+
+// Same documents and triples as GRAPH_SQL, in the same order: the renderer
+// compares both reads position by position.
+const TOPOLOGY_SQL: &str = r#"
+SELECT (SELECT coalesce(group_concat(json_array(subject, predicate, object)), '') FROM (
+        SELECT t.subject, t.predicate, t.object
+        FROM triples t WHERE t.item_id = i.id
+        ORDER BY t.rowid
+    ))
+FROM items i WHERE i.collection_id = ?1
+ORDER BY i.title COLLATE NOCASE, i.id
+"#;
+
+/// Unlike `open_archive_connection`, the file is opened read-only: this
+/// connection cannot write even if a statement tried to.
+fn open_read_only(path: &std::path::Path) -> Result<Connection, String> {
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| format!("Failed to open {} read-only: {e}", path.display()))?;
+    conn.execute_batch(&format!(
+        "PRAGMA query_only=ON; PRAGMA busy_timeout={BUSY_TIMEOUT_MS};"
+    ))
+    .map_err(|e| format!("Failed to configure {}: {e}", path.display()))?;
+    Ok(conn)
+}
+
+fn read_topology(db: &AppDbState, collection_id: &str) -> Result<Vec<u8>, String> {
+    let mut slot = db.graph_read_conn.lock().map_err(|e| e.to_string())?;
+    let conn = match &mut *slot {
+        Some(conn) => conn,
+        empty => empty.insert(open_read_only(&db.db_path)?),
+    };
+    let mut stmt = conn.prepare(TOPOLOGY_SQL).map_err(|e| e.to_string())?;
+    let mut rows = stmt.query([collection_id]).map_err(|e| e.to_string())?;
+    let mut array = String::from("[");
+    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+        let part: String = row.get(0).map_err(|e| e.to_string())?;
+        if part.is_empty() {
+            continue;
+        }
+        if array.len() > 1 {
+            array.push(',');
+        }
+        array.push_str(&part);
+    }
+    array.push(']');
+    Ok(array.into_bytes())
+}
+
+/// Endpoints only, to draw while `db_graph_passages` is still reading. They
+/// carry no revision: that command stays the only source of evidence.
+#[tauri::command]
+pub async fn db_graph_topology(
+    db: tauri::State<'_, AppDbState>,
+    collection_id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let db = db.inner().clone();
+    run_blocking_db_task(move || read_topology(&db, &collection_id))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
+#[cfg(test)]
+mod topology_tests;
 
 #[cfg(test)]
 mod marker_tests;

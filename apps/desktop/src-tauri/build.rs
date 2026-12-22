@@ -23,6 +23,7 @@ const APP_COMMANDS: &[&str] = &[
     "db_select",
     "db_select_rows",
     "db_graph_passages",
+    "db_graph_topology",
     "db_browser_list_tables",
     "db_browser_describe_table",
     "db_browser_query_rows",

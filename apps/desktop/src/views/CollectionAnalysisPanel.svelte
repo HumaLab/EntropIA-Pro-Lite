@@ -4,6 +4,7 @@
   import { writeFile } from '@tauri-apps/plugin-fs'
   import { getStore } from '$lib/db'
   import { buildAnalysisCorpus } from '$lib/analysis-corpus'
+  import { prefetchGraphAliases } from '$lib/graph-alias-prefetch'
   import { prefetchGraphPassages } from '$lib/graph-passages'
 import { loadGraphRenderer } from '$lib/graph-renderer'
   import { locale, t, type I18nKey, type I18nParams } from '$lib/i18n'
@@ -128,6 +129,12 @@ import { loadGraphRenderer } from '$lib/graph-renderer'
     return 'var(--color-text-secondary)'
   }
 
+  /** The passages hold the shared connection: the short alias read goes first. */
+  async function prefetchGraphReads(id: string, requestToken: number) {
+    await prefetchGraphAliases(id)
+    if (fetchGuard.isCurrent(requestToken) && graphVisitedFor !== id) void prefetchGraphPassages(id)
+  }
+
   async function loadCorpus() {
     const requestToken = fetchGuard.next()
     status = 'loading'
@@ -140,7 +147,7 @@ import { loadGraphRenderer } from '$lib/graph-renderer'
       if (!fetchGuard.isCurrent(requestToken)) return
       const building = buildAnalysisCorpus(collectionId, extractionRows, transcriptionRows)
       if (graphVisitedFor !== collectionId) {
-        void prefetchGraphPassages(collectionId)
+        void prefetchGraphReads(collectionId, requestToken)
         // Speculative: the graph tab loads it again and reports its own failure.
         void loadGraphRenderer().catch(() => undefined)
       }

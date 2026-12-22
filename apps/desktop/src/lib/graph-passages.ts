@@ -25,6 +25,11 @@ export function prefetchGraphPassages(collectionId: string) {
   return request
 }
 
+/** Passages read before, decoded or not. They still need the confirmation of `readGraphPassages`. */
+export function hasGraphPassages(collectionId: string): boolean {
+  return snapshots.get(collectionId) !== undefined
+}
+
 function decode(payload: ArrayBuffer, previous?: Snapshot): Snapshot {
   const { revision, rows }: { revision: string; rows?: PassageRows } = JSON.parse(
     new TextDecoder('utf-8', { fatal: true }).decode(payload)

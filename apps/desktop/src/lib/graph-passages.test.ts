@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { analysisSlot } from './analysis-cache'
-import { prefetchGraphPassages, readGraphPassages } from './graph-passages'
+import { hasGraphPassages, prefetchGraphPassages, readGraphPassages } from './graph-passages'
 
 const { invoke, readRows } = vi.hoisted(() => ({ invoke: vi.fn(), readRows: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
@@ -105,4 +105,41 @@ it('reads fresh individual rows when a projection exceeds the SQLite value limit
   await readGraphPassages('large')
   expect(await readGraphPassages('large')).toEqual(rows('edit'))
   expect(readRows).toHaveBeenCalledExactlyOnceWith('large')
+})
+
+/** Earlier tests fill the shared cache, which then refuses speculative payloads. */
+function makeRoom() {
+  const filler = analysisSlot<number>()
+  filler.set('filler', 1, 64 * 1024 * 1024)
+  filler.set('filler', 1, 1)
+}
+
+it('knows whether passages are at hand, not merely on their way', async () => {
+  makeRoom()
+  let finish!: (value: ArrayBuffer) => void
+  expect(hasGraphPassages('at-hand')).toBe(false)
+  invoke.mockReturnValueOnce(new Promise<ArrayBuffer>((resolve) => { finish = resolve }))
+  const early = prefetchGraphPassages('at-hand')
+  expect(hasGraphPassages('at-hand')).toBe(false)
+  finish(reply(first, rows('ready')))
+  await early
+  // Prefetched, not decoded yet.
+  expect(hasGraphPassages('at-hand')).toBe(true)
+  expect(hasGraphPassages('elsewhere')).toBe(false)
+  invoke.mockResolvedValueOnce(reply(first))
+  await readGraphPassages('at-hand')
+  expect(hasGraphPassages('at-hand')).toBe(true)
+  // Asking reads nothing: one prefetch and one confirmation.
+  expect(invoke).toHaveBeenCalledTimes(2)
+
+  const others = analysisSlot<number>()
+  for (const id of ['evict-1', 'evict-2', 'evict-3']) others.set(id, 1, 1)
+  expect(hasGraphPassages('at-hand')).toBe(false)
+})
+
+it('has no passages after a failed prefetch', async () => {
+  makeRoom()
+  invoke.mockRejectedValueOnce(new Error('offline'))
+  await prefetchGraphPassages('failed-early')
+  expect(hasGraphPassages('failed-early')).toBe(false)
 })

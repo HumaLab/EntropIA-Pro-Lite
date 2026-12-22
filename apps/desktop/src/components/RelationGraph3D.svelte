@@ -13,7 +13,9 @@
   import { ActionIcon, IconButton, tooltip } from '@entropia/ui'
   import type { TripleRepo } from '@entropia/store'
   import { getStore } from '$lib/db'
-  import { readGraphPassages } from '$lib/graph-passages'
+  import { takeGraphAliases } from '$lib/graph-alias-prefetch'
+  import { hasGraphPassages, readGraphPassages } from '$lib/graph-passages'
+  import { readGraphTopology } from '$lib/graph-topology'
   import { loadGraphRenderer } from '$lib/graph-renderer'
   import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
   import {
@@ -118,8 +120,8 @@
   let panelWide = $state(false)
 
   /** The graph's identity: structure settings plus the expanded entities. */
-  function viewKey(): string {
-    return `${graphStructureKey(settings)}|${[...expanded].sort().join(',')}`
+  function viewKey(ids: readonly string[] = expanded): string {
+    return `${graphStructureKey(settings)}|${[...ids].sort().join(',')}`
   }
 
   function toggleExpanded(id: string) {
@@ -295,7 +297,9 @@
 
   /** Writes the graph as drawn (filters and caps included) to a GEXF file. */
   async function exportGexf() {
-    if (!graph) return
+    if (status !== 'ready' || !graph) return
+    // Kept from the click: a refresh behind the dialog may draw an unconfirmed graph.
+    const [confirmed, confirmedTypes] = [graph, types]
     exportFailed = false
     try {
       const filePath = await save({
@@ -303,7 +307,7 @@
         filters: [{ name: 'GEXF', extensions: ['gexf'] }],
       })
       if (!filePath) return
-      await writeFile(filePath, new TextEncoder().encode(relationGraphToGexf(graph, types)))
+      await writeFile(filePath, new TextEncoder().encode(relationGraphToGexf(confirmed, confirmedTypes)))
     } catch (failure) {
       console.warn('[RelationGraph3D] failed to save the graph:', failure)
       exportFailed = true
@@ -648,6 +652,13 @@
     syncVisibility()
   }
 
+  /** Whether the snapshot's own graph is still in memory to be shown at once. */
+  function hasReusableGraph(): boolean {
+    return !!pendingSnapshot
+      && pendingSnapshot.structureKey === viewKey(pendingSnapshot.expanded ?? [])
+      && !!previewGraph(collectionId, pendingSnapshot.graphId)
+  }
+
   async function render() {
     const loadKey = requestKey
     if (!container || loadedFor === loadKey) return
@@ -656,37 +667,64 @@
     let aliasesFailed = false
     nodePreview = undefined
     status = 'loading'
+    let early: RelationGraph | undefined
     try {
-      const [preview, rows, liveAliases] = await Promise.all([
-        loadGraphRenderer().then(({ default: renderer }) => {
-          if (generation !== request || !container) return
-          ForceGraph = renderer
-          expanded = pendingSnapshot?.expanded ?? []
-          selected = null
-          if (!pendingSnapshot || pendingSnapshot.structureKey !== viewKey()) return
-          const { graphId: cachedId, selection: savedSelection, structureKey } = pendingSnapshot
-          const cached = previewGraph(collectionId, cachedId)
-          if (!cached) return
-          if (request === 1 && loadKey === requestKey && savedSelection?.kind === 'node') {
-            const list = takeNodeList(collectionId, cachedId, savedSelection.id)
-            if (list && !aliasesFailed) nodePreview = { ...list, requestKey: loadKey, structureKey }
-          }
-          graph = cached
-          graphId = cachedId
-          status = 'preview'
-          showGraph()
-          return cached
-        }),
-        readGraphPassages(collectionId),
-        getStore().entityAliases.list().catch(() => {
-          aliasesFailed = true
-          if (generation === request) nodePreview = undefined
-          return null
-        }),
-      ])
+      const reused = loadGraphRenderer().then(({ default: renderer }) => {
+        if (generation !== request || !container) return
+        ForceGraph = renderer
+        expanded = pendingSnapshot?.expanded ?? []
+        selected = null
+        if (!pendingSnapshot || pendingSnapshot.structureKey !== viewKey()) return
+        const { graphId: cachedId, selection: savedSelection, structureKey } = pendingSnapshot
+        const cached = previewGraph(collectionId, cachedId)
+        if (!cached) return
+        if (request === 1 && loadKey === requestKey && savedSelection?.kind === 'node') {
+          const list = takeNodeList(collectionId, cachedId, savedSelection.id)
+          if (list && !aliasesFailed) nodePreview = { ...list, requestKey: loadKey, structureKey }
+        }
+        graph = cached
+        graphId = cachedId
+        status = 'preview'
+        showGraph()
+        return cached
+      })
+      const passages = readGraphPassages(collectionId)
+      const aliasList = getStore().entityAliases.list().catch(() => {
+        aliasesFailed = true
+        if (generation === request) nodePreview = undefined
+        return null
+      })
+      // Taken even if unused: a later drawing must not find an old list.
+      const earlyAliases = takeGraphAliases(collectionId)
+      // Passages at hand only need a short confirmation: a second read would
+      // delay them more than it advances the drawing.
+      if (!hasGraphPassages(collectionId) && !untrack(hasReusableGraph)) {
+        // Draw the bare endpoints if they beat the full rows. Best effort: any
+        // failure here leaves the graph to the full rows, as without this read.
+        // The live aliases may queue behind other reads: the panel's early list
+        // serves this drawing only. A saved view waits for the live ones: the
+        // first drawing consumes it, and an outdated name would lose its selection.
+        const drawingAliases = pendingSnapshot
+          ? aliasList
+          : earlyAliases?.then((list) => list ?? aliasList) ?? aliasList
+        void Promise.all([readGraphTopology(collectionId), reused, drawingAliases])
+          .then(([triples, , aliases]) => {
+            if (generation !== request || loadKey !== requestKey || !active || !container) return
+            if (status !== 'loading' || !aliases) return
+            const result = collectionGraph(collectionId, triples, settings.structure, expanded, aliases)
+            graph = result.graph
+            graphId = result.id
+            status = 'preview'
+            showGraph()
+            early = result.graph
+          })
+          .catch(() => undefined)
+      }
+      const [cached, rows, liveAliases] = await Promise.all([reused, passages, aliasList])
       if (generation !== request || !container) return
       nodePreview = undefined
-      if (preview && !liveAliases) throw new Error('Cannot validate graph aliases')
+      const preview = cached ?? early
+      if (cached && !liveAliases) throw new Error('Cannot validate graph aliases')
       const aliases = liveAliases ?? []
       tripleRows = rows.triples
       entityRows = rows.entities
