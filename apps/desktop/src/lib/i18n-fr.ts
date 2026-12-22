@@ -743,6 +743,7 @@ export const fr: PartialDictionary = {
     'Les valeurs affichées sont les valeurs par défaut effectivement envoyées à OpenRouter pour la correction OCR, le résumé, les entités (NER), les triplets et l’agent d’écriture.',
   'settings.modelParams.flow.ocrCorrection': 'Correction OCR',
   'settings.modelParams.flow.summary': 'Résumé',
+  'settings.modelParams.flow.schema': 'Schémas',
   'settings.modelParams.flow.ner': 'Entités (NER)',
   'settings.modelParams.flow.triplets': 'Triplets',
   'settings.modelParams.flow.writingAgent': 'Agent d’écriture',

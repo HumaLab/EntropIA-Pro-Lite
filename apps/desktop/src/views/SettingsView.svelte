@@ -34,6 +34,7 @@
     summaryPrompt: string
     nerPrompt: string
     tripletsPrompt: string
+    schemaPrompt: string
     writingAgentRules: string
     writingAgentInstructions: Record<string, string>
     modelParamsByFlow: Record<string, Record<string, string>>
@@ -364,6 +365,7 @@
   let summaryPrompt = $state<string>(DEFAULT_PROMPTS.summaryPrompt)
   let nerPrompt = $state<string>(DEFAULT_PROMPTS.nerPrompt)
   let tripletsPrompt = $state<string>(DEFAULT_PROMPTS.tripletsPrompt)
+  let schemaPrompt = $state<string>(DEFAULT_PROMPTS.schemaPrompt)
   let writingAgentRules = $state<string>(DEFAULT_WRITING_AGENT_RULES)
   let writingAgentInstructions = $state<Record<WritingAgentActionId, string>>({
     ...DEFAULT_WRITING_AGENT_INSTRUCTIONS,
@@ -376,6 +378,7 @@
     summaryPrompt: null,
     nerPrompt: null,
     tripletsPrompt: null,
+    schemaPrompt: null,
   })
   /** A card's title, in the interface language. */
   function flowLabel(flow: ModelParamFlow): string {
@@ -386,6 +389,7 @@
     summary: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.summary },
     ner: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.ner },
     triplets: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.triplets },
+    schema: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.schema },
     writingAgent: { ...DEFAULT_MODEL_PARAMS_BY_FLOW.writingAgent },
   })
   let modelParamsError = $state<string | null>(null)
@@ -398,6 +402,7 @@
     summary: '',
     ner: '',
     triplets: '',
+    schema: '',
     writingAgent: '',
   })
 
@@ -449,9 +454,10 @@
    * A `local` pick shows the engine id itself, so both slots stay untouched. */
   function flowModel(flow: ModelParamFlow): string {
     const provider = flowRoute(flow)
-    if (provider === 'custom') return modelParamsCustomByFlow[flow]
     if (provider === 'local') return ''
-    return modelParamsByFlow[flow].model
+    const custom = provider === 'custom'
+    const selected = custom ? modelParamsCustomByFlow[flow] : modelParamsByFlow[flow].model
+    return flow === 'schema' && !selected ? (custom ? modelCustom : model) : selected
   }
   /** A merged pick writes the provider key and the matching slot together:
    * the pair is never split across saves. */
@@ -482,6 +488,7 @@
     summary: null,
     ner: null,
     triplets: null,
+    schema: null,
     writingAgent: null,
   })
   $effect(() => {
@@ -923,6 +930,7 @@
       summaryPrompt,
       nerPrompt,
       tripletsPrompt,
+      schemaPrompt,
       writingAgentRules,
       writingAgentInstructions,
       modelParamsByFlow,
@@ -1128,6 +1136,7 @@
         SETTINGS_KEYS.SUMMARY_PROMPT,
         SETTINGS_KEYS.NER_PROMPT,
         SETTINGS_KEYS.TRIPLETS_PROMPT,
+        SETTINGS_KEYS.SCHEMA_PROMPT,
         SETTINGS_KEYS.PROMPT_WRITING_AGENT_RULES,
         SETTINGS_KEYS.PROMPT_WRITING_AGENT_FIX_SPELLING,
         SETTINGS_KEYS.PROMPT_WRITING_AGENT_REVIEW_WORDING,
@@ -1168,6 +1177,7 @@
       const storedSummaryPrompt = stored[SETTINGS_KEYS.SUMMARY_PROMPT] ?? null
       const storedNerPrompt = stored[SETTINGS_KEYS.NER_PROMPT] ?? null
       const storedTripletsPrompt = stored[SETTINGS_KEYS.TRIPLETS_PROMPT] ?? null
+      const storedSchemaPrompt = stored[SETTINGS_KEYS.SCHEMA_PROMPT] ?? null
       // ENT-004b: the two master switches (absent means on) and the stored
       // per-flow pins. A flow without a pin keeps the legacy URL rule.
       openrouterEnabled = parseEnabledSwitch(stored[SETTINGS_KEYS.OPENROUTER_ENABLED])
@@ -1330,6 +1340,7 @@
       summaryPrompt = storedSummaryPrompt?.trim() || DEFAULT_PROMPTS.summaryPrompt
       nerPrompt = storedNerPrompt?.trim() || DEFAULT_PROMPTS.nerPrompt
       tripletsPrompt = storedTripletsPrompt?.trim() || DEFAULT_PROMPTS.tripletsPrompt
+      schemaPrompt = storedSchemaPrompt?.trim() || DEFAULT_PROMPTS.schemaPrompt
       writingAgentRules =
         stored[SETTINGS_KEYS.PROMPT_WRITING_AGENT_RULES]?.trim() || DEFAULT_WRITING_AGENT_RULES
       writingAgentInstructions = { ...DEFAULT_WRITING_AGENT_INSTRUCTIONS }
@@ -1949,6 +1960,7 @@
     if (key === 'ocrCorrectionPrompt') return ocrCorrectionPrompt
     if (key === 'summaryPrompt') return summaryPrompt
     if (key === 'nerPrompt') return nerPrompt
+    if (key === 'schemaPrompt') return schemaPrompt
     return tripletsPrompt
   }
 
@@ -1989,6 +2001,7 @@
       'summaryPrompt',
       'nerPrompt',
       'tripletsPrompt',
+      'schemaPrompt',
     ]
     for (const key of keys) {
       const error = validatePromptContract(key)
@@ -2008,6 +2021,7 @@
     if (key === 'ocrCorrectionPrompt') return 'OCR correction prompt'
     if (key === 'summaryPrompt') return 'Summary prompt'
     if (key === 'nerPrompt') return 'NER prompt'
+    if (key === 'schemaPrompt') return 'Schema prompt'
     return 'Triplets prompt'
   }
 
@@ -2362,6 +2376,10 @@
         settingsSet(
           SETTINGS_KEYS.TRIPLETS_PROMPT,
           tripletsPrompt.trim() || DEFAULT_PROMPTS.tripletsPrompt
+        ),
+        settingsSet(
+          SETTINGS_KEYS.SCHEMA_PROMPT,
+          schemaPrompt.trim() || DEFAULT_PROMPTS.schemaPrompt
         ),
         settingsSet(
           SETTINGS_KEYS.PROMPT_WRITING_AGENT_RULES,
@@ -2827,11 +2845,13 @@
     if (key === 'summaryPrompt') summaryPrompt = value
     if (key === 'nerPrompt') nerPrompt = value
     if (key === 'tripletsPrompt') tripletsPrompt = value
+    if (key === 'schemaPrompt') schemaPrompt = value
     promptValidationFeedback[key] = null
   }
 
   function resetModelParams(flow: ModelParamFlow) {
     modelParamsByFlow[flow] = { ...DEFAULT_MODEL_PARAMS_BY_FLOW[flow] }
+    if (flow === 'schema') modelParamsCustomByFlow.schema = ''
     modelParamsError = null
   }
 
@@ -4682,6 +4702,16 @@
               validation={promptValidationFeedback.tripletsPrompt}
               onValidate={() => validatePrompt('tripletsPrompt')}
               onReset={() => resetPrompt('tripletsPrompt')}
+            />
+            <PromptCard
+              label="Schema prompt"
+              bind:value={schemaPrompt}
+              rows={14}
+              modified={schemaPrompt !== DEFAULT_PROMPTS.schemaPrompt}
+              modifiedTestId="modified-schemaPrompt"
+              validation={promptValidationFeedback.schemaPrompt}
+              onValidate={() => validatePrompt('schemaPrompt')}
+              onReset={() => resetPrompt('schemaPrompt')}
             />
           </div>
 

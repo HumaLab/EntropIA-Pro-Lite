@@ -11,13 +11,14 @@ import {
 import { DEFAULT_MODEL_PARAMS_BY_FLOW, SETTINGS_KEYS } from './settings'
 
 describe('shared model-params helpers', () => {
-  it('exposes the five flows with the writing agent flagged', () => {
+  it('exposes the six flows with the writing agent flagged', () => {
     expect(MODEL_PARAM_FLOWS.map((flow) => flow.id)).toEqual([
       'ocrCorrection',
       'summary',
       'ner',
       'triplets',
       'writingAgent',
+      'schema',
     ])
     expect(MODEL_PARAM_FLOWS.find((flow) => flow.id === 'writingAgent')?.agent).toBe(true)
   })
