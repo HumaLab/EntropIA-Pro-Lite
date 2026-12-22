@@ -2274,7 +2274,13 @@ export const pt: PartialDictionary = {
   'batch.schemaClarifications': 'Esclarecimentos ou avisos (opcional)',
   'batch.schemaOutputExample': 'Exemplo de saída JSON (opcional)',
   'batch.schemaInvalidExample':
-    'Use um array JSON de objetos com exatamente os campos do esquema. Use texto ou null e, para campos repetíveis, listas de textos.',
+    'Use um array JSON com os campos exatos de cada nível. Use texto para os valores, objetos para os grupos e listas para as repetições. Para dados ausentes, use null ou uma lista vazia.',
+  'batch.schemaFieldTypeGroup': 'Grupo',
+  'batch.schemaFieldAddChild': 'Adicionar campo filho',
+  'batch.schemaGroupHint':
+    'Cada ocorrência reúne os valores dos campos filhos. Para mudar o tipo, remova primeiro os campos filhos.',
+  'batch.schemaInvalidFields':
+    'Cada grupo precisa de pelo menos um campo. Use nomes únicos em cada nível, sem nomes vazios nem _issues. Máximo: cinco níveis de grupos.',
   'batch.schemaModel': 'Modelo',
   'batch.schemaModelPlaceholder': 'O modelo geral',
   'batch.schemaModelDefault': 'Modelo padrão de Esquemas',

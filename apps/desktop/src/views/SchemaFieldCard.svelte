@@ -10,6 +10,7 @@
     type ToolbarMenuItem,
   } from '@entropia/ui'
   import { t } from '$lib/i18n'
+  import type { Snippet } from 'svelte'
   import type { SchemaFieldDraft } from '$lib/extraction-schemas'
 
   /**
@@ -29,6 +30,8 @@
   interface Props {
     /** The draft field to render; the card mutates its properties in place. */
     field: SchemaFieldDraft
+    nested?: boolean
+    children?: Snippet
     /** Zero-based position of the field in the draft. */
     index: number
     /** How many fields the draft holds (drives the disabled states). */
@@ -56,7 +59,9 @@
   }
 
   let {
-    field,
+    field = $bindable(),
+    nested = false,
+    children,
     index,
     total,
     allowedText,
@@ -160,6 +165,7 @@
             size="sm"
             {open}
             label={typeLabel}
+            disabled={!!field.children?.length}
             aria-labelledby="{typeControlId}-label {typeControlId}"
           />
         {/snippet}
@@ -228,7 +234,7 @@
         hoverTone="danger"
         label={t('batch.schemaFieldRemove')}
         title={t('batch.schemaFieldRemove')}
-        disabled={total <= 1}
+        disabled={!nested && total <= 1}
         onclick={onremove}
         data-action="remove"
       >
@@ -261,6 +267,7 @@
       </span>
     {/if}
   </div>
+  {@render children?.()}
 </article>
 
 <style>

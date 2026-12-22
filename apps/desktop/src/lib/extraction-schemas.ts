@@ -6,7 +6,9 @@ import { invoke } from '@tauri-apps/api/core'
  * runs as a batch operation `schema:<id>`; its records are read back here.
  */
 
-export type SchemaFieldType = 'text' | 'number' | 'date' | 'boolean'
+export type SchemaFieldType = 'text' | 'number' | 'date' | 'boolean' | 'group'
+
+export const MAX_GROUP_DEPTH = 5
 
 export interface SchemaField {
   name: string
@@ -15,6 +17,7 @@ export interface SchemaField {
   repeatable: boolean
   /** Validation and prompt hint; absent (legacy schemas) means 'text'. */
   type?: SchemaFieldType
+  children?: SchemaField[]
   /** Empty values are flagged `missing_required` instead of passing silent. */
   required?: boolean
   /** Canonical values; absent or empty means any. Matched case- and
@@ -30,6 +33,8 @@ export interface SchemaField {
  */
 export interface SchemaFieldDraft extends SchemaField {
   key: string
+  children?: SchemaFieldDraft[]
+  allowedText?: string
 }
 
 let fieldKeySeed = 0
@@ -42,7 +47,12 @@ export function newFieldKey(): string {
 
 /** Attach fresh client keys to a field list when an edit session starts. */
 export function toFieldDrafts(fields: SchemaField[]): SchemaFieldDraft[] {
-  return fields.map((field) => ({ ...field, key: newFieldKey() }))
+  return fields.map(({ children, ...field }) => ({
+    ...field,
+    key: newFieldKey(),
+    ...(field.allowed_values && { allowed_values: [...field.allowed_values] }),
+    ...(children && { children: toFieldDrafts(children) }),
+  }))
 }
 
 /** An empty draft field for insert-below and append. */
@@ -64,10 +74,49 @@ export function blankFieldDraft(): SchemaFieldDraft {
  * which is intended: order already feeds the prompt, the CSV and the hash).
  */
 export function stripFieldKeys(fields: SchemaFieldDraft[]): SchemaField[] {
-  return fields.map(({ key: _key, ...field }) => field)
+  return fields.map(({ key: _key, allowedText: _text, children, ...field }) => ({
+    ...field,
+    ...(children && { children: stripFieldKeys(children) }),
+  }))
 }
 
-/** Match the extraction prompt: exact field names, text/null or a list of strings. */
+export function validSchemaFields(fields: SchemaField[], depth = 0): boolean {
+  const names = new Set<string>()
+  return fields.every((field) => {
+    const name = field.name.trim()
+    if (!name || name === '_issues' || names.has(name.toLowerCase())) return false
+    names.add(name.toLowerCase())
+    if (field.type !== 'group') return !field.children?.length
+    return (
+      depth < MAX_GROUP_DEPTH &&
+      !!field.children?.length &&
+      validSchemaFields(field.children, depth + 1)
+    )
+  })
+}
+
+function hasContent(value: unknown): boolean {
+  if (typeof value === 'string') return !!value.trim()
+  return !!value && typeof value === 'object' && Object.values(value).some(hasContent)
+}
+
+function matchesRecord(record: unknown, fields: SchemaField[]): boolean {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return false
+  if (Object.keys(record).length !== fields.length) return false
+  return fields.every((field) => {
+    const name = field.name.trim()
+    if (!Object.hasOwn(record, name)) return false
+    const value = (record as Record<string, unknown>)[name]
+    const matches = (item: unknown) =>
+      field.type === 'group' ? matchesRecord(item, field.children ?? []) : typeof item === 'string'
+    const valid = field.repeatable
+      ? Array.isArray(value) && value.every(matches)
+      : value === null || matches(value)
+    return valid && (field.type !== 'group' || !field.required || hasContent(value))
+  })
+}
+
+/** Examples use exact names at every level, with string leaves even for typed fields. */
 export function validOutputExample(json: string, fields: SchemaField[]): boolean {
   let records: unknown
   try {
@@ -77,16 +126,8 @@ export function validOutputExample(json: string, fields: SchemaField[]): boolean
   }
   return (
     Array.isArray(records) &&
-    records.every((record) => {
-      if (!record || typeof record !== 'object' || Array.isArray(record)) return false
-      if (Object.keys(record).length !== fields.length) return false
-      return fields.every((field) => {
-        const value: unknown = record[field.name.trim()]
-        return field.repeatable
-          ? Array.isArray(value) && value.every((item) => typeof item === 'string')
-          : value === null || typeof value === 'string'
-      })
-    })
+    validSchemaFields(fields) &&
+    records.every((record) => matchesRecord(record, fields))
   )
 }
 
@@ -108,7 +149,9 @@ export interface FieldIssue {
 
 /** A stored record: declared fields plus, when validation flagged
     something, `_issues`. Keys starting with `_` are never data columns. */
-export type ExtractionRecord = Record<string, string | string[] | null | FieldIssue[]>
+export interface ExtractionRecord {
+  [name: string]: string | string[] | null | FieldIssue[] | ExtractionRecord | ExtractionRecord[]
+}
 
 export interface ExtractionRecordRow {
   item_id: string

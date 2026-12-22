@@ -179,6 +179,7 @@
 - «Acciones» `batch.colActions`
 - «Aclaraciones o advertencias (opcional)» `batch.schemaClarifications`
 - «Agregar campo» `batch.schemaFieldAdd`
+- «Agregar campo hijo» `batch.schemaFieldAddChild`
 - «Alta» `batch.priorityHigh`
 - «Analizando selección…» `batch.preparing`
 - «Analizar selección» `batch.analyze`
@@ -198,6 +199,11 @@
 - «Borrar este flujo» `batch.flowDelete`
 - «Busca personas, lugares y organizaciones en cada documento con texto. Saltea los que ya tienen entidades.» `batch.opNerHint`
 - «Buscar en los resultados» `batch.schemaResultsSearch, batch.schemaResultsSearchLabel`
+- «Cada grupo necesita al menos un campo. Usá nombres únicos en cada nivel, sin dejar campos hijos en blanco ni usar _issues. Máximo: cinco niveles de grupos.» `batch.schemaInvalidFields`
+
+### Varios (2/6)
+
+- «Cada repetición reúne los valores de sus campos hijos. Para cambiar el tipo, eliminá primero los hijos.» `batch.schemaGroupHint`
 - «Campo» `batch.schemaFieldName`
 - «Cancelado» `batch.attemptCancelled, batch.batchStateCancelled`
 - «Cancelados» `batch.stateCancelled`
@@ -205,9 +211,6 @@
 - «Cancelando…» `batch.cancelling`
 - «Cancelar» `batch.cancel, batch.schemaCancel`
 - «Cancelar lote» `batch.confirmCancel, batch.confirmCancelTitle`
-
-### Varios (2/6)
-
 - «Cargar más» `batch.loadMore`
 - «Ciclo de reintento {n}» `batch.cycle`
 - «Colecciones» `batch.collections`
@@ -243,6 +246,9 @@
 - «En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissingOne`
 - «En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissing`
 - «Endereza las imágenes (orientación automática y perspectiva) antes del OCR. Solo imágenes: los PDF se saltean.» `batch.opPreprocessHint`
+
+### Varios (3/6)
+
 - «Entidades» `batch.opNer`
 - «Entrada» `batch.usageInput`
 - «Errores» `batch.colErrors, batch.summaryErrors`
@@ -250,9 +256,6 @@
 - «Esquema propio» `batch.schema`
 - «Estado» `batch.colState, batch.filterState`
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página.» `batch.ocrhCpuNotice`
-
-### Varios (3/6)
-
 - «Extrae relaciones sujeto-verbo-objeto de cada documento con texto. Saltea los que ya tienen tripletes.» `batch.opTriplesHint`
 - «Fecha» `batch.colDate, batch.schemaFieldTypeDate`
 - «Flujo guardado» `batch.flow`
@@ -260,6 +263,7 @@
 - «Gasto (US$)» `batch.usageCost`
 - «Gasto confirmado · OpenRouter» `batch.usageConfirmedCost`
 - «Genera embeddings cuando el OCR produzca texto. Si lo destildás, esas páginas no se vectorizan solas y quedan fuera de la búsqueda semántica hasta que las vectorices.» `batch.opEmbeddingsHint`
+- «Grupo» `batch.schemaFieldTypeGroup`
 - «Guardar» `batch.flowSave`
 - «Guardar como flujo» `batch.flowSaveAs`
 - «Guardar esquema» `batch.schemaSave`
@@ -297,15 +301,15 @@
 - «OCRH local» `batch.opOcrLocalHigh`
 - «Obligatorio» `batch.schemaFieldRequired`
 - «Ocultar desglose» `batch.usageHide`
+
+### Varios (4/6)
+
 - «Omitidos» `batch.stateSkipped`
 - «Opcional. Si lo dejás vacío, se usa el modelo de Esquemas o, si no está definido, el general del mismo proveedor.» `batch.schemaModelHint`
 - «OpenRouter está desactivada en Configuración → APIs remotas («Usar esta API»). Activala para pedir embeddings, entidades, tripletes, correcciones o esquemas.» `batch.openrouterDisabled`
 - «Operaciones» `batch.operations`
 - «Operación» `batch.colOperation`
 - «Paginación de tareas» `batch.pagination`
-
-### Varios (4/6)
-
 - «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
 - «Pausado» `batch.batchStatePaused, batch.paused`
 - «Pausando» `batch.batchStatePausing`
@@ -340,6 +344,9 @@
 - «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
 - «Se suma cada respuesta recibida, incluidos los reintentos.» `batch.usageIncludesRetries`
 - «Seleccionar todas» `batch.selectAll`
+
+### Varios (5/6)
+
 - «Separados por comas; dejalo vacío para aceptar cualquier valor» `batch.schemaFieldAllowedHint`
 - «Sin actividad» `batch.statusIdle`
 - «Sin dato» `batch.usageNoData`
@@ -349,9 +356,6 @@
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
 - «Solo con problemas» `batch.schemaIssuesOnly`
 - «Subir» `batch.schemaFieldMoveUp`
-
-### Varios (5/6)
-
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
 - «Tareas del lote» `batch.tasksTable`
 - «Texto» `batch.schemaFieldTypeText`
@@ -366,7 +370,7 @@
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
-- «Usá un array JSON de objetos con todos los campos del esquema y ningún otro. Usá texto o null y, para campos repetibles, listas de textos.» `batch.schemaInvalidExample`
+- «Usá un array JSON con los campos exactos de cada nivel. Usá texto para los valores y objetos para los grupos. Si se repiten, usá listas; si faltan, null o una lista vacía.» `batch.schemaInvalidExample`
 - «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
 - «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
@@ -385,6 +389,9 @@
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
 - «{count} filas» `batch.schemaResultCount`
+
+### Varios (6/6)
+
 - «{count} imágenes pasan por el preprocesado. Las que ya están preprocesadas se saltean.» `batch.preprocessCount`
 - «{count} intentos» `batch.attempts`
 - «{count} omitidos» `batch.planSkipped.other`
@@ -393,9 +400,6 @@
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
-
-### Varios (6/6)
-
 - «{count} seleccionadas» `batch.selectedCount`
 - «{count} ya procesados» `batch.planDone.other`
 - «{done} de {total} páginas o fragmentos procesados» `batch.unitsOf`

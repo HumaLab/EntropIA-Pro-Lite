@@ -657,7 +657,13 @@ const es = {
   'batch.schemaClarifications': 'Aclaraciones o advertencias (opcional)',
   'batch.schemaOutputExample': 'Ejemplo de salida JSON (opcional)',
   'batch.schemaInvalidExample':
-    'Usá un array JSON de objetos con todos los campos del esquema y ningún otro. Usá texto o null y, para campos repetibles, listas de textos.',
+    'Usá un array JSON con los campos exactos de cada nivel. Usá texto para los valores y objetos para los grupos. Si se repiten, usá listas; si faltan, null o una lista vacía.',
+  'batch.schemaFieldTypeGroup': 'Grupo',
+  'batch.schemaFieldAddChild': 'Agregar campo hijo',
+  'batch.schemaGroupHint':
+    'Cada repetición reúne los valores de sus campos hijos. Para cambiar el tipo, eliminá primero los hijos.',
+  'batch.schemaInvalidFields':
+    'Cada grupo necesita al menos un campo. Usá nombres únicos en cada nivel, sin dejar campos hijos en blanco ni usar _issues. Máximo: cinco niveles de grupos.',
   'batch.schemaModel': 'Modelo',
   'batch.schemaModelPlaceholder': 'El modelo general',
   'batch.schemaModelDefault': 'Modelo predeterminado de Esquemas',
@@ -5552,7 +5558,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.schemaClarifications': 'Clarifications or warnings (optional)',
   'batch.schemaOutputExample': 'JSON output example (optional)',
   'batch.schemaInvalidExample':
-    'Use a JSON array of objects with exactly the schema fields. Use strings or null, and arrays of strings for repeatable fields.',
+    'Use a JSON array with the exact fields at each level. Use strings for values and objects for groups. Use arrays for repeatable fields and null or an empty array for missing data.',
+  'batch.schemaFieldTypeGroup': 'Group',
+  'batch.schemaFieldAddChild': 'Add child field',
+  'batch.schemaGroupHint':
+    'Each occurrence keeps its child values together. To change the type, remove the child fields first.',
+  'batch.schemaInvalidFields':
+    'Each group needs at least one field. Use unique names within each level, without blank child names or _issues. Limit: five group levels.',
   'batch.schemaModel': 'Model',
   'batch.schemaModelPlaceholder': 'The general model',
   'batch.schemaModelDefault': 'Default Schemas model',

@@ -13,11 +13,77 @@ import {
   revalidateRecords,
   stripFieldKeys,
   toFieldDrafts,
+  validOutputExample,
+  validSchemaFields,
   type ExtractionRecordRow,
   type ExtractionRecord,
   type ExtractionSchema,
   type SchemaField,
 } from './extraction-schemas'
+
+describe('nested groups', () => {
+  const leaf: SchemaField = { name: 'name', description: '', repeatable: false }
+  const single: SchemaField = { ...leaf, type: 'group', name: 'unit', children: [leaf] }
+  const group: SchemaField = {
+    ...single,
+    name: 'items',
+    repeatable: true,
+    required: true,
+    children: [leaf, single],
+  }
+
+  it('clones the whole tree with fresh keys and strips them before saving', () => {
+    const draft = toFieldDrafts([group])
+    const copy = toFieldDrafts(draft)
+    const child = copy[0]!.children![1]!.children![0]!
+    expect(child.key).not.toBe(draft[0]!.children![1]!.children![0]!.key)
+    child.name = 'changed'
+    expect(stripFieldKeys(draft)).toStrictEqual([group])
+  })
+
+  it('checks sibling names and allows five group levels plus leaves', () => {
+    expect(validSchemaFields([{ ...leaf, name: '_ISSUES' }])).toBe(true)
+    let field = leaf
+    for (let i = 0; i < 5; i++) field = { ...single, children: [field] }
+    expect(validSchemaFields([field])).toBe(true)
+    for (const children of [
+      [field],
+      [],
+      [leaf, { ...leaf, name: ' name ' }],
+      [leaf, { ...leaf, name: 'Name' }],
+      [{ ...leaf, name: ' _issues ' }],
+      [{ ...leaf, name: '_issues' }],
+      [{ ...leaf, name: ' ' }],
+    ]) {
+      expect(validSchemaFields([{ ...single, children }])).toBe(false)
+    }
+  })
+
+  it('checks exact nested keys, cardinality and nonempty required occurrences', () => {
+    const valid = (items: unknown) => validOutputExample(JSON.stringify([{ items }]), [group])
+    expect(
+      valid([
+        { name: null, unit: null },
+        { name: null, unit: { name: 'kg' } },
+      ])
+    ).toBe(true)
+    for (const items of [
+      [],
+      null,
+      {},
+      ['kg'],
+      [null],
+      [{ name: ' ', unit: { name: null } }],
+      [{ name: 'a' }],
+      [{ name: 'a', unit: [] }],
+      [{ name: 'a', unit: { name: 'kg', extra: 'x' } }],
+    ]) {
+      expect(valid(items)).toBe(false)
+    }
+    expect(validOutputExample('[{"unit":null}]', [single])).toBe(true)
+    expect(validOutputExample('[{"unit":null}]', [{ ...single, required: true }])).toBe(false)
+  })
+})
 
 describe('recordsCsv', () => {
   it('writes one row per record, joins lists and escapes quotes', () => {
