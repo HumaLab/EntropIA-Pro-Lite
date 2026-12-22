@@ -1174,6 +1174,8 @@ export const fr: PartialDictionary = {
   'item.error.summarize': 'Impossible de générer le résumé.',
   'item.error.correctOcr': 'Impossible de corriger le texte OCR.',
   'item.error.correctOcrFailed': 'Impossible de corriger le texte OCR : {error}',
+  'item.ocrCorrectionContentFilter':
+    'Le filtre de contenu du fournisseur a bloqué la réponse. Le texte OCR original a été conservé.',
   'item.ocrCorrectionRejected.deleted':
     'La correction a supprimé une grande partie du texte ; l’original a été conservé.',
   'item.ocrCorrectionRejected.loop':

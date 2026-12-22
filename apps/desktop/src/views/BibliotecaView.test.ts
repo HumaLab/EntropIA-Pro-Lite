@@ -70,8 +70,6 @@ function library(over: Record<string, unknown> = {}) {
     libraryType: 'user',
     libraryId: '0',
     name: 'Mi biblioteca',
-    works: 2,
-    passages: 0,
     ...over,
   }
 }
@@ -80,6 +78,7 @@ function library(over: Record<string, unknown> = {}) {
 function backend(
   options: {
     libraries?: unknown[]
+    metadataError?: boolean
     page?:
       | { works: unknown[]; total: number }
       | ((offset: number) => { works: unknown[]; total: number })
@@ -90,8 +89,9 @@ function backend(
 ) {
   mockInvoke.mockImplementation(async (command: string, payload?: unknown) => {
     switch (command) {
-      case 'bibliography_library_status':
-        return { libraries: options.libraries ?? [library()], vectorReady: false }
+      case 'db_select':
+        if (options.metadataError) throw new Error('catalog unavailable')
+        return options.libraries ?? [library()]
       case 'bibliography_list_works': {
         if (options.pageError) throw new Error('boom')
         const offset = (payload as { request: { offset: number } }).request.offset
@@ -162,6 +162,13 @@ describe('BibliotecaView', () => {
     })
     render(BibliotecaView)
 
+    expect(callsFor('bibliography_library_status')).toEqual([])
+    expect(mockInvoke).toHaveBeenCalledWith('db_select', {
+      sql: expect.stringMatching(
+        /^SELECT library_type AS libraryType, library_id AS libraryId, name\s+FROM zotero_libraries\s+ORDER BY library_type, library_id$/
+      ),
+      params: [],
+    })
     expect(await screen.findByText('El oficio de historiador')).toBeInTheDocument()
     expect(screen.getByText('La sociedad')).toBeInTheDocument()
     // Reading line under the title: authors · year.
@@ -318,6 +325,25 @@ describe('BibliotecaView', () => {
         sort: 'recent',
       },
     })
+  })
+
+  it('retries the catalog metadata before listing works when the metadata read fails', async () => {
+    const options = { metadataError: true }
+    backend(options)
+    render(BibliotecaView)
+
+    expect(await screen.findByText('No se pudieron cargar las obras.')).toBeInTheDocument()
+    expect(callsFor('db_select')).toHaveLength(1)
+    expect(callsFor('bibliography_list_works')).toEqual([])
+
+    options.metadataError = false
+    await fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+
+    expect(await screen.findByText('El oficio de historiador')).toBeInTheDocument()
+    expect(screen.queryByText('No se pudieron cargar las obras.')).toBeNull()
+    expect(callsFor('db_select')).toHaveLength(2)
+    expect(callsFor('bibliography_list_works')).toHaveLength(1)
+    expect(callsFor('bibliography_library_status')).toEqual([])
   })
 
   it('says when the works could not be loaded, with a retry', async () => {

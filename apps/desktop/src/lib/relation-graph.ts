@@ -62,9 +62,32 @@ export const MAX_GRAPH_NODES = 300
 
 export const key = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase()
 
-/** One relation's identity, shared by the graph's counts and the relation list. */
+/** One relation's identity, as the relation list groups them. */
 const relationKeyOf = (source: string, predicate: string, target: string) =>
   `${source}\u0000${key(predicate)}\u0000${target}`
+
+/** A name of the data while the graph is built; never leaves buildRelationGraph. */
+interface Entity {
+  index: number
+  id: string
+  label: string
+  asSubject: number
+  asObject: number
+  degree: number
+  hiddenRelations: number
+  /** Its relations that survive the weight filter. */
+  star: Pair[]
+}
+
+/** The link between two entities plus what only the build needs. */
+interface Pair {
+  link: GraphLink
+  source: Entity
+  target: Entity
+  weight: number
+  predicateKeys: string[]
+  shown: boolean
+}
 
 /**
  * `expanded`: entities the user asked to see whole; their stars are drawn
@@ -79,59 +102,78 @@ export function buildRelationGraph(
   const settings = normalizeGraphSettings({
     structure: typeof options === 'number' ? { maxEntities: options } : options,
   }).structure
-  const asSubject = new Map<string, number>()
-  const asObject = new Map<string, number>()
-  const weight = new Map<GraphLink, number>()
-  const labels = new Map<string, string>()
-  const pairs = new Map<string, GraphLink>()
-  const degree = new Map<string, number>()
-  const relationPair = new Map<string, GraphLink>()
-  const nodeRelations = new Map<string, string[]>()
+  const entities = new Map<string, Entity>()
+  const pairs = new Map<number, Pair>()
+  // Names repeat across triples: resolve and normalize each written form once.
+  const written = new Map<string, Entity | null>()
+  const entityOf = (name: string) => {
+    let entity = written.get(name)
+    if (entity === undefined) {
+      // Endpoints resolve through the alias list before grouping (S3): alias
+      // forms of one person share the canonical node; weights and mention
+      // counts add up. The label is the canonical name, whatever form came
+      // first; names without an alias keep the first-seen surface form.
+      const resolved = resolveAlias(name)
+      const id = key(resolved)
+      entity = id ? (entities.get(id) ?? null) : null
+      if (id && !entity) {
+        entity = {
+          index: entities.size,
+          id,
+          label: resolved.trim(),
+          asSubject: 0,
+          asObject: 0,
+          degree: 0,
+          hiddenRelations: 0,
+          star: [],
+        }
+        entities.set(id, entity)
+      }
+      written.set(name, entity)
+    }
+    return entity
+  }
 
   for (const triple of triples) {
-    // Endpoints resolve through the alias list before grouping (S3): alias
-    // forms of one person share the canonical node; weights and mention
-    // counts add up. The label is the canonical name, whatever form came
-    // first; names without an alias keep the first-seen surface form.
-    const source = key(resolveAlias(triple.subject))
-    const target = key(resolveAlias(triple.object))
+    const source = entityOf(triple.subject)
+    const target = entityOf(triple.object)
     // Count mentions per role and input occurrence, even for a self-reference.
-    if (source) asSubject.set(source, (asSubject.get(source) ?? 0) + 1)
-    if (target) asObject.set(target, (asObject.get(target) ?? 0) + 1)
-    if (source && !labels.has(source)) labels.set(source, resolveAlias(triple.subject).trim())
-    if (target && !labels.has(target)) labels.set(target, resolveAlias(triple.object).trim())
+    if (source) source.asSubject++
+    if (target) target.asObject++
     // Empty and self pairs name an entity but never make a link.
     if (!source || !target || source === target) continue
 
-    const pairKey = `${source}\u0000${target}`
-    let link = pairs.get(pairKey)
-    if (!link) {
-      link = { source, target, predicates: [], counts: [] }
-      pairs.set(pairKey, link)
-      degree.set(source, (degree.get(source) ?? 0) + 1)
-      degree.set(target, (degree.get(target) ?? 0) + 1)
-    }
-    weight.set(link, (weight.get(link) ?? 0) + 1)
-    // Distinct relations per node, keyed like the relation list (describeNode).
-    const relationKey = relationKeyOf(source, triple.predicate, target)
-    if (!relationPair.has(relationKey)) {
-      relationPair.set(relationKey, link)
-      for (const id of [source, target]) {
-        const known = nodeRelations.get(id)
-        if (known) known.push(relationKey)
-        else nodeRelations.set(id, [relationKey])
+    // Exact while there are fewer than 2^26 entities; both halves fit a double.
+    const pairKey = source.index * 2 ** 26 + target.index
+    let pair = pairs.get(pairKey)
+    if (!pair) {
+      pair = {
+        link: { source: source.id, target: target.id, predicates: [], counts: [] },
+        source,
+        target,
+        weight: 0,
+        predicateKeys: [],
+        shown: false,
       }
+      pairs.set(pairKey, pair)
+      source.degree++
+      target.degree++
     }
+    pair.weight++
+    const { link, predicateKeys } = pair
     const predicate = triple.predicate.trim()
-    if (predicate) {
-      const at = link.predicates.indexOf(predicate)
-      if (at < 0) {
-        link.predicates.push(predicate)
-        link.counts.push(1)
-      } else {
-        link.counts[at]!++
-      }
+    const at = predicate ? link.predicates.indexOf(predicate) : -1
+    if (at >= 0) {
+      link.counts[at]!++
+      continue
     }
+    if (predicate) {
+      link.predicates.push(predicate)
+      link.counts.push(1)
+    }
+    // Distinct relations of the pair, keyed like the relation list (describeNode).
+    const predicateKey = key(predicate)
+    if (!predicateKeys.includes(predicateKey)) predicateKeys.push(predicateKey)
   }
 
   // Thresholds admit entities; an admitted entity brings every relation that
@@ -143,88 +185,87 @@ export function buildRelationGraph(
   // admitted entities that still fit; then entities with no relation at all
   // in the data (only self-references), when asked. Links keep input order;
   // nodes keep original degree for sizing.
-  const eligible = [...pairs.values()].filter(
-    (link) => weight.get(link)! >= settings.minRelationWeight
-  )
-  const star = new Map<string, GraphLink[]>()
-  for (const link of eligible) {
-    for (const id of [link.source, link.target]) {
-      const links = star.get(id)
-      if (links) links.push(link)
-      else star.set(id, [link])
-    }
+  const eligible = [...pairs.values()].filter((pair) => pair.weight >= settings.minRelationWeight)
+  for (const pair of eligible) {
+    pair.source.star.push(pair)
+    pair.target.star.push(pair)
   }
-  const order = [...labels.keys()]
-  const mentions = (id: string) => (asSubject.get(id) ?? 0) + (asObject.get(id) ?? 0)
+  const order = [...entities.values()]
+  const mentions = (entity: Entity) => entity.asSubject + entity.asObject
   const seeds = order
     .filter(
-      (id) =>
-        (degree.get(id) ?? 0) >= settings.minDegree &&
-        ((asSubject.get(id) ?? 0) >= settings.minSubjectFrequency ||
-          (asObject.get(id) ?? 0) >= settings.minObjectFrequency)
+      (entity) =>
+        entity.degree >= settings.minDegree &&
+        (entity.asSubject >= settings.minSubjectFrequency ||
+          entity.asObject >= settings.minObjectFrequency)
     )
-    .sort(
-      (a, b) =>
-        (degree.get(b) ?? 0) - (degree.get(a) ?? 0) ||
-        mentions(b) - mentions(a) ||
-        order.indexOf(a) - order.indexOf(b)
-    )
+    // Stable sort preserves first appearance on ties without rescanning order.
+    .sort((a, b) => b.degree - a.degree || mentions(b) - mentions(a))
   const seedSet = new Set(seeds)
-  const admitted = new Set<string>()
-  const shown = new Set<GraphLink>()
+  const admitted = new Set<Entity>()
+  let shown = 0
+  const show = (pair: Pair) => {
+    if (pair.shown) return
+    pair.shown = true
+    shown++
+  }
   // Asked-for entities come whole, whatever the caps say.
   for (const id of expanded) {
-    if (!labels.has(id)) continue
-    admitted.add(id)
-    for (const link of star.get(id) ?? []) {
-      shown.add(link)
-      admitted.add(link.source)
-      admitted.add(link.target)
+    const entity = entities.get(id)
+    if (!entity) continue
+    admitted.add(entity)
+    for (const pair of entity.star) {
+      show(pair)
+      admitted.add(pair.source)
+      admitted.add(pair.target)
     }
   }
   for (const seed of seeds) {
-    const links = (star.get(seed) ?? []).filter((link) => !shown.has(link))
-    if (!links.length) continue
+    const fresh = seed.star.filter((pair) => !pair.shown)
+    if (!fresh.length) continue
     const newcomers = new Set(
-      [seed, ...links.flatMap((link) => [link.source, link.target])].filter(
-        (id) => !admitted.has(id)
+      [seed, ...fresh.flatMap((pair) => [pair.source, pair.target])].filter(
+        (entity) => !admitted.has(entity)
       )
     )
     if (admitted.size + newcomers.size > settings.maxEntities) continue
-    if (shown.size + links.length > settings.maxRelations) continue
-    for (const id of newcomers) admitted.add(id)
-    for (const link of links) shown.add(link)
+    if (shown + fresh.length > settings.maxRelations) continue
+    for (const entity of newcomers) admitted.add(entity)
+    for (const pair of fresh) show(pair)
   }
-  for (const link of eligible) {
-    if (shown.size >= settings.maxRelations) break
-    if (admitted.has(link.source) && admitted.has(link.target)) shown.add(link)
+  for (const pair of eligible) {
+    if (shown >= settings.maxRelations) break
+    if (admitted.has(pair.source) && admitted.has(pair.target)) show(pair)
   }
   // Truly isolated: named in the data but never in a link (self-references).
   const isolated = settings.includeIsolated
-    ? seeds.filter((id) => (degree.get(id) ?? 0) === 0 && !admitted.has(id))
+    ? seeds.filter((entity) => entity.degree === 0 && !admitted.has(entity))
     : []
-  for (const id of isolated) {
+  for (const entity of isolated) {
     if (admitted.size >= settings.maxEntities) break
-    admitted.add(id)
+    admitted.add(entity)
   }
-  const visible = order.filter((id) => admitted.has(id))
+  for (const pair of pairs.values()) {
+    if (pair.shown) continue
+    pair.source.hiddenRelations += pair.predicateKeys.length
+    pair.target.hiddenRelations += pair.predicateKeys.length
+  }
+  const visible = order.filter((entity) => admitted.has(entity))
+  const caps = order.filter(
+    (entity) => !admitted.has(entity) && seedSet.has(entity) && entity.star.length > 0
+  ).length
+  const hiddenNodes = order.length - visible.length
 
   return {
-    nodes: visible.map((id) => ({
+    nodes: visible.map(({ id, label, degree, hiddenRelations }) => ({
       id,
-      label: labels.get(id)!,
-      degree: degree.get(id) ?? 0,
-      hiddenRelations: (nodeRelations.get(id) ?? []).filter(
-        (relation) => !shown.has(relationPair.get(relation)!)
-      ).length,
+      label,
+      degree,
+      hiddenRelations,
     })),
-    links: eligible.filter((link) => shown.has(link)),
-    hiddenNodes: labels.size - visible.length,
-    hiddenBy: {
-      thresholds: order.filter((id) => !admitted.has(id) && !(seedSet.has(id) && star.has(id)))
-        .length,
-      caps: order.filter((id) => !admitted.has(id) && seedSet.has(id) && star.has(id)).length,
-    },
+    links: eligible.filter((pair) => pair.shown).map((pair) => pair.link),
+    hiddenNodes,
+    hiddenBy: { thresholds: hiddenNodes - caps, caps },
   }
 }
 
@@ -245,13 +286,34 @@ export function describeNode(
   triples: readonly RelationTriple[],
   resolveAlias: EntityAliasResolver = identityAlias
 ): NodeDetails {
+  const itemIds = new Set<string>()
+  const relations = collectNodeRelations(
+    id,
+    triples,
+    (name) => key(resolveAlias(name)),
+    (row, self) => {
+      if (!self && row.itemId) itemIds.add(row.itemId)
+    }
+  )
+  return { relations, itemIds: [...itemIds] }
+}
+
+/** Self-references supply passage targets, but never a relation or a document in describeNode. */
+export function collectNodeRelations<T extends RelationTriple>(
+  id: string,
+  triples: readonly T[],
+  endpointKey: (name: string) => string,
+  onIncident: (row: T, self: boolean, index: number) => void
+): NodeRelation[] {
   const relations: NodeRelation[] = []
   const seen = new Map<string, NodeRelation>()
-  const itemIds: string[] = []
-  for (const triple of triples) {
-    const source = key(resolveAlias(triple.subject))
-    const target = key(resolveAlias(triple.object))
-    if (source === target || (source !== id && target !== id)) continue
+  for (let index = 0; index < triples.length; index++) {
+    const triple = triples[index]!
+    const source = endpointKey(triple.subject)
+    const target = endpointKey(triple.object)
+    if (source !== id && target !== id) continue
+    onIncident(triple, source === target, index)
+    if (source === target) continue
     const relationKey = relationKeyOf(source, triple.predicate, target)
     const known = seen.get(relationKey)
     if (known) {
@@ -266,9 +328,8 @@ export function describeNode(
       seen.set(relationKey, relation)
       relations.push(relation)
     }
-    if (triple.itemId && !itemIds.includes(triple.itemId)) itemIds.push(triple.itemId)
   }
-  return { relations, itemIds }
+  return relations
 }
 
 /** A link's hover text: its predicates, each with ×N when stated more than once. */

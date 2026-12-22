@@ -1,4 +1,9 @@
+import { DatabaseSync } from 'node:sqlite'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createDrizzleClient } from '../client'
+import { applyMigrations } from '../runner'
+import { collections, items } from '../schema'
+import { createNodeSqliteClient } from '../schema-canonical'
 import { CollectionRepo } from './collection.repo'
 import type { DrizzleClient, DbClient } from '../types'
 
@@ -138,6 +143,72 @@ describe('CollectionRepo', () => {
       expect(result).toHaveLength(2)
       expect(result[0]!.name).toBe('Newer')
     })
+  })
+
+  it('finds all collections and item counts in one query, in findAll order', async () => {
+    const sqlite = new DatabaseSync(':memory:')
+    try {
+      const client = createNodeSqliteClient(sqlite)
+      await applyMigrations(client)
+      const selectRows = vi.spyOn(client, 'selectRows')
+      const drizzle = createDrizzleClient(client)
+      const repo = new CollectionRepo(drizzle, client)
+
+      expect(await repo.findAllWithItemCounts()).toEqual([])
+      expect(selectRows).toHaveBeenCalledOnce()
+      selectRows.mockClear()
+
+      const older = {
+        id: 'a',
+        name: 'Actas',
+        description: 'Actas digitalizadas',
+        aiContext: null,
+        createdAt: 1,
+        updatedAt: 2,
+      }
+      const empty = {
+        id: 'z',
+        name: 'Vacía',
+        description: null,
+        aiContext: 'Contexto sintético',
+        createdAt: 3,
+        updatedAt: 9,
+      }
+      const middle = {
+        id: 'b',
+        name: 'Notas',
+        description: null,
+        aiContext: null,
+        createdAt: 4,
+        updatedAt: 8,
+      }
+      await drizzle.insert(collections).values([older, empty, middle])
+      await drizzle.insert(items).values([
+        { id: 'i1', title: 'Acta 1', collectionId: older.id, createdAt: 1, updatedAt: 1 },
+        { id: 'i2', title: 'Acta 2', collectionId: older.id, createdAt: 1, updatedAt: 1 },
+        { id: 'i3', title: 'Nota 1', collectionId: middle.id, createdAt: 1, updatedAt: 1 },
+      ])
+      // Item writes update collection activity; establish the intended order after seeding.
+      for (const collection of [older, empty, middle]) {
+        await client.execute('UPDATE collections SET updated_at = ? WHERE id = ?', [
+          collection.updatedAt,
+          collection.id,
+        ])
+      }
+
+      const counted = await repo.findAllWithItemCounts()
+      expect(selectRows).toHaveBeenCalledOnce()
+      expect(counted).toEqual([
+        { ...empty, itemCount: 0 },
+        { ...middle, itemCount: 1 },
+        { ...older, itemCount: 2 },
+      ])
+      expect(await repo.findAll()).toEqual([empty, middle, older])
+      expect(await repo.countItems(older.id)).toBe(2)
+      expect(await repo.countItems(empty.id)).toBe(0)
+    } finally {
+      sqlite.close()
+    }
   })
 
   describe('findAllNonEmpty', () => {

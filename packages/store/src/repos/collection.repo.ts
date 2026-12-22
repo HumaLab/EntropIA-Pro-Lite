@@ -1,4 +1,4 @@
-import { eq, desc, sql } from 'drizzle-orm'
+import { eq, desc, getTableColumns, sql } from 'drizzle-orm'
 import type { DrizzleClient, DbClient } from '../types'
 import { collections, items } from '../schema'
 import { FtsRepo } from './fts.repo'
@@ -51,6 +51,16 @@ export class CollectionRepo {
 
   async findAll(): Promise<Collection[]> {
     return this.db.select().from(collections).orderBy(desc(collections.updatedAt))
+  }
+
+  async findAllWithItemCounts(): Promise<(Collection & { itemCount: number })[]> {
+    return this.db
+      .select({
+        ...getTableColumns(collections),
+        itemCount: this.db.$count(items, eq(items.collectionId, collections.id)),
+      })
+      .from(collections)
+      .orderBy(desc(collections.updatedAt))
   }
 
   /**

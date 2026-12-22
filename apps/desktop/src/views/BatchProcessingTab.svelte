@@ -44,6 +44,7 @@
     processingSetPriority,
     processingStart,
     taskHasDetail,
+    type BatchCursor,
     type BatchSnapshot,
     type BatchSummary,
     type BatchTaskDetail,
@@ -258,10 +259,14 @@
   let prepareRequest: { key: string; id: string } | null = null
 
   // Lists
-  let activeBatches = $state<BatchSummary[]>([])
-  let historyBatches = $state<BatchSummary[]>([])
-  let historyCursor = $state<{ createdAt: number; id: string } | null>(null)
+  const historyStates = ['completed', 'completed_with_errors', 'cancelled']
+  let activeBatches = $state<BatchSummary[] | null>(null)
+  let historyBatches = $state<BatchSummary[] | null>(null)
+  let historyCursor = $state<BatchCursor | null>(null)
   let historyLoading = $state(false)
+  let listsRevision = 0
+  let activeListRevision = 0
+  let historyListRevision = 0
 
   // Detail
   let detailId = $state<string | null>(null)
@@ -386,15 +391,8 @@
     collectionsLoading = true
     try {
       const store = getStore()
-      const rows = await store.collections.findAll()
-      const withCounts = await Promise.all(
-        rows.map(async (collection) => ({
-          id: collection.id,
-          name: collection.name,
-          items: await store.collections.countItems(collection.id),
-        }))
-      )
-      collections = withCounts
+      const rows = await store.collections.findAllWithItemCounts()
+      collections = rows.map(({ id, name, itemCount }) => ({ id, name, items: itemCount }))
     } catch (error) {
       loadError = error instanceof Error ? error.message : String(error)
     } finally {
@@ -403,36 +401,50 @@
   }
 
   async function loadLists(): Promise<void> {
-    try {
-      const [active, history] = await Promise.all([
-        processingListActiveBatches(),
-        processingListBatches({
-          states: ['completed', 'completed_with_errors', 'cancelled'],
-          limit: 20,
+    const revision = ++listsRevision
+    // Publish each result unless newer data for that panel has already arrived.
+    // A live poll starting another request must not keep slow results from ever showing.
+    await Promise.all([
+      processingListActiveBatches()
+        .then((active) => {
+          if (revision <= activeListRevision) return
+          activeListRevision = revision
+          activeBatches = active
+        })
+        .catch((error) => {
+          if (revision === listsRevision) fail(error, 'lists')
         }),
-      ])
-      activeBatches = active
-      historyBatches = history.batches
-      historyCursor = history.nextCursor
-    } catch (error) {
-      fail(error, 'lists')
-    }
+      processingListBatches({ states: historyStates, limit: 20 })
+        .then((history) => {
+          if (revision <= historyListRevision) return
+          historyListRevision = revision
+          historyBatches = history.batches
+          historyCursor = history.nextCursor
+        })
+        .catch((error) => {
+          if (revision === listsRevision) fail(error, 'lists')
+        }),
+    ])
   }
 
   async function loadMoreHistory(): Promise<void> {
-    if (!historyCursor || historyLoading) return
+    const cursor = historyCursor
+    if (!cursor || historyLoading) return
     historyLoading = true
     try {
       const page = await processingListBatches({
-        states: ['completed', 'completed_with_errors', 'cancelled'],
-        cursorCreatedAt: historyCursor.createdAt,
-        cursorId: historyCursor.id,
+        states: historyStates,
+        cursorCreatedAt: cursor.createdAt,
+        cursorId: cursor.id,
         limit: 20,
       })
+      // A live refresh can replace the visible first page while this request
+      // is in flight, even if it had already started when pagination began.
+      if (historyCursor !== cursor || !historyBatches) return
       historyBatches = [...historyBatches, ...page.batches]
       historyCursor = page.nextCursor
     } catch (error) {
-      fail(error, 'history')
+      if (historyCursor === cursor) fail(error, 'history')
     } finally {
       historyLoading = false
     }
@@ -944,7 +956,6 @@
 
   onMount(() => {
     void loadCollections()
-    void loadLists()
     // Read in Pro too: correction needs the key in both variants, and an
     // unread key must never be mistaken for a missing one.
     apiKeyState(SETTINGS_KEYS.OPENROUTER_API_KEY)
@@ -974,6 +985,7 @@
         .catch(() => {})
     }
     if (LOCAL_ML) void localOcrhInfo().then((info) => (ocrhInfo = info))
+    // subscribe delivers its current snapshot immediately, including on mount.
     const unsubscribeStore = batchStore.subscribe((summary) => {
       const init = summary.init
       if (init?.recovered && !recoveryDismissed) {
@@ -1718,9 +1730,9 @@
     <div class="batch-tab__panels">
       <Card padding="sm">
         <h3 class="batch-tab__panel-title">{t('batch.active')}</h3>
-        {#if activeBatches.length === 0}
+        {#if activeBatches?.length === 0}
           <p class="batch-tab__empty">{t('batch.noWork')}</p>
-        {:else}
+        {:else if activeBatches}
           <ul class="batch-tab__batches">
             {#each activeBatches as batch (batch.id)}
               {@const summary = batch}
@@ -1797,9 +1809,9 @@
 
       <Card padding="sm">
         <h3 class="batch-tab__panel-title">{t('batch.history')}</h3>
-        {#if historyBatches.length === 0}
+        {#if historyBatches?.length === 0}
           <p class="batch-tab__empty">{t('batch.noWork')}</p>
-        {:else}
+        {:else if historyBatches}
           <!-- Every number here used to be a clause in a sentence ("4 ✓ · 1 ✗"),
                which is unscannable down a column: a table lets the eye compare
                row to row instead of re-reading each line.

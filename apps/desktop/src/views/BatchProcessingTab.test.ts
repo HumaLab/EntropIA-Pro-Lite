@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { get } from 'svelte/store'
 import { invoke } from '@tauri-apps/api/core'
 import BatchProcessingTab from './BatchProcessingTab.svelte'
-import { batchStore, type BatchTaskSummary, type BatchUsageEntry } from '$lib/batch-processing'
+import {
+  batchStore,
+  type BatchCursor,
+  type BatchSummary,
+  type BatchTaskSummary,
+  type BatchUsageEntry,
+} from '$lib/batch-processing'
 import { LOCAL_ML } from '$lib/capabilities'
 import { locale } from '$lib/i18n'
 
@@ -17,8 +23,7 @@ const { storeRef } = vi.hoisted(() => ({
   storeRef: {
     current: {
       collections: {
-        findAll: vi.fn(),
-        countItems: vi.fn(),
+        findAllWithItemCounts: vi.fn(),
       },
     },
   },
@@ -153,8 +158,9 @@ function bibliographyTask(taskId: string, itemsSeen: number | null, remoteTotal:
 }
 
 beforeEach(() => {
-  storeRef.current.collections.findAll.mockResolvedValue(COLLECTIONS)
-  storeRef.current.collections.countItems.mockResolvedValue(3)
+  storeRef.current.collections.findAllWithItemCounts
+    .mockReset()
+    .mockResolvedValue(COLLECTIONS.map((collection) => ({ ...collection, itemCount: 3 })))
   mockInvoke.mockImplementation(async (command: string) => {
     switch (command) {
       case 'processing_list_batches':
@@ -169,6 +175,178 @@ afterEach(() => {
   batchStore.destroy()
   vi.useRealTimers()
   vi.clearAllMocks()
+})
+
+describe('batch list loading', () => {
+  type Page = { batches: BatchSummary[]; nextCursor: BatchCursor | null }
+  type ListArgs = { states: string[]; cursorId: string | null }
+  const empty: Page = { batches: [], nextCursor: null }
+  const active = vi.fn<() => Promise<Page>>()
+  const history = vi.fn<(args: ListArgs) => Promise<Page>>()
+
+  function deferredPage() {
+    let resolve!: (page: Page) => void
+    const promise = new Promise<Page>((done) => (resolve = done))
+    return { promise, resolve }
+  }
+
+  function page(id: string, state: string, nextCursor: BatchCursor | null = null): Page {
+    return {
+      batches: [
+        { ...runningSnapshot(), id, state, activeUnits: 0, failedUnits: 0, succeededUnits: 4 },
+      ],
+      nextCursor,
+    }
+  }
+
+  beforeEach(async () => {
+    // The app-wide indicator may already own the store when this tab opens.
+    // Complete bootstrap separately so these counts concern the tab's own reads.
+    await batchStore.initialize()
+    active.mockReset().mockResolvedValue(empty)
+    history.mockReset().mockResolvedValue(empty)
+    mockInvoke.mockImplementation(async (command, args) => {
+      if (command !== 'processing_list_batches') return undefined
+      const request = args as ListArgs
+      return request.states.includes('completed') ? history(request) : active()
+    })
+  })
+
+  it('requests each initial list once and does not show empty states before they resolve', async () => {
+    const pending = deferredPage()
+    active.mockReturnValue(pending.promise)
+    history.mockReturnValue(pending.promise)
+    render(BatchProcessingTab)
+
+    expect(storeRef.current.collections.findAllWithItemCounts).toHaveBeenCalledTimes(1)
+    expect.soft(active).toHaveBeenCalledTimes(1)
+    expect.soft(history).toHaveBeenCalledTimes(1)
+    expect.soft(screen.queryAllByText('Sin trabajo pendiente')).toHaveLength(0)
+
+    await act(() => pending.resolve(empty))
+    expect(screen.getAllByText('Sin trabajo pendiente')).toHaveLength(2)
+  })
+
+  it.each(['history', 'active'] as const)(
+    'shows %s at 10 ms without waiting for the other list at 1000 ms',
+    async (first) => {
+      vi.useFakeTimers()
+      const pendingActive = deferredPage()
+      const pendingHistory = deferredPage()
+      active.mockReturnValue(pendingActive.promise)
+      history.mockReturnValue(pendingHistory.promise)
+      setTimeout(
+        () => pendingActive.resolve(page('active-batch', 'running')),
+        first === 'active' ? 10 : 1000
+      )
+      setTimeout(
+        () => pendingHistory.resolve(page('historic-batch', 'completed')),
+        first === 'history' ? 10 : 1000
+      )
+      render(BatchProcessingTab)
+      const [fast, slow] =
+        first === 'history'
+          ? ['historic-batch', 'active-batch']
+          : ['active-batch', 'historic-batch']
+
+      await act(() => vi.advanceTimersByTimeAsync(10))
+      expect.soft(screen.queryByText(fast)).toBeInTheDocument()
+      expect(screen.queryByText(slow)).not.toBeInTheDocument()
+
+      await act(() => vi.advanceTimersByTimeAsync(990))
+      expect(screen.getByText(fast)).toBeInTheDocument()
+      expect(screen.getByText(slow)).toBeInTheDocument()
+    }
+  )
+
+  it('renders ready history even while the next live refresh is pending', async () => {
+    const initial = deferredPage()
+    const refreshed = deferredPage()
+    history.mockReturnValueOnce(initial.promise).mockReturnValueOnce(refreshed.promise)
+    render(BatchProcessingTab)
+    await batchStore.refresh()
+
+    await act(() => initial.resolve(page('initial-history', 'completed')))
+    expect.soft(screen.queryByText('initial-history')).toBeInTheDocument()
+
+    await act(() => refreshed.resolve(page('refreshed-history', 'completed')))
+    expect(screen.getByText('refreshed-history')).toBeInTheDocument()
+    expect(screen.queryByText('initial-history')).not.toBeInTheDocument()
+  })
+
+  it('keeps the latest live results when the initial requests finish later', async () => {
+    const oldActive = deferredPage()
+    const oldHistory = deferredPage()
+    active.mockReturnValue(oldActive.promise)
+    history.mockReturnValue(oldHistory.promise)
+    render(BatchProcessingTab)
+
+    active.mockResolvedValue(page('current-active', 'running'))
+    history.mockResolvedValue(page('current-history', 'completed'))
+    await batchStore.refresh()
+    expect(await screen.findByText('current-active')).toBeInTheDocument()
+    expect(await screen.findByText('current-history')).toBeInTheDocument()
+
+    await act(async () => {
+      oldActive.resolve(page('old-active', 'running'))
+      oldHistory.resolve(page('old-history', 'completed'))
+      // Drain the promise chains before checking that neither response rendered.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    })
+    expect.soft(screen.queryByText('old-active')).not.toBeInTheDocument()
+    expect.soft(screen.queryByText('old-history')).not.toBeInTheDocument()
+    expect.soft(screen.queryByText('current-active')).toBeInTheDocument()
+    expect(screen.queryByText('current-history')).toBeInTheDocument()
+  })
+
+  it('keeps cursor pagination without appending a page from a previous history', async () => {
+    const pending = deferredPage()
+    const refreshed = deferredPage()
+    const oldFirst = page('old-first', 'completed', { id: 'old-first', createdAt: 4 })
+    const currentFirst = page('current-first', 'completed', { id: 'current-first', createdAt: 8 })
+    history.mockImplementation(({ cursorId }) => {
+      if (cursorId === 'old-first') return pending.promise
+      if (cursorId === 'current-first') return Promise.resolve(page('current-next', 'completed'))
+      return Promise.resolve(cursorId === null ? oldFirst : empty)
+    })
+    render(BatchProcessingTab)
+
+    const loadMore = await screen.findByRole('button', { name: 'Cargar más' })
+    history.mockReturnValueOnce(refreshed.promise)
+    await batchStore.refresh()
+    // The refresh is pending, so pagination still uses the visible page's cursor.
+    await fireEvent.click(loadMore)
+    expect(loadMore).toBeDisabled()
+    expect(history).toHaveBeenLastCalledWith({
+      states: ['completed', 'completed_with_errors', 'cancelled'],
+      cursorId: 'old-first',
+      cursorCreatedAt: 4,
+      limit: 20,
+    })
+
+    await act(() => refreshed.resolve(currentFirst))
+    expect(await screen.findByText('current-first')).toBeInTheDocument()
+    await act(() =>
+      pending.resolve(page('old-next', 'completed', { id: 'old-next', createdAt: 3 }))
+    )
+    expect.soft(screen.queryByText('old-next')).not.toBeInTheDocument()
+    expect(screen.queryByText('old-first')).not.toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }))
+    expect.soft(history).toHaveBeenLastCalledWith({
+      states: ['completed', 'completed_with_errors', 'cancelled'],
+      cursorId: 'current-first',
+      cursorCreatedAt: 8,
+      limit: 20,
+    })
+    const table = screen.getByRole('table', { name: 'Historial de lotes' })
+    expect(
+      within(table)
+        .getAllByRole('button')
+        .map((button) => button.textContent?.trim())
+    ).toEqual(['current-first', 'current-next'])
+    expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument()
+  })
 })
 
 describe('BatchProcessingTab batch controls', () => {

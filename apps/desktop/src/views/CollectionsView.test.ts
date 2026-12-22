@@ -2,12 +2,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CollectionsView from './CollectionsView.svelte'
 import { locale } from '$lib/i18n'
+import { tick } from 'svelte'
 
 const { storeRef, navigationRef, workspaceRef } = vi.hoisted(() => ({
   storeRef: {
     current: {
       collections: {
-        findAll: vi.fn(),
+        findAllWithItemCounts: vi.fn(),
         findAllNonEmpty: vi.fn(),
         countItems: vi.fn(),
         create: vi.fn(),
@@ -35,9 +36,11 @@ type CollectionRow = {
 function createStore(collections: CollectionRow[], count = 0) {
   return {
     collections: {
-      findAll: vi.fn().mockResolvedValue(collections),
+      findAllWithItemCounts: vi
+        .fn()
+        .mockResolvedValue(collections.map((collection) => ({ ...collection, itemCount: count }))),
       findAllNonEmpty: vi.fn().mockResolvedValue(collections),
-      countItems: vi.fn().mockResolvedValue(count),
+      countItems: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -273,6 +276,8 @@ describe('CollectionsView consumer compatibility', () => {
     expect(count).toHaveClass('collections-intro__meta')
     expect(screen.queryByRole('button', { name: '1 colección' })).not.toBeInTheDocument()
     expect(await screen.findByText('7 documentos')).toBeInTheDocument()
+    expect(storeRef.current.collections.findAllWithItemCounts).toHaveBeenCalledOnce()
+    expect(storeRef.current.collections.countItems).not.toHaveBeenCalled()
     expect(await screen.findByText('Colección histórica')).toBeInTheDocument()
 
     const card = (await screen.findByRole('button', { name: /Historia/i })) as HTMLButtonElement
@@ -387,9 +392,13 @@ describe('CollectionsView consumer compatibility', () => {
 
   it('reloads the list when an assistant changed the collections', async () => {
     render(CollectionsView)
-    await waitFor(() => expect(storeRef.current.collections.findAll).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(storeRef.current.collections.findAllWithItemCounts).toHaveBeenCalledOnce()
+    )
     window.dispatchEvent(new CustomEvent('entropia:collections-changed-externally'))
-    await waitFor(() => expect(storeRef.current.collections.findAll).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(storeRef.current.collections.findAllWithItemCounts).toHaveBeenCalledTimes(2)
+    )
   })
 
   it('does not notify the document explorer when the write fails', async () => {
@@ -413,57 +422,57 @@ describe('CollectionsView consumer compatibility', () => {
     }
   })
 
-  it('ignores stale collection loads that resolve after a newer refresh', async () => {
-    const firstLoad = deferred<CollectionRow[]>()
-    const secondLoad = deferred<CollectionRow[]>()
-    const oldCollection: CollectionRow = {
-      id: 'col-old',
-      name: 'Historia vieja',
-      description: null,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    }
-    const newCollection: CollectionRow = {
-      id: 'col-new',
-      name: 'Historia nueva',
-      description: null,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    }
-    const findAll = vi
-      .fn()
-      .mockReturnValueOnce(firstLoad.promise)
-      .mockReturnValueOnce(secondLoad.promise)
+  it.each(['resolve', 'reject'] as const)(
+    'ignores stale collection loads that %s after a newer refresh',
+    async (settle) => {
+      type CountedRow = CollectionRow & { itemCount: number }
+      const firstLoad = deferred<CountedRow[]>()
+      const secondLoad = deferred<CountedRow[]>()
+      const oldCollection: CollectionRow = {
+        id: 'col-old',
+        name: 'Historia vieja',
+        description: null,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }
+      const newCollection: CollectionRow = {
+        id: 'col-new',
+        name: 'Historia nueva',
+        description: null,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }
+      storeRef.current = createStore([])
+      storeRef.current.collections.findAllWithItemCounts
+        .mockReturnValueOnce(firstLoad.promise)
+        .mockReturnValueOnce(secondLoad.promise)
+      storeRef.current.collections.create.mockResolvedValue(newCollection)
 
-    storeRef.current = {
-      collections: {
-        findAll,
-        findAllNonEmpty: vi.fn(),
-        countItems: vi.fn().mockResolvedValue(0),
-        create: vi.fn().mockResolvedValue(newCollection),
-        delete: vi.fn(),
-      },
-    }
+      render(CollectionsView)
 
-    render(CollectionsView)
+      await fireEvent.click(screen.getByRole('button', { name: 'Nueva colección' }))
+      await fireEvent.input(screen.getByPlaceholderText('Nombre de la colección'), {
+        target: { value: 'Historia nueva' },
+      })
+      await fireEvent.click(screen.getByRole('button', { name: 'Crear colección' }))
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Nueva colección' }))
-    await fireEvent.input(screen.getByPlaceholderText('Nombre de la colección'), {
-      target: { value: 'Historia nueva' },
-    })
-    await fireEvent.click(screen.getByRole('button', { name: 'Crear colección' }))
+      secondLoad.resolve([{ ...newCollection, itemCount: 7 }])
+      expect(await screen.findByRole('heading', { name: 'Historia nueva' })).toBeInTheDocument()
 
-    secondLoad.resolve([newCollection])
+      if (settle === 'resolve') {
+        firstLoad.resolve([{ ...oldCollection, itemCount: 2 }])
+      } else {
+        firstLoad.reject(new Error('stale database error'))
+      }
+      await firstLoad.promise.catch(() => undefined)
+      await tick()
 
-    expect(await screen.findByRole('heading', { name: 'Historia nueva' })).toBeInTheDocument()
-
-    firstLoad.resolve([oldCollection])
-
-    await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Historia nueva' })).toBeInTheDocument()
+      expect(screen.getByText('7 documentos')).toBeInTheDocument()
       expect(screen.queryByRole('heading', { name: 'Historia vieja' })).not.toBeInTheDocument()
-    })
-  })
+      expect(screen.queryByText('stale database error')).not.toBeInTheDocument()
+    }
+  )
 })
 
 describe('CollectionsView import action', () => {

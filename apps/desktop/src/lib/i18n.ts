@@ -3359,6 +3359,8 @@ const es = {
   'item.error.summarize': 'No se pudo generar el resumen.',
   'item.error.correctOcr': 'No se pudo corregir el texto con OCR.',
   'item.error.correctOcrFailed': 'No se pudo corregir el texto con OCR: {error}',
+  'item.ocrCorrectionContentFilter':
+    'El filtro de contenido del proveedor bloqueó la respuesta. Se conservó el texto original del OCR.',
   'item.ocrCorrectionRejected.deleted':
     'La corrección borró buena parte del texto; se conservó el original.',
   'item.ocrCorrectionRejected.loop':
@@ -7652,6 +7654,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'item.error.summarize': 'Could not generate the summary.',
   'item.error.correctOcr': 'Could not correct the OCR text.',
   'item.error.correctOcrFailed': 'Could not correct the OCR text: {error}',
+  'item.ocrCorrectionContentFilter':
+    'The provider’s content filter blocked the response. The original OCR text was kept.',
   'item.ocrCorrectionRejected.deleted':
     'The correction deleted much of the text; the original was kept.',
   'item.ocrCorrectionRejected.loop':

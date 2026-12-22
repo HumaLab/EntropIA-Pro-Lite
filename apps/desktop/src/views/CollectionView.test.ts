@@ -160,6 +160,8 @@ vi.mock('$lib/db', () => ({
   getStore: () => storeRef.current,
 }))
 
+// The analysis panel starts loading the 3D renderer early; these tests never draw it.
+vi.mock('$lib/graph-renderer', () => ({ loadGraphRenderer: () => new Promise(() => {}) }))
 vi.mock('$lib/pane-context', () => ({
   getNavigation: () => navigationRef,
   getPaneId: () => 'pane-test',
@@ -750,6 +752,41 @@ describe('CollectionView consumer compatibility', () => {
         '0 items | 0 assets | 0 with OCR | 0 with Embed | 0 with NER | 0 with Triplets'
       )
     ).not.toBeInTheDocument()
+  })
+
+  it('does not scan collection stats when page one finishes after leaving the view', async () => {
+    const page = deferred<{ items: never[]; nextCursor: null; hasMore: false }>()
+    const store = createStore([])
+    const findCardSummariesPage = vi.fn(() => page.promise)
+    Object.assign(store.items, { findCardSummariesPage })
+    storeRef.current = store
+    const { unmount } = render(CollectionView, { collectionId: 'col-1' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(findCardSummariesPage).toHaveBeenCalledTimes(1)
+    unmount()
+    page.resolve({ items: [], nextCursor: null, hasMore: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.items.getCollectionStats).not.toHaveBeenCalled()
+  })
+
+  it('does not reload a closed collection when an earlier import finishes', async () => {
+    const { trackInflight } = await import('$lib/inflight.svelte')
+    const done = deferred<void>()
+    const importing = trackInflight('collection:import:col-1', () => done.promise)
+    const store = createStore([])
+    const findCardSummariesPage = vi
+      .fn()
+      .mockResolvedValue({ items: [], nextCursor: null, hasMore: false })
+    Object.assign(store.items, { findCardSummariesPage })
+    storeRef.current = store
+    const { unmount } = render(CollectionView, { collectionId: 'col-1' })
+    await vi.advanceTimersByTimeAsync(0)
+    unmount()
+    done.resolve()
+    await importing
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.items.getCollectionStats.mock.calls).toEqual([['col-1']])
+    expect(findCardSummariesPage).toHaveBeenCalledTimes(1)
   })
 
   it('ignores stale item loads that resolve after a newer search', async () => {

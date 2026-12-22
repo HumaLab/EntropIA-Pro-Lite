@@ -233,6 +233,10 @@ opt-level = 3
 [profile.dev.package.crc32fast]
 opt-level = 3
 
+# Graph revalidation hashes the complete ordered passage payload on every read.
+[profile.dev.package."sha2:0.11"]
+opt-level = 3
+
 [profile.dev.package.simd-adler32]
 opt-level = 3
 

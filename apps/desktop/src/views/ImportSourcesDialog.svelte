@@ -41,7 +41,7 @@
   const currentLocale = locale
   const numberFormatter = $derived.by(() => new Intl.NumberFormat(intlLocale($currentLocale)))
 
-  let collections = $state<Array<Collection & { count: number }>>([])
+  let collections = $state<Array<Collection & { itemCount: number }>>([])
   let loading = $state(true)
   let loadError = $state<string | null>(null)
 
@@ -74,12 +74,7 @@
     loadError = null
     try {
       const store = getStore()
-      const found = await store.collections.findAll()
-      const withCounts: Array<Collection & { count: number }> = []
-      for (const collection of found) {
-        withCounts.push({ ...collection, count: await store.collections.countItems(collection.id) })
-      }
-      collections = withCounts
+      collections = await store.collections.findAllWithItemCounts()
     } catch (e) {
       loadError = e instanceof Error ? e.message : t('home.importDialog.errorLoad')
     } finally {
@@ -315,9 +310,9 @@
             <RadioCard value={collection.id} label={collection.name}>
               {#snippet description()}
                 <span class="import-dialog__option-count" aria-hidden="true">
-                  {formatCount(collection.count)}
+                  {formatCount(collection.itemCount)}
                 </span>
-                <span class="sr-only">{itemCountLabel(collection.count)}</span>
+                <span class="sr-only">{itemCountLabel(collection.itemCount)}</span>
               {/snippet}
             </RadioCard>
           {/each}

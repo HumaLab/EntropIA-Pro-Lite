@@ -309,6 +309,16 @@ export function processingAssetActiveTask(
   return invoke<AssetActiveTask | null>('processing_asset_active_task', { assetId, kind })
 }
 
+// Keep in step with MAX_ACTIVE_OCR_ASSETS in processing/commands.rs.
+export const OCR_ACTIVE_TASKS_BATCH_SIZE = 64
+
+/** Returns only pages with live OCR; the queue still owns each page's state. */
+export function processingAssetsActiveOcr(
+  assetIds: string[]
+): Promise<Record<string, AssetActiveTask>> {
+  return invoke<Record<string, AssetActiveTask>>('processing_assets_active_ocr', { assetIds })
+}
+
 /**
  * `afterTaskId` walks forward from a cursor, `offset` jumps to a fixed place
  * in the same ordering. Numbered pages need the second: a cursor can only ever

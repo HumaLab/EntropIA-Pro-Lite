@@ -1353,6 +1353,66 @@ pub async fn processing_asset_active_task(
     .await
 }
 
+// Keep in step with OCR_ACTIVE_TASKS_BATCH_SIZE in batch-processing.ts.
+const MAX_ACTIVE_OCR_ASSETS: usize = 64;
+
+fn active_ocr_batch(
+    conn: &Connection,
+    asset_ids: &[String],
+) -> Result<HashMap<String, AssetActiveTaskDto>, String> {
+    // Prefilter only to live candidates using the queue's partial index. The
+    // single-page reader still decides demand, state, and attempt progress.
+    let excluded = TERMINAL_TASK_STATES
+        .iter()
+        .map(|state| format!("'{state}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let placeholders = vec!["?"; asset_ids.len()].join(", ");
+    let lookup_error = |e| format!("Failed to look up live OCR candidates: {e}");
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT subject_id FROM processing_tasks
+             WHERE domain = 'corpus' AND subject_kind = 'asset' AND kind = 'ocr'
+               AND subject_id IN ({placeholders}) AND state NOT IN ({excluded})"
+        ))
+        .map_err(lookup_error)?;
+    let candidates = stmt
+        .query_map(rusqlite::params_from_iter(asset_ids), |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(lookup_error)?;
+    let mut active = HashMap::new();
+    for candidate in candidates {
+        let asset_id = candidate.map_err(lookup_error)?;
+        // Restoration has always treated an error on a page as no active task.
+        if let Ok(Some(task)) = asset_active_task(conn, &asset_id, "ocr") {
+            active.insert(asset_id, task);
+        }
+    }
+    Ok(active)
+}
+
+#[tauri::command]
+pub async fn processing_assets_active_ocr(
+    asset_ids: Vec<String>,
+    db: State<'_, AppDbState>,
+) -> Result<HashMap<String, AssetActiveTaskDto>, String> {
+    if asset_ids.len() > MAX_ACTIVE_OCR_ASSETS {
+        return Err(format!(
+            "Expected at most {MAX_ACTIVE_OCR_ASSETS} asset IDs"
+        ));
+    }
+    if asset_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let db_path = db.db_path.clone();
+    blocking(move || {
+        let conn = open_ready(&db_path)?;
+        active_ocr_batch(&conn, &asset_ids)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn processing_list_tasks(
     batch_id: String,
@@ -1504,6 +1564,65 @@ mod tests {
             Some(2000),
             "the open attempt, not the finished one"
         );
+    }
+
+    #[test]
+    fn active_ocr_batch_matches_single_page_probe() {
+        let (_dir, conn) = archive();
+        conn.execute(
+            "INSERT INTO processing_batches (id, request_id, origin, state, desired_state, operations, created_at, updated_at)
+             VALUES ('b', 'req', 'manual', 'running', 'run', '[\"ocr\"]', 1, 1)",
+            [],
+        )
+        .unwrap();
+        let pending =
+            repository::admit_or_attach(&conn, "b", "ocr", "ast_alfa_1", 0, "fp", "c", None)
+                .unwrap()
+                .task_id;
+        let running =
+            repository::admit_or_attach(&conn, "b", "ocr", "ast_alfa_2", 0, "fp", "c", None)
+                .unwrap()
+                .task_id;
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'running', progress_done = 2, progress_total = 5
+             WHERE id = ?1",
+            [&running],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO processing_attempts (task_id, attempt_number, lease_epoch, started_at, finished_at, outcome)
+             VALUES (?1, 1, 1, 2000, NULL, 'open')",
+            [&running],
+        )
+        .unwrap();
+
+        let ids = ["ast_alfa_1", "missing", "ast_alfa_2", "ast_alfa_1"].map(str::to_owned);
+        let only_requested = active_ocr_batch(&conn, &ids[..2]).unwrap();
+        assert_eq!(only_requested.len(), 1);
+        assert!(only_requested.contains_key("ast_alfa_1"));
+        let compare = |expected_len| {
+            let active = active_ocr_batch(&conn, &ids).unwrap();
+            assert_eq!(active.len(), expected_len);
+            for asset_id in &ids {
+                let single = asset_active_task(&conn, asset_id, "ocr").unwrap();
+                assert_eq!(
+                    serde_json::to_value(active.get(asset_id)).unwrap(),
+                    serde_json::to_value(single).unwrap(),
+                    "{asset_id}"
+                );
+            }
+        };
+        compare(2);
+
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'interrupted' WHERE id = ?1",
+            [&pending],
+        )
+        .unwrap();
+        compare(1);
+        conn.execute("UPDATE processing_batches SET desired_state = 'pause'", [])
+            .unwrap();
+        compare(0);
     }
 
     /// Planning normally moves a draft to `ready` in the background; these

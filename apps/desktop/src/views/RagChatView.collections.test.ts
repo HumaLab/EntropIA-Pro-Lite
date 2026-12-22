@@ -10,7 +10,7 @@ import RagChatView from './RagChatView.svelte'
 const { storeMock } = vi.hoisted(() => ({
   storeMock: {
     collections: {
-      findAll: vi.fn(),
+      findAllWithItemCounts: vi.fn(),
       countItems: vi.fn(),
     },
   },
@@ -71,15 +71,11 @@ beforeEach(() => {
   locale.set('es')
   mockInvoke.mockReset()
   ragChat.reset()
-  storeMock.collections.findAll.mockReset()
   storeMock.collections.countItems.mockReset()
-  storeMock.collections.findAll.mockResolvedValue([
-    { id: 'col-1', name: 'Archivo General' },
-    { id: 'col-2', name: 'Hemeroteca' },
+  storeMock.collections.findAllWithItemCounts.mockReset().mockResolvedValue([
+    { id: 'col-1', name: 'Archivo General', itemCount: 12 },
+    { id: 'col-2', name: 'Hemeroteca', itemCount: 3 },
   ])
-  storeMock.collections.countItems.mockImplementation(async (id: string) =>
-    id === 'col-1' ? 12 : 3
-  )
 })
 
 describe('RagChatView collection choice', () => {
@@ -101,6 +97,9 @@ describe('RagChatView collection choice', () => {
     await fireEvent.click(await screen.findByRole('button', { name: /Todas las colecciones/ }))
     const archive = await screen.findByRole('menuitemcheckbox', { name: /Archivo General · 12/ })
     expect(archive).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('menuitemcheckbox', { name: /Hemeroteca · 3/ })).toBeInTheDocument()
+    expect(storeMock.collections.findAllWithItemCounts).toHaveBeenCalledOnce()
+    expect(storeMock.collections.countItems).not.toHaveBeenCalled()
     await fireEvent.click(archive)
 
     await waitFor(() =>
@@ -183,11 +182,22 @@ describe('RagChatView collection choice', () => {
   })
 
   it('hides the choice when the corpus has no collections', async () => {
-    storeMock.collections.findAll.mockResolvedValue([])
+    storeMock.collections.findAllWithItemCounts.mockResolvedValue([])
     setupBackend()
     render(RagChatView)
 
-    await waitFor(() => expect(storeMock.collections.findAll).toHaveBeenCalled())
+    await waitFor(() => expect(storeMock.collections.findAllWithItemCounts).toHaveBeenCalledOnce())
     expect(screen.queryByRole('button', { name: /colecciones/ })).toBeNull()
+  })
+
+  it('hides the choice on load failure without clearing the saved selection', async () => {
+    ragChat.setCollections(['col-2'])
+    storeMock.collections.findAllWithItemCounts.mockRejectedValue(new Error('db locked'))
+    setupBackend()
+    render(RagChatView)
+
+    await waitFor(() => expect(storeMock.collections.findAllWithItemCounts).toHaveBeenCalledOnce())
+    expect(screen.queryByRole('button', { name: /colecciones/ })).toBeNull()
+    expect(get(ragChat).collections).toEqual(['col-2'])
   })
 })

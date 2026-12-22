@@ -3,16 +3,14 @@
   import { locale, t } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
   import { workspace } from '$lib/workspace'
+  import { bibliographySearchWorks } from '$lib/bibliography-search'
   import {
-    bibliographyLibraryStatus,
-    bibliographySearchWorks,
-    type BibliographyLibraryStatusRow,
-  } from '$lib/bibliography-search'
-  import {
+    bibliographyListLibraries,
     bibliographyListWorks,
     readBibliotecaSort,
     writeBibliotecaSort,
     type BibliotecaSort,
+    type BibliographyLibrary,
     type BibliographyWorkRow,
   } from '$lib/bibliography-library'
   import {
@@ -67,7 +65,7 @@
     libraryName: string
   }
 
-  let libraries = $state<BibliographyLibraryStatusRow[]>([])
+  let libraries = $state<BibliographyLibrary[]>([])
   let selected = $state<LibraryRef | null>(null)
   let noLibraries = $state(false)
   let works = $state<BibliographyWorkRow[]>([])
@@ -136,7 +134,7 @@
     },
     ...libraries.map((library) => {
       const ref: LibraryRef = {
-        libraryType: library.libraryType as 'user' | 'group',
+        libraryType: library.libraryType,
         libraryId: library.libraryId,
       }
       return {
@@ -224,8 +222,7 @@
 
   async function bootstrap(): Promise<void> {
     try {
-      const status = await bibliographyLibraryStatus()
-      libraries = status.libraries
+      libraries = await bibliographyListLibraries()
       if (libraries.length === 0) {
         noLibraries = true
         loading = false

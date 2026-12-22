@@ -9,7 +9,7 @@ Operational guide to the current SQLite schema, its runtime creation, and diagno
 | Layer | Authority | What it creates |
 |---|---|---|
 | Migrated schema | `packages/store/src/migrations/*.sql` (`0001`..`0065`), applied by Rust (`apps/desktop/src-tauri/src/db/migrations.rs`); `schema_full.sql` fixture | Business tables, batch processing, Writing, Zotero/Biblioteca, web captures, custom schemas, `vec_assets`, `rag_chunks`, FTS, and migration indexes/triggers |
-| Rust startup/runtime | `db/repairs.rs`, `db/schema_audit.rs`, `settings.rs`, `nlp/embeddings.rs`, `sync/schema.rs` | Idempotent repairs, the trigger/view audit, `app_settings`, `rag_asset_embedding_state`, and ten `sync_*` tables |
+| Rust startup/runtime | `db/repairs.rs`, `db/schema_audit.rs`, `db/commands/graph/marks.rs`, `settings.rs`, `nlp/embeddings.rs`, `sync/schema.rs` | Idempotent repairs, the trigger/view audit, `app_settings`, `rag_asset_embedding_state`, and ten `sync_*` tables |
 | SQLite/FTS5 internals | SQLite | `sqlite_sequence` and the shadow tables of `fts_items`, `rag_chunks_fts`, and `bibliographic_profile_fts` |
 
 `packages/store/src/schema.ts` is a partial ORM model. It does not replace the migrated DDL or the DDL created by Rust. The migration registry the renderer uses (`packages/store/src/migrations.generated.ts`) is generated from the `.sql` files with `pnpm --filter @entropia/store generate-migrations`; each migration's design notes live in `packages/store/src/migrations/NOTES.md`.
@@ -54,7 +54,7 @@ Backups (**Settings → Backups**) are `entropia-backup-<UTC>` folders holding a
 5. The renderer runs `runMigrations()` as a verification only: it checks the horizon is applied and runs no DDL. Since Phase 4.4a a SQLite authorizer rejects every schema statement (CREATE/DROP/ALTER, REINDEX, ANALYZE) coming from the renderer.
 6. At close, when worthwhile, the app compacts the database with `VACUUM` and switches it to `auto_vacuum = INCREMENTAL` (`db/compact.rs`); from then on it reclaims free pages in bounded steps at startup.
 
-`apps/desktop/src-tauri/tests/fixtures/schema_full.sql` represents the migrated result of a fresh install and `schema_canonical.json` is the canonical dump that pins the Rust runner to the TypeScript one. They do not include runtime-only tables (`app_settings`, `rag_asset_embedding_state`, `sync_*`) or the shadow tables SQLite creates when materializing FTS5.
+`apps/desktop/src-tauri/tests/fixtures/schema_full.sql` represents the migrated result of a fresh install and `schema_canonical.json` is the canonical dump that pins the Rust runner to the TypeScript one. They do not include runtime-only tables (`app_settings`, `dev_graph_marks`, `rag_asset_embedding_state`, `sync_*`) or the shadow tables SQLite creates when materializing FTS5.
 
 ## Table classification
 
@@ -98,6 +98,8 @@ Each new column on a synced table raises the account `schema_tag` on the first p
 `_migrations`, `vec_assets`, `rag_chunks`, `fts_items`, `fts_items_vocab`, `rag_chunks_fts`.
 
 ### Created or managed by Rust at runtime
+
+The first graph read in Lite or Pro installs `dev_graph_marks` and nine local triggers. Despite its historical name, this private table is not debug-only. It stores a random stamp per accessed collection, not passage content. It never enters `_migrations` or `sync_oplog` and does not raise `schema_tag`. On reopening, the audit checks the trigger definitions and the graph must validate its content again.
 
 `app_settings`, `rag_asset_embedding_state`, `sync_meta`, `sync_oplog`, `sync_row_versions`, `sync_conflicts`, `sync_pending_rows`, `sync_pending_blobs`, `sync_web_pending_blobs`, `sync_pending_fts`, `sync_topic_aliases`, `sync_blob_index`.
 
@@ -192,6 +194,7 @@ entropia.sqlite
 │   └── bibliographic_profile_fts: item_id, canonical_text
 ├── Rust runtime
 │   ├── app_settings: key, value
+│   ├── dev_graph_marks: id, stamp
 │   ├── rag_asset_embedding_state: asset_id, item_id, rag_incomplete, failure_count, next_retry_at_ms, last_error, updated_at_ms
 │   ├── sync_meta: key, value
 │   ├── sync_oplog: seq, table_name, row_id, op, changed_at
@@ -380,13 +383,14 @@ SQLite also creates automatic indexes for PK/UNIQUE constraints; they are omitte
 | `trg_processing_extractions_*`, `trg_processing_transcriptions_*` | 6 | INSERT/UPDATE/DELETE on `extractions` and `transcriptions` | Bump the asset's source revision in `processing_asset_revisions` so batches invalidate stale embeddings |
 | `processing_tasks_settle_dependents` | 1 | `processing_tasks` | When a task ends, moves the blocked tasks that depended on it to `pending` or, if it did not succeed, marks them `failed` with `dependency_failed` |
 | `bibliographic_profile_fts_*` | 3 | INSERT/UPDATE/DELETE on `bibliographic_semantic_profiles` | Keep `bibliographic_profile_fts` current |
-| `trg_sync_*` | 54 | 18 tables x INSERT/UPDATE/DELETE | Appends operations to `sync_oplog` when capture is enabled and a pull is not being applied |
+| `dev_graph_*` | 9 | `items`, `triples`, `entities` | Rotate affected collection stamps even during pull; no sync event |
+| `trg_sync_*` | 57 | 19 tables x INSERT/UPDATE/DELETE | Appends operations to `sync_oplog` when capture is enabled and a pull is not being applied |
 
-The exact sync allowlist is: `collections`, `items`, `assets`, `notes`, `annotations`, `extractions`, `transcriptions`, `layouts`, `entities`, `triples`, `topics`, `item_topics`, `llm_results`, `rag_conversations`, `rag_messages`, `vec_assets`, `web_sources`, `web_captures` (the last two only travel when the server announces the `web-capture-v1` capability).
+The exact sync allowlist is: `collections`, `items`, `assets`, `notes`, `annotations`, `extractions`, `transcriptions`, `layouts`, `entities`, `triples`, `topics`, `item_topics`, `llm_results`, `rag_conversations`, `rag_messages`, `vec_assets`, `web_sources`, `web_captures` (these two require `web-capture-v1`), and `entity_aliases` (requires `entity-aliases-v1`).
 
 Manuscripts (`writing_*`) and finished investigations do not go through these triggers: they have their own sync cycles (`sync/writing_*.rs`, `sync/research_*.rs`) with their own state in `sync_meta`. The `processing_*`, `zotero_*`/`bibliographic_*`, and `extraction_*` families are local.
 
-`rag_chunks` and `rag_asset_embedding_state` are **not in the sync allowlist**: chunks and repair state are derived/local. FTS and `sync_*` tables are not synced either. Sync triggers require `sync_meta.capture_enabled='1'` and `sync_meta.applying<>'1'`; without a `device_id`, `ensure_capture` clears `sync_oplog`. The current template version is `triggers_version='2'`. `ensure_capture` always runs all 54 `CREATE TRIGGER IF NOT EXISTS`, so it self-heals after a migration that rebuilds a table.
+`rag_chunks` and `rag_asset_embedding_state` are **not in the sync allowlist**: chunks and repair state are derived/local. FTS and `sync_*` tables are not synced either. Sync triggers require `sync_meta.capture_enabled='1'` and `sync_meta.applying<>'1'`; without a `device_id`, `ensure_capture` clears `sync_oplog`. The current template version is `triggers_version='2'`. `ensure_capture` always runs all 57 `CREATE TRIGGER IF NOT EXISTS`, so it self-heals after a migration that rebuilds a table.
 
 `rag_chunks_fts` has no UPDATE trigger. Runtime replaces chunks through delete/insert; manually updating `rag_chunks.text_content` would leave FTS stale and must be avoided or paired with explicit reindexing.
 

@@ -323,27 +323,20 @@
   // Read once per view, the first time the scope includes the corpus. A
   // collection the user picked earlier in the session and has since been
   // deleted is dropped from the choice, so it never narrows to nothing.
-  let corpusCollections = $state<Array<{ id: string; name: string; items: number }>>([])
+  let corpusCollections = $state<Array<{ id: string; name: string; itemCount: number }>>([])
   let collectionMenuOpen = $state(false)
   let collectionsRequested = false
 
   async function loadCollections() {
     try {
       const store = getStore()
-      const found = await store.collections.findAll()
-      const counted = await Promise.all(
-        found.map(async (collection) => ({
-          id: collection.id,
-          name: collection.name,
-          items: await store.collections.countItems(collection.id),
-        }))
-      )
-      corpusCollections = counted
+      const found = await store.collections.findAllWithItemCounts()
+      corpusCollections = found
       const chosen = $ragChat.collections
       if (chosen) {
-        const known = chosen.filter((id) => counted.some((collection) => collection.id === id))
+        const known = chosen.filter((id) => found.some((collection) => collection.id === id))
         if (known.length !== chosen.length) {
-          ragChat.setCollections(known.length === counted.length ? null : known)
+          ragChat.setCollections(known.length === found.length ? null : known)
         }
       }
     } catch {
@@ -396,8 +389,8 @@
       label:
         $currentLocale &&
         `${collection.name} · ${t(
-          collection.items === 1 ? 'ragChat.collectionItemsOne' : 'ragChat.collectionItemsMany',
-          { count: collection.items }
+          collection.itemCount === 1 ? 'ragChat.collectionItemsOne' : 'ragChat.collectionItemsMany',
+          { count: collection.itemCount }
         )}`,
       checked: checkedCollectionIds.has(collection.id),
       onselect: () =>

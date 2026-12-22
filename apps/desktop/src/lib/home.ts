@@ -7,7 +7,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { CorpusStats } from '@entropia/store'
 import { getStore } from './db'
-import { writing } from './writing'
 import { researchList } from './research'
 import type { View } from './navigation'
 
@@ -22,7 +21,7 @@ export interface HomeWritingDocumentSource {
   id: string
   title: string
   updated_at: number
-  /** Already loaded by `listDocuments()` — reused here for the Continuar word count (T3f). */
+  /** Returned with the document row — reused here for the Continuar word count (T3f). */
   current_content_json: string
 }
 
@@ -255,14 +254,22 @@ export interface HomeSnapshot {
   errors: HomeSnapshotErrors
 }
 
+export interface HomePanels {
+  stats: { stats: CorpusStats | null; error: string | null }
+  continuar: { continuar: HomeRecentEntry[]; isFirstRun: boolean; error: string | null }
+  activity: { activity: HomeActivityEntry[]; error: string | null }
+}
+
+type PanelHandlers = { [Panel in keyof HomePanels]?: (result: HomePanels[Panel]) => void }
+type ProcessingHandlers = Pick<PanelHandlers, 'stats' | 'activity'>
+type ContinuarProgress = (entries: HomeRecentEntry[]) => void
+
 function errorMessage(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught)
 }
 
 /** Never throws: a corpus-stats failure is reported, not thrown (T3l). */
-async function loadCorpusStats(
-  store: ReturnType<typeof getStore>
-): Promise<{ stats: CorpusStats | null; error: string | null }> {
+async function loadCorpusStats(store: ReturnType<typeof getStore>): Promise<HomePanels['stats']> {
   try {
     return { stats: await store.items.getCorpusStats(), error: null }
   } catch (caught) {
@@ -275,15 +282,7 @@ async function loadCollectionSources(
   store: ReturnType<typeof getStore>
 ): Promise<{ sources: HomeCollectionSource[]; error: string | null }> {
   try {
-    const rows = await store.collections.findAll()
-    const sources: HomeCollectionSource[] = await Promise.all(
-      rows.map(async (collection) => ({
-        id: collection.id,
-        name: collection.name,
-        updatedAt: collection.updatedAt,
-        itemCount: await store.collections.countItems(collection.id),
-      }))
-    )
+    const sources = await store.collections.findAllWithItemCounts()
     return { sources, error: null }
   } catch (caught) {
     return { sources: [], error: errorMessage(caught) }
@@ -296,18 +295,18 @@ async function loadWritingSources(): Promise<{
   error: string | null
 }> {
   try {
-    await writing.listDocuments()
-    return {
-      sources: writing.snapshot.documents.map((document) => ({
-        id: document.id,
-        title: document.title,
-        updated_at: document.updated_at,
-        current_content_json: document.current_content_json,
-      })),
-      error: null,
-    }
+    // Read this request's active rows, not Writing's shared snapshot, which
+    // can still hold old documents after a failed or overlapping read.
+    const sources = await invoke<HomeWritingDocumentSource[]>('writing_list_documents', {
+      statuses: ['active'],
+    })
+    return { sources, error: null }
   } catch (caught) {
-    return { sources: [], error: errorMessage(caught) }
+    const error =
+      caught && typeof caught === 'object' && 'message' in caught
+        ? String(caught.message)
+        : errorMessage(caught)
+    return { sources: [], error }
   }
 }
 
@@ -328,63 +327,99 @@ async function loadResearchSources(): Promise<{
 }
 
 /** Never throws: a source that fails to load is treated as empty, error reported (T3l). */
-async function loadRecentActivitySources(
+async function loadRecentActivity(
   store: ReturnType<typeof getStore>
-): Promise<{ sources: HomeRecentActivitySource[]; error: string | null }> {
+): Promise<HomePanels['activity']> {
   try {
-    return { sources: await store.items.findRecentActivity(5), error: null }
+    return { activity: mapRecentActivity(await store.items.findRecentActivity(5)), error: null }
   } catch (caught) {
-    return { sources: [], error: errorMessage(caught) }
+    return { activity: [], error: errorMessage(caught) }
   }
 }
 
-/**
- * Loads the whole home overview: corpus stats, the merged Continuar list and
- * the Actividad reciente list. Never rejects (T3l): stats,
- * Continuar's three inputs and Actividad each load independently, and a
- * failing source is reported in `errors` rather than failing the others or
- * being silently treated as "nothing to show".
- */
-export async function loadHomeSnapshot(): Promise<HomeSnapshot> {
-  const store = getStore()
+async function loadContinuar(
+  store: ReturnType<typeof getStore>,
+  onProgress?: ContinuarProgress
+): Promise<HomePanels['continuar']> {
+  const sources: HomeRecentSources = { collections: [], writing: [], research: [] }
+  const entries = () => attachContinuarWordCounts(mergeRecentActivity(sources), sources.writing)
+  let pending = 3
+  function datedReady(added: number) {
+    if (--pending > 0 && added > 0) onProgress?.(entries())
+  }
 
-  const [statsResult, collectionsResult, writingResult, researchResult, activityResult] =
-    await Promise.all([
-      loadCorpusStats(store),
-      loadCollectionSources(store),
-      loadWritingSources(),
-      loadResearchSources(),
-      loadRecentActivitySources(store),
-    ])
-
-  const continuar = attachContinuarWordCounts(
-    mergeRecentActivity({
-      collections: collectionsResult.sources,
-      writing: writingResult.sources,
-      research: researchResult.sources,
+  const [collectionsResult, writingResult, researchResult] = await Promise.all([
+    loadCollectionSources(store).then((result) => {
+      sources.collections = result.sources
+      datedReady(result.sources.length)
+      return result
     }),
-    writingResult.sources
-  )
+    loadWritingSources().then((result) => {
+      sources.writing = result.sources
+      datedReady(result.sources.length)
+      return result
+    }),
+    loadResearchSources().then((result) => {
+      pending--
+      return result
+    }),
+  ])
 
-  const activity = mapRecentActivity(activityResult.sources)
+  // Undated research jobs belong only in the complete list, after dated rows.
+  sources.research = researchResult.sources
+  const continuar = entries()
+  const error = collectionsResult.error ?? writingResult.error ?? researchResult.error
+  // A failed source must never read as "the archive is empty" (T3l).
+  return { continuar, isFirstRun: error === null && continuar.length === 0, error }
+}
 
-  const continuarError = collectionsResult.error ?? writingResult.error ?? researchResult.error
+function loadProcessingPanels(store: ReturnType<typeof getStore>, handlers: ProcessingHandlers) {
+  return Promise.all([
+    loadCorpusStats(store).then((result) => {
+      handlers.stats?.(result)
+      return result
+    }),
+    loadRecentActivity(store).then((result) => {
+      handlers.activity?.(result)
+      return result
+    }),
+  ])
+}
 
-  // A failed source must never read as "the archive is empty" (T3l): only
-  // count this as first-run when every Continuar input genuinely loaded and
-  // came back empty.
-  const isFirstRun =
-    !continuarError &&
-    collectionsResult.sources.length === 0 &&
-    writingResult.sources.length === 0 &&
-    researchResult.sources.length === 0
+/** Processing changes affect the corpus totals and item activity, not the workspace list. */
+export async function refreshHomeProcessing(handlers: ProcessingHandlers): Promise<void> {
+  await loadProcessingPanels(getStore(), handlers)
+}
+
+/** Publishes settled panels and, on request, dated Continuar rows before completion. */
+export async function loadHomeSnapshot(
+  handlers: PanelHandlers & { continuarProgress?: ContinuarProgress } = {}
+): Promise<HomeSnapshot> {
+  const store = getStore()
+  const continuarRead = loadContinuar(store, handlers.continuarProgress).then((result) => {
+    handlers.continuar?.(result)
+    return result
+  })
+  // Drizzle dispatches the collection query via a thenable. Let it enter the
+  // shared UI connection queue before the raw scans, without awaiting its rows.
+  await Promise.resolve()
+  const [continuar, [stats, activity]] = await Promise.all([
+    continuarRead,
+    loadProcessingPanels(store, handlers),
+  ])
 
   const errors: HomeSnapshotErrors = {}
-  if (statsResult.error) errors.stats = statsResult.error
-  if (continuarError) errors.continuar = continuarError
-  if (activityResult.error) errors.activity = activityResult.error
+  if (stats.error) errors.stats = stats.error
+  if (continuar.error) errors.continuar = continuar.error
+  if (activity.error) errors.activity = activity.error
 
-  return { stats: statsResult.stats, continuar, activity, isFirstRun, errors }
+  return {
+    stats: stats.stats,
+    continuar: continuar.continuar,
+    activity: activity.activity,
+    isFirstRun: continuar.isFirstRun,
+    errors,
+  }
 }
 
 /**

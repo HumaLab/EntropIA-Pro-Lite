@@ -155,9 +155,27 @@
   let previousItem = $state<Item | null>(null)
   let nextItem = $state<Item | null>(null)
   let siblingRequestId = 0
+  let siblingView: ItemNavigationView | null = null
 
   async function loadSiblingItems() {
     const view = nav.current
+    const last = siblingView
+    siblingView = view.name === 'item' ? view : null
+    // ItemView fills in the page breadcrumb after loading the assets. That
+    // does not move the document in the collection's title/id ordering.
+    if (
+      view.name === 'item' &&
+      last &&
+      last.collectionId === view.collectionId &&
+      last.itemId === view.itemId &&
+      last.itemTitle === view.itemTitle &&
+      (last.assetId !== view.assetId ||
+        last.assetLabel !== view.assetLabel ||
+        last.pageNumber !== view.pageNumber)
+    ) {
+      return
+    }
+
     const requestId = ++siblingRequestId
     previousItem = null
     nextItem = null
@@ -175,6 +193,7 @@
       nextItem = next
     } catch (error) {
       if (requestId !== siblingRequestId) return
+      siblingView = null
       console.error('[WorkPane] Failed to load sibling documents', error)
     }
   }
