@@ -3862,3 +3862,9 @@ SET edited_by_hand_at = (
   ORDER BY created_at DESC, rowid DESC
   LIMIT 1
 );
+
+-- 0070_schema_guidance
+ALTER TABLE extraction_schemas ADD COLUMN clarifications TEXT;
+ALTER TABLE extraction_schemas ADD COLUMN output_example_json TEXT;
+ALTER TABLE extraction_schema_versions ADD COLUMN clarifications TEXT;
+ALTER TABLE extraction_schema_versions ADD COLUMN output_example_json TEXT;

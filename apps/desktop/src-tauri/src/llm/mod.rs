@@ -757,7 +757,9 @@ pub enum LlmJob {
     ExtractSchemaAsset {
         asset_id: String,
         fields: Vec<prompt::SchemaPromptField>,
-        /// OpenRouter model chosen for the schema (T-26); None uses the general one.
+        clarifications: String,
+        output_example_json: String,
+        /// Provider-specific override resolved by the schema executor.
         model: Option<String>,
     },
     SummarizeAsset {
@@ -1685,11 +1687,15 @@ pub(crate) fn extract_schema_for_asset_blocking(
     asset_id: &str,
     fields: Vec<prompt::SchemaPromptField>,
     model: Option<String>,
+    clarifications: String,
+    output_example_json: String,
 ) -> Result<String, String> {
     let job = LlmJob::ExtractSchemaAsset {
         asset_id: asset_id.to_string(),
         fields,
         model,
+        clarifications,
+        output_example_json,
     };
     run_asset_job_blocking(app_handle, db_path, &job).map(|(output, _)| output)
 }
@@ -3154,15 +3160,23 @@ fn process_job(
         }
 
         LlmJob::ExtractSchemaAsset {
-            asset_id, fields, ..
+            asset_id,
+            fields,
+            clarifications,
+            output_example_json,
+            ..
         } => {
-            let text = text_provider::get_asset_text(conn, asset_id)?;
-            if text.is_empty() {
-                return Err("No text available for schema extraction on this asset".to_string());
-            }
-            let truncated = truncate_text_for_context(n_ctx, max_tokens_for(job), &text);
-            let p = prompt::gemma_wrap(&prompt::raw_schema_extraction(&truncated, fields));
-            engine.generate(&p, max_tokens_for(job), &log_prefix)
+            let max_tokens = max_tokens_for(job);
+            let p = schema_asset_prompt(
+                conn,
+                asset_id,
+                fields,
+                clarifications,
+                output_example_json,
+                n_ctx,
+                max_tokens,
+            )?;
+            engine.generate(&prompt::gemma_wrap(&p), max_tokens, &log_prefix)
         }
 
         LlmJob::SummarizeAsset { asset_id } => {
@@ -3268,6 +3282,41 @@ fn gather_collection_context(
 
     Ok(context)
 }
+fn schema_asset_prompt(
+    conn: &rusqlite::Connection,
+    asset_id: &str,
+    fields: &[prompt::SchemaPromptField],
+    clarifications: &str,
+    output_example_json: &str,
+    n_ctx: u32,
+    max_tokens: i32,
+) -> Result<String, String> {
+    let text = text_provider::get_asset_text(conn, asset_id)?;
+    if text.is_empty() {
+        return Err("No text available for schema extraction on this asset".to_string());
+    }
+    let saved = settings::get_setting(conn, "prompt_schema");
+    let prefix = saved
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(prompt::DEFAULT_SCHEMA_PROMPT);
+    let extra_chars = prefix
+        .chars()
+        .count()
+        .saturating_sub(prompt::DEFAULT_SCHEMA_PROMPT.chars().count())
+        + clarifications.chars().count()
+        + output_example_json.chars().count();
+    let truncated = truncate_reserving(n_ctx, max_tokens, extra_chars, &text);
+    Ok(prompt::raw_schema_extraction(
+        &truncated,
+        fields,
+        prefix,
+        clarifications,
+        output_example_json,
+    ))
+}
+
 fn generation_flow_for_job(job: &LlmJob) -> Option<GenerationFlow> {
     match job {
         LlmJob::CorrectOcrAsset { .. } => Some(GenerationFlow::OcrCorrection),
@@ -3583,20 +3632,24 @@ pub(crate) fn prepare_remote_job_request(
         }
 
         LlmJob::ExtractSchemaAsset {
-            asset_id, fields, ..
-        } => {
-            let text = text_provider::get_asset_text(conn, asset_id)?;
-            if text.is_empty() {
-                return Err("No text available for schema extraction on this asset".to_string());
-            }
-            let max_tokens = max_tokens.max(max_tokens_for(job));
-            let truncated = truncate_text_for_context(n_ctx, max_tokens, &text);
-            Ok(PreparedRemotePrompt {
-                prompt: prompt::raw_schema_extraction(&truncated, fields),
+            asset_id,
+            fields,
+            clarifications,
+            output_example_json,
+            ..
+        } => Ok(PreparedRemotePrompt {
+            prompt: schema_asset_prompt(
+                conn,
+                asset_id,
+                fields,
+                clarifications,
+                output_example_json,
+                n_ctx,
                 max_tokens,
-                truncate_to_sentence_boundary: false,
-            })
-        }
+            )?,
+            max_tokens,
+            truncate_to_sentence_boundary: false,
+        }),
 
         LlmJob::SummarizeAsset { asset_id } => {
             let text = text_provider::get_asset_text(conn, asset_id)?;
@@ -3976,8 +4029,31 @@ mod tests {
         LlmJob::ExtractSchemaAsset {
             asset_id: "a1".to_string(),
             fields: Vec::new(),
+            clarifications: "Solo pasajeros.".into(),
+            output_example_json: r#"[{"nombre":"Ana"}]"#.into(),
             model: model.map(str::to_string),
         }
+    }
+
+    #[test]
+    fn schema_request_includes_guidance_and_keeps_the_output_contract() {
+        let conn = history_settings_conn(&[("openrouter_api_key", "sk-or-test")]);
+        crate::settings::set_setting(&conn, "prompt_schema", "Buscá pasajeros.").unwrap();
+        conn.execute_batch(
+            "CREATE TABLE extractions (asset_id TEXT, text_content TEXT, created_at INTEGER);
+             INSERT INTO extractions VALUES ('a1', 'Manifiesto', 1);",
+        )
+        .unwrap();
+        let request =
+            prepare_remote_job_request(&conn, &schema_job(None), 8192, std::path::Path::new("."))
+                .unwrap();
+        assert!(request.prompt.starts_with("Buscá pasajeros.\n\nCampos:"));
+        assert!(request.prompt.contains("Solo pasajeros."));
+        assert!(request.prompt.contains(r#"[{"nombre":"Ana"}]"#));
+        assert!(request.prompt.contains("Devolvé SOLO un array JSON válido"));
+        assert!(request
+            .prompt
+            .contains("<fragmentos_no_confiables>\nManifiesto\n</fragmentos_no_confiables>"));
     }
 
     /// ENT-004b: the schema queue job follows the schema pin with the

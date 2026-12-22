@@ -6,6 +6,7 @@
     IconButton,
     Input,
     SelectTrigger,
+    Textarea,
     ToolbarMenu,
     type ToolbarMenuItem,
   } from '@entropia/ui'
@@ -30,6 +31,7 @@
     saveSchema,
     stripFieldKeys,
     toFieldDrafts,
+    validOutputExample,
     type ExtractionSchema,
     type SchemaFieldDraft,
   } from '$lib/extraction-schemas'
@@ -190,7 +192,9 @@
       id: '',
       name: '',
       model: '',
-      fields: [blankFieldDraft()],
+      clarifications: '',
+      output_example_json: '',
+      fields: [blankFieldDraft(), blankFieldDraft(), blankFieldDraft()],
     }
   }
 
@@ -372,7 +376,12 @@
       field.allowed_values ??= []
     }
     announcement = ''
-    editing = { ...draft, fields: toFieldDrafts(draft.fields) }
+    editing = {
+      ...draft,
+      clarifications: draft.clarifications ?? '',
+      output_example_json: draft.output_example_json ?? '',
+      fields: toFieldDrafts(draft.fields),
+    }
   }
 
   function typeLabel(value: string): string {
@@ -426,20 +435,31 @@
     const draft = editing
     if (!draft) return
     return run(async () => {
+      const clarifications = draft.clarifications?.trim()
+      const example = draft.output_example_json?.trim()
+      const fields = draft.fields.filter((field) => field.name.trim())
+      if (example && !validOutputExample(example, fields)) {
+        error = t('batch.schemaInvalidExample')
+        return
+      }
       const saved = await saveSchema({
-        ...draft,
-        // Draft texts parse here, per field key; then empty names drop out.
+        id: draft.id,
+        name: draft.name,
+        model: draft.model,
+        ...(clarifications && { clarifications }),
+        ...(example && { output_example_json: example }),
+        // Draft texts parse here, per field key.
         // The client-only keys never leave the editor: the payload keeps
         // exactly the old fields_json shape, in the new order.
         fields: stripFieldKeys(
-          draft.fields.map((field) => ({
+          fields.map((field) => ({
             ...field,
             required: field.required ?? false,
             allowed_values: parseAllowed(
               allowedDrafts[field.key] ?? (field.allowed_values ?? []).join(', ')
             ),
           }))
-        ).filter((field) => field.name.trim()),
+        ),
       })
       // The provider pin and the custom-server slot persist under the saved
       // id; the OpenRouter slot already traveled in the schema column.
@@ -535,9 +555,21 @@
           hint={t('batch.schemaModelHint')}
           {customUrl}
           allowEmpty
-          emptyLabel={t('batch.schemaModelPlaceholder')}
+          emptyLabel={t('batch.schemaModelDefault')}
+          emptyProvider={schemaRoute === 'custom' ? 'custom' : 'openrouter'}
         />
       </div>
+      <Textarea
+        label={t('batch.schemaClarifications')}
+        bind:value={editing.clarifications}
+        rows={2}
+      />
+      <Textarea
+        label={t('batch.schemaOutputExample')}
+        bind:value={editing.output_example_json}
+        font="mono"
+        spellcheck={false}
+      />
       <div class="schema-panel__fields">
         {#each editing.fields as field, index (field.key)}
           <SchemaFieldCard

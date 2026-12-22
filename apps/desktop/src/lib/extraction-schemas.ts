@@ -67,11 +67,36 @@ export function stripFieldKeys(fields: SchemaFieldDraft[]): SchemaField[] {
   return fields.map(({ key: _key, ...field }) => field)
 }
 
+/** Match the extraction prompt: exact field names, text/null or a list of strings. */
+export function validOutputExample(json: string, fields: SchemaField[]): boolean {
+  let records: unknown
+  try {
+    records = JSON.parse(json)
+  } catch {
+    return false
+  }
+  return (
+    Array.isArray(records) &&
+    records.every((record) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) return false
+      if (Object.keys(record).length !== fields.length) return false
+      return fields.every((field) => {
+        const value: unknown = record[field.name.trim()]
+        return field.repeatable
+          ? Array.isArray(value) && value.every((item) => typeof item === 'string')
+          : value === null || typeof value === 'string'
+      })
+    })
+  )
+}
+
 export interface ExtractionSchema {
   /** Empty for a schema not saved yet. */
   id: string
   name: string
   fields: SchemaField[]
+  clarifications?: string
+  output_example_json?: string
   /** OpenRouter model for this schema (T-26); '' uses the general one. */
   model: string
 }

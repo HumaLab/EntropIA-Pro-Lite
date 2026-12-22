@@ -2271,10 +2271,15 @@ export const pt: PartialDictionary = {
   'batch.schemaDelete': 'Excluir o esquema e seus resultados',
   'batch.schemaResults': 'Mostrar resultados',
   'batch.schemaName': 'Nome do esquema',
+  'batch.schemaClarifications': 'Esclarecimentos ou avisos (opcional)',
+  'batch.schemaOutputExample': 'Exemplo de saída JSON (opcional)',
+  'batch.schemaInvalidExample':
+    'Use um array JSON de objetos com exatamente os campos do esquema. Use texto ou null e, para campos repetíveis, listas de textos.',
   'batch.schemaModel': 'Modelo',
   'batch.schemaModelPlaceholder': 'O modelo geral',
+  'batch.schemaModelDefault': 'Modelo padrão de Esquemas',
   'batch.schemaModelHint':
-    'Opcional. Um modelo do OpenRouter só para este esquema, por exemplo anthropic/claude-sonnet-4.5.',
+    'Opcional. Deixe em branco para usar o modelo de Esquemas ou, se não estiver definido, o modelo geral do mesmo provedor.',
   'batch.schemaFieldName': 'Campo',
   'batch.schemaFieldDescription': 'O que é (ajuda o modelo)',
   'batch.schemaFieldRepeatable': 'Pode se repetir',
