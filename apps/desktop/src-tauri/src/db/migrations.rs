@@ -212,6 +212,7 @@ static REGISTRY: &[Migration] = &[
     migration!("0068_processing_preprocess_tasks", Atomic),
     migration!("0069_extractions_edited_by_hand", Atomic),
     migration!("0070_schema_guidance", Atomic),
+    migration!("0071_extraction_record_original", Atomic),
 ];
 
 // ---------------------------------------------------------------------------
@@ -701,8 +702,8 @@ mod tests {
         );
         assert_eq!(
             from_registry.len(),
-            70,
-            "the Phase 4 shell must keep all 70 migrations"
+            71,
+            "the Phase 4 shell must keep all 71 migrations"
         );
     }
 
@@ -725,7 +726,7 @@ mod tests {
         );
         assert_eq!(
             expected.len(),
-            39,
+            40,
             "the TS atomic condition changed shape; re-check the extractor"
         );
     }
@@ -737,7 +738,7 @@ mod tests {
             apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply everything");
         assert_eq!(
             report.applied.len(),
-            70,
+            71,
             "every registry migration must run once"
         );
         assert_matches_canonical_fixture(
@@ -876,7 +877,8 @@ mod tests {
                 "0067_extraction_schema_versions",
                 "0068_processing_preprocess_tasks",
                 "0069_extractions_edited_by_hand",
-                "0070_schema_guidance"
+                "0070_schema_guidance",
+                "0071_extraction_record_original"
             ]
         );
 
@@ -989,7 +991,11 @@ mod tests {
             .expect("apply migration 0069");
         assert_eq!(
             report.applied,
-            vec!["0069_extractions_edited_by_hand", "0070_schema_guidance"]
+            vec![
+                "0069_extractions_edited_by_hand",
+                "0070_schema_guidance",
+                "0071_extraction_record_original"
+            ]
         );
 
         let marker = |asset_id: &str| {
@@ -1027,7 +1033,8 @@ mod tests {
                 "0067_extraction_schema_versions",
                 "0068_processing_preprocess_tasks",
                 "0069_extractions_edited_by_hand",
-                "0070_schema_guidance"
+                "0070_schema_guidance",
+                "0071_extraction_record_original"
             ]
         );
         assert!(table_exists(&conn, "entity_aliases"));
@@ -1429,8 +1436,8 @@ mod tests {
         )
         .expect("seed a legacy schema and one record");
 
-        let report =
-            apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply 0067");
+        let report = apply_migrations_through(&mut conn, "0070_schema_guidance")
+            .expect("upgrade through 0070");
         assert_eq!(
             report.applied,
             vec![
@@ -1528,9 +1535,29 @@ mod tests {
             "INSERT INTO extraction_runs
                (id, schema_id, schema_version_id, asset_id, provider, model_id, record_count, created_at)
              VALUES ('run-1', 'schema-1', ?1, 'asset-1', 'openrouter', 'vendor/model', 1, 40)",
-            [version_id],
+            [&version_id],
         )
         .expect("record a run");
+        conn.execute(
+            "UPDATE extraction_records SET run_id = 'run-1', schema_version_id = ?1
+             WHERE id = 'record-1'",
+            [&version_id],
+        )
+        .expect("link the record to its run and version");
+
+        let report =
+            apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply 0071");
+        assert_eq!(report.applied, vec!["0071_extraction_record_original"]);
+        let upgraded: (String, String, String, Option<String>) = conn
+            .query_row(
+                "SELECT record_json, run_id, schema_version_id, original_record_json
+                 FROM extraction_records WHERE id = 'record-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("read the unedited record after upgrade");
+        assert_eq!(upgraded, (record.0, "run-1".to_string(), version_id, None));
+
         conn.execute("DELETE FROM extraction_schemas WHERE id = 'schema-1'", [])
             .expect("delete the schema");
         let versions_left: i64 = conn

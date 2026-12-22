@@ -1863,6 +1863,8 @@ pub fn run() {
             processing::schema_extract::extraction_schema_save,
             processing::schema_extract::extraction_schema_delete,
             processing::schema_extract::extraction_records_list,
+            processing::schema_extract::edits::extraction_record_edit,
+            processing::schema_extract::edits::extraction_record_restore,
             processing::schema_extract::extraction_records_page,
             processing::schema_extract::extraction_records_revalidate,
             processing::schema_extract::extraction_schema_versions_list,

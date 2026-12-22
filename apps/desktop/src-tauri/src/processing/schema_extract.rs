@@ -714,6 +714,21 @@ pub fn publish_schema_output(
     output: &SchemaComputeOutput,
 ) -> Result<(), String> {
     let now = super::repository::now_ms();
+    // The scheduler holds BEGIN IMMEDIATE. Check here, not just when planning:
+    // a correction may have been saved while the model was running.
+    if !output.records.is_empty() {
+        let protected: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM extraction_records
+              WHERE schema_id = ?1 AND asset_id = ?2 AND original_record_json IS NOT NULL)",
+                params![output.schema_id, asset_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Failed to check corrected records: {e}"))?;
+        if protected {
+            return Err("schema_records_edited".into());
+        }
+    }
     let run_id = uuid::Uuid::new_v4().to_string();
     conn.execute(
         "INSERT INTO extraction_runs
@@ -1032,6 +1047,8 @@ pub async fn extraction_schema_delete(
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ExtractionRecordRow {
+    pub id: String,
+    pub edited: bool,
     pub item_id: String,
     pub item_title: String,
     pub asset_id: String,
@@ -1065,6 +1082,7 @@ pub struct RecordsPage {
 /// were produced while it was current.
 #[derive(Debug, Serialize)]
 pub struct SchemaVersionRow {
+    pub fields: Vec<SchemaField>,
     pub id: String,
     pub version_no: i64,
     pub created_at: i64,
@@ -1134,6 +1152,8 @@ fn read_record_row(row: &rusqlite::Row) -> rusqlite::Result<ExtractionRecordRow>
         record: serde_json::from_str(&json).unwrap_or(Value::Null),
         version_no: row.get(4)?,
         run_created_at: row.get(5)?,
+        id: row.get(6)?,
+        edited: row.get(7)?,
     })
 }
 
@@ -1165,7 +1185,7 @@ pub(crate) fn page_records(
     let mut stmt = conn
         .prepare(&format!(
             "SELECT r.item_id, COALESCE(i.title, ''), r.asset_id, r.record_json, \
-                    v.version_no, run.created_at
+                    v.version_no, run.created_at, r.id, r.original_record_json IS NOT NULL
                FROM extraction_records r
                LEFT JOIN items i ON i.id = r.item_id
                LEFT JOIN extraction_schema_versions v ON v.id = r.schema_version_id
@@ -1190,7 +1210,7 @@ pub(crate) fn list_versions(
 ) -> Result<Vec<SchemaVersionRow>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT v.id, v.version_no, v.created_at, COUNT(r.id)
+            "SELECT v.id, v.version_no, v.created_at, COUNT(r.id), v.fields_json
                FROM extraction_schema_versions v
                LEFT JOIN extraction_records r ON r.schema_version_id = v.id
               WHERE v.schema_id = ?1
@@ -1204,6 +1224,13 @@ pub(crate) fn list_versions(
             version_no: row.get(1)?,
             created_at: row.get(2)?,
             record_count: row.get(3)?,
+            fields: serde_json::from_str(&row.get::<_, String>(4)?).map_err(|err| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    4,
+                    rusqlite::types::Type::Text,
+                    Box::new(err),
+                )
+            })?,
         })
     })
     .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
@@ -1261,30 +1288,30 @@ pub(crate) fn revalidate_schema_records(
     conn: &Connection,
     schema_id: &str,
 ) -> Result<RevalidateSummary, String> {
-    let fields: Vec<SchemaField> = match latest_schema_version(conn, schema_id)? {
-        Some(version) => serde_json::from_str(&version.fields_json)
-            .map_err(|e| format!("Schema {schema_id} has invalid version fields: {e}"))?,
-        // No version row survives only on hand-built databases that inserted
-        // the schema row directly: fall back to its live definition.
-        None => match load_schema(conn, schema_id)? {
-            Some(schema) => schema.fields,
-            None => {
-                return Err(format!(
-                    "Failed to revalidate records: schema {schema_id} not found"
-                ))
-            }
-        },
-    };
-    let mut stmt = conn
-        .prepare("SELECT id, record_json FROM extraction_records WHERE schema_id = ?1")
-        .map_err(|e| format!("Failed to revalidate records: {e}"))?;
-    let rows: Vec<(String, String)> = stmt
-        .query_map([schema_id], |row| Ok((row.get(0)?, row.get(1)?)))
-        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
-        .map_err(|e| format!("Failed to revalidate records: {e}"))?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|e| format!("Failed to revalidate records: {e}"))?;
     let outcome = (|| -> Result<RevalidateSummary, String> {
+        let fields: Vec<SchemaField> = match latest_schema_version(conn, schema_id)? {
+            Some(version) => serde_json::from_str(&version.fields_json)
+                .map_err(|e| format!("Schema {schema_id} has invalid version fields: {e}"))?,
+            // No version row survives only on hand-built databases that inserted
+            // the schema row directly: fall back to its live definition.
+            None => match load_schema(conn, schema_id)? {
+                Some(schema) => schema.fields,
+                None => {
+                    return Err(format!(
+                        "Failed to revalidate records: schema {schema_id} not found"
+                    ))
+                }
+            },
+        };
+        let mut stmt = conn
+            .prepare("SELECT id, record_json FROM extraction_records WHERE schema_id = ?1")
+            .map_err(|e| format!("Failed to revalidate records: {e}"))?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map([schema_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+            .map_err(|e| format!("Failed to revalidate records: {e}"))?;
         let mut summary = RevalidateSummary {
             checked: 0,
             with_issues: 0,
@@ -1339,7 +1366,7 @@ pub async fn extraction_records_list(
     let mut stmt = conn
         .prepare(
             "SELECT r.item_id, COALESCE(i.title, ''), r.asset_id, r.record_json, \
-                    v.version_no, run.created_at
+                    v.version_no, run.created_at, r.id, r.original_record_json IS NOT NULL
                FROM extraction_records r
                LEFT JOIN items i ON i.id = r.item_id
                LEFT JOIN extraction_schema_versions v ON v.id = r.schema_version_id
@@ -1352,6 +1379,8 @@ pub async fn extraction_records_list(
         .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
         .map_err(|e| format!("Failed to list records: {e}"))
 }
+
+pub mod edits;
 
 #[cfg(test)]
 mod tests {
@@ -1811,7 +1840,7 @@ mod tests {
 
     /// Archive migrated through the real registry, so the tables under test
     /// are the ones the app ships — never a hand copy of the DDL.
-    fn migrated_conn() -> Connection {
+    pub(super) fn migrated_conn() -> Connection {
         let mut conn = Connection::open_in_memory().expect("in-memory db");
         conn.execute_batch("PRAGMA foreign_keys=ON;")
             .expect("enable foreign keys");
@@ -1836,7 +1865,7 @@ mod tests {
         }
     }
 
-    fn nested_schema() -> ExtractionSchema {
+    pub(super) fn nested_schema() -> ExtractionSchema {
         serde_json::from_value(serde_json::json!({"id":"nested", "name":"Casos", "fields":[
             {"name":"goods", "type":"group", "repeatable":true, "required":true, "children":[
                 {"name":"name", "required":true},
@@ -2169,6 +2198,55 @@ mod tests {
             )
             .expect("the old record survives");
         assert_eq!(kept, "{\"barco\":\"Viejo\"}");
+    }
+
+    #[test]
+    fn publish_refuses_to_replace_an_asset_with_a_corrected_record() {
+        let conn = migrated_conn();
+        let schema = versioned_schema("s-1");
+        store_schema_versioned(&conn, &schema, 100).unwrap();
+        let output = SchemaComputeOutput {
+            item_id: "i1".into(),
+            schema_id: schema.id.clone(),
+            schema_version_id: Some(
+                latest_schema_version(&conn, &schema.id)
+                    .unwrap()
+                    .unwrap()
+                    .id,
+            ),
+            provider: None,
+            model_id: None,
+            records: vec![
+                serde_json::json!({"barco":"X","carga":[]}),
+                serde_json::json!({"barco":"Y","carga":[]}),
+            ],
+        };
+        publish_schema_output(&conn, "a1", &output).unwrap();
+        conn.execute("UPDATE extraction_records SET original_record_json=record_json, record_json=json_set(record_json,'$.barco','Z') WHERE json_extract(record_json,'$.barco')='X'", []).unwrap();
+        let read = || {
+            page_records(&conn, &schema.id, None, None, &no_filter())
+                .unwrap()
+                .records
+        };
+        let current = read();
+        assert_eq!(current.iter().filter(|row| row.edited).count(), 1);
+        assert!(current.iter().all(|row| !row.id.is_empty()));
+        assert_eq!(
+            list_versions(&conn, &schema.id).unwrap()[0].fields,
+            schema.fields
+        );
+        let before = serde_json::to_value(current).unwrap();
+        assert_eq!(
+            publish_schema_output(&conn, "a1", &output).unwrap_err(),
+            "schema_records_edited"
+        );
+        assert_eq!(serde_json::to_value(read()).unwrap(), before);
+        assert_eq!(
+            conn.query_row("SELECT COUNT(*) FROM extraction_runs", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
     }
 
     #[test]
