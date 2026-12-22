@@ -961,7 +961,7 @@ fn validate_fields(fields: &[SchemaField], depth: usize) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     for field in fields {
         let name = field.name.trim();
-        if name.eq_ignore_ascii_case(ISSUES_KEY) {
+        if name == ISSUES_KEY {
             return Err(format!("invalid_schema: reserved field name {name:?}"));
         }
         if name.is_empty() || !seen.insert(name.to_lowercase()) {
@@ -2107,6 +2107,27 @@ mod tests {
             assert_eq!(load_schema(&conn, "s").unwrap().unwrap().name, "Ficha");
             assert_eq!(version_rows(&conn, "s"), versions);
         }
+    }
+
+    #[test]
+    fn only_exact_lowercase_issues_is_reserved_when_saving_a_flat_schema() {
+        let conn = migrated_conn();
+        let mut schema = versioned_schema("legacy-issues");
+        for name in ["_Issues", "_ISSUES"] {
+            schema.fields[0].name = name.into();
+            store_schema_versioned(&conn, &schema, 100).unwrap();
+            let loaded = load_schema(&conn, &schema.id).unwrap().unwrap();
+            assert_eq!(loaded.fields[0].name, name);
+        }
+        let versions = version_rows(&conn, &schema.id);
+        schema.fields[0].name = "_issues".into();
+        assert_eq!(
+            store_schema_versioned(&conn, &schema, 101).unwrap_err(),
+            "invalid_schema: reserved field name \"_issues\""
+        );
+        assert_eq!(version_rows(&conn, &schema.id), versions);
+        let loaded = load_schema(&conn, &schema.id).unwrap().unwrap();
+        assert_eq!(loaded.fields[0].name, "_ISSUES");
     }
 
     #[test]
