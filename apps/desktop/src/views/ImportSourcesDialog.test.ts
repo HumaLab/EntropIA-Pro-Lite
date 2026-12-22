@@ -47,9 +47,9 @@ type CollectionRow = {
 function createStore(rows: CollectionRow[], counts: Record<string, number> = {}) {
   return {
     collections: {
-      findAllWithItemCounts: vi.fn().mockResolvedValue(
-        rows.map((row) => ({ ...row, itemCount: counts[row.id] ?? 0 }))
-      ),
+      findAllWithItemCounts: vi
+        .fn()
+        .mockResolvedValue(rows.map((row) => ({ ...row, itemCount: counts[row.id] ?? 0 }))),
       countItems: vi.fn(),
       create: vi.fn(),
     },

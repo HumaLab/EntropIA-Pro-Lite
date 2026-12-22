@@ -158,9 +158,9 @@ function bibliographyTask(taskId: string, itemsSeen: number | null, remoteTotal:
 }
 
 beforeEach(() => {
-  storeRef.current.collections.findAllWithItemCounts.mockReset().mockResolvedValue(
-    COLLECTIONS.map((collection) => ({ ...collection, itemCount: 3 }))
-  )
+  storeRef.current.collections.findAllWithItemCounts
+    .mockReset()
+    .mockResolvedValue(COLLECTIONS.map((collection) => ({ ...collection, itemCount: 3 })))
   mockInvoke.mockImplementation(async (command: string) => {
     switch (command) {
       case 'processing_list_batches':
@@ -245,7 +245,9 @@ describe('batch list loading', () => {
       )
       render(BatchProcessingTab)
       const [fast, slow] =
-        first === 'history' ? ['historic-batch', 'active-batch'] : ['active-batch', 'historic-batch']
+        first === 'history'
+          ? ['historic-batch', 'active-batch']
+          : ['active-batch', 'historic-batch']
 
       await act(() => vi.advanceTimersByTimeAsync(10))
       expect.soft(screen.queryByText(fast)).toBeInTheDocument()
@@ -324,7 +326,9 @@ describe('batch list loading', () => {
 
     await act(() => refreshed.resolve(currentFirst))
     expect(await screen.findByText('current-first')).toBeInTheDocument()
-    await act(() => pending.resolve(page('old-next', 'completed', { id: 'old-next', createdAt: 3 })))
+    await act(() =>
+      pending.resolve(page('old-next', 'completed', { id: 'old-next', createdAt: 3 }))
+    )
     expect.soft(screen.queryByText('old-next')).not.toBeInTheDocument()
     expect(screen.queryByText('old-first')).not.toBeInTheDocument()
 
@@ -337,7 +341,9 @@ describe('batch list loading', () => {
     })
     const table = screen.getByRole('table', { name: 'Historial de lotes' })
     expect(
-      within(table).getAllByRole('button').map((button) => button.textContent?.trim())
+      within(table)
+        .getAllByRole('button')
+        .map((button) => button.textContent?.trim())
     ).toEqual(['current-first', 'current-next'])
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument()
   })

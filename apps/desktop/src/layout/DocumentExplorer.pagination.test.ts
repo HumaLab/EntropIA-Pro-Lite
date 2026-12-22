@@ -142,7 +142,14 @@ describe('DocumentExplorer pagination', () => {
     localStorage.clear()
     vi.clearAllMocks()
     state.store.collections.findAllWithItemCounts.mockResolvedValue([
-      { id: 'col-1', name: 'Colección 1', description: null, createdAt: 1, updatedAt: 1, itemCount: 3 },
+      {
+        id: 'col-1',
+        name: 'Colección 1',
+        description: null,
+        createdAt: 1,
+        updatedAt: 1,
+        itemCount: 3,
+      },
     ])
     state.store.assets.findByItem.mockResolvedValue([])
   })

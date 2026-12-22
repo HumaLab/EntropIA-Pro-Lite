@@ -919,8 +919,17 @@ describe('ItemRepo', () => {
       `)
       const result = await repoOver(sqlite).getCollectionStats('col-1')
       expect(result).toEqual({
-        items: 4, assets: 5, ocr: 2, embeddings: 2, ner: 2, triples: 4,
-        pdfPages: 1, images: 2, audios: 2, texts: 0, stt: 1,
+        items: 4,
+        assets: 5,
+        ocr: 2,
+        embeddings: 2,
+        ner: 2,
+        triples: 4,
+        pdfPages: 1,
+        images: 2,
+        audios: 2,
+        texts: 0,
+        stt: 1,
       })
       expect(reads).toBeLessThanOrEqual(7)
     })

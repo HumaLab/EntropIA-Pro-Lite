@@ -15,15 +15,31 @@ const next = 'b'.repeat(64)
 const rows = (text: string) => ({
   items: [{ id: 'doc', title: 'Document' }],
   entities: [],
-  triples: [{ id: 't', itemId: 'doc', assetId: null, subject: 'José', predicate: 'visita',
-    object: 'Lima', evidenceText: text, evidenceStart: 0, evidenceEnd: 4 }],
+  triples: [
+    {
+      id: 't',
+      itemId: 'doc',
+      assetId: null,
+      subject: 'José',
+      predicate: 'visita',
+      object: 'Lima',
+      evidenceText: text,
+      evidenceStart: 0,
+      evidenceEnd: 4,
+    },
+  ],
 })
 const reply = (revision: string, data?: ReturnType<typeof rows>) =>
   new TextEncoder().encode(JSON.stringify({ revision, rows: data })).buffer
 
 it('joins an early read but requires a fresh revision before releasing evidence', async () => {
   let finish!: (value: ArrayBuffer) => void
-  invoke.mockReturnValueOnce(new Promise<ArrayBuffer>((resolve) => { finish = resolve }))
+  invoke
+    .mockReturnValueOnce(
+      new Promise<ArrayBuffer>((resolve) => {
+        finish = resolve
+      })
+    )
     .mockResolvedValueOnce(reply(next, rows('edited during prefetch')))
     .mockResolvedValueOnce(reply(next))
   void prefetchGraphPassages('opening')
@@ -35,13 +51,14 @@ it('joins an early read but requires a fresh revision before releasing evidence'
   expect(current).toEqual(rows('edited during prefetch'))
   await prefetchGraphPassages('opening')
   expect(await readGraphPassages('opening')).toBe(current)
-  expect(invoke.mock.calls).toEqual([null, first, next].map((known) => [
-    'db_graph_passages', { collectionId: 'opening', known },
-  ]))
+  expect(invoke.mock.calls).toEqual(
+    [null, first, next].map((known) => ['db_graph_passages', { collectionId: 'opening', known }])
+  )
 })
 
 it('revalidates a completed prefetch and never uses it if confirmation fails', async () => {
-  invoke.mockResolvedValueOnce(reply(first, rows('ready')))
+  invoke
+    .mockResolvedValueOnce(reply(first, rows('ready')))
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce(reply(first))
     .mockResolvedValueOnce(reply(first))
@@ -54,7 +71,9 @@ it('revalidates a completed prefetch and never uses it if confirmation fails', a
 })
 
 it('leaves the normal read and its fallback available after a failed prefetch', async () => {
-  invoke.mockRejectedValueOnce('string or blob too big').mockResolvedValueOnce(reply(next, rows('live')))
+  invoke
+    .mockRejectedValueOnce('string or blob too big')
+    .mockResolvedValueOnce(reply(next, rows('live')))
   await prefetchGraphPassages('failed')
   expect(readRows).not.toHaveBeenCalled()
   expect(await readGraphPassages('failed')).toEqual(rows('live'))
@@ -64,7 +83,9 @@ it('leaves the normal read and its fallback available after a failed prefetch', 
 it('never evicts active analysis to fit a speculative payload', async () => {
   const active = analysisSlot<string>()
   active.set('budget', 'cloud', 64 * 1024 * 1024)
-  invoke.mockResolvedValueOnce(reply(first, rows('early'))).mockResolvedValueOnce(reply(next, rows('fresh')))
+  invoke
+    .mockResolvedValueOnce(reply(first, rows('early')))
+    .mockResolvedValueOnce(reply(next, rows('fresh')))
   await prefetchGraphPassages('budget')
   expect(active.get('budget')).toBe('cloud')
   expect(await readGraphPassages('budget')).toEqual(rows('fresh'))
@@ -72,7 +93,8 @@ it('never evicts active analysis to fit a speculative payload', async () => {
 })
 
 it('reuses only revalidated rows and replaces evidence even for unchanged topology', async () => {
-  invoke.mockResolvedValueOnce(reply(first, rows('old')))
+  invoke
+    .mockResolvedValueOnce(reply(first, rows('old')))
     .mockResolvedValueOnce(reply(first))
     .mockResolvedValueOnce(reply(next, rows('edit')))
     .mockResolvedValueOnce(reply(next))
@@ -82,13 +104,14 @@ it('reuses only revalidated rows and replaces evidence even for unchanged topolo
   const edited = await readGraphPassages('one')
   expect(edited).toEqual(rows('edit'))
   expect(await readGraphPassages('one')).toBe(edited)
-  expect(invoke.mock.calls).toEqual([null, first, first, next].map((known) => [
-    'db_graph_passages', { collectionId: 'one', known },
-  ]))
+  expect(invoke.mock.calls).toEqual(
+    [null, first, first, next].map((known) => ['db_graph_passages', { collectionId: 'one', known }])
+  )
 })
 
 it('never serves unconfirmed passages on a failed read, revision mismatch or collection miss', async () => {
-  invoke.mockResolvedValueOnce(reply(first, rows('old')))
+  invoke
+    .mockResolvedValueOnce(reply(first, rows('old')))
     .mockRejectedValueOnce(new Error('read failed'))
     .mockResolvedValueOnce(reply(next))
     .mockResolvedValueOnce(reply(first))
@@ -100,7 +123,9 @@ it('never serves unconfirmed passages on a failed read, revision mismatch or col
 })
 
 it('reads fresh individual rows when a projection exceeds the SQLite value limit', async () => {
-  invoke.mockResolvedValueOnce(reply(first, rows('old'))).mockRejectedValueOnce('string or blob too big')
+  invoke
+    .mockResolvedValueOnce(reply(first, rows('old')))
+    .mockRejectedValueOnce('string or blob too big')
   readRows.mockResolvedValueOnce(rows('edit'))
   await readGraphPassages('large')
   expect(await readGraphPassages('large')).toEqual(rows('edit'))
@@ -118,7 +143,11 @@ it('knows whether passages are at hand, not merely on their way', async () => {
   makeRoom()
   let finish!: (value: ArrayBuffer) => void
   expect(hasGraphPassages('at-hand')).toBe(false)
-  invoke.mockReturnValueOnce(new Promise<ArrayBuffer>((resolve) => { finish = resolve }))
+  invoke.mockReturnValueOnce(
+    new Promise<ArrayBuffer>((resolve) => {
+      finish = resolve
+    })
+  )
   const early = prefetchGraphPassages('at-hand')
   expect(hasGraphPassages('at-hand')).toBe(false)
   finish(reply(first, rows('ready')))

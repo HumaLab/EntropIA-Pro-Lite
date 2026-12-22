@@ -310,8 +310,17 @@ describe('buildRelationGraph name resolution', () => {
       { id: 'mar del plata', label: 'Mar del Plata', degree: 1, hiddenRelations: 0 },
     ])
     expect(graph.links).toEqual([
-      { source: 'juan pérez', target: 'mar del plata', predicates: ['visita', 'Visita'], counts: [2, 1] },
+      {
+        source: 'juan pérez',
+        target: 'mar del plata',
+        predicates: ['visita', 'Visita'],
+        counts: [2, 1],
+      },
     ])
-    expect(resolveAlias.mock.calls.map(([name]) => name)).toEqual(['J. Pérez', 'Mar del Plata', 'juan  pérez'])
+    expect(resolveAlias.mock.calls.map(([name]) => name)).toEqual([
+      'J. Pérez',
+      'Mar del Plata',
+      'juan  pérez',
+    ])
   })
 })

@@ -1,6 +1,11 @@
 import { expect, it, vi } from 'vitest'
 import { DEFAULT_GRAPH_SETTINGS } from './analysis-settings'
-import { collectionEntityIndex, collectionGraph, indexGraphEntities, previewGraph } from './collection-graph'
+import {
+  collectionEntityIndex,
+  collectionGraph,
+  indexGraphEntities,
+  previewGraph,
+} from './collection-graph'
 
 it('previews only the exact graph left on this history entry', () => {
   const rows = [{ subject: 'A', predicate: 'p', object: 'B' }]
@@ -25,7 +30,13 @@ it('reuses the last graph only for the same ordered relations, aliases and struc
   const aliases = [{ aliasKey: 'a', canonical: 'Alpha' }]
   const renamed = collectionGraph('one', rows, structure, [], aliases)
   expect(renamed.graph.nodes[0]?.label).toBe('Alpha')
-  const changed = collectionGraph('one', rows, structure, [], [{ aliasKey: 'a', canonical: 'Aleph' }])
+  const changed = collectionGraph(
+    'one',
+    rows,
+    structure,
+    [],
+    [{ aliasKey: 'a', canonical: 'Aleph' }]
+  )
   expect(changed.resolveAlias('A')).toBe('Aleph')
   expect(previewGraph('one', renamed.id)).toBeUndefined()
   const strict = { ...structure, minDegree: 10 }
@@ -41,7 +52,9 @@ it('reuses the last graph only for the same ordered relations, aliases and struc
 
 it('validates freshly read ordered triples without serializing their text again', () => {
   const rows = Array.from({ length: 4096 }, (_, index) => ({
-    subject: 'Álvaro', predicate: 'visita', object: `Lugar ${index % 29}`,
+    subject: 'Álvaro',
+    predicate: 'visita',
+    object: `Lugar ${index % 29}`,
   }))
   const id = 'warm-validation'
   const structure = DEFAULT_GRAPH_SETTINGS.structure
@@ -67,32 +80,48 @@ it('validates freshly read ordered triples without serializing their text again'
 })
 
 it('uses the first type in mention order and resolves each distinct raw name once per read', () => {
-  const mentions = Array.from({ length: 4096 }, (_, index) => [
-    { value: 'Alias', entityType: 'person' },
-    { value: 'Álvaro', entityType: 'organization' },
-    { value: 'Lima', entityType: 'place' },
-    { value: 'Alias', entityType: 'organization' },
-  ][index % 4]!)
-  const resolveAlias = vi.fn((value: string) => value === 'Alias' ? 'Álvaro' : value)
+  const mentions = Array.from(
+    { length: 4096 },
+    (_, index) =>
+      [
+        { value: 'Alias', entityType: 'person' },
+        { value: 'Álvaro', entityType: 'organization' },
+        { value: 'Lima', entityType: 'place' },
+        { value: 'Alias', entityType: 'organization' },
+      ][index % 4]!
+  )
+  const resolveAlias = vi.fn((value: string) => (value === 'Alias' ? 'Álvaro' : value))
   const initial = indexGraphEntities(mentions, resolveAlias)
   expect(initial.keys.get('Alias')).toBe('álvaro')
-  expect(initial.types).toEqual(new Map([
-    ['álvaro', 'person'], ['lima', 'place'],
-  ]))
+  expect(initial.types).toEqual(
+    new Map([
+      ['álvaro', 'person'],
+      ['lima', 'place'],
+    ])
+  )
   expect(resolveAlias).toHaveBeenCalledTimes(3)
-  const next = indexGraphEntities(mentions, (value) => value === 'Alias' ? 'Otro' : value)
+  const next = indexGraphEntities(mentions, (value) => (value === 'Alias' ? 'Otro' : value))
   expect(next.keys.get('Alias')).toBe('otro')
-  expect(next.types).toEqual(new Map([
-    ['otro', 'person'], ['álvaro', 'organization'], ['lima', 'place'],
-  ]))
+  expect(next.types).toEqual(
+    new Map([
+      ['otro', 'person'],
+      ['álvaro', 'organization'],
+      ['lima', 'place'],
+    ])
+  )
 })
 
 it('reuses only the same ordered names and types under the verified alias mapping', () => {
   const id = 'return-to-node'
   const rows = [{ subject: 'Alias', predicate: 'visita', object: 'Lima' }]
-  const graph = (canonical: string) => collectionGraph(id, rows, DEFAULT_GRAPH_SETTINGS.structure, [], [
-    { aliasKey: 'alias', canonical },
-  ])
+  const graph = (canonical: string) =>
+    collectionGraph(
+      id,
+      rows,
+      DEFAULT_GRAPH_SETTINGS.structure,
+      [],
+      [{ aliasKey: 'alias', canonical }]
+    )
   const mentions = [
     { value: 'Alias', entityType: 'person' },
     { value: 'José', entityType: 'organization' },

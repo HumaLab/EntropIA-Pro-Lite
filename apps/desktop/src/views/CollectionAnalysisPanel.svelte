@@ -6,7 +6,7 @@
   import { buildAnalysisCorpus } from '$lib/analysis-corpus'
   import { prefetchGraphAliases } from '$lib/graph-alias-prefetch'
   import { prefetchGraphPassages } from '$lib/graph-passages'
-import { loadGraphRenderer } from '$lib/graph-renderer'
+  import { loadGraphRenderer } from '$lib/graph-renderer'
   import { locale, t, type I18nKey, type I18nParams } from '$lib/i18n'
   import { LatestRequestGuard } from '$lib/item-view-load-guards'
   import {

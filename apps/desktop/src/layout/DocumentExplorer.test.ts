@@ -351,8 +351,22 @@ describe('DocumentExplorer', () => {
     // Restored, not just cleared: tests that reshape the collection list must
     // not leak that list into the next one.
     state.store.collections.findAllWithItemCounts.mockReset().mockResolvedValue([
-      { id: 'col-1', name: 'Colección 1', description: null, createdAt: 1, updatedAt: 1, itemCount: 2 },
-      { id: 'col-2', name: 'Colección 2', description: null, createdAt: 1, updatedAt: 1, itemCount: 1 },
+      {
+        id: 'col-1',
+        name: 'Colección 1',
+        description: null,
+        createdAt: 1,
+        updatedAt: 1,
+        itemCount: 2,
+      },
+      {
+        id: 'col-2',
+        name: 'Colección 2',
+        description: null,
+        createdAt: 1,
+        updatedAt: 1,
+        itemCount: 1,
+      },
     ])
     state.store.collections.countItems.mockReset()
     state.store.items.findCardSummariesByCollection.mockClear()
@@ -1012,7 +1026,14 @@ describe('DocumentExplorer', () => {
         updatedAt: 1,
         itemCount: 2,
       },
-      { id: 'col-3', name: 'Colección 3', description: null, createdAt: 1, updatedAt: 1, itemCount: 0 },
+      {
+        id: 'col-3',
+        name: 'Colección 3',
+        description: null,
+        createdAt: 1,
+        updatedAt: 1,
+        itemCount: 0,
+      },
     ])
 
     window.dispatchEvent(new CustomEvent('entropia:document-explorer-collections-changed'))

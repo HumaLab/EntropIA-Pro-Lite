@@ -570,7 +570,9 @@
         <p role="status">{translate('occurrence.none')}</p>
       {/if}
       {#if (sourcePending || sourceError) && !(selectedAsset.type === 'audio' ? transcriptionEditedText : ocrEditedText).trim()}
-        <p role="status">{translate(sourceError ? 'item.error.generic' : 'item.similarAssetPreview.loadingText')}</p>
+        <p role="status">
+          {translate(sourceError ? 'item.error.generic' : 'item.similarAssetPreview.loadingText')}
+        </p>
       {:else if selectedAsset.type !== 'audio'}
         <section class="left-text-panel-section">
           <div class="left-text-panel-card">

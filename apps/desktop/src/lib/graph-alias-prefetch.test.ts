@@ -31,7 +31,9 @@ it('never rejects: a failed read or a missing store gives no list', async () => 
   list.mockRejectedValueOnce(new Error('offline'))
   await prefetchGraphAliases('sources')
   expect(await takeGraphAliases('sources')).toBeNull()
-  getStore.mockImplementationOnce(() => { throw new Error('no store') })
+  getStore.mockImplementationOnce(() => {
+    throw new Error('no store')
+  })
   await prefetchGraphAliases('sources')
   expect(await takeGraphAliases('sources')).toBeNull()
 })

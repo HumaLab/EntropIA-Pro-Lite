@@ -10,12 +10,16 @@ export async function readGraphTopology(collectionId: string): Promise<RelationT
   const rows: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload))
   if (
     !Array.isArray(rows) ||
-    !rows.every((row) =>
-      Array.isArray(row) && row.length === 3 && row.every((part) => typeof part === 'string')
+    !rows.every(
+      (row) =>
+        Array.isArray(row) && row.length === 3 && row.every((part) => typeof part === 'string')
     )
   ) {
     throw new Error('Unexpected graph topology')
   }
-  return (rows as [string, string, string][])
-    .map(([subject, predicate, object]) => ({ subject, predicate, object }))
+  return (rows as [string, string, string][]).map(([subject, predicate, object]) => ({
+    subject,
+    predicate,
+    object,
+  }))
 }

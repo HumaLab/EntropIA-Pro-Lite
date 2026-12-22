@@ -774,7 +774,9 @@ describe('CollectionView consumer compatibility', () => {
     const done = deferred<void>()
     const importing = trackInflight('collection:import:col-1', () => done.promise)
     const store = createStore([])
-    const findCardSummariesPage = vi.fn().mockResolvedValue({ items: [], nextCursor: null, hasMore: false })
+    const findCardSummariesPage = vi
+      .fn()
+      .mockResolvedValue({ items: [], nextCursor: null, hasMore: false })
     Object.assign(store.items, { findCardSummariesPage })
     storeRef.current = store
     const { unmount } = render(CollectionView, { collectionId: 'col-1' })

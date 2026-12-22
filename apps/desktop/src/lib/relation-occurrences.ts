@@ -106,7 +106,9 @@ export function buildEntityTargets(
   // node contributes its rows, and the value is the canonical name.
   const canonical = resolveAlias(label).trim()
   const canonicalKey = key(canonical)
-  const mentions = rows.filter((row) => canonicalKey && key(resolveAlias(row.value)) === canonicalKey)
+  const mentions = rows.filter(
+    (row) => canonicalKey && key(resolveAlias(row.value)) === canonicalKey
+  )
   return groupEntityTargets(canonical, mentions, context)
 }
 
@@ -168,9 +170,10 @@ export function buildNodeTargets(
   const canonical = resolveAlias(label).trim()
   const canonicalKey = key(canonical)
   const incident = tripleRows.filter(
-    (row) => canonicalKey && (
-      key(resolveAlias(row.subject)) === canonicalKey || key(resolveAlias(row.object)) === canonicalKey
-    )
+    (row) =>
+      canonicalKey &&
+      (key(resolveAlias(row.subject)) === canonicalKey ||
+        key(resolveAlias(row.object)) === canonicalKey)
   )
   return addTripleTargets(targets, canonical, incident, context)
 }
@@ -228,8 +231,8 @@ export function prepareNode(
   }
   const incident: TripleRow[] = []
   const last = verified && nodePositions.get(verified.collectionId)
-  const positions = last && last.graphId === verified?.graphId && last.nodeId === id
-    ? last.positions : undefined
+  const positions =
+    last && last.graphId === verified?.graphId && last.nodeId === id ? last.positions : undefined
   const candidates = positions ? Array.from(positions, (i) => triples[i]!) : triples
   const found: number[] = []
   const relations = collectNodeRelations(id, candidates, endpointKey, (row, _self, index) => {
@@ -238,15 +241,26 @@ export function prepareNode(
   })
   if (verified && !positions) {
     const indexes = Uint32Array.from(found)
-    nodePositions.setIfFits(verified.collectionId, {
-      graphId: verified.graphId, nodeId: id, positions: indexes,
-    }, indexes.byteLength + textBytes([id]) + 128)
+    nodePositions.setIfFits(
+      verified.collectionId,
+      {
+        graphId: verified.graphId,
+        nodeId: id,
+        positions: indexes,
+      },
+      indexes.byteLength + textBytes([id]) + 128
+    )
   }
   const mentions = entities.filter((row) => endpointKey(row.value) === id)
   // Only skip the target builders' second membership check for a matching canonical label.
   const targets =
     canonicalKey && canonicalKey === id
-      ? addTripleTargets(groupEntityTargets(canonical, mentions, context), canonical, incident, context)
+      ? addTripleTargets(
+          groupEntityTargets(canonical, mentions, context),
+          canonical,
+          incident,
+          context
+        )
       : buildNodeTargets(label, mentions, incident, context, resolveAlias)
   return { relations, ...passagesForRows(targets, incident, context, resolveAlias) }
 }

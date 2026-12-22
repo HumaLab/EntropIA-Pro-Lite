@@ -58,7 +58,10 @@ async function plainTexts(id: string, texts: string[]): Promise<string[]> {
     if (possibleMarkup.test(text) || needsWhitespaceCleanup.test(text)) indices.push(i)
   })
   if (!indices.length) return texts
-  const converted = await convertMarkup(id, indices.map((i) => texts[i]!))
+  const converted = await convertMarkup(
+    id,
+    indices.map((i) => texts[i]!)
+  )
   // dedupeByAsset created this array for this call; the rows stay untouched.
   indices.forEach((index, i) => {
     texts[index] = converted[i]!

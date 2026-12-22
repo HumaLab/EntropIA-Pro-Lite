@@ -1529,7 +1529,8 @@
   let textPanelOcrEditedText = $derived.by(() => {
     if (!selectedAsset || selectedAsset.type === 'audio') return ''
     const ocr = getOcrState(selectedAsset.id)
-    const preview = occurrenceSession && sourceRead?.assetId === selectedAsset.id ? sourceRead.text : null
+    const preview =
+      occurrenceSession && sourceRead?.assetId === selectedAsset.id ? sourceRead.text : null
     return ocrEditedText.get(selectedAsset.id) ?? ocr.textContent ?? preview ?? ''
   })
   let textPanelTranscriptionState = $derived(
@@ -2720,7 +2721,12 @@
       // the view was closed, with the same mapping the open page gets above,
       // so the segments and the page badges agree until the events take over.
       pages.forEach((page) => {
-        if (!remembered.assetIds.includes(page.id) || unknown.has(page.id) || hasNewerEvent(page.id)) return
+        if (
+          !remembered.assetIds.includes(page.id) ||
+          unknown.has(page.id) ||
+          hasNewerEvent(page.id)
+        )
+          return
         const activeOcr = probed.get(page.id)
         if (activeOcr) {
           const running = activeOcr.state === 'running'
@@ -3403,7 +3409,9 @@
   let occurrenceSteps = $state.raw<OccurrenceStep[]>([])
   let occurrencesLoading = $state(false)
   const sourceError = $derived(
-    occurrenceSession !== null && sourceRead?.assetId === selectedAssetId && sourceRead?.text === null
+    occurrenceSession !== null &&
+      sourceRead?.assetId === selectedAssetId &&
+      sourceRead?.text === null
   )
 
   // Both opening effects need the same asset list. Share only within this
@@ -3438,7 +3446,10 @@
             asset.type === 'audio'
               ? store.transcriptions.findByAsset(asset.id)
               : store.extractions.findByAsset(asset.id)
-          ).then((row) => row?.textContent ?? '', () => '')
+          ).then(
+            (row) => row?.textContent ?? '',
+            () => ''
+          )
           if (cancelled) return
           texts.set(asset.id, rawText)
         }
@@ -3573,7 +3584,8 @@
 
   $effect(() => {
     const step = occurrenceStep
-    if (!step || loading || !occurrenceSession || step.targetIndex !== occurrenceSession.index) return
+    if (!step || loading || !occurrenceSession || step.targetIndex !== occurrenceSession.index)
+      return
     const current = $navigation.current
     if (current.name === 'item' && current.itemId === itemId && current.assetId !== step.assetId) {
       untrack(() => navigateOccurrence(occurrenceStepIndex))
@@ -4173,81 +4185,96 @@
     const readAtEvent = lastOcrEvent.get(asset.id)
     const extractionRead = store.extractions.findByAsset(asset.id)
     if (asset.type !== 'audio') {
-      void extractionRead.then((row) => publishRead(row?.textContent ?? ''), () => publishRead(null))
+      void extractionRead.then(
+        (row) => publishRead(row?.textContent ?? ''),
+        () => publishRead(null)
+      )
     }
-    selectedOcrProbe = asset.type === 'audio' ? null : {
-      id: asset.id,
-      result: processingAssetActiveTask(asset.id, 'ocr').catch(() => null),
-    }
-    void Promise.all([extractionRead, selectedOcrProbe?.result ?? null]).then(([extraction, activeOcr]) => {
-      if (!selectedAssetStateLoadGuard.isCurrent(requestToken) || !isCurrentSelectedAsset(asset)) {
-        return
-      }
-      if (!extraction && !activeOcr) return
-      if (lastOcrEvent.get(asset.id) !== readAtEvent) {
-        // Progress/error events carry no text. Keep the stored text without
-        // replacing a newer completion or rolling back the live queue state.
-        if (extraction && ocrStore.getTextContent(asset.id) === undefined) {
-          ocrStore.setTextContent(asset.id, extraction.textContent)
-          ocrTick++
-        }
-        publishRead('')
-        return
-      }
-      const previous = extraction
-        ? {
-            textLength: extraction.textContent.length,
-            method: extraction.method,
-            textContent: extraction.textContent,
+    selectedOcrProbe =
+      asset.type === 'audio'
+        ? null
+        : {
+            id: asset.id,
+            result: processingAssetActiveTask(asset.id, 'ocr').catch(() => null),
           }
-        : {}
-      if (activeOcr) {
-        const running = activeOcr.state === 'running'
-        ocrStore._updateState(asset.id, {
-          ...previous,
-          status: running ? 'running' : 'pending',
-          progress:
-            running && activeOcr.progressTotal
-              ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
-              : 0,
-          stage: running ? 'running' : 'queued',
-          startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
-        })
-      } else {
-        ocrStore._updateState(asset.id, { ...previous, status: 'done', progress: 100 })
+    void Promise.all([extractionRead, selectedOcrProbe?.result ?? null]).then(
+      ([extraction, activeOcr]) => {
+        if (
+          !selectedAssetStateLoadGuard.isCurrent(requestToken) ||
+          !isCurrentSelectedAsset(asset)
+        ) {
+          return
+        }
+        if (!extraction && !activeOcr) return
+        if (lastOcrEvent.get(asset.id) !== readAtEvent) {
+          // Progress/error events carry no text. Keep the stored text without
+          // replacing a newer completion or rolling back the live queue state.
+          if (extraction && ocrStore.getTextContent(asset.id) === undefined) {
+            ocrStore.setTextContent(asset.id, extraction.textContent)
+            ocrTick++
+          }
+          publishRead('')
+          return
+        }
+        const previous = extraction
+          ? {
+              textLength: extraction.textContent.length,
+              method: extraction.method,
+              textContent: extraction.textContent,
+            }
+          : {}
+        if (activeOcr) {
+          const running = activeOcr.state === 'running'
+          ocrStore._updateState(asset.id, {
+            ...previous,
+            status: running ? 'running' : 'pending',
+            progress:
+              running && activeOcr.progressTotal
+                ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
+                : 0,
+            stage: running ? 'running' : 'queued',
+            startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
+          })
+        } else {
+          ocrStore._updateState(asset.id, { ...previous, status: 'done', progress: 100 })
+        }
+        ocrTick++
+        // The store now owns the text. A later deletion must not revive the preview.
+        if (asset.type !== 'audio') publishRead('')
+        // The native-text restore is offered only while the file keeps a
+        // quality layer behind OCR text nobody corrected by hand.
+        void loadNativeRestoreAvailability(asset)
+      },
+      () => {
+        // The read failure is reported by the source panel, not as empty text.
       }
-      ocrTick++
-      // The store now owns the text. A later deletion must not revive the preview.
-      if (asset.type !== 'audio') publishRead('')
-      // The native-text restore is offered only while the file keeps a
-      // quality layer behind OCR text nobody corrected by hand.
-      void loadNativeRestoreAvailability(asset)
-    }, () => {
-      // The read failure is reported by the source panel, not as empty text.
-    })
+    )
 
     // Load existing transcription for audio assets
     if (asset.type === 'audio') {
-      void store.transcriptions.findByAsset(asset.id).then((transcription) => {
-        publishRead(transcription?.textContent ?? '')
-        if (
-          selectedAssetStateLoadGuard.isCurrent(requestToken) &&
-          isCurrentSelectedAsset(asset) &&
-          transcription
-        ) {
-          transcriptionStore._updateState(asset.id, {
-            status: 'done',
-            progress: 100,
-            text: transcription.textContent,
-            language: transcription.language ?? undefined,
-            durationMs: transcription.durationMs ?? undefined,
-            segmentsCount: transcription.segments
-              ? TranscriptionRepo.parseSegments(transcription.segments).length
-              : 0,
-          })
-          transcriptionTick++
-        }
-      }, () => publishRead(null))
+      void store.transcriptions.findByAsset(asset.id).then(
+        (transcription) => {
+          publishRead(transcription?.textContent ?? '')
+          if (
+            selectedAssetStateLoadGuard.isCurrent(requestToken) &&
+            isCurrentSelectedAsset(asset) &&
+            transcription
+          ) {
+            transcriptionStore._updateState(asset.id, {
+              status: 'done',
+              progress: 100,
+              text: transcription.textContent,
+              language: transcription.language ?? undefined,
+              durationMs: transcription.durationMs ?? undefined,
+              segmentsCount: transcription.segments
+                ? TranscriptionRepo.parseSegments(transcription.segments).length
+                : 0,
+            })
+            transcriptionTick++
+          }
+        },
+        () => publishRead(null)
+      )
     }
   })
 

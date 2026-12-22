@@ -247,14 +247,18 @@ function createStore({
     },
     assets: {
       findByItem: vi.fn().mockResolvedValue(assetsRows),
-      findByItems: vi.fn(async (ids: string[]) =>
-        new Map(ids.map((id) => [id, assetsRows.filter((asset) => asset.itemId === id)]))
+      findByItems: vi.fn(
+        async (ids: string[]) =>
+          new Map(ids.map((id) => [id, assetsRows.filter((asset) => asset.itemId === id)]))
       ),
-      findExtractionTexts: vi.fn(async (ids: string[]) =>
-        new Map(ids.flatMap((id) => {
-          const row = extractionsByAsset[id]
-          return row ? [[id, row.textContent] as const] : []
-        }))
+      findExtractionTexts: vi.fn(
+        async (ids: string[]) =>
+          new Map(
+            ids.flatMap((id) => {
+              const row = extractionsByAsset[id]
+              return row ? [[id, row.textContent] as const] : []
+            })
+          )
       ),
       create: vi.fn().mockImplementation(async (data) => ({
         ...data,
@@ -742,8 +746,11 @@ describe('ItemView multi-asset navigation', () => {
 
   it('opens the passage on PDF page 338 of 518 while queue restoration is pending', async () => {
     const pages = Array.from({ length: 518 }, (_, i) => ({
-      id: `pdf-${i + 1}`, itemId: 'item-1', type: 'pdf' as const,
-      path: `docs/archive_page_${i + 1}.pdf`, createdAt: i + 1,
+      id: `pdf-${i + 1}`,
+      itemId: 'item-1',
+      type: 'pdf' as const,
+      path: `docs/archive_page_${i + 1}.pdf`,
+      createdAt: i + 1,
     }))
     const textContent = 'José en el archivo. ' + 'Texto de la página. '.repeat(38)
     storeRef.current = createStore({
@@ -756,20 +763,32 @@ describe('ItemView multi-asset navigation', () => {
       command === 'processing_assets_active_ocr' ? queue.promise : fallback?.(command, args)
     )
     const target = {
-      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
-      itemId: 'item-1', itemTitle: 'Acta histórica', assetId: 'pdf-338',
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Acta histórica',
+      assetId: 'pdf-338',
     }
     workspace.activeNavigation.navigate({
-      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
     })
     const { unmount } = render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     try {
       // Occurrence navigation replaces the page picker. Only page 338 has this text.
       expect(await screen.findByText('Aparición 1 de 1')).toBeVisible()
       expect(invokeMock).toHaveBeenCalledWith('processing_asset_active_task', {
-        assetId: 'pdf-338', kind: 'ocr',
+        assetId: 'pdf-338',
+        kind: 'ocr',
       })
-      await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('José en el archivo'))
+      await waitFor(() =>
+        expect(document.querySelector('.left-text-panel-body')).toHaveTextContent(
+          'José en el archivo'
+        )
+      )
       expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
       expect(invokeMock).toHaveBeenCalledWith('processing_assets_active_ocr', {
         assetIds: pages.slice(0, 64).map((page) => page.id),
@@ -786,9 +805,22 @@ describe('ItemView multi-asset navigation', () => {
     passageMark.mockClear()
     const otherAssets = [
       { id: 'cover', itemId: 'item-2', path: 'container.pdf', type: 'pdf' as const, createdAt: 1 },
-      { id: 'audio', itemId: 'item-2', path: 'interview.mp3', type: 'audio' as const, createdAt: 2 },
-      { id: 'page', itemId: 'item-2', path: 'scan.png', type: 'image' as const, createdAt: 3,
-        parentAssetId: 'cover', pageNumber: 1 },
+      {
+        id: 'audio',
+        itemId: 'item-2',
+        path: 'interview.mp3',
+        type: 'audio' as const,
+        createdAt: 2,
+      },
+      {
+        id: 'page',
+        itemId: 'item-2',
+        path: 'scan.png',
+        type: 'image' as const,
+        createdAt: 3,
+        parentAssetId: 'cover',
+        pageNumber: 1,
+      },
     ]
     const store = createStore({
       assetsRows: [...multiPageAssets, ...otherAssets],
@@ -803,8 +835,13 @@ describe('ItemView multi-asset navigation', () => {
       id === 'asset-page-2' ? first.promise : null
     )
     const target = {
-      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
-      itemId: 'item-1', itemTitle: 'Primer documento', assetId: 'asset-page-2',
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Primer documento',
+      assetId: 'asset-page-2',
     }
     const targets = [
       target,
@@ -824,10 +861,13 @@ describe('ItemView multi-asset navigation', () => {
     expect(store.assets.findExtractionTexts).not.toHaveBeenCalled()
 
     first.resolve({ textContent: 'José en el primero', method: 'light' })
-    await waitFor(() => expect(passageMark).toHaveBeenCalledWith(
-      expect.any(HTMLElement), 'José en el primero',
-      expect.arrayContaining([{ start: 0, end: 4, role: 'passage' }])
-    ))
+    await waitFor(() =>
+      expect(passageMark).toHaveBeenCalledWith(
+        expect.any(HTMLElement),
+        'José en el primero',
+        expect.arrayContaining([{ start: 0, end: 4, role: 'passage' }])
+      )
+    )
     expect(screen.getByText('Aparición 1 de 1')).toBeVisible()
     expect(similarAssetsMock).not.toHaveBeenCalled()
     expect(store.assets.findByItems).toHaveBeenCalledOnce()
@@ -835,10 +875,12 @@ describe('ItemView multi-asset navigation', () => {
     expect(store.assets.findExtractionTexts).toHaveBeenCalledOnce()
     expect(store.assets.findExtractionTexts.mock.calls[0]?.[0]).toEqual(['page', 'asset-page-1'])
 
-    remaining.resolve(new Map([
-      ['asset-page-1', 'José en otro folio'],
-      ['page', 'José y José'],
-    ]))
+    remaining.resolve(
+      new Map([
+        ['asset-page-1', 'José en otro folio'],
+        ['page', 'José y José'],
+      ])
+    )
     expect(await screen.findByText('Aparición 1 de 6')).toBeVisible()
     expect(similarAssetsMock).not.toHaveBeenCalled()
     expect(store.transcriptions.findByAsset).toHaveBeenCalledWith('audio')
@@ -847,7 +889,9 @@ describe('ItemView multi-asset navigation', () => {
     expect(store.extractions.findByAsset).not.toHaveBeenCalledWith('asset-page-1')
     await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
     expect(workspace.activeNavigation.current).toMatchObject({
-      itemId: 'item-2', assetId: 'audio', occurrenceSession: { index: 1, matchIndex: 0 },
+      itemId: 'item-2',
+      assetId: 'audio',
+      occurrenceSession: { index: 1, matchIndex: 0 },
     })
     workspace.activeNavigation.back()
     expect(workspace.activeNavigation.current).toEqual(collection)
@@ -863,33 +907,46 @@ describe('ItemView multi-asset navigation', () => {
     })
     storeRef.current = store
     const target = {
-      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
-      itemId: 'item-1', itemTitle: 'Primer documento', assetId: 'asset-page-1',
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Primer documento',
+      assetId: 'asset-page-1',
     }
     const targets = [target, { ...target, assetId: 'asset-page-2' }]
     workspace.activeNavigation.navigate({
-      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets, index: 0 },
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets, index: 0 },
     })
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     expect(await screen.findByText('Aparición 1 de 2')).toBeVisible()
-    const finishEmbedding = () => nlpEventHandlers.get('nlp:complete')?.({
-      payload: { item_id: 'item-1', asset_id: 'asset-page-1', job: 'embed' },
-    })
+    const finishEmbedding = () =>
+      nlpEventHandlers.get('nlp:complete')?.({
+        payload: { item_id: 'item-1', asset_id: 'asset-page-1', job: 'embed' },
+      })
     finishEmbedding()
     expect(store.assets.hasEmbedding).toHaveBeenCalledTimes(2)
     expect(similarAssetsMock).not.toHaveBeenCalled()
 
     const result = {
-      assetId: 'match', itemId: 'item-2', collectionId: 'col-1', title: 'Carta',
-      assetPath: 'carta.jpg', assetType: 'image', similarity: 0.9,
+      assetId: 'match',
+      itemId: 'item-2',
+      collectionId: 'col-1',
+      title: 'Carta',
+      assetPath: 'carta.jpg',
+      assetType: 'image',
+      similarity: 0.9,
     }
     similarAssetsMock.mockResolvedValueOnce([result])
     await fireEvent.click(screen.getByRole('tab', { name: 'Búsquedas' }))
     expect(await screen.findByText('Carta')).toBeVisible()
     expect(similarAssetsMock.mock.calls).toEqual([['asset-page-1', 5]])
 
-    const refresh = deferred<typeof result[]>()
-    const pageTwo = deferred<typeof result[]>()
+    const refresh = deferred<(typeof result)[]>()
+    const pageTwo = deferred<(typeof result)[]>()
     similarAssetsMock.mockReturnValueOnce(refresh.promise).mockReturnValueOnce(pageTwo.promise)
     finishEmbedding()
     expect(similarAssetsMock).toHaveBeenNthCalledWith(2, 'asset-page-1', 5)
@@ -923,16 +980,23 @@ describe('ItemView multi-asset navigation', () => {
       },
     })
     storeRef.current = store
-    store.assets.findExtractionTexts.mockResolvedValue(new Map([
-      ['asset-page-2', 'José antes de la edición'],
-    ]))
+    store.assets.findExtractionTexts.mockResolvedValue(
+      new Map([['asset-page-2', 'José antes de la edición']])
+    )
     const target = {
-      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
-      itemId: 'item-1', itemTitle: 'Primer documento', assetId: 'asset-page-1',
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Primer documento',
+      assetId: 'asset-page-1',
     }
     const targets = [target, { ...target, assetId: 'asset-page-2' }]
     workspace.activeNavigation.navigate({
-      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets, index: 0 },
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets, index: 0 },
     })
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     await screen.findByText('Aparición 1 de 2')
@@ -940,8 +1004,12 @@ describe('ItemView multi-asset navigation', () => {
     passageMark.mockClear()
 
     await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
-    expect(await screen.findByText('No se encontró el pasaje en el texto disponible.')).toBeVisible()
-    await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('Texto editado'))
+    expect(
+      await screen.findByText('No se encontró el pasaje en el texto disponible.')
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('Texto editado')
+    )
     expect(screen.getByText('Aparición 2 de 2')).toBeVisible()
     expect(passageMark).not.toHaveBeenCalled()
   })
@@ -958,23 +1026,36 @@ describe('ItemView multi-asset navigation', () => {
     storeRef.current = store
     store.assets.findByItems.mockReturnValue(assets.promise)
     const target = {
-      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
-      itemId: 'item-1', itemTitle: 'Primer documento', assetId: 'asset-page-1',
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Primer documento',
+      assetId: 'asset-page-1',
     }
     const next = { ...target, value: 'Ana', assetId: 'asset-page-2' }
     workspace.activeNavigation.navigate({
-      name: 'item', ...target, occurrenceSession: {
-        kind: 'entity', targets: [target, { ...target, itemId: 'item-2' }], index: 0,
+      name: 'item',
+      ...target,
+      occurrenceSession: {
+        kind: 'entity',
+        targets: [target, { ...target, itemId: 'item-2' }],
+        index: 0,
       },
     })
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     await waitFor(() => expect(store.assets.findByItems).toHaveBeenCalledOnce())
 
     workspace.activeNavigation.replace({
-      name: 'item', ...next, occurrenceSession: { kind: 'entity', targets: [next], index: 0 },
+      name: 'item',
+      ...next,
+      occurrenceSession: { kind: 'entity', targets: [next], index: 0 },
     })
     assets.resolve(new Map([['item-2', multiPageAssets]]))
-    await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('Ana'))
+    await waitFor(() =>
+      expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('Ana')
+    )
     expect(screen.getByText('Aparición 1 de 1')).toBeVisible()
     expect(store.assets.findExtractionTexts).not.toHaveBeenCalled()
     expect(workspace.activeNavigation.current).toMatchObject({ assetId: 'asset-page-2' })
@@ -991,11 +1072,18 @@ describe('ItemView multi-asset navigation', () => {
       id === 'asset-page-1' ? read.promise : null
     )
     const target = {
-      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
-      itemId: 'item-1', itemTitle: 'Acta histórica', assetId: 'asset-page-1',
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Acta histórica',
+      assetId: 'asset-page-1',
     }
     workspace.activeNavigation.navigate({
-      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
     })
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     try {
@@ -1003,7 +1091,11 @@ describe('ItemView multi-asset navigation', () => {
       expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
       expect(await screen.findByText('Cargando texto completo...')).toBeVisible()
       read.resolve({ textContent: 'José en el archivo', method: 'light' })
-      await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('José en el archivo'))
+      await waitFor(() =>
+        expect(document.querySelector('.left-text-panel-body')).toHaveTextContent(
+          'José en el archivo'
+        )
+      )
       expect(screen.queryByText('Cargando texto completo...')).toBeNull()
     } finally {
       queue.resolve(null)
@@ -1014,17 +1106,31 @@ describe('ItemView multi-asset navigation', () => {
     const audio = result === 'audio'
     const read = deferred<{ textContent: string } | null>()
     storeRef.current = createStore({
-      assetsRows: [{ id: 'source', itemId: 'item-1', path: audio ? 'a.mp3' : 'a.jpg',
-        type: audio ? 'audio' : 'image', createdAt: 1 }],
+      assetsRows: [
+        {
+          id: 'source',
+          itemId: 'item-1',
+          path: audio ? 'a.mp3' : 'a.jpg',
+          type: audio ? 'audio' : 'image',
+          createdAt: 1,
+        },
+      ],
     })
     const repo = audio ? storeRef.current.transcriptions : storeRef.current.extractions
     repo.findByAsset.mockReturnValue(read.promise)
     const target = {
-      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
-      itemId: 'item-1', itemTitle: 'Acta histórica', assetId: 'source',
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Acta histórica',
+      assetId: 'source',
     }
     workspace.activeNavigation.navigate({
-      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
     })
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     const empty = 'Todavía no hay texto extraído para este documento.'
@@ -1036,7 +1142,11 @@ describe('ItemView multi-asset navigation', () => {
       expect(screen.queryByText(empty)).toBeNull()
     } else if (audio) {
       read.resolve({ textContent: 'José en la entrevista' })
-      await waitFor(() => expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('José en la entrevista'))
+      await waitFor(() =>
+        expect(document.querySelector('.left-text-panel-body')).toHaveTextContent(
+          'José en la entrevista'
+        )
+      )
     } else {
       read.resolve(null)
       expect(await screen.findByText(empty)).toBeVisible()
@@ -1044,42 +1154,57 @@ describe('ItemView multi-asset navigation', () => {
     expect(screen.queryByText('Cargando texto completo...')).toBeNull()
   })
 
-  it.each([false, true])('keeps a second-page passage when a later read fails: %s', async (failLater) => {
-    const page = deferred<{ textContent: string; method: string }>()
-    const later = deferred<null>()
-    passageMark.mockClear()
-    storeRef.current.extractions.findByAsset.mockImplementation(async (id: string) =>
-      id === 'asset-page-2' ? page.promise : null
-    )
-    storeRef.current.assets.findExtractionTexts.mockImplementation(async () => {
-      // The repository reports only successful page reads in the batch.
-      await later.promise.catch(() => null)
-      return new Map()
-    })
-    const target = {
-      kind: 'entity' as const, value: 'José', collectionId: 'col-1', collectionName: 'Colección 1',
-      itemId: 'item-1', itemTitle: 'Acta histórica', assetId: failLater ? 'asset-page-2' : null,
+  it.each([false, true])(
+    'keeps a second-page passage when a later read fails: %s',
+    async (failLater) => {
+      const page = deferred<{ textContent: string; method: string }>()
+      const later = deferred<null>()
+      passageMark.mockClear()
+      storeRef.current.extractions.findByAsset.mockImplementation(async (id: string) =>
+        id === 'asset-page-2' ? page.promise : null
+      )
+      storeRef.current.assets.findExtractionTexts.mockImplementation(async () => {
+        // The repository reports only successful page reads in the batch.
+        await later.promise.catch(() => null)
+        return new Map()
+      })
+      const target = {
+        kind: 'entity' as const,
+        value: 'José',
+        collectionId: 'col-1',
+        collectionName: 'Colección 1',
+        itemId: 'item-1',
+        itemTitle: 'Acta histórica',
+        assetId: failLater ? 'asset-page-2' : null,
+      }
+      const targets = failLater ? [target, { ...target, assetId: 'asset-page-1' }] : [target]
+      workspace.activeNavigation.navigate({
+        name: 'item',
+        ...target,
+        occurrenceSession: { kind: 'entity', targets, index: 0 },
+      })
+      render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+      await screen.findByRole('tab', { name: 'Texto extraído' })
+      await waitFor(() =>
+        expect(storeRef.current.extractions.findByAsset).toHaveBeenCalledWith('asset-page-2')
+      )
+      expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
+      page.resolve({ textContent: 'José en la segunda página', method: 'light' })
+      await waitFor(() =>
+        expect(passageMark).toHaveBeenCalledWith(
+          expect.any(HTMLElement),
+          'José en la segunda página',
+          expect.arrayContaining([{ start: 0, end: 4, role: 'passage' }])
+        )
+      )
+      if (failLater) {
+        later.reject(new Error('unreadable'))
+        await screen.findByText('Aparición 1 de 2')
+        expect(screen.queryByText('No se encontró el pasaje en el texto disponible.')).toBeNull()
+      }
+      expect(workspace.activeNavigation.current).toMatchObject({ assetId: 'asset-page-2' })
     }
-    const targets = failLater ? [target, { ...target, assetId: 'asset-page-1' }] : [target]
-    workspace.activeNavigation.navigate({
-      name: 'item', ...target, occurrenceSession: { kind: 'entity', targets, index: 0 },
-    })
-    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
-    await screen.findByRole('tab', { name: 'Texto extraído' })
-    await waitFor(() => expect(storeRef.current.extractions.findByAsset).toHaveBeenCalledWith('asset-page-2'))
-    expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
-    page.resolve({ textContent: 'José en la segunda página', method: 'light' })
-    await waitFor(() => expect(passageMark).toHaveBeenCalledWith(
-      expect.any(HTMLElement), 'José en la segunda página',
-      expect.arrayContaining([{ start: 0, end: 4, role: 'passage' }])
-    ))
-    if (failLater) {
-      later.reject(new Error('unreadable'))
-      await screen.findByText('Aparición 1 de 2')
-      expect(screen.queryByText('No se encontró el pasaje en el texto disponible.')).toBeNull()
-    }
-    expect(workspace.activeNavigation.current).toMatchObject({ assetId: 'asset-page-2' })
-  })
+  )
 
   it('keeps the missing-passage notice for an unavailable occurrence asset', async () => {
     const target = {
@@ -8536,7 +8661,11 @@ describe('ItemView every-page OCR run notice', () => {
   it('excludes audio from both the OCR lookup and the restored count', async () => {
     cleanup()
     storeRef.current = createStore({
-      assetsRows: [runAssets[0]!, runAssets[1]!, { ...runAssets[2]!, type: 'audio', path: 'audio.mp3' }],
+      assetsRows: [
+        runAssets[0]!,
+        runAssets[1]!,
+        { ...runAssets[2]!, type: 'audio', path: 'audio.mp3' },
+      ],
     })
     mockActiveOcrQueue({
       'asset-page-1': { taskId: 'one', state: 'running' },
@@ -8555,7 +8684,10 @@ describe('ItemView every-page OCR run notice', () => {
   it('keeps a completion received while the last OCR group is pending', async () => {
     cleanup()
     const pages = Array.from({ length: 65 }, (_, index) => ({
-      ...runAssets[0]!, id: `page-${index + 1}`, path: `page_${index + 1}.png`, createdAt: index + 1,
+      ...runAssets[0]!,
+      id: `page-${index + 1}`,
+      path: `page_${index + 1}.png`,
+      createdAt: index + 1,
     }))
     storeRef.current = createStore({ assetsRows: pages })
     const last = deferred<Record<string, never>>()
@@ -8571,9 +8703,11 @@ describe('ItemView every-page OCR run notice', () => {
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     await findAssetPage(1, 65)
     await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('processing_assets_active_ocr', {
-      assetIds: ['page-65'],
-    }))
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('processing_assets_active_ocr', {
+        assetIds: ['page-65'],
+      })
+    )
     nlpEventHandlers.get('ocr:complete')?.({
       payload: { asset_id: 'page-2', method: 'paddle', text_content: 'lectura nueva' },
     })
@@ -8587,7 +8721,9 @@ describe('ItemView every-page OCR run notice', () => {
     cleanup()
     const key = 'entropia-ocr-all-pages:item-1'
     const saved = JSON.stringify({
-      mode: 'high', assetIds: runAssets.map((page) => page.id), skipped: 0,
+      mode: 'high',
+      assetIds: runAssets.map((page) => page.id),
+      skipped: 0,
       skippedByReason: { native: 0, previousOcr: 0, handEdited: 0, queued: 0, unreadable: 0 },
     })
     localStorage.setItem(key, saved)
@@ -8604,54 +8740,64 @@ describe('ItemView every-page OCR run notice', () => {
     expect(screen.queryByTestId('ocr-all-pages-notice')).toBeNull()
   })
 
-  it.each([3, 65, 66])('recovers a delayed selected-page probe after group failure (%i pages)', async (count) => {
-    cleanup()
-    const pages = Array.from({ length: count }, (_, index) => ({
-      ...runAssets[0]!, id: `page-${index + 1}`, path: `page_${index + 1}.png`, createdAt: index + 1,
-    }))
-    storeRef.current = createStore({ assetsRows: pages })
-    const single = deferred<{ taskId: string; state: string }>()
-    const fallback = invokeMock.getMockImplementation()
-    let attempts = 0
-    invokeMock.mockImplementation(async (command, args) => {
-      if (command === 'processing_asset_active_task') return single.promise
-      if (command === 'processing_assets_active_ocr') {
-        if ((args as { assetIds: string[] }).assetIds[0] === 'page-65') {
-          return { 'page-65': { taskId: 'last', state: 'pending' } }
+  it.each([3, 65, 66])(
+    'recovers a delayed selected-page probe after group failure (%i pages)',
+    async (count) => {
+      cleanup()
+      const pages = Array.from({ length: count }, (_, index) => ({
+        ...runAssets[0]!,
+        id: `page-${index + 1}`,
+        path: `page_${index + 1}.png`,
+        createdAt: index + 1,
+      }))
+      storeRef.current = createStore({ assetsRows: pages })
+      const single = deferred<{ taskId: string; state: string }>()
+      const fallback = invokeMock.getMockImplementation()
+      let attempts = 0
+      invokeMock.mockImplementation(async (command, args) => {
+        if (command === 'processing_asset_active_task') return single.promise
+        if (command === 'processing_assets_active_ocr') {
+          if ((args as { assetIds: string[] }).assetIds[0] === 'page-65') {
+            return { 'page-65': { taskId: 'last', state: 'pending' } }
+          }
+          attempts++
+          throw new Error('archive busy')
         }
-        attempts++
-        throw new Error('archive busy')
+        return fallback?.(command, args)
+      })
+      render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+      await findAssetPage(1, count)
+      await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+      expect(attempts).toBe(2)
+      if (count > 64) {
+        expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+          'Leyendo con OCR · página 1 de 1'
+        )
       }
-      return fallback?.(command, args)
-    })
-    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
-    await findAssetPage(1, count)
-    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
-    expect(attempts).toBe(2)
-    if (count > 64) {
-      expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
-        'Leyendo con OCR · página 1 de 1'
+      if (count === 66) {
+        vi.useFakeTimers()
+        try {
+          nlpEventHandlers.get('ocr:complete')?.({
+            payload: { asset_id: 'page-65', method: 'paddle', text_content: 'texto' },
+          })
+          await tick()
+          await vi.advanceTimersByTimeAsync(6100)
+          expect(screen.getByTestId('ocr-all-pages-notice')).toBeVisible()
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+      single.resolve({ taskId: 'one', state: 'running' })
+      await waitFor(() =>
+        expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+          `Leyendo con OCR · página ${count === 66 ? 2 : 1} de ${count > 64 ? 2 : 1}`
+        )
       )
+      expect(
+        invokeMock.mock.calls.filter(([cmd]) => cmd === 'processing_asset_active_task')
+      ).toHaveLength(1)
     }
-    if (count === 66) {
-      vi.useFakeTimers()
-      try {
-        nlpEventHandlers.get('ocr:complete')?.({
-          payload: { asset_id: 'page-65', method: 'paddle', text_content: 'texto' },
-        })
-        await tick()
-        await vi.advanceTimersByTimeAsync(6100)
-        expect(screen.getByTestId('ocr-all-pages-notice')).toBeVisible()
-      } finally {
-        vi.useRealTimers()
-      }
-    }
-    single.resolve({ taskId: 'one', state: 'running' })
-    await waitFor(() => expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
-      `Leyendo con OCR · página ${count === 66 ? 2 : 1} de ${count > 64 ? 2 : 1}`
-    ))
-    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'processing_asset_active_task')).toHaveLength(1)
-  })
+  )
 
   it('keeps live completion ahead of the delayed selected-page probe', async () => {
     cleanup()
@@ -8659,10 +8805,11 @@ describe('ItemView every-page OCR run notice', () => {
     const fallback = invokeMock.getMockImplementation()
     invokeMock.mockImplementation(async (command, args) => {
       if (command === 'processing_asset_active_task') return single.promise
-      if (command === 'processing_assets_active_ocr') return {
-        'asset-page-1': { taskId: 'one', state: 'running' },
-        'asset-page-2': { taskId: 'two', state: 'pending' },
-      }
+      if (command === 'processing_assets_active_ocr')
+        return {
+          'asset-page-1': { taskId: 'one', state: 'running' },
+          'asset-page-2': { taskId: 'two', state: 'pending' },
+        }
       return fallback?.(command, args)
     })
     await openAllPagesGroup()
@@ -8709,7 +8856,9 @@ describe('ItemView every-page OCR run notice', () => {
       invokeMock.mock.calls.filter(([command]) => command === 'processing_asset_active_task')
     const groupedIds = () =>
       invokeMock.mock.calls.flatMap(([command, args]) =>
-        command === 'processing_assets_active_ocr' ? [(args as { assetIds: string[] }).assetIds] : []
+        command === 'processing_assets_active_ocr'
+          ? [(args as { assetIds: string[] }).assetIds]
+          : []
       )
 
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })

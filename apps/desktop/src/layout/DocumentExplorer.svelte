@@ -327,7 +327,9 @@
         const store = getStore()
         const loadedCollections = await store.collections.findAllWithItemCounts()
         collections = loadedCollections
-        itemCounts = Object.fromEntries(loadedCollections.map(({ id, itemCount }) => [id, itemCount]))
+        itemCounts = Object.fromEntries(
+          loadedCollections.map(({ id, itemCount }) => [id, itemCount])
+        )
         collectionsLoaded = true
       } catch (error) {
         loadError = error instanceof Error ? error.message : translateExplorer('explorer.loadError')

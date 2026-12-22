@@ -42,10 +42,12 @@ export function collectionEntityIndex(
   if (
     previous?.graphId === graph.id &&
     previous.inputs.length === entities.length * 2 &&
-    entities.every(({ value, entityType }, i) =>
-      value === previous.inputs[i * 2] && entityType === previous.inputs[i * 2 + 1]
+    entities.every(
+      ({ value, entityType }, i) =>
+        value === previous.inputs[i * 2] && entityType === previous.inputs[i * 2 + 1]
     )
-  ) return previous.index
+  )
+    return previous.index
 
   const index = indexGraphEntities(entities, graph.resolveAlias)
   const inputs: string[] = []
@@ -73,12 +75,15 @@ export function previewGraph(collectionId: string, id: number | undefined) {
 }
 
 // One small display-only prefix per collection, charged to the same LRU as its graph.
-const nodeLists = analysisSlot<{
-  graphId: number
-  nodeId: string
-  count: number
-  rows: Pick<NodeRelation, 'subject' | 'predicate' | 'object' | 'count'>[]
-} | undefined>()
+const nodeLists = analysisSlot<
+  | {
+      graphId: number
+      nodeId: string
+      count: number
+      rows: Pick<NodeRelation, 'subject' | 'predicate' | 'object' | 'count'>[]
+    }
+  | undefined
+>()
 
 export function rememberNodeList(
   collectionId: string,
@@ -88,11 +93,17 @@ export function rememberNodeList(
 ) {
   if (graphId === undefined || !shown.length || !previewGraph(collectionId, graphId)) return
   const rows = shown.slice(0, 8).map(({ subject, predicate, object, count }) => ({
-    subject, predicate, object, count,
+    subject,
+    predicate,
+    object,
+    count,
   }))
-  const bytes = textBytes([nodeId, ...rows.flatMap(({ subject, predicate, object }) => [
-    subject, predicate, object,
-  ])]) + 64 * (rows.length + 1)
+  const bytes =
+    textBytes([
+      nodeId,
+      ...rows.flatMap(({ subject, predicate, object }) => [subject, predicate, object]),
+    ]) +
+    64 * (rows.length + 1)
   nodeLists.set(collectionId, { graphId, nodeId, count: shown.length, rows }, bytes)
 }
 
@@ -134,7 +145,8 @@ export function collectionGraph(
   const graph = buildRelationGraph(rows, structure, expanded, resolveAlias)
   const result = { id: ++nextId, key, relations, graph, resolveAlias }
   const bytes =
-    2 * (key.length + JSON.stringify(graph).length) + textBytes(relations) +
+    2 * (key.length + JSON.stringify(graph).length) +
+    textBytes(relations) +
     192 * (graph.nodes.length + graph.links.length + aliases.length)
   graphs.set(collectionId, result, bytes)
   return result

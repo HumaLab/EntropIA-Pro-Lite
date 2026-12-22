@@ -188,27 +188,26 @@ describe('buildFrequenciesAsync', () => {
   it.each([
     { pages: 500, msPerPage: 1 / 16, yields: 3 },
     { pages: 3, msPerPage: 20, yields: 2 },
-  ])('yields between 8 ms slices for $pages pages at $msPerPage ms/page', async ({
-    pages,
-    msPerPage,
-    yields,
-  }) => {
-    vi.stubGlobal('scheduler', undefined)
-    let elapsed = 0
-    vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
-    const timers = vi.spyOn(globalThis, 'setTimeout')
-    const texts = Array.from({ length: pages }, (_, i): CorpusText => ({
-      kind: i % 2 ? 'extraction' : 'transcription',
-      get text() {
-        elapsed += msPerPage
-        return `María Pérez: café fe niño nido 123\nHablante 2: café 'arte-' año${i} omitir`
-      },
-    }))
-    const opts = { stopwords: new Set(['omitir']), minTokenLength: 2 }
-    const result = await buildFrequenciesAsync(texts, opts)
-    expect(result).toEqual(buildFrequencies(texts, opts))
-    expect(timers).toHaveBeenCalledTimes(yields)
-  })
+  ])(
+    'yields between 8 ms slices for $pages pages at $msPerPage ms/page',
+    async ({ pages, msPerPage, yields }) => {
+      vi.stubGlobal('scheduler', undefined)
+      let elapsed = 0
+      vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
+      const timers = vi.spyOn(globalThis, 'setTimeout')
+      const texts = Array.from({ length: pages }, (_, i): CorpusText => ({
+        kind: i % 2 ? 'extraction' : 'transcription',
+        get text() {
+          elapsed += msPerPage
+          return `María Pérez: café fe niño nido 123\nHablante 2: café 'arte-' año${i} omitir`
+        },
+      }))
+      const opts = { stopwords: new Set(['omitir']), minTokenLength: 2 }
+      const result = await buildFrequenciesAsync(texts, opts)
+      expect(result).toEqual(buildFrequencies(texts, opts))
+      expect(timers).toHaveBeenCalledTimes(yields)
+    }
+  )
 
   it('produces identical output to the sync version with default options', async () => {
     const texts: CorpusText[] = Array.from({ length: 60 }, (_, i) => ({

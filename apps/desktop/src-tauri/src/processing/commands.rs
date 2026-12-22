@@ -1398,7 +1398,9 @@ pub async fn processing_assets_active_ocr(
     db: State<'_, AppDbState>,
 ) -> Result<HashMap<String, AssetActiveTaskDto>, String> {
     if asset_ids.len() > MAX_ACTIVE_OCR_ASSETS {
-        return Err(format!("Expected at most {MAX_ACTIVE_OCR_ASSETS} asset IDs"));
+        return Err(format!(
+            "Expected at most {MAX_ACTIVE_OCR_ASSETS} asset IDs"
+        ));
     }
     if asset_ids.is_empty() {
         return Ok(HashMap::new());
@@ -1573,12 +1575,14 @@ mod tests {
             [],
         )
         .unwrap();
-        let pending = repository::admit_or_attach(&conn, "b", "ocr", "ast_alfa_1", 0, "fp", "c", None)
-            .unwrap()
-            .task_id;
-        let running = repository::admit_or_attach(&conn, "b", "ocr", "ast_alfa_2", 0, "fp", "c", None)
-            .unwrap()
-            .task_id;
+        let pending =
+            repository::admit_or_attach(&conn, "b", "ocr", "ast_alfa_1", 0, "fp", "c", None)
+                .unwrap()
+                .task_id;
+        let running =
+            repository::admit_or_attach(&conn, "b", "ocr", "ast_alfa_2", 0, "fp", "c", None)
+                .unwrap()
+                .task_id;
         conn.execute(
             "UPDATE processing_tasks SET state = 'running', progress_done = 2, progress_total = 5
              WHERE id = ?1",

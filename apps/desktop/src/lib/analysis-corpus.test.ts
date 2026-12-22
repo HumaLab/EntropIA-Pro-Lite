@@ -35,14 +35,32 @@ it('analyses OCR text without its layout markup', async () => {
 
 it('does not send already plain pages to the OCR converter, even on a cold start', async () => {
   const texts = ['Una página\ncon dos líneas.', 'Año 1950-1951\n\nMar del Plata', '']
-  const corpus = await buildAnalysisCorpus('plain', texts.map((s, i) => row(String(i), s)), [])
+  const corpus = await buildAnalysisCorpus(
+    'plain',
+    texts.map((s, i) => row(String(i), s)),
+    []
+  )
   expect(invoke).not.toHaveBeenCalled()
   expect(corpus).toEqual(texts.map((text) => ({ text, kind: 'extraction' })))
 })
 
 it('converts only possible markup and noncanonical whitespace in their original order', async () => {
-  const raw = ['<p>A</p>', '![](img)', '---', '# T', '> Q', '**B**', '__U__', '`C`', '|a|b|',
-    'X\r\nY', 'A\u0085\nB', 'A\n\n\nB', ' A', 'B\u00a0']
+  const raw = [
+    '<p>A</p>',
+    '![](img)',
+    '---',
+    '# T',
+    '> Q',
+    '**B**',
+    '__U__',
+    '`C`',
+    '|a|b|',
+    'X\r\nY',
+    'A\u0085\nB',
+    'A\n\n\nB',
+    ' A',
+    'B\u00a0',
+  ]
   const converted = raw.map((_, i) => `result ${i}`)
   invoke.mockResolvedValueOnce(converted)
   const pages = raw.flatMap((s, i) => [row(`p${i}`, 'simple'), row(`m${i}`, s)])

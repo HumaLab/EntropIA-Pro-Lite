@@ -103,13 +103,16 @@ it('shares one collection scan and resolves each repeated name once for a large 
     return value === 'Alias' ? 'José' : value
   }
   const rows = Array.from({ length: 15_946 }, (_, i) => ({
-    id: `${i}`, itemId: `doc-${i}`, assetId: null,
+    id: `${i}`,
+    itemId: `doc-${i}`,
+    assetId: null,
     get subject() {
       if (i < 1661) return 'Alias'
       unrelatedReads++
       return 'Otra'
     },
-    predicate: `visita ${i}`, object: `Lugar ${i % 29}`,
+    predicate: `visita ${i}`,
+    object: `Lugar ${i % 29}`,
   }))
   const node = prepareNode('josé', 'José', [], rows, () => context, alias)
   expect(node.targets).toHaveLength(1661)
@@ -122,30 +125,53 @@ it('shares one collection scan and resolves each repeated name once for a large 
 
 it('reuses live mention keys on the first click and still resolves triple-only names', () => {
   const mentions = Array.from({ length: 1024 }, (_, i) => ({
-    itemId: `${i}`, assetId: null, entityType: 'person', value: i ? `Other ${i}` : 'Alias', startOffset: 0, endOffset: 5,
+    itemId: `${i}`,
+    assetId: null,
+    entityType: 'person',
+    value: i ? `Other ${i}` : 'Alias',
+    startOffset: 0,
+    endOffset: 5,
   }))
-  const alias = (value: string) => value === 'Alias' ? 'José' : value
+  const alias = (value: string) => (value === 'Alias' ? 'José' : value)
   const { keys } = indexGraphEntities(mentions, alias)
   const triples = mentions.map(({ itemId, value }) => ({
-    id: itemId, itemId, assetId: null, subject: value, predicate: 'visita', object: 'Lima',
+    id: itemId,
+    itemId,
+    assetId: null,
+    subject: value,
+    predicate: 'visita',
+    object: 'Lima',
   }))
   const resolved: string[] = []
-  const node = prepareNode('josé', 'José', mentions, triples, () => context, (name) => {
-    resolved.push(name)
-    return alias(name)
-  }, keys)
+  const node = prepareNode(
+    'josé',
+    'José',
+    mentions,
+    triples,
+    () => context,
+    (name) => {
+      resolved.push(name)
+      return alias(name)
+    },
+    keys
+  )
   expect(resolved).toEqual(['José', 'Lima'])
   expect(node.relations).toEqual(describeNode('josé', triples, alias).relations)
   expect(node.targets).toEqual(buildNodeTargets('José', mentions, triples, () => context, alias))
 })
 
 it('keeps alias groups, self-only targets, offsets and ordered directed evidence', () => {
-  const alias = (value: string) => value.trim() === 'Alias' ? 'José' : value
+  const alias = (value: string) => (value.trim() === 'Alias' ? 'José' : value)
   const mention = { itemId: 'z', assetId: 'a', value: 'Alias', startOffset: 10, endOffset: 15 }
   const mentions = [mention, { ...mention, value: 'José', startOffset: 0, endOffset: 4 }, mention]
   const first = {
-    id: '2', itemId: 'z', assetId: 'a', subject: ' Alias ', predicate: 'visita',
-    object: 'Lima', evidenceText: 'segunda',
+    id: '2',
+    itemId: 'z',
+    assetId: 'a',
+    subject: ' Alias ',
+    predicate: 'visita',
+    object: 'Lima',
+    evidenceText: 'segunda',
   }
   const rows = [
     first,

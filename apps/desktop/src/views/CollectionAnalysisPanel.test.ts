@@ -18,11 +18,17 @@ vi.mock('$lib/graph-alias-prefetch', () => ({ prefetchGraphAliases: prefetchAlia
 const loadRenderer = vi.hoisted(() => vi.fn(() => Promise.resolve({})))
 vi.mock('$lib/graph-renderer', () => ({ loadGraphRenderer: loadRenderer }))
 
-beforeEach(() => { vi.clearAllMocks() })
+beforeEach(() => {
+  vi.clearAllMocks()
+})
 
 it('starts the graph read after text queries without holding up the cloud', async () => {
   let finish!: (rows: unknown[]) => void
-  findText.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  findText.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve
+    })
+  )
   prefetch.mockReturnValueOnce(new Promise<void>(() => {}))
   render(CollectionAnalysisPanel, { collectionId: 'text', refreshToken: 0 })
   await waitFor(() => expect(findText).toHaveBeenCalledTimes(2))
@@ -36,7 +42,11 @@ it('starts the graph read after text queries without holding up the cloud', asyn
 
 it('does not prefetch after an early visit to the graph while texts are pending', async () => {
   let finish!: (rows: unknown[]) => void
-  findText.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  findText.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve
+    })
+  )
   render(CollectionAnalysisPanel, { collectionId: 'early', refreshToken: 0 })
   await waitFor(() => expect(findText).toHaveBeenCalledTimes(2))
   await fireEvent.click(screen.getByRole('tab', { name: 'Relaciones 3D' }))
@@ -50,7 +60,11 @@ it('does not prefetch after an early visit to the graph while texts are pending'
 
 it('does not start speculative work after the panel closes', async () => {
   let finish!: (rows: unknown[]) => void
-  findText.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  findText.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve
+    })
+  )
   const panel = render(CollectionAnalysisPanel, { collectionId: 'closed', refreshToken: 0 })
   await waitFor(() => expect(findText).toHaveBeenCalledTimes(2))
   panel.unmount()
@@ -71,9 +85,14 @@ it('ignores a failed speculative renderer load', async () => {
 
 it('restores the graph without reading the corpus until the text tab opens', async () => {
   render(CollectionAnalysisPanel, {
-    collectionId: 'collection', refreshToken: 0, restore: { tab: 'graph', graph: null },
+    collectionId: 'collection',
+    refreshToken: 0,
+    restore: { tab: 'graph', graph: null },
   })
-  expect(await screen.findByRole('tab', { name: 'Relaciones 3D' })).toHaveAttribute('aria-selected', 'true')
+  expect(await screen.findByRole('tab', { name: 'Relaciones 3D' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
   expect(findText).not.toHaveBeenCalled()
   expect(prefetch).not.toHaveBeenCalled()
   await fireEvent.click(screen.getByRole('tab', { name: 'Visualización' }))
@@ -86,7 +105,11 @@ it('restores the graph without reading the corpus until the text tab opens', asy
 
 it('reads the aliases before the passages, which would hold the shared connection', async () => {
   let finish!: () => void
-  prefetchAliases.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+  prefetchAliases.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve
+    })
+  )
   findText.mockResolvedValueOnce([{ assetId: 'file', textContent: 'taller', createdAt: 1 }])
   render(CollectionAnalysisPanel, { collectionId: 'ordered', refreshToken: 0 })
   // The cloud and the renderer do not wait for the aliases.
@@ -98,29 +121,45 @@ it('reads the aliases before the passages, which would hold the shared connectio
   await waitFor(() => expect(prefetch).toHaveBeenCalledExactlyOnceWith('ordered'))
 })
 
-it.each(['visited', 'closed'] as const)('skips the passages if the graph is %s during the alias read', async (change) => {
-  let finish!: () => void
-  prefetchAliases.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
-  const panel = render(CollectionAnalysisPanel, { collectionId: `aliases-${change}`, refreshToken: 0 })
-  await waitFor(() => expect(prefetchAliases).toHaveBeenCalledOnce())
-  if (change === 'visited') await fireEvent.click(screen.getByRole('tab', { name: 'Relaciones 3D' }))
-  else panel.unmount()
-  finish()
-  await new Promise((resolve) => setTimeout(resolve))
-  expect(prefetch).not.toHaveBeenCalled()
-})
+it.each(['visited', 'closed'] as const)(
+  'skips the passages if the graph is %s during the alias read',
+  async (change) => {
+    let finish!: () => void
+    prefetchAliases.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    const panel = render(CollectionAnalysisPanel, {
+      collectionId: `aliases-${change}`,
+      refreshToken: 0,
+    })
+    await waitFor(() => expect(prefetchAliases).toHaveBeenCalledOnce())
+    if (change === 'visited')
+      await fireEvent.click(screen.getByRole('tab', { name: 'Relaciones 3D' }))
+    else panel.unmount()
+    finish()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(prefetch).not.toHaveBeenCalled()
+  }
+)
 
-it.each([
-  { collectionId: 'switch-b' }, { refreshToken: 1 },
-])('starts only the current passages read after %j during the alias read', async (change) => {
-  let finish!: () => void
-  prefetchAliases.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
-  const panel = render(CollectionAnalysisPanel, { collectionId: 'switch-a', refreshToken: 0 })
-  await waitFor(() => expect(prefetchAliases).toHaveBeenCalledOnce())
-  await panel.rerender(change)
-  const current = change.collectionId ?? 'switch-a'
-  await waitFor(() => expect(prefetch).toHaveBeenCalledExactlyOnceWith(current))
-  finish()
-  await new Promise((resolve) => setTimeout(resolve))
-  expect(prefetch).toHaveBeenCalledExactlyOnceWith(current)
-})
+it.each([{ collectionId: 'switch-b' }, { refreshToken: 1 }])(
+  'starts only the current passages read after %j during the alias read',
+  async (change) => {
+    let finish!: () => void
+    prefetchAliases.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    const panel = render(CollectionAnalysisPanel, { collectionId: 'switch-a', refreshToken: 0 })
+    await waitFor(() => expect(prefetchAliases).toHaveBeenCalledOnce())
+    await panel.rerender(change)
+    const current = change.collectionId ?? 'switch-a'
+    await waitFor(() => expect(prefetch).toHaveBeenCalledExactlyOnceWith(current))
+    finish()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(prefetch).toHaveBeenCalledExactlyOnceWith(current)
+  }
+)

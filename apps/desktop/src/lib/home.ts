@@ -302,9 +302,10 @@ async function loadWritingSources(): Promise<{
     })
     return { sources, error: null }
   } catch (caught) {
-    const error = caught && typeof caught === 'object' && 'message' in caught
-      ? String(caught.message)
-      : errorMessage(caught)
+    const error =
+      caught && typeof caught === 'object' && 'message' in caught
+        ? String(caught.message)
+        : errorMessage(caught)
     return { sources: [], error }
   }
 }
@@ -326,7 +327,9 @@ async function loadResearchSources(): Promise<{
 }
 
 /** Never throws: a source that fails to load is treated as empty, error reported (T3l). */
-async function loadRecentActivity(store: ReturnType<typeof getStore>): Promise<HomePanels['activity']> {
+async function loadRecentActivity(
+  store: ReturnType<typeof getStore>
+): Promise<HomePanels['activity']> {
   try {
     return { activity: mapRecentActivity(await store.items.findRecentActivity(5)), error: null }
   } catch (caught) {

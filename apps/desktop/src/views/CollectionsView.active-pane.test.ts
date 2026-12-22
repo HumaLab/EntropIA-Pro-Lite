@@ -17,7 +17,14 @@ vi.mock('$lib/db', () => ({
   getStore: () => ({
     collections: {
       findAllWithItemCounts: vi.fn().mockResolvedValue([
-        { id: 'col-1', name: 'Historia', description: null, createdAt: 1, updatedAt: 1, itemCount: 0 },
+        {
+          id: 'col-1',
+          name: 'Historia',
+          description: null,
+          createdAt: 1,
+          updatedAt: 1,
+          itemCount: 0,
+        },
       ]),
       findAllNonEmpty: vi.fn().mockResolvedValue([]),
       create: vi.fn(),

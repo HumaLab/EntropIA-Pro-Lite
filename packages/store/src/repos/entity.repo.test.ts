@@ -321,7 +321,9 @@ describe('EntityRepo', () => {
         { id: 'item-1', title: 'Doc' },
       ])
       const ids = rows.items.map((item) => item.id)
-      expect(rows.triples).toEqual((await Promise.all(ids.map((id) => repo.findByItemId(id)))).flat())
+      expect(rows.triples).toEqual(
+        (await Promise.all(ids.map((id) => repo.findByItemId(id)))).flat()
+      )
       expect(rows.entities).toEqual(
         (await Promise.all(ids.map((id) => realRepo.findByItemId(id)))).flat()
       )
@@ -354,20 +356,35 @@ describe('EntityRepo', () => {
       const passageTripleRows = await reads.mock.results[1]!.value
       const bytes = (data: unknown) => new TextEncoder().encode(JSON.stringify(data)).byteLength
       // Removing a timestamp from a JSON row also removes one comma.
-      const timestampBytes = full.triples.reduce((sum, { createdAt }) => sum + bytes(createdAt) + 1, 0)
+      const timestampBytes = full.triples.reduce(
+        (sum, { createdAt }) => sum + bytes(createdAt) + 1,
+        0
+      )
       expect(bytes(fullTripleRows) - bytes(passageTripleRows)).toBe(timestampBytes)
       expect(view.items).toEqual(full.items)
       expect(full.triples.slice(0, 2).map(({ id, createdAt }) => [id, createdAt])).toEqual([
         ['z', 1700000000001],
         ['a', 1700000000000],
       ])
-      expect(view.triples).toEqual(full.triples.map(({ createdAt: _createdAt, ...triple }) => triple))
+      expect(view.triples).toEqual(
+        full.triples.map(({ createdAt: _createdAt, ...triple }) => triple)
+      )
       expect(view.entities).toEqual([
         {
-          itemId: 'item-1', assetId: 'page', entityType: 'person', value: 'A', startOffset: 0, endOffset: 1,
+          itemId: 'item-1',
+          assetId: 'page',
+          entityType: 'person',
+          value: 'A',
+          startOffset: 0,
+          endOffset: 1,
         },
         {
-          itemId: 'item-1', assetId: null, entityType: 'organization', value: 'A', startOffset: 0, endOffset: 1,
+          itemId: 'item-1',
+          assetId: null,
+          entityType: 'organization',
+          value: 'A',
+          startOffset: 0,
+          endOffset: 1,
         },
       ])
       const mentions = await reads.mock.results[2]!.value

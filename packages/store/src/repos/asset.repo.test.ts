@@ -364,27 +364,35 @@ describe('AssetRepo', () => {
         const ids = ['item-2', ...Array.from({ length: 64 }, (_, i) => `missing-${i}`), 'item-1']
         const grouped = await repo.findByItems([...ids, 'item-2'])
 
-        expect(selects.mock.calls.map(([, params]) => params)).toEqual([ids.slice(0, 64), ids.slice(64)])
+        expect(selects.mock.calls.map(([, params]) => params)).toEqual([
+          ids.slice(0, 64),
+          ids.slice(64),
+        ])
         const expected = new Map([
           ['item-2', await repo.findByItem('item-2')],
           ['item-1', await repo.findByItem('item-1')],
         ])
         expect(grouped).toEqual(expected)
-        expect(grouped.get('item-1')?.map((asset) => asset.id)).toEqual(['pdf', 'page-2', 'page-10'])
+        expect(grouped.get('item-1')?.map((asset) => asset.id)).toEqual([
+          'pdf',
+          'page-2',
+          'page-10',
+        ])
 
         const select = rawClient.select.bind(rawClient)
         selects.mockImplementation(async (sql, params) => {
           if (params?.includes('missing-63')) throw new Error('batch unreadable')
           return selectRows(sql, params)
         })
-        const individual = vi.spyOn(rawClient, 'select').mockImplementation(
-          async (sql, params) => {
-            if (params?.includes('missing-63')) throw new Error('item unreadable')
-            return select(sql, params)
-          }
-        )
+        const individual = vi.spyOn(rawClient, 'select').mockImplementation(async (sql, params) => {
+          if (params?.includes('missing-63')) throw new Error('item unreadable')
+          return select(sql, params)
+        })
         expect(await repo.findByItems(ids)).toEqual(expected)
-        expect(individual.mock.calls.map(([, params]) => params)).toEqual([['missing-63'], ['item-1']])
+        expect(individual.mock.calls.map(([, params]) => params)).toEqual([
+          ['missing-63'],
+          ['item-1'],
+        ])
       } finally {
         sqlite.close()
       }
@@ -396,20 +404,37 @@ describe('AssetRepo', () => {
         seedExtractionTexts(sqlite)
         const selectRows = rawClient.selectRows.bind(rawClient)
         const selects = vi.spyOn(rawClient, 'selectRows')
-        const ids = ['page-2', ...Array.from({ length: 63 }, (_, i) => `missing-${i}`), 'page-10', 'failed']
-        expect(await repo.findExtractionTexts([...ids, 'page-2'])).toEqual(new Map([
-          ['page-2', 'edited text'], ['page-10', ''],
-        ]))
-        expect(selects.mock.calls.map(([, params]) => params)).toEqual([ids.slice(0, 64), ids.slice(64)])
+        const ids = [
+          'page-2',
+          ...Array.from({ length: 63 }, (_, i) => `missing-${i}`),
+          'page-10',
+          'failed',
+        ]
+        expect(await repo.findExtractionTexts([...ids, 'page-2'])).toEqual(
+          new Map([
+            ['page-2', 'edited text'],
+            ['page-10', ''],
+          ])
+        )
+        expect(selects.mock.calls.map(([, params]) => params)).toEqual([
+          ids.slice(0, 64),
+          ids.slice(64),
+        ])
         selects.mockClear().mockImplementation(async (sql, params) => {
           if (params?.includes('failed')) throw new Error('unreadable')
           return selectRows(sql, params)
         })
-        expect(await repo.findExtractionTexts(ids)).toEqual(new Map([
-          ['page-2', 'edited text'], ['page-10', ''],
-        ]))
+        expect(await repo.findExtractionTexts(ids)).toEqual(
+          new Map([
+            ['page-2', 'edited text'],
+            ['page-10', ''],
+          ])
+        )
         expect(selects.mock.calls.map(([, params]) => params)).toEqual([
-          ids.slice(0, 64), ['page-10', 'failed'], ['page-10', 1], ['failed', 1],
+          ids.slice(0, 64),
+          ['page-10', 'failed'],
+          ['page-10', 1],
+          ['failed', 1],
         ])
       } finally {
         sqlite.close()

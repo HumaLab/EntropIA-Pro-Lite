@@ -36,8 +36,12 @@ function decode(payload: ArrayBuffer, previous?: Snapshot): Snapshot {
   )
   if (rows === undefined && previous && previous.revision === revision) return previous
   if (
-    !rows || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
-    !Array.isArray(rows.items) || !Array.isArray(rows.triples) || !Array.isArray(rows.entities)
+    !rows ||
+    typeof revision !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(revision) ||
+    !Array.isArray(rows.items) ||
+    !Array.isArray(rows.triples) ||
+    !Array.isArray(rows.entities)
   ) {
     throw new Error('Unverified graph snapshot')
   }
@@ -76,7 +80,8 @@ export async function readGraphPassages(collectionId: string): Promise<PassageRo
   if (snapshot === cached) return snapshot.rows
 
   // Charge the original full payload, not the small confirmation response.
-  const bytes = snapshot === previous && cached && 'raw' in cached ? cached.raw.byteLength : payload.byteLength
+  const bytes =
+    snapshot === previous && cached && 'raw' in cached ? cached.raw.byteLength : payload.byteLength
   const { rows } = snapshot
   const count = rows.items.length + rows.triples.length + rows.entities.length
   snapshots.set(collectionId, snapshot, 2 * bytes + 192 * count)

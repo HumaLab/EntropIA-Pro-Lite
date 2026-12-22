@@ -390,7 +390,14 @@ describe('loadHomeSnapshot', () => {
 
   it('combines corpus stats, collections, writing documents and research jobs into Continuar', async () => {
     storeRef.current.collections.findAllWithItemCounts.mockResolvedValue([
-      { id: 'c1', name: 'Archivo', description: null, createdAt: 0, updatedAt: 2_000, itemCount: 7 },
+      {
+        id: 'c1',
+        name: 'Archivo',
+        description: null,
+        createdAt: 0,
+        updatedAt: 2_000,
+        itemCount: 7,
+      },
     ])
     vi.mocked(invoke).mockResolvedValue([{ id: 'w1', title: 'Borrador', updated_at: 4_000 }])
     researchListMock.mockResolvedValue({
@@ -419,9 +426,12 @@ describe('loadHomeSnapshot', () => {
   it('starts collections before corpus scans without serializing the panels', async () => {
     const { collections, items } = storeRef.current
     let finish!: () => void
-    const dispatch = vi.fn(() => new Promise<never[]>((resolve) => {
-      finish = () => resolve([])
-    }))
+    const dispatch = vi.fn(
+      () =>
+        new Promise<never[]>((resolve) => {
+          finish = () => resolve([])
+        })
+    )
     collections.findAllWithItemCounts.mockImplementationOnce(() => Promise.resolve().then(dispatch))
     const snapshot = loadHomeSnapshot()
     await Promise.resolve()
@@ -476,7 +486,14 @@ describe('loadHomeSnapshot', () => {
 
   it('is not first-run when only one source has content', async () => {
     storeRef.current.collections.findAllWithItemCounts.mockResolvedValue([
-      { id: 'c1', name: 'Archivo', description: null, createdAt: 0, updatedAt: 1_000, itemCount: 0 },
+      {
+        id: 'c1',
+        name: 'Archivo',
+        description: null,
+        createdAt: 0,
+        updatedAt: 1_000,
+        itemCount: 0,
+      },
     ])
 
     const snapshot = await loadHomeSnapshot()
@@ -487,7 +504,14 @@ describe('loadHomeSnapshot', () => {
   it('tolerates the research source failing without failing the whole snapshot', async () => {
     researchListMock.mockRejectedValue(new Error('research backend unavailable'))
     storeRef.current.collections.findAllWithItemCounts.mockResolvedValue([
-      { id: 'c1', name: 'Archivo', description: null, createdAt: 0, updatedAt: 1_000, itemCount: 0 },
+      {
+        id: 'c1',
+        name: 'Archivo',
+        description: null,
+        createdAt: 0,
+        updatedAt: 1_000,
+        itemCount: 0,
+      },
     ])
 
     const snapshot = await loadHomeSnapshot()
@@ -553,7 +577,14 @@ describe('loadHomeSnapshot', () => {
   it('tolerates the recently-imported items query failing without failing the whole snapshot', async () => {
     storeRef.current.items.findRecentActivity.mockRejectedValue(new Error('db unavailable'))
     storeRef.current.collections.findAllWithItemCounts.mockResolvedValue([
-      { id: 'c1', name: 'Archivo', description: null, createdAt: 0, updatedAt: 1_000, itemCount: 0 },
+      {
+        id: 'c1',
+        name: 'Archivo',
+        description: null,
+        createdAt: 0,
+        updatedAt: 1_000,
+        itemCount: 0,
+      },
     ])
 
     const snapshot = await loadHomeSnapshot()
@@ -570,7 +601,14 @@ describe('loadHomeSnapshot', () => {
   it('never rejects and reports a stats error when corpus stats fail, leaving Continuar and Actividad unaffected', async () => {
     storeRef.current.items.getCorpusStats.mockRejectedValue(new Error('stats unavailable'))
     storeRef.current.collections.findAllWithItemCounts.mockResolvedValue([
-      { id: 'c1', name: 'Archivo', description: null, createdAt: 0, updatedAt: 1_000, itemCount: 0 },
+      {
+        id: 'c1',
+        name: 'Archivo',
+        description: null,
+        createdAt: 0,
+        updatedAt: 1_000,
+        itemCount: 0,
+      },
     ])
     storeRef.current.items.findRecentActivity.mockResolvedValue([
       {
@@ -597,7 +635,14 @@ describe('loadHomeSnapshot', () => {
   it('never rejects and reports an activity error when the recently-imported query fails, leaving stats and Continuar unaffected', async () => {
     storeRef.current.items.findRecentActivity.mockRejectedValue(new Error('activity unavailable'))
     storeRef.current.collections.findAllWithItemCounts.mockResolvedValue([
-      { id: 'c1', name: 'Archivo', description: null, createdAt: 0, updatedAt: 1_000, itemCount: 0 },
+      {
+        id: 'c1',
+        name: 'Archivo',
+        description: null,
+        createdAt: 0,
+        updatedAt: 1_000,
+        itemCount: 0,
+      },
     ])
 
     const snapshot = await loadHomeSnapshot()
@@ -611,7 +656,9 @@ describe('loadHomeSnapshot', () => {
   })
 
   it('reports a Continuar error and skips the first-run block when every Continuar source fails', async () => {
-    storeRef.current.collections.findAllWithItemCounts.mockRejectedValue(new Error('collections unavailable'))
+    storeRef.current.collections.findAllWithItemCounts.mockRejectedValue(
+      new Error('collections unavailable')
+    )
     vi.mocked(invoke).mockRejectedValue(new Error('writing unavailable'))
     researchListMock.mockRejectedValue(new Error('research unavailable'))
 

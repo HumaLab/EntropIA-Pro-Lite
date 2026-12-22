@@ -11,9 +11,15 @@ beforeEach(() => {
 const bytes = (text: string) => new TextEncoder().encode(text).buffer
 
 it('reads the ordered endpoints of one collection, repeats included', async () => {
-  invoke.mockResolvedValue(bytes(JSON.stringify([
-    ['José', 'visita', 'Lima'], ['Lima', 'p', 'José'], ['José', 'visita', 'Lima'],
-  ])))
+  invoke.mockResolvedValue(
+    bytes(
+      JSON.stringify([
+        ['José', 'visita', 'Lima'],
+        ['Lima', 'p', 'José'],
+        ['José', 'visita', 'Lima'],
+      ])
+    )
+  )
   expect(await readGraphTopology('sources')).toEqual([
     { subject: 'José', predicate: 'visita', object: 'Lima' },
     { subject: 'Lima', predicate: 'p', object: 'José' },
@@ -28,7 +34,12 @@ it('accepts a collection without relations', async () => {
 })
 
 it.each([
-  'null', '{}', '["abc"]', '[["a","b"]]', '[["a","b","c","d"]]', '[["a",null,"c"]]',
+  'null',
+  '{}',
+  '["abc"]',
+  '[["a","b"]]',
+  '[["a","b","c","d"]]',
+  '[["a",null,"c"]]',
   '[["a","b","c"],["a","b",3]]',
 ])('rejects the shape %s', async (text) => {
   invoke.mockResolvedValue(bytes(text))

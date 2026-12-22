@@ -118,8 +118,14 @@ export function buildRelationGraph(
       entity = id ? (entities.get(id) ?? null) : null
       if (id && !entity) {
         entity = {
-          index: entities.size, id, label: resolved.trim(),
-          asSubject: 0, asObject: 0, degree: 0, hiddenRelations: 0, star: [],
+          index: entities.size,
+          id,
+          label: resolved.trim(),
+          asSubject: 0,
+          asObject: 0,
+          degree: 0,
+          hiddenRelations: 0,
+          star: [],
         }
         entities.set(id, entity)
       }
@@ -143,7 +149,11 @@ export function buildRelationGraph(
     if (!pair) {
       pair = {
         link: { source: source.id, target: target.id, predicates: [], counts: [] },
-        source, target, weight: 0, predicateKeys: [], shown: false,
+        source,
+        target,
+        weight: 0,
+        predicateKeys: [],
+        shown: false,
       }
       pairs.set(pairKey, pair)
       source.degree++
@@ -248,7 +258,10 @@ export function buildRelationGraph(
 
   return {
     nodes: visible.map(({ id, label, degree, hiddenRelations }) => ({
-      id, label, degree, hiddenRelations,
+      id,
+      label,
+      degree,
+      hiddenRelations,
     })),
     links: eligible.filter((pair) => pair.shown).map((pair) => pair.link),
     hiddenNodes,

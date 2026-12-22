@@ -389,9 +389,7 @@
       label:
         $currentLocale &&
         `${collection.name} · ${t(
-          collection.itemCount === 1
-            ? 'ragChat.collectionItemsOne'
-            : 'ragChat.collectionItemsMany',
+          collection.itemCount === 1 ? 'ragChat.collectionItemsOne' : 'ragChat.collectionItemsMany',
           { count: collection.itemCount }
         )}`,
       checked: checkedCollectionIds.has(collection.id),

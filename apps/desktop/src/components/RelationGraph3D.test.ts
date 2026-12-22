@@ -8,7 +8,17 @@ import RelationGraph3D from './RelationGraph3D.svelte'
 
 type Drawn = { nodes: { id: string }[]; links: { source: string; target: string }[] }
 const {
-  readRows, hasRows, readTopology, readAliases, replace, navigate, canvas, moveCamera, drawn, save, writeFile,
+  readRows,
+  hasRows,
+  readTopology,
+  readAliases,
+  replace,
+  navigate,
+  canvas,
+  moveCamera,
+  drawn,
+  save,
+  writeFile,
 } = vi.hoisted(() => ({
   readRows: vi.fn(),
   hasRows: vi.fn<(collectionId: string) => boolean>(() => false),
@@ -24,7 +34,8 @@ const {
 }))
 
 vi.mock('$lib/graph-passages', () => ({
-  readGraphPassages: readRows, hasGraphPassages: hasRows,
+  readGraphPassages: readRows,
+  hasGraphPassages: hasRows,
 }))
 vi.mock('$lib/graph-topology', () => ({ readGraphTopology: readTopology }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save }))
@@ -51,18 +62,27 @@ vi.mock('3d-force-graph', () => ({
         graphData: (value?: typeof graphData) => {
           if (!value) return graphData
           drawn(value)
-          graphData = { ...value, nodes: value.nodes.map((node) => ({ x: 1, y: 2, z: 3, ...node })) }
+          graphData = {
+            ...value,
+            nodes: value.nodes.map((node) => ({ x: 1, y: 2, z: 3, ...node })),
+          }
           return renderer
         },
-        onNodeClick: (select: typeof canvas.select) => { canvas.select = select; return renderer },
+        onNodeClick: (select: typeof canvas.select) => {
+          canvas.select = select
+          return renderer
+        },
         controls: () => ({ target: { x: 0, y: 0, z: 0, set: vi.fn() }, addEventListener: vi.fn() }),
         camera: () => ({
-          position: { x: 4, y: 5, z: 6 }, zoom: 1,
-          up: { x: 0, y: 1, z: 0, set: vi.fn() }, updateProjectionMatrix: vi.fn(),
+          position: { x: 4, y: 5, z: 6 },
+          zoom: 1,
+          up: { x: 0, y: 1, z: 0, set: vi.fn() },
+          updateProjectionMatrix: vi.fn(),
         }),
         cameraPosition: moveCamera,
         renderer: () => ({
-          domElement: element, getContext: () => ({ isContextLost: () => true }),
+          domElement: element,
+          getContext: () => ({ isContextLost: () => true }),
         }),
       }
       // The other fluent setters only configure the mocked renderer.
@@ -86,21 +106,40 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-const settings = { ...DEFAULT_GRAPH_SETTINGS, structure: {
-  ...DEFAULT_GRAPH_SETTINGS.structure, minRelationWeight: 2,
-} }
+const settings = {
+  ...DEFAULT_GRAPH_SETTINGS,
+  structure: {
+    ...DEFAULT_GRAPH_SETTINGS.structure,
+    minRelationWeight: 2,
+  },
+}
 const props = { collectionId: 'sources', refreshToken: 0, active: true, settings }
 const rows = (version: 'old' | 'fresh') => ({
   triples: [
-    ...Array.from({ length: 10 }, (_, index) => [0, 1].map((copy) => ({
-      id: `${index}-${copy}`,
-      subject: 'Alias', predicate: `relación ${index}`, object: 'Lugar',
-      itemId: version, assetId: `${version}-asset`, evidenceText: `${version} evidence`,
-      evidenceStart: 3, evidenceEnd: 15,
-    }))).flat(),
-    { id: 'hidden', subject: 'Alias', predicate: 'oculta', object: 'Lugar oculto',
-      itemId: version, assetId: `${version}-asset`, evidenceText: null,
-      evidenceStart: null, evidenceEnd: null },
+    ...Array.from({ length: 10 }, (_, index) =>
+      [0, 1].map((copy) => ({
+        id: `${index}-${copy}`,
+        subject: 'Alias',
+        predicate: `relación ${index}`,
+        object: 'Lugar',
+        itemId: version,
+        assetId: `${version}-asset`,
+        evidenceText: `${version} evidence`,
+        evidenceStart: 3,
+        evidenceEnd: 15,
+      }))
+    ).flat(),
+    {
+      id: 'hidden',
+      subject: 'Alias',
+      predicate: 'oculta',
+      object: 'Lugar oculto',
+      itemId: version,
+      assetId: `${version}-asset`,
+      evidenceText: null,
+      evidenceStart: null,
+      evidenceEnd: null,
+    },
   ],
   entities: [],
   items: [{ id: version, title: `${version} title` }],
@@ -129,9 +168,13 @@ async function mountReturn(initial = rows('old')) {
   expect(within(panel).getAllByRole('listitem')).toHaveLength(11)
   await fireEvent.click(within(panel).getByRole('button', { name: 'Alias relación 0 Lugar ×2' }))
   const snapshot = replace.mock.calls.at(-1)![0].analysis.graph
-  expect(snapshot).toMatchObject({ selection: { kind: 'node', id: 'autora' }, camera: {
-    position: [4, 5, 6], target: [0, 0, 0],
-  } })
+  expect(snapshot).toMatchObject({
+    selection: { kind: 'node', id: 'autora' },
+    camera: {
+      position: [4, 5, 6],
+      target: [0, 0, 0],
+    },
+  })
   original.unmount()
   replace.mockClear()
   navigate.mockClear()
@@ -153,7 +196,9 @@ it('scans unrelated triples only once when enabling node passages', async () => 
   const data = rows('fresh')
   let reads = 0
   data.triples.push({
-    ...data.triples[0]!, id: 'unrelated', object: 'Otro lugar',
+    ...data.triples[0]!,
+    id: 'unrelated',
+    object: 'Otro lugar',
     get subject() {
       reads++
       return 'Otra autora'
@@ -175,8 +220,13 @@ it('reads unrelated endpoints only for topology validation on consecutive return
   function data(version: 'old' | 'fresh') {
     const result = rows(version)
     result.triples.splice(1, 0, {
-      ...result.triples[0]!, id: 'unrelated', object: 'Otro lugar',
-      get subject() { unrelatedReads++; return 'Otra autora' },
+      ...result.triples[0]!,
+      id: 'unrelated',
+      object: 'Otro lugar',
+      get subject() {
+        unrelatedReads++
+        return 'Otra autora'
+      },
     })
     return result
   }
@@ -191,9 +241,13 @@ it('reads unrelated endpoints only for topology validation on consecutive return
     expect(unrelatedReads).toBe(1)
     await fireEvent.click(relation)
     expect(navigate).toHaveBeenCalledTimes(turn + 1)
-    expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({
-      itemId: 'fresh', assetId: 'fresh-asset', itemTitle: 'fresh title',
-    }))
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        itemId: 'fresh',
+        assetId: 'fresh-asset',
+        itemTitle: 'fresh title',
+      })
+    )
     view.unmount()
   }
 
@@ -203,9 +257,13 @@ it('reads unrelated endpoints only for topology validation on consecutive return
   const added = await screen.findByRole('button', { name: 'Otra autora relación 0 Otro lugar' })
   await fireEvent.click(added)
   expect(navigate).toHaveBeenCalledTimes(3)
-  expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({
-    itemId: 'fresh', assetId: 'fresh-asset', itemTitle: 'fresh title',
-  }))
+  expect(navigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      itemId: 'fresh',
+      assetId: 'fresh-asset',
+      itemTitle: 'fresh title',
+    })
+  )
 })
 
 it('shows a bounded, ordered node list before enabling controls from fresh same-topology data', async () => {
@@ -218,8 +276,11 @@ it('shows a bounded, ordered node list before enabling controls from fresh same-
   expect(screen.getByText(pendingNote)).toBeInTheDocument()
   const preview = screen.getByRole('region', { name: 'Autora' })
   expect(preview).toHaveAttribute('aria-busy', 'true')
-  expect(within(preview).getAllByRole('listitem').map((row) => row.querySelector('em')?.textContent))
-    .toEqual(Array.from({ length: 8 }, (_, index) => `relación ${index}`))
+  expect(
+    within(preview)
+      .getAllByRole('listitem')
+      .map((row) => row.querySelector('em')?.textContent)
+  ).toEqual(Array.from({ length: 8 }, (_, index) => `relación ${index}`))
   await fireEvent.click(within(preview).getByText('relación 0'))
   expect(screen.queryAllByRole('button')).toEqual([])
   expect(replace).not.toHaveBeenCalled()
@@ -241,48 +302,68 @@ it('shows a bounded, ordered node list before enabling controls from fresh same-
   expect(within(panel).getAllByRole('listitem')).toHaveLength(11)
   expect(moveCamera).toHaveBeenCalledTimes(1)
   await fireEvent.click(relation)
-  expect(navigate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    itemId: 'fresh', itemTitle: 'fresh title', assetId: 'fresh-asset',
-    occurrenceSession: { kind: 'relation', index: 0, targets: [expect.objectContaining({
-      itemId: 'fresh', assetId: 'fresh-asset', evidence: [{ text: 'fresh evidence', start: 3, end: 15 }],
-    })] },
-  }))
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      itemId: 'fresh',
+      itemTitle: 'fresh title',
+      assetId: 'fresh-asset',
+      occurrenceSession: {
+        kind: 'relation',
+        index: 0,
+        targets: [
+          expect.objectContaining({
+            itemId: 'fresh',
+            assetId: 'fresh-asset',
+            evidence: [{ text: 'fresh evidence', start: 3, end: 15 }],
+          }),
+        ],
+      },
+    })
+  )
 })
 
-it.each(['passages', 'liveAliases'] as const)('discards the read-only list on %s failure', async (failed) => {
-  const data = await mountReturn()
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  try {
-    render(RelationGraph3D, { ...props, snapshot: data.snapshot })
-    await settleRenderer()
-    expect(nodePanel()).toBeInTheDocument()
-    data[failed].reject(new Error('synthetic read failure'))
-    await settleRenderer()
-    expect(nodePanel()).not.toBeInTheDocument()
-    expect(screen.queryAllByRole('button')).toEqual([])
-    expect(replace).not.toHaveBeenCalled()
-    expect(navigate).not.toHaveBeenCalled()
-    if (failed === 'liveAliases') data.passages.resolve(rows('fresh'))
-    else data.liveAliases.resolve(aliases)
-    expect(await screen.findByText('No se pudo armar el grafo de relaciones.')).toBeInTheDocument()
-  } finally {
-    warn.mockRestore()
+it.each(['passages', 'liveAliases'] as const)(
+  'discards the read-only list on %s failure',
+  async (failed) => {
+    const data = await mountReturn()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(RelationGraph3D, { ...props, snapshot: data.snapshot })
+      await settleRenderer()
+      expect(nodePanel()).toBeInTheDocument()
+      data[failed].reject(new Error('synthetic read failure'))
+      await settleRenderer()
+      expect(nodePanel()).not.toBeInTheDocument()
+      expect(screen.queryAllByRole('button')).toEqual([])
+      expect(replace).not.toHaveBeenCalled()
+      expect(navigate).not.toHaveBeenCalled()
+      if (failed === 'liveAliases') data.passages.resolve(rows('fresh'))
+      else data.liveAliases.resolve(aliases)
+      expect(
+        await screen.findByText('No se pudo armar el grafo de relaciones.')
+      ).toBeInTheDocument()
+    } finally {
+      warn.mockRestore()
+    }
   }
-})
+)
 
 it.each([
   { selection: { kind: 'node', id: 'lugar' } },
   { graphId: -1 },
   { structureKey: 'different-structure' },
-] satisfies Partial<GraphViewSnapshot>[])('shows no node list on a snapshot miss (%j)', async (miss) => {
-  const { snapshot } = await mountReturn()
-  render(RelationGraph3D, { ...props, snapshot: { ...snapshot, ...miss } })
-  await settleRenderer()
-  expect(moveCamera).toHaveBeenCalledTimes('selection' in miss ? 1 : 0)
-  expect(screen.getByText(pendingNote)).toBeInTheDocument()
-  expect(screen.queryAllByRole('region')).toEqual([])
-  expect(screen.queryAllByRole('button')).toEqual([])
-})
+] satisfies Partial<GraphViewSnapshot>[])(
+  'shows no node list on a snapshot miss (%j)',
+  async (miss) => {
+    const { snapshot } = await mountReturn()
+    render(RelationGraph3D, { ...props, snapshot: { ...snapshot, ...miss } })
+    await settleRenderer()
+    expect(moveCamera).toHaveBeenCalledTimes('selection' in miss ? 1 : 0)
+    expect(screen.getByText(pendingNote)).toBeInTheDocument()
+    expect(screen.queryAllByRole('region')).toEqual([])
+    expect(screen.queryAllByRole('button')).toEqual([])
+  }
+)
 
 it('discards a preview on selection change, even when the original node is selected again', async () => {
   const { snapshot } = await mountReturn()
@@ -298,35 +379,34 @@ it('discards a preview on selection change, even when the original node is selec
   expect(screen.queryAllByRole('button')).toEqual([])
 })
 
-it.each([
-  { refreshToken: 1 },
-  { collectionId: 'other-sources' },
-])('discards the preview and ignores superseded reads after changing %j', async (change) => {
-  const { snapshot, passages, liveAliases } = await mountReturn()
-  const view = render(RelationGraph3D, { ...props, snapshot })
-  await settleRenderer()
-  expect(nodePanel()).toBeInTheDocument()
-  const currentPassages = deferred<ReturnType<typeof rows>>()
-  const currentAliases = deferred<typeof aliases>()
-  readRows.mockReturnValue(currentPassages.promise)
-  readAliases.mockReturnValue(currentAliases.promise)
-  await view.rerender(change)
-  await settleRenderer()
-  passages.resolve(rows('fresh'))
-  liveAliases.resolve(aliases)
-  await settleRenderer()
-  expect(screen.getByText(pendingNote)).toBeInTheDocument()
-  expect(nodePanel()).not.toBeInTheDocument()
-  expect(screen.queryAllByRole('button')).toEqual([])
-  expect(navigate).not.toHaveBeenCalled()
-  currentPassages.resolve(rows('fresh'))
-  currentAliases.resolve(aliases)
-  await settleRenderer()
-  expect(screen.queryByText(pendingNote)).not.toBeInTheDocument()
-})
+it.each([{ refreshToken: 1 }, { collectionId: 'other-sources' }])(
+  'discards the preview and ignores superseded reads after changing %j',
+  async (change) => {
+    const { snapshot, passages, liveAliases } = await mountReturn()
+    const view = render(RelationGraph3D, { ...props, snapshot })
+    await settleRenderer()
+    expect(nodePanel()).toBeInTheDocument()
+    const currentPassages = deferred<ReturnType<typeof rows>>()
+    const currentAliases = deferred<typeof aliases>()
+    readRows.mockReturnValue(currentPassages.promise)
+    readAliases.mockReturnValue(currentAliases.promise)
+    await view.rerender(change)
+    await settleRenderer()
+    passages.resolve(rows('fresh'))
+    liveAliases.resolve(aliases)
+    await settleRenderer()
+    expect(screen.getByText(pendingNote)).toBeInTheDocument()
+    expect(nodePanel()).not.toBeInTheDocument()
+    expect(screen.queryAllByRole('button')).toEqual([])
+    expect(navigate).not.toHaveBeenCalled()
+    currentPassages.resolve(rows('fresh'))
+    currentAliases.resolve(aliases)
+    await settleRenderer()
+    expect(screen.queryByText(pendingNote)).not.toBeInTheDocument()
+  }
+)
 
-const gexfButton = () =>
-  screen.queryByRole('button', { name: 'Guardar la red para Gephi (.gexf)' })
+const gexfButton = () => screen.queryByRole('button', { name: 'Guardar la red para Gephi (.gexf)' })
 const shape = ({ nodes, links }: Drawn) => ({
   nodes: nodes.map(({ id }) => id),
   links: links.map(({ source, target }) => [source, target]),
@@ -356,7 +436,8 @@ it('draws the topology without controls until the full rows confirm it', async (
   await settleRenderer()
   expect(drawn).toHaveBeenCalledTimes(1)
   expect(shape(drawn.mock.calls[0]![0])).toEqual({
-    nodes: ['autora', 'lugar'], links: [['autora', 'lugar']],
+    nodes: ['autora', 'lugar'],
+    links: [['autora', 'lugar']],
   })
   expect(view.container.querySelector('.relation-graph__canvas')).not.toHaveClass('is-empty')
   expect(screen.getByText(pendingNote)).toBeInTheDocument()
@@ -372,10 +453,15 @@ it('draws the topology without controls until the full rows confirm it', async (
   expect(screen.queryByText(pendingNote)).not.toBeInTheDocument()
   // Same ordered endpoints: the canvas stays as drawn and evidence is the fresh one.
   expect(drawn).toHaveBeenCalledTimes(1)
-  await fireEvent.click(within(nodePanel()!).getByRole('button', { name: 'Alias relación 0 Lugar ×2' }))
-  expect(navigate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    itemId: 'fresh', assetId: 'fresh-asset',
-  }))
+  await fireEvent.click(
+    within(nodePanel()!).getByRole('button', { name: 'Alias relación 0 Lugar ×2' })
+  )
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      itemId: 'fresh',
+      assetId: 'fresh-asset',
+    })
+  )
 })
 
 it('replaces a topology that differs from the full rows', async () => {
@@ -389,24 +475,31 @@ it('replaces a topology that differs from the full rows', async () => {
   expect(gexfButton()).toBeInTheDocument()
   expect(drawn).toHaveBeenCalledTimes(2)
   expect(shape(drawn.mock.calls[1]![0])).toEqual({
-    nodes: ['autora', 'lugar'], links: [['autora', 'lugar']],
+    nodes: ['autora', 'lugar'],
+    links: [['autora', 'lugar']],
   })
 })
 
-it.each(['topology', 'liveAliases'] as const)('draws only the full rows when %s fails', async (failed) => {
-  const data = mountCold()
-  data[failed].reject(new Error('synthetic read failure'))
-  if (failed === 'topology') data.liveAliases.resolve(aliases)
-  else data.topology.resolve(otherTopology)
-  await settleRenderer()
-  expect(drawn).not.toHaveBeenCalled()
-  expect(screen.getByText(pendingNote)).toBeInTheDocument()
-  data.passages.resolve(rows('fresh'))
-  await settleRenderer()
-  expect(gexfButton()).toBeInTheDocument()
-  expect(drawn).toHaveBeenCalledTimes(1)
-  expect(shape(drawn.mock.calls[0]![0]).nodes).toEqual([failed === 'topology' ? 'autora' : 'alias', 'lugar'])
-})
+it.each(['topology', 'liveAliases'] as const)(
+  'draws only the full rows when %s fails',
+  async (failed) => {
+    const data = mountCold()
+    data[failed].reject(new Error('synthetic read failure'))
+    if (failed === 'topology') data.liveAliases.resolve(aliases)
+    else data.topology.resolve(otherTopology)
+    await settleRenderer()
+    expect(drawn).not.toHaveBeenCalled()
+    expect(screen.getByText(pendingNote)).toBeInTheDocument()
+    data.passages.resolve(rows('fresh'))
+    await settleRenderer()
+    expect(gexfButton()).toBeInTheDocument()
+    expect(drawn).toHaveBeenCalledTimes(1)
+    expect(shape(drawn.mock.calls[0]![0]).nodes).toEqual([
+      failed === 'topology' ? 'autora' : 'alias',
+      'lugar',
+    ])
+  }
+)
 
 it('ignores a topology that arrives after the full rows', async () => {
   const { passages, topology, liveAliases } = mountCold()
@@ -420,19 +513,20 @@ it('ignores a topology that arrives after the full rows', async () => {
   expect(drawn).toHaveBeenCalledTimes(1)
 })
 
-it.each([
-  { refreshToken: 1 }, { collectionId: 'other-sources' }, { active: false },
-])('does not draw a topology superseded or hidden by %j', async (change) => {
-  const { view, topology, liveAliases } = mountCold()
-  await settleRenderer()
-  readTopology.mockReturnValue(new Promise(() => {}))
-  await view.rerender(change)
-  topology.resolve(otherTopology)
-  liveAliases.resolve(aliases)
-  await settleRenderer()
-  expect(drawn).not.toHaveBeenCalled()
-  view.unmount()
-})
+it.each([{ refreshToken: 1 }, { collectionId: 'other-sources' }, { active: false }])(
+  'does not draw a topology superseded or hidden by %j',
+  async (change) => {
+    const { view, topology, liveAliases } = mountCold()
+    await settleRenderer()
+    readTopology.mockReturnValue(new Promise(() => {}))
+    await view.rerender(change)
+    topology.resolve(otherTopology)
+    liveAliases.resolve(aliases)
+    await settleRenderer()
+    expect(drawn).not.toHaveBeenCalled()
+    view.unmount()
+  }
+)
 
 it('reads no topology when the previous graph is reused', async () => {
   const { snapshot } = await mountReturn()
@@ -529,7 +623,9 @@ it('draws with the early aliases while the live ones wait, and enables controls 
 })
 
 it('ends with the graph of the live aliases when the early ones differ', async () => {
-  const { passages, liveAliases } = await mountWithEarlyAliases([{ aliasKey: 'alias', canonical: 'Anterior' }])
+  const { passages, liveAliases } = await mountWithEarlyAliases([
+    { aliasKey: 'alias', canonical: 'Anterior' },
+  ])
   expect(shape(drawn.mock.calls[0]![0]).nodes).toEqual(['anterior', 'lugar'])
   passages.resolve(rows('fresh'))
   liveAliases.resolve(aliases)
@@ -597,31 +693,34 @@ it('never draws with the early aliases of another collection', async () => {
   void takeGraphAliases('other-sources')
 })
 
-it.each(['early', 'live'] as const)('ends with the live aliases when the graph opens during the early read (%s first)', async (first) => {
-  const early = deferred<typeof aliases>()
-  readAliases.mockReturnValueOnce(early.promise)
-  void prefetchGraphAliases('sources')
-  const { passages, topology, liveAliases } = mountCold()
-  topology.resolve(endpoints(rows('fresh')))
-  passages.resolve(rows('fresh'))
-  await settleRenderer()
-  expect(drawn).not.toHaveBeenCalled()
-  const outdated = [{ aliasKey: 'alias', canonical: 'Anterior' }]
-  if (first === 'early') {
+it.each(['early', 'live'] as const)(
+  'ends with the live aliases when the graph opens during the early read (%s first)',
+  async (first) => {
+    const early = deferred<typeof aliases>()
+    readAliases.mockReturnValueOnce(early.promise)
+    void prefetchGraphAliases('sources')
+    const { passages, topology, liveAliases } = mountCold()
+    topology.resolve(endpoints(rows('fresh')))
+    passages.resolve(rows('fresh'))
+    await settleRenderer()
+    expect(drawn).not.toHaveBeenCalled()
+    const outdated = [{ aliasKey: 'alias', canonical: 'Anterior' }]
+    if (first === 'early') {
+      early.resolve(outdated)
+      await settleRenderer()
+      expect(shape(drawn.mock.calls[0]![0]).nodes).toEqual(['anterior', 'lugar'])
+    }
+    expect(screen.queryAllByRole('button')).toEqual([])
+    liveAliases.resolve(aliases)
+    await settleRenderer()
+    expect(gexfButton()).toBeInTheDocument()
     early.resolve(outdated)
     await settleRenderer()
-    expect(shape(drawn.mock.calls[0]![0]).nodes).toEqual(['anterior', 'lugar'])
+    expect(gexfButton()).toBeInTheDocument()
+    expect(drawn).toHaveBeenCalledTimes(first === 'early' ? 2 : 1)
+    expect(shape(drawn.mock.calls.at(-1)![0]).nodes).toEqual(['autora', 'lugar'])
   }
-  expect(screen.queryAllByRole('button')).toEqual([])
-  liveAliases.resolve(aliases)
-  await settleRenderer()
-  expect(gexfButton()).toBeInTheDocument()
-  early.resolve(outdated)
-  await settleRenderer()
-  expect(gexfButton()).toBeInTheDocument()
-  expect(drawn).toHaveBeenCalledTimes(first === 'early' ? 2 : 1)
-  expect(shape(drawn.mock.calls.at(-1)![0]).nodes).toEqual(['autora', 'lugar'])
-})
+)
 
 it('keeps controls and the node panel off when the live aliases fail before the full rows', async () => {
   const { passages, liveAliases } = await mountWithEarlyAliases(aliases)

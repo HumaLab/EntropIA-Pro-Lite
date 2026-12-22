@@ -450,7 +450,12 @@ describe('HomeView', () => {
     const findAllWithItemCounts = vi.fn()
     const readWriting = vi.fn<() => Promise<HomeWritingDocumentSource[]>>()
     const defaultInvoke = vi.mocked(invoke).getMockImplementation()!
-    const collection = { id: 'col-1', name: 'Historia argentina', updatedAt: now.getTime(), itemCount: 19 }
+    const collection = {
+      id: 'col-1',
+      name: 'Historia argentina',
+      updatedAt: now.getTime(),
+      itemCount: 19,
+    }
     const acta: HomeRecentActivitySource = {
       id: 'item-1',
       title: 'Acta fundacional',
@@ -492,37 +497,58 @@ describe('HomeView', () => {
     it('renders fresh dated rows before a slow source and keeps focus as the final list fills in', async () => {
       vi.useFakeTimers()
       const started = Date.now()
-      const collections = deferred<typeof collection[]>()
+      const collections = deferred<(typeof collection)[]>()
       const writing = deferred<HomeWritingDocumentSource[]>()
       const jobs = deferred<Awaited<ReturnType<typeof research.researchList>>>()
       findAllWithItemCounts.mockReturnValueOnce(collections.promise)
       readWriting.mockReturnValueOnce(writing.promise)
       vi.mocked(research.researchList).mockReturnValueOnce(jobs.promise)
       setTimeout(() => collections.resolve([collection]), 20)
-      setTimeout(() => writing.resolve([{
-        id: 'doc-1',
-        title: 'Manuscrito reciente',
-        updated_at: collection.updatedAt + 1,
-        current_content_json: JSON.stringify({ doc: { content: [{ text: 'dos palabras' }] } }),
-      }]), 1500)
-      setTimeout(() => jobs.resolve({
-        jobs: [{
-          id: 'job-1', title: 'Pregunta abierta', question: 'Pregunta abierta',
-          status: 'done', phase: 'report', llm_calls: 0, max_llm_calls: null,
-          cost: null, max_cost: null, close_reason: null,
-        }],
-        collections: [],
-        modalidades: [],
-      }), 6000)
+      setTimeout(
+        () =>
+          writing.resolve([
+            {
+              id: 'doc-1',
+              title: 'Manuscrito reciente',
+              updated_at: collection.updatedAt + 1,
+              current_content_json: JSON.stringify({
+                doc: { content: [{ text: 'dos palabras' }] },
+              }),
+            },
+          ]),
+        1500
+      )
+      setTimeout(
+        () =>
+          jobs.resolve({
+            jobs: [
+              {
+                id: 'job-1',
+                title: 'Pregunta abierta',
+                question: 'Pregunta abierta',
+                status: 'done',
+                phase: 'report',
+                llm_calls: 0,
+                max_llm_calls: null,
+                cost: null,
+                max_cost: null,
+                close_reason: null,
+              },
+            ],
+            collections: [],
+            modalidades: [],
+          }),
+        6000
+      )
       render(HomeView)
       const section = within(screen.getByRole('region', { name: 'Continuar' }))
       const timeline: Array<{ ms: number; rows: string[] }> = []
       function observeRows() {
         timeline.push({
           ms: Date.now() - started,
-          rows: section.queryAllByRole('button').map((row) =>
-            row.querySelector('.home-view__continuar-row-title')!.textContent!
-          ),
+          rows: section
+            .queryAllByRole('button')
+            .map((row) => row.querySelector('.home-view__continuar-row-title')!.textContent!),
         })
       }
 
@@ -623,7 +649,9 @@ describe('HomeView', () => {
       const initialCorpus = deferred<NonNullable<HomeSnapshot['stats']>>()
       const initialActivity = deferred<HomeRecentActivitySource[]>()
       const stats = makeSnapshot().stats!
-      corpus.mockReturnValueOnce(initialCorpus.promise).mockResolvedValueOnce({ ...stats, items: 9 })
+      corpus
+        .mockReturnValueOnce(initialCorpus.promise)
+        .mockResolvedValueOnce({ ...stats, items: 9 })
       recent.mockReturnValueOnce(initialActivity.promise)
       findAllWithItemCounts.mockResolvedValueOnce([])
       const remaining = deferred<Awaited<ReturnType<typeof research.researchList>>>()
@@ -662,9 +690,9 @@ describe('HomeView', () => {
       corpus
         .mockResolvedValueOnce({ ...stats, items: 2194 })
         .mockResolvedValueOnce({ ...stats, items: 2195 })
-      recent.mockReturnValueOnce(slowActivity.promise).mockResolvedValueOnce([
-        { ...acta, title: 'Acta actualizada' },
-      ])
+      recent
+        .mockReturnValueOnce(slowActivity.promise)
+        .mockResolvedValueOnce([{ ...acta, title: 'Acta actualizada' }])
 
       vi.useFakeTimers()
       const event = processingEventRef.listeners.get('processing:changed')!
