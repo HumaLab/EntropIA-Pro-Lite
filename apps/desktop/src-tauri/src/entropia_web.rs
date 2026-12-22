@@ -209,7 +209,9 @@ fn tracked_upload(
     });
     request
         .header(reqwest::header::CONTENT_LENGTH, total)
-        .body(reqwest::Body::wrap_stream(futures_util::stream::iter(chunks)))
+        .body(reqwest::Body::wrap_stream(futures_util::stream::iter(
+            chunks,
+        )))
 }
 
 /// Sends one file of the export.
