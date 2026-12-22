@@ -660,6 +660,13 @@ const es = {
     'Usá un array JSON con los campos exactos de cada nivel. Usá texto para los valores y objetos para los grupos. Si se repiten, usá listas; si faltan, null o una lista vacía.',
   'batch.schemaFieldTypeGroup': 'Grupo',
   'batch.schemaFieldAddChild': 'Agregar campo hijo',
+  'batch.schemaRecordDetails': 'Ver registro',
+  'batch.schemaRecordEdited': 'Corregido',
+  'batch.schemaRecordAdd': 'Agregar {field}',
+  'batch.schemaRecordRemove': 'Quitar',
+  'batch.schemaRecordRestore': 'Restaurar original',
+  'batch.schemaRecordRestoreWarning':
+    'Se perderán las correcciones manuales y el reprocesamiento podrá reemplazar este registro. ¿Querés restaurar el original?',
   'batch.schemaGroupHint':
     'Cada repetición reúne los valores de sus campos hijos. Para cambiar el tipo, eliminá primero los hijos.',
   'batch.schemaInvalidFields':
@@ -5561,6 +5568,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Use a JSON array with the exact fields at each level. Use strings for values and objects for groups. Use arrays for repeatable fields and null or an empty array for missing data.',
   'batch.schemaFieldTypeGroup': 'Group',
   'batch.schemaFieldAddChild': 'Add child field',
+  'batch.schemaRecordDetails': 'View record',
+  'batch.schemaRecordEdited': 'Edited',
+  'batch.schemaRecordAdd': 'Add {field}',
+  'batch.schemaRecordRemove': 'Remove',
+  'batch.schemaRecordRestore': 'Restore original',
+  'batch.schemaRecordRestoreWarning':
+    'Manual edits will be lost and reprocessing can replace this record. Restore the original?',
   'batch.schemaGroupHint':
     'Each occurrence keeps its child values together. To change the type, remove the child fields first.',
   'batch.schemaInvalidFields':

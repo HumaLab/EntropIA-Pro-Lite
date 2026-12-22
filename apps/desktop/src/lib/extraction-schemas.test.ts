@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import {
   blankFieldDraft,
+  editExtractionRecord,
+  restoreExtractionRecord,
   fetchAllRecords,
   issuesText,
   newFieldKey,
@@ -346,6 +348,33 @@ describe('fetchAllRecords', () => {
       offset: 200,
       limit: 200,
       filter: { issues_only: true },
+    })
+  })
+})
+
+describe('protected corrections', () => {
+  const expected = {
+    items: [{ name: 'A' }],
+    _issues: [{ field: 'items[0].name', code: 'not_allowed' }],
+  }
+
+  it('submits the original snapshot separately from corrected children', async () => {
+    const record = { items: [{ name: 'B' }, { name: 'C' }] }
+    invokeMock.mockResolvedValueOnce(undefined)
+    await editExtractionRecord('row', expected, record)
+    expect(invokeMock).toHaveBeenLastCalledWith('extraction_record_edit', {
+      recordId: 'row',
+      expected,
+      record,
+    })
+  })
+
+  it('restores only the selected snapshot', async () => {
+    invokeMock.mockResolvedValueOnce(undefined)
+    await restoreExtractionRecord('row', expected)
+    expect(invokeMock).toHaveBeenLastCalledWith('extraction_record_restore', {
+      recordId: 'row',
+      expected,
     })
   })
 })

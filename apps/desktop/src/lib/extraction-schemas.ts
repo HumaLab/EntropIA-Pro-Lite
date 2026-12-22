@@ -154,6 +154,8 @@ export interface ExtractionRecord {
 }
 
 export interface ExtractionRecordRow {
+  id?: string
+  edited?: boolean
   item_id: string
   item_title: string
   asset_id: string
@@ -178,6 +180,7 @@ export interface RecordsPage {
 }
 
 export interface SchemaVersionRow {
+  fields?: SchemaField[]
   id: string
   version_no: number
   created_at: number
@@ -204,6 +207,21 @@ export function deleteSchema(schemaId: string): Promise<void> {
 
 export function listRecords(schemaId: string): Promise<ExtractionRecordRow[]> {
   return invoke<ExtractionRecordRow[]>('extraction_records_list', { schemaId })
+}
+
+export function editExtractionRecord(
+  recordId: string,
+  expected: ExtractionRecord,
+  record: ExtractionRecord
+): Promise<void> {
+  return invoke('extraction_record_edit', { recordId, expected, record })
+}
+
+export function restoreExtractionRecord(
+  recordId: string,
+  expected: ExtractionRecord
+): Promise<void> {
+  return invoke('extraction_record_restore', { recordId, expected })
 }
 
 export function pageRecords(

@@ -2277,6 +2277,13 @@ export const pt: PartialDictionary = {
     'Use um array JSON com os campos exatos de cada nível. Use texto para os valores, objetos para os grupos e listas para as repetições. Para dados ausentes, use null ou uma lista vazia.',
   'batch.schemaFieldTypeGroup': 'Grupo',
   'batch.schemaFieldAddChild': 'Adicionar campo filho',
+  'batch.schemaRecordDetails': 'Ver registro',
+  'batch.schemaRecordEdited': 'Corrigido',
+  'batch.schemaRecordAdd': 'Adicionar {field}',
+  'batch.schemaRecordRemove': 'Remover',
+  'batch.schemaRecordRestore': 'Restaurar original',
+  'batch.schemaRecordRestoreWarning':
+    'As correções manuais serão perdidas e o reprocessamento poderá substituir este registro. Restaurar o original?',
   'batch.schemaGroupHint':
     'Cada ocorrência reúne os valores dos campos filhos. Para mudar o tipo, remova primeiro os campos filhos.',
   'batch.schemaInvalidFields':

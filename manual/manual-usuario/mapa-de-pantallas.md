@@ -180,6 +180,7 @@
 - «Aclaraciones o advertencias (opcional)» `batch.schemaClarifications`
 - «Agregar campo» `batch.schemaFieldAdd`
 - «Agregar campo hijo» `batch.schemaFieldAddChild`
+- «Agregar {field}» `batch.schemaRecordAdd`
 - «Alta» `batch.priorityHigh`
 - «Analizando selección…» `batch.preparing`
 - «Analizar selección» `batch.analyze`
@@ -221,6 +222,7 @@
 - «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Consumo del lote» `batch.usageTitle`
 - «Corrección OCR» `batch.opOcrCorrection`
+- «Corregido» `batch.schemaRecordEdited`
 - «Corrige el texto OCR de cada página con el modelo de Prompts; guarda el original.» `batch.opOcrCorrectionHint`
 - «Código de error» `batch.colErrorCode`
 - «Definí los campos que querés sacar de cada documento (por ejemplo barco, carga, destino) y el lote arma una tabla con una fila por caso.» `batch.schemaHint`
@@ -245,10 +247,10 @@
 - «En esta versión cada uno es una consulta paga a OpenRouter.» `batch.extractionPaidNotice`
 - «En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissingOne`
 - «En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissing`
-- «Endereza las imágenes (orientación automática y perspectiva) antes del OCR. Solo imágenes: los PDF se saltean.» `batch.opPreprocessHint`
 
 ### Varios (3/6)
 
+- «Endereza las imágenes (orientación automática y perspectiva) antes del OCR. Solo imágenes: los PDF se saltean.» `batch.opPreprocessHint`
 - «Entidades» `batch.opNer`
 - «Entrada» `batch.usageInput`
 - «Errores» `batch.colErrors, batch.summaryErrors`
@@ -298,12 +300,12 @@
 - «Nuevo lote» `batch.newBatch`
 - «Número» `batch.schemaFieldTypeNumber`
 - «OCR» `batch.colOcrShort, batch.opOcr`
-- «OCRH local» `batch.opOcrLocalHigh`
-- «Obligatorio» `batch.schemaFieldRequired`
-- «Ocultar desglose» `batch.usageHide`
 
 ### Varios (4/6)
 
+- «OCRH local» `batch.opOcrLocalHigh`
+- «Obligatorio» `batch.schemaFieldRequired`
+- «Ocultar desglose» `batch.usageHide`
 - «Omitidos» `batch.stateSkipped`
 - «Opcional. Si lo dejás vacío, se usa el modelo de Esquemas o, si no está definido, el general del mismo proveedor.» `batch.schemaModelHint`
 - «OpenRouter está desactivada en Configuración → APIs remotas («Usar esta API»). Activala para pedir embeddings, entidades, tripletes, correcciones o esquemas.» `batch.openrouterDisabled`
@@ -330,23 +332,26 @@
 - «Puede repetirse» `batch.schemaFieldRepeatable`
 - «Página anterior» `batch.prevPage`
 - «Página siguiente» `batch.nextPage`
+- «Quitar» `batch.schemaRecordRemove`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
 - «Reanudar» `batch.resume, batch.resumeSelected`
 - «Registro con observaciones: {issues}» `batch.schemaRecordIssues`
 - «Reintentando…» `batch.retrying`
 - «Reintentar» `batch.retry`
+- «Restaurar original» `batch.schemaRecordRestore`
 - «Resueltos» `batch.summarySettled`
 - «Resúmenes» `batch.opSummary`
 - «Revalidar con las reglas actuales» `batch.schemaRevalidate`
 - «Salida» `batch.usageOutput`
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
+- «Se perderán las correcciones manuales y el reprocesamiento podrá reemplazar este registro. ¿Querés restaurar el original?» `batch.schemaRecordRestoreWarning`
+
+### Varios (5/6)
+
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
 - «Se suma cada respuesta recibida, incluidos los reintentos.» `batch.usageIncludesRetries`
 - «Seleccionar todas» `batch.selectAll`
-
-### Varios (5/6)
-
 - «Separados por comas; dejalo vacío para aceptar cualquier valor» `batch.schemaFieldAllowedHint`
 - «Sin actividad» `batch.statusIdle`
 - «Sin dato» `batch.usageNoData`
@@ -375,6 +380,7 @@
 - «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
+- «Ver registro» `batch.schemaRecordDetails`
 - «Ver resultados» `batch.schemaResults`
 - «Versión» `batch.schemaVersionColumn, batch.schemaVersionFilter`
 - «Vuelve a revisar los resultados guardados con las reglas de la versión actual, sin usar el modelo» `batch.schemaRevalidateHint`
@@ -384,14 +390,14 @@
 - «valor no permitido» `batch.schemaIssue_not_allowed`
 - «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
 - «vía {providers}» `batch.usageProviders`
+
+### Varios (6/6)
+
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
 - «{count} filas» `batch.schemaResultCount`
-
-### Varios (6/6)
-
 - «{count} imágenes pasan por el preprocesado. Las que ya están preprocesadas se saltean.» `batch.preprocessCount`
 - «{count} intentos» `batch.attempts`
 - «{count} omitidos» `batch.planSkipped.other`
