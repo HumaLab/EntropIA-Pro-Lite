@@ -4,6 +4,7 @@
   import { writeFile } from '@tauri-apps/plugin-fs'
   import { getStore } from '$lib/db'
   import { buildAnalysisCorpus } from '$lib/analysis-corpus'
+  import { prefetchGraphPassages } from '$lib/graph-passages'
   import { locale, t, type I18nKey, type I18nParams } from '$lib/i18n'
   import { LatestRequestGuard } from '$lib/item-view-load-guards'
   import {
@@ -77,6 +78,10 @@
   // svelte-ignore state_referenced_locally
   let needsCorpus = $state(activeTab !== 'graph')
   const fetchGuard = new LatestRequestGuard()
+  let graphVisitedFor: string | undefined
+  $effect(() => {
+    if (activeTab === 'graph') graphVisitedFor = collectionId
+  })
   const computeGuard = new LatestRequestGuard()
   // matches the settings loaded above
   // svelte-ignore state_referenced_locally
@@ -132,7 +137,9 @@
         store.transcriptions.findTextByCollection(collectionId),
       ])
       if (!fetchGuard.isCurrent(requestToken)) return
-      const texts = await buildAnalysisCorpus(collectionId, extractionRows, transcriptionRows)
+      const building = buildAnalysisCorpus(collectionId, extractionRows, transcriptionRows)
+      if (graphVisitedFor !== collectionId) void prefetchGraphPassages(collectionId)
+      const texts = await building
       if (!fetchGuard.isCurrent(requestToken)) return
       corpus = texts
     } catch (e) {
@@ -277,6 +284,7 @@
   }
 
   onDestroy(() => {
+    fetchGuard.invalidate()
     clearTimeout(stopwordsTimer)
   })
 </script>
