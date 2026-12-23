@@ -228,7 +228,7 @@
   .web-peek {
     position: fixed;
     left: var(--space-4);
-    bottom: calc(var(--statusbar-height) + var(--space-3));
+    bottom: calc(var(--statusbar-height, 30px) + var(--space-3));
     z-index: var(--z-floating);
     display: flex;
     flex-direction: column;
