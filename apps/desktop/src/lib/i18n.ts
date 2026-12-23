@@ -1412,7 +1412,7 @@ const es = {
   'sync.card.scopeAllDescription':
     'También las colecciones, las fotos, los archivos y el resto de la base de datos. Ocupa más espacio.',
   'sync.card.scopeHint':
-    'Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube y sigue ocupando espacio.',
+    'Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube hasta que lo quites con «Liberar espacio en la nube».',
   'sync.card.scopeAllTitle': '¿Sincronizar todo?',
   'sync.card.scopeAllMessage':
     'Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.',
@@ -1470,6 +1470,14 @@ const es = {
   'sync.card.fullResyncConfirm': 'Rehacer sincronización',
   'sync.card.fullResyncCancel': 'Cancelar',
   'sync.card.fullResyncDone': 'Resincronización completa en marcha.',
+  'sync.card.freeLibrary': 'Liberar espacio en la nube',
+  'sync.card.freeLibraryHint':
+    'Quita de la nube las colecciones, las fotos y los archivos. Tus escritos quedan. No borra nada de tus equipos.',
+  'sync.card.freeLibraryTitle': '¿Liberar espacio en la nube?',
+  'sync.card.freeLibraryMessage':
+    'Se van a quitar de la nube tus colecciones, fotos y archivos. No se borra nada de tus equipos, pero lo que esté solo en la nube se pierde. Si tenés otro equipo, asegurate de que tenga todo lo que necesitás.',
+  'sync.card.freeLibraryConfirm': 'Liberar espacio',
+  'sync.card.freeLibraryDone': 'Se liberaron {size}.',
   'sync.card.deleteAccount': 'Borrar mis datos del servidor',
   'sync.card.deleteAccountHint':
     'Borra todos tus datos y archivos del servidor. Tus datos locales no se tocan.',
@@ -6367,7 +6375,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.scopeAllDescription':
     'Also collections, photos, files and the rest of the database. Uses more storage.',
   'sync.card.scopeHint':
-    'Applies to all your devices. If you switch from «Everything» to «Writings only», what you already uploaded stays in the cloud and keeps using storage.',
+    'Applies to all your devices. If you switch from «Everything» to «Writings only», what you already uploaded stays in the cloud until you remove it with «Free up cloud space».',
   'sync.card.scopeAllTitle': 'Sync everything?',
   'sync.card.scopeAllMessage':
     'All your devices will upload their collections, photos and files, and download those of the others. It can use a lot of storage and take a while.',
@@ -6424,6 +6432,14 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.fullResyncConfirm': 'Redo sync',
   'sync.card.fullResyncCancel': 'Cancel',
   'sync.card.fullResyncDone': 'Full resync underway.',
+  'sync.card.freeLibrary': 'Free up cloud space',
+  'sync.card.freeLibraryHint':
+    'Removes collections, photos and files from the cloud. Your writings stay. Deletes nothing from your devices.',
+  'sync.card.freeLibraryTitle': 'Free up cloud space?',
+  'sync.card.freeLibraryMessage':
+    'Your collections, photos and files will be removed from the cloud. Nothing is deleted from your devices, but anything that is only in the cloud is lost. If you have another device, make sure it has everything you need.',
+  'sync.card.freeLibraryConfirm': 'Free up space',
+  'sync.card.freeLibraryDone': '{size} freed.',
   'sync.card.deleteAccount': 'Delete my server data',
   'sync.card.deleteAccountHint':
     'Deletes all your data and files from the server. Your local data is untouched.',

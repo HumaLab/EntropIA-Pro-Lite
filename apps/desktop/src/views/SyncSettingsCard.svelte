@@ -8,7 +8,8 @@
    * Surface: fixed EntropIA Cloud endpoint, email/password with Registrar/Iniciar
    * sesión/Cerrar sesión, device list with revoke (ConfirmDialog),
    * what the account syncs, auto-sync toggle + interval, "Sincronizar ahora",
-   * storage usage, compact conflicts summary + logs notification, "Borrar mis datos del servidor" (password ConfirmDialog),
+   * storage usage, compact conflicts summary + logs notification, "Liberar espacio
+   * en la nube" and "Borrar mis datos del servidor" (password ConfirmDialog),
    * "Re-verificar archivos", and a first-sync preflight confirm when pending blob
    * bytes exceed 500 MB.
    */
@@ -19,6 +20,7 @@
     describeSyncError,
     syncAckAllConflicts,
     syncDeleteAccount,
+    syncFreeLibrary,
     syncFullResync,
     syncGetUsage,
     syncListConflicts,
@@ -129,6 +131,8 @@
   let deviceToRevoke = $state<SyncDevice | null>(null)
   let revoking = $state(false)
   let showDeleteAccount = $state(false)
+  let showFreeLibrary = $state(false)
+  // Shared by the two password dialogs, never open at once.
   let deletePassword = $state('')
   let deleting = $state(false)
   // A full resync keeps running after the user leaves Configuración: coming
@@ -551,6 +555,26 @@
     deletePassword = ''
   }
 
+  async function confirmFreeLibrary() {
+    if (!deletePassword) return
+    deleting = true
+    try {
+      const { freed_bytes } = await syncFreeLibrary(deletePassword)
+      cancelFreeLibrary()
+      setSuccess(t('sync.card.freeLibraryDone', { size: formatBytes(freed_bytes) }))
+      await Promise.all([refreshUsage(), syncStore.refresh()])
+    } catch (error) {
+      setError(error)
+    } finally {
+      deleting = false
+    }
+  }
+
+  function cancelFreeLibrary() {
+    showFreeLibrary = false
+    deletePassword = ''
+  }
+
   // ── Plan change request ──
 
   type PlanLabel = { name: string; quota: string; bytes: number }
@@ -927,7 +951,7 @@
       <!-- ── Danger zone ── -->
       <div class="sync-card__block sync-card__block--danger">
         <h3>{t('sync.card.dangerTitle')}</h3>
-        <div class="sync-card__danger-row">
+        <div class="sync-card__danger-row" class:sync-card__danger-row--four={scope === 'writings'}>
           <div class="settings__field--stacked">
             <Button variant="secondary" onclick={handleReverify} disabled={busy !== null}>
               {t('sync.card.reverifyBlobs')}
@@ -940,6 +964,18 @@
             </Button>
             <p class="settings__hint">{t('sync.card.fullResyncHint')}</p>
           </div>
+          {#if scope === 'writings'}
+            <div class="settings__field--stacked">
+              <Button
+                variant="secondary"
+                onclick={() => (showFreeLibrary = true)}
+                disabled={busy !== null}
+              >
+                {t('sync.card.freeLibrary')}
+              </Button>
+              <p class="settings__hint">{t('sync.card.freeLibraryHint')}</p>
+            </div>
+          {/if}
           <div class="settings__field--stacked">
             <Button
               variant="secondary"
@@ -984,6 +1020,28 @@
     confirmDisabled={!deletePassword}
     oncancel={cancelDeleteAccount}
     onconfirm={confirmDeleteAccount}
+  >
+    <Input
+      label={t('sync.card.passwordLabel')}
+      type="password"
+      bind:value={deletePassword}
+      placeholder={t('sync.card.passwordPlaceholder')}
+    />
+  </ConfirmDialog>
+{/if}
+
+{#if showFreeLibrary}
+  <ConfirmDialog
+    title={t('sync.card.freeLibraryTitle')}
+    titleId="sync-free-library-title"
+    message={t('sync.card.freeLibraryMessage')}
+    cancelLabel={t('sync.card.deleteAccountCancel')}
+    confirmLabel={t('sync.card.freeLibraryConfirm')}
+    variant="destructive"
+    confirming={deleting}
+    confirmDisabled={!deletePassword}
+    oncancel={cancelFreeLibrary}
+    onconfirm={confirmFreeLibrary}
   >
     <Input
       label={t('sync.card.passwordLabel')}
@@ -1305,6 +1363,11 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: var(--space-4);
+  }
+
+  /* Four actions go two by two (or in one column), never three and one. */
+  .sync-card__danger-row--four {
+    grid-template-columns: repeat(auto-fit, minmax(max(240px, 34%), 1fr));
   }
 
   @container pane (max-width: 860px) {

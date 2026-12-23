@@ -41,6 +41,8 @@
   import { getStore } from '$lib/db'
   import { intlLocale, locale, t } from '$lib/i18n'
   import { notifyDocumentExplorerCollectionChanged } from '$lib/document-explorer'
+  import { syncGetScope } from '$lib/sync'
+  import { syncStore } from '$lib/sync-store'
   import {
     iaCancelImport,
     iaDiscardDraft,
@@ -197,6 +199,8 @@
 
   // Summary phase.
   let prepareResult = $state<IaPrepareResult | null>(null)
+  /** Whether what is imported will sync: signed in, and the account syncs «Todo». */
+  let importsSync = $state(false)
   let targetCollectionId = $state('')
   /** Entries the user chose to import as an independent copy. */
   let importChosen = new SvelteSet<string>()
@@ -944,6 +948,7 @@
         return
       }
       applyPrepareResult(result)
+      void loadImportsSync()
       phase = 'summary'
     } catch (reason) {
       if (queue) {
@@ -959,6 +964,11 @@
     } finally {
       preparing = false
     }
+  }
+
+  async function loadImportsSync() {
+    const scope = await syncGetScope().catch(() => null)
+    importsSync = syncStore.status.state !== 'disabled' && scope === 'all'
   }
 
   function entryKey(entry: IaPrepareEntry): string {
@@ -1724,11 +1734,13 @@
         </ul>
       {/if}
 
-      <p class="ia-status">
-        {t('internetArchive.summary.syncVolume', { size: formatBytes(syncEstimate) })}
-      </p>
-      {#if showSyncWarning}
-        <p class="ia-warning" role="alert">{t('internetArchive.summary.syncWarning')}</p>
+      {#if importsSync}
+        <p class="ia-status">
+          {t('internetArchive.summary.syncVolume', { size: formatBytes(syncEstimate) })}
+        </p>
+        {#if showSyncWarning}
+          <p class="ia-warning" role="alert">{t('internetArchive.summary.syncWarning')}</p>
+        {/if}
       {/if}
       {#if !canStart}
         <p class="ia-status" role="alert">{t('internetArchive.summary.nothingToImport')}</p>

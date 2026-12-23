@@ -215,6 +215,7 @@ Fonte: Capítulo 15. Sincronización y nube › 15.1. Iniciar sesión y sincroni
 2. Use **Sincronizar agora** ou ative a **Sincronização automática** com um intervalo em minutos.
 3. Verifique o indicador inferior, a conexão e a sessão em **Configurações → Sincronização**; não apague dados como teste.
 4. Se faltarem as coleções ou as fotos, escolha **Tudo** em **O que você quer sincronizar?** e confirme, com conexão; seus outros computadores a adotam na próxima sincronização. A opção padrão, **Só escritos**, sincroniza apenas os documentos de Escrita.
+5. Se faltar espaço na nuvem, com **Só escritos** use **Liberar espaço na nuvem**: remove coleções, fotos e arquivos da nuvem, não dos seus computadores. Se depois você escolher **Tudo**, eles são enviados de novo.
 
 ### O Internet Archive diz restrito ou o download foi interrompido, o que faço?
 Variantes: archive restrito; download interrompido archive; retomar importação archive; internet archive não baixa

@@ -134,9 +134,12 @@
         try {
           share = await shareWriting(documentId, address)
         } catch (error) {
-          // The failed sync explains it better, except a timeout's bare code.
+          // Only a document the server lacks (its 404, worded by
+          // `sync_writing_share`) is explained better by the failed sync, and
+          // never by a timeout's bare code.
+          const missing = String(error).includes('todavía no llegó al servidor')
           const explained = syncError && !String(syncError).includes('sync_timeout')
-          throw explained ? syncError : error
+          throw missing && explained ? syncError : error
         }
         email = ''
       },

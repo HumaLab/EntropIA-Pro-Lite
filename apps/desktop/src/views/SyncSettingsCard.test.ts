@@ -960,6 +960,90 @@ describe('SyncSettingsCard — what to sync (S1, S2)', () => {
   })
 })
 
+describe('SyncSettingsCard — free cloud space (S6)', () => {
+  const freeSpy = vi.fn()
+
+  beforeEach(() => {
+    locale.set('es')
+    mockInvoke.mockReset()
+    freeSpy.mockReset().mockReturnValue({ freed_bytes: 1.5 * 1024 ** 2 })
+    setSyncState(status())
+    routeInvoke({ sync_free_library: (args) => freeSpy(args) })
+  })
+
+  afterEach(() => {
+    mockInvoke.mockReset()
+  })
+
+  const usageReads = () =>
+    mockInvoke.mock.calls.filter(([command]) => command === 'sync_get_usage').length
+
+  async function openDialog() {
+    await fireEvent.click(await screen.findByRole('button', { name: 'Liberar espacio en la nube' }))
+    return screen.findByRole('dialog', { name: '¿Liberar espacio en la nube?' })
+  }
+  const typePassword = (dialog: HTMLElement) =>
+    fireEvent.input(within(dialog).getByLabelText('Contraseña'), {
+      target: { value: 'contraseña-larga' },
+    })
+  const confirmButton = (dialog: HTMLElement) =>
+    within(dialog).getByRole('button', { name: 'Liberar espacio' })
+
+  it('is not offered while the account syncs everything', async () => {
+    routeInvoke({ sync_get_scope: () => 'all' })
+    render(SyncSettingsCard)
+
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Todo' })).toBeChecked())
+    expect(
+      screen.queryByRole('button', { name: 'Liberar espacio en la nube' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('asks for the password, says how much was freed and refreshes usage and status', async () => {
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+    expect(dialog).toHaveTextContent('lo que esté solo en la nube se pierde')
+    expect(confirmButton(dialog)).toBeDisabled()
+    await typePassword(dialog)
+    const readsBefore = usageReads()
+    syncStoreMock.refresh.mockClear()
+
+    await fireEvent.click(confirmButton(dialog))
+
+    expect(await screen.findByText('Se liberaron 1.5 MB.')).toBeInTheDocument()
+    expect(freeSpy.mock.calls).toEqual([[{ password: 'contraseña-larga' }]])
+    expect(usageReads()).toBe(readsBefore + 1)
+    expect(syncStoreMock.refresh).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(within(await openDialog()).getByLabelText('Contraseña')).toHaveValue('')
+  })
+
+  it('shows the error and keeps the dialog open when the server refuses', async () => {
+    freeSpy.mockImplementation(() => Promise.reject('contraseña incorrecta'))
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+    await typePassword(dialog)
+    const readsBefore = usageReads()
+
+    await fireEvent.click(confirmButton(dialog))
+
+    expect(await screen.findByText('contraseña incorrecta')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(usageReads()).toBe(readsBefore)
+  })
+
+  it('frees nothing when cancelled, and forgets the password', async () => {
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+    await typePassword(dialog)
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(freeSpy).not.toHaveBeenCalled()
+    expect(within(await openDialog()).getByLabelText('Contraseña')).toHaveValue('')
+  })
+})
+
 describe('SyncSettingsCard — auto-sync interval stepper', () => {
   beforeEach(() => {
     locale.set('es')

@@ -2817,7 +2817,7 @@ export const fr: PartialDictionary = {
   'sync.card.scopeAllDescription':
     'Aussi les collections, les photos, les fichiers et le reste de la base de données. Utilise plus d’espace.',
   'sync.card.scopeHint':
-    'S’applique à tous vos appareils. Si vous passez de « Tout » à « Écrits uniquement », ce que vous avez déjà envoyé reste dans le cloud et continue d’occuper de l’espace.',
+    'S’applique à tous vos appareils. Si vous passez de « Tout » à « Écrits uniquement », ce que vous avez déjà envoyé reste dans le cloud jusqu’à ce que vous le retiriez avec « Libérer de l’espace dans le cloud ».',
   'sync.card.scopeAllTitle': 'Tout synchroniser ?',
   'sync.card.scopeAllMessage':
     'Tous vos appareils vont envoyer leurs collections, photos et fichiers, et télécharger ceux des autres. Cela peut occuper beaucoup d’espace et prendre du temps.',
@@ -2874,6 +2874,14 @@ export const fr: PartialDictionary = {
   'sync.card.fullResyncConfirm': 'Refaire la synchronisation',
   'sync.card.fullResyncCancel': 'Annuler',
   'sync.card.fullResyncDone': 'Resynchronisation complète en cours.',
+  'sync.card.freeLibrary': 'Libérer de l’espace dans le cloud',
+  'sync.card.freeLibraryHint':
+    'Retire du cloud les collections, les photos et les fichiers. Vos écrits restent. Ne supprime rien de vos appareils.',
+  'sync.card.freeLibraryTitle': 'Libérer de l’espace dans le cloud ?',
+  'sync.card.freeLibraryMessage':
+    'Vos collections, photos et fichiers vont être retirés du cloud. Rien n’est supprimé de vos appareils, mais ce qui se trouve uniquement dans le cloud est perdu. Si vous avez un autre appareil, assurez-vous qu’il contient tout ce dont vous avez besoin.',
+  'sync.card.freeLibraryConfirm': 'Libérer de l’espace',
+  'sync.card.freeLibraryDone': '{size} libérés.',
   'sync.card.deleteAccount': 'Supprimer mes données du serveur',
   'sync.card.deleteAccountHint':
     'Supprime toutes vos données et fichiers du serveur. Vos données locales ne sont pas touchées.',

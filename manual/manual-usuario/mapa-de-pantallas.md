@@ -3577,6 +3577,8 @@
 - «Iniciar sesión»
 - «Intervalo (minutos)»
 - «La sincronización está desactivada en el perfil de desarrollo aislado: esta copia no toca tu cuenta ni tu sesión.»
+- «Liberar espacio»
+- «Liberar espacio en la nube»
 - «Los documentos de Escritura, con sus imágenes y sus citas. Es la opción predeterminada. Las fotos y las colecciones no quedan respaldadas en la nube.»
 - «Marcar como visto»
 - «Marcar vistos»
@@ -3587,6 +3589,7 @@
 - «No hay una sesión de sincronización activa.»
 - «Ocultar detalle»
 - «Plan: {plan}»
+- «Quita de la nube las colecciones, las fotos y los archivos. Tus escritos quedan. No borra nada de tus equipos.»
 - «Re-verificación encolada.»
 - «Re-verificar archivos»
 - «Registrando…»
@@ -3596,7 +3599,12 @@
 - «Resincronización completa en marcha.»
 - «Revocar» `sync.card.deviceRevoke, sync.card.revokeDeviceConfirm`
 - «Revocar dispositivo»
-- «Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube y sigue ocupando espacio.»
+- «Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube hasta que lo quites con «Liberar espacio en la nube».»
+- «Se liberaron {size}.»
+- «Se van a quitar de la nube tus colecciones, fotos y archivos. No se borra nada de tus equipos, pero lo que esté solo en la nube se pierde. Si tenés otro equipo, asegurate de que tenga todo lo que necesitás.»
+
+### card (2/2)
+
 - «Se vuelve a descargar todo lo que está en el servidor para corregir diferencias entre equipos. Los cambios que todavía no se subieron se conservan. Puede tardar unos minutos.»
 - «Sesión»
 - «Sesión iniciada como {email}»
@@ -3607,9 +3615,6 @@
 - «Sincronizar ahora»
 - «Sincronizar automáticamente»
 - «Sincronizar todo»
-
-### card (2/2)
-
 - «Sincronizá tus escritos, o todos tus datos y archivos, entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.»
 - «Solo escritos»
 - «Tabla {table} · fila {row}»
@@ -3629,6 +3634,7 @@
 - «{count} conflictos pendientes. El detalle se registró como advertencia en Logs.»
 - ««{file}» ({size}) fue rechazado por el servidor por exceder el tamaño máximo. Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
 - ««{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
+- «¿Liberar espacio en la nube?»
 - «¿Qué querés sincronizar?»
 - «¿Rehacer la sincronización completa?»
 - «¿Sincronizar todo?»

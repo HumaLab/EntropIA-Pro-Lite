@@ -17,6 +17,7 @@ import {
   syncListPlans,
   syncLogin,
   syncLogout,
+  syncFreeLibrary,
   syncFullResync,
   syncMarkNotificationRead,
   syncNow,
@@ -112,6 +113,10 @@ describe('sync.ts invoke wrappers', () => {
 
     await syncDeleteAccount('supersecret1')
     expect(mockInvoke).toHaveBeenCalledWith('sync_delete_account', { password: 'supersecret1' })
+
+    mockInvoke.mockResolvedValueOnce({ freed_bytes: 42 })
+    await expect(syncFreeLibrary('supersecret1')).resolves.toEqual({ freed_bytes: 42 })
+    expect(mockInvoke).toHaveBeenCalledWith('sync_free_library', { password: 'supersecret1' })
 
     await syncReverifyBlobs()
     expect(mockInvoke).toHaveBeenCalledWith('sync_reverify_blobs')
@@ -215,6 +220,12 @@ describe('sync.ts invoke wrappers', () => {
 describe('describeSyncError', () => {
   beforeEach(() => {
     locale.set('es')
+  })
+
+  it('shows a server message without its status prefix', () => {
+    expect(describeSyncError('api error 400 (bad_request): No existe esa cuenta')).toBe(
+      'No existe esa cuenta'
+    )
   })
 
   it('explains that the isolated dev profile has sync off', () => {

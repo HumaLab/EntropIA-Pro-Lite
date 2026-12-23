@@ -191,11 +191,13 @@ describe('WritingSharePanel: share with another account (S8)', () => {
     expect(shared()).toHaveLength(1)
   })
 
-  const shareFails = (replies: Record<string, unknown> = {}) =>
+  // What `sync_writing_share` answers to the server's 404 (src-tauri sync/commands.rs).
+  const NOT_ON_SERVER = 'Ese documento todavía no llegó al servidor: sincronizá y volvé a probar.'
+  const shareFails = (reason: string, replies: Record<string, unknown> = {}) =>
     answer({
       sync_writing_shares: [],
       sync_now: status({}),
-      sync_writing_share: () => Promise.reject('el documento no existe'),
+      sync_writing_share: () => Promise.reject(reason),
       ...replies,
     })
 
@@ -214,23 +216,34 @@ describe('WritingSharePanel: share with another account (S8)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shows the sync error when both the sync and the share fail', async () => {
-    shareFails()
+  it('shows the share error when both fail for different reasons', async () => {
+    shareFails('api error 400 (bad_request): no hay una cuenta con ese email')
+    await share()
+    failSync()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('no hay una cuenta con ese email')
+    expect(alert).not.toHaveTextContent('el servidor no respondió')
+    expect(shared()).toHaveLength(1)
+  })
+
+  it('shows the sync error when the share fails because the document never arrived', async () => {
+    shareFails(NOT_ON_SERVER)
     await share()
     failSync()
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('el servidor no respondió')
-    expect(alert).not.toHaveTextContent('el documento no existe')
+    expect(alert).not.toHaveTextContent('todavía no llegó')
     expect(shared()).toHaveLength(1)
   })
 
   it('shows the share error, never «sync_timeout», when the sync times out', async () => {
-    shareFails({ sync_now: () => Promise.reject('sync_timeout') })
+    shareFails(NOT_ON_SERVER, { sync_now: () => Promise.reject('sync_timeout') })
     await share()
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('el documento no existe')
+    expect(alert).toHaveTextContent(NOT_ON_SERVER)
     expect(alert).not.toHaveTextContent('sync_timeout')
     expect(shared()).toHaveLength(1)
   })

@@ -389,7 +389,7 @@ You can bring public PDFs and images from [archive.org](https://archive.org) wit
    - **The whole search:** **Select all N results** queues every result, not only those on the page. Internet Archive returns up to 10,000 per search; if there are more, you are told how many fit. **Remove the queue** undoes it.
    **Show selection** lists what you chose; you can remove a file before going on. Click **Continue**.
 4. In **Destination**, choose a collection or **+ New collection** and click **Prepare import**.
-5. Check **Review the preparation**: how many files will be imported, their size and the **Duplicates**. For a file that is already in this or another collection, choose under **What to do** between **Import an independent copy** and **Skip**. If sync is on, the **Estimated synced volume** is shown: each PDF takes about twice its size between the original and its pages; an image is synced once.
+5. Check **Review the preparation**: how many files will be imported, their size and the **Duplicates**. For a file that is already in this or another collection, choose under **What to do** between **Import an independent copy** and **Skip**. If sync is on with the **Everything** option, the **Estimated synced volume** is shown: each PDF takes about twice its size between the original and its pages; an image is synced once.
 6. Click **Start import**. Each file is downloaded, verified and imported like any PDF or image. When it finishes, **Import finished** details imported, skipped and failed files; **Open collection** takes you to the collection.
 
 **Batch import.** When you queued a whole search, EntropIA imports it in batches: it prepares one (**Batch of N records · X of Y already processed**), imports it and moves on to the next. If you close the importer or the application, the queue pauses; when you reopen the dialog, **Batch import pending** offers **Continue the queue** or **Discard the queue**. When it is done you are told the whole search was imported.
@@ -1445,14 +1445,14 @@ Sync is optional. If you work on a single computer, you can leave it off. When y
 3. Under **What do you want to sync?**, choose **Writings only** (the default) or **Everything**.
 4. Use **Sync now** or turn on **Automatic sync** and choose an interval in minutes (minimum 1). Those controls apply from their own section, not with the API save.
 5. Review connected computers, storage and your plan. You can revoke other computers; for the current one, sign out.
-6. To stop using the account on this computer, use **Sign out**.
+6. To stop using the account on this computer, use **Sign out**. Unsynced changes are not lost: those, and any you make while signed out, are uploaded when you sign in again with the same account.
 
 **What is synced.** There are two options, and you can change them at any time:
 
 - **Writings only** (the default, on any plan): your Writing documents, with their images and citations.
 - **Everything:** also collections, photos, files and the rest of the database. It uses more server storage.
 
-The choice applies to all your computers: you make it on one and the others adopt it on their next sync. It is saved in your account, and changing it needs a connection. When you choose **Everything**, EntropIA asks for confirmation (**Sync everything**), because each computer uploads what had been held back and downloads what it is missing. Computers with an EntropIA version older than this option keep syncing everything until you update them. Going back to **Writings only** deletes nothing already on the server and frees no space there.
+The choice applies to all your computers: you make it on one and the others adopt it on their next sync. It is saved in your account, and changing it needs a connection. When you choose **Everything**, EntropIA asks for confirmation (**Sync everything**), because each computer uploads what had been held back and downloads what it is missing. Computers with an EntropIA version older than this option keep syncing everything until you update them. Going back to **Writings only** deletes nothing already on the server: it stays there until you remove it with **Free up cloud space** ([15.2](#capitulo-15-sincronizacion-y-nube)).
 
 > **Warning:** with **Writings only**, your photos and collections are not backed up to the cloud. To protect them, make [backups](#copias-de-seguridad).
 
@@ -1467,6 +1467,8 @@ The bottom indicator can show that sync is up to date, that there is activity, n
 **Refresh conflicts** queries the warnings again; details can be reviewed in **Logs**. **Mark seen** acknowledges the warning: it does not let you choose a version or resolve the difference by hand.
 
 **Re-verify files** queues them to be sent again for checking; it does not create a backup (that is what [backups](#copias-de-seguridad) are for). **Delete my server data** requires the password and confirming **Delete everything**. It removes the remote data but keeps this computer's. Do not use it as a test to fix an error. **Re-verify files** only works with the **Everything** option.
+
+**Free up cloud space** appears only with **Writings only**. It removes collections, photos and files from the cloud; your writings stay. It requires the password and confirming **Free up space**. It deletes nothing from your computers, but anything that is only in the cloud is lost: first make sure your computers have everything you need. If you later choose **Everything**, your computers upload it all again.
 
 > **What travels and what does not.** With **Writings only**, just the Writing manuscripts travel, with their images. With **Everything**, these are synced: collections (with their [Context for the AI](#contexto-ia)), documents and their files, texts, notes, topics, annotations, entities and their [aliases](#alias-de-entidades), relations (with their source sentence), summaries, embeddings and Chat conversations. **Writing** manuscripts are synced too, with their images, and can be shared with another account ([11.8](#compartir-manuscrito)); finished or failed investigations travel with their report ([10.4](#capitulo-10-investigacion)). **Not** synced: the [Library](#biblioteca) (each computer syncs it from its own Zotero, and its annotations travel through Zotero), paired external assistants and their import folders, help chat conversations, each document's process history, custom schemas and their tables, saved flows, sample collections, provider keys and Appearance preferences. What is shared from the Library is the paid result of its OCR and embeddings, so another computer of the same account does not pay again ([12.4](#biblioteca)).
 

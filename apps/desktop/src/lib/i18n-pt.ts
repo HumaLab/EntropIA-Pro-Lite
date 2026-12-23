@@ -2760,7 +2760,7 @@ export const pt: PartialDictionary = {
   'sync.card.scopeAllDescription':
     'Também as coleções, as fotos, os arquivos e o resto do banco de dados. Ocupa mais espaço.',
   'sync.card.scopeHint':
-    'Aplica-se a todos os seus dispositivos. Se você passar de «Tudo» para «Só escritos», o que já enviou fica na nuvem e continua ocupando espaço.',
+    'Aplica-se a todos os seus dispositivos. Se você passar de «Tudo» para «Só escritos», o que já enviou fica na nuvem até que você o remova com «Liberar espaço na nuvem».',
   'sync.card.scopeAllTitle': 'Sincronizar tudo?',
   'sync.card.scopeAllMessage':
     'Todos os seus dispositivos vão enviar suas coleções, fotos e arquivos, e baixar os dos outros. Pode ocupar muito espaço e demorar.',
@@ -2817,6 +2817,14 @@ export const pt: PartialDictionary = {
   'sync.card.fullResyncConfirm': 'Refazer sincronização',
   'sync.card.fullResyncCancel': 'Cancelar',
   'sync.card.fullResyncDone': 'Ressincronização completa em andamento.',
+  'sync.card.freeLibrary': 'Liberar espaço na nuvem',
+  'sync.card.freeLibraryHint':
+    'Remove da nuvem as coleções, as fotos e os arquivos. Seus escritos ficam. Não apaga nada dos seus dispositivos.',
+  'sync.card.freeLibraryTitle': 'Liberar espaço na nuvem?',
+  'sync.card.freeLibraryMessage':
+    'Suas coleções, fotos e arquivos serão removidos da nuvem. Nada é apagado dos seus dispositivos, mas o que estiver só na nuvem se perde. Se você tem outro dispositivo, confira se ele tem tudo de que você precisa.',
+  'sync.card.freeLibraryConfirm': 'Liberar espaço',
+  'sync.card.freeLibraryDone': 'Foram liberados {size}.',
   'sync.card.deleteAccount': 'Excluir meus dados do servidor',
   'sync.card.deleteAccountHint':
     'Exclui todos os seus dados e arquivos do servidor. Seus dados locais não são afetados.',

@@ -309,6 +309,14 @@ export function syncDeleteAccount(password: string): Promise<void> {
 }
 
 /**
+ * Removes from the server everything but the writings (re-auth with password).
+ * The server refuses it unless the account syncs only writings. Local data stays.
+ */
+export function syncFreeLibrary(password: string): Promise<{ freed_bytes: number }> {
+  return invoke('sync_free_library', { password })
+}
+
+/**
  * Resets `uploaded=0` on own blobs, forcing a re-HEAD/re-PUT (DESIGN §7). Repopulates
  * a restored server, since HEAD answers from the filesystem, not the table.
  */
@@ -405,8 +413,9 @@ export function describeSyncError(error: unknown): string {
   if (lower.includes('email_taken')) return t('sync.error.emailTaken')
   if (lower.includes('401') || lower.includes('unauthorized')) return t('sync.error.unauthorized')
 
-  // Otherwise surface the backend message when present, else a generic fallback.
-  return raw.trim() || t('sync.error.generic')
+  // Otherwise surface the backend message (without its status prefix) when
+  // present, else a generic fallback.
+  return raw.replace(/^api error \d+ \([^)]*\): /, '').trim() || t('sync.error.generic')
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
