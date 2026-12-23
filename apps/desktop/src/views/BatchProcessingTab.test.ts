@@ -3174,11 +3174,19 @@ describe('which OCR a batch reads with', () => {
 
   const analyze = () => fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
 
+  /** The draft is on screen and the form takes another analysis. */
+  async function draftReady() {
+    await screen.findByRole('button', { name: 'Iniciar lote' })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Analizar selección' })).toBeEnabled()
+    )
+  }
+
   it('discards the draft it replaces, whose pages would hold the new one back', async () => {
     const { calls, sent } = setup()
     await open()
     await analyze()
-    await screen.findByRole('button', { name: 'Iniciar lote' })
+    await draftReady()
     await fireEvent.click(choice('OCRL'))
     await analyze()
     await waitFor(() => expect(sent).toHaveLength(2))
@@ -3188,8 +3196,68 @@ describe('which OCR a batch reads with', () => {
       'prepare',
     ])
     expect(mockInvoke).toHaveBeenCalledWith('processing_control', {
-      request: { action: 'cancel', batchId: 'b-draft', expectedRevision: null },
+      request: { action: 'cancel', batchId: 'b-draft', expectedRevision: 0 },
     })
+  })
+
+  // Resumed, cancelled or finished from the list of active batches.
+  const SETTLED = [
+    { state: 'running', desiredState: 'run', startedAt: 5 },
+    { state: 'ready', desiredState: 'run', startedAt: null },
+    { state: 'paused', desiredState: 'pause', startedAt: 5 },
+    { state: 'cancelled', desiredState: 'cancel', startedAt: null },
+    { state: 'completed', desiredState: 'run', startedAt: 5 },
+  ]
+
+  it.each(SETTLED)('forgets a draft that is $state by now, never cancels it', async (settled) => {
+    const snapshot: Record<string, unknown> = {}
+    const { calls, sent } = setup({ snapshot })
+    await open()
+    await analyze()
+    await draftReady()
+    Object.assign(snapshot, settled)
+    await analyze()
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(calls).not.toContain('control')
+  })
+
+  it.each(SETTLED)('discarding a draft that is $state by now only closes it', async (settled) => {
+    const snapshot: Record<string, unknown> = {}
+    const { calls } = setup({ snapshot })
+    await open()
+    await analyze()
+    await draftReady()
+    Object.assign(snapshot, settled)
+    await fireEvent.click(screen.getByRole('button', { name: 'Descartar borrador' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Iniciar lote' })).not.toBeInTheDocument()
+    )
+    expect(calls).not.toContain('control')
+  })
+
+  it('leaves alone the draft of other collections, to start it from the list', async () => {
+    const { calls, sent } = setup({ snapshot: { collections: [{ id: 'other', name: 'Otra' }] } })
+    await open()
+    await analyze()
+    await draftReady()
+    await analyze()
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(calls).not.toContain('control')
+  })
+
+  it('reads the draft again when its planning moves before the cancel lands', async () => {
+    const { sent } = setup()
+    const answer = mockInvoke.getMockImplementation()!
+    let refusals = 1
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      if (command === 'processing_control' && refusals-- > 0) throw 'revision_conflict: moved'
+      return answer(command, ...(rest as []))
+    })
+    await open()
+    await analyze()
+    await draftReady()
+    await analyze()
+    await waitFor(() => expect(sent).toHaveLength(2))
   })
 
   it('keeps the draft when the new analysis is not accepted', async () => {

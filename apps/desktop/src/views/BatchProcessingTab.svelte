@@ -661,10 +661,10 @@
     try {
       const key = JSON.stringify([[...collectionIds].sort(), operations])
       if (prepareRequest?.key !== key) prepareRequest = { key, id: newBatchRequestId() }
-      // The new draft takes the place of this one, which nobody could start
-      // from here any more. Left behind, its pages would hold the new one back.
+      // Left behind, the pages this draft queued would hold the new one back.
+      // The draft of other collections stays in the list, to start it there.
       if (draftId) {
-        await processingControl('cancel', draftId)
+        await cancelUnstartedDraft(draftId, collectionIds)
         draftId = null
         draft = null
       }
@@ -688,6 +688,29 @@
       fail(error, 'analyze')
     } finally {
       analyzing = false
+    }
+  }
+
+  /** Cancels a draft of this form unless it stopped being one: the list of
+   *  active batches can start it, cancel it or see it end meanwhile. With
+   *  `sharing`, only when it covers one of those collections. */
+  async function cancelUnstartedDraft(id: string, sharing?: string[], attempts = 5): Promise<void> {
+    const current = await processingGetBatch(id)
+    const unstarted =
+      (current.state === 'preparing' || current.state === 'ready') &&
+      current.desiredState === 'pause' &&
+      current.startedAt === null
+    if (!unstarted) return
+    if (sharing && !current.collections.some((collection) => sharing.includes(collection.id)))
+      return
+    try {
+      // The revision refuses the cancel if somebody starts it in between.
+      await processingControl('cancel', id, current.revision)
+    } catch (error) {
+      // Its own planning moves the revision too: look again and decide anew.
+      if (attempts > 1 && String(error).includes('revision_conflict'))
+        return cancelUnstartedDraft(id, sharing, attempts - 1)
+      throw error
     }
   }
 
@@ -804,7 +827,7 @@
   async function handleDiscardDraft(): Promise<void> {
     if (!draftId) return
     try {
-      await processingControl('cancel', draftId)
+      await cancelUnstartedDraft(draftId)
       draftId = null
       draft = null
       await batchStore.refresh()
