@@ -35,7 +35,7 @@ Variantes: texto de pdf escaneado; leer pdf escaneado; extraer texto de escaneo
 Fuente: Capítulo 18. Ejemplos paso a paso › 18.1. Tengo un PDF escaneado y quiero buscar su contenido
 
 1. Abrí el PDF, elegí la página y abrí **Texto** en el panel derecho.
-2. Pulsá **OCRH** (o **Todas las páginas** para procesar todas las páginas pendientes del PDF). En Lite necesitás conexión y **GLM-OCR** configurado y activo en **Configuración → APIs remotas**; en Pro podés usar **OCRL** sin conexión o **OCRH** local según **Configuración → Motores** y **Modelos locales**.
+2. Pulsá **OCRL** u **OCRH** (o **Todas las páginas** para procesar todas las páginas pendientes del PDF). **OCRL** corre en tu equipo, gratis y sin clave, después de descargar una sola vez su paquete (67 MiB). En Lite, **OCRH** necesita conexión y **GLM-OCR** configurado y activo en **Configuración → APIs remotas**; en Pro puede ser local según **Configuración → Motores** y **Modelos locales**.
 3. Compará el texto con la imagen y corregí nombres o cifras. Si falta un párrafo entero, corregí esa caja en **Layout** en vez de escribirlo a mano.
 4. Buscá una palabra; si no aparece, usá **Análisis → INDEX** y repetí la búsqueda.
 
@@ -44,7 +44,7 @@ Variantes: ocr; reconocer texto; sacar texto de imagen
 Fuente: Capítulo 6. Obtener texto de documentos › 6.1. OCR de PDF o imagen
 
 1. Seleccioná un PDF o una imagen compatible y abrí **Texto** en el panel derecho.
-2. Pulsá **OCRH** (o **OCRL** sin conexión en Pro); en un PDF de varias páginas también podés usar **Todas las páginas**. En Lite requiere **GLM-OCR** en **Configuración → APIs remotas**; en Pro, el motor elegido en **Configuración → Motores** y descargado en **Modelos locales**.
+2. Pulsá **OCRL**, que lee en tu equipo, u **OCRH**; en un PDF de varias páginas también podés usar **Todas las páginas**. En Lite, **OCRH** requiere **GLM-OCR** en **Configuración → APIs remotas**; en Pro, el motor elegido en **Configuración → Motores** y descargado en **Modelos locales**.
 3. Leé el resultado contra la página original y corregí a mano los errores que importen.
 4. Convertí a PNG o JPG las imágenes WebP, TIFF o TIF antes de reconocerlas con GLM-OCR: ese proveedor no acepta esos formatos.
 
@@ -99,7 +99,7 @@ Variantes: no hay texto después de importar; importar sin texto; texto vacío t
 Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
 1. Es normal: la importación no ejecuta OCR ni transcribe automáticamente (solo guarda el **texto nativo** de los PDF digitales); las páginas escaneadas e imágenes quedan sin texto hasta que las reconozcas.
-2. Abrí **Texto** y usá **OCRH** (u **OCRL** en Pro) para una imagen o un PDF compatible, o **STT** para pasar el audio a texto.
+2. Abrí **Texto** y usá **OCRL** u **OCRH** para una imagen o un PDF compatible, o **STT** para pasar el audio a texto.
 3. Si el texto ya existe y no lo encontrás, preparalo con **Análisis → INDEX**.
 
 ### El reconocimiento confunde letras y palabras, ¿cómo lo corrijo?
@@ -114,7 +114,7 @@ Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 Variantes: ocrh no funciona; ocrh da error; error de reconocimiento remoto
 Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
-1. En Lite, el reconocimiento necesita Internet: revisá la conexión, abrí **Configuración → APIs remotas → GLM-OCR**, verificá que **Usar esta API** esté encendido, probá la conexión y pulsá **Guardar cambios**.
+1. En Lite, OCRH necesita Internet (**OCRL** no): revisá la conexión, abrí **Configuración → APIs remotas → GLM-OCR**, verificá que **Usar esta API** esté encendido, probá la conexión y pulsá **Guardar cambios**.
 2. En Pro, revisá el **Modo OCRH** en **Configuración → Motores**, comprobá los modelos y `llama-server` en **Modelos locales** y el estado del entorno en **Dependencias de IA** (o usá **OCRL** si no tenés GPU compatible).
 3. Convertí a PNG o JPG las imágenes WebP, TIFF o TIF antes de reconocerlas con GLM-OCR.
 
@@ -221,7 +221,7 @@ Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
 1. Si dice **restringido**, **cifrado** o **privado**, Internet Archive no permite descargarlo: buscá otra edición o un derivado disponible.
 2. Si se cortó, abrí de nuevo el diálogo de Internet Archive y usá **Importaciones en curso → Retomar importación** (o **Continuar la cola** si estabas importando toda una búsqueda por tandas).
-3. La importación no ejecuta OCR: después usá **OCRH** o un lote.
+3. La importación no ejecuta OCR: después usá **OCRL**, **OCRH** o un lote.
 
 ### No encuentro Descargar en una transcripción, ¿cómo la guardo?
 Variantes: descargar transcripción; guardar transcripción; copiar transcripción

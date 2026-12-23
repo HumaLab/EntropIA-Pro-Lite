@@ -477,10 +477,13 @@
 - «No encolados: {notQueued} adjuntos.»
 - «No hay obras con texto dañado.»
 - «No se encolan»
+- «OCRL lee las páginas en este equipo: gratis y sin clave.»
 - «Páginas»
 - «Páginas corregidas sin OCR»
 - «Páginas de OCR reutilizadas»
 - «Páginas para GLM-OCR»
+- «Páginas para OCRL»
+- «Reprocesar»
 - «Reprocesar (≈ USD {usd})»
 - «Reprocesar texto» `bibliography.reprocess.action, bibliography.reprocess.title`
 - «Revisando {done} de {total} adjuntos»
@@ -3085,6 +3088,17 @@
 - «Turnos de historial»
 - «Vueltas máximas del agente»
 
+### libraryOcr
+
+- «El motor que lee las páginas escaneadas o ilegibles de tus obras de Zotero. Lo que ya está leído no se vuelve a leer. Las obras que esperan se leen con el motor elegido en el momento en que les toca.»
+- «El paquete de OCRL no está en este equipo. Podés guardar igual: las obras que necesiten OCR esperan y siguen solas cuando lo descargues.»
+- «Lee en este equipo, gratis y sin clave. Necesita el paquete de OCRL (67 MiB), que se descarga una sola vez.»
+- «OCR de la Biblioteca»
+- «OCRH (GLM-OCR)»
+- «OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)»
+- «Para leer la Biblioteca con OCRL, EntropIA necesita descargar PP-DocLayoutV4 y PP-OCRv6 Tiny ({size}). Se descargan una sola vez. Si cancelás, OCRL queda elegido y las obras que necesiten OCR esperan.»
+- «Remoto y pago: manda las páginas a la API de GLM-OCR con tu clave.»
+
 ### llamaServer
 
 - «Descargando llama-server…»
@@ -3265,8 +3279,8 @@
 ### ocrlEngine
 
 - «El motor de EntropIA Lite, elegido por defecto. Se descarga una sola vez.»
-- «El motor todavía no está en este equipo: se descarga la primera vez que uses OCRL, después de preguntarte. También podés descargarlo en Modelos locales.»
-- «Lectura local liviana, sin API ni GPU. Los dos motores encuentran los bloques de la página y leen el texto en este equipo.»
+- «El motor todavía no está en este equipo: se descarga la primera vez que uses OCRL, después de preguntarte. También podés descargarlo en Modelos locales. Hasta entonces, la Biblioteca lee con PP-OCRv5 Latin.»
+- «Lectura local liviana, sin API ni GPU. Los dos motores encuentran los bloques de la página y leen el texto en este equipo. El elegido también lee las páginas escaneadas de la Biblioteca.»
 - «Motor de OCRL»
 - «PP-DocLayoutV3 + PP-OCRv5 Latin»
 - «PP-DocLayoutV4 + PP-OCRv6 Tiny»
@@ -4290,19 +4304,21 @@
 - «configurá GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonOcr`
 - «configurá OpenRouter en Configuración» `writing.zoteroBlockedReasonEmbedding`
 - «configurá OpenRouter en Configuración y GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonEmbeddingAndOcr`
+- «falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales» `writing.zoteroBlockedReasonOcrl`
+- «falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales, o elegí OCRH para la Biblioteca en Configuración › APIs remotas» `writing.zoteroBlockedReasonOcrlOrOcrh`
 - «p. ej. 0, 6680944» `writing.zoteroLibraryIdPlaceholder`
 - «página {page}» `writing.sourcePage`
 - «ver, cf., según…» `writing.citePrefixPlaceholder`
 - «y ss., passim…» `writing.citeSuffixPlaceholder`
 - «{chars} caracteres en {pieces} pieza(s).» `writing.agentChars`
 - «{count} documento(s)» `writing.documentCount`
+
+### Varios (9/9)
+
 - «{count} piezas de contexto enviadas» `writing.agentSentCount.other`
 - «{count} referencia(s) leída(s).» `writing.zoteroLoaded`
 - «{element}: {count} caso(s) no se pueden representar en este formato.» `writing.exportDropped`
 - «{element}: {count} caso(s) van representados de otra manera.» `writing.exportSubstituted`
-
-### Varios (9/9)
-
 - «{hours} h {minutes} min» `writing.zoteroEtaHoursMinutes`
 - «{minutes} min» `writing.zoteroEtaMinutes`
 - «{provider} · {model}» `writing.agentModel`
