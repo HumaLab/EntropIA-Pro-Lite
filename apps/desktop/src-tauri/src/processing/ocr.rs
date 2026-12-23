@@ -411,14 +411,13 @@ fn queued_window_pages(
     let parent: Option<(String, String)> = conn
         .query_row(
             // A GLM window uploads the entire container, not just the range.
-            // While a page waits for the shared engine, or is being read by it,
-            // its container stays here; a finished one no longer holds it.
+            // A page sent to the shared engine was meant to stay on this
+            // computer: even once read, it holds its container back.
             "SELECT p.id, p.path FROM assets c JOIN assets p ON p.id = c.parent_asset_id
              WHERE c.id = ?1 AND NOT EXISTS (
                  SELECT 1 FROM assets sibling
                  JOIN processing_tasks t ON t.asset_id_snapshot = sibling.id
                  WHERE sibling.parent_asset_id = p.id AND t.kind = 'ocr' AND t.contract_hash = ?2
-                   AND t.state NOT IN ('succeeded', 'failed', 'skipped', 'cancelled')
              )",
             rusqlite::params![asset_id, OCR_TINY_CONTRACT],
             |row| Ok((row.get(0)?, row.get(1)?)),
@@ -2418,26 +2417,25 @@ mod tests {
     }
 
     #[test]
-    fn a_live_shared_engine_page_holds_its_container_back_from_glm_and_a_finished_one_does_not() {
-        for (state, held) in [
-            ("pending", true),
-            ("running", true),
-            ("retry_wait", true),
-            // Waiting for the package, or for a resume, it is still unread.
-            ("blocked", true),
-            ("interrupted", true),
-            ("succeeded", false),
-            ("failed", false),
-            ("skipped", false),
-            ("cancelled", false),
+    fn glm_never_receives_the_container_of_a_page_sent_to_the_shared_engine() {
+        // Read, unread or given up, the page was meant to stay on this computer.
+        for state in [
+            "pending",
+            "running",
+            "retry_wait",
+            "blocked",
+            "interrupted",
+            "succeeded",
+            "failed",
+            "skipped",
+            "cancelled",
         ] {
             let conn = window_db(3, &[1, 2]);
             let windows = Mutex::new(PdfWindows::default());
             let fake = FakeWindows::new(3);
             queue(&conn, "c-p3", OCR_TINY_CONTRACT, state);
-            assert_eq!(fake.run(&conn, &windows, "c-p1").is_none(), held, "{state}");
-            let calls: &[(u32, u32)] = if held { &[] } else { &[(1, 2)] };
-            assert_eq!(*fake.calls.borrow(), calls, "{state}");
+            assert!(fake.run(&conn, &windows, "c-p1").is_none(), "{state}");
+            assert!(fake.calls.borrow().is_empty(), "{state}");
         }
     }
 
