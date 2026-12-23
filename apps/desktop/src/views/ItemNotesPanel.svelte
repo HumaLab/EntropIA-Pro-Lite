@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { invoke } from '@tauri-apps/api/core'
+  import { openExternalUrl } from '$lib/external-links'
   import { appendLog, type AppLogLevel } from '$lib/logs'
   import {
     ActionIcon,
@@ -107,7 +107,7 @@
     event.stopPropagation()
 
     try {
-      await invoke('open_external_url', { url })
+      await openExternalUrl(url)
     } catch (error) {
       console.error(`[ItemNotesPanel] ${translate('item.noteOpenLinkError')}`, error)
     }

@@ -253,6 +253,8 @@
     background: var(--surface-panel);
     box-shadow: var(--shadow-lg);
     overflow: hidden;
+    /* The status bar keeps its text on one line; the messages must wrap. */
+    white-space: normal;
   }
 
   .notif__panel-head {

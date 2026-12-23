@@ -139,7 +139,8 @@ export class SyncStore {
 export function badgeVariantForState(
   state: SyncState,
   conflicts: number,
-  clockWarning = false
+  clockWarning = false,
+  storageFull = false
 ): 'success' | 'neutral' | 'info' | 'warning' | 'danger' {
   // Unacknowledged conflicts dominate even an otherwise-idle state.
   if (conflicts > 0) return 'danger'
@@ -154,7 +155,7 @@ export function badgeVariantForState(
     case 'idle':
     case 'disabled':
     default:
-      return 'success'
+      return storageFull ? 'warning' : 'success'
   }
 }
 

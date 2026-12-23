@@ -185,11 +185,13 @@ impl Shared {
     }
 
     /// How the policy should read a navigation to `url` in `tab`: only the
-    /// address typed for that tab counts as typed.
+    /// address typed for that tab counts as typed. A dev profile's local copy
+    /// of the site has no https, and its sign-in redirects within itself.
     fn kind_for(&self, tab: Option<u32>, url: &Url) -> NavigationKind {
         let browser = self.browser();
         match tab.and_then(|id| browser.typed.get(&id)) {
             Some(typed) if typed == url => NavigationKind::Typed,
+            _ if crate::writing::publish::is_dev_site(url) => NavigationKind::Typed,
             _ => NavigationKind::Navigation,
         }
     }

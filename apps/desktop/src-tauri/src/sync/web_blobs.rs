@@ -208,6 +208,9 @@ pub(crate) enum WebPushOutcome {
     Ready,
     /// The row must not be pushed (the caller journals it and purges the oplog).
     Skip(String),
+    /// The account has no room left for a file of this size (507): the row
+    /// waits with its oplog entries intact and is tried again next cycle.
+    StorageFull(i64),
 }
 
 /// Makes every file of one `web_captures` upsert available on the server BEFORE
@@ -273,9 +276,16 @@ pub(crate) async fn prepare_web_capture_push<A: SyncApi>(
                 .await
                 .map_err(String::from)?;
             if !present {
-                api.blob_put_file(token, &file.sha256, &path, file.size)
+                match api
+                    .blob_put_file(token, &file.sha256, &path, file.size)
                     .await
-                    .map_err(String::from)?;
+                {
+                    Ok(()) => {}
+                    Err(error) if crate::sync::blobs::is_storage_full(&error) => {
+                        return Ok(WebPushOutcome::StorageFull(file.size));
+                    }
+                    Err(error) => return Err(String::from(error)),
+                }
             }
         } else if !api
             .blob_head(token, &file.sha256)

@@ -1030,7 +1030,7 @@
 - «EntropIA Web está guardando «{name}»...»
 - «Enviando «{name}» a EntropIA Web: {percent} %»
 - «Preparando «{name}» para EntropIA Web...»
-- «Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
+- «Se abrió una ventana: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
 - «Ver qué se está enviando»
 
 ## Errores
@@ -1275,6 +1275,7 @@
 - «El registro está cerrado en este servidor.»
 - «Error de sincronización»
 - «La sincronización está desactivada en el perfil de desarrollo aislado.»
+- «La sincronización está tardando más de lo esperado. Sigue sola: probá de nuevo en un rato.»
 - «La sincronización necesita el llavero del sistema y no hay ninguno disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a iniciar sesión.»
 - «No se pudieron cargar las notificaciones.»
 - «No se pudieron cargar los planes.»
@@ -3515,6 +3516,7 @@
 - «Actualizar lista»
 - «Actualizar uso»
 - «Almacenamiento del servidor»
+- «Archivos sin subir: {count} ({size}). Siguen en este equipo y lo demás se sincroniza normalmente. Pedí más espacio o borrá archivos que no uses: se suben solos cuando haya lugar.»
 - «Archivos: {count} ({size})»
 - «Borra todos tus datos y archivos del servidor. Tus datos locales no se tocan.»
 - «Borrar datos del servidor»
@@ -3550,6 +3552,7 @@
 - «No hay otros dispositivos en esta cuenta.»
 - «No hay una sesión de sincronización activa.»
 - «Ocultar detalle»
+- «Pedir más espacio»
 - «Plan: {plan}»
 - «Re-verificación encolada.»
 - «Re-verificar archivos»
@@ -3571,17 +3574,18 @@
 - «Sincronizar automáticamente»
 - «Sincronizá tus datos y archivos entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.»
 - «Tabla {table} · fila {row}»
+- «Te quedaste sin espacio en la nube»
 - «Todavía no se sincronizó»
 - «URL del servidor»
+
+### card (2/2)
+
 - «Un archivo no se puede sincronizar»
 - «Usá una URL https (o http solo para localhost).»
 - «Ver detalle»
 - «Visto: {when}»
 - «Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos.»
 - «Zona de riesgo»
-
-### card (2/2)
-
 - «https://sync.tu-dominio.com»
 - «tu@email.com»
 - «{count} conflictos pendientes. El detalle se registró como advertencia en Logs.»
@@ -3607,11 +3611,13 @@
 - «Archivo demasiado grande para el servidor: {file} ({size})»
 - «Archivo demasiado grande para el servidor: {file} ({size}, límite {limit})»
 - «Archivos pendientes: {count}»
+- «Archivos sin subir por falta de espacio: {count} ({size})»
 - «Cambios pendientes: {count}»
 - «Conflictos: {count}»
 - «Estado de sincronización»
 - «Revisá el reloj del dispositivo»
 - «Sin conexión»
+- «Sin espacio en la nube»
 - «Sincronización al día»
 - «Sincronizando…»
 - «Todavía no se sincronizó»
@@ -3708,6 +3714,15 @@
 - «Investigación, archivo y escritura» `typography.sampleReading`
 - «Moderna» `typography.modern`
 - «Tipografía» `typography.title`
+
+## webPeek
+
+### Varios
+
+- «Abrir en el Navegador» `webPeek.openInNavegador`
+- «Cerrar» `webPeek.close`
+- «Minimizar» `webPeek.minimize`
+- «Volver a mostrar» `webPeek.restore`
 
 ## Paneles
 
@@ -3956,6 +3971,7 @@
 - «Agregar biblioteca» `writing.zoteroAddLibrary`
 - «Agregar una sección debajo» `writing.sectionAdd`
 - «Ajustar la cita» `writing.citeDialogTitle`
+- «Al conectarla también se sube a la nube lo que tengas cargado en EntropIA.» `writing.cloudUploads`
 - «Ancho del esquema» `writing.outlineWidth`
 - «Ancho del panel de investigación» `writing.researchWidth`
 - «Antes de la cita» `writing.citePrefix`
@@ -3982,11 +3998,11 @@
 - «Buscá el documento al que pertenece la nota» `writing.noteCreateTarget`
 - «Buscá en tus colecciones para citar una fuente.» `writing.corpusStart`
 - «Buscá entre tus notas para citarlas o vincularlas.» `writing.notesStart`
-- «Búsqueda por significado no disponible: sin espacio semántico activo. Solo se muestran coincidencias de texto.» `writing.zoteroSemanticLexicalOnly`
-- «Cambios pendientes» `writing.status.pending`
 
 ### Varios (2/9)
 
+- «Búsqueda por significado no disponible: sin espacio semántico activo. Solo se muestran coincidencias de texto.» `writing.zoteroSemanticLexicalOnly`
+- «Cambios pendientes» `writing.status.pending`
 - «Cancelar» `writing.citeCancel, writing.discardCancel, writing.noteCreateCancel, writing.sectionDeleteCancel, writing.zoteroLibraryCancel`
 - «Capítulo» `writing.locatorChapter`
 - «Cerrar» `writing.exportClose, writing.noteDismiss, writing.sourceDismiss`
@@ -4000,13 +4016,12 @@
 - «Compartido por {email}» `writing.shareFrom`
 - «Compartir» `writing.shareAdd`
 - «Compartir con otra cuenta» `writing.shareTitle`
-- «Compartir y publicar» `writing.shareToggle`
+- «Compartir o enviar a mi sitio» `writing.shareToggle`
 - «Comprobando tu conexión con EntropIA Web…» `writing.siteChecking`
 - «Conectado como {email}» `writing.siteAccount`
-- «Conectar mi cuenta» `writing.siteConnect`
-- «Conectá tu cuenta de EntropIA Web una sola vez. Se abre el navegador para que lo apruebes y volvés acá.» `writing.siteConnectHint`
 - «Consultando al modelo…» `writing.agentAsking`
 - «Copia local sin verificar ahora» `writing.zoteroDetailLocalCopy`
+- «Crear cuenta y seguir» `writing.cloudCreate`
 - «Crear un sitio nuevo» `writing.siteNew`
 - «DOI» `writing.zoteroDetailDoi`
 - «Dejar de recibir cambios» `writing.shareLeave`
@@ -4026,10 +4041,10 @@
 - «El texto queda independiente: si la nota cambia después, tu documento no.» `writing.notesCopyHelp`
 - «El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.» `writing.agentTargetChanged`
 - «El vínculo queda vivo: si la nota cambia, te lo avisamos sin tocar tu texto.» `writing.notesLinkHelp`
-- «Elegí una acción» `writing.agentPick`
 
 ### Varios (3/9)
 
+- «Elegí una acción» `writing.agentPick`
 - «Elegí una versión para verla.» `writing.historyPick`
 - «Eliminar» `writing.discardConfirm`
 - «Eliminar la sección» `writing.sectionDeleteConfirm`
@@ -4041,7 +4056,8 @@
 - «En pausa: {detail}» `writing.zoteroBibliographySyncPaused`
 - «Enlace» `writing.zoteroDetailUrl`
 - «Enviar a hlab.com.ar» `writing.publishSend, writing.publishTitle`
-- «Enviar a mi sitio» `writing.siteSend`
+- «Enviar a mi sitio» `writing.siteSend, writing.siteTitle`
+- «Enviar mi texto oculto a mi sitio de EntropIA Web para previsualizar cómo quedaría en un sitio web.» `writing.siteHint`
 - «Enviar otra vez» `writing.siteAgain`
 - «Esa biblioteca no se encontró en Zotero. Revisá el tipo y el ID.» `writing.zoteroLibraryNotFound`
 - «Escribir sin perder el camino hasta las fuentes.» `writing.subtitle`
@@ -4062,12 +4078,12 @@
 - «Etiquetas» `writing.zoteroDetailTags`
 - «Exacto: {words}» `writing.searchFoundExact`
 - «Exportando…» `writing.exportRunning`
-- «Falta la credencial de OpenRouter. Cargala en Configuración y el agente queda disponible.» `writing.agentNoCredential`
-- «Fecha» `writing.zoteroDetailDate`
-- «Ficha de la obra» `writing.zoteroDetailTitle`
 
 ### Varios (4/9)
 
+- «Falta la credencial de OpenRouter. Cargala en Configuración y el agente queda disponible.» `writing.agentNoCredential`
+- «Fecha» `writing.zoteroDetailDate`
+- «Ficha de la obra» `writing.zoteroDetailTitle`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal}» `writing.zoteroBibliographySyncIndexingNoEta`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · {blocked} en espera: {reason}» `writing.zoteroBibliographySyncBlockedBacklog`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · ~{eta} restantes» `writing.zoteroBibliographySyncIndexing`
@@ -4106,11 +4122,12 @@
 - «Leyendo la ficha…» `writing.zoteroDetailLoading`
 - «Listo» `writing.citeDone`
 - «Listo, ya estás conectado. Elegí el sitio y envialo.» `writing.siteConnected`
-- «Listo: el artículo está en hlab.com.ar.» `writing.publishDone`
-- «Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.» `writing.publishHint`
 
 ### Varios (5/9)
 
+- «Listo: el artículo está en hlab.com.ar.» `writing.publishDone`
+- «Listo: {email} lo recibe en su próxima sincronización.» `writing.shareDone`
+- «Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.» `writing.publishHint`
 - «Lo seleccionado» `writing.agentWillSend`
 - «Localizador» `writing.citeLocator`
 - «Línea» `writing.locatorLine`
@@ -4130,7 +4147,7 @@
 - «No hay espacio para el esquema con este ancho.» `writing.outlineNoRoom`
 - «No hay sugerencias pendientes.» `writing.agentNonePending`
 - «No hay un modelo de chat configurado, así que el agente no puede proponer nada. Escribir a mano sigue funcionando igual.» `writing.agentNoModel`
-- «No se aprobó la conexión en el navegador. Probá de nuevo.» `writing.siteConnectTimeout`
+- «No se aprobó la conexión. Probá de nuevo.» `writing.siteConnectTimeout`
 - «No se exportó nada. DOCX debe conservar {elements}, y con esta configuración se perdería. Corregilo o elegí otro formato.» `writing.exportRefused`
 - «No se pierde nada: lo que tenés ahora queda guardado como otra versión.» `writing.historyRestoreHint`
 - «No se pudo comprobar que la fuente siga igual.» `writing.sourceUnverifiable`
@@ -4142,13 +4159,15 @@
 - «Nota al pie» `writing.exportCiteFootnote`
 - «Nota creada en «{item}».» `writing.noteCreated`
 - «Nota insertada en el manuscrito.» `writing.notesInserted`
-- «Obra no disponible en Zotero» `writing.zoteroDetailLost`
-- «Ocultar tags automáticos» `writing.zoteroAutomaticTagsHide`
 
 ### Varios (6/9)
 
+- «Obra no disponible en Zotero» `writing.zoteroDetailLost`
+- «Ocultar tags automáticos» `writing.zoteroAutomaticTagsHide`
 - «Otra ventana guardó este documento mientras escribías, así que reintentar pisaría ese trabajo. Lo que escribiste sigue acá y en el registro de recuperación: copialo antes de volver a abrir el documento.» `writing.saveConflict`
 - «Para compartir hace falta tener la sincronización activa.» `writing.shareNeedsSync`
+- «Para compartir necesitás una cuenta de EntropIA Cloud, el servicio que lleva tus cambios de una computadora a otra. Creala acá mismo o entrá con la que ya tenés.» `writing.cloudNeeded`
+- «Para enviarlo necesitás una cuenta de EntropIA Web, que es aparte de la de EntropIA Cloud. Se abre una ventana para crearla o entrar, y ahí aprobás la conexión una sola vez.» `writing.siteConnectHint`
 - «Para sincronizar, Zotero tiene que estar respondiendo en el puerto local.» `writing.zoteroBibliographySyncNeedsZotero`
 - «Parámetros del modelo» `writing.agentModelParams`
 - «Pedirle al agente» `writing.agentAsk`
@@ -4160,7 +4179,6 @@
 - «Procesando «{title}»: página {done} de {total}» `writing.zoteroBibliographyCurrentPages`
 - «Procesando «{title}»: página {done} de {total} · ~{eta} restantes» `writing.zoteroBibliographyCurrentPagesEta`
 - «Publicación» `writing.zoteroDetailPublication`
-- «Publicar en mi sitio» `writing.siteTitle`
 - «Página» `writing.locatorPage`
 - «Página {page}» `writing.corpusPage`
 - «Párrafo» `writing.locatorParagraph`
@@ -4176,16 +4194,15 @@
 - «Restaurar esta versión» `writing.historyRestore`
 - «Restaurar solo este apartado» `writing.historyRestoreSection`
 - «Resumen» `writing.zoteroDetailAbstract`
-- «Revisar en mi sitio» `writing.siteOpen`
 - «Revisión {revision}» `writing.revision`
-- «Se abrió el navegador: entrá con tu cuenta y aprobá la conexión.» `writing.siteConnecting`
+- «Se abrió una ventana: entrá con tu cuenta y aprobá la conexión.» `writing.siteConnecting`
+
+### Varios (7/9)
+
 - «Se elimina «{title}» y todo lo que hay debajo: {words} palabra(s) en {headings} título(s). Se puede deshacer con Ctrl+Z, pero el autoguardado lo persiste enseguida.» `writing.sectionDeleteMessage`
 - «Se quitaron {count} marcador(es) de nota al pie sin nota asociada, que impedían abrir el documento. El cambio se guarda con tu próxima edición.» `writing.repaired`
 - «Sección» `writing.locatorSection`
 - «Seleccioná el fragmento que querés citar.» `writing.corpusSelectFirst`
-
-### Varios (7/9)
-
 - «Seleccioná un pasaje del documento para guardarlo como nota.» `writing.noteCreateNoSelection`
 - «Seleccioná un pasaje del documento para pedirle algo al agente.» `writing.agentNoSelection`
 - «Sin copia de los metadatos.» `writing.zoteroDetailNoSnapshot`
@@ -4209,9 +4226,13 @@
 - «Solicitud aceptada. Consultando el estado…» `writing.zoteroBibliographySyncRequested`
 - «Solo las colecciones de este documento.» `writing.notesScoped`
 - «Solo «{title}» vuelve a esta versión; el resto del manuscrito queda como está, y lo que cambia se guarda como otra versión.» `writing.historyRestoreSectionHint`
+- «Subiendo a la nube antes de compartir. La primera vez puede tardar: podés seguir trabajando, sin cerrar este panel.» `writing.shareUploading`
 - «Subir la sección» `writing.sectionUp`
 - «Sugerencias para revisar» `writing.agentPending`
 - «Texto citado y nota» `writing.exportCiteQuote`
+
+### Varios (8/9)
+
 - «Texto original» `writing.agentOriginal`
 - «Texto propuesto» `writing.agentProposed`
 - «Tipo» `writing.zoteroDetailType, writing.zoteroLibraryType`
@@ -4220,17 +4241,16 @@
 - «Todavía no hay versiones guardadas. Se guarda una cada diez minutos de trabajo y otra antes de recibir cambios de otra cuenta.» `writing.historyEmpty`
 - «Todos los apartados» `writing.historySectionAll`
 - «Tu biblioteca aparece acá cuando Zotero responde.» `writing.zoteroStart`
-
-### Varios (8/9)
-
+- «Tu cuenta está lista. Ahora escribí con quién querés compartir.» `writing.cloudReady`
 - «Tu documento sigue diciendo lo que insertaste — no lo tocamos. Así dice la nota ahora:» `writing.noteChangedBody`
-- «Tu texto llega a tu sitio de EntropIA Web como un capítulo oculto: nadie más lo ve hasta que lo muestres desde la web.» `writing.siteHint`
+- «Tu mail» `writing.cloudEmail`
 - «Tu texto no se modificó y el fragmento sigue acá. Esto es lo que quedó registrado cuando la vinculaste:» `writing.noteMissingBody`
 - «Tu texto ya está en «{site}»» `writing.siteDone`
 - «Título del documento» `writing.titleLabel`
 - «Título sin texto» `writing.outlineUntitled`
 - «Una nota siempre pertenece a un documento real del corpus. Elegí cuál.» `writing.noteCreateWhy`
 - «Usuario» `writing.zoteroLibraryTypeUser`
+- «Ver cómo queda» `writing.siteOpen`
 - «Ver ficha» `writing.zoteroDetails`
 - «Ver y editar los prompts» `writing.agentEditPrompts`
 - «Versión guardada» `writing.historyOther`
@@ -4241,6 +4261,7 @@
 - «Volver a referencias» `writing.zoteroBack`
 - «Vuelve a leer el catálogo de Zotero; no reinicia el procesamiento en curso» `writing.zoteroBibliographySyncReread`
 - «Ya nombré al autor en mi frase» `writing.citeSuppress`
+- «Ya tengo cuenta» `writing.cloudLogin`
 - «Zotero contestó algo que esta versión no sabe leer: {detail}» `writing.zoteroStateInvalid`
 - «Zotero está ahí, pero su API local está apagada. Activala en Zotero: Editar → Configuración → Avanzado → «Permitir que otras aplicaciones se comuniquen con Zotero».» `writing.zoteroStateDisabled`
 - «Zotero responde y la biblioteca está accesible.» `writing.zoteroStateAvailable`
@@ -4249,6 +4270,9 @@
 - «configurá OpenRouter en Configuración» `writing.zoteroBlockedReasonEmbedding`
 - «configurá OpenRouter en Configuración y GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonEmbeddingAndOcr`
 - «p. ej. 0, 6680944» `writing.zoteroLibraryIdPlaceholder`
+
+### Varios (9/9)
+
 - «página {page}» `writing.sourcePage`
 - «ver, cf., según…» `writing.citePrefixPlaceholder`
 - «y ss., passim…» `writing.citeSuffixPlaceholder`
@@ -4258,9 +4282,7 @@
 - «{count} referencia(s) leída(s).» `writing.zoteroLoaded`
 - «{element}: {count} caso(s) no se pueden representar en este formato.» `writing.exportDropped`
 - «{element}: {count} caso(s) van representados de otra manera.» `writing.exportSubstituted`
-
-### Varios (9/9)
-
+- «{email} todavía no tiene cuenta de EntropIA Cloud. Pedile que la cree en su EntropIA, con el avioncito de Escritura, y volvé a compartirlo.» `writing.shareNoAccount`
 - «{hours} h {minutes} min» `writing.zoteroEtaHoursMinutes`
 - «{minutes} min» `writing.zoteroEtaMinutes`
 - «{provider} · {model}» `writing.agentModel`
@@ -4268,3 +4290,5 @@
 - «¿A qué sitio lo mandamos?» `writing.siteChoose`
 - «¿Eliminar el documento?» `writing.discardTitle`
 - «¿Eliminar esta sección?» `writing.sectionDeleteTitle`
+- «¿Querés que otra persona lo edite con vos? Compartilo» `writing.publishThenShare`
+- «¿También querés ver cómo queda en tu sitio?» `writing.shareThenPublish`
