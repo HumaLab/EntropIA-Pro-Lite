@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsView, {
   buildSettingsSnapshot,
   hasUnsavedSettingsChanges,
@@ -573,6 +573,105 @@ describe('SettingsView', () => {
     }
   })
 
+  describe('the OCRL package card', () => {
+    const handlers = new Map<string, Array<(event: unknown) => unknown>>()
+    const emit = async (name: string, payload: unknown = {}) => {
+      for (const handler of [...(handlers.get(name) ?? [])]) await handler({ payload })
+    }
+    let installed: boolean
+    let download: () => Promise<string>
+
+    beforeEach(() => {
+      installed = false
+      download = async () => 'complete'
+      handlers.clear()
+      vi.mocked(listen).mockImplementation((async (
+        name: string,
+        handler: (event: unknown) => unknown
+      ) => {
+        handlers.set(name, [...(handlers.get(name) ?? []), handler])
+        return () =>
+          handlers.set(
+            name,
+            (handlers.get(name) ?? []).filter((candidate) => candidate !== handler)
+          )
+      }) as unknown as typeof listen)
+      settingsGetMock.mockImplementation(async () => null)
+      invokeMock.mockImplementation(async (command: string) => {
+        if (command === 'ppocr_v6_local_info')
+          return {
+            installed,
+            download_bytes: 70_242_664,
+            models_dir: 'C:/cache/models/ppocr-v6-tiny',
+            repo_url: 'https://github.com/zibo-chen/rust-paddle-ocr',
+          }
+        if (command === 'ppocr_v6_download_models') return download()
+        if (command === 'ppocr_v6_delete_models') {
+          installed = false
+          return 70_242_664
+        }
+        return undefined
+      })
+    })
+    afterEach(() => {
+      vi.mocked(listen).mockImplementation(() => Promise.resolve(vi.fn()))
+    })
+
+    it('names the four files, downloads them with progress and deletes them', async () => {
+      let finish!: (state: string) => void
+      download = () => new Promise((resolve) => (finish = resolve))
+      await renderLoadedSettingsView()
+      await openTab('Modelos locales')
+      expect(await screen.findByRole('heading', { name: /^Paquete de OCRL/ })).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          'PP-DocLayoutV4_official_fp16.mnn PP-OCRv6_tiny_det.mnn PP-OCRv6_tiny_rec.mnn ppocr_keys_v6_tiny.txt'
+        )
+      ).toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Descargar paquete (67 MiB)' }))
+      await waitFor(() => expect(finish).toBeTypeOf('function'))
+      await emit('ppocr-v6:download_progress', { pct: 40 })
+      expect(await screen.findByText('40% — Descargando modelos…')).toBeInTheDocument()
+
+      installed = true
+      finish('complete')
+      expect(await screen.findByText('Paquete de OCRL instalado.')).toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Borrar paquete de OCRL' }))
+      expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_delete_models')
+      expect(
+        await screen.findByRole('button', { name: 'Descargar paquete (67 MiB)' })
+      ).toBeInTheDocument()
+    })
+
+    it('shows why a download failed and offers it again', async () => {
+      download = () => Promise.reject('Sin espacio')
+      await renderLoadedSettingsView()
+      await openTab('Modelos locales')
+      await fireEvent.click(
+        await screen.findByRole('button', { name: 'Descargar paquete (67 MiB)' })
+      )
+      expect(await screen.findByText(/Sin espacio/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Reintentar descarga' })).toBeEnabled()
+    })
+
+    it.runIf(LOCAL_ML)('stays in progress until the last file of the Pro download', async () => {
+      download = async () => 'started'
+      await renderLoadedSettingsView()
+      await openTab('Modelos locales')
+      await fireEvent.click(
+        await screen.findByRole('button', { name: 'Descargar paquete (67 MiB)' })
+      )
+      await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_download_models'))
+      await emit('ppocr-v6:download_complete')
+      expect(screen.getByRole('progressbar', { name: 'Descargando modelos…' })).toBeInTheDocument()
+      installed = true
+      await emit('ppocr-v6:download_complete')
+      expect(await screen.findByText('Paquete de OCRL instalado.')).toBeInTheDocument()
+    })
+  })
+
   describe.runIf(LOCAL_ML)('local vision models on this machine', () => {
     const missingModels = (command: string, gpuFits: boolean) => ({
       model_present: false,
@@ -705,69 +804,40 @@ describe('SettingsView', () => {
       }
     })
 
-    it('downloads and deletes the PP-OCRv6 Tiny files from their own card', async () => {
-      let installed = false
-      settingsGetMock.mockImplementation(async () => null)
-      invokeMock.mockImplementation(async (command: string) => {
-        if (command === 'ppocr_v6_local_info')
-          return {
-            installed,
-            download_bytes: 3_180_668,
-            models_dir: 'C:/cache/models/ppocr-v6-tiny',
-            repo_url: 'https://github.com/zibo-chen/rust-paddle-ocr',
-          }
-        if (command === 'ppocr_v6_download_models') return 'started'
-        if (command === 'ppocr_v6_delete_models') {
-          installed = false
-          return 3_180_668
-        }
-        return undefined
-      })
-      const { unmount } = render(SettingsView)
-      try {
-        await openTab('Modelos locales')
-        expect(
-          await screen.findByRole('heading', { name: 'OCRL rápido (PP-OCRv6 Tiny)' })
-        ).toBeInTheDocument()
-        await fireEvent.click(screen.getByRole('button', { name: 'Descargar modelos (3 MB)' }))
-        expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_download_models')
-        expect(await screen.findByText(/Descargando modelos…/)).toBeInTheDocument()
-      } finally {
-        unmount()
-      }
-
-      installed = true
-      const ready = render(SettingsView)
-      try {
-        await openTab('Modelos locales')
-        expect(await screen.findByText('Modelos PP-OCRv6 Tiny instalados.')).toBeInTheDocument()
-        await fireEvent.click(screen.getByRole('button', { name: 'Borrar PP-OCRv6 Tiny' }))
-        expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_delete_models')
-        expect(
-          await screen.findByRole('button', { name: 'Descargar modelos (3 MB)' })
-        ).toBeInTheDocument()
-      } finally {
-        ready.unmount()
-      }
-    })
-
-    it('saves the chosen OCRL profile and warns while its files are missing', async () => {
+    it('asks for the shared engine on first use, and keeps PP-OCRv5 Latin as a choice', async () => {
       settingsGetMock.mockImplementation(async (key: string) =>
+        // The old profile was stored on every save: it says nothing.
         key === 'ocrl_profile' ? 'v5_latin' : null
       )
       invokeMock.mockImplementation(async (command: string) =>
         command === 'ppocr_v6_local_info'
-          ? { installed: false, download_bytes: 3_180_668, models_dir: '', repo_url: '' }
+          ? { installed: false, download_bytes: 70_242_664, models_dir: '', repo_url: '' }
           : undefined
       )
       await renderLoadedSettingsView()
       await openTab('Motores')
-      const fast = await screen.findByRole('radio', { name: /Rápido \(PP-OCRv6 Tiny\)/ })
-      expect(screen.getByRole('radio', { name: /Preciso \(PP-OCRv5 Latin\)/ })).toBeChecked()
-      await fireEvent.click(fast)
-      expect(await screen.findByText(/PP-OCRv6 Tiny no está descargado/)).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: /PP-DocLayoutV4 \+ PP-OCRv6 Tiny/ })).toBeChecked()
+      expect(
+        screen.getByText(/se descarga la primera vez que uses OCRL, después de preguntarte/)
+      ).toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole('radio', { name: /PP-OCRv5 Latin/ }))
+      expect(screen.queryByText(/la primera vez que uses OCRL/)).not.toBeInTheDocument()
       await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
-      await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('ocrl_profile', 'v6_tiny'))
+      await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('ocrl_engine', 'v5_latin'))
+      expect(settingsSetMock).not.toHaveBeenCalledWith('ocrl_profile', expect.anything())
+    })
+
+    it.each([
+      ['v5_latin', /PP-OCRv5 Latin/],
+      ['something else', /PP-DocLayoutV4 \+ PP-OCRv6 Tiny/],
+    ])('shows the OCRL engine for a stored %j', async (stored, name) => {
+      settingsGetMock.mockImplementation(async (key: string) =>
+        key === 'ocrl_engine' ? stored : null
+      )
+      await renderLoadedSettingsView()
+      await openTab('Motores')
+      expect(screen.getByRole('radio', { name })).toBeChecked()
     })
 
     it('shows the saved layout threshold and saves a new one inside its range', async () => {
@@ -972,7 +1042,7 @@ describe('SettingsView', () => {
       render(SettingsView)
       await openTab('Motores')
 
-      // LLM mode (3) + embedding provider (2) + STT (3) + OCR-H (3) + OCRL profile (2) = 13 radios.
+      // LLM mode (3) + embedding provider (2) + STT (3) + OCR-H (3) + OCRL engine (2) = 13 radios.
       await waitFor(() => {
         expect(screen.getAllByRole('radio')).toHaveLength(13)
       })
@@ -1038,7 +1108,7 @@ describe('SettingsView', () => {
         render(SettingsView)
 
         await waitFor(() => {
-          expect(unlistens).toHaveLength(5)
+          expect(unlistens).toHaveLength(8)
           for (const unlisten of unlistens) expect(unlisten).toHaveBeenCalledOnce()
         })
         expect(consoleError).toHaveBeenCalled()
@@ -2361,7 +2431,7 @@ describe('SettingsView', () => {
         stt_local_diarize: 'true',
         ocrh_mode: 'local',
         ocrh_local_engine: 'paddle_vl',
-        ocrl_profile: 'v6_tiny',
+        ocrl_engine: 'v5_latin',
         ocr_layout_threshold: '0.3',
         local_model_source_url: 'https://example.test/model.gguf',
         local_model_filename: 'model.gguf',
@@ -3065,7 +3135,7 @@ describe('SettingsView', () => {
         if (key === 'stt_local_engine') return 'whisper'
         if (key === 'ocrh_mode') return 'local'
         if (key === 'ocrh_local_engine') return 'paddle_vl'
-        if (key === 'ocrl_profile') return 'v6_tiny'
+        if (key === 'ocrl_engine') return 'v5_latin'
         if (key === 'ocr_layout_threshold') return '0.35'
         return null
       })
@@ -3642,7 +3712,7 @@ describe('settings dirty detection helpers', () => {
     sttLocalDiarize: false,
     ocrhMode: 'local',
     ocrhLocalEngine: 'auto',
-    ocrlProfile: 'v5_latin',
+    ocrlEngine: 'tiny',
     ocrLayoutThreshold: '0.4',
     localModelSourceUrl: '',
     localModelFilename: '',

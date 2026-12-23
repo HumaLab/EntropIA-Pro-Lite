@@ -3128,17 +3128,17 @@
 - «Descargando DocQuadNet-256 v4…»
 - «Descargar modelo (~13 MB)»
 - «Detector opcional de esquinas de página (~13 MB, Apache-2.0) que complementa el recorte automático, especialmente en fondos difíciles.»
+- «El motor de OCRL que comparten Lite y Pro. Son cuatro archivos: PP-DocLayoutV4, que encuentra los bloques de la página, y el detector, el lector y el alfabeto de PP-OCRv6 Tiny, que leen el texto. Se descargan una sola vez y corren en este equipo, sin API ni GPU.»
 - «Embeddings locales (BGE-M3)»
 - «Modelo de OCR de alta precisión que corre en la GPU de este equipo (NVIDIA, o AMD, Intel o Apple con 4 GB o más). Se usa cuando el Modo OCRH es Local.»
 - «Modelo instalado»
 - «Modelo no instalado»
-- «Modelo opcional de OCRL, unas tres veces más rápido en CPU que el incluido. Se usa cuando el Perfil de OCRL (en Motores) es Rápido.»
 - «Modelo que transcribe audio y dictado en este equipo, en 25 idiomas. Se usa cuando el Modo STT está en Local o Automático.»
 - «Modelo que vectoriza el texto en este equipo para la búsqueda semántica y el Chat. Se usa cuando Embeddings está en Local ONNX.»
 - «Necesita una GPU NVIDIA, o AMD, Intel o Apple con al menos {gb} GB de memoria de video: este equipo no tiene, así que no se descarga. Esta función usa el motor remoto o PaddleOCR-VL.»
 - «OCRH local (GLM-OCR)»
 - «OCRH local (PaddleOCR-VL en la GPU)»
-- «OCRL rápido (PP-OCRv6 Tiny)»
+- «Paquete de OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)»
 - «Podés borrarlos para liberar unos {gb} GB.»
 - «Recorte de página (DocQuadNet-256 v4)»
 - «Reintentar descarga»
@@ -3255,15 +3255,15 @@
 - «Usa GLM-OCR como proveedor cloud para el botón OCRH.»
 - «Usa el pipeline local actual de OCR de alta precisión.»
 
-### ocrlProfile
+### ocrlEngine
 
-- «PP-OCRv6 Tiny no está descargado: OCRL usa PP-OCRv5 Latin hasta que lo descargues en Modelos locales.»
-- «Perfil de OCRL»
-- «Preciso (PP-OCRv5 Latin)»
-- «Reconocimiento local liviano, sin API ni GPU. El perfil rápido lee unas tres veces más rápido y se equivoca un poco más en palabras con tilde.»
-- «Rápido (PP-OCRv6 Tiny)»
-- «Unas tres veces más rápido en CPU. Se descarga en Modelos locales (3 MB).»
-- «Viene con la app. Recomendado para textos en español.»
+- «El motor de EntropIA Lite, elegido por defecto. Se descarga una sola vez.»
+- «El motor todavía no está en este equipo: se descarga la primera vez que uses OCRL, después de preguntarte. También podés descargarlo en Modelos locales.»
+- «Lectura local liviana, sin API ni GPU. Los dos motores encuentran los bloques de la página y leen el texto en este equipo.»
+- «Motor de OCRL»
+- «PP-DocLayoutV3 + PP-OCRv5 Latin»
+- «PP-DocLayoutV4 + PP-OCRv6 Tiny»
+- «Viene con la app, sin descargas.»
 
 ### parakeetModel
 
@@ -3412,12 +3412,12 @@
 - «Agente» `settings.agentParamsTab`
 - «Ajustá proveedores, credenciales y parámetros de inteligencia artificial para {product}.» `settings.subtitle`
 - «Alias» `settings.aliasesTab`
-- «Antes de leer, OCRL y OCRH local buscan en la página las cajas de texto, títulos e imágenes. Los tres motores usan el mismo umbral, así que encuentran las mismas cajas.» `settings.layoutThreshold.description`
+- «Antes de leer, OCRH local y OCRL con PP-OCRv5 Latin buscan en la página las cajas de texto, títulos e imágenes con este umbral, así que encuentran las mismas cajas. PP-DocLayoutV4 no lo usa.» `settings.layoutThreshold.description`
 - «Apariencia» `settings.appearanceTab`
 - «Asistentes» `settings.assistantsTab`
 - «AssemblyAI» `settings.assemblyai.title`
 - «Ayuda» `settings.helpTab`
-- «Borrar PP-OCRv6 Tiny» `settings.ppocrV6Local.delete`
+- «Borrar paquete de OCRL» `settings.ppocrV6Local.delete`
 - «Cambios sin guardar» `settings.unsavedChanges`
 - «Cargando la configuración…» `settings.loading`
 - «Clave cargada: {key}» `settings.loadedKey`
@@ -3437,8 +3437,8 @@
 - «Desactivada: EntropIA no envía nada a {service}. La clave queda guardada; marcá la casilla y guardá para volver a usarla.» `settings.apiSwitch.off`
 - «Desactivado» `settings.optionDisabled`
 - «Descargable» `settings.badge.downloadable`
-- «Descargar modelos (3 MB)» `settings.ppocrV6Local.download`
 - «Descargar modelos (~1,8 GB)» `settings.paddleVlLocal.download`
+- «Descargar paquete ({size})» `settings.ppocrV6Local.download`
 - «Descartar» `settings.discardConfirm`
 - «Descartar cambios» `settings.discardTitle`
 
@@ -3479,7 +3479,6 @@
 
 ### Varios (3/4)
 
-- «Modelos PP-OCRv6 Tiny instalados.» `settings.ppocrV6Local.modelsReady`
 - «Modelos PaddleOCR-VL instalados.» `settings.paddleVlLocal.modelsReady`
 - «Modelos locales» `settings.localModelsTab`
 - «Modelos sugeridos desde OpenRouter» `settings.suggestedModels`
@@ -3494,6 +3493,7 @@
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
+- «Paquete de OCRL instalado.» `settings.ppocrV6Local.modelsReady`
 - «Para elegir un modelo de la lista, primero cargá la clave de OpenRouter.» `settings.modelList.noKey`
 - «Parakeet y Whisper muestran transcripciones parciales mientras hablás, sin enviar audio a la nube. La demora depende de tu equipo.» `settings.liveDictationLocalHint`
 - «Português» `settings.languageOptionPt`

@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import type { ComponentProps } from 'svelte'
 import ItemTextPanel from './ItemTextPanel.svelte'
 import { t, locale } from '$lib/i18n'
+import { LOCAL_ML } from '$lib/capabilities'
 import type { OcrMode, OcrStatus } from '$lib/ocr'
 import { summarizeOcrAllPages } from '$lib/ocr-all-pages'
 
@@ -43,7 +45,6 @@ function setup(edited = false, pendingEdit = false, overrides: Partial<Props> = 
     llmState: { status: 'idle', activeJob: null, result: null, error: null },
     llmAvailable: false,
     ocrCorrectionEngine: null,
-    localOcrAvailable: false,
     isOcrCorrected: false,
     ocrEditingDisabled: false,
     currentSummary: null,
@@ -285,57 +286,81 @@ it('offers OCR of every page of a multi-page document, with the chosen engine', 
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('done'),
-    localOcrAvailable: true,
     onExtractAllPages,
   })
 
+  answerOcrl({ installed: true })
   const all = screen.getByRole('group', { name: 'Todas las páginas' })
   await fireEvent.click(within(all).getByRole('button', { name: 'OCRH' }))
   expect(onExtractAllPages).toHaveBeenCalledWith('high', false)
   await fireEvent.click(within(all).getByRole('button', { name: 'OCRL' }))
-  expect(onExtractAllPages).toHaveBeenLastCalledWith('light', false)
-})
-
-it('offers only OCRH for every page when local OCR is not available', () => {
-  setup(false, false, {
-    selectedAsset: imageAsset,
-    assetsCount: 3,
-    ocrState: ocrState('done'),
-    onExtractAllPages: vi.fn(),
-  })
-
-  const all = screen.getByRole('group', { name: 'Todas las páginas' })
-  expect(within(all).queryByRole('button', { name: 'OCRL' })).not.toBeInTheDocument()
-  expect(within(all).getByRole('button', { name: 'OCRH' })).toBeInTheDocument()
+  await waitFor(() => expect(onExtractAllPages).toHaveBeenLastCalledWith('v6_tiny', false))
 })
 
 const tinyLabel = 'OCRL'
 const tinyModel = 'PP-OCRv6 Tiny · Local'
-const tinyInfo = { installed: false, download_bytes: 70_242_664, models_dir: '', repo_url: '' }
 
-function openTinyPanel() {
+/** What the backend answers about OCRL. Tests change it as they go. */
+interface OcrlBackend {
+  installed: boolean
+  /** The stored `ocrl_engine`; Lite never reads it. */
+  engine: string | null
+  info: () => Promise<unknown>
+  download: () => Promise<string>
+}
+
+function answerOcrl(answers: Partial<OcrlBackend> = {}): OcrlBackend {
+  const backend: OcrlBackend = {
+    installed: false,
+    engine: null,
+    info: async () => ({
+      installed: backend.installed,
+      download_bytes: 70_242_664,
+      models_dir: '',
+      repo_url: '',
+    }),
+    download: async () => 'complete',
+    ...answers,
+  }
+  vi.mocked(invoke).mockImplementation(async (command: string) => {
+    if (command === 'settings_get') return backend.engine
+    if (command === 'ppocr_v6_local_info') return backend.info()
+    if (command === 'ppocr_v6_download_models') return backend.download()
+    return undefined
+  })
+  return backend
+}
+
+/** The package commands sent so far, in order. */
+const packageCalls = () =>
+  vi
+    .mocked(invoke)
+    .mock.calls.map(([command]) => command)
+    .filter((command) => command.startsWith('ppocr_v6'))
+
+function openTinyPanel(answers: Partial<OcrlBackend> = {}) {
   const onExtractText = vi.fn()
   const onExtractAllPages = vi.fn()
   setup(false, false, {
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('done'),
-    manualTinyAvailable: true,
     onExtractText,
     onExtractAllPages,
   })
+  const backend = answerOcrl(answers)
   const group = screen.getByRole('group', { name: 'Todas las páginas' })
   const all = within(group)
   const page = screen
     .getAllByRole('button', { name: tinyLabel })
     .find((button) => !group.contains(button))!
-  return { onExtractText, onExtractAllPages, page, all }
+  return { onExtractText, onExtractAllPages, page, all, backend }
 }
 
 it.each(['page', 'all'] as const)(
   'requires consent and a fresh Tiny click for %s',
   async (scope) => {
-    const { onExtractText, onExtractAllPages, page, all } = openTinyPanel()
+    const { onExtractText, onExtractAllPages, page, all, backend } = openTinyPanel()
     const button = scope === 'page' ? page : all.getByRole('button', { name: tinyLabel })
     expect(button).toHaveAttribute('data-tooltip', 'PP-OCRv6 Tiny en Local')
     if (scope === 'all') {
@@ -343,43 +368,45 @@ it.each(['page', 'all'] as const)(
         all.getByRole('checkbox', { name: 'Forzar OCR en páginas con texto nativo' })
       )
     }
-    const ipc = vi.mocked(invoke)
-    ipc.mockResolvedValueOnce(tinyInfo)
 
     await fireEvent.click(button)
     let dialog = await screen.findByRole('dialog', { name: tinyModel })
     expect(dialog).toHaveTextContent('PP-OCRv6 Tiny + PP-DocLayoutV4 (67 MiB)')
     expect(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' })).toBeEnabled()
-    expect(ipc.mock.calls).toEqual([['ppocr_v6_local_info']])
+    expect(packageCalls()).toEqual(['ppocr_v6_local_info'])
     expect(onExtractText).not.toHaveBeenCalled()
     expect(onExtractAllPages).not.toHaveBeenCalled()
+    // Declining runs nothing: no download and no other engine.
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(ipc.mock.calls).toEqual([['ppocr_v6_local_info']])
+    expect(packageCalls()).toEqual(['ppocr_v6_local_info'])
+    expect(onExtractText).not.toHaveBeenCalled()
+    expect(onExtractAllPages).not.toHaveBeenCalled()
 
     let finish!: (result: string) => void
-    ipc.mockResolvedValueOnce(tinyInfo).mockReturnValueOnce(
+    backend.download = () =>
       new Promise<string>((resolve) => {
         finish = resolve
       })
-    )
     await fireEvent.click(button)
     dialog = await screen.findByRole('dialog', { name: tinyModel })
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
-    expect(ipc.mock.calls).toEqual([
-      ['ppocr_v6_local_info'],
-      ['ppocr_v6_local_info'],
-      ['ppocr_v6_download_models'],
-    ])
+    await waitFor(() =>
+      expect(packageCalls()).toEqual([
+        'ppocr_v6_local_info',
+        'ppocr_v6_local_info',
+        'ppocr_v6_download_models',
+      ])
+    )
     expect(screen.getByRole('progressbar', { name: 'Descargando modelos…' })).toBeInTheDocument()
     expect(button).toBeDisabled()
     expect(all.getByRole('button', { name: 'OCRH' })).toBeEnabled()
     finish('complete')
-    await screen.findByText('Modelos PP-OCRv6 Tiny instalados.')
+    await screen.findByText('Paquete de OCRL instalado.')
     expect(onExtractText).not.toHaveBeenCalled()
     expect(onExtractAllPages).not.toHaveBeenCalled()
 
-    ipc.mockResolvedValueOnce({ ...tinyInfo, installed: true })
+    backend.installed = true
     await fireEvent.click(button)
     if (scope === 'page') {
       await waitFor(() => expect(onExtractText.mock.calls).toEqual([[imageAsset, 'v6_tiny']]))
@@ -388,21 +415,23 @@ it.each(['page', 'all'] as const)(
       await waitFor(() => expect(onExtractAllPages.mock.calls).toEqual([['v6_tiny', true]]))
       expect(onExtractText).not.toHaveBeenCalled()
     }
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   }
 )
 
 it('keeps Tiny local-only when inventory or the verified download fails', async () => {
-  const { onExtractText, onExtractAllPages, page } = openTinyPanel()
-  const ipc = vi.mocked(invoke)
-  ipc.mockRejectedValueOnce('Inventario no disponible')
+  const { onExtractText, onExtractAllPages, page, backend } = openTinyPanel({
+    info: () => Promise.reject('Inventario no disponible'),
+    download: () => Promise.reject('Verificación fallida'),
+  })
   await fireEvent.click(page)
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Falló la extracción: Inventario no disponible'
   )
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(ipc.mock.calls).toEqual([['ppocr_v6_local_info']])
+  expect(packageCalls()).toEqual(['ppocr_v6_local_info'])
 
-  ipc.mockResolvedValueOnce(tinyInfo).mockRejectedValueOnce('Verificación fallida')
+  backend.info = async () => ({ installed: false, download_bytes: 70_242_664 })
   await fireEvent.click(page)
   const dialog = await screen.findByRole('dialog', { name: tinyModel })
   await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
@@ -414,13 +443,68 @@ it('keeps Tiny local-only when inventory or the verified download fails', async 
   expect(onExtractAllPages).not.toHaveBeenCalled()
 })
 
+it.runIf(LOCAL_ML)('follows the background download of Pro to its end', async () => {
+  const handlers = new Map<string, (event: { payload: unknown }) => void>()
+  vi.mocked(listen).mockImplementation((async (
+    name: string,
+    handler: (event: { payload: unknown }) => void
+  ) => {
+    handlers.set(name, handler)
+    return vi.fn()
+  }) as unknown as typeof listen)
+  try {
+    const { page, onExtractText, backend } = openTinyPanel({ download: async () => 'started' })
+    const download = async () => {
+      await fireEvent.click(page)
+      const dialog = await screen.findByRole('dialog', { name: tinyModel })
+      const downloads = packageCalls().length
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
+      await waitFor(() => expect(packageCalls().length).toBeGreaterThan(downloads))
+    }
+
+    await download()
+    handlers.get('ppocr-v6:download_error')!({ payload: { error: 'Sin red' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Falló la extracción: Sin red')
+
+    await download()
+    expect(page).toBeDisabled()
+    expect(screen.queryByText('Paquete de OCRL instalado.')).not.toBeInTheDocument()
+    backend.installed = true
+    handlers.get('ppocr-v6:download_complete')!({ payload: {} })
+    await screen.findByText('Paquete de OCRL instalado.')
+    expect(page).toBeEnabled()
+    expect(onExtractText).not.toHaveBeenCalled()
+  } finally {
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(vi.fn()))
+  }
+})
+
+it.runIf(LOCAL_ML)('runs the engine chosen in Settings, read again at each click', async () => {
+  const { page, all, onExtractText, onExtractAllPages, backend } = openTinyPanel({
+    engine: 'v5_latin',
+  })
+  await fireEvent.click(page)
+  await waitFor(() => expect(onExtractText.mock.calls).toEqual([[imageAsset, 'light']]))
+  await waitFor(() => expect(page).toHaveAttribute('data-tooltip', 'Extraer texto'))
+  await fireEvent.click(all.getByRole('button', { name: tinyLabel }))
+  await waitFor(() => expect(onExtractAllPages.mock.calls).toEqual([['light', false]]))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(packageCalls()).toEqual([])
+
+  // Changed in Settings with this panel still open.
+  backend.engine = 'tiny'
+  await fireEvent.click(page)
+  await screen.findByRole('dialog', { name: tinyModel })
+  expect(onExtractText).toHaveBeenCalledTimes(1)
+  expect(page).toHaveAttribute('data-tooltip', 'PP-OCRv6 Tiny en Local')
+})
+
 it('offers forcing OCR over native text, off by default and captured at the start', async () => {
   const onExtractAllPages = vi.fn()
   setup(false, false, {
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('done'),
-    localOcrAvailable: true,
     onExtractAllPages,
   })
 
@@ -429,8 +513,9 @@ it('offers forcing OCR over native text, off by default and captured at the star
     name: 'Forzar OCR en páginas con texto nativo',
   })
   expect(force).not.toBeChecked()
+  answerOcrl({ installed: true })
   await fireEvent.click(within(all).getByRole('button', { name: 'OCRL' }))
-  expect(onExtractAllPages).toHaveBeenLastCalledWith('light', false)
+  await waitFor(() => expect(onExtractAllPages).toHaveBeenLastCalledWith('v6_tiny', false))
 
   await fireEvent.click(force)
   expect(force).toBeChecked()
@@ -444,7 +529,6 @@ it('disables the forced-OCR checkbox while a run is going', () => {
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('done'),
-    localOcrAvailable: true,
     onExtractAllPages: vi.fn(),
     ocrAllPages: allPages({ a: 'done', b: 'running', c: 'pending' }),
   })
@@ -460,7 +544,6 @@ it('breaks the skipped pages down by reason', () => {
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('done'),
-    localOcrAvailable: true,
     onExtractAllPages: vi.fn(),
     ocrAllPages: allPages(
       { a: 'done', b: 'running' },
@@ -547,7 +630,6 @@ it('follows an every-page run page by page, with the beam on the engine that run
     selectedAsset: imageAsset,
     assetsCount: 4,
     ocrState: ocrState('done'),
-    localOcrAvailable: true,
     onExtractAllPages: vi.fn(),
     onDismissOcrAllPagesNotice: vi.fn(),
     ocrAllPages: allPages(
@@ -585,7 +667,6 @@ it('says the run ended well, and lets it be closed', async () => {
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('done'),
-    localOcrAvailable: true,
     onExtractAllPages: vi.fn(),
     onDismissOcrAllPagesNotice,
     ocrAllPages: allPages({ a: 'done', b: 'done' }, { mode: 'high' }),
@@ -635,7 +716,6 @@ it('runs the beam only on the engine the page was sent with', () => {
     selectedAsset: imageAsset,
     assetsCount: 1,
     ocrState: ocrState('running'),
-    localOcrAvailable: true,
     ocrRequestedMode: 'high',
   })
 
@@ -648,7 +728,6 @@ it('keeps the page buttons and the running bar still while "all pages" reads thi
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('running'),
-    localOcrAvailable: true,
     onExtractAllPages: vi.fn(),
     ocrRequestedMode: 'light',
     ocrFromAllPages: true,
@@ -668,12 +747,23 @@ it('keeps the page buttons and the running bar still while "all pages" reads thi
   expect(screen.getByText('en curso')).toBeInTheDocument()
 })
 
+it.each(['light', 'v6_tiny'] as const)('runs the beam on OCRL for a %s read', (mode) => {
+  setup(false, false, {
+    selectedAsset: imageAsset,
+    assetsCount: 1,
+    ocrState: ocrState('running'),
+    ocrRequestedMode: mode,
+  })
+
+  expect(screen.getByRole('button', { name: 'OCRL' })).toHaveClass('btn--processing')
+  expect(screen.getByRole('button', { name: 'OCRH' })).not.toHaveClass('btn--processing')
+})
+
 it('shows the running bar for a page read on its own', () => {
   setup(false, false, {
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('running'),
-    localOcrAvailable: true,
     ocrRequestedMode: 'light',
   })
 
@@ -711,7 +801,6 @@ it('shows the notice and locks the buttons while the pages are still being sent'
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('done'),
-    localOcrAvailable: true,
     onExtractAllPages: vi.fn(),
     ocrAllPagesStarting: 'high',
   })
@@ -734,7 +823,6 @@ it('names a rebuilt run by a neutral engine when the queue cannot say which one 
     selectedAsset: imageAsset,
     assetsCount: 3,
     ocrState: ocrState('done'),
-    localOcrAvailable: true,
     onExtractAllPages: vi.fn(),
     onDismissOcrAllPagesNotice: vi.fn(),
     ocrAllPages: allPages({ a: 'running', b: 'pending' }, { mode: 'unknown' }),
@@ -756,7 +844,6 @@ it('keeps the remembered total, engine and beam when reopening a high run', () =
     selectedAsset: imageAsset,
     assetsCount: 6,
     ocrState: ocrState('done'),
-    localOcrAvailable: true,
     onExtractAllPages: vi.fn(),
     onDismissOcrAllPagesNotice: vi.fn(),
     ocrAllPages: allPages(

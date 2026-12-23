@@ -20,7 +20,7 @@
     liveDictationLocal: boolean
     ocrhMode: string
     ocrhLocalEngine: string
-    ocrlProfile: string
+    ocrlEngine: string
     ocrLayoutThreshold: string
     localModelSourceUrl: string
     localModelFilename: string
@@ -105,11 +105,12 @@
     DEFAULT_STT_LOCAL_ENGINE,
     DEFAULT_OCRH_MODE,
     DEFAULT_OCRH_LOCAL_ENGINE,
-    DEFAULT_OCRL_PROFILE,
+    DEFAULT_OCRL_ENGINE,
     DEFAULT_LAYOUT_THRESHOLD,
     LAYOUT_THRESHOLD_MAX,
     LAYOUT_THRESHOLD_MIN,
     normalizeLayoutThreshold,
+    normalizeOcrlEngine,
     DEFAULT_PROMPTS,
     DEFAULT_MODEL_PARAMS_BY_FLOW,
     DEFAULT_RAG_REASONING,
@@ -128,7 +129,7 @@
     type LlmMode,
     type OcrhMode,
     type OcrhLocalEngine,
-    type OcrlProfile,
+    type OcrlEngine,
     type SttLocalEngine,
     type SttMode,
   } from '$lib/settings'
@@ -185,6 +186,8 @@
     type PaddleVlLocalInfo,
   } from '$lib/paddle-vl-local'
   import {
+    OCRL_PACKAGE_DOWNLOAD,
+    ocrlPackageSize,
     ppocrV6LocalInfo,
     ppocrV6DownloadModels,
     ppocrV6DeleteModels,
@@ -339,7 +342,7 @@
   let sttLocalDiarize = $state(false)
   let ocrhMode = $state<OcrhMode>(DEFAULT_OCRH_MODE)
   let ocrhLocalEngine = $state<OcrhLocalEngine>(DEFAULT_OCRH_LOCAL_ENGINE)
-  let ocrlProfile = $state<OcrlProfile>(DEFAULT_OCRL_PROFILE)
+  let ocrlEngine = $state<OcrlEngine>(DEFAULT_OCRL_ENGINE)
   let ocrLayoutThreshold = $state<string | number>(String(DEFAULT_LAYOUT_THRESHOLD))
   let glmOcrLocal = $state<GlmOcrLocalInfo | null>(null)
   let paddleVlLocal = $state<PaddleVlLocalInfo | null>(null)
@@ -836,7 +839,7 @@
   let paddleVlDownloading = $state(isInflight(downloadKey('paddle-vl')))
   let paddleVlDownloadPct = $state(0)
   let paddleVlDownloadError = $state<string | null>(null)
-  let ppocrV6Downloading = $state(isInflight(downloadKey('ppocr-v6')))
+  const ppocrV6Downloading = $derived(isInflight(OCRL_PACKAGE_DOWNLOAD))
   let ppocrV6DownloadPct = $state(0)
   let ppocrV6DownloadError = $state<string | null>(null)
   let docQuadDownloading = $state(isInflight(downloadKey('doc-quad')))
@@ -860,7 +863,6 @@
   mirrorInflight(downloadKey('reranker'), () => rerankerDownloading)
   mirrorInflight(downloadKey('glm-ocr'), () => glmOcrDownloading)
   mirrorInflight(downloadKey('paddle-vl'), () => paddleVlDownloading)
-  mirrorInflight(downloadKey('ppocr-v6'), () => ppocrV6Downloading)
   mirrorInflight(downloadKey('doc-quad'), () => docQuadDownloading)
   mirrorInflight(downloadKey('qwen-correct'), () => qwenDownloading)
   mirrorInflight(downloadKey('llama-server'), () => llamaServerDownloading)
@@ -916,7 +918,7 @@
       liveDictationLocal,
       ocrhMode,
       ocrhLocalEngine,
-      ocrlProfile,
+      ocrlEngine,
       ocrLayoutThreshold: normalizeLayoutThreshold(ocrLayoutThreshold),
       localModelSourceUrl,
       localModelFilename,
@@ -961,7 +963,7 @@
     | 'liveDictationLocal'
     | 'ocrhMode'
     | 'ocrhLocalEngine'
-    | 'ocrlProfile'
+    | 'ocrlEngine'
     | 'ocrLayoutThreshold'
   > | null = $state(null)
   // While the full load is pending (`savedSnapshot === null`) the engines
@@ -984,7 +986,7 @@
       liveDictationLocal !== baseline.liveDictationLocal ||
       ocrhMode !== baseline.ocrhMode ||
       ocrhLocalEngine !== baseline.ocrhLocalEngine ||
-      ocrlProfile !== baseline.ocrlProfile ||
+      ocrlEngine !== baseline.ocrlEngine ||
       normalizeLayoutThreshold(ocrLayoutThreshold) !== baseline.ocrLayoutThreshold
     )
   })
@@ -1126,7 +1128,7 @@
         SETTINGS_KEYS.STT_LOCAL_DIARIZE,
         SETTINGS_KEYS.OCRH_MODE,
         SETTINGS_KEYS.OCRH_LOCAL_ENGINE,
-        SETTINGS_KEYS.OCRL_PROFILE,
+        SETTINGS_KEYS.OCRL_ENGINE,
         SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD,
         SETTINGS_KEYS.ASSEMBLYAI_API_KEY,
         SETTINGS_KEYS.ASSEMBLYAI_SPEAKER_LABELS,
@@ -1167,7 +1169,7 @@
       const storedSttLocalDiarize = stored[SETTINGS_KEYS.STT_LOCAL_DIARIZE] ?? null
       const storedOcrhMode = stored[SETTINGS_KEYS.OCRH_MODE] ?? null
       const storedOcrhLocalEngine = stored[SETTINGS_KEYS.OCRH_LOCAL_ENGINE] ?? null
-      const storedOcrlProfile = stored[SETTINGS_KEYS.OCRL_PROFILE] ?? null
+      const storedOcrlEngine = stored[SETTINGS_KEYS.OCRL_ENGINE] ?? null
       const storedOcrLayoutThreshold = stored[SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD] ?? null
       const storedAssemblyAiKey = stored[SETTINGS_KEYS.ASSEMBLYAI_API_KEY] ?? null
       const storedAssemblyAiSpeakerLabels = stored[SETTINGS_KEYS.ASSEMBLYAI_SPEAKER_LABELS] ?? null
@@ -1212,9 +1214,7 @@
       ) {
         ocrhLocalEngine = storedOcrhLocalEngine
       }
-      if (storedOcrlProfile === 'v5_latin' || storedOcrlProfile === 'v6_tiny') {
-        ocrlProfile = storedOcrlProfile
-      }
+      ocrlEngine = normalizeOcrlEngine(storedOcrlEngine)
       ocrLayoutThreshold = normalizeLayoutThreshold(storedOcrLayoutThreshold)
       // The Lite normalization only rewrites state, so it can run here:
       // nothing between this point and its old place at the end of the load
@@ -1234,7 +1234,7 @@
         liveDictationLocal,
         ocrhMode,
         ocrhLocalEngine,
-        ocrlProfile,
+        ocrlEngine,
         ocrLayoutThreshold: normalizeLayoutThreshold(ocrLayoutThreshold),
       }
       enginesSettingsReady = true
@@ -1279,7 +1279,7 @@
       ) {
         localEmbeddingModelDir = storedLocalEmbeddingModelDir
       }
-      // S1: the engines values (llm/stt/ocrh modes, ocrl profile, layout
+      // S1: the engines values (llm/stt/ocrh modes, OCRL engine, layout
       // threshold) were already applied from the bulk read before the
       // probes, so Motores could render early — they are not re-applied
       // here and an edit made in the meantime is never clobbered.
@@ -1323,7 +1323,6 @@
       glmOcrLocal = glmOcrModelInfo
       paddleVlLocal = paddleVlModelInfo
       ppocrV6Local = ppocrV6ModelInfo
-      if (ppocrV6Local?.installed) ppocrV6Downloading = false
       docQuadLocal = docQuadStatus
       if (docQuadLocal?.installed) {
         docQuadDownloading = false
@@ -1406,6 +1405,25 @@
           docQuadDownloading = false
           docQuadDownloadPct = docQuadLocal?.installed ? 100 : 0
           docQuadDownloadError = null
+        }),
+      // The OCRL package: the download itself ends in `ppocrV6DownloadModels`,
+      // these keep the card right when another screen started it.
+      () =>
+        listen<GlmOcrDownloadProgressPayload>('ppocr-v6:download_progress', (event) => {
+          if (destroyed) return
+          ppocrV6DownloadPct = event.payload.pct
+          ppocrV6DownloadError = null
+        }),
+      () =>
+        listen<GlmOcrDownloadCompletePayload>('ppocr-v6:download_complete', async () => {
+          if (destroyed) return
+          ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
+        }),
+      () =>
+        listen<GlmOcrDownloadErrorPayload>('ppocr-v6:download_error', async (event) => {
+          if (destroyed) return
+          ppocrV6DownloadError = event.payload.error
+          ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
         }),
       // The remaining local model download events are Pro-only.
       ...(LOCAL_ML
@@ -1506,33 +1524,6 @@
               listen<GlmOcrDownloadErrorPayload>('glm-ocr:download_error', (event) => {
                 glmOcrDownloadPct = 0
                 glmOcrDownloadError = event.payload.error
-              }),
-            () =>
-              listen<GlmOcrDownloadProgressPayload>('ppocr-v6:download_progress', (event) => {
-                if (destroyed) return
-                ppocrV6Downloading = true
-                ppocrV6DownloadPct = event.payload.pct
-                ppocrV6DownloadError = null
-              }),
-            () =>
-              listen<GlmOcrDownloadCompletePayload>('ppocr-v6:download_complete', async () => {
-                if (destroyed) return
-                ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
-                // Three files download in sequence with one `complete` each; stop
-                // the spinner only when all of them are on disk.
-                if (ppocrV6Local?.installed) {
-                  ppocrV6Downloading = false
-                  ppocrV6DownloadPct = 100
-                }
-                ppocrV6DownloadError = null
-              }),
-            () =>
-              listen<GlmOcrDownloadErrorPayload>('ppocr-v6:download_error', async (event) => {
-                if (destroyed) return
-                ppocrV6Downloading = false
-                ppocrV6DownloadPct = 0
-                ppocrV6DownloadError = event.payload.error
-                ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
               }),
             () =>
               listen<GlmOcrDownloadProgressPayload>('paddle-vl:download_progress', (event) => {
@@ -2411,7 +2402,7 @@
           settingsSet(SETTINGS_KEYS.STT_LOCAL_DIARIZE, sttLocalDiarize ? 'true' : 'false'),
           settingsSet(SETTINGS_KEYS.OCRH_MODE, ocrhMode),
           settingsSet(SETTINGS_KEYS.OCRH_LOCAL_ENGINE, ocrhLocalEngine),
-          settingsSet(SETTINGS_KEYS.OCRL_PROFILE, ocrlProfile),
+          settingsSet(SETTINGS_KEYS.OCRL_ENGINE, ocrlEngine),
           settingsSet(
             SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD,
             normalizeLayoutThreshold(ocrLayoutThreshold)
@@ -2736,23 +2727,18 @@
 
   async function handleDownloadPpocrV6Models() {
     if (ppocrV6Downloading) return
-    ppocrV6Downloading = true
     ppocrV6DownloadPct = 0
     ppocrV6DownloadError = null
     try {
-      const state = await ppocrV6DownloadModels()
-      // 'already complete' means nothing was queued; refresh and stop.
-      if (state !== 'started') {
-        ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
-        ppocrV6Downloading = false
-      }
+      await ppocrV6DownloadModels()
     } catch (e) {
-      ppocrV6Downloading = false
       ppocrV6DownloadError = e instanceof Error ? e.message : String(e)
     }
+    ppocrV6Local = await ppocrV6LocalInfo().catch(() => null)
   }
 
-  // Three small files that download again in seconds: no confirmation.
+  // It downloads again in about a minute, and never without asking: no
+  // confirmation here.
   async function handleDeletePpocrV6Models() {
     ppocrV6DownloadError = null
     try {
@@ -2989,6 +2975,67 @@
         <DependenciasTab bind:this={dependencias} active={activeTab === 'dependencias'} />
       </div>
     {/if}
+
+    {#snippet ocrlPackageCard()}
+      <Card>
+        <section class="settings-card-section">
+          <div class="settings-card-section__copy">
+            <h2>{t('settings.localModels.ppocrV6Title')}</h2>
+            <p>{t('settings.localModels.ppocrV6Description')}</p>
+          </div>
+          {#if ppocrV6Local}
+            <div class="settings__local-model">
+              <div class="settings__local-model-row">
+                {#if ppocrV6Local.installed}
+                  <StatusBadge variant="success" size="xs">
+                    {t('settings.ppocrV6Local.modelsReady')}
+                  </StatusBadge>
+                {:else}
+                  <StatusBadge variant="warning" size="xs">
+                    {t('settings.glmOcrLocal.modelsMissing')}
+                  </StatusBadge>
+                  <code class="settings__local-model-path">
+                    PP-DocLayoutV4_official_fp16.mnn PP-OCRv6_tiny_det.mnn PP-OCRv6_tiny_rec.mnn
+                    ppocr_keys_v6_tiny.txt
+                  </code>
+                {/if}
+              </div>
+
+              {#if ppocrV6Downloading}
+                <div class="settings__download-progress">
+                  <ProgressBar
+                    value={ppocrV6DownloadPct}
+                    label={t('settings.glmOcrLocal.downloading')}
+                  />
+                  <span class="settings__download-progress-text">
+                    {ppocrV6DownloadPct}% — {t('settings.glmOcrLocal.downloading')}
+                  </span>
+                </div>
+              {:else if ppocrV6Local.installed}
+                <Button variant="secondary" size="sm" onclick={handleDeletePpocrV6Models}>
+                  {t('settings.ppocrV6Local.delete')}
+                </Button>
+              {:else}
+                <Button variant="primary" size="sm" onclick={handleDownloadPpocrV6Models}>
+                  {t('settings.ppocrV6Local.download', {
+                    size: ocrlPackageSize(ppocrV6Local.download_bytes),
+                  })}
+                </Button>
+              {/if}
+
+              {#if ppocrV6DownloadError}
+                <p class="surface-message surface-message--error">
+                  {ppocrV6DownloadError}
+                  <Button variant="secondary" size="sm" onclick={handleDownloadPpocrV6Models}>
+                    {t('settings.glmOcrLocal.retry')}
+                  </Button>
+                </p>
+              {/if}
+            </div>
+          {/if}
+        </section>
+      </Card>
+    {/snippet}
 
     {#snippet docQuadModelCard()}
       <Card>
@@ -3351,34 +3398,34 @@
             <Card>
               <section class="settings-card-section">
                 <div class="settings-card-section__copy">
-                  <h2>{t('settings.ocrlProfile.title')}</h2>
-                  <p>{t('settings.ocrlProfile.description')}</p>
+                  <h2>{t('settings.ocrlEngine.title')}</h2>
+                  <p>{t('settings.ocrlEngine.description')}</p>
                 </div>
 
                 <RadioGroup
-                  name="ocrl_profile"
-                  value={ocrlProfile}
-                  onchange={(next) => (ocrlProfile = next as OcrlProfile)}
-                  label={t('settings.ocrlProfile.title')}
+                  name="ocrl_engine"
+                  value={ocrlEngine}
+                  onchange={(next) => (ocrlEngine = next as OcrlEngine)}
+                  label={t('settings.ocrlEngine.title')}
                   hideLabel
                   columnMin="100%"
                 >
                   <RadioCard
-                    value="v5_latin"
-                    label={t('settings.ocrlProfile.v5_latin.label')}
-                    description={t('settings.ocrlProfile.v5_latin.description')}
+                    value="tiny"
+                    label={t('settings.ocrlEngine.tiny.label')}
+                    description={t('settings.ocrlEngine.tiny.description')}
                     wrapDescription
                   />
                   <RadioCard
-                    value="v6_tiny"
-                    label={t('settings.ocrlProfile.v6_tiny.label')}
-                    description={t('settings.ocrlProfile.v6_tiny.description')}
+                    value="v5_latin"
+                    label={t('settings.ocrlEngine.v5_latin.label')}
+                    description={t('settings.ocrlEngine.v5_latin.description')}
                     wrapDescription
                   />
                 </RadioGroup>
 
-                {#if ocrlProfile === 'v6_tiny' && ppocrV6Local && !ppocrV6Local.installed}
-                  <p class="settings__hint">{t('settings.ocrlProfile.notInstalled')}</p>
+                {#if ocrlEngine === 'tiny' && ppocrV6Local && !ppocrV6Local.installed}
+                  <p class="settings__hint">{t('settings.ocrlEngine.notInstalled')}</p>
                 {/if}
               </section>
             </Card>
@@ -3926,61 +3973,7 @@
               {/if}
             </section>
           </Card>
-          <Card>
-            <section class="settings-card-section">
-              <div class="settings-card-section__copy">
-                <h2>{t('settings.localModels.ppocrV6Title')}</h2>
-                <p>{t('settings.localModels.ppocrV6Description')}</p>
-              </div>
-              {#if ppocrV6Local}
-                <div class="settings__local-model">
-                  <div class="settings__local-model-row">
-                    {#if ppocrV6Local.installed}
-                      <StatusBadge variant="success" size="xs">
-                        {t('settings.ppocrV6Local.modelsReady')}
-                      </StatusBadge>
-                    {:else}
-                      <StatusBadge variant="warning" size="xs">
-                        {t('settings.glmOcrLocal.modelsMissing')}
-                      </StatusBadge>
-                      <code class="settings__local-model-path">
-                        PP-OCRv6_tiny_det.mnn PP-OCRv6_tiny_rec.mnn ppocr_keys_v6_tiny.txt
-                      </code>
-                    {/if}
-                  </div>
-
-                  {#if ppocrV6Downloading}
-                    <div class="settings__download-progress">
-                      <ProgressBar
-                        value={ppocrV6DownloadPct}
-                        label={t('settings.glmOcrLocal.downloading')}
-                      />
-                      <span class="settings__download-progress-text">
-                        {ppocrV6DownloadPct}% — {t('settings.glmOcrLocal.downloading')}
-                      </span>
-                    </div>
-                  {:else if ppocrV6Local.installed}
-                    <Button variant="secondary" size="sm" onclick={handleDeletePpocrV6Models}>
-                      {t('settings.ppocrV6Local.delete')}
-                    </Button>
-                  {:else}
-                    <Button variant="primary" size="sm" onclick={handleDownloadPpocrV6Models}>
-                      {t('settings.ppocrV6Local.download')}
-                    </Button>
-                  {/if}
-
-                  {#if ppocrV6DownloadError}
-                    <p class="surface-message surface-message--error">
-                      {ppocrV6DownloadError}
-                      <Button variant="secondary" size="sm" onclick={handleDownloadPpocrV6Models}>
-                        {t('settings.glmOcrLocal.retry')}
-                      </Button>
-                    </p>
-                  {/if}
-                </div>
-              {/if}
-            </section>
-          </Card>
+          {@render ocrlPackageCard()}
           {@render docQuadModelCard()}
           <Card>
             <section class="settings-card-section">
@@ -4061,6 +4054,7 @@
         </div>
       {:else if activeTab === 'localModels'}
         <div class="settings__provider-grid">
+          {@render ocrlPackageCard()}
           {@render docQuadModelCard()}
         </div>
       {:else}

@@ -6,7 +6,8 @@
 //! lets the user fix the box geometry; this command then:
 //!
 //! 1. crops the page image to the corrected box,
-//! 2. recognizes only that crop with local OCRL,
+//! 2. recognizes only that crop with local OCRL (in Pro, with PP-OCRv5 Latin
+//!    while the shared engine is not chosen or not installed),
 //! 3. writes the new geometry and content back into the stored layout, keeping
 //!    the block's reading-order position (a new box goes before or after its
 //!    reference, shifting later blocks on that page by one),
@@ -24,6 +25,8 @@
 //! coordinates, and the write below would stamp it as belonging to this one.
 
 use super::paddle::RecProfile;
+#[cfg(any(feature = "local-ml", test))]
+use super::shared_engine::OcrlEngine;
 use crate::db::commands::run_blocking_db_task;
 use crate::db::state::AppDbState;
 use crate::derived_source::{
@@ -784,6 +787,17 @@ fn persist_edit(
     })
 }
 
+/// The recognizer that reads a corrected box in Pro: the shared engine's when
+/// it is the one chosen and its package is `installed`, PP-OCRv5 Latin (shipped
+/// with the app) otherwise. A missing package never blocks an edit.
+#[cfg(any(feature = "local-ml", test))]
+fn crop_profile(engine: OcrlEngine, installed: impl FnOnce() -> bool) -> RecProfile {
+    match engine {
+        OcrlEngine::Tiny if installed() => RecProfile::V6Tiny,
+        _ => RecProfile::V5Latin,
+    }
+}
+
 /// Re-recognizes one layout block inside a user-corrected box with OCRL,
 /// keeping its place in the reading order. See the module docs.
 #[tauri::command]
@@ -807,9 +821,24 @@ pub async fn reocr_layout_block(
         }
         let (crop, source) = cut_block(&loaded, &bbox)?;
         #[cfg(feature = "local-ml")]
-        let (content, profile) = {
+        let engine = {
+            let conn = db
+                .ui_conn
+                .lock()
+                .map_err(|e| format!("DB lock poisoned: {e}"))?;
+            OcrlEngine::chosen(&conn)
+        };
+        #[cfg(feature = "local-ml")]
+        let (content, profile) = if crop_profile(engine, || engine.package_installed(&db.db_path))
+            == RecProfile::V6Tiny
+        {
+            (
+                crate::processing::ocr::recognize_tiny_crop(&db.db_path, &crop)?,
+                RecProfile::V6Tiny,
+            )
+        } else {
             use super::provider::OcrProvider;
-            let profile = super::desired_light_profile(&db.db_path);
+            let profile = RecProfile::V5Latin;
             // Crop recognition must never bootstrap the full AI runtime.
             let root = super::RuntimeManager::new()
                 .hydrated_runtime_root(&app)
@@ -873,6 +902,31 @@ mod tests {
         assert_eq!(
             error,
             format!("PaddleOCR model not found: {}", missing.display())
+        );
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_corrected_box_is_read_with_v5_unless_the_shared_engine_is_chosen_and_installed() {
+        use RecProfile::{V5Latin, V6Tiny};
+
+        assert_eq!(crop_profile(OcrlEngine::Tiny, || true), V6Tiny);
+        assert_eq!(crop_profile(OcrlEngine::Tiny, || false), V5Latin);
+        // The package is not even looked at (70 MB to hash) for v5.
+        assert_eq!(
+            crop_profile(OcrlEngine::V5Latin, || panic!("hashed the package")),
+            V5Latin
+        );
+    }
+
+    #[test]
+    fn a_missing_package_is_neither_downloaded_nor_created_by_an_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("entropia.sqlite");
+        let engine = OcrlEngine::Tiny;
+        assert_eq!(
+            crop_profile(engine, || engine.package_installed(&db_path)),
+            RecProfile::V5Latin
         );
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
     }

@@ -291,9 +291,9 @@ export const fr: PartialDictionary = {
   'settings.localModels.deleteToFree': 'Vous pouvez les supprimer pour libérer environ {gb} Go.',
   'settings.localModels.glmOcrTitle': 'OCRH local (GLM-OCR)',
   'settings.localModels.paddleVlTitle': 'OCRH local (PaddleOCR-VL sur le GPU)',
-  'settings.localModels.ppocrV6Title': 'OCRL rapide (PP-OCRv6 Tiny)',
+  'settings.localModels.ppocrV6Title': 'Paquet OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
-    'Modèle OCRL facultatif, environ trois fois plus rapide sur CPU que celui fourni. Utilisé quand le profil OCRL (dans Moteurs) est Rapide.',
+    'Le moteur OCRL que Lite et Pro partagent. Il compte quatre fichiers : PP-DocLayoutV4, qui repère les blocs de la page, et le détecteur, le lecteur et l’alphabet de PP-OCRv6 Tiny, qui lisent le texte. Ils se téléchargent une seule fois et s’exécutent sur cet ordinateur, sans API ni GPU.',
   'settings.localModels.docQuadTitle': 'Recadrage des pages (DocQuadNet-256 v4)',
   'settings.localModels.docQuadDescription':
     'Détecteur facultatif des coins de page (~13 Mo, Apache-2.0) qui complète le recadrage automatique, surtout sur les arrière-plans difficiles.',
@@ -529,26 +529,25 @@ export const fr: PartialDictionary = {
   'settings.glmOcrLocal.retry': 'Relancer le téléchargement',
   'settings.paddleVlLocal.modelsReady': 'Modèles PaddleOCR-VL installés.',
   'settings.paddleVlLocal.download': 'Télécharger les modèles (~1.8 GB)',
-  'settings.ocrlProfile.title': 'Profil OCRL',
-  'settings.ocrlProfile.description':
-    'Reconnaissance locale légère, sans API ni GPU. Le profil rapide lit environ trois fois plus vite et fait un peu plus d’erreurs sur les mots accentués.',
-  'settings.ocrlProfile.v5_latin.label': 'Précis (PP-OCRv5 Latin)',
-  'settings.ocrlProfile.v5_latin.description':
-    'Fourni avec l’application. Recommandé pour les textes en espagnol.',
-  'settings.ocrlProfile.v6_tiny.label': 'Rapide (PP-OCRv6 Tiny)',
-  'settings.ocrlProfile.v6_tiny.description':
-    'Environ trois fois plus rapide sur CPU. Téléchargez-le dans Modèles locaux (3 MB).',
-  'settings.ocrlProfile.notInstalled':
-    'PP-OCRv6 Tiny n’est pas téléchargé : l’OCRL utilise PP-OCRv5 Latin jusqu’à ce que vous le téléchargiez dans Modèles locaux.',
+  'settings.ocrlEngine.title': 'Moteur OCRL',
+  'settings.ocrlEngine.description':
+    'Lecture locale légère, sans API ni GPU. Les deux moteurs repèrent les blocs de la page et lisent le texte sur cet ordinateur.',
+  'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
+  'settings.ocrlEngine.v5_latin.description': 'Fourni avec l’application, rien à télécharger.',
+  'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
+  'settings.ocrlEngine.tiny.description':
+    'Le moteur d’EntropIA Lite, choisi par défaut. Il se télécharge une seule fois.',
+  'settings.ocrlEngine.notInstalled':
+    'Le moteur n’est pas encore sur cet ordinateur : il se télécharge la première fois que vous utilisez l’OCRL, après vous avoir demandé. Vous pouvez aussi le télécharger dans Modèles locaux.',
   'settings.layoutThreshold.title': 'Détection de la mise en page',
   'settings.layoutThreshold.description':
-    'Avant la lecture, l’OCRL et l’OCRH local repèrent les zones de texte, de titre et d’image sur la page. Les trois moteurs utilisent le même seuil, ils trouvent donc les mêmes zones.',
+    'Avant la lecture, l’OCRH local et l’OCRL avec PP-OCRv5 Latin repèrent les zones de texte, de titre et d’image sur la page avec ce seuil, ils trouvent donc les mêmes zones. PP-DocLayoutV4 ne l’utilise pas.',
   'settings.layoutThreshold.label': 'Seuil de détection des zones',
   'settings.layoutThreshold.hint':
     'Entre 0.1 et 0.9 ; {value} recommandé. Plus bas trouve plus de zones, bruit de marge compris ; plus haut peut manquer des titres.',
-  'settings.ppocrV6Local.modelsReady': 'Modèles PP-OCRv6 Tiny installés.',
-  'settings.ppocrV6Local.download': 'Télécharger les modèles (3 MB)',
-  'settings.ppocrV6Local.delete': 'Supprimer PP-OCRv6 Tiny',
+  'settings.ppocrV6Local.modelsReady': 'Paquet OCRL installé.',
+  'settings.ppocrV6Local.download': 'Télécharger le paquet ({size})',
+  'settings.ppocrV6Local.delete': 'Supprimer le paquet OCRL',
   'settings.qwenCorrectLocal.title': 'Correcteur local (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':
     'Corrige l’OCR sur cet ordinateur avec un modèle 4B, sauf si le mode LLM est OpenRouter. Nécessite un GPU NVIDIA, ou AMD, Intel ou Apple avec 6 Go ; sans cela, la correction utilise le modèle distant.',

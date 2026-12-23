@@ -37,6 +37,8 @@ import {
   DEFAULT_RAG_PARAMS,
   DEFAULT_LAYOUT_THRESHOLD,
   normalizeLayoutThreshold,
+  chosenOcrlEngine,
+  normalizeOcrlEngine,
 } from './settings'
 
 const mockInvoke = vi.mocked(invoke)
@@ -46,6 +48,33 @@ beforeEach(() => {
 })
 
 describe('settings', () => {
+  describe('OCRL engine', () => {
+    it.each([
+      [null, 'tiny'],
+      ['', 'tiny'],
+      ['  ', 'tiny'],
+      ['v6_tiny', 'tiny'],
+      ['tiny', 'tiny'],
+      ['v5_latin', 'v5_latin'],
+      [' v5_latin ', 'v5_latin'],
+    ])('reads %j as %s', (stored, engine) => {
+      expect(normalizeOcrlEngine(stored)).toBe(engine)
+    })
+
+    it('is the stored choice in Pro and always the shared one in Lite', async () => {
+      if (LOCAL_ML) mockInvoke.mockResolvedValueOnce('v5_latin')
+      await expect(chosenOcrlEngine()).resolves.toBe(LOCAL_ML ? 'v5_latin' : 'tiny')
+      expect(mockInvoke.mock.calls).toEqual(
+        LOCAL_ML ? [['settings_get', { key: 'ocrl_engine' }]] : []
+      )
+    })
+
+    it.runIf(LOCAL_ML)('is the default when the setting cannot be read', async () => {
+      mockInvoke.mockRejectedValueOnce(new Error('locked'))
+      await expect(chosenOcrlEngine()).resolves.toBe('tiny')
+    })
+  })
+
   describe('settingsGet', () => {
     it('calls invoke with correct command and key', async () => {
       mockInvoke.mockResolvedValueOnce('test-value')
