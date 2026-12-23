@@ -2273,9 +2273,20 @@ export const fr: PartialDictionary = {
   'batch.opOcrIncludeNative': 'Inclure le texte natif',
   'batch.opOcrIncludeNativeHint':
     'Exécute aussi l’OCR sur les pages qui n’ont que le texte natif du PDF, en remplaçant ce texte. Les pages déjà passées par l’OCR restent ignorées.',
-  'batch.opOcrLocalHigh': 'OCRH local',
-  'batch.opOcrLocalHighHint':
-    'Avec le mode OCRH réglé sur local, le lot utilise l’OCRL (layout + PaddleOCR, quelques secondes par page). Coché, il utilise layout + OCRH local (PaddleOCR-VL ou GLM-OCR) : plus précis et beaucoup plus lent.',
+  'batch.ocrChoice': 'Quel OCR utiliser',
+  'batch.ocrChoiceHint':
+    'L’OCRL trouve les blocs de la page et lit le texte sur cet ordinateur : gratuit, sans clé, quelques secondes par page. L’OCRH est plus précis et utilise le mode choisi dans les paramètres : l’API GLM-OCR, qui demande une clé, ou le modèle local, beaucoup plus lent.',
+  'batch.ocrChoiceHintLite':
+    'L’OCRL trouve les blocs de la page et lit le texte sur cet ordinateur : gratuit, sans clé, quelques secondes par page. L’OCRH est plus précis : il envoie les pages à l’API GLM-OCR et demande une clé.',
+  'batch.draftOcrl': 'L’OCR est fait avec l’OCRL, sur cet ordinateur.',
+  'batch.draftOcrh': 'L’OCR est fait avec l’OCRH.',
+  'batch.ocrlConsentTitle': 'Paquet OCRL',
+  'batch.ocrlConsentMessage':
+    'Pour lire avec l’OCRL, EntropIA doit télécharger PP-DocLayoutV4 et PP-OCRv6 Tiny ({size}). Le téléchargement n’a lieu qu’une fois. Si vous annulez, le lot reste tel quel.',
+  'batch.ocrlPackageMissing':
+    'Le paquet OCRL est absent ou endommagé sur cet ordinateur. Téléchargez-le et les pages qui l’attendent reprennent toutes seules.',
+  'batch.planWaitsOcr':
+    'Un autre travail a mis certaines de ces pages en file avec un autre moteur d’OCR. L’analyse reprend toute seule quand ce travail se termine ; si c’est un lot en pause, reprenez-le ou annulez-le.',
   'batch.ocrhCpuNotice':
     'Cet ordinateur n’a pas de GPU capable d’exécuter GLM-OCR (NVIDIA, ou AMD, Intel ou Apple avec 4 GB) : l’OCRH local tourne sur le processeur et prend environ 15 minutes par page.',
   'batch.opEmbeddingsHint':

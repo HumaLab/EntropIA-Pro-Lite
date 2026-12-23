@@ -611,9 +611,20 @@ const es = {
   'batch.opOcrIncludeNative': 'Incluir texto nativo',
   'batch.opOcrIncludeNativeHint':
     'Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.',
-  'batch.opOcrLocalHigh': 'OCRH local',
-  'batch.opOcrLocalHighHint':
-    'Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.',
+  'batch.ocrChoice': 'Qué OCR usar',
+  'batch.ocrChoiceHint':
+    'OCRL encuentra los bloques de la página y lee el texto en este equipo: gratis, sin clave, segundos por página. OCRH es más preciso y usa el modo que elegiste en Configuración: la API de GLM-OCR, que necesita clave, o el modelo local, mucho más lento.',
+  'batch.ocrChoiceHintLite':
+    'OCRL encuentra los bloques de la página y lee el texto en este equipo: gratis, sin clave, segundos por página. OCRH es más preciso: manda las páginas a la API de GLM-OCR y necesita clave.',
+  'batch.draftOcrl': 'El OCR se hace con OCRL, en este equipo.',
+  'batch.draftOcrh': 'El OCR se hace con OCRH.',
+  'batch.ocrlConsentTitle': 'Paquete de OCRL',
+  'batch.ocrlConsentMessage':
+    'Para leer con OCRL, EntropIA necesita descargar PP-DocLayoutV4 y PP-OCRv6 Tiny ({size}). Se descargan una sola vez. Si cancelás, el lote queda como está.',
+  'batch.ocrlPackageMissing':
+    'El paquete de OCRL falta o está dañado en este equipo. Descargalo y las páginas que lo esperan siguen solas.',
+  'batch.planWaitsOcr':
+    'Hay páginas que otro trabajo tiene en cola con otro motor de OCR. El análisis sigue solo cuando ese trabajo termine; si es un lote en pausa, reanudalo o cancelalo.',
   'batch.ocrhCpuNotice':
     'Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página.',
   'batch.opEmbeddingsHint':
@@ -5561,9 +5572,20 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.opOcrIncludeNative': 'Include native text',
   'batch.opOcrIncludeNativeHint':
     'Also runs OCR on pages that only have the native PDF text, replacing that text. Pages that already went through OCR are still skipped.',
-  'batch.opOcrLocalHigh': 'Local OCRH',
-  'batch.opOcrLocalHighHint':
-    'With the OCRH mode set to local, the batch uses OCRL (layout + PaddleOCR, seconds per page). Ticked, it uses layout + local OCRH (PaddleOCR-VL or GLM-OCR): more accurate and much slower.',
+  'batch.ocrChoice': 'Which OCR to use',
+  'batch.ocrChoiceHint':
+    'OCRL finds the blocks of the page and reads the text on this computer: free, no key, seconds per page. OCRH is more accurate and uses the mode you chose in Settings: the GLM-OCR API, which needs a key, or the local model, much slower.',
+  'batch.ocrChoiceHintLite':
+    'OCRL finds the blocks of the page and reads the text on this computer: free, no key, seconds per page. OCRH is more accurate: it sends the pages to the GLM-OCR API and needs a key.',
+  'batch.draftOcrl': 'OCR runs with OCRL, on this computer.',
+  'batch.draftOcrh': 'OCR runs with OCRH.',
+  'batch.ocrlConsentTitle': 'OCRL package',
+  'batch.ocrlConsentMessage':
+    'To read with OCRL, EntropIA needs to download PP-DocLayoutV4 and PP-OCRv6 Tiny ({size}). They download only once. If you cancel, the batch stays as it is.',
+  'batch.ocrlPackageMissing':
+    'The OCRL package is missing or damaged on this computer. Download it and the pages waiting for it go on by themselves.',
+  'batch.planWaitsOcr':
+    'Another job has some of these pages queued with a different OCR engine. The analysis goes on by itself when that job ends; if it is a paused batch, resume it or cancel it.',
   'batch.ocrhCpuNotice':
     'This computer has no GPU that can run GLM-OCR (NVIDIA, or AMD, Intel or Apple with 4 GB): local OCRH runs on the processor and takes about 15 minutes per page.',
   'batch.opEmbeddingsHint':

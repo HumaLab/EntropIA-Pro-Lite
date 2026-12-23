@@ -84,6 +84,9 @@ export interface BatchSnapshot {
   progressUnknownTasks: number
   /** Configuration-blocked tasks eligible for bulk Retry. */
   configurationBlockedTasks?: number
+  /** The batch still has pages for the shared OCRL engine. The backend knows the
+      engine each page was planned with, whatever Settings says now. */
+  needsSharedOcrEngine?: boolean
   tasksByState: StateCount[]
   tasksByKind: StateCount[]
   collections: BatchCollectionRef[]

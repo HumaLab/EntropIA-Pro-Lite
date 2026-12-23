@@ -2230,9 +2230,20 @@ export const pt: PartialDictionary = {
   'batch.opOcrIncludeNative': 'Incluir texto nativo',
   'batch.opOcrIncludeNativeHint':
     'Também executa OCR nas páginas que só têm o texto nativo do PDF, substituindo esse texto. Páginas que já passaram por OCR continuam sendo ignoradas.',
-  'batch.opOcrLocalHigh': 'OCRH local',
-  'batch.opOcrLocalHighHint':
-    'Com o modo OCRH definido como local, o lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL ou GLM-OCR): mais preciso e muito mais lento.',
+  'batch.ocrChoice': 'Qual OCR usar',
+  'batch.ocrChoiceHint':
+    'O OCRL encontra os blocos da página e lê o texto neste computador: grátis, sem chave, segundos por página. O OCRH é mais preciso e usa o modo escolhido em Configurações: a API do GLM-OCR, que precisa de chave, ou o modelo local, muito mais lento.',
+  'batch.ocrChoiceHintLite':
+    'O OCRL encontra os blocos da página e lê o texto neste computador: grátis, sem chave, segundos por página. O OCRH é mais preciso: envia as páginas para a API do GLM-OCR e precisa de chave.',
+  'batch.draftOcrl': 'O OCR é feito com OCRL, neste computador.',
+  'batch.draftOcrh': 'O OCR é feito com OCRH.',
+  'batch.ocrlConsentTitle': 'Pacote do OCRL',
+  'batch.ocrlConsentMessage':
+    'Para ler com OCRL, o EntropIA precisa baixar o PP-DocLayoutV4 e o PP-OCRv6 Tiny ({size}). O download é feito uma única vez. Se você cancelar, o lote fica como está.',
+  'batch.ocrlPackageMissing':
+    'O pacote do OCRL está faltando ou danificado neste computador. Baixe-o e as páginas que esperam por ele continuam sozinhas.',
+  'batch.planWaitsOcr':
+    'Outro trabalho tem algumas destas páginas na fila com outro motor de OCR. A análise continua sozinha quando esse trabalho terminar; se for um lote pausado, retome-o ou cancele-o.',
   'batch.ocrhCpuNotice':
     'Este computador não tem uma GPU capaz de executar o GLM-OCR (NVIDIA, ou AMD, Intel ou Apple com 4 GB): o OCRH local roda no processador e leva cerca de 15 minutos por página.',
   'batch.opEmbeddingsHint':

@@ -221,7 +221,6 @@
 - «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
 - «Completado con errores» `batch.batchStateCompletedWithErrors`
 - «Completados» `batch.stateSucceeded`
-- «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Consumo del lote» `batch.usageTitle`
 - «Corrección OCR» `batch.opOcrCorrection`
 - «Corregido» `batch.schemaRecordEdited`
@@ -241,9 +240,12 @@
 - «Duplicar» `batch.schemaFieldDuplicate`
 - «Editar» `batch.schemaEdit`
 - «Ejemplo de salida JSON (opcional)» `batch.schemaOutputExample`
+- «El OCR se hace con OCRH.» `batch.draftOcrh`
+- «El OCR se hace con OCRL, en este equipo.» `batch.draftOcrl`
 - «El documento no tiene texto.» `batch.trialErrorNoSourceText`
 - «El esquema ya no existe.» `batch.trialErrorSchemaDeleted`
 - «El modelo general» `batch.schemaModelPlaceholder`
+- «El paquete de OCRL falta o está dañado en este equipo. Descargalo y las páginas que lo esperan siguen solas.» `batch.ocrlPackageMissing`
 - «Elegir a mano» `batch.flowNone`
 - «Eliminar campo» `batch.schemaFieldRemove`
 - «Emb.» `batch.colEmbeddingsShort`
@@ -276,6 +278,7 @@
 - «Guardar» `batch.flowSave`
 - «Guardar como flujo» `batch.flowSaveAs`
 - «Guardar esquema» `batch.schemaSave`
+- «Hay páginas que otro trabajo tiene en cola con otro motor de OCR. El análisis sigue solo cuando ese trabajo termine; si es un lote en pausa, reanudalo o cancelalo.» `batch.planWaitsOcr`
 - «Historial» `batch.history`
 - «Historial de lotes» `batch.historyTable`
 - «Incluida» `batch.opIncluded`
@@ -289,11 +292,11 @@
 - «La base todavía está migrando. Reintentá en un momento.» `batch.schemaNotReady`
 - «La muestra o uno de sus documentos ya no existe.» `batch.trialErrorNotFound`
 - «La prueba corre con el modelo local, sin costo: en Modo LLM local no se usa el modelo del esquema.» `batch.trialLocal`
-- «La prueba usa el esquema guardado. Guardá o cancelá la edición para seguir.» `batch.trialNeedsSave`
-- «La prueba usa el modelo local. Si no puede correr, cada documento es una consulta paga a OpenRouter.» `batch.trialAuto`
 
 ### Varios (4/7)
 
+- «La prueba usa el esquema guardado. Guardá o cancelá la edición para seguir.» `batch.trialNeedsSave`
+- «La prueba usa el modelo local. Si no puede correr, cada documento es una consulta paga a OpenRouter.» `batch.trialAuto`
 - «La respuesta del modelo no se pudo leer. Puede haber quedado cortada: probá subir maxTokens en Model Params o cambiar de modelo.» `batch.trialErrorUnreadable`
 - «Limpiar filtros» `batch.schemaClearFilters`
 - «Limpiar la búsqueda» `batch.schemaResultsSearchClear`
@@ -320,7 +323,8 @@
 - «Nuevo lote» `batch.newBatch`
 - «Número» `batch.schemaFieldTypeNumber`
 - «OCR» `batch.colOcrShort, batch.opOcr`
-- «OCRH local» `batch.opOcrLocalHigh`
+- «OCRL encuentra los bloques de la página y lee el texto en este equipo: gratis, sin clave, segundos por página. OCRH es más preciso y usa el modo que elegiste en Configuración: la API de GLM-OCR, que necesita clave, o el modelo local, mucho más lento.» `batch.ocrChoiceHint`
+- «OCRL encuentra los bloques de la página y lee el texto en este equipo: gratis, sin clave, segundos por página. OCRH es más preciso: manda las páginas a la API de GLM-OCR y necesita clave.» `batch.ocrChoiceHintLite`
 - «Obligatorio» `batch.schemaFieldRequired`
 - «Ocultar desglose» `batch.usageHide`
 - «Omitidos» `batch.stateSkipped`
@@ -329,6 +333,11 @@
 - «Operaciones» `batch.operations`
 - «Operación» `batch.colOperation`
 - «Paginación de tareas» `batch.pagination`
+
+### Varios (5/7)
+
+- «Paquete de OCRL» `batch.ocrlConsentTitle`
+- «Para leer con OCRL, EntropIA necesita descargar PP-DocLayoutV4 y PP-OCRv6 Tiny ({size}). Se descargan una sola vez. Si cancelás, el lote queda como está.» `batch.ocrlConsentMessage`
 - «Para una muestra nueva, seleccioná al menos una colección.» `batch.trialNeedsCollection`
 - «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
 - «Pausado» `batch.batchStatePaused, batch.paused`
@@ -339,9 +348,6 @@
 - «Pendientes» `batch.statePending, batch.summaryPending`
 - «Preparando» `batch.batchStatePreparing`
 - «Preprocesado» `batch.opPreprocess`
-
-### Varios (5/7)
-
 - «Primera página» `batch.firstPage`
 - «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
 - «Prioridad» `batch.priority`
@@ -359,6 +365,7 @@
 - «Página anterior» `batch.prevPage`
 - «Página siguiente» `batch.nextPage`
 - «Quitar» `batch.schemaRecordRemove`
+- «Qué OCR usar» `batch.ocrChoice`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
 - «Razonamiento {value}» `batch.trialReasoning`
 - «Reanudar» `batch.resume, batch.resumeSelected`
@@ -370,6 +377,9 @@
 - «Resúmenes» `batch.opSummary`
 - «Revalidar con las reglas actuales» `batch.schemaRevalidate`
 - «Salida» `batch.usageOutput`
+
+### Varios (6/7)
+
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
 - «Se detiene al terminar el documento en curso.» `batch.trialStopping`
 - «Se perderán las correcciones manuales y el reprocesamiento podrá reemplazar este registro. ¿Querés restaurar el original?» `batch.schemaRecordRestoreWarning`
@@ -382,9 +392,6 @@
 - «Sin dato» `batch.usageNoData`
 - «Sin nombre» `batch.schemaFieldUnnamed`
 - «Sin registros» `batch.trialNoRecords`
-
-### Varios (6/7)
-
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
@@ -412,6 +419,9 @@
 - «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
+
+### Varios (7/7)
+
 - «Ver registro» `batch.schemaRecordDetails`
 - «Ver registro {record} de {document}, prueba {run}» `batch.trialRecordLabel`
 - «Ver resultados» `batch.schemaResults`
@@ -428,9 +438,6 @@
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
-
-### Varios (7/7)
-
 - «{count} filas» `batch.schemaResultCount`
 - «{count} imágenes pasan por el preprocesado. Las que ya están preprocesadas se saltean.» `batch.preprocessCount`
 - «{count} intentos» `batch.attempts`

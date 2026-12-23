@@ -2,7 +2,7 @@
   import BatchSchemaPanel from './BatchSchemaPanel.svelte'
   import BatchFlowPicker from './BatchFlowPicker.svelte'
   import BatchUsage from './BatchUsage.svelte'
-  import type { BatchFlowSteps } from '$lib/batch-flows'
+  import type { BatchFlowSteps, BatchOcrChoice } from '$lib/batch-flows'
   import { schemaOperation } from '$lib/extraction-schemas'
   import { onDestroy, onMount } from 'svelte'
   import { formatDate, formatDateTime, formatNumber, locale, t } from '$lib/i18n'
@@ -13,12 +13,20 @@
   import { correctionErrorMessage } from '$lib/ocr-correction-messages'
   import {
     apiKeyState,
+    chosenOcrlEngine,
     DEFAULT_LLM_MODE,
     settingsGet,
     SETTINGS_KEYS,
     type ApiKeyState,
   } from '$lib/settings'
   import { localOcrhInfo, type LocalOcrhInfo } from '$lib/ocr'
+  import { whenInflightSettles } from '$lib/inflight.svelte'
+  import {
+    OCRL_PACKAGE_DOWNLOAD,
+    ocrlPackageSize,
+    ppocrV6DownloadModels,
+    ppocrV6LocalInfo,
+  } from '$lib/ppocr-v6-local'
   import {
     docOrientationModelStatus,
     downloadDocOrientationModel,
@@ -60,6 +68,8 @@
     Checkbox,
     ConfirmDialog,
     PageJump,
+    RadioCard,
+    RadioGroup,
     SelectTrigger,
     ToolbarMenu,
     type ToolbarMenuItem,
@@ -94,15 +104,19 @@
   let runOcr = $state(true)
   // Off by default: OCR over a page with native PDF text replaces that text.
   let ocrIncludeNative = $state(false)
-  // Off by default: with OCRH in local mode a batch runs OCRL (layout +
-  // PaddleOCR, seconds per page); this asks for local OCRH instead (R17).
-  let ocrLocalHigh = $state(false)
-  let ocrhInfo = $state<LocalOcrhInfo>({ local_mode: false, high_on_cpu: false })
-  // OCRH on the CPU takes ~15 min per page: warn, never block. A local-mode
-  // batch only runs OCRH when asked; auto without a GLM key always does.
-  const slowLocalOcrh = $derived(
-    runOcr && ocrhInfo.high_on_cpu && (ocrLocalHigh || !ocrhInfo.local_mode)
+  // Lite has no local OCRH. Pro reads it on mount; null until it answers.
+  let ocrhInfo = $state<LocalOcrhInfo | null>(
+    LOCAL_ML ? null : { local_mode: false, high_on_cpu: false }
   )
+  let ocrhInfoRead: Promise<void> = Promise.resolve()
+  // The choice made here or by a saved flow. Until there is one, a batch reads
+  // as it always did: OCRL in Pro with the OCRH mode in local, else OCRH.
+  let chosenOcr = $state<BatchOcrChoice | null>(null)
+  const ocrChoice = $derived<BatchOcrChoice | undefined>(
+    chosenOcr ?? (ocrhInfo ? (ocrhInfo.local_mode ? 'ocrl' : 'ocrh') : undefined)
+  )
+  // OCRH on the CPU takes ~15 min per page: warn, never block.
+  const slowLocalOcrh = $derived(runOcr && ocrChoice === 'ocrh' && ocrhInfo?.high_on_cpu === true)
   let runEmbeddings = $state(true)
   // Off by default: under Lite every document is a paid OpenRouter call.
   let runNer = $state(false)
@@ -205,7 +219,8 @@
     preprocess: runPreprocess,
     ocr: runOcr,
     ocrIncludeNative,
-    ocrLocalHigh,
+    ...(ocrChoice ? { ocrChoice } : {}),
+    ocrLocalHigh: ocrChoice === 'ocrh',
     embeddings: runEmbeddings,
     ner: runNer,
     triples: runTriples,
@@ -217,7 +232,7 @@
     runPreprocess = steps.preprocess
     runOcr = steps.ocr
     ocrIncludeNative = steps.ocrIncludeNative
-    ocrLocalHigh = steps.ocrLocalHigh
+    chosenOcr = steps.ocrChoice ?? (steps.ocrLocalHigh ? 'ocrh' : null)
     runEmbeddings = steps.embeddings
     runNer = steps.ner
     runTriples = steps.triples
@@ -243,6 +258,29 @@
     return key ? t(key) : kind
   }
 
+  /** The OCR a batch names in its operations. Plain `ocr` followed the OCRH
+   *  mode of its day, which the batch does not keep: null. */
+  function namedOcr(operations: string[]): BatchOcrChoice | null {
+    if (operations.includes('ocr_local_light')) return 'ocrl'
+    return operations.includes('ocr_local_high') ? 'ocrh' : null
+  }
+
+  /** What a unit's error says, in the app's words where it can word it. */
+  function taskError(task: BatchTaskSummary): string | null {
+    return task.errorCode === 'configuration_required_ocrl'
+      ? t('batch.ocrlPackageMissing')
+      : task.errorMessage
+  }
+
+  /** Planning stops while another job holds a page with another OCR engine. */
+  function planningWaits(snapshot: BatchSnapshot): boolean {
+    return !snapshot.planningDone && snapshot.lastError?.startsWith('ocr_contract_busy') === true
+  }
+
+  function ocrLabel(choice: BatchOcrChoice): string {
+    return t(choice === 'ocrl' ? 'item.ocrFastAction' : 'item.ocrHighAction')
+  }
+
   // Lines under the draft that say how many pages each operation covers;
   // `one` is the sentence for a single page or document.
   // Preprocess first: it runs before OCR (`preprocess → ocr → …`), so its
@@ -262,6 +300,10 @@
   // Draft
   let draftId = $state<string | null>(null)
   let draft = $state<BatchSnapshot | null>(null)
+  /** The draft comes from this form, where plain `ocr` is OCRH. */
+  const draftOcr = $derived(
+    draft?.operations.includes('ocr') ? (namedOcr(draft.operations) ?? 'ocrh') : null
+  )
   let analyzing = $state(false)
   let starting = $state(false)
   // Lite without the orientation model: starting or resuming a batch with
@@ -274,6 +316,15 @@
   let orientationDownloading = $state(false)
   let orientationDownloadPct = $state<number | null>(null)
   let orientationError = $state<string | null>(null)
+  // OCRL without its package: preparing, starting or resuming asks first.
+  // `proceed` is what waits; declining drops it.
+  let ocrlConsent = $state<{ bytes: number; proceed: () => Promise<void> } | null>(null)
+  let ocrlChecking = $state(false)
+  let ocrlDownloading = $state(false)
+  let ocrlError = $state<string | null>(null)
+  // The package size when pages of the open batch wait for it; null when none.
+  let ocrlWaitingBytes = $state<number | null>(null)
+  let destroyed = false
   let prepareRequest: { key: string; id: string } | null = null
 
   // Lists
@@ -473,6 +524,7 @@
     collapseTask()
     taskStateFilter = ''
     tasksPage = 1
+    ocrlWaitingBytes = null
     await refreshDetail()
   }
 
@@ -492,6 +544,11 @@
       const pages = pageCountFor(countForFilter(snapshot.tasksByState, taskStateFilter))
       if (tasksPage > pages) tasksPage = pages
       await loadTasks()
+      const waiting =
+        snapshot.needsSharedOcrEngine && (snapshot.configurationBlockedTasks ?? 0) > 0
+          ? await missingOcrlPackage()
+          : null
+      if (detailId === snapshot.id) ocrlWaitingBytes = waiting
     } catch (error) {
       fail(error, 'detail')
     }
@@ -573,22 +630,38 @@
       return
     analyzing = true
     feedback = null
+    // The OCRH mode decides what OCRH sends: never guess it.
+    await ocrhInfoRead
+    const collectionIds = Object.keys(selected)
+    const operations = [
+      ...(runPreprocess ? ['preprocess'] : []),
+      ...(runOcr ? ['ocr'] : []),
+      ...(runOcr && ocrIncludeNative ? ['ocr_include_native'] : []),
+      ...(runOcr && ocrChoice === 'ocrl' ? ['ocr_local_light'] : []),
+      ...(runOcr && ocrChoice === 'ocrh' && ocrhInfo?.local_mode ? ['ocr_local_high'] : []),
+      ...(runEmbeddings ? ['embeddings'] : []),
+      ...(runNer ? ['ner'] : []),
+      ...(runTriples ? ['triples'] : []),
+      ...(runOcrCorrection ? ['ocr_correction'] : []),
+      ...(runSummary ? ['summary'] : []),
+      ...(schemaId ? [schemaOperation(schemaId)] : []),
+    ]
+    await withOcrlPackage(
+      'analyze',
+      async () => operations.includes('ocr_local_light') && (await chosenOcrlEngine()) === 'tiny',
+      () => prepareDraft(collectionIds, operations)
+    )
+    analyzing = false
+  }
+
+  async function prepareDraft(collectionIds: string[], operations: string[]): Promise<void> {
+    // The form closed during the download: nobody would see this draft.
+    if (destroyed) return
+    analyzing = true
     try {
-      const operations = [
-        ...(runPreprocess ? ['preprocess'] : []),
-        ...(runOcr ? ['ocr'] : []),
-        ...(runOcr && ocrIncludeNative ? ['ocr_include_native'] : []),
-        ...(runOcr && ocrhInfo.local_mode && ocrLocalHigh ? ['ocr_local_high'] : []),
-        ...(runEmbeddings ? ['embeddings'] : []),
-        ...(runNer ? ['ner'] : []),
-        ...(runTriples ? ['triples'] : []),
-        ...(runOcrCorrection ? ['ocr_correction'] : []),
-        ...(runSummary ? ['summary'] : []),
-        ...(schemaId ? [schemaOperation(schemaId)] : []),
-      ]
-      const key = JSON.stringify([Object.keys(selected).sort(), operations])
+      const key = JSON.stringify([[...collectionIds].sort(), operations])
       if (prepareRequest?.key !== key) prepareRequest = { key, id: newBatchRequestId() }
-      const response = await processingPrepare(prepareRequest.id, Object.keys(selected), operations)
+      const response = await processingPrepare(prepareRequest.id, collectionIds, operations)
       draftId = response.batchId
       prepareRequest = null
       draft = await processingGetBatch(response.batchId)
@@ -611,6 +684,68 @@
     }
   }
 
+  /** The size of the OCRL package when this computer lacks it, else null. */
+  async function missingOcrlPackage(): Promise<number | null> {
+    const info = await ppocrV6LocalInfo()
+    return info.installed ? null : info.download_bytes
+  }
+
+  /** Runs `proceed`, asking first for the OCRL package when it is `needed` and
+   *  missing. */
+  async function withOcrlPackage(
+    action: string,
+    needed: () => Promise<boolean>,
+    proceed: () => Promise<void>
+  ): Promise<void> {
+    if (ocrlChecking) return
+    let bytes: number | null
+    ocrlChecking = true
+    try {
+      bytes = (await needed()) ? await missingOcrlPackage() : null
+    } catch (error) {
+      // Say it and stop: never go on blind.
+      fail(error, action)
+      return
+    } finally {
+      ocrlChecking = false
+    }
+    if (bytes === null) {
+      await proceed()
+      return
+    }
+    askOcrlConsent(bytes, proceed)
+  }
+
+  function askOcrlConsent(bytes: number, proceed: () => Promise<void>): void {
+    ocrlError = null
+    ocrlConsent = { bytes, proceed }
+  }
+
+  function declineOcrlConsent(): void {
+    if (ocrlDownloading) return
+    ocrlConsent = null
+    ocrlError = null
+  }
+
+  async function acceptOcrlConsent(): Promise<void> {
+    const pending = ocrlConsent
+    if (!pending || ocrlDownloading) return
+    ocrlDownloading = true
+    ocrlError = null
+    try {
+      // Another screen may be downloading it already; then this only checks.
+      await whenInflightSettles(OCRL_PACKAGE_DOWNLOAD)
+      await ppocrV6DownloadModels()
+    } catch (error) {
+      ocrlError = error instanceof Error ? error.message : String(error)
+      return
+    } finally {
+      ocrlDownloading = false
+    }
+    ocrlConsent = null
+    await pending.proceed()
+  }
+
   /** The orientation model a preprocess batch needs in Lite, or null when
    *  the batch can run as chosen: Pro bundles it, and a Lite archive that
    *  already downloaded it needs no asking. */
@@ -622,6 +757,10 @@
 
   async function handleStart(): Promise<void> {
     if (!draftId) return
+    await withOcrlPackage('start', async () => draft?.needsSharedOcrEngine === true, startDraft)
+  }
+
+  async function startDraft(): Promise<void> {
     // A failed status read already reported itself: never start blind.
     let consent: number | null
     try {
@@ -675,23 +814,35 @@
       cancelTarget = batch
       return
     }
-    // Resuming a paused or draft batch runs its preprocess units again: the
-    // same Lite consent as starting applies, before anything is resumed.
     if (action === 'resume') {
-      let consent: number | null
-      try {
-        consent = await preprocessConsentBytes(batch.operations)
-      } catch (error) {
-        fail(error, action)
-        return
-      }
-      if (consent !== null) {
-        orientationError = null
-        orientationConsent = { bytes: consent, batch }
-        return
-      }
+      await withOcrlPackage(
+        action,
+        async () =>
+          batch.operations.includes('ocr') &&
+          (await processingGetBatch(batch.id)).needsSharedOcrEngine === true,
+        () => resumeBatch(batch)
+      )
+      return
     }
     await doControl(batch, action)
+  }
+
+  async function resumeBatch(batch: BatchSummary | BatchSnapshot): Promise<void> {
+    // Resuming a paused or draft batch runs its preprocess units again: the
+    // same Lite consent as starting applies, before anything is resumed.
+    let consent: number | null
+    try {
+      consent = await preprocessConsentBytes(batch.operations)
+    } catch (error) {
+      fail(error, 'resume')
+      return
+    }
+    if (consent !== null) {
+      orientationError = null
+      orientationConsent = { bytes: consent, batch }
+      return
+    }
+    await doControl(batch, 'resume')
   }
 
   async function doControl(
@@ -1002,7 +1153,11 @@
         })
         .catch(() => {})
     }
-    if (LOCAL_ML) void localOcrhInfo().then((info) => (ocrhInfo = info))
+    if (LOCAL_ML) {
+      ocrhInfoRead = localOcrhInfo().then((info) => {
+        ocrhInfo = info
+      })
+    }
     // subscribe delivers its current snapshot immediately, including on mount.
     const unsubscribeStore = batchStore.subscribe((summary) => {
       const init = summary.init
@@ -1036,6 +1191,7 @@
   })
 
   onDestroy(() => {
+    destroyed = true
     // Module-level store outlives the tab (indicator keeps polling).
   })
 </script>
@@ -1198,6 +1354,24 @@
           </ToolbarMenu>
         {/if}
       </div>
+
+      {#if planningWaits(detail)}
+        <p class="surface-message" role="status">{t('batch.planWaitsOcr')}</p>
+      {/if}
+      {#if ocrlWaitingBytes !== null}
+        {@const bytes = ocrlWaitingBytes}
+        <div class="surface-message batch-tab__recovery" role="status">
+          <span>{t('batch.ocrlPackageMissing')}</span>
+          <!-- The backend requeues what waited once the package is in. -->
+          <Button
+            variant="secondary"
+            size="sm"
+            onclick={() => askOcrlConsent(bytes, refreshDetail)}
+          >
+            {t('deps.models.install')}
+          </Button>
+        </div>
+      {/if}
 
       {@const progress = progressOf(detail)}
       {#if progress.ratio === null}
@@ -1368,7 +1542,7 @@
                       class:batch-tasks__state--succeeded={task.state === 'succeeded'}
                       class:batch-tasks__state--failed={task.state === 'failed'}
                       role="cell"
-                      use:tooltip={task.errorMessage ?? undefined}
+                      use:tooltip={taskError(task) ?? undefined}
                     >
                       {stateLabel(task.state)}
                       {#if keptOriginal}
@@ -1462,8 +1636,8 @@
                         role="cell"
                         aria-colspan={8}
                       >
-                        {#if task.errorMessage}
-                          <p class="batch-tasks__detail-error">{task.errorMessage}</p>
+                        {#if taskError(task)}
+                          <p class="batch-tasks__detail-error">{taskError(task)}</p>
                         {/if}
                         {#if expandedTask.nextRetryAt}
                           <p>
@@ -1623,18 +1797,27 @@
             </Checkbox>
           </span>
           <Checkbox variant="card" size="sm" bind:checked={runOcr}>{t('batch.opOcr')}</Checkbox>
+          <span
+            class="batch-ops__hinted batch-ops__ocr-choice"
+            use:tooltip={t(LOCAL_ML ? 'batch.ocrChoiceHint' : 'batch.ocrChoiceHintLite')}
+          >
+            <RadioGroup
+              label={t('batch.ocrChoice')}
+              hideLabel
+              columnMin="4.5rem"
+              value={ocrChoice}
+              disabled={!runOcr}
+              onchange={(value) => (chosenOcr = value === 'ocrl' ? 'ocrl' : 'ocrh')}
+            >
+              <RadioCard value="ocrl" label={ocrLabel('ocrl')} disabled={!runOcr} />
+              <RadioCard value="ocrh" label={ocrLabel('ocrh')} disabled={!runOcr} />
+            </RadioGroup>
+          </span>
           <span class="batch-ops__hinted" use:tooltip={t('batch.opOcrIncludeNativeHint')}>
             <Checkbox variant="card" size="sm" bind:checked={ocrIncludeNative} disabled={!runOcr}>
               {t('batch.opOcrIncludeNative')}
             </Checkbox>
           </span>
-          {#if LOCAL_ML && ocrhInfo.local_mode}
-            <span class="batch-ops__hinted" use:tooltip={t('batch.opOcrLocalHighHint')}>
-              <Checkbox variant="card" size="sm" bind:checked={ocrLocalHigh} disabled={!runOcr}>
-                {t('batch.opOcrLocalHigh')}
-              </Checkbox>
-            </span>
-          {/if}
           <!-- The hint used to be a paragraph under the row, which is the one
                place a single-line control strip cannot afford. The tooltip
                action also wires `aria-describedby`, so the sentence still
@@ -1681,7 +1864,8 @@
                   !runSummary &&
                   !schemaId) ||
                 missingOpenrouterKey ||
-                analyzing}
+                analyzing ||
+                ocrlChecking}
               onclick={handleAnalyze}
             >
               {t('batch.analyze')}
@@ -1708,6 +1892,12 @@
               <p>{draftPlanSummary(draft.membersByClassification)}</p>
             {:else}
               <p>{t('batch.preparing')} {draft.membersClassified}/{draft.membersTotal}</p>
+            {/if}
+            {#if planningWaits(draft)}
+              <p class="surface-message" role="status">{t('batch.planWaitsOcr')}</p>
+            {/if}
+            {#if draftOcr}
+              <p>{t(draftOcr === 'ocrl' ? 'batch.draftOcrl' : 'batch.draftOcrh')}</p>
             {/if}
             {#if draft.planningDone && draft.operations.some((op) => op.startsWith('schema:'))}
               {@const count =
@@ -1738,7 +1928,7 @@
               <Button
                 variant="primary"
                 size="sm"
-                disabled={starting || !draft.planningDone}
+                disabled={starting || ocrlChecking || !draft.planningDone}
                 onclick={handleStart}
               >
                 {t('batch.start')}
@@ -1883,6 +2073,7 @@
                 </span>
               </div>
               {#each historyBatches as batch (batch.id)}
+                {@const ocr = namedOcr(batch.operations)}
                 <div class="batch-table__row" role="row">
                   <span class="batch-table__cell batch-table__cell--id" role="cell">
                     <button
@@ -1905,7 +2096,9 @@
                     {formatDay(batch.createdAt)}
                   </span>
                   <span class="batch-table__cell batch-table__cell--flag" role="cell">
-                    {#if batch.operations.includes('ocr')}
+                    {#if ocr}
+                      {ocrLabel(ocr)}
+                    {:else if batch.operations.includes('ocr')}
                       <ActionIcon name="check" size={12} />
                       <span class="sr-only">{t('batch.opIncluded')}</span>
                     {:else}
@@ -1949,6 +2142,25 @@
         {/if}
       </Card>
     </div>
+  {/if}
+
+  {#if ocrlConsent}
+    {@const size = ocrlPackageSize(ocrlConsent.bytes)}
+    <ConfirmDialog
+      title={t('batch.ocrlConsentTitle')}
+      message={t('batch.ocrlConsentMessage', { size })}
+      cancelLabel={t('collections.cancel')}
+      confirmLabel={`${t('deps.models.install')} (${size})`}
+      confirming={ocrlDownloading}
+      cancelDisabled={ocrlDownloading}
+      error={ocrlError}
+      oncancel={declineOcrlConsent}
+      onconfirm={acceptOcrlConsent}
+    >
+      {#if ocrlDownloading}
+        <p role="status">{t('settings.glmOcrLocal.downloading')}</p>
+      {/if}
+    </ConfirmDialog>
   {/if}
 
   {#if orientationConsent}
@@ -2067,6 +2279,16 @@
   .batch-ops__hinted {
     display: inline-flex;
     min-width: 0;
+  }
+
+  /* The group's columns fit its own box, so the box needs a width: without one
+     the two options would stack and make the strip two rows tall. */
+  .batch-ops__ocr-choice {
+    inline-size: 11rem;
+  }
+
+  .batch-ops__ocr-choice :global(.radio-group) {
+    flex: 1;
   }
 
   /* The collection picker is the Colecciones grid in miniature: the same 260px
@@ -2280,7 +2502,7 @@
   }
 
   .batch-table--history .batch-table__row {
-    grid-template-columns: minmax(0, 1fr) 8.5rem 6.5rem 2.75rem 2.75rem 3.5rem 3.5rem;
+    grid-template-columns: minmax(0, 1fr) 8.5rem 6.5rem 3.25rem 2.75rem 3.5rem 3.5rem;
   }
 
   .batch-tasks {
