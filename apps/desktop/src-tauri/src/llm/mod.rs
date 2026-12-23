@@ -44,6 +44,9 @@ use self::openrouter::{resolve_custom_endpoint, OpenRouterClient, OpenRouterImag
 
 const LLM_PREFIX: &str = "[llm]";
 const LLM_LOCAL_PREFIX: &str = "[llm-local]";
+/// Opens the error of an asset job whose local engine failed with no remote
+/// fallback; any other error of that job is not the local engine's.
+pub(crate) const LOCAL_LLM_UNAVAILABLE: &str = "Local LLM unavailable";
 const LLM_CLOUD_PREFIX: &str = "[llm-remote]";
 const LLM_TARGET_ASSET: &str = "asset";
 const LLM_TARGET_ITEM: &str = "item";
@@ -1675,12 +1678,13 @@ pub(crate) fn extract_triples_for_asset_blocking(
     let job = LlmJob::ExtractTriplesAsset {
         asset_id: asset_id.to_string(),
     };
-    let (output, prefix) = run_asset_job_blocking(app_handle, db_path, &job)?;
+    let (output, prefix, _) = run_asset_job_blocking(app_handle, db_path, &job)?;
     Ok(parse_triples_json(&output, prefix))
 }
 
 /// The same for a user-defined schema (T-51): returns the model's raw
-/// output; parsing is the caller's.
+/// output, whose parsing is the caller's, and the local model that gave it
+/// (None when a remote one did).
 pub(crate) fn extract_schema_for_asset_blocking(
     app_handle: &AppHandle,
     db_path: &std::path::Path,
@@ -1689,7 +1693,7 @@ pub(crate) fn extract_schema_for_asset_blocking(
     model: Option<String>,
     clarifications: String,
     output_example_json: String,
-) -> Result<String, String> {
+) -> Result<(String, Option<String>), String> {
     let job = LlmJob::ExtractSchemaAsset {
         asset_id: asset_id.to_string(),
         fields,
@@ -1697,7 +1701,8 @@ pub(crate) fn extract_schema_for_asset_blocking(
         clarifications,
         output_example_json,
     };
-    run_asset_job_blocking(app_handle, db_path, &job).map(|(output, _)| output)
+    run_asset_job_blocking(app_handle, db_path, &job)
+        .map(|(output, _, local_model)| (output, local_model))
 }
 
 /// The OpenRouter key the remote-only operations need, or the message the
@@ -2090,7 +2095,7 @@ pub(crate) fn summarize_for_asset_blocking(
     let job = LlmJob::SummarizeAsset {
         asset_id: asset_id.to_string(),
     };
-    run_asset_job_blocking(app_handle, db_path, &job).map(|(output, _)| output)
+    run_asset_job_blocking(app_handle, db_path, &job).map(|(output, _, _)| output)
 }
 
 /// Stores one page summary through the same writer the per-page button uses
@@ -2179,12 +2184,13 @@ pub(crate) fn planned_asset_llm_model(
 
 /// Runs one asset job outside the LLM queue, choosing the local engine or
 /// OpenRouter the same way the queue worker does. Returns the raw output and
-/// the log prefix of the engine that produced it.
+/// the log prefix of the engine that produced it, plus the loaded model's name
+/// when that engine is the local one.
 fn run_asset_job_blocking(
     app_handle: &AppHandle,
     db_path: &std::path::Path,
     job: &LlmJob,
-) -> Result<(String, &'static str), String> {
+) -> Result<(String, &'static str, Option<String>), String> {
     let conn = crate::db::open::open_archive_connection(db_path)?;
     let api_key = settings::get_setting(&conn, "openrouter_api_key").unwrap_or_default();
     let custom_endpoint = resolve_custom_endpoint(&conn)?;
@@ -2199,21 +2205,24 @@ fn run_asset_job_blocking(
             &api_key,
             custom_endpoint.as_ref(),
         ) {
-            let local =
-                get_or_init_local_gemma_engine(&conn, db_path, app_handle).and_then(|engine| {
+            let local = local_gemma_engine_with_model(&conn, db_path, app_handle).and_then(
+                |(engine, model)| {
                     let engine = engine
                         .lock()
                         .map_err(|error| format!("Local LLM engine lock poisoned: {error}"))?;
-                    process_job(&engine, &conn, job)
-                });
+                    process_job(&engine, &conn, job).map(|generated| (generated, model))
+                },
+            );
             match local {
-                Ok(generated) => return Ok((generated.output, LLM_LOCAL_PREFIX)),
+                Ok((generated, model)) => {
+                    return Ok((generated.output, LLM_LOCAL_PREFIX, Some(model)))
+                }
                 // Same fallback as the worker: only "auto" with a key goes remote.
                 // A custom endpoint counts as a remote route (it needs no key).
                 Err(error)
                     if llm_mode != "auto" || (api_key.is_empty() && custom_endpoint.is_none()) =>
                 {
-                    return Err(format!("Local LLM unavailable: {error}"))
+                    return Err(format!("{LOCAL_LLM_UNAVAILABLE}: {error}"))
                 }
                 Err(error) => log::warn!(
                     target: log_target(&format!("{LLM_LOCAL_PREFIX}[{}]", job.job_name())),
@@ -2243,7 +2252,7 @@ fn run_asset_job_blocking(
     let generated = tauri::async_runtime::block_on(crate::processing::usage::in_async(
         execute_remote_job_request(&client, &request, app_handle),
     ))?;
-    Ok((generated.output, LLM_CLOUD_PREFIX))
+    Ok((generated.output, LLM_CLOUD_PREFIX, None))
 }
 
 // ---------------------------------------------------------------------------

@@ -37,9 +37,9 @@ describe('canonical schema fixture export', () => {
     ).toBe(norm(expected))
   })
 
-  it('records every migration name in order, ending with 0071_extraction_record_original', () => {
-    expect(dump.migrations).toHaveLength(71)
-    expect(dump.migrations.at(-1)).toBe('0071_extraction_record_original')
+  it('records every migration name in order, ending with 0072_extraction_trials', () => {
+    expect(dump.migrations).toHaveLength(72)
+    expect(dump.migrations.at(-1)).toBe('0072_extraction_trials')
   })
 
   it('keeps the original extraction JSON nullable until the first manual edit', () => {

@@ -225,3 +225,17 @@ protocol_hash '' because SQL cannot hash: the saver recomputes instead of
 trusting it. Schema delete cascades versions and nulls the runs'
 references; runs and versions are local-only, never in the sync allowlist.
 The first push from an updated device raises the account schema_tag.
+
+## 0072_extraction_trials
+
+Trial runs of an extraction schema on a random sample of 1 to 10 assets, kept
+apart from the definitive results. `extraction_trial_samples` holds one sample
+per draw, `extraction_trial_assets` its assets in draw order, and
+`extraction_trial_results` one row per asset and `run_no`, with the schema
+version, provider, model and generation parameters that run used. Exactly one
+of `records_json` and `error` is set (a CHECK holds it); `[]` means the model
+found no case. The batch planner reads none of these tables and a trial writes
+neither `extraction_records` nor `extraction_runs`, so a sampled asset is still
+eligible for the full batch. Deleting a schema, a sample or an asset cascades.
+Local to the device: not synced. The first push from an updated device raises
+the account schema_tag.

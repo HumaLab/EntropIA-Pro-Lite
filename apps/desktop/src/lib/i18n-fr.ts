@@ -2408,6 +2408,45 @@ export const fr: PartialDictionary = {
   'batch.schemaRevalidateHint':
     'Revérifie les résultats enregistrés avec les règles de la version actuelle, sans utiliser le modèle',
   'batch.schemaRevalidated': '{checked} lignes vérifiées ; {with_issues} avec des remarques',
+  'batch.trialTitle': 'Essai sur un échantillon',
+  'batch.trialHint':
+    'Essayez le schéma enregistré sur quelques documents pris au hasard avant le lot complet. Ces résultats restent séparés des résultats définitifs : le lot complet traite aussi les documents de l’échantillon.',
+  'batch.trialPaid': 'Chaque document de l’essai est une requête OpenRouter payante.',
+  'batch.trialLocal':
+    'L’essai utilise le modèle local, sans frais : en Mode LLM local, le modèle du schéma n’est pas utilisé.',
+  'batch.trialAuto':
+    'L’essai utilise le modèle local. S’il ne peut pas fonctionner, chaque document est une requête OpenRouter payante.',
+  'batch.trialSize': 'Taille de l’échantillon',
+  'batch.trialRunNew': 'Traiter un échantillon aléatoire',
+  'batch.trialNeedsCollection': 'Pour un nouvel échantillon, sélectionnez au moins une collection.',
+  'batch.trialNeedsSave':
+    'L’essai utilise le schéma enregistré. Enregistrez ou annulez vos modifications pour continuer.',
+  'batch.trialSample': 'Échantillon',
+  'batch.trialSampleOption': 'Échantillon {number} · {date} · {count} documents',
+  'batch.trialSampleOption.one': 'Échantillon {number} · {date} · 1 document',
+  'batch.trialShort':
+    'Vous avez demandé {size} documents et l’échantillon en contient {count} : seuls les documents avec du texte sont retenus.',
+  'batch.trialRerun': 'Traiter à nouveau cet échantillon',
+  'batch.trialDiscard': 'Supprimer l’échantillon',
+  'batch.trialStop': 'Arrêter',
+  'batch.trialStopping': 'S’arrête à la fin du document en cours.',
+  'batch.trialProgress': '{done} sur {total}',
+  'batch.trialTable': 'Comparaison des essais',
+  'batch.trialRun': 'Essai {number}',
+  'batch.trialTemperature': 'Température {value}',
+  'batch.trialMaxTokens': 'Tokens max. {value}',
+  'batch.trialTopP': 'Top P {value}',
+  'batch.trialReasoning': 'Raisonnement {value}',
+  'batch.trialNoRecords': 'Aucune fiche',
+  'batch.trialRecordLabel': 'Voir la fiche {record} de {document}, essai {run}',
+  'batch.trialErrorNoText':
+    'Aucun document des collections sélectionnées ne contient de texte. Passez-les d’abord par l’OCR.',
+  'batch.trialErrorNotFound': 'L’échantillon ou l’un de ses documents n’existe plus.',
+  'batch.trialErrorAlreadyRun': 'Ce document a déjà un résultat dans cet essai.',
+  'batch.trialErrorSchemaDeleted': 'Le schéma n’existe plus.',
+  'batch.trialErrorNoSourceText': 'Le document ne contient pas de texte.',
+  'batch.trialErrorUnreadable':
+    'La réponse du modèle n’a pas pu être lue. Elle a peut-être été coupée : essayez d’augmenter maxTokens dans Paramètres du modèle ou de changer de modèle.',
   'batch.schemaCount': '{count} documents passent par le schéma personnalisé.',
   'batch.schemaCount.one': '1 document passe par le schéma personnalisé.',
   'batch.extractionPaidNotice': 'Dans cette version, chacun est une requête OpenRouter payante.',

@@ -134,6 +134,21 @@
     if (pin) return pin === 'openrouter'
     return !customUrl.trim()
   }
+  /** The schema flow alone: whether its provider is OpenRouter. */
+  const schemaOnOpenrouter = $derived(
+    LOCAL_ML ? flowProviders.schema === 'openrouter' : batchNeedsOpenrouterKey('schema')
+  )
+  /** The engine a schema trial starts on. In Pro `llm_mode` decides before
+   * the provider pin, as in the backend (`try_local_asset_llm`); `auto` goes
+   * remote only when the local model cannot run. */
+  const trialEngine = $derived(
+    LOCAL_ML && llmMode !== 'openrouter' ? (llmMode === 'auto' ? 'auto' : 'local') : 'remote'
+  )
+  const trialNotice = $derived.by(() => {
+    if (trialEngine === 'local') return t('batch.trialLocal')
+    if (!schemaOnOpenrouter) return ''
+    return t(trialEngine === 'auto' ? 'batch.trialAuto' : 'batch.trialPaid')
+  })
   const missingOpenrouterKey = $derived(
     openrouterKey !== 'usable' &&
       ((batchNeedsOpenrouterKey('ocrCorrection') && runOcrCorrection) ||
@@ -147,12 +162,15 @@
             (flowProviders.ner === 'openrouter' && llmMode !== 'local' && runNer) ||
             (flowProviders.triplets === 'openrouter' && runTriples) ||
             (flowProviders.summary === 'openrouter' && runSummary) ||
-            (flowProviders.schema === 'openrouter' && Boolean(schemaId))
+            (schemaOnOpenrouter && Boolean(schemaId))
           : runEmbeddings ||
-            (Boolean(schemaId) && batchNeedsOpenrouterKey('schema')) ||
+            (Boolean(schemaId) && schemaOnOpenrouter) ||
             (batchNeedsOpenrouterKey('ner') && runNer) ||
             (batchNeedsOpenrouterKey('triplets') && runTriples) ||
             (batchNeedsOpenrouterKey('summary') && runSummary)))
+  )
+  const openrouterKeyMessage = $derived(
+    t(openrouterKey === 'disabled' ? 'batch.openrouterDisabled' : 'batch.needsOpenrouterKey')
   )
   /**
    * Whether an operation's calls are billed by OpenRouter: the explicit
@@ -1647,13 +1665,7 @@
           <!-- The span carries the tooltip: a disabled button gets no pointer events. -->
           <span
             class="batch-ops__hinted batch-ops__action-slot"
-            use:tooltip={missingOpenrouterKey
-              ? t(
-                  openrouterKey === 'disabled'
-                    ? 'batch.openrouterDisabled'
-                    : 'batch.needsOpenrouterKey'
-                )
-              : undefined}
+            use:tooltip={missingOpenrouterKey ? openrouterKeyMessage : undefined}
           >
             <Button
               class="batch-ops__action"
@@ -1679,7 +1691,17 @@
         {#if slowLocalOcrh}
           <p class="surface-message" role="status">{t('batch.ocrhCpuNotice')}</p>
         {/if}
-        <BatchSchemaPanel bind:schemaId />
+        <BatchSchemaPanel
+          bind:schemaId
+          collectionIds={Object.keys(selected)}
+          blockedReason={trialEngine === 'remote' &&
+          schemaOnOpenrouter &&
+          openrouterKey !== 'usable'
+            ? openrouterKeyMessage
+            : ''}
+          engineNotice={trialNotice}
+          onprovider={(provider) => (flowProviders = { ...flowProviders, schema: provider })}
+        />
         {#if draft && draftId}
           <div class="batch-tab__draft">
             {#if draft.planningDone}
@@ -1692,7 +1714,7 @@
                 draft.tasksByKind.find((kind) => kind.name === 'schema_extract')?.count ?? 0}
               <p>
                 {count === 1 ? t('batch.schemaCount.one') : t('batch.schemaCount', { count })}
-                {#if !LOCAL_ML && count > 0 && batchNeedsOpenrouterKey('schema')}{t(
+                {#if !LOCAL_ML && count > 0 && schemaOnOpenrouter}{t(
                     'batch.extractionPaidNotice'
                   )}{/if}
               </p>

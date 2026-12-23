@@ -2954,3 +2954,142 @@ describe('batch image preprocessing (S9/D9)', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+describe('schema trial from the batch composer', () => {
+  function backend(settings: Record<string, string | null>) {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'settings_get') return settings[String(args?.['key'])] ?? null
+      if (command === 'extraction_schemas_list')
+        return [{ id: 's1', name: 'Ficha', model: '', fields: [] }]
+      if (command === 'extraction_trial_samples_list') return []
+      return undefined
+    })
+  }
+
+  async function chooseSchema() {
+    render(BatchProcessingTab)
+    await screen.findByText('Legajo 1')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Esquema propio Ninguno' }))
+    await fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Ficha' }))
+    return screen.findByRole('button', { name: 'Procesar muestra aleatoria' })
+  }
+
+  it('samples the selected collections, whatever the other operations need', async () => {
+    // No OpenRouter key: Lite embeddings are blocked, a custom-server schema is not.
+    backend({ schema_provider: 'custom' })
+    const start = await chooseSchema()
+    expect(start).toBeDisabled()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+    await fireEvent.click(start)
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith('extraction_trial_sample_create', {
+        schemaId: 's1',
+        collectionIds: ['c1'],
+        size: 5,
+      })
+    )
+  })
+
+  it('is off, with the reason, when the schema goes to OpenRouter without a key', async () => {
+    backend({ schema_provider: 'openrouter', llm_mode: 'openrouter' })
+    const start = await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() =>
+      expect(start).toHaveAccessibleDescription(/Primero cargá tu API key de OpenRouter/)
+    )
+    expect(start).toBeDisabled()
+    expect(
+      screen.getByText('Cada documento de la prueba es una consulta paga a OpenRouter.')
+    ).toBeInTheDocument()
+  })
+
+  it('says the API is switched off when the key is there but disabled', async () => {
+    backend({
+      schema_provider: 'openrouter',
+      llm_mode: 'openrouter',
+      openrouter_api_key: 'secret_ref:openrouter_api_key',
+      openrouter_api_key_disabled: '1',
+    })
+    const start = await chooseSchema()
+    await waitFor(() => expect(start).toHaveAccessibleDescription(/OpenRouter está desactivada/))
+    expect(start).toBeDisabled()
+  })
+
+  it.each([
+    ['openrouter', 'ervidor', 'custom', true],
+    ['custom', 'OpenRouter', 'openrouter', false],
+  ])('follows a provider changed in the editor: %s to %s', async (from, row, to, enabled) => {
+    const settings: Record<string, string> = {
+      schema_provider: from,
+      llm_mode: 'openrouter',
+      openai_compatible_base_url: 'http://127.0.0.1:1',
+    }
+    backend(settings)
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'settings_set') {
+        settings[String(args?.['key'])] = String(args?.['value'])
+        return undefined
+      }
+      if (command === 'llm_model_catalog')
+        return [{ id: 'vendor/x', name: 'X', context_length: 1000 }]
+      if (command === 'llm_local_model_ids') return { generation: 'g', ocrCorrection: 'q' }
+      if (command === 'extraction_schemas_list')
+        return [
+          {
+            id: 's1',
+            name: 'Ficha',
+            model: '',
+            fields: [{ name: 'barco', description: '', repeatable: false }],
+          },
+        ]
+      if (command === 'extraction_schema_save') return args?.['schema']
+      return base(command, ...(rest as []))
+    })
+    await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Editar' }))
+    const model = await screen.findByRole('combobox', { name: 'Modelo' })
+    await waitFor(() => expect(model).toBeEnabled())
+    await fireEvent.focus(model)
+    const option = await waitFor(() => {
+      const found = screen
+        .getAllByRole('option')
+        .find((o) => o.textContent!.includes('vendor/x') && o.textContent!.includes(row))
+      expect(found).toBeDefined()
+      return found!
+    })
+    await fireEvent.click(option)
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+    await waitFor(() => expect(settings['schema_provider']).toBe(to))
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Guardar esquema/ })).not.toBeInTheDocument()
+      const start = screen.getByRole('button', { name: 'Procesar muestra aleatoria' })
+      if (enabled) expect(start).toBeEnabled()
+      else expect(start).toBeDisabled()
+    })
+  })
+
+  // In Pro `llm_mode` picks the engine before the schema's provider does.
+  it.runIf(LOCAL_ML)('neither bills nor needs a key when llm_mode runs it locally', async () => {
+    backend({ schema_provider: 'openrouter', llm_mode: 'local' })
+    const start = await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+    expect(screen.getByText(/corre con el modelo local/)).toBeInTheDocument()
+  })
+
+  it.runIf(LOCAL_ML)('says auto mode may bill when the local model cannot run', async () => {
+    backend({ schema_provider: 'openrouter', llm_mode: 'auto' })
+    const start = await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(screen.getByText(/Si no puede correr, cada documento/)).toBeInTheDocument()
+  })
+})

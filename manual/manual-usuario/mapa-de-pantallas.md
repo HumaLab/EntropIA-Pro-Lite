@@ -164,7 +164,7 @@
 
 ## Lotes
 
-### Varios (1/6)
+### Varios (1/7)
 
 - « (copia)» `batch.schemaFieldCopySuffix`
 - «1 documento pasa por el esquema propio.» `batch.schemaCount.one`
@@ -200,10 +200,11 @@
 - «Borrar este flujo» `batch.flowDelete`
 - «Busca personas, lugares y organizaciones en cada documento con texto. Saltea los que ya tienen entidades.» `batch.opNerHint`
 - «Buscar en los resultados» `batch.schemaResultsSearch, batch.schemaResultsSearchLabel`
+- «Cada documento de la prueba es una consulta paga a OpenRouter.» `batch.trialPaid`
+
+### Varios (2/7)
+
 - «Cada grupo necesita al menos un campo. Usá nombres únicos en cada nivel, sin dejar campos hijos en blanco ni usar _issues. Máximo: cinco niveles de grupos.» `batch.schemaInvalidFields`
-
-### Varios (2/6)
-
 - «Cada repetición reúne los valores de sus campos hijos. Para cambiar el tipo, eliminá primero los hijos.» `batch.schemaGroupHint`
 - «Campo» `batch.schemaFieldName`
 - «Cancelado» `batch.attemptCancelled, batch.batchStateCancelled`
@@ -215,6 +216,7 @@
 - «Cargar más» `batch.loadMore`
 - «Ciclo de reintento {n}» `batch.cycle`
 - «Colecciones» `batch.collections`
+- «Comparación de pruebas» `batch.trialTable`
 - «Compartida con {ids}» `batch.sharedWith`
 - «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
 - «Completado con errores» `batch.batchStateCompletedWithErrors`
@@ -230,31 +232,36 @@
 - «Descargar JSON» `batch.schemaDownloadJson`
 - «Descargar JSONL» `batch.schemaDownloadJsonl`
 - «Descartar borrador» `batch.discard`
+- «Descartar muestra» `batch.trialDiscard`
 - «Desglose por operación y modelo» `batch.usageBreakdown`
 - «Deslizá la tabla para ver todas las columnas.» `batch.usageScroll`
 - «Detalle del lote» `batch.detail`
+- «Detener» `batch.trialStop`
 - «Documento» `batch.colDocument, batch.schemaDocument`
 - «Duplicar» `batch.schemaFieldDuplicate`
 - «Editar» `batch.schemaEdit`
 - «Ejemplo de salida JSON (opcional)» `batch.schemaOutputExample`
+- «El documento no tiene texto.» `batch.trialErrorNoSourceText`
+- «El esquema ya no existe.» `batch.trialErrorSchemaDeleted`
 - «El modelo general» `batch.schemaModelPlaceholder`
 - «Elegir a mano» `batch.flowNone`
 - «Eliminar campo» `batch.schemaFieldRemove`
 - «Emb.» `batch.colEmbeddingsShort`
 - «Embeddings» `batch.opEmbeddings`
 - «En curso» `batch.attemptRunning`
+
+### Varios (3/7)
+
 - «En ejecución» `batch.batchStateRunning, batch.stateRunning`
 - «En esta versión cada uno es una consulta paga a OpenRouter.» `batch.extractionPaidNotice`
 - «En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissingOne`
 - «En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissing`
-
-### Varios (3/6)
-
 - «Endereza las imágenes (orientación automática y perspectiva) antes del OCR. Solo imágenes: los PDF se saltean.» `batch.opPreprocessHint`
 - «Entidades» `batch.opNer`
 - «Entrada» `batch.usageInput`
 - «Errores» `batch.colErrors, batch.summaryErrors`
 - «Escribe un resumen por página.» `batch.opSummaryHint`
+- «Ese documento ya tiene resultado en esta prueba.» `batch.trialErrorAlreadyRun`
 - «Esquema propio» `batch.schema`
 - «Estado» `batch.colState, batch.filterState`
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página.» `batch.ocrhCpuNotice`
@@ -280,6 +287,14 @@
 - «Interrumpido» `batch.attemptInterrupted, batch.batchStateInterrupted`
 - «Interrumpidos» `batch.stateInterrupted`
 - «La base todavía está migrando. Reintentá en un momento.» `batch.schemaNotReady`
+- «La muestra o uno de sus documentos ya no existe.» `batch.trialErrorNotFound`
+- «La prueba corre con el modelo local, sin costo: en Modo LLM local no se usa el modelo del esquema.» `batch.trialLocal`
+- «La prueba usa el esquema guardado. Guardá o cancelá la edición para seguir.» `batch.trialNeedsSave`
+- «La prueba usa el modelo local. Si no puede correr, cada documento es una consulta paga a OpenRouter.» `batch.trialAuto`
+
+### Varios (4/7)
+
+- «La respuesta del modelo no se pudo leer. Puede haber quedado cortada: probá subir maxTokens en Model Params o cambiar de modelo.» `batch.trialErrorUnreadable`
 - «Limpiar filtros» `batch.schemaClearFilters`
 - «Limpiar la búsqueda» `batch.schemaResultsSearchClear`
 - «Listo» `batch.batchStateReady`
@@ -291,7 +306,12 @@
 - «Modelo predeterminado de Esquemas» `batch.schemaModelDefault`
 - «Modelo utilizado» `batch.usageUsedModel`
 - «Mostrar desglose» `batch.usageShow`
+- «Muestra» `batch.trialSample`
+- «Muestra {number} · {date} · 1 documento» `batch.trialSampleOption.one`
+- «Muestra {number} · {date} · {count} documentos» `batch.trialSampleOption`
+- «Máx. tokens {value}» `batch.trialMaxTokens`
 - «Ninguno» `batch.schemaNone`
+- «Ningún documento de las colecciones elegidas tiene texto. Pasalos primero por OCR.» `batch.trialErrorNoText`
 - «Ningún resultado coincide con los filtros: ajustalos o limpialos.» `batch.schemaNoResultsFiltered`
 - «No incluida» `batch.opNotIncluded`
 - «Nombre del esquema» `batch.schemaName`
@@ -300,9 +320,6 @@
 - «Nuevo lote» `batch.newBatch`
 - «Número» `batch.schemaFieldTypeNumber`
 - «OCR» `batch.colOcrShort, batch.opOcr`
-
-### Varios (4/6)
-
 - «OCRH local» `batch.opOcrLocalHigh`
 - «Obligatorio» `batch.schemaFieldRequired`
 - «Ocultar desglose» `batch.usageHide`
@@ -312,28 +329,38 @@
 - «Operaciones» `batch.operations`
 - «Operación» `batch.colOperation`
 - «Paginación de tareas» `batch.pagination`
+- «Para una muestra nueva, seleccioná al menos una colección.» `batch.trialNeedsCollection`
 - «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
 - «Pausado» `batch.batchStatePaused, batch.paused`
 - «Pausando» `batch.batchStatePausing`
 - «Pausando…» `batch.pausing`
 - «Pausar» `batch.pause`
+- «Pediste {size} documentos y la muestra tiene {count}: solo entran los que tienen texto.» `batch.trialShort`
 - «Pendientes» `batch.statePending, batch.summaryPending`
 - «Preparando» `batch.batchStatePreparing`
 - «Preprocesado» `batch.opPreprocess`
+
+### Varios (5/7)
+
 - «Primera página» `batch.firstPage`
 - «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
 - «Prioridad» `batch.priority`
 - «Problemas» `batch.schemaIssues`
+- «Probá el esquema guardado con unos pocos documentos al azar antes del lote completo. Estos resultados quedan aparte de los definitivos: el lote completo procesa también los documentos de la muestra.» `batch.trialHint`
 - «Procesamiento por lote» `batch.title`
 - «Procesando {count}» `batch.statusRunning`
+- «Procesar muestra aleatoria» `batch.trialRunNew`
 - «Procesá colecciones enteras en segundo plano: OCR, embeddings, entidades, tripletes, corrección de OCR y resúmenes. Si se interrumpe, retoma donde quedó.» `batch.subtitle`
 - «Progreso» `batch.colProgress`
+- «Prueba con una muestra» `batch.trialTitle`
+- «Prueba {number}» `batch.trialRun`
 - «Próximo reintento: {when}» `batch.nextRetry`
 - «Puede repetirse» `batch.schemaFieldRepeatable`
 - «Página anterior» `batch.prevPage`
 - «Página siguiente» `batch.nextPage`
 - «Quitar» `batch.schemaRecordRemove`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
+- «Razonamiento {value}» `batch.trialReasoning`
 - «Reanudar» `batch.resume, batch.resumeSelected`
 - «Registro con observaciones: {issues}» `batch.schemaRecordIssues`
 - «Reintentando…» `batch.retrying`
@@ -344,10 +371,8 @@
 - «Revalidar con las reglas actuales» `batch.schemaRevalidate`
 - «Salida» `batch.usageOutput`
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
+- «Se detiene al terminar el documento en curso.» `batch.trialStopping`
 - «Se perderán las correcciones manuales y el reprocesamiento podrá reemplazar este registro. ¿Querés restaurar el original?» `batch.schemaRecordRestoreWarning`
-
-### Varios (5/6)
-
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
 - «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
 - «Se suma cada respuesta recibida, incluidos los reintentos.» `batch.usageIncludesRetries`
@@ -356,13 +381,19 @@
 - «Sin actividad» `batch.statusIdle`
 - «Sin dato» `batch.usageNoData`
 - «Sin nombre» `batch.schemaFieldUnnamed`
+- «Sin registros» `batch.trialNoRecords`
+
+### Varios (6/7)
+
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
 - «Solo con problemas» `batch.schemaIssuesOnly`
 - «Subir» `batch.schemaFieldMoveUp`
+- «Tamaño de la muestra» `batch.trialSize`
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
 - «Tareas del lote» `batch.tasksTable`
+- «Temperatura {value}» `batch.trialTemperature`
 - «Texto» `batch.schemaFieldTypeText`
 - «Tipo» `batch.schemaFieldType`
 - «Todas las versiones» `batch.schemaVersionAll`
@@ -371,6 +402,7 @@
 - «Todos» `batch.filterAll`
 - «Tokens» `batch.usageTokens`
 - «Tokens totales» `batch.usageTotalTokens`
+- «Top P {value}» `batch.trialTopP`
 - «Total» `batch.colTotal, batch.summaryTotal`
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
@@ -381,8 +413,10 @@
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
 - «Ver registro» `batch.schemaRecordDetails`
+- «Ver registro {record} de {document}, prueba {run}» `batch.trialRecordLabel`
 - «Ver resultados» `batch.schemaResults`
 - «Versión» `batch.schemaVersionColumn, batch.schemaVersionFilter`
+- «Volver a procesar esta muestra» `batch.trialRerun`
 - «Vuelve a revisar los resultados guardados con las reglas de la versión actual, sin usar el modelo» `batch.schemaRevalidateHint`
 - «falta un valor obligatorio» `batch.schemaIssue_missing_required`
 - «fecha inválida» `batch.schemaIssue_invalid_date`
@@ -390,13 +424,13 @@
 - «valor no permitido» `batch.schemaIssue_not_allowed`
 - «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
 - «vía {providers}» `batch.usageProviders`
-
-### Varios (6/6)
-
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
+
+### Varios (7/7)
+
 - «{count} filas» `batch.schemaResultCount`
 - «{count} imágenes pasan por el preprocesado. Las que ya están preprocesadas se saltean.» `batch.preprocessCount`
 - «{count} intentos» `batch.attempts`
@@ -408,6 +442,7 @@
 - «{count} resultados» `batch.resultCount`
 - «{count} seleccionadas» `batch.selectedCount`
 - «{count} ya procesados» `batch.planDone.other`
+- «{done} de {total}» `batch.trialProgress`
 - «{done} de {total} páginas o fragmentos procesados» `batch.unitsOf`
 - «{done} de {total} registros sincronizados» `batch.bibliographyProgress`
 - «{done} de {total} resueltos» `batch.resolvedOf`
