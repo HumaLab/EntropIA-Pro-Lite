@@ -7,7 +7,7 @@
 //! transaction. The schema id travels in the task contract, so a task always
 //! runs the schema it was admitted for.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -775,6 +775,89 @@ pub fn publish_schema_output(
     Ok(())
 }
 
+/// Everything one extraction reads from the archive before the model call,
+/// shared by the queue executor and the trial runs.
+struct PreparedExtraction {
+    schema: ExtractionSchema,
+    item_id: String,
+    text: String,
+    /// Which content version this run executes: the latest row, matching the
+    /// current definition in `schema`. Recorded on the run and its records,
+    /// so a later edit never rewrites this run's provenance.
+    version: Option<SchemaVersion>,
+    /// What the route resolved, so the caller records what this run used;
+    /// both stay NULL when it did not resolve.
+    provider: Option<String>,
+    model_id: Option<String>,
+    /// The model override the request sends: the per-schema custom slot on a
+    /// custom server, the schema's own model on OpenRouter.
+    model_override: Option<String>,
+}
+
+/// Reads one extraction's inputs. Errors carry the executor's fatal code.
+fn prepare(
+    conn: &Connection,
+    schema_id: &str,
+    asset_id: &str,
+) -> Result<PreparedExtraction, (&'static str, String)> {
+    let storage = |error: String| ("storage_unavailable", error);
+    let schema = load_schema(conn, schema_id)
+        .map_err(storage)?
+        .ok_or_else(|| {
+            (
+                "schema_deleted",
+                format!("Schema {schema_id} no longer exists"),
+            )
+        })?;
+    let item_id = crate::nlp::lookup_item_id_for_asset(conn, asset_id)
+        .map_err(storage)?
+        .ok_or_else(|| {
+            (
+                "source_deleted",
+                format!("Asset {asset_id} no longer exists"),
+            )
+        })?;
+    let text = crate::nlp::text_provider::get_asset_text(conn, asset_id).map_err(storage)?;
+    let version = latest_schema_version(conn, schema_id).map_err(storage)?;
+    // An unresolvable custom slot is not fatal here: a text-less asset or a
+    // local run needs no remote model, and a remote request resolves the
+    // shared custom fallback itself and fails with `no_custom_server_model`.
+    let (provider, model_id, model_override) = match resolve_schema_route_info(conn, &schema) {
+        Ok((provider, model, model_override)) => (Some(provider), Some(model), model_override),
+        Err(_) => (None, None, None),
+    };
+    Ok(PreparedExtraction {
+        schema,
+        item_id,
+        text,
+        version,
+        provider,
+        model_id,
+        model_override,
+    })
+}
+
+/// The model call plus the parsing of its reply. Blocks: it opens its own
+/// connection, so the caller must hold no write transaction.
+fn execute(
+    app: &AppHandle,
+    db_path: &Path,
+    asset_id: &str,
+    prepared: &PreparedExtraction,
+) -> Result<Vec<Value>, String> {
+    let schema = &prepared.schema;
+    crate::llm::extract_schema_for_asset_blocking(
+        app,
+        db_path,
+        asset_id,
+        prompt_fields(&schema.fields),
+        prepared.model_override.clone(),
+        schema.clarifications.clone().unwrap_or_default(),
+        schema.output_example_json.clone().unwrap_or_default(),
+    )
+    .map(|raw| parse_records(&raw, &schema.fields))
+}
+
 pub struct SchemaExtractExecutor {
     app: AppHandle,
     db_path: PathBuf,
@@ -817,52 +900,12 @@ impl Executor for SchemaExtractExecutor {
             Ok(conn) => conn,
             Err(error) => return fatal("storage_unavailable", error),
         };
-        let schema = match load_schema(&conn, schema_id) {
-            Ok(Some(schema)) => schema,
-            Ok(None) => {
-                return fatal(
-                    "schema_deleted",
-                    format!("Schema {schema_id} no longer exists"),
-                )
-            }
-            Err(error) => return fatal("storage_unavailable", error),
-        };
-        let item_id = match crate::nlp::lookup_item_id_for_asset(&conn, &task.asset_id) {
-            Ok(Some(item_id)) => item_id,
-            Ok(None) => {
-                return fatal(
-                    "source_deleted",
-                    format!("Asset {} no longer exists", task.asset_id),
-                )
-            }
-            Err(error) => return fatal("storage_unavailable", error),
-        };
-        let text = match crate::nlp::text_provider::get_asset_text(&conn, &task.asset_id) {
-            Ok(text) => text,
-            Err(error) => return fatal("storage_unavailable", error),
-        };
-        // Which content version this run executes: the latest row, matching
-        // the current definition loaded above. Recorded on the run and its
-        // records, so a later edit never rewrites this run's provenance.
-        let schema_version_id = match latest_schema_version(&conn, schema_id) {
-            Ok(version) => version.map(|version| version.id),
-            Err(error) => return fatal("storage_unavailable", error),
-        };
-        // The model override the request sends: the per-schema custom slot on
-        // a custom server, the schema's own model on OpenRouter. Resolved
-        // here because the connection is dropped below. An unresolvable
-        // custom slot is not fatal here: a text-less asset or a local run
-        // needs no remote model, and a remote request resolves the shared
-        // custom fallback itself and fails with `no_custom_server_model`.
-        // The resolved provider and model travel with the output so the
-        // publisher records what this run used; both stay NULL when the
-        // route did not resolve.
-        let (provider, model_id, model_override) = match resolve_schema_route_info(&conn, &schema) {
-            Ok((provider, model, model_override)) => (Some(provider), Some(model), model_override),
-            Err(_) => (None, None, None),
+        let prepared = match prepare(&conn, schema_id, &task.asset_id) {
+            Ok(prepared) => prepared,
+            Err((code, message)) => return fatal(code, message),
         };
         drop(conn);
-        if text.trim().is_empty() {
+        if prepared.text.trim().is_empty() {
             return done(
                 ExecOutput::Success {
                     outcome: "no_source_text".to_string(),
@@ -874,18 +917,8 @@ impl Executor for SchemaExtractExecutor {
         if stop.stopped() {
             return done(ExecOutput::Stopped, None);
         }
-        let fields = prompt_fields(&schema.fields);
-        match crate::llm::extract_schema_for_asset_blocking(
-            &self.app,
-            &self.db_path,
-            &task.asset_id,
-            fields,
-            model_override,
-            schema.clarifications.unwrap_or_default(),
-            schema.output_example_json.unwrap_or_default(),
-        ) {
-            Ok(raw) => {
-                let records = parse_records(&raw, &schema.fields);
+        match execute(&self.app, &self.db_path, &task.asset_id, &prepared) {
+            Ok(records) => {
                 let count = records.len();
                 done(
                     ExecOutput::Success {
@@ -893,11 +926,11 @@ impl Executor for SchemaExtractExecutor {
                         receipt: format!(r#"{{"records":{count}}}"#),
                     },
                     Some(SchemaComputeOutput {
-                        item_id,
-                        schema_id: schema.id,
-                        schema_version_id,
-                        provider,
-                        model_id,
+                        item_id: prepared.item_id,
+                        schema_id: prepared.schema.id,
+                        schema_version_id: prepared.version.map(|version| version.id),
+                        provider: prepared.provider,
+                        model_id: prepared.model_id,
                         records,
                     }),
                 )
@@ -1381,6 +1414,7 @@ pub async fn extraction_records_list(
 }
 
 pub mod edits;
+pub mod trial;
 
 #[cfg(test)]
 mod tests {
