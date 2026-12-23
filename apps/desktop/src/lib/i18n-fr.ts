@@ -2867,7 +2867,7 @@ export const fr: PartialDictionary = {
   'sync.card.reverifyDone': 'Revérification en file d’attente.',
   'sync.card.fullResync': 'Refaire la synchronisation complète',
   'sync.card.fullResyncHint':
-    'Télécharge à nouveau tout depuis le serveur. Utile si deux appareils affichent des données différentes. N’agit qu’avec l’option « Tout ».',
+    'Télécharge à nouveau tout depuis le serveur. Utile si deux appareils affichent des données différentes.',
   'sync.card.fullResyncTitle': 'Refaire la synchronisation complète ?',
   'sync.card.fullResyncMessage':
     'Tout le contenu du serveur est téléchargé à nouveau pour corriger les différences entre appareils. Les modifications pas encore envoyées sont conservées. Cela peut prendre quelques minutes.',

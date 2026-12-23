@@ -125,11 +125,19 @@
     const address = email.trim()
     if (!address) return
     shareError = ''
-    // A document the server has never seen cannot be shared: wait for a sync.
     return run(
       async () => {
-        await syncAndWait()
-        share = await shareWriting(documentId, address)
+        // A document the server has never seen cannot be shared: wait for a
+        // sync. If it fails the document may be there already, so share anyway.
+        let syncError: unknown = null
+        await syncAndWait().catch((error) => (syncError = error))
+        try {
+          share = await shareWriting(documentId, address)
+        } catch (error) {
+          // The failed sync explains it better, except a timeout's bare code.
+          const explained = syncError && !String(syncError).includes('sync_timeout')
+          throw explained ? syncError : error
+        }
         email = ''
       },
       (message) => (shareError = describeSyncError(message) || message)

@@ -1463,7 +1463,7 @@ const es = {
   'sync.card.reverifyDone': 'Re-verificación encolada.',
   'sync.card.fullResync': 'Rehacer sincronización completa',
   'sync.card.fullResyncHint':
-    'Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos. Solo actúa con la opción «Todo».',
+    'Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos.',
   'sync.card.fullResyncTitle': '¿Rehacer la sincronización completa?',
   'sync.card.fullResyncMessage':
     'Se vuelve a descargar todo lo que está en el servidor para corregir diferencias entre equipos. Los cambios que todavía no se subieron se conservan. Puede tardar unos minutos.',
@@ -6417,7 +6417,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.reverifyDone': 'Re-verification queued.',
   'sync.card.fullResync': 'Redo full sync',
   'sync.card.fullResyncHint':
-    'Downloads everything from the server again. Useful if two devices show different data. Only works with the «Everything» option.',
+    'Downloads everything from the server again. Useful if two devices show different data.',
   'sync.card.fullResyncTitle': 'Redo the full sync?',
   'sync.card.fullResyncMessage':
     'Everything on the server is downloaded again to fix differences between devices. Changes not yet uploaded are kept. It can take a few minutes.',

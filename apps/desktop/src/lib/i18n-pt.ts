@@ -2810,7 +2810,7 @@ export const pt: PartialDictionary = {
   'sync.card.reverifyDone': 'Reverificação na fila.',
   'sync.card.fullResync': 'Refazer sincronização completa',
   'sync.card.fullResyncHint':
-    'Baixa tudo do servidor novamente. Útil se dois dispositivos mostram dados diferentes. Só atua com a opção «Tudo».',
+    'Baixa tudo do servidor novamente. Útil se dois dispositivos mostram dados diferentes.',
   'sync.card.fullResyncTitle': 'Refazer a sincronização completa?',
   'sync.card.fullResyncMessage':
     'Tudo o que está no servidor é baixado novamente para corrigir diferenças entre dispositivos. As alterações ainda não enviadas são mantidas. Pode levar alguns minutos.',

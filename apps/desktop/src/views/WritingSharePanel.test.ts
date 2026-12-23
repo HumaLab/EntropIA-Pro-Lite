@@ -191,13 +191,48 @@ describe('WritingSharePanel: share with another account (S8)', () => {
     expect(shared()).toHaveLength(1)
   })
 
-  it('shows the error and does not share when the sync fails', async () => {
-    await share()
+  const shareFails = (replies: Record<string, unknown> = {}) =>
+    answer({
+      sync_writing_shares: [],
+      sync_now: status({}),
+      sync_writing_share: () => Promise.reject('el documento no existe'),
+      ...replies,
+    })
+
+  function failSync() {
     syncStore.setStatus(status({ state: 'syncing' }))
     syncStore.setStatus(status({ state: 'error', message: 'el servidor no respondió' }))
+  }
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('el servidor no respondió')
+  it('shares anyway when the sync fails: the document may already be there', async () => {
+    await share()
     expect(shared()).toHaveLength(0)
+    failSync()
+
+    expect(await screen.findByText('ana@ejemplo.org')).toBeInTheDocument()
+    expect(shared()).toHaveLength(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the sync error when both the sync and the share fail', async () => {
+    shareFails()
+    await share()
+    failSync()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('el servidor no respondió')
+    expect(alert).not.toHaveTextContent('el documento no existe')
+    expect(shared()).toHaveLength(1)
+  })
+
+  it('shows the share error, never «sync_timeout», when the sync times out', async () => {
+    shareFails({ sync_now: () => Promise.reject('sync_timeout') })
+    await share()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('el documento no existe')
+    expect(alert).not.toHaveTextContent('sync_timeout')
+    expect(shared()).toHaveLength(1)
   })
 })
 

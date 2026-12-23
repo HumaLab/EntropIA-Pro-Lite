@@ -3622,7 +3622,7 @@
 - «Usá una URL https (o http solo para localhost).»
 - «Ver detalle»
 - «Visto: {when}»
-- «Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos. Solo actúa con la opción «Todo».»
+- «Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos.»
 - «Zona de riesgo»
 - «https://sync.tu-dominio.com»
 - «tu@email.com»

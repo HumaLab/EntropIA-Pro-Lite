@@ -425,6 +425,8 @@
   function cancelScopeAll() {
     showScopeAll = false
     scope = 'writings'
+    // Another device may have chosen «Todo» while the dialog was open.
+    void refreshScope()
   }
 
   function confirmScopeAll() {
@@ -437,6 +439,8 @@
     feedback = null
     try {
       await syncSetScope(next)
+      // A pass that ended before the save has put the old choice back.
+      await refreshScope()
       await syncStore.refresh()
     } catch (error) {
       scope = previous

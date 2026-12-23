@@ -799,11 +799,21 @@ describe('SyncSettingsCard — isolated dev profile', () => {
 })
 
 describe('SyncSettingsCard — what to sync (S1, S2)', () => {
+  /** The account's choice, as the backend keeps it. */
+  let stored: string
+  const scopeRoutes = {
+    sync_get_scope: () => stored,
+    sync_set_scope: (args?: unknown) => {
+      stored = (args as { scope: string }).scope
+    },
+  }
+
   beforeEach(() => {
     locale.set('es')
     mockInvoke.mockReset()
     setSyncState(status())
-    routeInvoke()
+    stored = 'writings'
+    routeInvoke(scopeRoutes)
   })
 
   afterEach(() => {
@@ -824,7 +834,7 @@ describe('SyncSettingsCard — what to sync (S1, S2)', () => {
   })
 
   it('marks the stored choice', async () => {
-    routeInvoke({ sync_get_scope: () => 'all' })
+    stored = 'all'
     render(SyncSettingsCard)
 
     await waitFor(async () => expect(await option('Todo')).toBeChecked())
@@ -875,7 +885,7 @@ describe('SyncSettingsCard — what to sync (S1, S2)', () => {
   })
 
   it('goes back to «Solo escritos» at once, without asking', async () => {
-    routeInvoke({ sync_get_scope: () => 'all' })
+    stored = 'all'
     render(SyncSettingsCard)
     await waitFor(async () => expect(await option('Todo')).toBeChecked())
 
@@ -898,8 +908,6 @@ describe('SyncSettingsCard — what to sync (S1, S2)', () => {
   })
 
   it('shows the choice made on another device once a sync brings it', async () => {
-    let stored = 'writings'
-    routeInvoke({ sync_get_scope: () => stored })
     render(SyncSettingsCard)
     expect(await option('Solo escritos')).toBeChecked()
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('sync_get_scope'))
@@ -909,6 +917,46 @@ describe('SyncSettingsCard — what to sync (S1, S2)', () => {
 
     await waitFor(async () => expect(await option('Todo')).toBeChecked())
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('stays on «Todo» when a sync ends before the choice is saved', async () => {
+    let finishSave: () => void = () => {}
+    routeInvoke({
+      ...scopeRoutes,
+      sync_set_scope: (args) =>
+        new Promise<void>((resolve) => {
+          finishSave = () => {
+            scopeRoutes.sync_set_scope(args)
+            resolve()
+          }
+        }),
+    })
+    render(SyncSettingsCard)
+    const dialog = await chooseAll()
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sincronizar todo' }))
+    await waitFor(() => expect(setCalls()).toHaveLength(1))
+
+    // The pass that was running ends and the card reads the old choice.
+    setSyncState(status({ last_sync_at: 2 }))
+    await waitFor(async () => expect(await option('Solo escritos')).toBeChecked())
+    finishSave()
+
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+  })
+
+  it('shows «Todo» after cancelling when another device chose it meanwhile', async () => {
+    render(SyncSettingsCard)
+    const dialog = await chooseAll()
+    stored = 'all'
+    setSyncState(status({ last_sync_at: 2 }))
+    // That read is over before the person cancels.
+    await new Promise((resolve) => setTimeout(resolve))
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+    expect(setCalls()).toHaveLength(0)
   })
 })
 

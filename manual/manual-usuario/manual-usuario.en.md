@@ -1456,7 +1456,7 @@ The choice applies to all your computers: you make it on one and the others adop
 
 > **Warning:** with **Writings only**, your photos and collections are not backed up to the cloud. To protect them, make [backups](#copias-de-seguridad).
 
-EntropIA (Lite and Pro) uses the included service; you cannot change its address or choose individual collections to sync. If the first sync includes more than 500 MiB (about 525 MB), EntropIA asks for confirmation before continuing.
+EntropIA (Lite and Pro) uses the included service; you cannot change its address or choose individual collections to sync. With **Everything**, EntropIA can also ask for confirmation if the first sync exceeds 500 MiB (about 525 MB).
 
 ### 15.2. States, errors and data
 
