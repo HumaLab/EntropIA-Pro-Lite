@@ -604,6 +604,89 @@ async fn two_device_create_push_receive_text_title_status() {
     );
 }
 
+/// The account scope against a real server: with writings only a document and
+/// its later edit travel while the collection it is linked to stays home; the
+/// choice made on one device reaches the other, and "all" brings the rest.
+#[tokio::test]
+async fn two_device_writings_only_then_everything() {
+    let Some(server) = TestServer::start().await else {
+        server_skip_notice();
+        return;
+    };
+    let mut a = Device::new(&server.base_url);
+    let email = a.register_and_login().await;
+    let mut b = Device::new(&server.base_url);
+    b.login(&email).await;
+    let links = |device: &Device| -> i64 {
+        device
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM writing_document_collections
+                  WHERE collection_id = 'legajo'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("links")
+    };
+    let collections = |device: &Device| -> i64 {
+        device
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM collections WHERE id = 'legajo'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("collections")
+    };
+
+    a.api
+        .put_sync_scope(&a.token, "writings")
+        .await
+        .expect("choose writings");
+    a.conn
+        .execute(
+            "INSERT INTO collections (id, name, created_at, updated_at)
+             VALUES ('legajo', 'Legajo', 1, 1)",
+            [],
+        )
+        .expect("collection");
+    let id = create_doc(&a.conn, "Acta", &content_text("Texto base"));
+    a.conn
+        .execute(
+            "INSERT INTO writing_document_collections
+               (document_id, collection_id, is_primary, created_at)
+             VALUES (?1, 'legajo', 1, 1)",
+            [&id],
+        )
+        .expect("link");
+    converge(&a, &b, 3).await;
+
+    let received = load_document(&b.conn, &id).expect("B receives the document");
+    assert_eq!((collections(&b), links(&b)), (0, 0));
+    let usage = a.api.usage(&a.token).await.expect("usage");
+    assert_eq!(usage.rows, 1, "only the document reached the server");
+
+    // B's edit must not strip the link it cannot store.
+    save_doc(
+        &mut b.conn,
+        &id,
+        received.revision,
+        &content_text("Texto editado en B"),
+    );
+    converge(&b, &a, 3).await;
+    let edited = load_document(&a.conn, &id).expect("A keeps the document");
+    assert!(text_of(&edited.current_content_json).contains("Texto editado en B"));
+    assert_eq!(links(&a), 1, "A keeps its link");
+
+    b.api
+        .put_sync_scope(&b.token, "all")
+        .await
+        .expect("choose everything");
+    converge(&a, &b, 3).await;
+    assert_eq!((collections(&b), links(&b)), (1, 1));
+    assert_eq!((a.document_count(), b.document_count()), (1, 1));
+}
+
 /// Divergent edits on the same document must converge to the LWW winner plus
 /// exactly ONE visible conflict copy carrying the losing manuscript — visible
 /// on BOTH devices (the copy syncs back), and never duplicated by retries or
