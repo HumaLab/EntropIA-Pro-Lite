@@ -444,6 +444,12 @@ async fn engine_loop(
 
         // Gate (DESIGN §3.1): refuse to run until capture ensured + session.
         if !is_gated_open(&conn) {
+            // Logged out, no cycle drains what the person keeps changing.
+            if snapshot_oplog(&conn).unwrap_or(0) > 0 {
+                if let Err(error) = compact_oplog(&conn) {
+                    log::warn!(target: "sync", "{error}");
+                }
+            }
             publish(&app_handle, &status, &conn, SyncState::Disabled, None);
             continue;
         }
@@ -801,27 +807,48 @@ pub async fn run_cycle<A: SyncApi>(
     Ok(())
 }
 
-/// Adopts the account's scope, which another device may have changed. A server
-/// without the endpoint (404) keeps the local copy, and a value this version
-/// does not know counts as `writings`.
+/// Adopts the account's scope, which another device may have changed, and forgets
+/// the library when the account freed it since the last cycle. A server without
+/// the endpoint (404) keeps the local copy, and a scope this version does not
+/// know counts as `writings`.
+///
+/// The generation is compared as different, not higher: a restored server can go
+/// back. Only the engine adopts it, between cycles: anything still recording what
+/// a push or a pull left on the server would otherwise mix both libraries.
 async fn refresh_scope<A: SyncApi>(
     api: &A,
     token: &str,
     conn: &Connection,
 ) -> Result<(), CycleError> {
-    let read = || meta_get(conn, "sync_scope").map_err(|e| CycleError::Fatal { message: e });
-    let before = read()?;
-    let scope = match api.get_sync_scope(token).await {
-        Ok(scope) if scope == "all" => "all",
-        Ok(_) => "writings",
+    let before = meta_get(conn, "sync_scope").map_err(|e| CycleError::Fatal { message: e })?;
+    let account = match api.get_sync_scope(token).await {
+        Ok(account) => account,
         Err(error) if error.status() == Some(404) => return Ok(()),
         Err(error) => return Err(classify_error(error)),
     };
-    // A choice made here during the request is newer than this answer.
-    if read()? == before {
-        meta_set(conn, "sync_scope", scope).map_err(|e| CycleError::Fatal { message: e })?;
+    let adopt = || -> Result<(), String> {
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        // A choice made here during the request is newer than this answer.
+        if meta_get(&tx, "sync_scope")? == before {
+            let scope = known_scope(&account.scope);
+            meta_set(&tx, "sync_scope", scope)?;
+        }
+        if meta_get_i64(&tx, "library_generation")? != account.library_generation {
+            crate::sync::pull::forget_library(&tx)?;
+            meta_set_i64(&tx, "library_generation", account.library_generation)?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    };
+    adopt().map_err(|e| CycleError::Fatal { message: e })
+}
+
+/// The scope to store for what the server answered.
+pub(crate) fn known_scope(scope: &str) -> &'static str {
+    if scope == "all" {
+        "all"
+    } else {
+        "writings"
     }
-    Ok(())
 }
 
 /// The corpus phases of a cycle: inherited queues, seeding, push, pull and the
@@ -971,6 +998,13 @@ async fn push_cycle<A: SyncApi>(
         if matches!(change.table.as_str(), "assets" | "web_captures") && writings_only(conn) {
             return Ok(());
         }
+        // Its file is still to be downloaded: the row waits for it.
+        if change.op == "upsert"
+            && awaits_file(conn, &change.table, &change.row_id)
+                .map_err(|e| CycleError::Fatal { message: e })?
+        {
+            continue;
+        }
         if change.table == "assets" && change.op == "upsert" {
             match prepare_asset_push(api, token, conn, app_data_dir, &mut change, limits).await {
                 Ok(AssetPushOutcome::Ready) => ready.push(change),
@@ -1068,6 +1102,21 @@ async fn push_cycle<A: SyncApi>(
     .map_err(|e| CycleError::Fatal { message: e })?;
 
     Ok(())
+}
+
+/// Whether the file of an asset or web capture is still in a download queue.
+fn awaits_file(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
+    let queue = match table {
+        "assets" => "sync_pending_blobs WHERE asset_id",
+        "web_captures" => "sync_web_pending_blobs WHERE capture_id",
+        _ => return Ok(false),
+    };
+    conn.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM {queue} = ?1)"),
+        [row_id],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("[sync] failed to look for a pending file: {e}"))
 }
 
 // ---------------------------------------------------------------------------

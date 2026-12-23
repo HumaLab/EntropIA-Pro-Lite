@@ -1,7 +1,7 @@
 //! Capture triggers (DESIGN §4.1, §6.1). 57 triggers (19 synced tables × 3 ops)
-//! mark dirty rows in `sync_oplog`. Capture is gated by session: each trigger
-//! only fires when `capture_enabled='1'` and `applying<>'1'` (echo suppression
-//! during pull apply). `ensure_capture` is self-healing across schema rebuilds.
+//! mark dirty rows in `sync_oplog`. Capture starts with the first login and stays
+//! on after a logout, for that same account: each trigger only fires when
+//! `capture_enabled='1'` and `applying<>'1'` (echo suppression during pull apply). `ensure_capture` is self-healing across schema rebuilds.
 
 use rusqlite::Connection;
 
@@ -233,7 +233,7 @@ fn now_ms() -> i64 {
 ///    DROP every `trg_sync_*` then CREATE (template upgrade).
 /// 3. If no session is configured (`device_id` absent) and no account left changes
 ///    pending at logout: `DELETE FROM sync_oplog`. Marked entries wait for their
-///    account's next login (`session::clear_sync_state`).
+///    account's next login (`session::clear_sync_state`), one per row.
 /// 4. If a table's triggers were ABSENT before this run (a new table or a rebuild
 ///    that dropped them) and a session exists: re-seed that table's oplog with
 ///    `'U'` entries. A pure template upgrade of an already-capturing table is NOT
@@ -294,10 +294,13 @@ pub fn ensure_capture(conn: &Connection) -> Result<(), String> {
     }
 
     // Step 3: no session and no account waiting ⇒ the oplog is meaningless.
-    if !has_session && meta_get(conn, crate::sync::session::PENDING_CHANGES_ACCOUNT_KEY)?.is_none()
-    {
-        conn.execute_batch("DELETE FROM sync_oplog;")
-            .map_err(|e| format!("Failed to clear sync_oplog: {e}"))?;
+    if !has_session {
+        if meta_get(conn, crate::sync::session::PENDING_CHANGES_ACCOUNT_KEY)?.is_none() {
+            conn.execute_batch("DELETE FROM sync_oplog;")
+                .map_err(|e| format!("Failed to clear sync_oplog: {e}"))?;
+        } else {
+            crate::sync::push::compact_oplog(conn)?;
+        }
     }
 
     meta_set(conn, "triggers_version", TRIGGERS_VERSION)?;
@@ -561,9 +564,21 @@ mod tests {
 
         ensure_capture(&conn).expect("restart");
         assert_eq!(oplog_count(&conn), 1);
-        conn.execute("UPDATE collections SET name='D' WHERE id='c1'", [])
-            .expect("edit without a session");
-        assert_eq!(oplog_count(&conn), 1, "capture stays off without a session");
+        conn.execute_batch(
+            "UPDATE collections SET name='D' WHERE id='c1';
+             INSERT INTO collections(id,name,created_at,updated_at) VALUES('c2','C',1,1);",
+        )
+        .expect("edits while logged out");
+        assert_eq!(oplog_count(&conn), 3, "captured for the same account");
+
+        // A template upgrade keeps one entry per row and seeds nothing else.
+        conn.execute_batch(
+            "DELETE FROM sync_oplog WHERE row_id = 'c2';
+             UPDATE sync_meta SET value = '0' WHERE key = 'triggers_version';",
+        )
+        .expect("older template");
+        ensure_capture(&conn).expect("upgrade");
+        assert_eq!(oplog_count(&conn), 1);
     }
 
     #[test]

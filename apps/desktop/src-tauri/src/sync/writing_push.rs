@@ -8,6 +8,7 @@
 
 #![allow(dead_code)]
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -193,14 +194,16 @@ pub(crate) enum WritingPushOutcome {
 
 /// Captures one coherent outbox/document snapshot and preflights the exact JSON
 /// request body against the server-advertised byte limit. This helper only
-/// reads catch-up evidence; it never marks catch-up complete.
+/// reads catch-up evidence; it never marks catch-up complete. Documents in
+/// `skip` were already tried in this cycle.
 pub(crate) fn prepare_writing_push(
     conn: &Connection,
     data_root: &Path,
     health: &HealthResponse,
+    skip: &HashSet<String>,
 ) -> WritingPushPreparation {
     match with_local_savepoint(conn, PREPARE_SAVEPOINT, || {
-        prepare_writing_push_in_savepoint(conn, data_root, health)
+        prepare_writing_push_in_savepoint(conn, data_root, health, skip)
     }) {
         Ok(Some(prepared)) => WritingPushPreparation::Ready(prepared),
         Ok(None) => WritingPushPreparation::Idle,
@@ -212,6 +215,7 @@ fn prepare_writing_push_in_savepoint(
     conn: &Connection,
     data_root: &Path,
     health: &HealthResponse,
+    skip: &HashSet<String>,
 ) -> Result<Option<PreparedWritingPush>, WritingPushPending> {
     if health.epoch.is_empty() {
         return Err(WritingPushPending::new(
@@ -243,7 +247,11 @@ fn prepare_writing_push_in_savepoint(
     let clock_offset = super::push::clock_offset(conn)
         .map_err(|message| WritingPushPending::new(WritingPushPendingKind::LocalState, message))?;
     let build = build_push_changes(conn, data_root).map_err(pending_from_writing)?;
-    let Some(draft) = build.ready.into_iter().next() else {
+    let Some(draft) = build
+        .ready
+        .into_iter()
+        .find(|draft| !skip.contains(&draft.document_id))
+    else {
         if build.pending_files.is_empty() {
             return Ok(None);
         }

@@ -117,6 +117,22 @@ pub(crate) fn clear_account_metadata(conn: &Connection) -> ResearchResult<()> {
     .map_err(|error| ResearchError::sql("Failed to clear research sync metadata", error))
 }
 
+/// Forgets what the server held, after the account freed its library: the
+/// catch-up runs again from zero and every terminal job is sent again. A queued
+/// remote job lost its report with the library; a queued delete still applies.
+/// The row versions go with the corpus ones.
+pub(crate) fn forget_server_state(conn: &Connection) -> ResearchResult<()> {
+    conn.execute(
+        "DELETE FROM sync_meta
+          WHERE key IN (?1, ?2)
+             OR (substr(key, 1, length(?3)) = ?3
+                 AND json_valid(value) AND json_extract(value, '$.deleted') = 0)",
+        params![CATCHUP_KEY, PULL_CURSOR_KEY, RECEIVE_PREFIX],
+    )
+    .map(|_| ())
+    .map_err(|error| ResearchError::sql("Failed to forget research sync state", error))
+}
+
 /// Drops every pending job snapshot or delete, when another account logs in.
 /// Runs inside the caller's transaction.
 pub(crate) fn clear_outbox(conn: &Connection) -> ResearchResult<()> {
@@ -207,7 +223,8 @@ pub(crate) fn seed_terminal_outbox(conn: &Connection, state: &Connection) -> Res
                  ON CONFLICT(key) DO NOTHING",
                 params![
                     format!("{OUTBOX_PREFIX}{job_id}"),
-                    new_outbox_value('U', now_ms()),
+                    // Nobody changed it now: any real change beats it.
+                    new_outbox_value('U', 0),
                 ],
             )
             .map_err(|error| ResearchError::sql("Failed to seed research outbox", error))?;

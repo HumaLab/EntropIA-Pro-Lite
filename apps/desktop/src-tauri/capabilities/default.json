@@ -284,6 +284,7 @@
     "allow-sync-get-scope",
     "allow-sync-set-auto",
     "allow-sync-set-scope",
+    "allow-sync-free-library",
     "allow-sync-list-devices",
     "allow-sync-revoke-device",
     "allow-sync-list-conflicts",

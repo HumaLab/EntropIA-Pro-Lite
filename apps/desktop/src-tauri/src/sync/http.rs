@@ -605,10 +605,19 @@ pub struct HealthResponse {
     pub limits: HealthLimits,
 }
 
-/// Body of `GET` and `PUT /v1/sync/scope`.
-#[derive(Debug, Serialize, Deserialize)]
-struct SyncScope {
-    scope: String,
+/// What the account syncs (`GET /v1/sync/scope`). `library_generation` changes
+/// every time the account frees its library; a server without it answers none.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AccountScope {
+    pub scope: String,
+    #[serde(default)]
+    pub library_generation: i64,
+}
+
+/// Answer of `DELETE /v1/sync/library`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct FreedLibrary {
+    pub freed_bytes: i64,
 }
 
 /// Result of a blob HEAD probe: `true` when the server already holds the blob.
@@ -721,7 +730,15 @@ pub trait SyncApi {
     fn get_sync_scope(
         &self,
         token: &str,
-    ) -> impl std::future::Future<Output = Result<String, SyncError>> + Send;
+    ) -> impl std::future::Future<Output = Result<AccountScope, SyncError>> + Send;
+
+    /// Removes from the server everything but the writings (PROTOCOL
+    /// `DELETE /v1/sync/library`), re-authenticating with the password.
+    fn free_library(
+        &self,
+        token: &str,
+        req: DeleteAccountRequest,
+    ) -> impl std::future::Future<Output = Result<FreedLibrary, SyncError>> + Send;
 
     /// Changes what the account syncs, on every device (PROTOCOL
     /// `PUT /v1/sync/scope`).
@@ -785,6 +802,18 @@ pub trait SyncApi {
         since: i64,
         limit: i64,
     ) -> impl std::future::Future<Output = Result<PullResponse, SyncError>> + Send;
+
+    /// The same opted-in pull asking for writing rows alone (`only`). A server
+    /// that ignores it answers every table, so callers still filter.
+    fn pull_writings_only(
+        &self,
+        token: &str,
+        schema_tag: &str,
+        since: i64,
+        limit: i64,
+    ) -> impl std::future::Future<Output = Result<PullResponse, SyncError>> + Send {
+        self.pull_with_writing_envelope_v1(token, schema_tag, since, limit)
+    }
 
     /// Pulls with the exact writing-envelope-v1 capability opt-in. The default
     /// fails locally rather than delegating to [`SyncApi::pull`] without a header.
@@ -994,6 +1023,7 @@ impl HttpSyncApi {
         since: i64,
         limit: i64,
         capability: Option<&str>,
+        only: Option<&str>,
     ) -> Result<PullResponse, SyncError> {
         let request = self
             .client
@@ -1006,6 +1036,7 @@ impl HttpSyncApi {
         };
         let response = request
             .query(&[("since", since), ("limit", limit)])
+            .query(&only.map(|table| [("only", table)]))
             .send()
             .await
             .map_err(|e| Self::network_err("pull request", e))?;
@@ -1221,7 +1252,23 @@ impl SyncApi for HttpSyncApi {
         ensure_success(response).await.map(|_| ())
     }
 
-    async fn get_sync_scope(&self, token: &str) -> Result<String, SyncError> {
+    async fn free_library(
+        &self,
+        token: &str,
+        req: DeleteAccountRequest,
+    ) -> Result<FreedLibrary, SyncError> {
+        let response = self
+            .client
+            .delete(self.url("/v1/sync/library"))
+            .bearer_auth(token)
+            .json(&req)
+            .send()
+            .await
+            .map_err(|e| Self::network_err("free library request", e))?;
+        parse_json(response).await
+    }
+
+    async fn get_sync_scope(&self, token: &str) -> Result<AccountScope, SyncError> {
         let response = self
             .client
             .get(self.url("/v1/sync/scope"))
@@ -1229,8 +1276,7 @@ impl SyncApi for HttpSyncApi {
             .send()
             .await
             .map_err(|e| Self::network_err("get sync scope request", e))?;
-        let body: SyncScope = parse_json(response).await?;
-        Ok(body.scope)
+        parse_json(response).await
     }
 
     async fn put_sync_scope(&self, token: &str, scope: &str) -> Result<(), SyncError> {
@@ -1238,9 +1284,7 @@ impl SyncApi for HttpSyncApi {
             .client
             .put(self.url("/v1/sync/scope"))
             .bearer_auth(token)
-            .json(&SyncScope {
-                scope: scope.to_string(),
-            })
+            .json(&serde_json::json!({ "scope": scope }))
             .send()
             .await
             .map_err(|e| Self::network_err("put sync scope request", e))?;
@@ -1317,6 +1361,25 @@ impl SyncApi for HttpSyncApi {
             since,
             limit,
             Some(ORDINARY_SYNC_CAPABILITIES),
+            None,
+        )
+        .await
+    }
+
+    async fn pull_writings_only(
+        &self,
+        token: &str,
+        schema_tag: &str,
+        since: i64,
+        limit: i64,
+    ) -> Result<PullResponse, SyncError> {
+        self.pull_request(
+            token,
+            schema_tag,
+            since,
+            limit,
+            Some(WRITING_ENVELOPE_V1_CAPABILITY),
+            Some("writing_envelopes"),
         )
         .await
     }
@@ -1334,6 +1397,7 @@ impl SyncApi for HttpSyncApi {
             since,
             limit,
             Some(WRITING_ENVELOPE_V1_CAPABILITY),
+            None,
         )
         .await
     }
@@ -1351,6 +1415,7 @@ impl SyncApi for HttpSyncApi {
             since,
             limit,
             Some(RESEARCH_ENVELOPE_V1_CAPABILITY),
+            None,
         )
         .await
     }
@@ -1383,6 +1448,7 @@ impl SyncApi for HttpSyncApi {
             since,
             limit,
             Some(BIBLIOGRAPHY_DERIVED_V1_CAPABILITY),
+            None,
         )
         .await
     }
@@ -1932,11 +1998,11 @@ mod tests {
     #[tokio::test]
     async fn the_sync_scope_is_read_with_get_and_written_with_put() {
         let (server_url, request_rx, handle) =
-            spawn_loopback_server(200, r#"{"scope":"all","future_field":1}"#);
+            spawn_loopback_server(200, r#"{"scope":"all","library_generation":3,"x":1}"#);
         let api = HttpSyncApi::new(&server_url).expect("HTTP client");
         let scope = api.get_sync_scope("test-token").await.expect("get scope");
         let request = finish_loopback_request(request_rx, handle);
-        assert_eq!(scope, "all");
+        assert_eq!((scope.scope.as_str(), scope.library_generation), ("all", 3));
         assert_eq!(request.request_line, "GET /v1/sync/scope HTTP/1.1");
         assert_eq!(
             header_values(&request, "authorization"),
@@ -1958,6 +2024,69 @@ mod tests {
         );
         let body: serde_json::Value = serde_json::from_slice(&request.body).expect("body");
         assert_eq!(body, serde_json::json!({ "scope": "writings" }));
+    }
+
+    #[test]
+    fn a_server_without_generations_counts_as_never_freed() {
+        let scope: AccountScope = serde_json::from_str(r#"{"scope":"writings"}"#).expect("scope");
+        assert_eq!(scope.library_generation, 0);
+    }
+
+    #[tokio::test]
+    async fn freeing_the_library_sends_the_password_and_keeps_the_error() {
+        let request = || DeleteAccountRequest {
+            password: "secret".to_string(),
+        };
+        let (server_url, request_rx, handle) =
+            spawn_loopback_server(200, r#"{"freed_bytes":7,"library_generation":1}"#);
+        let api = HttpSyncApi::new(&server_url).expect("HTTP client");
+        let freed = api
+            .free_library("test-token", request())
+            .await
+            .expect("free");
+        let sent = finish_loopback_request(request_rx, handle);
+        assert_eq!(freed.freed_bytes, 7);
+        assert_eq!(sent.request_line, "DELETE /v1/sync/library HTTP/1.1");
+        assert_eq!(
+            header_values(&sent, "authorization"),
+            vec!["Bearer test-token"]
+        );
+        let body: serde_json::Value = serde_json::from_slice(&sent.body).expect("body");
+        assert_eq!(body, serde_json::json!({ "password": "secret" }));
+
+        let (server_url, request_rx, handle) = spawn_loopback_server(
+            409,
+            r#"{"error":{"code":"scope_not_writings","message":"m"}}"#,
+        );
+        let api = HttpSyncApi::new(&server_url).expect("HTTP client");
+        let error = api
+            .free_library("test-token", request())
+            .await
+            .expect_err("scope");
+        finish_loopback_request(request_rx, handle);
+        assert_eq!(error.api_code(), Some("scope_not_writings"));
+    }
+
+    #[tokio::test]
+    async fn the_writings_only_pull_asks_for_that_table_alone() {
+        let (server_url, request_rx, handle) = spawn_loopback_server(
+            200,
+            r#"{"rows":[],"next_since":0,"has_more":false,"schema_tag":"0023_sync_ids","server_epoch":"epoch","server_now_ms":43,"capabilities":["writing-envelope-v1"]}"#,
+        );
+        let api = HttpSyncApi::new(&server_url).expect("HTTP client");
+        api.pull_writings_only("test-token", "0023_sync_ids", 4, 500)
+            .await
+            .expect("pull");
+        let request = finish_loopback_request(request_rx, handle);
+        assert_eq!(
+            request.request_line,
+            "GET /v1/sync/pull?since=4&limit=500&only=writing_envelopes HTTP/1.1"
+        );
+        assert_auth_and_schema_headers(&request);
+        assert_eq!(
+            header_values(&request, SYNC_CAPABILITIES_HEADER),
+            vec![WRITING_ENVELOPE_V1_CAPABILITY]
+        );
     }
 
     #[tokio::test]
@@ -2246,7 +2375,14 @@ mod tests {
             async fn health(&self) -> Result<HealthResponse, SyncError> {
                 unreachable!()
             }
-            async fn get_sync_scope(&self, _token: &str) -> Result<String, SyncError> {
+            async fn get_sync_scope(&self, _token: &str) -> Result<AccountScope, SyncError> {
+                unreachable!()
+            }
+            async fn free_library(
+                &self,
+                _token: &str,
+                _req: DeleteAccountRequest,
+            ) -> Result<FreedLibrary, SyncError> {
                 unreachable!()
             }
             async fn put_sync_scope(&self, _token: &str, _scope: &str) -> Result<(), SyncError> {

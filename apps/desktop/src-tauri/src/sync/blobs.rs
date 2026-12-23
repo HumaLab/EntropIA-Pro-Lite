@@ -885,6 +885,13 @@ pub async fn drain_pending_blobs<A: crate::sync::http::SyncApi>(
                 delete_pending_blob(conn, &blob.asset_id)?;
                 downloaded += 1;
             }
+            // The account freed its library and no device sent the row again yet:
+            // the file waits, it is not an error.
+            Err(BlobDownloadError::NotFound)
+                if crate::sync::push::base_seq(conn, "assets", &blob.asset_id)? == 0 =>
+            {
+                record_blob_failure(conn, &blob.asset_id, "not_found")?;
+            }
             Err(BlobDownloadError::NotFound) => {
                 if blob.retry_count + 1 >= MAX_BLOB_DOWNLOAD_RETRIES {
                     journal_blob_conflict(
@@ -1317,6 +1324,12 @@ mod tests {
         conn.execute(
             "UPDATE sync_pending_blobs SET retry_count = ?1 WHERE asset_id='a1'",
             [MAX_BLOB_DOWNLOAD_RETRIES - 1],
+        )
+        .unwrap();
+        // The pull that queued it recorded the row's version.
+        conn.execute(
+            "INSERT INTO sync_row_versions(table_name,row_id,server_seq) VALUES('assets','a1',1)",
+            [],
         )
         .unwrap();
 

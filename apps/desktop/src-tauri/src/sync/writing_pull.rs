@@ -32,14 +32,17 @@
 //!   only when the page reports `has_more: false` and the durable queue holds no
 //!   deferred or otherwise unresolved rows, other than those waiting behind an
 //!   unpushed local edit: only the push that the catch-up opens can resolve them.
+//!   Rows whose file cannot be downloaded do not hold it either (`writing_cycle`).
 
 #![allow(dead_code)]
+
+use std::collections::HashSet;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::engine::read_schema_tag;
+use super::engine::{read_schema_tag, writings_only};
 use super::http::{PullResponse, PullRow, SyncApi, SyncError};
 use super::session::{read_session_incarnation, SYNC_SESSION_INCARNATION_KEY};
 use super::writing_receive::{queued_writing_receives, WritingReceiveScope};
@@ -83,6 +86,8 @@ pub(crate) struct PreparedWritingPull {
     pub(crate) schema_tag: String,
     pub(crate) since: i64,
     pub(crate) limit: i64,
+    /// Ask for writing rows alone: with writings only nothing else is used.
+    pub(crate) only_writings: bool,
 }
 
 /// What one staged page produced. Corpus rows ride back to the caller untouched.
@@ -164,6 +169,7 @@ pub(crate) fn prepare_writing_pull(
         schema_tag,
         since,
         limit: limit.clamp(1, MAX_PAGE_LIMIT),
+        only_writings: writings_only(conn),
     })
 }
 
@@ -176,9 +182,14 @@ pub(crate) async fn fetch_writing_pull_page<A: SyncApi>(
     token: &str,
     prepared: &PreparedWritingPull,
 ) -> Result<PullResponse, WritingPullPending> {
-    api.pull_with_writing_envelope_v1(token, &prepared.schema_tag, prepared.since, prepared.limit)
-        .await
-        .map_err(transport_pending)
+    let (tag, since, limit) = (&prepared.schema_tag, prepared.since, prepared.limit);
+    if prepared.only_writings {
+        api.pull_writings_only(token, tag, since, limit).await
+    } else {
+        api.pull_with_writing_envelope_v1(token, tag, since, limit)
+            .await
+    }
+    .map_err(transport_pending)
 }
 
 /// Stages one fetched page in a single transaction: enqueue this page's writing
@@ -244,18 +255,9 @@ pub(crate) fn stage_writing_pull_page(
     let next_since = previous_since.max(response.next_since);
     write_cursor(&tx, &current, next_since)?;
 
-    let pending_edits = outbox_entries(&tx).map_err(local_from_writing)?;
-    let resolved = queued_writing_receives(&tx)
-        .map_err(local_from_writing)?
-        .iter()
-        .all(|row| {
-            pending_edits
-                .iter()
-                .any(|edit| edit.document_id == row.document_id)
-        });
     let mut catchup_recorded = false;
     if !response.has_more
-        && resolved
+        && queue_allows_catchup(&tx, &HashSet::new())?
         && catchup_needed(&tx, &current.server_epoch).map_err(local_from_writing)?
     {
         record_catchup_done(&tx, &current.server_epoch).map_err(local_from_writing)?;
@@ -272,6 +274,24 @@ pub(crate) fn stage_writing_pull_page(
         has_more: response.has_more,
         catchup_recorded,
     })
+}
+
+/// Whether every row still queued waits for something the catch-up cannot give
+/// it: the push of an unpushed local edit, or a file in `missing_files`.
+pub(crate) fn queue_allows_catchup(
+    conn: &Connection,
+    missing_files: &HashSet<String>,
+) -> Result<bool, WritingPullPending> {
+    let pending_edits = outbox_entries(conn).map_err(local_from_writing)?;
+    Ok(queued_writing_receives(conn)
+        .map_err(local_from_writing)?
+        .iter()
+        .all(|row| {
+            missing_files.contains(&row.document_id)
+                || pending_edits
+                    .iter()
+                    .any(|edit| edit.document_id == row.document_id)
+        }))
 }
 
 /// The inactive orchestration of one bounded page: prepare (scope, incarnation,

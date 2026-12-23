@@ -14,19 +14,13 @@ use rusqlite::Connection;
 use crate::sync::apply::{apply_page, retry_pending_rows, ApplyContext};
 use crate::sync::capture::SYNCED_TABLES;
 use crate::sync::http::{SyncApi, SyncError};
+use crate::sync::push::UNDATED_MS;
 use crate::sync::session::{meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64};
 use crate::writing::sync_capture::{CATCHUP_EPOCH_KEY, PULL_CURSOR_KEY};
 
 /// Default page size requested from the server (PROTOCOL: `limit` default 500,
 /// max 1000).
 pub const PULL_LIMIT: i64 = 500;
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
 
 /// Summary of a pull cycle for the caller / status event.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -96,6 +90,47 @@ pub fn check_epoch(conn: &Connection, server_epoch: &str) -> Result<bool, String
     }
 }
 
+/// Forgets that the server has the library: the account freed it, from this device
+/// or another. Everything goes up again in the next cycle that syncs everything;
+/// writings, local data and unsent changes are not touched. Runs inside the
+/// caller's transaction.
+///
+/// Web captures and entity aliases keep their catch-up marks: the full pull that
+/// follows brings their rows too.
+pub fn forget_library(conn: &Connection) -> Result<(), String> {
+    for table in SYNCED_TABLES {
+        // Identifiers come from the compile-time allowlist — safe to interpolate.
+        let pk = crate::sync::capture::pk_column(table);
+        conn.execute(
+            &format!(
+                "INSERT INTO sync_oplog(table_name, row_id, op, changed_at)
+                 SELECT '{table}', v.row_id, 'U', ?1 + v.server_seq FROM sync_row_versions v
+                 WHERE v.table_name = '{table}'
+                   AND EXISTS (SELECT 1 FROM \"{table}\" t WHERE t.{pk} = v.row_id)
+                   AND NOT EXISTS (
+                     SELECT 1 FROM sync_oplog o
+                     WHERE o.table_name = '{table}' AND o.row_id = v.row_id
+                   )"
+            ),
+            [UNDATED_MS],
+        )
+        .map_err(|e| format!("[sync] failed to queue {table} again: {e}"))?;
+    }
+    // Parked rows and topic aliases name server rows that are gone. A parked
+    // delete still counts: someone did delete that row.
+    conn.execute_batch(
+        "DELETE FROM sync_row_versions WHERE table_name <> 'writing_envelopes';
+         DELETE FROM sync_pending_rows WHERE deleted = 0;
+         DELETE FROM sync_topic_aliases;
+         UPDATE sync_blob_index SET uploaded = 0;",
+    )
+    .map_err(|e| format!("[sync] failed to forget the freed library: {e}"))?;
+    meta_set_i64(conn, "last_pull_seq", 0)?;
+    meta_delete(conn, "seeded_account")?;
+    crate::sync::research_capture::forget_server_state(conn).map_err(|error| error.message)?;
+    crate::sync::derived::clear_account_metadata(conn)
+}
+
 // ---------------------------------------------------------------------------
 // Seeding (DESIGN §4.5)
 // ---------------------------------------------------------------------------
@@ -104,7 +139,9 @@ pub fn check_epoch(conn: &Connection, server_epoch: &str) -> Result<bool, String
 /// server has NOT already versioned (DESIGN §4.5) and that has no pending entry
 /// (a change kept from before the login goes out with its own op and time), for
 /// all 19 synced tables, in one transaction, guarded by
-/// `sync_meta['seeded_account']`. Idempotent: re-running after a crash adds no
+/// `sync_meta['seeded_account']`. Undated ([`UNDATED_MS`]): nobody changed these
+/// rows now, so they never beat a real change of another device. Idempotent:
+/// re-running after a crash adds no
 /// duplicates (the `WHERE NOT EXISTS` against `sync_row_versions` plus the
 /// natural coalescing of identical `(table, row_id)` oplog entries converge).
 /// Must run AFTER `ensure_capture` and AFTER the first full `since=0` pull
@@ -113,7 +150,6 @@ pub fn seed_account(conn: &Connection, account_id: &str) -> Result<(), String> {
     if meta_get(conn, "seeded_account")?.as_deref() == Some(account_id) {
         return Ok(());
     }
-    let now = now_ms();
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin seeding tx: {e}"))?;
@@ -133,7 +169,7 @@ pub fn seed_account(conn: &Connection, account_id: &str) -> Result<(), String> {
                WHERE o.table_name = '{table}' AND o.row_id = \"{table}\".{pk}
              )",
         );
-        tx.execute(&sql, rusqlite::params![now])
+        tx.execute(&sql, [UNDATED_MS])
             .map_err(|e| format!("[sync] failed to seed {table}: {e}"))?;
     }
 

@@ -40,7 +40,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use entropia_desktop_lib::sync::capture::ensure_capture;
 use entropia_desktop_lib::sync::engine::{read_schema_tag, run_cycle};
-use entropia_desktop_lib::sync::http::{HttpSyncApi, LoginRequest, RegisterRequest, SyncApi};
+use entropia_desktop_lib::sync::http::{
+    DeleteAccountRequest, HttpSyncApi, LoginRequest, RegisterRequest, SyncApi,
+};
 use entropia_desktop_lib::sync::session::{clear_sync_state, meta_set};
 use entropia_desktop_lib::writing::repository::{
     create_document, list_documents, load_document, save_document, set_status, NewDocument,
@@ -963,4 +965,126 @@ fn write_image(device: &Device, sha256: &str, bytes: &[u8]) {
     let dir = device.app_data_dir.join("writing-images");
     std::fs::create_dir_all(&dir).expect("writing-images dir");
     std::fs::write(dir.join(format!("{sha256}.png")), bytes).expect("write image file");
+}
+
+/// Ids of the library rows the server holds, by table.
+async fn server_library(device: &Device) -> Vec<(String, String)> {
+    let schema_tag = read_schema_tag(&device.conn).expect("schema tag");
+    let page = device
+        .api
+        .pull(&device.token, &schema_tag, 0, 1000)
+        .await
+        .expect("pull everything");
+    let mut rows: Vec<_> = page
+        .rows
+        .into_iter()
+        .filter(|row| !row.deleted)
+        .map(|row| (row.table, row.row_id))
+        .collect();
+    rows.sort();
+    rows
+}
+
+fn text(conn: &Connection, sql: &str) -> String {
+    conn.query_row(sql, [], |row| row.get(0)).expect(sql)
+}
+
+/// Freeing the library deletes nothing on any device, and with everything
+/// syncing again the server gets it back whole: the newest version of each row
+/// even when the device that was behind goes first, the edits held meanwhile,
+/// and the files. Writings are never touched.
+#[tokio::test]
+async fn a_freed_library_comes_back_from_two_devices_without_losses() {
+    let Some(server) = TestServer::start().await else {
+        server_skip_notice();
+        return;
+    };
+    let mut a = Device::new(&server.base_url);
+    let mut b = Device::new(&server.base_url);
+    let email = a.register_and_login().await;
+    b.login(&email).await;
+
+    let file = a.app_data_dir.join("assets").join("scan.pdf");
+    std::fs::write(&file, b"scanned page").expect("asset file");
+    a.conn
+        .execute_batch(
+            "INSERT INTO collections(id, name, created_at, updated_at)
+               VALUES ('c1', 'Old', 1, 1), ('c2', 'Second', 1, 1);
+             INSERT INTO items(id, title, collection_id, created_at, updated_at)
+               VALUES ('i1', 'Item', 'c2', 1, 1);
+             INSERT INTO assets(id, item_id, path, type, size, created_at)
+               VALUES ('a1', 'i1', 'assets/scan.pdf', 'document', 12, 1);",
+        )
+        .expect("library");
+    let document = create_doc(&a.conn, "Manuscrito", &content_text("Texto"));
+    converge(&a, &b, 2).await;
+    let library = server_library(&a).await;
+    assert_eq!(library.len(), 4, "{library:?}");
+    assert!(b.app_data_dir.join("assets/scan.pdf").is_file());
+
+    // B misses the last version of c1.
+    a.conn
+        .execute("UPDATE collections SET name = 'New' WHERE id = 'c1'", [])
+        .expect("rename");
+    a.sync().await;
+
+    a.api
+        .put_sync_scope(&a.token, "writings")
+        .await
+        .expect("writings");
+    a.sync().await;
+    b.sync().await;
+    b.conn
+        .execute("UPDATE items SET title = 'Edited' WHERE id = 'i1'", [])
+        .expect("held edit");
+    a.api
+        .free_library(
+            &a.token,
+            DeleteAccountRequest {
+                password: PASSWORD.to_string(),
+            },
+        )
+        .await
+        .expect("free");
+    // The server keeps a recent file for a while; this one is already old.
+    let sha = sha256_hex(b"scanned page");
+    let stored = server.store_path(&a.account_id, &sha);
+    if let Some(stored) = &stored {
+        std::fs::remove_file(stored).expect("aged file");
+    }
+    a.sync().await;
+    b.sync().await;
+    assert!(server_library(&a).await.is_empty(), "nothing goes up yet");
+
+    a.api.put_sync_scope(&a.token, "all").await.expect("all");
+    b.sync().await;
+    converge(&a, &b, 2).await;
+
+    assert_eq!(server_library(&a).await, library, "the server has it again");
+    if let Some(stored) = &stored {
+        assert!(stored.is_file(), "the file too");
+    }
+    for device in [&a, &b] {
+        let conn = &device.conn;
+        assert_eq!(
+            text(
+                conn,
+                "SELECT group_concat(id) FROM (SELECT id FROM collections ORDER BY id)"
+            ),
+            "c1,c2"
+        );
+        assert_eq!(
+            text(conn, "SELECT name FROM collections WHERE id = 'c1'"),
+            "New"
+        );
+        assert_eq!(text(conn, "SELECT title FROM items"), "Edited");
+        assert_eq!(text(conn, "SELECT id FROM assets"), "a1");
+        assert!(device.app_data_dir.join("assets/scan.pdf").is_file());
+        assert_eq!(device.document_count(), 1);
+        assert!(load_document(conn, &document).is_ok());
+        assert_eq!(
+            text(conn, "SELECT CAST(COUNT(*) AS TEXT) FROM sync_oplog"),
+            "0"
+        );
+    }
 }

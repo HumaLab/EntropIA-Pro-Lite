@@ -122,12 +122,14 @@ fn local_columns(conn: &Connection, table: &str) -> Result<Vec<String>, String> 
 // Skip-if-dirty (PROTOCOL step 6, DESIGN §4.4)
 // ---------------------------------------------------------------------------
 
-/// True when `(table, row_id)` has ANY pending oplog entry — a local edit not
-/// yet pushed. Such a row is never overwritten by a remote apply.
+/// True when `(table, row_id)` has a pending oplog entry of a real change — a
+/// local edit not yet pushed. Such a row is never overwritten by a remote apply.
+/// Undated entries ([`crate::sync::push::UNDATED_MS`]) are not changes.
 pub fn row_has_pending_oplog(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
     let found: Option<i64> = conn
         .query_row(
-            "SELECT 1 FROM sync_oplog WHERE table_name = ?1 AND row_id = ?2 LIMIT 1",
+            "SELECT 1 FROM sync_oplog
+              WHERE table_name = ?1 AND row_id = ?2 AND changed_at >= 0 LIMIT 1",
             rusqlite::params![table, row_id],
             |row| row.get(0),
         )
@@ -276,12 +278,18 @@ pub fn known_version(conn: &Connection, table: &str, row_id: &str) -> Result<i64
     Ok(seq.unwrap_or(0))
 }
 
+/// Records what the server has. An undated entry only asked for that.
 fn record_version(
     conn: &Connection,
     table: &str,
     row_id: &str,
     server_seq: i64,
 ) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM sync_oplog WHERE table_name = ?1 AND row_id = ?2 AND changed_at < 0",
+        rusqlite::params![table, row_id],
+    )
+    .map_err(|e| format!("[sync] failed to drop undated entry: {e}"))?;
     conn.execute(
         "INSERT INTO sync_row_versions(table_name, row_id, server_seq) VALUES (?1, ?2, ?3)
          ON CONFLICT(table_name, row_id) DO UPDATE SET server_seq = excluded.server_seq",
@@ -757,6 +765,20 @@ pub fn apply_row(
     // Already at/above this version → idempotent skip (PROTOCOL pull: skip rows
     // already seen).
     if known_version(conn, table, row_id)? >= row.server_seq && row.server_seq != 0 {
+        return Ok(RowOutcome::Skipped);
+    }
+
+    // Undated entry: this device knows a newer version than the one arriving (a
+    // device that was behind sent it after the library was freed).
+    let undated: Option<i64> = conn
+        .query_row(
+            "SELECT MAX(changed_at) FROM sync_oplog
+              WHERE table_name = ?1 AND row_id = ?2 AND changed_at < 0",
+            rusqlite::params![table, row_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("[sync] failed to read undated entry: {e}"))?;
+    if undated.is_some_and(|known| row.changed_at < known) {
         return Ok(RowOutcome::Skipped);
     }
 

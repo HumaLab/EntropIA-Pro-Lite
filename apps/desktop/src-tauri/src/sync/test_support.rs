@@ -97,10 +97,10 @@ pub fn trg_sync_count(conn: &Connection) -> i64 {
 // ---------------------------------------------------------------------------
 
 use crate::sync::http::{
-    BlobExists, DeleteAccountRequest, DevicesResponse, HealthLimits, HealthResponse, LoginRequest,
-    LoginResponse, NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse,
-    PushChange, PushRequest, PushResponse, PushResult, RegisterRequest, RegisterResponse, SyncApi,
-    SyncError, UsageResponse,
+    AccountScope, BlobExists, DeleteAccountRequest, DevicesResponse, FreedLibrary, HealthLimits,
+    HealthResponse, LoginRequest, LoginResponse, NotificationItem, PlanCatalogItem,
+    PlanChangeRequestResponse, PullResponse, PushChange, PushRequest, PushResponse, PushResult,
+    RegisterRequest, RegisterResponse, SyncApi, SyncError, UsageResponse,
 };
 use std::sync::Mutex;
 
@@ -167,6 +167,10 @@ pub struct MockSyncApi {
     pub blob_put_failure: Mutex<Option<MockBlobFailure>>,
     /// What the account syncs, served by `get_sync_scope`. Defaults to "all".
     pub account_scope: Mutex<String>,
+    /// The account's library generation, served with the scope.
+    pub library_generation: Mutex<i64>,
+    /// Number of writing pulls that asked for that table alone.
+    pub writings_only_pull_calls: Mutex<usize>,
     /// Optional failure returned by both scope endpoints.
     pub scope_failure: Mutex<Option<MockBlobFailure>>,
     /// Runs while a scope read is in flight.
@@ -254,6 +258,8 @@ impl Default for MockSyncApi {
             blob_failure: Mutex::new(None),
             blob_put_failure: Mutex::new(None),
             account_scope: Mutex::new("all".to_string()),
+            library_generation: Mutex::new(0),
+            writings_only_pull_calls: Mutex::new(0),
             scope_failure: Mutex::new(None),
             on_scope_get: Mutex::new(None),
             on_blob_put: Mutex::new(None),
@@ -514,7 +520,28 @@ impl SyncApi for MockSyncApi {
         Ok(())
     }
 
-    async fn get_sync_scope(&self, _token: &str) -> Result<String, SyncError> {
+    async fn free_library(
+        &self,
+        _token: &str,
+        _req: DeleteAccountRequest,
+    ) -> Result<FreedLibrary, SyncError> {
+        *self.library_generation.lock().unwrap() += 1;
+        Ok(FreedLibrary { freed_bytes: 0 })
+    }
+
+    async fn pull_writings_only(
+        &self,
+        token: &str,
+        schema_tag: &str,
+        since: i64,
+        limit: i64,
+    ) -> Result<PullResponse, SyncError> {
+        *self.writings_only_pull_calls.lock().unwrap() += 1;
+        self.pull_with_writing_envelope_v1(token, schema_tag, since, limit)
+            .await
+    }
+
+    async fn get_sync_scope(&self, _token: &str) -> Result<AccountScope, SyncError> {
         if let Some(failure) = self.scope_failure.lock().unwrap().as_ref() {
             return Err(failure.to_sync_error());
         }
@@ -522,7 +549,10 @@ impl SyncApi for MockSyncApi {
         if let Some(hook) = self.on_scope_get.lock().unwrap().as_mut() {
             hook();
         }
-        Ok(scope)
+        Ok(AccountScope {
+            scope,
+            library_generation: *self.library_generation.lock().unwrap(),
+        })
     }
 
     async fn put_sync_scope(&self, _token: &str, scope: &str) -> Result<(), SyncError> {

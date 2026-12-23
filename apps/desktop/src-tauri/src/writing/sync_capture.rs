@@ -61,7 +61,9 @@ struct StoredOutboxEntry {
     generation: Option<String>,
 }
 
-/// Clears every account-bound metadata entry owned by writing sync.
+/// Clears every account-bound metadata entry owned by writing sync, except the
+/// outbox: what was never pushed waits for its account's next login, like the
+/// corpus oplog, and [`clear_outbox`] drops it for any other account.
 ///
 /// The caller supplies the account-reset transaction. Prefixes are compared as
 /// literal substrings because SQL `LIKE` would treat their underscores as
@@ -74,13 +76,11 @@ pub(crate) fn clear_account_metadata(conn: &Connection) -> WritingResult<()> {
              OR key = ?3
              OR substr(key, 1, length(?4)) = ?4
              OR substr(key, 1, length(?5)) = ?5
-             OR substr(key, 1, length(?6)) = ?6
-             OR substr(key, 1, length(?7)) = ?7",
+             OR substr(key, 1, length(?6)) = ?6",
         params![
             CAPABILITY_KEY,
             CATCHUP_EPOCH_KEY,
             PULL_CURSOR_KEY,
-            OUTBOX_PREFIX,
             MANIFEST_PREFIX,
             PENDING_ASSETS_PREFIX,
             RECEIVE_PREFIX,
@@ -90,9 +90,20 @@ pub(crate) fn clear_account_metadata(conn: &Connection) -> WritingResult<()> {
     .map_err(|error| WritingError::sql("Failed to clear writing sync metadata", error))
 }
 
+/// Drops every pending document change, when another account logs in. Runs inside
+/// the caller's transaction.
+pub(crate) fn clear_outbox(conn: &Connection) -> WritingResult<()> {
+    conn.execute(
+        "DELETE FROM sync_meta WHERE substr(key, 1, length(?1)) = ?1",
+        [OUTBOX_PREFIX],
+    )
+    .map(|_| ())
+    .map_err(|error| WritingError::sql("Failed to clear writing outbox", error))
+}
+
 /// Records one pending document change. A no-op when sync capture is off
 /// (`capture_enabled`/`applying` gates, or no sync schema at all), exactly like
-/// the corpus triggers: without a session the document simply stays local
+/// the corpus triggers: before the first login the document simply stays local
 /// until backfill runs.
 pub(crate) fn enqueue_document(conn: &Connection, document_id: &str) -> WritingResult<()> {
     enqueue_document_at(conn, document_id, now_ms())
@@ -131,7 +142,8 @@ fn new_outbox_value(changed_at: i64) -> String {
 }
 
 /// Enqueues every document the server has never acknowledged
-/// (`sync_row_versions` has no `(writing_envelopes, id)` entry). Idempotent:
+/// (`sync_row_versions` has no `(writing_envelopes, id)` entry), except one whose
+/// remote version is still waiting to be applied here. Idempotent:
 /// re-running adds nothing new, never replaces pending work, and gives each
 /// newly seeded document its own generation.
 pub(crate) fn seed_outbox(conn: &Connection) -> WritingResult<usize> {
@@ -145,14 +157,15 @@ pub(crate) fn seed_outbox(conn: &Connection) -> WritingResult<usize> {
                          WHERE v.table_name = ?1 AND v.row_id = d.id)
                     AND NOT EXISTS (
                         SELECT 1 FROM sync_meta m
-                         WHERE m.key = ?2 || d.id)
+                         WHERE m.key IN (?2 || d.id, ?3 || d.id))
                   ORDER BY d.id",
             )
             .map_err(|error| WritingError::sql("Failed to inspect writing outbox seed", error))?;
         let rows = stmt
-            .query_map(params![ENVELOPE_TABLE, OUTBOX_PREFIX], |row| {
-                row.get::<_, String>(0)
-            })
+            .query_map(
+                params![ENVELOPE_TABLE, OUTBOX_PREFIX, RECEIVE_PREFIX],
+                |row| row.get::<_, String>(0),
+            )
             .map_err(|error| WritingError::sql("Failed to inspect writing outbox seed", error))?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(|error| WritingError::sql("Failed to inspect writing outbox seed", error))?;

@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::db::state::AppDbState;
 use crate::sync::engine::{engine_snapshot, SyncEngine, SyncRequest, SyncStatus};
 use crate::sync::http::{
-    DeleteAccountRequest, DeviceInfo, HttpSyncApi, NotificationItem, PlanCatalogItem,
+    DeleteAccountRequest, DeviceInfo, FreedLibrary, HttpSyncApi, NotificationItem, PlanCatalogItem,
     PlanChangeRequestResponse, SyncApi, UsageResponse, WritingShare,
 };
 use crate::sync::open_sync_connection;
@@ -539,6 +539,42 @@ pub async fn sync_delete_notification(id: String, db: State<'_, AppDbState>) -> 
     api.delete_notification(&token, &id)
         .await
         .map_err(String::from)
+}
+
+/// Removes from the server everything but the writings (PROTOCOL
+/// `DELETE /v1/sync/library`, re-auth with password; the server refuses it unless
+/// the account syncs writings only). Nothing local is deleted. The sync requested
+/// here, even with auto-sync off, notices the free like on any other device and
+/// forgets that the server had the library (`engine::refresh_scope`). The
+/// password is never logged.
+#[tauri::command]
+pub async fn sync_free_library(
+    password: String,
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<FreedLibrary, String> {
+    let (url, token) = session_creds(db.db_path.clone()).await?;
+    let api = HttpSyncApi::new(&url).map_err(String::from)?;
+    let freed = api
+        .free_library(&token, DeleteAccountRequest { password })
+        .await
+        .map_err(|error| {
+            crate::app_logs::warn(
+                &app_handle,
+                LOG_SOURCE,
+                format!("Liberar espacio en la nube falló: {error}"),
+            );
+            String::from(error)
+        })?;
+    if let Some(engine) = app_handle.try_state::<SyncEngine>() {
+        engine.request(SyncRequest::SyncNow);
+    }
+    crate::app_logs::info(
+        &app_handle,
+        LOG_SOURCE,
+        format!("Espacio liberado en la nube: {} bytes", freed.freed_bytes),
+    );
+    Ok(freed)
 }
 
 /// Deletes the account's server-side data (PROTOCOL `DELETE /v1/account`,

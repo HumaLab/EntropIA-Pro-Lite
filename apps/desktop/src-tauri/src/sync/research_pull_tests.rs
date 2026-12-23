@@ -11,10 +11,10 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use super::http::{
-    BlobExists, DeleteAccountRequest, DevicesResponse, HealthResponse, LoginRequest, LoginResponse,
-    NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse, PullRow,
-    PushRequest, PushResponse, RegisterRequest, RegisterResponse, SyncApi, SyncError,
-    UsageResponse, RESEARCH_ENVELOPE_V1_CAPABILITY,
+    AccountScope, BlobExists, DeleteAccountRequest, DevicesResponse, FreedLibrary, HealthResponse,
+    LoginRequest, LoginResponse, NotificationItem, PlanCatalogItem, PlanChangeRequestResponse,
+    PullResponse, PullRow, PushRequest, PushResponse, RegisterRequest, RegisterResponse, SyncApi,
+    SyncError, UsageResponse, RESEARCH_ENVELOPE_V1_CAPABILITY,
 };
 use super::research_capture::{
     catchup_needed, record_capability, CATCHUP_KEY, ENVELOPE_TABLE, PULL_CURSOR_KEY,
@@ -118,7 +118,15 @@ impl SyncApi for ResearchApi {
         self.inner.delete_notification(token, id).await
     }
 
-    async fn get_sync_scope(&self, token: &str) -> Result<String, SyncError> {
+    async fn free_library(
+        &self,
+        token: &str,
+        req: DeleteAccountRequest,
+    ) -> Result<FreedLibrary, SyncError> {
+        self.inner.free_library(token, req).await
+    }
+
+    async fn get_sync_scope(&self, token: &str) -> Result<AccountScope, SyncError> {
         self.inner.get_sync_scope(token).await
     }
 

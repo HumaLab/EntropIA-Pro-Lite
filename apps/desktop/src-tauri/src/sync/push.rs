@@ -38,6 +38,12 @@ use crate::sync::session::{meta_get_i64, meta_set, meta_set_i64};
 /// (PROTOCOL: `SYNC_MAX_PUSH_MB` default 8 MB).
 pub const DEFAULT_MAX_PUSH_BYTES: i64 = 8 * 1024 * 1024;
 
+/// `changed_at` of an oplog entry that proves no change: the row only has to
+/// reach the server. Negative, so any real change beats it, and never shifted by
+/// the clock. A row the server once had carries `UNDATED_MS + its last known
+/// server_seq`: between two devices, the one that saw the newer version wins.
+pub const UNDATED_MS: i64 = -1_000_000_000_000;
+
 /// Hard cap on the number of changes in a single push request (PROTOCOL: ≤500).
 pub const MAX_PUSH_CHANGES: usize = 500;
 
@@ -111,13 +117,12 @@ pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>
 }
 
 /// Keeps one oplog entry per row, the one [`coalesce_ops`] would produce: the
-/// latest op with the highest `changed_at`. While only writings sync, the oplog
-/// is never drained and would otherwise grow with every edit.
+/// latest op with the highest `changed_at`. While only writings sync, or while
+/// logged out, the oplog is never drained and would otherwise grow with every
+/// edit. No transaction needed: each statement keeps that same result.
 pub fn compact_oplog(conn: &Connection) -> Result<(), String> {
-    let compact = || -> rusqlite::Result<()> {
-        let tx = conn.unchecked_transaction()?;
-        tx.execute_batch(
-            "UPDATE sync_oplog
+    conn.execute_batch(
+        "UPDATE sync_oplog
                 SET changed_at = (SELECT MAX(x.changed_at) FROM sync_oplog x
                                    WHERE x.table_name = sync_oplog.table_name
                                      AND x.row_id = sync_oplog.row_id)
@@ -125,10 +130,8 @@ pub fn compact_oplog(conn: &Connection) -> Result<(), String> {
                              GROUP BY table_name, row_id HAVING COUNT(*) > 1);
              DELETE FROM sync_oplog
               WHERE seq NOT IN (SELECT MAX(seq) FROM sync_oplog GROUP BY table_name, row_id);",
-        )?;
-        tx.commit()
-    };
-    compact().map_err(|e| format!("[sync] failed to compact oplog: {e}"))
+    )
+    .map_err(|e| format!("[sync] failed to compact oplog: {e}"))
 }
 
 /// The sample collections (T-37) stay on the device that created them: every
@@ -377,7 +380,11 @@ pub fn build_change(
     clock_offset_ms: i64,
 ) -> Result<PushChange, String> {
     let base = base_seq(conn, &op.table, &op.row_id)?;
-    let changed_at = op.changed_at.saturating_add(clock_offset_ms);
+    let changed_at = if op.changed_at < 0 {
+        op.changed_at // Undated: comparable between devices as it is.
+    } else {
+        op.changed_at.saturating_add(clock_offset_ms)
+    };
 
     // Explicit delete, OR an insert/update whose row vanished after the snapshot.
     if op.op == 'D' {

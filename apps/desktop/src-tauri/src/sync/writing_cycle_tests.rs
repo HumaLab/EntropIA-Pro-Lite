@@ -26,10 +26,11 @@ use tempfile::TempDir;
 
 use super::engine::run_cycle;
 use super::http::{
-    BlobExists, DeleteAccountRequest, DevicesResponse, HealthLimits, HealthResponse, LoginRequest,
-    LoginResponse, NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse,
-    PullRow, PushRequest, PushResponse, PushResult, RegisterRequest, RegisterResponse, SyncApi,
-    SyncError, UsageResponse, WRITING_ENVELOPE_V1_CAPABILITY,
+    AccountScope, BlobExists, DeleteAccountRequest, DevicesResponse, FreedLibrary, HealthLimits,
+    HealthResponse, LoginRequest, LoginResponse, NotificationItem, PlanCatalogItem,
+    PlanChangeRequestResponse, PullResponse, PullRow, PushRequest, PushResponse, PushResult,
+    RegisterRequest, RegisterResponse, SyncApi, SyncError, UsageResponse,
+    WRITING_ENVELOPE_V1_CAPABILITY,
 };
 use super::session::{
     ensure_session_incarnation, meta_delete, meta_get, meta_get_i64, meta_set,
@@ -521,7 +522,15 @@ impl SyncApi for CycleApi {
         self.inner.delete_notification(token, id).await
     }
 
-    async fn get_sync_scope(&self, token: &str) -> Result<String, SyncError> {
+    async fn free_library(
+        &self,
+        token: &str,
+        req: DeleteAccountRequest,
+    ) -> Result<FreedLibrary, SyncError> {
+        self.inner.free_library(token, req).await
+    }
+
+    async fn get_sync_scope(&self, token: &str) -> Result<AccountScope, SyncError> {
         self.inner.get_sync_scope(token).await
     }
 

@@ -533,6 +533,12 @@ pub(crate) async fn drain_pending_web_blobs<A: SyncApi>(
                 delete_pending(conn, &entry.capture_id, entry.role)?;
                 installed += 1;
             }
+            // Freed library: the file waits for a device to send it again.
+            Err(BlobDownloadError::NotFound)
+                if crate::sync::push::base_seq(conn, "web_captures", &entry.capture_id)? == 0 =>
+            {
+                record_failure(conn, &entry.capture_id, entry.role, "not_found")?;
+            }
             Err(BlobDownloadError::NotFound) => {
                 if entry.retry_count + 1 >= MAX_DOWNLOAD_RETRIES {
                     journal(

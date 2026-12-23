@@ -11,8 +11,10 @@ use sha2::{Digest, Sha256};
 
 use super::capture::ensure_capture;
 use super::engine::{build_status, run_cycle, CycleError, SyncState};
-use super::http::{HealthLimits, PullResponse, PullRow, WRITING_ENVELOPE_V1_CAPABILITY};
-use super::pull::reset_for_reconciliation;
+use super::http::{
+    HealthLimits, PullResponse, PullRow, PushResponse, PushResult, WRITING_ENVELOPE_V1_CAPABILITY,
+};
+use super::pull::{forget_library, reset_for_reconciliation};
 use super::push::{coalesce_ops, compact_oplog, snapshot_oplog};
 use super::schema::ensure_sync_schema;
 use super::session::{
@@ -22,7 +24,10 @@ use super::test_support::{
     new_synced_test_db, oplog_count, oplog_count_for, set_session_with_capture, MockBlobFailure,
     MockSyncApi, SCHEMA_FIXTURE,
 };
-use crate::writing::sync_capture::{enqueue_document, outbox_entries, ENVELOPE_TABLE};
+use crate::writing::repository::rename_document;
+use crate::writing::sync_capture::{
+    enqueue_document, enqueue_document_at_for_test, outbox_entries, ENVELOPE_TABLE,
+};
 use crate::writing::sync_envelope::snapshot_document;
 
 const EPOCH: &str = "mock-epoch";
@@ -387,15 +392,21 @@ fn api_failure(status: u16, code: &str) -> MockBlobFailure {
     }
 }
 
+/// A manuscript image: its managed path and its bytes.
+fn image() -> (String, Vec<u8>) {
+    let mut bytes = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    bytes.extend_from_slice(b"image");
+    let sha = hex::encode(Sha256::digest(&bytes));
+    (format!("writing-images/{sha}.png"), bytes)
+}
+
 /// A document with one image, and an API where `fail` breaks one endpoint: the
 /// error of a cycle with writings only. With everything the same cycle succeeds.
 async fn failing_cycle(fail: impl Fn(&MockSyncApi)) -> CycleError {
     let conn = session_db();
     meta_set(&conn, "seeded_account", "acc").unwrap();
     let dir = app_dir();
-    let mut bytes = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-    bytes.extend_from_slice(b"image");
-    let src = format!("writing-images/{}.png", hex::encode(Sha256::digest(&bytes)));
+    let (src, bytes) = image();
     std::fs::write(dir.path().join(&src), &bytes).expect("image");
     insert_document(&conn, "doc", &[&src]);
     let api = capable_api();
@@ -749,13 +760,19 @@ async fn held_changes_never_reach_another_account() {
             r#"{"op":"D","changed_at":1,"generation":"3f0c2f84-7b27-4f64-8f2e-6f3a61a2b1c9"}"#,
         )
         .unwrap();
+        insert_document(&conn, "doc", &[]);
+        enqueue_document(&conn, "doc").expect("held writing");
         if logout {
             clear_sync_state(&conn).expect("logout");
+            conn.execute("UPDATE collections SET name = 'Later' WHERE id = 'c1'", [])
+                .expect("edit while logged out");
+            assert_eq!(oplog_count(&conn), 3, "captured");
         }
         write_session(&conn, "other");
         assert_eq!(oplog_count(&conn), 0, "logout: {logout}");
         assert_eq!(meta_get(&conn, "oplog_account").unwrap(), None);
         assert_eq!(meta_get(&conn, "research_outbox:job-1").unwrap(), None);
+        assert!(outbox_entries(&conn).expect("outbox").is_empty());
 
         *api.account_scope.lock().unwrap() = "all".to_string();
         cycle(&api, &conn, dir.path()).await.expect("all");
@@ -829,4 +846,457 @@ async fn a_full_resync_restarts_the_writings_without_losing_a_pending_edit() {
     );
     assert_eq!(pushed[0].payload.as_ref().unwrap()["title"], "Mine");
     assert!(outbox_entries(&conn).expect("outbox").is_empty());
+}
+
+fn title(conn: &Connection, id: &str) -> String {
+    conn.query_row(
+        "SELECT title FROM writing_documents WHERE id = ?1",
+        [id],
+        |row| row.get(0),
+    )
+    .expect("title")
+}
+
+/// A manuscript edit that never went out, then a logout, a restart and a login
+/// of the same account while the server holds another version. `lost` is what
+/// the server decides about the edit.
+async fn unsent_edit_after_a_relogin(lost: bool) -> (Connection, MockSyncApi) {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    api.queue_pull_page(page(Vec::new(), 0, true));
+    api.queue_pull_page(page(vec![document_row("doc", 5, &[])], 5, false));
+    cycle(&api, &conn, dir.path()).await.expect("synced");
+    assert_eq!(title(&conn, "doc"), "Remoto");
+
+    rename_document(&conn, "doc", "Mine").expect("edit");
+    clear_sync_state(&conn).expect("logout");
+    ensure_capture(&conn).expect("restart");
+    write_session(&conn, "acc");
+    assert_eq!(meta_get(&conn, "oplog_account").unwrap(), None);
+
+    api.queue_pull_page(page(Vec::new(), 0, true));
+    api.queue_pull_page(page(vec![document_row("doc", 9, &[])], 9, false));
+    if lost {
+        *api.writing_push_response.lock().unwrap() = Some(PushResponse {
+            results: vec![PushResult {
+                table: ENVELOPE_TABLE.to_string(),
+                row_id: "doc".to_string(),
+                status: "lww_lost".to_string(),
+                server_seq: 9,
+                winner: Some(document_row("doc", 9, &[])),
+            }],
+            max_server_seq: 9,
+            server_epoch: EPOCH.to_string(),
+            server_now_ms: 1_700_000_000_000,
+            capabilities: vec![WRITING_ENVELOPE_V1_CAPABILITY.to_string()],
+        });
+    }
+    cycle(&api, &conn, dir.path()).await.expect("relogin");
+    (conn, api)
+}
+
+#[tokio::test]
+async fn an_unsent_writing_edit_survives_a_logout_when_it_wins() {
+    let (conn, api) = unsent_edit_after_a_relogin(false).await;
+    assert_eq!(title(&conn, "doc"), "Mine");
+    let pushed = take_pushed(&api);
+    assert_eq!(pushed.len(), 1);
+    assert_eq!((pushed[0].row_id.as_str(), pushed[0].base_seq), ("doc", 0));
+    assert_eq!(pushed[0].payload.as_ref().unwrap()["title"], "Mine");
+    assert!(outbox_entries(&conn).expect("outbox").is_empty());
+}
+
+#[tokio::test]
+async fn an_unsent_writing_edit_survives_a_logout_as_a_copy_when_it_loses() {
+    let (conn, _api) = unsent_edit_after_a_relogin(true).await;
+    assert_eq!(title(&conn, "doc"), "Remoto");
+    let copy: String = conn
+        .query_row(
+            "SELECT title FROM writing_documents WHERE id <> 'doc'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("one visible copy");
+    assert!(copy.starts_with("Mine (Conflict copy"), "{copy}");
+}
+
+/// S2: what the person does between the logout and the next login of the same
+/// account is captured, bounded to one entry per row, and goes out.
+#[tokio::test]
+async fn changes_made_while_logged_out_go_out_at_the_next_login() {
+    let conn = session_db();
+    meta_set(&conn, "seeded_account", "acc").unwrap();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_collection(&conn, "c1");
+    insert_collection(&conn, "c2");
+    insert_document(&conn, "doc", &[]);
+    cycle(&api, &conn, dir.path()).await.expect("synced");
+    take_pushed(&api);
+
+    clear_sync_state(&conn).expect("logout");
+    conn.execute_batch(
+        "UPDATE collections SET name = 'One' WHERE id = 'c1';
+         UPDATE collections SET name = 'Two' WHERE id = 'c1';
+         DELETE FROM collections WHERE id = 'c2';",
+    )
+    .expect("edits");
+    rename_document(&conn, "doc", "Mine").expect("writing edit");
+    ensure_capture(&conn).expect("restart");
+    assert_eq!(oplog_count(&conn), 2, "one entry per row");
+    conn.execute_batch(
+        "UPDATE sync_oplog SET changed_at = 1000 WHERE row_id = 'c1';
+         UPDATE sync_oplog SET changed_at = 5000 WHERE row_id = 'c2';",
+    )
+    .expect("age the changes");
+
+    write_session(&conn, "acc");
+    api.queue_pull_page(page(
+        vec![collection_row("c1", 1), collection_row("c2", 2)],
+        2,
+        false,
+    ));
+    // The writing catch-up, after the empty pages of the corpus phases.
+    cycle(&api, &conn, dir.path()).await.expect("relogin");
+
+    let pushed = take_pushed(&api);
+    let summary: Vec<_> = pushed
+        .iter()
+        .map(|change| (change.row_id.as_str(), change.op.as_str(), change.base_seq))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("c1", "upsert", 0),
+            ("c2", "delete", 0),
+            ("doc", "upsert", 0)
+        ]
+    );
+    assert_eq!(pushed[0].payload.as_ref().unwrap()["name"], "Two");
+    assert_eq!(pushed[1].changed_at - pushed[0].changed_at, 4_000);
+    assert_eq!(pushed[2].payload.as_ref().unwrap()["title"], "Mine");
+}
+
+/// Three pending documents, the oldest with an image: a cycle where uploading
+/// it fails with `failure`. Returns the result and which documents went out.
+async fn cycle_with_a_failing_image(
+    failure: MockBlobFailure,
+) -> (Result<(), CycleError>, Vec<String>, Connection) {
+    let conn = session_db();
+    let dir = app_dir();
+    let (src, bytes) = image();
+    std::fs::write(dir.path().join(&src), &bytes).expect("image");
+    insert_document(&conn, "with-image", &[&src]);
+    insert_document(&conn, "too-long", &[]);
+    conn.execute(
+        "UPDATE writing_documents SET title = ?1 WHERE id = 'too-long'",
+        ["x".repeat(1_100_000)],
+    )
+    .expect("long title");
+    insert_document(&conn, "plain", &[]);
+    for (at, id) in [(1, "with-image"), (2, "too-long"), (3, "plain")] {
+        enqueue_document_at_for_test(&conn, id, at).expect("outbox");
+    }
+    let api = capable_api();
+    *api.blob_put_failure.lock().unwrap() = Some(failure);
+    let result = cycle(&api, &conn, dir.path()).await;
+    let sent = take_pushed(&api).into_iter().map(|c| c.row_id).collect();
+    (result, sent, conn)
+}
+
+#[tokio::test]
+async fn one_document_that_cannot_go_out_does_not_stop_the_others() {
+    let (result, sent, conn) = cycle_with_a_failing_image(api_failure(413, "blob_too_large")).await;
+    result.expect("the account and the connection are fine");
+    assert_eq!(sent, ["plain"]);
+    assert!(meta_get_i64(&conn, "last_sync_at").unwrap() > 0);
+    assert_eq!(build_status(&conn, SyncState::Idle, None).pending, 2);
+
+    // Storage full is shown, but what needs no upload still goes out.
+    let (result, sent, _conn) =
+        cycle_with_a_failing_image(api_failure(507, "insufficient_storage")).await;
+    assert!(
+        matches!(&result, Err(CycleError::Fatal { message }) if message.contains("lleno")),
+        "{result:?}"
+    );
+    assert_eq!(sent, ["plain"]);
+
+    // No connection: nothing else is tried.
+    let (result, sent, _conn) =
+        cycle_with_a_failing_image(MockBlobFailure::Network("reset".to_string())).await;
+    assert!(matches!(result, Err(CycleError::Offline(_))), "{result:?}");
+    assert!(sent.is_empty());
+}
+
+#[tokio::test]
+async fn a_missing_image_does_not_block_the_first_catchup() {
+    let conn = session_db();
+    let dir = app_dir();
+    let (src, bytes) = image();
+    // An older copy of the remote document, never known to this account.
+    insert_document(&conn, "remote", &[]);
+    insert_document(&conn, "mine", &[]);
+    let mut remote = document_row("remote", 9, &[]);
+    let payload = remote.payload.as_mut().unwrap();
+    let sha = hex::encode(Sha256::digest(&bytes));
+    payload["content_json"] = content(&[&src]);
+    payload["attachments_manifest"] = json!({ "state": "validated", "files": [
+        { "sha256": sha, "rel_path": src, "size": bytes.len(), "media_type": "image/png" }
+    ] });
+    let api = capable_api();
+    api.queue_pull_page(page(Vec::new(), 0, true));
+    api.queue_pull_page(page(vec![remote], 9, false));
+
+    cycle(&api, &conn, dir.path()).await.expect("cycle");
+    let sent: Vec<_> = take_pushed(&api).into_iter().map(|c| c.row_id).collect();
+    assert_eq!(sent, ["mine"], "the remote one is not overwritten");
+    assert_eq!(build_status(&conn, SyncState::Idle, None).pending, 1);
+
+    // Still so on later cycles, until the image is there.
+    cycle(&api, &conn, dir.path()).await.expect("cycle");
+    assert!(take_pushed(&api).is_empty());
+    assert_eq!(title(&conn, "remote"), "Local");
+    api.put_blob_bytes(&sha, bytes);
+    cycle(&api, &conn, dir.path()).await.expect("cycle");
+    assert_eq!(title(&conn, "remote"), "Remoto");
+    assert_eq!(build_status(&conn, SyncState::Idle, None).pending, 0);
+}
+
+/// The stored server version of a row, 0 when this device believes none.
+fn version(conn: &Connection, table: &str, id: &str) -> i64 {
+    super::push::base_seq(conn, table, id).expect("version")
+}
+
+fn conflicts(conn: &Connection) -> i64 {
+    conn.query_row("SELECT COUNT(*) FROM sync_conflicts", [], |row| row.get(0))
+        .expect("conflicts")
+}
+
+/// S7: freed by any device, the library goes up again, files included and only
+/// once, when everything syncs again. Writings and unsent changes keep theirs.
+#[tokio::test]
+async fn a_freed_library_goes_up_again_with_everything() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_assets(&conn, dir.path(), &["a1"]);
+    insert_document(&conn, "doc", &[]);
+    cycle(&api, &conn, dir.path()).await.expect("synced");
+    assert_eq!(take_pushed(&api).len(), 4);
+    let document = version(&conn, ENVELOPE_TABLE, "doc");
+    assert!(document > 0 && version(&conn, "items", "i1") > 0);
+
+    // Freed while only writings sync: noticed at once, nothing goes out.
+    *api.account_scope.lock().unwrap() = "writings".to_string();
+    *api.library_generation.lock().unwrap() = 1;
+    api.existing_blobs.lock().unwrap().clear();
+    api.put_blobs.lock().unwrap().clear();
+    conn.execute("UPDATE items SET title = 'Edited' WHERE id = 'i1'", [])
+        .expect("unsent edit");
+    cycle(&api, &conn, dir.path()).await.expect("writings");
+    assert!(take_pushed(&api).is_empty());
+    assert_eq!(version(&conn, "items", "i1"), 0);
+    assert_eq!(version(&conn, ENVELOPE_TABLE, "doc"), document);
+    assert_eq!(meta_get_i64(&conn, "last_pull_seq").unwrap(), 0);
+    assert_eq!(meta_get(&conn, "seeded_account").unwrap(), None);
+
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    cycle(&api, &conn, dir.path()).await.expect("all");
+    let pushed = take_pushed(&api);
+    let ids: Vec<_> = pushed
+        .iter()
+        .map(|c| (c.row_id.as_str(), c.base_seq))
+        .collect();
+    assert_eq!(ids, [("a1", 0), ("c1", 0), ("i1", 0)]);
+    assert_eq!(api.put_blobs.lock().unwrap().len(), 1, "the file too");
+    // The edit also touched its collection (`updated_at`).
+    assert!(
+        pushed[0].changed_at < 0,
+        "what nobody changed never beats another device's unsent edit"
+    );
+    assert!(pushed[2].changed_at > 0, "a real edit keeps its time");
+
+    cycle(&api, &conn, dir.path()).await.expect("again");
+    assert!(take_pushed(&api).is_empty(), "only once");
+    assert_eq!(conflicts(&conn), 0);
+
+    // A restored server can go back to a lower generation: different is enough.
+    *api.library_generation.lock().unwrap() = 0;
+    cycle(&api, &conn, dir.path()).await.expect("rewound");
+    assert_eq!(take_pushed(&api).len(), 3);
+}
+
+/// After a free, two devices may hold different versions of a row. The newer one
+/// stays, whichever goes up first, and equal ones are not sent again.
+#[tokio::test]
+async fn after_a_free_the_newest_known_version_wins() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    for id in ["older-there", "same", "newer-there"] {
+        insert_collection(&conn, id);
+    }
+    cycle(&api, &conn, dir.path()).await.expect("synced");
+    take_pushed(&api);
+
+    // What another device would send for each: its last known version of the row.
+    let claim = |id: &str, by: i64| {
+        let mut row = collection_row(id, 100);
+        row.changed_at = super::push::UNDATED_MS + version(&conn, "collections", id) + by;
+        row
+    };
+    let rows = vec![
+        claim("older-there", -1),
+        claim("same", 0),
+        claim("newer-there", 1),
+    ];
+    *api.library_generation.lock().unwrap() = 1;
+    api.queue_pull_page(page(rows, 100, false));
+    cycle(&api, &conn, dir.path())
+        .await
+        .expect("after the free");
+
+    let name = |id: &str| -> String {
+        conn.query_row("SELECT name FROM collections WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .expect("name")
+    };
+    assert_eq!(name("older-there"), "C", "ours is newer");
+    assert_eq!(name("newer-there"), "Remota");
+    let sent: Vec<_> = take_pushed(&api).into_iter().map(|c| c.row_id).collect();
+    assert_eq!(sent, ["older-there"]);
+    assert_eq!(oplog_count(&conn), 0);
+}
+
+/// A file that was still to be downloaded when the library was freed waits for
+/// another device to send it again; it is not an error.
+#[tokio::test]
+async fn a_download_pending_at_the_free_waits_without_an_error() {
+    let conn = session_db();
+    meta_set(&conn, "seeded_account", "acc").unwrap();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    let bytes = b"remote file".to_vec();
+    let sha = hex::encode(Sha256::digest(&bytes));
+    insert_collection(&conn, "c1");
+    conn.execute_batch(
+        "INSERT INTO items(id, title, collection_id, created_at, updated_at)
+           VALUES ('i1', 'T', 'c1', 1, 1);
+         INSERT INTO assets(id, item_id, path, type, size, created_at)
+           VALUES ('a1', 'i1', 'assets/remote.pdf', 'document', 11, 1);
+         DELETE FROM sync_oplog;
+         INSERT INTO sync_row_versions(table_name, row_id, server_seq)
+           VALUES ('assets', 'a1', 5), ('items', 'i1', 4), ('collections', 'c1', 3);",
+    )
+    .expect("synced rows");
+    conn.execute(
+        "INSERT INTO sync_pending_blobs(asset_id, sha256, rel_path, size, retry_count)
+         VALUES ('a1', ?1, 'assets/remote.pdf', 11, 50)",
+        [&sha],
+    )
+    .expect("pending download");
+
+    *api.library_generation.lock().unwrap() = 1;
+    for _ in 0..3 {
+        cycle(&api, &conn, dir.path()).await.expect("cycle");
+    }
+    assert_eq!(conflicts(&conn), 0);
+    let sent: Vec<_> = take_pushed(&api).into_iter().map(|c| c.row_id).collect();
+    assert_eq!(sent, ["c1", "i1"], "the row waits for its file");
+
+    api.put_blob_bytes(&sha, bytes);
+    cycle(&api, &conn, dir.path()).await.expect("cycle");
+    assert!(dir.path().join("assets/remote.pdf").is_file());
+    let sent: Vec<_> = take_pushed(&api).into_iter().map(|c| c.row_id).collect();
+    assert_eq!(sent, ["a1"]);
+}
+
+/// Everything else that says "the server has it" goes; what is ours stays.
+#[test]
+fn forgetting_the_library_keeps_what_is_local() {
+    let conn = session_db();
+    conn.execute_batch(
+        r#"INSERT INTO sync_meta(key, value) VALUES
+             ('research_catchup_epoch', 'mock-epoch'), ('research_pull_cursor', '{}'),
+             ('research_receive:up', '{"deleted":false}'),
+             ('research_receive:gone', '{"deleted":true}'),
+             ('research_outbox:job', '{}'), ('writing_outbox:doc', '{}'),
+             ('writing_pull_cursor', '{}'), ('writing_foreign_collections:doc', '[]'),
+             ('derived_catchup_epoch', 'mock-epoch');
+           INSERT INTO sync_pending_rows(table_name, row_id, server_seq, deleted, changed_at, device_id)
+             VALUES ('items', 'parked', 1, 0, 1, 'd'), ('items', 'dead', 2, 1, 1, 'd');
+           INSERT INTO sync_topic_aliases(remote_id, local_id) VALUES ('r', 'l');
+           INSERT INTO sync_blob_index(asset_id, sha256, size, file_mtime_ms, uploaded)
+             VALUES ('a', 'h', 1, 1, 1);
+           INSERT INTO sync_oplog(table_name, row_id, op, changed_at) VALUES ('items', 'i', 'D', 9);"#,
+    )
+    .expect("state");
+
+    forget_library(&conn).expect("forget");
+
+    for key in [
+        "research_catchup_epoch",
+        "research_pull_cursor",
+        "research_receive:up",
+        "derived_catchup_epoch",
+    ] {
+        assert_eq!(meta_get(&conn, key).unwrap(), None, "{key}");
+    }
+    for key in [
+        "research_receive:gone",
+        "research_outbox:job",
+        "writing_outbox:doc",
+        "writing_pull_cursor",
+        "writing_foreign_collections:doc",
+    ] {
+        assert!(meta_get(&conn, key).unwrap().is_some(), "{key}");
+    }
+    let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).expect("count") };
+    assert_eq!(
+        count("SELECT COUNT(*) FROM sync_pending_rows WHERE deleted = 0"),
+        0
+    );
+    assert_eq!(
+        count("SELECT COUNT(*) FROM sync_pending_rows WHERE deleted = 1"),
+        1
+    );
+    assert_eq!(count("SELECT COUNT(*) FROM sync_topic_aliases"), 0);
+    assert_eq!(count("SELECT SUM(uploaded) FROM sync_blob_index"), 0);
+    assert_eq!(
+        count("SELECT COUNT(*) FROM sync_oplog WHERE changed_at = 9"),
+        1
+    );
+}
+
+/// S5: only "Solo escritos" asks for writings alone. The cursor it leaves says
+/// nothing about the library, which arrives whole after switching.
+#[tokio::test]
+async fn the_cheap_pull_never_hides_the_library() {
+    let conn = session_db();
+    meta_set(&conn, "seeded_account", "acc").unwrap();
+    let dir = app_dir();
+    let api = capable_api();
+    api.queue_pull_page(page(Vec::new(), 0, true));
+    api.queue_pull_page(page(vec![document_row("doc", 9, &[])], 50, false));
+    cycle(&api, &conn, dir.path()).await.expect("writings");
+    let cheap = *api.writings_only_pull_calls.lock().unwrap();
+    assert!(cheap > 0);
+    assert_eq!(cheap, *api.writing_capability_pull_calls.lock().unwrap());
+    assert!(exists(&conn, "writing_documents", "doc"));
+    assert_eq!(meta_get_i64(&conn, "last_pull_seq").unwrap(), CURSOR);
+
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    api.queue_pull_page(page(vec![collection_row("c-remote", 20)], 50, false));
+    cycle(&api, &conn, dir.path()).await.expect("all");
+    assert!(
+        exists(&conn, "collections", "c-remote"),
+        "below that cursor"
+    );
+    assert_eq!(*api.writings_only_pull_calls.lock().unwrap(), cheap);
 }

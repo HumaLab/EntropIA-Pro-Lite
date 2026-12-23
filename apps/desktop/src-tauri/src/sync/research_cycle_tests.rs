@@ -33,14 +33,15 @@ use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use super::http::{
-    BlobExists, DeleteAccountRequest, DevicesResponse, HealthLimits, HealthResponse, LoginRequest,
-    LoginResponse, NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse,
-    PullRow, PushChange, PushRequest, PushResponse, PushResult, RegisterRequest, RegisterResponse,
-    SyncApi, SyncError, UsageResponse, RESEARCH_ENVELOPE_V1_CAPABILITY,
+    AccountScope, BlobExists, DeleteAccountRequest, DevicesResponse, FreedLibrary, HealthLimits,
+    HealthResponse, LoginRequest, LoginResponse, NotificationItem, PlanCatalogItem,
+    PlanChangeRequestResponse, PullResponse, PullRow, PushChange, PushRequest, PushResponse,
+    PushResult, RegisterRequest, RegisterResponse, SyncApi, SyncError, UsageResponse,
+    RESEARCH_ENVELOPE_V1_CAPABILITY,
 };
 use super::research_capture::{
-    outbox_entries, record_capability, record_catchup_done, supports_research, ENVELOPE_TABLE,
-    OUTBOX_PREFIX,
+    begin_delete_intent, enqueue_terminal_job, outbox_entries, record_capability,
+    record_catchup_done, settle_delete_intent, supports_research, ENVELOPE_TABLE, OUTBOX_PREFIX,
 };
 use super::research_cycle::{run_research_cycle, ResearchDiscovery};
 use super::research_envelope::REPORT_FILE_REL_PATH;
@@ -288,7 +289,15 @@ impl SyncApi for PushApi {
         self.inner.delete_notification(token, id).await
     }
 
-    async fn get_sync_scope(&self, token: &str) -> Result<String, SyncError> {
+    async fn free_library(
+        &self,
+        token: &str,
+        req: DeleteAccountRequest,
+    ) -> Result<FreedLibrary, SyncError> {
+        self.inner.free_library(token, req).await
+    }
+
+    async fn get_sync_scope(&self, token: &str) -> Result<AccountScope, SyncError> {
         self.inner.get_sync_scope(token).await
     }
 
@@ -1722,4 +1731,35 @@ async fn a_held_delete_survives_a_logout_of_the_same_account() {
     run(&fixture, &api, &no_warn()).await;
     assert!(queued_ids(&conn).is_empty());
     assert!(fixture.state_job_ids().is_empty());
+}
+
+/// Research done and deleted while logged out waits for the same account too.
+#[test]
+fn research_changes_are_captured_while_logged_out() {
+    let fixture = Fixture::new();
+    fixture.insert_job("job-new", "research", "done");
+    fixture.insert_job("job-old", "research", "done");
+    let conn = fixture.connect();
+    clear_sync_state(&conn).expect("logout");
+
+    let state = Connection::open(&fixture.research_state).expect("state");
+    enqueue_terminal_job(&conn, &state, "job-new").expect("closed");
+    begin_delete_intent(&conn, &state, "job-old").expect("intent");
+    state
+        .execute("DELETE FROM jobs WHERE id = 'job-old'", [])
+        .expect("engine delete");
+    settle_delete_intent(&conn, &state, "job-old").expect("deleted");
+
+    write_sync_session(&conn, SERVER_URL, ACCOUNT_ID, "r@example.test", "device-b")
+        .expect("same account");
+    let mut held: Vec<_> = outbox_entries(&conn)
+        .expect("outbox")
+        .into_iter()
+        .map(|entry| (entry.job_id, entry.op))
+        .collect();
+    held.sort();
+    assert_eq!(
+        held,
+        [("job-new".to_string(), 'U'), ("job-old".to_string(), 'D')]
+    );
 }
