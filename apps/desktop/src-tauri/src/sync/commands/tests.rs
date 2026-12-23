@@ -4,7 +4,7 @@
 //! entries stuck unacknowledged until the app restarted).
 
 use super::*;
-use crate::sync::test_support::new_synced_test_db;
+use crate::sync::test_support::{new_synced_test_db, MockBlobFailure, MockSyncApi};
 
 fn insert_conflict(conn: &Connection, id: &str, acknowledged: i64) {
     conn.execute(
@@ -49,4 +49,43 @@ fn acknowledge_all_conflicts_is_a_noop_with_nothing_pending() {
     let changed = acknowledge_all_conflicts(&conn).expect("acknowledge all");
 
     assert_eq!(changed, 0);
+}
+
+#[tokio::test]
+async fn changing_the_scope_goes_to_the_account_before_the_local_copy() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("archive.sqlite");
+    let conn = open_sync_connection(&db_path).expect("open");
+    crate::sync::schema::ensure_sync_schema(&conn).expect("sync schema");
+    assert_eq!(scope(&conn), "writings", "unset means writings");
+    let api = MockSyncApi::default();
+    *api.account_scope.lock().unwrap() = "writings".to_string();
+
+    // Rejected by the server or unknown: nothing changes on either side.
+    *api.scope_failure.lock().unwrap() = Some(MockBlobFailure::Network("reset".to_string()));
+    change_scope(&api, "tok", db_path.clone(), "all")
+        .await
+        .expect_err("offline");
+    assert_eq!(scope(&conn), "writings");
+    *api.scope_failure.lock().unwrap() = None;
+    let error = change_scope(&api, "tok", db_path.clone(), "todo")
+        .await
+        .expect_err("unknown scope");
+    assert!(error.contains("todo"), "{error}");
+    assert_eq!(scope(&conn), "writings");
+    assert_eq!(*api.account_scope.lock().unwrap(), "writings");
+
+    let auto = change_scope(&api, "tok", db_path.clone(), "all")
+        .await
+        .expect("all");
+    assert!(auto, "auto-sync is on by default");
+    assert_eq!(scope(&conn), "all");
+    assert_eq!(*api.account_scope.lock().unwrap(), "all");
+
+    meta_set(&conn, "auto_sync_enabled", "0").expect("auto off");
+    let auto = change_scope(&api, "tok", db_path, "writings")
+        .await
+        .expect("writings");
+    assert!(!auto);
+    assert_eq!(scope(&conn), "writings");
 }

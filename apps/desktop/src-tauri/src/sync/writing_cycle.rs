@@ -43,6 +43,9 @@
 //!   change between send and settle aborts settlement and keeps the outbox.
 //! - Every failure stays pending: outbox entries and queue rows are never
 //!   dropped, and the corpus cycle result is never changed by this phase.
+//! - With writings only (`engine::writings_only`) corpus rows that ride along are
+//!   dropped (their cursor never moved, so they arrive after switching), and the
+//!   catch-up has no page budget because it is the whole sync.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -51,8 +54,8 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::apply::{apply_page, ApplyContext};
-use super::engine::read_schema_tag;
-use super::http::{HealthLimits, HealthResponse, PullRow, SyncApi};
+use super::engine::{read_schema_tag, writings_only};
+use super::http::{HealthLimits, HealthResponse, PullRow, SyncApi, SyncError};
 use super::session::{ensure_session_incarnation, meta_delete, meta_get, meta_get_i64};
 use super::writing_blobs::ensure_writing_blobs_installed;
 use super::writing_pull::pull_writing_page;
@@ -130,6 +133,9 @@ pub(crate) struct WritingCycleOutcome {
     /// Visible conflict copies preserved for adjudicated divergent edits.
     pub(crate) conflict_copies_preserved: usize,
     pub(crate) pending: Vec<String>,
+    /// The first server or network failure of the phase. With writings only it
+    /// is the cycle's result; otherwise the engine ignores it.
+    pub(crate) transport_error: Option<SyncError>,
 }
 
 /// The persisted identity one writing phase is bound to. Every field comes from
@@ -181,6 +187,15 @@ pub(crate) async fn run_writing_cycle<A: SyncApi>(
             "writing sync deferred: health epoch does not match the session epoch".to_string(),
         );
         return outcome;
+    }
+
+    // 0c. Parked collection links whose collection arrived since.
+    if let Err(error) = crate::writing::sync_shared::relink_parked_collections(conn) {
+        note(
+            &mut outcome,
+            warn,
+            format!("writing collections not relinked: {}", error.message),
+        );
     }
 
     // 1. Exact capability for the current epoch, else discover from one
@@ -355,6 +370,7 @@ async fn discover_capability<A: SyncApi>(
                 warn,
                 format!("writing capability discovery deferred: {error}"),
             );
+            record_transport(outcome, Some(error));
             outcome.discovery = Some(WritingDiscovery::Failed);
             return false;
         }
@@ -407,7 +423,9 @@ async fn pull_pages<A: SyncApi>(
     warn: &(dyn Fn(String) + Sync),
     catchup: bool,
 ) {
-    let budget = if catchup {
+    let budget = if catchup && writings_only(conn) {
+        usize::MAX
+    } else if catchup {
         MAX_CATCHUP_PAGES
     } else {
         MAX_INCREMENTAL_PAGES
@@ -470,6 +488,7 @@ async fn pull_pages<A: SyncApi>(
                         pending.code, pending.message
                     ),
                 );
+                record_transport(outcome, pending.transport);
                 return;
             }
         };
@@ -509,6 +528,9 @@ fn route_corpus_rows(
     outcome: &mut WritingCycleOutcome,
     warn: &(dyn Fn(String) + Sync),
 ) {
+    if writings_only(conn) {
+        return;
+    }
     let corpus: Vec<PullRow> = rows
         .iter()
         .filter(|row| row.table != ENVELOPE_TABLE)
@@ -628,6 +650,7 @@ async fn settle_queue<A: SyncApi>(
                     entry.document_id, error.kind, error.message
                 ),
             );
+            record_transport(outcome, error.transport);
             outcome.receives_deferred += 1;
             continue;
         }
@@ -753,6 +776,7 @@ async fn push_loop<A: SyncApi>(
                                 pending.kind, pending.message
                             ),
                         );
+                        record_transport(outcome, pending.transport);
                         return;
                     }
                     Ok(completed) => {
@@ -903,6 +927,7 @@ async fn settle_lww_lost<A: SyncApi>(
                         error.kind, error.message
                     ),
                 );
+                record_transport(outcome, error.transport);
                 return;
             }
         }
@@ -1020,6 +1045,11 @@ fn read_phase_scope(conn: &Connection) -> Result<Option<PhaseScope>, String> {
 /// with. A logout or re-login mid-cycle stops every send and settlement.
 fn session_unchanged(conn: &Connection, scope: &PhaseScope) -> bool {
     matches!(read_phase_scope(conn), Ok(Some(current)) if &current == scope)
+}
+
+/// Keeps the first transport failure of the phase; local deferrals carry none.
+fn record_transport(outcome: &mut WritingCycleOutcome, error: Option<SyncError>) {
+    outcome.transport_error = outcome.transport_error.take().or(error);
 }
 
 fn note(outcome: &mut WritingCycleOutcome, warn: &(dyn Fn(String) + Sync), message: String) {

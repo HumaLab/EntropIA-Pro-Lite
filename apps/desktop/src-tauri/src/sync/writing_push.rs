@@ -55,6 +55,8 @@ pub(crate) struct WritingPushPending {
     pub(crate) kind: WritingPushPendingKind,
     pub(crate) document_ids: Vec<String>,
     pub(crate) message: String,
+    /// The server or network failure behind this, when there is one.
+    pub(crate) transport: Option<SyncError>,
 }
 
 impl WritingPushPending {
@@ -63,6 +65,7 @@ impl WritingPushPending {
             kind,
             document_ids: Vec::new(),
             message: message.into(),
+            transport: None,
         }
     }
 
@@ -75,6 +78,7 @@ impl WritingPushPending {
             kind,
             document_ids: vec![document_id.to_string()],
             message: message.into(),
+            transport: None,
         }
     }
 
@@ -87,6 +91,7 @@ impl WritingPushPending {
             kind,
             document_ids,
             message: message.into(),
+            transport: None,
         }
     }
 }
@@ -693,11 +698,14 @@ fn pending_from_writing(error: crate::writing::repository::WritingError) -> Writ
 }
 
 fn pending_from_blob(document_id: &str, error: WritingBlobPending) -> WritingPushPending {
-    WritingPushPending::for_document(
-        WritingPushPendingKind::Blob(error.kind),
-        document_id,
-        error.message,
-    )
+    WritingPushPending {
+        transport: error.transport,
+        ..WritingPushPending::for_document(
+            WritingPushPendingKind::Blob(error.kind),
+            document_id,
+            error.message,
+        )
+    }
 }
 
 fn pending_from_sync(document_id: &str, error: SyncError) -> WritingPushPending {
@@ -708,7 +716,10 @@ fn pending_from_sync(document_id: &str, error: SyncError) -> WritingPushPending 
         SyncError::Decode(_) => WritingPushPendingKind::MalformedResponse,
         SyncError::InvalidUrl(_) | SyncError::Api { .. } => WritingPushPendingKind::RemoteRejected,
     };
-    WritingPushPending::for_document(kind, document_id, error.to_string())
+    WritingPushPending {
+        transport: Some(error.clone()),
+        ..WritingPushPending::for_document(kind, document_id, error.to_string())
+    }
 }
 
 fn with_local_savepoint<T>(

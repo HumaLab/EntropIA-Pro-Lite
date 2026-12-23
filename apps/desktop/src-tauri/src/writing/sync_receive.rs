@@ -19,7 +19,7 @@ use super::sync_envelope::{
     snapshot_document, AttachmentManifestV1, CorpusCitationV1, WritingEnvelopeV1, ZoteroCitationV1,
     INVALID_SYNC_ENVELOPE,
 };
-use super::sync_shared::{is_shared_document, store_parked_collections};
+use super::sync_shared::{parks_missing_collections, store_parked_collections};
 
 const JOURNAL_MIGRATION_NAME: &str = "0036_writing_journal";
 const RECEIVE_SAVEPOINT: &str = "writing_sync_receive";
@@ -279,7 +279,7 @@ fn receive_inside_savepoint(
     envelope: &WritingEnvelopeV1,
     authorization: &ReceiveAuthorization,
 ) -> WritingResult<ReceiveOutcome> {
-    let park = is_shared_document(conn, document_id)?;
+    let park = parks_missing_collections(conn, document_id)?;
     let plan = plan_receive_inside_savepoint(conn, document_id, envelope, authorization, park)?;
     apply_receive_plan(conn, document_id, plan)
 }
@@ -288,9 +288,9 @@ fn receive_inside_savepoint(
 /// may perform another bounded mutation before passing an `Apply` plan back to
 /// [`apply_receive_plan`] in the same savepoint.
 ///
-/// `park_foreign_collections` is set for documents shared with another
-/// account: links to collections missing here are parked instead of deferring
-/// the document, because they will never arrive on this device.
+/// `park_foreign_collections` comes from [`parks_missing_collections`]: links to
+/// collections missing here are parked instead of deferring the document,
+/// because they will not arrive on this device.
 pub(super) fn plan_receive_inside_savepoint(
     conn: &Connection,
     document_id: &str,

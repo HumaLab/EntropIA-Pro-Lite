@@ -101,6 +101,7 @@ impl Fixture {
         // staged cursor is bound to.
         meta_set(&conn, SYNC_SESSION_INCARNATION_KEY, SESSION_INCARNATION).expect("incarnation");
         meta_set(&conn, "server_epoch", SERVER_EPOCH).expect("epoch");
+        meta_set(&conn, "sync_scope", "all").expect("scope");
         fixture
     }
 
@@ -518,6 +519,14 @@ impl SyncApi for CycleApi {
 
     async fn delete_notification(&self, token: &str, id: &str) -> Result<(), SyncError> {
         self.inner.delete_notification(token, id).await
+    }
+
+    async fn get_sync_scope(&self, token: &str) -> Result<String, SyncError> {
+        self.inner.get_sync_scope(token).await
+    }
+
+    async fn put_sync_scope(&self, token: &str, scope: &str) -> Result<(), SyncError> {
+        self.inner.put_sync_scope(token, scope).await
     }
 
     async fn health(&self) -> Result<HealthResponse, SyncError> {

@@ -41,12 +41,13 @@ use crate::sync::blobs::{
 use crate::sync::http::{HealthLimits, HttpSyncApi, SyncApi, SyncError};
 use crate::sync::pull::{pull_loop, seed_account};
 use crate::sync::push::{
-    apply_push_results, batching, build_changes, clock_offset, coalesce_ops, drop_sample_ops,
-    journal_and_purge_oversized, snapshot_oplog, split_into_batches, update_clock_offset,
-    DEFAULT_MAX_PUSH_BYTES,
+    apply_push_results, batching, build_changes, clock_offset, coalesce_ops, compact_oplog,
+    drop_sample_ops, journal_and_purge_oversized, snapshot_oplog, split_into_batches,
+    update_clock_offset, DEFAULT_MAX_PUSH_BYTES,
 };
 use crate::sync::research_capture::{OUTBOX_PREFIX, RECEIVE_PREFIX};
-use crate::sync::session::{meta_get, meta_get_i64, meta_set_i64, read_token};
+use crate::sync::session::{meta_get, meta_get_i64, meta_set, meta_set_i64, read_token};
+use crate::writing::sync_capture;
 
 const LOG_SOURCE: &str = "sync/engine";
 
@@ -588,6 +589,12 @@ pub(crate) fn auto_enabled(conn: &Connection) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether the account syncs only the Escritura documents (the default), by this
+/// device's copy of the choice. The one reader of `sync_meta['sync_scope']`.
+pub(crate) fn writings_only(conn: &Connection) -> bool {
+    meta_get(conn, "sync_scope").ok().flatten().as_deref() != Some("all")
+}
+
 /// Configured auto-sync interval (DESIGN §3.1: default 5 min, floor 1 min).
 pub(crate) fn auto_interval(conn: &Connection) -> Duration {
     let mins = meta_get_i64(conn, "auto_sync_interval_min")
@@ -662,6 +669,8 @@ fn classify_error(error: SyncError) -> CycleError {
 /// Generic over [`SyncApi`] so the cycle is testable end-to-end against the
 /// in-memory mock. Order: schema_tag fresh → epoch (health) → drain inherited
 /// queues → seed → push → pull (which drains blobs + FTS) → persist last_sync_at.
+/// With writings only (the default scope) just the epoch check, the scope read
+/// and the writing phase run.
 ///
 /// `warn` is a logging sink (the engine passes one that writes to `app_logs`;
 /// tests pass a no-op) so the cycle stays free of any `AppHandle` dependency and
@@ -699,6 +708,136 @@ pub async fn run_cycle<A: SyncApi>(
         Err(error) => return Err(classify_error(error)),
     };
 
+    refresh_scope(api, token, conn).await?;
+    if !writings_only(conn) {
+        corpus_cycle(
+            api,
+            token,
+            &schema_tag,
+            &account_id,
+            conn,
+            app_data_dir,
+            &health.limits,
+            warn,
+        )
+        .await?;
+    }
+
+    // 8b. Bounded writing sync (W-ENGINE activation, PROTOCOL "Negociación de
+    // capacidades"): exact-capability discovery from an ordinary response,
+    // since-zero writing catch-up before incremental writing pulls, durable
+    // staging with downloads outside transactions, the W-GUARD2 dirty barrier,
+    // and prepare/send/settle pushes gated on a recorded catch-up. Failures stay
+    // pending for the next cycle and never change the corpus cycle result; with
+    // writings only this phase is the whole sync, so its failure is the cycle's.
+    let only_writings = writings_only(conn);
+    if only_writings {
+        let tidied =
+            crate::sync::derived::clear_pull_request(conn).and_then(|()| compact_oplog(conn));
+        if let Err(error) = tidied {
+            warn(error);
+        }
+    }
+    let writing = crate::sync::writing_cycle::run_writing_cycle(
+        api,
+        token,
+        conn,
+        app_data_dir,
+        &health,
+        warn,
+    )
+    .await;
+    if only_writings {
+        if let Some(error) = writing.transport_error {
+            return Err(classify_error(error));
+        }
+    }
+
+    // 8c. Bounded Investigations research sync (IS5a/IS5b activation, PROTOCOL
+    // "Negociación de capacidades"): the same activation shape as writing —
+    // ordinary capability discovery, since-zero research catch-up, durable
+    // `research_receive:` staging, report-blob-before-apply settlement into
+    // `research/estado.sqlite`, outbox seeding gated on the recorded catch-up,
+    // and bounded prepare/send/settle pushes (report blob before the row,
+    // exact-generation settlement, `lww_lost` winner install with the loser
+    // preserved). The phase is a no-op without a research state database,
+    // failures stay pending, and the corpus cycle result is never changed by it.
+    if !writings_only(conn) {
+        let research_state_path = app_data_dir.join("research").join("estado.sqlite");
+        let research_artifacts = app_data_dir.join("research").join("artifacts");
+        crate::sync::research_cycle::run_research_cycle(
+            api,
+            token,
+            conn,
+            app_data_dir,
+            &research_state_path,
+            &research_artifacts,
+            &health,
+            warn,
+        )
+        .await;
+    }
+
+    // 8d. Derived Bibliography cache (`bibliography-derived-v1`, plan
+    // plan-sync-bibliografia-derivada §2.5 option (b)): a dedicated channel with
+    // its own outbox (`pushed`), cursor and since-zero catch-up per epoch. It
+    // only ever runs after an ordinary response advertised the token for the
+    // current epoch, so a legacy server never receives a derived call and the
+    // corpus cycle above is unaffected either way. The network runs outside
+    // every transaction and the request scope is frozen from the session (§2.9).
+    if !writings_only(conn) {
+        crate::sync::derived_transport::run_derived_cycle(
+            api,
+            token,
+            conn,
+            health.limits.max_push_bytes,
+            warn,
+        )
+        .await;
+    }
+
+    // Record the successful sync time (PROTOCOL step 9 status payload).
+    meta_set_i64(conn, "last_sync_at", now_ms()).map_err(|e| CycleError::Fatal { message: e })?;
+    Ok(())
+}
+
+/// Adopts the account's scope, which another device may have changed. A server
+/// without the endpoint (404) keeps the local copy, and a value this version
+/// does not know counts as `writings`.
+async fn refresh_scope<A: SyncApi>(
+    api: &A,
+    token: &str,
+    conn: &Connection,
+) -> Result<(), CycleError> {
+    let read = || meta_get(conn, "sync_scope").map_err(|e| CycleError::Fatal { message: e });
+    let before = read()?;
+    let scope = match api.get_sync_scope(token).await {
+        Ok(scope) if scope == "all" => "all",
+        Ok(_) => "writings",
+        Err(error) if error.status() == Some(404) => return Ok(()),
+        Err(error) => return Err(classify_error(error)),
+    };
+    // A choice made here during the request is newer than this answer.
+    if read()? == before {
+        meta_set(conn, "sync_scope", scope).map_err(|e| CycleError::Fatal { message: e })?;
+    }
+    Ok(())
+}
+
+/// The corpus phases of a cycle: inherited queues, seeding, push, pull and the
+/// one-time catch-ups. Never runs with writings only, and a switch to it stops
+/// the phases still ahead; what they did not move keeps its oplog and cursor.
+#[allow(clippy::too_many_arguments)]
+async fn corpus_cycle<A: SyncApi>(
+    api: &A,
+    token: &str,
+    schema_tag: &str,
+    account_id: &str,
+    conn: &Connection,
+    app_data_dir: &std::path::Path,
+    limits: &HealthLimits,
+    warn: &(dyn Fn(String) + Sync),
+) -> Result<(), CycleError> {
     // 0c. Drain inherited pending-row + blob queues from a prior interrupted cycle
     // (PROTOCOL step 0). Parked rows first so a now-present parent unblocks them.
     {
@@ -714,13 +853,13 @@ pub async fn run_cycle<A: SyncApi>(
     // is part of pull_loop below for an already-seeded account; for a new account
     // we run it up front so seeding sees the server's known versions.
     let seeded = meta_get(conn, "seeded_account").map_err(|e| CycleError::Fatal { message: e })?;
-    if seeded.as_deref() != Some(account_id.as_str()) {
+    if seeded.as_deref() != Some(account_id) {
         // Full reconciliation pull from since=0 first.
         meta_set_i64(conn, "last_pull_seq", 0).map_err(|e| CycleError::Fatal { message: e })?;
-        pull_loop(api, token, &schema_tag, conn, app_data_dir)
+        pull_loop(api, token, schema_tag, conn, app_data_dir)
             .await
             .map_err(classify_error)?;
-        seed_account(conn, &account_id).map_err(|e| CycleError::Fatal { message: e })?;
+        seed_account(conn, account_id).map_err(|e| CycleError::Fatal { message: e })?;
     }
 
     // 2-5. Push (snapshot → coalesce → blobs-before-rows → batched POST → reconcile).
@@ -728,116 +867,51 @@ pub async fn run_cycle<A: SyncApi>(
         .map_err(|e| CycleError::Fatal { message: e })?;
     let aliases_known_before = crate::sync::entity_aliases::supports_entity_aliases(conn)
         .map_err(|e| CycleError::Fatal { message: e })?;
-    push_cycle(
-        api,
-        token,
-        &schema_tag,
-        conn,
-        app_data_dir,
-        &health.limits,
-        warn,
-    )
-    .await?;
+    push_cycle(api, token, schema_tag, conn, app_data_dir, limits, warn).await?;
+
+    if writings_only(conn) {
+        return Ok(());
+    }
 
     // 6-8. Pull loop (paginated apply + parked-row retries + blob/FTS drains).
-    pull_loop(api, token, &schema_tag, conn, app_data_dir)
+    pull_loop(api, token, schema_tag, conn, app_data_dir)
         .await
         .map_err(classify_error)?;
+
+    if writings_only(conn) {
+        return Ok(());
+    }
 
     // 8a. Saved web captures: the one-time since-zero catch-up for rows a legacy
     // pull never showed, and, the first time the capability is seen, the push of
     // the web rows that were held back above.
-    crate::sync::web_capture::run_catchup(api, token, &schema_tag, conn, app_data_dir)
+    crate::sync::web_capture::run_catchup(api, token, schema_tag, conn, app_data_dir)
         .await
         .map_err(classify_error)?;
     if !web_known_before
         && crate::sync::web_capture::supports_web_capture(conn)
             .map_err(|e| CycleError::Fatal { message: e })?
     {
-        push_cycle(
-            api,
-            token,
-            &schema_tag,
-            conn,
-            app_data_dir,
-            &health.limits,
-            warn,
-        )
-        .await?;
+        push_cycle(api, token, schema_tag, conn, app_data_dir, limits, warn).await?;
+    }
+
+    if writings_only(conn) {
+        return Ok(());
     }
 
     // 8a'. Entity aliases: the one-time since-zero catch-up for rows a legacy
     // pull never showed, and, the first time the capability is seen, the push
     // of the alias rows that were held back above.
-    crate::sync::entity_aliases::run_catchup(api, token, &schema_tag, conn, app_data_dir)
+    crate::sync::entity_aliases::run_catchup(api, token, schema_tag, conn, app_data_dir)
         .await
         .map_err(classify_error)?;
     if !aliases_known_before
         && crate::sync::entity_aliases::supports_entity_aliases(conn)
             .map_err(|e| CycleError::Fatal { message: e })?
     {
-        push_cycle(
-            api,
-            token,
-            &schema_tag,
-            conn,
-            app_data_dir,
-            &health.limits,
-            warn,
-        )
-        .await?;
+        push_cycle(api, token, schema_tag, conn, app_data_dir, limits, warn).await?;
     }
 
-    // 8b. Bounded writing sync (W-ENGINE activation, PROTOCOL "Negociación de
-    // capacidades"): exact-capability discovery from an ordinary response,
-    // since-zero writing catch-up before incremental writing pulls, durable
-    // staging with downloads outside transactions, the W-GUARD2 dirty barrier,
-    // and prepare/send/settle pushes gated on a recorded catch-up. Failures stay
-    // pending for the next cycle and never change the corpus cycle result.
-    crate::sync::writing_cycle::run_writing_cycle(api, token, conn, app_data_dir, &health, warn)
-        .await;
-
-    // 8c. Bounded Investigations research sync (IS5a/IS5b activation, PROTOCOL
-    // "Negociación de capacidades"): the same activation shape as writing —
-    // ordinary capability discovery, since-zero research catch-up, durable
-    // `research_receive:` staging, report-blob-before-apply settlement into
-    // `research/estado.sqlite`, outbox seeding gated on the recorded catch-up,
-    // and bounded prepare/send/settle pushes (report blob before the row,
-    // exact-generation settlement, `lww_lost` winner install with the loser
-    // preserved). The phase is a no-op without a research state database,
-    // failures stay pending, and the corpus cycle result is never changed by it.
-    let research_state_path = app_data_dir.join("research").join("estado.sqlite");
-    let research_artifacts = app_data_dir.join("research").join("artifacts");
-    crate::sync::research_cycle::run_research_cycle(
-        api,
-        token,
-        conn,
-        app_data_dir,
-        &research_state_path,
-        &research_artifacts,
-        &health,
-        warn,
-    )
-    .await;
-
-    // 8d. Derived Bibliography cache (`bibliography-derived-v1`, plan
-    // plan-sync-bibliografia-derivada §2.5 option (b)): a dedicated channel with
-    // its own outbox (`pushed`), cursor and since-zero catch-up per epoch. It
-    // only ever runs after an ordinary response advertised the token for the
-    // current epoch, so a legacy server never receives a derived call and the
-    // corpus cycle above is unaffected either way. The network runs outside
-    // every transaction and the request scope is frozen from the session (§2.9).
-    crate::sync::derived_transport::run_derived_cycle(
-        api,
-        token,
-        conn,
-        health.limits.max_push_bytes,
-        warn,
-    )
-    .await;
-
-    // Record the successful sync time (PROTOCOL step 9 status payload).
-    meta_set_i64(conn, "last_sync_at", now_ms()).map_err(|e| CycleError::Fatal { message: e })?;
     Ok(())
 }
 
@@ -892,6 +966,11 @@ async fn push_cycle<A: SyncApi>(
     // changes — never in a loop, never as offline.
     let mut ready = Vec::with_capacity(changes.len());
     for mut change in changes.drain(..) {
+        // Switched to writings only: no further file goes up, and every row
+        // keeps its oplog entry.
+        if matches!(change.table.as_str(), "assets" | "web_captures") && writings_only(conn) {
+            return Ok(());
+        }
         if change.table == "assets" && change.op == "upsert" {
             match prepare_asset_push(api, token, conn, app_data_dir, &mut change, limits).await {
                 Ok(AssetPushOutcome::Ready) => ready.push(change),
@@ -953,7 +1032,7 @@ async fn push_cycle<A: SyncApi>(
         }
     }
 
-    if ready.is_empty() {
+    if ready.is_empty() || writings_only(conn) {
         return Ok(());
     }
 
@@ -1017,8 +1096,16 @@ pub fn read_schema_tag(conn: &Connection) -> Result<String, String> {
 /// plus pending Investigations research work stored in `sync_meta`: outbox
 /// entries awaiting their push and durable `research_receive:` queue rows.
 /// Count-only: research sync state surfaces through the existing generic
-/// "pending changes" indicator without any behavior change.
+/// "pending changes" indicator without any behavior change. With writings only,
+/// the queued writing pushes and receives instead.
 fn pending_count(conn: &Connection) -> i64 {
+    if writings_only(conn) {
+        return queued_meta_count(
+            conn,
+            sync_capture::OUTBOX_PREFIX,
+            sync_capture::RECEIVE_PREFIX,
+        );
+    }
     let corpus: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM (SELECT 1 FROM sync_oplog GROUP BY table_name, row_id)",
@@ -1026,17 +1113,17 @@ fn pending_count(conn: &Connection) -> i64 {
             |row| row.get(0),
         )
         .unwrap_or(0);
-    corpus + research_pending_count(conn)
+    corpus + queued_meta_count(conn, OUTBOX_PREFIX, RECEIVE_PREFIX)
 }
 
-/// Pending research sync work in `sync_meta`, counted by literal prefix (SQL
+/// Queued pushes and receives in `sync_meta`, counted by literal prefix (SQL
 /// `LIKE` would treat prefix underscores as wildcards).
-fn research_pending_count(conn: &Connection) -> i64 {
+fn queued_meta_count(conn: &Connection, outbox: &str, receive: &str) -> i64 {
     conn.query_row(
         "SELECT COUNT(*) FROM sync_meta
           WHERE substr(key, 1, length(?1)) = ?1
              OR substr(key, 1, length(?2)) = ?2",
-        rusqlite::params![OUTBOX_PREFIX, RECEIVE_PREFIX],
+        [outbox, receive],
         |row| row.get(0),
     )
     .unwrap_or(0)
@@ -1078,8 +1165,11 @@ fn conflicts_count(conn: &Connection) -> i64 {
 pub fn build_status(conn: &Connection, state: SyncState, message: Option<String>) -> SyncStatus {
     let last_sync_at = meta_get_i64(conn, "last_sync_at").ok().filter(|v| *v > 0);
     let offset = clock_offset(conn).unwrap_or(0);
+    // Files do not sync with writings only, so none of them is pending.
+    let files_sync = !writings_only(conn);
     let oversized_blob = crate::sync::blobs::latest_rejected_blob(conn)
         .unwrap_or(None)
+        .filter(|_| files_sync)
         .map(|rejected| OversizedBlobNotice {
             file_name: rejected.file_name,
             size_bytes: rejected.size,
@@ -1089,8 +1179,16 @@ pub fn build_status(conn: &Connection, state: SyncState, message: Option<String>
         state,
         last_sync_at,
         pending: pending_count(conn),
-        blobs_pending: blobs_pending_count(conn),
-        pending_blob_bytes: pending_blob_bytes(conn),
+        blobs_pending: if files_sync {
+            blobs_pending_count(conn)
+        } else {
+            0
+        },
+        pending_blob_bytes: if files_sync {
+            pending_blob_bytes(conn)
+        } else {
+            0
+        },
         conflicts: conflicts_count(conn),
         clock_warning: offset.abs() > CLOCK_WARNING_MS,
         message,

@@ -286,6 +286,14 @@ impl SyncApi for PushApi {
         self.inner.delete_notification(token, id).await
     }
 
+    async fn get_sync_scope(&self, token: &str) -> Result<String, SyncError> {
+        self.inner.get_sync_scope(token).await
+    }
+
+    async fn put_sync_scope(&self, token: &str, scope: &str) -> Result<(), SyncError> {
+        self.inner.put_sync_scope(token, scope).await
+    }
+
     async fn health(&self) -> Result<HealthResponse, SyncError> {
         self.inner.health().await
     }

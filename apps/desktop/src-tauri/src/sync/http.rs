@@ -69,7 +69,7 @@ pub const BIBLIOGRAPHY_DERIVED_V1_CAPABILITY: &str = "bibliography-derived-v1";
 /// command boundary (house rule: commands return `Result<T, String>`), but kept
 /// structured internally so the engine can branch on `Api { status, .. }` codes
 /// (e.g. 426 → "update the app", 507 → "server storage full").
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncError {
     /// `server_url` failed the TLS rule (non-https to a non-loopback host) or is
     /// otherwise malformed.
@@ -605,6 +605,12 @@ pub struct HealthResponse {
     pub limits: HealthLimits,
 }
 
+/// Body of `GET` and `PUT /v1/sync/scope`.
+#[derive(Debug, Serialize, Deserialize)]
+struct SyncScope {
+    scope: String,
+}
+
 /// Result of a blob HEAD probe: `true` when the server already holds the blob.
 pub type BlobExists = bool;
 
@@ -709,6 +715,21 @@ pub trait SyncApi {
 
     fn health(&self)
         -> impl std::future::Future<Output = Result<HealthResponse, SyncError>> + Send;
+
+    /// What the account syncs, `writings` or `all` (PROTOCOL `GET /v1/sync/scope`).
+    /// A 404 means the server predates the choice.
+    fn get_sync_scope(
+        &self,
+        token: &str,
+    ) -> impl std::future::Future<Output = Result<String, SyncError>> + Send;
+
+    /// Changes what the account syncs, on every device (PROTOCOL
+    /// `PUT /v1/sync/scope`).
+    fn put_sync_scope(
+        &self,
+        token: &str,
+        scope: &str,
+    ) -> impl std::future::Future<Output = Result<(), SyncError>> + Send;
 
     /// Lists the Escritura documents this account owns or joined (EntropIA-Cloud
     /// PROTOCOL `GET /v1/writing/shares`). Fails by default so test doubles keep
@@ -1197,6 +1218,32 @@ impl SyncApi for HttpSyncApi {
             .send()
             .await
             .map_err(|e| Self::network_err("delete notification request", e))?;
+        ensure_success(response).await.map(|_| ())
+    }
+
+    async fn get_sync_scope(&self, token: &str) -> Result<String, SyncError> {
+        let response = self
+            .client
+            .get(self.url("/v1/sync/scope"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|e| Self::network_err("get sync scope request", e))?;
+        let body: SyncScope = parse_json(response).await?;
+        Ok(body.scope)
+    }
+
+    async fn put_sync_scope(&self, token: &str, scope: &str) -> Result<(), SyncError> {
+        let response = self
+            .client
+            .put(self.url("/v1/sync/scope"))
+            .bearer_auth(token)
+            .json(&SyncScope {
+                scope: scope.to_string(),
+            })
+            .send()
+            .await
+            .map_err(|e| Self::network_err("put sync scope request", e))?;
         ensure_success(response).await.map(|_| ())
     }
 
@@ -1883,6 +1930,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_sync_scope_is_read_with_get_and_written_with_put() {
+        let (server_url, request_rx, handle) =
+            spawn_loopback_server(200, r#"{"scope":"all","future_field":1}"#);
+        let api = HttpSyncApi::new(&server_url).expect("HTTP client");
+        let scope = api.get_sync_scope("test-token").await.expect("get scope");
+        let request = finish_loopback_request(request_rx, handle);
+        assert_eq!(scope, "all");
+        assert_eq!(request.request_line, "GET /v1/sync/scope HTTP/1.1");
+        assert_eq!(
+            header_values(&request, "authorization"),
+            vec!["Bearer test-token"]
+        );
+        assert!(request.body.is_empty());
+
+        let (server_url, request_rx, handle) =
+            spawn_loopback_server(200, r#"{"scope":"writings"}"#);
+        let api = HttpSyncApi::new(&server_url).expect("HTTP client");
+        api.put_sync_scope("test-token", "writings")
+            .await
+            .expect("put scope");
+        let request = finish_loopback_request(request_rx, handle);
+        assert_eq!(request.request_line, "PUT /v1/sync/scope HTTP/1.1");
+        assert_eq!(
+            header_values(&request, "authorization"),
+            vec!["Bearer test-token"]
+        );
+        let body: serde_json::Value = serde_json::from_slice(&request.body).expect("body");
+        assert_eq!(body, serde_json::json!({ "scope": "writings" }));
+    }
+
+    #[tokio::test]
+    async fn sync_scope_errors_keep_their_status_and_code() {
+        let error_body = r#"{"error":{"code":"account_suspended","message":"m"}}"#;
+        let (server_url, request_rx, handle) = spawn_loopback_server(403, error_body);
+        let api = HttpSyncApi::new(&server_url).expect("HTTP client");
+        let error = api.get_sync_scope("test-token").await.expect_err("get");
+        finish_loopback_request(request_rx, handle);
+        assert_eq!(error.status(), Some(403));
+        assert_eq!(error.api_code(), Some("account_suspended"));
+
+        let (server_url, request_rx, handle) = spawn_loopback_server(403, error_body);
+        let api = HttpSyncApi::new(&server_url).expect("HTTP client");
+        let error = api
+            .put_sync_scope("test-token", "all")
+            .await
+            .expect_err("put");
+        finish_loopback_request(request_rx, handle);
+        assert_eq!(error.status(), Some(403));
+        assert_eq!(error.api_code(), Some("account_suspended"));
+    }
+
+    #[tokio::test]
     async fn opted_in_push_sends_exact_capability_and_preserves_request() {
         let (server_url, request_rx, handle) = spawn_loopback_server(
             200,
@@ -2145,6 +2244,12 @@ mod tests {
                 unreachable!()
             }
             async fn health(&self) -> Result<HealthResponse, SyncError> {
+                unreachable!()
+            }
+            async fn get_sync_scope(&self, _token: &str) -> Result<String, SyncError> {
+                unreachable!()
+            }
+            async fn put_sync_scope(&self, _token: &str, _scope: &str) -> Result<(), SyncError> {
                 unreachable!()
             }
             async fn push(

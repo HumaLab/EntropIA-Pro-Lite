@@ -62,6 +62,8 @@ pub(crate) enum WritingBlobPendingKind {
 pub(crate) struct WritingBlobPending {
     pub(crate) kind: WritingBlobPendingKind,
     pub(crate) message: String,
+    /// The server or network failure behind this, when there is one.
+    pub(crate) transport: Option<SyncError>,
 }
 
 impl WritingBlobPending {
@@ -69,6 +71,7 @@ impl WritingBlobPending {
         Self {
             kind,
             message: message.into(),
+            transport: None,
         }
     }
 }
@@ -689,10 +692,7 @@ async fn read_bounded_response(
             .unwrap_or(INITIAL_DOWNLOAD_CAPACITY),
     );
     while let Some(chunk) = response.chunk().await.map_err(|error| {
-        WritingBlobPending::new(
-            WritingBlobPendingKind::Network,
-            format!("blob GET body failed: {error}"),
-        )
+        pending_from_sync("blob GET body", SyncError::Network(error.to_string()))
     })? {
         let next_len = (bytes.len() as u64)
             .checked_add(chunk.len() as u64)
@@ -724,7 +724,8 @@ async fn read_bounded_response(
 }
 
 fn pending_from_sync(context: &str, error: SyncError) -> WritingBlobPending {
-    match error {
+    let transport = Some(error.clone());
+    let pending = match error {
         SyncError::Network(message) => WritingBlobPending::new(
             WritingBlobPendingKind::Network,
             format!("{context} failed: {message}"),
@@ -773,6 +774,10 @@ fn pending_from_sync(context: &str, error: SyncError) -> WritingBlobPending {
             WritingBlobPendingKind::RemoteRejected,
             format!("{context} failed: {message}"),
         ),
+    };
+    WritingBlobPending {
+        transport,
+        ..pending
     }
 }
 

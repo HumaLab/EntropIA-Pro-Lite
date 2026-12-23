@@ -246,6 +246,7 @@ const SESSION_META_KEYS: &[&str] = &[
     "server_epoch",
     "capture_enabled",
     "clock_offset_ms",
+    "sync_scope",
 ];
 
 /// State tables fully emptied on logout / account change (DESIGN §6.3). Note
@@ -1019,6 +1020,7 @@ mod tests {
             ("seeded_account", "acc-1"),
             ("server_epoch", "ep-1"),
             ("capture_enabled", "1"),
+            ("sync_scope", "all"),
             ("last_pull_seq", "99"),
             ("clock_offset_ms", "1500"),
             ("triggers_version", "1"),

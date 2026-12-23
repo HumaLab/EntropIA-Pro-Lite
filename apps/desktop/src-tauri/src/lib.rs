@@ -2155,6 +2155,8 @@ pub fn run() {
             sync::commands::sync_full_resync,
             sync::commands::sync_get_auto,
             sync::commands::sync_set_auto,
+            sync::commands::sync_get_scope,
+            sync::commands::sync_set_scope,
             sync::commands::sync_list_devices,
             sync::commands::sync_revoke_device,
             sync::commands::sync_list_conflicts,

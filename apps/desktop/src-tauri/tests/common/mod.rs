@@ -377,6 +377,16 @@ impl SyncApi for MockServer {
         Ok(())
     }
 
+    /// These suites are about the corpus and the derived cache: every account
+    /// syncs everything.
+    async fn get_sync_scope(&self, _token: &str) -> Result<String, SyncError> {
+        Ok("all".to_string())
+    }
+
+    async fn put_sync_scope(&self, _token: &str, _scope: &str) -> Result<(), SyncError> {
+        Ok(())
+    }
+
     async fn health(&self) -> Result<HealthResponse, SyncError> {
         Ok(HealthResponse {
             status: "ok".to_string(),
@@ -505,6 +515,7 @@ impl TestDevice {
         meta_set(&self.conn, "account_email", "reader@example.test").expect("email");
         meta_set(&self.conn, "device_id", &self.device_id).expect("device id");
         meta_set(&self.conn, "capture_enabled", "1").expect("capture");
+        meta_set(&self.conn, "sync_scope", "all").expect("scope");
         meta_set(
             &self.conn,
             SESSION_INCARNATION_KEY,

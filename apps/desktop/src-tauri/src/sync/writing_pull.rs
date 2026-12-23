@@ -69,6 +69,8 @@ const QUEUE_PAYLOAD_CONFLICT: &str = "writing_receive_payload_conflict";
 pub(crate) struct WritingPullPending {
     pub(crate) code: &'static str,
     pub(crate) message: String,
+    /// The server or network failure behind this, when there is one.
+    pub(crate) transport: Option<SyncError>,
 }
 
 /// Immutable identity + request state carried across the async HTTP boundary.
@@ -498,7 +500,10 @@ fn transport_pending(error: SyncError) -> WritingPullPending {
             message,
         } => format!("{status} {code}: {message}"),
     };
-    pending(TRANSPORT, message)
+    WritingPullPending {
+        transport: Some(error),
+        ..pending(TRANSPORT, message)
+    }
 }
 
 fn local_from_writing(error: crate::writing::repository::WritingError) -> WritingPullPending {
@@ -513,5 +518,6 @@ fn pending(code: &'static str, message: impl Into<String>) -> WritingPullPending
     WritingPullPending {
         code,
         message: message.into(),
+        transport: None,
     }
 }

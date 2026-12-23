@@ -165,6 +165,72 @@ pub async fn sync_set_auto(
     Ok(())
 }
 
+/// What the account syncs, as this device last saw it: `writings` (the default)
+/// or `all`.
+#[tauri::command]
+pub async fn sync_get_scope(db: State<'_, AppDbState>) -> Result<String, String> {
+    crate::dev_profile::require_sync()?;
+    let db_path = db.db_path.clone();
+    tokio::task::spawn_blocking(move || Ok(scope(&open_sync_connection(&db_path)?).to_string()))
+        .await
+        .map_err(|e| format!("[sync] get_scope task failed: {e}"))?
+}
+
+/// Changes what the account syncs, on every device: this one with the sync it
+/// requests here when auto-sync is on, the others on their next one.
+#[tauri::command]
+pub async fn sync_set_scope(
+    scope: String,
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<(), String> {
+    let (url, token) = session_creds(db.db_path.clone()).await?;
+    let api = HttpSyncApi::new(&url).map_err(String::from)?;
+    if change_scope(&api, &token, db.db_path.clone(), &scope).await? {
+        if let Some(engine) = app_handle.try_state::<SyncEngine>() {
+            engine.request(SyncRequest::SyncNow);
+        }
+    }
+    crate::app_logs::info(
+        &app_handle,
+        LOG_SOURCE,
+        format!("Alcance de la sincronización: {scope}"),
+    );
+    Ok(())
+}
+
+fn scope(conn: &Connection) -> &'static str {
+    if super::engine::writings_only(conn) {
+        "writings"
+    } else {
+        "all"
+    }
+}
+
+/// Changes the scope on the server and, only once it accepted, in this device's
+/// copy. Returns whether auto-sync is on.
+async fn change_scope<A: SyncApi>(
+    api: &A,
+    token: &str,
+    db_path: std::path::PathBuf,
+    scope: &str,
+) -> Result<bool, String> {
+    if !matches!(scope, "writings" | "all") {
+        return Err(format!("[sync] unknown sync scope {scope:?}"));
+    }
+    api.put_sync_scope(token, scope)
+        .await
+        .map_err(String::from)?;
+    let scope = scope.to_string();
+    tokio::task::spawn_blocking(move || -> Result<bool, String> {
+        let conn = open_sync_connection(&db_path)?;
+        meta_set(&conn, "sync_scope", &scope)?;
+        Ok(super::engine::auto_enabled(&conn))
+    })
+    .await
+    .map_err(|e| format!("[sync] set_scope task failed: {e}"))?
+}
+
 // ---------------------------------------------------------------------------
 // Devices
 // ---------------------------------------------------------------------------

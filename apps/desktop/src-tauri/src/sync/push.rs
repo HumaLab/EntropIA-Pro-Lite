@@ -110,6 +110,27 @@ pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>
     Ok(out)
 }
 
+/// Keeps one oplog entry per row, the one [`coalesce_ops`] would produce: the
+/// latest op with the highest `changed_at`. While only writings sync, the oplog
+/// is never drained and would otherwise grow with every edit.
+pub fn compact_oplog(conn: &Connection) -> Result<(), String> {
+    let compact = || -> rusqlite::Result<()> {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "UPDATE sync_oplog
+                SET changed_at = (SELECT MAX(x.changed_at) FROM sync_oplog x
+                                   WHERE x.table_name = sync_oplog.table_name
+                                     AND x.row_id = sync_oplog.row_id)
+              WHERE seq IN (SELECT MAX(seq) FROM sync_oplog
+                             GROUP BY table_name, row_id HAVING COUNT(*) > 1);
+             DELETE FROM sync_oplog
+              WHERE seq NOT IN (SELECT MAX(seq) FROM sync_oplog GROUP BY table_name, row_id);",
+        )?;
+        tx.commit()
+    };
+    compact().map_err(|e| format!("[sync] failed to compact oplog: {e}"))
+}
+
 /// The sample collections (T-37) stay on the device that created them: every
 /// row under one is dropped from the push and its oplog entries purged, so a
 /// second machine never receives a duplicate set of examples. Their ids all
