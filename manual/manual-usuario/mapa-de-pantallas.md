@@ -1309,6 +1309,7 @@
 - «El perfil de desarrollo solo puede sincronizar con el servidor local indicado en ENTROPIA_DEV_SYNC_SERVER.»
 - «El registro está cerrado en este servidor.»
 - «Error de sincronización»
+- «La cuenta está en «Todo». Elegí «Solo escritos» antes de liberar espacio.»
 - «La sincronización está desactivada en el perfil de desarrollo aislado.»
 - «La sincronización necesita el llavero del sistema y no hay ninguno disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a iniciar sesión.»
 - «No se pudieron cargar las notificaciones.»
@@ -3546,6 +3547,8 @@
 
 ### card (1/2)
 
+- «A este equipo le falta bajar {count} archivo: si liberás ahora y no está en otro equipo, se pierde.»
+- «A este equipo le faltan bajar {count} archivos: si liberás ahora y no están en otro equipo, se pierden.»
 - «Actualizar conflictos»
 - «Actualizar lista»
 - «Actualizar uso»
@@ -3570,6 +3573,7 @@
 - «El dispositivo «{name}» perderá el acceso a la cuenta. ¿Confirmás?»
 - «Email»
 - «Este dispositivo»
+- «Este equipo todavía no terminó de bajar tu biblioteca: si liberás ahora, lo que falte y no esté en otro equipo se pierde.»
 - «Esto borra de forma permanente todos tus datos y archivos del servidor. Tus datos locales quedan intactos. Ingresá tu contraseña para confirmar.»
 - «Filas: {count}»
 - «Fuerza una re-subida de tus archivos. Útil tras restaurar el servidor. Solo actúa con la opción «Todo».»
@@ -3599,12 +3603,12 @@
 - «Resincronización completa en marcha.»
 - «Revocar» `sync.card.deviceRevoke, sync.card.revokeDeviceConfirm`
 - «Revocar dispositivo»
-- «Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube hasta que lo quites con «Liberar espacio en la nube».»
-- «Se liberaron {size}.»
-- «Se van a quitar de la nube tus colecciones, fotos y archivos. No se borra nada de tus equipos, pero lo que esté solo en la nube se pierde. Si tenés otro equipo, asegurate de que tenga todo lo que necesitás.»
 
 ### card (2/2)
 
+- «Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube hasta que lo quites con «Liberar espacio en la nube».»
+- «Se liberaron {size}. Lo que se subió en la última hora puede seguir en la nube: si hace falta, repetí la operación más tarde.»
+- «Se van a quitar de la nube tus colecciones, fotos y archivos. No se borra nada de tus equipos, pero lo que esté solo en la nube se pierde. Si tenés otro equipo, asegurate de que tenga todo lo que necesitás.»
 - «Se vuelve a descargar todo lo que está en el servidor para corregir diferencias entre equipos. Los cambios que todavía no se subieron se conservan. Puede tardar unos minutos.»
 - «Sesión»
 - «Sesión iniciada como {email}»

@@ -23,6 +23,7 @@
     syncFreeLibrary,
     syncFullResync,
     syncGetUsage,
+    syncLibraryMissing,
     syncListConflicts,
     syncListDevices,
     syncListPlans,
@@ -36,6 +37,7 @@
     syncSetAuto,
     syncGetScope,
     syncSetScope,
+    type LibraryMissing,
     type PlanCatalogItem,
     type SyncConflict,
     type SyncDevice,
@@ -135,6 +137,9 @@
   // Shared by the two password dialogs, never open at once.
   let deletePassword = $state('')
   let deleting = $state(false)
+  let passwordDialogError = $state<string | null>(null)
+  /** Read each time the free dialog opens; null until it answers. */
+  let libraryMissing = $state<LibraryMissing | null>(null)
   // A full resync keeps running after the user leaves Configuración: coming
   // back reopens its dialog, still confirming, until it ends.
   const FULL_RESYNC_KEY = 'sync:full-resync'
@@ -534,6 +539,7 @@
   async function confirmDeleteAccount() {
     if (!deletePassword) return
     deleting = true
+    passwordDialogError = null
     try {
       await syncDeleteAccount(deletePassword)
       showDeleteAccount = false
@@ -544,7 +550,7 @@
       await syncStore.refresh()
       setSuccess(t('sync.card.deleteAccountDone'))
     } catch (error) {
-      setError(error)
+      passwordDialogError = describeSyncError(error)
     } finally {
       deleting = false
     }
@@ -553,18 +559,33 @@
   function cancelDeleteAccount() {
     showDeleteAccount = false
     deletePassword = ''
+    passwordDialogError = null
+  }
+
+  async function openFreeLibrary() {
+    showFreeLibrary = true
+    libraryMissing = null
+    try {
+      libraryMissing = await syncLibraryMissing()
+    } catch {
+      // Unknown: warn as if the download had not finished.
+      libraryMissing = { files: 0, complete: false }
+    }
   }
 
   async function confirmFreeLibrary() {
     if (!deletePassword) return
     deleting = true
+    passwordDialogError = null
     try {
       const { freed_bytes } = await syncFreeLibrary(deletePassword)
       cancelFreeLibrary()
       setSuccess(t('sync.card.freeLibraryDone', { size: formatBytes(freed_bytes) }))
       await Promise.all([refreshUsage(), syncStore.refresh()])
     } catch (error) {
-      setError(error)
+      passwordDialogError = describeSyncError(error)
+      // Another device put the account on «Todo».
+      if (String(error).includes('scope_not_writings')) void refreshScope()
     } finally {
       deleting = false
     }
@@ -573,6 +594,7 @@
   function cancelFreeLibrary() {
     showFreeLibrary = false
     deletePassword = ''
+    passwordDialogError = null
   }
 
   // ── Plan change request ──
@@ -966,11 +988,7 @@
           </div>
           {#if scope === 'writings'}
             <div class="settings__field--stacked">
-              <Button
-                variant="secondary"
-                onclick={() => (showFreeLibrary = true)}
-                disabled={busy !== null}
-              >
+              <Button variant="secondary" onclick={openFreeLibrary} disabled={busy !== null}>
                 {t('sync.card.freeLibrary')}
               </Button>
               <p class="settings__hint">{t('sync.card.freeLibraryHint')}</p>
@@ -1018,6 +1036,7 @@
     variant="destructive"
     confirming={deleting}
     confirmDisabled={!deletePassword}
+    error={passwordDialogError}
     oncancel={cancelDeleteAccount}
     onconfirm={confirmDeleteAccount}
   >
@@ -1039,10 +1058,25 @@
     confirmLabel={t('sync.card.freeLibraryConfirm')}
     variant="destructive"
     confirming={deleting}
-    confirmDisabled={!deletePassword}
+    confirmDisabled={!deletePassword || !libraryMissing}
+    error={passwordDialogError}
     oncancel={cancelFreeLibrary}
     onconfirm={confirmFreeLibrary}
   >
+    {#if libraryMissing && (libraryMissing.files > 0 || !libraryMissing.complete)}
+      <p class="surface-message" role="status">
+        {#if libraryMissing.files > 0}
+          {t(
+            libraryMissing.files === 1
+              ? 'sync.card.freeLibraryMissing.one'
+              : 'sync.card.freeLibraryMissing.other',
+            { count: libraryMissing.files }
+          )}
+        {:else}
+          {t('sync.card.freeLibraryIncomplete')}
+        {/if}
+      </p>
+    {/if}
     <Input
       label={t('sync.card.passwordLabel')}
       type="password"

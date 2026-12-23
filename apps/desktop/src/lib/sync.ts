@@ -316,6 +316,17 @@ export function syncFreeLibrary(password: string): Promise<{ freed_bytes: number
   return invoke('sync_free_library', { password })
 }
 
+/** What this device still lacks of the account's library: files not downloaded yet, and
+ *  whether it ever finished downloading it. */
+export interface LibraryMissing {
+  files: number
+  complete: boolean
+}
+
+export function syncLibraryMissing(): Promise<LibraryMissing> {
+  return invoke<LibraryMissing>('sync_library_missing')
+}
+
 /**
  * Resets `uploaded=0` on own blobs, forcing a re-HEAD/re-PUT (DESIGN §7). Repopulates
  * a restored server, since HEAD answers from the filesystem, not the table.
@@ -410,6 +421,7 @@ export function describeSyncError(error: unknown): string {
   if (lower.includes('subscription_expired')) return t('sync.error.subscriptionExpired')
   if (lower.includes('registration_closed')) return t('sync.error.registrationClosed')
   if (lower.includes('plan_request_pending')) return t('sync.error.planRequestPending')
+  if (lower.includes('scope_not_writings')) return t('sync.error.scopeNotWritings')
   if (lower.includes('email_taken')) return t('sync.error.emailTaken')
   if (lower.includes('401') || lower.includes('unauthorized')) return t('sync.error.unauthorized')
 

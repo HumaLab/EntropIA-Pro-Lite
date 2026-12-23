@@ -1477,7 +1477,14 @@ const es = {
   'sync.card.freeLibraryMessage':
     'Se van a quitar de la nube tus colecciones, fotos y archivos. No se borra nada de tus equipos, pero lo que esté solo en la nube se pierde. Si tenés otro equipo, asegurate de que tenga todo lo que necesitás.',
   'sync.card.freeLibraryConfirm': 'Liberar espacio',
-  'sync.card.freeLibraryDone': 'Se liberaron {size}.',
+  'sync.card.freeLibraryMissing.one':
+    'A este equipo le falta bajar {count} archivo: si liberás ahora y no está en otro equipo, se pierde.',
+  'sync.card.freeLibraryMissing.other':
+    'A este equipo le faltan bajar {count} archivos: si liberás ahora y no están en otro equipo, se pierden.',
+  'sync.card.freeLibraryIncomplete':
+    'Este equipo todavía no terminó de bajar tu biblioteca: si liberás ahora, lo que falte y no esté en otro equipo se pierde.',
+  'sync.card.freeLibraryDone':
+    'Se liberaron {size}. Lo que se subió en la última hora puede seguir en la nube: si hace falta, repetí la operación más tarde.',
   'sync.card.deleteAccount': 'Borrar mis datos del servidor',
   'sync.card.deleteAccountHint':
     'Borra todos tus datos y archivos del servidor. Tus datos locales no se tocan.',
@@ -1510,6 +1517,8 @@ const es = {
     'La sincronización está desactivada en el perfil de desarrollo aislado: esta copia no toca tu cuenta ni tu sesión.',
   'sync.error.credentialStoreUnavailable':
     'La sincronización necesita el llavero del sistema y no hay ninguno disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a iniciar sesión.',
+  'sync.error.scopeNotWritings':
+    'La cuenta está en «Todo». Elegí «Solo escritos» antes de liberar espacio.',
   'sync.error.planRequestPending': 'Ya tenés una solicitud de cambio de plan en revisión.',
   'sync.error.blobTooLarge': 'Un archivo supera el tamaño máximo permitido por el servidor.',
   'sync.notif.bellLabel': 'Notificaciones',
@@ -6439,7 +6448,14 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.freeLibraryMessage':
     'Your collections, photos and files will be removed from the cloud. Nothing is deleted from your devices, but anything that is only in the cloud is lost. If you have another device, make sure it has everything you need.',
   'sync.card.freeLibraryConfirm': 'Free up space',
-  'sync.card.freeLibraryDone': '{size} freed.',
+  'sync.card.freeLibraryMissing.one':
+    'This device still has {count} file to download: if you free up space now and it is not on another device, it is lost.',
+  'sync.card.freeLibraryMissing.other':
+    'This device still has {count} files to download: if you free up space now and they are not on another device, they are lost.',
+  'sync.card.freeLibraryIncomplete':
+    'This device has not finished downloading your library: if you free up space now, anything missing that is not on another device is lost.',
+  'sync.card.freeLibraryDone':
+    '{size} freed. What was uploaded in the last hour may still be in the cloud: if needed, repeat the operation later.',
   'sync.card.deleteAccount': 'Delete my server data',
   'sync.card.deleteAccountHint':
     'Deletes all your data and files from the server. Your local data is untouched.',
@@ -6472,6 +6488,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Sync is turned off in the isolated development profile: this copy never touches your account or session.',
   'sync.error.credentialStoreUnavailable':
     'Sync needs the system keyring and none is available. On Linux, install gnome-keyring or KWallet and create a default keyring (for example, with the "Passwords and Keys" app), then sign in again.',
+  'sync.error.scopeNotWritings':
+    'The account is set to «Everything». Choose «Writings only» before freeing up space.',
   'sync.error.planRequestPending': 'You already have a plan change request under review.',
   'sync.error.blobTooLarge': 'A file exceeds the maximum size allowed by the server.',
   'sync.notif.bellLabel': 'Notifications',

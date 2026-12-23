@@ -2881,7 +2881,14 @@ export const fr: PartialDictionary = {
   'sync.card.freeLibraryMessage':
     'Vos collections, photos et fichiers vont être retirés du cloud. Rien n’est supprimé de vos appareils, mais ce qui se trouve uniquement dans le cloud est perdu. Si vous avez un autre appareil, assurez-vous qu’il contient tout ce dont vous avez besoin.',
   'sync.card.freeLibraryConfirm': 'Libérer de l’espace',
-  'sync.card.freeLibraryDone': '{size} libérés.',
+  'sync.card.freeLibraryMissing.one':
+    'Il reste {count} fichier à télécharger sur cet appareil : si vous libérez de l’espace maintenant et qu’il ne se trouve pas sur un autre appareil, il est perdu.',
+  'sync.card.freeLibraryMissing.other':
+    'Il reste {count} fichiers à télécharger sur cet appareil : si vous libérez de l’espace maintenant et qu’ils ne se trouvent pas sur un autre appareil, ils sont perdus.',
+  'sync.card.freeLibraryIncomplete':
+    'Cet appareil n’a pas encore fini de télécharger votre bibliothèque : si vous libérez de l’espace maintenant, ce qui manque et ne se trouve pas sur un autre appareil est perdu.',
+  'sync.card.freeLibraryDone':
+    '{size} libérés. Ce qui a été envoyé au cours de la dernière heure peut encore se trouver dans le cloud : si nécessaire, répétez l’opération plus tard.',
   'sync.card.deleteAccount': 'Supprimer mes données du serveur',
   'sync.card.deleteAccountHint':
     'Supprime toutes vos données et fichiers du serveur. Vos données locales ne sont pas touchées.',
@@ -2915,6 +2922,8 @@ export const fr: PartialDictionary = {
     'La synchronisation est désactivée dans le profil de développement isolé : cette copie ne touche jamais votre compte ni votre session.',
   'sync.error.credentialStoreUnavailable':
     'La synchronisation a besoin du trousseau du système et aucun n’est disponible. Sous Linux, installez gnome-keyring ou KWallet et créez un trousseau par défaut (par exemple, avec l’application « Mots de passe et clés »), puis reconnectez-vous.',
+  'sync.error.scopeNotWritings':
+    'Le compte est réglé sur « Tout ». Choisissez « Écrits uniquement » avant de libérer de l’espace.',
   'sync.error.planRequestPending':
     'Vous avez déjà une demande de changement de formule en cours d’examen.',
   'sync.error.blobTooLarge': 'Un fichier dépasse la taille maximale autorisée par le serveur.',

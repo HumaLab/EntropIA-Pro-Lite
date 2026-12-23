@@ -2824,7 +2824,14 @@ export const pt: PartialDictionary = {
   'sync.card.freeLibraryMessage':
     'Suas coleções, fotos e arquivos serão removidos da nuvem. Nada é apagado dos seus dispositivos, mas o que estiver só na nuvem se perde. Se você tem outro dispositivo, confira se ele tem tudo de que você precisa.',
   'sync.card.freeLibraryConfirm': 'Liberar espaço',
-  'sync.card.freeLibraryDone': 'Foram liberados {size}.',
+  'sync.card.freeLibraryMissing.one':
+    'Falta baixar {count} arquivo neste dispositivo: se você liberar agora e ele não estiver em outro dispositivo, ele se perde.',
+  'sync.card.freeLibraryMissing.other':
+    'Faltam baixar {count} arquivos neste dispositivo: se você liberar agora e eles não estiverem em outro dispositivo, eles se perdem.',
+  'sync.card.freeLibraryIncomplete':
+    'Este dispositivo ainda não terminou de baixar sua biblioteca: se você liberar agora, o que faltar e não estiver em outro dispositivo se perde.',
+  'sync.card.freeLibraryDone':
+    'Foram liberados {size}. O que foi enviado na última hora pode continuar na nuvem: se for preciso, repita a operação mais tarde.',
   'sync.card.deleteAccount': 'Excluir meus dados do servidor',
   'sync.card.deleteAccountHint':
     'Exclui todos os seus dados e arquivos do servidor. Seus dados locais não são afetados.',
@@ -2857,6 +2864,8 @@ export const pt: PartialDictionary = {
     'A sincronização está desativada no perfil de desenvolvimento isolado: esta cópia nunca toca sua conta nem sua sessão.',
   'sync.error.credentialStoreUnavailable':
     'A sincronização precisa do chaveiro do sistema e nenhum está disponível. No Linux, instale o gnome-keyring ou o KWallet e crie um chaveiro padrão (por exemplo, com o app “Senhas e chaves”), depois entre novamente.',
+  'sync.error.scopeNotWritings':
+    'A conta está em «Tudo». Escolha «Só escritos» antes de liberar espaço.',
   'sync.error.planRequestPending': 'Você já tem uma solicitação de mudança de plano em análise.',
   'sync.error.blobTooLarge': 'Um arquivo excede o tamanho máximo permitido pelo servidor.',
   'sync.notif.bellLabel': 'Notificações',

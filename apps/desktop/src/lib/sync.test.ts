@@ -11,6 +11,7 @@ import {
   syncDeleteNotification,
   syncGetScope,
   syncGetUsage,
+  syncLibraryMissing,
   syncListConflicts,
   syncListDevices,
   syncListNotifications,
@@ -117,6 +118,10 @@ describe('sync.ts invoke wrappers', () => {
     mockInvoke.mockResolvedValueOnce({ freed_bytes: 42 })
     await expect(syncFreeLibrary('supersecret1')).resolves.toEqual({ freed_bytes: 42 })
     expect(mockInvoke).toHaveBeenCalledWith('sync_free_library', { password: 'supersecret1' })
+
+    mockInvoke.mockResolvedValueOnce({ files: 3, complete: true })
+    await expect(syncLibraryMissing()).resolves.toEqual({ files: 3, complete: true })
+    expect(mockInvoke).toHaveBeenCalledWith('sync_library_missing')
 
     await syncReverifyBlobs()
     expect(mockInvoke).toHaveBeenCalledWith('sync_reverify_blobs')
@@ -225,6 +230,12 @@ describe('describeSyncError', () => {
   it('shows a server message without its status prefix', () => {
     expect(describeSyncError('api error 400 (bad_request): No existe esa cuenta')).toBe(
       'No existe esa cuenta'
+    )
+  })
+
+  it('explains why space cannot be freed while the account syncs everything', () => {
+    expect(describeSyncError('api error 409 (scope_not_writings): m')).toBe(
+      'La cuenta está en «Todo». Elegí «Solo escritos» antes de liberar espacio.'
     )
   })
 
