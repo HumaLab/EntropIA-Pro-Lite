@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { processingSyncBibliographyLibrary } from './batch-processing'
+import { LOCAL_ML } from './capabilities'
 import {
   bibliographyDerivedProgress,
   formatEtaMs,
@@ -659,6 +660,72 @@ describe('a backlog parked blocked on configuration', () => {
         })
       ).blockedReason
     ).toBe('configurá OpenRouter en Configuración y GLM-OCR en Configuración › OCR')
+  })
+
+  const ocrlReason = LOCAL_ML
+    ? 'falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales'
+    : 'falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales, o elegí OCRH para la Biblioteca en Configuración › APIs remotas'
+  const parked = (code: string, overrides: Partial<BibliographySyncStatus> = {}) =>
+    status({
+      profilesBlocked: 0,
+      profilesBlockedReason: null,
+      profilesTotal: 0,
+      extractionsTotal: 82,
+      extractionsBlocked: 82,
+      extractionsBlockedReason: {
+        code,
+        message: 'configuration: el paquete de OCRL no está instalado o está dañado.',
+      },
+      ...overrides,
+    })
+
+  it('says how to get the OCRL package when pasajes wait for it', () => {
+    const waiting = parked('configuration_required_ocrl')
+    expect(bibliographyDerivedProgress(waiting).blockedReason).toBe(ocrlReason)
+    expect(
+      bibliographyDerivedProgress({
+        ...waiting,
+        profilesBlocked: 1,
+        profilesTotal: 1,
+        profilesBlockedReason: { code: 'configuration_required_embedding', message: '' },
+      }).blockedReason
+    ).toBe(`configurá OpenRouter en Configuración · ${ocrlReason}`)
+  })
+
+  // A work parked for the GLM-OCR key before the person chose OCRL now waits
+  // for the package, and the other way round: the row keeps the old code.
+  it.each([
+    ['configuration_required_ocr', 'ocrl'],
+    ['configuration_required', 'ocrl'],
+    ['configuration_required_ocr', 'ocrh'],
+    ['configuration_required_ocr', null],
+    ['configuration_required_ocrl', 'ocrl'],
+    ['configuration_required_ocrl', 'ocrh'],
+  ])('names what a %s block waits for with the library on %j', async (code, engine) => {
+    answer({
+      processing_latest_bibliography_sync_status: parked(code),
+      settings_get: () => engine,
+    })
+    const store = new WritingZoteroStore()
+    await store.followBibliographyBacklog()
+    const read = store.snapshot.bibliographyProgress!.status!
+    expect(bibliographyDerivedProgress(read).blockedReason).toBe(
+      (LOCAL_ML ? code.endsWith('_ocrl') : engine === 'ocrl')
+        ? ocrlReason
+        : 'configurá GLM-OCR en Configuración › OCR'
+    )
+    expect(calls('settings_get')).toEqual(
+      LOCAL_ML ? [] : [['settings_get', { key: 'library_ocr_engine' }]]
+    )
+  })
+
+  it('keeps the recorded reason when the setting cannot be read', async () => {
+    answer({ processing_latest_bibliography_sync_status: parked('configuration_required_ocr') })
+    const store = new WritingZoteroStore()
+    await store.followBibliographyBacklog()
+    expect(
+      bibliographyDerivedProgress(store.snapshot.bibliographyProgress!.status!).blockedReason
+    ).toBe('configurá GLM-OCR en Configuración › OCR')
   })
 
   it('words rows recorded before the subcodes by kind and shows unknown reasons as recorded', () => {

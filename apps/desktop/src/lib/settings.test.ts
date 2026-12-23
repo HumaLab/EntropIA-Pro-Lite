@@ -39,6 +39,7 @@ import {
   normalizeLayoutThreshold,
   chosenOcrlEngine,
   normalizeOcrlEngine,
+  normalizeLibraryOcrEngine,
 } from './settings'
 
 const mockInvoke = vi.mocked(invoke)
@@ -59,6 +60,17 @@ describe('settings', () => {
       [' v5_latin ', 'v5_latin'],
     ])('reads %j as %s', (stored, engine) => {
       expect(normalizeOcrlEngine(stored)).toBe(engine)
+    })
+
+    it.each([
+      [null, 'ocrh'],
+      ['  ', 'ocrh'],
+      ['ocrh', 'ocrh'],
+      ['OCRL', 'ocrh'],
+      ['glm', 'ocrh'],
+      [' ocrl\n', 'ocrl'],
+    ])('reads the library engine %j as %s', (stored, engine) => {
+      expect(normalizeLibraryOcrEngine(stored)).toBe(engine)
     })
 
     it('is the stored choice in Pro and always the shared one in Lite', async () => {

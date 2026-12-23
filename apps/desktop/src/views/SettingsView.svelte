@@ -21,6 +21,7 @@
     ocrhMode: string
     ocrhLocalEngine: string
     ocrlEngine: string
+    libraryOcrEngine: string
     ocrLayoutThreshold: string
     localModelSourceUrl: string
     localModelFilename: string
@@ -105,11 +106,13 @@
     DEFAULT_STT_LOCAL_ENGINE,
     DEFAULT_OCRH_MODE,
     DEFAULT_OCRH_LOCAL_ENGINE,
+    DEFAULT_LIBRARY_OCR_ENGINE,
     DEFAULT_OCRL_ENGINE,
     DEFAULT_LAYOUT_THRESHOLD,
     LAYOUT_THRESHOLD_MAX,
     LAYOUT_THRESHOLD_MIN,
     normalizeLayoutThreshold,
+    normalizeLibraryOcrEngine,
     normalizeOcrlEngine,
     DEFAULT_PROMPTS,
     DEFAULT_MODEL_PARAMS_BY_FLOW,
@@ -129,6 +132,7 @@
     type LlmMode,
     type OcrhMode,
     type OcrhLocalEngine,
+    type LibraryOcrEngine,
     type OcrlEngine,
     type SttLocalEngine,
     type SttMode,
@@ -343,6 +347,9 @@
   let ocrhMode = $state<OcrhMode>(DEFAULT_OCRH_MODE)
   let ocrhLocalEngine = $state<OcrhLocalEngine>(DEFAULT_OCRH_LOCAL_ENGINE)
   let ocrlEngine = $state<OcrlEngine>(DEFAULT_OCRL_ENGINE)
+  // Lite only: Pro's library follows `ocrlEngine`.
+  let libraryOcrEngine = $state<LibraryOcrEngine>(DEFAULT_LIBRARY_OCR_ENGINE)
+  let askingOcrlPackage = $state(false)
   let ocrLayoutThreshold = $state<string | number>(String(DEFAULT_LAYOUT_THRESHOLD))
   let glmOcrLocal = $state<GlmOcrLocalInfo | null>(null)
   let paddleVlLocal = $state<PaddleVlLocalInfo | null>(null)
@@ -919,6 +926,7 @@
       ocrhMode,
       ocrhLocalEngine,
       ocrlEngine,
+      libraryOcrEngine,
       ocrLayoutThreshold: normalizeLayoutThreshold(ocrLayoutThreshold),
       localModelSourceUrl,
       localModelFilename,
@@ -1129,6 +1137,7 @@
         SETTINGS_KEYS.OCRH_MODE,
         SETTINGS_KEYS.OCRH_LOCAL_ENGINE,
         SETTINGS_KEYS.OCRL_ENGINE,
+        ...(LOCAL_ML ? [] : [SETTINGS_KEYS.LIBRARY_OCR_ENGINE]),
         SETTINGS_KEYS.OCR_LAYOUT_THRESHOLD,
         SETTINGS_KEYS.ASSEMBLYAI_API_KEY,
         SETTINGS_KEYS.ASSEMBLYAI_SPEAKER_LABELS,
@@ -1215,6 +1224,7 @@
         ocrhLocalEngine = storedOcrhLocalEngine
       }
       ocrlEngine = normalizeOcrlEngine(storedOcrlEngine)
+      libraryOcrEngine = normalizeLibraryOcrEngine(stored[SETTINGS_KEYS.LIBRARY_OCR_ENGINE])
       ocrLayoutThreshold = normalizeLayoutThreshold(storedOcrLayoutThreshold)
       // The Lite normalization only rewrites state, so it can run here:
       // nothing between this point and its old place at the end of the load
@@ -2413,6 +2423,9 @@
             (localModelFilename.trim() || localModel?.filename) ?? ''
           )
         )
+      } else {
+        // The one engine Lite chooses. Pro does not read it.
+        writes.push(settingsSet(SETTINGS_KEYS.LIBRARY_OCR_ENGINE, libraryOcrEngine))
       }
       for (const flow of MODEL_PARAM_FLOWS) {
         const params = modelParamsByFlow[flow.id]
@@ -2725,6 +2738,18 @@
     }
   }
 
+  /** OCRL needs its package: choosing it asks, and stands whatever the answer. */
+  function chooseLibraryOcrEngine(next: string) {
+    libraryOcrEngine = normalizeLibraryOcrEngine(next)
+    askingOcrlPackage =
+      libraryOcrEngine === 'ocrl' && ppocrV6Local?.installed === false && !ppocrV6Downloading
+  }
+
+  function acceptOcrlPackage() {
+    askingOcrlPackage = false
+    void handleDownloadPpocrV6Models()
+  }
+
   async function handleDownloadPpocrV6Models() {
     if (ppocrV6Downloading) return
     ppocrV6DownloadPct = 0
@@ -2976,6 +3001,30 @@
       </div>
     {/if}
 
+    {#snippet ocrlPackageDownload(info: PpocrV6LocalInfo)}
+      {#if ppocrV6Downloading}
+        <div class="settings__download-progress">
+          <ProgressBar value={ppocrV6DownloadPct} label={t('settings.glmOcrLocal.downloading')} />
+          <span class="settings__download-progress-text">
+            {ppocrV6DownloadPct}% — {t('settings.glmOcrLocal.downloading')}
+          </span>
+        </div>
+      {:else if !info.installed}
+        <Button variant="primary" size="sm" onclick={handleDownloadPpocrV6Models}>
+          {t('settings.ppocrV6Local.download', { size: ocrlPackageSize(info.download_bytes) })}
+        </Button>
+      {/if}
+
+      {#if ppocrV6DownloadError}
+        <p class="surface-message surface-message--error">
+          {ppocrV6DownloadError}
+          <Button variant="secondary" size="sm" onclick={handleDownloadPpocrV6Models}>
+            {t('settings.glmOcrLocal.retry')}
+          </Button>
+        </p>
+      {/if}
+    {/snippet}
+
     {#snippet ocrlPackageCard()}
       <Card>
         <section class="settings-card-section">
@@ -3001,36 +3050,12 @@
                 {/if}
               </div>
 
-              {#if ppocrV6Downloading}
-                <div class="settings__download-progress">
-                  <ProgressBar
-                    value={ppocrV6DownloadPct}
-                    label={t('settings.glmOcrLocal.downloading')}
-                  />
-                  <span class="settings__download-progress-text">
-                    {ppocrV6DownloadPct}% — {t('settings.glmOcrLocal.downloading')}
-                  </span>
-                </div>
-              {:else if ppocrV6Local.installed}
+              {#if ppocrV6Local.installed && !ppocrV6Downloading}
                 <Button variant="secondary" size="sm" onclick={handleDeletePpocrV6Models}>
                   {t('settings.ppocrV6Local.delete')}
                 </Button>
-              {:else}
-                <Button variant="primary" size="sm" onclick={handleDownloadPpocrV6Models}>
-                  {t('settings.ppocrV6Local.download', {
-                    size: ocrlPackageSize(ppocrV6Local.download_bytes),
-                  })}
-                </Button>
               {/if}
-
-              {#if ppocrV6DownloadError}
-                <p class="surface-message surface-message--error">
-                  {ppocrV6DownloadError}
-                  <Button variant="secondary" size="sm" onclick={handleDownloadPpocrV6Models}>
-                    {t('settings.glmOcrLocal.retry')}
-                  </Button>
-                </p>
-              {/if}
+              {@render ocrlPackageDownload(ppocrV6Local)}
             </div>
           {/if}
         </section>
@@ -4525,6 +4550,44 @@
             </section>
           </Card>
 
+          {#if !LOCAL_ML}
+            <Card>
+              <section class="settings-card-section">
+                <div class="settings-card-section__copy">
+                  <h2>{t('settings.libraryOcr.title')}</h2>
+                  <p>{t('settings.libraryOcr.description')}</p>
+                </div>
+
+                <RadioGroup
+                  name="library_ocr_engine"
+                  value={libraryOcrEngine}
+                  onchange={chooseLibraryOcrEngine}
+                  label={t('settings.libraryOcr.title')}
+                  hideLabel
+                  columnMin="100%"
+                >
+                  <RadioCard
+                    value="ocrh"
+                    label={t('settings.libraryOcr.ocrh.label')}
+                    description={t('settings.libraryOcr.ocrh.description')}
+                    wrapDescription
+                  />
+                  <RadioCard
+                    value="ocrl"
+                    label={t('settings.libraryOcr.ocrl.label')}
+                    description={t('settings.libraryOcr.ocrl.description')}
+                    wrapDescription
+                  />
+                </RadioGroup>
+
+                {#if libraryOcrEngine === 'ocrl' && ppocrV6Local && !ppocrV6Local.installed}
+                  <p class="settings__hint">{t('settings.libraryOcr.waiting')}</p>
+                  {@render ocrlPackageDownload(ppocrV6Local)}
+                {/if}
+              </section>
+            </Card>
+          {/if}
+
           <Card>
             <section class="settings-card-section">
               <div class="settings-card-section__copy">
@@ -5241,6 +5304,19 @@
         confirming={clearingKey}
         oncancel={() => (pendingClearKey = null)}
         onconfirm={handleClearKeyConfirm}
+      />
+    {/if}
+
+    {#if askingOcrlPackage && ppocrV6Local}
+      {@const size = ocrlPackageSize(ppocrV6Local.download_bytes)}
+      <ConfirmDialog
+        title={t('batch.ocrlConsentTitle')}
+        titleId="settings-ocrl-package-title"
+        message={t('settings.libraryOcr.consentMessage', { size })}
+        cancelLabel={t('collections.cancel')}
+        confirmLabel={`${t('deps.models.install')} (${size})`}
+        oncancel={() => (askingOcrlPackage = false)}
+        onconfirm={acceptOcrlPackage}
       />
     {/if}
 

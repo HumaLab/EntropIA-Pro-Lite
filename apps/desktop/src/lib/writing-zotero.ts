@@ -15,7 +15,9 @@ import {
   processingSyncBibliographyLibrary,
   type BibliographySyncResponse,
 } from './batch-processing'
+import { LOCAL_ML } from './capabilities'
 import { t } from './i18n'
+import { normalizeLibraryOcrEngine, SETTINGS_KEYS, settingsGet } from './settings'
 
 /**
  * The Zotero tab's state (plan-editor.md §6.3, §11).
@@ -237,7 +239,31 @@ export interface BibliographyDerivedProgress {
 }
 
 /** What a block is about, in the app's own words where it can name it. */
-type BlockedFlavor = 'embedding' | 'ocr' | 'other'
+type BlockedFlavor = 'embedding' | 'ocr' | 'ocrl' | 'other'
+
+const OCR_BLOCKED = 'configuration_required_ocr'
+const OCRL_BLOCKED = 'configuration_required_ocrl'
+
+/**
+ * Names what the parked pasajes wait for now. In Lite the person can change
+ * the library's engine while they wait, and the rows keep the code of the
+ * engine they stopped on: with OCRL chosen they wait for its package, not for
+ * the GLM-OCR key, and the other way round. Any other status comes back as is.
+ */
+async function withCurrentOcrReason(
+  status: BibliographySyncStatus
+): Promise<BibliographySyncStatus> {
+  const reason = status.extractionsBlockedReason
+  const flavor = blockedReasonFlavor('extractions', reason ?? null)?.flavor
+  if (LOCAL_ML || !reason || (flavor !== 'ocr' && flavor !== 'ocrl')) return status
+  try {
+    const engine = normalizeLibraryOcrEngine(await settingsGet(SETTINGS_KEYS.LIBRARY_OCR_ENGINE))
+    const code = engine === 'ocrl' ? OCRL_BLOCKED : OCR_BLOCKED
+    return { ...status, extractionsBlockedReason: { ...reason, code } }
+  } catch {
+    return status
+  }
+}
 
 function blockedReasonFlavor(
   kind: 'profiles' | 'extractions',
@@ -249,8 +275,15 @@ function blockedReasonFlavor(
   if (code === 'configuration_required_embedding') {
     return { flavor: 'embedding', text: t('writing.zoteroBlockedReasonEmbedding') }
   }
-  if (code === 'configuration_required_ocr') {
+  if (code === OCR_BLOCKED) {
     return { flavor: 'ocr', text: t('writing.zoteroBlockedReasonOcr') }
+  }
+  if (code === OCRL_BLOCKED) {
+    // Only Lite's library can read with OCRH instead.
+    const text = LOCAL_ML
+      ? t('writing.zoteroBlockedReasonOcrl')
+      : t('writing.zoteroBlockedReasonOcrlOrOcrh')
+    return { flavor: 'ocrl', text }
   }
   if (code === 'configuration_required') {
     // Rows recorded before the subcodes existed, worded by kind: the OCR
@@ -272,7 +305,8 @@ function blockedReasonFlavor(
  * Why the parked work waits, in the app's own words where a stable code names
  * the reason and in the executor's recorded message otherwise. Each kind
  * names its own block — fichas wait on the embedding configuration
- * (OpenRouter), pasajes on the OCR configuration (GLM-OCR) — and when both
+ * (OpenRouter), pasajes on the OCR configuration (the GLM-OCR key, or the
+ * OCRL package) — and when both
  * kinds are parked the answer names both, briefly.
  */
 export function bibliographyBlockedReason(status: BibliographySyncStatus): string {
@@ -738,7 +772,7 @@ export class WritingZoteroStore {
           taskId,
         })
         if (typeof status?.state !== 'string') throw new Error('unreadable sync status')
-        progress = { status, unreadable: null }
+        progress = { status: await withCurrentOcrReason(status), unreadable: null }
       } catch (error) {
         progress = { status: null, unreadable: message(error) }
       }
@@ -785,7 +819,7 @@ export class WritingZoteroStore {
         )
         progress =
           status && typeof status.state === 'string'
-            ? { status, unreadable: null }
+            ? { status: await withCurrentOcrReason(status), unreadable: null }
             : { status: null, unreadable: null }
       } catch (error) {
         progress = { status: null, unreadable: message(error) }

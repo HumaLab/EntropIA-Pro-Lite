@@ -147,6 +147,35 @@ describe('BibliographyReprocessDialog', () => {
     expect(screen.getByRole('button', { name: 'Reprocesar (≈ USD 0,24)' })).toBeInTheDocument()
   })
 
+  it.each(['tiny', 'v5_latin'])('shows no price when %s reads the pages', async (ocrEngine) => {
+    backend({
+      preview: {
+        ...previewAnswer([previewAttachment()], { estimatedUsd: 0 }),
+        ocrEngine,
+      },
+    })
+    render(BibliographyReprocessDialog, { mode: 'library', onclose: vi.fn() })
+
+    expect(await screen.findByText('Páginas para OCRL')).toBeInTheDocument()
+    expect(summaryValue('Páginas para OCRL')).toBe('8')
+    expect(summaryValue('Costo estimado')).toBe('sin costo de OCR')
+    expect(
+      screen.getByText('OCRL lee las páginas en este equipo: gratis y sin clave.')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/USD|GLM-OCR/)
+    await fireEvent.click(screen.getByRole('button', { name: 'Reprocesar' }))
+    expect(await screen.findByText('Encolados: 1 adjuntos.')).toBeInTheDocument()
+  })
+
+  it('shows the price of GLM-OCR when the preview names it', async () => {
+    backend({ preview: { ...previewAnswer([previewAttachment()]), ocrEngine: 'glm' } })
+    render(BibliographyReprocessDialog, { mode: 'library', onclose: vi.fn() })
+
+    expect(await screen.findByText('Páginas para GLM-OCR')).toBeInTheDocument()
+    expect(summaryValue('Costo estimado')).toBe('≈ USD 0,24 (estimado)')
+    expect(screen.getByRole('button', { name: 'Reprocesar (≈ USD 0,24)' })).toBeInTheDocument()
+  })
+
   it('confirms exactly the confirmable entries and reports queued and busy', async () => {
     backend({
       preview: previewAnswer([

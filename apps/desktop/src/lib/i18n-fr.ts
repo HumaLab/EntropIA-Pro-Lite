@@ -531,14 +531,27 @@ export const fr: PartialDictionary = {
   'settings.paddleVlLocal.download': 'Télécharger les modèles (~1.8 GB)',
   'settings.ocrlEngine.title': 'Moteur OCRL',
   'settings.ocrlEngine.description':
-    'Lecture locale légère, sans API ni GPU. Les deux moteurs repèrent les blocs de la page et lisent le texte sur cet ordinateur.',
+    'Lecture locale légère, sans API ni GPU. Les deux moteurs repèrent les blocs de la page et lisent le texte sur cet ordinateur. Celui que vous choisissez lit aussi les pages numérisées de la Bibliothèque.',
   'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
   'settings.ocrlEngine.v5_latin.description': 'Fourni avec l’application, rien à télécharger.',
   'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
   'settings.ocrlEngine.tiny.description':
     'Le moteur d’EntropIA Lite, choisi par défaut. Il se télécharge une seule fois.',
   'settings.ocrlEngine.notInstalled':
-    'Le moteur n’est pas encore sur cet ordinateur : il se télécharge la première fois que vous utilisez l’OCRL, après vous avoir demandé. Vous pouvez aussi le télécharger dans Modèles locaux.',
+    'Le moteur n’est pas encore sur cet ordinateur : il se télécharge la première fois que vous utilisez l’OCRL, après vous avoir demandé. Vous pouvez aussi le télécharger dans Modèles locaux. D’ici là, la Bibliothèque lit avec PP-OCRv5 Latin.',
+  'settings.libraryOcr.title': 'OCR de la Bibliothèque',
+  'settings.libraryOcr.description':
+    'Le moteur qui lit les pages numérisées ou illisibles de vos œuvres Zotero. Ce qui est déjà lu n’est pas relu. Les œuvres en attente sont lues avec le moteur choisi au moment où leur tour arrive.',
+  'settings.libraryOcr.ocrh.label': 'OCRH (GLM-OCR)',
+  'settings.libraryOcr.ocrh.description':
+    'Distant et payant : envoie les pages à l’API de GLM-OCR avec votre clé.',
+  'settings.libraryOcr.ocrl.label': 'OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
+  'settings.libraryOcr.ocrl.description':
+    'Lit sur cet ordinateur, gratuitement et sans clé. Nécessite le paquet OCRL (67 MiB), qui se télécharge une seule fois.',
+  'settings.libraryOcr.waiting':
+    'Le paquet OCRL n’est pas sur cet ordinateur. Vous pouvez enregistrer quand même : les œuvres qui ont besoin d’OCR attendent et reprennent seules une fois le paquet téléchargé.',
+  'settings.libraryOcr.consentMessage':
+    'Pour lire la Bibliothèque avec l’OCRL, EntropIA doit télécharger PP-DocLayoutV4 et PP-OCRv6 Tiny ({size}). Le téléchargement n’a lieu qu’une fois. Si vous annulez, l’OCRL reste choisi et les œuvres qui ont besoin d’OCR attendent.',
   'settings.layoutThreshold.title': 'Détection de la mise en page',
   'settings.layoutThreshold.description':
     'Avant la lecture, l’OCRH local et l’OCRL avec PP-OCRv5 Latin repèrent les zones de texte, de titre et d’image sur la page avec ce seuil, ils trouvent donc les mêmes zones. PP-DocLayoutV4 ne l’utilise pas.',
@@ -1737,6 +1750,10 @@ export const fr: PartialDictionary = {
     'Relit le catalogue Zotero ; ne relance pas le traitement en cours',
   'writing.zoteroBlockedReasonEmbedding': 'configurez OpenRouter dans Paramètres',
   'writing.zoteroBlockedReasonOcr': 'configurez GLM-OCR dans Paramètres › OCR',
+  'writing.zoteroBlockedReasonOcrl':
+    'le paquet OCRL est absent ou endommagé : téléchargez-le dans Paramètres › Modèles locaux',
+  'writing.zoteroBlockedReasonOcrlOrOcrh':
+    'le paquet OCRL est absent ou endommagé : téléchargez-le dans Paramètres › Modèles locaux, ou choisissez OCRH pour la Bibliothèque dans Paramètres › API distantes',
   'writing.zoteroBlockedReasonEmbeddingAndOcr':
     'configurez OpenRouter dans Paramètres et GLM-OCR dans Paramètres › OCR',
   'writing.zoteroEtaUnderMinute': '<1 min',
@@ -2517,6 +2534,7 @@ export const fr: PartialDictionary = {
   'bibliography.reprocess.summaryAttachments': 'Pièces jointes',
   'bibliography.reprocess.summaryPages': 'Pages',
   'bibliography.reprocess.summaryOcrPages': 'Pages pour GLM-OCR',
+  'bibliography.reprocess.summaryOcrlPages': 'Pages pour OCRL',
   'bibliography.reprocess.summaryReusedOcr': 'Pages OCR réutilisées',
   'bibliography.reprocess.summaryFixedWithoutOcr': 'Pages corrigées sans OCR',
   'bibliography.reprocess.summaryCost': 'Coût estimé',
@@ -2524,6 +2542,8 @@ export const fr: PartialDictionary = {
   'bibliography.reprocess.noOcrCost': 'aucun coût d’OCR',
   'bibliography.reprocess.estimateNote':
     'GLM-OCR : USD 0.03 par million de tokens · hypothèse : ~3000 tokens par page.',
+  'bibliography.reprocess.ocrlNote':
+    'L’OCRL lit les pages sur cet ordinateur : gratuitement et sans clé.',
   'bibliography.reprocess.skippedTitle': 'Non mises en file',
   'bibliography.reprocess.busy': 'occupé',
   'bibliography.reprocess.unreadableAttachmentMissing': 'aucune pièce jointe dans le catalogue',
@@ -2533,6 +2553,7 @@ export const fr: PartialDictionary = {
   'bibliography.reprocess.unreadableReadFailed': 'le fichier n’a pas pu être lu',
   'bibliography.reprocess.unreadableUnknown': 'lecture impossible ({reason})',
   'bibliography.reprocess.confirm': 'Retraiter (≈ USD {usd})',
+  'bibliography.reprocess.confirmFree': 'Retraiter',
   'bibliography.reprocess.cancel': 'Annuler',
   'bibliography.reprocess.close': 'Fermer',
   'bibliography.reprocess.noCandidates': 'Aucune œuvre n’a de texte endommagé.',

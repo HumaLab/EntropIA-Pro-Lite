@@ -670,6 +670,123 @@ describe('SettingsView', () => {
       await emit('ppocr-v6:download_complete')
       expect(await screen.findByText('Paquete de OCRL instalado.')).toBeInTheDocument()
     })
+
+    it.runIf(LOCAL_ML)('offers no library engine in Pro: the library follows OCRL', async () => {
+      await renderLoadedSettingsView()
+      expect(screen.queryByRole('heading', { name: 'OCR de la Biblioteca' })).toBeNull()
+      await openTab('Motores')
+      expect(
+        screen.getByText(/El elegido también lee las páginas escaneadas de la Biblioteca/)
+      ).toBeVisible()
+      expect(
+        screen.getByText(/Hasta entonces, la Biblioteca lee con PP-OCRv5 Latin/)
+      ).toBeInTheDocument()
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+      await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('ocrl_engine', 'tiny'))
+      expect(settingsSetMock).not.toHaveBeenCalledWith('library_ocr_engine', expect.anything())
+    })
+
+    describe.runIf(!LOCAL_ML)('the library engine in Lite', () => {
+      const ocrh = () => screen.getByRole('radio', { name: /^OCRH/ })
+      const ocrl = () => screen.getByRole('radio', { name: /^OCRL/ })
+      const waiting = /Podés guardar igual: las obras que necesiten OCR esperan/
+      const downloads = () =>
+        invokeMock.mock.calls.filter(([command]) => command === 'ppocr_v6_download_models')
+      const save = async () => {
+        await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+      }
+
+      it.each([
+        [null, 'ocrh'],
+        ['', 'ocrh'],
+        ['glm', 'ocrh'],
+        ['ocrh', 'ocrh'],
+        ['ocrl', 'ocrl'],
+      ])('shows a stored %j as %s', async (stored, engine) => {
+        settingsGetMock.mockImplementation(async (key: string) =>
+          key === 'library_ocr_engine' ? stored : null
+        )
+        await renderLoadedSettingsView()
+        expect(screen.getByRole('heading', { name: 'OCR de la Biblioteca' })).toBeInTheDocument()
+        expect(engine === 'ocrl' ? ocrl() : ocrh()).toBeChecked()
+        // Reading a stored choice never asks anything.
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(screen.queryAllByText(waiting)).toHaveLength(engine === 'ocrl' ? 1 : 0)
+        expect(screen.queryByText('Cambios sin guardar')).toBeNull()
+      })
+
+      it('says what each engine costs and what happens to the works', async () => {
+        await renderLoadedSettingsView()
+        expect(
+          screen.getByText(
+            /Lo que ya está leído no se vuelve a leer.*en el momento en que les toca/
+          )
+        ).toBeInTheDocument()
+        expect(ocrh()).toHaveAccessibleDescription(/Remoto y pago/)
+        expect(ocrl()).toHaveAccessibleDescription(/en este equipo, gratis y sin clave.*67 MiB/)
+      })
+
+      it('saves OCRL without asking when the package is installed', async () => {
+        installed = true
+        await renderLoadedSettingsView()
+        await fireEvent.click(ocrl())
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(screen.queryByText(waiting)).toBeNull()
+        await save()
+        await waitFor(() =>
+          expect(settingsSetMock).toHaveBeenCalledWith('library_ocr_engine', 'ocrl')
+        )
+        expect(downloads()).toHaveLength(0)
+        // Pro's own engine is not touched from Lite.
+        expect(settingsSetMock).not.toHaveBeenCalledWith('ocrl_engine', expect.anything())
+      })
+
+      it('downloads the package once the person accepts', async () => {
+        download = async () => {
+          installed = true
+          return 'complete'
+        }
+        await renderLoadedSettingsView()
+        await fireEvent.click(ocrl())
+        const dialog = screen.getByRole('dialog', { name: 'Paquete de OCRL' })
+        expect(dialog).toHaveTextContent(/PP-DocLayoutV4 y PP-OCRv6 Tiny \(67 MiB\)/)
+        expect(downloads()).toHaveLength(0)
+        await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
+        await waitFor(() => expect(screen.queryByText(waiting)).toBeNull())
+        expect(downloads()).toHaveLength(1)
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(ocrl()).toBeChecked()
+      })
+
+      it('keeps OCRL and saves it when the person declines the download', async () => {
+        await renderLoadedSettingsView()
+        await fireEvent.click(ocrl())
+        await fireEvent.click(
+          within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' })
+        )
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(ocrl()).toBeChecked()
+        expect(screen.getByText(waiting)).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Descargar paquete (67 MiB)' })).toBeEnabled()
+        await save()
+        await waitFor(() =>
+          expect(settingsSetMock).toHaveBeenCalledWith('library_ocr_engine', 'ocrl')
+        )
+        expect(downloads()).toHaveLength(0)
+      })
+
+      it('says why the download failed and offers it again', async () => {
+        download = () => Promise.reject('Sin espacio')
+        await renderLoadedSettingsView()
+        await fireEvent.click(ocrl())
+        await fireEvent.click(screen.getByRole('button', { name: 'Descargar (67 MiB)' }))
+        expect(await screen.findByText(/Sin espacio/)).toBeInTheDocument()
+        expect(ocrl()).toBeChecked()
+        expect(screen.getByText(waiting)).toBeInTheDocument()
+        await fireEvent.click(screen.getByRole('button', { name: 'Reintentar descarga' }))
+        await waitFor(() => expect(downloads()).toHaveLength(2))
+      })
+    })
   })
 
   describe.runIf(LOCAL_ML)('local vision models on this machine', () => {
@@ -3713,6 +3830,7 @@ describe('settings dirty detection helpers', () => {
     ocrhMode: 'local',
     ocrhLocalEngine: 'auto',
     ocrlEngine: 'tiny',
+    libraryOcrEngine: 'ocrh',
     ocrLayoutThreshold: '0.4',
     localModelSourceUrl: '',
     localModelFilename: '',

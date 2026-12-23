@@ -173,6 +173,12 @@ export const SETTINGS_KEYS = {
    */
   OCRL_ENGINE: 'ocrl_engine',
   /**
+   * The engine the library reads its scanned pages with in Lite; mirrors
+   * `LIBRARY_OCR_SETTING_ENGINE` in `bibliography/ocr_engine.rs`. Pro ignores
+   * it: its library follows `OCRL_ENGINE`.
+   */
+  LIBRARY_OCR_ENGINE: 'library_ocr_engine',
+  /**
    * Minimum score of a PP-DocLayoutV3 box, shared by local OCRH and OCRL with
    * PP-OCRv5 Latin; mirrors `LAYOUT_THRESHOLD_SETTING` in `ocr/paddle_vl.rs`.
    */
@@ -351,6 +357,8 @@ export type OcrhLocalEngine = 'auto' | 'glm_ocr' | 'paddle_vl'
  * `v5_latin` ships with Pro (PP-DocLayoutV3 + PP-OCRv5 Latin).
  */
 export type OcrlEngine = 'tiny' | 'v5_latin'
+/** What Lite's library reads scanned pages with: the paid GLM-OCR, or OCRL. */
+export type LibraryOcrEngine = 'ocrh' | 'ocrl'
 
 export const DEFAULT_OPENROUTER_MODEL = 'openai/gpt-6-luna'
 /** OCR correction runs on its own install default; every other flow uses
@@ -375,6 +383,7 @@ export const DEFAULT_STT_LOCAL_ENGINE: SttLocalEngine = 'parakeet'
 export const DEFAULT_OCRH_MODE: OcrhMode = _pro ? 'local' : 'glm_ocr'
 export const DEFAULT_OCRH_LOCAL_ENGINE: OcrhLocalEngine = 'auto'
 export const DEFAULT_OCRL_ENGINE: OcrlEngine = 'tiny'
+export const DEFAULT_LIBRARY_OCR_ENGINE: LibraryOcrEngine = 'ocrh'
 /** Layout box threshold: default and range, as in `scripts/layout_settings.py`. */
 export const DEFAULT_LAYOUT_THRESHOLD = 0.4
 export const LAYOUT_THRESHOLD_MIN = 0.1
@@ -396,6 +405,11 @@ export function normalizeLayoutThreshold(value: string | number | null | undefin
 /** An absent, blank or unknown value is the shared engine, as in the backend. */
 export function normalizeOcrlEngine(value: string | null | undefined): OcrlEngine {
   return value?.trim() === 'v5_latin' ? 'v5_latin' : DEFAULT_OCRL_ENGINE
+}
+
+/** An absent, blank or unknown value is OCRH, as in the backend. */
+export function normalizeLibraryOcrEngine(value: string | null | undefined): LibraryOcrEngine {
+  return value?.trim() === 'ocrl' ? 'ocrl' : DEFAULT_LIBRARY_OCR_ENGINE
 }
 
 /**
