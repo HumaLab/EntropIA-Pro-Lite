@@ -37,13 +37,12 @@ pub(crate) const ORI_MODEL_FILENAME: &str = "PP-LCNet_x1_0_doc_ori.mnn";
 /// than to incorrectly rotate one that's already correct.
 const ORI_CONFIDENCE_THRESHOLD: f32 = 0.7;
 
-/// The recognition profile OCRL runs: which detection, recognition and keys
-/// files the engine loads. v5 Latin is bundled and the default; v6 Tiny is an
-/// optional, downloaded profile that is about 3x faster on CPU and slightly
-/// less accurate on accented Spanish words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// A recognition profile: which detection, recognition and keys files the
+/// engine loads. v5 Latin is bundled with Pro; v6 Tiny is downloaded, about 3x
+/// faster on CPU and slightly less accurate on accented Spanish words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecProfile {
-    #[default]
+    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))] // Lite does not bundle it.
     V5Latin,
     V6Tiny,
 }
@@ -67,20 +66,11 @@ impl RecProfile {
     }
 
     #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
-    /// The value stored in the `ocrl_profile` setting and in OCR history.
+    /// The name stored in the OCR history.
     pub const fn id(self) -> &'static str {
         match self {
             Self::V5Latin => "v5_latin",
             Self::V6Tiny => "v6_tiny",
-        }
-    }
-
-    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
-    /// An unknown or empty setting value means the default profile.
-    pub fn from_setting(value: &str) -> Self {
-        match value.trim() {
-            "v6_tiny" => Self::V6Tiny,
-            _ => Self::V5Latin,
         }
     }
 }
@@ -438,12 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn the_setting_value_maps_to_a_profile_and_back() {
-        assert_eq!(RecProfile::from_setting("v6_tiny"), RecProfile::V6Tiny);
-        assert_eq!(RecProfile::from_setting("v5_latin"), RecProfile::V5Latin);
-        assert_eq!(RecProfile::from_setting(""), RecProfile::V5Latin);
-        assert_eq!(RecProfile::from_setting("v7_huge"), RecProfile::V5Latin);
-        assert_eq!(RecProfile::default(), RecProfile::V5Latin);
+    fn each_profile_has_the_name_the_history_stores() {
         assert_eq!(RecProfile::V6Tiny.id(), "v6_tiny");
         assert_eq!(RecProfile::V5Latin.id(), "v5_latin");
     }

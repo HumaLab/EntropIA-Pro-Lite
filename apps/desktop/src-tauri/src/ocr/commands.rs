@@ -715,120 +715,30 @@ pub async fn paddle_vl_delete_models(_db: State<'_, AppDbState>) -> Result<u64, 
 pub async fn ppocr_v6_local_info(
     db: State<'_, AppDbState>,
 ) -> Result<super::ppocr_v6_local::PpocrV6LocalInfo, String> {
-    use super::ppocr_v6_local::local_info;
-
-    #[cfg(feature = "local-ml")]
-    {
-        Ok(local_info(&db.db_path))
-    }
-
-    #[cfg(not(feature = "local-ml"))]
-    {
-        let db_path = db.db_path.clone();
-        tokio::task::spawn_blocking(move || local_info(&db_path))
-            .await
-            .map_err(|e| format!("OCRL model inventory task panicked: {e}"))
-    }
+    let db_path = db.db_path.clone();
+    tokio::task::spawn_blocking(move || super::ppocr_v6_local::local_info(&db_path))
+        .await
+        .map_err(|e| format!("OCRL model inventory task panicked: {e}"))
 }
 
-/// Download the missing PP-OCRv6 Tiny files from the pinned commit, checking
-/// each one's size and SHA-256 before it counts as installed. Emits
-/// `ppocr-v6:download_progress`, `ppocr-v6:download_complete` and
-/// `ppocr-v6:download_error`. Returns once the background task is queued.
-#[cfg(feature = "local-ml")]
-#[tauri::command]
-pub async fn ppocr_v6_download_models(
-    db: State<'_, AppDbState>,
-    app_handle: AppHandle,
-) -> Result<String, String> {
-    use super::ppocr_v6_local::{missing_bytes, missing_files, models_dir, url};
-    use crate::llm::download::{
-        download_pinned_file, ensure_room_in, open_managed_models_dir, verify_download,
-    };
-    use tauri::Emitter;
-
-    let dir = models_dir(&db.db_path);
-    std::fs::create_dir_all(&dir).map_err(|e| {
-        format!(
-            "Failed to create PP-OCRv6 Tiny models dir {}: {e}",
-            dir.display()
-        )
-    })?;
-    let missing = missing_files(&dir);
-    if missing.is_empty() {
-        return Ok("already complete".to_string());
-    }
-    ensure_room_in(&dir, missing_bytes(&dir))?;
-    open_managed_models_dir(&dir)?;
-
-    crate::app_logs::info(
-        &app_handle,
-        "ppocr-v6/download",
-        format!(
-            "Inicio descarga de PP-OCRv6 Tiny: {} archivo(s)",
-            missing.len()
-        ),
-    );
-    let app_handle_clone = app_handle.clone();
-    tauri::async_runtime::spawn(async move {
-        let worker_handle = app_handle_clone;
-        let result = tokio::task::spawn_blocking(move || {
-            for file in &missing {
-                let destination = dir.join(file.filename);
-                let managed_dir = open_managed_models_dir(&dir)?;
-                download_pinned_file(
-                    "ppocr-v6",
-                    &url(file),
-                    managed_dir,
-                    file.filename,
-                    &destination,
-                    &worker_handle,
-                )?;
-                verify_download(&destination, file)?;
-            }
-            Ok::<_, String>(())
-        })
-        .await;
-        let error = match result {
-            Ok(Ok(())) => return,
-            Ok(Err(e)) => e,
-            Err(e) => format!("Download task panicked: {e}"),
-        };
-        crate::app_logs::error(
-            &app_handle,
-            "ppocr-v6/download",
-            format!("Descarga de PP-OCRv6 Tiny falló: {error}"),
-        );
-        let _ = app_handle.emit(
-            "ppocr-v6:download_error",
-            GlmOcrDownloadErrorPayload { error },
-        );
-    });
-    Ok("started".to_string())
-}
-
-/// Lite: install the Tiny + PP-DocLayoutV4 package. Return `"complete"` only
-/// after every pinned file passes its size and SHA-256 check, or
-/// `"already complete"` if no files needed to be downloaded.
-#[cfg(not(feature = "local-ml"))]
-#[tauri::command]
-pub async fn ppocr_v6_download_models(
-    db: State<'_, AppDbState>,
-    app_handle: AppHandle,
-) -> Result<String, String> {
-    use super::ppocr_v6_local::{install_verified, models_dir, url, PACKAGE_FILES};
+/// Install what `dir` lacks of the OCRL package, checking the size and SHA-256
+/// of every file. Emits `ppocr-v6:download_progress` and
+/// `ppocr-v6:download_complete` per file; a failure is logged here.
+fn install_ocrl_package(
+    app_handle: &AppHandle,
+    dir: &std::path::Path,
+) -> Result<&'static str, String> {
+    use super::ppocr_v6_local::{install_verified, url, PACKAGE_FILES};
     use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
 
-    let dir = models_dir(&db.db_path);
-    let log_handle = app_handle.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        std::fs::create_dir_all(&dir)
+    let install = || {
+        std::fs::create_dir_all(dir)
             .map_err(|e| format!("Failed to create OCRL package dir {}: {e}", dir.display()))?;
-        open_managed_models_dir(&dir)?;
-        install_verified(&dir, &PACKAGE_FILES, |missing| {
-            ensure_room_in(&dir, missing.iter().map(|file| file.size).sum())?;
+        open_managed_models_dir(dir)?;
+        install_verified(dir, &PACKAGE_FILES, |missing| {
+            ensure_room_in(dir, missing.iter().map(|file| file.size).sum())?;
             crate::app_logs::info(
-                &app_handle,
+                app_handle,
                 "ppocr-v6/download",
                 format!(
                     "Inicio descarga del paquete de OCRL: {} archivo(s)",
@@ -839,26 +749,93 @@ pub async fn ppocr_v6_download_models(
                 download_pinned_file(
                     "ppocr-v6",
                     &url(file),
-                    open_managed_models_dir(&dir)?,
+                    open_managed_models_dir(dir)?,
                     file.filename,
                     &dir.join(file.filename),
-                    &app_handle,
+                    app_handle,
                 )?;
             }
             Ok(())
         })
-    })
-    .await
-    .map_err(|e| format!("Download task panicked: {e}"))
-    .and_then(|result| result);
+    };
+    let result = install();
     if let Err(error) = &result {
         crate::app_logs::error(
-            &log_handle,
+            app_handle,
             "ppocr-v6/download",
             format!("Descarga del paquete de OCRL falló: {error}"),
         );
     }
-    result.map(str::to_string)
+    result
+}
+
+/// Pro: download what is missing of the OCRL package in the background.
+/// Returns `"started"` once the job is queued, or `"already complete"`. The
+/// job emits `ppocr-v6:download_progress`, `ppocr-v6:download_complete` and
+/// `ppocr-v6:download_error`.
+#[cfg(feature = "local-ml")]
+#[tauri::command]
+pub async fn ppocr_v6_download_models(
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<String, String> {
+    use super::ppocr_v6_local::{models_dir, unverified_files, PACKAGE_FILES};
+    use tauri::Emitter;
+
+    let dir = models_dir(&db.db_path);
+    let install_dir = dir.clone();
+    let missing_bytes = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("Failed to create OCRL package dir {}: {e}", dir.display()))?;
+        let missing_bytes = unverified_files(&dir, &PACKAGE_FILES)
+            .iter()
+            .map(|file| file.size)
+            .sum::<u64>();
+        // A full disk is answered now, not by an event after "started".
+        if missing_bytes > 0 {
+            crate::llm::download::ensure_room_in(&dir, missing_bytes)?;
+        }
+        Ok::<_, String>(missing_bytes)
+    })
+    .await
+    .map_err(|e| format!("OCRL package check panicked: {e}"))??;
+    if missing_bytes == 0 {
+        return Ok("already complete".to_string());
+    }
+
+    tauri::async_runtime::spawn(async move {
+        let worker_handle = app_handle.clone();
+        let error = match tokio::task::spawn_blocking(move || {
+            install_ocrl_package(&worker_handle, &install_dir)
+        })
+        .await
+        {
+            Ok(Ok(_)) => return,
+            Ok(Err(e)) => e,
+            Err(e) => format!("Download task panicked: {e}"),
+        };
+        let _ = app_handle.emit(
+            "ppocr-v6:download_error",
+            GlmOcrDownloadErrorPayload { error },
+        );
+    });
+    Ok("started".to_string())
+}
+
+/// Lite: install the OCRL package. Return `"complete"` only after every pinned
+/// file passes its size and SHA-256 check, or `"already complete"` if no files
+/// needed to be downloaded.
+#[cfg(not(feature = "local-ml"))]
+#[tauri::command]
+pub async fn ppocr_v6_download_models(
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<String, String> {
+    let dir = super::ppocr_v6_local::models_dir(&db.db_path);
+    tokio::task::spawn_blocking(move || install_ocrl_package(&app_handle, &dir))
+        .await
+        .map_err(|e| format!("Download task panicked: {e}"))?
+        .map(str::to_string)
 }
 
 /// Whether the document orientation model the preprocessing button uses is
@@ -1080,13 +1057,18 @@ pub async fn download_uvdoc_model(
 }
 
 /// Delete the OCRL package and its partial downloads, returning bytes freed.
+/// The loaded engine goes with it, once it finishes the page it is reading.
 #[tauri::command]
 pub async fn ppocr_v6_delete_models(db: State<'_, AppDbState>) -> Result<u64, String> {
     use super::ppocr_v6_local::{delete_package, models_dir};
     let dir = models_dir(&db.db_path);
-    tokio::task::spawn_blocking(move || delete_package(&dir))
-        .await
-        .map_err(|e| format!("PP-OCRv6 Tiny delete task panicked: {e}"))?
+    tokio::task::spawn_blocking(move || {
+        let freed = delete_package(&dir);
+        super::shared_engine::release();
+        freed
+    })
+    .await
+    .map_err(|e| format!("OCRL package delete task panicked: {e}"))?
 }
 
 /// Delete the local Qwen correction model files, returning the bytes freed.

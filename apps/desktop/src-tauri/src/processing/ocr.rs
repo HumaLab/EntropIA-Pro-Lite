@@ -203,7 +203,7 @@ fn ocr_unit(
     key: &str,
     compute: impl FnOnce() -> Result<OcrComputeOutput, String>,
 ) -> Result<OcrComputeOutput, String> {
-    if cfg!(feature = "local-ml") || task.contract_hash != OCR_TINY_CONTRACT {
+    if task.contract_hash != OCR_TINY_CONTRACT {
         return ctx.unit(task, key, compute);
     }
     // Pre-layout Tiny checkpoints (and their text) aren't reusable. Write to
@@ -256,8 +256,6 @@ pub(crate) fn map_ocr_error(error: &str) -> ExecOutput {
 #[cfg(feature = "paddle-ocr")]
 struct LocalEngines {
     provider: std::sync::Arc<dyn ocr::provider::OcrProvider>,
-    /// Recognition profile `provider` was built with.
-    profile: ocr::paddle::RecProfile,
     paddle_vl: Mutex<Option<ocr::paddle_vl::PaddleVlEngine>>,
 }
 
@@ -705,28 +703,18 @@ impl Executor for OcrExecutor {
             if children > 0 {
                 return Err("pdf_parent_with_pages: this PDF was imported with per-page assets; run OCR on each page instead of the parent".to_string());
             }
-            // Lite requires both verified models even when resuming a task.
-            let mut tiny_engine = if tiny && !cfg!(feature = "local-ml") {
-                Some(load_tiny_engine(&self.db_path)?)
-            } else {
-                None
-            };
-            let mut compute = |asset_type: &str, bytes: &[u8]| {
+            // OCRL requires every verified model even when resuming a task.
+            if tiny {
+                ocr::shared_engine::ensure_loaded(&self.db_path)?;
+            }
+            let compute = |asset_type: &str, bytes: &[u8]| {
                 if !tiny {
                     return self.compute(task, asset_type, bytes);
                 }
-                if tiny_engine.is_none() {
-                    tiny_engine = Some(load_tiny_engine(&self.db_path)?);
-                }
-                let engine = tiny_engine.as_mut().expect("Tiny engine loaded");
                 ocr::emit_progress(&self.app, &task.asset_id, 50, "ocr_inference");
-                let output = recognize_tiny(
-                    &engine.provider,
-                    #[cfg(not(feature = "local-ml"))]
-                    |page| engine.layout.detect(page),
-                    asset_type,
-                    bytes,
-                )?;
+                let output = recognize_tiny(asset_type, bytes, |image| {
+                    ocr::shared_engine::read_page(&self.db_path, image)
+                })?;
                 ocr::emit_progress(&self.app, &task.asset_id, 100, "done");
                 Ok(output)
             };
@@ -937,137 +925,38 @@ fn merge_pages(pages: Vec<OcrComputeOutput>) -> Result<OcrComputeOutput, String>
     Ok(merged)
 }
 
-fn tiny_configuration_error(detail: impl std::fmt::Display) -> String {
-    format!("configuration: PP-OCRv6 Tiny no está disponible: {detail}. Descargá los modelos en Configuración. Si ya figuran instalados, eliminalos antes de volver a descargarlos.")
-}
-
-/// Give the path-based provider a private copy of exactly the bytes checked
-/// against the pinned release, not paths the model manager can replace.
-fn stage_tiny_models(dir: &std::path::Path) -> Result<tempfile::TempDir, String> {
-    use std::io::Read as _;
-    let staged = tempfile::tempdir().map_err(tiny_configuration_error)?;
-    for file in ocr::ppocr_v6_local::FILES {
-        let mut bytes = Vec::new();
-        std::fs::File::open(dir.join(file.filename))
-            .and_then(|input| input.take(file.size + 1).read_to_end(&mut bytes))
-            .map_err(|error| {
-                tiny_configuration_error(format_args!("{}: {error}", file.filename))
-            })?;
-        if bytes.len() as u64 != file.size
-            || crate::asset_history::sha256_hex(&bytes) != file.sha256
-        {
-            return Err(tiny_configuration_error(format_args!(
-                "{} no coincide con la versión publicada (tamaño o huella distintos)",
-                file.filename
-            )));
-        }
-        std::fs::write(staged.path().join(file.filename), bytes)
-            .map_err(tiny_configuration_error)?;
-    }
-    Ok(staged)
-}
-
-struct TinyEngine {
-    provider: ocr::paddle::PaddleOcrProvider,
-    #[cfg(not(feature = "local-ml"))]
-    layout: ocr::layout_v4::LayoutV4Engine,
-    _models: tempfile::TempDir,
-}
-
-fn load_tiny_provider(models: &std::path::Path) -> Result<ocr::paddle::PaddleOcrProvider, String> {
-    // Tiny has no pinned orientation-classifier file; don't resolve the runtime.
-    ocr::paddle::PaddleOcrProvider::with_profile(
-        ocr::paddle::RecProfile::V6Tiny,
-        models,
-        models.to_path_buf(),
-    )
-    .map_err(tiny_configuration_error)
-}
-
-/// The user already chose the box: only stage the recognition files, not V4.
-#[cfg(not(feature = "local-ml"))]
+/// The user already chose the box: only the recognition files load, not V4.
+#[cfg_attr(feature = "local-ml", allow(dead_code))] // Pro's block re-OCR still reads with v5.
 pub(crate) fn recognize_tiny_crop(
     db_path: &std::path::Path,
     crop: &image::DynamicImage,
 ) -> Result<String, String> {
     use ocr::provider::OcrProvider;
-    let models = stage_tiny_models(&ocr::ppocr_v6_local::models_dir(db_path))?;
-    let provider = load_tiny_provider(models.path())?;
+    let provider =
+        ocr::shared_engine::load_tiny_provider(&ocr::ppocr_v6_local::models_dir(db_path))?;
     Ok(provider.recognize_no_ori(crop)?.text)
 }
 
-fn load_tiny_engine(db_path: &std::path::Path) -> Result<TinyEngine, String> {
-    #[cfg(not(feature = "local-ml"))]
-    let layout_model =
-        ocr::ppocr_v6_local::read_layout_v4_model(&ocr::ppocr_v6_local::models_dir(db_path))?;
-    let models = stage_tiny_models(&ocr::ppocr_v6_local::models_dir(db_path))?;
-    #[cfg(not(feature = "local-ml"))]
-    let layout = ocr::layout_v4::LayoutV4Engine::from_bytes(&layout_model, 0).map_err(|error| {
-        format!("configuration: {error}. Volvé a descargar el paquete de OCRL.")
-    })?;
-    let provider = load_tiny_provider(models.path())?;
-    Ok(TinyEngine {
-        provider,
-        #[cfg(not(feature = "local-ml"))]
-        layout,
-        _models: models,
-    })
-}
-
+/// Reads one image, or one already-split PDF page, with the shared engine
+/// behind `read`.
 fn recognize_tiny(
-    provider: &dyn ocr::provider::OcrProvider,
-    #[cfg(not(feature = "local-ml"))] detect: impl FnOnce(
-        &image::DynamicImage,
-    ) -> Result<
-        Vec<ocr::layout_v4::LayoutBlock>,
-        String,
-    >,
     asset_type: &str,
     bytes: &[u8],
+    read: impl FnOnce(&[u8]) -> Result<ocr::ProcessedOcrOutput, String>,
 ) -> Result<OcrComputeOutput, String> {
-    let rendered;
-    let image = if asset_type == "pdf" {
-        rendered = ocr::pdf::render_pdf_page_to_image(bytes, 0)?;
-        &rendered[..]
+    let output = if asset_type == "pdf" {
+        read(&ocr::pdf::render_pdf_page_to_image(bytes, 0)?)?
     } else {
-        bytes
+        read(bytes)?
     };
-    #[cfg(feature = "local-ml")]
-    let output = ocr::ProcessedOcrOutput {
-        ocr: provider.recognize(image)?,
-        layout: None,
-        degradation_reason: None,
-    };
-    #[cfg(not(feature = "local-ml"))]
-    let output = {
-        let page = image::load_from_memory(image)
-            .map_err(|error| format!("Failed to decode image for OCRL: {error}"))?;
-        let dimensions = (page.width(), page.height());
-        let bounds = |bbox| {
-            let [x, y, right, bottom] = ocr::layout_v4::pixel_bbox(bbox);
-            (x, y, right - x, bottom - y)
-        };
-        let blocks = detect(&page)?.into_iter().map(|block| {
-            let (x, y, width, height) = bounds(block.bbox);
-            let bbox = ocr::paddle_vl_types::PaddleVlBbox {
-                x: x as i32,
-                y: y as i32,
-                width: width as i32,
-                height: height as i32,
-            };
-            let text = if block.is_text {
-                let (x, y, width, height) = bounds(block.ocr_bbox);
-                provider
-                    .recognize_no_ori(&page.crop_imm(x, y, width, height))?
-                    .text
-            } else {
-                String::new()
-            };
-            Ok((block, bbox, text))
-        });
-        ocr::v4_page_to_processed_output(dimensions, blocks)?
-    };
-    to_compute_output(output, "paddle", bytes, asset_type, 1, Some("v6_tiny"))
+    to_compute_output(
+        output,
+        "paddle",
+        bytes,
+        asset_type,
+        1,
+        Some(ocr::paddle::RecProfile::V6Tiny.id()),
+    )
 }
 
 #[cfg(not(feature = "paddle-ocr"))]
@@ -1114,32 +1003,17 @@ impl OcrExecutor {
             .local
             .lock()
             .map_err(|e| format!("OCR engine lock poisoned: {e}"))?;
-        // The OCRL profile can change in Settings without a restart: rebuild
-        // the light engine alone, keeping the cached OCRH engine.
-        let profile = ocr::desired_light_profile(&self.db_path);
-        if let Some(engines) = guard.as_mut() {
-            if engines.profile == profile {
-                return Ok(());
-            }
-            match ocr::build_light_provider(&self.app, &self.db_path, profile) {
-                Ok(provider) => {
-                    engines.provider = std::sync::Arc::new(provider);
-                    engines.profile = profile;
-                }
-                Err(error) => log::warn!(
-                    target: "processing",
-                    "OCRL profile {} unavailable, keeping {}: {error}",
-                    profile.id(),
-                    engines.profile.id()
-                ),
-            }
+        if guard.is_some() {
             return Ok(());
         }
-        match ocr::build_light_provider(&self.app, &self.db_path, profile) {
+        match ocr::build_light_provider(
+            &self.app,
+            &self.db_path,
+            ocr::desired_light_profile(&self.db_path),
+        ) {
             Ok(provider) => {
                 *guard = Some(LocalEngines {
                     provider: std::sync::Arc::new(provider),
-                    profile,
                     paddle_vl: Mutex::new(None),
                 });
                 Ok(())
@@ -1280,7 +1154,7 @@ impl OcrExecutor {
                 bytes,
                 asset_type,
                 self.page_count(asset_type, bytes),
-                Some(engines.profile.id()),
+                Some(ocr::desired_light_profile(&self.db_path).id()),
             );
         }
         // `vl` is still locked from the creation check above (std Mutex is
@@ -1305,7 +1179,7 @@ impl OcrExecutor {
             bytes,
             asset_type,
             self.page_count(asset_type, bytes),
-            Some(engines.profile.id()),
+            Some(ocr::desired_light_profile(&self.db_path).id()),
         )
     }
 }
@@ -1432,7 +1306,8 @@ mod tests {
                 std::fs::write(dir.path().join(det.filename), bytes).unwrap();
             }
             let before = std::fs::read(dir.path().join(det.filename)).ok();
-            let error = stage_tiny_models(dir.path()).expect_err("invalid Tiny model");
+            let error =
+                ocr::shared_engine::stage_tiny_models(dir.path()).expect_err("invalid Tiny model");
             assert!(error.starts_with("configuration: PP-OCRv6 Tiny no está disponible: "));
             assert!(error.contains(det.filename));
             assert_eq!(std::fs::read(dir.path().join(det.filename)).ok(), before);
@@ -1443,7 +1318,6 @@ mod tests {
         }
     }
 
-    #[cfg(not(feature = "local-ml"))]
     #[test]
     fn tiny_v4_parks_when_the_required_layout_model_is_missing_or_invalid() {
         let dir = tempfile::tempdir().unwrap();
@@ -1451,7 +1325,7 @@ mod tests {
         let conn = stamped_db();
         publish_ocr_output(&conn, "a1", &output_from(None, "texto anterior")).unwrap();
         let model_dir = ocr::ppocr_v6_local::models_dir(&db_path);
-        let missing = match load_tiny_engine(&db_path) {
+        let missing = match ocr::shared_engine::load_engine(&model_dir) {
             Ok(_) => panic!("OCRL must require V4"),
             Err(error) => error,
         };
@@ -1466,7 +1340,7 @@ mod tests {
             b"wrong model",
         )
         .unwrap();
-        let invalid = match load_tiny_engine(&db_path) {
+        let invalid = match ocr::shared_engine::load_engine(&model_dir) {
             Ok(_) => panic!("OCRL must verify V4"),
             Err(error) => error,
         };
@@ -1485,7 +1359,6 @@ mod tests {
         assert_eq!(stored, "texto anterior");
     }
 
-    #[cfg(not(feature = "local-ml"))]
     #[test]
     fn tiny_v4_crops_in_reading_order_and_publishes_page_space_layout() {
         use image::{GenericImageView, ImageFormat, Rgb, RgbImage};
@@ -1497,7 +1370,16 @@ mod tests {
         struct FakeTiny(Mutex<Vec<(u8, u32, u32)>>);
         impl OcrProvider for FakeTiny {
             fn recognize(&self, _: &[u8]) -> Result<OcrOutput, String> {
-                panic!("OCRL must never read the entire page")
+                panic!("OCRL must not read the entire page when its blocks have text")
+            }
+
+            // The blocks cover every line of this page.
+            fn read_lines_where(
+                &self,
+                _: &image::DynamicImage,
+                _: &dyn Fn(&ocr::provider::BoundingBox) -> bool,
+            ) -> Result<Vec<ocr::provider::OcrRegion>, String> {
+                Ok(Vec::new())
             }
 
             fn recognize_no_ori(&self, crop: &image::DynamicImage) -> Result<OcrOutput, String> {
@@ -1569,13 +1451,17 @@ mod tests {
             })
             .to_vec();
         rows.push(row(22, 0.95, [28.3, 22.25, 38.75, 28.75]));
-        let output = recognize_tiny(
-            &provider,
-            |_| Ok(decode(&rows, &[0, 1, 2, 3, 4, 5, 6, 7, 8])),
-            "image",
-            png.get_ref(),
-        )
-        .unwrap();
+        let read = |rows: &[[f32; 10]], order: &[usize]| {
+            recognize_tiny("image", png.get_ref(), |bytes| {
+                ocr::shared_engine::recognize_page(
+                    &provider,
+                    |_| Ok(decode(rows, order)),
+                    &image::load_from_memory(bytes).unwrap(),
+                )
+            })
+            .unwrap()
+        };
+        let output = read(&rows, &[0, 1, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!(
             *provider.0.lock().unwrap(),
             [
@@ -1586,13 +1472,7 @@ mod tests {
                 (60, 11, 7)
             ]
         );
-        let table = recognize_tiny(
-            &provider,
-            |_| Ok(decode(&rows[5..6], &[0])),
-            "image",
-            png.get_ref(),
-        )
-        .unwrap();
+        let table = read(&rows[5..6], &[0]);
         assert_eq!(table.text, "Table words");
         assert_eq!(
             output.text,
@@ -1644,7 +1524,6 @@ mod tests {
         }
     }
 
-    #[cfg(not(feature = "local-ml"))]
     #[test]
     fn tiny_v4_replaces_legacy_checkpoints_and_reuses_only_layout_results() {
         use crate::processing::repository;
@@ -1706,7 +1585,6 @@ mod tests {
         );
     }
 
-    #[cfg(not(feature = "local-ml"))]
     #[test]
     #[ignore = "requires ENTROPIA_V4_LAYOUT_MODEL, ENTROPIA_V4_TINY_MODELS and ENTROPIA_V4_LAYOUT_PAGE (IMG_9120.JPG)"]
     fn tiny_v4_reads_real_headline_before_body() {
@@ -1715,17 +1593,22 @@ mod tests {
             |var| PathBuf::from(std::env::var_os(var).unwrap_or_else(|| panic!("set {var}")));
         let model = path("ENTROPIA_V4_LAYOUT_MODEL");
         let page = path("ENTROPIA_V4_LAYOUT_PAGE");
-        let models =
-            stage_tiny_models(&path("ENTROPIA_V4_TINY_MODELS")).expect("verify Tiny models");
-        let provider = load_tiny_provider(models.path()).expect("load Tiny");
-        let model = ocr::ppocr_v6_local::read_layout_v4_model(model.parent().unwrap())
+        let provider = ocr::shared_engine::load_tiny_provider(&path("ENTROPIA_V4_TINY_MODELS"))
+            .expect("load Tiny");
+        let model = ocr::shared_engine::read_layout_model(model.parent().unwrap())
             .expect("verify V4 model");
         let mut layout =
             ocr::layout_v4::LayoutV4Engine::from_bytes(&model, 0).expect("load official V4");
         let page = page.to_str().expect("fixture path");
         let (upright, _) = read_asset_bytes(page, page, "image").expect("read page upright");
-        let output =
-            recognize_tiny(&provider, |image| layout.detect(image), "image", &upright).unwrap();
+        let output = recognize_tiny("image", &upright, |bytes| {
+            ocr::shared_engine::recognize_page(
+                &provider,
+                |image| layout.detect(image),
+                &image::load_from_memory(bytes).unwrap(),
+            )
+        })
+        .unwrap();
         println!("{}", output.text.chars().take(600).collect::<String>());
 
         let blocks: Vec<Value> = serde_json::from_str(&output.blocks_json.unwrap()).unwrap();
@@ -1762,25 +1645,21 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "local-ml")]
     #[test]
     fn tiny_reports_its_profile_and_finalizes_an_empty_local_answer() {
-        struct EmptyPaddle;
-        impl ocr::provider::OcrProvider for EmptyPaddle {
-            fn recognize(&self, image: &[u8]) -> Result<ocr::provider::OcrOutput, String> {
-                assert_eq!(image, b"upright image bytes");
-                Ok(ocr::provider::OcrOutput {
+        let output = recognize_tiny("image", b"upright image bytes", |bytes| {
+            assert_eq!(bytes, b"upright image bytes");
+            Ok(ocr::ProcessedOcrOutput {
+                ocr: ocr::provider::OcrOutput {
                     text: String::new(),
                     regions: Vec::new(),
                     method: "paddle".to_string(),
-                })
-            }
-
-            fn name(&self) -> &str {
-                "paddle"
-            }
-        }
-        let output = recognize_tiny(&EmptyPaddle, "image", b"upright image bytes").unwrap();
+                },
+                layout: None,
+                degradation_reason: None,
+            })
+        })
+        .unwrap();
         assert_eq!(output.provider, "paddle");
         assert_eq!(output.method, "paddle");
         assert_eq!(output.rec_profile, "v6_tiny");
