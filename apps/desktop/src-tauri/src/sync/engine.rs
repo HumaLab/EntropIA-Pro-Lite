@@ -830,7 +830,7 @@ pub async fn run_cycle<A: SyncApi>(
 
     // 8e. Files whose row the server has but whose upload is not confirmed. Last,
     // so a long check delays nothing else.
-    confirm_files(api, token, conn, app_data_dir, &health.limits).await?;
+    confirm_files(api, token, conn, app_data_dir, &health.limits, warn).await?;
 
     // Record the successful sync time (PROTOCOL step 9 status payload).
     meta_set_i64(conn, "last_sync_at", now_ms()).map_err(|e| CycleError::Fatal { message: e })?;
@@ -975,13 +975,16 @@ async fn corpus_cycle<A: SyncApi>(
 
 /// S9: asks the server for the file of every asset and capture whose row it has
 /// but whose upload nothing confirms, and uploads the ones it lacks. The row is
-/// not sent again. With everything confirmed this is one query.
+/// not sent again. With everything confirmed this is one query. A file that cannot
+/// be read here or that the server refuses is tried again next cycle and does not
+/// stop the others.
 async fn confirm_files<A: SyncApi>(
     api: &A,
     token: &str,
     conn: &Connection,
     app_data_dir: &std::path::Path,
     limits: &HealthLimits,
+    warn: &(dyn Fn(String) + Sync),
 ) -> Result<(), CycleError> {
     let fatal = |message| CycleError::Fatal { message };
     for table in ["assets", "web_captures"] {
@@ -1005,18 +1008,28 @@ async fn confirm_files<A: SyncApi>(
                 base_seq: 0,
                 payload: Some(payload),
             };
-            if is_capture {
-                let outcome =
-                    web_blobs::prepare_web_capture_push(api, token, app_data_dir, &mut change)
-                        .await
-                        .map_err(classify_upload)?;
-                if matches!(outcome, web_blobs::WebPushOutcome::Ready) {
-                    web_blobs::confirm_files(conn, &change.row_id).map_err(fatal)?;
+            let failed = if is_capture {
+                match web_blobs::prepare_web_capture_push(api, token, app_data_dir, &mut change)
+                    .await
+                {
+                    Ok(web_blobs::WebPushOutcome::Ready) => {
+                        web_blobs::confirm_files(conn, &change.row_id).map_err(fatal)?;
+                        None
+                    }
+                    Ok(_) => None,
+                    Err(error) => Some(error),
                 }
             } else {
                 prepare_asset_push(api, token, conn, app_data_dir, &mut change, limits)
                     .await
-                    .map_err(classify_upload)?;
+                    .err()
+            };
+            match failed {
+                None => {}
+                Some(UploadError::Server(error)) if !error.concerns_content() => {
+                    return Err(classify_error(error));
+                }
+                Some(error) => warn(format!("Archivo de {} sin subir: {error:?}", change.row_id)),
             }
         }
     }

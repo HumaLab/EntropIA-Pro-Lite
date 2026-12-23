@@ -1084,13 +1084,7 @@ fn session_unchanged(conn: &Connection, scope: &PhaseScope) -> bool {
 /// that document alone (a local problem, or the server rejecting or lacking its
 /// content), which only stays pending.
 fn record_document_failure(outcome: &mut WritingCycleOutcome, error: Option<SyncError>) -> bool {
-    let only_this_document = match &error {
-        None => true,
-        Some(SyncError::Api { status, code, .. }) => {
-            matches!(status, 400 | 404 | 413 | 422) && code != "clock_skew"
-        }
-        Some(_) => false,
-    };
+    let only_this_document = error.as_ref().is_none_or(SyncError::concerns_content);
     if !only_this_document {
         record_transport(outcome, error);
     }

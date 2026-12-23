@@ -1097,6 +1097,10 @@ async fn a_freed_library_goes_up_again_with_everything() {
     api.put_blobs.lock().unwrap().clear();
     conn.execute("UPDATE items SET title = 'Edited' WHERE id = 'i1'", [])
         .expect("unsent edit");
+    // The mock server's clock stands still, so the wire times of two changes can
+    // coincide: this one happened a minute later.
+    conn.execute("UPDATE sync_oplog SET changed_at = changed_at + 60000", [])
+        .expect("later");
     cycle(&api, &conn, dir.path()).await.expect("writings");
     assert!(take_pushed(&api).is_empty());
     assert_eq!(version(&conn, "items", "i1"), 0);
@@ -1482,6 +1486,36 @@ async fn b3_files_the_server_lost_go_up_without_their_rows() {
     *api.account_scope.lock().unwrap() = "writings".to_string();
     cycle(&api, &conn, dir.path()).await.expect("writings");
     assert_eq!(events(&api), 0);
+}
+
+/// One file the server refuses does not stop the check of the others nor the cycle.
+#[tokio::test]
+async fn a_refused_file_does_not_stop_the_file_check() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_assets(&conn, dir.path(), &["a1", "a2"]);
+    cycle(&api, &conn, dir.path()).await.expect("synced");
+    super::blobs::reverify_all_blobs(&conn).expect("unconfirmed");
+    api.existing_blobs.lock().unwrap().clear();
+    api.blob_events.lock().unwrap().clear();
+    *api.blob_put_failure.lock().unwrap() = Some(api_failure(422, "hash_mismatch"));
+
+    cycle(&api, &conn, dir.path()).await.expect("still synced");
+    let puts = |api: &MockSyncApi| {
+        let events = std::mem::take(&mut *api.blob_events.lock().unwrap());
+        events
+            .iter()
+            .filter(|e| format!("{e:?}").to_lowercase().contains("put"))
+            .count()
+    };
+    assert_eq!(puts(&api), 2, "both were tried");
+
+    // They are tried again, and go up once the server takes them.
+    *api.blob_put_failure.lock().unwrap() = None;
+    cycle(&api, &conn, dir.path()).await.expect("again");
+    assert_eq!(puts(&api), 2);
 }
 
 #[tokio::test]

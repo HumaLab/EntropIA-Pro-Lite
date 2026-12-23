@@ -88,6 +88,11 @@ pub enum SyncError {
 }
 
 impl SyncError {
+    /// The server rejects or lacks this one document or file; the rest can go on.
+    pub(crate) fn concerns_content(&self) -> bool {
+        matches!(self, Self::Api { status: 400 | 404 | 413 | 422, code, .. } if code != "clock_skew")
+    }
+
     /// The HTTP status if this is an [`SyncError::Api`], else `None`. Used by the
     /// engine to branch on 4xx codes without re-parsing the message.
     #[allow(dead_code)]
