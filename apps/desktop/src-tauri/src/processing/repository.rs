@@ -3071,13 +3071,23 @@ pub fn interrupt_task(conn: &Connection, task_id: &str, lease_epoch: i64) -> Res
 
 /// Batches whose snapshot still needs classification work, oldest first.
 /// The tick advances a bounded page per batch so planning shares the loop
-/// with execution instead of starving it on huge collections.
+/// with execution instead of starving it on huge collections. The ones waiting
+/// for another engine's pages come on top of those four: they may wait for
+/// long, and must not keep the rest from being planned.
 pub fn planning_batches(conn: &Connection) -> Result<Vec<String>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id FROM processing_batches
-             WHERE state IN ('preparing', 'ready') AND planning_done = 0 AND desired_state != 'cancel'
-             ORDER BY created_at, id LIMIT 4",
+            "WITH planning AS (
+               SELECT id, created_at, COALESCE(last_error, '') LIKE 'ocr_contract_busy%' AS waiting
+                 FROM processing_batches
+                WHERE state IN ('preparing', 'ready') AND planning_done = 0
+                  AND desired_state != 'cancel'
+             )
+             SELECT id FROM planning
+              WHERE waiting OR id IN (
+                SELECT id FROM planning WHERE NOT waiting ORDER BY created_at, id LIMIT 4
+              )
+              ORDER BY created_at, id",
         )
         .map_err(|e| format!("Failed to list planning batches: {e}"))?;
     let rows = stmt
@@ -11705,6 +11715,42 @@ mod tests {
                 .task_id,
             task.task_id
         );
+    }
+
+    #[test]
+    fn batches_waiting_for_another_engine_do_not_starve_the_rest() {
+        let (_dir, conn) = batch_db();
+        let manual = ensure_system_batch(&conn, "manual").unwrap();
+        let held = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "", "ocr:high", None).unwrap();
+        let waiting: Vec<String> = (0..6).map(|n| format!("w{n}")).collect();
+        for id in &waiting {
+            insert_batch(&conn, id, id, r#"["ocr", "ocr_local_light"]"#);
+            prepare_membership(&conn, id, &["c1".to_string()]).unwrap();
+        }
+        insert_batch(&conn, "z", "z", r#"["embeddings"]"#);
+        prepare_membership(&conn, "z", &["c2".to_string()]).unwrap();
+        let tick = || {
+            for id in planning_batches(&conn).unwrap() {
+                advance_planning(&conn, &id, 1, 200).unwrap();
+            }
+        };
+        let planned = |id: &str| read_batch_snapshot(&conn, id).unwrap().planning_done;
+        for _ in 0..20 {
+            tick();
+        }
+        assert!(planned("z"));
+        assert!(!waiting.iter().any(|id| planned(id)));
+
+        // Each of them goes on as soon as the page is free.
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'cancelled' WHERE id = ?1",
+            [held.task_id],
+        )
+        .unwrap();
+        for _ in 0..20 {
+            tick();
+        }
+        assert!(waiting.iter().all(|id| planned(id)));
     }
 
     #[test]

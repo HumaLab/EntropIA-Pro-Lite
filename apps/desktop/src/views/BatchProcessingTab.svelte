@@ -661,6 +661,13 @@
     try {
       const key = JSON.stringify([[...collectionIds].sort(), operations])
       if (prepareRequest?.key !== key) prepareRequest = { key, id: newBatchRequestId() }
+      // The new draft takes the place of this one, which nobody could start
+      // from here any more. Left behind, its pages would hold the new one back.
+      if (draftId) {
+        await processingControl('cancel', draftId)
+        draftId = null
+        draft = null
+      }
       const response = await processingPrepare(prepareRequest.id, collectionIds, operations)
       draftId = response.batchId
       prepareRequest = null

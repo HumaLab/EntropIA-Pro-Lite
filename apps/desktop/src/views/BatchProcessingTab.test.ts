@@ -3174,6 +3174,36 @@ describe('which OCR a batch reads with', () => {
 
   const analyze = () => fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
 
+  it('discards the draft it replaces, whose pages would hold the new one back', async () => {
+    const { calls, sent } = setup()
+    await open()
+    await analyze()
+    await screen.findByRole('button', { name: 'Iniciar lote' })
+    await fireEvent.click(choice('OCRL'))
+    await analyze()
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(calls.filter((call) => call === 'prepare' || call === 'control')).toEqual([
+      'prepare',
+      'control',
+      'prepare',
+    ])
+    expect(mockInvoke).toHaveBeenCalledWith('processing_control', {
+      request: { action: 'cancel', batchId: 'b-draft', expectedRevision: null },
+    })
+  })
+
+  it('keeps the draft when the new analysis is not accepted', async () => {
+    const { calls } = setup({ installed: false })
+    await open()
+    await analyze()
+    await screen.findByRole('button', { name: 'Iniciar lote' })
+    await fireEvent.click(choice('OCRL'))
+    await analyze()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    expect(calls).not.toContain('control')
+    expect(screen.getByRole('button', { name: 'Iniciar lote' })).toBeInTheDocument()
+  })
+
   it('starts in OCRH and offers OCRL only while OCR is ticked', async () => {
     setup()
     await open()
