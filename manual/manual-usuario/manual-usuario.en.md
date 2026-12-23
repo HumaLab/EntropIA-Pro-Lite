@@ -1416,7 +1416,7 @@ Entities and triples always look for the same things. With a **custom schema** y
 7. Select the collections and click **Analyze selection**. The proposal says how many documents go through the schema. Then **Start batch**.
 8. When it finishes, choose the schema and click **Show results**. The table shows one row per case, with the document it came from.
 
-Trial results are kept apart: they do not appear in **Show results** or in the downloads, and the full batch also processes the sampled documents. In Lite, each document in each run is a paid OpenRouter request; that cost is not added to the usage shown for batches.
+Trial results are kept apart: they do not appear in **Show results** or in the downloads, and the full batch also processes the sampled documents. In Lite, each document in each run is a paid OpenRouter request; that cost is not added to the usage shown for batches. In Pro, **LLM mode** decides: in local mode the trial runs on the local model even if the schema has another one selected; to compare OpenRouter models, choose OpenRouter mode. Each column names the model that answered.
 
 **View record** shows each group separately. If the schema version is known, you can correct values, add or remove child records and save. Reprocessing cannot replace results for that document and schema while corrections exist. Confirm **Restore original** only to discard that record’s edits and remove its protection.
 

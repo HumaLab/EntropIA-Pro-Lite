@@ -288,16 +288,18 @@
 - «Interrumpidos» `batch.stateInterrupted`
 - «La base todavía está migrando. Reintentá en un momento.» `batch.schemaNotReady`
 - «La muestra o uno de sus documentos ya no existe.» `batch.trialErrorNotFound`
+- «La prueba corre con el modelo local, sin costo: en Modo LLM local no se usa el modelo del esquema.» `batch.trialLocal`
 - «La prueba usa el esquema guardado. Guardá o cancelá la edición para seguir.» `batch.trialNeedsSave`
+- «La prueba usa el modelo local. Si no puede correr, cada documento es una consulta paga a OpenRouter.» `batch.trialAuto`
+
+### Varios (4/7)
+
 - «Limpiar filtros» `batch.schemaClearFilters`
 - «Limpiar la búsqueda» `batch.schemaResultsSearchClear`
 - «Listo» `batch.batchStateReady`
 - «Lote» `batch.colBatch`
 - «Lotes activos y recuperados» `batch.active`
 - «Mantener pausados» `batch.keepPaused`
-
-### Varios (4/7)
-
 - «Mensaje» `batch.colMessage`
 - «Modelo» `batch.schemaModel, batch.usageModel`
 - «Modelo predeterminado de Esquemas» `batch.schemaModelDefault`
@@ -337,12 +339,12 @@
 - «Preparando» `batch.batchStatePreparing`
 - «Preprocesado» `batch.opPreprocess`
 - «Primera página» `batch.firstPage`
-- «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
-- «Prioridad» `batch.priority`
-- «Problemas» `batch.schemaIssues`
 
 ### Varios (5/7)
 
+- «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
+- «Prioridad» `batch.priority`
+- «Problemas» `batch.schemaIssues`
 - «Probá el esquema guardado con unos pocos documentos al azar antes del lote completo. Estos resultados quedan aparte de los definitivos: el lote completo procesa también los documentos de la muestra.» `batch.trialHint`
 - «Procesamiento por lote» `batch.title`
 - «Procesando {count}» `batch.statusRunning`
@@ -380,14 +382,14 @@
 - «Sin nombre» `batch.schemaFieldUnnamed`
 - «Sin registros» `batch.trialNoRecords`
 - «Sin resultados para este filtro» `batch.noFilterResults`
+
+### Varios (6/7)
+
 - «Sin trabajo pendiente» `batch.noWork`
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
 - «Solo con problemas» `batch.schemaIssuesOnly`
 - «Subir» `batch.schemaFieldMoveUp`
 - «Tamaño de la muestra» `batch.trialSize`
-
-### Varios (6/7)
-
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
 - «Tareas del lote» `batch.tasksTable`
 - «Temperatura {value}» `batch.trialTemperature`
@@ -426,13 +428,13 @@
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
 - «{count} filas» `batch.schemaResultCount`
+
+### Varios (7/7)
+
 - «{count} imágenes pasan por el preprocesado. Las que ya están preprocesadas se saltean.» `batch.preprocessCount`
 - «{count} intentos» `batch.attempts`
 - «{count} omitidos» `batch.planSkipped.other`
 - «{count} para procesar» `batch.planAdmitted`
-
-### Varios (7/7)
-
 - «{count} páginas pasan por la corrección de OCR. Las que ya están corregidas se saltean.» `batch.ocrCorrectionCount`
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
 - «{count} requieren atención» `batch.statusAttention`

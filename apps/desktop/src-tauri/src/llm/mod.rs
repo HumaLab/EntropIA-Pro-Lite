@@ -1680,7 +1680,8 @@ pub(crate) fn extract_triples_for_asset_blocking(
 }
 
 /// The same for a user-defined schema (T-51): returns the model's raw
-/// output; parsing is the caller's.
+/// output, whose parsing is the caller's, and whether the local engine
+/// answered.
 pub(crate) fn extract_schema_for_asset_blocking(
     app_handle: &AppHandle,
     db_path: &std::path::Path,
@@ -1689,7 +1690,7 @@ pub(crate) fn extract_schema_for_asset_blocking(
     model: Option<String>,
     clarifications: String,
     output_example_json: String,
-) -> Result<String, String> {
+) -> Result<(String, bool), String> {
     let job = LlmJob::ExtractSchemaAsset {
         asset_id: asset_id.to_string(),
         fields,
@@ -1697,7 +1698,8 @@ pub(crate) fn extract_schema_for_asset_blocking(
         clarifications,
         output_example_json,
     };
-    run_asset_job_blocking(app_handle, db_path, &job).map(|(output, _)| output)
+    run_asset_job_blocking(app_handle, db_path, &job)
+        .map(|(output, prefix)| (output, prefix == LLM_LOCAL_PREFIX))
 }
 
 /// The OpenRouter key the remote-only operations need, or the message the
@@ -2130,6 +2132,32 @@ fn try_local_asset_llm(
             remote_generation_configured(api_key, custom_endpoint),
         ),
         _ => true,
+    }
+}
+
+/// Whether an asset job starts on the local engine: `llm_mode` decides before
+/// any provider pin. In `auto` a failed local call can still go remote.
+pub(crate) fn asset_llm_starts_local(
+    conn: &rusqlite::Connection,
+    db_path: &std::path::Path,
+) -> Result<bool, String> {
+    #[cfg(feature = "local-ml")]
+    {
+        let mode = settings::get_setting(conn, "llm_mode").unwrap_or_else(|| "local".to_string());
+        let api_key = settings::get_setting(conn, "openrouter_api_key").unwrap_or_default();
+        let custom_endpoint = resolve_custom_endpoint(conn)?;
+        Ok(try_local_asset_llm(
+            conn,
+            db_path,
+            &mode,
+            &api_key,
+            custom_endpoint.as_ref(),
+        ))
+    }
+    #[cfg(not(feature = "local-ml"))]
+    {
+        let _ = (conn, db_path);
+        Ok(false)
     }
 }
 

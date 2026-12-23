@@ -2351,6 +2351,10 @@ export const pt: PartialDictionary = {
   'batch.trialHint':
     'Teste o esquema salvo com alguns documentos aleatórios antes do lote completo. Estes resultados ficam separados dos definitivos: o lote completo também processa os documentos da amostra.',
   'batch.trialPaid': 'Cada documento do teste é uma solicitação paga ao OpenRouter.',
+  'batch.trialLocal':
+    'O teste roda com o modelo local, sem custo: no Modo LLM local, o modelo do esquema não é usado.',
+  'batch.trialAuto':
+    'O teste usa o modelo local. Se ele não puder rodar, cada documento é uma solicitação paga ao OpenRouter.',
   'batch.trialSize': 'Tamanho da amostra',
   'batch.trialRunNew': 'Processar amostra aleatória',
   'batch.trialNeedsCollection': 'Para uma nova amostra, selecione pelo menos uma coleção.',

@@ -2995,7 +2995,7 @@ describe('schema trial from the batch composer', () => {
   })
 
   it('is off, with the reason, when the schema goes to OpenRouter without a key', async () => {
-    backend({ schema_provider: 'openrouter' })
+    backend({ schema_provider: 'openrouter', llm_mode: 'openrouter' })
     const start = await chooseSchema()
     await fireEvent.click(screen.getByText('Legajo 1'))
     await waitFor(() =>
@@ -3010,6 +3010,7 @@ describe('schema trial from the batch composer', () => {
   it('says the API is switched off when the key is there but disabled', async () => {
     backend({
       schema_provider: 'openrouter',
+      llm_mode: 'openrouter',
       openrouter_api_key: 'secret_ref:openrouter_api_key',
       openrouter_api_key_disabled: '1',
     })
@@ -3024,6 +3025,7 @@ describe('schema trial from the batch composer', () => {
   ])('follows a provider changed in the editor: %s to %s', async (from, row, to, enabled) => {
     const settings: Record<string, string> = {
       schema_provider: from,
+      llm_mode: 'openrouter',
       openai_compatible_base_url: 'http://127.0.0.1:1',
     }
     backend(settings)
@@ -3071,5 +3073,23 @@ describe('schema trial from the batch composer', () => {
       if (enabled) expect(start).toBeEnabled()
       else expect(start).toBeDisabled()
     })
+  })
+
+  // In Pro `llm_mode` picks the engine before the schema's provider does.
+  it.runIf(LOCAL_ML)('neither bills nor needs a key when llm_mode runs it locally', async () => {
+    backend({ schema_provider: 'openrouter', llm_mode: 'local' })
+    const start = await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+    expect(screen.getByText(/corre con el modelo local/)).toBeInTheDocument()
+  })
+
+  it.runIf(LOCAL_ML)('says auto mode may bill when the local model cannot run', async () => {
+    backend({ schema_provider: 'openrouter', llm_mode: 'auto' })
+    const start = await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(screen.getByText(/Si no puede correr, cada documento/)).toBeInTheDocument()
   })
 })

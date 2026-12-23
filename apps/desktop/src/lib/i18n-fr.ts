@@ -2398,6 +2398,10 @@ export const fr: PartialDictionary = {
   'batch.trialHint':
     'Essayez le schéma enregistré sur quelques documents pris au hasard avant le lot complet. Ces résultats restent séparés des résultats définitifs : le lot complet traite aussi les documents de l’échantillon.',
   'batch.trialPaid': 'Chaque document de l’essai est une requête OpenRouter payante.',
+  'batch.trialLocal':
+    'L’essai utilise le modèle local, sans frais : en Mode LLM local, le modèle du schéma n’est pas utilisé.',
+  'batch.trialAuto':
+    'L’essai utilise le modèle local. S’il ne peut pas fonctionner, chaque document est une requête OpenRouter payante.',
   'batch.trialSize': 'Taille de l’échantillon',
   'batch.trialRunNew': 'Traiter un échantillon aléatoire',
   'batch.trialNeedsCollection': 'Pour un nouvel échantillon, sélectionnez au moins une collection.',

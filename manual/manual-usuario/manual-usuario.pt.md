@@ -1415,7 +1415,7 @@ As entidades e as triplas sempre buscam a mesma coisa. Com um **esquema personal
 7. Selecione as coleções e clique em **Analisar seleção**. A proposta informa quantos documentos passam pelo esquema. Depois, **Iniciar lote**.
 8. Quando terminar, escolha o esquema e clique em **Mostrar resultados**. A tabela mostra uma linha por caso, com o documento de onde ele saiu.
 
-Os resultados dos testes ficam separados: não aparecem em **Mostrar resultados** nem nos downloads, e o lote completo também processa os documentos da amostra. No Lite, cada documento de cada teste é uma consulta paga ao OpenRouter; esse gasto não é somado ao consumo mostrado nos lotes.
+Os resultados dos testes ficam separados: não aparecem em **Mostrar resultados** nem nos downloads, e o lote completo também processa os documentos da amostra. No Lite, cada documento de cada teste é uma consulta paga ao OpenRouter; esse gasto não é somado ao consumo mostrado nos lotes. No Pro, quem decide é o **Modo LLM**: no modo local, o teste roda com o modelo local mesmo que o esquema tenha outro escolhido; para comparar modelos do OpenRouter, escolha o modo OpenRouter. Cada coluna indica o modelo que respondeu.
 
 **Ver registro** mostra cada grupo separadamente. Se a versão do esquema for conhecida, você pode corrigir valores, adicionar ou remover registros filhos e salvar. Enquanto houver correções, o reprocessamento não substitui os resultados desse documento e esquema. Confirme **Restaurar original** apenas se quiser descartar as correções desse registro e remover a proteção.
 

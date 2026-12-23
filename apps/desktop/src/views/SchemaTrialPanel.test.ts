@@ -282,6 +282,24 @@ describe('SchemaTrialPanel run loop', () => {
     pending[1]!()
   })
 
+  it('releases a returned panel, and its lock, when the asset left running fails', async () => {
+    stored = [sample('old', 2)]
+    let reject!: (reason: unknown) => void
+    runAsset = () => new Promise((_, no) => (reject = no))
+    const { unmount } = await mount()
+    await fireEvent.click(await screen.findByRole('button', { name: RERUN }))
+    await waitFor(() => expect(reject).toBeDefined())
+    unmount()
+    const onrunning = vi.fn()
+    render(SchemaTrialPanel, { props: { schema, collectionIds: ['c1'], onrunning } })
+    expect(button(NEW)).toBeDisabled()
+    expect(onrunning.mock.calls).toEqual([[true]])
+    reject('boom')
+    await waitFor(() => expect(button(NEW)).toBeEnabled())
+    expect(onrunning.mock.calls).toEqual([[true], [false]])
+    expect(calls('extraction_trial_run_asset')).toHaveLength(1)
+  })
+
   it('shows a model failure in its cell and goes on', async () => {
     created = [sample('n1', 3)]
     runAsset = async ({ assetId, runNo }) => {

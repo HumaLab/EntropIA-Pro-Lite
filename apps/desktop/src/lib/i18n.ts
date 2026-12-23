@@ -732,6 +732,10 @@ const es = {
   'batch.trialHint':
     'Probá el esquema guardado con unos pocos documentos al azar antes del lote completo. Estos resultados quedan aparte de los definitivos: el lote completo procesa también los documentos de la muestra.',
   'batch.trialPaid': 'Cada documento de la prueba es una consulta paga a OpenRouter.',
+  'batch.trialLocal':
+    'La prueba corre con el modelo local, sin costo: en Modo LLM local no se usa el modelo del esquema.',
+  'batch.trialAuto':
+    'La prueba usa el modelo local. Si no puede correr, cada documento es una consulta paga a OpenRouter.',
   'batch.trialSize': 'Tamaño de la muestra',
   'batch.trialRunNew': 'Procesar muestra aleatoria',
   'batch.trialNeedsCollection': 'Para una muestra nueva, seleccioná al menos una colección.',
@@ -5676,6 +5680,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.trialHint':
     'Try the saved schema on a few random documents before the full batch. These results are kept apart from the final ones: the full batch also processes the sampled documents.',
   'batch.trialPaid': 'Each document in the trial is a paid OpenRouter request.',
+  'batch.trialLocal':
+    'The trial runs on the local model, at no cost: in local LLM mode the schema model is not used.',
+  'batch.trialAuto':
+    'The trial uses the local model. If it cannot run, each document is a paid OpenRouter request.',
   'batch.trialSize': 'Sample size',
   'batch.trialRunNew': 'Process random sample',
   'batch.trialNeedsCollection': 'For a new sample, select at least one collection.',

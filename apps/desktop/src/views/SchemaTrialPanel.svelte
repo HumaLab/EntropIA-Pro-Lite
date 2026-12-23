@@ -54,8 +54,8 @@
     editing?: boolean
     /** Why the schema's engine cannot run now; '' when it can. */
     blockedReason?: string
-    /** Each asset is a paid OpenRouter request. */
-    paid?: boolean
+    /** Which engine the trial uses and what it costs; '' says nothing. */
+    engineNotice?: string
     /** Told when a run starts and ends, so the parent can lock the schema. */
     onrunning?: (running: boolean) => void
   }
@@ -65,7 +65,7 @@
     collectionIds,
     editing = false,
     blockedReason = '',
-    paid = false,
+    engineNotice = '',
     onrunning,
   }: Props = $props()
 
@@ -149,6 +149,7 @@
   }
 
   onMount(async () => {
+    if (settling) onrunning?.(true)
     // Offering the next run before that result is stored would pay for it twice.
     await inFlight.get(schema.id)?.catch(() => {})
     try {
@@ -159,6 +160,7 @@
     } catch (failure) {
       error = describe(failure)
     } finally {
+      if (settling && alive) onrunning?.(false)
       settling = false
     }
   })
@@ -173,7 +175,7 @@
 
   onDestroy(() => {
     alive = false
-    if (running) onrunning?.(false)
+    if (running || settling) onrunning?.(false)
   })
 
   async function runLoop(sampleId: string, assetIds: string[], run: number) {
@@ -330,7 +332,7 @@
   <span class="schema-trial__title" id="schema-trial-label">{t('batch.trialTitle')}</span>
   <p class="schema-trial__hint">
     {t('batch.trialHint')}
-    {#if paid}<strong>{t('batch.trialPaid')}</strong>{/if}
+    {#if engineNotice}<strong>{engineNotice}</strong>{/if}
   </p>
 
   <div class="schema-trial__row">

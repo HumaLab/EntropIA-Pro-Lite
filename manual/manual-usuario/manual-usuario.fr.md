@@ -1415,7 +1415,7 @@ Les entités et les triplets cherchent toujours la même chose. Avec un **schém
 7. Sélectionnez les collections et cliquez sur **Analyser la sélection**. La proposition indique combien de documents passent par le schéma. Ensuite, **Lancer le lot**.
 8. Une fois le lot terminé, choisissez le schéma et cliquez sur **Afficher les résultats**. Le tableau affiche une ligne par cas, avec le document dont il provient.
 
-Les résultats des essais restent à part : ils n’apparaissent ni dans **Afficher les résultats** ni dans les téléchargements, et le lot complet traite aussi les documents de l’échantillon. Dans Lite, chaque document de chaque essai est une requête payante à OpenRouter ; cette dépense ne s’ajoute pas à la consommation affichée pour les lots.
+Les résultats des essais restent à part : ils n’apparaissent ni dans **Afficher les résultats** ni dans les téléchargements, et le lot complet traite aussi les documents de l’échantillon. Dans Lite, chaque document de chaque essai est une requête payante à OpenRouter ; cette dépense ne s’ajoute pas à la consommation affichée pour les lots. Dans Pro, c’est le **Mode LLM** qui décide : en mode local, l’essai utilise le modèle local même si le schéma en a un autre sélectionné ; pour comparer des modèles OpenRouter, choisissez le mode OpenRouter. Chaque colonne indique le modèle qui a répondu.
 
 **Voir la fiche** affiche chaque groupe séparément. Si la version du schéma est connue, vous pouvez corriger les valeurs, ajouter ou retirer des fiches enfants et enregistrer. Tant qu’il reste des corrections, un nouveau traitement ne remplace pas les résultats de ce document pour ce schéma. Confirmez **Restaurer l’original** uniquement pour abandonner les corrections de cette fiche et retirer sa protection.
 

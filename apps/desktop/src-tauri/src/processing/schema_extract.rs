@@ -837,6 +837,12 @@ fn prepare(
     })
 }
 
+/// One parsed reply and which engine gave it.
+struct Extracted {
+    records: Vec<Value>,
+    local: bool,
+}
+
 /// The model call plus the parsing of its reply. Blocks: it opens its own
 /// connection, so the caller must hold no write transaction.
 fn execute(
@@ -844,7 +850,7 @@ fn execute(
     db_path: &Path,
     asset_id: &str,
     prepared: &PreparedExtraction,
-) -> Result<Vec<Value>, String> {
+) -> Result<Extracted, String> {
     let schema = &prepared.schema;
     crate::llm::extract_schema_for_asset_blocking(
         app,
@@ -855,7 +861,10 @@ fn execute(
         schema.clarifications.clone().unwrap_or_default(),
         schema.output_example_json.clone().unwrap_or_default(),
     )
-    .map(|raw| parse_records(&raw, &schema.fields))
+    .map(|(raw, local)| Extracted {
+        records: parse_records(&raw, &schema.fields),
+        local,
+    })
 }
 
 pub struct SchemaExtractExecutor {
@@ -918,7 +927,7 @@ impl Executor for SchemaExtractExecutor {
             return done(ExecOutput::Stopped, None);
         }
         match execute(&self.app, &self.db_path, &task.asset_id, &prepared) {
-            Ok(records) => {
+            Ok(Extracted { records, .. }) => {
                 let count = records.len();
                 done(
                     ExecOutput::Success {

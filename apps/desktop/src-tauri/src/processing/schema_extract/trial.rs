@@ -15,7 +15,8 @@ const MAX_SAMPLE_SIZE: i64 = 10;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrialParams {
     pub max_tokens: i32,
-    pub temperature: f32,
+    /// None on the local engine, which generates greedily.
+    pub temperature: Option<f32>,
     pub top_p: Option<f32>,
     pub reasoning: Option<String>,
 }
@@ -230,13 +231,16 @@ fn check_run(
 }
 
 /// Runs one asset of a sample and stores its result, a failed call included.
-/// `call` is the model call; no transaction is open while it runs.
+/// `call` is the model call; no transaction is open while it runs. The
+/// result names the engine that answered, not the one the schema asks for:
+/// `starts_local` is the engine a call without an answer was meant for.
 fn run_asset(
     conn: &Connection,
     sample_id: &str,
     asset_id: &str,
     run_no: i64,
-    call: impl FnOnce(&PreparedExtraction) -> Result<Vec<Value>, String>,
+    starts_local: bool,
+    call: impl FnOnce(&PreparedExtraction) -> Result<Extracted, String>,
 ) -> Result<TrialResult, String> {
     if run_no < 1 {
         return Err("invalid_trial_run".into());
@@ -245,27 +249,40 @@ fn run_asset(
     let prepared = prepare(conn, &schema_id, asset_id)
         .map_err(|(code, message)| format!("{code}: {message}"))?;
     let generation = generation_config_from_settings(conn, GenerationFlow::Schema).params;
-    let params = TrialParams {
-        max_tokens: generation.max_tokens,
-        temperature: generation.temperature,
-        top_p: generation.top_p,
-        reasoning: generation.reasoning.map(|r| r.effort.to_string()),
-    };
+    let local_model = crate::llm::resolve_local_model_filename(Some(conn));
     let outcome = if prepared.text.trim().is_empty() {
         Err("no_source_text".to_string())
     } else {
         call(&prepared)
     };
-    let (records, error) = match outcome {
-        Ok(records) => (Some(records), None),
-        Err(error) => (None, Some(error)),
+    let (records, error, local) = match outcome {
+        Ok(Extracted { records, local }) => (Some(records), None, local),
+        Err(error) => (None, Some(error), starts_local),
+    };
+    let (provider, model_id, params) = if local {
+        // The local engine takes only the token limit.
+        let params = TrialParams {
+            max_tokens: generation.max_tokens,
+            temperature: None,
+            top_p: None,
+            reasoning: None,
+        };
+        (Some("local".to_string()), Some(local_model), params)
+    } else {
+        let params = TrialParams {
+            max_tokens: generation.max_tokens,
+            temperature: Some(generation.temperature),
+            top_p: generation.top_p,
+            reasoning: generation.reasoning.map(|r| r.effort.to_string()),
+        };
+        (prepared.provider, prepared.model_id, params)
     };
     let result = TrialResult {
         asset_id: asset_id.to_string(),
         run_no,
         schema_version_no: prepared.version.map(|version| version.version_no),
-        provider: prepared.provider,
-        model_id: prepared.model_id,
+        provider,
+        model_id,
         params: Some(params),
         records,
         error,
@@ -346,9 +363,15 @@ pub async fn extraction_trial_run_asset(
     // The model call blocks on its own async work, so it needs a blocking thread.
     tokio::task::spawn_blocking(move || {
         let conn = open_archive_connection(&db_path)?;
-        run_asset(&conn, &sample_id, &asset_id, run_no, |prepared| {
-            execute(&app, &db_path, &asset_id, prepared)
-        })
+        let starts_local = crate::llm::asset_llm_starts_local(&conn, &db_path).unwrap_or(false);
+        run_asset(
+            &conn,
+            &sample_id,
+            &asset_id,
+            run_no,
+            starts_local,
+            |prepared| execute(&app, &db_path, &asset_id, prepared),
+        )
     })
     .await
     .map_err(|e| format!("Trial run failed: {e}"))?
@@ -371,6 +394,22 @@ mod tests {
     use std::collections::BTreeSet;
 
     const SCHEMA: &str = "nested";
+
+    /// A run the remote engine answers, as the schema's route asks.
+    fn run_asset(
+        conn: &Connection,
+        sample_id: &str,
+        asset_id: &str,
+        run_no: i64,
+        call: impl FnOnce(&PreparedExtraction) -> Result<Vec<Value>, String>,
+    ) -> Result<TrialResult, String> {
+        super::run_asset(conn, sample_id, asset_id, run_no, false, |prepared| {
+            call(prepared).map(|records| Extracted {
+                records,
+                local: false,
+            })
+        })
+    }
 
     /// `migrated_conn` (collection c1, asset a1 without text) plus a saved
     /// schema with its own model and a key, without which no route resolves.
@@ -588,7 +627,7 @@ mod tests {
                 model_id: Some("vendor/one".into()),
                 params: Some(TrialParams {
                     max_tokens: 2048,
-                    temperature: 0.1,
+                    temperature: Some(0.1),
                     top_p: None,
                     reasoning: None,
                 }),
@@ -609,7 +648,7 @@ mod tests {
             two.params,
             Some(TrialParams {
                 max_tokens: 4096,
-                temperature: 0.9,
+                temperature: Some(0.9),
                 top_p: Some(0.5),
                 reasoning: Some("low".into()),
             })
@@ -619,6 +658,62 @@ mod tests {
             list_samples(&conn, SCHEMA).unwrap()[0].results,
             vec![one, two]
         );
+    }
+
+    #[test]
+    fn a_run_names_the_engine_that_answered_not_the_one_the_schema_asks_for() {
+        let conn = fixture();
+        pool(&conn, "c2", 1);
+        let id = sample(&conn, &["c2"], 1).unwrap().id;
+        set(&conn, "llm_schema_reasoning", "low");
+        let local_model = crate::llm::resolve_local_model_filename(Some(&conn));
+        let answer = |local| {
+            move |_: &PreparedExtraction| {
+                Ok(Extracted {
+                    records: Vec::new(),
+                    local,
+                })
+            }
+        };
+        let engine = |result: TrialResult| {
+            let params = result.params.unwrap();
+            assert_eq!(params.max_tokens, 2048);
+            let remote_only = params.temperature.is_some() && params.reasoning.is_some();
+            (
+                result.provider.unwrap(),
+                result.model_id.unwrap(),
+                remote_only,
+            )
+        };
+        let local = ("local".to_string(), local_model, false);
+        let remote = ("openrouter".to_string(), "vendor/one".to_string(), true);
+
+        let answered = super::run_asset(&conn, &id, "c2-0", 1, true, answer(true)).unwrap();
+        assert_eq!(engine(answered), local);
+        // `auto` fell back to the remote engine.
+        let fallback = super::run_asset(&conn, &id, "c2-0", 2, true, answer(false)).unwrap();
+        assert_eq!(engine(fallback), remote);
+        let failed =
+            super::run_asset(&conn, &id, "c2-0", 3, true, |_| Err("no model".into())).unwrap();
+        assert_eq!(engine(failed), local);
+    }
+
+    /// Lite is always remote; in Pro `llm_mode` wins over the schema's pin.
+    #[test]
+    fn the_llm_mode_decides_which_engine_starts() {
+        let conn = fixture();
+        set(&conn, "schema_provider", "openrouter");
+        let starts_local = |mode: Option<&str>| {
+            if let Some(mode) = mode {
+                set(&conn, "llm_mode", mode);
+            }
+            crate::llm::asset_llm_starts_local(&conn, Path::new("/nonexistent/entropia.sqlite"))
+                .unwrap()
+        };
+        let pro = cfg!(feature = "local-ml");
+        assert_eq!(starts_local(None), pro);
+        assert_eq!(starts_local(Some("local")), pro);
+        assert!(!starts_local(Some("openrouter")));
     }
 
     #[test]

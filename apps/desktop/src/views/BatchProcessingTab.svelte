@@ -134,11 +134,21 @@
     if (pin) return pin === 'openrouter'
     return !customUrl.trim()
   }
-  /** The schema flow alone (its trial runs nothing else): whether it bills
-   * OpenRouter, so whether it needs the key. */
+  /** The schema flow alone: whether its provider is OpenRouter. */
   const schemaOnOpenrouter = $derived(
     LOCAL_ML ? flowProviders.schema === 'openrouter' : batchNeedsOpenrouterKey('schema')
   )
+  /** The engine a schema trial starts on. In Pro `llm_mode` decides before
+   * the provider pin, as in the backend (`try_local_asset_llm`); `auto` goes
+   * remote only when the local model cannot run. */
+  const trialEngine = $derived(
+    LOCAL_ML && llmMode !== 'openrouter' ? (llmMode === 'auto' ? 'auto' : 'local') : 'remote'
+  )
+  const trialNotice = $derived.by(() => {
+    if (trialEngine === 'local') return t('batch.trialLocal')
+    if (!schemaOnOpenrouter) return ''
+    return t(trialEngine === 'auto' ? 'batch.trialAuto' : 'batch.trialPaid')
+  })
   const missingOpenrouterKey = $derived(
     openrouterKey !== 'usable' &&
       ((batchNeedsOpenrouterKey('ocrCorrection') && runOcrCorrection) ||
@@ -1684,10 +1694,12 @@
         <BatchSchemaPanel
           bind:schemaId
           collectionIds={Object.keys(selected)}
-          blockedReason={schemaOnOpenrouter && openrouterKey !== 'usable'
+          blockedReason={trialEngine === 'remote' &&
+          schemaOnOpenrouter &&
+          openrouterKey !== 'usable'
             ? openrouterKeyMessage
             : ''}
-          paid={schemaOnOpenrouter}
+          engineNotice={trialNotice}
           onprovider={(provider) => (flowProviders = { ...flowProviders, schema: provider })}
         />
         {#if draft && draftId}

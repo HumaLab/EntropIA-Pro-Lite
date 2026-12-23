@@ -57,8 +57,8 @@
     collectionIds?: string[]
     /** Why the schema's engine cannot run now; '' when it can. */
     blockedReason?: string
-    /** Each document is a paid OpenRouter request. */
-    paid?: boolean
+    /** Which engine a trial uses and what it costs; '' says nothing. */
+    engineNotice?: string
     /** Told when saving a schema pins the provider of the schema flow. */
     onprovider?: (provider: ModelRoute) => void
   }
@@ -67,7 +67,7 @@
     schemaId = $bindable(''),
     collectionIds = [],
     blockedReason = '',
-    paid = false,
+    engineNotice = '',
     onprovider,
   }: Props = $props()
 
@@ -622,7 +622,7 @@
         {collectionIds}
         editing={editing !== null}
         {blockedReason}
-        {paid}
+        {engineNotice}
         onrunning={(running) => (trialRunning = running)}
       />
     {/key}
