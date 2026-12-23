@@ -910,3 +910,38 @@ describe('BatchSchemaPanel trial (sample before the batch)', () => {
     })
   })
 })
+
+describe('BatchSchemaPanel schema trial', () => {
+  it('keeps the schema locked while an asset left running settles', async () => {
+    locale.set('es')
+    let fail!: (reason: unknown) => void
+    listSchemasMock.mockResolvedValue([{ id: 'lock', name: 'Ficha', model: '', fields: [] }])
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'extraction_trial_samples_list')
+        return [
+          {
+            id: 'x',
+            schema_id: 'lock',
+            created_at: 1,
+            results: [],
+            assets: [{ asset_id: 'a', item_id: 'i', item_title: 'T' }],
+          },
+        ]
+      if (command === 'extraction_trial_run_asset') return new Promise((_, no) => (fail = no))
+      return undefined
+    })
+    listVersionsMock.mockResolvedValue([])
+    const props = { schemaId: 'lock', collectionIds: ['c1'] }
+    const first = render(BatchSchemaPanel, { props })
+    await fireEvent.click(
+      await screen.findByRole('button', { name: 'Volver a procesar esta muestra' })
+    )
+    await waitFor(() => expect(fail).toBeDefined())
+    first.unmount()
+    render(BatchSchemaPanel, { props })
+    const edit = await screen.findByRole('button', { name: 'Editar' })
+    await waitFor(() => expect(edit).toBeDisabled())
+    fail('boom')
+    await waitFor(() => expect(edit).toBeEnabled())
+  })
+})

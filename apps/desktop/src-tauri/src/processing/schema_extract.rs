@@ -837,10 +837,10 @@ fn prepare(
     })
 }
 
-/// One parsed reply and which engine gave it.
+/// One parsed reply and the local model that gave it (None: a remote one).
 struct Extracted {
     records: Vec<Value>,
-    local: bool,
+    local_model: Option<String>,
 }
 
 /// The model call plus the parsing of its reply. Blocks: it opens its own
@@ -861,9 +861,9 @@ fn execute(
         schema.clarifications.clone().unwrap_or_default(),
         schema.output_example_json.clone().unwrap_or_default(),
     )
-    .map(|(raw, local)| Extracted {
+    .map(|(raw, local_model)| Extracted {
         records: parse_records(&raw, &schema.fields),
-        local,
+        local_model,
     })
 }
 
