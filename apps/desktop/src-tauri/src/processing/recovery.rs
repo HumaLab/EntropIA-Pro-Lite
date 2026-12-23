@@ -86,6 +86,11 @@ pub fn recover_once_if_needed(db_path: &Path) -> Result<Option<RecoverySummary>,
     {
         repository::resume_ocrl_package_blocked(&conn)?;
     }
+    // Lite may have parked library works in this same archive. Pro reads them
+    // on this computer, with v5 while there is no package.
+    if cfg!(feature = "local-ml") {
+        repository::resume_library_ocr_blocked(&conn)?;
+    }
     // Startup sweep: an existing manual system batch is interactive again
     // before the user clicks anything — its pending work must not wait behind
     // the aged background backlog (see `raise_manual_system_batch`).

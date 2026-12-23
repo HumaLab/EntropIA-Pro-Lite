@@ -980,12 +980,37 @@ fn preview_totals_count_ocr_reused_and_fixed_pages() {
     assert_eq!(preview.totals.ocr_pages, 1);
     assert_eq!(preview.totals.reused_ocr_pages, 1);
     assert_eq!(preview.totals.fixed_without_ocr, 1);
+    // Pro reads the library on this computer; Lite pays GLM-OCR for it unless
+    // the user chose OCRL.
+    if cfg!(feature = "local-ml") {
+        assert_eq!(
+            (preview.ocr_engine, preview.totals.estimated_usd),
+            ("v5_latin", 0.0)
+        );
+        return;
+    }
+    assert_eq!(preview.ocr_engine, "glm");
     assert_eq!(
         preview.totals.estimated_usd,
         estimated_usd(1),
         "the estimate follows the OCR page count"
     );
     assert!(preview.totals.estimated_usd > 0.0);
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         INSERT INTO app_settings VALUES ('library_ocr_engine', 'ocrl');",
+    )
+    .expect("choose OCRL");
+    let free = run_reprocess_preview(&conn, std::slice::from_ref(&attachment_id), &cancel, |_| {})
+        .expect("preview");
+    assert_eq!(
+        (
+            free.ocr_engine,
+            free.totals.ocr_pages,
+            free.totals.estimated_usd
+        ),
+        ("tiny", 1, 0.0)
+    );
 }
 
 /// A live `bibliography_extract` task marks the entry `busy` — the preview

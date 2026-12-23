@@ -1978,6 +1978,42 @@ mod tests {
         assert_eq!(states, [("pending".to_string(), blocked)]);
     }
 
+    /// The library waits for the package behind the same hook as the batches.
+    #[test]
+    fn installing_the_package_wakes_the_library_that_reads_with_ocrl() {
+        use crate::processing::commands;
+        for (engine, wakes_in_lite) in [("ocrl", true), ("ocrh", false)] {
+            let dir = tempdir().unwrap();
+            let db_path = crate::automation::test_archive::seeded_archive(dir.path());
+            let conn = commands::open_ready(&db_path).unwrap();
+            conn.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('library_ocr_engine', ?1)",
+                [engine],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO processing_tasks
+                   (id, kind, asset_id_snapshot, domain, subject_kind, subject_id, state,
+                    last_error_code, created_at, updated_at)
+                 VALUES ('t', 'bibliography_extract', 'x', 'bibliography', 'attachment', 'x',
+                         'blocked', 'configuration_required_ocr', 1, 1)",
+                [],
+            )
+            .unwrap();
+            resume_ocr_waiting_for_the_package(&db_path);
+            let state: String = conn
+                .query_row(
+                    "SELECT state FROM processing_tasks WHERE id = 't'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            // Pro reads with the shared engine whatever Lite's setting says.
+            let wakes = cfg!(feature = "local-ml") || wakes_in_lite;
+            assert_eq!(state, if wakes { "pending" } else { "blocked" }, "{engine}");
+        }
+    }
+
     #[test]
     fn ocrh_warns_only_when_it_would_run_locally_without_a_gpu() {
         let warn = |mode, key, gpu| local_ocrh_info(mode, key, gpu).high_on_cpu;

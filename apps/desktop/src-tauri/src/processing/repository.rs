@@ -12,6 +12,8 @@
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
+use crate::bibliography::ocr_engine::LibraryOcrEngine;
+
 /// Migration that creates the processing tables. The frontend
 /// `runMigrations()` applies it; the backend never runs DDL itself — it only
 /// verifies presence before admitting or recovering work.
@@ -1051,6 +1053,7 @@ pub(crate) const TERMINAL_OCR_ATTEMPT_CODES: &[&str] = &[
     RATE_LIMITED_CODE,
     "ocr_failed",
     "configuration_required_ocr",
+    "configuration_required_ocrl",
     "source_changed",
     "publish_failed",
 ];
@@ -4692,45 +4695,83 @@ pub fn resume_paused_embeddings(conn: &Connection) -> Result<usize, String> {
 /// `configuration_required` rows of OCR work (`ocr`/`bibliography_extract`)
 /// whose recorded message carries the executor's stable `configuration:`
 /// prefix. Embedding blocks and contract-change blocks keep their own
-/// resume paths — this never touches them. Returns how many were requeued;
-/// with the configuration still invalid it touches nothing, so callers may
-/// invoke it on every settings change without spinning.
+/// resume paths — this never touches them. Bibliography extractions follow
+/// the library's own engine ([`resume_library_ocr_blocked`]). Returns how many
+/// were requeued; with the configuration still invalid it touches nothing, so
+/// callers may invoke it on every settings change without spinning.
 pub fn resume_ocr_configuration_blocked(conn: &Connection) -> Result<usize, String> {
     if crate::ocr::ensure_selected_cloud_key(conn).is_err() {
         return Ok(0);
     }
-    conn.execute(
-        &format!(
-            "UPDATE processing_tasks SET {REQUEUE_BLOCKED_SET}
-             WHERE {OCR_CONFIGURATION_BLOCKED}"
-        ),
-        [],
-    )
-    .map_err(|e| format!("Failed to resume OCR configuration-blocked units: {e}"))
+    let resumed = requeue_blocked(
+        conn,
+        &format!("kind <> 'bibliography_extract' AND {OCR_CONFIGURATION_BLOCKED}"),
+    )?;
+    Ok(resumed + resume_library_ocr_blocked(conn)?)
+}
+
+/// Requeues the bibliography extractions an OCR engine parked, whatever they
+/// were waiting for, once the engine the library reads with now can run: GLM-OCR
+/// has a key, the shared OCRL engine its package, v5 needs nothing. For a saved
+/// key or engine choice, and for Pro at startup. Returns how many were
+/// requeued.
+pub fn resume_library_ocr_blocked(conn: &Connection) -> Result<usize, String> {
+    // The engine may have to check 70 MB: only when something waits.
+    if !any_task(conn, &library_ocr_blocked())? || !LibraryOcrEngine::of_archive(conn).can_run(conn)
+    {
+        return Ok(0);
+    }
+    requeue_blocked(conn, &library_ocr_blocked())
 }
 
 /// Requeues the units that wait for the shared OCRL engine's package, and only
 /// those. For a caller that has just checked the package is installed. Returns
 /// how many were requeued.
 pub fn resume_ocrl_package_blocked(conn: &Connection) -> Result<usize, String> {
-    conn.execute(
-        &format!(
-            "UPDATE processing_tasks SET {REQUEUE_BLOCKED_SET}
-             WHERE {OCRL_PACKAGE_BLOCKED}"
-        ),
-        [],
-    )
-    .map_err(|e| format!("Failed to resume units waiting for the OCRL package: {e}"))
+    requeue_blocked(conn, &ocrl_package_blocked(conn))
 }
 
 /// Whether any unit waits for the shared OCRL engine's package.
 pub fn has_ocrl_package_blocked(conn: &Connection) -> Result<bool, String> {
+    any_task(conn, &ocrl_package_blocked(conn))
+}
+
+/// The units the package wakes: the corpus OCR parked for it and, when the
+/// library reads with the shared engine, every extraction an OCR engine
+/// parked. One that waited for a key before the user changed the engine now
+/// waits for the package.
+fn ocrl_package_blocked(conn: &Connection) -> String {
+    let corpus = format!("kind <> 'bibliography_extract' AND {OCRL_PACKAGE_BLOCKED}");
+    match LibraryOcrEngine::chosen(conn, || true) {
+        LibraryOcrEngine::Shared => format!("({corpus}) OR ({})", library_ocr_blocked()),
+        _ => corpus,
+    }
+}
+
+/// A bibliography extraction an OCR engine parked on its settings.
+fn library_ocr_blocked() -> String {
+    format!(
+        "kind = 'bibliography_extract'
+           AND (({OCR_CONFIGURATION_BLOCKED})
+                OR (state = 'blocked' AND last_error_code = 'configuration_required_ocrl'))"
+    )
+}
+
+fn any_task(conn: &Connection, condition: &str) -> Result<bool, String> {
     conn.query_row(
-        &format!("SELECT EXISTS(SELECT 1 FROM processing_tasks WHERE {OCRL_PACKAGE_BLOCKED})"),
+        &format!("SELECT EXISTS(SELECT 1 FROM processing_tasks WHERE {condition})"),
         [],
         |row| row.get(0),
     )
-    .map_err(|e| format!("Failed to look for units waiting for the OCRL package: {e}"))
+    .map_err(|e| format!("Failed to look for blocked OCR units: {e}"))
+}
+
+fn requeue_blocked(conn: &Connection, condition: &str) -> Result<usize, String> {
+    conn.execute(
+        &format!("UPDATE processing_tasks SET {REQUEUE_BLOCKED_SET} WHERE {condition}"),
+        [],
+    )
+    .map_err(|e| format!("Failed to resume blocked OCR units: {e}"))
 }
 
 /// A unit parked because the shared OCRL engine's package was missing or
@@ -13671,6 +13712,53 @@ mod tests {
         .unwrap();
         assert_eq!(resume_ocrl_package_blocked(&conn).unwrap(), 1);
         assert_eq!(states(), ["blocked", "pending", "blocked"]);
+    }
+
+    /// Library work wakes only when the engine the library reads with now can
+    /// run, whatever it was waiting for.
+    #[test]
+    fn library_ocr_wakes_only_when_the_chosen_engine_can_run() {
+        type Resume = fn(&Connection) -> Result<usize, String>;
+        let key_saved: Resume = resume_ocr_configuration_blocked;
+        let setting_changed: Resume = resume_library_ocr_blocked;
+        let installed: Resume = resume_ocrl_package_blocked;
+        const KEY: &str = "configuration_required_ocr";
+        const PACKAGE: &str = "configuration_required_ocrl";
+        // (what the work waits for, engine now, key, what happened, wakes in Lite)
+        for (code, engine, key, event, lite) in [
+            // Waiting for the package.
+            (PACKAGE, "ocrl", "sk-test", key_saved, false),
+            (PACKAGE, "ocrl", "sk-test", setting_changed, false),
+            (PACKAGE, "ocrl", "", installed, true),
+            (PACKAGE, "ocrh", "", setting_changed, false),
+            (PACKAGE, "ocrh", "sk-test", setting_changed, true),
+            (PACKAGE, "ocrh", "sk-test", key_saved, true),
+            (PACKAGE, "ocrh", "", installed, false),
+            // Waiting for the key.
+            (KEY, "ocrh", "", installed, false),
+            (KEY, "ocrh", "sk-test", installed, false),
+            (KEY, "ocrh", "", key_saved, false),
+            (KEY, "ocrh", "sk-test", key_saved, true),
+            (KEY, "ocrl", "", setting_changed, false),
+            (KEY, "ocrl", "sk-test", key_saved, false),
+            (KEY, "ocrl", "", installed, true),
+        ] {
+            let (_dir, conn) = batch_db();
+            save_setting(&conn, "library_ocr_engine", engine);
+            save_setting(&conn, "glm_ocr_api_key", key);
+            insert_blocked_unit(&conn, "t", "bibliography_extract", code, "configuration: x");
+            let needs_the_shared_engine = has_ocrl_package_blocked(&conn).unwrap();
+            let woken = event(&conn).unwrap() == 1;
+            assert_eq!(woken, task_state(&conn, "t") == "pending");
+            let case = format!("{code} {engine} key={key:?}");
+            if cfg!(feature = "local-ml") {
+                // Pro reads the library here, with v5 until the package comes.
+                assert!(woken, "{case}");
+            } else {
+                assert_eq!(woken, lite, "{case}");
+                assert_eq!(needs_the_shared_engine, engine == "ocrl", "{case}");
+            }
+        }
     }
 
     #[test]

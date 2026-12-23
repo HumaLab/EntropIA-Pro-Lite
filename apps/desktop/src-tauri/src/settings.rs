@@ -419,6 +419,12 @@ fn is_ocr_engine_setting(key: &str) -> bool {
     key == GLM_OCR_API_KEY || key == crate::ocr::OCRH_SETTING_MODE
 }
 
+/// Settings that choose the library's OCR engine, in Lite and in Pro.
+fn is_library_ocr_engine_setting(key: &str) -> bool {
+    key == crate::bibliography::ocr_engine::LIBRARY_OCR_SETTING_ENGINE
+        || key == crate::ocr::shared_engine::OCRL_SETTING_ENGINE
+}
+
 /// Settings that decide whether the NER chain can run: the OpenRouter
 /// credential, the mode that picks OpenRouter or the local engine, and the
 /// NER model (a rejected model parks units the same way a missing key does).
@@ -483,6 +489,12 @@ pub(crate) fn resume_work_after_setting_change(conn: &rusqlite::Connection, key:
             conn,
             "OCR",
             crate::processing::repository::resume_ocr_configuration_blocked,
+        );
+    } else if is_library_ocr_engine_setting(key) {
+        resumed += resume_configuration_blocked_with(
+            conn,
+            "library OCR",
+            crate::processing::repository::resume_library_ocr_blocked,
         );
     }
     if is_ner_engine_setting(key) {
@@ -2308,6 +2320,58 @@ mod tests {
         assert_eq!(state(&conn, "t-embed"), "blocked");
         assert_eq!(state(&conn, "t-contract"), "blocked");
         assert_eq!(resume_work_after_setting_change(&conn, GLM_OCR_API_KEY), 0);
+    }
+
+    /// The library's engine wakes the library's work, once it can run, and
+    /// nothing else.
+    #[test]
+    fn saving_the_library_engine_resumes_only_library_work_that_can_run() {
+        let conn = in_memory_settings_db();
+        conn.execute_batch(
+            "CREATE TABLE processing_tasks (
+               id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL,
+               outcome TEXT NOT NULL DEFAULT '', owner_session TEXT, next_retry_at INTEGER,
+               last_error_code TEXT, last_error_message TEXT, updated_at INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO processing_tasks (id, kind, state, last_error_code, last_error_message)
+               VALUES ('t-library', 'bibliography_extract', 'blocked', 'configuration_required_ocrl',
+                       'configuration: el paquete de OCRL no está instalado'),
+                      ('t-batch', 'ocr', 'blocked', 'configuration_required_ocrl',
+                       'configuration: PP-OCRv6 Tiny no está disponible'),
+                      ('t-key', 'ocr', 'blocked', 'configuration_required_ocr',
+                       'configuration: GLM-OCR no está configurado.');",
+        )
+        .expect("queue table");
+        let pending = || -> Vec<String> {
+            conn.prepare("SELECT id FROM processing_tasks WHERE state = 'pending'")
+                .and_then(|mut rows| rows.query_map([], |row| row.get(0))?.collect())
+                .expect("pending")
+        };
+        set_setting(&conn, "library_ocr_engine", "ocrh").expect("engine");
+        if !cfg!(feature = "local-ml") {
+            // OCRH without a key cannot run either.
+            for key in ["library_ocr_engine", "ocrl_engine"] {
+                assert_eq!(resume_work_after_setting_change(&conn, key), 0);
+            }
+            set_setting(&conn, GLM_OCR_API_KEY, "sk-test").expect("save key");
+        }
+        assert_eq!(
+            resume_work_after_setting_change(&conn, "openrouter_model"),
+            0
+        );
+        assert!(pending().is_empty());
+        assert_eq!(
+            resume_work_after_setting_change(&conn, "library_ocr_engine"),
+            1
+        );
+        assert_eq!(pending(), ["t-library"]);
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'blocked', last_error_code = 'configuration_required_ocrl'
+             WHERE id = 't-library'",
+            [],
+        )
+        .expect("block again");
+        assert_eq!(resume_work_after_setting_change(&conn, "ocrl_engine"), 1);
+        assert_eq!(pending(), ["t-library"]);
     }
 
     #[test]
