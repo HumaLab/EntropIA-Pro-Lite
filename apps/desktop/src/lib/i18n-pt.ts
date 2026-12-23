@@ -2384,7 +2384,7 @@ export const pt: PartialDictionary = {
   'batch.trialErrorSchemaDeleted': 'O esquema não existe mais.',
   'batch.trialErrorNoSourceText': 'O documento não tem texto.',
   'batch.trialErrorUnreadable':
-    'Não foi possível ler a resposta do modelo. Ela pode ter sido cortada: tente aumentar o máximo de tokens ou trocar de modelo.',
+    'Não foi possível ler a resposta do modelo. Ela pode ter sido cortada: tente aumentar maxTokens em Parâmetros do modelo ou trocar de modelo.',
   'batch.schemaCount': '{count} documentos passam pelo esquema personalizado.',
   'batch.schemaCount.one': '1 documento passa pelo esquema personalizado.',
   'batch.extractionPaidNotice': 'Nesta versão, cada um é uma solicitação paga ao OpenRouter.',

@@ -2432,7 +2432,7 @@ export const fr: PartialDictionary = {
   'batch.trialErrorSchemaDeleted': 'Le schéma n’existe plus.',
   'batch.trialErrorNoSourceText': 'Le document ne contient pas de texte.',
   'batch.trialErrorUnreadable':
-    'La réponse du modèle n’a pas pu être lue. Elle a peut-être été coupée : essayez d’augmenter le maximum de tokens ou de changer de modèle.',
+    'La réponse du modèle n’a pas pu être lue. Elle a peut-être été coupée : essayez d’augmenter maxTokens dans Paramètres du modèle ou de changer de modèle.',
   'batch.schemaCount': '{count} documents passent par le schéma personnalisé.',
   'batch.schemaCount.one': '1 document passe par le schéma personnalisé.',
   'batch.extractionPaidNotice': 'Dans cette version, chacun est une requête OpenRouter payante.',

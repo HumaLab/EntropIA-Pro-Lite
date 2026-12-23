@@ -676,12 +676,6 @@ fn revalidated_record(fields: &[SchemaField], stored: &Map<String, Value>) -> Ma
 /// legacy first-`[`/last-`]` slice is tried, so anything that parses today
 /// keeps parsing.
 pub fn parse_records(raw: &str, fields: &[SchemaField]) -> Vec<Value> {
-    parse_reply(raw, fields).unwrap_or_default()
-}
-
-/// [`parse_records`], but `None` when the reply holds no list of objects at
-/// all (prose, or a list cut by the token limit): that is not "no cases".
-fn parse_reply(raw: &str, fields: &[SchemaField]) -> Option<Vec<Value>> {
     let balanced = crate::llm::extract_json_arrays(raw)
         .into_iter()
         .find_map(|slice| serde_json::from_str::<Vec<Map<String, Value>>>(&slice).ok())
@@ -695,11 +689,8 @@ fn parse_reply(raw: &str, fields: &[SchemaField]) -> Option<Vec<Value>> {
         }
         serde_json::from_str::<Vec<Value>>(&raw[start..=end]).ok()
     };
-    let items = balanced.or_else(legacy)?;
-    if !items.is_empty() && !items.iter().any(Value::is_object) {
-        return None;
-    }
-    let records = items
+    let items = balanced.or_else(legacy).unwrap_or_default();
+    items
         .iter()
         .filter_map(Value::as_object)
         .filter_map(|object| {
@@ -710,8 +701,45 @@ fn parse_reply(raw: &str, fields: &[SchemaField]) -> Option<Vec<Value>> {
             }
             Some(record)
         })
-        .collect();
-    Some(records)
+        .collect()
+}
+
+/// [`parse_records`], but `None` when it finds no records in a reply that
+/// does not say so: prose, a list cut by the token limit, or data in another
+/// shape than the list the prompt asks for.
+fn parse_reply(raw: &str, fields: &[SchemaField]) -> Option<Vec<Value>> {
+    let records = parse_records(raw, fields);
+    (!records.is_empty() || says_no_cases(raw)).then_some(records)
+}
+
+/// Whether a reply is complete JSON without a single value: `[]`, records
+/// with every field empty, or an object around those.
+fn says_no_cases(raw: &str) -> bool {
+    fn has_data(value: &Value) -> bool {
+        match value {
+            Value::Null => false,
+            Value::String(text) => !text.trim().is_empty(),
+            Value::Array(items) => items.iter().any(has_data),
+            Value::Object(object) => object.values().any(has_data),
+            Value::Bool(_) | Value::Number(_) => true,
+        }
+    }
+    let list = crate::llm::extract_json_arrays(raw).pop();
+    let (before, after) = list
+        .as_deref()
+        .and_then(|list| raw.rsplit_once(list))
+        .unwrap_or((raw, ""));
+    // Another value opens after the last complete list: it was cut.
+    if after.contains(['[', '{']) {
+        return false;
+    }
+    let json = match (before.find('{'), raw.rfind('}')) {
+        (Some(start), Some(end)) if start < end => Some(&raw[start..=end]),
+        (Some(_), _) => None,
+        (None, _) => list.as_deref(),
+    };
+    json.and_then(|json| serde_json::from_str::<Value>(json).ok())
+        .is_some_and(|value| !has_data(&value))
 }
 
 /// Records one run per executed task and replaces the asset's records of the
@@ -1483,25 +1511,38 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_without_a_readable_list_is_not_an_empty_one() {
+    fn only_a_reply_without_data_says_there_are_no_cases() {
         for raw in [
             "[]",
-            "No hay casos: []",
+            "```json\n[]\n```",
+            "Según la regla [1], no hay casos: []",
             r#"[{"barco": null, "carga": []}]"#,
+            r#"{"records": []}"#,
+            r#"{"barco": "", "carga": []}"#,
         ] {
             assert_eq!(parse_reply(raw, &fields()), Some(Vec::new()), "{raw}");
         }
         for raw in [
             "",
             "no hay nada",
+            // Cut by the token limit.
             r#"[{"barco": "X", "carga": ["trigo"]}, {"bar"#,
             r#"[{"barco": "X", "carga": [], "ba"#,
+            r#"{"barco": "X", "carga": [], "ba"#,
+            r#"Sin casos devolvería []. Hay uno: [{"barco": "X", "ca"#,
+            // Data, but not as the records asked for.
             r#"["trigo"]"#,
+            r#"[{"ship": "X"}]"#,
+            r#"{"barco": "X"}"#,
+            r#"{"barco": "X", "carga": []}"#,
+            r#"{"barco": "X", "goods": [{"name": "A", "lots": ["1"]}]}"#,
         ] {
             assert_eq!(parse_reply(raw, &fields()), None, "{raw}");
             // The batch keeps reading them as no records.
             assert!(parse_records(raw, &fields()).is_empty(), "{raw}");
         }
+        let raw = r#"{"records": [{"barco": "X"}]}"#;
+        assert_eq!(parse_reply(raw, &fields()).unwrap().len(), 1);
     }
 
     #[test]

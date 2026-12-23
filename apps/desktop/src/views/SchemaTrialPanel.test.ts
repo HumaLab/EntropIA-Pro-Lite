@@ -291,7 +291,7 @@ describe('SchemaTrialPanel run loop', () => {
     ]
     await mount()
     const cut = await screen.findByRole('row', { name: /Parte old-1/ })
-    expect(cut).toHaveTextContent(/no se pudo leer.*Máx\. tokens/)
+    expect(cut).toHaveTextContent(/no se pudo leer.*maxTokens en Model Params/)
     expect(cut).not.toHaveTextContent('Sin registros')
     expect(screen.getByRole('row', { name: /Parte old-2/ })).toHaveTextContent('Sin registros')
   })

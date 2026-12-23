@@ -294,7 +294,7 @@
 
 ### Varios (4/7)
 
-- «La respuesta del modelo no se pudo leer. Puede haber quedado cortada: probá subir Máx. tokens o cambiar de modelo.» `batch.trialErrorUnreadable`
+- «La respuesta del modelo no se pudo leer. Puede haber quedado cortada: probá subir maxTokens en Model Params o cambiar de modelo.» `batch.trialErrorUnreadable`
 - «Limpiar filtros» `batch.schemaClearFilters`
 - «Limpiar la búsqueda» `batch.schemaResultsSearchClear`
 - «Listo» `batch.batchStateReady`
