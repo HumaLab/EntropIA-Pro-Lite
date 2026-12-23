@@ -2954,3 +2954,69 @@ describe('batch image preprocessing (S9/D9)', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+describe('schema trial from the batch composer', () => {
+  function backend(settings: Record<string, string | null>) {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'settings_get') return settings[String(args?.['key'])] ?? null
+      if (command === 'extraction_schemas_list')
+        return [{ id: 's1', name: 'Ficha', model: '', fields: [] }]
+      if (command === 'extraction_trial_samples_list') return []
+      return undefined
+    })
+  }
+
+  async function chooseSchema() {
+    render(BatchProcessingTab)
+    await screen.findByText('Legajo 1')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Esquema propio Ninguno' }))
+    await fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Ficha' }))
+    return screen.findByRole('button', { name: 'Procesar muestra aleatoria' })
+  }
+
+  it('samples the selected collections, whatever the other operations need', async () => {
+    // No OpenRouter key: Lite embeddings are blocked, a custom-server schema is not.
+    backend({ schema_provider: 'custom' })
+    const start = await chooseSchema()
+    expect(start).toBeDisabled()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+    await fireEvent.click(start)
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith('extraction_trial_sample_create', {
+        schemaId: 's1',
+        collectionIds: ['c1'],
+        size: 5,
+      })
+    )
+  })
+
+  it('is off, with the reason, when the schema goes to OpenRouter without a key', async () => {
+    backend({ schema_provider: 'openrouter' })
+    const start = await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() =>
+      expect(start).toHaveAccessibleDescription(/Primero cargá tu API key de OpenRouter/)
+    )
+    expect(start).toBeDisabled()
+    if (!LOCAL_ML) {
+      expect(
+        screen.getByText('Cada documento de la prueba es una consulta paga a OpenRouter.')
+      ).toBeInTheDocument()
+    }
+  })
+
+  it('says the API is switched off when the key is there but disabled', async () => {
+    backend({
+      schema_provider: 'openrouter',
+      openrouter_api_key: 'secret_ref:openrouter_api_key',
+      openrouter_api_key_disabled: '1',
+    })
+    const start = await chooseSchema()
+    await waitFor(() => expect(start).toHaveAccessibleDescription(/OpenRouter está desactivada/))
+    expect(start).toBeDisabled()
+  })
+})
