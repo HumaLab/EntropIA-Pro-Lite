@@ -3572,11 +3572,12 @@
 - «Este dispositivo»
 - «Esto borra de forma permanente todos tus datos y archivos del servidor. Tus datos locales quedan intactos. Ingresá tu contraseña para confirmar.»
 - «Filas: {count}»
-- «Fuerza una re-subida de tus archivos. Útil tras restaurar el servidor.»
+- «Fuerza una re-subida de tus archivos. Útil tras restaurar el servidor. Solo actúa con la opción «Todo».»
 - «Iniciando sesión…»
 - «Iniciar sesión»
 - «Intervalo (minutos)»
 - «La sincronización está desactivada en el perfil de desarrollo aislado: esta copia no toca tu cuenta ni tu sesión.»
+- «Los documentos de Escritura, con sus imágenes y sus citas. Es la opción predeterminada. Las fotos y las colecciones no quedan respaldadas en la nube.»
 - «Marcar como visto»
 - «Marcar vistos»
 - «Motivo: {reason}»
@@ -3595,6 +3596,7 @@
 - «Resincronización completa en marcha.»
 - «Revocar» `sync.card.deviceRevoke, sync.card.revokeDeviceConfirm`
 - «Revocar dispositivo»
+- «Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube y sigue ocupando espacio.»
 - «Se vuelve a descargar todo lo que está en el servidor para corregir diferencias entre equipos. Los cambios que todavía no se subieron se conservan. Puede tardar unos minutos.»
 - «Sesión»
 - «Sesión iniciada como {email}»
@@ -3604,25 +3606,32 @@
 - «Sincronizando…»
 - «Sincronizar ahora»
 - «Sincronizar automáticamente»
-- «Sincronizá tus datos y archivos entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.»
+- «Sincronizar todo»
+
+### card (2/2)
+
+- «Sincronizá tus escritos, o todos tus datos y archivos, entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.»
+- «Solo escritos»
 - «Tabla {table} · fila {row}»
+- «También las colecciones, las fotos, los archivos y el resto de la base de datos. Ocupa más espacio.»
 - «Todavía no se sincronizó»
+- «Todo»
+- «Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.»
 - «URL del servidor»
 - «Un archivo no se puede sincronizar»
 - «Usá una URL https (o http solo para localhost).»
 - «Ver detalle»
 - «Visto: {when}»
-- «Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos.»
+- «Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos. Solo actúa con la opción «Todo».»
 - «Zona de riesgo»
-
-### card (2/2)
-
 - «https://sync.tu-dominio.com»
 - «tu@email.com»
 - «{count} conflictos pendientes. El detalle se registró como advertencia en Logs.»
 - ««{file}» ({size}) fue rechazado por el servidor por exceder el tamaño máximo. Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
 - ««{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
+- «¿Qué querés sincronizar?»
 - «¿Rehacer la sincronización completa?»
+- «¿Sincronizar todo?»
 
 ### notif
 

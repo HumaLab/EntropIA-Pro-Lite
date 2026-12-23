@@ -2730,7 +2730,7 @@ export const pt: PartialDictionary = {
     'Arquivo grande demais para o servidor: {file} ({size})',
   'sync.card.title': 'Sincronização na nuvem',
   'sync.card.description':
-    'Sincronize seus dados e arquivos entre dispositivos. Opcional: se você não ativá-la, nada sai do seu computador.',
+    'Sincronize seus escritos, ou todos os seus dados e arquivos, entre dispositivos. Opcional: se você não ativá-la, nada sai do seu computador.',
   'sync.card.serverUrlLabel': 'URL do servidor',
   'sync.card.serverUrlPlaceholder': 'https://sync.your-domain.com',
   'sync.card.serverUrlInvalid': 'Use uma URL https (ou http apenas para localhost).',
@@ -2752,6 +2752,19 @@ export const pt: PartialDictionary = {
   'sync.card.syncing': 'Sincronizando…',
   'sync.card.syncDone': 'Sincronização concluída.',
   'sync.card.neverSynced': 'Ainda não sincronizado',
+  'sync.card.scopeTitle': 'O que você quer sincronizar?',
+  'sync.card.scopeWritings': 'Só escritos',
+  'sync.card.scopeWritingsDescription':
+    'Os documentos de Escrita, com suas imagens e citações. É a opção padrão. As fotos e as coleções não ficam salvas na nuvem.',
+  'sync.card.scopeAll': 'Tudo',
+  'sync.card.scopeAllDescription':
+    'Também as coleções, as fotos, os arquivos e o resto do banco de dados. Ocupa mais espaço.',
+  'sync.card.scopeHint':
+    'Aplica-se a todos os seus dispositivos. Se você passar de «Tudo» para «Só escritos», o que já enviou fica na nuvem e continua ocupando espaço.',
+  'sync.card.scopeAllTitle': 'Sincronizar tudo?',
+  'sync.card.scopeAllMessage':
+    'Todos os seus dispositivos vão enviar suas coleções, fotos e arquivos, e baixar os dos outros. Pode ocupar muito espaço e demorar.',
+  'sync.card.scopeAllConfirm': 'Sincronizar tudo',
   'sync.card.autoSyncTitle': 'Sincronização automática',
   'sync.card.autoSyncToggle': 'Sincronizar automaticamente',
   'sync.card.autoSyncInterval': 'Intervalo (minutos)',
@@ -2793,11 +2806,11 @@ export const pt: PartialDictionary = {
   'sync.card.dangerTitle': 'Zona de perigo',
   'sync.card.reverifyBlobs': 'Reverificar arquivos',
   'sync.card.reverifyBlobsHint':
-    'Força um novo envio dos seus arquivos. Útil depois de restaurar o servidor.',
+    'Força um novo envio dos seus arquivos. Útil depois de restaurar o servidor. Só atua com a opção «Tudo».',
   'sync.card.reverifyDone': 'Reverificação na fila.',
   'sync.card.fullResync': 'Refazer sincronização completa',
   'sync.card.fullResyncHint':
-    'Baixa tudo do servidor novamente. Útil se dois dispositivos mostram dados diferentes.',
+    'Baixa tudo do servidor novamente. Útil se dois dispositivos mostram dados diferentes. Só atua com a opção «Tudo».',
   'sync.card.fullResyncTitle': 'Refazer a sincronização completa?',
   'sync.card.fullResyncMessage':
     'Tudo o que está no servidor é baixado novamente para corrigir diferenças entre dispositivos. As alterações ainda não enviadas são mantidas. Pode levar alguns minutos.',

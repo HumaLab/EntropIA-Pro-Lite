@@ -240,6 +240,19 @@ export function syncGetAuto(): Promise<{ enabled: boolean; interval_min: number 
   return invoke('sync_get_auto')
 }
 
+/** What the account syncs, on every device: only the Escritura documents, or the whole archive. */
+export type SyncScope = 'writings' | 'all'
+
+/** Sets what the account syncs. Needs the server; deletes nothing already on it. */
+export function syncSetScope(scope: SyncScope): Promise<void> {
+  return invoke<void>('sync_set_scope', { scope })
+}
+
+/** What the account syncs, as this device last knew it (default: `writings`). */
+export function syncGetScope(): Promise<SyncScope> {
+  return invoke<SyncScope>('sync_get_scope')
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Devices (PROTOCOL `GET/DELETE /v1/devices`)
 // ─────────────────────────────────────────────────────────────────────────────

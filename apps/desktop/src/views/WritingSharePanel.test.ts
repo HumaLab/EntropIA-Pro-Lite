@@ -8,6 +8,8 @@ vi.mock('$lib/settings', async (original) => ({
   settingsGet: (...args: unknown[]) => settingsGet(...args),
 }))
 
+import type { SyncStatus } from '$lib/sync'
+import { syncStore } from '$lib/sync-store'
 import WritingShareMenu from './WritingShareMenu.svelte'
 import WritingSharePanel from './WritingSharePanel.svelte'
 
@@ -131,6 +133,71 @@ describe('WritingSharePanel: publish to my site', () => {
     expect(await screen.findByText(/ya estás conectado/)).toBeInTheDocument()
     await send()
     await waitFor(() => expect(sent()).toHaveLength(1))
+  })
+})
+
+describe('WritingSharePanel: share with another account (S8)', () => {
+  const status = (overrides: Partial<SyncStatus>): SyncStatus => ({
+    state: 'idle',
+    last_sync_at: 1,
+    pending: 0,
+    blobs_pending: 0,
+    pending_blob_bytes: 0,
+    conflicts: 0,
+    clock_warning: false,
+    ...overrides,
+  })
+  const shared = () => invoke.mock.calls.filter(([command]) => command === 'sync_writing_share')
+
+  beforeEach(() => {
+    invoke.mockReset()
+    syncStore.setStatus(status({}))
+    answer({
+      sync_writing_shares: [],
+      sync_now: status({}),
+      sync_writing_share: {
+        document_id: 'doc-1',
+        owner_email: 'yo@ejemplo.org',
+        is_owner: true,
+        members: ['ana@ejemplo.org'],
+      },
+    })
+  })
+
+  async function share() {
+    render(WritingSharePanel, {
+      mode: 'share',
+      documentId: 'doc-1',
+      title: 'Conserveros',
+      articleHtml: () => Promise.resolve(''),
+      onclose: () => {},
+    })
+    await fireEvent.input(await screen.findByRole('textbox'), {
+      target: { value: 'ana@ejemplo.org' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Compartir' }))
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('sync_now'))
+    // The queued pass answered; it has not run yet.
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+
+  it('shares only once the sync has finished', async () => {
+    await share()
+    syncStore.setStatus(status({ state: 'syncing' }))
+    expect(shared()).toHaveLength(0)
+
+    syncStore.setStatus(status({ last_sync_at: 2 }))
+    expect(await screen.findByText('ana@ejemplo.org')).toBeInTheDocument()
+    expect(shared()).toHaveLength(1)
+  })
+
+  it('shows the error and does not share when the sync fails', async () => {
+    await share()
+    syncStore.setStatus(status({ state: 'syncing' }))
+    syncStore.setStatus(status({ state: 'error', message: 'el servidor no respondió' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('el servidor no respondió')
+    expect(shared()).toHaveLength(0)
   })
 })
 

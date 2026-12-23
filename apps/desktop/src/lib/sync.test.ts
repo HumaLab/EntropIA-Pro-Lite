@@ -9,6 +9,7 @@ import {
   syncAckConflict,
   syncDeleteAccount,
   syncDeleteNotification,
+  syncGetScope,
   syncGetUsage,
   syncListConflicts,
   syncListDevices,
@@ -24,6 +25,7 @@ import {
   syncReverifyBlobs,
   syncRevokeDevice,
   syncSetAuto,
+  syncSetScope,
   syncStatus,
   SYNC_STATUS_EVENT,
   type NotificationItem,
@@ -82,6 +84,13 @@ describe('sync.ts invoke wrappers', () => {
 
     await syncSetAuto(true, 7)
     expect(mockInvoke).toHaveBeenCalledWith('sync_set_auto', { enabled: true, intervalMin: 7 })
+
+    mockInvoke.mockResolvedValueOnce('all')
+    await expect(syncGetScope()).resolves.toBe('all')
+    expect(mockInvoke).toHaveBeenCalledWith('sync_get_scope')
+
+    await syncSetScope('writings')
+    expect(mockInvoke).toHaveBeenCalledWith('sync_set_scope', { scope: 'writings' })
 
     await syncListDevices()
     expect(mockInvoke).toHaveBeenCalledWith('sync_list_devices')

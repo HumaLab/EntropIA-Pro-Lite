@@ -214,6 +214,7 @@ Source: Capítulo 15. Sincronización y nube › 15.1. Iniciar sesión y sincron
 1. Après **Créer un compte**, cliquez sur **Se connecter** : l’inscription ne lance pas la synchronisation.
 2. Utilisez **Synchroniser maintenant** ou activez la **Synchronisation automatique** avec un intervalle en minutes.
 3. Vérifiez l’indicateur en bas, la connexion et la session dans **Paramètres → Synchronisation** ; ne supprimez pas de données pour tester.
+4. S’il manque les collections ou les photos, choisissez **Tout** sous **Que voulez-vous synchroniser ?** et confirmez, en étant connecté à Internet ; vos autres ordinateurs l’adoptent à leur prochaine synchronisation. L’option par défaut, **Écrits uniquement**, ne synchronise que les documents d’Écriture.
 
 ### Internet Archive indique restreint ou le téléchargement s’est interrompu, que faire ?
 Variantes: archive restreint; téléchargement interrompu archive; reprendre l’import archive; internet archive bloqué

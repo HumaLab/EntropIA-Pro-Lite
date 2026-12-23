@@ -2,7 +2,8 @@
   import { onMount } from 'svelte'
   import { Button, IconButton, ActionIcon, Input, Panel, ProgressBar, Select } from '@entropia/ui'
   import { t } from '$lib/i18n'
-  import { describeSyncError, syncNow } from '$lib/sync'
+  import { describeSyncError } from '$lib/sync'
+  import { syncAndWait } from '$lib/sync-store'
   import { openExternalUrl } from '$lib/external-links'
   import { SETTINGS_KEYS, settingsGet, settingsSet } from '$lib/settings'
   import {
@@ -124,10 +125,10 @@
     const address = email.trim()
     if (!address) return
     shareError = ''
-    // A document the server has never seen cannot be shared: sync first.
+    // A document the server has never seen cannot be shared: wait for a sync.
     return run(
       async () => {
-        await syncNow()
+        await syncAndWait()
         share = await shareWriting(documentId, address)
         email = ''
       },

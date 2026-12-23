@@ -2787,7 +2787,7 @@ export const fr: PartialDictionary = {
     'Fichier trop volumineux pour le serveur : {file} ({size})',
   'sync.card.title': 'Synchronisation cloud',
   'sync.card.description':
-    'Synchronisez vos données et fichiers entre appareils. Facultatif : si vous ne l’activez pas, rien ne quitte votre machine.',
+    'Synchronisez vos écrits, ou toutes vos données et tous vos fichiers, entre appareils. Facultatif : si vous ne l’activez pas, rien ne quitte votre machine.',
   'sync.card.serverUrlLabel': 'URL du serveur',
   'sync.card.serverUrlPlaceholder': 'https://sync.your-domain.com',
   'sync.card.serverUrlInvalid': 'Utilisez une URL https (ou http uniquement pour localhost).',
@@ -2809,6 +2809,19 @@ export const fr: PartialDictionary = {
   'sync.card.syncing': 'Synchronisation…',
   'sync.card.syncDone': 'Synchronisation terminée.',
   'sync.card.neverSynced': 'Pas encore synchronisé',
+  'sync.card.scopeTitle': 'Que voulez-vous synchroniser ?',
+  'sync.card.scopeWritings': 'Écrits uniquement',
+  'sync.card.scopeWritingsDescription':
+    'Les documents d’Écriture, avec leurs images et leurs citations. C’est l’option par défaut. Les photos et les collections ne sont pas sauvegardées dans le cloud.',
+  'sync.card.scopeAll': 'Tout',
+  'sync.card.scopeAllDescription':
+    'Aussi les collections, les photos, les fichiers et le reste de la base de données. Utilise plus d’espace.',
+  'sync.card.scopeHint':
+    'S’applique à tous vos appareils. Si vous passez de « Tout » à « Écrits uniquement », ce que vous avez déjà envoyé reste dans le cloud et continue d’occuper de l’espace.',
+  'sync.card.scopeAllTitle': 'Tout synchroniser ?',
+  'sync.card.scopeAllMessage':
+    'Tous vos appareils vont envoyer leurs collections, photos et fichiers, et télécharger ceux des autres. Cela peut occuper beaucoup d’espace et prendre du temps.',
+  'sync.card.scopeAllConfirm': 'Tout synchroniser',
   'sync.card.autoSyncTitle': 'Synchronisation automatique',
   'sync.card.autoSyncToggle': 'Synchroniser automatiquement',
   'sync.card.autoSyncInterval': 'Intervalle (minutes)',
@@ -2850,11 +2863,11 @@ export const fr: PartialDictionary = {
   'sync.card.dangerTitle': 'Zone de danger',
   'sync.card.reverifyBlobs': 'Revérifier les fichiers',
   'sync.card.reverifyBlobsHint':
-    'Force un nouvel envoi de vos fichiers. Utile après une restauration du serveur.',
+    'Force un nouvel envoi de vos fichiers. Utile après une restauration du serveur. N’agit qu’avec l’option « Tout ».',
   'sync.card.reverifyDone': 'Revérification en file d’attente.',
   'sync.card.fullResync': 'Refaire la synchronisation complète',
   'sync.card.fullResyncHint':
-    'Télécharge à nouveau tout depuis le serveur. Utile si deux appareils affichent des données différentes.',
+    'Télécharge à nouveau tout depuis le serveur. Utile si deux appareils affichent des données différentes. N’agit qu’avec l’option « Tout ».',
   'sync.card.fullResyncTitle': 'Refaire la synchronisation complète ?',
   'sync.card.fullResyncMessage':
     'Tout le contenu du serveur est téléchargé à nouveau pour corriger les différences entre appareils. Les modifications pas encore envoyées sont conservées. Cela peut prendre quelques minutes.',

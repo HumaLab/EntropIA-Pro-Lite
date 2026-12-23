@@ -1382,7 +1382,7 @@ const es = {
     'Archivo demasiado grande para el servidor: {file} ({size})',
   'sync.card.title': 'Sincronización en la nube',
   'sync.card.description':
-    'Sincronizá tus datos y archivos entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.',
+    'Sincronizá tus escritos, o todos tus datos y archivos, entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.',
   'sync.card.serverUrlLabel': 'URL del servidor',
   'sync.card.serverUrlPlaceholder': 'https://sync.tu-dominio.com',
   'sync.card.serverUrlInvalid': 'Usá una URL https (o http solo para localhost).',
@@ -1404,6 +1404,19 @@ const es = {
   'sync.card.syncing': 'Sincronizando…',
   'sync.card.syncDone': 'Sincronización completa.',
   'sync.card.neverSynced': 'Todavía no se sincronizó',
+  'sync.card.scopeTitle': '¿Qué querés sincronizar?',
+  'sync.card.scopeWritings': 'Solo escritos',
+  'sync.card.scopeWritingsDescription':
+    'Los documentos de Escritura, con sus imágenes y sus citas. Es la opción predeterminada. Las fotos y las colecciones no quedan respaldadas en la nube.',
+  'sync.card.scopeAll': 'Todo',
+  'sync.card.scopeAllDescription':
+    'También las colecciones, las fotos, los archivos y el resto de la base de datos. Ocupa más espacio.',
+  'sync.card.scopeHint':
+    'Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube y sigue ocupando espacio.',
+  'sync.card.scopeAllTitle': '¿Sincronizar todo?',
+  'sync.card.scopeAllMessage':
+    'Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.',
+  'sync.card.scopeAllConfirm': 'Sincronizar todo',
   'sync.card.autoSyncTitle': 'Sincronización automática',
   'sync.card.autoSyncToggle': 'Sincronizar automáticamente',
   'sync.card.autoSyncInterval': 'Intervalo (minutos)',
@@ -1446,11 +1459,11 @@ const es = {
   'sync.card.dangerTitle': 'Zona de riesgo',
   'sync.card.reverifyBlobs': 'Re-verificar archivos',
   'sync.card.reverifyBlobsHint':
-    'Fuerza una re-subida de tus archivos. Útil tras restaurar el servidor.',
+    'Fuerza una re-subida de tus archivos. Útil tras restaurar el servidor. Solo actúa con la opción «Todo».',
   'sync.card.reverifyDone': 'Re-verificación encolada.',
   'sync.card.fullResync': 'Rehacer sincronización completa',
   'sync.card.fullResyncHint':
-    'Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos.',
+    'Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos. Solo actúa con la opción «Todo».',
   'sync.card.fullResyncTitle': '¿Rehacer la sincronización completa?',
   'sync.card.fullResyncMessage':
     'Se vuelve a descargar todo lo que está en el servidor para corregir diferencias entre equipos. Los cambios que todavía no se subieron se conservan. Puede tardar unos minutos.',
@@ -6324,7 +6337,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.statusbar.blobTooLargeUnknownLimit': 'File too large for the server: {file} ({size})',
   'sync.card.title': 'Cloud sync',
   'sync.card.description':
-    'Sync your data and files across devices. Optional: if you do not enable it, nothing leaves your machine.',
+    'Sync your writings, or all your data and files, across devices. Optional: if you do not enable it, nothing leaves your machine.',
   'sync.card.serverUrlLabel': 'Server URL',
   'sync.card.serverUrlPlaceholder': 'https://sync.your-domain.com',
   'sync.card.serverUrlInvalid': 'Use an https URL (or http only for localhost).',
@@ -6346,6 +6359,19 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.syncing': 'Syncing…',
   'sync.card.syncDone': 'Sync complete.',
   'sync.card.neverSynced': 'Not synced yet',
+  'sync.card.scopeTitle': 'What do you want to sync?',
+  'sync.card.scopeWritings': 'Writings only',
+  'sync.card.scopeWritingsDescription':
+    'Your Writing documents, with their images and citations. This is the default. Photos and collections are not backed up to the cloud.',
+  'sync.card.scopeAll': 'Everything',
+  'sync.card.scopeAllDescription':
+    'Also collections, photos, files and the rest of the database. Uses more storage.',
+  'sync.card.scopeHint':
+    'Applies to all your devices. If you switch from «Everything» to «Writings only», what you already uploaded stays in the cloud and keeps using storage.',
+  'sync.card.scopeAllTitle': 'Sync everything?',
+  'sync.card.scopeAllMessage':
+    'All your devices will upload their collections, photos and files, and download those of the others. It can use a lot of storage and take a while.',
+  'sync.card.scopeAllConfirm': 'Sync everything',
   'sync.card.autoSyncTitle': 'Automatic sync',
   'sync.card.autoSyncToggle': 'Sync automatically',
   'sync.card.autoSyncInterval': 'Interval (minutes)',
@@ -6387,11 +6413,11 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.dangerTitle': 'Danger zone',
   'sync.card.reverifyBlobs': 'Re-verify files',
   'sync.card.reverifyBlobsHint':
-    'Forces a re-upload of your files. Useful after restoring the server.',
+    'Forces a re-upload of your files. Useful after restoring the server. Only works with the «Everything» option.',
   'sync.card.reverifyDone': 'Re-verification queued.',
   'sync.card.fullResync': 'Redo full sync',
   'sync.card.fullResyncHint':
-    'Downloads everything from the server again. Useful if two devices show different data.',
+    'Downloads everything from the server again. Useful if two devices show different data. Only works with the «Everything» option.',
   'sync.card.fullResyncTitle': 'Redo the full sync?',
   'sync.card.fullResyncMessage':
     'Everything on the server is downloaded again to fix differences between devices. Changes not yet uploaded are kept. It can take a few minutes.',

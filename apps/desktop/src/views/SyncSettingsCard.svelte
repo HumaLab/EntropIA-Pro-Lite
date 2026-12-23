@@ -7,8 +7,8 @@
    *
    * Surface: fixed EntropIA Cloud endpoint, email/password with Registrar/Iniciar
    * sesión/Cerrar sesión, device list with revoke (ConfirmDialog),
-   * auto-sync toggle + interval, "Sincronizar ahora", storage usage, compact conflicts
-   * summary + logs notification, "Borrar mis datos del servidor" (password ConfirmDialog),
+   * what the account syncs, auto-sync toggle + interval, "Sincronizar ahora",
+   * storage usage, compact conflicts summary + logs notification, "Borrar mis datos del servidor" (password ConfirmDialog),
    * "Re-verificar archivos", and a first-sync preflight confirm when pending blob
    * bytes exceed 500 MB.
    */
@@ -32,9 +32,12 @@
     syncRevokeDevice,
     syncGetAuto,
     syncSetAuto,
+    syncGetScope,
+    syncSetScope,
     type PlanCatalogItem,
     type SyncConflict,
     type SyncDevice,
+    type SyncScope,
     type SyncStatus,
     type SyncUsage,
   } from '$lib/sync'
@@ -51,6 +54,8 @@
     IconButton,
     Input,
     NumberField,
+    RadioCard,
+    RadioGroup,
     SelectTrigger,
     StatusBadge,
     Textarea,
@@ -66,7 +71,10 @@
   // ── Live status (from the module-level store) ──
   let status = $state<SyncStatus>(syncStore.status)
   const unsubscribe = syncStore.subscribe((next) => {
+    const synced = next.last_sync_at && next.last_sync_at !== status.last_sync_at
     status = next
+    // The pass may have brought a choice made on another device.
+    if (synced) void refreshScope()
   })
 
   const loggedIn = $derived(status.state !== 'disabled')
@@ -90,6 +98,11 @@
   let email = $state('')
   let password = $state('')
   let showPassword = $state(false)
+
+  // ── What the account syncs ──
+  let scope = $state<SyncScope>('writings')
+  /** «Todo» is marked but waits for its confirmation. */
+  let showScopeAll = $state(false)
 
   // ── Auto-sync ──
   let autoEnabled = $state(true)
@@ -187,7 +200,22 @@
   }
 
   async function refreshAll() {
-    await Promise.all([refreshDevices(), refreshUsage(), refreshConflicts(), refreshAuto()])
+    await Promise.all([
+      refreshDevices(),
+      refreshUsage(),
+      refreshConflicts(),
+      refreshScope(),
+      refreshAuto(),
+    ])
+  }
+
+  async function refreshScope() {
+    try {
+      const stored = await syncGetScope()
+      if (!showScopeAll) scope = stored
+    } catch (error) {
+      setError(error)
+    }
   }
 
   /** The toggle shows what is stored, not its default. */
@@ -385,6 +413,35 @@
 
   async function confirmPreflight() {
     await handleSyncNow(true)
+  }
+
+  /** «Todo» makes every device upload and download, so it is confirmed first. */
+  function handleScopeChange(next: SyncScope) {
+    scope = next
+    if (next === 'all') showScopeAll = true
+    else void saveScope(next, 'all')
+  }
+
+  function cancelScopeAll() {
+    showScopeAll = false
+    scope = 'writings'
+  }
+
+  function confirmScopeAll() {
+    showScopeAll = false
+    void saveScope('all', 'writings')
+  }
+
+  /** Leaves `busy` alone: the choice can change at any time, also mid-sync. */
+  async function saveScope(next: SyncScope, previous: SyncScope) {
+    feedback = null
+    try {
+      await syncSetScope(next)
+      await syncStore.refresh()
+    } catch (error) {
+      scope = previous
+      setError(error)
+    }
   }
 
   async function handleAutoSyncChange() {
@@ -672,6 +729,31 @@
           </p>
         </div>
 
+        <!-- ── What the account syncs ── -->
+        <div class="sync-card__block">
+          <h3>{t('sync.card.scopeTitle')}</h3>
+          <RadioGroup
+            bind:value={() => scope, (next) => handleScopeChange(next as SyncScope)}
+            label={t('sync.card.scopeTitle')}
+            hideLabel
+            columnMin="100%"
+          >
+            <RadioCard
+              value="writings"
+              label={t('sync.card.scopeWritings')}
+              description={t('sync.card.scopeWritingsDescription')}
+              wrapDescription
+            />
+            <RadioCard
+              value="all"
+              label={t('sync.card.scopeAll')}
+              description={t('sync.card.scopeAllDescription')}
+              wrapDescription
+            />
+          </RadioGroup>
+          <p class="settings__hint">{t('sync.card.scopeHint')}</p>
+        </div>
+
         <!-- ── Auto-sync ── -->
         <div class="sync-card__block">
           <h3>{t('sync.card.autoSyncTitle')}</h3>
@@ -906,6 +988,18 @@
       placeholder={t('sync.card.passwordPlaceholder')}
     />
   </ConfirmDialog>
+{/if}
+
+{#if showScopeAll}
+  <ConfirmDialog
+    title={t('sync.card.scopeAllTitle')}
+    titleId="sync-scope-all-title"
+    message={t('sync.card.scopeAllMessage')}
+    cancelLabel={t('sync.preflight.cancel')}
+    confirmLabel={t('sync.card.scopeAllConfirm')}
+    oncancel={cancelScopeAll}
+    onconfirm={confirmScopeAll}
+  />
 {/if}
 
 {#if showFullResync}

@@ -188,6 +188,8 @@ function routeInvoke(handlers: Partial<Record<string, (args?: unknown) => unknow
         return Promise.resolve(usage())
       case 'sync_list_plans':
         return Promise.resolve(PLANS)
+      case 'sync_get_scope':
+        return Promise.resolve('writings')
       default:
         return Promise.resolve(undefined)
     }
@@ -793,6 +795,120 @@ describe('SyncSettingsCard — isolated dev profile', () => {
 
     await screen.findByRole('button', { name: 'Iniciar sesión' })
     expect(screen.queryByText(/perfil de desarrollo/)).not.toBeInTheDocument()
+  })
+})
+
+describe('SyncSettingsCard — what to sync (S1, S2)', () => {
+  beforeEach(() => {
+    locale.set('es')
+    mockInvoke.mockReset()
+    setSyncState(status())
+    routeInvoke()
+  })
+
+  afterEach(() => {
+    mockInvoke.mockReset()
+  })
+
+  const option = (name: string) => screen.findByRole('radio', { name })
+
+  it('offers both options with «Solo escritos» marked by default', async () => {
+    render(SyncSettingsCard)
+
+    expect(
+      await screen.findByRole('radiogroup', { name: '¿Qué querés sincronizar?' })
+    ).toBeInTheDocument()
+    expect(await option('Solo escritos')).toBeChecked()
+    expect(await option('Todo')).not.toBeChecked()
+    expect(mockInvoke).not.toHaveBeenCalledWith('sync_set_scope', expect.anything())
+  })
+
+  it('marks the stored choice', async () => {
+    routeInvoke({ sync_get_scope: () => 'all' })
+    render(SyncSettingsCard)
+
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+    expect(await option('Solo escritos')).not.toBeChecked()
+  })
+
+  const setCalls = () => mockInvoke.mock.calls.filter(([command]) => command === 'sync_set_scope')
+
+  /** Marks «Todo» once the stored choice is loaded, and returns its confirmation. */
+  async function chooseAll() {
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('sync_get_scope'))
+    await fireEvent.click(await option('Todo'))
+    return screen.findByRole('dialog', { name: '¿Sincronizar todo?' })
+  }
+
+  it('asks before «Todo», then saves it and refreshes the sync status', async () => {
+    render(SyncSettingsCard)
+    const dialog = await chooseAll()
+    expect(dialog).toHaveTextContent(
+      'Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.'
+    )
+    expect(setCalls()).toHaveLength(0)
+    syncStoreMock.refresh.mockClear()
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sincronizar todo' }))
+
+    await waitFor(() => expect(syncStoreMock.refresh).toHaveBeenCalledTimes(1))
+    expect(setCalls()).toEqual([['sync_set_scope', { scope: 'all' }]])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await option('Todo')).toBeChecked()
+  })
+
+  it.each([
+    [
+      'Cancelar',
+      (dialog: HTMLElement) =>
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' })),
+    ],
+    ['Escape', (dialog: HTMLElement) => fireEvent.keyDown(dialog, { key: 'Escape' })],
+  ])('keeps «Solo escritos» and saves nothing on %s', async (_how, dismiss) => {
+    render(SyncSettingsCard)
+    await dismiss(await chooseAll())
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(await option('Solo escritos')).toBeChecked()
+    expect(await option('Todo')).not.toBeChecked()
+    expect(setCalls()).toHaveLength(0)
+  })
+
+  it('goes back to «Solo escritos» at once, without asking', async () => {
+    routeInvoke({ sync_get_scope: () => 'all' })
+    render(SyncSettingsCard)
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+
+    await fireEvent.click(await option('Solo escritos'))
+
+    await waitFor(() => expect(setCalls()).toEqual([['sync_set_scope', { scope: 'writings' }]]))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await option('Solo escritos')).toBeChecked()
+  })
+
+  it('goes back to the previous choice and shows the error when saving fails', async () => {
+    routeInvoke({ sync_set_scope: () => Promise.reject('no se pudo guardar') })
+    render(SyncSettingsCard)
+    const dialog = await chooseAll()
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sincronizar todo' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('no se pudo guardar')
+    expect(await option('Solo escritos')).toBeChecked()
+    expect(await option('Todo')).not.toBeChecked()
+  })
+
+  it('shows the choice made on another device once a sync brings it', async () => {
+    let stored = 'writings'
+    routeInvoke({ sync_get_scope: () => stored })
+    render(SyncSettingsCard)
+    expect(await option('Solo escritos')).toBeChecked()
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('sync_get_scope'))
+
+    stored = 'all'
+    setSyncState(status({ last_sync_at: 2 }))
+
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
 

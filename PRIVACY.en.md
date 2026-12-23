@@ -66,8 +66,9 @@ Sync is **off until you sign in**. When you turn it on:
 - the destination is EntropIA's sync service, operated by HLab; the app does not let you change its address;
 - the connection requires HTTPS;
 - the session token is stored in the operating system's credential manager — the keyring on Linux, Credential Manager on Windows, Keychain on macOS — and not in the app database;
-- the service receives collections, documents and their files, texts, notes, topics, annotations, entities, relations, AI results, embeddings, Chat conversations, manuscripts with their images, and finished or failed investigations, with the same sensitivity as your collections;
-- it also receives each collection's context for the AI, entity aliases and each relation's source sentence;
+- under **What do you want to sync?**, you choose what every device of the account sends: the choice is made on one device, needs a connection, is stored by the service, and the others adopt it on their next sync. With **Writings only**, the default, the service receives just the Writing manuscripts, with their images and citations; photos and collections are not sent or backed up to the cloud. Switching to **Everything** asks for confirmation and makes each device also upload what had been held back. Going back to **Writings only** deletes nothing already on the server and frees no space;
+- with **Everything**, the service receives collections, documents and their files, texts, notes, topics, annotations, entities, relations, AI results, embeddings, Chat conversations, manuscripts with their images, and finished or failed investigations, with the same sensitivity as your collections;
+- with **Everything**, it also receives each collection's context for the AI, entity aliases and each relation's source sentence;
 - it does not receive the Biblioteca, custom schemas, the process history, help chat conversations, paired assistants, preferences, sample collections, or API keys.
 
 To cut the remote path entirely, sign out of sync. **Borrar mis datos del servidor**, in Settings → Sync, deletes your account's remote data and keeps the local data.

@@ -214,6 +214,7 @@ Fuente: Capítulo 15. Sincronización y nube › 15.1. Iniciar sesión y sincron
 1. Después de **Registrar cuenta**, pulsá **Iniciar sesión**: el registro no inicia la sincronización.
 2. Usá **Sincronizar ahora** o activá la **Sincronización automática** con un intervalo en minutos.
 3. Revisá el indicador inferior, la conexión y la sesión en **Configuración → Sincronización**; no borres datos como prueba.
+4. Si faltan las colecciones o las fotos, elegí **Todo** en **¿Qué querés sincronizar?** y confirmá, con conexión; tus otros equipos lo adoptan en su próxima sincronización. La opción predeterminada, **Solo escritos**, sincroniza únicamente los documentos de Escritura.
 
 ### Internet Archive dice restringido o se cortó la descarga, ¿qué hago?
 Variantes: archive restringido; descarga cortada archive; retomar importación archive
