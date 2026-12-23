@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS sync_row_times (
   table_name TEXT NOT NULL,
   row_id TEXT NOT NULL,
   changed_at INTEGER NOT NULL,
+  -- The version this time belongs to; another one in sync_row_versions means it is
+  -- the time of an older version (pull::remember_row_order).
+  server_seq INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (table_name, row_id)
 );
 
@@ -187,19 +190,21 @@ pub const SYNC_TABLES: &[&str] = &[
 pub fn ensure_sync_schema(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(SYNC_SCHEMA_DDL)
         .map_err(|e| format!("Failed to ensure sync schema: {e}"))?;
-    // Archives from before the column existed.
-    let has_reupload: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sync_oplog') WHERE name = 'reupload')",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("Failed to inspect sync_oplog: {e}"))?;
-    if !has_reupload {
-        conn.execute_batch(
-            "ALTER TABLE sync_oplog ADD COLUMN reupload INTEGER NOT NULL DEFAULT 0;",
-        )
-        .map_err(|e| format!("Failed to upgrade sync_oplog: {e}"))?;
+    // Archives from before these columns existed.
+    for (table, column) in [("sync_oplog", "reupload"), ("sync_row_times", "server_seq")] {
+        let present: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+                [table, column],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Failed to inspect {table}: {e}"))?;
+        if !present {
+            conn.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0;"
+            ))
+            .map_err(|e| format!("Failed to upgrade {table}: {e}"))?;
+        }
     }
     crate::sync::derived::ensure_account_marks(conn)
 }

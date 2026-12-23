@@ -14,6 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::db::state::AppDbState;
+use crate::sync::apply::known_version;
 use crate::sync::engine::{engine_snapshot, read_schema_tag, SyncEngine, SyncRequest, SyncStatus};
 use crate::sync::http::{
     DeleteAccountRequest, DeviceInfo, FreedLibrary, HttpSyncApi, NotificationItem, PlanCatalogItem,
@@ -22,7 +23,8 @@ use crate::sync::http::{
 use crate::sync::open_sync_connection;
 use crate::sync::research_capture::RECEIVE_PREFIX;
 use crate::sync::session::{
-    clear_sync_state, delete_token, meta_get, meta_set, read_token, LIBRARY_PULL_OPEN_KEY,
+    clear_sync_state, delete_token, meta_get, meta_get_i64, meta_set, read_token,
+    LIBRARY_PULL_OPEN_KEY,
 };
 
 const LOG_SOURCE: &str = "sync";
@@ -609,7 +611,8 @@ pub(crate) async fn library_missing<A: SyncApi>(
     token: &str,
     db_path: std::path::PathBuf,
 ) -> Result<MissingLibrary, String> {
-    let (files, downloaded, schema_tag) = tokio::task::spawn_blocking(move || {
+    let path = db_path.clone();
+    let (files, since, schema_tag) = tokio::task::spawn_blocking(move || {
         let conn = open_sync_connection(&db_path)?;
         // Downloaded: seeded (which follows a full pull), no later cycle stopped
         // halfway, and no row waiting to be applied.
@@ -628,26 +631,53 @@ pub(crate) async fn library_missing<A: SyncApi>(
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(|e| format!("[sync] failed to read the pending library: {e}"))?;
-        Ok::<(i64, bool, String), String>((files, downloaded, read_schema_tag(&conn)?))
+        // What came down whole is not asked again.
+        let since = if downloaded {
+            meta_get_i64(&conn, "last_pull_seq")?
+        } else {
+            0
+        };
+        Ok::<(i64, i64, String), String>((files, since, read_schema_tag(&conn)?))
     })
     .await
     .map_err(|e| format!("[sync] library_missing task failed: {e}"))??;
-    // Not downloaded here, but maybe there is nothing to download: a new account,
-    // or a library already freed.
-    let complete = downloaded || server_library_is_empty(api, token, &schema_tag).await;
+    // Nothing may be left to download even so: a new account, or a freed library.
+    let complete = holds_all_since(api, token, path, &schema_tag, since)
+        .await
+        .unwrap_or(false);
     Ok(MissingLibrary { files, complete })
 }
 
-/// True only when the server answers that it holds no live library row (an
-/// ordinary pull never shows writings).
-async fn server_library_is_empty<A: SyncApi>(api: &A, token: &str, schema_tag: &str) -> bool {
-    let mut since = 0;
+/// True when this device applied every live library row the server holds after
+/// `since` (an ordinary pull never shows writings).
+async fn holds_all_since<A: SyncApi>(
+    api: &A,
+    token: &str,
+    db_path: std::path::PathBuf,
+    schema_tag: &str,
+    mut since: i64,
+) -> Result<bool, String> {
     loop {
-        match api.pull(token, schema_tag, since, 1000).await {
-            Ok(page) if page.rows.iter().any(|row| !row.deleted) => return false,
-            Ok(page) if page.has_more && page.next_since > since => since = page.next_since,
-            Ok(page) => return !page.has_more,
-            Err(_) => return false,
+        let page = api
+            .pull(token, schema_tag, since, 1000)
+            .await
+            .map_err(String::from)?;
+        let more = page.has_more && page.next_since > since;
+        since = page.next_since;
+        let path = db_path.clone();
+        let applied = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+            let conn = open_sync_connection(&path)?;
+            for row in page.rows.iter().filter(|row| !row.deleted) {
+                if known_version(&conn, &row.table, &row.row_id)? < row.server_seq {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })
+        .await
+        .map_err(|e| format!("[sync] library_missing task failed: {e}"))??;
+        if !applied || !more {
+            return Ok(applied);
         }
     }
 }

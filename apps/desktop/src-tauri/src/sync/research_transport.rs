@@ -1188,7 +1188,8 @@ fn record_server_seq(
     server_seq: i64,
     changed_at: i64,
 ) -> ResearchResult<()> {
-    super::push::record_row_time(sync, ENVELOPE_TABLE, job_id, changed_at).map_err(time_error)?;
+    super::push::record_row_time(sync, ENVELOPE_TABLE, job_id, server_seq, changed_at)
+        .map_err(time_error)?;
     sync.execute(
         "INSERT INTO sync_row_versions(table_name, row_id, server_seq) VALUES (?1, ?2, ?3)
          ON CONFLICT(table_name, row_id) DO UPDATE SET server_seq = excluded.server_seq

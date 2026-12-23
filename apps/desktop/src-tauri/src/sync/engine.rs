@@ -38,6 +38,7 @@ use tokio::sync::mpsc;
 use crate::sync::apply::{retry_pending_rows, ApplyContext};
 use crate::sync::blobs::{
     blob_rejected, clear_blob_rejected, drain_pending_blobs, prepare_asset_push, AssetPushOutcome,
+    UploadError,
 };
 use crate::sync::http::{HealthLimits, HttpSyncApi, PushChange, SyncApi, SyncError};
 use crate::sync::pull::{pull_loop, seed_account};
@@ -675,6 +676,15 @@ fn classify_error(error: SyncError) -> CycleError {
     }
 }
 
+/// A file that could not go up: the server's answer reads as in any other phase; a
+/// local failure backs off.
+fn classify_upload(error: UploadError) -> CycleError {
+    match error {
+        UploadError::Server(error) => classify_error(error),
+        UploadError::Local(detail) => CycleError::Offline(detail),
+    }
+}
+
 /// Runs one full sync cycle (PROTOCOL "Flujo de sincronización del cliente").
 /// Generic over [`SyncApi`] so the cycle is testable end-to-end against the
 /// in-memory mock. Order: schema_tag fresh → epoch (health) → drain inherited
@@ -692,6 +702,10 @@ pub async fn run_cycle<A: SyncApi>(
     app_data_dir: &std::path::Path,
     warn: &(dyn Fn(String) + Sync),
 ) -> Result<(), CycleError> {
+    // The startup step may have failed (it only logs): on the tables of an older
+    // version no cycle runs. The next tick tries again.
+    crate::sync::schema::ensure_sync_schema(conn).map_err(|e| CycleError::Fatal { message: e })?;
+
     // 0. Fresh schema_tag from the _migrations head (NEVER cached, DESIGN §3.1).
     let schema_tag = read_schema_tag(conn).map_err(|e| CycleError::Fatal { message: e })?;
 
@@ -995,14 +1009,14 @@ async fn confirm_files<A: SyncApi>(
                 let outcome =
                     web_blobs::prepare_web_capture_push(api, token, app_data_dir, &mut change)
                         .await
-                        .map_err(CycleError::Offline)?;
+                        .map_err(classify_upload)?;
                 if matches!(outcome, web_blobs::WebPushOutcome::Ready) {
                     web_blobs::confirm_files(conn, &change.row_id).map_err(fatal)?;
                 }
             } else {
                 prepare_asset_push(api, token, conn, app_data_dir, &mut change, limits)
                     .await
-                    .map_err(CycleError::Offline)?;
+                    .map_err(classify_upload)?;
             }
         }
     }
@@ -1122,8 +1136,7 @@ async fn push_cycle<A: SyncApi>(
                         .map_err(|e| CycleError::Fatal { message: e })?;
                 }
                 Err(error) => {
-                    // A network failure during blob upload → back off.
-                    return Err(CycleError::Offline(error));
+                    return Err(classify_upload(error));
                 }
             }
         } else if change.table == "web_captures" && change.op == "upsert" {
@@ -1151,7 +1164,7 @@ async fn push_cycle<A: SyncApi>(
                     )
                     .map_err(|e| CycleError::Fatal { message: e })?;
                 }
-                Err(error) => return Err(CycleError::Offline(error)),
+                Err(error) => return Err(classify_upload(error)),
             }
         } else if change.table == "assets" && change.op == "delete" {
             // The local file is gone with the row: a set-aside for it is resolved

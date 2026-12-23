@@ -291,7 +291,7 @@ fn record_version(
         rusqlite::params![table, row_id],
     )
     .map_err(|e| format!("[sync] failed to drop re-upload entry: {e}"))?;
-    crate::sync::push::record_row_time(conn, table, row_id, row.changed_at)?;
+    crate::sync::push::record_row_time(conn, table, row_id, row.server_seq, row.changed_at)?;
     conn.execute(
         "INSERT INTO sync_row_versions(table_name, row_id, server_seq) VALUES (?1, ?2, ?3)
          ON CONFLICT(table_name, row_id) DO UPDATE SET server_seq = excluded.server_seq",
@@ -802,7 +802,13 @@ pub fn apply_row(
     if known >= row.server_seq && row.server_seq != 0 {
         if known == row.server_seq {
             // Own echo: the server's time, exact even if it adjusted ours.
-            crate::sync::push::record_row_time(conn, table, row_id, row.changed_at)?;
+            crate::sync::push::record_row_time(
+                conn,
+                table,
+                row_id,
+                row.server_seq,
+                row.changed_at,
+            )?;
         }
         return Ok(RowOutcome::Skipped);
     }
@@ -1172,6 +1178,15 @@ fn apply_page_in_tx(
                 conn.execute_batch("RELEASE row_sp;")
                     .map_err(|e| PageError::Sql(format!("[sync] release savepoint: {e}")))?;
                 outcome.journaled += 1;
+            }
+            // A sync table of an older version: not this row's fault. Fail the page
+            // so the cursor stays before it.
+            Err(e)
+                if e.contains("no such table: sync_")
+                    || e.contains("no such column")
+                    || e.contains("has no column named") =>
+            {
+                return Err(PageError::Sql(e));
             }
             Err(_sql_err) => {
                 // Row-local failure → revert just this row and park it as

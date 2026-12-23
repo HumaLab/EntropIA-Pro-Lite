@@ -75,23 +75,27 @@ impl CoalescedOp {
     }
 }
 
-/// Records the server's `changed_at` of the version this device holds.
+/// Records the server's `changed_at` of the version (`server_seq`) this device holds.
 pub fn record_row_time(
     conn: &Connection,
     table: &str,
     row_id: &str,
+    server_seq: i64,
     changed_at: i64,
 ) -> Result<(), String> {
     conn.execute(
-        "INSERT INTO sync_row_times(table_name, row_id, changed_at) VALUES (?1, ?2, ?3)
-         ON CONFLICT(table_name, row_id) DO UPDATE SET changed_at = excluded.changed_at",
-        rusqlite::params![table, row_id, changed_at],
+        "INSERT INTO sync_row_times(table_name, row_id, server_seq, changed_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(table_name, row_id) DO UPDATE SET
+           server_seq = excluded.server_seq, changed_at = excluded.changed_at",
+        rusqlite::params![table, row_id, server_seq, changed_at],
     )
     .map(|_| ())
     .map_err(|e| format!("[sync] failed to record the time of {table}/{row_id}: {e}"))
 }
 
-/// The time recorded by [`record_row_time`], if any.
+/// The time recorded by [`record_row_time`], if any. Only meaningful once the
+/// version itself is forgotten: `pull::remember_row_order` settles it then.
 pub fn row_time(conn: &Connection, table: &str, row_id: &str) -> Result<Option<i64>, String> {
     conn.query_row(
         "SELECT MAX(changed_at) FROM sync_row_times WHERE table_name = ?1 AND row_id = ?2",
@@ -682,7 +686,7 @@ where
                 .map_err(|e| format!("[sync] failed to update row version: {e}"))?;
                 if let Some(op) = op.filter(|_| !is_lost) {
                     let time = op.wire_time(clock_offset_ms);
-                    record_row_time(&tx, &result.table, &result.row_id, time)?;
+                    record_row_time(&tx, &result.table, &result.row_id, result.server_seq, time)?;
                 }
             }
         }

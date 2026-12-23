@@ -391,24 +391,35 @@ pub fn clear_blob_rejected(conn: &Connection, asset_id: &str) -> Result<(), Stri
     .map_err(|e| format!("[sync] failed to resolve blob_too_large conflict for {asset_id}: {e}"))
 }
 
+/// Why the files of a row could not be made available on the server.
+#[derive(Debug)]
+pub enum UploadError {
+    Server(SyncError),
+    /// Database or file error on this device.
+    Local(String),
+}
+
+impl From<SyncError> for UploadError {
+    fn from(error: SyncError) -> Self {
+        Self::Server(error)
+    }
+}
+
+impl From<String> for UploadError {
+    fn from(detail: String) -> Self {
+        Self::Local(detail)
+    }
+}
+
 /// How a blob upload failed: a permanent per-file rejection vs. everything
-/// else (transient). The engine maps only the latter to its offline backoff.
+/// else, which ends the cycle.
 #[derive(Debug)]
 enum BlobUploadError {
     /// `413 blob_too_large`: the file exceeds the server's cap for the
     /// advertised (or observed) limit. Set the file aside, never back off.
     TooLarge,
-    /// Network, other API, or local IO failure: the cycle backs off as before.
-    Transient(String),
-}
-
-impl From<BlobUploadError> for String {
-    fn from(error: BlobUploadError) -> Self {
-        match error {
-            BlobUploadError::TooLarge => "blob_too_large".to_string(),
-            BlobUploadError::Transient(detail) => detail,
-        }
-    }
+    /// Network, other API, or local IO failure.
+    Failed(UploadError),
 }
 
 fn now_ms() -> i64 {
@@ -445,7 +456,7 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
     app_data_dir: &Path,
     change: &mut crate::sync::http::PushChange,
     limits: &HealthLimits,
-) -> Result<AssetPushOutcome, String> {
+) -> Result<AssetPushOutcome, UploadError> {
     let Some(payload) = change.payload.as_ref() else {
         return Ok(AssetPushOutcome::Skip(
             "asset upsert has no payload".to_string(),
@@ -488,11 +499,7 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
         // the advertised cap never applies to it and the row pushes as before.
         // The set-aside gate and the cap below only matter when a PUT would
         // actually be needed.
-        if api
-            .blob_head(token, &digest.sha256)
-            .await
-            .map_err(|error| error.to_string())?
-        {
+        if api.blob_head(token, &digest.sha256).await? {
             // Whatever was rejected before is resolved: the bytes are on the server.
             if blob_rejected(conn, &asset_id)?.is_some() {
                 clear_blob_rejected(conn, &asset_id)?;
@@ -575,7 +582,7 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
                 )?;
                 return Ok(AssetPushOutcome::SetAside);
             }
-            Err(BlobUploadError::Transient(detail)) => return Err(detail),
+            Err(BlobUploadError::Failed(error)) => return Err(error),
         }
         let wire = asset_payload_to_wire(
             change.payload.take().unwrap_or(serde_json::Value::Null),
@@ -605,7 +612,7 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
             ));
         }
         // Confirm with HEAD (uploaded=1 is only trusted post-HEAD, DESIGN §6.3).
-        if api.blob_head(token, &sha256).await.map_err(String::from)? {
+        if api.blob_head(token, &sha256).await? {
             let wire = asset_payload_to_wire(
                 change.payload.take().unwrap_or(serde_json::Value::Null),
                 &rel_path,
@@ -629,7 +636,7 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
 /// HEAD here, so a server restore that dropped the blob triggers a fresh PUT.
 /// A `413 blob_too_large` surfaces as [`BlobUploadError::TooLarge`] (permanent
 /// for this file+limit: the caller sets it aside); everything else is
-/// [`BlobUploadError::Transient`] and keeps the cycle's offline backoff.
+/// [`BlobUploadError::Failed`].
 async fn ensure_blob_on_server<A: crate::sync::http::SyncApi>(
     api: &A,
     token: &str,
@@ -641,13 +648,11 @@ async fn ensure_blob_on_server<A: crate::sync::http::SyncApi>(
     let exists = api
         .blob_head(token, &digest.sha256)
         .await
-        .map_err(|error| BlobUploadError::Transient(error.to_string()))?;
+        .map_err(|error| BlobUploadError::Failed(error.into()))?;
     if !exists {
         let bytes = std::fs::read(local_path).map_err(|e| {
-            BlobUploadError::Transient(format!(
-                "[sync] failed to read blob {}: {e}",
-                local_path.display()
-            ))
+            let detail = format!("[sync] failed to read blob {}: {e}", local_path.display());
+            BlobUploadError::Failed(detail.into())
         })?;
         api.blob_put(token, &digest.sha256, bytes)
             .await
@@ -655,11 +660,11 @@ async fn ensure_blob_on_server<A: crate::sync::http::SyncApi>(
                 if is_blob_too_large(&error) {
                     BlobUploadError::TooLarge
                 } else {
-                    BlobUploadError::Transient(error.to_string())
+                    BlobUploadError::Failed(error.into())
                 }
             })?;
     }
-    mark_blob_uploaded(conn, asset_id).map_err(BlobUploadError::Transient)?;
+    mark_blob_uploaded(conn, asset_id).map_err(|detail| BlobUploadError::Failed(detail.into()))?;
     Ok(())
 }
 

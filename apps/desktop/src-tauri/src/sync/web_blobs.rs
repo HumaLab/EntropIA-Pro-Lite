@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
-use super::blobs::{download_blob, hash_file, BlobDownloadError, PendingBlob};
+use super::blobs::{download_blob, hash_file, BlobDownloadError, PendingBlob, UploadError};
 use super::http::{PushChange, SyncApi};
 use crate::navegador::capture_files::{self, Located};
 
@@ -248,7 +248,7 @@ pub(crate) async fn prepare_web_capture_push<A: SyncApi>(
     token: &str,
     app_data_dir: &Path,
     change: &mut PushChange,
-) -> Result<WebPushOutcome, String> {
+) -> Result<WebPushOutcome, UploadError> {
     let Some(Value::Object(payload)) = change.payload.as_mut() else {
         return Ok(WebPushOutcome::Skip(
             "capture upsert has no payload".to_string(),
@@ -293,20 +293,12 @@ pub(crate) async fn prepare_web_capture_push<A: SyncApi>(
                     file.role.as_str()
                 )));
             }
-            let present = api
-                .blob_head(token, &file.sha256)
-                .await
-                .map_err(String::from)?;
+            let present = api.blob_head(token, &file.sha256).await?;
             if !present {
                 api.blob_put_file(token, &file.sha256, &path, file.size)
-                    .await
-                    .map_err(String::from)?;
+                    .await?;
             }
-        } else if !api
-            .blob_head(token, &file.sha256)
-            .await
-            .map_err(String::from)?
-        {
+        } else if !api.blob_head(token, &file.sha256).await? {
             return Ok(WebPushOutcome::Skip(format!(
                 "the {} file is missing and the server does not hold it",
                 file.role.as_str()

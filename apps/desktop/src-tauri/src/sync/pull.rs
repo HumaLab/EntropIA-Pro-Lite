@@ -93,14 +93,17 @@ pub fn check_epoch(conn: &Connection, server_epoch: &str) -> Result<bool, String
 }
 
 /// Keeps the order of the versions about to be forgotten for the rows whose time
-/// was never recorded (archives from before `sync_row_times`). Every reset of
+/// is unknown: never recorded, or recorded for an older version (an app from
+/// before `sync_row_times` synced in between). Every reset of
 /// `sync_row_versions` calls it first, inside its transaction.
 pub(crate) fn remember_row_order(conn: &Connection) -> Result<(), String> {
     conn.execute(
-        "INSERT INTO sync_row_times(table_name, row_id, changed_at)
-         SELECT table_name, row_id, ?1 + server_seq FROM sync_row_versions
+        "INSERT INTO sync_row_times(table_name, row_id, server_seq, changed_at)
+         SELECT table_name, row_id, server_seq, ?1 + server_seq FROM sync_row_versions
           WHERE table_name <> 'writing_envelopes'
-         ON CONFLICT(table_name, row_id) DO NOTHING",
+         ON CONFLICT(table_name, row_id) DO UPDATE SET
+           server_seq = excluded.server_seq, changed_at = excluded.changed_at
+          WHERE sync_row_times.server_seq <> excluded.server_seq",
         [UNDATED_MS],
     )
     .map(|_| ())

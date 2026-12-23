@@ -1595,7 +1595,7 @@ async fn the_missing_part_of_the_library_is_known_before_freeing() {
         (0, true)
     );
 
-    // A complete cycle, then writings only: nothing is asked to the server.
+    // A complete cycle, then writings only.
     *api.account_scope.lock().unwrap() = "all".to_string();
     cycle(&api, &conn, dir.path()).await.expect("all");
     *api.account_scope.lock().unwrap() = "writings".to_string();
@@ -1607,12 +1607,10 @@ async fn the_missing_part_of_the_library_is_known_before_freeing() {
            VALUES ('w', 'file', 'h', 'web/x', 1);",
     )
     .expect("pending files");
-    let pulls = *api.plain_pull_calls.lock().unwrap();
     assert_eq!(
         missing(library_missing(&api, "tok", db_path.clone()).await.unwrap()),
         (2, true)
     );
-    assert_eq!(*api.plain_pull_calls.lock().unwrap(), pulls);
 
     // Parked rows, or a cycle stopped halfway by the scope: incomplete.
     conn.execute_batch(
@@ -1641,4 +1639,130 @@ async fn the_missing_part_of_the_library_is_known_before_freeing() {
         missing(library_missing(&api, "tok", db_path.clone()).await.unwrap()),
         (0, false)
     );
+}
+
+/// The engine never works on tables of an older version: it upgrades them itself,
+/// and while it cannot, no cycle runs and the server's rows wait.
+#[tokio::test]
+async fn a_cycle_upgrades_the_schema_or_does_not_run() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    conn.execute_batch(
+        "DROP TABLE sync_row_times;
+         DROP TABLE sync_oplog;
+         CREATE VIEW sync_oplog AS SELECT 1 AS seq;",
+    )
+    .expect("a table that cannot be upgraded");
+    api.queue_pull_page(page(vec![collection_row("c1", 20)], 20, false));
+    for _ in 0..2 {
+        let error = cycle(&api, &conn, dir.path()).await.expect_err("no cycle");
+        assert!(matches!(error, CycleError::Fatal { .. }), "got {error:?}");
+    }
+    assert_eq!(*api.plain_pull_calls.lock().unwrap(), 0);
+    assert_eq!(meta_get_i64(&conn, "last_pull_seq").unwrap(), CURSOR);
+
+    conn.execute_batch("DROP VIEW sync_oplog;").expect("fixed");
+    cycle(&api, &conn, dir.path()).await.expect("upgraded");
+    assert!(exists(&conn, "collections", "c1"));
+    assert_eq!(conflicts(&conn), 0);
+}
+
+/// Whatever the cause, a missing sync table fails the page: its rows stay on the
+/// server's side of the cursor instead of being skipped.
+#[test]
+fn a_missing_table_never_moves_the_cursor() {
+    let conn = session_db();
+    conn.execute_batch("DROP TABLE sync_row_times;")
+        .expect("old");
+    let dir = app_dir();
+    let mut ctx = super::apply::ApplyContext::new(dir.path());
+    super::apply::apply_page(&conn, &mut ctx, &[collection_row("c1", 20)], 20)
+        .expect_err("the page fails");
+    assert_eq!(meta_get_i64(&conn, "last_pull_seq").unwrap(), CURSOR);
+    assert_eq!(conflicts(&conn), 0);
+}
+
+/// The previous app version synced in between and wrote no times: a time that is
+/// not the one of the held version is not used.
+#[tokio::test]
+async fn a_time_of_another_version_is_ignored() {
+    let dir = app_dir();
+    let api = capable_api();
+    let (conn, time) = synced_collections(&api, dir.path(), &["c1"]).await;
+    conn.execute(
+        "UPDATE sync_row_versions SET server_seq = 40 WHERE row_id = 'c1'",
+        [],
+    )
+    .expect("a version without its time");
+    // Another device that knows an older version, also without its time.
+    let older = c1_at(super::push::UNDATED_MS, 39);
+    *api.library_generation.lock().unwrap() = 1;
+    api.queue_pull_page(page(vec![older], 100, false));
+    cycle(&api, &conn, dir.path())
+        .await
+        .expect("after the free");
+    assert_eq!(c1_name(&conn).as_deref(), Some("C"));
+    let pushed = take_pushed(&api);
+    assert_eq!(pushed[0].changed_at, super::push::UNDATED_MS + 40);
+    assert_ne!(pushed[0].changed_at, time);
+}
+
+/// S11: a finished download gets old. What other devices sent since counts; what
+/// this one sent does not.
+#[tokio::test]
+async fn rows_sent_by_others_since_the_last_sync_count_as_missing() {
+    use super::commands::library_missing;
+    let dir = app_dir();
+    let db_path = dir.path().join("archive.sqlite");
+    let conn = file_db(&db_path);
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_collection(&conn, "c1");
+    cycle(&api, &conn, dir.path()).await.expect("all");
+    let complete = || async {
+        let answer = library_missing(&api, "tok", db_path.clone()).await;
+        answer.expect("answer").complete
+    };
+    assert!(complete().await);
+
+    let echo = collection_row("c1", version(&conn, "collections", "c1"));
+    api.queue_pull_page(page(vec![echo.clone()], 100, false));
+    assert!(complete().await, "our own row");
+    api.queue_pull_page(page(vec![echo, collection_row("c2", 90)], 100, false));
+    assert!(!complete().await);
+
+    api.set_cursor_ahead(1);
+    assert!(!complete().await, "the server did not answer");
+}
+
+/// A full account is shown as such, not as a missing connection, both when a file
+/// goes up with its row and when it goes up alone.
+#[tokio::test]
+async fn a_full_server_is_not_a_missing_connection() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_assets(&conn, dir.path(), &["a1"]);
+    let full = || Some(api_failure(507, "insufficient_storage"));
+    let is_full = |result: Result<(), CycleError>| {
+        assert!(
+            matches!(&result, Err(CycleError::Fatal { message }) if message.contains("lleno")),
+            "{result:?}"
+        );
+    };
+    *api.blob_put_failure.lock().unwrap() = full();
+    is_full(cycle(&api, &conn, dir.path()).await);
+    *api.blob_put_failure.lock().unwrap() = None;
+    cycle(&api, &conn, dir.path()).await.expect("synced");
+
+    super::blobs::reverify_all_blobs(&conn).expect("unconfirmed");
+    api.existing_blobs.lock().unwrap().clear();
+    *api.blob_put_failure.lock().unwrap() = full();
+    is_full(cycle(&api, &conn, dir.path()).await);
+    *api.blob_put_failure.lock().unwrap() = Some(MockBlobFailure::Network("reset".to_string()));
+    let result = cycle(&api, &conn, dir.path()).await;
+    assert!(matches!(result, Err(CycleError::Offline(_))), "{result:?}");
 }
