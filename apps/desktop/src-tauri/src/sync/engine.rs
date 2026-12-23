@@ -30,7 +30,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 
@@ -46,7 +46,9 @@ use crate::sync::push::{
     DEFAULT_MAX_PUSH_BYTES,
 };
 use crate::sync::research_capture::{OUTBOX_PREFIX, RECEIVE_PREFIX};
-use crate::sync::session::{meta_get, meta_get_i64, meta_set_i64, read_token};
+use crate::sync::session::{
+    meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64, read_token, STORAGE_FULL_KEY,
+};
 
 const LOG_SOURCE: &str = "sync/engine";
 
@@ -99,6 +101,22 @@ pub struct OversizedBlobNotice {
     pub limit_mb: Option<i64>,
 }
 
+/// Files left out of the last push because the account's storage is full (507
+/// `insufficient_storage`). Everything else keeps syncing, so this travels next
+/// to the state instead of being one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageFullNotice {
+    pub files: i64,
+    pub bytes: i64,
+}
+
+impl StorageFullNotice {
+    fn add(&mut self, size: i64) {
+        self.files += 1;
+        self.bytes += size;
+    }
+}
+
 /// The full `sync:status` payload (DESIGN §11, PROTOCOL step 9). Emitted on every
 /// transition and at the end of every cycle. Also returned verbatim by the
 /// `sync_status` command for UI bootstrap.
@@ -132,6 +150,9 @@ pub struct SyncStatus {
     /// carries the file name + limit for the localized frontend notice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oversized_blob: Option<OversizedBlobNotice>,
+    /// Files that did not fit in the account's storage: `None` while all fit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_full: Option<StorageFullNotice>,
 }
 
 impl SyncStatus {
@@ -146,6 +167,7 @@ impl SyncStatus {
             clock_warning: false,
             message: None,
             oversized_blob: None,
+            storage_full: None,
         }
     }
 }
@@ -856,6 +878,7 @@ async fn push_cycle<A: SyncApi>(
 ) -> Result<(), CycleError> {
     let snapshot = snapshot_oplog(conn).map_err(|e| CycleError::Fatal { message: e })?;
     if snapshot == 0 {
+        record_storage_full(conn, &StorageFullNotice::default())?;
         return Ok(()); // Nothing dirty; skip the empty push.
     }
     let mut ops = coalesce_ops(conn, snapshot).map_err(|e| CycleError::Fatal { message: e })?;
@@ -890,10 +913,29 @@ async fn push_cycle<A: SyncApi>(
     // its blob is accepted, and purging it would lose the reference). The
     // set-aside is retried only when the advertised limit grows or the file
     // changes — never in a loop, never as offline.
+    //
+    // A file the account has no room for (507) also waits with its oplog entries,
+    // and the rest of the cycle (the pull included) goes on.
+    let mut waiting = StorageFullNotice::default();
+    let mut refused_size: Option<i64> = None;
     let mut ready = Vec::with_capacity(changes.len());
     for mut change in changes.drain(..) {
         if change.table == "assets" && change.op == "upsert" {
-            match prepare_asset_push(api, token, conn, app_data_dir, &mut change, limits).await {
+            match prepare_asset_push(
+                api,
+                token,
+                conn,
+                app_data_dir,
+                &mut change,
+                limits,
+                refused_size,
+            )
+            .await
+            {
+                Ok(AssetPushOutcome::StorageFull(size)) => {
+                    waiting.add(size);
+                    refused_size = Some(refused_size.map_or(size, |refused| refused.min(size)));
+                }
                 Ok(AssetPushOutcome::Ready) => ready.push(change),
                 Ok(AssetPushOutcome::SetAside) => {
                     // Kept aside: oplog entries stay, the row skips this push.
@@ -924,6 +966,9 @@ async fn push_cycle<A: SyncApi>(
             .await
             {
                 Ok(crate::sync::web_blobs::WebPushOutcome::Ready) => ready.push(change),
+                Ok(crate::sync::web_blobs::WebPushOutcome::StorageFull(size)) => {
+                    waiting.add(size);
+                }
                 Ok(crate::sync::web_blobs::WebPushOutcome::Skip(reason)) => {
                     warn(format!(
                         "Capture {} omitida del push: {reason}",
@@ -952,6 +997,14 @@ async fn push_cycle<A: SyncApi>(
             ready.push(change);
         }
     }
+
+    if waiting.files > 0 {
+        warn(format!(
+            "Sin espacio en la cuenta: {} archivos sin subir ({} bytes)",
+            waiting.files, waiting.bytes
+        ));
+    }
+    record_storage_full(conn, &waiting)?;
 
     if ready.is_empty() {
         return Ok(());
@@ -989,6 +1042,18 @@ async fn push_cycle<A: SyncApi>(
     .map_err(|e| CycleError::Fatal { message: e })?;
 
     Ok(())
+}
+
+/// Keeps what the last push left out for lack of space, for [`build_status`].
+fn record_storage_full(conn: &Connection, notice: &StorageFullNotice) -> Result<(), CycleError> {
+    let saved = if notice.files == 0 {
+        meta_delete(conn, STORAGE_FULL_KEY)
+    } else {
+        serde_json::to_string(notice)
+            .map_err(|e| e.to_string())
+            .and_then(|json| meta_set(conn, STORAGE_FULL_KEY, &json))
+    };
+    saved.map_err(|e| CycleError::Fatal { message: e })
 }
 
 // ---------------------------------------------------------------------------
@@ -1085,6 +1150,10 @@ pub fn build_status(conn: &Connection, state: SyncState, message: Option<String>
             size_bytes: rejected.size,
             limit_mb: rejected.limit_mb,
         });
+    let storage_full = meta_get(conn, STORAGE_FULL_KEY)
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str(&json).ok());
     SyncStatus {
         state,
         last_sync_at,
@@ -1095,6 +1164,7 @@ pub fn build_status(conn: &Connection, state: SyncState, message: Option<String>
         clock_warning: offset.abs() > CLOCK_WARNING_MS,
         message,
         oversized_blob,
+        storage_full,
     }
 }
 
@@ -1245,6 +1315,7 @@ mod close_tests {
             clock_warning: false,
             message: None,
             oversized_blob: None,
+            storage_full: None,
         }
     }
 

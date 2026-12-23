@@ -414,6 +414,20 @@ describe('SyncSettingsCard — oversized file notice (S1)', () => {
     expect(screen.getByText(/administrador del servidor/)).toBeInTheDocument()
   })
 
+  it('tells how many files were left out when the storage is full', async () => {
+    setSyncState(status({ storage_full: { files: 176, bytes: 10 * 1024 ** 2 } }))
+    render(SyncSettingsCard)
+
+    expect(await screen.findByText('Te quedaste sin espacio en la nube')).toBeInTheDocument()
+    expect(screen.getByText(/Archivos sin subir: 176 \(10\.0 MB\)/)).toBeInTheDocument()
+
+    // The way out is right there: the button opens the plan request.
+    await fireEvent.click(screen.getByRole('button', { name: 'Pedir más espacio' }))
+    expect(
+      await screen.findByText('Solicitar cambio de plan', { selector: 'h3' })
+    ).toBeInTheDocument()
+  })
+
   it('explains an unknown server limit without naming a number', async () => {
     setSyncState(
       status({

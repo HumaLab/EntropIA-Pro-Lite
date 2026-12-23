@@ -56,6 +56,8 @@
   import SocialImportIndicator from './SocialImportIndicator.svelte'
   import WebSendingIndicator from './WebSendingIndicator.svelte'
   import NotificationBell from './NotificationBell.svelte'
+  import WebPeek from './WebPeek.svelte'
+  import { webPeek } from '$lib/web-peek'
   import HelpBubble from '../components/HelpBubble.svelte'
   import WorkPane from './WorkPane.svelte'
   import ImportSourcesFlow from '../views/ImportSourcesFlow.svelte'
@@ -699,6 +701,11 @@
   <!-- The help bubble (S13, D9): one floating entry point for the whole app,
        visible on every screen, in Lite and Pro. -->
   <HelpBubble />
+
+  <!-- A web page opened from anywhere in the app, in a small floating window. -->
+  {#if $webPeek}
+    <WebPeek url={$webPeek.url} />
+  {/if}
 
   {#if showImport}
     <ImportSourcesFlow onClose={() => (showImport = false)} />

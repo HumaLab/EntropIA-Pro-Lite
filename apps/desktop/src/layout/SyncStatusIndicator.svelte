@@ -37,7 +37,9 @@
       /reloj del dispositivo|clock[_ ]skew|device clock/i.test(status.message ?? '')
   )
 
-  const variant = $derived(badgeVariantForState(status.state, status.conflicts, clockWarning))
+  const variant = $derived(
+    badgeVariantForState(status.state, status.conflicts, clockWarning, Boolean(status.storage_full))
+  )
 
   const label = $derived.by(() => {
     $currentLocale
@@ -52,7 +54,7 @@
         return t('sync.statusbar.error')
       case 'idle':
       default:
-        return t('sync.statusbar.idle')
+        return t(status.storage_full ? 'sync.statusbar.storageFull' : 'sync.statusbar.idle')
     }
   })
 
@@ -95,6 +97,13 @@
     if (status.conflicts > 0)
       lines.push(t('sync.statusbar.conflictsTooltip', { count: status.conflicts }))
     if (status.oversized_blob) lines.push(describeOversized(status.oversized_blob))
+    if (status.storage_full)
+      lines.push(
+        t('sync.statusbar.storageFullDetail', {
+          count: status.storage_full.files,
+          size: formatBytes(status.storage_full.bytes),
+        })
+      )
     if (status.message) lines.push(describeSyncError(status.message))
     if (status.clock_warning) lines.push(t('sync.statusbar.clockWarning'))
     return lines.join('\n')

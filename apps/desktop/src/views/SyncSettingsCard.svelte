@@ -672,6 +672,34 @@
           </p>
         </div>
 
+        <!-- ── Account storage full: files left out of the last push (507) ── -->
+        {#if status.storage_full}
+          <div class="sync-card__conflict-summary" data-testid="sync-storage-full-notice">
+            <div>
+              <strong>{t('sync.card.storageFullTitle')}</strong>
+              <p class="settings__hint">
+                {t('sync.card.storageFullBody', {
+                  count: status.storage_full.files,
+                  size: formatBytes(status.storage_full.bytes),
+                })}
+              </p>
+            </div>
+            <!-- A request already in review has its own banner next to the usage. -->
+            {#if !pendingPlanRequest}
+              <div class="sync-card__conflict-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onclick={openPlanModal}
+                  disabled={busy !== null}
+                >
+                  {t('sync.card.storageFullAction')}
+                </Button>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
         <!-- ── Auto-sync ── -->
         <div class="sync-card__block">
           <h3>{t('sync.card.autoSyncTitle')}</h3>
