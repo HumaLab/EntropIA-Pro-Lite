@@ -98,6 +98,9 @@ pub struct BatchSnapshotDto {
     pub progress_total: Option<i64>,
     pub progress_unknown_tasks: i64,
     pub configuration_blocked_tasks: i64,
+    /// The batch still has pages to read with the shared OCRL engine, which
+    /// needs its downloaded package (`ppocr_v6_local_info`).
+    pub needs_shared_ocr_engine: bool,
     pub tasks_by_state: Vec<StateCountDto>,
     pub tasks_by_kind: Vec<StateCountDto>,
     pub collections: Vec<CollectionRefDto>,
@@ -450,6 +453,7 @@ fn snapshot_dto(conn: &Connection, snapshot: repository::BatchSnapshot) -> Batch
         progress_total: snapshot.progress_total,
         progress_unknown_tasks: snapshot.progress_unknown_tasks,
         configuration_blocked_tasks: snapshot.configuration_blocked_tasks,
+        needs_shared_ocr_engine: snapshot.needs_shared_ocr_engine,
         tasks_by_state: snapshot
             .tasks_by_state
             .into_iter()
@@ -572,6 +576,10 @@ pub const OCR_INCLUDE_NATIVE: &str = "ocr_include_native";
 /// local OCRH pipeline (layout + PaddleOCR-VL or GLM-OCR) instead of OCRL
 /// (layout + PaddleOCR). Remote and auto modes already run OCRH.
 pub const OCR_LOCAL_HIGH: &str = "ocr_local_high";
+/// Batch OCR modifier: read with OCRL whatever the OCRH mode is. In Lite that
+/// is the shared local engine; in Pro, the engine chosen for OCRL. It cannot
+/// be combined with [`OCR_LOCAL_HIGH`].
+pub const OCR_LOCAL_LIGHT: &str = "ocr_local_light";
 
 pub fn prepare_batch(
     conn: &Connection,
@@ -585,6 +593,10 @@ pub fn prepare_batch(
             "invalid_selection: a request id and at least one collection or item are required"
                 .to_string(),
         );
+    }
+    let asks = |modifier: &str| operations.iter().any(|op| op == modifier);
+    if asks(OCR_LOCAL_LIGHT) && asks(OCR_LOCAL_HIGH) {
+        return Err("invalid_selection: choose OCRL or local OCRH, not both".to_string());
     }
     let mut ops: Vec<String> = operations
         .iter()
@@ -602,10 +614,10 @@ pub fn prepare_batch(
         })
         .cloned()
         .collect();
-    // Both OCR modifiers only refine OCR; alone they select nothing.
+    // The OCR modifiers only refine OCR; alone they select nothing.
     if ops.iter().any(|op| op == "ocr") {
-        for modifier in [OCR_INCLUDE_NATIVE, OCR_LOCAL_HIGH] {
-            if operations.iter().any(|op| op == modifier) {
+        for modifier in [OCR_INCLUDE_NATIVE, OCR_LOCAL_HIGH, OCR_LOCAL_LIGHT] {
+            if asks(modifier) {
                 ops.push(modifier.to_string());
             }
         }
@@ -1716,6 +1728,39 @@ mod tests {
             batch_snapshot(&conn, &high.batch_id).unwrap().operations,
             vec!["ocr".to_string(), "ocr_local_high".to_string()]
         );
+    }
+
+    #[test]
+    fn prepare_takes_ocrl_with_ocr_and_refuses_it_beside_local_ocrh() {
+        let (_dir, conn) = archive();
+        let prepare = |request: &str, operations: &[&str]| {
+            prepare_batch(&conn, request, &[ALFA.to_string()], &[], &ops(operations))
+        };
+        let stored = |prepared: PrepareResponse| {
+            batch_snapshot(&conn, &prepared.batch_id)
+                .unwrap()
+                .operations
+        };
+        assert_eq!(
+            stored(prepare("req-1", &["ocr_local_light", "ocr", "ocr_include_native"]).unwrap()),
+            ["ocr", "ocr_include_native", "ocr_local_light"]
+        );
+        // Like the other modifiers, it only refines OCR.
+        assert_eq!(
+            stored(prepare("req-2", &["embeddings", "ocr_local_light"]).unwrap()),
+            ["embeddings"]
+        );
+        assert!(prepare("req-3", &["ocr_local_light"])
+            .unwrap_err()
+            .starts_with("invalid_selection: select OCR"));
+
+        let before = batch_count(&conn);
+        assert_eq!(
+            prepare("req-4", &["ocr", "ocr_local_light", "ocr_local_high"]).unwrap_err(),
+            "invalid_selection: choose OCRL or local OCRH, not both"
+        );
+        assert_eq!(batch_count(&conn), before);
+        assert!(repository::find_request(&conn, "req-4").unwrap().is_none());
     }
 
     fn snapshot_collection_ids(conn: &Connection, batch_id: &str) -> Vec<String> {

@@ -723,14 +723,16 @@ pub async fn ppocr_v6_local_info(
 
 /// Install what `dir` lacks of the OCRL package, checking the size and SHA-256
 /// of every file. Emits `ppocr-v6:download_progress` and
-/// `ppocr-v6:download_complete` per file; a failure is logged here.
+/// `ppocr-v6:download_complete` per file; a failure is logged here. Once every
+/// file is right, the OCR that waited for them goes on by itself.
 fn install_ocrl_package(
     app_handle: &AppHandle,
-    dir: &std::path::Path,
+    db_path: &std::path::Path,
 ) -> Result<&'static str, String> {
-    use super::ppocr_v6_local::{install_verified, url, PACKAGE_FILES};
+    use super::ppocr_v6_local::{install_verified, models_dir, url, PACKAGE_FILES};
     use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
 
+    let dir = &models_dir(db_path);
     let install = || {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("Failed to create OCRL package dir {}: {e}", dir.display()))?;
@@ -759,14 +761,37 @@ fn install_ocrl_package(
         })
     };
     let result = install();
-    if let Err(error) = &result {
-        crate::app_logs::error(
+    match &result {
+        Ok(_) => resume_ocr_waiting_for_the_package(db_path),
+        Err(error) => crate::app_logs::error(
             app_handle,
             "ppocr-v6/download",
             format!("Descarga del paquete de OCRL falló: {error}"),
-        );
+        ),
     }
     result
+}
+
+/// Requeues the OCR parked for the OCRL package, now that it is installed.
+/// Best effort: the install stands, and the next start tries again.
+fn resume_ocr_waiting_for_the_package(db_path: &std::path::Path) {
+    use crate::processing::repository;
+    let resume = || {
+        let conn = crate::db::open::open_archive_connection(db_path)?;
+        if !repository::is_schema_ready(&conn)? {
+            return Ok(0);
+        }
+        repository::resume_ocrl_package_blocked(&conn)
+    };
+    match resume() {
+        Ok(0) => {}
+        Ok(resumed) => {
+            log::info!(target: "OCR", "Resumed {resumed} queue unit(s) waiting for the OCRL package")
+        }
+        Err(error) => {
+            log::warn!(target: "OCR", "Could not resume the OCR waiting for the OCRL package: {error}")
+        }
+    }
 }
 
 /// Pro: download what is missing of the OCRL package in the background.
@@ -782,9 +807,10 @@ pub async fn ppocr_v6_download_models(
     use super::ppocr_v6_local::{models_dir, unverified_files, PACKAGE_FILES};
     use tauri::Emitter;
 
-    let dir = models_dir(&db.db_path);
-    let install_dir = dir.clone();
+    let db_path = db.db_path.clone();
+    let install_db_path = db_path.clone();
     let missing_bytes = tokio::task::spawn_blocking(move || {
+        let dir = models_dir(&db_path);
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("Failed to create OCRL package dir {}: {e}", dir.display()))?;
         let missing_bytes = unverified_files(&dir, &PACKAGE_FILES)
@@ -794,6 +820,8 @@ pub async fn ppocr_v6_download_models(
         // A full disk is answered now, not by an event after "started".
         if missing_bytes > 0 {
             crate::llm::download::ensure_room_in(&dir, missing_bytes)?;
+        } else {
+            resume_ocr_waiting_for_the_package(&db_path);
         }
         Ok::<_, String>(missing_bytes)
     })
@@ -806,7 +834,7 @@ pub async fn ppocr_v6_download_models(
     tauri::async_runtime::spawn(async move {
         let worker_handle = app_handle.clone();
         let error = match tokio::task::spawn_blocking(move || {
-            install_ocrl_package(&worker_handle, &install_dir)
+            install_ocrl_package(&worker_handle, &install_db_path)
         })
         .await
         {
@@ -831,8 +859,8 @@ pub async fn ppocr_v6_download_models(
     db: State<'_, AppDbState>,
     app_handle: AppHandle,
 ) -> Result<String, String> {
-    let dir = super::ppocr_v6_local::models_dir(&db.db_path);
-    tokio::task::spawn_blocking(move || install_ocrl_package(&app_handle, &dir))
+    let db_path = db.db_path.clone();
+    tokio::task::spawn_blocking(move || install_ocrl_package(&app_handle, &db_path))
         .await
         .map_err(|e| format!("Download task panicked: {e}"))?
         .map(str::to_string)
@@ -1901,6 +1929,54 @@ mod tests {
         }
     }
     use tempfile::tempdir;
+
+    /// No GLM-OCR key anywhere: the batch waits for the package alone, and
+    /// goes on when it is installed.
+    #[test]
+    fn an_ocrl_batch_waits_for_its_package_and_goes_on_once_it_is_installed() {
+        use crate::automation::test_archive::seeded_archive;
+        use crate::processing::{commands, ocr::OCR_TINY_CONTRACT, repository};
+        let dir = tempdir().unwrap();
+        // An archive still without its queue has nothing to wake.
+        resume_ocr_waiting_for_the_package(&dir.path().join("new.sqlite"));
+
+        let db_path = seeded_archive(dir.path());
+        let conn = commands::open_ready(&db_path).unwrap();
+        let collection: String = conn
+            .query_row(
+                "SELECT i.collection_id FROM assets a JOIN items i ON i.id = a.item_id LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        conn.execute("DELETE FROM extractions", []).unwrap();
+        let operations = ["ocr", "ocr_local_light"].map(String::from);
+        let batch = commands::prepare_batch(&conn, "req-1", &[collection], &[], &operations)
+            .unwrap()
+            .batch_id;
+        repository::advance_planning(&conn, &batch, 10, 200).unwrap();
+        let snapshot = || commands::batch_snapshot(&conn, &batch).unwrap();
+        assert!(snapshot().needs_shared_ocr_engine);
+        let blocked = conn
+            .execute(
+                "UPDATE processing_tasks SET state = 'blocked',
+                   last_error_code = 'configuration_required_ocrl'
+                 WHERE kind = 'ocr' AND contract_hash = ?1",
+                [OCR_TINY_CONTRACT],
+            )
+            .unwrap() as i64;
+        assert!(blocked > 0);
+        assert_eq!(snapshot().configuration_blocked_tasks, blocked);
+
+        resume_ocr_waiting_for_the_package(&db_path);
+        assert_eq!(snapshot().configuration_blocked_tasks, 0);
+        let states: Vec<_> = snapshot()
+            .tasks_by_state
+            .into_iter()
+            .map(|state| (state.name, state.count))
+            .collect();
+        assert_eq!(states, [("pending".to_string(), blocked)]);
+    }
 
     #[test]
     fn ocrh_warns_only_when_it_would_run_locally_without_a_gpu() {

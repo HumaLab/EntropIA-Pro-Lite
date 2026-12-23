@@ -23,11 +23,9 @@ use super::ProcessedOcrOutput;
 /// Setting that chooses the OCRL engine in Pro (`tiny`, the default, or
 /// `v5_latin`). The older `ocrl_profile` is not read: Settings stored it on
 /// every save, so it does not tell a choice from a default.
-#[allow(dead_code)] // The batch and library routing reads it next.
 pub(crate) const OCRL_SETTING_ENGINE: &str = "ocrl_engine";
 
 /// The engines OCRL can run.
-#[allow(dead_code)] // The batch and library routing reads it next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum OcrlEngine {
     /// PP-DocLayoutV4 + PP-OCRv6 Tiny, from the downloaded package.
@@ -37,7 +35,6 @@ pub(crate) enum OcrlEngine {
     V5Latin,
 }
 
-#[allow(dead_code)] // The batch and library routing reads it next.
 impl OcrlEngine {
     /// The value stored in the `ocrl_engine` setting.
     pub(crate) const fn id(self) -> &'static str {

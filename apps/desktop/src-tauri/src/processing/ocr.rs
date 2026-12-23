@@ -175,12 +175,20 @@ pub(crate) fn ocr_history_event(
     event.params(params).output_text(&output.text)
 }
 
-/// Resolves the OCR mode a new batch pins for its tasks from the saved OCRH
-/// setting: `glm_ocr`/`auto` → high (auto tries GLM first and falls back,
-/// exactly like the previous worker); `local` → light, or high when the batch
-/// asked for local OCRH (`ocr_local_high`). Frozen at admission — a later
+/// Resolves the OCR mode a new batch pins for its tasks. A batch that asked
+/// for OCRL (`ocr_local_light`) reads with it whatever the OCRH setting says.
+/// Otherwise the setting decides: `glm_ocr`/`auto` → high (auto tries GLM
+/// first and falls back, exactly like the previous worker); `local` → high
+/// when the batch asked for local OCRH (`ocr_local_high`), else OCRL in Pro
+/// and `light`, the remote GLM-OCR, in Lite. Frozen at admission — a later
 /// settings change does not rewrite running batches.
-pub(crate) fn resolve_batch_ocr_mode(conn: &Connection, local_high: bool) -> String {
+pub(crate) fn resolve_batch_ocr_mode(
+    conn: &Connection,
+    ops: &super::repository::BatchOperations,
+) -> String {
+    if ops.ocr_local_light {
+        return ocrl_mode(conn);
+    }
     let mode: String = conn
         .query_row(
             "SELECT value FROM app_settings WHERE key = 'ocrh_mode'",
@@ -190,26 +198,52 @@ pub(crate) fn resolve_batch_ocr_mode(conn: &Connection, local_high: bool) -> Str
         .unwrap_or_else(|_| "local".to_string());
     match mode.to_lowercase().as_str() {
         "glm_ocr" | "high" | "auto" => "high".to_string(),
-        _ if local_high => "high".to_string(),
+        _ if ops.ocr_local_high => "high".to_string(),
+        _ if cfg!(feature = "local-ml") => ocrl_mode(conn),
         _ => "light".to_string(),
     }
 }
 
+/// The mode of the engine the user chose for OCRL. In Lite that is always the
+/// shared engine: `light` there would send the pages to GLM-OCR.
+fn ocrl_mode(conn: &Connection) -> String {
+    use ocr::shared_engine::OcrlEngine;
+    match OcrlEngine::chosen(conn) {
+        OcrlEngine::Tiny => OCR_TINY_MODE,
+        OcrlEngine::V5Latin => "light",
+    }
+    .to_string()
+}
+
+/// The mode and the contract of the shared OCRL engine, for the document
+/// button and for batches. Whether a task reads past a PDF's text layer is not
+/// part of it: the requests linked to the task say so, as for every engine
+/// (`repository::ocr_task_includes_native`).
+pub(crate) const OCR_TINY_MODE: &str = "v6_tiny";
 pub(crate) const OCR_TINY_CONTRACT: &str = "ocr:v6_tiny";
+
+/// Error code of a task that waits for the shared engine's package. Apart from
+/// `configuration_required_ocr`, so that saving a cloud key does not wake it
+/// and installing the package wakes nothing else.
+pub(crate) const OCRL_PACKAGE_REQUIRED_CODE: &str = "configuration_required_ocrl";
 
 fn ocr_unit(
     ctx: &ExecCtx,
     task: &ClaimedTask,
     key: &str,
+    include_native: bool,
     compute: impl FnOnce() -> Result<OcrComputeOutput, String>,
 ) -> Result<OcrComputeOutput, String> {
     if task.contract_hash != OCR_TINY_CONTRACT {
         return ctx.unit(task, key, compute);
     }
-    // Pre-layout Tiny checkpoints (and their text) aren't reusable. Write to
-    // the same unit key so the queue still counts one checkpoint per page.
+    // Pre-layout Tiny checkpoints (and their text) aren't reusable, nor is a
+    // text layer once somebody asked to read past it. Write to the same unit
+    // key so the queue still counts one checkpoint per page.
     if let Some(saved) = ctx.saved_unit::<OcrComputeOutput>(task, key)? {
-        if saved.layout_model == ocr::V4_LAYOUT_MODEL {
+        if saved.layout_model == ocr::V4_LAYOUT_MODEL
+            || (saved.method == "native" && !include_native)
+        {
             return Ok(saved);
         }
     }
@@ -251,6 +285,38 @@ pub(crate) fn map_ocr_error(error: &str) -> ExecOutput {
         code: "ocr_failed".to_string(),
         message: error.to_string(),
     }
+}
+
+/// [`map_ocr_error`] for one task: the shared engine has no key to configure,
+/// so what it lacks is always its package.
+fn map_task_ocr_error(contract_hash: &str, error: &str) -> ExecOutput {
+    match map_ocr_error(error) {
+        ExecOutput::Blocked { message, .. } if contract_hash == OCR_TINY_CONTRACT => {
+            ExecOutput::Blocked {
+                code: OCRL_PACKAGE_REQUIRED_CODE.to_string(),
+                message,
+            }
+        }
+        output => output,
+    }
+}
+
+/// One page of a PDF: its text layer when it is good enough and nobody asked
+/// to read past it (#250), else what `engine` reads.
+fn read_pdf_page(
+    page: &[u8],
+    source: &SourceStamp,
+    include_native: bool,
+    engine: impl FnOnce() -> Result<OcrComputeOutput, String>,
+) -> Result<OcrComputeOutput, String> {
+    if !include_native {
+        if let Ok(text) = ocr::pdf::extract_pdf_text(page) {
+            if ocr::pdf::is_quality_text(&text) {
+                return Ok(native_page_output(text, source.clone()));
+            }
+        }
+    }
+    engine()
 }
 
 #[cfg(feature = "paddle-ocr")]
@@ -345,12 +411,14 @@ fn queued_window_pages(
     let parent: Option<(String, String)> = conn
         .query_row(
             // A GLM window uploads the entire container, not just the range.
-            // Even a completed Tiny task protects its original container page.
+            // While a page waits for the shared engine, or is being read by it,
+            // its container stays here; a finished one no longer holds it.
             "SELECT p.id, p.path FROM assets c JOIN assets p ON p.id = c.parent_asset_id
              WHERE c.id = ?1 AND NOT EXISTS (
                  SELECT 1 FROM assets sibling
                  JOIN processing_tasks t ON t.asset_id_snapshot = sibling.id
                  WHERE sibling.parent_asset_id = p.id AND t.kind = 'ocr' AND t.contract_hash = ?2
+                   AND t.state NOT IN ('succeeded', 'failed', 'skipped', 'cancelled')
              )",
             rusqlite::params![asset_id, OCR_TINY_CONTRACT],
             |row| Ok((row.get(0)?, row.get(1)?)),
@@ -676,7 +744,7 @@ impl Executor for OcrExecutor {
         let started = std::time::Instant::now();
         let tiny = task.contract_hash == OCR_TINY_CONTRACT;
         let mode = if tiny {
-            "v6_tiny"
+            OCR_TINY_MODE
         } else if task.contract_hash == ocr_task_contract("high") {
             "high"
         } else {
@@ -703,8 +771,14 @@ impl Executor for OcrExecutor {
             if children > 0 {
                 return Err("pdf_parent_with_pages: this PDF was imported with per-page assets; run OCR on each page instead of the parent".to_string());
             }
-            // OCRL requires every verified model even when resuming a task.
-            if tiny {
+            // A request that included native text, or one the person made on
+            // the document, wants the engine's reading, not the text layer
+            // back (#250).
+            let include_native =
+                super::repository::ocr_task_includes_native(&self.settings_conn()?, &task.task_id)?;
+            // OCRL requires every verified model even when resuming a task. A
+            // PDF its text layer may serve whole loads them on first need.
+            if tiny && (include_native || asset_type != "pdf") {
                 ocr::shared_engine::ensure_loaded(&self.db_path)?;
             }
             let compute = |asset_type: &str, bytes: &[u8]| {
@@ -726,17 +800,10 @@ impl Executor for OcrExecutor {
                 // The stamp is stored inside the unit: an attempt that resumes
                 // from the checkpoint publishes the stamp of the read that
                 // produced the result, not of its own.
-                return ocr_unit(ctx, task, "image", || {
+                return ocr_unit(ctx, task, "image", include_native, || {
                     compute(&asset_type, &bytes).map(|output| output.read_from(&source))
                 });
             }
-            // A request that included native text wants the engine's reading,
-            // not the text layer back (#250).
-            let include_native = tiny
-                || super::repository::ocr_task_includes_native(
-                    &self.settings_conn()?,
-                    &task.task_id,
-                )?;
             if tiny {
                 let _ = ocr::pdf::ensure_pdfium_path_with_hydrated_runtime(&self.app);
             }
@@ -750,23 +817,16 @@ impl Executor for OcrExecutor {
                 if stop.stopped() {
                     return Err("stopped".to_string());
                 }
-                let output = ocr_unit(ctx, task, &format!("page:{number}"), || {
-                    let native = if include_native {
-                        None
-                    } else {
-                        crate::ocr::pdf::extract_pdf_text(&page).ok()
-                    };
-                    if let Some(text) = native {
-                        if crate::ocr::pdf::is_quality_text(&text) {
-                            return Ok(native_page_output(text, source.clone()));
+                let key = format!("page:{number}");
+                let output = ocr_unit(ctx, task, &key, include_native, || {
+                    read_pdf_page(&page, &source, include_native, || {
+                        if single_page {
+                            if let Some(output) = self.window_result(task) {
+                                return Ok(output.read_from(&source));
+                            }
                         }
-                    }
-                    if single_page {
-                        if let Some(output) = self.window_result(task) {
-                            return Ok(output.read_from(&source));
-                        }
-                    }
-                    compute("pdf", &page).map(|output| output.read_from(&source))
+                        compute("pdf", &page).map(|output| output.read_from(&source))
+                    })
                 })?;
                 outputs.push(output);
             }
@@ -825,7 +885,7 @@ impl Executor for OcrExecutor {
                     output: if error == "stopped" {
                         ExecOutput::Stopped
                     } else {
-                        map_ocr_error(&error)
+                        map_task_ocr_error(&task.contract_hash, &error)
                     },
                 }
             }
@@ -896,7 +956,13 @@ fn merge_pages(pages: Vec<OcrComputeOutput>) -> Result<OcrComputeOutput, String>
         merged.page_methods.push(page.method.clone());
         merged.image_width = merged.image_width.max(page.image_width);
         merged.image_height = merged.image_height.max(page.image_height);
-        merged.layout_model = page.layout_model;
+        // A page served by its text layer has no layout. It must not leave the
+        // shared engine's blocks without the model their labels belong to.
+        if !page.layout_model.is_empty()
+            || merged.rec_profile != ocr::paddle::RecProfile::V6Tiny.id()
+        {
+            merged.layout_model = page.layout_model;
+        }
         merged.provider = page.provider;
         if merged.rec_profile.is_empty() {
             merged.rec_profile = page.rec_profile;
@@ -1562,11 +1628,13 @@ mod tests {
         for key in ["image", "page:1"] {
             ctx.store_unit(&task, key, &legacy).unwrap();
             assert_eq!(
-                ocr_unit(&ctx, &task, key, || Ok(v4.clone())).unwrap().text,
+                ocr_unit(&ctx, &task, key, true, || Ok(v4.clone()))
+                    .unwrap()
+                    .text,
                 "ordered"
             );
             assert_eq!(
-                ocr_unit(&ctx, &task, key, || panic!("already read"))
+                ocr_unit(&ctx, &task, key, true, || panic!("already read"))
                     .unwrap()
                     .text,
                 "ordered"
@@ -1583,6 +1651,77 @@ mod tests {
             done, 2,
             "the two superseded outputs must not count as extra progress"
         );
+
+        // A page its text layer served stays done for the batch, and is read
+        // by the engine once somebody asks to read past that text.
+        let native = page_output("native");
+        ctx.store_unit(&task, "page:2", &native).unwrap();
+        let unit = |include_native, compute: &dyn Fn() -> Result<OcrComputeOutput, String>| {
+            ocr_unit(&ctx, &task, "page:2", include_native, compute)
+                .unwrap()
+                .method
+        };
+        assert_eq!(unit(false, &|| panic!("already read")), "native");
+        assert_eq!(unit(true, &|| Ok(v4.clone())), "paddle");
+        assert_eq!(unit(false, &|| panic!("already read")), "paddle");
+    }
+
+    #[test]
+    fn a_page_with_native_text_reaches_the_engine_only_when_the_request_includes_it() {
+        const LINE: &str =
+            "La sesion del concejo comenzo con la lectura del acta anterior y su aprobacion";
+        let page = text_page_pdf(LINE);
+        let source = SourceStamp::of("assets/doc.pdf", &page);
+        let read = |bytes: &[u8], include_native| {
+            read_pdf_page(bytes, &source, include_native, || Ok(page_output("paddle"))).unwrap()
+        };
+        let native = read(&page, false);
+        assert_eq!(native.method, "native");
+        assert!(native.text.contains("lectura del acta"), "{}", native.text);
+        assert_eq!(native.source, Some(source.clone()));
+        assert_eq!(read(&page, true).method, "paddle");
+        // A scan has no text layer to keep.
+        assert_eq!(read(&container_pdf(1), false).method, "paddle");
+    }
+
+    #[test]
+    fn a_native_last_page_does_not_erase_the_shared_engines_layout_model() {
+        let tiny = OcrComputeOutput {
+            layout_model: "PP-DocLayoutV4".into(),
+            rec_profile: "v6_tiny".into(),
+            ..page_output("paddle")
+        };
+        for pages in [
+            [tiny.clone(), page_output("native")],
+            [page_output("native"), tiny],
+        ] {
+            let merged = merge_pages(pages.to_vec()).unwrap();
+            assert_eq!(merged.layout_model, "PP-DocLayoutV4");
+            assert_eq!(merged.method, "pdf_ocr");
+            let event = ocr_history_event("a1", &merged);
+            assert_eq!(event.tool, "PaddleOCR (local)");
+            assert_eq!(event.model.as_deref(), Some("PP-DocLayoutV4"));
+        }
+    }
+
+    #[test]
+    fn a_missing_model_parks_each_engine_under_its_own_code() {
+        for (contract, code) in [
+            (OCR_TINY_CONTRACT, "configuration_required_ocrl"),
+            ("ocr:light", "configuration_required_ocr"),
+            ("ocr:high", "configuration_required_ocr"),
+        ] {
+            assert!(
+                matches!(map_task_ocr_error(contract, "configuration: falta"),
+                    ExecOutput::Blocked { code: found, message }
+                    if found == code && message == "configuration: falta"),
+                "{contract}"
+            );
+        }
+        assert!(matches!(
+            map_task_ocr_error(OCR_TINY_CONTRACT, "Failed to decode image for OCRL: bad"),
+            ExecOutput::Fatal { .. }
+        ));
     }
 
     #[test]
@@ -1736,21 +1875,31 @@ mod tests {
     }
 
     #[test]
-    fn batch_mode_defaults_to_light_and_honors_saved_settings() {
+    fn batch_mode_defaults_to_local_and_honors_saved_settings() {
         let conn = Connection::open_in_memory().expect("memory db");
         conn.execute_batch(
             "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )
         .expect("settings table");
-        // No row: legacy default is local → light, unless the batch asked for OCRH.
-        assert_eq!(resolve_batch_ocr_mode(&conn, false), "light");
-        assert_eq!(resolve_batch_ocr_mode(&conn, true), "high");
+        // No row: legacy default is local, unless the batch asked for OCRH.
+        let plain = crate::processing::repository::BatchOperations::default();
+        let local_high = crate::processing::repository::BatchOperations {
+            ocr_local_high: true,
+            ..plain.clone()
+        };
+        let local = if cfg!(feature = "local-ml") {
+            OCR_TINY_MODE
+        } else {
+            "light"
+        };
+        assert_eq!(resolve_batch_ocr_mode(&conn, &plain), local);
+        assert_eq!(resolve_batch_ocr_mode(&conn, &local_high), "high");
         conn.execute(
             "INSERT INTO app_settings (key, value) VALUES ('ocrh_mode', 'glm_ocr')",
             [],
         )
         .expect("insert mode");
-        assert_eq!(resolve_batch_ocr_mode(&conn, false), "high");
+        assert_eq!(resolve_batch_ocr_mode(&conn, &plain), "high");
         assert_eq!(ocr_task_contract("high"), "ocr:high");
     }
     #[test]
@@ -2085,6 +2234,32 @@ mod tests {
         bytes
     }
 
+    /// A one-page PDF whose text layer says `line`.
+    fn text_page_pdf(line: &str) -> Vec<u8> {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut document = Document::load_mem(&container_pdf(1)).expect("one page");
+        let font = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        });
+        let content = document.add_object(Stream::new(
+            dictionary! {},
+            format!("BT /F1 12 Tf 20 100 Td ({line}) Tj ET").into_bytes(),
+        ));
+        let page_id = document.get_pages()[&1];
+        let page = document
+            .get_object_mut(page_id)
+            .and_then(Object::as_dict_mut)
+            .expect("page");
+        page.set("Contents", content);
+        page.set(
+            "Resources",
+            dictionary! { "Font" => dictionary! { "F1" => font } },
+        );
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).expect("save pdf");
+        bytes
+    }
+
     /// An archive with container `c` of `total` pages split into `c-p{n}`
     /// assets, and one queued `ocr:high` task for each page in `queued`.
     fn window_db(total: u32, queued: &[u32]) -> Connection {
@@ -2243,19 +2418,27 @@ mod tests {
     }
 
     #[test]
-    fn glm_never_receives_the_raw_container_of_a_tiny_page() {
-        let conn = window_db(3, &[1, 2]);
-        let windows = Mutex::new(PdfWindows::default());
-        let fake = FakeWindows::new(3);
-        queue(&conn, "c-p3", OCR_TINY_CONTRACT, "pending");
-        assert!(fake.run(&conn, &windows, "c-p1").is_none());
-        conn.execute(
-            "UPDATE processing_tasks SET state = 'succeeded' WHERE contract_hash = ?1",
-            [OCR_TINY_CONTRACT],
-        )
-        .unwrap();
-        assert!(fake.run(&conn, &windows, "c-p2").is_none());
-        assert!(fake.calls.borrow().is_empty());
+    fn a_live_shared_engine_page_holds_its_container_back_from_glm_and_a_finished_one_does_not() {
+        for (state, held) in [
+            ("pending", true),
+            ("running", true),
+            ("retry_wait", true),
+            // Waiting for the package, or for a resume, it is still unread.
+            ("blocked", true),
+            ("interrupted", true),
+            ("succeeded", false),
+            ("failed", false),
+            ("skipped", false),
+            ("cancelled", false),
+        ] {
+            let conn = window_db(3, &[1, 2]);
+            let windows = Mutex::new(PdfWindows::default());
+            let fake = FakeWindows::new(3);
+            queue(&conn, "c-p3", OCR_TINY_CONTRACT, state);
+            assert_eq!(fake.run(&conn, &windows, "c-p1").is_none(), held, "{state}");
+            let calls: &[(u32, u32)] = if held { &[] } else { &[(1, 2)] };
+            assert_eq!(*fake.calls.borrow(), calls, "{state}");
+        }
     }
 
     #[test]
