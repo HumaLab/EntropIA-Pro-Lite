@@ -59,6 +59,8 @@
     blockedReason?: string
     /** Each document is a paid OpenRouter request. */
     paid?: boolean
+    /** Told when saving a schema pins the provider of the schema flow. */
+    onprovider?: (provider: ModelRoute) => void
   }
 
   let {
@@ -66,6 +68,7 @@
     collectionIds = [],
     blockedReason = '',
     paid = false,
+    onprovider,
   }: Props = $props()
 
   let schemas = $state<ExtractionSchema[]>([])
@@ -450,7 +453,10 @@
       // Never clear the other slot.
       if (saved?.id) {
         if (schemaProvider) {
-          await settingsSet(providerKeyFor('schema'), schemaProvider).catch(() => {})
+          const provider = schemaProvider
+          await settingsSet(providerKeyFor('schema'), provider)
+            .then(() => onprovider?.(provider))
+            .catch(() => {})
         }
         if (schemaRoute === 'custom' || editingCustomModel.trim()) {
           await settingsSet(customKeyForSchema(saved.id), editingCustomModel.trim()).catch(() => {})

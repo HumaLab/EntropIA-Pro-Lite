@@ -3002,11 +3002,9 @@ describe('schema trial from the batch composer', () => {
       expect(start).toHaveAccessibleDescription(/Primero cargá tu API key de OpenRouter/)
     )
     expect(start).toBeDisabled()
-    if (!LOCAL_ML) {
-      expect(
-        screen.getByText('Cada documento de la prueba es una consulta paga a OpenRouter.')
-      ).toBeInTheDocument()
-    }
+    expect(
+      screen.getByText('Cada documento de la prueba es una consulta paga a OpenRouter.')
+    ).toBeInTheDocument()
   })
 
   it('says the API is switched off when the key is there but disabled', async () => {
@@ -3018,5 +3016,60 @@ describe('schema trial from the batch composer', () => {
     const start = await chooseSchema()
     await waitFor(() => expect(start).toHaveAccessibleDescription(/OpenRouter está desactivada/))
     expect(start).toBeDisabled()
+  })
+
+  it.each([
+    ['openrouter', 'ervidor', 'custom', true],
+    ['custom', 'OpenRouter', 'openrouter', false],
+  ])('follows a provider changed in the editor: %s to %s', async (from, row, to, enabled) => {
+    const settings: Record<string, string> = {
+      schema_provider: from,
+      openai_compatible_base_url: 'http://127.0.0.1:1',
+    }
+    backend(settings)
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'settings_set') {
+        settings[String(args?.['key'])] = String(args?.['value'])
+        return undefined
+      }
+      if (command === 'llm_model_catalog')
+        return [{ id: 'vendor/x', name: 'X', context_length: 1000 }]
+      if (command === 'llm_local_model_ids') return { generation: 'g', ocrCorrection: 'q' }
+      if (command === 'extraction_schemas_list')
+        return [
+          {
+            id: 's1',
+            name: 'Ficha',
+            model: '',
+            fields: [{ name: 'barco', description: '', repeatable: false }],
+          },
+        ]
+      if (command === 'extraction_schema_save') return args?.['schema']
+      return base(command, ...(rest as []))
+    })
+    await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Editar' }))
+    const model = await screen.findByRole('combobox', { name: 'Modelo' })
+    await waitFor(() => expect(model).toBeEnabled())
+    await fireEvent.focus(model)
+    const option = await waitFor(() => {
+      const found = screen
+        .getAllByRole('option')
+        .find((o) => o.textContent!.includes('vendor/x') && o.textContent!.includes(row))
+      expect(found).toBeDefined()
+      return found!
+    })
+    await fireEvent.click(option)
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+    await waitFor(() => expect(settings['schema_provider']).toBe(to))
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Guardar esquema/ })).not.toBeInTheDocument()
+      const start = screen.getByRole('button', { name: 'Procesar muestra aleatoria' })
+      if (enabled) expect(start).toBeEnabled()
+      else expect(start).toBeDisabled()
+    })
   })
 })

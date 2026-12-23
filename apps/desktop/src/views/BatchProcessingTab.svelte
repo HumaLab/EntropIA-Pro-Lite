@@ -1687,7 +1687,8 @@
           blockedReason={schemaOnOpenrouter && openrouterKey !== 'usable'
             ? openrouterKeyMessage
             : ''}
-          paid={!LOCAL_ML && schemaOnOpenrouter}
+          paid={schemaOnOpenrouter}
+          onprovider={(provider) => (flowProviders = { ...flowProviders, schema: provider })}
         />
         {#if draft && draftId}
           <div class="batch-tab__draft">

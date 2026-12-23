@@ -79,8 +79,14 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => {
+/** Answers a manual run still owes: a panel waits for the one left in flight. */
+let owed: Array<() => void> = []
+
+afterEach(async () => {
   cleanup()
+  owed.forEach((settle) => settle())
+  owed = []
+  await Promise.resolve()
 })
 
 const calls = (command: string) =>
@@ -101,7 +107,11 @@ async function mount(props: Record<string, unknown> = {}) {
 function manualRuns() {
   const pending: Array<() => void> = []
   runAsset = ({ assetId, runNo }) =>
-    new Promise((resolve) => pending.push(() => resolve(result(assetId, runNo))))
+    new Promise((resolve) => {
+      const settle = () => resolve(result(assetId, runNo))
+      pending.push(settle)
+      owed.push(settle)
+    })
   return pending
 }
 
@@ -250,6 +260,26 @@ describe('SchemaTrialPanel run loop', () => {
     pending[0]!()
     await new Promise((resolve) => setTimeout(resolve))
     expect(calls('extraction_trial_run_asset')).toHaveLength(1)
+  })
+
+  it('waits for the asset an earlier mount left running before offering a rerun', async () => {
+    stored = [sample('old', 1)]
+    const pending = manualRuns()
+    const { unmount } = await mount()
+    await fireEvent.click(await screen.findByRole('button', { name: RERUN }))
+    await waitFor(() => expect(pending).toHaveLength(1))
+    unmount()
+
+    render(SchemaTrialPanel, { props: { schema, collectionIds: ['c1'] } })
+    expect(button(NEW)).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent('Se detiene al terminar')
+    stored = [sample('old', 1, [result('old-a1', 1)])]
+    pending[0]!()
+    await waitFor(() => expect(button(NEW)).toBeEnabled())
+    await fireEvent.click(button(RERUN))
+    await waitFor(() => expect(calls('extraction_trial_run_asset')).toHaveLength(2))
+    expect(calls('extraction_trial_run_asset')[1]).toMatchObject({ runNo: 2 })
+    pending[1]!()
   })
 
   it('shows a model failure in its cell and goes on', async () => {

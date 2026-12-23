@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** The asset being processed per schema: it outlives the panel that asked for it. */
+  const inFlight = new Map<string, Promise<unknown>>()
+</script>
+
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import {
@@ -71,6 +76,9 @@
   let running = $state(false)
   let stopping = $state(false)
   let discarding = $state(false)
+  /** An earlier mount left an asset running: its result is not listed yet. */
+  // svelte-ignore state_referenced_locally (The parent mounts one panel per schema.)
+  let settling = $state(inFlight.has(schema.id))
   let progress = $state<{ run: number; done: number; total: number } | null>(null)
   /** The sample that came out smaller than asked, and the size asked for. */
   let short = $state<{ id: string; size: number } | null>(null)
@@ -78,7 +86,7 @@
   let opened = $state<{ row: ExtractionRecordRow; fields: SchemaField[] } | null>(null)
   let alive = true
 
-  const busy = $derived(running || discarding)
+  const busy = $derived(running || discarding || settling)
   const shown = $derived(samples.find((sample) => sample.id === selectedId) ?? samples[0] ?? null)
   const runs = $derived(
     [...new Set((shown?.results ?? []).map((result) => result.run_no))].sort((a, b) => a - b)
@@ -141,6 +149,8 @@
   }
 
   onMount(async () => {
+    // Offering the next run before that result is stored would pay for it twice.
+    await inFlight.get(schema.id)?.catch(() => {})
     try {
       const listed = (await listTrialSamples(schema.id)) ?? []
       // A sample created while the list was loading is newer than all of it.
@@ -148,6 +158,8 @@
       samples = [...samples, ...listed.filter((sample) => !local.has(sample.id))]
     } catch (failure) {
       error = describe(failure)
+    } finally {
+      settling = false
     }
   })
 
@@ -165,10 +177,13 @@
   })
 
   async function runLoop(sampleId: string, assetIds: string[], run: number) {
+    const schemaId = schema.id
     progress = { run, done: 0, total: assetIds.length }
     for (const [index, assetId] of assetIds.entries()) {
       if (!alive || stopping) return
-      const result = await runTrialAsset(sampleId, assetId, run)
+      const request = runTrialAsset(sampleId, assetId, run)
+      inFlight.set(schemaId, request)
+      const result = await request.finally(() => inFlight.delete(schemaId))
       samples.find((sample) => sample.id === sampleId)?.results.push(result)
       progress = { run, done: index + 1, total: assetIds.length }
     }
@@ -355,7 +370,7 @@
         {t('batch.trialRun', { number: progress.run })}:
         {t('batch.trialProgress', { done: progress.done, total: progress.total })}
       {/if}
-      {#if running && stopping}{t('batch.trialStopping')}{/if}
+      {#if settling || (running && stopping)}{t('batch.trialStopping')}{/if}
     </span>
   </div>
   {#if newBlocked}
