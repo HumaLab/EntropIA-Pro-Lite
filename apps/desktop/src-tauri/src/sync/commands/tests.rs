@@ -89,3 +89,23 @@ async fn changing_the_scope_goes_to_the_account_before_the_local_copy() {
     assert!(!auto);
     assert_eq!(scope(&conn), "writings");
 }
+
+/// A server without the endpoint must not lock the device out of "all".
+#[tokio::test]
+async fn an_older_server_keeps_the_choice_on_this_device() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("archive.sqlite");
+    let conn = open_sync_connection(&db_path).expect("open");
+    crate::sync::schema::ensure_sync_schema(&conn).expect("sync schema");
+    let api = MockSyncApi::default();
+    *api.scope_failure.lock().unwrap() = Some(MockBlobFailure::Api {
+        status: 404,
+        code: "not_found".to_string(),
+        message: "no such route".to_string(),
+    });
+
+    change_scope(&api, "tok", db_path, "all")
+        .await
+        .expect("stored here");
+    assert_eq!(scope(&conn), "all");
+}

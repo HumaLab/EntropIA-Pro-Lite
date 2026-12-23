@@ -208,7 +208,8 @@ fn scope(conn: &Connection) -> &'static str {
 }
 
 /// Changes the scope on the server and, only once it accepted, in this device's
-/// copy. Returns whether auto-sync is on.
+/// copy. A server without the endpoint (404) leaves the choice on this device.
+/// Returns whether auto-sync is on.
 async fn change_scope<A: SyncApi>(
     api: &A,
     token: &str,
@@ -218,9 +219,10 @@ async fn change_scope<A: SyncApi>(
     if !matches!(scope, "writings" | "all") {
         return Err(format!("[sync] unknown sync scope {scope:?}"));
     }
-    api.put_sync_scope(token, scope)
-        .await
-        .map_err(String::from)?;
+    match api.put_sync_scope(token, scope).await {
+        Err(error) if error.status() != Some(404) => return Err(error.into()),
+        _ => {}
+    }
     let scope = scope.to_string();
     tokio::task::spawn_blocking(move || -> Result<bool, String> {
         let conn = open_sync_connection(&db_path)?;
