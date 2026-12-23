@@ -3245,7 +3245,7 @@ describe('which OCR a batch reads with', () => {
     expect(calls).not.toContain('control')
   })
 
-  it('reads the draft again when its planning moves before the cancel lands', async () => {
+  it('reads the draft again when it moves before the cancel lands', async () => {
     const { sent } = setup()
     const answer = mockInvoke.getMockImplementation()!
     let refusals = 1

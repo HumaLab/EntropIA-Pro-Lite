@@ -707,7 +707,7 @@
       // The revision refuses the cancel if somebody starts it in between.
       await processingControl('cancel', id, current.revision)
     } catch (error) {
-      // Its own planning moves the revision too: look again and decide anew.
+      // A page shared with another batch moves the revision too: look again.
       if (attempts > 1 && String(error).includes('revision_conflict'))
         return cancelUnstartedDraft(id, sharing, attempts - 1)
       throw error
