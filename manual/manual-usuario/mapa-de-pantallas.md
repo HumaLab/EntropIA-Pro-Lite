@@ -3150,7 +3150,7 @@
 - «Descargando DocQuadNet-256 v4…»
 - «Descargar modelo (~13 MB)»
 - «Detector opcional de esquinas de página (~13 MB, Apache-2.0) que complementa el recorte automático, especialmente en fondos difíciles.»
-- «El motor de OCRL que comparten Lite y Pro. Son cuatro archivos: PP-DocLayoutV4, que encuentra los bloques de la página, y el detector, el lector y el alfabeto de PP-OCRv6 Tiny, que leen el texto. Se descargan una sola vez y corren en este equipo, sin API ni GPU.»
+- «El motor de OCRL de EntropIA Lite; en Pro es la opción más rápida, si la elegís en Motores. Son cuatro archivos: PP-DocLayoutV4, que encuentra los bloques de la página, y el detector, el lector y el alfabeto de PP-OCRv6 Tiny, que leen el texto. Se descargan una sola vez y corren en este equipo, sin API ni GPU.»
 - «Embeddings locales (BGE-M3)»
 - «Modelo de OCR de alta precisión que corre en la GPU de este equipo (NVIDIA, o AMD, Intel o Apple con 4 GB o más). Se usa cuando el Modo OCRH es Local.»
 - «Modelo instalado»
@@ -3279,13 +3279,13 @@
 
 ### ocrlEngine
 
-- «El motor de EntropIA Lite, elegido por defecto. Se descarga una sola vez.»
 - «El motor todavía no está en este equipo: se descarga la primera vez que uses OCRL, después de preguntarte. También podés descargarlo en Modelos locales. Hasta entonces, la Biblioteca lee con PP-OCRv5 Latin.»
+- «El predeterminado. Viene con la app, sin descargas.»
+- «La opción más rápida, el motor de EntropIA Lite: en las pruebas del proyecto tardó cerca de la mitad y encontró menos palabras. Se descarga una sola vez.»
 - «Lectura local liviana, sin API ni GPU. Los dos motores encuentran los bloques de la página y leen el texto en este equipo. El elegido también lee las páginas escaneadas de la Biblioteca.»
 - «Motor de OCRL»
 - «PP-DocLayoutV3 + PP-OCRv5 Latin»
 - «PP-DocLayoutV4 + PP-OCRv6 Tiny»
-- «Viene con la app, sin descargas.»
 
 ### parakeetModel
 
@@ -3510,6 +3510,7 @@
 - «Mostrar API key» `settings.showApiKey`
 - «Motores» `settings.enginesTab`
 - «No está en el catálogo de OpenRouter: se valida al crear.» `settings.modelList.unknownModel`
+- «No está instalado. Solo hace falta si elegís este motor en Motores.» `settings.ppocrV6Local.optional`
 - «No se pudo guardar la clave: el sistema no tiene un llavero disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a guardar.» `settings.credentialStoreUnavailable`
 - «Obtener API key» `settings.getApiKeyShort`
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
@@ -3536,10 +3537,10 @@
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
 - «Solo para dictar con el micrófono. No cambia la transcripción de audios importados.» `settings.liveDictationScope`
-- «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
 
 ### Varios (4/4)
 
+- «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`

@@ -175,19 +175,20 @@ mod tests {
         } else {
             Glm
         };
-        assert_eq!(LibraryOcrEngine::chosen(&conn, || false), default);
+        let unasked = || panic!("hashed the package for an engine nobody chose");
+        assert_eq!(LibraryOcrEngine::chosen(&conn, unasked), default);
         conn.execute_batch("CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             .unwrap();
         // (library_ocr_engine, ocrl_engine, package, Lite, Pro)
         for (library, ocrl, package, lite, pro) in [
-            ("", "", true, Glm, Shared),
+            ("", "", true, Glm, V5Latin),
             ("", "", false, Glm, V5Latin),
             ("ocrh", "tiny", true, Glm, Shared),
             ("ocrl", "tiny", true, Shared, Shared),
             ("ocrl", "tiny", false, Shared, V5Latin),
             (" ocrl\n", "v5_latin", true, Shared, V5Latin),
             ("OCRL", "v5_latin", false, Glm, V5Latin),
-            ("glm", "other", true, Glm, Shared),
+            ("glm", "other", true, Glm, V5Latin),
         ] {
             for (key, value) in [("library_ocr_engine", library), ("ocrl_engine", ocrl)] {
                 conn.execute(

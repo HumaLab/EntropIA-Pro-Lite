@@ -394,7 +394,7 @@ const es = {
   'settings.localModels.paddleVlTitle': 'OCRH local (PaddleOCR-VL en la GPU)',
   'settings.localModels.ppocrV6Title': 'Paquete de OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
-    'El motor de OCRL que comparten Lite y Pro. Son cuatro archivos: PP-DocLayoutV4, que encuentra los bloques de la página, y el detector, el lector y el alfabeto de PP-OCRv6 Tiny, que leen el texto. Se descargan una sola vez y corren en este equipo, sin API ni GPU.',
+    'El motor de OCRL de EntropIA Lite; en Pro es la opción más rápida, si la elegís en Motores. Son cuatro archivos: PP-DocLayoutV4, que encuentra los bloques de la página, y el detector, el lector y el alfabeto de PP-OCRv6 Tiny, que leen el texto. Se descargan una sola vez y corren en este equipo, sin API ni GPU.',
   'settings.localModels.docQuadTitle': 'Recorte de página (DocQuadNet-256 v4)',
   'settings.localModels.docQuadDescription':
     'Detector opcional de esquinas de página (~13 MB, Apache-2.0) que complementa el recorte automático, especialmente en fondos difíciles.',
@@ -1237,10 +1237,10 @@ const es = {
   'settings.ocrlEngine.description':
     'Lectura local liviana, sin API ni GPU. Los dos motores encuentran los bloques de la página y leen el texto en este equipo. El elegido también lee las páginas escaneadas de la Biblioteca.',
   'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
-  'settings.ocrlEngine.v5_latin.description': 'Viene con la app, sin descargas.',
+  'settings.ocrlEngine.v5_latin.description': 'El predeterminado. Viene con la app, sin descargas.',
   'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
   'settings.ocrlEngine.tiny.description':
-    'El motor de EntropIA Lite, elegido por defecto. Se descarga una sola vez.',
+    'La opción más rápida, el motor de EntropIA Lite: en las pruebas del proyecto tardó cerca de la mitad y encontró menos palabras. Se descarga una sola vez.',
   'settings.ocrlEngine.notInstalled':
     'El motor todavía no está en este equipo: se descarga la primera vez que uses OCRL, después de preguntarte. También podés descargarlo en Modelos locales. Hasta entonces, la Biblioteca lee con PP-OCRv5 Latin.',
   'settings.libraryOcr.title': 'OCR de la Biblioteca',
@@ -1263,6 +1263,8 @@ const es = {
   'settings.layoutThreshold.hint':
     'Entre 0,1 y 0,9; recomendado {value}. Más bajo encuentra más cajas, también ruido de los márgenes; más alto puede perder títulos.',
   'settings.ppocrV6Local.modelsReady': 'Paquete de OCRL instalado.',
+  'settings.ppocrV6Local.optional':
+    'No está instalado. Solo hace falta si elegís este motor en Motores.',
   'settings.ppocrV6Local.download': 'Descargar paquete ({size})',
   'settings.ppocrV6Local.delete': 'Borrar paquete de OCRL',
   'settings.qwenCorrectLocal.title': 'Corrector local (Qwen3-VL)',
@@ -5419,7 +5421,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.localModels.paddleVlTitle': 'Local OCRH (PaddleOCR-VL on the GPU)',
   'settings.localModels.ppocrV6Title': 'OCRL package (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
-    'The OCRL engine Lite and Pro share. It has four files: PP-DocLayoutV4, which finds the blocks of the page, and the detector, the reader and the alphabet of PP-OCRv6 Tiny, which read the text. They download once and run on this computer, with no API or GPU.',
+    'The OCRL engine of EntropIA Lite; in Pro it is the faster option, if you choose it in Engines. It has four files: PP-DocLayoutV4, which finds the blocks of the page, and the detector, the reader and the alphabet of PP-OCRv6 Tiny, which read the text. They download once and run on this computer, with no API or GPU.',
   'settings.localModels.docQuadTitle': 'Page cropping (DocQuadNet-256 v4)',
   'settings.localModels.docQuadDescription':
     'Optional ~13 MB (Apache-2.0) page-corner detector that complements automatic cropping, especially on difficult backgrounds.',
@@ -6258,10 +6260,11 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.ocrlEngine.description':
     'Light local reading, with no API or GPU. Both engines find the blocks of the page and read the text on this computer. The chosen one also reads the scanned pages of the Library.',
   'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
-  'settings.ocrlEngine.v5_latin.description': 'Ships with the app, nothing to download.',
+  'settings.ocrlEngine.v5_latin.description':
+    'The default. Ships with the app, nothing to download.',
   'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
   'settings.ocrlEngine.tiny.description':
-    'The engine of EntropIA Lite, chosen by default. It downloads once.',
+    'The faster option, the engine of EntropIA Lite: in the project’s tests it took about half the time and found fewer words. It downloads once.',
   'settings.ocrlEngine.notInstalled':
     'The engine is not on this computer yet: it downloads the first time you use OCRL, after asking you. You can also download it in Local models. Until then, the Library reads with PP-OCRv5 Latin.',
   'settings.libraryOcr.title': 'Library OCR',
@@ -6284,6 +6287,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.layoutThreshold.hint':
     'Between 0.1 and 0.9; {value} recommended. Lower finds more boxes, margin noise included; higher can miss headlines.',
   'settings.ppocrV6Local.modelsReady': 'OCRL package installed.',
+  'settings.ppocrV6Local.optional':
+    'Not installed. You only need it if you choose this engine in Engines.',
   'settings.ppocrV6Local.download': 'Download package ({size})',
   'settings.ppocrV6Local.delete': 'Delete OCRL package',
   'settings.qwenCorrectLocal.title': 'Local corrector (Qwen3-VL)',

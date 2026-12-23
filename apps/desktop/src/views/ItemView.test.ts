@@ -15,6 +15,9 @@ import { formatDate } from '$lib/i18n'
 import { webPeek } from '$lib/web-peek'
 import { get } from 'svelte/store'
 
+/** What OCRL sends while nobody chose its engine. */
+const OWN_OCRL = LOCAL_ML ? 'light' : 'v6_tiny'
+
 const {
   nlpEventHandlers,
   tauriListeners,
@@ -4951,7 +4954,7 @@ describe('ItemView image annotations', () => {
       expect(extractTextMock).not.toHaveBeenCalled()
     })
 
-    it.each(LOCAL_ML ? ['tiny', 'v5_latin'] : ['tiny'])(
+    it.each(LOCAL_ML ? ['tiny', 'v5_latin', null] : ['tiny'])(
       'uses consent and a fresh local OCRL click for a stale V4 layout, with OCRL on %s',
       async (engine) => {
         storeRef.current = createStore({ assetsRows: [imageAsset] })
@@ -5038,7 +5041,7 @@ describe('ItemView image annotations', () => {
           'asset-image-1',
           'docs/photo-a.jpg',
           'image',
-          'v6_tiny'
+          OWN_OCRL
         )
       })
 
@@ -5105,6 +5108,7 @@ describe('ItemView image annotations', () => {
         sha256: null,
       })
       invokeMock.mockImplementation(async (command) => {
+        if (command === 'settings_get') return 'tiny'
         if (command === 'ppocr_v6_local_info') {
           return { installed: false, download_bytes: 70_242_664 }
         }
@@ -7788,7 +7792,7 @@ describe('ItemView processing labels by asset type', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'OCRL' }))
     await waitFor(() =>
       expect(extractTextMock.mock.calls).toEqual([
-        ['asset-pdf-1', 'docs/sample.pdf', 'pdf', 'v6_tiny'],
+        ['asset-pdf-1', 'docs/sample.pdf', 'pdf', OWN_OCRL],
       ])
     )
   })
@@ -8123,7 +8127,7 @@ describe('ItemView text of another version of the image', () => {
         'asset-image-1',
         'docs/photo-a.jpg',
         'image',
-        'v6_tiny'
+        OWN_OCRL
       )
     })
   })
@@ -8178,10 +8182,46 @@ describe('ItemView text of another version of the image', () => {
         'asset-image-1',
         'docs/photo-a.jpg',
         'image',
-        'v6_tiny'
+        OWN_OCRL
       )
     })
   })
+
+  it.runIf(LOCAL_ML).each([null, 'tiny'])(
+    'reads a stale text again with the engine that read it, with %j stored',
+    async (engine) => {
+      const fallback = invokeMock.getMockImplementation()
+      invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+        command === 'settings_get' ? engine : fallback?.(command, args)
+      )
+      // Both OCRL engines store the method `paddle`: the layout tells them apart.
+      getLayoutByAssetMock.mockResolvedValue({
+        assetId: 'asset-image-1',
+        model: 'PP-DocLayoutV4',
+        imageWidth: 1000,
+        imageHeight: 1400,
+        regions: [],
+        blocks: [],
+        sourceSha256: 'sha-original',
+        createdAt: 1,
+      })
+      assetFileFactsMock.mockResolvedValue(fileWithSha('sha-edited'))
+      await openTextTab(imageAsset, {
+        textContent: 'Texto viejo',
+        method: 'paddle',
+        sourceSha256: 'sha-original',
+      })
+      await waitFor(() => expect(notice()).toBeInTheDocument())
+      await fireEvent.click(
+        within(notice()!).getByRole('button', { name: 'Volver a correr el OCR' })
+      )
+      await waitFor(() =>
+        expect(extractTextMock.mock.calls).toEqual([
+          ['asset-image-1', 'docs/photo-a.jpg', 'image', 'v6_tiny'],
+        ])
+      )
+    }
+  )
 
   it('stops warning once a new OCR has read the current file', async () => {
     assetFileFactsMock.mockResolvedValue(fileWithSha('sha-edited'))
@@ -8309,9 +8349,11 @@ describe('ItemView text of another version of the image', () => {
     it('does not admit Tiny until the single-page edit warning is accepted', async () => {
       editedByHand(true)
       const fallback = invokeMock.getMockImplementation()
-      invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-        command === 'ppocr_v6_local_info' ? { installed: true } : fallback?.(command, args)
-      )
+      invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+        if (command === 'settings_get') return 'tiny'
+        if (command === 'ppocr_v6_local_info') return { installed: true }
+        return fallback?.(command, args)
+      })
       const actualOcr = await vi.importActual<typeof import('$lib/ocr')>('$lib/ocr')
       extractTextMock.mockImplementationOnce(actualOcr.extractText)
       await openTextTab(imageAsset, { textContent: 'Texto corregido a mano' })
@@ -8428,14 +8470,14 @@ describe('ItemView text of another version of the image', () => {
           'asset-image-1',
           'docs/photo-a.jpg',
           'image',
-          'v6_tiny'
+          OWN_OCRL
         )
       })
       expect(extractTextMock).toHaveBeenCalledTimes(1)
     })
 
-    it.runIf(LOCAL_ML)('runs PP-OCRv5 Latin instead when that is the OCRL chosen', async () => {
-      onCpu(true, 'v5_latin', false)
+    it.runIf(LOCAL_ML)('runs PP-OCRv5 Latin instead without the package', async () => {
+      onCpu(true, null, false)
       await openTextTab(imageAsset, { textContent: 'Texto del OCR' })
 
       await fireEvent.click(screen.getByRole('button', { name: 'OCRH' }))
@@ -8449,7 +8491,7 @@ describe('ItemView text of another version of the image', () => {
     })
 
     it('asks to download OCRL when it is chosen instead and is not installed', async () => {
-      onCpu(true, null, false)
+      onCpu(true, 'tiny', false)
       await openTextTab(imageAsset, { textContent: 'Texto del OCR' })
 
       await fireEvent.click(screen.getByRole('button', { name: 'OCRH' }))
@@ -8473,8 +8515,8 @@ describe('ItemView text of another version of the image', () => {
       await fireEvent.click(await screen.findByRole('button', { name: 'Usar OCRL' }))
       await waitFor(() =>
         expect(extractTextMock.mock.calls).toEqual([
-          ['asset-image-1', 'docs/photo-a.jpg', 'image', 'v6_tiny'],
-          ['asset-image-2', 'docs/photo-b.jpg', 'image', 'v6_tiny'],
+          ['asset-image-1', 'docs/photo-a.jpg', 'image', OWN_OCRL],
+          ['asset-image-2', 'docs/photo-b.jpg', 'image', OWN_OCRL],
         ])
       )
     })
@@ -9192,9 +9234,11 @@ describe('ItemView every-page OCR run notice', () => {
   it('queues the eligible pages with Tiny and keeps the engine on reopen', async () => {
     cleanup()
     const fallback = invokeMock.getMockImplementation()
-    invokeMock.mockImplementation(async (command, args) =>
-      command === 'ppocr_v6_local_info' ? { installed: true } : fallback?.(command, args)
-    )
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === 'settings_get') return 'tiny'
+      if (command === 'ppocr_v6_local_info') return { installed: true }
+      return fallback?.(command, args)
+    })
     const previous = { textContent: 'Texto previo', method: 'paddle' }
     storeRef.current = createStore({
       assetsRows: runAssets,

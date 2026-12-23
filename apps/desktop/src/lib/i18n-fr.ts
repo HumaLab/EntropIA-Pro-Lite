@@ -293,7 +293,7 @@ export const fr: PartialDictionary = {
   'settings.localModels.paddleVlTitle': 'OCRH local (PaddleOCR-VL sur le GPU)',
   'settings.localModels.ppocrV6Title': 'Paquet OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
-    'Le moteur OCRL que Lite et Pro partagent. Il compte quatre fichiers : PP-DocLayoutV4, qui repère les blocs de la page, et le détecteur, le lecteur et l’alphabet de PP-OCRv6 Tiny, qui lisent le texte. Ils se téléchargent une seule fois et s’exécutent sur cet ordinateur, sans API ni GPU.',
+    'Le moteur OCRL d’EntropIA Lite ; dans Pro, c’est l’option la plus rapide, si vous la choisissez dans Moteurs. Il compte quatre fichiers : PP-DocLayoutV4, qui repère les blocs de la page, et le détecteur, le lecteur et l’alphabet de PP-OCRv6 Tiny, qui lisent le texte. Ils se téléchargent une seule fois et s’exécutent sur cet ordinateur, sans API ni GPU.',
   'settings.localModels.docQuadTitle': 'Recadrage des pages (DocQuadNet-256 v4)',
   'settings.localModels.docQuadDescription':
     'Détecteur facultatif des coins de page (~13 Mo, Apache-2.0) qui complète le recadrage automatique, surtout sur les arrière-plans difficiles.',
@@ -533,10 +533,11 @@ export const fr: PartialDictionary = {
   'settings.ocrlEngine.description':
     'Lecture locale légère, sans API ni GPU. Les deux moteurs repèrent les blocs de la page et lisent le texte sur cet ordinateur. Celui que vous choisissez lit aussi les pages numérisées de la Bibliothèque.',
   'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
-  'settings.ocrlEngine.v5_latin.description': 'Fourni avec l’application, rien à télécharger.',
+  'settings.ocrlEngine.v5_latin.description':
+    'Le choix par défaut. Fourni avec l’application, rien à télécharger.',
   'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
   'settings.ocrlEngine.tiny.description':
-    'Le moteur d’EntropIA Lite, choisi par défaut. Il se télécharge une seule fois.',
+    'L’option la plus rapide, le moteur d’EntropIA Lite : dans les tests du projet, il a mis environ deux fois moins de temps et trouvé moins de mots. Il se télécharge une seule fois.',
   'settings.ocrlEngine.notInstalled':
     'Le moteur n’est pas encore sur cet ordinateur : il se télécharge la première fois que vous utilisez l’OCRL, après vous avoir demandé. Vous pouvez aussi le télécharger dans Modèles locaux. D’ici là, la Bibliothèque lit avec PP-OCRv5 Latin.',
   'settings.libraryOcr.title': 'OCR de la Bibliothèque',
@@ -559,6 +560,8 @@ export const fr: PartialDictionary = {
   'settings.layoutThreshold.hint':
     'Entre 0.1 et 0.9 ; {value} recommandé. Plus bas trouve plus de zones, bruit de marge compris ; plus haut peut manquer des titres.',
   'settings.ppocrV6Local.modelsReady': 'Paquet OCRL installé.',
+  'settings.ppocrV6Local.optional':
+    'Pas installé. Il n’est nécessaire que si vous choisissez ce moteur dans Moteurs.',
   'settings.ppocrV6Local.download': 'Télécharger le paquet ({size})',
   'settings.ppocrV6Local.delete': 'Supprimer le paquet OCRL',
   'settings.qwenCorrectLocal.title': 'Correcteur local (Qwen3-VL)',

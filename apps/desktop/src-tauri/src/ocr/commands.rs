@@ -1950,6 +1950,11 @@ mod tests {
             )
             .unwrap();
         conn.execute("DELETE FROM extractions", []).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('ocrl_engine', 'tiny')",
+            [],
+        )
+        .unwrap();
         let operations = ["ocr", "ocr_local_light"].map(String::from);
         let batch = commands::prepare_batch(&conn, "req-1", &[collection], &[], &operations)
             .unwrap()
@@ -1987,7 +1992,8 @@ mod tests {
             let db_path = crate::automation::test_archive::seeded_archive(dir.path());
             let conn = commands::open_ready(&db_path).unwrap();
             conn.execute(
-                "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('library_ocr_engine', ?1)",
+                "INSERT OR REPLACE INTO app_settings (key, value)
+                 VALUES ('library_ocr_engine', ?1), ('ocrl_engine', 'tiny')",
                 [engine],
             )
             .unwrap();
@@ -2008,7 +2014,7 @@ mod tests {
                     |row| row.get(0),
                 )
                 .unwrap();
-            // Pro reads with the shared engine whatever Lite's setting says.
+            // Pro reads with the engine it chose, whatever Lite's setting says.
             let wakes = cfg!(feature = "local-ml") || wakes_in_lite;
             assert_eq!(state, if wakes { "pending" } else { "blocked" }, "{engine}");
         }

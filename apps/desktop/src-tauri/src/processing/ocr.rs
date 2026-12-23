@@ -1886,12 +1886,8 @@ mod tests {
             ocr_local_high: true,
             ..plain.clone()
         };
-        let local = if cfg!(feature = "local-ml") {
-            OCR_TINY_MODE
-        } else {
-            "light"
-        };
-        assert_eq!(resolve_batch_ocr_mode(&conn, &plain), local);
+        // Pro's OCRL starts with v5, which is `light` there too.
+        assert_eq!(resolve_batch_ocr_mode(&conn, &plain), "light");
         assert_eq!(resolve_batch_ocr_mode(&conn, &local_high), "high");
         conn.execute(
             "INSERT INTO app_settings (key, value) VALUES ('ocrh_mode', 'glm_ocr')",

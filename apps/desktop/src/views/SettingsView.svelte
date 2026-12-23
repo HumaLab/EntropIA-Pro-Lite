@@ -3040,9 +3040,13 @@
                     {t('settings.ppocrV6Local.modelsReady')}
                   </StatusBadge>
                 {:else}
-                  <StatusBadge variant="warning" size="xs">
-                    {t('settings.glmOcrLocal.modelsMissing')}
-                  </StatusBadge>
+                  {#if LOCAL_ML && ocrlEngine === 'v5_latin'}
+                    <p class="settings__hint">{t('settings.ppocrV6Local.optional')}</p>
+                  {:else}
+                    <StatusBadge variant="warning" size="xs">
+                      {t('settings.glmOcrLocal.modelsMissing')}
+                    </StatusBadge>
+                  {/if}
                   <code class="settings__local-model-path">
                     PP-DocLayoutV4_official_fp16.mnn PP-OCRv6_tiny_det.mnn PP-OCRv6_tiny_rec.mnn
                     ppocr_keys_v6_tiny.txt
@@ -3436,15 +3440,15 @@
                   columnMin="100%"
                 >
                   <RadioCard
-                    value="tiny"
-                    label={t('settings.ocrlEngine.tiny.label')}
-                    description={t('settings.ocrlEngine.tiny.description')}
-                    wrapDescription
-                  />
-                  <RadioCard
                     value="v5_latin"
                     label={t('settings.ocrlEngine.v5_latin.label')}
                     description={t('settings.ocrlEngine.v5_latin.description')}
+                    wrapDescription
+                  />
+                  <RadioCard
+                    value="tiny"
+                    label={t('settings.ocrlEngine.tiny.label')}
+                    description={t('settings.ocrlEngine.tiny.description')}
                     wrapDescription
                   />
                 </RadioGroup>

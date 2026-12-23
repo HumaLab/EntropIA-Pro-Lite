@@ -105,6 +105,7 @@
   import {
     checkLayoutVersion,
     layoutRerunMode,
+    V4_LAYOUT_MODEL,
     type LayoutVersionCheck,
     type LayoutVersionVerdict,
   } from '$lib/layout-version'
@@ -2849,12 +2850,17 @@
     void rerunWithEngineOf(asset, stale.model)
   }
 
-  /** Reads the text of the image on screen again, with the engine that read the stale one. */
+  /**
+   * Reads the text of the image on screen again, with the engine that read the
+   * stale one. Both OCRL engines store the same method, and every OCR replaces
+   * the layout: a V4 one says the shared engine read this text.
+   */
   function rerunStaleText() {
     const asset = selectedAsset
     const stale = textOtherVersion
     if (!asset || !stale) return
-    void rerunWithEngineOf(asset, stale.method)
+    const layoutModel = (layoutOtherVersion ?? assetLayout)?.model
+    void rerunWithEngineOf(asset, layoutModel === V4_LAYOUT_MODEL ? V4_LAYOUT_MODEL : stale.method)
   }
 
   async function rerunWithEngineOf(asset: Asset, model: string) {

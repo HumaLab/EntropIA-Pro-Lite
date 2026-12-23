@@ -920,6 +920,24 @@ mod tests {
     }
 
     #[test]
+    fn a_corrected_box_is_read_with_v5_in_pro_until_the_shared_engine_is_chosen() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let profile = |conn: &rusqlite::Connection| crop_profile(OcrlEngine::chosen(conn), || true);
+        let default = if cfg!(feature = "local-ml") {
+            RecProfile::V5Latin
+        } else {
+            RecProfile::V6Tiny
+        };
+        assert_eq!(profile(&conn), default);
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO app_settings VALUES ('ocrl_engine', 'tiny');",
+        )
+        .unwrap();
+        assert_eq!(profile(&conn), RecProfile::V6Tiny);
+    }
+
+    #[test]
     fn a_missing_package_is_neither_downloaded_nor_created_by_an_edit() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("entropia.sqlite");

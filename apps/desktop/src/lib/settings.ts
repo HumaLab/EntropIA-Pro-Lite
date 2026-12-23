@@ -167,9 +167,10 @@ export const SETTINGS_KEYS = {
   OCRH_MODE: 'ocrh_mode',
   OCRH_LOCAL_ENGINE: 'ocrh_local_engine',
   /**
-   * The engine OCRL runs in Pro; mirrors `OCRL_SETTING_ENGINE` in
-   * `ocr/shared_engine.rs`. The older `ocrl_profile` is not read: it was
-   * stored on every save, so it does not tell a choice from a default.
+   * The engine OCRL runs in Pro (`v5_latin`, the default, or `tiny`);
+   * mirrors `OCRL_SETTING_ENGINE` in `ocr/shared_engine.rs`. The older
+   * `ocrl_profile` is not read: it was stored on every save, so it does not
+   * tell a choice from a default.
    */
   OCRL_ENGINE: 'ocrl_engine',
   /**
@@ -382,7 +383,8 @@ export const DEFAULT_STT_MODE: SttMode = _pro ? 'local' : 'assemblyai'
 export const DEFAULT_STT_LOCAL_ENGINE: SttLocalEngine = 'parakeet'
 export const DEFAULT_OCRH_MODE: OcrhMode = _pro ? 'local' : 'glm_ocr'
 export const DEFAULT_OCRH_LOCAL_ENGINE: OcrhLocalEngine = 'auto'
-export const DEFAULT_OCRL_ENGINE: OcrlEngine = 'tiny'
+/** Pro starts with the engine it ships; Lite only has the shared one. */
+export const DEFAULT_OCRL_ENGINE: OcrlEngine = _pro ? 'v5_latin' : 'tiny'
 export const DEFAULT_LIBRARY_OCR_ENGINE: LibraryOcrEngine = 'ocrh'
 /** Layout box threshold: default and range, as in `scripts/layout_settings.py`. */
 export const DEFAULT_LAYOUT_THRESHOLD = 0.4
@@ -402,9 +404,9 @@ export function normalizeLayoutThreshold(value: string | number | null | undefin
   return String(Math.round(clamped * 100) / 100)
 }
 
-/** An absent, blank or unknown value is the shared engine, as in the backend. */
+/** Anything but the exact `tiny` is the variant's default, as in the backend. */
 export function normalizeOcrlEngine(value: string | null | undefined): OcrlEngine {
-  return value?.trim() === 'v5_latin' ? 'v5_latin' : DEFAULT_OCRL_ENGINE
+  return value === 'tiny' ? 'tiny' : DEFAULT_OCRL_ENGINE
 }
 
 /** An absent, blank or unknown value is OCRH, as in the backend. */
@@ -414,8 +416,8 @@ export function normalizeLibraryOcrEngine(value: string | null | undefined): Lib
 
 /**
  * The engine OCRL runs right now, read again on every call so a change in
- * Settings applies at once. Lite only has the shared one. Never throws: the
- * default asks before downloading anything.
+ * Settings applies at once. Lite only has the shared one. Never throws: a
+ * setting that cannot be read is the variant's default.
  */
 export async function chosenOcrlEngine(): Promise<OcrlEngine> {
   if (!_pro) return DEFAULT_OCRL_ENGINE

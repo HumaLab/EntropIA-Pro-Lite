@@ -8425,12 +8425,13 @@ mod tests {
         let local_high = r#"["ocr", "ocr_local_high"]"#;
         // (operations, OCRH mode, OCRL engine, contract in Lite, in Pro)
         for (operations, ocrh_mode, ocrl_engine, lite, pro) in [
-            (ocrl, None, None, TINY, TINY),
+            (ocrl, None, None, TINY, "ocr:light"),
             (ocrl, Some("glm_ocr"), Some("tiny"), TINY, TINY),
-            (ocrl, Some("auto"), None, TINY, TINY),
+            (ocrl, Some("auto"), None, TINY, "ocr:light"),
+            (ocrl, None, Some("other"), TINY, "ocr:light"),
             (ocrl, Some("glm_ocr"), Some("v5_latin"), TINY, "ocr:light"),
             (ocrl, Some("local"), Some("v5_latin"), TINY, "ocr:light"),
-            (plain, None, None, "ocr:light", TINY),
+            (plain, None, None, "ocr:light", "ocr:light"),
             (plain, Some("local"), Some("tiny"), "ocr:light", TINY),
             (
                 plain,
@@ -8460,6 +8461,14 @@ mod tests {
             assert_eq!(
                 ocr_contracts(&conn, "b1"),
                 [expected, expected],
+                "{operations} {ocrh_mode:?} {ocrl_engine:?}"
+            );
+            // Only the shared engine's pages need the downloaded package.
+            assert_eq!(
+                read_batch_snapshot(&conn, "b1")
+                    .unwrap()
+                    .needs_shared_ocr_engine,
+                expected == TINY,
                 "{operations} {ocrh_mode:?} {ocrl_engine:?}"
             );
         }
@@ -8515,6 +8524,7 @@ mod tests {
     #[test]
     fn an_ocrl_batch_waits_for_preprocess_and_its_derived_work_waits_for_it() {
         let (_dir, conn) = batch_db();
+        save_setting(&conn, "ocrl_engine", "tiny");
         insert_batch(
             &conn,
             "b1",
@@ -8561,6 +8571,7 @@ mod tests {
         let with_native = r#"["ocr", "ocr_include_native", "ocr_local_light"]"#;
         for (operations, native_pages) in [(ocrl, false), (with_native, true)] {
             let (_dir, conn) = batch_db();
+            save_setting(&conn, "ocrl_engine", "tiny");
             insert_batch(&conn, "b1", "req-1", operations);
             prepare_membership(&conn, "b1", &["c1".to_string()]).unwrap();
             advance_planning(&conn, "b1", 10, 200).unwrap();
@@ -9796,6 +9807,7 @@ mod tests {
     #[test]
     fn a_batch_waiting_for_another_engine_does_not_hold_its_task() {
         let (_dir, conn) = batch_db();
+        save_setting(&conn, "ocrl_engine", "tiny");
         save_setting(&conn, "ocrh_mode", "glm_ocr");
         let manual = ensure_system_batch(&conn, "manual").unwrap();
         for (batch, operations, queued) in [
@@ -11720,6 +11732,7 @@ mod tests {
     #[test]
     fn batches_waiting_for_another_engine_do_not_starve_the_rest() {
         let (_dir, conn) = batch_db();
+        save_setting(&conn, "ocrl_engine", "tiny");
         let manual = ensure_system_batch(&conn, "manual").unwrap();
         let held = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "", "ocr:high", None).unwrap();
         let waiting: Vec<String> = (0..6).map(|n| format!("w{n}")).collect();
@@ -13790,6 +13803,7 @@ mod tests {
             (KEY, "ocrl", "", installed, true),
         ] {
             let (_dir, conn) = batch_db();
+            save_setting(&conn, "ocrl_engine", "tiny");
             save_setting(&conn, "library_ocr_engine", engine);
             save_setting(&conn, "glm_ocr_api_key", key);
             insert_blocked_unit(&conn, "t", "bibliography_extract", code, "configuration: x");
@@ -13803,6 +13817,15 @@ mod tests {
             } else {
                 assert_eq!(woken, lite, "{case}");
                 assert_eq!(needs_the_shared_engine, engine == "ocrl", "{case}");
+            }
+        }
+        // With v5, Pro's default, the package is nothing to the library.
+        if cfg!(feature = "local-ml") {
+            for (event, woken) in [(key_saved, 1), (setting_changed, 1), (installed, 0)] {
+                let (_dir, conn) = batch_db();
+                insert_blocked_unit(&conn, "t", "bibliography_extract", PACKAGE, "x");
+                assert!(!has_ocrl_package_blocked(&conn).unwrap());
+                assert_eq!(event(&conn).unwrap(), woken);
             }
         }
     }
@@ -13842,6 +13865,7 @@ mod tests {
     fn a_snapshot_says_whether_pages_are_left_for_the_shared_engine() {
         let ocrl = r#"["ocr", "ocr_local_light"]"#;
         let (_dir, conn) = batch_db();
+        save_setting(&conn, "ocrl_engine", "tiny");
         let needs = |id: &str| {
             read_batch_snapshot(&conn, id)
                 .unwrap()

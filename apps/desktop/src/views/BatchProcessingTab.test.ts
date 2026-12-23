@@ -3083,7 +3083,9 @@ describe('which OCR a batch reads with', () => {
     tasks?: unknown[]
   }
 
+  /** With the shared engine chosen, unless `engine` says otherwise. */
   function setup(options: Setup = {}) {
+    const engine = options.engine === undefined ? 'tiny' : options.engine
     const calls: string[] = []
     const sent: string[][] = []
     const state = { installed: options.installed ?? true, flows: '' }
@@ -3101,7 +3103,7 @@ describe('which OCR a batch reads with', () => {
         case 'ocr_local_high_info':
           return options.mode ?? { local_mode: false, high_on_cpu: false }
         case 'settings_get':
-          if (args?.['key'] === 'ocrl_engine') return options.engine ?? null
+          if (args?.['key'] === 'ocrl_engine') return engine
           if (args?.['key'] === 'batch_flows') return state.flows
           return null
         case 'settings_set':
@@ -3394,12 +3396,24 @@ describe('which OCR a batch reads with', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it.runIf(LOCAL_ML)('never asks when Pro reads OCRL with PP-OCRv5 Latin', async () => {
-    const { calls } = setup({ installed: false, engine: 'v5_latin', mode: LOCAL })
-    await open()
-    await analyze()
-    await waitFor(() => expect(calls).toEqual(['prepare']))
-  })
+  it.runIf(LOCAL_ML).each([null, 'v5_latin'])(
+    'never asks when Pro reads OCRL with PP-OCRv5 Latin (stored %j)',
+    async (engine) => {
+      const { calls, sent } = setup({
+        installed: false,
+        engine,
+        mode: LOCAL,
+        snapshot: { needsSharedOcrEngine: false },
+      })
+      await open()
+      await fireEvent.click(choice('OCRL'))
+      await analyze()
+      await fireEvent.click(await screen.findByRole('button', { name: 'Iniciar lote' }))
+      await waitFor(() => expect(calls).toEqual(['prepare', 'start']))
+      expect(sent).toEqual([['ocr', 'ocr_local_light']])
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    }
+  )
 
   it('asks again before starting a draft whose package is gone', async () => {
     const { calls, state } = setup()

@@ -673,6 +673,31 @@ describe('SettingsView', () => {
       expect(await screen.findByText('Paquete de OCRL instalado.')).toBeInTheDocument()
     })
 
+    it.runIf(LOCAL_ML)('says the package is optional until its engine is chosen', async () => {
+      const optional = /Solo hace falta si elegís este motor en Motores/
+      await renderLoadedSettingsView()
+      await openTab('Modelos locales')
+      const card = within(
+        (await screen.findByRole('heading', { name: /^Paquete de OCRL/ })).closest('section')!
+      )
+      expect(card.getByText(optional)).toBeInTheDocument()
+      expect(card.queryByText('Faltan modelos:')).not.toBeInTheDocument()
+      expect(card.getByRole('button', { name: 'Descargar paquete (67 MiB)' })).toBeEnabled()
+
+      await openTab('Motores')
+      await fireEvent.click(screen.getByRole('radio', { name: /PP-OCRv6 Tiny/ }))
+      await openTab('Modelos locales')
+      expect(await screen.findByText('Faltan modelos:', { selector: 'section *' })).toBeVisible()
+      expect(screen.queryByText(optional)).not.toBeInTheDocument()
+    })
+
+    it.runIf(!LOCAL_ML)('says in Lite that the package is missing', async () => {
+      await renderLoadedSettingsView()
+      await openTab('Modelos locales')
+      expect(await screen.findByText('Faltan modelos:')).toBeInTheDocument()
+      expect(screen.queryByText(/Solo hace falta si elegís/)).not.toBeInTheDocument()
+    })
+
     it.runIf(LOCAL_ML)('offers no library engine in Pro: the library follows OCRL', async () => {
       await renderLoadedSettingsView()
       expect(screen.queryByRole('heading', { name: 'OCR de la Biblioteca' })).toBeNull()
@@ -680,6 +705,8 @@ describe('SettingsView', () => {
       expect(
         screen.getByText(/El elegido también lee las páginas escaneadas de la Biblioteca/)
       ).toBeVisible()
+      expect(screen.queryByText(/Hasta entonces, la Biblioteca lee/)).not.toBeInTheDocument()
+      await fireEvent.click(screen.getByRole('radio', { name: /PP-OCRv6 Tiny/ }))
       expect(
         screen.getByText(/Hasta entonces, la Biblioteca lee con PP-OCRv5 Latin/)
       ).toBeInTheDocument()
@@ -923,10 +950,10 @@ describe('SettingsView', () => {
       }
     })
 
-    it('asks for the shared engine on first use, and keeps PP-OCRv5 Latin as a choice', async () => {
+    it('starts with PP-OCRv5 Latin, and offers the shared engine as the faster choice', async () => {
       settingsGetMock.mockImplementation(async (key: string) =>
         // The old profile was stored on every save: it says nothing.
-        key === 'ocrl_profile' ? 'v5_latin' : null
+        key === 'ocrl_profile' ? 'v6_tiny' : null
       )
       invokeMock.mockImplementation(async (command: string) =>
         command === 'ppocr_v6_local_info'
@@ -935,12 +962,21 @@ describe('SettingsView', () => {
       )
       await renderLoadedSettingsView()
       await openTab('Motores')
-      expect(screen.getByRole('radio', { name: /PP-DocLayoutV4 \+ PP-OCRv6 Tiny/ })).toBeChecked()
+      const engines = within(screen.getByRole('radiogroup', { name: 'Motor de OCRL' }))
+      const [v5, tiny] = engines.getAllByRole('radio')
+      expect(engines.getAllByRole('radio')).toHaveLength(2)
+      expect(v5).toHaveAccessibleName(/PP-DocLayoutV3 \+ PP-OCRv5 Latin/)
+      expect(v5).toHaveAccessibleDescription(/predeterminado.*Viene con la app/)
+      expect(v5).toBeChecked()
+      expect(tiny).toHaveAccessibleName(/PP-DocLayoutV4 \+ PP-OCRv6 Tiny/)
+      expect(tiny).toHaveAccessibleDescription(/más rápid.*EntropIA Lite.*una sola vez/)
+      expect(screen.queryByText(/la primera vez que uses OCRL/)).not.toBeInTheDocument()
+
+      await fireEvent.click(tiny!)
       expect(
         screen.getByText(/se descarga la primera vez que uses OCRL, después de preguntarte/)
       ).toBeInTheDocument()
-
-      await fireEvent.click(screen.getByRole('radio', { name: /PP-OCRv5 Latin/ }))
+      await fireEvent.click(v5!)
       expect(screen.queryByText(/la primera vez que uses OCRL/)).not.toBeInTheDocument()
       await fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
       await waitFor(() => expect(settingsSetMock).toHaveBeenCalledWith('ocrl_engine', 'v5_latin'))
@@ -949,7 +985,8 @@ describe('SettingsView', () => {
 
     it.each([
       ['v5_latin', /PP-OCRv5 Latin/],
-      ['something else', /PP-DocLayoutV4 \+ PP-OCRv6 Tiny/],
+      ['tiny', /PP-DocLayoutV4 \+ PP-OCRv6 Tiny/],
+      ['something else', /PP-OCRv5 Latin/],
     ])('shows the OCRL engine for a stored %j', async (stored, name) => {
       settingsGetMock.mockImplementation(async (key: string) =>
         key === 'ocrl_engine' ? stored : null

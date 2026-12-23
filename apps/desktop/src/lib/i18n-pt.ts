@@ -292,7 +292,7 @@ export const pt: PartialDictionary = {
   'settings.localModels.paddleVlTitle': 'OCRH local (PaddleOCR-VL na GPU)',
   'settings.localModels.ppocrV6Title': 'Pacote OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
-    'O motor OCRL que o Lite e o Pro compartilham. São quatro arquivos: PP-DocLayoutV4, que encontra os blocos da página, e o detector, o leitor e o alfabeto do PP-OCRv6 Tiny, que leem o texto. São baixados uma única vez e rodam neste computador, sem API nem GPU.',
+    'O motor OCRL do EntropIA Lite; no Pro é a opção mais rápida, se você a escolher em Motores. São quatro arquivos: PP-DocLayoutV4, que encontra os blocos da página, e o detector, o leitor e o alfabeto do PP-OCRv6 Tiny, que leem o texto. São baixados uma única vez e rodam neste computador, sem API nem GPU.',
   'settings.localModels.docQuadTitle': 'Recorte de página (DocQuadNet-256 v4)',
   'settings.localModels.docQuadDescription':
     'Detector opcional dos cantos da página (~13 MB, Apache-2.0) que complementa o recorte automático, especialmente em fundos difíceis.',
@@ -518,10 +518,10 @@ export const pt: PartialDictionary = {
   'settings.ocrlEngine.description':
     'Leitura local leve, sem API nem GPU. Os dois motores encontram os blocos da página e leem o texto neste computador. O escolhido também lê as páginas digitalizadas da Biblioteca.',
   'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
-  'settings.ocrlEngine.v5_latin.description': 'Vem com o app, sem downloads.',
+  'settings.ocrlEngine.v5_latin.description': 'O padrão. Vem com o app, sem downloads.',
   'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
   'settings.ocrlEngine.tiny.description':
-    'O motor do EntropIA Lite, escolhido por padrão. É baixado uma única vez.',
+    'A opção mais rápida, o motor do EntropIA Lite: nos testes do projeto levou cerca de metade do tempo e encontrou menos palavras. É baixado uma única vez.',
   'settings.ocrlEngine.notInstalled':
     'O motor ainda não está neste computador: ele é baixado na primeira vez que você usar o OCRL, depois de perguntar. Você também pode baixá-lo em Modelos locais. Até lá, a Biblioteca lê com o PP-OCRv5 Latin.',
   'settings.libraryOcr.title': 'OCR da Biblioteca',
@@ -544,6 +544,8 @@ export const pt: PartialDictionary = {
   'settings.layoutThreshold.hint':
     'Entre 0.1 e 0.9; recomendado {value}. Mais baixo encontra mais caixas, incluindo ruído das margens; mais alto pode perder manchetes.',
   'settings.ppocrV6Local.modelsReady': 'Pacote OCRL instalado.',
+  'settings.ppocrV6Local.optional':
+    'Não está instalado. Só é necessário se você escolher este motor em Motores.',
   'settings.ppocrV6Local.download': 'Baixar pacote ({size})',
   'settings.ppocrV6Local.delete': 'Excluir pacote OCRL',
   'settings.qwenCorrectLocal.title': 'Corretor local (Qwen3-VL)',

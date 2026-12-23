@@ -17,8 +17,14 @@ beforeEach(() => {
 
 type Props = ComponentProps<typeof ItemTextPanel>
 
-function setup(edited = false, pendingEdit = false, overrides: Partial<Props> = {}) {
-  vi.mocked(invoke).mockResolvedValue(edited)
+function setup(
+  edited = false,
+  pendingEdit = false,
+  overrides: Partial<Props> = {},
+  /** What the backend answers from the moment the panel opens. */
+  answer: () => void = () => vi.mocked(invoke).mockResolvedValue(edited)
+) {
+  answer()
   const onTranscribeAudio = vi.fn()
   const props: Props = {
     selectedAsset: {
@@ -312,7 +318,7 @@ interface OcrlBackend {
 function answerOcrl(answers: Partial<OcrlBackend> = {}): OcrlBackend {
   const backend: OcrlBackend = {
     installed: false,
-    engine: null,
+    engine: 'tiny',
     info: async () => ({
       installed: backend.installed,
       download_bytes: 70_242_664,
@@ -341,14 +347,21 @@ const packageCalls = () =>
 function openTinyPanel(answers: Partial<OcrlBackend> = {}) {
   const onExtractText = vi.fn()
   const onExtractAllPages = vi.fn()
-  setup(false, false, {
-    selectedAsset: imageAsset,
-    assetsCount: 3,
-    ocrState: ocrState('done'),
-    onExtractText,
-    onExtractAllPages,
-  })
-  const backend = answerOcrl(answers)
+  let backend!: OcrlBackend
+  setup(
+    false,
+    false,
+    {
+      selectedAsset: imageAsset,
+      assetsCount: 3,
+      ocrState: ocrState('done'),
+      onExtractText,
+      onExtractAllPages,
+    },
+    () => {
+      backend = answerOcrl(answers)
+    }
+  )
   const group = screen.getByRole('group', { name: 'Todas las páginas' })
   const all = within(group)
   const page = screen
@@ -362,7 +375,7 @@ it.each(['page', 'all'] as const)(
   async (scope) => {
     const { onExtractText, onExtractAllPages, page, all, backend } = openTinyPanel()
     const button = scope === 'page' ? page : all.getByRole('button', { name: tinyLabel })
-    expect(button).toHaveAttribute('data-tooltip', 'PP-OCRv6 Tiny en Local')
+    await waitFor(() => expect(button).toHaveAttribute('data-tooltip', 'PP-OCRv6 Tiny en Local'))
     if (scope === 'all') {
       await fireEvent.click(
         all.getByRole('checkbox', { name: 'Forzar OCR en páginas con texto nativo' })
@@ -478,6 +491,26 @@ it.runIf(LOCAL_ML)('follows the background download of Pro to its end', async ()
     vi.mocked(listen).mockImplementation(() => Promise.resolve(vi.fn()))
   }
 })
+
+it.runIf(LOCAL_ML).each([null, '', 'something else'])(
+  'reads with PP-OCRv5 Latin in Pro while no engine is chosen (%j)',
+  async (engine) => {
+    const { page, all, onExtractText, onExtractAllPages } = openTinyPanel({ engine })
+    const allButton = all.getByRole('button', { name: tinyLabel })
+    const tooltips = () => [page, allButton].map((button) => button.getAttribute('data-tooltip'))
+    // From the first paint, before the setting is read.
+    const v5 = ['Extraer texto', 'Leer con OCRL cada página que todavía no tiene texto']
+    expect(tooltips()).toEqual(v5)
+
+    await fireEvent.click(page)
+    await waitFor(() => expect(onExtractText.mock.calls).toEqual([[imageAsset, 'light']]))
+    await fireEvent.click(allButton)
+    await waitFor(() => expect(onExtractAllPages.mock.calls).toEqual([['light', false]]))
+    expect(tooltips()).toEqual(v5)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(packageCalls()).toEqual([])
+  }
+)
 
 it.runIf(LOCAL_ML)('runs the engine chosen in Settings, read again at each click', async () => {
   const { page, all, onExtractText, onExtractAllPages, backend } = openTinyPanel({

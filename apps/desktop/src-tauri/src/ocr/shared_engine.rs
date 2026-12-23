@@ -20,16 +20,15 @@ use super::ProcessedOcrOutput;
 
 // ── Choice of engine ────────────────────────────────────────────────────────
 
-/// Setting that chooses the OCRL engine in Pro (`tiny`, the default, or
-/// `v5_latin`). The older `ocrl_profile` is not read: Settings stored it on
+/// Setting that chooses the OCRL engine in Pro (`v5_latin`, the default, or
+/// `tiny`). The older `ocrl_profile` is not read: Settings stored it on
 /// every save, so it does not tell a choice from a default.
 pub(crate) const OCRL_SETTING_ENGINE: &str = "ocrl_engine";
 
 /// The engines OCRL can run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OcrlEngine {
     /// PP-DocLayoutV4 + PP-OCRv6 Tiny, from the downloaded package.
-    #[default]
     Tiny,
     /// PP-DocLayoutV3 + PP-OCRv5 Latin. Pro only.
     V5Latin,
@@ -44,15 +43,18 @@ impl OcrlEngine {
         }
     }
 
-    /// The engine the user chose for OCRL. Lite only has the shared one; a
-    /// missing, blank or unknown value is the default.
+    /// The engine the user chose for OCRL. Lite only has the shared one. Pro
+    /// runs it only when the setting says exactly `tiny`: anything else is the
+    /// engine it ships with, the one OCRL started with before this setting. Who
+    /// had picked the old `v6_tiny` profile picks again: this Tiny needs
+    /// another download, and nobody should find their batches waiting for it.
     pub(crate) fn chosen(conn: &rusqlite::Connection) -> Self {
         if !cfg!(feature = "local-ml") {
             return Self::Tiny;
         }
         match crate::settings::get_raw_setting(conn, OCRL_SETTING_ENGINE) {
-            Some(value) if value.trim() == Self::V5Latin.id() => Self::V5Latin,
-            _ => Self::Tiny,
+            Some(value) if value == Self::Tiny.id() => Self::Tiny,
+            _ => Self::V5Latin,
         }
     }
 
@@ -709,30 +711,30 @@ mod tests {
     // ── Setting ──
 
     #[test]
-    fn the_engine_setting_defaults_to_tiny_and_only_pro_can_change_it() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        // A settings table that cannot be read is the default too.
-        assert_eq!(OcrlEngine::chosen(&conn), OcrlEngine::Tiny);
-        conn.execute_batch(
-            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-             INSERT INTO app_settings VALUES ('ocrl_profile', 'v5_latin');",
-        )
-        .unwrap();
-        assert_eq!(OcrlEngine::chosen(&conn), OcrlEngine::Tiny);
-
-        let v5_where_it_exists = if cfg!(feature = "local-ml") {
+    fn pro_starts_with_v5_and_only_the_exact_choice_changes_it() {
+        let default = if cfg!(feature = "local-ml") {
             OcrlEngine::V5Latin
         } else {
             OcrlEngine::Tiny
         };
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        // A settings table that cannot be read is the default too.
+        assert_eq!(OcrlEngine::chosen(&conn), default);
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO app_settings VALUES ('ocrl_profile', 'v6_tiny');",
+        )
+        .unwrap();
+        assert_eq!(OcrlEngine::chosen(&conn), default);
+
         for (value, engine) in [
             ("tiny", OcrlEngine::Tiny),
-            ("v5_latin", v5_where_it_exists),
-            (" v5_latin\n", v5_where_it_exists),
-            ("", OcrlEngine::Tiny),
-            ("  ", OcrlEngine::Tiny),
-            ("v6_tiny", OcrlEngine::Tiny),
-            ("V5_LATIN", OcrlEngine::Tiny),
+            ("v5_latin", default),
+            ("", default),
+            ("  ", default),
+            ("v6_tiny", default),
+            ("TINY", default),
+            (" tiny\n", default),
         ] {
             conn.execute(
                 "INSERT OR REPLACE INTO app_settings VALUES (?1, ?2)",
