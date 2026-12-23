@@ -14,7 +14,8 @@ use rusqlite::Connection;
 use crate::sync::apply::{apply_page, retry_pending_rows, ApplyContext};
 use crate::sync::capture::SYNCED_TABLES;
 use crate::sync::http::{SyncApi, SyncError};
-use crate::sync::session::{meta_get, meta_get_i64, meta_set, meta_set_i64};
+use crate::sync::session::{meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64};
+use crate::writing::sync_capture::{CATCHUP_EPOCH_KEY, PULL_CURSOR_KEY};
 
 /// Default page size requested from the server (PROTOCOL: `limit` default 500,
 /// max 1000).
@@ -51,8 +52,10 @@ pub struct PullCycleOutcome {
 // ---------------------------------------------------------------------------
 
 /// Resets the local cursor and row-versions for a full reconciliation pull
-/// (DESIGN §4.9): `last_pull_seq=0`, empty `sync_row_versions`, and (when a
-/// non-empty `new_epoch` is given) persist the new epoch. `sync_blob_index` is
+/// (DESIGN §4.9): `last_pull_seq=0`, empty `sync_row_versions`, the writing
+/// cursor and catch-up mark forgotten (so documents also come again from zero,
+/// before anything is seeded without a known version), and (when a non-empty
+/// `new_epoch` is given) persist the new epoch. `sync_blob_index` is
 /// intentionally retained (content-addressed; HEAD auto-corrects). Runs in one
 /// transaction. The `409 cursor_ahead` path passes an empty epoch (it doesn't
 /// have a fresh one yet — the next response's `check_epoch` persists it).
@@ -61,6 +64,8 @@ pub fn reset_for_reconciliation(conn: &Connection, new_epoch: &str) -> Result<()
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin reconciliation reset: {e}"))?;
     meta_set_i64(&tx, "last_pull_seq", 0)?;
+    meta_delete(&tx, PULL_CURSOR_KEY)?;
+    meta_delete(&tx, CATCHUP_EPOCH_KEY)?;
     tx.execute_batch("DELETE FROM sync_row_versions;")
         .map_err(|e| format!("[sync] failed to clear row versions: {e}"))?;
     if !new_epoch.is_empty() {
@@ -95,13 +100,15 @@ pub fn check_epoch(conn: &Connection, server_epoch: &str) -> Result<bool, String
 // Seeding (DESIGN §4.5)
 // ---------------------------------------------------------------------------
 
-/// Seeds the oplog with `'I'` entries for every pre-existing local row the server
-/// has NOT already versioned (DESIGN §4.5), for all 19 synced tables, in one
-/// transaction, guarded by `sync_meta['seeded_account']`. Idempotent: re-running
-/// after a crash adds no duplicates (the `WHERE NOT EXISTS` against
-/// `sync_row_versions` plus the natural coalescing of identical `(table, row_id)`
-/// oplog entries converge). Must run AFTER `ensure_capture` and AFTER the first
-/// full `since=0` pull (which populates `sync_row_versions`).
+/// Seeds the oplog with `'I'` entries for every pre-existing local row the
+/// server has NOT already versioned (DESIGN §4.5) and that has no pending entry
+/// (a change kept from before the login goes out with its own op and time), for
+/// all 19 synced tables, in one transaction, guarded by
+/// `sync_meta['seeded_account']`. Idempotent: re-running after a crash adds no
+/// duplicates (the `WHERE NOT EXISTS` against `sync_row_versions` plus the
+/// natural coalescing of identical `(table, row_id)` oplog entries converge).
+/// Must run AFTER `ensure_capture` and AFTER the first full `since=0` pull
+/// (which populates `sync_row_versions`).
 pub fn seed_account(conn: &Connection, account_id: &str) -> Result<(), String> {
     if meta_get(conn, "seeded_account")?.as_deref() == Some(account_id) {
         return Ok(());
@@ -120,6 +127,10 @@ pub fn seed_account(conn: &Connection, account_id: &str) -> Result<(), String> {
              WHERE NOT EXISTS (
                SELECT 1 FROM sync_row_versions v
                WHERE v.table_name = '{table}' AND v.row_id = \"{table}\".{pk}
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM sync_oplog o
+               WHERE o.table_name = '{table}' AND o.row_id = \"{table}\".{pk}
              )",
         );
         tx.execute(&sql, rusqlite::params![now])

@@ -30,7 +30,8 @@
 //!   stages no old rows.
 //! - Catch-up (`writing_catchup_epoch`, via [`record_catchup_done`]) is recorded
 //!   only when the page reports `has_more: false` and the durable queue holds no
-//!   deferred or otherwise unresolved rows.
+//!   deferred or otherwise unresolved rows, other than those waiting behind an
+//!   unpushed local edit: only the push that the catch-up opens can resolve them.
 
 #![allow(dead_code)]
 
@@ -43,7 +44,7 @@ use super::http::{PullResponse, PullRow, SyncApi, SyncError};
 use super::session::{read_session_incarnation, SYNC_SESSION_INCARNATION_KEY};
 use super::writing_receive::{queued_writing_receives, WritingReceiveScope};
 use crate::writing::sync_capture::{
-    supports_writing, ENVELOPE_TABLE, PULL_CURSOR_KEY, RECEIVE_PREFIX,
+    outbox_entries, supports_writing, ENVELOPE_TABLE, PULL_CURSOR_KEY, RECEIVE_PREFIX,
 };
 use crate::writing::sync_transport::{catchup_needed, record_catchup_done};
 
@@ -243,11 +244,18 @@ pub(crate) fn stage_writing_pull_page(
     let next_since = previous_since.max(response.next_since);
     write_cursor(&tx, &current, next_since)?;
 
+    let pending_edits = outbox_entries(&tx).map_err(local_from_writing)?;
+    let resolved = queued_writing_receives(&tx)
+        .map_err(local_from_writing)?
+        .iter()
+        .all(|row| {
+            pending_edits
+                .iter()
+                .any(|edit| edit.document_id == row.document_id)
+        });
     let mut catchup_recorded = false;
     if !response.has_more
-        && queued_writing_receives(&tx)
-            .map_err(local_from_writing)?
-            .is_empty()
+        && resolved
         && catchup_needed(&tx, &current.server_epoch).map_err(local_from_writing)?
     {
         record_catchup_done(&tx, &current.server_epoch).map_err(local_from_writing)?;

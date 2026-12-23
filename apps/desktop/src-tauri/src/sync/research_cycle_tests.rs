@@ -46,7 +46,9 @@ use super::research_cycle::{run_research_cycle, ResearchDiscovery};
 use super::research_envelope::REPORT_FILE_REL_PATH;
 use super::research_pull_tests::ResearchApi;
 use super::research_receive::queued_research_receives;
-use super::session::{meta_get, meta_set, write_sync_session, SYNC_SESSION_INCARNATION_KEY};
+use super::session::{
+    clear_sync_state, meta_get, meta_set, write_sync_session, SYNC_SESSION_INCARNATION_KEY,
+};
 use super::test_support::{MockBlobEvent, MockSyncApi, SCHEMA_FIXTURE};
 
 const SERVER_EPOCH: &str = "mock-epoch";
@@ -1683,4 +1685,41 @@ async fn push_attempts_are_bounded_per_cycle() {
         1,
         "the unattempted job keeps its outbox entry"
     );
+}
+
+/// A delete that never went out survives the logout of its account: the full
+/// catch-up of the next login does not bring the job back, and the delete goes
+/// out.
+#[tokio::test]
+async fn a_held_delete_survives_a_logout_of_the_same_account() {
+    let fixture = Fixture::new();
+    let conn = fixture.connect();
+    enqueue_outbox(&conn, "job-1", "D", 2_000, GENERATION_ONE);
+    clear_sync_state(&conn).expect("logout");
+    write_sync_session(&conn, SERVER_URL, ACCOUNT_ID, "r@example.test", "device-b")
+        .expect("same account");
+    meta_set(&conn, "server_epoch", SERVER_EPOCH).expect("epoch");
+    fixture.enable_capability();
+
+    let api = PushApi::new(capable_api());
+    api.inner
+        .inner
+        .queue_pull_page(page(vec![research_row(5, "job-1")], 5, false, true));
+    api.script(push_response(
+        vec![applied_push_result("job-1", 6)],
+        SERVER_EPOCH,
+        true,
+    ));
+    run(&fixture, &api, &no_warn()).await;
+
+    assert!(fixture.state_job_ids().is_empty(), "the job stays deleted");
+    let pushed = api.pushed();
+    assert_eq!(pushed.len(), 1);
+    assert_eq!((pushed[0].op.as_str(), pushed[0].base_seq), ("delete", 0));
+    assert!(outbox_ids(&conn).is_empty());
+
+    // The row that waited behind the delete is now older than it.
+    run(&fixture, &api, &no_warn()).await;
+    assert!(queued_ids(&conn).is_empty());
+    assert!(fixture.state_job_ids().is_empty());
 }

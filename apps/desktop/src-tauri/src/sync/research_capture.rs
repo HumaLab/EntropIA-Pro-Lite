@@ -90,7 +90,9 @@ struct StoredOutboxEntry {
     generation: String,
 }
 
-/// Clears every account-bound metadata entry owned by research sync.
+/// Clears every account-bound metadata entry owned by research sync, except the
+/// outbox: what was never pushed waits for its account's next login, like the
+/// corpus oplog, and [`clear_outbox`] drops it for any other account.
 ///
 /// The caller supplies the account-reset transaction. Prefixes are compared as
 /// literal substrings because SQL `LIKE` would treat their underscores as
@@ -102,19 +104,28 @@ pub(crate) fn clear_account_metadata(conn: &Connection) -> ResearchResult<()> {
              OR key = ?2
              OR key = ?3
              OR substr(key, 1, length(?4)) = ?4
-             OR substr(key, 1, length(?5)) = ?5
-             OR substr(key, 1, length(?6)) = ?6",
+             OR substr(key, 1, length(?5)) = ?5",
         params![
             CAPABILITY_KEY,
             PULL_CURSOR_KEY,
             CATCHUP_KEY,
-            OUTBOX_PREFIX,
             RECEIVE_PREFIX,
             DELETE_INTENT_PREFIX
         ],
     )
     .map(|_| ())
     .map_err(|error| ResearchError::sql("Failed to clear research sync metadata", error))
+}
+
+/// Drops every pending job snapshot or delete, when another account logs in.
+/// Runs inside the caller's transaction.
+pub(crate) fn clear_outbox(conn: &Connection) -> ResearchResult<()> {
+    conn.execute(
+        "DELETE FROM sync_meta WHERE substr(key, 1, length(?1)) = ?1",
+        [OUTBOX_PREFIX],
+    )
+    .map(|_| ())
+    .map_err(|error| ResearchError::sql("Failed to clear research outbox", error))
 }
 
 /// Records one pending terminal job snapshot. A no-op when sync capture is off

@@ -41,7 +41,7 @@ use std::time::{Duration, Instant, SystemTime};
 use entropia_desktop_lib::sync::capture::ensure_capture;
 use entropia_desktop_lib::sync::engine::{read_schema_tag, run_cycle};
 use entropia_desktop_lib::sync::http::{HttpSyncApi, LoginRequest, RegisterRequest, SyncApi};
-use entropia_desktop_lib::sync::session::meta_set;
+use entropia_desktop_lib::sync::session::{clear_sync_state, meta_set};
 use entropia_desktop_lib::writing::repository::{
     create_document, list_documents, load_document, save_document, set_status, NewDocument,
     SaveDocument,
@@ -685,6 +685,44 @@ async fn two_device_writings_only_then_everything() {
     converge(&a, &b, 3).await;
     assert_eq!((collections(&b), links(&b)), (1, 1));
     assert_eq!((a.document_count(), b.document_count()), (1, 1));
+
+    // Changes held back with writings only survive a logout, and the server
+    // accepts them once the same account is back and chooses everything.
+    b.conn
+        .execute(
+            "INSERT INTO collections (id, name, created_at, updated_at)
+             VALUES ('borrada', 'Borrada', 1, 1)",
+            [],
+        )
+        .expect("second collection");
+    converge(&b, &a, 2).await;
+    b.api
+        .put_sync_scope(&b.token, "writings")
+        .await
+        .expect("back to writings");
+    b.sync().await;
+    b.conn
+        .execute_batch(
+            "UPDATE collections SET name = 'Renombrado' WHERE id = 'legajo';
+             DELETE FROM collections WHERE id = 'borrada';",
+        )
+        .expect("held changes");
+    b.sync().await;
+    clear_sync_state(&b.conn).expect("logout");
+    // `login` signs in as the app does and sets the account back to "all".
+    b.login(&email).await;
+    converge(&b, &a, 3).await;
+    for device in [&a, &b] {
+        let names: Vec<String> = device
+            .conn
+            .prepare("SELECT name FROM collections ORDER BY id")
+            .and_then(|mut statement| {
+                let names = statement.query_map([], |row| row.get(0))?;
+                names.collect()
+            })
+            .expect("collection names");
+        assert_eq!(names, ["Renombrado"]);
+    }
 }
 
 /// Divergent edits on the same document must converge to the LWW winner plus

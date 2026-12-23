@@ -231,8 +231,9 @@ fn now_ms() -> i64 {
 ///    rebuilds that destroy triggers, e.g. migrations 0010/0019).
 /// 2. If `sync_meta['triggers_version']` differs from [`TRIGGERS_VERSION`]:
 ///    DROP every `trg_sync_*` then CREATE (template upgrade).
-/// 3. If no session is configured (`device_id` absent): `DELETE FROM sync_oplog`
-///    (always safe — the oplog carries no payload and is redundant with table state).
+/// 3. If no session is configured (`device_id` absent) and no account left changes
+///    pending at logout: `DELETE FROM sync_oplog`. Marked entries wait for their
+///    account's next login (`session::clear_sync_state`).
 /// 4. If a table's triggers were ABSENT before this run (a new table or a rebuild
 ///    that dropped them) and a session exists: re-seed that table's oplog with
 ///    `'U'` entries. A pure template upgrade of an already-capturing table is NOT
@@ -292,8 +293,9 @@ pub fn ensure_capture(conn: &Connection) -> Result<(), String> {
         }
     }
 
-    // Step 3: no session ⇒ the oplog is meaningless; truncate it.
-    if !has_session {
+    // Step 3: no session and no account waiting ⇒ the oplog is meaningless.
+    if !has_session && meta_get(conn, crate::sync::session::PENDING_CHANGES_ACCOUNT_KEY)?.is_none()
+    {
         conn.execute_batch("DELETE FROM sync_oplog;")
             .map_err(|e| format!("Failed to clear sync_oplog: {e}"))?;
     }
@@ -541,6 +543,27 @@ mod tests {
         )
         .expect("insert collection");
         assert_eq!(oplog_count(&conn), 0, "capture gated off without session");
+    }
+
+    /// Changes an account left pending at logout wait for it across restarts.
+    #[test]
+    fn no_session_keeps_the_oplog_of_a_logged_out_account() {
+        let conn = new_synced_test_db();
+        ensure_capture(&conn).expect("ensure capture");
+        set_session_with_capture(&conn);
+        meta_set(&conn, "account_id", "acc").expect("account");
+        conn.execute(
+            "INSERT INTO collections(id,name,created_at,updated_at) VALUES('c1','C',1,1)",
+            [],
+        )
+        .expect("insert collection");
+        crate::sync::session::clear_sync_state(&conn).expect("logout");
+
+        ensure_capture(&conn).expect("restart");
+        assert_eq!(oplog_count(&conn), 1);
+        conn.execute("UPDATE collections SET name='D' WHERE id='c1'", [])
+            .expect("edit without a session");
+        assert_eq!(oplog_count(&conn), 1, "capture stays off without a session");
     }
 
     #[test]

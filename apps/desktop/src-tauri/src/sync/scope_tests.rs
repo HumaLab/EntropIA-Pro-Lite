@@ -12,9 +12,12 @@ use sha2::{Digest, Sha256};
 use super::capture::ensure_capture;
 use super::engine::{build_status, run_cycle, CycleError, SyncState};
 use super::http::{HealthLimits, PullResponse, PullRow, WRITING_ENVELOPE_V1_CAPABILITY};
+use super::pull::reset_for_reconciliation;
 use super::push::{coalesce_ops, compact_oplog, snapshot_oplog};
 use super::schema::ensure_sync_schema;
-use super::session::{clear_sync_state, meta_delete, meta_get, meta_get_i64, meta_set};
+use super::session::{
+    clear_sync_state, meta_delete, meta_get, meta_get_i64, meta_set, write_sync_session,
+};
 use super::test_support::{
     new_synced_test_db, oplog_count, oplog_count_for, set_session_with_capture, MockBlobFailure,
     MockSyncApi, SCHEMA_FIXTURE,
@@ -644,4 +647,186 @@ async fn logout_forgets_the_copy_and_the_next_cycle_brings_the_accounts_choice()
     log_in_session(&conn);
     cycle(&api, &conn, dir.path()).await.expect("cycle");
     assert_eq!(meta_get(&conn, "sync_scope").unwrap().unwrap(), "all");
+}
+
+/// What the cycles pushed since the last call.
+fn take_pushed(api: &MockSyncApi) -> Vec<super::http::PushChange> {
+    std::mem::take(&mut *api.pushed.lock().unwrap())
+}
+
+/// c1 and c2 synced with everything; then, with writings only, c1 renamed at
+/// 1_000 and c2 deleted at 5_000. Neither has gone out.
+async fn held_changes(api: &MockSyncApi, dir: &Path) -> Connection {
+    let conn = session_db();
+    meta_set(&conn, "seeded_account", "acc").unwrap();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_collection(&conn, "c1");
+    insert_collection(&conn, "c2");
+    cycle(api, &conn, dir).await.expect("all");
+    assert_eq!(take_pushed(api).len(), 2);
+
+    *api.account_scope.lock().unwrap() = "writings".to_string();
+    conn.execute_batch(
+        "UPDATE collections SET name = 'Renamed' WHERE id = 'c1';
+         DELETE FROM collections WHERE id = 'c2';
+         UPDATE sync_oplog SET changed_at = 1000 WHERE row_id = 'c1';
+         UPDATE sync_oplog SET changed_at = 5000 WHERE row_id = 'c2';",
+    )
+    .expect("held changes");
+    cycle(api, &conn, dir).await.expect("writings");
+    assert!(take_pushed(api).is_empty());
+    conn
+}
+
+fn write_session(conn: &Connection, account: &str) {
+    write_sync_session(
+        conn,
+        "https://sync.test",
+        account,
+        "r@example.test",
+        "dev-2",
+    )
+    .expect("login");
+}
+
+/// L5: the same account logs out, restarts the app and logs back in. What it
+/// changed meanwhile is protected from the full pull and goes out with the time
+/// of the change, not of the login.
+#[tokio::test]
+async fn held_changes_survive_a_logout_of_the_same_account() {
+    let dir = app_dir();
+    let api = capable_api();
+    let conn = held_changes(&api, dir.path()).await;
+
+    clear_sync_state(&conn).expect("logout");
+    clear_sync_state(&conn).expect("a second logout keeps the owner");
+    ensure_capture(&conn).expect("restart without a session");
+    write_session(&conn, "acc");
+    assert_eq!(meta_get(&conn, "oplog_account").unwrap(), None);
+
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    api.queue_pull_page(page(
+        vec![collection_row("c1", 1), collection_row("c2", 2)],
+        2,
+        false,
+    ));
+    cycle(&api, &conn, dir.path()).await.expect("all");
+
+    let name: String = conn
+        .query_row("SELECT name FROM collections WHERE id = 'c1'", [], |r| {
+            r.get(0)
+        })
+        .expect("c1");
+    assert_eq!(name, "Renamed", "the pull does not revert the rename");
+    assert!(!exists(&conn, "collections", "c2"), "nor the delete");
+
+    let pushed = take_pushed(&api);
+    let summary: Vec<_> = pushed
+        .iter()
+        .map(|change| (change.row_id.as_str(), change.op.as_str(), change.base_seq))
+        .collect();
+    assert_eq!(summary, [("c1", "upsert", 0), ("c2", "delete", 0)]);
+    assert_eq!(pushed[0].payload.as_ref().unwrap()["name"], "Renamed");
+    assert_eq!(
+        pushed[1].changed_at - pushed[0].changed_at,
+        4_000,
+        "seeding keeps the time of each change"
+    );
+    assert_eq!(oplog_count(&conn), 0);
+}
+
+/// Another account never receives what the first one left pending, whether the
+/// first one logged out or not.
+#[tokio::test]
+async fn held_changes_never_reach_another_account() {
+    for logout in [true, false] {
+        let dir = app_dir();
+        let api = capable_api();
+        let conn = held_changes(&api, dir.path()).await;
+        meta_set(
+            &conn,
+            "research_outbox:job-1",
+            r#"{"op":"D","changed_at":1,"generation":"3f0c2f84-7b27-4f64-8f2e-6f3a61a2b1c9"}"#,
+        )
+        .unwrap();
+        if logout {
+            clear_sync_state(&conn).expect("logout");
+        }
+        write_session(&conn, "other");
+        assert_eq!(oplog_count(&conn), 0, "logout: {logout}");
+        assert_eq!(meta_get(&conn, "oplog_account").unwrap(), None);
+        assert_eq!(meta_get(&conn, "research_outbox:job-1").unwrap(), None);
+
+        *api.account_scope.lock().unwrap() = "all".to_string();
+        cycle(&api, &conn, dir.path()).await.expect("all");
+        assert!(
+            take_pushed(&api).iter().all(|change| change.op != "delete"),
+            "logout: {logout}"
+        );
+    }
+}
+
+/// "Rehacer sincronización completa" with writings only: documents come again
+/// from zero, and an edit not pushed yet keeps its text and still goes out.
+#[tokio::test]
+async fn a_full_resync_restarts_the_writings_without_losing_a_pending_edit() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    api.queue_pull_page(page(Vec::new(), 0, true));
+    api.queue_pull_page(page(
+        vec![
+            document_row("doc-a", 9, &[]),
+            document_row("doc-b", 10, &[]),
+        ],
+        10,
+        false,
+    ));
+    cycle(&api, &conn, dir.path()).await.expect("first");
+    let cursor = || {
+        let raw = meta_get(&conn, "writing_pull_cursor").unwrap().unwrap();
+        serde_json::from_str::<Value>(&raw).unwrap()["since"].clone()
+    };
+    assert_eq!(cursor(), 10);
+
+    // The server went back in time: the cursor is ahead of it.
+    api.set_cursor_ahead(1);
+    cycle(&api, &conn, dir.path())
+        .await
+        .expect_err("409 cursor_ahead");
+
+    conn.execute_batch(
+        "DELETE FROM writing_documents WHERE id = 'doc-a';
+         UPDATE writing_documents SET title = 'Mine' WHERE id = 'doc-b';",
+    )
+    .expect("local state");
+    enqueue_document(&conn, "doc-b").expect("pending edit");
+    take_pushed(&api);
+
+    reset_for_reconciliation(&conn, "").expect("full resync");
+    api.queue_pull_page(page(
+        vec![document_row("doc-a", 4, &[]), document_row("doc-b", 5, &[])],
+        5,
+        false,
+    ));
+    cycle(&api, &conn, dir.path()).await.expect("resync");
+
+    assert_eq!(cursor(), 5, "restarted from zero");
+    assert!(exists(&conn, "writing_documents", "doc-a"), "pulled again");
+    let title: String = conn
+        .query_row(
+            "SELECT title FROM writing_documents WHERE id = 'doc-b'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("doc-b");
+    assert_eq!(title, "Mine");
+    let pushed = take_pushed(&api);
+    assert_eq!(pushed.len(), 1, "only the pending edit goes out");
+    assert_eq!(
+        (pushed[0].row_id.as_str(), pushed[0].base_seq),
+        ("doc-b", 0)
+    );
+    assert_eq!(pushed[0].payload.as_ref().unwrap()["title"], "Mine");
+    assert!(outbox_entries(&conn).expect("outbox").is_empty());
 }

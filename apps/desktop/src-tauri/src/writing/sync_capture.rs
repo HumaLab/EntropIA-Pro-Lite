@@ -26,7 +26,7 @@ const CAPABILITY_KEY: &str = "writing_capability";
 pub(super) const MANIFEST_PREFIX: &str = "writing_manifest:";
 pub(super) const PENDING_ASSETS_PREFIX: &str = "writing_pending_assets:";
 pub(crate) const RECEIVE_PREFIX: &str = "writing_receive:";
-pub(super) const CATCHUP_EPOCH_KEY: &str = "writing_catchup_epoch";
+pub(crate) const CATCHUP_EPOCH_KEY: &str = "writing_catchup_epoch";
 pub(crate) const ENVELOPE_TABLE: &str = "writing_envelopes";
 /// The writing-only pull staging cursor owned by `sync::writing_pull`. It is
 /// bound to the account/epoch/session that wrote it and must die with the

@@ -502,6 +502,16 @@ pub(crate) fn apply_pulled_row(
         return Ok(PullApplyOutcome::OwnChangeObserved);
     }
 
+    if !row.deleted
+        && !research_job_present(state, &row.job_id)?
+        && has_pending_outbox_entry(sync, &row.job_id)?
+    {
+        // Deleted here and not pushed yet: installing it would bring it back.
+        return Ok(PullApplyOutcome::Deferred {
+            reason: "a pending local delete defers the remote research row".to_string(),
+        });
+    }
+
     dispatch_remote_row(sync, state, artifacts_root, row)
 }
 

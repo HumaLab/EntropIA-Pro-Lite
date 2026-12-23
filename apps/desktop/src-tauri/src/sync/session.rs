@@ -249,14 +249,19 @@ const SESSION_META_KEYS: &[&str] = &[
     "sync_scope",
 ];
 
-/// State tables fully emptied on logout / account change (DESIGN §6.3). Note
+/// Whose changes the oplog and the research outbox still hold after a logout.
+/// Only that account's next login may push them; any other one drops them.
+pub(crate) const PENDING_CHANGES_ACCOUNT_KEY: &str = "oplog_account";
+
+/// State tables fully emptied on logout / account change (DESIGN §6.3).
+/// `sync_oplog` is NOT in this list: changes never pushed wait for their account
+/// (see [`PENDING_CHANGES_ACCOUNT_KEY`]). Note
 /// `sync_blob_index` is NOT in this list: its hashes are content-derived and
 /// retained; only the `uploaded` flag is reset (see [`clear_sync_state`]). The
 /// `sync_derived_*` tables are not in it either: they hold paid results, so
 /// [`crate::sync::derived::clear_account_metadata`] resets `pushed` and keeps the
 /// rows (plan-sync-bibliografia-derivada §2.9).
 pub(crate) const SESSION_STATE_TABLES: &[&str] = &[
-    "sync_oplog",
     "sync_row_versions",
     "sync_conflicts",
     "sync_pending_rows",
@@ -267,7 +272,9 @@ pub(crate) const SESSION_STATE_TABLES: &[&str] = &[
     "sync_blob_rejected",
 ];
 
-/// Wipes ALL local sync state per DESIGN §6.3, in one transaction:
+/// Wipes the local sync state per DESIGN §6.3, in one transaction, except the
+/// changes the account never pushed, which stay marked as its own (without them
+/// its next full pull would revert its edits and bring back what it deleted):
 /// delete the per-session state tables, clear session plus writing- and
 /// research-account `sync_meta`, reset `uploaded=0` across the WHOLE `sync_blob_index`
 /// (hashes survive — they are content-derived), and reset the derived cache's
@@ -278,6 +285,11 @@ pub fn clear_sync_state(conn: &Connection) -> Result<(), String> {
     let tx_guard = conn
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin logout transaction: {e}"))?;
+
+    // A second logout finds no account and keeps the mark of the first.
+    if let Some(account) = meta_get(&tx_guard, "account_id")? {
+        meta_set(&tx_guard, PENDING_CHANGES_ACCOUNT_KEY, &account)?;
+    }
 
     for table in SESSION_STATE_TABLES {
         // Table names come from a compile-time allowlist — safe to interpolate.
@@ -352,6 +364,7 @@ fn platform_label() -> String {
 
 /// Atomically persists one successful login and gives it a fresh incarnation.
 /// Repeating the same account/server/device identity still creates a new value.
+/// Changes never pushed stay only when they belong to this same account.
 pub(crate) fn write_sync_session(
     conn: &Connection,
     server_url: &str,
@@ -362,6 +375,22 @@ pub(crate) fn write_sync_session(
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin login transaction: {e}"))?;
+    // The open session's account, or the one that logged out last.
+    let owner = match meta_get(&tx, "account_id")? {
+        Some(account) => Some(account),
+        None => meta_get(&tx, PENDING_CHANGES_ACCOUNT_KEY)?,
+    };
+    if owner.as_deref() != Some(account_id) {
+        tx.execute_batch("DELETE FROM sync_oplog;")
+            .map_err(|e| format!("[sync] failed to drop another account's oplog: {e}"))?;
+        crate::sync::research_capture::clear_outbox(&tx).map_err(|error| {
+            format!(
+                "[sync] failed to drop another account's research outbox: {}",
+                error.message
+            )
+        })?;
+    }
+    meta_delete(&tx, PENDING_CHANGES_ACCOUNT_KEY)?;
     let incarnation = Uuid::new_v4().to_string();
     meta_set(&tx, "server_url", server_url)?;
     meta_set(&tx, "account_id", account_id)?;
@@ -523,9 +552,10 @@ pub async fn sync_login(
 }
 
 /// Logs out (DESIGN §6.3): best-effort remote revoke of the current device
-/// token, then a full local wipe of every sync state table + session
-/// `sync_meta` key, `uploaded=0` on `sync_blob_index`, capture turned OFF, and
-/// the token removed from the keyring. Local app data is untouched.
+/// token, then a local wipe of every sync state table (the changes never pushed
+/// stay for this account, see [`clear_sync_state`]) + session `sync_meta` key,
+/// `uploaded=0` on `sync_blob_index`, capture turned OFF, and the token removed
+/// from the keyring. Local app data is untouched.
 #[tauri::command]
 pub async fn sync_logout(db: State<'_, AppDbState>, app_handle: AppHandle) -> Result<(), String> {
     crate::dev_profile::require_sync()?;
@@ -1064,9 +1094,15 @@ mod tests {
 
         clear_sync_state(&conn).expect("clear");
 
-        // Every per-session state table is empty.
+        // What the account had not pushed waits for it, under its name.
+        assert_eq!(count(&conn, "sync_oplog"), 1, "pending changes survive");
+        assert_eq!(
+            meta_get(&conn, "oplog_account").unwrap().as_deref(),
+            Some("acc-1")
+        );
+
+        // Every other per-session state table is empty.
         for table in [
-            "sync_oplog",
             "sync_row_versions",
             "sync_conflicts",
             "sync_pending_rows",
