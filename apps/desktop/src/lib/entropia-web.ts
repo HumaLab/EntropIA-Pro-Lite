@@ -3,11 +3,12 @@ import { listen } from '@tauri-apps/api/event'
 import { writable } from 'svelte/store'
 import { openExternalUrl } from './external-links'
 import { t } from './i18n'
+import { webPeek } from './web-peek'
 
 /**
  * «Publicar en EntropIA Web»: each file of the collection export goes straight
  * to the person's account (src-tauri/src/entropia_web.rs). The first time, or
- * when the site forgot this computer, the browser opens so they approve it.
+ * when the site forgot this computer, a floating window opens so they approve it.
  */
 
 export interface PublishedCollection {
@@ -30,21 +31,40 @@ function connectionCode(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+let approvalPage = ''
+
+/**
+ * Shows the approval page: through sign-up for someone with no account yet,
+ * through sign-in otherwise. Also reopens it, if the person closed the window.
+ */
+export function openApprovalPage(newAccount: boolean): Promise<void> {
+  return openExternalUrl(newAccount ? `${approvalPage}?cuenta=nueva` : approvalPage)
+}
+
 /** Opens the approval page and waits for it. Resolves to the connected account. */
-export async function connectEntropiaWeb(): Promise<string> {
+export async function connectEntropiaWeb(newAccount = false): Promise<string> {
   const code = connectionCode()
-  await openExternalUrl(await invoke<string>('entropia_web_connect_url', { code }))
-  return invoke<string>('entropia_web_connect', { code })
+  approvalPage = await invoke<string>('entropia_web_connect_url', { code })
+  await openApprovalPage(newAccount)
+  const account = await invoke<string>('entropia_web_connect', { code })
+  // Approved: out of the way, but alive. The browser forgets the sign-in with
+  // its last page, and «Ver cómo queda» would ask for the account again.
+  webPeek.update((peek) => peek && { ...peek, minimized: true })
+  return account
 }
 
 /** Runs `action`, connecting through the browser first when the site asks for it. */
-async function connected<T>(action: () => Promise<T>, onConnecting: () => void): Promise<T> {
+async function connected<T>(
+  action: () => Promise<T>,
+  onConnecting: () => void,
+  newAccount = false
+): Promise<T> {
   try {
     return await action()
   } catch (error) {
     if (!needsConnection(error)) throw error
     onConnecting()
-    await connectEntropiaWeb()
+    await connectEntropiaWeb(newAccount)
     return action()
   }
 }
@@ -86,9 +106,13 @@ export interface PublishedChapter {
 export type ChapterTarget = { siteId: number } | { newSite: string }
 
 /** Without `onConnecting` it only asks: it never opens the browser. */
-export function listWebSites(documentId: string, onConnecting?: () => void): Promise<WebSites> {
+export function listWebSites(
+  documentId: string,
+  onConnecting?: () => void,
+  newAccount = false
+): Promise<WebSites> {
   const ask = () => invoke<WebSites>('entropia_web_sites', { documentId })
-  return onConnecting ? connected(ask, onConnecting) : ask()
+  return onConnecting ? connected(ask, onConnecting, newAccount) : ask()
 }
 
 export function publishChapter(

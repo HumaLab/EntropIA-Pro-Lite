@@ -49,6 +49,11 @@ export interface SyncStatus {
    * from here instead of showing "offline". Absent while every file fits.
    */
   oversized_blob?: OversizedBlobNotice | null
+  /**
+   * Files the last push left out because the account's storage is full (507).
+   * Everything else keeps syncing. Absent while every file fits.
+   */
+  storage_full?: { files: number; bytes: number } | null
 }
 
 /** One file set aside as too large for the server (Rust `OversizedBlobNotice`). */
@@ -391,6 +396,10 @@ export function describeSyncError(error: unknown): string {
   if (lower.includes('plan_request_pending')) return t('sync.error.planRequestPending')
   if (lower.includes('email_taken')) return t('sync.error.emailTaken')
   if (lower.includes('401') || lower.includes('unauthorized')) return t('sync.error.unauthorized')
+
+  // What `syncAndWait` rejects with when the run ended without a message.
+  if (raw === 'offline') return t('sync.statusbar.offline')
+  if (raw === 'sync_timeout') return t('sync.error.timeout')
 
   // Otherwise surface the backend message when present, else a generic fallback.
   return raw.trim() || t('sync.error.generic')

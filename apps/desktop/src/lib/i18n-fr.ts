@@ -1933,7 +1933,7 @@ export const fr: PartialDictionary = {
   'writing.downloadMarkdown': 'Télécharger en Markdown',
   'writing.downloadHtml': 'Télécharger en HTML',
   'writing.downloadDocx': 'Télécharger en Word (.docx)',
-  'writing.shareToggle': 'Partager et publier',
+  'writing.shareToggle': 'Partager ou envoyer vers mon site',
   'writing.historyTitle': 'Historique des versions',
   'writing.historyEmpty':
     'Aucune version enregistrée pour l’instant. Une version est conservée toutes les dix minutes de travail, et une autre avant l’arrivée de modifications d’un autre compte.',
@@ -1964,9 +1964,24 @@ export const fr: PartialDictionary = {
   'writing.shareUnavailable':
     'Le serveur de synchronisation ne prend pas encore en charge le partage.',
   'writing.shareNeedsSync': 'Le partage nécessite que la synchronisation soit activée.',
-  'writing.siteTitle': 'Publier sur mon site',
+  'writing.cloudNeeded':
+    'Pour partager, il vous faut un compte EntropIA Cloud, le service qui transmet vos modifications d’un ordinateur à l’autre. Créez-le ici ou utilisez celui que vous avez.',
+  'writing.cloudEmail': 'Votre e-mail',
+  'writing.cloudUploads':
+    'En le connectant, ce que vous avez dans EntropIA est aussi envoyé dans le cloud.',
+  'writing.cloudCreate': 'Créer le compte et continuer',
+  'writing.cloudLogin': 'J’ai déjà un compte',
+  'writing.cloudReady': 'Votre compte est prêt. Indiquez maintenant avec qui partager.',
+  'writing.shareUploading':
+    'Envoi vers le cloud avant le partage. La première fois peut être longue : vous pouvez continuer à travailler, sans fermer ce panneau.',
+  'writing.shareDone': 'C’est fait : {email} le reçoit à sa prochaine synchronisation.',
+  'writing.shareNoAccount':
+    '{email} n’a pas encore de compte EntropIA Cloud. Demandez-lui de le créer dans son EntropIA, depuis l’avion en papier de l’Écriture, puis partagez de nouveau.',
+  'writing.shareThenPublish': 'Voulez-vous aussi voir le rendu sur votre site ?',
+  'writing.publishThenShare': 'Quelqu’un d’autre doit le modifier avec vous ? Partagez-le',
+  'writing.siteTitle': 'Envoyer vers mon site',
   'writing.siteHint':
-    'Votre texte arrive sur votre site EntropIA Web comme chapitre masqué : personne d’autre ne le voit tant que vous ne l’affichez pas depuis le web.',
+    'Envoyer mon texte, masqué, vers mon site EntropIA Web pour prévisualiser son rendu sur un site web.',
   'writing.siteChoose': 'Vers quel site l’envoyer ?',
   'writing.siteAccount': 'Connecté en tant que {email}',
   'writing.siteConnected': 'C’est fait, vous êtes connecté. Choisissez le site et envoyez-le.',
@@ -1977,17 +1992,16 @@ export const fr: PartialDictionary = {
     'Il est masqué. Relisez-le et affichez-le au public depuis le site quand vous le souhaitez.',
   'writing.siteDoneLive': 'Il est visible : tout le monde peut lire cette version.',
   'writing.siteAgain': 'Envoyer à nouveau',
-  'writing.siteConnect': 'Connecter mon compte',
   'writing.siteConnectHint':
-    'Connectez votre compte EntropIA Web une seule fois. Le navigateur s’ouvre pour que vous l’approuviez, puis vous revenez ici.',
+    'Pour l’envoyer, il vous faut un compte EntropIA Web, distinct de celui d’EntropIA Cloud. Une fenêtre s’ouvre pour le créer ou vous connecter, et vous y approuvez la connexion une seule fois.',
   'writing.siteChecking': 'Vérification de votre connexion à EntropIA Web…',
   'writing.siteNew': 'Créer un nouveau site',
   'writing.siteNewName': 'Nom du site',
   'writing.siteSend': 'Envoyer vers mon site',
   'writing.siteConnecting':
-    'Le navigateur s’est ouvert : connectez-vous à votre compte et approuvez la connexion.',
-  'writing.siteConnectTimeout': 'La connexion n’a pas été approuvée dans le navigateur. Réessayez.',
-  'writing.siteOpen': 'Relire sur mon site',
+    'Une fenêtre s’est ouverte : connectez-vous à votre compte et approuvez la connexion.',
+  'writing.siteConnectTimeout': 'La connexion n’a pas été approuvée. Réessayez.',
+  'writing.siteOpen': 'Voir le rendu',
   'writing.publishTitle': 'Envoyer vers hlab.com.ar',
   'writing.publishHint':
     'Il arrive comme brouillon masqué. S’il était déjà publié, la modification est mise en ligne.',
@@ -2816,6 +2830,8 @@ export const fr: PartialDictionary = {
     'Fichier trop volumineux pour le serveur : {file} ({size}, limite {limit})',
   'sync.statusbar.blobTooLargeUnknownLimit':
     'Fichier trop volumineux pour le serveur : {file} ({size})',
+  'sync.statusbar.storageFull': 'Espace cloud saturé',
+  'sync.statusbar.storageFullDetail': 'Fichiers non envoyés faute d’espace : {count} ({size})',
   'sync.card.title': 'Synchronisation cloud',
   'sync.card.description':
     'Synchronisez vos données et fichiers entre appareils. Facultatif : si vous ne l’activez pas, rien ne quitte votre machine.',
@@ -2873,6 +2889,10 @@ export const fr: PartialDictionary = {
   'sync.card.conflictsSummary':
     '{count} conflits en attente. Les détails ont été enregistrés comme avertissements dans les journaux.',
   'sync.card.conflictLogMessage': 'Conflit de synchronisation : {reason} dans {table} · {row}',
+  'sync.card.storageFullTitle': 'Vous n’avez plus d’espace dans le cloud',
+  'sync.card.storageFullBody':
+    'Fichiers non envoyés : {count} ({size}). Ils restent sur cet appareil et le reste continue de se synchroniser. Demandez plus d’espace ou supprimez des fichiers inutiles : ils seront envoyés automatiquement dès qu’il y aura de la place.',
+  'sync.card.storageFullAction': 'Demander plus d’espace',
   'sync.card.oversizedTitle': 'Un fichier ne peut pas être synchronisé',
   'sync.card.oversizedBody':
     '« {file} » ({size}) dépasse la limite du serveur ({limit}). Demandez à l’administrateur du serveur d’augmenter la limite ou remplacez le fichier par un plus petit.',
@@ -2916,6 +2936,8 @@ export const fr: PartialDictionary = {
   'sync.error.registrationClosed': 'Les inscriptions sont fermées sur ce serveur.',
   'sync.error.unauthorized': 'Identifiants invalides ou session révoquée.',
   'sync.error.emailTaken': 'Un compte existe déjà avec cet e-mail.',
+  'sync.error.timeout':
+    'La synchronisation prend plus de temps que prévu. Elle continue toute seule : réessayez dans un moment.',
   'sync.error.generic': 'L’opération de synchronisation n’a pas pu aboutir.',
   'sync.error.devProfile':
     'La synchronisation est désactivée dans le profil de développement isolé.',
@@ -3452,7 +3474,11 @@ export const fr: PartialDictionary = {
   'entropiaWeb.sending.saving': 'EntropIA Web enregistre « {name} »...',
   'entropiaWeb.sending.part': '(lot {index} sur {total})',
   'entropiaWeb.sending.connecting':
-    'Le navigateur s’est ouvert : connectez-vous et cliquez sur « Conectar ». La publication continue ensuite toute seule.',
+    'Une fenêtre s’est ouverte : connectez-vous et cliquez sur « Conectar ». La publication continue ensuite toute seule.',
+  'webPeek.openInNavegador': 'Ouvrir dans le Navigateur',
+  'webPeek.minimize': 'Réduire',
+  'webPeek.restore': 'Afficher de nouveau',
+  'webPeek.close': 'Fermer',
   'entropiaWeb.sending.open': 'Voir ce qui est envoyé',
   'collection.publish.done': 'Publiée sur EntropIA Web, dans « {project} » : {count} document(s).',
   'collection.publish.open': 'Ouvrir dans EntropIA Web',

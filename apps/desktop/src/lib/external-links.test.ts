@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { normalizeExternalUrl, openExternalUrl } from './external-links'
+import { navegadorRequests } from './help-navegador'
+import { get } from 'svelte/store'
+import { webPeek } from './web-peek'
+import { workspace } from './workspace'
 
 const { invokeMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -55,13 +59,29 @@ describe('external-links', () => {
     }
   })
 
-  it('opens URLs through the Tauri external URL command', async () => {
-    invokeMock.mockResolvedValue(undefined)
+  it('opens a page in the floating window, leaving the screen as it was', async () => {
+    await openExternalUrl('https://hlab.com.ar/')
 
-    await openExternalUrl('https://z.ai/manage-apikey/apikey-list')
+    expect(get(webPeek)).toEqual({ url: 'https://hlab.com.ar/' })
+    expect(workspace.activeNavigation.current.name).toBe('home')
+    expect(invokeMock).not.toHaveBeenCalled()
+    webPeek.set(null)
+  })
 
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
-      url: 'https://z.ai/manage-apikey/apikey-list',
-    })
+  it('uses the Navegador when it is already on screen', async () => {
+    workspace.navigateActive({ name: 'navegador' })
+    await openExternalUrl('https://hlab.com.ar/')
+
+    expect(navegadorRequests.take()).toEqual({ url: 'https://hlab.com.ar/', newTab: true })
+    expect(get(webPeek)).toBeNull()
+    workspace.activeNavigation.back()
+  })
+
+  it('leaves the Store and local addresses to the system', async () => {
+    for (const url of [OWN_STORE_URI, 'http://localhost:8000/', 'http://192.168.0.1/']) {
+      await openExternalUrl(url)
+      expect(invokeMock).toHaveBeenLastCalledWith('open_external_url', { url })
+    }
+    expect(get(webPeek)).toBeNull()
   })
 })

@@ -28,6 +28,8 @@ import {
   type HelpApprovalRequest,
   type HelpStepEvent,
 } from './help'
+import { webPeek } from './web-peek'
+import { get } from 'svelte/store'
 
 describe('help backend wrappers', () => {
   beforeEach(() => {
@@ -183,7 +185,8 @@ describe('help backend wrappers', () => {
 
     await openHelpManual()
 
-    expect(invoke).toHaveBeenCalledWith('open_external_url', { url: HELP_MANUAL_URL })
+    expect(get(webPeek)).toEqual({ url: HELP_MANUAL_URL })
+    webPeek.set(null)
   })
 
   it('helpApprovalAnswer sends the card answer to the backend', async () => {

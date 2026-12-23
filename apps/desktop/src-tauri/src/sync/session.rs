@@ -23,6 +23,9 @@ const TOKEN_KEY: &str = "device_token";
 
 const LOG_SOURCE: &str = "sync/session";
 pub(crate) const SYNC_SESSION_INCARNATION_KEY: &str = "sync_session_incarnation";
+/// Files the last push left out for lack of space (JSON of the engine's
+/// `StorageFullNotice`); absent while everything fits.
+pub(crate) const STORAGE_FULL_KEY: &str = "storage_full";
 
 // ---------------------------------------------------------------------------
 // sync_meta typed accessors (used across the push/pull slices)
@@ -246,6 +249,7 @@ const SESSION_META_KEYS: &[&str] = &[
     "server_epoch",
     "capture_enabled",
     "clock_offset_ms",
+    STORAGE_FULL_KEY,
 ];
 
 /// State tables fully emptied on logout / account change (DESIGN §6.3). Note

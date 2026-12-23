@@ -27,6 +27,8 @@ import { PRODUCT_NAME } from '$lib/product'
 import { listen } from '@tauri-apps/api/event'
 import { requestSettingsTab } from '$lib/settings-tab-request'
 import { batchStore } from '$lib/batch-processing'
+import { webPeek } from '$lib/web-peek'
+import { get } from 'svelte/store'
 
 const {
   invokeMock,
@@ -2448,22 +2450,18 @@ describe('SettingsView', () => {
     expect(note).toHaveClass('surface-message')
   })
 
-  it('opens provider API key links through the desktop bridge', async () => {
+  it('opens provider API key links in the Navegador', async () => {
     render(SettingsView)
 
-    await fireEvent.click(await screen.findByRole('link', { name: /OpenRouter/ }))
-    await fireEvent.click(screen.getByRole('link', { name: /AssemblyAI/ }))
-    await fireEvent.click(screen.getByRole('link', { name: /Z\.ai/ }))
-
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
-      url: 'https://openrouter.ai/settings/keys',
-    })
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
-      url: 'https://www.assemblyai.com/app/account',
-    })
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
-      url: 'https://z.ai/manage-apikey/apikey-list',
-    })
+    for (const [name, url] of [
+      [/OpenRouter/, 'https://openrouter.ai/settings/keys'],
+      [/AssemblyAI/, 'https://www.assemblyai.com/app/account'],
+      [/Z\.ai/, 'https://z.ai/manage-apikey/apikey-list'],
+    ] as const) {
+      await fireEvent.click(await screen.findByRole('link', { name }))
+      expect(get(webPeek)).toEqual({ url })
+      webPeek.set(null)
+    }
   })
 
   it('shows refined success feedback for connection checks and saves', async () => {

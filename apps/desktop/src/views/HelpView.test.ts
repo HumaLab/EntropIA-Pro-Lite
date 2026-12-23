@@ -5,6 +5,8 @@ import { locale } from '$lib/i18n'
 import { helpAsk, HELP_MANUAL_URL } from '$lib/help'
 import { dictate, startLivePreview } from '$lib/dictation-test'
 import HelpView from './HelpView.svelte'
+import { webPeek } from '$lib/web-peek'
+import { get } from 'svelte/store'
 
 const mockInvoke = vi.mocked(invoke)
 
@@ -410,7 +412,8 @@ describe('HelpView', () => {
     expect(navigationRef.openRootSection).toHaveBeenCalledWith({ name: 'settings' })
 
     await fireEvent.click(screen.getByRole('button', { name: 'Ver el manual en línea' }))
-    expect(mockInvoke).toHaveBeenCalledWith('open_external_url', { url: HELP_MANUAL_URL })
+    expect(get(webPeek)).toEqual({ url: HELP_MANUAL_URL })
+    webPeek.set(null)
   })
 
   it('sends the question with history and no diagnostics when the checkbox is off', async () => {

@@ -1281,6 +1281,7 @@
           title={openDocument.title || t('writing.untitled')}
           articleHtml={currentArticleHtml}
           onclose={() => (shareMode = null)}
+          onmode={(mode) => (shareMode = mode)}
         />
       {/key}
     {/if}

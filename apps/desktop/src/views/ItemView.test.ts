@@ -12,6 +12,8 @@ import { DOCUMENT_ASSET_DELETED_EVENT } from '$lib/document-explorer'
 import type { OcrCorrectionEngine } from '$lib/llm'
 import { resetInflightForTests } from '$lib/inflight.svelte'
 import { formatDate } from '$lib/i18n'
+import { webPeek } from '$lib/web-peek'
+import { get } from 'svelte/store'
 
 const {
   nlpEventHandlers,
@@ -3478,9 +3480,10 @@ describe('ItemView note editing', () => {
     await fireEvent.click(screen.getByRole('button', { name: /Texto con enlace/i }))
     await fireEvent.click(screen.getByRole('link', { name: 'enlace' }))
 
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
+    expect(get(webPeek)).toEqual({
       url: 'https://entropia.dev/docs',
     })
+    webPeek.set(null)
   })
 
   it('leaves mailto note links to the browser instead of routing them through the desktop bridge', async () => {
@@ -3494,7 +3497,7 @@ describe('ItemView note editing', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'email' }))
     await fireEvent.click(screen.getByRole('link', { name: 'email' }))
 
-    expect(invokeMock).not.toHaveBeenCalledWith('open_external_url', expect.anything())
+    expect(get(webPeek)).toBeNull()
   })
 
   it('clicking note edit action does not toggle expansion', async () => {
