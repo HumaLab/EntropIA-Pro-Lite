@@ -294,6 +294,7 @@
 
 ### Varios (4/7)
 
+- «La respuesta del modelo no se pudo leer. Puede haber quedado cortada: probá subir Máx. tokens o cambiar de modelo.» `batch.trialErrorUnreadable`
 - «Limpiar filtros» `batch.schemaClearFilters`
 - «Limpiar la búsqueda» `batch.schemaResultsSearchClear`
 - «Listo» `batch.batchStateReady`
@@ -338,10 +339,10 @@
 - «Pendientes» `batch.statePending, batch.summaryPending`
 - «Preparando» `batch.batchStatePreparing`
 - «Preprocesado» `batch.opPreprocess`
-- «Primera página» `batch.firstPage`
 
 ### Varios (5/7)
 
+- «Primera página» `batch.firstPage`
 - «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
 - «Prioridad» `batch.priority`
 - «Problemas» `batch.schemaIssues`
@@ -381,10 +382,10 @@
 - «Sin dato» `batch.usageNoData`
 - «Sin nombre» `batch.schemaFieldUnnamed`
 - «Sin registros» `batch.trialNoRecords`
-- «Sin resultados para este filtro» `batch.noFilterResults`
 
 ### Varios (6/7)
 
+- «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
 - «Solo con problemas» `batch.schemaIssuesOnly`
@@ -427,10 +428,10 @@
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
-- «{count} filas» `batch.schemaResultCount`
 
 ### Varios (7/7)
 
+- «{count} filas» `batch.schemaResultCount`
 - «{count} imágenes pasan por el preprocesado. Las que ya están preprocesadas se saltean.» `batch.preprocessCount`
 - «{count} intentos» `batch.attempts`
 - «{count} omitidos» `batch.planSkipped.other`

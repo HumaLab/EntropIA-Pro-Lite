@@ -765,6 +765,8 @@ const es = {
   'batch.trialErrorAlreadyRun': 'Ese documento ya tiene resultado en esta prueba.',
   'batch.trialErrorSchemaDeleted': 'El esquema ya no existe.',
   'batch.trialErrorNoSourceText': 'El documento no tiene texto.',
+  'batch.trialErrorUnreadable':
+    'La respuesta del modelo no se pudo leer. Puede haber quedado cortada: probá subir Máx. tokens o cambiar de modelo.',
   'batch.schemaCount': '{count} documentos pasan por el esquema propio.',
   'batch.schemaCount.one': '1 documento pasa por el esquema propio.',
   'batch.extractionPaidNotice': 'En esta versión cada uno es una consulta paga a OpenRouter.',
@@ -5712,6 +5714,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.trialErrorAlreadyRun': 'That document already has a result in this run.',
   'batch.trialErrorSchemaDeleted': 'The schema no longer exists.',
   'batch.trialErrorNoSourceText': 'The document has no text.',
+  'batch.trialErrorUnreadable':
+    'The model’s reply could not be read. It may have been cut off: try raising Max. tokens or changing the model.',
   'batch.schemaCount': '{count} documents go through the custom schema.',
   'batch.schemaCount.one': '1 document goes through the custom schema.',
   'batch.extractionPaidNotice': 'In this version each one is a paid OpenRouter request.',

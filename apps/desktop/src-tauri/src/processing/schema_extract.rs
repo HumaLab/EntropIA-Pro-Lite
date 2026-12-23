@@ -676,6 +676,12 @@ fn revalidated_record(fields: &[SchemaField], stored: &Map<String, Value>) -> Ma
 /// legacy first-`[`/last-`]` slice is tried, so anything that parses today
 /// keeps parsing.
 pub fn parse_records(raw: &str, fields: &[SchemaField]) -> Vec<Value> {
+    parse_reply(raw, fields).unwrap_or_default()
+}
+
+/// [`parse_records`], but `None` when the reply holds no list of objects at
+/// all (prose, or a list cut by the token limit): that is not "no cases".
+fn parse_reply(raw: &str, fields: &[SchemaField]) -> Option<Vec<Value>> {
     let balanced = crate::llm::extract_json_arrays(raw)
         .into_iter()
         .find_map(|slice| serde_json::from_str::<Vec<Map<String, Value>>>(&slice).ok())
@@ -689,8 +695,11 @@ pub fn parse_records(raw: &str, fields: &[SchemaField]) -> Vec<Value> {
         }
         serde_json::from_str::<Vec<Value>>(&raw[start..=end]).ok()
     };
-    let items = balanced.or_else(legacy).unwrap_or_default();
-    items
+    let items = balanced.or_else(legacy)?;
+    if !items.is_empty() && !items.iter().any(Value::is_object) {
+        return None;
+    }
+    let records = items
         .iter()
         .filter_map(Value::as_object)
         .filter_map(|object| {
@@ -701,7 +710,8 @@ pub fn parse_records(raw: &str, fields: &[SchemaField]) -> Vec<Value> {
             }
             Some(record)
         })
-        .collect()
+        .collect();
+    Some(records)
 }
 
 /// Records one run per executed task and replaces the asset's records of the
@@ -839,7 +849,8 @@ fn prepare(
 
 /// One parsed reply and the local model that gave it (None: a remote one).
 struct Extracted {
-    records: Vec<Value>,
+    /// None when the reply could not be read.
+    records: Option<Vec<Value>>,
     local_model: Option<String>,
 }
 
@@ -862,7 +873,7 @@ fn execute(
         schema.output_example_json.clone().unwrap_or_default(),
     )
     .map(|(raw, local_model)| Extracted {
-        records: parse_records(&raw, &schema.fields),
+        records: parse_reply(&raw, &schema.fields),
         local_model,
     })
 }
@@ -928,6 +939,7 @@ impl Executor for SchemaExtractExecutor {
         }
         match execute(&self.app, &self.db_path, &task.asset_id, &prepared) {
             Ok(Extracted { records, .. }) => {
+                let records = records.unwrap_or_default();
                 let count = records.len();
                 done(
                     ExecOutput::Success {
@@ -1468,6 +1480,28 @@ mod tests {
             ]
         );
         assert!(parse_records("no hay nada", &fields()).is_empty());
+    }
+
+    #[test]
+    fn a_reply_without_a_readable_list_is_not_an_empty_one() {
+        for raw in [
+            "[]",
+            "No hay casos: []",
+            r#"[{"barco": null, "carga": []}]"#,
+        ] {
+            assert_eq!(parse_reply(raw, &fields()), Some(Vec::new()), "{raw}");
+        }
+        for raw in [
+            "",
+            "no hay nada",
+            r#"[{"barco": "X", "carga": ["trigo"]}, {"bar"#,
+            r#"[{"barco": "X", "carga": [], "ba"#,
+            r#"["trigo"]"#,
+        ] {
+            assert_eq!(parse_reply(raw, &fields()), None, "{raw}");
+            // The batch keeps reading them as no records.
+            assert!(parse_records(raw, &fields()).is_empty(), "{raw}");
+        }
     }
 
     #[test]

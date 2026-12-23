@@ -135,6 +135,7 @@
     trial_already_run: 'batch.trialErrorAlreadyRun',
     schema_deleted: 'batch.trialErrorSchemaDeleted',
     no_source_text: 'batch.trialErrorNoSourceText',
+    unreadable_reply: 'batch.trialErrorUnreadable',
   }
 
   function describe(failure: unknown): string {

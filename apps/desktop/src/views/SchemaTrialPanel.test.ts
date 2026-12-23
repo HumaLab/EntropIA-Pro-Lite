@@ -282,6 +282,20 @@ describe('SchemaTrialPanel run loop', () => {
     pending[1]!()
   })
 
+  it('tells an unreadable reply apart from one without records', async () => {
+    stored = [
+      sample('old', 2, [
+        result('old-a1', 1, { records: null, error: 'unreadable_reply' }),
+        result('old-a2', 1, { records: [] }),
+      ]),
+    ]
+    await mount()
+    const cut = await screen.findByRole('row', { name: /Parte old-1/ })
+    expect(cut).toHaveTextContent(/no se pudo leer.*Máx\. tokens/)
+    expect(cut).not.toHaveTextContent('Sin registros')
+    expect(screen.getByRole('row', { name: /Parte old-2/ })).toHaveTextContent('Sin registros')
+  })
+
   it('releases a returned panel, and its lock, when the asset left running fails', async () => {
     stored = [sample('old', 2)]
     let reject!: (reason: unknown) => void

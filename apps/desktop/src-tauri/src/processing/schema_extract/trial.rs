@@ -261,39 +261,27 @@ fn run_asset(
         top_p: None,
         reasoning: None,
     };
-    let local = || Some("local".to_string());
     let (records, error, provider, model_id, params) = if prepared.text.trim().is_empty() {
         (None, Some("no_source_text".to_string()), None, None, None)
     } else {
-        match call(&prepared) {
-            Ok(Extracted {
-                records,
-                local_model: Some(model),
-            }) => (
-                Some(records),
-                None,
-                local(),
-                Some(model),
-                Some(local_params),
-            ),
+        let outcome = call(&prepared);
+        let local_model = match &outcome {
+            Ok(extracted) => extracted.local_model.clone().map(Some),
             // No model name: the one in the settings may not be the loaded one.
-            Err(error) if error.starts_with(crate::llm::LOCAL_LLM_UNAVAILABLE) => {
-                (None, Some(error), local(), None, Some(local_params))
-            }
-            outcome => {
-                let (records, error) = match outcome {
-                    Ok(extracted) => (Some(extracted.records), None),
-                    Err(error) => (None, Some(error)),
-                };
-                (
-                    records,
-                    error,
-                    prepared.provider,
-                    prepared.model_id,
-                    Some(params),
-                )
-            }
-        }
+            Err(error) => error
+                .starts_with(crate::llm::LOCAL_LLM_UNAVAILABLE)
+                .then_some(None),
+        };
+        let (provider, model_id, params) = match local_model {
+            Some(model) => (Some("local".to_string()), model, local_params),
+            None => (prepared.provider, prepared.model_id, params),
+        };
+        let (records, error) = match outcome.map(|extracted| extracted.records) {
+            Ok(Some(records)) => (Some(records), None),
+            Ok(None) => (None, Some("unreadable_reply".to_string())),
+            Err(error) => (None, Some(error)),
+        };
+        (records, error, provider, model_id, Some(params))
     };
     let result = TrialResult {
         asset_id: asset_id.to_string(),
@@ -422,7 +410,7 @@ mod tests {
     ) -> Result<TrialResult, String> {
         super::run_asset(conn, sample_id, asset_id, run_no, |prepared| {
             call(prepared).map(|records| Extracted {
-                records,
+                records: Some(records),
                 local_model: None,
             })
         })
@@ -688,7 +676,7 @@ mod tests {
         let run = |run_no, outcome: Result<Option<&str>, &str>| {
             let outcome = outcome
                 .map(|model| Extracted {
-                    records: Vec::new(),
+                    records: Some(Vec::new()),
                     local_model: model.map(str::to_string),
                 })
                 .map_err(str::to_string);
@@ -715,6 +703,29 @@ mod tests {
             run(4, Err("Local LLM unavailable: no model")),
             ("local".into(), None, false)
         );
+    }
+
+    #[test]
+    fn an_unreadable_reply_is_an_error_of_the_model_that_gave_it() {
+        let conn = fixture();
+        pool(&conn, "c2", 1);
+        let id = sample(&conn, &["c2"], 1).unwrap().id;
+        for (run_no, local_model, model) in [
+            (1, None, "vendor/one"),
+            (2, Some("loaded.gguf"), "loaded.gguf"),
+        ] {
+            let result = super::run_asset(&conn, &id, "c2-0", run_no, |_| {
+                Ok(Extracted {
+                    records: None,
+                    local_model: local_model.map(str::to_string),
+                })
+            })
+            .unwrap();
+            assert_eq!(result.error.as_deref(), Some("unreadable_reply"));
+            assert_eq!(result.records, None);
+            assert_eq!(result.model_id.as_deref(), Some(model));
+        }
+        assert_eq!(list_samples(&conn, SCHEMA).unwrap()[0].results.len(), 2);
     }
 
     #[test]
