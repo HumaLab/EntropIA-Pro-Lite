@@ -201,6 +201,8 @@ pub(crate) fn seed_terminal_outbox(conn: &Connection, state: &Connection) -> Res
         return Ok(0);
     }
     let job_ids = terminal_research_job_ids(state)?;
+    let time_error = |message| ResearchError::new("research_row_time", message);
+    let offset = super::push::clock_offset(conn).map_err(time_error)?;
     let mut seeded = 0;
     for job_id in job_ids {
         let acknowledged: bool = conn
@@ -217,14 +219,17 @@ pub(crate) fn seed_terminal_outbox(conn: &Connection, state: &Connection) -> Res
         if acknowledged {
             continue;
         }
+        // Nobody changed it now: it goes with the time of the version held, or with
+        // none. The push adds the clock offset, which that time already has.
+        let time = super::push::row_time(conn, ENVELOPE_TABLE, &job_id).map_err(time_error)?;
+        let changed_at = time.map_or(0, |time| time.saturating_sub(offset).max(0));
         seeded += conn
             .execute(
                 "INSERT INTO sync_meta(key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO NOTHING",
                 params![
                     format!("{OUTBOX_PREFIX}{job_id}"),
-                    // Nobody changed it now: any real change beats it.
-                    new_outbox_value('U', 0),
+                    new_outbox_value('U', changed_at),
                 ],
             )
             .map_err(|error| ResearchError::sql("Failed to seed research outbox", error))?;

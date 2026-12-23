@@ -883,6 +883,7 @@ pub async fn drain_pending_blobs<A: crate::sync::http::SyncApi>(
         match download_blob(api, token, &blob, app_data_dir).await {
             Ok(()) => {
                 delete_pending_blob(conn, &blob.asset_id)?;
+                confirm_downloaded(conn, &blob, app_data_dir)?;
                 downloaded += 1;
             }
             // The account freed its library and no device sent the row again yet:
@@ -915,6 +916,27 @@ pub async fn drain_pending_blobs<A: crate::sync::http::SyncApi>(
         }
     }
     Ok(downloaded)
+}
+
+/// A file that just came from the server needs no upload check.
+fn confirm_downloaded(
+    conn: &Connection,
+    blob: &PendingBlob,
+    app_data_dir: &Path,
+) -> Result<(), String> {
+    let path = blob_local_path(app_data_dir, &blob.rel_path);
+    let meta = std::fs::metadata(&path)
+        .map_err(|e| format!("[sync] failed to stat blob {}: {e}", path.display()))?;
+    conn.execute(
+        "INSERT INTO sync_blob_index(asset_id, sha256, size, file_mtime_ms, uploaded)
+         VALUES (?1, ?2, ?3, ?4, 1)
+         ON CONFLICT(asset_id) DO UPDATE SET
+           sha256 = excluded.sha256, size = excluded.size,
+           file_mtime_ms = excluded.file_mtime_ms, uploaded = 1",
+        rusqlite::params![blob.asset_id, blob.sha256, blob.size, file_mtime_ms(&meta)],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to confirm blob {}: {e}", blob.asset_id))
 }
 
 /// Journals a blob conflict (`blob_missing` / `blob_hash_mismatch`) for the

@@ -1259,7 +1259,6 @@ fn validate_winner(
         || winner.row_id != job_id
         || winner.server_seq <= 0
         || winner.server_seq != result_server_seq
-        || winner.changed_at < 0
         || winner.device_id.is_empty()
     {
         return Err(ResearchPushPending::for_job(

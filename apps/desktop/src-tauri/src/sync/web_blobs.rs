@@ -210,6 +210,31 @@ pub(crate) enum WebPushOutcome {
     Skip(String),
 }
 
+/// The `sync_blob_index` key of a capture. Its files are confirmed together; the
+/// row only carries that flag, so every reset of the index covers captures too.
+pub(crate) const INDEX_PREFIX: &str = "web_capture:";
+
+/// Records that the server holds every file of a capture.
+pub(crate) fn confirm_files(conn: &Connection, capture_id: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sync_blob_index(asset_id, sha256, size, file_mtime_ms, uploaded)
+         VALUES (?1, '', 0, 0, 1)
+         ON CONFLICT(asset_id) DO UPDATE SET uploaded = 1",
+        [format!("{INDEX_PREFIX}{capture_id}")],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to confirm the files of {capture_id}: {e}"))
+}
+
+/// True when every file the row names is on this device.
+pub(crate) fn has_local_files(app_data_dir: &Path, payload: &Value) -> bool {
+    ["rel_path", "text_rel_path"]
+        .iter()
+        .filter_map(|key| payload.get(key).and_then(Value::as_str))
+        .filter(|rel| !rel.is_empty())
+        .all(|rel| is_regular_file(&local_path(app_data_dir, rel)))
+}
+
 /// Makes every file of one `web_captures` upsert available on the server BEFORE
 /// the row is sent, and adds `text_sha256` / `text_size` for the long text.
 ///
@@ -531,6 +556,7 @@ pub(crate) async fn drain_pending_web_blobs<A: SyncApi>(
         match download_blob(api, token, &blob, app_data_dir).await {
             Ok(()) => {
                 delete_pending(conn, &entry.capture_id, entry.role)?;
+                confirm_files(conn, &entry.capture_id)?;
                 installed += 1;
             }
             // Freed library: the file waits for a device to send it again.

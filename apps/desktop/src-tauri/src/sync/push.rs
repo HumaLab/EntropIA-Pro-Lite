@@ -38,10 +38,10 @@ use crate::sync::session::{meta_get_i64, meta_set, meta_set_i64};
 /// (PROTOCOL: `SYNC_MAX_PUSH_MB` default 8 MB).
 pub const DEFAULT_MAX_PUSH_BYTES: i64 = 8 * 1024 * 1024;
 
-/// `changed_at` of an oplog entry that proves no change: the row only has to
-/// reach the server. Negative, so any real change beats it, and never shifted by
-/// the clock. A row the server once had carries `UNDATED_MS + its last known
-/// server_seq`: between two devices, the one that saw the newer version wins.
+/// Time of a version whose real `changed_at` is unknown. Negative, so any real
+/// change beats it. A row the server once had carries `UNDATED_MS + its last
+/// known server_seq`: between two devices, the one that saw the newer version
+/// wins.
 pub const UNDATED_MS: i64 = -1_000_000_000_000;
 
 /// Hard cap on the number of changes in a single push request (PROTOCOL: ≤500).
@@ -58,6 +58,47 @@ pub struct CoalescedOp {
     /// The maximum `changed_at` (ms, local clock) across the row's oplog
     /// entries up to the snapshot.
     pub changed_at: i64,
+    /// Nobody changed the row: it is only sent again, and `changed_at` is already
+    /// the server's time. Any real change among the entries makes this false.
+    pub reupload: bool,
+}
+
+impl CoalescedOp {
+    /// The time that travels (PROTOCOL "Reloj"): local clock plus offset, except
+    /// for a re-upload, which carries a time that came from the server.
+    fn wire_time(&self, clock_offset_ms: i64) -> i64 {
+        if self.reupload {
+            self.changed_at
+        } else {
+            self.changed_at.saturating_add(clock_offset_ms)
+        }
+    }
+}
+
+/// Records the server's `changed_at` of the version this device holds.
+pub fn record_row_time(
+    conn: &Connection,
+    table: &str,
+    row_id: &str,
+    changed_at: i64,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sync_row_times(table_name, row_id, changed_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(table_name, row_id) DO UPDATE SET changed_at = excluded.changed_at",
+        rusqlite::params![table, row_id, changed_at],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to record the time of {table}/{row_id}: {e}"))
+}
+
+/// The time recorded by [`record_row_time`], if any.
+pub fn row_time(conn: &Connection, table: &str, row_id: &str) -> Result<Option<i64>, String> {
+    conn.query_row(
+        "SELECT MAX(changed_at) FROM sync_row_times WHERE table_name = ?1 AND row_id = ?2",
+        [table, row_id],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("[sync] failed to read the time of {table}/{row_id}: {e}"))
 }
 
 /// The current snapshot of the oplog: `MAX(seq)`, or `0` when empty (DESIGN
@@ -71,7 +112,7 @@ pub fn snapshot_oplog(conn: &Connection) -> Result<i64, String> {
 
 /// Coalesces the oplog up to and including `snapshot` into one [`CoalescedOp`]
 /// per `(table, row_id)`: the op of the highest-seq entry and the maximum
-/// `changed_at` across the row's entries. Ordered by table then row_id for
+/// `changed_at` across the row's entries (of its real changes, when it has any). Ordered by table then row_id for
 /// determinism.
 pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>, String> {
     // The op is taken from the entry with the highest seq; changed_at is the max
@@ -83,7 +124,9 @@ pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>
                      WHERE x.table_name = o.table_name AND x.row_id = o.row_id
                        AND x.seq <= ?1
                      ORDER BY x.seq DESC LIMIT 1) AS last_op,
-                    MAX(o.changed_at) AS max_changed
+                    COALESCE(MAX(CASE WHEN o.reupload = 0 THEN o.changed_at END),
+                             MAX(o.changed_at)) AS max_changed,
+                    MIN(o.reupload) AS reupload
              FROM sync_oplog o
              WHERE o.seq <= ?1
              GROUP BY o.table_name, o.row_id
@@ -97,13 +140,13 @@ pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>
             let row_id: String = row.get(1)?;
             let op_str: String = row.get(2)?;
             let changed_at: i64 = row.get(3)?;
-            Ok((table, row_id, op_str, changed_at))
+            Ok((table, row_id, op_str, changed_at, row.get::<_, bool>(4)?))
         })
         .map_err(|e| format!("[sync] failed to query coalesce: {e}"))?;
 
     let mut out = Vec::new();
     for row in rows {
-        let (table, row_id, op_str, changed_at) =
+        let (table, row_id, op_str, changed_at, reupload) =
             row.map_err(|e| format!("[sync] failed to read coalesced op: {e}"))?;
         let op = op_str.chars().next().unwrap_or('U');
         out.push(CoalescedOp {
@@ -111,6 +154,7 @@ pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>
             row_id,
             op,
             changed_at,
+            reupload,
         });
     }
     Ok(out)
@@ -123,9 +167,13 @@ pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>
 pub fn compact_oplog(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "UPDATE sync_oplog
-                SET changed_at = (SELECT MAX(x.changed_at) FROM sync_oplog x
-                                   WHERE x.table_name = sync_oplog.table_name
-                                     AND x.row_id = sync_oplog.row_id)
+                SET (changed_at, reupload) = (
+                      SELECT COALESCE(MAX(CASE WHEN x.reupload = 0 THEN x.changed_at END),
+                                      MAX(x.changed_at)),
+                             MIN(x.reupload)
+                        FROM sync_oplog x
+                       WHERE x.table_name = sync_oplog.table_name
+                         AND x.row_id = sync_oplog.row_id)
               WHERE seq IN (SELECT MAX(seq) FROM sync_oplog
                              GROUP BY table_name, row_id HAVING COUNT(*) > 1);
              DELETE FROM sync_oplog
@@ -380,11 +428,7 @@ pub fn build_change(
     clock_offset_ms: i64,
 ) -> Result<PushChange, String> {
     let base = base_seq(conn, &op.table, &op.row_id)?;
-    let changed_at = if op.changed_at < 0 {
-        op.changed_at // Undated: comparable between devices as it is.
-    } else {
-        op.changed_at.saturating_add(clock_offset_ms)
-    };
+    let changed_at = op.wire_time(clock_offset_ms);
 
     // Explicit delete, OR an insert/update whose row vanished after the snapshot.
     if op.op == 'D' {
@@ -542,7 +586,9 @@ pub fn journal_and_purge_unpushable(
 /// inside a transaction with the `applying` echo-suppression flag set:
 ///
 /// - delete oplog entries `seq <= snapshot` for every result row;
-/// - update `sync_row_versions` with each `server_seq`;
+/// - update `sync_row_versions` with each `server_seq`, and `sync_row_times` with
+///   the time each accepted change carried (`ops` as they were sent, with the
+///   clock offset of that moment);
 /// - for each `lww_lost`, journal the loser and apply the `winner` locally ONLY
 ///   when the row is not dirty after the snapshot (skip-if-dirty, DESIGN §4.4).
 ///
@@ -553,12 +599,18 @@ pub fn journal_and_purge_unpushable(
 pub fn apply_push_results<F>(
     conn: &Connection,
     snapshot: i64,
+    ops: &[CoalescedOp],
+    clock_offset_ms: i64,
     results: &[PushResult],
     mut winner_apply: F,
 ) -> Result<(), String>
 where
     F: FnMut(&Connection, &PullRow) -> Result<(), String>,
 {
+    let sent: std::collections::HashMap<(&str, &str), &CoalescedOp> = ops
+        .iter()
+        .map(|op| ((op.table.as_str(), op.row_id.as_str()), op))
+        .collect();
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin push-result transaction: {e}"))?;
@@ -578,9 +630,11 @@ where
         .map_err(|e| format!("[sync] failed to purge pushed oplog: {e}"))?;
 
         let is_lost = result.status == "lww_lost";
+        let op = sent.get(&(result.table.as_str(), result.row_id.as_str()));
 
-        if is_lost {
-            // Journal the loser regardless (nothing is lost silently, DESIGN §4.2).
+        if is_lost && !op.is_some_and(|op| op.reupload) {
+            // Journal the loser (nothing is lost silently, DESIGN §4.2). A row that
+            // was only being sent again lost nothing.
             journal_lww_lost(&tx, result)?;
         }
 
@@ -626,6 +680,10 @@ where
                     rusqlite::params![result.table, result.row_id, result.server_seq],
                 )
                 .map_err(|e| format!("[sync] failed to update row version: {e}"))?;
+                if let Some(op) = op.filter(|_| !is_lost) {
+                    let time = op.wire_time(clock_offset_ms);
+                    record_row_time(&tx, &result.table, &result.row_id, time)?;
+                }
             }
         }
     }
@@ -1122,7 +1180,7 @@ mod tests {
             server_seq: 87,
             winner: None,
         }];
-        apply_push_results(&conn, snap, &results, |_, _| {
+        apply_push_results(&conn, snap, &[], 0, &results, |_, _| {
             panic!("no winner expected for applied")
         })
         .expect("apply results");
@@ -1172,10 +1230,17 @@ mod tests {
         };
 
         let mut applied = Vec::new();
-        apply_push_results(&conn, snap, std::slice::from_ref(&result), |_, w| {
-            applied.push(w.row_id.clone());
-            Ok(())
-        })
+        apply_push_results(
+            &conn,
+            snap,
+            &[],
+            0,
+            std::slice::from_ref(&result),
+            |_, w| {
+                applied.push(w.row_id.clone());
+                Ok(())
+            },
+        )
         .expect("apply results");
 
         assert!(
@@ -1237,17 +1302,24 @@ mod tests {
         // winner applied, `apply_push_results` does NOT pre-advance the version
         // (that pre-advance used to poison the apply idempotency guard and skip
         // the winner write — see the inline comment in `apply_push_results`).
-        apply_push_results(&conn, snap, std::slice::from_ref(&result), |c, w| {
-            applied.push(w.row_id.clone());
-            c.execute(
-                "INSERT INTO sync_row_versions(table_name, row_id, server_seq)
+        apply_push_results(
+            &conn,
+            snap,
+            &[],
+            0,
+            std::slice::from_ref(&result),
+            |c, w| {
+                applied.push(w.row_id.clone());
+                c.execute(
+                    "INSERT INTO sync_row_versions(table_name, row_id, server_seq)
                  VALUES (?1, ?2, ?3)
                  ON CONFLICT(table_name, row_id) DO UPDATE SET server_seq = excluded.server_seq",
-                rusqlite::params![w.table, w.row_id, w.server_seq],
-            )
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-        })
+                    rusqlite::params![w.table, w.row_id, w.server_seq],
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+            },
+        )
         .expect("apply results");
 
         assert_eq!(applied, vec!["i1".to_string()], "clean winner applied");

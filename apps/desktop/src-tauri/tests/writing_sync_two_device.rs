@@ -1088,3 +1088,102 @@ async fn a_freed_library_comes_back_from_two_devices_without_losses() {
         );
     }
 }
+
+/// After a free the outcome is the one the changes had by their real times,
+/// whoever sends the library first: B holds changes older than what A synced (B2)
+/// and missed A's last ones, A logged out and in again and no longer knows what
+/// the server had (B1), and C was offline since before the free.
+#[tokio::test]
+async fn after_a_free_the_latest_changes_win_on_three_devices() {
+    let Some(server) = TestServer::start().await else {
+        server_skip_notice();
+        return;
+    };
+    let mut a = Device::new(&server.base_url);
+    let mut b = Device::new(&server.base_url);
+    let mut c = Device::new(&server.base_url);
+    let email = a.register_and_login().await;
+    b.login(&email).await;
+    c.login(&email).await;
+    a.conn
+        .execute_batch(
+            "INSERT INTO collections(id, name, created_at, updated_at) VALUES
+               ('renamed', 'Old', 1, 1), ('deleted', 'Old', 1, 1),
+               ('edited-twice', 'Old', 1, 1), ('kept', 'Old', 1, 1);",
+        )
+        .expect("library");
+    converge(&a, &b, 1).await;
+    c.sync().await;
+
+    let pause = || tokio::time::sleep(Duration::from_millis(20));
+    pause().await;
+    b.conn
+        .execute_batch(
+            "UPDATE collections SET name = 'January' WHERE id = 'edited-twice';
+             DELETE FROM collections WHERE id = 'kept';",
+        )
+        .expect("older changes, never sent");
+    pause().await;
+    a.conn
+        .execute_batch(
+            "UPDATE collections SET name = 'February' WHERE id <> 'deleted';
+             DELETE FROM collections WHERE id = 'deleted';",
+        )
+        .expect("newer changes");
+    a.sync().await;
+
+    clear_sync_state(&a.conn).expect("logout");
+    a.login(&email).await;
+    a.api
+        .put_sync_scope(&a.token, "writings")
+        .await
+        .expect("writings");
+    a.api
+        .free_library(
+            &a.token,
+            DeleteAccountRequest {
+                password: PASSWORD.to_string(),
+            },
+        )
+        .await
+        .expect("free");
+    b.sync().await;
+    a.sync().await;
+
+    a.api.put_sync_scope(&a.token, "all").await.expect("all");
+    b.sync().await;
+    converge(&a, &b, 2).await;
+    c.sync().await;
+    converge(&a, &c, 2).await;
+    b.sync().await;
+
+    for (name, device) in [("a", &a), ("b", &b), ("c", &c)] {
+        assert_eq!(
+            text(
+                &device.conn,
+                "SELECT group_concat(id || '=' || name) FROM
+                   (SELECT id, name FROM collections ORDER BY id)"
+            ),
+            "edited-twice=February,kept=February,renamed=February",
+            "device {name}"
+        );
+        assert_eq!(
+            text(
+                &device.conn,
+                "SELECT CAST(COUNT(*) AS TEXT) FROM sync_oplog"
+            ),
+            "0",
+            "device {name}"
+        );
+    }
+    for device in [&a, &c] {
+        assert_eq!(
+            text(
+                &device.conn,
+                "SELECT CAST(COUNT(*) AS TEXT) FROM sync_conflicts"
+            ),
+            "0",
+            "sending the library again is no conflict"
+        );
+    }
+}

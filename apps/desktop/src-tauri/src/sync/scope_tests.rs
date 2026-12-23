@@ -1085,7 +1085,8 @@ async fn a_freed_library_goes_up_again_with_everything() {
     insert_assets(&conn, dir.path(), &["a1"]);
     insert_document(&conn, "doc", &[]);
     cycle(&api, &conn, dir.path()).await.expect("synced");
-    assert_eq!(take_pushed(&api).len(), 4);
+    let first = take_pushed(&api);
+    assert_eq!(first.len(), 4);
     let document = version(&conn, ENVELOPE_TABLE, "doc");
     assert!(document > 0 && version(&conn, "items", "i1") > 0);
 
@@ -1113,11 +1114,12 @@ async fn a_freed_library_goes_up_again_with_everything() {
     assert_eq!(ids, [("a1", 0), ("c1", 0), ("i1", 0)]);
     assert_eq!(api.put_blobs.lock().unwrap().len(), 1, "the file too");
     // The edit also touched its collection (`updated_at`).
-    assert!(
-        pushed[0].changed_at < 0,
-        "what nobody changed never beats another device's unsent edit"
+    assert_eq!(first[0].row_id, "a1");
+    assert_eq!(
+        pushed[0].changed_at, first[0].changed_at,
+        "what nobody changed since keeps the time the server had"
     );
-    assert!(pushed[2].changed_at > 0, "a real edit keeps its time");
+    assert_ne!(pushed[2].changed_at, first[2].changed_at, "a real edit");
 
     cycle(&api, &conn, dir.path()).await.expect("again");
     assert!(take_pushed(&api).is_empty(), "only once");
@@ -1129,10 +1131,10 @@ async fn a_freed_library_goes_up_again_with_everything() {
     assert_eq!(take_pushed(&api).len(), 3);
 }
 
-/// After a free, two devices may hold different versions of a row. The newer one
-/// stays, whichever goes up first, and equal ones are not sent again.
+/// An archive from before the times were kept: only the order of its versions is
+/// known, and it decides. Equal ones are not sent again.
 #[tokio::test]
-async fn after_a_free_the_newest_known_version_wins() {
+async fn an_upgraded_archive_without_times_keeps_its_newest_versions() {
     let conn = session_db();
     let dir = app_dir();
     let api = capable_api();
@@ -1142,6 +1144,10 @@ async fn after_a_free_the_newest_known_version_wins() {
     }
     cycle(&api, &conn, dir.path()).await.expect("synced");
     take_pushed(&api);
+    conn.execute_batch("DROP TABLE sync_row_times; ALTER TABLE sync_oplog DROP COLUMN reupload;")
+        .expect("older schema");
+    ensure_capture(&conn).expect("upgrade");
+    ensure_capture(&conn).expect("again");
 
     // What another device would send for each: its last known version of the row.
     let claim = |id: &str, by: i64| {
@@ -1299,4 +1305,340 @@ async fn the_cheap_pull_never_hides_the_library() {
         "below that cursor"
     );
     assert_eq!(*api.writings_only_pull_calls.lock().unwrap(), cheap);
+}
+
+/// A device whose c1, c2... synced with everything. Returns the time the server
+/// has for c1.
+async fn synced_collections(api: &MockSyncApi, dir: &Path, ids: &[&str]) -> (Connection, i64) {
+    let conn = session_db();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    for id in ids {
+        insert_collection(&conn, id);
+    }
+    cycle(api, &conn, dir).await.expect("synced");
+    let time = take_pushed(api)[0].changed_at;
+    (conn, time)
+}
+
+/// c1 as another device would send it, `by` milliseconds from `time`.
+fn c1_at(time: i64, by: i64) -> PullRow {
+    let mut row = collection_row("c1", 100);
+    row.changed_at = time + by;
+    row
+}
+
+fn c1_name(conn: &Connection) -> Option<String> {
+    use rusqlite::OptionalExtension;
+    conn.query_row("SELECT name FROM collections WHERE id = 'c1'", [], |row| {
+        row.get(0)
+    })
+    .optional()
+    .expect("c1")
+}
+
+/// B1: the newest version is here, but this device forgot what the server had
+/// before the library was freed. A device that was behind sent its old c1 first.
+#[tokio::test]
+async fn b1_the_newest_version_survives_a_relogin_a_resync_or_a_new_epoch() {
+    for case in ["relogin", "resync", "epoch"] {
+        let dir = app_dir();
+        let mut api = capable_api();
+        let (conn, time) = synced_collections(&api, dir.path(), &["c1"]).await;
+        let mut older = page(vec![c1_at(time, -1)], 100, false);
+        match case {
+            "relogin" => {
+                clear_sync_state(&conn).expect("logout");
+                write_session(&conn, "acc");
+            }
+            "resync" => reset_for_reconciliation(&conn, "").expect("resync"),
+            _ => {
+                api.server_epoch = "epoch-2".to_string();
+                older.server_epoch = "epoch-2".to_string();
+            }
+        }
+        *api.library_generation.lock().unwrap() = 1;
+        api.queue_pull_page(older);
+        cycle(&api, &conn, dir.path()).await.expect(case);
+
+        assert_eq!(c1_name(&conn).as_deref(), Some("C"), "{case}");
+        let pushed = take_pushed(&api);
+        assert_eq!(pushed.len(), 1, "{case}");
+        assert_eq!(pushed[0].changed_at, time, "{case}: with its own time");
+        assert_eq!(conflicts(&conn), 0, "{case}");
+    }
+}
+
+/// Without a free too: a server restored to an older copy gets the newer version
+/// back instead of overwriting it.
+#[tokio::test]
+async fn an_older_server_copy_does_not_overwrite_after_a_resync() {
+    let dir = app_dir();
+    let api = capable_api();
+    let (conn, time) = synced_collections(&api, dir.path(), &["c1"]).await;
+    reset_for_reconciliation(&conn, "").expect("resync");
+    api.queue_pull_page(page(vec![c1_at(time, -1)], 100, false));
+    for _ in 0..2 {
+        cycle(&api, &conn, dir.path()).await.expect("cycle");
+    }
+    assert_eq!(c1_name(&conn).as_deref(), Some("C"));
+    let pushed = take_pushed(&api);
+    assert_eq!(pushed.len(), 1);
+    assert_eq!(pushed[0].changed_at, time);
+}
+
+/// B2: a change another device made earlier and sent only after the free loses
+/// against the version synced later, be it an edit or a delete.
+#[tokio::test]
+async fn b2_an_older_unsent_change_does_not_beat_a_newer_synced_version() {
+    for deleted in [false, true] {
+        let dir = app_dir();
+        let api = capable_api();
+        let (conn, time) = synced_collections(&api, dir.path(), &["c1"]).await;
+        let mut january = c1_at(time, -1000);
+        january.deleted = deleted;
+        if deleted {
+            january.payload = None;
+        }
+        *api.library_generation.lock().unwrap() = 1;
+        api.queue_pull_page(page(vec![january], 100, false));
+        cycle(&api, &conn, dir.path())
+            .await
+            .expect("after the free");
+        assert_eq!(c1_name(&conn).as_deref(), Some("C"), "deleted: {deleted}");
+        assert_eq!(take_pushed(&api)[0].changed_at, time);
+    }
+}
+
+/// The server keeps deletes after a free: a device that was behind learns them
+/// instead of sending the row again. A newer version is adopted too.
+#[tokio::test]
+async fn a_newer_delete_or_version_beats_what_this_device_would_send_again() {
+    for deleted in [false, true] {
+        let dir = app_dir();
+        let api = capable_api();
+        let (conn, time) = synced_collections(&api, dir.path(), &["c1"]).await;
+        let mut newer = c1_at(time, 1);
+        newer.deleted = deleted;
+        if deleted {
+            newer.payload = None;
+        }
+        *api.library_generation.lock().unwrap() = 1;
+        api.queue_pull_page(page(vec![newer], 100, false));
+        cycle(&api, &conn, dir.path())
+            .await
+            .expect("after the free");
+        let expected = (!deleted).then_some("Remota");
+        assert_eq!(c1_name(&conn).as_deref(), expected);
+        assert!(take_pushed(&api).is_empty());
+        assert_eq!(oplog_count(&conn), 0);
+    }
+}
+
+/// The times belong to the account, like the changes it never pushed.
+#[tokio::test]
+async fn another_account_does_not_inherit_the_times() {
+    let dir = app_dir();
+    let api = capable_api();
+    let (conn, time) = synced_collections(&api, dir.path(), &["c1"]).await;
+    clear_sync_state(&conn).expect("logout");
+    write_session(&conn, "other");
+    cycle(&api, &conn, dir.path()).await.expect("other account");
+    let pushed = take_pushed(&api);
+    assert_eq!(pushed.len(), 1);
+    assert_ne!(pushed[0].changed_at, time);
+    assert!(pushed[0].changed_at < 0, "undated");
+}
+
+/// B3: the server has the rows but lost the files (they were freed while the
+/// first upload was still going). They go up alone, once.
+#[tokio::test]
+async fn b3_files_the_server_lost_go_up_without_their_rows() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_assets(&conn, dir.path(), &["a1", "a2"]);
+    cycle(&api, &conn, dir.path()).await.expect("synced");
+    take_pushed(&api);
+    let events = |api: &MockSyncApi| std::mem::take(&mut *api.blob_events.lock().unwrap()).len();
+    events(&api);
+    cycle(&api, &conn, dir.path()).await.expect("quiet");
+    assert_eq!(events(&api), 0, "nothing to confirm costs nothing");
+
+    // What a full pull after the free leaves: rows known, uploads unconfirmed.
+    // "Re-verificar archivos" leaves the same.
+    super::blobs::reverify_all_blobs(&conn).expect("unconfirmed");
+    api.existing_blobs.lock().unwrap().clear();
+    api.put_blobs.lock().unwrap().clear();
+    cycle(&api, &conn, dir.path()).await.expect("files");
+    assert_eq!(api.put_blobs.lock().unwrap().len(), 2);
+    assert!(take_pushed(&api).is_empty(), "no row goes again");
+    events(&api);
+    cycle(&api, &conn, dir.path()).await.expect("quiet");
+    assert_eq!(events(&api), 0);
+
+    // Never with writings only.
+    super::blobs::reverify_all_blobs(&conn).expect("unconfirmed");
+    *api.account_scope.lock().unwrap() = "writings".to_string();
+    cycle(&api, &conn, dir.path()).await.expect("writings");
+    assert_eq!(events(&api), 0);
+}
+
+#[tokio::test]
+async fn a_downloaded_file_counts_as_confirmed() {
+    let conn = session_db();
+    meta_set(&conn, "seeded_account", "acc").unwrap();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    let bytes = b"remote file".to_vec();
+    let sha = hex::encode(Sha256::digest(&bytes));
+    let item = json!({ "id": "i1", "title": "T", "collection_id": "c1",
+        "created_at": 1, "updated_at": 1 });
+    let asset = json!({ "id": "a1", "item_id": "i1", "type": "document", "created_at": 1,
+        "rel_path": "assets/remote.pdf", "sha256": sha, "size": bytes.len() });
+    api.put_blob_bytes(&sha, bytes);
+    api.queue_pull_page(page(
+        vec![
+            collection_row("c1", 11),
+            row("items", "i1", 12, item),
+            row("assets", "a1", 13, asset),
+        ],
+        13,
+        false,
+    ));
+    cycle(&api, &conn, dir.path()).await.expect("download");
+    assert!(dir.path().join("assets/remote.pdf").is_file());
+    api.blob_events.lock().unwrap().clear();
+    cycle(&api, &conn, dir.path()).await.expect("quiet");
+    assert!(api.blob_events.lock().unwrap().is_empty());
+}
+
+/// M1: an older server answers `lww_lost` when two devices send the same library
+/// again. That is no conflict; a real edit that loses still is.
+#[tokio::test]
+async fn m1_sending_the_library_again_logs_no_conflicts() {
+    let dir = app_dir();
+    let mut api = capable_api();
+    let (conn, _) = synced_collections(&api, dir.path(), &["c1", "c2"]).await;
+    conn.execute("UPDATE collections SET name = 'Mine' WHERE id = 'c2'", [])
+        .expect("real edit");
+    *api.library_generation.lock().unwrap() = 1;
+    api.result_status = "lww_lost".to_string();
+    cycle(&api, &conn, dir.path()).await.expect("again");
+    assert_eq!(take_pushed(&api).len(), 2);
+    let lost: String = conn
+        .query_row("SELECT row_id FROM sync_conflicts", [], |row| row.get(0))
+        .expect("exactly the edit");
+    assert_eq!(lost, "c2");
+}
+
+/// The texts of an asset wait with it: another device drops a text whose asset
+/// it never saw.
+#[tokio::test]
+async fn the_texts_of_an_asset_wait_for_its_file_too() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_assets(&conn, dir.path(), &["a1", "a2"]);
+    conn.execute_batch(
+        "UPDATE assets SET parent_asset_id = 'a1', page_number = 1 WHERE id = 'a2';
+         INSERT INTO extractions(id, asset_id, text_content, method, created_at)
+           VALUES ('e1', 'a1', 'uno', 'ocr', 1), ('e2', 'a2', 'dos', 'ocr', 1);",
+    )
+    .expect("texts");
+    let bytes = std::fs::read(dir.path().join("assets/a1.pdf")).expect("file");
+    let sha = hex::encode(Sha256::digest(&bytes));
+    std::fs::remove_file(dir.path().join("assets/a1.pdf")).expect("not here yet");
+    conn.execute(
+        "INSERT INTO sync_pending_blobs(asset_id, sha256, rel_path, size)
+         VALUES ('a1', ?1, 'assets/a1.pdf', ?2)",
+        rusqlite::params![sha, bytes.len() as i64],
+    )
+    .expect("pending download");
+
+    cycle(&api, &conn, dir.path()).await.expect("waiting");
+    let sent: Vec<_> = take_pushed(&api).into_iter().map(|c| c.row_id).collect();
+    assert_eq!(sent, ["c1", "i1"]);
+
+    api.put_blob_bytes(&sha, bytes);
+    cycle(&api, &conn, dir.path()).await.expect("arrived");
+    let mut sent: Vec<_> = take_pushed(&api).into_iter().map(|c| c.row_id).collect();
+    sent.sort();
+    assert_eq!(sent, ["a1", "a2", "e1", "e2"]);
+}
+
+/// S11: what the free dialog asks before removing the cloud copy.
+#[tokio::test]
+async fn the_missing_part_of_the_library_is_known_before_freeing() {
+    use super::commands::library_missing;
+    let dir = app_dir();
+    let db_path = dir.path().join("archive.sqlite");
+    let conn = file_db(&db_path);
+    let api = capable_api();
+    let missing = |answer: super::commands::MissingLibrary| (answer.files, answer.complete);
+
+    // Never downloaded here, and the server has rows: incomplete. Only deletes,
+    // or nothing: there is nothing to miss.
+    api.queue_pull_page(page(vec![collection_row("c1", 5)], 5, false));
+    assert_eq!(
+        missing(library_missing(&api, "tok", db_path.clone()).await.unwrap()),
+        (0, false)
+    );
+    let mut gone = collection_row("c1", 5);
+    gone.deleted = true;
+    gone.payload = None;
+    api.queue_pull_page(page(vec![gone], 5, false));
+    assert_eq!(
+        missing(library_missing(&api, "tok", db_path.clone()).await.unwrap()),
+        (0, true)
+    );
+
+    // A complete cycle, then writings only: nothing is asked to the server.
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    cycle(&api, &conn, dir.path()).await.expect("all");
+    *api.account_scope.lock().unwrap() = "writings".to_string();
+    cycle(&api, &conn, dir.path()).await.expect("writings");
+    conn.execute_batch(
+        "INSERT INTO sync_pending_blobs(asset_id, sha256, rel_path, size)
+           VALUES ('a', 'h', 'assets/x', 1);
+         INSERT INTO sync_web_pending_blobs(capture_id, role, sha256, rel_path, size)
+           VALUES ('w', 'file', 'h', 'web/x', 1);",
+    )
+    .expect("pending files");
+    let pulls = *api.plain_pull_calls.lock().unwrap();
+    assert_eq!(
+        missing(library_missing(&api, "tok", db_path.clone()).await.unwrap()),
+        (2, true)
+    );
+    assert_eq!(*api.plain_pull_calls.lock().unwrap(), pulls);
+
+    // Parked rows, or a cycle stopped halfway by the scope: incomplete.
+    conn.execute_batch(
+        "INSERT INTO sync_pending_rows(table_name, row_id, server_seq, deleted, changed_at, device_id)
+           VALUES ('items', 'i', 1, 0, 1, 'd');",
+    )
+    .expect("parked");
+    api.queue_pull_page(page(vec![collection_row("c1", 5)], 5, false));
+    assert_eq!(
+        missing(library_missing(&api, "tok", db_path.clone()).await.unwrap()),
+        (2, false)
+    );
+    conn.execute_batch("DELETE FROM sync_pending_rows; DELETE FROM sync_pending_blobs; DELETE FROM sync_web_pending_blobs;")
+        .expect("settled");
+
+    insert_assets(&conn, dir.path(), &["a1"]);
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    let switch_path = db_path.clone();
+    *api.on_blob_put.lock().unwrap() = Some(Box::new(move || {
+        let settings = Connection::open(&switch_path).expect("settings connection");
+        meta_set(&settings, "sync_scope", "writings").expect("switch");
+    }));
+    cycle(&api, &conn, dir.path()).await.expect("stopped");
+    api.queue_pull_page(page(vec![collection_row("c1", 5)], 5, false));
+    assert_eq!(
+        missing(library_missing(&api, "tok", db_path.clone()).await.unwrap()),
+        (0, false)
+    );
 }

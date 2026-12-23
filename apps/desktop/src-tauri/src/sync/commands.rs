@@ -14,13 +14,16 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::db::state::AppDbState;
-use crate::sync::engine::{engine_snapshot, SyncEngine, SyncRequest, SyncStatus};
+use crate::sync::engine::{engine_snapshot, read_schema_tag, SyncEngine, SyncRequest, SyncStatus};
 use crate::sync::http::{
     DeleteAccountRequest, DeviceInfo, FreedLibrary, HttpSyncApi, NotificationItem, PlanCatalogItem,
     PlanChangeRequestResponse, SyncApi, UsageResponse, WritingShare,
 };
 use crate::sync::open_sync_connection;
-use crate::sync::session::{clear_sync_state, delete_token, meta_get, meta_set, read_token};
+use crate::sync::research_capture::RECEIVE_PREFIX;
+use crate::sync::session::{
+    clear_sync_state, delete_token, meta_get, meta_set, read_token, LIBRARY_PULL_OPEN_KEY,
+};
 
 const LOG_SOURCE: &str = "sync";
 
@@ -555,10 +558,19 @@ pub async fn sync_free_library(
 ) -> Result<FreedLibrary, String> {
     let (url, token) = session_creds(db.db_path.clone()).await?;
     let api = HttpSyncApi::new(&url).map_err(String::from)?;
+    let sync_now = || {
+        if let Some(engine) = app_handle.try_state::<SyncEngine>() {
+            engine.request(SyncRequest::SyncNow);
+        }
+    };
     let freed = api
         .free_library(&token, DeleteAccountRequest { password })
         .await
         .map_err(|error| {
+            // Another device chose "Todo": adopt it, so Settings shows it.
+            if error.api_code() == Some("scope_not_writings") {
+                sync_now();
+            }
             crate::app_logs::warn(
                 &app_handle,
                 LOG_SOURCE,
@@ -566,15 +578,78 @@ pub async fn sync_free_library(
             );
             String::from(error)
         })?;
-    if let Some(engine) = app_handle.try_state::<SyncEngine>() {
-        engine.request(SyncRequest::SyncNow);
-    }
+    sync_now();
     crate::app_logs::info(
         &app_handle,
         LOG_SOURCE,
         format!("Espacio liberado en la nube: {} bytes", freed.freed_bytes),
     );
     Ok(freed)
+}
+
+/// What this device lacks of the account's library.
+#[derive(Debug, Serialize)]
+pub struct MissingLibrary {
+    /// Files still to be downloaded.
+    pub files: i64,
+    /// False when this device may not have every row, or that cannot be told.
+    pub complete: bool,
+}
+
+/// Tells, before freeing the cloud copy, whether this device has all of it.
+#[tauri::command]
+pub async fn sync_library_missing(db: State<'_, AppDbState>) -> Result<MissingLibrary, String> {
+    let (url, token) = session_creds(db.db_path.clone()).await?;
+    let api = HttpSyncApi::new(&url).map_err(String::from)?;
+    library_missing(&api, &token, db.db_path.clone()).await
+}
+
+pub(crate) async fn library_missing<A: SyncApi>(
+    api: &A,
+    token: &str,
+    db_path: std::path::PathBuf,
+) -> Result<MissingLibrary, String> {
+    let (files, downloaded, schema_tag) = tokio::task::spawn_blocking(move || {
+        let conn = open_sync_connection(&db_path)?;
+        // Downloaded: seeded (which follows a full pull), no later cycle stopped
+        // halfway, and no row waiting to be applied.
+        let (files, downloaded) = conn
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM sync_pending_blobs)
+                      + (SELECT COUNT(*) FROM sync_web_pending_blobs),
+                        EXISTS (SELECT 1 FROM sync_meta s JOIN sync_meta a
+                                 ON a.key = 'account_id' AND a.value = s.value
+                                WHERE s.key = 'seeded_account')
+                    AND NOT EXISTS (SELECT 1 FROM sync_meta WHERE key = ?1)
+                    AND NOT EXISTS (SELECT 1 FROM sync_pending_rows)
+                    AND NOT EXISTS (SELECT 1 FROM sync_meta
+                                     WHERE substr(key, 1, length(?2)) = ?2)",
+                [LIBRARY_PULL_OPEN_KEY, RECEIVE_PREFIX],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|e| format!("[sync] failed to read the pending library: {e}"))?;
+        Ok::<(i64, bool, String), String>((files, downloaded, read_schema_tag(&conn)?))
+    })
+    .await
+    .map_err(|e| format!("[sync] library_missing task failed: {e}"))??;
+    // Not downloaded here, but maybe there is nothing to download: a new account,
+    // or a library already freed.
+    let complete = downloaded || server_library_is_empty(api, token, &schema_tag).await;
+    Ok(MissingLibrary { files, complete })
+}
+
+/// True only when the server answers that it holds no live library row (an
+/// ordinary pull never shows writings).
+async fn server_library_is_empty<A: SyncApi>(api: &A, token: &str, schema_tag: &str) -> bool {
+    let mut since = 0;
+    loop {
+        match api.pull(token, schema_tag, since, 1000).await {
+            Ok(page) if page.rows.iter().any(|row| !row.deleted) => return false,
+            Ok(page) if page.has_more && page.next_since > since => since = page.next_since,
+            Ok(page) => return !page.has_more,
+            Err(_) => return false,
+        }
+    }
 }
 
 /// Deletes the account's server-side data (PROTOCOL `DELETE /v1/account`,

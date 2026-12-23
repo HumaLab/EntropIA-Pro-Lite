@@ -402,7 +402,10 @@ pub(crate) fn settle_applied_push_draft(
             return Ok(PushDraftSettlement::AlreadySettled);
         };
 
-        record_server_seq(sync, &draft.job_id, result.server_seq)?;
+        // The time as it was sent, with the clock offset (`research_cycle`).
+        let offset = super::push::clock_offset(sync).map_err(time_error)?;
+        let sent_at = draft.changed_at.saturating_add(offset);
+        record_server_seq(sync, &draft.job_id, result.server_seq, sent_at)?;
         if current.acknowledgment != draft.acknowledgment {
             // A newer generation replaced the adjudicated one mid-flight: it
             // keeps its outbox entry and is settled by its own push.
@@ -498,8 +501,19 @@ pub(crate) fn apply_pulled_row(
         // generation was pushed. Only the exact outbox-generation settlement
         // may remove pending work. A missing local job is NOT an echo: it is
         // restored (or idempotently re-deleted) through the paths below.
-        record_server_seq(sync, &row.job_id, row.server_seq)?;
+        record_server_seq(sync, &row.job_id, row.server_seq, row.changed_at)?;
         return Ok(PullApplyOutcome::OwnChangeObserved);
+    }
+
+    // The server's version is no longer known here, but ours is newer than the one
+    // arriving: seeding sends it again with its own time.
+    if recorded == 0
+        && super::push::row_time(sync, ENVELOPE_TABLE, &row.job_id)
+            .map_err(time_error)?
+            .is_some_and(|time| row.changed_at < time)
+        && research_job_present(state, &row.job_id)?
+    {
+        return Ok(PullApplyOutcome::Stale);
     }
 
     if !row.deleted
@@ -651,7 +665,7 @@ fn apply_upsert(
         }),
         LocalProjection::Missing => {
             install_projection(state, artifacts_root, &envelope)?;
-            record_server_seq(sync, &row.job_id, row.server_seq)?;
+            record_server_seq(sync, &row.job_id, row.server_seq, row.changed_at)?;
             Ok(PullApplyOutcome::Applied {
                 created: true,
                 conflict_id: None,
@@ -661,7 +675,7 @@ fn apply_upsert(
             let incoming_fingerprint = envelope.fingerprint_sha256()?;
             if local_fingerprint == incoming_fingerprint {
                 // Same aggregate: nothing changes but the row version.
-                record_server_seq(sync, &row.job_id, row.server_seq)?;
+                record_server_seq(sync, &row.job_id, row.server_seq, row.changed_at)?;
                 return Ok(PullApplyOutcome::NoOp);
             }
             if has_pending_outbox_entry(sync, &row.job_id)? {
@@ -683,14 +697,14 @@ fn apply_upsert(
                 )? {
                     return Ok(PullApplyOutcome::Deferred { reason });
                 }
-                record_server_seq(sync, &row.job_id, row.server_seq)?;
+                record_server_seq(sync, &row.job_id, row.server_seq, row.changed_at)?;
                 return Ok(PullApplyOutcome::Applied {
                     created: false,
                     conflict_id: Some(conflict_id),
                 });
             }
             install_projection(state, artifacts_root, &envelope)?;
-            record_server_seq(sync, &row.job_id, row.server_seq)?;
+            record_server_seq(sync, &row.job_id, row.server_seq, row.changed_at)?;
             Ok(PullApplyOutcome::Applied {
                 created: false,
                 conflict_id: None,
@@ -707,7 +721,7 @@ fn apply_upsert(
                 // Nothing local is pending, so the server winner is
                 // authoritative even over an incoherent local projection.
                 install_projection(state, artifacts_root, &envelope)?;
-                record_server_seq(sync, &row.job_id, row.server_seq)?;
+                record_server_seq(sync, &row.job_id, row.server_seq, row.changed_at)?;
                 Ok(PullApplyOutcome::Applied {
                     created: false,
                     conflict_id: None,
@@ -750,7 +764,7 @@ fn apply_tombstone(
             // Idempotent delete: nothing is left to remove but a possible
             // stale report file, and the row version still advances.
             remove_report_file(artifacts_root, &row.job_id)?;
-            record_server_seq(sync, &row.job_id, row.server_seq)?;
+            record_server_seq(sync, &row.job_id, row.server_seq, row.changed_at)?;
             Ok(PullApplyOutcome::NoOp)
         }
         LocalProjection::Valid(local, _) => {
@@ -764,7 +778,7 @@ fn apply_tombstone(
                 &format!("remote delete (server_seq {})", row.server_seq),
             )?;
             delete_projection(state, artifacts_root, &row.job_id)?;
-            record_server_seq(sync, &row.job_id, row.server_seq)?;
+            record_server_seq(sync, &row.job_id, row.server_seq, row.changed_at)?;
             Ok(PullApplyOutcome::Applied {
                 created: false,
                 conflict_id: Some(conflict_id),
@@ -1149,6 +1163,10 @@ fn journal_loser(
     Ok(conflict_id)
 }
 
+fn time_error(message: String) -> ResearchError {
+    ResearchError::new("research_row_time", message)
+}
+
 /// The recorded row version of one research row (`0` when never recorded).
 fn recorded_server_seq(sync: &Connection, job_id: &str) -> ResearchResult<i64> {
     sync.query_row(
@@ -1163,7 +1181,14 @@ fn recorded_server_seq(sync: &Connection, job_id: &str) -> ResearchResult<i64> {
 }
 
 /// Monotonic row-version update. A replayed or stale row never moves it back.
-fn record_server_seq(sync: &Connection, job_id: &str, server_seq: i64) -> ResearchResult<()> {
+/// The time of that version outlives it (`sync_row_times`).
+fn record_server_seq(
+    sync: &Connection,
+    job_id: &str,
+    server_seq: i64,
+    changed_at: i64,
+) -> ResearchResult<()> {
+    super::push::record_row_time(sync, ENVELOPE_TABLE, job_id, changed_at).map_err(time_error)?;
     sync.execute(
         "INSERT INTO sync_row_versions(table_name, row_id, server_seq) VALUES (?1, ?2, ?3)
          ON CONFLICT(table_name, row_id) DO UPDATE SET server_seq = excluded.server_seq

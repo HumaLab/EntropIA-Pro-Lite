@@ -25,6 +25,7 @@
 //! new account, push, pull (which itself drains blobs + FTS at the end), then emit
 //! `sync:status`. `schema_tag` is NEVER cached between cycles.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -38,15 +39,18 @@ use crate::sync::apply::{retry_pending_rows, ApplyContext};
 use crate::sync::blobs::{
     blob_rejected, clear_blob_rejected, drain_pending_blobs, prepare_asset_push, AssetPushOutcome,
 };
-use crate::sync::http::{HealthLimits, HttpSyncApi, SyncApi, SyncError};
+use crate::sync::http::{HealthLimits, HttpSyncApi, PushChange, SyncApi, SyncError};
 use crate::sync::pull::{pull_loop, seed_account};
 use crate::sync::push::{
     apply_push_results, batching, build_changes, clock_offset, coalesce_ops, compact_oplog,
-    drop_sample_ops, journal_and_purge_oversized, snapshot_oplog, split_into_batches,
-    update_clock_offset, DEFAULT_MAX_PUSH_BYTES,
+    drop_sample_ops, journal_and_purge_oversized, read_row_payload, snapshot_oplog,
+    split_into_batches, update_clock_offset, DEFAULT_MAX_PUSH_BYTES,
 };
 use crate::sync::research_capture::{OUTBOX_PREFIX, RECEIVE_PREFIX};
-use crate::sync::session::{meta_get, meta_get_i64, meta_set, meta_set_i64, read_token};
+use crate::sync::session::{
+    meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64, read_token, LIBRARY_PULL_OPEN_KEY,
+};
+use crate::sync::web_blobs;
 use crate::writing::sync_capture;
 
 const LOG_SOURCE: &str = "sync/engine";
@@ -716,7 +720,12 @@ pub async fn run_cycle<A: SyncApi>(
 
     refresh_scope(api, token, conn).await?;
     if !writings_only(conn) {
-        corpus_cycle(
+        let open = |value| match value {
+            true => meta_set(conn, LIBRARY_PULL_OPEN_KEY, "1"),
+            false => meta_delete(conn, LIBRARY_PULL_OPEN_KEY),
+        };
+        open(true).map_err(|e| CycleError::Fatal { message: e })?;
+        let whole = corpus_cycle(
             api,
             token,
             &schema_tag,
@@ -727,6 +736,9 @@ pub async fn run_cycle<A: SyncApi>(
             warn,
         )
         .await?;
+        if whole {
+            open(false).map_err(|e| CycleError::Fatal { message: e })?;
+        }
     }
 
     // 8b. Bounded writing sync (W-ENGINE activation, PROTOCOL "Negociación de
@@ -802,6 +814,10 @@ pub async fn run_cycle<A: SyncApi>(
         .await;
     }
 
+    // 8e. Files whose row the server has but whose upload is not confirmed. Last,
+    // so a long check delays nothing else.
+    confirm_files(api, token, conn, app_data_dir, &health.limits).await?;
+
     // Record the successful sync time (PROTOCOL step 9 status payload).
     meta_set_i64(conn, "last_sync_at", now_ms()).map_err(|e| CycleError::Fatal { message: e })?;
     Ok(())
@@ -854,6 +870,7 @@ pub(crate) fn known_scope(scope: &str) -> &'static str {
 /// The corpus phases of a cycle: inherited queues, seeding, push, pull and the
 /// one-time catch-ups. Never runs with writings only, and a switch to it stops
 /// the phases still ahead; what they did not move keeps its oplog and cursor.
+/// Returns whether the whole library was pulled.
 #[allow(clippy::too_many_arguments)]
 async fn corpus_cycle<A: SyncApi>(
     api: &A,
@@ -864,7 +881,7 @@ async fn corpus_cycle<A: SyncApi>(
     app_data_dir: &std::path::Path,
     limits: &HealthLimits,
     warn: &(dyn Fn(String) + Sync),
-) -> Result<(), CycleError> {
+) -> Result<bool, CycleError> {
     // 0c. Drain inherited pending-row + blob queues from a prior interrupted cycle
     // (PROTOCOL step 0). Parked rows first so a now-present parent unblocks them.
     {
@@ -897,16 +914,16 @@ async fn corpus_cycle<A: SyncApi>(
     push_cycle(api, token, schema_tag, conn, app_data_dir, limits, warn).await?;
 
     if writings_only(conn) {
-        return Ok(());
+        return Ok(false);
     }
 
     // 6-8. Pull loop (paginated apply + parked-row retries + blob/FTS drains).
-    pull_loop(api, token, schema_tag, conn, app_data_dir)
+    let pulled = pull_loop(api, token, schema_tag, conn, app_data_dir)
         .await
         .map_err(classify_error)?;
 
     if writings_only(conn) {
-        return Ok(());
+        return Ok(false);
     }
 
     // 8a. Saved web captures: the one-time since-zero catch-up for rows a legacy
@@ -923,7 +940,7 @@ async fn corpus_cycle<A: SyncApi>(
     }
 
     if writings_only(conn) {
-        return Ok(());
+        return Ok(false);
     }
 
     // 8a'. Entity aliases: the one-time since-zero catch-up for rows a legacy
@@ -939,7 +956,86 @@ async fn corpus_cycle<A: SyncApi>(
         push_cycle(api, token, schema_tag, conn, app_data_dir, limits, warn).await?;
     }
 
+    Ok(!pulled.schema_cut)
+}
+
+/// S9: asks the server for the file of every asset and capture whose row it has
+/// but whose upload nothing confirms, and uploads the ones it lacks. The row is
+/// not sent again. With everything confirmed this is one query.
+async fn confirm_files<A: SyncApi>(
+    api: &A,
+    token: &str,
+    conn: &Connection,
+    app_data_dir: &std::path::Path,
+    limits: &HealthLimits,
+) -> Result<(), CycleError> {
+    let fatal = |message| CycleError::Fatal { message };
+    for table in ["assets", "web_captures"] {
+        for row_id in unconfirmed_files(conn, table).map_err(fatal)? {
+            if writings_only(conn) {
+                return Ok(());
+            }
+            let Some(payload) = read_row_payload(conn, table, &row_id).map_err(fatal)? else {
+                continue;
+            };
+            // The same preparation as before a push, without the push.
+            let is_capture = table == "web_captures";
+            if is_capture && !web_blobs::has_local_files(app_data_dir, &payload) {
+                continue;
+            }
+            let mut change = PushChange {
+                table: table.to_string(),
+                row_id,
+                op: "upsert".to_string(),
+                changed_at: 0,
+                base_seq: 0,
+                payload: Some(payload),
+            };
+            if is_capture {
+                let outcome =
+                    web_blobs::prepare_web_capture_push(api, token, app_data_dir, &mut change)
+                        .await
+                        .map_err(CycleError::Offline)?;
+                if matches!(outcome, web_blobs::WebPushOutcome::Ready) {
+                    web_blobs::confirm_files(conn, &change.row_id).map_err(fatal)?;
+                }
+            } else {
+                prepare_asset_push(api, token, conn, app_data_dir, &mut change, limits)
+                    .await
+                    .map_err(CycleError::Offline)?;
+            }
+        }
+    }
     Ok(())
+}
+
+/// Rows of `table` the server has, with nothing queued in either direction, whose
+/// files are not confirmed there.
+fn unconfirmed_files(conn: &Connection, table: &str) -> Result<Vec<String>, String> {
+    let (queue, prefix) = match table {
+        "assets" => ("sync_pending_blobs q WHERE q.asset_id", ""),
+        _ => (
+            "sync_web_pending_blobs q WHERE q.capture_id",
+            web_blobs::INDEX_PREFIX,
+        ),
+    };
+    let sql = format!(
+        "SELECT t.id FROM {table} t
+           JOIN sync_row_versions v ON v.table_name = '{table}' AND v.row_id = t.id
+           LEFT JOIN sync_blob_index i ON i.asset_id = '{prefix}' || t.id
+          WHERE v.server_seq > 0 AND COALESCE(i.uploaded, 0) = 0
+            AND NOT EXISTS (SELECT 1 FROM {queue} = t.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM sync_oplog o WHERE o.table_name = '{table}' AND o.row_id = t.id
+            )
+          ORDER BY t.id"
+    );
+    conn.prepare(&sql)
+        .and_then(|mut statement| {
+            let ids = statement.query_map([], |row| row.get(0))?;
+            ids.collect()
+        })
+        .map_err(|e| format!("[sync] failed to list unconfirmed files: {e}"))
 }
 
 /// The push half of a cycle (PROTOCOL steps 2-5): snapshot + coalesce the oplog,
@@ -991,6 +1087,7 @@ async fn push_cycle<A: SyncApi>(
     // its blob is accepted, and purging it would lose the reference). The
     // set-aside is retried only when the advertised limit grows or the file
     // changes — never in a loop, never as offline.
+    let held = held_assets(conn).map_err(|e| CycleError::Fatal { message: e })?;
     let mut ready = Vec::with_capacity(changes.len());
     for mut change in changes.drain(..) {
         // Switched to writings only: no further file goes up, and every row
@@ -998,10 +1095,13 @@ async fn push_cycle<A: SyncApi>(
         if matches!(change.table.as_str(), "assets" | "web_captures") && writings_only(conn) {
             return Ok(());
         }
-        // Its file is still to be downloaded: the row waits for it.
+        // Its file is still to be downloaded: the row waits for it, and so does
+        // what hangs from an asset the server does not have yet (another device
+        // would drop a text whose asset it never saw).
         if change.op == "upsert"
-            && awaits_file(conn, &change.table, &change.row_id)
-                .map_err(|e| CycleError::Fatal { message: e })?
+            && (hangs_from(&change, &held)
+                || awaits_file(conn, &change.table, &change.row_id)
+                    .map_err(|e| CycleError::Fatal { message: e })?)
         {
             continue;
         }
@@ -1036,7 +1136,11 @@ async fn push_cycle<A: SyncApi>(
             )
             .await
             {
-                Ok(crate::sync::web_blobs::WebPushOutcome::Ready) => ready.push(change),
+                Ok(crate::sync::web_blobs::WebPushOutcome::Ready) => {
+                    web_blobs::confirm_files(conn, &change.row_id)
+                        .map_err(|e| CycleError::Fatal { message: e })?;
+                    ready.push(change);
+                }
                 Ok(crate::sync::web_blobs::WebPushOutcome::Skip(reason)) => {
                     warn(format!(
                         "Capture {} omitida del push: {reason}",
@@ -1095,13 +1199,54 @@ async fn push_cycle<A: SyncApi>(
     // Reconcile (PROTOCOL step 5): purge oplog ≤ snapshot, advance versions, apply
     // clean lww_lost winners. The winner-apply callback delegates to the apply
     // machinery (which validates the envelope + skip-if-dirty).
-    apply_push_results(conn, snapshot, &outcome.results, |c, winner| {
-        let mut ctx = ApplyContext::new(app_data_dir);
-        crate::sync::apply::apply_row(c, &mut ctx, winner).map(|_| ())
-    })
+    apply_push_results(
+        conn,
+        snapshot,
+        &ops,
+        offset,
+        &outcome.results,
+        |c, winner| {
+            let mut ctx = ApplyContext::new(app_data_dir);
+            crate::sync::apply::apply_row(c, &mut ctx, winner).map(|_| ())
+        },
+    )
     .map_err(|e| CycleError::Fatal { message: e })?;
 
     Ok(())
+}
+
+/// Assets the server does not have whose file is still to be downloaded, and the
+/// pages under them.
+fn held_assets(conn: &Connection) -> Result<HashSet<String>, String> {
+    conn.prepare(
+        "WITH RECURSIVE held(id) AS (
+           SELECT q.asset_id FROM sync_pending_blobs q
+            WHERE NOT EXISTS (
+              SELECT 1 FROM sync_row_versions v
+               WHERE v.table_name = 'assets' AND v.row_id = q.asset_id
+            )
+           UNION
+           SELECT a.id FROM assets a JOIN held ON a.parent_asset_id = held.id
+         ) SELECT id FROM held",
+    )
+    .and_then(|mut statement| {
+        let ids = statement.query_map([], |row| row.get(0))?;
+        ids.collect()
+    })
+    .map_err(|e| format!("[sync] failed to list held assets: {e}"))
+}
+
+/// Whether a row is one of the held assets or belongs to one.
+fn hangs_from(change: &PushChange, held: &HashSet<String>) -> bool {
+    match change.table.as_str() {
+        "assets" => held.contains(&change.row_id),
+        "extractions" | "transcriptions" | "layouts" | "annotations" => change
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.get("asset_id")?.as_str())
+            .is_some_and(|asset_id| held.contains(asset_id)),
+        _ => false,
+    }
 }
 
 /// Whether the file of an asset or web capture is still in a download queue.

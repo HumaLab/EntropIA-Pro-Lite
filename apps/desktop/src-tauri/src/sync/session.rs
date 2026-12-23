@@ -247,7 +247,12 @@ const SESSION_META_KEYS: &[&str] = &[
     "clock_offset_ms",
     "sync_scope",
     "library_generation",
+    LIBRARY_PULL_OPEN_KEY,
 ];
+
+/// Set while a cycle that syncs everything runs, and left behind when it stops
+/// halfway: this device may lack part of the library.
+pub(crate) const LIBRARY_PULL_OPEN_KEY: &str = "library_pull_open";
 
 /// Whose changes the oplog and the writing and research outboxes hold after a
 /// logout. Only that account's next login may push them; any other one drops
@@ -256,7 +261,8 @@ const SESSION_META_KEYS: &[&str] = &[
 pub(crate) const PENDING_CHANGES_ACCOUNT_KEY: &str = "oplog_account";
 
 /// State tables fully emptied on logout / account change (DESIGN §6.3).
-/// `sync_oplog` is NOT in this list: changes never pushed wait for their account
+/// `sync_oplog` and `sync_row_times` are NOT in this list: changes never pushed,
+/// and the times of the rows, wait for their account
 /// (see [`PENDING_CHANGES_ACCOUNT_KEY`]). Note
 /// `sync_blob_index` is NOT in this list: its hashes are content-derived and
 /// retained; only the `uploaded` flag is reset (see [`clear_sync_state`]). The
@@ -295,6 +301,7 @@ pub fn clear_sync_state(conn: &Connection) -> Result<(), String> {
         meta_delete(&tx_guard, "capture_enabled")?;
     }
 
+    crate::sync::pull::remember_row_order(&tx_guard)?;
     for table in SESSION_STATE_TABLES {
         // Table names come from a compile-time allowlist — safe to interpolate.
         tx_guard
@@ -385,7 +392,7 @@ pub(crate) fn write_sync_session(
         None => meta_get(&tx, PENDING_CHANGES_ACCOUNT_KEY)?,
     };
     if owner.as_deref() != Some(account_id) {
-        tx.execute_batch("DELETE FROM sync_oplog;")
+        tx.execute_batch("DELETE FROM sync_oplog; DELETE FROM sync_row_times;")
             .map_err(|e| format!("[sync] failed to drop another account's oplog: {e}"))?;
         crate::writing::sync_capture::clear_outbox(&tx).map_err(|error| {
             format!(
@@ -1137,6 +1144,7 @@ mod tests {
             ("capture_enabled", "1"),
             ("sync_scope", "all"),
             ("library_generation", "2"),
+            (LIBRARY_PULL_OPEN_KEY, "1"),
             ("last_pull_seq", "99"),
             ("clock_offset_ms", "1500"),
             ("triggers_version", "1"),

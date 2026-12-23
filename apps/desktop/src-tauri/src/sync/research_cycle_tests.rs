@@ -1763,3 +1763,73 @@ fn research_changes_are_captured_while_logged_out() {
         [("job-new".to_string(), 'U'), ("job-old".to_string(), 'D')]
     );
 }
+
+/// S8 for research: after a relogin, an older copy of a job sent by a device that
+/// was behind does not replace ours, which goes up with the time it had.
+#[tokio::test]
+async fn an_older_job_does_not_replace_the_newer_one_after_a_relogin() {
+    let fixture = Fixture::new();
+    fixture.enable_capability();
+    let conn = fixture.connect();
+    let api = PushApi::new(capable_api());
+    let mut ours = research_row(5, "job-1");
+    ours.payload.as_mut().unwrap()["job"]["title"] = json!("Nuevo");
+    api.inner
+        .inner
+        .queue_pull_page(page(vec![ours], 5, false, true));
+    run(&fixture, &api, &no_warn()).await;
+
+    clear_sync_state(&conn).expect("logout");
+    write_sync_session(&conn, SERVER_URL, ACCOUNT_ID, "r@example.test", "device-b")
+        .expect("same account");
+    meta_set(&conn, "server_epoch", SERVER_EPOCH).expect("epoch");
+    fixture.enable_capability();
+    let mut older = research_row(9, "job-1");
+    older.changed_at = 4_999;
+    api.inner
+        .inner
+        .queue_pull_page(page(vec![older], 9, false, true));
+    api.script(push_response(
+        vec![applied_push_result("job-1", 10)],
+        SERVER_EPOCH,
+        true,
+    ));
+    run(&fixture, &api, &no_warn()).await;
+
+    let state = Connection::open(&fixture.research_state).expect("state");
+    let snapshot =
+        super::research_envelope::snapshot_job_conn(&state, &fixture.artifacts_root, "job-1")
+            .expect("job");
+    assert_eq!(
+        serde_json::to_value(&snapshot).unwrap()["job"]["title"],
+        "Nuevo"
+    );
+    let pushed = api.pushed();
+    assert_eq!(pushed.len(), 1);
+    assert_eq!(pushed[0].changed_at, 5_000, "the time the server had");
+}
+
+/// Two undated copies of a job: the winner's time is negative and still valid.
+#[tokio::test]
+async fn an_undated_winner_settles_the_push() {
+    let fixture = Fixture::new();
+    fixture.enable_capability();
+    fixture.complete_catchup();
+    fixture.insert_job("job-1", "research", "done");
+    let api = PushApi::new(capable_api());
+    let mut winner = research_row(7, "job-1");
+    winner.changed_at = -3;
+    api.script(push_response(
+        vec![PushResult {
+            table: ENVELOPE_TABLE.to_string(),
+            row_id: "job-1".to_string(),
+            status: "lww_lost".to_string(),
+            server_seq: 7,
+            winner: Some(winner),
+        }],
+        SERVER_EPOCH,
+        true,
+    ));
+    run(&fixture, &api, &no_warn()).await;
+    assert!(outbox_ids(&fixture.connect()).is_empty());
+}

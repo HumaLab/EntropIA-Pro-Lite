@@ -199,14 +199,17 @@ pub(crate) fn drop_all_sync_triggers(conn: &Connection) -> Result<(), String> {
 /// Re-seeds a table's oplog with `'U'` entries for every existing row that the
 /// server hasn't already versioned (DESIGN §6.1.4). Runs only when a session is
 /// active and the table's triggers had to be (re)created — covers the residual
-/// window where writes landed while triggers were missing after a rebuild.
+/// window where writes landed while triggers were missing after a rebuild. A row
+/// the server once had goes with the time of that version: no change is proven.
 fn reseed_table_oplog(conn: &Connection, table: &str, now_ms: i64) -> Result<(), String> {
     let pk = pk_column(table);
     // Only re-seed rows the server has NOT already versioned, so re-seeding a
     // partially-synced table never mass-re-pushes rows that would lose to LWW.
     let sql = format!(
-        "INSERT INTO sync_oplog(table_name, row_id, op, changed_at)\n\
-         SELECT '{table}', {pk}, 'U', ?1 FROM \"{table}\"\n\
+        "INSERT INTO sync_oplog(table_name, row_id, op, changed_at, reupload)\n\
+         SELECT '{table}', \"{table}\".{pk}, 'U', COALESCE(t.changed_at, ?1), t.changed_at IS NOT NULL\n\
+         FROM \"{table}\" LEFT JOIN sync_row_times t\n\
+           ON t.table_name = '{table}' AND t.row_id = \"{table}\".{pk}\n\
          WHERE NOT EXISTS (\n\
            SELECT 1 FROM sync_row_versions v\n\
            WHERE v.table_name = '{table}' AND v.row_id = \"{table}\".{pk}\n\
