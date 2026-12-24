@@ -112,8 +112,7 @@ pub trait OcrProvider: Send + Sync {
     /// `recognize` for providers that do not expose a separate
     /// no-orientation path.
     ///
-    /// Layout-aware OCRL reads each box through it; Lite has no such path.
-    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
+    /// Layout-aware OCRL reads each box through it.
     fn recognize_no_ori(&self, image: &image::DynamicImage) -> Result<OcrOutput, String> {
         let mut png = Vec::new();
         image
@@ -131,7 +130,6 @@ pub trait OcrProvider: Send + Sync {
     /// The default reads the whole page and filters the lines afterwards;
     /// a provider that can detect lines without reading them should only
     /// read the wanted ones.
-    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
     fn read_lines_where(
         &self,
         page: &image::DynamicImage,

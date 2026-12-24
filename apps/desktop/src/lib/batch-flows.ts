@@ -8,6 +8,9 @@
 
 export const BATCH_FLOWS_SETTING = 'batch_flows'
 
+/** Which OCR a batch reads with: the light local one, or the high quality one. */
+export type BatchOcrChoice = 'ocrl' | 'ocrh'
+
 export interface BatchFlowSteps {
   /** Local image preprocessing (orientation + deskew) before OCR; flows
    *  stored before it load it off. */
@@ -15,8 +18,11 @@ export interface BatchFlowSteps {
   ocr: boolean
   /** OCR also replaces native PDF text; flows stored before it load it off. */
   ocrIncludeNative: boolean
+  /** Absent in flows stored before it: they follow `ocrLocalHigh` and the OCRH
+   *  mode of the moment. */
+  ocrChoice?: BatchOcrChoice
   /** With OCRH in local mode, run local OCRH instead of OCRL; flows stored
-   *  before it load it off. */
+   *  before it load it off. Still stored, for the builds that only read this. */
   ocrLocalHigh: boolean
   embeddings: boolean
   ner: boolean
@@ -51,6 +57,9 @@ export function parseFlows(raw: string | null | undefined): BatchFlow[] {
             preprocess: steps.preprocess === true,
             ocr: steps.ocr === true,
             ocrIncludeNative: steps.ocrIncludeNative === true,
+            ...(steps.ocrChoice === 'ocrl' || steps.ocrChoice === 'ocrh'
+              ? { ocrChoice: steps.ocrChoice }
+              : {}),
             ocrLocalHigh: steps.ocrLocalHigh === true,
             embeddings: steps.embeddings === true,
             ner: steps.ner === true,

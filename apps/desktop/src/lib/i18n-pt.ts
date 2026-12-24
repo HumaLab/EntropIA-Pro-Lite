@@ -290,9 +290,9 @@ export const pt: PartialDictionary = {
   'settings.localModels.deleteToFree': 'Você pode excluí-los para liberar cerca de {gb} GB.',
   'settings.localModels.glmOcrTitle': 'OCRH local (GLM-OCR)',
   'settings.localModels.paddleVlTitle': 'OCRH local (PaddleOCR-VL na GPU)',
-  'settings.localModels.ppocrV6Title': 'OCRL rápido (PP-OCRv6 Tiny)',
+  'settings.localModels.ppocrV6Title': 'Pacote OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
-    'Modelo OCRL opcional, cerca de três vezes mais rápido na CPU que o incluído. Usado quando o perfil OCRL (em Motores) é Rápido.',
+    'O motor OCRL do EntropIA Lite; no Pro é a opção mais rápida, se você a escolher em Motores. São quatro arquivos: PP-DocLayoutV4, que encontra os blocos da página, e o detector, o leitor e o alfabeto do PP-OCRv6 Tiny, que leem o texto. São baixados uma única vez e rodam neste computador, sem API nem GPU.',
   'settings.localModels.docQuadTitle': 'Recorte de página (DocQuadNet-256 v4)',
   'settings.localModels.docQuadDescription':
     'Detector opcional dos cantos da página (~13 MB, Apache-2.0) que complementa o recorte automático, especialmente em fundos difíceis.',
@@ -514,25 +514,41 @@ export const pt: PartialDictionary = {
   'settings.glmOcrLocal.retry': 'Tentar baixar de novo',
   'settings.paddleVlLocal.modelsReady': 'Modelos PaddleOCR-VL instalados.',
   'settings.paddleVlLocal.download': 'Baixar modelos (~1,8 GB)',
-  'settings.ocrlProfile.title': 'Perfil OCRL',
-  'settings.ocrlProfile.description':
-    'Reconhecimento local leve, sem API nem GPU. O perfil rápido lê cerca de três vezes mais rápido e erra um pouco mais em palavras acentuadas.',
-  'settings.ocrlProfile.v5_latin.label': 'Preciso (PP-OCRv5 Latin)',
-  'settings.ocrlProfile.v5_latin.description': 'Vem com o app. Recomendado para texto em espanhol.',
-  'settings.ocrlProfile.v6_tiny.label': 'Rápido (PP-OCRv6 Tiny)',
-  'settings.ocrlProfile.v6_tiny.description':
-    'Cerca de três vezes mais rápido na CPU. Baixe-o em Modelos locais (3 MB).',
-  'settings.ocrlProfile.notInstalled':
-    'O PP-OCRv6 Tiny não está baixado: o OCRL usa o PP-OCRv5 Latin até você baixá-lo em Modelos locais.',
+  'settings.ocrlEngine.title': 'Motor OCRL',
+  'settings.ocrlEngine.description':
+    'Leitura local leve, sem API nem GPU. Os dois motores encontram os blocos da página e leem o texto neste computador. O escolhido também lê as páginas digitalizadas da Biblioteca.',
+  'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
+  'settings.ocrlEngine.v5_latin.description':
+    'O padrão. Vem com a base de IA do Pro, sem outro download.',
+  'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
+  'settings.ocrlEngine.tiny.description':
+    'A opção mais rápida, o motor do EntropIA Lite: nos testes do projeto levou cerca de metade do tempo e encontrou menos palavras. É baixado uma única vez.',
+  'settings.ocrlEngine.notInstalled':
+    'O motor ainda não está neste computador: ele é baixado na primeira vez que você usar o OCRL, depois de perguntar. Você também pode baixá-lo em Modelos locais. Até lá, a Biblioteca lê com o PP-OCRv5 Latin.',
+  'settings.libraryOcr.title': 'OCR da Biblioteca',
+  'settings.libraryOcr.description':
+    'O motor que lê as páginas digitalizadas ou ilegíveis das suas obras do Zotero. O que já foi lido não é lido de novo. As obras que esperam são lidas com o motor escolhido no momento em que chega a vez delas.',
+  'settings.libraryOcr.ocrh.label': 'OCRH (GLM-OCR)',
+  'settings.libraryOcr.ocrh.description':
+    'Remoto e pago: envia as páginas à API do GLM-OCR com a sua chave.',
+  'settings.libraryOcr.ocrl.label': 'OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
+  'settings.libraryOcr.ocrl.description':
+    'Lê neste computador, grátis e sem chave. Precisa do pacote OCRL (67 MiB), que é baixado uma única vez.',
+  'settings.libraryOcr.waiting':
+    'O pacote OCRL não está neste computador. Você pode salvar mesmo assim: as obras que precisam de OCR esperam e continuam sozinhas quando você o baixar.',
+  'settings.libraryOcr.consentMessage':
+    'Para ler a Biblioteca com OCRL, o EntropIA precisa baixar o PP-DocLayoutV4 e o PP-OCRv6 Tiny ({size}). O download é feito uma única vez. Se você cancelar, o OCRL continua escolhido e as obras que precisam de OCR esperam.',
   'settings.layoutThreshold.title': 'Detecção de layout da página',
   'settings.layoutThreshold.description':
-    'Antes de ler, o OCRL e o OCRH local encontram as caixas de texto, título e imagem na página. Os três motores usam o mesmo limiar, então encontram as mesmas caixas.',
+    'Antes de ler, o OCRH local e o OCRL com PP-OCRv5 Latin encontram as caixas de texto, título e imagem na página com este limiar, então encontram as mesmas caixas. O PP-DocLayoutV4 não o usa.',
   'settings.layoutThreshold.label': 'Limiar de detecção de caixas',
   'settings.layoutThreshold.hint':
     'Entre 0.1 e 0.9; recomendado {value}. Mais baixo encontra mais caixas, incluindo ruído das margens; mais alto pode perder manchetes.',
-  'settings.ppocrV6Local.modelsReady': 'Modelos PP-OCRv6 Tiny instalados.',
-  'settings.ppocrV6Local.download': 'Baixar modelos (3 MB)',
-  'settings.ppocrV6Local.delete': 'Excluir PP-OCRv6 Tiny',
+  'settings.ppocrV6Local.modelsReady': 'Pacote OCRL instalado.',
+  'settings.ppocrV6Local.optional':
+    'Não está instalado. Só é necessário se você escolher este motor em Motores.',
+  'settings.ppocrV6Local.download': 'Baixar pacote ({size})',
+  'settings.ppocrV6Local.delete': 'Excluir pacote OCRL',
   'settings.qwenCorrectLocal.title': 'Corretor local (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':
     'Corrige o OCR neste computador com um modelo 4B, a menos que o modo LLM seja OpenRouter. Requer uma GPU NVIDIA, ou AMD, Intel ou Apple com 6 GB; sem ela, a correção usa o modelo remoto.',
@@ -1706,6 +1722,10 @@ export const pt: PartialDictionary = {
     'Relê o catálogo do Zotero; não reinicia o processamento em andamento',
   'writing.zoteroBlockedReasonEmbedding': 'configure o OpenRouter em Configurações',
   'writing.zoteroBlockedReasonOcr': 'configure o GLM-OCR em Configurações › OCR',
+  'writing.zoteroBlockedReasonOcrl':
+    'o pacote OCRL está faltando ou danificado: baixe-o em Configurações › Modelos locais',
+  'writing.zoteroBlockedReasonOcrlOrOcrh':
+    'o pacote OCRL está faltando ou danificado: baixe-o em Configurações › Modelos locais, ou escolha OCRH para a Biblioteca em Configurações › APIs remotas',
   'writing.zoteroBlockedReasonEmbeddingAndOcr':
     'configure o OpenRouter em Configurações e o GLM-OCR em Configurações › OCR',
   'writing.zoteroEtaUnderMinute': '<1 min',
@@ -2244,9 +2264,20 @@ export const pt: PartialDictionary = {
   'batch.opOcrIncludeNative': 'Incluir texto nativo',
   'batch.opOcrIncludeNativeHint':
     'Também executa OCR nas páginas que só têm o texto nativo do PDF, substituindo esse texto. Páginas que já passaram por OCR continuam sendo ignoradas.',
-  'batch.opOcrLocalHigh': 'OCRH local',
-  'batch.opOcrLocalHighHint':
-    'Com o modo OCRH definido como local, o lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL ou GLM-OCR): mais preciso e muito mais lento.',
+  'batch.ocrChoice': 'Qual OCR usar',
+  'batch.ocrChoiceHint':
+    'O OCRL encontra os blocos da página e lê o texto neste computador: grátis, sem chave, segundos por página. O OCRH é mais preciso e usa o modo escolhido em Configurações: a API do GLM-OCR, que precisa de chave, ou o modelo local, muito mais lento.',
+  'batch.ocrChoiceHintLite':
+    'O OCRL encontra os blocos da página e lê o texto neste computador: grátis, sem chave, segundos por página. O OCRH é mais preciso: envia as páginas para a API do GLM-OCR e precisa de chave.',
+  'batch.draftOcrl': 'O OCR é feito com OCRL, neste computador.',
+  'batch.draftOcrh': 'O OCR é feito com OCRH.',
+  'batch.ocrlConsentTitle': 'Pacote do OCRL',
+  'batch.ocrlConsentMessage':
+    'Para ler com OCRL, o EntropIA precisa baixar o PP-DocLayoutV4 e o PP-OCRv6 Tiny ({size}). O download é feito uma única vez. Se você cancelar, o lote fica como está.',
+  'batch.ocrlPackageMissing':
+    'O pacote do OCRL está faltando ou danificado neste computador. Baixe-o e as páginas que esperam por ele continuam sozinhas.',
+  'batch.planWaitsOcr':
+    'Outro trabalho tem algumas destas páginas na fila com outro motor de OCR. A análise continua sozinha quando esse trabalho terminar; se for um lote pausado, retome-o ou cancele-o.',
   'batch.ocrhCpuNotice':
     'Este computador não tem uma GPU capaz de executar o GLM-OCR (NVIDIA, ou AMD, Intel ou Apple com 4 GB): o OCRH local roda no processador e leva cerca de 15 minutos por página.',
   'batch.opEmbeddingsHint':
@@ -2473,6 +2504,7 @@ export const pt: PartialDictionary = {
   'bibliography.reprocess.summaryAttachments': 'Anexos',
   'bibliography.reprocess.summaryPages': 'Páginas',
   'bibliography.reprocess.summaryOcrPages': 'Páginas para GLM-OCR',
+  'bibliography.reprocess.summaryOcrlPages': 'Páginas para OCRL',
   'bibliography.reprocess.summaryReusedOcr': 'Páginas de OCR reutilizadas',
   'bibliography.reprocess.summaryFixedWithoutOcr': 'Páginas corrigidas sem OCR',
   'bibliography.reprocess.summaryCost': 'Custo estimado',
@@ -2480,6 +2512,7 @@ export const pt: PartialDictionary = {
   'bibliography.reprocess.noOcrCost': 'sem custo de OCR',
   'bibliography.reprocess.estimateNote':
     'GLM-OCR: USD 0.03 por milhão de tokens · suposição: ~3000 tokens por página.',
+  'bibliography.reprocess.ocrlNote': 'O OCRL lê as páginas neste computador: grátis e sem chave.',
   'bibliography.reprocess.skippedTitle': 'Não enfileirados',
   'bibliography.reprocess.busy': 'ocupado',
   'bibliography.reprocess.unreadableAttachmentMissing': 'nenhum anexo no catálogo',
@@ -2489,6 +2522,7 @@ export const pt: PartialDictionary = {
   'bibliography.reprocess.unreadableReadFailed': 'não foi possível ler o arquivo',
   'bibliography.reprocess.unreadableUnknown': 'não foi possível ler ({reason})',
   'bibliography.reprocess.confirm': 'Reprocessar (≈ USD {usd})',
+  'bibliography.reprocess.confirmFree': 'Reprocessar',
   'bibliography.reprocess.cancel': 'Cancelar',
   'bibliography.reprocess.close': 'Fechar',
   'bibliography.reprocess.noCandidates': 'Não há obras com texto danificado.',

@@ -99,6 +99,17 @@ pub struct LayoutV4Engine {
     session: NonNull<NativeSession>,
 }
 
+// SAFETY: the engine is the only owner of its native handle, an
+// `MNN::Interpreter` with one CPU session, and MNN ties neither to the thread
+// that created it: MNN 3.4.1's core and CPU backend keep no thread-local
+// state, and its worker threads belong to a process-wide pool a session joins,
+// under the pool's mutex, only while it runs. Creating, running and destroying
+// the session on different threads is therefore sound as long as the calls do
+// not overlap, which `&mut self` and `Drop` ensure. Overlapping calls are not:
+// they would share the session's input and output tensors. So the engine is
+// `Send` and must never be `Sync`.
+unsafe impl Send for LayoutV4Engine {}
+
 impl LayoutV4Engine {
     /// Loads the official self-contained PP-DocLayoutV4 MNN model on CPU.
     pub(crate) fn from_bytes(model: &[u8], threads: usize) -> Result<Self, String> {

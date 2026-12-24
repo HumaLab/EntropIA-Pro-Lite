@@ -221,7 +221,6 @@
 - «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
 - «Completado con errores» `batch.batchStateCompletedWithErrors`
 - «Completados» `batch.stateSucceeded`
-- «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Consumo del lote» `batch.usageTitle`
 - «Corrección OCR» `batch.opOcrCorrection`
 - «Corregido» `batch.schemaRecordEdited`
@@ -241,9 +240,12 @@
 - «Duplicar» `batch.schemaFieldDuplicate`
 - «Editar» `batch.schemaEdit`
 - «Ejemplo de salida JSON (opcional)» `batch.schemaOutputExample`
+- «El OCR se hace con OCRH.» `batch.draftOcrh`
+- «El OCR se hace con OCRL, en este equipo.» `batch.draftOcrl`
 - «El documento no tiene texto.» `batch.trialErrorNoSourceText`
 - «El esquema ya no existe.» `batch.trialErrorSchemaDeleted`
 - «El modelo general» `batch.schemaModelPlaceholder`
+- «El paquete de OCRL falta o está dañado en este equipo. Descargalo y las páginas que lo esperan siguen solas.» `batch.ocrlPackageMissing`
 - «Elegir a mano» `batch.flowNone`
 - «Eliminar campo» `batch.schemaFieldRemove`
 - «Emb.» `batch.colEmbeddingsShort`
@@ -276,6 +278,7 @@
 - «Guardar» `batch.flowSave`
 - «Guardar como flujo» `batch.flowSaveAs`
 - «Guardar esquema» `batch.schemaSave`
+- «Hay páginas que otro trabajo tiene en cola con otro motor de OCR. El análisis sigue solo cuando ese trabajo termine; si es un lote en pausa, reanudalo o cancelalo.» `batch.planWaitsOcr`
 - «Historial» `batch.history`
 - «Historial de lotes» `batch.historyTable`
 - «Incluida» `batch.opIncluded`
@@ -289,11 +292,11 @@
 - «La base todavía está migrando. Reintentá en un momento.» `batch.schemaNotReady`
 - «La muestra o uno de sus documentos ya no existe.» `batch.trialErrorNotFound`
 - «La prueba corre con el modelo local, sin costo: en Modo LLM local no se usa el modelo del esquema.» `batch.trialLocal`
-- «La prueba usa el esquema guardado. Guardá o cancelá la edición para seguir.» `batch.trialNeedsSave`
-- «La prueba usa el modelo local. Si no puede correr, cada documento es una consulta paga a OpenRouter.» `batch.trialAuto`
 
 ### Varios (4/7)
 
+- «La prueba usa el esquema guardado. Guardá o cancelá la edición para seguir.» `batch.trialNeedsSave`
+- «La prueba usa el modelo local. Si no puede correr, cada documento es una consulta paga a OpenRouter.» `batch.trialAuto`
 - «La respuesta del modelo no se pudo leer. Puede haber quedado cortada: probá subir maxTokens en Model Params o cambiar de modelo.» `batch.trialErrorUnreadable`
 - «Limpiar filtros» `batch.schemaClearFilters`
 - «Limpiar la búsqueda» `batch.schemaResultsSearchClear`
@@ -320,7 +323,8 @@
 - «Nuevo lote» `batch.newBatch`
 - «Número» `batch.schemaFieldTypeNumber`
 - «OCR» `batch.colOcrShort, batch.opOcr`
-- «OCRH local» `batch.opOcrLocalHigh`
+- «OCRL encuentra los bloques de la página y lee el texto en este equipo: gratis, sin clave, segundos por página. OCRH es más preciso y usa el modo que elegiste en Configuración: la API de GLM-OCR, que necesita clave, o el modelo local, mucho más lento.» `batch.ocrChoiceHint`
+- «OCRL encuentra los bloques de la página y lee el texto en este equipo: gratis, sin clave, segundos por página. OCRH es más preciso: manda las páginas a la API de GLM-OCR y necesita clave.» `batch.ocrChoiceHintLite`
 - «Obligatorio» `batch.schemaFieldRequired`
 - «Ocultar desglose» `batch.usageHide`
 - «Omitidos» `batch.stateSkipped`
@@ -329,6 +333,11 @@
 - «Operaciones» `batch.operations`
 - «Operación» `batch.colOperation`
 - «Paginación de tareas» `batch.pagination`
+
+### Varios (5/7)
+
+- «Paquete de OCRL» `batch.ocrlConsentTitle`
+- «Para leer con OCRL, EntropIA necesita descargar PP-DocLayoutV4 y PP-OCRv6 Tiny ({size}). Se descargan una sola vez. Si cancelás, el lote queda como está.» `batch.ocrlConsentMessage`
 - «Para una muestra nueva, seleccioná al menos una colección.» `batch.trialNeedsCollection`
 - «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
 - «Pausado» `batch.batchStatePaused, batch.paused`
@@ -339,9 +348,6 @@
 - «Pendientes» `batch.statePending, batch.summaryPending`
 - «Preparando» `batch.batchStatePreparing`
 - «Preprocesado» `batch.opPreprocess`
-
-### Varios (5/7)
-
 - «Primera página» `batch.firstPage`
 - «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
 - «Prioridad» `batch.priority`
@@ -359,6 +365,7 @@
 - «Página anterior» `batch.prevPage`
 - «Página siguiente» `batch.nextPage`
 - «Quitar» `batch.schemaRecordRemove`
+- «Qué OCR usar» `batch.ocrChoice`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
 - «Razonamiento {value}» `batch.trialReasoning`
 - «Reanudar» `batch.resume, batch.resumeSelected`
@@ -370,6 +377,9 @@
 - «Resúmenes» `batch.opSummary`
 - «Revalidar con las reglas actuales» `batch.schemaRevalidate`
 - «Salida» `batch.usageOutput`
+
+### Varios (6/7)
+
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
 - «Se detiene al terminar el documento en curso.» `batch.trialStopping`
 - «Se perderán las correcciones manuales y el reprocesamiento podrá reemplazar este registro. ¿Querés restaurar el original?» `batch.schemaRecordRestoreWarning`
@@ -382,9 +392,6 @@
 - «Sin dato» `batch.usageNoData`
 - «Sin nombre» `batch.schemaFieldUnnamed`
 - «Sin registros» `batch.trialNoRecords`
-
-### Varios (6/7)
-
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
@@ -412,6 +419,9 @@
 - «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
+
+### Varios (7/7)
+
 - «Ver registro» `batch.schemaRecordDetails`
 - «Ver registro {record} de {document}, prueba {run}» `batch.trialRecordLabel`
 - «Ver resultados» `batch.schemaResults`
@@ -428,9 +438,6 @@
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
 - «{count} documentos pasan por la extracción de tripletes.» `batch.triplesCount`
-
-### Varios (7/7)
-
 - «{count} filas» `batch.schemaResultCount`
 - «{count} imágenes pasan por el preprocesado. Las que ya están preprocesadas se saltean.» `batch.preprocessCount`
 - «{count} intentos» `batch.attempts`
@@ -470,10 +477,13 @@
 - «No encolados: {notQueued} adjuntos.»
 - «No hay obras con texto dañado.»
 - «No se encolan»
+- «OCRL lee las páginas en este equipo: gratis y sin clave.»
 - «Páginas»
 - «Páginas corregidas sin OCR»
 - «Páginas de OCR reutilizadas»
 - «Páginas para GLM-OCR»
+- «Páginas para OCRL»
+- «Reprocesar»
 - «Reprocesar (≈ USD {usd})»
 - «Reprocesar texto» `bibliography.reprocess.action, bibliography.reprocess.title`
 - «Revisando {done} de {total} adjuntos»
@@ -3080,6 +3090,17 @@
 - «Turnos de historial»
 - «Vueltas máximas del agente»
 
+### libraryOcr
+
+- «El motor que lee las páginas escaneadas o ilegibles de tus obras de Zotero. Lo que ya está leído no se vuelve a leer. Las obras que esperan se leen con el motor elegido en el momento en que les toca.»
+- «El paquete de OCRL no está en este equipo. Podés guardar igual: las obras que necesiten OCR esperan y siguen solas cuando lo descargues.»
+- «Lee en este equipo, gratis y sin clave. Necesita el paquete de OCRL (67 MiB), que se descarga una sola vez.»
+- «OCR de la Biblioteca»
+- «OCRH (GLM-OCR)»
+- «OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)»
+- «Para leer la Biblioteca con OCRL, EntropIA necesita descargar PP-DocLayoutV4 y PP-OCRv6 Tiny ({size}). Se descargan una sola vez. Si cancelás, OCRL queda elegido y las obras que necesiten OCR esperan.»
+- «Remoto y pago: manda las páginas a la API de GLM-OCR con tu clave.»
+
 ### llamaServer
 
 - «Descargando llama-server…»
@@ -3130,17 +3151,17 @@
 - «Descargando DocQuadNet-256 v4…»
 - «Descargar modelo (~13 MB)»
 - «Detector opcional de esquinas de página (~13 MB, Apache-2.0) que complementa el recorte automático, especialmente en fondos difíciles.»
+- «El motor de OCRL de EntropIA Lite; en Pro es la opción más rápida, si la elegís en Motores. Son cuatro archivos: PP-DocLayoutV4, que encuentra los bloques de la página, y el detector, el lector y el alfabeto de PP-OCRv6 Tiny, que leen el texto. Se descargan una sola vez y corren en este equipo, sin API ni GPU.»
 - «Embeddings locales (BGE-M3)»
 - «Modelo de OCR de alta precisión que corre en la GPU de este equipo (NVIDIA, o AMD, Intel o Apple con 4 GB o más). Se usa cuando el Modo OCRH es Local.»
 - «Modelo instalado»
 - «Modelo no instalado»
-- «Modelo opcional de OCRL, unas tres veces más rápido en CPU que el incluido. Se usa cuando el Perfil de OCRL (en Motores) es Rápido.»
 - «Modelo que transcribe audio y dictado en este equipo, en 25 idiomas. Se usa cuando el Modo STT está en Local o Automático.»
 - «Modelo que vectoriza el texto en este equipo para la búsqueda semántica y el Chat. Se usa cuando Embeddings está en Local ONNX.»
 - «Necesita una GPU NVIDIA, o AMD, Intel o Apple con al menos {gb} GB de memoria de video: este equipo no tiene, así que no se descarga. Esta función usa el motor remoto o PaddleOCR-VL.»
 - «OCRH local (GLM-OCR)»
 - «OCRH local (PaddleOCR-VL en la GPU)»
-- «OCRL rápido (PP-OCRv6 Tiny)»
+- «Paquete de OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)»
 - «Podés borrarlos para liberar unos {gb} GB.»
 - «Recorte de página (DocQuadNet-256 v4)»
 - «Reintentar descarga»
@@ -3257,15 +3278,15 @@
 - «Usa GLM-OCR como proveedor cloud para el botón OCRH.»
 - «Usa el pipeline local actual de OCR de alta precisión.»
 
-### ocrlProfile
+### ocrlEngine
 
-- «PP-OCRv6 Tiny no está descargado: OCRL usa PP-OCRv5 Latin hasta que lo descargues en Modelos locales.»
-- «Perfil de OCRL»
-- «Preciso (PP-OCRv5 Latin)»
-- «Reconocimiento local liviano, sin API ni GPU. El perfil rápido lee unas tres veces más rápido y se equivoca un poco más en palabras con tilde.»
-- «Rápido (PP-OCRv6 Tiny)»
-- «Unas tres veces más rápido en CPU. Se descarga en Modelos locales (3 MB).»
-- «Viene con la app. Recomendado para textos en español.»
+- «El motor todavía no está en este equipo: se descarga la primera vez que uses OCRL, después de preguntarte. También podés descargarlo en Modelos locales. Hasta entonces, la Biblioteca lee con PP-OCRv5 Latin.»
+- «El predeterminado. Viene con la base de IA de Pro, sin otra descarga.»
+- «La opción más rápida, el motor de EntropIA Lite: en las pruebas del proyecto tardó cerca de la mitad y encontró menos palabras. Se descarga una sola vez.»
+- «Lectura local liviana, sin API ni GPU. Los dos motores encuentran los bloques de la página y leen el texto en este equipo. El elegido también lee las páginas escaneadas de la Biblioteca.»
+- «Motor de OCRL»
+- «PP-DocLayoutV3 + PP-OCRv5 Latin»
+- «PP-DocLayoutV4 + PP-OCRv6 Tiny»
 
 ### parakeetModel
 
@@ -3414,12 +3435,12 @@
 - «Agente» `settings.agentParamsTab`
 - «Ajustá proveedores, credenciales y parámetros de inteligencia artificial para {product}.» `settings.subtitle`
 - «Alias» `settings.aliasesTab`
-- «Antes de leer, OCRL y OCRH local buscan en la página las cajas de texto, títulos e imágenes. Los tres motores usan el mismo umbral, así que encuentran las mismas cajas.» `settings.layoutThreshold.description`
+- «Antes de leer, OCRH local y OCRL con PP-OCRv5 Latin buscan en la página las cajas de texto, títulos e imágenes con este umbral, así que encuentran las mismas cajas. PP-DocLayoutV4 no lo usa.» `settings.layoutThreshold.description`
 - «Apariencia» `settings.appearanceTab`
 - «Asistentes» `settings.assistantsTab`
 - «AssemblyAI» `settings.assemblyai.title`
 - «Ayuda» `settings.helpTab`
-- «Borrar PP-OCRv6 Tiny» `settings.ppocrV6Local.delete`
+- «Borrar paquete de OCRL» `settings.ppocrV6Local.delete`
 - «Cambios sin guardar» `settings.unsavedChanges`
 - «Cargando la configuración…» `settings.loading`
 - «Clave cargada: {key}» `settings.loadedKey`
@@ -3439,8 +3460,8 @@
 - «Desactivada: EntropIA no envía nada a {service}. La clave queda guardada; marcá la casilla y guardá para volver a usarla.» `settings.apiSwitch.off`
 - «Desactivado» `settings.optionDisabled`
 - «Descargable» `settings.badge.downloadable`
-- «Descargar modelos (3 MB)» `settings.ppocrV6Local.download`
 - «Descargar modelos (~1,8 GB)» `settings.paddleVlLocal.download`
+- «Descargar paquete ({size})» `settings.ppocrV6Local.download`
 - «Descartar» `settings.discardConfirm`
 - «Descartar cambios» `settings.discardTitle`
 
@@ -3481,7 +3502,6 @@
 
 ### Varios (3/4)
 
-- «Modelos PP-OCRv6 Tiny instalados.» `settings.ppocrV6Local.modelsReady`
 - «Modelos PaddleOCR-VL instalados.» `settings.paddleVlLocal.modelsReady`
 - «Modelos locales» `settings.localModelsTab`
 - «Modelos sugeridos desde OpenRouter» `settings.suggestedModels`
@@ -3491,11 +3511,13 @@
 - «Mostrar API key» `settings.showApiKey`
 - «Motores» `settings.enginesTab`
 - «No está en el catálogo de OpenRouter: se valida al crear.» `settings.modelList.unknownModel`
+- «No está instalado. Solo hace falta si elegís este motor en Motores.» `settings.ppocrV6Local.optional`
 - «No se pudo guardar la clave: el sistema no tiene un llavero disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a guardar.» `settings.credentialStoreUnavailable`
 - «Obtener API key» `settings.getApiKeyShort`
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
+- «Paquete de OCRL instalado.» `settings.ppocrV6Local.modelsReady`
 - «Para elegir un modelo de la lista, primero cargá la clave de OpenRouter.» `settings.modelList.noKey`
 - «Parakeet y Whisper muestran transcripciones parciales mientras hablás, sin enviar audio a la nube. La demora depende de tu equipo.» `settings.liveDictationLocalHint`
 - «Português» `settings.languageOptionPt`
@@ -3516,10 +3538,10 @@
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
 - «Solo para dictar con el micrófono. No cambia la transcripción de audios importados.» `settings.liveDictationScope`
-- «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
 
 ### Varios (4/4)
 
+- «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
@@ -4325,10 +4347,12 @@
 - «configurá GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonOcr`
 - «configurá OpenRouter en Configuración» `writing.zoteroBlockedReasonEmbedding`
 - «configurá OpenRouter en Configuración y GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonEmbeddingAndOcr`
-- «p. ej. 0, 6680944» `writing.zoteroLibraryIdPlaceholder`
 
 ### Varios (9/9)
 
+- «falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales» `writing.zoteroBlockedReasonOcrl`
+- «falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales, o elegí OCRH para la Biblioteca en Configuración › APIs remotas» `writing.zoteroBlockedReasonOcrlOrOcrh`
+- «p. ej. 0, 6680944» `writing.zoteroLibraryIdPlaceholder`
 - «página {page}» `writing.sourcePage`
 - «ver, cf., según…» `writing.citePrefixPlaceholder`
 - «y ss., passim…» `writing.citeSuffixPlaceholder`

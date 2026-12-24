@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 use crate::bibliography::attachment::{
     attachment_ref_for, resolve_attachment_file, AttachmentRef, AttachmentResolution,
 };
+use crate::bibliography::ocr_engine::LibraryOcrEngine;
 use crate::bibliography::processing::{
     is_pdf_attachment, ocr_candidate_pages, read_native_extraction_basis_with_cancel,
     ExtractPageText, NativeExtractionBasis, BIBLIOGRAPHY_EXTRACT_MAX_BYTES,
@@ -109,7 +110,7 @@ pub struct ReusedOcrPage {
 #[serde(rename_all = "camelCase")]
 pub struct ReprocessPlan {
     pub page_count: i64,
-    /// Pages to send to GLM-OCR, ascending. The executor sends exactly
+    /// Pages to send to the OCR engine, ascending. The executor sends exactly
     /// these and nothing else (2.3 "El ejecutor no vuelve a elegir páginas").
     pub ocr_pages: Vec<i64>,
     /// Stored `method = 'ocr'` rows reused as-is (empty ones included),
@@ -811,6 +812,7 @@ pub struct ReprocessPreviewTotals {
     pub ocr_pages: i64,
     pub reused_ocr_pages: i64,
     pub fixed_without_ocr: i64,
+    /// `0` when the engine reads on this computer.
     pub estimated_usd: f64,
 }
 
@@ -820,6 +822,9 @@ pub struct ReprocessPreviewTotals {
 pub struct ReprocessPreview {
     pub attachments: Vec<ReprocessPreviewAttachment>,
     pub totals: ReprocessPreviewTotals,
+    /// The engine that would read the OCR pages now: `glm` (paid, OCRH),
+    /// `tiny` or `v5_latin` (OCRL, on this computer, free).
+    pub ocr_engine: &'static str,
     /// True when the cancel flag stopped the run early: `attachments` then
     /// holds only what was processed before the stop.
     pub cancelled: bool,
@@ -941,11 +946,15 @@ pub fn run_reprocess_preview(
     }
     // The estimate follows the OCR page count of the whole preview (busy
     // entries included: their plan is real even when the confirm path will
-    // refuse to queue them).
-    totals.estimated_usd = estimated_usd(totals.ocr_pages.max(0) as u64);
+    // refuse to queue them). Only GLM-OCR charges for its pages.
+    let engine = LibraryOcrEngine::of_archive(conn);
+    if engine == LibraryOcrEngine::Glm {
+        totals.estimated_usd = estimated_usd(totals.ocr_pages.max(0) as u64);
+    }
     Ok(ReprocessPreview {
         attachments,
         totals,
+        ocr_engine: engine.id(),
         cancelled,
     })
 }
