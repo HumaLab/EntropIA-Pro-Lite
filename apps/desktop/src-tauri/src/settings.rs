@@ -937,8 +937,19 @@ fn describe_credential_error(action: &str, key: &str, error: &keyring::Error) ->
     }
 }
 
+/// The keyring account of `key`. A dev profile connects to a local copy of the
+/// site, so its EntropIA Web key must not replace the real one; the other keys
+/// stay shared, so a profile can reuse them.
+fn credential_account(key: &str, dev_profile: Option<&str>) -> String {
+    match dev_profile {
+        Some(name) if key == ENTROPIA_WEB_KEY => format!("{key}@dev-profile:{name}"),
+        _ => key.to_string(),
+    }
+}
+
 fn credential_entry(key: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(APP_CREDENTIAL_SERVICE, key)
+    let account = credential_account(key, crate::dev_profile::active());
+    keyring::Entry::new(APP_CREDENTIAL_SERVICE, &account)
         .map_err(|error| format!("Could not open the system credential store: {error}"))
 }
 
@@ -1748,6 +1759,17 @@ mod tests {
             assert_eq!(entry.key, key);
             assert_eq!(entry.value, REDACTED_SETTING_VALUE);
         }
+    }
+
+    #[test]
+    fn only_the_entropia_web_key_is_kept_apart_in_a_dev_profile() {
+        let account = credential_account(ENTROPIA_WEB_KEY, Some("prueba"));
+        assert_eq!(account, "entropia_web_key@dev-profile:prueba");
+        assert_eq!(credential_account(ENTROPIA_WEB_KEY, None), ENTROPIA_WEB_KEY);
+        assert_eq!(
+            credential_account(ZOTERO_API_KEY, Some("prueba")),
+            ZOTERO_API_KEY
+        );
     }
 
     #[test]

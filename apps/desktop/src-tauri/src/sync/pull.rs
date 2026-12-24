@@ -15,7 +15,9 @@ use crate::sync::apply::{apply_page, retry_pending_rows, ApplyContext};
 use crate::sync::capture::SYNCED_TABLES;
 use crate::sync::http::{SyncApi, SyncError};
 use crate::sync::push::UNDATED_MS;
-use crate::sync::session::{meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64};
+use crate::sync::session::{
+    meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64, STORAGE_FULL_KEY,
+};
 use crate::writing::sync_capture::{CATCHUP_EPOCH_KEY, PULL_CURSOR_KEY};
 
 /// Default page size requested from the server (PROTOCOL: `limit` default 500,
@@ -130,6 +132,7 @@ pub fn forget_library(conn: &Connection) -> Result<(), String> {
     .map_err(|e| format!("[sync] failed to forget the freed library: {e}"))?;
     meta_set_i64(conn, "last_pull_seq", 0)?;
     meta_delete(conn, "seeded_account")?;
+    meta_delete(conn, STORAGE_FULL_KEY)?;
     crate::sync::research_capture::forget_server_state(conn).map_err(|error| error.message)?;
     crate::sync::derived::clear_account_metadata(conn)
 }

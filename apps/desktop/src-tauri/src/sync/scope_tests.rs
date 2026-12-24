@@ -1781,22 +1781,106 @@ async fn a_full_server_is_not_a_missing_connection() {
     *api.account_scope.lock().unwrap() = "all".to_string();
     insert_assets(&conn, dir.path(), &["a1"]);
     let full = || Some(api_failure(507, "insufficient_storage"));
-    let is_full = |result: Result<(), CycleError>| {
-        assert!(
-            matches!(&result, Err(CycleError::Fatal { message }) if message.contains("lleno")),
-            "{result:?}"
-        );
-    };
     *api.blob_put_failure.lock().unwrap() = full();
-    is_full(cycle(&api, &conn, dir.path()).await);
+    cycle(&api, &conn, dir.path()).await.expect("with its row");
+    assert_eq!(left_out(&conn), Some((1, 2)));
     *api.blob_put_failure.lock().unwrap() = None;
     cycle(&api, &conn, dir.path()).await.expect("synced");
+    assert_eq!(left_out(&conn), None);
 
     super::blobs::reverify_all_blobs(&conn).expect("unconfirmed");
     api.existing_blobs.lock().unwrap().clear();
     *api.blob_put_failure.lock().unwrap() = full();
-    is_full(cycle(&api, &conn, dir.path()).await);
+    cycle(&api, &conn, dir.path()).await.expect("alone");
+    assert_eq!(left_out(&conn), Some((1, 2)));
     *api.blob_put_failure.lock().unwrap() = Some(MockBlobFailure::Network("reset".to_string()));
     let result = cycle(&api, &conn, dir.path()).await;
     assert!(matches!(result, Err(CycleError::Offline(_))), "{result:?}");
+}
+
+/// The files and bytes the status says did not fit.
+fn left_out(conn: &Connection) -> Option<(i64, i64)> {
+    let status = build_status(conn, SyncState::Idle, None);
+    status
+        .storage_full
+        .map(|notice| (notice.files, notice.bytes))
+}
+
+/// One notice for the whole cycle: the pushes (here two, the second one because
+/// the server shows it takes web captures) and the check of files without a row
+/// to send. A file the server already has is not counted, whatever its size.
+#[tokio::test]
+async fn the_full_account_notice_covers_the_pushes_and_the_file_check() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_assets(&conn, dir.path(), &["lost", "there-already"]);
+    cycle(&api, &conn, dir.path()).await.expect("synced");
+    take_pushed(&api);
+    super::blobs::reverify_all_blobs(&conn).expect("unconfirmed");
+    let lost = hex::encode(Sha256::digest(b"lost"));
+    api.existing_blobs.lock().unwrap().remove(&lost);
+
+    std::fs::write(dir.path().join("assets/new.pdf"), b"new").expect("file");
+    conn.execute_batch(
+        "INSERT INTO assets(id, item_id, path, type, size, created_at)
+           VALUES ('new', 'i1', 'assets/new.pdf', 'document', 3, 1);
+         INSERT INTO extractions(id, asset_id, text_content, method, created_at)
+           VALUES ('text', 'new', 'uno', 'ocr', 1);",
+    )
+    .expect("new asset");
+    api.server_capabilities
+        .lock()
+        .unwrap()
+        .push("web-capture-v1".to_string());
+    api.blob_events.lock().unwrap().clear();
+    *api.blob_put_failure.lock().unwrap() = Some(api_failure(507, "insufficient_storage"));
+    cycle(&api, &conn, dir.path()).await.expect("goes on");
+
+    assert_eq!(left_out(&conn), Some((2, 7)), "new and lost, once each");
+    let events = std::mem::take(&mut *api.blob_events.lock().unwrap());
+    let puts = events
+        .iter()
+        .filter(|event| matches!(event, super::test_support::MockBlobEvent::Put(..)))
+        .count();
+    assert_eq!(puts, 1, "a file at least as big is not tried");
+    assert!(
+        take_pushed(&api).iter().all(|c| c.row_id != "text"),
+        "a text waits with its asset"
+    );
+
+    *api.blob_put_failure.lock().unwrap() = None;
+    cycle(&api, &conn, dir.path()).await.expect("room again");
+    assert_eq!(left_out(&conn), None);
+    let mut sent: Vec<_> = take_pushed(&api).into_iter().map(|c| c.row_id).collect();
+    sent.sort();
+    assert!(sent.contains(&"new".to_string()) && sent.contains(&"text".to_string()));
+}
+
+/// With writings only the library's files are nobody's concern, and the notice
+/// does not come back as it was.
+#[tokio::test]
+async fn the_full_account_notice_belongs_to_the_library() {
+    let conn = session_db();
+    let dir = app_dir();
+    let api = capable_api();
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    insert_assets(&conn, dir.path(), &["a1"]);
+    *api.blob_put_failure.lock().unwrap() = Some(api_failure(507, "insufficient_storage"));
+    cycle(&api, &conn, dir.path()).await.expect("full");
+    assert_eq!(left_out(&conn), Some((1, 2)));
+
+    meta_set(&conn, "sync_scope", "writings").unwrap();
+    assert_eq!(left_out(&conn), None, "hidden at once");
+    *api.account_scope.lock().unwrap() = "writings".to_string();
+    cycle(&api, &conn, dir.path()).await.expect("writings");
+    meta_set(&conn, "sync_scope", "all").unwrap();
+    assert_eq!(left_out(&conn), None, "nothing old after switching");
+
+    *api.account_scope.lock().unwrap() = "all".to_string();
+    cycle(&api, &conn, dir.path()).await.expect("full");
+    assert_eq!(left_out(&conn), Some((1, 2)));
+    forget_library(&conn).expect("freed");
+    assert_eq!(left_out(&conn), None);
 }

@@ -992,6 +992,58 @@ async fn oversized_blob_is_set_aside_without_failing_the_cycle() {
 }
 
 #[tokio::test]
+async fn a_full_account_keeps_syncing_and_reports_the_files_left_out() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    seed_item_with_asset_file(&conn, &dir, "i1", "a1", "one.pdf", b"0123456789");
+    seed_item_with_asset_file(&conn, &dir, "i2", "a2", "two.pdf", b"0123456789ab");
+    let api = MockSyncApi::default();
+    *api.blob_put_failure.lock().unwrap() = Some(MockBlobFailure::Api {
+        status: 507,
+        code: "insufficient_storage".to_string(),
+        message: "se alcanzó la cuota de almacenamiento de la cuenta".to_string(),
+    });
+    let warn = no_warn();
+
+    // Not Offline: the cycle completes, so the pull still runs.
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("a full account must not fail the cycle");
+
+    assert_eq!(put_attempts(&api), 1, "a file at least as big is not tried");
+    assert!(api
+        .pushed
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|change| change.table != "assets"));
+    assert_eq!(oplog_for(&conn, "assets", "a1"), 1);
+    assert_eq!(oplog_for(&conn, "assets", "a2"), 1);
+    let status = build_status(&conn, SyncState::Idle, None);
+    assert_eq!(status.conflicts, 0);
+    assert_eq!(
+        status.storage_full,
+        Some(StorageFullNotice {
+            files: 2,
+            bytes: 22
+        })
+    );
+
+    // Once there is room both files go up and the notice disappears.
+    *api.blob_put_failure.lock().unwrap() = None;
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("cycle with room");
+    assert_eq!(oplog_for(&conn, "assets", "a1"), 0);
+    assert_eq!(oplog_for(&conn, "assets", "a2"), 0);
+    assert_eq!(
+        build_status(&conn, SyncState::Idle, None).storage_full,
+        None
+    );
+}
+
+#[tokio::test]
 async fn set_aside_blob_is_not_retried_while_nothing_changed() {
     let conn = engine_session_db();
     seed_collection(&conn);

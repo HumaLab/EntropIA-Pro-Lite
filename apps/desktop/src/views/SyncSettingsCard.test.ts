@@ -418,6 +418,49 @@ describe('SyncSettingsCard — oversized file notice (S1)', () => {
     expect(screen.getByText(/administrador del servidor/)).toBeInTheDocument()
   })
 
+  it('tells how many files were left out when the storage is full', async () => {
+    setSyncState(status({ storage_full: { files: 176, bytes: 10 * 1024 ** 2 } }))
+    render(SyncSettingsCard)
+
+    expect(await screen.findByText('Te quedaste sin espacio en la nube')).toBeInTheDocument()
+    expect(screen.getByText(/Archivos sin subir: 176 \(10\.0 MB\)/)).toBeInTheDocument()
+
+    // The way out is right there: the button opens the plan request.
+    await fireEvent.click(screen.getByRole('button', { name: 'Pedir más espacio' }))
+    expect(
+      await screen.findByText('Solicitar cambio de plan', { selector: 'h3' })
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    ['writings', true],
+    ['all', false],
+  ])('with the storage full and scope %s, suggests freeing space: %s', async (scope, suggested) => {
+    routeInvoke({ sync_get_scope: () => scope })
+    setSyncState(status({ storage_full: { files: 2, bytes: 1024 } }))
+    render(SyncSettingsCard)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', { name: scope === 'all' ? 'Todo' : 'Solo escritos' })
+      ).toBeChecked()
+    )
+
+    const notice = screen.getByTestId('sync-storage-full-notice')
+    expect(/También podés liberar espacio en la nube/.test(notice.textContent ?? '')).toBe(
+      suggested
+    )
+  })
+
+  it('offers both ways out when the writings themselves do not fit', async () => {
+    setSyncState(status({ state: 'error', message: 'El almacenamiento del servidor está lleno.' }))
+    render(SyncSettingsCard)
+
+    const notice = await screen.findByTestId('sync-storage-full-notice')
+    expect(notice).toHaveTextContent('Hay escritos con imágenes que no se pudieron subir.')
+    expect(notice).toHaveTextContent('También podés liberar espacio en la nube')
+    expect(within(notice).getByRole('button', { name: 'Pedir más espacio' })).toBeEnabled()
+  })
+
   it('explains an unknown server limit without naming a number', async () => {
     setSyncState(
       status({

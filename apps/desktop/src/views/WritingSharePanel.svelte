@@ -1,14 +1,26 @@
+<script lang="ts" module>
+  /** The mail of the account connected last, to offer it for the other one. */
+  let knownEmail = ''
+</script>
+
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import { Button, IconButton, ActionIcon, Input, Panel, ProgressBar, Select } from '@entropia/ui'
   import { t } from '$lib/i18n'
-  import { describeSyncError } from '$lib/sync'
-  import { syncAndWait } from '$lib/sync-store'
+  import {
+    DEFAULT_SYNC_SERVER_URL,
+    describeSyncError,
+    syncLogin,
+    syncNow,
+    syncRegisterAccount,
+  } from '$lib/sync'
+  import { syncAndWait, syncStore } from '$lib/sync-store'
   import { openExternalUrl } from '$lib/external-links'
   import { SETTINGS_KEYS, settingsGet, settingsSet } from '$lib/settings'
   import {
     listWebSites,
     needsConnection,
+    openApprovalPage,
     publishChapter,
     sendingLabel,
     sendingPercent,
@@ -43,9 +55,11 @@
     /** Renders the article body at the moment of sending. */
     articleHtml: () => Promise<string>
     onclose: () => void
+    /** Moves on to the other thing the paper plane does. */
+    onmode: (mode: ShareMode) => void
   }
 
-  let { mode, documentId, title, articleHtml, onclose }: Props = $props()
+  let { mode, documentId, title, articleHtml, onclose, onmode }: Props = $props()
 
   /** `undefined` while loading, `null` when the server cannot share. */
   let share = $state<WritingShare | null | undefined>(undefined)
@@ -53,6 +67,20 @@
   let shareError = $state('')
   let email = $state('')
   let busy = $state(false)
+
+  /** Sharing goes through EntropIA Cloud: without an account, that comes first. */
+  let syncStatus = $state(syncStore.status)
+  const unsubscribeSync = syncStore.subscribe((next) => (syncStatus = next))
+  const cloudConnected = $derived(syncStatus.state !== 'disabled')
+  let cloudEmail = $state(knownEmail)
+  let cloudPassword = $state('')
+  let cloudReady = $state(false)
+  /** The document is on its way to the server, which the share waits for. */
+  let uploading = $state(false)
+  /** The mail it was just shared with, to say so and offer what comes next. */
+  let sharedWith = $state('')
+  /** With «Todo», the first sync takes the whole archive up, not just this document. */
+  const FIRST_SYNC_MS = 60 * 60 * 1000
 
   const NEW_SITE = 'new'
   let webSites = $state<WebSites | null>(null)
@@ -85,6 +113,7 @@
   let publishError = $state('')
 
   async function loadShares() {
+    if (!cloudConnected) return
     try {
       const shares = await listWritingShares()
       shareSupported = shares !== null
@@ -105,9 +134,11 @@
 
   onMount(() => {
     if (mode === 'site') void runSite(checkSites)
-    else if (mode === 'share') void loadShares()
+    else if (mode === 'share') void syncStore.initialize().then(loadShares)
     else void loadKey()
   })
+
+  onDestroy(() => unsubscribeSync())
 
   async function run(action: () => Promise<void>, onError: (message: string) => void) {
     if (busy) return
@@ -121,29 +152,69 @@
     }
   }
 
+  /** Creates the account (or enters with the one there is) and stays connected. */
+  function connectCloud(create: boolean) {
+    const address = cloudEmail.trim()
+    shareError = ''
+    return run(
+      async () => {
+        if (create) await syncRegisterAccount(DEFAULT_SYNC_SERVER_URL, address, cloudPassword)
+        await syncLogin(DEFAULT_SYNC_SERVER_URL, address, cloudPassword)
+        cloudPassword = ''
+        knownEmail = address
+        cloudReady = true
+        syncStore.setStatus({ ...syncStore.status, state: 'idle' })
+        await loadShares()
+      },
+      (message) => (shareError = describeSyncError(message))
+    )
+  }
+
+  /**
+   * The server can only share a document it already has: if not, sync and retry,
+   * also when that sync fails, because the document may have gone up before it did.
+   * The text is the one `sync_writing_share` answers with (`sync/commands.rs`).
+   */
+  async function shareOnceUploaded(address: string): Promise<WritingShare> {
+    let syncError: unknown = null
+    // Two syncs: one already running may have started before this document.
+    for (let syncs = 0; ; syncs += 1) {
+      try {
+        return await shareWriting(documentId, address)
+      } catch (error) {
+        const missing = /todavía no llegó al servidor/.test(
+          error instanceof Error ? error.message : String(error)
+        )
+        // Only a missing document is explained better by the sync that failed.
+        if (missing && syncError) throw syncError
+        if (!missing || syncs === 2) throw error
+      }
+      uploading = true
+      await syncAndWait(FIRST_SYNC_MS).catch((error) => (syncError = error))
+    }
+  }
+
   function add() {
     const address = email.trim()
     if (!address) return
     shareError = ''
+    sharedWith = ''
     return run(
       async () => {
-        // A document the server has never seen cannot be shared: wait for a
-        // sync. If it fails the document may be there already, so share anyway.
-        let syncError: unknown = null
-        await syncAndWait().catch((error) => (syncError = error))
         try {
-          share = await shareWriting(documentId, address)
-        } catch (error) {
-          // Only a document the server lacks (its 404, worded by
-          // `sync_writing_share`) is explained better by the failed sync, and
-          // never by a timeout's bare code.
-          const missing = String(error).includes('todavía no llegó al servidor')
-          const explained = syncError && !String(syncError).includes('sync_timeout')
-          throw missing && explained ? syncError : error
+          share = await shareOnceUploaded(address)
+        } finally {
+          uploading = false
         }
+        sharedWith = address
         email = ''
+        // The other person gets the latest edits, not only what was up there.
+        void syncNow().catch(() => undefined)
       },
-      (message) => (shareError = describeSyncError(message) || message)
+      (message) =>
+        (shareError = message.includes('no existe una cuenta con ese email')
+          ? t('writing.shareNoAccount', { email: address })
+          : describeSyncError(message))
     )
   }
 
@@ -158,10 +229,11 @@
     )
   }
 
-  async function loadSites(onConnecting?: () => void) {
-    const sites = await listWebSites(documentId, onConnecting)
+  async function loadSites(onConnecting?: () => void, newAccount = false) {
+    const sites = await listWebSites(documentId, onConnecting, newAccount)
     const sent = sites.sitios.find((site) => site.tiene_documento) ?? sites.sitios[0]
     webSites = sites
+    knownEmail = sites.cuenta
     target = sent ? String(sent.id) : NEW_SITE
     if (!sent) newSite = title
     disconnected = false
@@ -177,9 +249,13 @@
     }
   }
 
-  async function connect() {
-    await loadSites(() => (connecting = true))
-    justConnected = true
+  /** While it waits, the buttons bring the window back, on either page. */
+  function connect(newAccount: boolean) {
+    if (connecting) return openApprovalPage(newAccount)
+    return runSite(async () => {
+      await loadSites(() => (connecting = true), newAccount)
+      justConnected = true
+    })
   }
 
   function runSite(action: () => Promise<void>) {
@@ -267,7 +343,38 @@
         <p class="share-panel__hint">{t('writing.shareHint')}</p>
       </div>
       <section>
-        {#if !shareSupported}
+        {#if !cloudConnected}
+          <p class="share-panel__hint">{t('writing.cloudNeeded')}</p>
+          <div class="share-panel__field">
+            <Input type="email" bind:value={cloudEmail} label={t('writing.cloudEmail')} />
+          </div>
+          <div class="share-panel__field">
+            <Input
+              type="password"
+              bind:value={cloudPassword}
+              label={t('sync.card.passwordLabel')}
+              placeholder={t('sync.card.passwordPlaceholder')}
+            />
+          </div>
+          <p class="share-panel__hint">{t('writing.cloudUploads')}</p>
+          <div class="share-panel__actions">
+            <Button
+              size="sm"
+              disabled={busy || !cloudEmail.trim() || cloudPassword.length < 10}
+              onclick={() => connectCloud(true)}
+            >
+              {t('writing.cloudCreate')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy || !cloudEmail.trim() || !cloudPassword}
+              onclick={() => connectCloud(false)}
+            >
+              {t('writing.cloudLogin')}
+            </Button>
+          </div>
+        {:else if !shareSupported}
           <p class="share-panel__hint">{t('writing.shareUnavailable')}</p>
         {:else if share && !share.is_owner}
           <p>{t('writing.shareFrom', { email: share.owner_email })}</p>
@@ -278,6 +385,17 @@
             </Button>
           {/each}
         {:else}
+          {#if sharedWith}
+            <div class="share-panel__notice" role="status">
+              <ActionIcon name="circle-check" size={20} />
+              <strong>{t('writing.shareDone', { email: sharedWith })}</strong>
+            </div>
+          {:else if cloudReady}
+            <div class="share-panel__notice" role="status">
+              <ActionIcon name="circle-check" size={20} />
+              <strong>{t('writing.cloudReady')}</strong>
+            </div>
+          {/if}
           {#if share}
             <ul>
               {#each share.members as member (member)}
@@ -296,6 +414,16 @@
               {t('writing.shareAdd')}
             </Button>
           </div>
+          {#if uploading}
+            <p class="share-panel__hint share-panel__waiting" role="status">
+              {t('writing.shareUploading')}
+            </p>
+          {/if}
+          {#if sharedWith}
+            <Button variant="link" onclick={() => onmode('site')}>
+              {t('writing.shareThenPublish')}
+            </Button>
+          {/if}
         {/if}
         {#if shareError}<p class="share-panel__error" role="alert">{shareError}</p>{/if}
       </section>
@@ -328,6 +456,9 @@
               {t('writing.siteAgain')}
             </Button>
           </div>
+          <Button variant="link" onclick={() => onmode('share')}>
+            {t('writing.publishThenShare')}
+          </Button>
         {:else if webSites}
           {#if justConnected}
             <div class="share-panel__notice" role="status">
@@ -375,10 +506,19 @@
           {#if !connecting}
             <p class="share-panel__hint">{t('writing.siteConnectHint')}</p>
           {/if}
-          <Button size="sm" disabled={busy} onclick={() => runSite(connect)}>
-            <ActionIcon name={busy ? 'loader' : 'link'} size={14} />
-            {t('writing.siteConnect')}
-          </Button>
+          <div class="share-panel__actions">
+            <Button size="sm" disabled={busy && !connecting} onclick={() => connect(true)}>
+              {t('writing.cloudCreate')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy && !connecting}
+              onclick={() => connect(false)}
+            >
+              {t('writing.cloudLogin')}
+            </Button>
+          </div>
         {:else if busy}
           <p class="share-panel__hint" role="status">{t('writing.siteChecking')}</p>
         {:else}

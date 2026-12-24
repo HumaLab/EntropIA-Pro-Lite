@@ -14,6 +14,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 import { get } from 'svelte/store'
 import { publishToEntropiaWeb, sendingLabel, webSending, whileSending } from './entropia-web'
+import { webPeek } from './web-peek'
 
 const published = { proyecto: 'Cartas', url: 'https://x', creado: true, documentos: 2, imagenes: 0 }
 
@@ -37,12 +38,16 @@ describe('publishToEntropiaWeb', () => {
       return Promise.resolve()
     })
     const onConnecting = vi.fn()
+    const peeked: string[] = []
+    const stop = webPeek.subscribe((peek) => peek && !peek.minimized && peeked.push(peek.url))
 
     await expect(publishToEntropiaWeb('{}', onConnecting)).resolves.toEqual(published)
     expect(onConnecting).toHaveBeenCalledOnce()
-    expect(invoke).toHaveBeenCalledWith('open_external_url', {
-      url: expect.stringContaining('/conectar-entropia/'),
-    })
+    expect(peeked).toEqual([expect.stringContaining('/conectar-entropia/')])
+    // Folded, not closed: closing it would sign the person out of the site.
+    expect(get(webPeek)?.minimized).toBe(true)
+    webPeek.set(null)
+    stop()
   })
 
   it('does not reconnect on other failures', async () => {

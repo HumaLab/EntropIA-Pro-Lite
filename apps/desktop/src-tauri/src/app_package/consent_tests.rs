@@ -120,6 +120,7 @@ async fn sync_never_pushes_an_audio_without_cloud_consent() {
         dir.path(),
         &mut change,
         &crate::sync::http::HealthLimits::default(),
+        None,
     )
     .await
     .unwrap();

@@ -13,6 +13,8 @@ import { invoke } from '@tauri-apps/api/core'
 // guard reads this same registry via `currentPaneRects()`.
 import { registerPaneRect, unregisterPaneRect } from '$lib/pane-rects'
 import { normalizeGraphSettings } from '$lib/analysis-settings'
+import { webPeek } from '$lib/web-peek'
+import { get } from 'svelte/store'
 
 const { storeRef, navigationRef, workspaceRef, fileImportRef, dragDropRef } = vi.hoisted(() => ({
   storeRef: {
@@ -2552,9 +2554,10 @@ describe('CollectionView export flow', () => {
 
     expect(await screen.findByText(/Listo: \/exports\/col\.json/)).toBeInTheDocument()
     await fireEvent.click(screen.getByRole('button', { name: /importar-entropia/ }))
-    expect(invoke).toHaveBeenCalledWith('open_external_url', {
+    expect(get(webPeek)).toEqual({
       url: 'https://hlab.com.ar/investigacion/importar-entropia',
     })
+    webPeek.set(null)
   })
 
   it('reports the files that could not be read after a partial export', async () => {

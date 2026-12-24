@@ -1380,6 +1380,8 @@ const es = {
     'Archivo demasiado grande para el servidor: {file} ({size}, límite {limit})',
   'sync.statusbar.blobTooLargeUnknownLimit':
     'Archivo demasiado grande para el servidor: {file} ({size})',
+  'sync.statusbar.storageFull': 'Sin espacio en la nube',
+  'sync.statusbar.storageFullDetail': 'Archivos sin subir por falta de espacio: {count} ({size})',
   'sync.card.title': 'Sincronización en la nube',
   'sync.card.description':
     'Sincronizá tus escritos, o todos tus datos y archivos, entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.',
@@ -1451,6 +1453,13 @@ const es = {
   'sync.card.conflictsSummary':
     '{count} conflictos pendientes. El detalle se registró como advertencia en Logs.',
   'sync.card.conflictLogMessage': 'Conflicto de sincronización: {reason} en {table} · {row}',
+  'sync.card.storageFullTitle': 'Te quedaste sin espacio en la nube',
+  'sync.card.storageFullBody':
+    'Archivos sin subir: {count} ({size}). Siguen en este equipo y lo demás se sincroniza normalmente. Pedí más espacio o borrá archivos que no uses: se suben solos cuando haya lugar.',
+  'sync.card.storageFullWritings': 'Hay escritos con imágenes que no se pudieron subir.',
+  'sync.card.storageFullFree':
+    'También podés liberar espacio en la nube, con el botón de la zona de riesgo, más abajo.',
+  'sync.card.storageFullAction': 'Pedir más espacio',
   'sync.card.oversizedTitle': 'Un archivo no se puede sincronizar',
   'sync.card.oversizedBody':
     '«{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.',
@@ -1509,6 +1518,8 @@ const es = {
   'sync.error.registrationClosed': 'El registro está cerrado en este servidor.',
   'sync.error.unauthorized': 'Credenciales inválidas o sesión revocada.',
   'sync.error.emailTaken': 'Ya existe una cuenta con ese email.',
+  'sync.error.timeout':
+    'La sincronización está tardando más de lo esperado. Sigue sola: probá de nuevo en un rato.',
   'sync.error.generic': 'No se pudo completar la operación de sincronización.',
   'sync.error.devProfile': 'La sincronización está desactivada en el perfil de desarrollo aislado.',
   'sync.error.devProfileServer':
@@ -2115,7 +2126,7 @@ const es = {
   'writing.downloadMarkdown': 'Descargar como Markdown',
   'writing.downloadHtml': 'Descargar como HTML',
   'writing.downloadDocx': 'Descargar como Word (.docx)',
-  'writing.shareToggle': 'Compartir y publicar',
+  'writing.shareToggle': 'Compartir o enviar a mi sitio',
   'writing.historyTitle': 'Historial de versiones',
   'writing.historyEmpty':
     'Todavía no hay versiones guardadas. Se guarda una cada diez minutos de trabajo y otra antes de recibir cambios de otra cuenta.',
@@ -2145,9 +2156,24 @@ const es = {
   'writing.shareFrom': 'Compartido por {email}',
   'writing.shareUnavailable': 'El servidor de sincronización todavía no permite compartir.',
   'writing.shareNeedsSync': 'Para compartir hace falta tener la sincronización activa.',
-  'writing.siteTitle': 'Publicar en mi sitio',
+  'writing.cloudNeeded':
+    'Para compartir necesitás una cuenta de EntropIA Cloud, el servicio que lleva tus cambios de una computadora a otra. Creala acá mismo o entrá con la que ya tenés.',
+  'writing.cloudEmail': 'Tu mail',
+  'writing.cloudUploads':
+    'Al conectarla también se suben a la nube tus otros documentos de Escritura. Tus colecciones, fotos y archivos, solo si la cuenta sincroniza «Todo».',
+  'writing.cloudCreate': 'Crear cuenta y seguir',
+  'writing.cloudLogin': 'Ya tengo cuenta',
+  'writing.cloudReady': 'Tu cuenta está lista. Ahora escribí con quién querés compartir.',
+  'writing.shareUploading':
+    'Subiendo a la nube antes de compartir. La primera vez puede tardar: podés seguir trabajando, sin cerrar este panel.',
+  'writing.shareDone': 'Listo: {email} lo recibe en su próxima sincronización.',
+  'writing.shareNoAccount':
+    '{email} todavía no tiene cuenta de EntropIA Cloud. Pedile que la cree en su EntropIA, con el avioncito de Escritura, y volvé a compartirlo.',
+  'writing.shareThenPublish': '¿También querés ver cómo queda en tu sitio?',
+  'writing.publishThenShare': '¿Querés que otra persona lo edite con vos? Compartilo',
+  'writing.siteTitle': 'Enviar a mi sitio',
   'writing.siteHint':
-    'Tu texto llega a tu sitio de EntropIA Web como un capítulo oculto: nadie más lo ve hasta que lo muestres desde la web.',
+    'Enviar mi texto oculto a mi sitio de EntropIA Web para previsualizar cómo quedaría en un sitio web.',
   'writing.siteChoose': '¿A qué sitio lo mandamos?',
   'writing.siteAccount': 'Conectado como {email}',
   'writing.siteConnected': 'Listo, ya estás conectado. Elegí el sitio y envialo.',
@@ -2158,16 +2184,15 @@ const es = {
     'Está oculto. Revisalo y, cuando quieras, mostralo al público desde ahí.',
   'writing.siteDoneLive': 'Está a la vista: cualquiera puede leer esta versión.',
   'writing.siteAgain': 'Enviar otra vez',
-  'writing.siteConnect': 'Conectar mi cuenta',
   'writing.siteConnectHint':
-    'Conectá tu cuenta de EntropIA Web una sola vez. Se abre el navegador para que lo apruebes y volvés acá.',
+    'Para enviarlo necesitás una cuenta de EntropIA Web, que es aparte de la de EntropIA Cloud. Se abre una ventana para crearla o entrar, y ahí aprobás la conexión una sola vez.',
   'writing.siteChecking': 'Comprobando tu conexión con EntropIA Web…',
   'writing.siteNew': 'Crear un sitio nuevo',
   'writing.siteNewName': 'Nombre del sitio',
   'writing.siteSend': 'Enviar a mi sitio',
-  'writing.siteConnecting': 'Se abrió el navegador: entrá con tu cuenta y aprobá la conexión.',
-  'writing.siteConnectTimeout': 'No se aprobó la conexión en el navegador. Probá de nuevo.',
-  'writing.siteOpen': 'Revisar en mi sitio',
+  'writing.siteConnecting': 'Se abrió una ventana: entrá con tu cuenta y aprobá la conexión.',
+  'writing.siteConnectTimeout': 'No se aprobó la conexión. Probá de nuevo.',
+  'writing.siteOpen': 'Ver cómo queda',
   'writing.publishTitle': 'Enviar a hlab.com.ar',
   'writing.publishHint':
     'Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.',
@@ -2897,7 +2922,11 @@ const es = {
   'entropiaWeb.sending.saving': 'EntropIA Web está guardando «{name}»...',
   'entropiaWeb.sending.part': '(tanda {index} de {total})',
   'entropiaWeb.sending.connecting':
-    'Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.',
+    'Se abrió una ventana: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.',
+  'webPeek.openInNavegador': 'Abrir en el Navegador',
+  'webPeek.minimize': 'Minimizar',
+  'webPeek.restore': 'Volver a mostrar',
+  'webPeek.close': 'Cerrar',
   'entropiaWeb.sending.open': 'Ver qué se está enviando',
   'collection.publish.done': 'Publicada en EntropIA Web, en «{project}»: {count} documento(s).',
   'collection.publish.open': 'Abrir en EntropIA Web',
@@ -5005,7 +5034,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.downloadMarkdown': 'Download as Markdown',
   'writing.downloadHtml': 'Download as HTML',
   'writing.downloadDocx': 'Download as Word (.docx)',
-  'writing.shareToggle': 'Share and publish',
+  'writing.shareToggle': 'Share or send to my site',
   'writing.historyTitle': 'Version history',
   'writing.historyEmpty':
     'No saved versions yet. One is kept every ten minutes of work and another before changes from another account arrive.',
@@ -5034,9 +5063,24 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.shareFrom': 'Shared by {email}',
   'writing.shareUnavailable': 'The sync server does not support sharing yet.',
   'writing.shareNeedsSync': 'Sharing needs sync to be turned on.',
-  'writing.siteTitle': 'Publish to my site',
+  'writing.cloudNeeded':
+    'To share you need an EntropIA Cloud account, the service that carries your changes from one computer to another. Create it right here or use the one you have.',
+  'writing.cloudEmail': 'Your email',
+  'writing.cloudUploads':
+    'Connecting it also uploads your other Writing documents to the cloud. Your collections, photos and files, only if the account syncs «Everything».',
+  'writing.cloudCreate': 'Create account and continue',
+  'writing.cloudLogin': 'I have an account',
+  'writing.cloudReady': 'Your account is ready. Now type who you want to share with.',
+  'writing.shareUploading':
+    'Uploading to the cloud before sharing. The first time may take a while: you can keep working, without closing this panel.',
+  'writing.shareDone': 'Done: {email} receives it on their next sync.',
+  'writing.shareNoAccount':
+    '{email} has no EntropIA Cloud account yet. Ask them to create it in their EntropIA, from the paper plane in Writing, and share it again.',
+  'writing.shareThenPublish': 'Do you also want to see how it looks on your site?',
+  'writing.publishThenShare': 'Want someone else to edit it with you? Share it',
+  'writing.siteTitle': 'Send to my site',
   'writing.siteHint':
-    'Your text arrives at your EntropIA Web site as a hidden chapter: nobody else sees it until you show it from the web.',
+    'Send my text, hidden, to my EntropIA Web site to preview how it would look on a website.',
   'writing.siteChoose': 'Which site should it go to?',
   'writing.siteAccount': 'Connected as {email}',
   'writing.siteConnected': 'Done, you are connected. Choose the site and send it.',
@@ -5047,17 +5091,16 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'It is hidden. Review it and show it to the public from there whenever you want.',
   'writing.siteDoneLive': 'It is visible: anyone can read this version.',
   'writing.siteAgain': 'Send again',
-  'writing.siteConnect': 'Connect my account',
   'writing.siteConnectHint':
-    'Connect your EntropIA Web account just once. The browser opens for you to approve it, and you come back here.',
+    'To send it you need an EntropIA Web account, separate from the EntropIA Cloud one. A window opens to create it or sign in, and you approve the connection there, just once.',
   'writing.siteChecking': 'Checking your connection to EntropIA Web…',
   'writing.siteNew': 'Create a new site',
   'writing.siteNewName': 'Site name',
   'writing.siteSend': 'Send to my site',
   'writing.siteConnecting':
-    'The browser opened: sign in with your account and approve the connection.',
-  'writing.siteConnectTimeout': 'The connection was not approved in the browser. Try again.',
-  'writing.siteOpen': 'Review on my site',
+    'A window opened: sign in with your account and approve the connection.',
+  'writing.siteConnectTimeout': 'The connection was not approved. Try again.',
+  'writing.siteOpen': 'See how it looks',
   'writing.publishTitle': 'Send to hlab.com.ar',
   'writing.publishHint':
     'It arrives as a hidden draft. If it was already published, the change goes live.',
@@ -6352,6 +6395,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.statusbar.clockWarning': 'Check the device clock',
   'sync.statusbar.blobTooLarge': 'File too large for the server: {file} ({size}, limit {limit})',
   'sync.statusbar.blobTooLargeUnknownLimit': 'File too large for the server: {file} ({size})',
+  'sync.statusbar.storageFull': 'Cloud storage full',
+  'sync.statusbar.storageFullDetail': 'Files not uploaded for lack of space: {count} ({size})',
   'sync.card.title': 'Cloud sync',
   'sync.card.description':
     'Sync your writings, or all your data and files, across devices. Optional: if you do not enable it, nothing leaves your machine.',
@@ -6422,6 +6467,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.conflictsSummary':
     '{count} pending conflicts. Details were recorded as warnings in Logs.',
   'sync.card.conflictLogMessage': 'Sync conflict: {reason} in {table} · {row}',
+  'sync.card.storageFullTitle': 'You ran out of cloud storage',
+  'sync.card.storageFullBody':
+    'Files not uploaded: {count} ({size}). They are still on this device and everything else keeps syncing. Ask for more space or delete files you do not use: they upload on their own once there is room.',
+  'sync.card.storageFullWritings': 'Some writings have images that could not be uploaded.',
+  'sync.card.storageFullFree':
+    'You can also free up cloud space, with the button in the danger zone below.',
+  'sync.card.storageFullAction': 'Ask for more space',
   'sync.card.oversizedTitle': 'A file can’t be synced',
   'sync.card.oversizedBody':
     '“{file}” ({size}) exceeds the server limit ({limit}). Ask the server admin to raise the limit or replace the file with a smaller one.',
@@ -6480,6 +6532,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.error.registrationClosed': 'Registration is closed on this server.',
   'sync.error.unauthorized': 'Invalid credentials or revoked session.',
   'sync.error.emailTaken': 'An account with that email already exists.',
+  'sync.error.timeout':
+    'Sync is taking longer than expected. It continues on its own: try again in a while.',
   'sync.error.generic': 'The sync operation could not be completed.',
   'sync.error.devProfile': 'Sync is turned off in the isolated development profile.',
   'sync.error.devProfileServer':
@@ -7264,7 +7318,11 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'entropiaWeb.sending.saving': 'EntropIA Web is saving «{name}»...',
   'entropiaWeb.sending.part': '(batch {index} of {total})',
   'entropiaWeb.sending.connecting':
-    'Your browser opened: sign in and press «Conectar». Publishing continues on its own afterwards.',
+    'A window opened: sign in and press «Conectar». Publishing continues on its own afterwards.',
+  'webPeek.openInNavegador': 'Open in the Browser',
+  'webPeek.minimize': 'Minimize',
+  'webPeek.restore': 'Show again',
+  'webPeek.close': 'Close',
   'entropiaWeb.sending.open': 'See what is being sent',
   'collection.publish.done': 'Published to EntropIA Web, in «{project}»: {count} document(s).',
   'collection.publish.open': 'Open in EntropIA Web',

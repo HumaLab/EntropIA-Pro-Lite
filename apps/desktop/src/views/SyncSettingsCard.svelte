@@ -105,6 +105,11 @@
 
   // ── What the account syncs ──
   let scope = $state<SyncScope>('writings')
+  /** With writings only, a full account (507) arrives as the cycle's error, worded
+   * by `classify_error` (src-tauri/src/sync/engine.rs), without a file count. */
+  const writingsDoNotFit = $derived(
+    scope === 'writings' && status.message === 'El almacenamiento del servidor está lleno.'
+  )
   /** «Todo» is marked but waits for its confirmation. */
   let showScopeAll = $state(false)
 
@@ -804,6 +809,42 @@
           <p class="settings__hint">{t('sync.card.scopeHint')}</p>
         </div>
 
+        <!-- ── Account storage full: files left out of the last push (507) ── -->
+        {#if status.storage_full || writingsDoNotFit}
+          <div
+            class="sync-card__conflict-summary sync-card__full-row"
+            data-testid="sync-storage-full-notice"
+          >
+            <div>
+              <strong>{t('sync.card.storageFullTitle')}</strong>
+              <p class="settings__hint">
+                {status.storage_full
+                  ? t('sync.card.storageFullBody', {
+                      count: status.storage_full.files,
+                      size: formatBytes(status.storage_full.bytes),
+                    })
+                  : t('sync.card.storageFullWritings')}
+                {#if scope === 'writings'}
+                  {t('sync.card.storageFullFree')}
+                {/if}
+              </p>
+            </div>
+            <!-- A request already in review has its own banner next to the usage. -->
+            {#if !pendingPlanRequest}
+              <div class="sync-card__conflict-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onclick={openPlanModal}
+                  disabled={busy !== null}
+                >
+                  {t('sync.card.storageFullAction')}
+                </Button>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
         <!-- ── Auto-sync ── -->
         <div class="sync-card__block">
           <h3>{t('sync.card.autoSyncTitle')}</h3>
@@ -1254,6 +1295,11 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: var(--space-4) var(--space-5);
     align-items: start;
+  }
+
+  /* Between two rows of the grid: half a row would leave a hole. */
+  .sync-card__full-row {
+    grid-column: 1 / -1;
   }
 
   .sync-card__block {

@@ -235,6 +235,11 @@ pub enum AssetPushOutcome {
     /// row is retried only when the advertised limit grows or the file
     /// changes. Never an offline state.
     SetAside,
+    /// The account has no room left for this file (507
+    /// `insufficient_storage`); carries its size. Like [`Self::SetAside`] the
+    /// row waits with its oplog entries intact, but nothing is recorded per
+    /// file: the next cycle tries again, so it recovers once there is room.
+    StorageFull(i64),
 }
 
 /// MiB factor for the server-advertised `max_blob_mb` limit (PROTOCOL `GET
@@ -252,6 +257,12 @@ fn rejected_conflict_id(asset_id: &str) -> String {
 /// other 413s such as `payload_too_large` — keeps its existing handling.
 pub fn is_blob_too_large(error: &SyncError) -> bool {
     matches!(error, SyncError::Api { status: 413, code, .. } if code == "blob_too_large")
+}
+
+/// True when the account's storage quota is used up (507
+/// `insufficient_storage`, PROTOCOL).
+pub fn is_storage_full(error: &SyncError) -> bool {
+    matches!(error, SyncError::Api { status: 507, .. })
 }
 
 /// The advertised `max_blob_mb` limit as bytes. Zero, negative or overflowing
@@ -418,6 +429,8 @@ enum BlobUploadError {
     /// `413 blob_too_large`: the file exceeds the server's cap for the
     /// advertised (or observed) limit. Set the file aside, never back off.
     TooLarge,
+    /// `507 insufficient_storage`: the account has no room for this file.
+    StorageFull,
     /// Network, other API, or local IO failure.
     Failed(UploadError),
 }
@@ -448,6 +461,11 @@ fn now_ms() -> i64 {
 ///    a fresh HEAD (a HEAD 404 resets `uploaded=0`); otherwise skip (the row
 ///    would reference a blob no device can fetch).
 ///
+/// `refused_size` is the size of the smallest file the account had no room for
+/// earlier in this cycle: a file at least that big cannot fit either, so it
+/// waits without a request (usage only grows while a cycle pushes). When the
+/// server already has the row it may have the file too, so that is asked first.
+///
 /// Non-asset changes and `delete` ops must NOT be passed here.
 pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
     api: &A,
@@ -456,6 +474,7 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
     app_data_dir: &Path,
     change: &mut crate::sync::http::PushChange,
     limits: &HealthLimits,
+    refused_size: Option<i64>,
 ) -> Result<AssetPushOutcome, UploadError> {
     let Some(payload) = change.payload.as_ref() else {
         return Ok(AssetPushOutcome::Skip(
@@ -494,6 +513,14 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
         let max_blob_bytes = advertised_blob_bytes(limits);
         let limit_mb = u64_to_i64_opt(limits.max_blob_mb);
         let file_name = rel_path.rsplit('/').next().unwrap_or(&rel_path).to_string();
+        let no_room = refused_size.is_some_and(|refused| digest.size >= refused);
+        if no_room
+            && crate::sync::push::base_seq(conn, "assets", &asset_id)? == 0
+            && !blob_marked_uploaded(conn, &asset_id)
+            && blob_rejected(conn, &asset_id)?.is_none()
+        {
+            return Ok(AssetPushOutcome::StorageFull(digest.size));
+        }
         // R4-001: existence first. A blob the server already holds (uploaded
         // before the cap was lowered, or by another device) needs no PUT, so
         // the advertised cap never applies to it and the row pushes as before.
@@ -569,6 +596,9 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
             )?;
             return Ok(AssetPushOutcome::SetAside);
         }
+        if no_room {
+            return Ok(AssetPushOutcome::StorageFull(digest.size));
+        }
         match ensure_blob_on_server(api, token, conn, &asset_id, &digest, local_path).await {
             Ok(()) => {}
             Err(BlobUploadError::TooLarge) => {
@@ -581,6 +611,9 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
                     &file_name,
                 )?;
                 return Ok(AssetPushOutcome::SetAside);
+            }
+            Err(BlobUploadError::StorageFull) => {
+                return Ok(AssetPushOutcome::StorageFull(digest.size));
             }
             Err(BlobUploadError::Failed(error)) => return Err(error),
         }
@@ -631,11 +664,22 @@ pub async fn prepare_asset_push<A: crate::sync::http::SyncApi>(
     }
 }
 
+/// The cached `uploaded` flag for an asset (not HEAD-confirmed).
+fn blob_marked_uploaded(conn: &Connection, asset_id: &str) -> bool {
+    conn.query_row(
+        "SELECT uploaded = 1 FROM sync_blob_index WHERE asset_id = ?1",
+        [asset_id],
+        |row| row.get(0),
+    )
+    .unwrap_or(false)
+}
+
 /// HEAD → PUT the blob for `digest` if the server does not already have it, then
 /// mark `uploaded=1` (DESIGN §7). `uploaded=1` is always re-confirmed by the
 /// HEAD here, so a server restore that dropped the blob triggers a fresh PUT.
 /// A `413 blob_too_large` surfaces as [`BlobUploadError::TooLarge`] (permanent
-/// for this file+limit: the caller sets it aside); everything else is
+/// for this file+limit: the caller sets it aside), a `507` as
+/// [`BlobUploadError::StorageFull`]; everything else is
 /// [`BlobUploadError::Failed`].
 async fn ensure_blob_on_server<A: crate::sync::http::SyncApi>(
     api: &A,
@@ -659,6 +703,8 @@ async fn ensure_blob_on_server<A: crate::sync::http::SyncApi>(
             .map_err(|error| {
                 if is_blob_too_large(&error) {
                     BlobUploadError::TooLarge
+                } else if is_storage_full(&error) {
+                    BlobUploadError::StorageFull
                 } else {
                     BlobUploadError::Failed(error.into())
                 }
