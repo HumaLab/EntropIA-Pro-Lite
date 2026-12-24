@@ -2859,7 +2859,9 @@
     const asset = selectedAsset
     const stale = textOtherVersion
     if (!asset || !stale) return
-    const layoutModel = (layoutOtherVersion ?? assetLayout)?.model
+    // While this page's layout loads, `assetLayout` is still the previous one's.
+    const current = assetLayout?.assetId === asset.id ? assetLayout : null
+    const layoutModel = (layoutOtherVersion ?? current)?.model
     void rerunWithEngineOf(asset, layoutModel === V4_LAYOUT_MODEL ? V4_LAYOUT_MODEL : stale.method)
   }
 

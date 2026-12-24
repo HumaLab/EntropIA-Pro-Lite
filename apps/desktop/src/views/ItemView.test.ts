@@ -8538,6 +8538,43 @@ describe('ItemView text of another version of the image', () => {
       })
     })
   })
+
+  it('does not reread a page with the engine of the page shown before it', async () => {
+    const second = { ...imageAsset, id: 'asset-image-2', path: 'docs/photo-b.jpg', createdAt: 2 }
+    storeRef.current = createStore({
+      assetsRows: [imageAsset, second],
+      extractionsByAsset: {
+        'asset-image-1': { textContent: 'Uno', method: 'paddle', sourceSha256: 'sha-original' },
+        'asset-image-2': { textContent: 'Dos', method: 'glm_ocr', sourceSha256: 'sha-original' },
+      },
+    })
+    assetFileFactsMock.mockImplementation(async (id: string) =>
+      fileWithSha(id === 'asset-image-1' ? 'sha-original' : 'sha-edited')
+    )
+    getLayoutByAssetMock.mockImplementation((id: string) =>
+      id === 'asset-image-1'
+        ? Promise.resolve({
+            assetId: id,
+            model: 'PP-DocLayoutV4',
+            imageWidth: 1000,
+            imageHeight: 1400,
+            regions: [],
+            blocks: [],
+            sourceSha256: 'sha-original',
+            createdAt: 1,
+          })
+        : new Promise(() => {})
+    )
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+    await waitFor(() => expect(ocrText()).toHaveValue('Uno'))
+    await fireEvent.click(screen.getByRole('button', { name: /Página siguiente/i }))
+    await waitFor(() => expect(ocrText()).toHaveValue('Dos'))
+    await waitFor(() => expect(notice()).toBeInTheDocument())
+    await fireEvent.click(within(notice()!).getByRole('button', { name: 'Volver a correr el OCR' }))
+    await waitFor(() => expect(extractTextMock).toHaveBeenCalled())
+    expect(extractTextMock.mock.calls[0]![3]).toBe('high')
+  })
 })
 
 describe('ItemView on the same asset in two panes', () => {
