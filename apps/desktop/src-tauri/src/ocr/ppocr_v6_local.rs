@@ -185,8 +185,13 @@ pub(crate) fn delete_package(dir: &Path) -> Result<u64, String> {
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct PpocrV6LocalInfo {
     pub installed: bool,
-    /// Total pinned package size, for the download button.
+    /// Total pinned package size, for the download button. In Lite it counts
+    /// the orientation model too while that one is missing.
     pub download_bytes: u64,
+    /// Whether pages scanned turned are read upright. Lite downloads that
+    /// model apart; Pro ships it.
+    pub orientation_installed: bool,
+    pub orientation_bytes: u64,
     pub models_dir: String,
     pub repo_url: String,
 }
@@ -195,9 +200,18 @@ pub struct PpocrV6LocalInfo {
 /// the whole package: keep it off the async threads.
 pub fn local_info(db_path: &Path) -> PpocrV6LocalInfo {
     let dir = models_dir(db_path);
+    let orientation = super::doc_orientation_local::status(db_path);
+    let missing_orientation = if orientation.installed {
+        0
+    } else {
+        orientation.bytes
+    };
     PpocrV6LocalInfo {
         installed: package_installed(&dir),
-        download_bytes: PACKAGE_FILES.iter().map(|file| file.size).sum(),
+        download_bytes: PACKAGE_FILES.iter().map(|file| file.size).sum::<u64>()
+            + missing_orientation,
+        orientation_installed: orientation.installed,
+        orientation_bytes: orientation.bytes,
         models_dir: dir.display().to_string(),
         repo_url: format!("https://github.com/{REPO}/tree/{REVISION}/models"),
     }
@@ -226,7 +240,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let info = local_info(&dir.path().join("entropia.sqlite"));
         assert!(!info.installed);
-        assert_eq!(info.download_bytes, 70_242_664);
+        // The package, plus the orientation model the first install brings in Lite.
+        let orientation = if cfg!(feature = "local-ml") {
+            0
+        } else {
+            info.orientation_bytes
+        };
+        assert!(!info.orientation_installed);
+        assert_eq!(info.download_bytes, 70_242_664 + orientation);
         assert!(info.models_dir.ends_with(MODELS_SUBDIR));
     }
 

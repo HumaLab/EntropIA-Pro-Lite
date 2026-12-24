@@ -15,6 +15,7 @@ use super::layout_v4::{pixel_bbox, LayoutBlock, LayoutV4Engine};
 use super::paddle::{PaddleOcrProvider, RecProfile};
 use super::paddle_vl_types::PaddleVlBbox;
 use super::ppocr_v6_local::{self, FILES, LAYOUT_V4};
+use super::preprocess::{DocOrientation, OrientationVote};
 use super::provider::OcrProvider;
 use super::ProcessedOcrOutput;
 
@@ -76,6 +77,8 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 pub(crate) struct SharedEngine {
     pub(crate) provider: PaddleOcrProvider,
     pub(crate) layout: LayoutV4Engine,
+    /// `None` when the model is missing: pages are then read as they come.
+    pub(crate) orientation: Option<DocOrientation>,
 }
 
 static SHARED: EngineHolder<SharedEngine> = EngineHolder::new();
@@ -191,7 +194,19 @@ fn with_engine<R>(
     db_path: &Path,
     read: impl FnOnce(&mut SharedEngine) -> Result<R, String>,
 ) -> Result<R, String> {
-    let result = SHARED.with(&ppocr_v6_local::models_dir(db_path), load_engine, read);
+    let load = |dir: &Path| {
+        let mut engine = load_engine(dir)?;
+        engine.orientation = super::doc_orientation_local::engine_model_path(db_path)
+            .and_then(|path| DocOrientation::open(&path));
+        if engine.orientation.is_none() {
+            log::warn!(
+                target: "OCR",
+                "OCRL has no orientation model: turned pages are read as they come"
+            );
+        }
+        Ok(engine)
+    };
+    let result = SHARED.with(&ppocr_v6_local::models_dir(db_path), load, read);
     SHARED.watch_idle();
     result
 }
@@ -202,13 +217,46 @@ pub(crate) fn ensure_loaded(db_path: &Path) -> Result<(), String> {
     with_engine(db_path, |_| Ok(()))
 }
 
-/// Reads one upright page image with the shared engine.
+/// Reads one page image with the shared engine. A page scanned sideways or
+/// upside down is read upright, and its boxes come back over the stored image.
 pub(crate) fn read_page(db_path: &Path, image: &[u8]) -> Result<ProcessedOcrOutput, String> {
     let page = image::load_from_memory(image)
         .map_err(|error| format!("Failed to decode image for OCRL: {error}"))?;
-    with_engine(db_path, |SharedEngine { provider, layout }| {
-        recognize_page(provider, |page| layout.detect(page), &page)
-    })
+    with_engine(
+        db_path,
+        |SharedEngine {
+             provider,
+             layout,
+             orientation,
+         }| {
+            let turn = orientation
+                .as_ref()
+                .and_then(|model| model.vote(&page))
+                .map_or(0, OrientationVote::correction);
+            if turn != 0 {
+                log::info!(target: "OCR", "OCRL reads the page turned {turn} degrees clockwise");
+            }
+            recognize_turned_page(provider, |page| layout.detect(page), &page, turn)
+        },
+    )
+}
+
+/// [`recognize_page`] over `page` turned `turn` degrees clockwise, with every
+/// box mapped back to `page` as it is.
+fn recognize_turned_page(
+    provider: &dyn OcrProvider,
+    detect: impl FnOnce(&DynamicImage) -> Result<Vec<LayoutBlock>, String>,
+    page: &DynamicImage,
+    turn: i32,
+) -> Result<ProcessedOcrOutput, String> {
+    if turn == 0 {
+        return recognize_page(provider, detect, page);
+    }
+    let mut output = recognize_page(provider, detect, &super::paddle::rotate_image(page, turn))?;
+    if let Some(layout) = &mut output.layout {
+        layout.undo_turn(turn);
+    }
+    Ok(output)
 }
 
 /// Unloads the shared engine; the next page loads it again. For the model
@@ -272,7 +320,11 @@ pub(crate) fn load_engine(dir: &Path) -> Result<SharedEngine, String> {
     let layout = LayoutV4Engine::from_bytes(&layout_model, 0).map_err(|error| {
         format!("configuration: {error}. Volvé a descargar el paquete de OCRL.")
     })?;
-    Ok(SharedEngine { provider, layout })
+    Ok(SharedEngine {
+        provider,
+        layout,
+        orientation: None,
+    })
 }
 
 // ── Reading a page ──────────────────────────────────────────────────────────
@@ -673,6 +725,41 @@ mod tests {
     }
 
     #[test]
+    fn a_turned_page_is_read_upright_and_its_boxes_come_back_over_the_original() {
+        // A 300x200 page. `detect` sees it turned, with one block at
+        // [10, 20, 60, 50] of what it is given.
+        let tiny = FakeTiny {
+            crop: "upright",
+            lines: Vec::new(),
+        };
+        let page = DynamicImage::new_rgb8(300, 200);
+        for (turn, seen, back) in [
+            (0, (300, 200), [10, 20, 50, 30]),
+            (90, (200, 300), [20, 140, 30, 50]),
+            (180, (300, 200), [240, 150, 50, 30]),
+            (270, (200, 300), [250, 10, 30, 50]),
+        ] {
+            let output = recognize_turned_page(
+                &tiny,
+                |given| {
+                    assert_eq!((given.width(), given.height()), seen, "{turn}");
+                    Ok(decode(&[row(TEXT, 0.9, [10.0, 20.0, 60.0, 50.0])], &[0]))
+                },
+                &page,
+                turn,
+            )
+            .unwrap();
+            assert_eq!(output.ocr.text, "upright", "{turn}");
+            let layout = output.layout.unwrap();
+            let b = &layout.blocks[0].bbox;
+            assert_eq!([b.x, b.y, b.width, b.height], back, "{turn}");
+            let r = &layout.regions[0].bbox;
+            assert_eq!([r.x, r.y, r.width, r.height], back, "{turn}");
+            assert_eq!((layout.image_width, layout.image_height), (300, 200));
+        }
+    }
+
+    #[test]
     fn a_page_with_only_images_and_no_text_stays_empty() {
         let tiny = FakeTiny {
             crop: "",
@@ -693,9 +780,13 @@ mod tests {
         let page = image::open(std::env::var_os("ENTROPIA_V4_LAYOUT_PAGE").unwrap()).unwrap();
         let holder = EngineHolder::<SharedEngine>::new();
         let read = |load: fn(&Path) -> Result<SharedEngine, String>| {
-            holder.with(&models, load, |SharedEngine { provider, layout }| {
-                recognize_page(provider, |page| layout.detect(page), &page)
-            })
+            holder.with(
+                &models,
+                load,
+                |SharedEngine {
+                     provider, layout, ..
+                 }| recognize_page(provider, |page| layout.detect(page), &page),
+            )
         };
         let on_a_thread =
             |load| std::thread::scope(|scope| scope.spawn(|| read(load)).join().unwrap()).unwrap();

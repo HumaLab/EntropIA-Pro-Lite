@@ -1282,6 +1282,9 @@ pub fn run() {
                 Err(error) => log::warn!(target: "setup", "embedding contract re-stamp skipped: {error}"),
             }
 
+            #[cfg(feature = "local-ml")]
+            ocr::doc_orientation_local::register_app(app.handle());
+
             let research = research::ResearchState::new(app_dir.clone(), db_path.clone())
                 .map_err(|e| fail("No se pudo abrir el estado de investigaciones.", e))?;
             app.manage(research.clone());

@@ -183,6 +183,35 @@ struct PersistedLayoutBlock {
     group_id: i32,
 }
 
+impl LayoutPersistencePayload {
+    /// The layout was read on the page turned `turn` degrees clockwise: put
+    /// its boxes and dimensions back over the page as it is stored.
+    fn undo_turn(&mut self, turn: i32) {
+        let (width, height) = (self.image_width as i32, self.image_height as i32);
+        let back = |b: &mut paddle_vl_types::PaddleVlBbox| {
+            let (x, y, w, h) = (b.x, b.y, b.width, b.height);
+            (b.x, b.y, b.width, b.height) = match turn {
+                90 => (y, width - x - w, h, w),
+                180 => (width - x - w, height - y - h, w, h),
+                270 => (height - y - h, x, h, w),
+                _ => (x, y, w, h),
+            };
+        };
+        if turn % 180 != 0 {
+            std::mem::swap(&mut self.image_width, &mut self.image_height);
+        }
+        let (image_width, image_height) = (self.image_width, self.image_height);
+        for region in &mut self.regions {
+            back(&mut region.bbox);
+            (region.image_width, region.image_height) = (image_width, image_height);
+        }
+        for block in &mut self.blocks {
+            back(&mut block.bbox);
+            (block.image_width, block.image_height) = (image_width, image_height);
+        }
+    }
+}
+
 // `from_page`/`push_page` build layout payloads from PaddleVL subprocess output;
 // only the paddle-gated High OCR path constructs them. The lean GLM worker builds
 // `LayoutPersistencePayload` directly from the GLM response instead.
