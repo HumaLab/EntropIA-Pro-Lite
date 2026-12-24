@@ -3280,7 +3280,7 @@
 ### ocrlEngine
 
 - «El motor todavía no está en este equipo: se descarga la primera vez que uses OCRL, después de preguntarte. También podés descargarlo en Modelos locales. Hasta entonces, la Biblioteca lee con PP-OCRv5 Latin.»
-- «El predeterminado. Viene con la app, sin descargas.»
+- «El predeterminado. Viene con la base de IA de Pro, sin otra descarga.»
 - «La opción más rápida, el motor de EntropIA Lite: en las pruebas del proyecto tardó cerca de la mitad y encontró menos palabras. Se descarga una sola vez.»
 - «Lectura local liviana, sin API ni GPU. Los dos motores encuentran los bloques de la página y leen el texto en este equipo. El elegido también lee las páginas escaneadas de la Biblioteca.»
 - «Motor de OCRL»

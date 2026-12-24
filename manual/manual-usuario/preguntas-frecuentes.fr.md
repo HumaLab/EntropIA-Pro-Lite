@@ -35,7 +35,7 @@ Variantes: texte d’un pdf numérisé; lire un pdf scanné; extraire le texte d
 Source: Capítulo 18. Ejemplos paso a paso › 18.1. Tengo un PDF escaneado y quiero buscar su contenido
 
 1. Ouvrez le PDF, choisissez la page et ouvrez **Texte** dans le panneau de droite.
-2. Cliquez sur **OCRL** ou **OCRH** (ou sur **Toutes les pages** pour traiter toutes les pages en attente du PDF). **OCRL** tourne sur votre ordinateur, gratuitement et sans clé : dans Pro, il est fourni avec l’application ; dans Lite, son paquet se télécharge une seule fois (67 MiB). Dans Lite, **OCRH** nécessite une connexion et **GLM-OCR** configuré et actif dans **Paramètres → API distantes** ; dans Pro, il peut être local selon **Paramètres → Moteurs** et **Modèles locaux**.
+2. Cliquez sur **OCRL** ou **OCRH** (ou sur **Toutes les pages** pour traiter toutes les pages en attente du PDF). **OCRL** tourne sur votre ordinateur, gratuitement et sans clé : dans Pro, il est fourni avec la base d’IA de Pro ; dans Lite, son paquet se télécharge une seule fois (67 MiB). Dans Lite, **OCRH** nécessite une connexion et **GLM-OCR** configuré et actif dans **Paramètres → API distantes** ; dans Pro, il peut être local selon **Paramètres → Moteurs** et **Modèles locaux**.
 3. Comparez le texte avec l’image et corrigez les noms ou les chiffres. S’il manque un paragraphe entier, corrigez ce bloc dans **Mise en page** au lieu de le saisir à la main.
 4. Recherchez un mot ; s’il n’apparaît pas, utilisez **Analyse → INDEX** et relancez la recherche.
 

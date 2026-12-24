@@ -534,7 +534,7 @@ export const fr: PartialDictionary = {
     'Lecture locale légère, sans API ni GPU. Les deux moteurs repèrent les blocs de la page et lisent le texte sur cet ordinateur. Celui que vous choisissez lit aussi les pages numérisées de la Bibliothèque.',
   'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
   'settings.ocrlEngine.v5_latin.description':
-    'Le choix par défaut. Fourni avec l’application, rien à télécharger.',
+    'Le choix par défaut. Fourni avec la base d’IA de Pro, rien d’autre à télécharger.',
   'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
   'settings.ocrlEngine.tiny.description':
     'L’option la plus rapide, le moteur d’EntropIA Lite : dans les tests du projet, il a mis environ deux fois moins de temps et trouvé moins de mots. Il se télécharge une seule fois.',

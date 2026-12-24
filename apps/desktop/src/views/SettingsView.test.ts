@@ -966,7 +966,7 @@ describe('SettingsView', () => {
       const [v5, tiny] = engines.getAllByRole('radio')
       expect(engines.getAllByRole('radio')).toHaveLength(2)
       expect(v5).toHaveAccessibleName(/PP-DocLayoutV3 \+ PP-OCRv5 Latin/)
-      expect(v5).toHaveAccessibleDescription(/predeterminado.*Viene con la app/)
+      expect(v5).toHaveAccessibleDescription(/predeterminado.*Viene con la base de IA de Pro/)
       expect(v5).toBeChecked()
       expect(tiny).toHaveAccessibleName(/PP-DocLayoutV4 \+ PP-OCRv6 Tiny/)
       expect(tiny).toHaveAccessibleDescription(/más rápid.*EntropIA Lite.*una sola vez/)

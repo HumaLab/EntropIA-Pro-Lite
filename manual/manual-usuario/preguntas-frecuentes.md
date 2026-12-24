@@ -35,7 +35,7 @@ Variantes: texto de pdf escaneado; leer pdf escaneado; extraer texto de escaneo
 Fuente: Capítulo 18. Ejemplos paso a paso › 18.1. Tengo un PDF escaneado y quiero buscar su contenido
 
 1. Abrí el PDF, elegí la página y abrí **Texto** en el panel derecho.
-2. Pulsá **OCRL** u **OCRH** (o **Todas las páginas** para procesar todas las páginas pendientes del PDF). **OCRL** corre en tu equipo, gratis y sin clave: en Pro viene con la aplicación; en Lite se descarga una sola vez su paquete (67 MiB). En Lite, **OCRH** necesita conexión y **GLM-OCR** configurado y activo en **Configuración → APIs remotas**; en Pro puede ser local según **Configuración → Motores** y **Modelos locales**.
+2. Pulsá **OCRL** u **OCRH** (o **Todas las páginas** para procesar todas las páginas pendientes del PDF). **OCRL** corre en tu equipo, gratis y sin clave: en Pro viene con la base de IA de Pro; en Lite se descarga una sola vez su paquete (67 MiB). En Lite, **OCRH** necesita conexión y **GLM-OCR** configurado y activo en **Configuración → APIs remotas**; en Pro puede ser local según **Configuración → Motores** y **Modelos locales**.
 3. Compará el texto con la imagen y corregí nombres o cifras. Si falta un párrafo entero, corregí esa caja en **Layout** en vez de escribirlo a mano.
 4. Buscá una palabra; si no aparece, usá **Análisis → INDEX** y repetí la búsqueda.
 

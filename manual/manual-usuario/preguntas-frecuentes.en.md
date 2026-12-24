@@ -35,7 +35,7 @@ Variants: text from a scanned pdf; read a scanned pdf; extract text from a scan;
 Source: Capítulo 18. Ejemplos paso a paso › 18.1. Tengo un PDF escaneado y quiero buscar su contenido
 
 1. Open the PDF, choose the page and open **Text** in the right panel.
-2. Click **OCRL** or **OCRH** (or **All pages** to process all pending pages of the PDF). **OCRL** runs on your computer, free and without a key: in Pro it ships with the application; in Lite its package downloads once (67 MiB). In Lite, **OCRH** needs a connection and **GLM-OCR** configured and active in **Settings → Remote APIs**; in Pro it can be local according to **Settings → Engines** and **Local models**.
+2. Click **OCRL** or **OCRH** (or **All pages** to process all pending pages of the PDF). **OCRL** runs on your computer, free and without a key: in Pro it comes with Pro’s AI base; in Lite its package downloads once (67 MiB). In Lite, **OCRH** needs a connection and **GLM-OCR** configured and active in **Settings → Remote APIs**; in Pro it can be local according to **Settings → Engines** and **Local models**.
 3. Compare the text with the image and correct names or figures. If a whole paragraph is missing, correct that box in **Layout** instead of typing it by hand.
 4. Search for a word; if it does not appear, use **Analysis → INDEX** and search again.
 

@@ -1237,7 +1237,8 @@ const es = {
   'settings.ocrlEngine.description':
     'Lectura local liviana, sin API ni GPU. Los dos motores encuentran los bloques de la página y leen el texto en este equipo. El elegido también lee las páginas escaneadas de la Biblioteca.',
   'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
-  'settings.ocrlEngine.v5_latin.description': 'El predeterminado. Viene con la app, sin descargas.',
+  'settings.ocrlEngine.v5_latin.description':
+    'El predeterminado. Viene con la base de IA de Pro, sin otra descarga.',
   'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
   'settings.ocrlEngine.tiny.description':
     'La opción más rápida, el motor de EntropIA Lite: en las pruebas del proyecto tardó cerca de la mitad y encontró menos palabras. Se descarga una sola vez.',
@@ -6261,7 +6262,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Light local reading, with no API or GPU. Both engines find the blocks of the page and read the text on this computer. The chosen one also reads the scanned pages of the Library.',
   'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
   'settings.ocrlEngine.v5_latin.description':
-    'The default. Ships with the app, nothing to download.',
+    'The default. It comes with Pro’s AI base, nothing else to download.',
   'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
   'settings.ocrlEngine.tiny.description':
     'The faster option, the engine of EntropIA Lite: in the project’s tests it took about half the time and found fewer words. It downloads once.',
