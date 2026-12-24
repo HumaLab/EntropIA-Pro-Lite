@@ -437,6 +437,17 @@ describe('E2b-4 selected-library synchronization', () => {
       )
     })
 
+    it('says in Spanish that Zotero is not answering when the sync could not reach it', async () => {
+      await renderWith({
+        state: 'failed',
+        errorCode: 'zotero_timeout',
+        errorMessage: "Zotero's local endpoint answered too slowly",
+      })
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Zotero')
+      expect(screen.getByRole('alert')).not.toHaveTextContent('local endpoint')
+    })
+
     it('names the parked backlog and how to unblock it instead of an endless progress line', async () => {
       await renderWith({
         state: 'succeeded',

@@ -255,6 +255,22 @@
    * Null when nothing was requested yet. Never claims background work that
    * is not happening: a paused or failed task says so, with its reason.
    */
+  /** The backend's own messages are English diagnostics: known codes get the
+      app's words, and only an unknown one shows its detail. */
+  function syncFailureText(code: string | null | undefined, detail: string): string {
+    switch (code) {
+      case 'zotero_unreachable':
+      case 'zotero_timeout':
+        return t('writing.zoteroBibliographySyncNoAnswer')
+      case 'zotero_library_not_found':
+        return t('writing.zoteroBibliographySyncNoLibrary')
+      case 'zotero_invalid_response':
+        return t('writing.zoteroBibliographySyncBadAnswer')
+      default:
+        return t('writing.zoteroBibliographySyncFailed', { detail })
+    }
+  }
+
   function syncReport(
     progress: typeof snapshot.bibliographyProgress
   ): { text: string; error: boolean } | null {
@@ -370,7 +386,7 @@
       case 'cancelled':
         return { text: t('writing.zoteroBibliographySyncCancelled'), error: false }
       default:
-        return { text: t('writing.zoteroBibliographySyncFailed', { detail }), error: true }
+        return { text: syncFailureText(status.errorCode, detail), error: true }
     }
   }
 

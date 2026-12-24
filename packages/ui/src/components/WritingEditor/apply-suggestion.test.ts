@@ -1,7 +1,13 @@
 import { Editor } from '@tiptap/core'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createWritingExtensions } from './extensions'
-import { applySuggestion, insertBelow, locateText, stripLeadingEcho } from './apply-suggestion'
+import {
+  applySuggestion,
+  insertBelow,
+  locateText,
+  needsSpaceBefore,
+  stripLeadingEcho,
+} from './apply-suggestion'
 
 /**
  * Putting an agent's proposal into the manuscript (plan-editor.md §14.2).
@@ -53,6 +59,25 @@ function mount(content: unknown[]) {
 
 const bodyOf = (instance: Editor) =>
   instance.state.doc.content.content.map((node) => node.textContent)
+
+describe('needsSpaceBefore', () => {
+  const at = (body: string) => {
+    const instance = mount([p(body)])
+    return needsSpaceBefore(instance.state.doc.resolve(1 + body.length))
+  }
+
+  it('asks for a space after a word or a full stop, and not where there is one', () => {
+    expect(at('negrita.')).toBe(true)
+    expect(at('palabra')).toBe(true)
+    expect(at('palabra ')).toBe(false)
+    expect(at('como dice (')).toBe(false)
+  })
+
+  it('asks for none at the start of a paragraph', () => {
+    const instance = mount([p('texto')])
+    expect(needsSpaceBefore(instance.state.doc.resolve(1))).toBe(false)
+  })
+})
 
 describe('locating the passage a proposal was made about', () => {
   it('finds it where it still stands', () => {
