@@ -927,7 +927,7 @@ Il n’est pas nécessaire d’aller dans les Paramètres pour synchroniser un m
 
 Pour écrire à deux, chaque personne utilise son propre compte de synchronisation et vous partagez le même manuscrit.
 
-1. Le manuscrit ouvert, cliquez sur **Partager et publier** dans la barre (l’icône d’avion en papier) et choisissez **Partager avec un autre compte**.
+1. Le manuscrit ouvert, cliquez sur **Partager ou envoyer vers mon site** dans la barre (l’icône d’avion en papier) et choisissez **Partager avec un autre compte**.
 2. Saisissez l’adresse e-mail du compte EntropIA de l’autre personne et cliquez sur **Partager**.
 3. L’autre personne le reçoit à sa prochaine synchronisation. Dans la liste d’Écriture, les manuscrits partagés portent la marque **Partagé**.
 
@@ -943,7 +943,7 @@ Les collections auxquelles le manuscrit est lié ne sont pas partagées : chacun
 
 Cette option est destinée à l’équipe de HLab : elle envoie le manuscrit au blog de hlab.com.ar sans copier-coller.
 
-1. Cliquez sur **Partager et publier** dans la barre du manuscrit et choisissez **Envoyer vers hlab.com.ar**. L’option apparaît sur les ordinateurs où la clé de l’équipe a déjà été enregistrée.
+1. Cliquez sur **Partager ou envoyer vers mon site** dans la barre du manuscrit et choisissez **Envoyer vers hlab.com.ar**. L’option apparaît sur les ordinateurs où la clé de l’équipe a déjà été enregistrée.
 2. Si le site refuse la clé enregistrée, collez la **Clé pour publier sur hlab.com.ar** que l’équipe vous a remise et cliquez sur **Enregistrer la clé**. Elle est conservée dans le magasin de clés du système.
 3. Cliquez sur **Envoyer vers hlab.com.ar**. Une fois terminé, **Terminé** apparaît et **Ouvrir dans le panneau d’administration** mène à l’article dans le panneau d’administration du site.
 
@@ -954,10 +954,10 @@ Le premier envoi arrive comme **brouillon masqué** : personne ne le voit tant q
 
 Cette option sert à montrer les résultats de votre recherche sur votre propre site, sans copier-coller. Il faut un compte EntropIA Web, qui est gratuit.
 
-1. Cliquez sur **Partager et publier** dans la barre du manuscrit et choisissez **Publier sur mon site**.
-2. La première fois, cliquez sur **Connecter mon compte**. Le navigateur s’ouvre : connectez-vous à votre compte (ou créez-en un) et approuvez la connexion. EntropIA vous indique que vous êtes connecté.
+1. Cliquez sur **Partager ou envoyer vers mon site** dans la barre du manuscrit et choisissez **Envoyer vers mon site**.
+2. La première fois, cliquez sur **Créer le compte et continuer** ou, si vous avez déjà un compte EntropIA Web, sur **J’ai déjà un compte**. Une fenêtre s’ouvre dans EntropIA : saisissez vos informations et approuvez la connexion. EntropIA vous indique que vous êtes connecté.
 3. Dans **Vers quel site l’envoyer ?**, choisissez l’un des vôtres ou **Créer un nouveau site** et écrivez son nom.
-4. Cliquez sur **Envoyer vers mon site**. Une fois l’envoi terminé, **Relire sur mon site** ouvre le chapitre sur le web.
+4. Cliquez sur **Envoyer vers mon site**. Une fois l’envoi terminé, **Voir le rendu** ouvre le chapitre.
 
 Le manuscrit arrive comme **chapitre masqué** : personne ne le voit tant que vous ne l’avez pas publié sur le web. Si vous le renvoyez vers le même site, ce chapitre est mis à jour ; s’il était déjà publié, la modification est mise en ligne immédiatement. Les citations sont envoyées comme notes de bas de page, comme dans le téléchargement HTML.
 

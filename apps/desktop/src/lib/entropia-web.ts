@@ -80,7 +80,7 @@ export function publishToEntropiaWeb(
 }
 
 /**
- * «Publicar en mi sitio»: a manuscript goes as a hidden chapter to one of the
+ * «Enviar a mi sitio»: a manuscript goes as a hidden chapter to one of the
  * person's own sites. Sending it again updates the same chapter.
  */
 export interface WebSite {
