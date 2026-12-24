@@ -138,7 +138,7 @@ describe('i18n', () => {
 
     locale.set('es')
     expect(formatDate(eighthOfDecember)).toBe('8/12/2026')
-    expect(formatDateTime(eighthOfDecember)).toBe(eighthOfDecember.toLocaleString('es-AR'))
+    expect(formatDateTime(eighthOfDecember)).toBe('8/12/2026, 15:30:00')
 
     locale.set('en')
     expect(formatDate(eighthOfDecember)).toBe('12/8/2026')

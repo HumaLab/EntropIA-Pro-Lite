@@ -193,7 +193,7 @@ describe('SyncStatusIndicator', () => {
       expect(screen.getByText('Sin espacio en la nube')).toHaveClass('status-badge--warning')
     })
     expect(screen.queryByText('Sincronización al día')).not.toBeInTheDocument()
-    expect(screen.getByRole('button').getAttribute('data-tooltip')).toContain('176 (10.0 MB)')
+    expect(screen.getByRole('button').getAttribute('data-tooltip')).toContain('176 (10,0 MB)')
   })
 
   it('opens the sync settings section on click', async () => {

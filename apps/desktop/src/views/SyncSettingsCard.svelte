@@ -14,7 +14,7 @@
    * bytes exceed 500 MB.
    */
   import { onMount, onDestroy } from 'svelte'
-  import { formatDateTime, locale, t } from '$lib/i18n'
+  import { formatDateTime, formatNumber, locale, t } from '$lib/i18n'
   import {
     DEFAULT_SYNC_SERVER_URL,
     describeSyncError,
@@ -205,7 +205,7 @@
     const units = ['B', 'KB', 'MB', 'GB', 'TB']
     const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
     const value = bytes / 1024 ** exp
-    return `${value.toFixed(exp === 0 ? 0 : 1)} ${units[exp]}`
+    return `${formatNumber(value, { minimumFractionDigits: exp === 0 ? 0 : 1, maximumFractionDigits: exp === 0 ? 0 : 1 })} ${units[exp]}`
   }
 
   function formatWhen(ms: number): string {

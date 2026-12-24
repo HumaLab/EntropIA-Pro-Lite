@@ -563,6 +563,9 @@ export const fr: PartialDictionary = {
   'settings.ppocrV6Local.optional':
     'Pas installé. Il n’est nécessaire que si vous choisissez ce moteur dans Moteurs.',
   'settings.ppocrV6Local.download': 'Télécharger le paquet ({size})',
+  'settings.ppocrV6Local.orientationMissing':
+    'Le détecteur d’orientation manque : les pages tournées sont lues telles quelles et deviennent illisibles.',
+  'settings.ppocrV6Local.orientationDownload': 'Télécharger le détecteur d’orientation ({size})',
   'settings.ppocrV6Local.delete': 'Supprimer le paquet OCRL',
   'settings.qwenCorrectLocal.title': 'Correcteur local (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':
@@ -1732,6 +1735,12 @@ export const fr: PartialDictionary = {
   'writing.zoteroBibliographySyncDone':
     'Synchronisé. Œuvres nouvelles ou mises à jour : {works}. Nouvelles pièces jointes : {attachments}.',
   'writing.zoteroBibliographySyncCancelled': 'La synchronisation a été annulée.',
+  'writing.zoteroBibliographySyncNoAnswer':
+    'La synchronisation a échoué : Zotero ne répond pas. Ouvrez Zotero puis relancez la synchronisation.',
+  'writing.zoteroBibliographySyncNoLibrary':
+    'La synchronisation a échoué : cette bibliothèque n’existe pas dans ce Zotero.',
+  'writing.zoteroBibliographySyncBadAnswer':
+    'La synchronisation a échoué : Zotero a renvoyé une réponse illisible. Réessayez.',
   'writing.zoteroBibliographySyncFailed': 'La synchronisation a échoué : {detail}',
   'writing.zoteroBibliographySyncUnreadable':
     'Impossible de lire l’état de la synchronisation : {detail}',
@@ -2070,6 +2079,10 @@ export const fr: PartialDictionary = {
     'Sélectionnez un passage du document pour interroger l’agent à son sujet.',
   'writing.agentWillSend': 'La sélection',
   'writing.agentSent': 'Voici ce qui a été envoyé',
+  'writing.agentCitationsLeftOut':
+    'La sélection contient {count} citations. L’agent ne les reçoit pas, et remplacer le passage les supprime : utilisez « Insérer dessous » pour les conserver.',
+  'writing.agentCitationsLeftOut.one':
+    'La sélection contient une citation. L’agent ne la reçoit pas, et remplacer le passage la supprime : utilisez « Insérer dessous » pour la conserver.',
   'writing.agentOmitted': 'Laissés de côté : {count} fragment(s), au-delà de la limite ou répétés.',
   'writing.agentChars': '{chars} caractères en {pieces} fragment(s).',
   'writing.agentAsk': 'Interroger l’agent',
@@ -2293,6 +2306,7 @@ export const fr: PartialDictionary = {
   'batch.newBatch': 'Nouveau lot',
   'batch.collections': 'Collections',
   'batch.selectAll': 'Tout sélectionner',
+  'batch.selectedCount.one': '{count} sélectionnée',
   'batch.selectedCount': '{count} sélectionnées',
   'batch.operations': 'Opérations',
   'batch.opPreprocess': 'Prétraitement',
@@ -2480,6 +2494,8 @@ export const fr: PartialDictionary = {
   'batch.schemaCount': '{count} documents passent par le schéma personnalisé.',
   'batch.schemaCount.one': '1 document passe par le schéma personnalisé.',
   'batch.extractionPaidNotice': 'Dans cette version, chacun est une requête OpenRouter payante.',
+  'batch.nerLocalFirstNotice':
+    'Traité sur cet ordinateur ; seul un document sans entité détectée passe à une requête OpenRouter payante.',
   'batch.analyze': 'Analyser la sélection',
   'batch.start': 'Lancer le lot',
   'batch.discard': 'Abandonner le brouillon',
