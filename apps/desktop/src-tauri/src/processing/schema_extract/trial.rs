@@ -40,6 +40,8 @@ pub struct TrialAsset {
     pub asset_id: String,
     pub item_id: String,
     pub item_title: String,
+    /// 1-based page inside its PDF; `None` for a loose file.
+    pub page_number: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -121,7 +123,7 @@ fn load_sample(conn: &Connection, id: &str) -> Result<TrialSample, String> {
         .map_err(failed)?;
     let assets = conn
         .prepare(
-            "SELECT ta.asset_id, a.item_id, COALESCE(i.title, '')
+            "SELECT ta.asset_id, a.item_id, COALESCE(i.title, ''), a.page_number
                FROM extraction_trial_assets ta
                JOIN assets a ON a.id = ta.asset_id
                LEFT JOIN items i ON i.id = a.item_id
@@ -133,6 +135,7 @@ fn load_sample(conn: &Connection, id: &str) -> Result<TrialSample, String> {
                     asset_id: row.get(0)?,
                     item_id: row.get(1)?,
                     item_title: row.get(2)?,
+                    page_number: row.get(3)?,
                 })
             })?
             .collect()
@@ -581,6 +584,7 @@ mod tests {
                 asset_id: "audio".into(),
                 item_id: "item-c2".into(),
                 item_title: "Title c2".into(),
+                page_number: None,
             })
         );
         assert_eq!(created.schema_id, SCHEMA);
