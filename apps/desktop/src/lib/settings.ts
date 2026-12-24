@@ -166,11 +166,22 @@ export const SETTINGS_KEYS = {
   VERCEL_AI_GATEWAY_API_KEY: 'vercel_ai_gateway_api_key',
   OCRH_MODE: 'ocrh_mode',
   OCRH_LOCAL_ENGINE: 'ocrh_local_engine',
-  /** OCRL recognition profile: bundled v5 Latin or the downloaded v6 Tiny. */
-  OCRL_PROFILE: 'ocrl_profile',
   /**
-   * Minimum score of a PP-DocLayoutV3 box, shared by OCRL and local OCRH;
-   * mirrors `LAYOUT_THRESHOLD_SETTING` in `ocr/paddle_vl.rs`.
+   * The engine OCRL runs in Pro (`v5_latin`, the default, or `tiny`);
+   * mirrors `OCRL_SETTING_ENGINE` in `ocr/shared_engine.rs`. The older
+   * `ocrl_profile` is not read: it was stored on every save, so it does not
+   * tell a choice from a default.
+   */
+  OCRL_ENGINE: 'ocrl_engine',
+  /**
+   * The engine the library reads its scanned pages with in Lite; mirrors
+   * `LIBRARY_OCR_SETTING_ENGINE` in `bibliography/ocr_engine.rs`. Pro ignores
+   * it: its library follows `OCRL_ENGINE`.
+   */
+  LIBRARY_OCR_ENGINE: 'library_ocr_engine',
+  /**
+   * Minimum score of a PP-DocLayoutV3 box, shared by local OCRH and OCRL with
+   * PP-OCRv5 Latin; mirrors `LAYOUT_THRESHOLD_SETTING` in `ocr/paddle_vl.rs`.
    */
   OCR_LAYOUT_THRESHOLD: 'ocr_layout_threshold',
   LANGUAGE: 'language',
@@ -341,8 +352,14 @@ export type OcrhMode = 'local' | 'glm_ocr' | 'auto'
 export type SttLocalEngine = 'parakeet' | 'whisper'
 /** Which local backend OCRH uses when `ocrh_mode` is `local`. */
 export type OcrhLocalEngine = 'auto' | 'glm_ocr' | 'paddle_vl'
-/** OCRL recognition profile; mirrors `RecProfile` in `ocr/paddle.rs`. */
-export type OcrlProfile = 'v5_latin' | 'v6_tiny'
+/**
+ * The engines OCRL can run; mirrors `OcrlEngine` in `ocr/shared_engine.rs`.
+ * `tiny` is the one Lite and Pro share (PP-DocLayoutV4 + PP-OCRv6 Tiny);
+ * `v5_latin` ships with Pro (PP-DocLayoutV3 + PP-OCRv5 Latin).
+ */
+export type OcrlEngine = 'tiny' | 'v5_latin'
+/** What Lite's library reads scanned pages with: the paid GLM-OCR, or OCRL. */
+export type LibraryOcrEngine = 'ocrh' | 'ocrl'
 
 export const DEFAULT_OPENROUTER_MODEL = 'openai/gpt-6-luna'
 /** OCR correction runs on its own install default; every other flow uses
@@ -366,7 +383,9 @@ export const DEFAULT_STT_MODE: SttMode = _pro ? 'local' : 'assemblyai'
 export const DEFAULT_STT_LOCAL_ENGINE: SttLocalEngine = 'parakeet'
 export const DEFAULT_OCRH_MODE: OcrhMode = _pro ? 'local' : 'glm_ocr'
 export const DEFAULT_OCRH_LOCAL_ENGINE: OcrhLocalEngine = 'auto'
-export const DEFAULT_OCRL_PROFILE: OcrlProfile = 'v5_latin'
+/** Pro starts with the engine it ships; Lite only has the shared one. */
+export const DEFAULT_OCRL_ENGINE: OcrlEngine = _pro ? 'v5_latin' : 'tiny'
+export const DEFAULT_LIBRARY_OCR_ENGINE: LibraryOcrEngine = 'ocrh'
 /** Layout box threshold: default and range, as in `scripts/layout_settings.py`. */
 export const DEFAULT_LAYOUT_THRESHOLD = 0.4
 export const LAYOUT_THRESHOLD_MIN = 0.1
@@ -383,6 +402,30 @@ export function normalizeLayoutThreshold(value: string | number | null | undefin
   if (!Number.isFinite(parsed)) return String(DEFAULT_LAYOUT_THRESHOLD)
   const clamped = Math.min(LAYOUT_THRESHOLD_MAX, Math.max(LAYOUT_THRESHOLD_MIN, parsed))
   return String(Math.round(clamped * 100) / 100)
+}
+
+/** Anything but the exact `tiny` is the variant's default, as in the backend. */
+export function normalizeOcrlEngine(value: string | null | undefined): OcrlEngine {
+  return value === 'tiny' ? 'tiny' : DEFAULT_OCRL_ENGINE
+}
+
+/** An absent, blank or unknown value is OCRH, as in the backend. */
+export function normalizeLibraryOcrEngine(value: string | null | undefined): LibraryOcrEngine {
+  return value?.trim() === 'ocrl' ? 'ocrl' : DEFAULT_LIBRARY_OCR_ENGINE
+}
+
+/**
+ * The engine OCRL runs right now, read again on every call so a change in
+ * Settings applies at once. Lite only has the shared one. Never throws: a
+ * setting that cannot be read is the variant's default.
+ */
+export async function chosenOcrlEngine(): Promise<OcrlEngine> {
+  if (!_pro) return DEFAULT_OCRL_ENGINE
+  try {
+    return normalizeOcrlEngine(await settingsGet(SETTINGS_KEYS.OCRL_ENGINE))
+  } catch {
+    return DEFAULT_OCRL_ENGINE
+  }
 }
 
 export const DEFAULT_PROMPTS = {

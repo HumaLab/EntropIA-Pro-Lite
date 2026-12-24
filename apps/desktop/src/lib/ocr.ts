@@ -206,8 +206,9 @@ export type OcrMode = 'light' | 'high' | 'v6_tiny'
  * Does not mutate store state; callers own pending-state handling
  * (see runPendingAssetJob in item-view-media-jobs.ts).
  *
- * @param mode - 'light' for the standard OCRL path, 'high' for OCRH,
- * or 'v6_tiny' for explicit local-only PP-OCRv6 Tiny.
+ * @param mode - 'v6_tiny' for the OCRL engine Lite and Pro share, 'light' for
+ * Pro's OCRL with PP-OCRv5 Latin (Lite's backend reads it as GLM-OCR), or
+ * 'high' for OCRH.
  */
 export async function extractText(
   assetId: string,

@@ -35,7 +35,7 @@ Variants: text from a scanned pdf; read a scanned pdf; extract text from a scan;
 Source: Capítulo 18. Ejemplos paso a paso › 18.1. Tengo un PDF escaneado y quiero buscar su contenido
 
 1. Open the PDF, choose the page and open **Text** in the right panel.
-2. Click **OCRH** (or **All pages** to process all pending pages of the PDF). In Lite you need a connection and **GLM-OCR** configured and active in **Settings → Remote APIs**; in Pro you can use **OCRL** offline or local **OCRH** according to **Settings → Engines** and **Local models**.
+2. Click **OCRL** or **OCRH** (or **All pages** to process all pending pages of the PDF). **OCRL** runs on your computer, free and without a key: in Pro it comes with Pro’s AI base; in Lite its package downloads once (67 MiB). In Lite, **OCRH** needs a connection and **GLM-OCR** configured and active in **Settings → Remote APIs**; in Pro it can be local according to **Settings → Engines** and **Local models**.
 3. Compare the text with the image and correct names or figures. If a whole paragraph is missing, correct that box in **Layout** instead of typing it by hand.
 4. Search for a word; if it does not appear, use **Analysis → INDEX** and search again.
 
@@ -44,7 +44,7 @@ Variants: recognize text; get text from an image; run ocr; extract text from ima
 Source: Capítulo 6. Obtener texto de documentos › 6.1. OCR de PDF o imagen
 
 1. Select a PDF or a compatible image and open **Text** in the right panel.
-2. Click **OCRH** (or **OCRL** offline in Pro); in a multi-page PDF you can also use **All pages**. In Lite it requires **GLM-OCR** in **Settings → Remote APIs**; in Pro, the engine chosen in **Settings → Engines** and downloaded in **Local models**.
+2. Click **OCRL**, which reads on your computer, or **OCRH**; in a multi-page PDF you can also use **All pages**. In Lite, **OCRH** requires **GLM-OCR** in **Settings → Remote APIs**; in Pro, the engine chosen in **Settings → Engines** and downloaded in **Local models**.
 3. Read the result against the original page and correct by hand the errors that matter.
 4. Convert WebP, TIFF or TIF images to PNG or JPG before recognizing them with GLM-OCR: that provider does not accept those formats.
 
@@ -99,7 +99,7 @@ Variants: no text after import; imported without text; empty text after importin
 Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
 1. This is normal: importing does not run OCR or transcribe automatically (it only saves the **native text** of digital PDFs); scanned pages and images have no text until you recognize them.
-2. Open **Text** and use **OCRH** (or **OCRL** in Pro) for an image or a compatible PDF, or **STT** to turn the audio into text.
+2. Open **Text** and use **OCRL** or **OCRH** for an image or a compatible PDF, or **STT** to turn the audio into text.
 3. If the text already exists and you cannot find it, prepare it with **Analysis → INDEX**.
 
 ### Recognition mixes up letters and words. How do I fix it?
@@ -114,7 +114,7 @@ Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 Variants: ocrh not working; ocrh error; remote recognition error; ocrh unavailable; ocrh fails
 Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
-1. In Lite, recognition needs the Internet: check the connection, open **Settings → Remote APIs → GLM-OCR**, verify that **Use this API** is turned on, test the connection and click **Save changes**.
+1. In Lite, OCRH needs the Internet (**OCRL** does not): check the connection, open **Settings → Remote APIs → GLM-OCR**, verify that **Use this API** is turned on, test the connection and click **Save changes**.
 2. In Pro, check the **OCRH mode** in **Settings → Engines**, check the models and `llama-server` in **Local models** and the environment status in **AI dependencies** (or use **OCRL** if you do not have a compatible GPU).
 3. Convert WebP, TIFF or TIF images to PNG or JPG before recognizing them with GLM-OCR.
 
@@ -221,7 +221,7 @@ Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
 1. If it says **restricted**, **encrypted** or **private**, Internet Archive does not allow downloading it: look for another edition or an available derivative.
 2. If it was cut off, open the Internet Archive dialog again and use **Imports in progress → Resume import** (or **Continue the queue** if you were importing a whole search in batches).
-3. Importing does not run OCR: afterwards use **OCRH** or a batch.
+3. Importing does not run OCR: afterwards use **OCRL**, **OCRH** or a batch.
 
 ### I can't find Download in a transcription. How do I save it?
 Variants: download transcription; save transcription; copy transcription; export transcription

@@ -12,6 +12,8 @@
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
+use crate::bibliography::ocr_engine::LibraryOcrEngine;
+
 /// Migration that creates the processing tables. The frontend
 /// `runMigrations()` applies it; the backend never runs DDL itself — it only
 /// verifies presence before admitting or recovering work.
@@ -162,6 +164,8 @@ pub struct BatchOperations {
     pub ocr_include_native: bool,
     /// With OCRH in local mode, run local OCRH instead of OCRL.
     pub ocr_local_high: bool,
+    /// Read with OCRL, whatever the OCRH mode is.
+    pub ocr_local_light: bool,
     pub embeddings: bool,
     pub ner: bool,
     pub triples: bool,
@@ -189,6 +193,7 @@ pub fn batch_operations(conn: &Connection, batch_id: &str) -> Result<BatchOperat
                 "ocr" => ops.ocr = true,
                 super::commands::OCR_INCLUDE_NATIVE => ops.ocr_include_native = true,
                 super::commands::OCR_LOCAL_HIGH => ops.ocr_local_high = true,
+                super::commands::OCR_LOCAL_LIGHT => ops.ocr_local_light = true,
                 "embeddings" => ops.embeddings = true,
                 "ner" => ops.ner = true,
                 "triples" => ops.triples = true,
@@ -565,16 +570,11 @@ pub fn admit_subject_or_attach(
     }
     let asset_id = subject.subject_id.as_str();
     if contract_hash == super::ocr::OCR_TINY_CONTRACT {
-        let manual: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM processing_batches WHERE id = ?1 AND origin = 'manual')",
-            [batch_id],
-            |row| row.get(0),
-        ).map_err(|error| format!("Failed to check Tiny OCR admission: {error}"))?;
-        if kind != "ocr" || !manual || dependency_task_id.is_some() {
-            return Err("invalid_selection: PP-OCRv6 Tiny requires manual OCR".to_string());
+        if kind != "ocr" {
+            return Err("invalid_selection: PP-OCRv6 Tiny only does OCR".to_string());
         }
         // A running sibling may already have selected the whole container
-        // for a GLM window. The manual admission holds a write reservation:
+        // for a GLM window. Every Tiny admission holds a write reservation:
         // siblings claimed after this commit will see it and skip the window.
         let sibling_running: bool = conn
             .query_row(
@@ -1053,6 +1053,7 @@ pub(crate) const TERMINAL_OCR_ATTEMPT_CODES: &[&str] = &[
     RATE_LIMITED_CODE,
     "ocr_failed",
     "configuration_required_ocr",
+    "configuration_required_ocrl",
     "source_changed",
     "publish_failed",
 ];
@@ -3070,13 +3071,23 @@ pub fn interrupt_task(conn: &Connection, task_id: &str, lease_epoch: i64) -> Res
 
 /// Batches whose snapshot still needs classification work, oldest first.
 /// The tick advances a bounded page per batch so planning shares the loop
-/// with execution instead of starving it on huge collections.
+/// with execution instead of starving it on huge collections. The ones waiting
+/// for another engine's pages come on top of those four: they may wait for
+/// long, and must not keep the rest from being planned.
 pub fn planning_batches(conn: &Connection) -> Result<Vec<String>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id FROM processing_batches
-             WHERE state IN ('preparing', 'ready') AND planning_done = 0 AND desired_state != 'cancel'
-             ORDER BY created_at, id LIMIT 4",
+            "WITH planning AS (
+               SELECT id, created_at, COALESCE(last_error, '') LIKE 'ocr_contract_busy%' AS waiting
+                 FROM processing_batches
+                WHERE state IN ('preparing', 'ready') AND planning_done = 0
+                  AND desired_state != 'cancel'
+             )
+             SELECT id FROM planning
+              WHERE waiting OR id IN (
+                SELECT id FROM planning WHERE NOT waiting ORDER BY created_at, id LIMIT 4
+              )
+              ORDER BY created_at, id",
         )
         .map_err(|e| format!("Failed to list planning batches: {e}"))?;
     let rows = stmt
@@ -3318,6 +3329,7 @@ pub fn record_source_change(
 /// batch snapshot so the button and the command agree.
 const BULK_RETRY_CONFIGURATION_BLOCK: &str = "t.state = 'blocked'
     AND t.last_error_code IN ('configuration_required', 'configuration_required_ocr',
+                              'configuration_required_ocrl',
                               'configuration_required_embedding')";
 
 /// Opens a new retry cycle over the failed and configuration-blocked units of
@@ -3673,9 +3685,36 @@ pub struct BatchSnapshot {
     pub progress_unknown_tasks: i64,
     /// Blocked tasks eligible for bulk Retry; excludes prerequisite waits.
     pub configuration_blocked_tasks: i64,
+    /// Whether pages of this batch are still to be read with the shared OCRL
+    /// engine: as planned, or as it would be planned now.
+    pub needs_shared_ocr_engine: bool,
     pub tasks_by_state: Vec<(String, i64)>,
     pub tasks_by_kind: Vec<(String, i64)>,
     pub collections: Vec<(String, String)>,
+}
+
+fn needs_shared_ocr_engine(
+    conn: &Connection,
+    batch_id: &str,
+    planning_done: bool,
+    desired_state: &str,
+) -> Result<bool, String> {
+    let unread: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM processing_batch_tasks l
+             JOIN processing_tasks t ON t.id = l.task_id
+             WHERE l.batch_id = ?1 AND l.kind = 'ocr' AND l.request_state != 'cancelled'
+               AND t.contract_hash = ?2
+               AND t.state NOT IN ('succeeded', 'failed', 'skipped', 'cancelled'))",
+            rusqlite::params![batch_id, super::ocr::OCR_TINY_CONTRACT],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to read the OCR engine of {batch_id}: {e}"))?;
+    if unread || planning_done || desired_state == "cancel" {
+        return Ok(unread);
+    }
+    let ops = batch_operations(conn, batch_id)?;
+    Ok(ops.ocr && batch_ocr_mode(conn, batch_id, &ops)? == super::ocr::OCR_TINY_MODE)
 }
 
 /// Reads one batch snapshot in short consistent reads. Callers display
@@ -3749,6 +3788,7 @@ pub fn read_batch_snapshot(conn: &Connection, batch_id: &str) -> Result<BatchSna
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .map_err(|e| format!("Failed to aggregate progress of {batch_id}: {e}"))?;
+    let needs_shared_ocr_engine = needs_shared_ocr_engine(conn, batch_id, batch.7 == 1, &batch.4)?;
     let mut states = conn
         .prepare(
             "SELECT t.state, COUNT(*) FROM processing_batch_tasks l
@@ -3818,6 +3858,7 @@ pub fn read_batch_snapshot(conn: &Connection, batch_id: &str) -> Result<BatchSna
         progress_total,
         progress_unknown_tasks,
         configuration_blocked_tasks,
+        needs_shared_ocr_engine,
         tasks_by_state,
         tasks_by_kind,
         collections,
@@ -4664,30 +4705,100 @@ pub fn resume_paused_embeddings(conn: &Connection) -> Result<usize, String> {
 /// `configuration_required` rows of OCR work (`ocr`/`bibliography_extract`)
 /// whose recorded message carries the executor's stable `configuration:`
 /// prefix. Embedding blocks and contract-change blocks keep their own
-/// resume paths — this never touches them. Returns how many were requeued;
-/// with the configuration still invalid it touches nothing, so callers may
-/// invoke it on every settings change without spinning.
+/// resume paths — this never touches them. Bibliography extractions follow
+/// the library's own engine ([`resume_library_ocr_blocked`]). Returns how many
+/// were requeued; with the configuration still invalid it touches nothing, so
+/// callers may invoke it on every settings change without spinning.
 pub fn resume_ocr_configuration_blocked(conn: &Connection) -> Result<usize, String> {
     if crate::ocr::ensure_selected_cloud_key(conn).is_err() {
         return Ok(0);
     }
+    let resumed = requeue_blocked(
+        conn,
+        &format!("kind <> 'bibliography_extract' AND {OCR_CONFIGURATION_BLOCKED}"),
+    )?;
+    Ok(resumed + resume_library_ocr_blocked(conn)?)
+}
+
+/// Requeues the bibliography extractions an OCR engine parked, whatever they
+/// were waiting for, once the engine the library reads with now can run: GLM-OCR
+/// has a key, the shared OCRL engine its package, v5 needs nothing. For a saved
+/// key or engine choice, and for Pro at startup. Returns how many were
+/// requeued.
+pub fn resume_library_ocr_blocked(conn: &Connection) -> Result<usize, String> {
+    // The engine may have to check 70 MB: only when something waits.
+    if !any_task(conn, &library_ocr_blocked())? || !LibraryOcrEngine::of_archive(conn).can_run(conn)
+    {
+        return Ok(0);
+    }
+    requeue_blocked(conn, &library_ocr_blocked())
+}
+
+/// Requeues the units that wait for the shared OCRL engine's package, and only
+/// those. For a caller that has just checked the package is installed. Returns
+/// how many were requeued.
+pub fn resume_ocrl_package_blocked(conn: &Connection) -> Result<usize, String> {
+    requeue_blocked(conn, &ocrl_package_blocked(conn))
+}
+
+/// Whether any unit waits for the shared OCRL engine's package.
+pub fn has_ocrl_package_blocked(conn: &Connection) -> Result<bool, String> {
+    any_task(conn, &ocrl_package_blocked(conn))
+}
+
+/// The units the package wakes: the corpus OCR parked for it and, when the
+/// library reads with the shared engine, every extraction an OCR engine
+/// parked. One that waited for a key before the user changed the engine now
+/// waits for the package.
+fn ocrl_package_blocked(conn: &Connection) -> String {
+    let corpus = format!("kind <> 'bibliography_extract' AND {OCRL_PACKAGE_BLOCKED}");
+    match LibraryOcrEngine::chosen(conn, || true) {
+        LibraryOcrEngine::Shared => format!("({corpus}) OR ({})", library_ocr_blocked()),
+        _ => corpus,
+    }
+}
+
+/// A bibliography extraction an OCR engine parked on its settings.
+fn library_ocr_blocked() -> String {
+    format!(
+        "kind = 'bibliography_extract'
+           AND (({OCR_CONFIGURATION_BLOCKED})
+                OR (state = 'blocked' AND last_error_code = 'configuration_required_ocrl'))"
+    )
+}
+
+fn any_task(conn: &Connection, condition: &str) -> Result<bool, String> {
+    conn.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM processing_tasks WHERE {condition})"),
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("Failed to look for blocked OCR units: {e}"))
+}
+
+fn requeue_blocked(conn: &Connection, condition: &str) -> Result<usize, String> {
     conn.execute(
-        &format!(
-            "UPDATE processing_tasks SET {REQUEUE_BLOCKED_SET}
-             WHERE {OCR_CONFIGURATION_BLOCKED}"
-        ),
+        &format!("UPDATE processing_tasks SET {REQUEUE_BLOCKED_SET} WHERE {condition}"),
         [],
     )
-    .map_err(|e| format!("Failed to resume OCR configuration-blocked units: {e}"))
+    .map_err(|e| format!("Failed to resume blocked OCR units: {e}"))
 }
+
+/// A unit parked because the shared OCRL engine's package was missing or
+/// damaged. Builds before `configuration_required_ocrl` stored the plain OCR
+/// code: there the contract tells it apart.
+const OCRL_PACKAGE_BLOCKED: &str = "state = 'blocked'
+           AND (last_error_code = 'configuration_required_ocrl'
+                OR (last_error_code = 'configuration_required_ocr'
+                    AND kind = 'ocr' AND contract_hash = 'ocr:v6_tiny'))";
 
 /// What a resumed blocked unit is reset to.
 const REQUEUE_BLOCKED_SET: &str = "state = 'pending', outcome = '', owner_session = NULL,
            next_retry_at = NULL, last_error_code = NULL, last_error_message = NULL,
            updated_at = strftime('%s', 'now') * 1000";
 
-/// A unit the OCR engine parked on its configuration (shared by the
-/// settings-change resume and the manual retry, so the two cannot drift).
+/// A unit an OCR engine parked on its settings (shared by the settings-change
+/// resume and the manual retry, so the two cannot drift).
 const OCR_CONFIGURATION_BLOCKED: &str = "state = 'blocked'
            AND (last_error_code = 'configuration_required_ocr'
                 OR (last_error_code = 'configuration_required'
@@ -4707,7 +4818,7 @@ pub fn requeue_ocr_configuration_blocked_task(
     conn.execute(
         &format!(
             "UPDATE processing_tasks SET {REQUEUE_BLOCKED_SET}
-             WHERE id = ?1 AND {OCR_CONFIGURATION_BLOCKED}"
+             WHERE id = ?1 AND (({OCR_CONFIGURATION_BLOCKED}) OR ({OCRL_PACKAGE_BLOCKED}))"
         ),
         [task_id],
     )
@@ -6597,7 +6708,7 @@ pub fn classify_batch_page(
     }
     // Read phase: eligibility verdicts for every member, no write lock held.
     // The OCR mode pins once per page from the saved setting (frozen scope).
-    let ocr_mode = super::ocr::resolve_batch_ocr_mode(conn, ops.ocr_local_high);
+    let ocr_mode = batch_ocr_mode(conn, batch_id, &ops)?;
     let mut works = Vec::with_capacity(page.len());
     for (ordinal, asset_id) in &page {
         works.push(plan_member(conn, *ordinal, asset_id, &ops, &ocr_mode)?);
@@ -6610,6 +6721,7 @@ pub fn classify_batch_page(
         let mut admitted = 0;
         let mut processed = 0;
         let mut last_ordinal = cursor;
+        let mut waiting: Option<&str> = None;
         for work in &works {
             // Preprocess first (T9a): no dependency, so OCR can wait on it.
             let mut preprocess_id: Option<String> = None;
@@ -6659,18 +6771,6 @@ pub fn classify_batch_page(
                 } else {
                     preprocess_id.as_deref()
                 };
-                if let (Some(existing_id), Some("pending"), Some(_)) = (
-                    existing_ocr.as_deref(),
-                    existing_state.as_deref(),
-                    dependency,
-                ) {
-                    conn.execute(
-                        "UPDATE processing_tasks SET state = 'blocked', updated_at = strftime('%s', 'now') * 1000
-                          WHERE id = ?1 AND state = 'pending'",
-                        [existing_id],
-                    )
-                    .map_err(|e| format!("Failed to hold queued OCR task {existing_id}: {e}"))?;
-                }
                 // Explicit corpus/asset subject at admission (E2a-3): the
                 // classifier only ever mints documentary work.
                 let admission = admit_subject_or_attach(
@@ -6684,16 +6784,33 @@ pub fn classify_batch_page(
                     dependency,
                 );
                 let out = match admission {
-                    // Leave this member unclassified while manual Tiny owns
+                    // Leave this member unclassified while another engine owns
                     // its flight. An error here stops the whole scheduler tick,
-                    // including the manual task the batch is waiting for.
-                    Err(error) if error == OCR_CONTRACT_BUSY => break,
+                    // including the task the batch is waiting for.
+                    Err(error) if error == OCR_CONTRACT_BUSY => {
+                        waiting = Some(OCR_CONTRACT_BUSY);
+                        break;
+                    }
                     other => other?,
                 }
                 .ok_or_else(|| {
                     "unsupported_subject: a corpus classification admission can never be skipped"
                         .to_string()
                 })?;
+                // Only once this batch has joined it: held for a dependency it
+                // does not have, the task would never run.
+                if let (Some(existing_id), Some("pending"), Some(_)) = (
+                    existing_ocr.as_deref(),
+                    existing_state.as_deref(),
+                    dependency,
+                ) {
+                    conn.execute(
+                        "UPDATE processing_tasks SET state = 'blocked', updated_at = strftime('%s', 'now') * 1000
+                          WHERE id = ?1 AND state = 'pending'",
+                        [existing_id],
+                    )
+                    .map_err(|e| format!("Failed to hold queued OCR task {existing_id}: {e}"))?;
+                }
                 ocr_id = Some(out.task_id.clone());
                 if out.created {
                     admitted += 1;
@@ -6820,6 +6937,13 @@ pub fn classify_batch_page(
             )
             .map_err(|e| format!("Failed to advance cursor of batch {batch_id}: {e}"))?;
         }
+        // The task it waits for may belong to a paused batch or a draft, and
+        // then planning stays here: the snapshot says why.
+        conn.execute(
+            "UPDATE processing_batches SET last_error = ?1 WHERE id = ?2 AND last_error IS NOT ?1",
+            rusqlite::params![waiting, batch_id],
+        )
+        .map_err(|e| format!("Failed to record what batch {batch_id} waits for: {e}"))?;
         Ok(ClassifyPageOutcome {
             processed,
             admitted,
@@ -6837,6 +6961,34 @@ pub fn classify_batch_page(
             Err(error)
         }
     }
+}
+
+/// The OCR mode the next page of this batch is planned with. The OCRL engine
+/// does not change halfway: the shared engine's tasks and the other ones never
+/// share a flight, so any OCR task the batch has says which one it planned.
+fn batch_ocr_mode(
+    conn: &Connection,
+    batch_id: &str,
+    ops: &BatchOperations,
+) -> Result<String, String> {
+    use rusqlite::OptionalExtension as _;
+    let planned_shared: Option<bool> = conn
+        .query_row(
+            "SELECT t.contract_hash = ?2 FROM processing_batch_tasks l
+             JOIN processing_tasks t ON t.id = l.task_id
+             WHERE l.batch_id = ?1 AND l.kind = 'ocr' LIMIT 1",
+            rusqlite::params![batch_id, super::ocr::OCR_TINY_CONTRACT],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to read the OCR engine of batch {batch_id}: {e}"))?;
+    let mode = super::ocr::resolve_batch_ocr_mode(conn, ops);
+    Ok(match planned_shared {
+        Some(true) => super::ocr::OCR_TINY_MODE.to_string(),
+        // Only Pro gets here: in Lite OCRL is always the shared engine.
+        Some(false) if mode == super::ocr::OCR_TINY_MODE => "light".to_string(),
+        _ => mode,
+    })
 }
 
 /// Decides one member: eligibility per selected operation, task admissions to
@@ -8123,8 +8275,18 @@ mod tests {
             .is_empty());
 
         assert_eq!(
-            admit("collect", "a2", OCR_TINY_CONTRACT).unwrap_err(),
-            "invalid_selection: PP-OCRv6 Tiny requires manual OCR"
+            admit_or_attach(
+                &conn,
+                "collect",
+                "ner",
+                "a2",
+                0,
+                "fp",
+                OCR_TINY_CONTRACT,
+                None
+            )
+            .unwrap_err(),
+            "invalid_selection: PP-OCRv6 Tiny only does OCR"
         );
         let tiny = admit(&manual, "a2", OCR_TINY_CONTRACT).unwrap();
         let repeat = admit(&manual, "a2", OCR_TINY_CONTRACT).unwrap();
@@ -8229,6 +8391,210 @@ mod tests {
         assert!(admit().unwrap().created);
     }
 
+    fn save_setting(conn: &Connection, key: &str, value: &str) {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO app_settings VALUES (?1, ?2)",
+            [key, value],
+        )
+        .unwrap();
+    }
+
+    /// The contract of every OCR task the batch is linked to.
+    fn ocr_contracts(conn: &Connection, batch: &str) -> Vec<String> {
+        conn.prepare(
+            "SELECT t.contract_hash FROM processing_batch_tasks l
+             JOIN processing_tasks t ON t.id = l.task_id
+             WHERE l.batch_id = ?1 AND l.kind = 'ocr' ORDER BY t.asset_id_snapshot",
+        )
+        .unwrap()
+        .query_map([batch], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn a_batch_plans_ocr_with_the_engine_its_operation_and_the_settings_name() {
+        const TINY: &str = "ocr:v6_tiny";
+        let ocrl = r#"["ocr", "ocr_local_light"]"#;
+        let plain = r#"["ocr"]"#;
+        let local_high = r#"["ocr", "ocr_local_high"]"#;
+        // (operations, OCRH mode, OCRL engine, contract in Lite, in Pro)
+        for (operations, ocrh_mode, ocrl_engine, lite, pro) in [
+            (ocrl, None, None, TINY, "ocr:light"),
+            (ocrl, Some("glm_ocr"), Some("tiny"), TINY, TINY),
+            (ocrl, Some("auto"), None, TINY, "ocr:light"),
+            (ocrl, None, Some("other"), TINY, "ocr:light"),
+            (ocrl, Some("glm_ocr"), Some("v5_latin"), TINY, "ocr:light"),
+            (ocrl, Some("local"), Some("v5_latin"), TINY, "ocr:light"),
+            (plain, None, None, "ocr:light", "ocr:light"),
+            (plain, Some("local"), Some("tiny"), "ocr:light", TINY),
+            (
+                plain,
+                Some("local"),
+                Some("v5_latin"),
+                "ocr:light",
+                "ocr:light",
+            ),
+            (plain, Some("glm_ocr"), None, "ocr:high", "ocr:high"),
+            (plain, Some("auto"), None, "ocr:high", "ocr:high"),
+            (local_high, Some("local"), None, "ocr:high", "ocr:high"),
+        ] {
+            let (_dir, conn) = batch_db();
+            for (key, value) in [("ocrh_mode", ocrh_mode), ("ocrl_engine", ocrl_engine)] {
+                if let Some(value) = value {
+                    save_setting(&conn, key, value);
+                }
+            }
+            insert_batch(&conn, "b1", "req-1", operations);
+            prepare_membership(&conn, "b1", &["c1".to_string()]).unwrap();
+            assert!(advance_planning(&conn, "b1", 10, 200).unwrap());
+            let expected = if cfg!(feature = "local-ml") {
+                pro
+            } else {
+                lite
+            };
+            assert_eq!(
+                ocr_contracts(&conn, "b1"),
+                [expected, expected],
+                "{operations} {ocrh_mode:?} {ocrl_engine:?}"
+            );
+            // Only the shared engine's pages need the downloaded package.
+            assert_eq!(
+                read_batch_snapshot(&conn, "b1")
+                    .unwrap()
+                    .needs_shared_ocr_engine,
+                expected == TINY,
+                "{operations} {ocrh_mode:?} {ocrl_engine:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_ocrl_batch_keeps_its_engine_when_the_settings_change_halfway() {
+        for (before, after) in [("tiny", "v5_latin"), ("v5_latin", "tiny")] {
+            for operations in [r#"["ocr", "ocr_local_light"]"#, r#"["ocr"]"#] {
+                let (_dir, conn) = batch_db();
+                save_setting(&conn, "ocrl_engine", before);
+                insert_batch(&conn, "b1", "req-1", operations);
+                prepare_membership(&conn, "b1", &["c1".to_string()]).unwrap();
+                assert!(!advance_planning(&conn, "b1", 1, 1).unwrap());
+                let planned = ocr_contracts(&conn, "b1");
+                assert_eq!(planned.len(), 1);
+
+                save_setting(&conn, "ocrl_engine", after);
+                assert!(advance_planning(&conn, "b1", 20, 1).unwrap());
+                assert_eq!(
+                    ocr_contracts(&conn, "b1"),
+                    [planned[0].clone(), planned[0].clone()],
+                    "{operations} {before} -> {after}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stored_light_and_high_tasks_keep_their_contract_through_a_claim() {
+        let (_dir, conn) = batch_db();
+        save_setting(&conn, "ocrl_engine", "tiny");
+        insert_batch(&conn, "b1", "req-1", r#"["ocr"]"#);
+        for (asset, contract) in [("a1", "ocr:light"), ("a5p1", "ocr:high")] {
+            admit_or_attach(&conn, "b1", "ocr", asset, 0, "", contract, None).unwrap();
+        }
+        prepare_membership(&conn, "b1", &["c1".to_string()]).unwrap();
+        advance_planning(&conn, "b1", 10, 200).unwrap();
+        let mut claimed = Vec::new();
+        while let Some(task) = claim_next(&conn, "s", &["ocr"], 1).unwrap() {
+            claimed.push((task.asset_id, task.contract_hash));
+        }
+        claimed.sort();
+        assert_eq!(
+            claimed,
+            [
+                ("a1".to_string(), "ocr:light".to_string()),
+                ("a5p1".to_string(), "ocr:high".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_ocrl_batch_waits_for_preprocess_and_its_derived_work_waits_for_it() {
+        let (_dir, conn) = batch_db();
+        save_setting(&conn, "ocrl_engine", "tiny");
+        insert_batch(
+            &conn,
+            "b1",
+            "req-1",
+            r#"["preprocess", "ocr", "ocr_local_light", "embeddings", "ner"]"#,
+        );
+        prepare_membership(&conn, "b1", &["c1".to_string()]).unwrap();
+        advance_planning(&conn, "b1", 10, 200).unwrap();
+        let task = |kind| {
+            live_task(&conn, "corpus", "asset", "a1", kind)
+                .unwrap()
+                .unwrap()
+        };
+        let (preprocess, ocr) = (task("preprocess"), task("ocr"));
+        assert!(ocr_contracts(&conn, "b1")
+            .iter()
+            .all(|contract| contract == "ocr:v6_tiny"));
+        assert_eq!(dependency_of(&conn, "b1", &ocr), Some(preprocess.clone()));
+        assert_eq!(state_of(&conn, &ocr), "blocked");
+        for kind in ["embedding", "ner"] {
+            assert_eq!(dependency_of(&conn, "b1", &task(kind)), Some(ocr.clone()));
+            assert_eq!(state_of(&conn, &task(kind)), "blocked");
+        }
+        let settle = |id: &str| {
+            conn.execute(
+                "UPDATE processing_tasks SET state = 'succeeded' WHERE id = ?1",
+                [id],
+            )
+            .unwrap()
+        };
+        settle(&preprocess);
+        assert_eq!(state_of(&conn, &ocr), "pending");
+        settle(&ocr);
+        for kind in ["embedding", "ner"] {
+            assert_eq!(state_of(&conn, &task(kind)), "pending");
+        }
+    }
+
+    /// The same contract serves the button and the batches: the requests
+    /// linked to the task say whether it reads past the text layer.
+    #[test]
+    fn an_ocrl_task_reads_past_native_text_only_when_somebody_asked_for_it() {
+        let ocrl = r#"["ocr", "ocr_local_light"]"#;
+        let with_native = r#"["ocr", "ocr_include_native", "ocr_local_light"]"#;
+        for (operations, native_pages) in [(ocrl, false), (with_native, true)] {
+            let (_dir, conn) = batch_db();
+            save_setting(&conn, "ocrl_engine", "tiny");
+            insert_batch(&conn, "b1", "req-1", operations);
+            prepare_membership(&conn, "b1", &["c1".to_string()]).unwrap();
+            advance_planning(&conn, "b1", 10, 200).unwrap();
+            // a4 is the page whose only text is its native layer.
+            let admitted = live_task(&conn, "corpus", "asset", "a4", "ocr").unwrap();
+            assert_eq!(admitted.is_some(), native_pages);
+            let shared = live_task(&conn, "corpus", "asset", "a1", "ocr")
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                ocr_task_includes_native(&conn, &shared).unwrap(),
+                native_pages
+            );
+
+            // The button on a page the batch has queued joins its task.
+            let manual = ensure_system_batch(&conn, "manual").unwrap();
+            let pressed =
+                admit_or_attach(&conn, &manual, "ocr", "a1", 0, "", "ocr:v6_tiny", None).unwrap();
+            assert_eq!((pressed.task_id, pressed.created), (shared.clone(), false));
+            assert!(ocr_task_includes_native(&conn, &shared).unwrap());
+        }
+    }
+
     #[test]
     fn batch_planning_waits_for_tiny_without_owning_its_flight() {
         use crate::processing::ocr::OCR_TINY_CONTRACT;
@@ -8245,9 +8611,13 @@ mod tests {
             None,
         )
         .unwrap();
+        // In both variants a batch the shared engine does not read.
+        save_setting(&conn, "ocrh_mode", "glm_ocr");
         insert_batch(&conn, "collect", "collect-request", r#"["ocr"]"#);
         prepare_membership(&conn, "collect", &["c1".to_string()]).unwrap();
         assert!(!advance_planning(&conn, "collect", 1, 200).unwrap());
+        let last_error = || read_batch_snapshot(&conn, "collect").unwrap().last_error;
+        assert_eq!(last_error().as_deref(), Some(OCR_CONTRACT_BUSY));
         assert!(list_tasks(&conn, "collect", None, None, None, 100, 0)
             .unwrap()
             .0
@@ -8258,6 +8628,7 @@ mod tests {
         )
         .unwrap();
         assert!(advance_planning(&conn, "collect", 10, 200).unwrap());
+        assert_eq!(last_error(), None);
         let legacy = live_task(&conn, "corpus", "asset", "a1", "ocr")
             .unwrap()
             .unwrap();
@@ -9381,6 +9752,8 @@ mod tests {
     #[test]
     fn shared_in_flight_ocr_attaches_without_a_preprocess_dependency() {
         let (_dir, conn) = batch_db();
+        // In Pro the batch must read with the engine of the shared task.
+        save_setting(&conn, "ocrl_engine", "v5_latin");
         let manual = ensure_system_batch(&conn, "manual").expect("manual batch");
         let shared = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "fp-a1", "ocr:light", None)
             .expect("manual OCR")
@@ -9408,6 +9781,8 @@ mod tests {
     #[test]
     fn queued_ocr_waits_for_combined_preprocess() {
         let (_dir, conn) = batch_db();
+        // In Pro the batch must read with the engine of the shared task.
+        save_setting(&conn, "ocrl_engine", "v5_latin");
         let manual = ensure_system_batch(&conn, "manual").expect("manual batch");
         let queued = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "fp-a1", "ocr:light", None)
             .expect("queued OCR")
@@ -9425,6 +9800,37 @@ mod tests {
         assert_eq!(ocr, queued);
         assert_eq!(dependency_of(&conn, "b1", &ocr), Some(preprocess));
         assert_eq!(state_of(&conn, &ocr), "blocked");
+    }
+
+    /// A batch that cannot share the queued OCR leaves it runnable: held
+    /// without a dependency, nothing would ever release it.
+    #[test]
+    fn a_batch_waiting_for_another_engine_does_not_hold_its_task() {
+        let (_dir, conn) = batch_db();
+        save_setting(&conn, "ocrl_engine", "tiny");
+        save_setting(&conn, "ocrh_mode", "glm_ocr");
+        let manual = ensure_system_batch(&conn, "manual").unwrap();
+        for (batch, operations, queued) in [
+            ("b1", r#"["preprocess", "ocr"]"#, "ocr:v6_tiny"),
+            (
+                "b2",
+                r#"["preprocess", "ocr", "ocr_local_light"]"#,
+                "ocr:high",
+            ),
+        ] {
+            let task = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "fp", queued, None)
+                .unwrap()
+                .task_id;
+            insert_batch(&conn, batch, batch, operations);
+            prepare_membership(&conn, batch, &["c1".to_string()]).unwrap();
+            assert!(!advance_planning(&conn, batch, 3, 200).unwrap());
+            assert_eq!(state_of(&conn, &task), "pending", "{queued}");
+            conn.execute(
+                "UPDATE processing_tasks SET state = 'succeeded' WHERE id = ?1",
+                [&task],
+            )
+            .unwrap();
+        }
     }
 
     /// S4 (L3/L5): when the same batch corrects a page and derives from it,
@@ -11321,6 +11727,43 @@ mod tests {
                 .task_id,
             task.task_id
         );
+    }
+
+    #[test]
+    fn batches_waiting_for_another_engine_do_not_starve_the_rest() {
+        let (_dir, conn) = batch_db();
+        save_setting(&conn, "ocrl_engine", "tiny");
+        let manual = ensure_system_batch(&conn, "manual").unwrap();
+        let held = admit_or_attach(&conn, &manual, "ocr", "a1", 0, "", "ocr:high", None).unwrap();
+        let waiting: Vec<String> = (0..6).map(|n| format!("w{n}")).collect();
+        for id in &waiting {
+            insert_batch(&conn, id, id, r#"["ocr", "ocr_local_light"]"#);
+            prepare_membership(&conn, id, &["c1".to_string()]).unwrap();
+        }
+        insert_batch(&conn, "z", "z", r#"["embeddings"]"#);
+        prepare_membership(&conn, "z", &["c2".to_string()]).unwrap();
+        let tick = || {
+            for id in planning_batches(&conn).unwrap() {
+                advance_planning(&conn, &id, 1, 200).unwrap();
+            }
+        };
+        let planned = |id: &str| read_batch_snapshot(&conn, id).unwrap().planning_done;
+        for _ in 0..20 {
+            tick();
+        }
+        assert!(planned("z"));
+        assert!(!waiting.iter().any(|id| planned(id)));
+
+        // Each of them goes on as soon as the page is free.
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'cancelled' WHERE id = ?1",
+            [held.task_id],
+        )
+        .unwrap();
+        for _ in 0..20 {
+            tick();
+        }
+        assert!(waiting.iter().all(|id| planned(id)));
     }
 
     #[test]
@@ -13273,6 +13716,187 @@ mod tests {
         assert_eq!(task_state(&conn, "t-contract"), "blocked");
         assert_eq!(task_state(&conn, "t-embed"), "blocked");
         assert_eq!(resume_ocr_configuration_blocked(&conn).unwrap(), 0);
+    }
+
+    #[test]
+    fn the_ocrl_package_and_the_cloud_key_each_resume_only_their_own_ocr() {
+        let (_dir, conn) = batch_db();
+        assert!(!has_ocrl_package_blocked(&conn).unwrap());
+        assert_eq!(resume_ocrl_package_blocked(&conn).unwrap(), 0);
+        for (id, kind, code, contract) in [
+            ("t-key", "ocr", "configuration_required_ocr", "ocr:light"),
+            (
+                "t-tiny",
+                "ocr",
+                "configuration_required_ocrl",
+                "ocr:v6_tiny",
+            ),
+            (
+                "t-embed",
+                "embedding",
+                "configuration_required_embedding",
+                "",
+            ),
+        ] {
+            insert_blocked_unit(&conn, id, kind, code, "configuration: missing");
+            conn.execute(
+                "UPDATE processing_tasks SET contract_hash = ?2 WHERE id = ?1",
+                [id, contract],
+            )
+            .unwrap();
+        }
+        let states = || ["t-key", "t-tiny", "t-embed"].map(|id| task_state(&conn, id));
+
+        // The key (local mode needs none) leaves the package's task waiting.
+        assert_eq!(resume_ocr_configuration_blocked(&conn).unwrap(), 1);
+        assert_eq!(states(), ["pending", "blocked", "blocked"]);
+
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'blocked', last_error_code = 'configuration_required_ocr'
+             WHERE id = 't-key'",
+            [],
+        )
+        .unwrap();
+        assert!(has_ocrl_package_blocked(&conn).unwrap());
+        assert_eq!(resume_ocrl_package_blocked(&conn).unwrap(), 1);
+        assert_eq!(states(), ["blocked", "pending", "blocked"]);
+        assert!(!has_ocrl_package_blocked(&conn).unwrap());
+
+        // A task an earlier build parked under the plain OCR code.
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'blocked', last_error_code = 'configuration_required_ocr'
+             WHERE id = 't-tiny'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(resume_ocrl_package_blocked(&conn).unwrap(), 1);
+        assert_eq!(states(), ["blocked", "pending", "blocked"]);
+    }
+
+    /// Library work wakes only when the engine the library reads with now can
+    /// run, whatever it was waiting for.
+    #[test]
+    fn library_ocr_wakes_only_when_the_chosen_engine_can_run() {
+        type Resume = fn(&Connection) -> Result<usize, String>;
+        let key_saved: Resume = resume_ocr_configuration_blocked;
+        let setting_changed: Resume = resume_library_ocr_blocked;
+        let installed: Resume = resume_ocrl_package_blocked;
+        const KEY: &str = "configuration_required_ocr";
+        const PACKAGE: &str = "configuration_required_ocrl";
+        // (what the work waits for, engine now, key, what happened, wakes in Lite)
+        for (code, engine, key, event, lite) in [
+            // Waiting for the package.
+            (PACKAGE, "ocrl", "sk-test", key_saved, false),
+            (PACKAGE, "ocrl", "sk-test", setting_changed, false),
+            (PACKAGE, "ocrl", "", installed, true),
+            (PACKAGE, "ocrh", "", setting_changed, false),
+            (PACKAGE, "ocrh", "sk-test", setting_changed, true),
+            (PACKAGE, "ocrh", "sk-test", key_saved, true),
+            (PACKAGE, "ocrh", "", installed, false),
+            // Waiting for the key.
+            (KEY, "ocrh", "", installed, false),
+            (KEY, "ocrh", "sk-test", installed, false),
+            (KEY, "ocrh", "", key_saved, false),
+            (KEY, "ocrh", "sk-test", key_saved, true),
+            (KEY, "ocrl", "", setting_changed, false),
+            (KEY, "ocrl", "sk-test", key_saved, false),
+            (KEY, "ocrl", "", installed, true),
+        ] {
+            let (_dir, conn) = batch_db();
+            save_setting(&conn, "ocrl_engine", "tiny");
+            save_setting(&conn, "library_ocr_engine", engine);
+            save_setting(&conn, "glm_ocr_api_key", key);
+            insert_blocked_unit(&conn, "t", "bibliography_extract", code, "configuration: x");
+            let needs_the_shared_engine = has_ocrl_package_blocked(&conn).unwrap();
+            let woken = event(&conn).unwrap() == 1;
+            assert_eq!(woken, task_state(&conn, "t") == "pending");
+            let case = format!("{code} {engine} key={key:?}");
+            if cfg!(feature = "local-ml") {
+                // Pro reads the library here, with v5 until the package comes.
+                assert!(woken, "{case}");
+            } else {
+                assert_eq!(woken, lite, "{case}");
+                assert_eq!(needs_the_shared_engine, engine == "ocrl", "{case}");
+            }
+        }
+        // With v5, Pro's default, the package is nothing to the library.
+        if cfg!(feature = "local-ml") {
+            for (event, woken) in [(key_saved, 1), (setting_changed, 1), (installed, 0)] {
+                let (_dir, conn) = batch_db();
+                insert_blocked_unit(&conn, "t", "bibliography_extract", PACKAGE, "x");
+                assert!(!has_ocrl_package_blocked(&conn).unwrap());
+                assert_eq!(event(&conn).unwrap(), woken);
+            }
+        }
+    }
+
+    #[test]
+    fn a_retry_reopens_an_ocrl_task_waiting_for_its_package() {
+        let (_dir, conn) = batch_db();
+        insert_batch(&conn, "b1", "req-1", r#"["ocr", "ocr_local_light"]"#);
+        let block = || {
+            conn.execute(
+                "UPDATE processing_tasks SET state = 'blocked', last_error_code = 'configuration_required_ocrl'",
+                [],
+            )
+            .unwrap()
+        };
+        let task = admit_or_attach(&conn, "b1", "ocr", "a1", 0, "", "ocr:v6_tiny", None)
+            .unwrap()
+            .task_id;
+        block();
+        assert!(requeue_ocr_configuration_blocked_task(&conn, &task).unwrap());
+        assert_eq!(task_state(&conn, &task), "pending");
+        block();
+        let blocked = || {
+            read_batch_snapshot(&conn, "b1")
+                .unwrap()
+                .configuration_blocked_tasks
+        };
+        assert_eq!(blocked(), 1);
+        assert_eq!(retry_failed(&conn, "b1", None).unwrap(), 1);
+        assert_eq!(
+            (task_state(&conn, &task).as_str(), blocked()),
+            ("pending", 0)
+        );
+    }
+
+    #[test]
+    fn a_snapshot_says_whether_pages_are_left_for_the_shared_engine() {
+        let ocrl = r#"["ocr", "ocr_local_light"]"#;
+        let (_dir, conn) = batch_db();
+        save_setting(&conn, "ocrl_engine", "tiny");
+        let needs = |id: &str| {
+            read_batch_snapshot(&conn, id)
+                .unwrap()
+                .needs_shared_ocr_engine
+        };
+        save_setting(&conn, "ocrh_mode", "glm_ocr");
+        insert_batch(&conn, "high", "req-1", r#"["ocr"]"#);
+        insert_batch(&conn, "text", "req-2", r#"["embeddings"]"#);
+        assert!(!needs("high") && !needs("text"));
+
+        // Before planning it answers from the request, then from the tasks.
+        insert_batch(&conn, "ocrl", "req-3", ocrl);
+        prepare_membership(&conn, "ocrl", &["c1".to_string()]).unwrap();
+        assert!(needs("ocrl"));
+        advance_planning(&conn, "ocrl", 10, 200).unwrap();
+        assert!(needs("ocrl"));
+        conn.execute("UPDATE processing_tasks SET state = 'succeeded'", [])
+            .unwrap();
+        assert!(!needs("ocrl"));
+
+        // Every page of i2 already has text: nothing to download for.
+        conn.execute(
+            "INSERT INTO extractions (id, asset_id, text_content, method, created_at)
+             VALUES ('e6', 'a6', 'texto', 'ocr', 1)",
+            [],
+        )
+        .unwrap();
+        insert_batch(&conn, "done", "req-4", ocrl);
+        prepare_membership(&conn, "done", &["c2".to_string()]).unwrap();
+        advance_planning(&conn, "done", 10, 200).unwrap();
+        assert!(!needs("done"));
     }
 
     #[test]

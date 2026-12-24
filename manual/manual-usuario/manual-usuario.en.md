@@ -12,7 +12,7 @@ To check which version and which variant you have installed, look at the status 
 
 This manual follows the whole journey: **set up the workspace → gather sources → get and review text → search and analyse → investigate → write with citations → export and back up**. You do not need to configure every feature to get started.
 
-**One manual for both variants.** EntropIA ships as **Lite** (all AI through Internet services) and **Pro** (AI engines that run on your computer, plus the same remote services as an option). Screens, buttons and workflows are the same; what changes is *who does* the text recognition, the transcription and the AI tasks. This manual describes the common base and marks the differences with **In Pro** or **In Lite** notes. The full summary is in [Lite and Pro: what changes](#lite-y-pro).
+**One manual for both variants.** EntropIA ships as **Lite** (AI through Internet services, except text recognition with OCRL, which runs on your computer) and **Pro** (AI engines that run on your computer, plus the same remote services as an option). Screens, buttons and workflows are the same; what changes is *who does* the text recognition, the transcription and the AI tasks. This manual describes the common base and marks the differences with **In Pro** or **In Lite** notes. The full summary is in [Lite and Pro: what changes](#lite-y-pro).
 
 > **Features of the next version.** This manual follows the version under development. The following is already described but arrives in the version after 1.7.1; if your status bar says 1.7.1 or lower you will not see it yet: the [help chat](#ayuda-en-la-app); in the [Internet Archive importer](#internet-archive), file kinds, images, whole-record selection and batch import; **Save the graph for Gephi** in [3D relations](#relaciones-3d); the **OpenAI-compatible server** on the OpenRouter card ([16.1](#capitulo-16-configuracion-y-herramientas-generales)); **Rename speakers**; and, in Pro, the local GLM-OCR engine, the Qwen3-VL corrector, Parakeet with speaker detection, layout-assisted OCRL and the `models_setup` MCP tool.
 
@@ -79,12 +79,12 @@ If this is your first time using EntropIA, start here. In this walkthrough you w
 
 ![Quick walkthrough: collection, import, open, text and search.](images/01-inicio-rapido-flujo.svg)
 
-Pick a scanned PDF or a **PNG or JPG** image you can use as an example. If it contains private information, choose another file for the test: in Lite, when you ask for text recognition, EntropIA sends the page or image to the GLM-OCR service over the Internet.
+Pick a scanned PDF or a **PNG or JPG** image you can use as an example. If it contains private information, choose another file for the test: in Lite, when you ask for recognition with **OCRH**, EntropIA sends the page or image to the GLM-OCR service over the Internet.
 
 **Before you start:**
 
-- **In Lite**, recognising text in images or PDFs requires an Internet connection and a GLM-OCR access key. If it is already configured, go on to step 1. If not, open **Settings → Remote APIs → GLM-OCR**, paste the key, click **Test connection** and then **Save changes**. You get the key from the provider's account; EntropIA does not create that account for you.
-- **In Pro**, the first time you open the application its local AI base downloads by itself (a notice shows progress and lets you pause or retry) and then the dependencies install. Once that finishes, you can recognise text offline with **OCRL**, or with **OCRH** according to the mode chosen in Settings. No key is needed for this chapter's walkthrough.
+- **In Lite**, recognising text in images or PDFs with **OCRH** requires an Internet connection and a GLM-OCR access key. If it is already configured, go on to step 1. If not, open **Settings → Remote APIs → GLM-OCR**, paste the key, click **Test connection** and then **Save changes**. You get the key from the provider's account; EntropIA does not create that account for you. If you have no key, use **OCRL**: it reads on your computer, free, after downloading its package once (67 MiB).
+- **In Pro**, the first time you open the application its local AI base downloads by itself (a notice shows progress and lets you pause or retry) and then the dependencies install. Once that finishes, you can recognise text on your computer with **OCRL**, which comes with Pro’s AI base, or with **OCRH** according to the mode chosen in Settings. No key is needed for this chapter's walkthrough.
 
 More details in [Settings](#capitulo-16-configuracion-y-herramientas-generales) and, for Pro, in [Local engines](#motores-locales-pro).
 
@@ -154,7 +154,7 @@ Importing does **not** run OCR or transcribe audio automatically. The one except
 If there is already processed text —for example, the native text of a digital PDF— choose **Extracted text** to see it. If the page is a scan or a photo, it has no text yet: it has to be recognised.
 
 1. With a PDF or a **PNG/JPG** image open, choose **Text** in the right panel.
-2. Click **OCRH** to recognise the words visible on the page and wait for it to finish. Pro also has **OCRL**, a faster local recognition that works offline. If your computer has no GPU that can run GLM-OCR (NVIDIA, or AMD, Intel or Apple with 4 GB of video memory), use **OCRL**: local OCRH runs on the processor and takes about 15 minutes per page, while OCRL takes seconds.
+2. Click **OCRH** to recognise the words visible on the page and wait for it to finish. There is also **OCRL**, a faster recognition that runs on your computer, in Lite and in Pro, and works offline: in Lite, the first time it asks before downloading its package (67 MiB); in Pro it comes with Pro’s AI base. In Pro, if your computer has no GPU that can run GLM-OCR (NVIDIA, or AMD, Intel or Apple with 4 GB of video memory), use **OCRL**: local OCRH runs on the processor and takes about 15 minutes per page, while OCRL takes seconds.
 3. **In Lite**, OCRH uses GLM-OCR over the Internet and needs a valid key. **In Pro**, OCRH uses the local engine or GLM-OCR according to the **OCRH mode** in Settings. In both, clicking OCRH always runs the page through the OCR engine, even if it already had native text, and replaces it.
 4. When the result appears, compare it with the original page.
 
@@ -223,7 +223,7 @@ If you delete a collection, a document or a page, it disappears from every tab t
 
 EntropIA is a desktop application for gathering materials, recognising text, searching information, taking notes, analysing sources and writing from your documents. There are two variants, **Lite** and **Pro**, built from the same code: they share screens, archive and workflows (see [2.3](#lite-y-pro)).
 
-Your notes and files are stored on this computer. **In Lite**, to recognise text, transcribe audio and use the artificial intelligence features, EntropIA connects over the Internet to other services, which need a valid access key. **In Pro**, those same tasks can run on your computer, offline, with local engines; the remote services remain as an option or fallback.
+Your notes and files are stored on this computer. **In Lite**, to recognise text with OCRH, transcribe audio and use the artificial intelligence features, EntropIA connects over the Internet to other services, which need a valid access key. **In Pro**, those same tasks can run on your computer, offline, with local engines; the remote services remain as an option or fallback.
 
 A typical workflow is:
 
@@ -237,8 +237,8 @@ Automatic answers and summaries are aids for your work. Always check quotations,
 |---|---|---|
 | Create collections, import, browse local files, take notes and write | Nothing else. | Nothing else. |
 | Search words, see frequent phrases and count frequencies over stored text | Nothing else: you first need the text. | Same as Lite. |
-| Recognise text in images or PDFs | **OCRH**: Internet and a GLM-OCR / z.ai key. | Local **OCRL** or **OCRH**, offline; or remote GLM-OCR if you choose it in **OCRH mode**. |
-| Fix a layout box and re-recognise its text | Internet and the GLM-OCR key: each box is one request to the provider. | Same as Lite: box correction uses remote GLM-OCR. |
+| Recognise text in images or PDFs | Local **OCRL**, free and without a key; or **OCRH**: Internet and a GLM-OCR / z.ai key. | Local **OCRL** or **OCRH**, offline; or remote GLM-OCR if you choose it in **OCRH mode**. |
+| Fix a layout box and re-recognise its text | Local **OCRL**, offline and without a key. | Same as Lite. |
 | View and export a document's process history | Nothing else: the history stays on this computer. | Same as Lite. |
 | Transcribe audio or dictate | Internet and AssemblyAI; microphone permission for dictation. | Local transcription and dictation (Parakeet or Whisper), or AssemblyAI according to **STT mode**. |
 | Correct, summarise and extract entities and relations | Internet and OpenRouter (or an OpenAI-compatible server, see [16.1](#capitulo-16-configuracion-y-herramientas-generales)); Vercel AI Gateway as an optional fallback. | The local model (Gemma) or OpenRouter according to **LLM mode**; the local Qwen3-VL corrector for OCRC; local spaCy for NER. |
@@ -247,7 +247,7 @@ Automatic answers and summaries are aids for your work. Always check quotations,
 | Use Investigate and the Writing agent | Internet and OpenRouter. | Same as Lite: these two tools always use OpenRouter. |
 | Use the [help chat](#ayuda-en-la-app) | Frequent questions, nothing else; everything else, the OpenRouter key with credit. | With **LLM mode** set to **Local**, Gemma answers on the computer from the manual, with no key; to take actions or read your documents, the OpenRouter key. In the other modes, same as Lite. |
 | Import from Internet Archive | Internet; no account or key needed. | Same as Lite. |
-| Sync and search your Zotero library (**Library**) | Zotero open with local communication; OpenRouter to search by meaning and GLM-OCR to read scanned PDFs. | Zotero open; the OCR and embedding engines you chose (local or remote). |
+| Sync and search your Zotero library (**Library**) | Zotero open with local communication; OpenRouter to search by meaning and GLM-OCR to read scanned PDFs, or local OCRL if you choose it in Settings. | Zotero open; local OCRL to read scanned PDFs and the embedding engine you chose (local or remote). |
 | Cite from Zotero | Zotero open on this computer with local communication enabled. | Same as Lite. |
 | Annotate Library PDFs and sync the annotations with Zotero | Internet and a Zotero Web API key with write access to your personal library. | Same as Lite. |
 | Connect an external assistant (Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor or another MCP assistant) | The assistant installed on this computer, with its own provider and account. Reading the archive costs nothing with EntropIA's providers. | Same as Lite. |
@@ -281,7 +281,7 @@ Both variants have the same screens, the same archive and the same workflows: co
 
 | Task | **EntropIA Lite** | **EntropIA Pro** |
 |---|---|---|
-| Fast OCR (**OCRL**) | Not available. | Local PaddleOCR, with layout and reading order. |
+| Fast OCR (**OCRL**) | PP-DocLayoutV4 + PP-OCRv6 Tiny, on the computer: finds the blocks of the page and reads the text. It downloads once (67 MiB), after asking you. | PP-DocLayoutV3 + PP-OCRv5 Latin, on the computer: it comes with Pro’s AI base, nothing else to download. In **OCRL engine** you can also choose the engine of Lite, which is faster, with the same download. |
 | High-accuracy OCR (**OCRH**) | Remote GLM-OCR (z.ai). | **OCRH mode**: local (PaddleOCR-VL, or local GLM-OCR with a GPU), remote GLM-OCR or **Automatic**. |
 | OCR correction (**OCRC**) | OpenRouter. | OpenRouter or the local **Qwen3-VL** corrector when there is no remote key. |
 | Transcription (**STT**) | AssemblyAI. | **STT mode**: local (Parakeet TDT or Whisper, with optional speaker detection), AssemblyAI or **Automatic**. |
@@ -292,9 +292,9 @@ Both variants have the same screens, the same archive and the same workflows: co
 | Chat passage reranking | `cohere/rerank-4-fast` through OpenRouter. | Local BGE v2 M3 reranker. |
 | **AI dependencies** tab | Not shown. | State and installation of the AI base and its components. |
 | Installation | Small installer, no models. Windows, macOS and Linux. | Light installer; the AI base (about 2.2 GB) downloads by itself at start-up. Windows and Linux. |
-| Privacy | Every AI task sends the necessary content to the provider. | With the local modes, content never leaves the computer. |
+| Privacy | Every AI task except OCRL sends the necessary content to the provider. | With the local modes, content never leaves the computer. |
 
-In both, layout box correction uses remote GLM-OCR, Investigate and the Writing agent use OpenRouter, and the help chat uses OpenRouter for whatever it cannot answer on the computer (in Pro with **LLM mode** set to **Local**, Gemma answers on the computer).
+In both, layout box correction uses OCRL on the computer, Investigate and the Writing agent use OpenRouter, and the help chat uses OpenRouter for whatever it cannot answer on the computer (in Pro with **LLM mode** set to **Local**, Gemma answers on the computer).
 
 **Which one suits me?** Lite if you want to start quickly, on any system, and do not mind paying for provider usage. Pro if you work with sensitive material that must not leave the computer, process large volumes or are not always online; in exchange it needs more disk, a long first download and a more powerful computer.
 
@@ -312,7 +312,7 @@ In both, layout box correction uses remote GLM-OCR, Investigate and the Writing 
 | **Asset** | Some controls say "asset": it means a page or file inside a document. |
 | **Corpus** | The set of documents and collections you gather to work with. |
 | **Extracted text** | Digital text obtained from a page, an image or an audio file. It is not created just by importing. |
-| **OCR** | Recognition of the visible words in an image or scanned PDF. In Lite it is requested over the Internet; in Pro it can run on the computer. |
+| **OCR** | Recognition of the visible words in an image or scanned PDF. With OCRL it runs on the computer; with OCRH it is requested over the Internet in Lite and can run on the computer in Pro. |
 | **Transcription** | Text generated from the words in an audio file. In Lite it is requested over the Internet; in Pro it can run on the computer. |
 | **Metadata** | Data describing a file, such as its name, type and other fields. |
 | **Topic** | A tag to classify a document, for example `migration` or `housing`. |
@@ -329,7 +329,7 @@ In both, layout box correction uses remote GLM-OCR, Investigate and the Writing 
 | **Native text** | Digital text a PDF already carries. It is stored at import, without OCR; **OCRH** replaces it if you ask to recognise the page. |
 | **Context for the AI** | A description of a collection (topic, period, conventions, spellings of names) read by the Chat, Investigate, OCR correction and the Writing agent. |
 | **Alias** | An alternative form of a name (`C. Cuevas`) joined to its canonical name (`Carmela Cuevas`) across the whole archive. |
-| **Variant** | **Lite** (AI over the Internet) or **Pro** (local AI plus optional remote services). |
+| **Variant** | **Lite** (AI over the Internet, with OCRL on the computer) or **Pro** (local AI plus optional remote services). |
 | **Help chat** | An assistant that explains how to use EntropIA from this manual; it is different from the Research chat. |
 | **MCP** | The protocol an external assistant (Claude Code, Codex…) uses to connect to EntropIA and query your archive. |
 
@@ -394,7 +394,7 @@ You can bring public PDFs and images from [archive.org](https://archive.org) wit
 
 **Batch import.** When you queued a whole search, EntropIA imports it in batches: it prepares one (**Batch of N records · X of Y already processed**), imports it and moves on to the next. If you close the importer or the application, the queue pauses; when you reopen the dialog, **Batch import pending** offers **Continue the queue** or **Discard the queue**. When it is done you are told the whole search was imported.
 
-Only one Internet Archive import runs at a time. If you close the dialog or the application while a regular import is downloading, reopening it shows **Imports in progress → Resume import**. As with your own files, importing does not run OCR: if the PDF carries legible digital text, it is stored as native text; scanned pages and images need **OCRH** (or **OCRL** in Pro) or a batch. Check the usage rights of each work before reusing it.
+Only one Internet Archive import runs at a time. If you close the dialog or the application while a regular import is downloading, reopening it shows **Imports in progress → Resume import**. As with your own files, importing does not run OCR: if the PDF carries legible digital text, it is stored as native text; scanned pages and images need **OCRL**, **OCRH** or a batch. Check the usage rights of each work before reusing it.
 
 <a id="paquetes-entropia-app"></a>
 **EntropIA App packages.** What you record with the mobile app arrives as a `.entropia.zip` file. Open **Home → Import → Import EntropIA App package** and press **Choose package**. EntropIA checks the whole package before writing anything and shows its **Fingerprint** (eight characters): compare it with the one the app shows. If the package as a whole has a problem, nothing is imported; if the problem is in a single entry, that one is rejected with its reason and the rest is imported. When you press **Import**, the batch becomes a collection with the same name: the photos and the pages of each document stay in order, with the edited version as the current one and the original untouched; interviews bring their audio, markers and consent. Interviews whose consent is pending or denied are skipped. At the end, the **Import result** counts what was imported, skipped and rejected, and gives the **Acknowledgement code** to compare with the app.
@@ -506,12 +506,12 @@ You can hide the right panel and show it again with the side control.
 
 1. In **Layout**, select the affected block or, if the text has no box, the block that precedes it in reading order.
 2. In the inspector, under **Fix box**, choose **Adjust box** to change that block's box, or **New box after this one** to draw a new box right after it.
-3. On the document, the box is highlighted with handles. Drag an edge or a corner to stretch it —for example, its height until the whole paragraph fits— or the inside to move it. You can adjust it several times: the provider is not called yet.
+3. On the document, the box is highlighted with handles. Drag an edge or a corner to stretch it —for example, its height until the whole paragraph fits— or the inside to move it. You can adjust it several times: nothing is recognised yet.
 4. Click **Recognize box text**. **Cancel** discards the box without changing anything.
 
-EntropIA crops the page to that box and sends only that crop to GLM-OCR. The block keeps its place in the reading order, and a new box goes immediately after the chosen block. The recognised text enters **Extracted text** in that same place: it replaces the block's previous text and respects any hand corrections you made in the rest. If it cannot find the previous text (for example, because you rewrote that passage), it places it after the previous block; if it cannot place it either, it appends it at the end and tells you so you can move it.
+EntropIA crops the page to that box and reads only that crop with OCRL, on your computer. The block keeps its place in the reading order, and a new box goes immediately after the chosen block. The recognised text enters **Extracted text** in that same place: it replaces the block's previous text and respects any hand corrections you made in the rest. If it cannot find the previous text (for example, because you rewrote that passage), it places it after the previous block; if it cannot place it either, it appends it at the end and tells you so you can move it.
 
-It needs the Internet and the GLM-OCR key —in Pro too— and each recognition is one request to the provider. If the layout changed while you were editing —for example, because another OCR of the same document finished— nothing is saved and you have to try again. As with a manual edit, search updates by itself; existing entities and triples are not redone until you ask.
+It needs no key and costs nothing. In Lite, if the OCRL package is missing, it asks before downloading it. Pro reads the box with the chosen **OCRL engine**: PP-OCRv5 Latin, unless you chose the one of Lite and its package is downloaded. If the layout changed while you were editing —for example, because another OCR of the same document finished— nothing is saved and you have to try again. As with a manual edit, search updates by itself; existing entities and triples are not redone until you ask.
 
 In **Metadata**, review the file data. **Custom metadata** lets you add a field, edit its value or remove it. It does not change the original file.
 
@@ -558,14 +558,14 @@ Text lets you search and analyse what appears on a page or is said in an audio f
 ### 6.1. OCR of a PDF or image
 
 1. Select a PDF or a supported image.
-2. Open **Text** and click **OCRH** (in Pro you can also use **OCRL**).
+2. Open **Text** and click **OCRL** or **OCRH**.
 3. Wait for the request to finish.
 4. Read the result and compare it with the original page.
 5. Correct the relevant errors by hand if needed.
 
 | Button | In Lite | In Pro |
 |---|---|---|
-| **OCRL** (*Extract text*) | Not shown. | Fast local OCR with PaddleOCR: detects the page layout and assembles the text in reading order. No connection or key. |
+| **OCRL** (*Extract text*) | Fast local OCR: PP-DocLayoutV4 detects the page layout and PP-OCRv6 Tiny reads the text, in reading order. No key, no cost. The first time it asks before downloading its package (67 MiB, only once); after that it works offline. | Fast local OCR: PP-DocLayoutV3 detects the layout and PP-OCRv5 Latin reads the text. It comes with Pro’s AI base: no other download, no key, no cost, and it works offline. In **Settings → Engines → OCRL engine** you can also choose the engine of Lite, which is faster and downloads once. |
 | **OCRH** (*High-accuracy OCR*) | GLM-OCR over the Internet; needs the key in **Settings → Remote APIs**. Tables are shown as tables. | According to **OCRH mode**: **Local** (the engine of **Local OCRH engine**: PaddleOCR-VL or local GLM-OCR with an NVIDIA GPU), remote **GLM-OCR (z.ai)** or **Automatic** (tries GLM-OCR and, if it fails or returns nothing, the local one). |
 
 **Native text and OCR.** Digital PDFs already carry their text, which is stored at import. Clicking OCRH (or OCRL) always runs the page through the chosen engine and replaces that native text with the recognised one; useful when the digital text is broken —for example, gibberish because the PDF's fonts lack their character map—. If the page already had manual corrections, EntropIA asks for confirmation before replacing them.
@@ -1008,9 +1008,11 @@ In **Writing → Export**, leave **Include the bibliography** on if you want the
 2. In **Writing → Zotero**, choose the library in the **Library** menu and click **Synchronize library**.
 3. The tab shows progress: **Works** and **Passages** processed, the work in progress with its page and the estimated time left. When it finishes, it says **Library up to date** or how many new works and attachments were added. If some works or passages could not be processed, it says so separately: **Synced, but N works or passages failed to process**. **Refresh** only renews the reference list; it does not restart a sync in progress.
 
-Sync works in the background and continues when you reopen EntropIA; works you opened recently are processed first. For each work it reads the attached PDFs and saved web snapshots: it uses the PDF's digital text when legible and runs OCR on scanned pages or pages with illegible text (**GLM-OCR** in Lite; in Pro, the **OCRH mode** engine). It then prepares the works and their passages for search by meaning with the **embedding model** (OpenRouter in Lite; in Pro, the one chosen in **BGE-M3 embeddings**). If one of those keys is missing, progress says **waiting** and what to configure; the rest continues. If Zotero stops responding, sync goes **Paused** and retries by itself when it answers.
+Sync works in the background and continues when you reopen EntropIA; works you opened recently are processed first. For each work it reads the attached PDFs and saved web snapshots: it uses the PDF's digital text when legible and runs OCR on scanned pages or pages with illegible text (in Lite, **GLM-OCR** or **OCRL**, according to **Settings → Remote APIs → Library OCR**; in Pro, always OCRL, with the chosen **OCRL engine**). It then prepares the works and their passages for search by meaning with the **embedding model** (OpenRouter in Lite; in Pro, the one chosen in **BGE-M3 embeddings**). If one of those keys or the OCRL package is missing, progress says **waiting** and what to configure; the rest continues. If Zotero stops responding, sync goes **Paused** and retries by itself when it answers.
 
-> **Costs and privacy.** In Lite, reading the scanned PDFs of a large library may mean a significant number of paid pages at GLM-OCR, and the works' text is sent to OpenRouter to compute their embeddings. In Pro, with local OCR and embeddings, nothing is paid or sent, but processing a large library takes time. Try a small library or group first.
+**What reads the scanned pages.** In Lite, **Library OCR** starts on **OCRH**, remote and paid. With **OCRL** they are read on your computer, free; if its package is missing, the works that need OCR wait and go on by themselves once you download it: they never go to the cloud instead. In Pro they are read with the chosen **OCRL engine**, which starts on PP-OCRv5 Latin; if you choose the one of Lite, the Library goes on with PP-OCRv5 Latin while its package is missing. Changing the engine does not read again what is already read; works still waiting use the engine chosen at the moment they run.
+
+> **Costs and privacy.** In Lite with OCRH, reading the scanned PDFs of a large library may mean a significant number of paid pages at GLM-OCR, and the works' text is sent to OpenRouter to compute their embeddings. In Pro, with local OCR and embeddings, nothing is paid or sent, but processing a large library takes time. Try a small library or group first.
 
 > **You do not pay twice.** If you use [sync](#capitulo-15-sincronizacion-y-nube) with the same account on several computers, the GLM-OCR text and embeddings one computer already paid for travel through EntropIA's cloud. Another computer with the same Zotero and the same OCR and embedding configuration completes **Works** and **Passages** with those results instead of asking the provider again. The same goes for your collections' embeddings. When you sign in for the first time, the computer waits a moment for the cloud before the first paid call.
 
@@ -1040,10 +1042,10 @@ The search sends your query to the embedding provider to search by meaning; **Se
 Some PDFs carry digital text that looks complete but is illegible, or were processed by an earlier version that did not detect it. **Reprocess text**, in the Library and in the header of a work with a PDF, finds those cases and reads them again.
 
 1. Click **Reprocess text**. EntropIA checks the attachments (**Looking for works with damaged text…**).
-2. Read the summary: affected attachments and pages, **Pages for GLM-OCR**, pages fixed without OCR, OCR that is reused and the **Estimated cost** in dollars. **Not queued** lists the attachments that cannot be read or are already being processed.
-3. Click **Reprocess (≈ USD …)** to queue them, or **Cancel**.
+2. Read the summary: affected attachments and pages, **Pages for GLM-OCR** (or **Pages for OCRL**), pages fixed without OCR, OCR that is reused and the **Estimated cost** in dollars, which with OCRL is **no OCR cost**. **Not queued** lists the attachments that cannot be read or are already being processed.
+3. Click **Reprocess (≈ USD …)** (with OCRL, **Reprocess**) to queue them, or **Cancel**.
 
-The cost is an estimate (it assumes about 3,000 text units per page); the provider charges the real price. Progress, pausing and cancelling are in **Settings → Batches**.
+With GLM-OCR, the cost is an estimate (it assumes about 3,000 text units per page); the provider charges the real price. Progress, pausing and cancelling are in **Settings → Batches**.
 
 <a id="anotaciones-zotero"></a>
 ### 12.7. Annotate Library PDFs
@@ -1371,7 +1373,7 @@ Batches let you process several collections at once: **OCR** to recognise text, 
 
 1. Open **Settings → Batches** and select one or more collections. **Select all** ticks every available one.
 2. Choose **OCR** to recognise words in images or PDFs (with **Include native text** ticked, pages that only have the PDF's native text also go through OCR, and that text is replaced; pages that already went through OCR are still skipped), **Embeddings** to prepare a similarity comparison, **Entities**, **Triples**, **OCR correction**, **Summaries**, or several at once. Then click **Analyze selection**. If you ticked Embeddings, Entities, Triples, OCR correction, Summaries or a schema and have not saved the OpenRouter key yet, the button stays disabled and, on hover, says the key must first be loaded in **Settings → Remote APIs → OpenRouter**.
-   **In Pro**, with the **OCRH mode** set to **Local**, the batch uses OCRL (layout + PaddleOCR, seconds per page). Tick **Local OCRH** to use layout + local OCRH (PaddleOCR-VL or GLM-OCR): more accurate and much slower. Without a GPU that can run GLM-OCR, the form warns that local OCRH takes about 15 minutes per page. The **OCRH** button of a document does the same: before running it on the processor it asks, and offers **Use OCRL** or **Run OCRH anyway**.
+   Next to **OCR**, choose **OCRL** or **OCRH**. **OCRL** reads on your computer, free and without a key, in seconds per page; in Lite, or in Pro if you chose the engine of Lite, EntropIA asks before downloading its package (67 MiB) if it is missing. **OCRH** uses GLM-OCR in Lite and the **OCRH mode** in Pro; on **Local** it runs layout + local OCRH (PaddleOCR-VL or GLM-OCR), much slower. **OCRH** comes chosen, except in Pro with the **OCRH mode** set to **Local**, where **OCRL** does. The saved flows you already had stay as before; new ones remember your choice. In Pro, without a GPU that can run GLM-OCR, the form warns that local OCRH takes about 15 minutes per page. The **OCRH** button of a document does the same: before running it on the processor it asks, and offers **Use OCRL** or **Run OCRH anyway**.
 3. Review which documents and tasks the proposal includes. If the scope is wrong, discard it.
 4. When the analysis finishes, click **Start batch**.
 5. Follow the state in the tab or from the batch indicator on the status bar.
@@ -1389,7 +1391,7 @@ An OCR that finished without text may count as complete. Open that page and chec
 
 What you ask for by hand in a document —for example, clicking **OCRH**— jumps ahead of background batches. This tab also shows the [Library](#biblioteca) processes: syncing a Zotero library and [text reprocessing](#reprocesar-texto), with their progress, pause and cancel. Also the batches an [external assistant](#asistentes-externos) prepared, which you control like your own.
 
-In Lite, recognising text, comparing material and extracting entities, triples or a custom schema depend on Internet services and configured keys. In Pro, the batch uses the engine of each mode in Settings (**OCRH mode**, **BGE-M3 embeddings**, **LLM mode**): with the local engines there is no cost, but the computer works harder. If you configured the Vercel fallback, entities, triples, schemas, correction and summaries use Vercel when OpenRouter fails; embeddings do not. **Entities** and **Triples** are off by default: each document is a paid OpenRouter request, and the batch proposal says how many documents go through each before you start it. **OCR correction** and **Summaries** are also off: they are paid OpenRouter calls per page, in Pro too, and the proposal says how many pages go through each. Results appear in each document's right panel, just as if you used **NER** or **TRIPLET** one at a time, and you should review them: they are the model's proposal. A batch showing progress does not guarantee that the service is available or that every task will finish correctly.
+In Lite, recognising text with OCRH, comparing material and extracting entities, triples or a custom schema depend on Internet services and configured keys. In Pro, the batch uses the engine of each mode in Settings (**OCRH mode**, **BGE-M3 embeddings**, **LLM mode**): with the local engines there is no cost, but the computer works harder. If you configured the Vercel fallback, entities, triples, schemas, correction and summaries use Vercel when OpenRouter fails; embeddings do not. **Entities** and **Triples** are off by default: each document is a paid OpenRouter request, and the batch proposal says how many documents go through each before you start it. **OCR correction** and **Summaries** are also off: they are paid OpenRouter calls per page, in Pro too, and the proposal says how many pages go through each. Results appear in each document's right panel, just as if you used **NER** or **TRIPLET** one at a time, and you should review them: they are the model's proposal. A batch showing progress does not guarantee that the service is available or that every task will finish correctly.
 
 <a id="corregir-y-resumir-por-lote"></a>
 ### 14.1. Correct the text or summarise in a batch
@@ -1473,11 +1475,12 @@ If you need more capacity, open **Request plan change**, choose a plan from the 
 
 ![Screenshot of Settings in a freshly installed Lite: OpenRouter, Vercel AI Gateway Fallback and AssemblyAI cards with no key saved yet, and the row of tabs, including Assistants and Appearance.](images/EntropIA-Configuracion.webp)
 
-Open **Settings** with the gear button on the top bar. The tabs are the same in Lite and Pro, except **AI dependencies**, which exists only in Pro:
+Open **Settings** with the gear button on the top bar. The tabs are the same in Lite and Pro, except **Engines** and **AI dependencies**, which exist only in Pro:
 
 | Tab | What it is for | Initial recommendation |
 |---|---|---|
 | **Remote APIs** | Connect the services that recognise text, transcribe audio and help with AI tasks. | Configure only those you will use; test the connection and save. |
+| **Local models** | Download and delete the local models: in Lite, the **OCRL package** and **Page cropping**; in Pro, the others too ([16.7](#motores-locales-pro)). | Download only the ones you will use. |
 | **Prompts** | Review the instructions EntropIA follows when correcting text, summarising or proposing names and relations. | Keep the defaults unless you need to change them. |
 | **Model Params** | Adjust the model and how it prepares each answer. | Leave the defaults. |
 | **RAG Params** | Choose which passages of your documents the Chat consults, how many it uses and how much of the earlier conversation it considers. | Leave the defaults until you have a concrete need. |
@@ -1493,7 +1496,7 @@ Open **Settings** with the gear button on the top bar. The tabs are the same in 
 | **Maintenance** | **Search index → Join words cut by a hyphen at a line end** (on by default): search finds "trabajadores" even when the OCR left it as "trabaja-" and "dores" on two lines; the stored text does not change, and changing it rebuilds the index in the background. Also, review and repair image versions that do not match their layout ([16.6](#mantenimiento)). | Use it if you see "another version of the image" notices in many documents. |
 | **Appearance** | Change theme, contrast, interface zoom, typography and language. | Adjust legibility before starting a long session. |
 
-In **Pro**, several tabs add controls for the local engines: **Remote APIs** also shows **LLM mode**, **Local model**, **BGE-M3 embeddings**, **Local RAG reranker**, **STT mode** and **OCRH mode** with their engines and downloads ([16.7](#motores-locales-pro)). Lite has no local engines and none of those controls.
+In **Pro**, several tabs add controls for the local engines: **Remote APIs** also shows **LLM mode**, **Local model**, **BGE-M3 embeddings**, **Local RAG reranker**, **STT mode** and **OCRH mode** with their engines and downloads ([16.7](#motores-locales-pro)). Lite has none of those controls: its only local text recognition engine is OCRL, whose package is in **Local models**.
 
 ### 16.1. Configure providers
 
@@ -1625,12 +1628,13 @@ EntropIA Pro includes AI engines that run on your computer. The first time it op
 | **BGE-M3 embeddings** | **OpenRouter API** or **Local ONNX** | **Install local BGE-M3** downloads the model; **Local BGE-M3 model folder** lets you use another folder (with `model.onnx`, `model.onnx_data` and `tokenizer.json`). |
 | **Local RAG reranker** | Installed or not | BGE Reranker v2 M3 (about 561 MB) reorders the Chat's passages on the computer. |
 | **STT mode** | **Local**, **AssemblyAI**, **Automatic** | **Local STT engine**: **Parakeet (fast)** (about 2.5 GB, 25 languages) or **Whisper**. **Detect speakers**: up to 4, Parakeet only (about 400 MB more). |
+| **OCRL engine** (in **Engines**) | **PP-DocLayoutV3 + PP-OCRv5 Latin** (default) or **PP-DocLayoutV4 + PP-OCRv6 Tiny** | The first comes with Pro’s AI base and is the one Pro already used: an update does not change your engine, unless you had chosen the **Fast (PP-OCRv6 Tiny)** profile of earlier versions: that profile no longer exists and, to stay with Tiny, you have to choose the second one. The second is the one in EntropIA Lite, the faster option: in the project’s tests it took about half the time and found fewer words. It downloads once (67 MiB), the first time you use OCRL after choosing it and after asking you, or from **Local models**, where **Delete OCRL package** removes it. The chosen engine applies to the **OCRL** button, batches and the Library. |
 | **OCRH mode** | **Local**, **GLM-OCR (z.ai)**, **Automatic** | **Local OCRH engine**: **Automatic** (local GLM-OCR on the GPU if installed; otherwise PaddleOCR-VL), **Local GLM-OCR** (requires its models, about 1.4 GB, and a GPU) or **PaddleOCR-VL**. The engine switches without restarting. |
 | **Local corrector (Qwen3-VL)** | Installed or not | A 4B model (about 2.9 GB) that corrects OCR when there is no remote key. |
 
 Each card shows whether its models are installed (**GLM-OCR models installed.**, **Missing models:**), with **Download models** and **Retry download**. Local GLM-OCR and the Qwen3-VL corrector share a local server (`llama-server`). The app detects the graphics card and **Download llama-server** fetches the build for it: CUDA for NVIDIA on Windows (about 640 MB), HIP for Radeon RX 6000, 7000 and 9000 cards (about 360 MB on Windows; on Linux, only when ROCm is installed), Vulkan for other AMD and Intel cards (about 55 MB) and Metal on Apple Silicon Macs (about 40 MB). On Linux with NVIDIA the installer already includes it. AMD, Intel and Apple need video memory: at least 4 GB for GLM-OCR and 6 GB for the corrector; the card says so when the GPU falls short. Without a usable GPU, the card says it is not downloaded, and you should use PaddleOCR-VL and correction through OpenRouter. Models and the server stay in the app's folders and are not included in backups: they are downloaded again.
 
-**Page layout detection.** Before reading, OCRL and local OCRH (GLM-OCR and PaddleOCR-VL) look for the text boxes, titles and images on the page with the same model (PP-DocLayoutV3) and the same **Box detection threshold**, so all three find the same boxes. It goes from 0.1 to 0.9, and 0.4 is recommended. Lower finds more boxes, margin noise too; higher can miss titles. The change applies from the next page you process.
+**Page layout detection.** Before reading, OCRL with PP-OCRv5 Latin and local OCRH (GLM-OCR and PaddleOCR-VL) look for the text boxes, titles and images on the page with the same model (PP-DocLayoutV3) and the same **Box detection threshold**, so all three find the same boxes. PP-DocLayoutV4 does not use this threshold. It goes from 0.1 to 0.9, and 0.4 is recommended. Lower finds more boxes, margin noise too; higher can miss titles. The change applies from the next page you process.
 
 **AI dependencies.** This tab lists the state of the AI base and each component (Python, PaddleOCR, Faster Whisper, spaCy and its Spanish model), with **Install** per component or all together. If the AI base could not be prepared, it explains why (offline, version with no published base, untrusted source) and offers **Reparar runtime** (*repair runtime*). The environment reset deletes the local environment to reinstall it from scratch. A badge on the tab warns when something needs attention.
 
@@ -1711,7 +1715,7 @@ If you use sync, when you reopen EntropIA the recovered copy syncs with your acc
 
 1. Create or choose a collection and click **Import document**.
 2. Open the PDF and choose its first page.
-3. In **Text**, run **OCRH**. In Lite you need GLM-OCR configured and a connection; in Pro you can use **OCRL** or local **OCRH**, offline.
+3. In **Text**, run **OCRL** or **OCRH**. OCRL runs on your computer; OCRH needs GLM-OCR configured and a connection in Lite, and can be local in Pro.
 4. Compare the text with the image; correct misread names or figures. If a whole paragraph or the end of one is missing, open **Layout** and [fix that box](#corregir-cajas) instead of typing it by hand.
 5. Search a word in **Search** or on the top bar. If it does not appear, use **Analysis → INDEX** and search again.
 
@@ -1827,7 +1831,7 @@ The link keeps a snapshot and lets you consult the note again; it does not autom
 |---|---|
 | No text appears after importing | Importing does not recognise text automatically (only the native text of digital PDFs is stored). Open **Text** and use **OCRH** for a supported image or PDF, or **STT** to turn audio into text. |
 | Text recognition produced errors | Compare the result with the image and correct what is needed. For photos, use PNG/JPG and check that the image is not blurry, skewed or dark. |
-| OCRH is unavailable or fails | In Lite, text recognition needs the Internet. Check GLM-OCR in **Settings → Remote APIs**, test the connection and save the changes. In Pro, check the **OCRH mode** and the chosen local engine. |
+| OCRH is unavailable or fails | In Lite, OCRH needs the Internet; **OCRL** does not. Check GLM-OCR in **Settings → Remote APIs**, test the connection and save the changes. In Pro, check the **OCRH mode** and the chosen local engine. |
 | I cannot find a document | Open the right collection, clear the filters and search by name in **Search documents...** or use the top-bar search. |
 | A search returns no results | Check that the text of the right page has been recognised. In **Analysis**, click **INDEX** to prepare it and try a shorter or differently spelled word. |
 | **Similar Pages** shows no results | Check that the page or file has text and that **EMBED** finished. In Lite, check the connection to OpenRouter; in Pro, the chosen embedding engine. |
@@ -1865,7 +1869,7 @@ The link keeps a snapshot and lets you consult the note again; it does not autom
 | An Internet Archive PDF says restricted, encrypted or private | Internet Archive does not allow downloading it. Look for another edition or a derivative file that is available. |
 | An Internet Archive import was cut off | Reopen the Internet Archive dialog and use **Imports in progress → Resume import** (or, for a whole-search queue, **Continue the queue**). |
 | The Library is empty | You have not synced any library yet. Open Zotero and, in **Writing → Zotero**, click **Synchronize library**. |
-| The Library sync is paused or waiting | **Paused:** Zotero does not respond or its local communication is off; it retries by itself. **Waiting:** OpenRouter or GLM-OCR (or, in Pro, the chosen local engine) is not configured; the message says which. |
+| The Library sync is paused or waiting | **Paused:** Zotero does not respond or its local communication is off; it retries by itself. **Waiting:** OpenRouter or GLM-OCR is not configured, or the OCRL package is missing; the message says which. |
 | The Chat says it did not search the Library | No chosen library is synced, indexing did not finish or the query could not be computed with the embedding provider. Read the notice and check **Settings → Remote APIs → OpenRouter**. |
 | **3D relations** shows nothing | The collection has no triples yet. Extract them with **TRIPLET** or a **Triples** batch. |
 | The backup fails | Check that the chosen folder exists and has space (for example, that the disk is connected). If another backup is running, wait for it to finish. |
@@ -1905,7 +1909,7 @@ Before asking for help, note the screen name, the step, the exact message, the f
 
 > **Important**
 >
-> In Lite, OCR, transcription, the Chat and many AI actions send content to the external provider doing the task. In Pro, choose the **Local** modes so content does not leave the computer; Investigate, the Writing agent and box correction use remote services in both variants, and so does the help chat, except in Pro with **LLM mode** set to **Local**. Syncing a Zotero library into the Library also sends its works' text to OpenRouter and the scanned pages to GLM-OCR. Sync sends data to the cloud service only when you set up an account and turn it on. Review the provider's terms before using confidential material.
+> In Lite, OCRH, transcription, the Chat and many AI actions send content to the external provider doing the task. In Pro, choose the **Local** modes so content does not leave the computer; Investigate and the Writing agent use remote services in both variants, and so does the help chat, except in Pro with **LLM mode** set to **Local**. Syncing a Zotero library into the Library also sends its works' text to OpenRouter and, in Lite with OCRH, the scanned pages to GLM-OCR. Sync sends data to the cloud service only when you set up an account and turn it on. Review the provider's terms before using confidential material.
 
 > **Important**
 >

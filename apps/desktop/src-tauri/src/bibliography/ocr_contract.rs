@@ -24,6 +24,8 @@ use sha2::{Digest, Sha256};
 ///   `start_page_id` / `end_page_id` fields;
 /// - the local Paddle model the Pro build runs (`PADDLE_PAGE_MODEL_ID`, the
 ///   `PP-OCRv5` detection/recognition pair in `ocr/paddle.rs`);
+/// - the pages the engine Lite and Pro share gives ([`SHARED_PAGE_MODEL_ID`],
+///   `ocr/shared_engine.rs`). Other models are another model id, not a bump;
 /// - the parser that reads the answer: `glm_response_to_page_texts` and
 ///   `format_region_text` in `ocr/mod.rs`, plus
 ///   [`crate::ocr::markup::ocr_markup_to_text`], which `settled_page_row`
@@ -38,6 +40,10 @@ pub const OCR_PAGE_CONTRACT_VERSION: u32 = 1;
 /// `ocr/paddle.rs` refuses to start without.
 #[cfg(feature = "paddle-ocr")]
 pub const PADDLE_PAGE_MODEL_ID: &str = "PP-OCRv5_mobile";
+
+/// The models of the engine Lite and Pro share (`ocr/shared_engine.rs`): the
+/// layout that finds the blocks and the pair that reads them.
+pub const SHARED_PAGE_MODEL_ID: &str = "PP-DocLayoutV4_PP-OCRv6_tiny";
 
 /// The contract of the provider configuration the executor is about to use:
 /// `ocr-v<version>:<provider>:<model>:p<version>`.

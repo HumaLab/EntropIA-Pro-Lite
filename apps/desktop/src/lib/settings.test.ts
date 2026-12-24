@@ -36,7 +36,11 @@ import {
   DEFAULT_MODEL_PARAMS_BY_FLOW,
   DEFAULT_RAG_PARAMS,
   DEFAULT_LAYOUT_THRESHOLD,
+  DEFAULT_OCRL_ENGINE,
   normalizeLayoutThreshold,
+  chosenOcrlEngine,
+  normalizeOcrlEngine,
+  normalizeLibraryOcrEngine,
 } from './settings'
 
 const mockInvoke = vi.mocked(invoke)
@@ -46,6 +50,54 @@ beforeEach(() => {
 })
 
 describe('settings', () => {
+  describe('OCRL engine', () => {
+    // Pro starts with PP-OCRv5 Latin; Lite only has the shared engine.
+    const ownDefault = LOCAL_ML ? 'v5_latin' : 'tiny'
+
+    it.each([
+      [undefined, ownDefault],
+      [null, ownDefault],
+      ['', ownDefault],
+      ['  ', ownDefault],
+      ['v6_tiny', ownDefault],
+      ['TINY', ownDefault],
+      [' tiny ', ownDefault],
+      ['v5_latin', ownDefault],
+      ['tiny', 'tiny'],
+    ])('reads %j as %s', (stored, engine) => {
+      expect(normalizeOcrlEngine(stored)).toBe(engine)
+    })
+
+    it.each([
+      [null, 'ocrh'],
+      ['  ', 'ocrh'],
+      ['ocrh', 'ocrh'],
+      ['OCRL', 'ocrh'],
+      ['glm', 'ocrh'],
+      [' ocrl\n', 'ocrl'],
+    ])('reads the library engine %j as %s', (stored, engine) => {
+      expect(normalizeLibraryOcrEngine(stored)).toBe(engine)
+    })
+
+    it('is the stored choice in Pro and always the shared one in Lite', async () => {
+      mockInvoke.mockResolvedValue(LOCAL_ML ? 'tiny' : 'v5_latin')
+      await expect(chosenOcrlEngine()).resolves.toBe('tiny')
+      expect(mockInvoke.mock.calls).toEqual(
+        LOCAL_ML ? [['settings_get', { key: 'ocrl_engine' }]] : []
+      )
+      mockInvoke.mockReset()
+    })
+
+    it('is the default of the variant with no choice, or when it cannot be read', async () => {
+      expect(DEFAULT_OCRL_ENGINE).toBe(ownDefault)
+      mockInvoke.mockResolvedValueOnce(null)
+      await expect(chosenOcrlEngine()).resolves.toBe(ownDefault)
+      mockInvoke.mockReset().mockRejectedValueOnce(new Error('locked'))
+      await expect(chosenOcrlEngine()).resolves.toBe(ownDefault)
+      mockInvoke.mockReset()
+    })
+  })
+
   describe('settingsGet', () => {
     it('calls invoke with correct command and key', async () => {
       mockInvoke.mockResolvedValueOnce('test-value')

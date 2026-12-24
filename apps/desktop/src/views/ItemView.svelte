@@ -104,8 +104,8 @@
   } from '$lib/layouts'
   import {
     checkLayoutVersion,
-    GLM_OCR_LAYOUT_MODEL,
     layoutRerunMode,
+    V4_LAYOUT_MODEL,
     type LayoutVersionCheck,
     type LayoutVersionVerdict,
   } from '$lib/layout-version'
@@ -202,6 +202,7 @@
   import { rightPanelOnArrival } from '$lib/navigation'
   import { registerEscapeInterceptor } from '$lib/keyboard'
   import { LOCAL_ML } from '$lib/capabilities'
+  import { chosenOcrlEngine } from '$lib/settings'
   import { dictationHelp } from '$lib/dictation-help'
   import {
     DOCUMENT_ASSET_DELETED_EVENT,
@@ -380,9 +381,9 @@
   // waiting for the person to accept the wait (R17).
   let pendingCpuOcrh = $state<{ assetId: string; editedByHand: boolean } | null>(null)
   // "Every page" with OCRH on the CPU, waiting for the same acceptance — asked
-  // once for the whole document, not once per page. Keeps the engine and the
-  // forced-OCR opt-in the click carried.
-  let pendingCpuOcrhAllPages = $state<{ mode: OcrMode; forced: boolean } | null>(null)
+  // once for the whole document, not once per page. Keeps the forced-OCR opt-in
+  // the click carried.
+  let pendingCpuOcrhAllPages = $state<{ forced: boolean } | null>(null)
   // The last "every page" request, followed live until it ends and is closed.
   let ocrAllPagesRun = $state<OcrAllPagesRun | null>(null)
   const provisionalNotices = new WeakSet<OcrAllPagesRun>()
@@ -1679,6 +1680,7 @@
     layoutBoxBusy = true
     layoutBoxMessage = null
     try {
+      // Pro reads the box with PP-OCRv5 Latin while the package is missing.
       if (!LOCAL_ML) {
         const ready = await itemTextPanel?.checkTinyPackage(asset)
         if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
@@ -2550,7 +2552,7 @@
    */
   async function requestExtractAllPages(mode: OcrMode, forced = false) {
     if (mode === 'high' && (await localOcrhInfo()).high_on_cpu) {
-      pendingCpuOcrhAllPages = { mode, forced }
+      pendingCpuOcrhAllPages = { forced }
       return
     }
     await extractAllPages(mode, forced)
@@ -2795,11 +2797,11 @@
     ocrAllPagesRun = null
   }
 
-  async function confirmCpuOcrhAllPages(confirmed: OcrMode) {
+  async function confirmCpuOcrhAllPages() {
     const pending = pendingCpuOcrhAllPages
     pendingCpuOcrhAllPages = null
     if (!pending) return
-    await extractAllPages(confirmed, pending.forced)
+    await extractAllPages('high', pending.forced)
   }
 
   async function confirmCpuOcrh() {
@@ -2810,12 +2812,22 @@
     await confirmHandEditsOrRun(asset, 'high', pending.editedByHand)
   }
 
+  /** The OCRL button of the Text tab, from the warning OCRH showed. */
   async function useOcrlInstead() {
     const pending = pendingCpuOcrh
     pendingCpuOcrh = null
     const asset = selectedAsset
     if (!pending || !asset || asset.id !== pending.assetId) return
-    await confirmHandEditsOrRun(asset, 'light', pending.editedByHand)
+    rightPanelTab = 'text'
+    await itemTextPanel?.requestOcrl(asset)
+  }
+
+  async function useOcrlInsteadAllPages() {
+    const pending = pendingCpuOcrhAllPages
+    pendingCpuOcrhAllPages = null
+    if (!pending || !selectedAsset) return
+    rightPanelTab = 'text'
+    await itemTextPanel?.requestOcrl(selectedAsset, pending.forced)
   }
 
   async function confirmOcrRerun() {
@@ -2835,22 +2847,31 @@
     const asset = selectedAsset
     const stale = layoutOtherVersion
     if (!asset || !stale) return
-    if (!LOCAL_ML && stale.model !== GLM_OCR_LAYOUT_MODEL) {
-      // Lite runs local OCRL (Tiny + V4) for any non-GLM stale layout; its
-      // shared consent dialog and install status live in the Text tab.
-      rightPanelTab = 'text'
-      void itemTextPanel?.requestTinyOcr(asset)
-      return
-    }
-    void requestExtractText(asset, layoutRerunMode(stale.model, LOCAL_ML))
+    void rerunWithEngineOf(asset, stale.model)
   }
 
-  /** Reads the text of the image on screen again, with the engine that read the stale one. */
+  /**
+   * Reads the text of the image on screen again, with the engine that read the
+   * stale one. Both OCRL engines store the same method, and every OCR replaces
+   * the layout: a V4 one says the shared engine read this text.
+   */
   function rerunStaleText() {
     const asset = selectedAsset
     const stale = textOtherVersion
     if (!asset || !stale) return
-    void requestExtractText(asset, layoutRerunMode(stale.method, LOCAL_ML))
+    // While this page's layout loads, `assetLayout` is still the previous one's.
+    const current = assetLayout?.assetId === asset.id ? assetLayout : null
+    const layoutModel = (layoutOtherVersion ?? current)?.model
+    void rerunWithEngineOf(asset, layoutModel === V4_LAYOUT_MODEL ? V4_LAYOUT_MODEL : stale.method)
+  }
+
+  async function rerunWithEngineOf(asset: Asset, model: string) {
+    const mode = layoutRerunMode(model, await chosenOcrlEngine())
+    if (selectedAsset?.id !== asset.id) return
+    if (mode !== 'v6_tiny') return requestExtractText(selectedAsset, mode)
+    // The consent dialog and the install status live in the Text tab.
+    rightPanelTab = 'text'
+    await itemTextPanel?.requestTinyOcr(selectedAsset)
   }
 
   async function handleTranscribeAudio(asset: Asset) {
@@ -4967,8 +4988,6 @@
               llmState={textPanelLlmState}
               {llmAvailable}
               {ocrCorrectionEngine}
-              localOcrAvailable={LOCAL_ML}
-              manualTinyAvailable={!LOCAL_ML}
               isOcrCorrected={selectedAsset ? ocrCorrectedAssets.has(selectedAsset.id) : false}
               ocrEditingDisabled={correctingOcrAssetId === selectedAsset?.id ||
                 ((textPanelLlmState.status === 'pending' ||
@@ -5189,13 +5208,11 @@
       cancelLabel={translate('collections.cancel')}
       confirmLabel={translate('item.ocrhCpuContinue')}
       oncancel={() => (pendingCpuOcrhAllPages = null)}
-      onconfirm={() => confirmCpuOcrhAllPages('high')}
+      onconfirm={confirmCpuOcrhAllPages}
     >
-      {#if LOCAL_ML}
-        <Button variant="secondary" size="sm" onclick={() => confirmCpuOcrhAllPages('light')}>
-          {translate('item.ocrhCpuUseOcrl')}
-        </Button>
-      {/if}
+      <Button variant="secondary" size="sm" onclick={useOcrlInsteadAllPages}>
+        {translate('item.ocrhCpuUseOcrl')}
+      </Button>
     </ConfirmDialog>
   {/if}
 
