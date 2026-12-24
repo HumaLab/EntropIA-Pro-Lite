@@ -4,7 +4,7 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import { listen } from '@tauri-apps/api/event'
   import { getNavigation, getPaneId } from '$lib/pane-context'
-  import { locale, t, type I18nKey, type Locale } from '$lib/i18n'
+  import { formatDate, locale, t, type I18nKey } from '$lib/i18n'
   import {
     bibliographyLibraryStatus,
     type BibliographyLibraryStatus,
@@ -38,13 +38,7 @@
   import { downloadRagConversationPdf } from '$lib/rag-chat-export'
   import ComposerControls from '../components/ComposerControls.svelte'
   import { ragChat, type UiMessage } from '$lib/rag-chat'
-  import {
-    RAG_PROGRESS_EVENT,
-    formatWaitTime,
-    ragProgressLabelKey,
-    type RagProgressPayload,
-    type RagProgressStage,
-  } from '$lib/rag-progress'
+  import { formatWaitTime, ragProgressLabelKey } from '$lib/rag-progress'
   import { renderMarkdown } from '$lib/markdown'
   import { getStore } from '$lib/db'
   import { resolveRagCitation, type RagCitationTarget } from '$lib/rag-citation'
@@ -220,27 +214,19 @@
     })
     .catch(() => {})
 
-  // The stage the pending answer is in, as rag_ask reports it, and how long
-  // it has been waiting: a local answer can take minutes on CPU.
-  let progressStage = $state<RagProgressStage>('understanding')
-  let waitSeconds = $state(0)
-  let unlistenProgress: (() => void) | null = null
-  listen<RagProgressPayload>(RAG_PROGRESS_EVENT, (event) => {
-    progressStage = event.payload.stage
-  })
-    .then((unlisten) => {
-      if (viewDestroyed) unlisten()
-      else unlistenProgress = unlisten
-    })
-    .catch(() => {})
+  // How long the pending answer has been waiting: a local one can take minutes
+  // on CPU. The start and the stage live in the store, so leaving the chat and
+  // coming back does not start them over.
+  const askedAt = $derived($ragChat.askedAt)
+  let now = $state(Date.now())
+  const waitSeconds = $derived(
+    askedAt === null ? 0 : Math.max(0, Math.floor((now - askedAt) / 1000))
+  )
 
   $effect(() => {
-    if (!$ragChat.loading) return
-    progressStage = 'understanding'
-    waitSeconds = 0
-    const timer = setInterval(() => {
-      waitSeconds += 1
-    }, 1000)
+    if (askedAt === null) return
+    now = Date.now()
+    const timer = setInterval(() => (now = Date.now()), 1000)
     return () => clearInterval(timer)
   })
 
@@ -500,10 +486,6 @@
     return isEmptyAnswer ? t('ragChat.noResults') : message.content
   }
 
-  function formatConversationDate(timestamp: number, activeLocale: Locale): string {
-    return new Date(timestamp).toLocaleDateString(activeLocale)
-  }
-
   function handleSend() {
     // With no collection checked the corpus has nothing to search: the
     // composer says so and Enter does nothing.
@@ -518,6 +500,9 @@
     setResearchHandoff({
       question,
       project: $ragChat.activeConversationId ?? 'research',
+      scope: scope === 'both' ? 'ambos' : scope,
+      collectionIds: scope === 'biblioteca' ? null : $ragChat.collections,
+      libraries: scope === 'corpus' ? null : $ragChat.libraries,
       context: messages.map((message) => ({
         role: message.role,
         content: message.content,
@@ -775,7 +760,6 @@
   onDestroy(() => {
     viewDestroyed = true
     unlistenProcessing?.()
-    unlistenProgress?.()
     if (queueRefreshTimer) clearTimeout(queueRefreshTimer)
     if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
     if (conversationSearchTimer) clearTimeout(conversationSearchTimer)
@@ -969,7 +953,7 @@
         {#if $ragChat.loading}
           <div class="rag-chat__message-row rag-chat__message-row--assistant">
             <p class="rag-chat__state-message rag-chat__thinking" role="status">
-              {$currentLocale && t(ragProgressLabelKey(progressStage))}
+              {$currentLocale && t(ragProgressLabelKey($ragChat.stage))}
               <span class="rag-chat__wait-time">{formatWaitTime(waitSeconds)}</span>
             </p>
           </div>
@@ -1022,7 +1006,9 @@
             {$currentLocale && libraryStatusMessage}
           </p>
         {/if}
-        {#if noCollections}
+        <!-- Not while the menu is open: the line would push it, and the next
+             click would land on the collection beside the one aimed at. -->
+        {#if noCollections && !collectionMenuOpen}
           <p class="rag-chat__scope-note" role="status">
             {$currentLocale && t('ragChat.collectionsRequired')}
           </p>
@@ -1193,7 +1179,7 @@
 
               <div class="rag-chat__conversation-meta">
                 <span class="rag-chat__conversation-date">
-                  {formatConversationDate(conversation.updatedAt, $currentLocale)}
+                  {$currentLocale && formatDate(conversation.updatedAt)}
                 </span>
                 <div class="rag-chat__conversation-actions">
                   <IconButton

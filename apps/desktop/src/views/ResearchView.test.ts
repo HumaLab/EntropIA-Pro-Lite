@@ -967,3 +967,27 @@ describe('ResearchView provider coexistence (ENT-004b)', () => {
     )
   })
 })
+
+describe('ResearchView opened from the chat', () => {
+  it('keeps the collections the question was asked over', async () => {
+    locale.set('es')
+    invokeMock.mockReset()
+    invokeMock.mockImplementation((command: string) =>
+      Promise.resolve(command === 'settings_get' ? null : listPayload())
+    )
+    const { setResearchHandoff } = await import('$lib/research')
+    setResearchHandoff({
+      question: '¿Quién convocó la huelga?',
+      project: '',
+      context: null,
+      scope: 'corpus',
+      collectionIds: ['c-voces'],
+    })
+
+    render(ResearchView)
+    await openCollections()
+
+    expect(await screen.findByRole('checkbox', { name: /Voces/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /Conflicto SOIP/ })).not.toBeChecked()
+  })
+})
