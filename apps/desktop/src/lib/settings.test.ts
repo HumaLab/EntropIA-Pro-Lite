@@ -478,3 +478,28 @@ describe('normalizeLayoutThreshold', () => {
     expect(normalizeLayoutThreshold('abc')).toBe('0.4')
   })
 })
+
+describe('resolveSummaryPrompt', () => {
+  it('replaces an untouched copy of the old default and keeps what a person wrote', async () => {
+    const { DEFAULT_PROMPTS, resolveSummaryPrompt } = await import('./settings')
+    const legacy = `Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}`
+    expect(resolveSummaryPrompt(legacy)).toBe(DEFAULT_PROMPTS.summaryPrompt)
+    expect(resolveSummaryPrompt(null)).toBe(DEFAULT_PROMPTS.summaryPrompt)
+    expect(resolveSummaryPrompt('Resumí en una línea: {text}')).toBe('Resumí en una línea: {text}')
+  })
+
+  it('is the same text the backend summarizes with', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { DEFAULT_PROMPTS } = await import('./settings')
+    const rust = readFileSync('src-tauri/src/llm/prompt.rs', 'utf8').replace(/\r\n/g, '\n')
+    expect(rust).toContain(`DEFAULT_SUMMARY_PROMPT: &str = r#"${DEFAULT_PROMPTS.summaryPrompt}"#;`)
+  })
+})

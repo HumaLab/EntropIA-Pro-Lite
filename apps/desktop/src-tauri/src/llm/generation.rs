@@ -253,6 +253,9 @@ impl GenerationFlow {
         if self == Self::Ner && template.trim() == prompt::LEGACY_DEFAULT_NER_PROMPT {
             return prompt::DEFAULT_NER_PROMPT.to_string();
         }
+        if self == Self::Summary && template.trim() == prompt::LEGACY_DEFAULT_SUMMARY_PROMPT {
+            return prompt::DEFAULT_SUMMARY_PROMPT.to_string();
+        }
         if self == Self::Triplets && template.trim() == prompt::LEGACY_DEFAULT_TRIPLETS_PROMPT {
             return prompt::DEFAULT_TRIPLETS_PROMPT.to_string();
         }
@@ -672,6 +675,25 @@ Texto:
         );
         assert!(prompt::DEFAULT_TRIPLETS_PROMPT.contains(r#""evidence""#));
         assert!(!prompt::LEGACY_DEFAULT_TRIPLETS_PROMPT.contains("evidence"));
+    }
+
+    #[test]
+    fn a_stored_retired_summary_default_resolves_to_one_that_forbids_padding() {
+        let conn = settings_conn();
+        settings::set_setting(
+            &conn,
+            "prompt_summary",
+            prompt::LEGACY_DEFAULT_SUMMARY_PROMPT,
+        )
+        .unwrap();
+
+        assert_eq!(
+            prompt_template_from_settings(&conn, GenerationFlow::Summary),
+            prompt::DEFAULT_SUMMARY_PROMPT
+        );
+        assert!(prompt::LEGACY_DEFAULT_SUMMARY_PROMPT.contains("de 10 a 15 líneas"));
+        assert!(!prompt::DEFAULT_SUMMARY_PROMPT.contains("de 10 a 15 líneas"));
+        assert!(prompt::DEFAULT_SUMMARY_PROMPT.contains("solo lo que está escrito"));
     }
 
     #[test]
