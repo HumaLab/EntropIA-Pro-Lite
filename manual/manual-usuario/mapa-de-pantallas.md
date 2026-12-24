@@ -1319,6 +1319,7 @@
 - «El perfil de desarrollo solo puede sincronizar con el servidor local indicado en ENTROPIA_DEV_SYNC_SERVER.»
 - «El registro está cerrado en este servidor.»
 - «Error de sincronización»
+- «La cuenta está en «Todo». Elegí «Solo escritos» antes de liberar espacio.»
 - «La sincronización está desactivada en el perfil de desarrollo aislado.»
 - «La sincronización está tardando más de lo esperado. Sigue sola: probá de nuevo en un rato.»
 - «La sincronización necesita el llavero del sistema y no hay ninguno disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a iniciar sesión.»
@@ -3569,6 +3570,8 @@
 
 ### card (1/2)
 
+- «A este equipo le falta bajar {count} archivo: si liberás ahora y no está en otro equipo, se pierde.»
+- «A este equipo le faltan bajar {count} archivos: si liberás ahora y no están en otro equipo, se pierden.»
 - «Actualizar conflictos»
 - «Actualizar lista»
 - «Actualizar uso»
@@ -3594,13 +3597,18 @@
 - «El dispositivo «{name}» perderá el acceso a la cuenta. ¿Confirmás?»
 - «Email»
 - «Este dispositivo»
+- «Este equipo todavía no terminó de bajar tu biblioteca: si liberás ahora, lo que falte y no esté en otro equipo se pierde.»
 - «Esto borra de forma permanente todos tus datos y archivos del servidor. Tus datos locales quedan intactos. Ingresá tu contraseña para confirmar.»
 - «Filas: {count}»
-- «Fuerza una re-subida de tus archivos. Útil tras restaurar el servidor.»
+- «Fuerza una re-subida de tus archivos. Útil tras restaurar el servidor. Solo actúa con la opción «Todo».»
+- «Hay escritos con imágenes que no se pudieron subir.»
 - «Iniciando sesión…»
 - «Iniciar sesión»
 - «Intervalo (minutos)»
 - «La sincronización está desactivada en el perfil de desarrollo aislado: esta copia no toca tu cuenta ni tu sesión.»
+- «Liberar espacio»
+- «Liberar espacio en la nube»
+- «Los documentos de Escritura, con sus imágenes y sus citas. Es la opción predeterminada. Las fotos y las colecciones no quedan respaldadas en la nube.»
 - «Marcar como visto»
 - «Marcar vistos»
 - «Motivo: {reason}»
@@ -3611,15 +3619,22 @@
 - «Ocultar detalle»
 - «Pedir más espacio»
 - «Plan: {plan}»
+- «Quita de la nube las colecciones, las fotos y los archivos. Tus escritos quedan. No borra nada de tus equipos.»
 - «Re-verificación encolada.»
 - «Re-verificar archivos»
 - «Registrando…»
 - «Registrar cuenta»
 - «Rehacer sincronización»
 - «Rehacer sincronización completa»
+
+### card (2/2)
+
 - «Resincronización completa en marcha.»
 - «Revocar» `sync.card.deviceRevoke, sync.card.revokeDeviceConfirm`
 - «Revocar dispositivo»
+- «Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube hasta que lo quites con «Liberar espacio en la nube».»
+- «Se liberaron {size}. Lo que se subió en la última hora puede seguir en la nube: si hace falta, repetí la operación más tarde.»
+- «Se van a quitar de la nube tus colecciones, fotos y archivos. No se borra nada de tus equipos, pero lo que esté solo en la nube se pierde. Si tenés otro equipo, asegurate de que tenga todo lo que necesitás.»
 - «Se vuelve a descargar todo lo que está en el servidor para corregir diferencias entre equipos. Los cambios que todavía no se subieron se conservan. Puede tardar unos minutos.»
 - «Sesión»
 - «Sesión iniciada como {email}»
@@ -3629,14 +3644,17 @@
 - «Sincronizando…»
 - «Sincronizar ahora»
 - «Sincronizar automáticamente»
-- «Sincronizá tus datos y archivos entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.»
+- «Sincronizar todo»
+- «Sincronizá tus escritos, o todos tus datos y archivos, entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.»
+- «Solo escritos»
 - «Tabla {table} · fila {row}»
+- «También las colecciones, las fotos, los archivos y el resto de la base de datos. Ocupa más espacio.»
+- «También podés liberar espacio en la nube, con el botón de la zona de riesgo, más abajo.»
 - «Te quedaste sin espacio en la nube»
 - «Todavía no se sincronizó»
+- «Todo»
+- «Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.»
 - «URL del servidor»
-
-### card (2/2)
-
 - «Un archivo no se puede sincronizar»
 - «Usá una URL https (o http solo para localhost).»
 - «Ver detalle»
@@ -3648,7 +3666,10 @@
 - «{count} conflictos pendientes. El detalle se registró como advertencia en Logs.»
 - ««{file}» ({size}) fue rechazado por el servidor por exceder el tamaño máximo. Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
 - ««{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
+- «¿Liberar espacio en la nube?»
+- «¿Qué querés sincronizar?»
 - «¿Rehacer la sincronización completa?»
+- «¿Sincronizar todo?»
 
 ### notif
 
@@ -4028,7 +4049,7 @@
 - «Agregar biblioteca» `writing.zoteroAddLibrary`
 - «Agregar una sección debajo» `writing.sectionAdd`
 - «Ajustar la cita» `writing.citeDialogTitle`
-- «Al conectarla también se sube a la nube lo que tengas cargado en EntropIA.» `writing.cloudUploads`
+- «Al conectarla también se suben a la nube tus otros documentos de Escritura. Tus colecciones, fotos y archivos, solo si la cuenta sincroniza «Todo».» `writing.cloudUploads`
 - «Ancho del esquema» `writing.outlineWidth`
 - «Ancho del panel de investigación» `writing.researchWidth`
 - «Antes de la cita» `writing.citePrefix`

@@ -79,7 +79,7 @@
   let uploading = $state(false)
   /** The mail it was just shared with, to say so and offer what comes next. */
   let sharedWith = $state('')
-  /** The first sync takes the whole archive up, not just this document. */
+  /** With «Todo», the first sync takes the whole archive up, not just this document. */
   const FIRST_SYNC_MS = 60 * 60 * 1000
 
   const NEW_SITE = 'new'
@@ -171,26 +171,27 @@
   }
 
   /**
-   * The server can only share a document it already has: if not, sync and retry.
+   * The server can only share a document it already has: if not, sync and retry,
+   * also when that sync fails, because the document may have gone up before it did.
    * The text is the one `sync_writing_share` answers with (`sync/commands.rs`).
    */
   async function shareOnceUploaded(address: string): Promise<WritingShare> {
-    // Twice: a sync already running may have started before this document.
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    let syncError: unknown = null
+    // Two syncs: one already running may have started before this document.
+    for (let syncs = 0; ; syncs += 1) {
       try {
         return await shareWriting(documentId, address)
       } catch (error) {
-        if (
-          !/todavía no llegó al servidor/.test(
-            error instanceof Error ? error.message : String(error)
-          )
+        const missing = /todavía no llegó al servidor/.test(
+          error instanceof Error ? error.message : String(error)
         )
-          throw error
+        // Only a missing document is explained better by the sync that failed.
+        if (missing && syncError) throw syncError
+        if (!missing || syncs === 2) throw error
       }
       uploading = true
-      await syncAndWait(FIRST_SYNC_MS)
+      await syncAndWait(FIRST_SYNC_MS).catch((error) => (syncError = error))
     }
-    return shareWriting(documentId, address)
   }
 
   function add() {

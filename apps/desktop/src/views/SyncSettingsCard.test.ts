@@ -188,6 +188,10 @@ function routeInvoke(handlers: Partial<Record<string, (args?: unknown) => unknow
         return Promise.resolve(usage())
       case 'sync_list_plans':
         return Promise.resolve(PLANS)
+      case 'sync_get_scope':
+        return Promise.resolve('writings')
+      case 'sync_library_missing':
+        return Promise.resolve({ files: 0, complete: true })
       default:
         return Promise.resolve(undefined)
     }
@@ -426,6 +430,35 @@ describe('SyncSettingsCard — oversized file notice (S1)', () => {
     expect(
       await screen.findByText('Solicitar cambio de plan', { selector: 'h3' })
     ).toBeInTheDocument()
+  })
+
+  it.each([
+    ['writings', true],
+    ['all', false],
+  ])('with the storage full and scope %s, suggests freeing space: %s', async (scope, suggested) => {
+    routeInvoke({ sync_get_scope: () => scope })
+    setSyncState(status({ storage_full: { files: 2, bytes: 1024 } }))
+    render(SyncSettingsCard)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', { name: scope === 'all' ? 'Todo' : 'Solo escritos' })
+      ).toBeChecked()
+    )
+
+    const notice = screen.getByTestId('sync-storage-full-notice')
+    expect(/También podés liberar espacio en la nube/.test(notice.textContent ?? '')).toBe(
+      suggested
+    )
+  })
+
+  it('offers both ways out when the writings themselves do not fit', async () => {
+    setSyncState(status({ state: 'error', message: 'El almacenamiento del servidor está lleno.' }))
+    render(SyncSettingsCard)
+
+    const notice = await screen.findByTestId('sync-storage-full-notice')
+    expect(notice).toHaveTextContent('Hay escritos con imágenes que no se pudieron subir.')
+    expect(notice).toHaveTextContent('También podés liberar espacio en la nube')
+    expect(within(notice).getByRole('button', { name: 'Pedir más espacio' })).toBeEnabled()
   })
 
   it('explains an unknown server limit without naming a number', async () => {
@@ -807,6 +840,347 @@ describe('SyncSettingsCard — isolated dev profile', () => {
 
     await screen.findByRole('button', { name: 'Iniciar sesión' })
     expect(screen.queryByText(/perfil de desarrollo/)).not.toBeInTheDocument()
+  })
+})
+
+describe('SyncSettingsCard — what to sync (S1, S2)', () => {
+  /** The account's choice, as the backend keeps it. */
+  let stored: string
+  const scopeRoutes = {
+    sync_get_scope: () => stored,
+    sync_set_scope: (args?: unknown) => {
+      stored = (args as { scope: string }).scope
+    },
+  }
+
+  beforeEach(() => {
+    locale.set('es')
+    mockInvoke.mockReset()
+    setSyncState(status())
+    stored = 'writings'
+    routeInvoke(scopeRoutes)
+  })
+
+  afterEach(() => {
+    mockInvoke.mockReset()
+  })
+
+  const option = (name: string) => screen.findByRole('radio', { name })
+
+  it('offers both options with «Solo escritos» marked by default', async () => {
+    render(SyncSettingsCard)
+
+    expect(
+      await screen.findByRole('radiogroup', { name: '¿Qué querés sincronizar?' })
+    ).toBeInTheDocument()
+    expect(await option('Solo escritos')).toBeChecked()
+    expect(await option('Todo')).not.toBeChecked()
+    expect(mockInvoke).not.toHaveBeenCalledWith('sync_set_scope', expect.anything())
+  })
+
+  it('marks the stored choice', async () => {
+    stored = 'all'
+    render(SyncSettingsCard)
+
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+    expect(await option('Solo escritos')).not.toBeChecked()
+  })
+
+  const setCalls = () => mockInvoke.mock.calls.filter(([command]) => command === 'sync_set_scope')
+
+  /** Marks «Todo» once the stored choice is loaded, and returns its confirmation. */
+  async function chooseAll() {
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('sync_get_scope'))
+    await fireEvent.click(await option('Todo'))
+    return screen.findByRole('dialog', { name: '¿Sincronizar todo?' })
+  }
+
+  it('asks before «Todo», then saves it and refreshes the sync status', async () => {
+    render(SyncSettingsCard)
+    const dialog = await chooseAll()
+    expect(dialog).toHaveTextContent(
+      'Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.'
+    )
+    expect(setCalls()).toHaveLength(0)
+    syncStoreMock.refresh.mockClear()
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sincronizar todo' }))
+
+    await waitFor(() => expect(syncStoreMock.refresh).toHaveBeenCalledTimes(1))
+    expect(setCalls()).toEqual([['sync_set_scope', { scope: 'all' }]])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await option('Todo')).toBeChecked()
+  })
+
+  it.each([
+    [
+      'Cancelar',
+      (dialog: HTMLElement) =>
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' })),
+    ],
+    ['Escape', (dialog: HTMLElement) => fireEvent.keyDown(dialog, { key: 'Escape' })],
+  ])('keeps «Solo escritos» and saves nothing on %s', async (_how, dismiss) => {
+    render(SyncSettingsCard)
+    await dismiss(await chooseAll())
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(await option('Solo escritos')).toBeChecked()
+    expect(await option('Todo')).not.toBeChecked()
+    expect(setCalls()).toHaveLength(0)
+  })
+
+  it('goes back to «Solo escritos» at once, without asking', async () => {
+    stored = 'all'
+    render(SyncSettingsCard)
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+
+    await fireEvent.click(await option('Solo escritos'))
+
+    await waitFor(() => expect(setCalls()).toEqual([['sync_set_scope', { scope: 'writings' }]]))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await option('Solo escritos')).toBeChecked()
+  })
+
+  it('goes back to the previous choice and shows the error when saving fails', async () => {
+    routeInvoke({ sync_set_scope: () => Promise.reject('no se pudo guardar') })
+    render(SyncSettingsCard)
+    const dialog = await chooseAll()
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sincronizar todo' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('no se pudo guardar')
+    expect(await option('Solo escritos')).toBeChecked()
+    expect(await option('Todo')).not.toBeChecked()
+  })
+
+  it('shows the choice made on another device once a sync brings it', async () => {
+    render(SyncSettingsCard)
+    expect(await option('Solo escritos')).toBeChecked()
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('sync_get_scope'))
+
+    stored = 'all'
+    setSyncState(status({ last_sync_at: 2 }))
+
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('stays on «Todo» when a sync ends before the choice is saved', async () => {
+    let finishSave: () => void = () => {}
+    routeInvoke({
+      ...scopeRoutes,
+      sync_set_scope: (args) =>
+        new Promise<void>((resolve) => {
+          finishSave = () => {
+            scopeRoutes.sync_set_scope(args)
+            resolve()
+          }
+        }),
+    })
+    render(SyncSettingsCard)
+    const dialog = await chooseAll()
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sincronizar todo' }))
+    await waitFor(() => expect(setCalls()).toHaveLength(1))
+
+    // The pass that was running ends and the card reads the old choice.
+    setSyncState(status({ last_sync_at: 2 }))
+    await waitFor(async () => expect(await option('Solo escritos')).toBeChecked())
+    finishSave()
+
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+  })
+
+  it('shows «Todo» after cancelling when another device chose it meanwhile', async () => {
+    render(SyncSettingsCard)
+    const dialog = await chooseAll()
+    stored = 'all'
+    setSyncState(status({ last_sync_at: 2 }))
+    // That read is over before the person cancels.
+    await new Promise((resolve) => setTimeout(resolve))
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+    expect(setCalls()).toHaveLength(0)
+  })
+})
+
+describe('SyncSettingsCard — free cloud space (S6)', () => {
+  const freeSpy = vi.fn()
+
+  beforeEach(() => {
+    locale.set('es')
+    mockInvoke.mockReset()
+    freeSpy.mockReset().mockReturnValue({ freed_bytes: 1.5 * 1024 ** 2 })
+    setSyncState(status())
+    routeInvoke({ sync_free_library: (args) => freeSpy(args) })
+  })
+
+  afterEach(() => {
+    mockInvoke.mockReset()
+  })
+
+  const usageReads = () =>
+    mockInvoke.mock.calls.filter(([command]) => command === 'sync_get_usage').length
+
+  async function openDialog() {
+    await fireEvent.click(await screen.findByRole('button', { name: 'Liberar espacio en la nube' }))
+    return screen.findByRole('dialog', { name: '¿Liberar espacio en la nube?' })
+  }
+  const typePassword = (dialog: HTMLElement) =>
+    fireEvent.input(within(dialog).getByLabelText('Contraseña'), {
+      target: { value: 'contraseña-larga' },
+    })
+  const confirmButton = (dialog: HTMLElement) =>
+    within(dialog).getByRole('button', { name: 'Liberar espacio' })
+
+  it('is not offered while the account syncs everything', async () => {
+    routeInvoke({ sync_get_scope: () => 'all' })
+    render(SyncSettingsCard)
+
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Todo' })).toBeChecked())
+    expect(
+      screen.queryByRole('button', { name: 'Liberar espacio en la nube' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('asks for the password, says how much was freed and refreshes usage and status', async () => {
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+    expect(dialog).toHaveTextContent('lo que esté solo en la nube se pierde')
+    expect(confirmButton(dialog)).toBeDisabled()
+    await typePassword(dialog)
+    const readsBefore = usageReads()
+    syncStoreMock.refresh.mockClear()
+
+    await fireEvent.click(confirmButton(dialog))
+
+    expect(
+      await screen.findByText(
+        'Se liberaron 1.5 MB. Lo que se subió en la última hora puede seguir en la nube: si hace falta, repetí la operación más tarde.'
+      )
+    ).toBeInTheDocument()
+    expect(freeSpy.mock.calls).toEqual([[{ password: 'contraseña-larga' }]])
+    expect(usageReads()).toBe(readsBefore + 1)
+    expect(syncStoreMock.refresh).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(within(await openDialog()).getByLabelText('Contraseña')).toHaveValue('')
+  })
+
+  it('shows the error and keeps the dialog open when the server refuses', async () => {
+    freeSpy.mockImplementation(() => Promise.reject('contraseña incorrecta'))
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+    await typePassword(dialog)
+    const readsBefore = usageReads()
+
+    await fireEvent.click(confirmButton(dialog))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('contraseña incorrecta')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(usageReads()).toBe(readsBefore)
+
+    // The error belongs to that attempt: a new dialog starts clean.
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    expect(within(await openDialog()).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows a failed server-data deletion inside its dialog', async () => {
+    routeInvoke({ sync_delete_account: () => Promise.reject('contraseña incorrecta') })
+    render(SyncSettingsCard)
+    await fireEvent.click(
+      await screen.findByRole('button', { name: 'Borrar mis datos del servidor' })
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Borrar datos del servidor' })
+    await typePassword(dialog)
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Borrar todo' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('contraseña incorrecta')
+  })
+
+  it.each([
+    [
+      'several files are missing',
+      () => ({ files: 12, complete: true }),
+      'A este equipo le faltan bajar 12 archivos: si liberás ahora y no están en otro equipo, se pierden.',
+    ],
+    [
+      'one file is missing',
+      () => ({ files: 1, complete: false }),
+      'A este equipo le falta bajar 1 archivo: si liberás ahora y no está en otro equipo, se pierde.',
+    ],
+    [
+      'the library never finished downloading',
+      () => ({ files: 0, complete: false }),
+      'Este equipo todavía no terminó de bajar tu biblioteca: si liberás ahora, lo que falte y no esté en otro equipo se pierde.',
+    ],
+    [
+      'it cannot be known',
+      () => Promise.reject('sin respuesta'),
+      'Este equipo todavía no terminó de bajar tu biblioteca: si liberás ahora, lo que falte y no esté en otro equipo se pierde.',
+    ],
+  ])('warns before freeing when %s, and still allows it', async (_case, missing, warning) => {
+    routeInvoke({ sync_library_missing: missing })
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+
+    expect(await within(dialog).findByText(warning)).toBeInTheDocument()
+    await typePassword(dialog)
+    expect(confirmButton(dialog)).toBeEnabled()
+  })
+
+  it('cannot be confirmed before knowing what this device lacks', async () => {
+    let answer: (value: unknown) => void = () => {}
+    routeInvoke({ sync_library_missing: () => new Promise((resolve) => (answer = resolve)) })
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+    await typePassword(dialog)
+    expect(confirmButton(dialog)).toBeDisabled()
+
+    answer({ files: 0, complete: true })
+    await waitFor(() => expect(confirmButton(dialog)).toBeEnabled())
+  })
+
+  it('warns of nothing when this device has the whole library', async () => {
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('sync_library_missing'))
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(within(dialog).queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('explains a refusal because the account is on «Todo» and rereads the choice', async () => {
+    let stored = 'writings'
+    routeInvoke({
+      sync_get_scope: () => stored,
+      sync_free_library: () => {
+        stored = 'all'
+        return Promise.reject('api error 409 (scope_not_writings): m')
+      },
+    })
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+    await typePassword(dialog)
+    await fireEvent.click(confirmButton(dialog))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'La cuenta está en «Todo». Elegí «Solo escritos» antes de liberar espacio.'
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Todo', hidden: true })).toBeChecked()
+    )
+  })
+
+  it('frees nothing when cancelled, and forgets the password', async () => {
+    render(SyncSettingsCard)
+    const dialog = await openDialog()
+    await typePassword(dialog)
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(freeSpy).not.toHaveBeenCalled()
+    expect(within(await openDialog()).getByLabelText('Contraseña')).toHaveValue('')
   })
 })
 

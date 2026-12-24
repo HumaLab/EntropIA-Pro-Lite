@@ -214,6 +214,8 @@ Source: Capítulo 15. Sincronización y nube › 15.1. Iniciar sesión y sincron
 1. After **Register account**, click **Sign in**: registering does not start sync.
 2. Use **Sync now** or turn on **Automatic sync** with an interval in minutes.
 3. Check the bottom indicator, the connection and the session in **Settings → Sync**; do not delete data as a test.
+4. If collections or photos are missing, choose **Everything** under **What do you want to sync?** and confirm, while connected; your other computers adopt it on their next sync. The default, **Writings only**, syncs just the Writing documents.
+5. If you run out of cloud space, with **Writings only** use **Free up cloud space**: it removes collections, photos and files from the cloud, not from your computers. If you later choose **Everything**, they are uploaded again.
 
 ### Internet Archive says restricted or the download was cut off. What do I do?
 Variants: archive restricted; archive download cut off; resume archive import; internet archive download failed

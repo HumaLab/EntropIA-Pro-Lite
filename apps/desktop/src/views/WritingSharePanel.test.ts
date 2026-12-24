@@ -270,4 +270,88 @@ describe('WritingSharePanel: share with another account', () => {
       await screen.findByText(/otra@ejemplo\.org todavía no tiene cuenta de EntropIA Cloud/)
     ).toBeInTheDocument()
   })
+
+  // What `sync_writing_share` answers to the server's 404 (src-tauri sync/commands.rs).
+  const NOT_ON_SERVER = 'Ese documento todavía no llegó al servidor: sincronizá y volvé a probar.'
+  const idle = { ...off, state: 'idle' as const, last_sync_at: 1 }
+  const shares = () => invoke.mock.calls.filter(([command]) => command === 'sync_writing_share')
+
+  /** Shares a document the server lacks; `then` is what it answers after the sync. */
+  async function shareMissing(
+    then: () => Promise<unknown>,
+    syncNow: () => Promise<unknown> = () => Promise.resolve(idle)
+  ) {
+    let calls = 0
+    answer({
+      sync_status: idle,
+      sync_writing_shares: [],
+      sync_now: syncNow,
+      sync_writing_share: () => (calls++ === 0 ? Promise.reject(NOT_ON_SERVER) : then()),
+    })
+    open('share')
+    await shareWith('otra@ejemplo.org')
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('sync_now'))
+    // The queued pass answered; it has not run yet.
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+
+  function failSync() {
+    syncStore.setStatus({ ...idle, state: 'syncing' })
+    syncStore.setStatus({ ...idle, state: 'error', message: 'el servidor no respondió' })
+  }
+
+  it('retries a missing document only once the sync has finished', async () => {
+    await shareMissing(() => Promise.resolve(shared))
+    syncStore.setStatus({ ...idle, state: 'syncing' })
+    expect(shares()).toHaveLength(1)
+    expect(screen.getByText(/Subiendo a la nube antes de compartir/)).toBeInTheDocument()
+
+    syncStore.setStatus({ ...idle, last_sync_at: 2 })
+    expect(await screen.findByText(/Listo: otra@ejemplo\.org lo recibe/)).toBeInTheDocument()
+    expect(shares()).toHaveLength(2)
+  })
+
+  it('shares anyway when the sync fails: the document may already be there', async () => {
+    await shareMissing(() => Promise.resolve(shared))
+    expect(shares()).toHaveLength(1)
+    failSync()
+
+    expect(await screen.findByText(/Listo: otra@ejemplo\.org lo recibe/)).toBeInTheDocument()
+    expect(shares()).toHaveLength(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the share error when both fail for different reasons', async () => {
+    await shareMissing(() =>
+      Promise.reject('api error 400 (bad_request): no podés compartir con vos mismo')
+    )
+    failSync()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/^no podés compartir con vos mismo$/)
+    expect(shares()).toHaveLength(2)
+  })
+
+  it('shows the sync error when the document never arrived', async () => {
+    await shareMissing(() => Promise.reject(NOT_ON_SERVER))
+    failSync()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('el servidor no respondió')
+    expect(alert).not.toHaveTextContent('todavía no llegó')
+    expect(shares()).toHaveLength(2)
+    expect(screen.queryByText(/Subiendo a la nube/)).not.toBeInTheDocument()
+  })
+
+  it('explains a sync that times out, never showing «sync_timeout»', async () => {
+    await shareMissing(
+      () => Promise.reject(NOT_ON_SERVER),
+      () => Promise.reject('sync_timeout')
+    )
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('La sincronización está tardando más de lo esperado.')
+    expect(alert).not.toHaveTextContent('sync_timeout')
+    expect(shares()).toHaveLength(2)
+  })
 })

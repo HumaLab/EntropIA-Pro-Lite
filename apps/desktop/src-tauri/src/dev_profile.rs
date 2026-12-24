@@ -557,6 +557,7 @@ mod tests {
             (&commands, "pub async fn sync_now("),
             (&commands, "pub async fn sync_full_resync("),
             (&commands, "pub async fn sync_set_auto("),
+            (&commands, "pub async fn sync_get_scope("),
         ] {
             assert!(
                 body(source, signature).contains("require_sync()"),

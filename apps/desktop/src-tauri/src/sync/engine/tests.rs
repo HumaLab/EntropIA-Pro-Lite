@@ -776,6 +776,22 @@ async fn network_error_in_cycle_surfaces_as_offline() {
         async fn delete_notification(&self, _t: &str, _id: &str) -> Result<(), SyncError> {
             unreachable!()
         }
+        async fn free_library(
+            &self,
+            _t: &str,
+            _r: crate::sync::http::DeleteAccountRequest,
+        ) -> Result<crate::sync::http::FreedLibrary, SyncError> {
+            unreachable!()
+        }
+        async fn get_sync_scope(
+            &self,
+            _t: &str,
+        ) -> Result<crate::sync::http::AccountScope, SyncError> {
+            unreachable!()
+        }
+        async fn put_sync_scope(&self, _t: &str, _scope: &str) -> Result<(), SyncError> {
+            unreachable!()
+        }
         async fn health(&self) -> Result<crate::sync::http::HealthResponse, SyncError> {
             Err(SyncError::Network("connection refused".into()))
         }

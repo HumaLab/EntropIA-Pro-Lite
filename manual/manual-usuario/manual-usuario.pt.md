@@ -351,7 +351,7 @@ Os cartões mostram contagens resumidas. Ao abrir uma coleção, o painel de est
 > **Atenção:** excluir uma coleção apaga os documentos e os dados associados a ela. Confirme o nome antes de aceitar. Não há uma ação de desfazer: só um [backup](#copias-de-seguridad) anterior permite recuperá-la.
 
 <a id="contexto-ia"></a>
-**Contexto para a IA.** Cada coleção pode levar um texto breve que descreve o projeto: tema, período, lugar, convenções de transcrição e a forma correta de escrever os nomes que aparecem (por exemplo, «Atas do Concejo Deliberante de Mar del Plata, 1891. Grafia original. O intendente se chama Pedro Luro»). Ele é lido pelo **Chat de investigação**, por **Investigar** (quando você escolhe coleções à mão), pela **correção de OCR** (OCRC e lotes de correção) e pelo **agente de Escrita**, que usa o da coleção principal do manuscrito. Ajuda o modelo a não «corrigir» grafias de época nem confundir nomes. Vazio, tudo funciona como antes. Ele acompanha a sincronização e, como o resto do prompt, é enviado ao provedor de IA que faz a tarefa.
+**Contexto para a IA.** Cada coleção pode levar um texto breve que descreve o projeto: tema, período, lugar, convenções de transcrição e a forma correta de escrever os nomes que aparecem (por exemplo, «Atas do Concejo Deliberante de Mar del Plata, 1891. Grafia original. O intendente se chama Pedro Luro»). Ele é lido pelo **Chat de investigação**, por **Investigar** (quando você escolhe coleções à mão), pela **correção de OCR** (OCRC e lotes de correção) e pelo **agente de Escrita**, que usa o da coleção principal do manuscrito. Ajuda o modelo a não «corrigir» grafias de época nem confundir nomes. Vazio, tudo funciona como antes. Ele acompanha a sincronização se você escolheu **Tudo** e, como o resto do prompt, é enviado ao provedor de IA que faz a tarefa.
 
 ### 4.2. Importar arquivos
 
@@ -387,7 +387,7 @@ Você pode trazer PDF e imagens públicos do [archive.org](https://archive.org) 
    - **Busca inteira:** **Selecionar todos os N resultados** põe na fila todos os resultados, não só os da página. O Internet Archive entrega até 10.000 por busca; se houver mais, é avisado quantos entram. **Remover a fila** a desfaz.
    **Mostrar seleção** mostra o que foi escolhido; você pode remover um arquivo antes de continuar. Clique em **Continuar**.
 4. Em **Destino**, escolha uma coleção ou **+ Nova coleção** e clique em **Preparar importação**.
-5. Revise **Revise a preparação**: quantos arquivos serão importados, o tamanho deles e os **Duplicados**. Para um arquivo que já está nesta ou em outra coleção, escolha em **O que fazer** entre **Importar uma cópia independente** ou **Pular**. Se a sincronização estiver ativa, aparece o **Volume sincronizado estimado**: cada PDF ocupa cerca do dobro entre o original e suas páginas; uma imagem é sincronizada uma vez.
+5. Revise **Revise a preparação**: quantos arquivos serão importados, o tamanho deles e os **Duplicados**. Para um arquivo que já está nesta ou em outra coleção, escolha em **O que fazer** entre **Importar uma cópia independente** ou **Pular**. Se a sincronização estiver ativa com a opção **Tudo**, aparece o **Volume sincronizado estimado**: cada PDF ocupa cerca do dobro entre o original e suas páginas; uma imagem é sincronizada uma vez.
 6. Clique em **Iniciar importação**. Cada arquivo é baixado, verificado e importado como qualquer PDF ou imagem. Ao terminar, **Importação concluída** detalha os importados, os ignorados e os com erro; **Abrir coleção** leva você à coleção.
 
 **Importar em lotes.** Quando você pôs na fila uma busca inteira, o EntropIA a importa em lotes: prepara um (**Lote de N registros · X de Y já processados**), importa-o e continua com o próximo. Se você fechar o importador ou o aplicativo, a fila fica pausada; ao abrir de novo a caixa de diálogo, aparece **Importação em lotes pendente** com **Continuar a fila** ou **Descartar a fila**. Ao terminar, é indicado **A busca inteira foi importada**.
@@ -705,7 +705,7 @@ Em **Entidades** você pode criar, editar ou excluir pessoas, organizações, lu
 2. Em **Nome canônico**, digite a forma correta ou escolha uma de **Outras menções neste documento**. A **Menção original (alias)** fica como está.
 3. Clique em **Salvar**.
 
-A partir desse momento, as entidades do documento e as Relações 3D leem o alias como o nome canônico em todo o arquivo, sem modificar nenhuma menção. Um alias não pode apontar para outro alias: escolha diretamente o nome final. **Configurações → Aliases** lista todos os aliases para **Editar** ou **Excluir** (as menções não mudam) e oferece **Sugestões**: grupos que parecem a mesma pessoa (mesmo sobrenome, iniciais, tratamentos). Antes de clicar em **Aceitar**, você pode escolher qual nome do grupo fica como nome canônico. Nada é unido sozinho: cada grupo é aceito com **Aceitar** ou descartado com **Descartar**. Os aliases viajam com a sincronização.
+A partir desse momento, as entidades do documento e as Relações 3D leem o alias como o nome canônico em todo o arquivo, sem modificar nenhuma menção. Um alias não pode apontar para outro alias: escolha diretamente o nome final. **Configurações → Aliases** lista todos os aliases para **Editar** ou **Excluir** (as menções não mudam) e oferece **Sugestões**: grupos que parecem a mesma pessoa (mesmo sobrenome, iniciais, tratamentos). Antes de clicar em **Aceitar**, você pode escolher qual nome do grupo fica como nome canônico. Nada é unido sozinho: cada grupo é aceito com **Aceitar** ou descartado com **Descartar**. Os aliases viajam com a sincronização se você escolheu **Tudo**.
 
 A aba **Mapa** mostra lugares associados ao documento. Você pode selecionar um marcador, ajustar a localização e salvá-la, ou restaurá-la quando disponível. Ver o mapa e buscar lugares requer internet. Confira se cada lugar corresponde à fonte.
 
@@ -846,7 +846,7 @@ Ao criar a investigação não há um seletor de projeto nem orçamento inicial:
 
 No cabeçalho do relatório, clique em **Baixar** e escolha Markdown, HTML ou Word (`.docx`); não há opção de PDF. Para voltar a um trabalho, abra seu cartão em **Anteriores**. **Excluir a investigação → Excluir** exclui o relatório e as informações associadas sem possibilidade de desfazer; se ainda estiver em andamento, cancele-o primeiro. Guarde um download antes de excluí-lo.
 
-Com a [sincronização](#capitulo-15-sincronizacion-y-nube) ativa, as investigações concluídas ou com falha viajam para seus outros computadores com o relatório; as que ainda estão em andamento ficam no computador onde rodam. Excluir uma investigação sincronizada a exclui também nos outros computadores.
+Com a [sincronização](#capitulo-15-sincronizacion-y-nube) ativa e a opção **Tudo**, as investigações concluídas ou com falha viajam para seus outros computadores com o relatório; as que ainda estão em andamento ficam no computador onde rodam. Excluir uma investigação sincronizada a exclui também nos outros computadores.
 
 ---
 
@@ -1014,7 +1014,7 @@ A sincronização trabalha em segundo plano e continua quando você reabre o Ent
 
 > **Custos e privacidade.** No Lite com OCRH, ler PDFs digitalizados de uma biblioteca grande pode significar uma quantidade importante de páginas pagas ao GLM-OCR, e o texto das obras é enviado ao OpenRouter para calcular seus embeddings. No Pro, com OCR e embeddings locais, nada é pago nem enviado, mas processar uma biblioteca grande leva tempo. Teste primeiro com uma biblioteca ou um grupo pequeno.
 
-> **Não se paga duas vezes.** Se você usa a [sincronização](#capitulo-15-sincronizacion-y-nube) com a mesma conta em vários computadores, o texto lido pelo GLM-OCR e os embeddings que um computador já pagou viajam pela nuvem do EntropIA. Outro computador com o mesmo Zotero e a mesma configuração de OCR e embeddings completa **Obras** e **Passagens** com esses resultados em vez de pedi-los de novo ao provedor. O mesmo vale para os embeddings das suas coleções. Ao entrar pela primeira vez, o computador espera um momento pela nuvem antes da primeira chamada paga.
+> **Não se paga duas vezes.** Se você usa a [sincronização](#capitulo-15-sincronizacion-y-nube) com a opção **Tudo** e a mesma conta em vários computadores, o texto lido pelo GLM-OCR e os embeddings que um computador já pagou viajam pela nuvem do EntropIA. Outro computador com o mesmo Zotero e a mesma configuração de OCR e embeddings completa **Obras** e **Passagens** com esses resultados em vez de pedi-los de novo ao provedor. O mesmo vale para os embeddings das suas coleções. Ao entrar pela primeira vez, o computador espera um momento pela nuvem antes da primeira chamada paga.
 
 **Percorrer a Biblioteca.** O botão **Biblioteca** da barra superior (o ícone dos livros) mostra as obras sincronizadas como cartões, igual às coleções:
 
@@ -1443,11 +1443,21 @@ A sincronização é opcional. Se você trabalha em um único computador, pode d
 
 1. Abra **Configurações → Sincronização**.
 2. Entre ou escolha **Registrar conta** se ainda não tiver uma. A senha nova deve ter pelo menos 10 caracteres. Depois de se registrar, clique em **Entrar**: o registro não inicia a sincronização.
-3. Use **Sincronizar agora** ou ative **Sincronização automática** e escolha um intervalo em minutos (mínimo 1). Esses controles se aplicam a partir da própria seção, não com o salvamento das APIs.
-4. Revise os computadores conectados, o espaço e o seu plano. Você pode revogar outros computadores; para o atual, saia da conta.
-5. Para deixar de usar a conta neste computador, use **Sair**.
+3. Em **O que você quer sincronizar?**, escolha **Só escritos** (a opção padrão) ou **Tudo**.
+4. Use **Sincronizar agora** ou ative **Sincronização automática** e escolha um intervalo em minutos (mínimo 1). Esses controles se aplicam a partir da própria seção, não com o salvamento das APIs.
+5. Revise os computadores conectados, o espaço e o seu plano. Você pode revogar outros computadores; para o atual, saia da conta.
+6. Para deixar de usar a conta neste computador, use **Sair**. As alterações não sincronizadas não se perdem: elas, e as que você fizer sem sessão, são enviadas quando você entrar de novo com a mesma conta.
 
-O EntropIA (Lite e Pro) usa o serviço incluído; não é possível mudar o endereço dele nem escolher coleções individuais para sincronizar. Se a primeira sincronização incluir mais de 500 MiB (cerca de 525 MB), o EntropIA pede sua confirmação antes de continuar.
+**O que é sincronizado.** Há duas opções, que você pode mudar a qualquer momento:
+
+- **Só escritos** (padrão, com qualquer plano): os documentos de Escrita, com suas imagens e citações.
+- **Tudo:** além disso, as coleções, as fotos, os arquivos e o resto do banco de dados. Ocupa mais espaço no servidor.
+
+A escolha se aplica a todos os seus computadores: você a faz em um e os demais a adotam na próxima sincronização. Ela fica salva na sua conta, e para mudá-la é preciso ter conexão. Ao escolher **Tudo**, o EntropIA pede confirmação (**Sincronizar tudo**), porque cada computador envia o que tinha ficado sem enviar e baixa o que lhe falta. Os computadores com uma versão do EntropIA anterior a esta opção continuam sincronizando tudo até que você os atualize. Voltar para **Só escritos** não apaga nada do que já está no servidor: fica lá até que você o remova com **Liberar espaço na nuvem** ([15.2](#capitulo-15-sincronizacion-y-nube)).
+
+> **Atenção:** com **Só escritos**, suas fotos e coleções não ficam salvas na nuvem. Para protegê-las, faça [backups](#copias-de-seguridad).
+
+O EntropIA (Lite e Pro) usa o serviço incluído; não é possível mudar o endereço dele nem escolher coleções individuais para sincronizar. Com **Tudo**, o EntropIA também pode pedir sua confirmação se a primeira sincronização ultrapassar 500 MiB (cerca de 525 MB).
 
 ### 15.2. Estados, erros e dados
 
@@ -1457,9 +1467,11 @@ O indicador inferior pode mostrar que a sincronização está em dia, que há at
 
 **Atualizar conflitos** consulta os avisos de novo; os detalhes podem ser revisados em **Registros**. **Marcar vistos** reconhece o aviso: não permite escolher uma versão nem resolve manualmente a diferença.
 
-**Refazer sincronização completa** baixa de novo o estado completo do servidor, mantendo as alterações locais que ainda não foram enviadas; serve se você precisar reconstruir o estado sincronizado neste computador. **Reverificar arquivos** coloca os arquivos na fila para reenvio a fim de verificá-los; não cria uma cópia de segurança (para isso existem os [backups](#copias-de-seguridad)). **Excluir meus dados do servidor** exige a senha e a confirmação de **Excluir tudo**. Elimina os dados remotos, mas mantém os deste computador. Não use isso como teste para resolver um erro.
+**Refazer sincronização completa** baixa de novo o estado completo do servidor, mantendo as alterações locais que ainda não foram enviadas; serve se você precisar reconstruir o estado sincronizado neste computador. **Reverificar arquivos** coloca os arquivos na fila para reenvio a fim de verificá-los; não cria uma cópia de segurança (para isso existem os [backups](#copias-de-seguridad)). **Excluir meus dados do servidor** exige a senha e a confirmação de **Excluir tudo**. Elimina os dados remotos, mas mantém os deste computador. Não use isso como teste para resolver um erro. **Reverificar arquivos** só atua com a opção **Tudo**.
 
-> **O que viaja e o que não viaja.** São sincronizadas as coleções (com o seu [Contexto para a IA](#contexto-ia)), os documentos e seus arquivos, textos, notas, tópicos, anotações, entidades e seus [aliases](#alias-de-entidades), relações (com sua frase de origem), resumos, embeddings e conversas do Chat. Os manuscritos de **Escrita** também são sincronizados, com suas imagens, e podem ser compartilhados com outra conta ([11.8](#compartir-manuscrito)); as investigações concluídas ou com falha viajam com seu relatório ([10.4](#capitulo-10-investigacion)). **Não** são sincronizados o catálogo nem os PDFs da [Biblioteca](#biblioteca) (cada computador os sincroniza a partir do seu Zotero, e suas anotações viajam pelo Zotero), as **Versões anteriores** de transcrições (`transcription_versions`), os assistentes externos pareados e suas pastas de entrada, as conversas do chat de ajuda, o histórico de processos de cada documento, os esquemas personalizados e suas tabelas, os fluxos salvos, as coleções de exemplo, as chaves dos provedores nem as preferências de Aparência. Quando o servidor aceita o canal derivado da Biblioteca, são sincronizados, sim, os resultados pagos de OCR por página e os embeddings derivados dessas obras, para que outro computador da mesma conta não pague por eles de novo ([12.4](#biblioteca)).
+**Liberar espaço na nuvem** aparece só com **Só escritos**. Remove da nuvem as coleções, as fotos e os arquivos; seus escritos ficam. Exige a senha e a confirmação de **Liberar espaço**. Não apaga nada dos seus computadores, mas o que estiver só na nuvem se perde: antes, confira se seus computadores têm tudo de que você precisa. O diálogo avisa se faltam baixar arquivos neste computador ou se ele nunca terminou de baixar sua biblioteca: o que faltar e não estiver em outro computador se perde. Se depois você escolher **Tudo**, seus computadores enviam tudo de novo. O que foi enviado na última hora pode permanecer: repita a operação mais tarde. Antes de liberar espaço, atualize o EntropIA e sincronize em todos os seus computadores.
+
+> **O que viaja e o que não viaja.** Com **Só escritos**, viajam apenas os manuscritos de Escrita, com suas imagens. Com **Tudo**, são sincronizadas as coleções (com o seu [Contexto para a IA](#contexto-ia)), os documentos e seus arquivos, textos, notas, tópicos, anotações, entidades e seus [aliases](#alias-de-entidades), relações (com sua frase de origem), resumos, embeddings e conversas do Chat. Os manuscritos de **Escrita** também são sincronizados, com suas imagens, e podem ser compartilhados com outra conta ([11.8](#compartir-manuscrito)); as investigações concluídas ou com falha viajam com seu relatório ([10.4](#capitulo-10-investigacion)). **Não** são sincronizados o catálogo nem os PDFs da [Biblioteca](#biblioteca) (cada computador os sincroniza a partir do seu Zotero, e suas anotações viajam pelo Zotero), as **Versões anteriores** de transcrições (`transcription_versions`), os assistentes externos pareados e suas pastas de entrada, as conversas do chat de ajuda, o histórico de processos de cada documento, os esquemas personalizados e suas tabelas, os fluxos salvos, as coleções de exemplo, as chaves dos provedores nem as preferências de Aparência. Quando o servidor aceita o canal derivado da Biblioteca, são sincronizados, sim, os resultados pagos de OCR por página e os embeddings derivados dessas obras, para que outro computador da mesma conta não pague por eles de novo ([12.4](#biblioteca)).
 
 ![Decidir, entrar, configurar e revisar o estado da sincronização.](images/14-sincronizacion-opcional.svg)
 

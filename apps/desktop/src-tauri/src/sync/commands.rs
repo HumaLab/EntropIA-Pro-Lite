@@ -14,13 +14,18 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::db::state::AppDbState;
-use crate::sync::engine::{engine_snapshot, SyncEngine, SyncRequest, SyncStatus};
+use crate::sync::apply::known_version;
+use crate::sync::engine::{engine_snapshot, read_schema_tag, SyncEngine, SyncRequest, SyncStatus};
 use crate::sync::http::{
-    DeleteAccountRequest, DeviceInfo, HttpSyncApi, NotificationItem, PlanCatalogItem,
+    DeleteAccountRequest, DeviceInfo, FreedLibrary, HttpSyncApi, NotificationItem, PlanCatalogItem,
     PlanChangeRequestResponse, SyncApi, UsageResponse, WritingShare,
 };
 use crate::sync::open_sync_connection;
-use crate::sync::session::{clear_sync_state, delete_token, meta_get, meta_set, read_token};
+use crate::sync::research_capture::RECEIVE_PREFIX;
+use crate::sync::session::{
+    clear_sync_state, delete_token, meta_get, meta_get_i64, meta_set, read_token,
+    LIBRARY_PULL_OPEN_KEY,
+};
 
 const LOG_SOURCE: &str = "sync";
 
@@ -163,6 +168,74 @@ pub async fn sync_set_auto(
         ),
     );
     Ok(())
+}
+
+/// What the account syncs, as this device last saw it: `writings` (the default)
+/// or `all`.
+#[tauri::command]
+pub async fn sync_get_scope(db: State<'_, AppDbState>) -> Result<String, String> {
+    crate::dev_profile::require_sync()?;
+    let db_path = db.db_path.clone();
+    tokio::task::spawn_blocking(move || Ok(scope(&open_sync_connection(&db_path)?).to_string()))
+        .await
+        .map_err(|e| format!("[sync] get_scope task failed: {e}"))?
+}
+
+/// Changes what the account syncs, on every device: this one with the sync it
+/// requests here when auto-sync is on, the others on their next one.
+#[tauri::command]
+pub async fn sync_set_scope(
+    scope: String,
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<(), String> {
+    let (url, token) = session_creds(db.db_path.clone()).await?;
+    let api = HttpSyncApi::new(&url).map_err(String::from)?;
+    if change_scope(&api, &token, db.db_path.clone(), &scope).await? {
+        if let Some(engine) = app_handle.try_state::<SyncEngine>() {
+            engine.request(SyncRequest::SyncNow);
+        }
+    }
+    crate::app_logs::info(
+        &app_handle,
+        LOG_SOURCE,
+        format!("Alcance de la sincronización: {scope}"),
+    );
+    Ok(())
+}
+
+fn scope(conn: &Connection) -> &'static str {
+    if super::engine::writings_only(conn) {
+        "writings"
+    } else {
+        "all"
+    }
+}
+
+/// Changes the scope on the server and, only once it accepted, in this device's
+/// copy. A server without the endpoint (404) leaves the choice on this device.
+/// Returns whether auto-sync is on.
+async fn change_scope<A: SyncApi>(
+    api: &A,
+    token: &str,
+    db_path: std::path::PathBuf,
+    scope: &str,
+) -> Result<bool, String> {
+    if !matches!(scope, "writings" | "all") {
+        return Err(format!("[sync] unknown sync scope {scope:?}"));
+    }
+    match api.put_sync_scope(token, scope).await {
+        Err(error) if error.status() != Some(404) => return Err(error.into()),
+        _ => {}
+    }
+    let scope = scope.to_string();
+    tokio::task::spawn_blocking(move || -> Result<bool, String> {
+        let conn = open_sync_connection(&db_path)?;
+        meta_set(&conn, "sync_scope", &scope)?;
+        Ok(super::engine::auto_enabled(&conn))
+    })
+    .await
+    .map_err(|e| format!("[sync] set_scope task failed: {e}"))?
 }
 
 // ---------------------------------------------------------------------------
@@ -471,6 +544,142 @@ pub async fn sync_delete_notification(id: String, db: State<'_, AppDbState>) -> 
     api.delete_notification(&token, &id)
         .await
         .map_err(String::from)
+}
+
+/// Removes from the server everything but the writings (PROTOCOL
+/// `DELETE /v1/sync/library`, re-auth with password; the server refuses it unless
+/// the account syncs writings only). Nothing local is deleted. The sync requested
+/// here, even with auto-sync off, notices the free like on any other device and
+/// forgets that the server had the library (`engine::refresh_scope`). The
+/// password is never logged.
+#[tauri::command]
+pub async fn sync_free_library(
+    password: String,
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<FreedLibrary, String> {
+    let (url, token) = session_creds(db.db_path.clone()).await?;
+    let api = HttpSyncApi::new(&url).map_err(String::from)?;
+    let sync_now = || {
+        if let Some(engine) = app_handle.try_state::<SyncEngine>() {
+            engine.request(SyncRequest::SyncNow);
+        }
+    };
+    let freed = api
+        .free_library(&token, DeleteAccountRequest { password })
+        .await
+        .map_err(|error| {
+            // Another device chose "Todo": adopt it, so Settings shows it.
+            if error.api_code() == Some("scope_not_writings") {
+                sync_now();
+            }
+            crate::app_logs::warn(
+                &app_handle,
+                LOG_SOURCE,
+                format!("Liberar espacio en la nube falló: {error}"),
+            );
+            String::from(error)
+        })?;
+    sync_now();
+    crate::app_logs::info(
+        &app_handle,
+        LOG_SOURCE,
+        format!("Espacio liberado en la nube: {} bytes", freed.freed_bytes),
+    );
+    Ok(freed)
+}
+
+/// What this device lacks of the account's library.
+#[derive(Debug, Serialize)]
+pub struct MissingLibrary {
+    /// Files still to be downloaded.
+    pub files: i64,
+    /// False when this device may not have every row, or that cannot be told.
+    pub complete: bool,
+}
+
+/// Tells, before freeing the cloud copy, whether this device has all of it.
+#[tauri::command]
+pub async fn sync_library_missing(db: State<'_, AppDbState>) -> Result<MissingLibrary, String> {
+    let (url, token) = session_creds(db.db_path.clone()).await?;
+    let api = HttpSyncApi::new(&url).map_err(String::from)?;
+    library_missing(&api, &token, db.db_path.clone()).await
+}
+
+pub(crate) async fn library_missing<A: SyncApi>(
+    api: &A,
+    token: &str,
+    db_path: std::path::PathBuf,
+) -> Result<MissingLibrary, String> {
+    let path = db_path.clone();
+    let (files, since, schema_tag) = tokio::task::spawn_blocking(move || {
+        let conn = open_sync_connection(&db_path)?;
+        // Downloaded: seeded (which follows a full pull), no later cycle stopped
+        // halfway, and no row waiting to be applied.
+        let (files, downloaded) = conn
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM sync_pending_blobs)
+                      + (SELECT COUNT(*) FROM sync_web_pending_blobs),
+                        EXISTS (SELECT 1 FROM sync_meta s JOIN sync_meta a
+                                 ON a.key = 'account_id' AND a.value = s.value
+                                WHERE s.key = 'seeded_account')
+                    AND NOT EXISTS (SELECT 1 FROM sync_meta WHERE key = ?1)
+                    AND NOT EXISTS (SELECT 1 FROM sync_pending_rows)
+                    AND NOT EXISTS (SELECT 1 FROM sync_meta
+                                     WHERE substr(key, 1, length(?2)) = ?2)",
+                [LIBRARY_PULL_OPEN_KEY, RECEIVE_PREFIX],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|e| format!("[sync] failed to read the pending library: {e}"))?;
+        // What came down whole is not asked again.
+        let since = if downloaded {
+            meta_get_i64(&conn, "last_pull_seq")?
+        } else {
+            0
+        };
+        Ok::<(i64, i64, String), String>((files, since, read_schema_tag(&conn)?))
+    })
+    .await
+    .map_err(|e| format!("[sync] library_missing task failed: {e}"))??;
+    // Nothing may be left to download even so: a new account, or a freed library.
+    let complete = holds_all_since(api, token, path, &schema_tag, since)
+        .await
+        .unwrap_or(false);
+    Ok(MissingLibrary { files, complete })
+}
+
+/// True when this device applied every live library row the server holds after
+/// `since` (an ordinary pull never shows writings).
+async fn holds_all_since<A: SyncApi>(
+    api: &A,
+    token: &str,
+    db_path: std::path::PathBuf,
+    schema_tag: &str,
+    mut since: i64,
+) -> Result<bool, String> {
+    loop {
+        let page = api
+            .pull(token, schema_tag, since, 1000)
+            .await
+            .map_err(String::from)?;
+        let more = page.has_more && page.next_since > since;
+        since = page.next_since;
+        let path = db_path.clone();
+        let applied = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+            let conn = open_sync_connection(&path)?;
+            for row in page.rows.iter().filter(|row| !row.deleted) {
+                if known_version(&conn, &row.table, &row.row_id)? < row.server_seq {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })
+        .await
+        .map_err(|e| format!("[sync] library_missing task failed: {e}"))??;
+        if !applied || !more {
+            return Ok(applied);
+        }
+    }
 }
 
 /// Deletes the account's server-side data (PROTOCOL `DELETE /v1/account`,

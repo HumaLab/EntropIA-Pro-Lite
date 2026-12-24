@@ -15,7 +15,10 @@ CREATE TABLE IF NOT EXISTS sync_oplog (
   table_name TEXT NOT NULL,
   row_id TEXT NOT NULL,
   op TEXT NOT NULL CHECK (op IN ('I','U','D')),
-  changed_at INTEGER NOT NULL
+  changed_at INTEGER NOT NULL,
+  -- 1: no change of a person, the row only has to reach the server (seeding, a
+  -- freed library). `changed_at` is then the server's time of that version.
+  reupload INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_sync_oplog_row ON sync_oplog(table_name, row_id);
 
@@ -23,6 +26,20 @@ CREATE TABLE IF NOT EXISTS sync_row_versions (
   table_name TEXT NOT NULL,
   row_id TEXT NOT NULL,
   server_seq INTEGER NOT NULL,
+  PRIMARY KEY (table_name, row_id)
+);
+
+-- The server's `changed_at` of the version this device holds of each row, deletes
+-- included. It outlives `sync_row_versions` (logout, resync, a freed library) for
+-- the same account, so a row sent again still loses or wins by its real time.
+-- Negative: the time is unknown and only the order of versions is (UNDATED_MS).
+CREATE TABLE IF NOT EXISTS sync_row_times (
+  table_name TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  changed_at INTEGER NOT NULL,
+  -- The version this time belongs to; another one in sync_row_versions means it is
+  -- the time of an older version (pull::remember_row_order).
+  server_seq INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (table_name, row_id)
 );
 
@@ -153,6 +170,7 @@ pub const SYNC_TABLES: &[&str] = &[
     "sync_meta",
     "sync_oplog",
     "sync_row_versions",
+    "sync_row_times",
     "sync_conflicts",
     "sync_pending_rows",
     "sync_pending_blobs",
@@ -172,6 +190,22 @@ pub const SYNC_TABLES: &[&str] = &[
 pub fn ensure_sync_schema(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(SYNC_SCHEMA_DDL)
         .map_err(|e| format!("Failed to ensure sync schema: {e}"))?;
+    // Archives from before these columns existed.
+    for (table, column) in [("sync_oplog", "reupload"), ("sync_row_times", "server_seq")] {
+        let present: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+                [table, column],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Failed to inspect {table}: {e}"))?;
+        if !present {
+            conn.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0;"
+            ))
+            .map_err(|e| format!("Failed to upgrade {table}: {e}"))?;
+        }
+    }
     crate::sync::derived::ensure_account_marks(conn)
 }
 

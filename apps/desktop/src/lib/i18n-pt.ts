@@ -1937,7 +1937,7 @@ export const pt: PartialDictionary = {
     'Para compartilhar você precisa de uma conta do EntropIA Cloud, o serviço que leva suas alterações de um computador a outro. Crie aqui mesmo ou entre com a que já tem.',
   'writing.cloudEmail': 'Seu e-mail',
   'writing.cloudUploads':
-    'Ao conectá-la, o que você tem no EntropIA também é enviado para a nuvem.',
+    'Ao conectá-la, seus outros documentos de Escrita também são enviados para a nuvem. Suas coleções, fotos e arquivos, só se a conta sincronizar «Tudo».',
   'writing.cloudCreate': 'Criar conta e continuar',
   'writing.cloudLogin': 'Já tenho conta',
   'writing.cloudReady': 'Sua conta está pronta. Agora escreva com quem quer compartilhar.',
@@ -2780,7 +2780,7 @@ export const pt: PartialDictionary = {
   'sync.statusbar.storageFullDetail': 'Arquivos não enviados por falta de espaço: {count} ({size})',
   'sync.card.title': 'Sincronização na nuvem',
   'sync.card.description':
-    'Sincronize seus dados e arquivos entre dispositivos. Opcional: se você não ativá-la, nada sai do seu computador.',
+    'Sincronize seus escritos, ou todos os seus dados e arquivos, entre dispositivos. Opcional: se você não ativá-la, nada sai do seu computador.',
   'sync.card.serverUrlLabel': 'URL do servidor',
   'sync.card.serverUrlPlaceholder': 'https://sync.your-domain.com',
   'sync.card.serverUrlInvalid': 'Use uma URL https (ou http apenas para localhost).',
@@ -2802,6 +2802,19 @@ export const pt: PartialDictionary = {
   'sync.card.syncing': 'Sincronizando…',
   'sync.card.syncDone': 'Sincronização concluída.',
   'sync.card.neverSynced': 'Ainda não sincronizado',
+  'sync.card.scopeTitle': 'O que você quer sincronizar?',
+  'sync.card.scopeWritings': 'Só escritos',
+  'sync.card.scopeWritingsDescription':
+    'Os documentos de Escrita, com suas imagens e citações. É a opção padrão. As fotos e as coleções não ficam salvas na nuvem.',
+  'sync.card.scopeAll': 'Tudo',
+  'sync.card.scopeAllDescription':
+    'Também as coleções, as fotos, os arquivos e o resto do banco de dados. Ocupa mais espaço.',
+  'sync.card.scopeHint':
+    'Aplica-se a todos os seus dispositivos. Se você passar de «Tudo» para «Só escritos», o que já enviou fica na nuvem até que você o remova com «Liberar espaço na nuvem».',
+  'sync.card.scopeAllTitle': 'Sincronizar tudo?',
+  'sync.card.scopeAllMessage':
+    'Todos os seus dispositivos vão enviar suas coleções, fotos e arquivos, e baixar os dos outros. Pode ocupar muito espaço e demorar.',
+  'sync.card.scopeAllConfirm': 'Sincronizar tudo',
   'sync.card.autoSyncTitle': 'Sincronização automática',
   'sync.card.autoSyncToggle': 'Sincronizar automaticamente',
   'sync.card.autoSyncInterval': 'Intervalo (minutos)',
@@ -2838,6 +2851,9 @@ export const pt: PartialDictionary = {
   'sync.card.storageFullTitle': 'Você ficou sem espaço na nuvem',
   'sync.card.storageFullBody':
     'Arquivos não enviados: {count} ({size}). Eles continuam neste computador e o restante segue sincronizando. Peça mais espaço ou apague arquivos que não usa: eles são enviados sozinhos quando houver espaço.',
+  'sync.card.storageFullWritings': 'Há escritos com imagens que não puderam ser enviadas.',
+  'sync.card.storageFullFree':
+    'Você também pode liberar espaço na nuvem, com o botão da zona de perigo, mais abaixo.',
   'sync.card.storageFullAction': 'Pedir mais espaço',
   'sync.card.oversizedTitle': 'Um arquivo não pode ser sincronizado',
   'sync.card.oversizedBody':
@@ -2847,7 +2863,7 @@ export const pt: PartialDictionary = {
   'sync.card.dangerTitle': 'Zona de perigo',
   'sync.card.reverifyBlobs': 'Reverificar arquivos',
   'sync.card.reverifyBlobsHint':
-    'Força um novo envio dos seus arquivos. Útil depois de restaurar o servidor.',
+    'Força um novo envio dos seus arquivos. Útil depois de restaurar o servidor. Só atua com a opção «Tudo».',
   'sync.card.reverifyDone': 'Reverificação na fila.',
   'sync.card.fullResync': 'Refazer sincronização completa',
   'sync.card.fullResyncHint':
@@ -2858,6 +2874,21 @@ export const pt: PartialDictionary = {
   'sync.card.fullResyncConfirm': 'Refazer sincronização',
   'sync.card.fullResyncCancel': 'Cancelar',
   'sync.card.fullResyncDone': 'Ressincronização completa em andamento.',
+  'sync.card.freeLibrary': 'Liberar espaço na nuvem',
+  'sync.card.freeLibraryHint':
+    'Remove da nuvem as coleções, as fotos e os arquivos. Seus escritos ficam. Não apaga nada dos seus dispositivos.',
+  'sync.card.freeLibraryTitle': 'Liberar espaço na nuvem?',
+  'sync.card.freeLibraryMessage':
+    'Suas coleções, fotos e arquivos serão removidos da nuvem. Nada é apagado dos seus dispositivos, mas o que estiver só na nuvem se perde. Se você tem outro dispositivo, confira se ele tem tudo de que você precisa.',
+  'sync.card.freeLibraryConfirm': 'Liberar espaço',
+  'sync.card.freeLibraryMissing.one':
+    'Falta baixar {count} arquivo neste dispositivo: se você liberar agora e ele não estiver em outro dispositivo, ele se perde.',
+  'sync.card.freeLibraryMissing.other':
+    'Faltam baixar {count} arquivos neste dispositivo: se você liberar agora e eles não estiverem em outro dispositivo, eles se perdem.',
+  'sync.card.freeLibraryIncomplete':
+    'Este dispositivo ainda não terminou de baixar sua biblioteca: se você liberar agora, o que faltar e não estiver em outro dispositivo se perde.',
+  'sync.card.freeLibraryDone':
+    'Foram liberados {size}. O que foi enviado na última hora pode continuar na nuvem: se for preciso, repita a operação mais tarde.',
   'sync.card.deleteAccount': 'Excluir meus dados do servidor',
   'sync.card.deleteAccountHint':
     'Exclui todos os seus dados e arquivos do servidor. Seus dados locais não são afetados.',
@@ -2892,6 +2923,8 @@ export const pt: PartialDictionary = {
     'A sincronização está desativada no perfil de desenvolvimento isolado: esta cópia nunca toca sua conta nem sua sessão.',
   'sync.error.credentialStoreUnavailable':
     'A sincronização precisa do chaveiro do sistema e nenhum está disponível. No Linux, instale o gnome-keyring ou o KWallet e crie um chaveiro padrão (por exemplo, com o app “Senhas e chaves”), depois entre novamente.',
+  'sync.error.scopeNotWritings':
+    'A conta está em «Tudo». Escolha «Só escritos» antes de liberar espaço.',
   'sync.error.planRequestPending': 'Você já tem uma solicitação de mudança de plano em análise.',
   'sync.error.blobTooLarge': 'Um arquivo excede o tamanho máximo permitido pelo servidor.',
   'sync.notif.bellLabel': 'Notificações',

@@ -26,10 +26,11 @@ use tempfile::TempDir;
 
 use super::engine::run_cycle;
 use super::http::{
-    BlobExists, DeleteAccountRequest, DevicesResponse, HealthLimits, HealthResponse, LoginRequest,
-    LoginResponse, NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse,
-    PullRow, PushRequest, PushResponse, PushResult, RegisterRequest, RegisterResponse, SyncApi,
-    SyncError, UsageResponse, WRITING_ENVELOPE_V1_CAPABILITY,
+    AccountScope, BlobExists, DeleteAccountRequest, DevicesResponse, FreedLibrary, HealthLimits,
+    HealthResponse, LoginRequest, LoginResponse, NotificationItem, PlanCatalogItem,
+    PlanChangeRequestResponse, PullResponse, PullRow, PushRequest, PushResponse, PushResult,
+    RegisterRequest, RegisterResponse, SyncApi, SyncError, UsageResponse,
+    WRITING_ENVELOPE_V1_CAPABILITY,
 };
 use super::session::{
     ensure_session_incarnation, meta_delete, meta_get, meta_get_i64, meta_set,
@@ -101,6 +102,7 @@ impl Fixture {
         // staged cursor is bound to.
         meta_set(&conn, SYNC_SESSION_INCARNATION_KEY, SESSION_INCARNATION).expect("incarnation");
         meta_set(&conn, "server_epoch", SERVER_EPOCH).expect("epoch");
+        meta_set(&conn, "sync_scope", "all").expect("scope");
         fixture
     }
 
@@ -518,6 +520,22 @@ impl SyncApi for CycleApi {
 
     async fn delete_notification(&self, token: &str, id: &str) -> Result<(), SyncError> {
         self.inner.delete_notification(token, id).await
+    }
+
+    async fn free_library(
+        &self,
+        token: &str,
+        req: DeleteAccountRequest,
+    ) -> Result<FreedLibrary, SyncError> {
+        self.inner.free_library(token, req).await
+    }
+
+    async fn get_sync_scope(&self, token: &str) -> Result<AccountScope, SyncError> {
+        self.inner.get_sync_scope(token).await
+    }
+
+    async fn put_sync_scope(&self, token: &str, scope: &str) -> Result<(), SyncError> {
+        self.inner.put_sync_scope(token, scope).await
     }
 
     async fn health(&self) -> Result<HealthResponse, SyncError> {

@@ -245,6 +245,19 @@ export function syncGetAuto(): Promise<{ enabled: boolean; interval_min: number 
   return invoke('sync_get_auto')
 }
 
+/** What the account syncs, on every device: only the Escritura documents, or the whole archive. */
+export type SyncScope = 'writings' | 'all'
+
+/** Sets what the account syncs. Needs the server; deletes nothing already on it. */
+export function syncSetScope(scope: SyncScope): Promise<void> {
+  return invoke<void>('sync_set_scope', { scope })
+}
+
+/** What the account syncs, as this device last knew it (default: `writings`). */
+export function syncGetScope(): Promise<SyncScope> {
+  return invoke<SyncScope>('sync_get_scope')
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Devices (PROTOCOL `GET/DELETE /v1/devices`)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -298,6 +311,25 @@ export function syncGetUsage(): Promise<SyncUsage> {
  */
 export function syncDeleteAccount(password: string): Promise<void> {
   return invoke<void>('sync_delete_account', { password })
+}
+
+/**
+ * Removes from the server everything but the writings (re-auth with password).
+ * The server refuses it unless the account syncs only writings. Local data stays.
+ */
+export function syncFreeLibrary(password: string): Promise<{ freed_bytes: number }> {
+  return invoke('sync_free_library', { password })
+}
+
+/** What this device still lacks of the account's library: files not downloaded yet, and
+ *  whether it ever finished downloading it. */
+export interface LibraryMissing {
+  files: number
+  complete: boolean
+}
+
+export function syncLibraryMissing(): Promise<LibraryMissing> {
+  return invoke<LibraryMissing>('sync_library_missing')
 }
 
 /**
@@ -394,6 +426,7 @@ export function describeSyncError(error: unknown): string {
   if (lower.includes('subscription_expired')) return t('sync.error.subscriptionExpired')
   if (lower.includes('registration_closed')) return t('sync.error.registrationClosed')
   if (lower.includes('plan_request_pending')) return t('sync.error.planRequestPending')
+  if (lower.includes('scope_not_writings')) return t('sync.error.scopeNotWritings')
   if (lower.includes('email_taken')) return t('sync.error.emailTaken')
   if (lower.includes('401') || lower.includes('unauthorized')) return t('sync.error.unauthorized')
 
@@ -401,8 +434,9 @@ export function describeSyncError(error: unknown): string {
   if (raw === 'offline') return t('sync.statusbar.offline')
   if (raw === 'sync_timeout') return t('sync.error.timeout')
 
-  // Otherwise surface the backend message when present, else a generic fallback.
-  return raw.trim() || t('sync.error.generic')
+  // Otherwise surface the backend message (without its status prefix) when
+  // present, else a generic fallback.
+  return raw.replace(/^api error \d+ \([^)]*\): /, '').trim() || t('sync.error.generic')
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

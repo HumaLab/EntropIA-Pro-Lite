@@ -33,20 +33,23 @@ use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use super::http::{
-    BlobExists, DeleteAccountRequest, DevicesResponse, HealthLimits, HealthResponse, LoginRequest,
-    LoginResponse, NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse,
-    PullRow, PushChange, PushRequest, PushResponse, PushResult, RegisterRequest, RegisterResponse,
-    SyncApi, SyncError, UsageResponse, RESEARCH_ENVELOPE_V1_CAPABILITY,
+    AccountScope, BlobExists, DeleteAccountRequest, DevicesResponse, FreedLibrary, HealthLimits,
+    HealthResponse, LoginRequest, LoginResponse, NotificationItem, PlanCatalogItem,
+    PlanChangeRequestResponse, PullResponse, PullRow, PushChange, PushRequest, PushResponse,
+    PushResult, RegisterRequest, RegisterResponse, SyncApi, SyncError, UsageResponse,
+    RESEARCH_ENVELOPE_V1_CAPABILITY,
 };
 use super::research_capture::{
-    outbox_entries, record_capability, record_catchup_done, supports_research, ENVELOPE_TABLE,
-    OUTBOX_PREFIX,
+    begin_delete_intent, enqueue_terminal_job, outbox_entries, record_capability,
+    record_catchup_done, settle_delete_intent, supports_research, ENVELOPE_TABLE, OUTBOX_PREFIX,
 };
 use super::research_cycle::{run_research_cycle, ResearchDiscovery};
 use super::research_envelope::REPORT_FILE_REL_PATH;
 use super::research_pull_tests::ResearchApi;
 use super::research_receive::queued_research_receives;
-use super::session::{meta_get, meta_set, write_sync_session, SYNC_SESSION_INCARNATION_KEY};
+use super::session::{
+    clear_sync_state, meta_get, meta_set, write_sync_session, SYNC_SESSION_INCARNATION_KEY,
+};
 use super::test_support::{MockBlobEvent, MockSyncApi, SCHEMA_FIXTURE};
 
 const SERVER_EPOCH: &str = "mock-epoch";
@@ -284,6 +287,22 @@ impl SyncApi for PushApi {
 
     async fn delete_notification(&self, token: &str, id: &str) -> Result<(), SyncError> {
         self.inner.delete_notification(token, id).await
+    }
+
+    async fn free_library(
+        &self,
+        token: &str,
+        req: DeleteAccountRequest,
+    ) -> Result<FreedLibrary, SyncError> {
+        self.inner.free_library(token, req).await
+    }
+
+    async fn get_sync_scope(&self, token: &str) -> Result<AccountScope, SyncError> {
+        self.inner.get_sync_scope(token).await
+    }
+
+    async fn put_sync_scope(&self, token: &str, scope: &str) -> Result<(), SyncError> {
+        self.inner.put_sync_scope(token, scope).await
     }
 
     async fn health(&self) -> Result<HealthResponse, SyncError> {
@@ -1675,4 +1694,142 @@ async fn push_attempts_are_bounded_per_cycle() {
         1,
         "the unattempted job keeps its outbox entry"
     );
+}
+
+/// A delete that never went out survives the logout of its account: the full
+/// catch-up of the next login does not bring the job back, and the delete goes
+/// out.
+#[tokio::test]
+async fn a_held_delete_survives_a_logout_of_the_same_account() {
+    let fixture = Fixture::new();
+    let conn = fixture.connect();
+    enqueue_outbox(&conn, "job-1", "D", 2_000, GENERATION_ONE);
+    clear_sync_state(&conn).expect("logout");
+    write_sync_session(&conn, SERVER_URL, ACCOUNT_ID, "r@example.test", "device-b")
+        .expect("same account");
+    meta_set(&conn, "server_epoch", SERVER_EPOCH).expect("epoch");
+    fixture.enable_capability();
+
+    let api = PushApi::new(capable_api());
+    api.inner
+        .inner
+        .queue_pull_page(page(vec![research_row(5, "job-1")], 5, false, true));
+    api.script(push_response(
+        vec![applied_push_result("job-1", 6)],
+        SERVER_EPOCH,
+        true,
+    ));
+    run(&fixture, &api, &no_warn()).await;
+
+    assert!(fixture.state_job_ids().is_empty(), "the job stays deleted");
+    let pushed = api.pushed();
+    assert_eq!(pushed.len(), 1);
+    assert_eq!((pushed[0].op.as_str(), pushed[0].base_seq), ("delete", 0));
+    assert!(outbox_ids(&conn).is_empty());
+
+    // The row that waited behind the delete is now older than it.
+    run(&fixture, &api, &no_warn()).await;
+    assert!(queued_ids(&conn).is_empty());
+    assert!(fixture.state_job_ids().is_empty());
+}
+
+/// Research done and deleted while logged out waits for the same account too.
+#[test]
+fn research_changes_are_captured_while_logged_out() {
+    let fixture = Fixture::new();
+    fixture.insert_job("job-new", "research", "done");
+    fixture.insert_job("job-old", "research", "done");
+    let conn = fixture.connect();
+    clear_sync_state(&conn).expect("logout");
+
+    let state = Connection::open(&fixture.research_state).expect("state");
+    enqueue_terminal_job(&conn, &state, "job-new").expect("closed");
+    begin_delete_intent(&conn, &state, "job-old").expect("intent");
+    state
+        .execute("DELETE FROM jobs WHERE id = 'job-old'", [])
+        .expect("engine delete");
+    settle_delete_intent(&conn, &state, "job-old").expect("deleted");
+
+    write_sync_session(&conn, SERVER_URL, ACCOUNT_ID, "r@example.test", "device-b")
+        .expect("same account");
+    let mut held: Vec<_> = outbox_entries(&conn)
+        .expect("outbox")
+        .into_iter()
+        .map(|entry| (entry.job_id, entry.op))
+        .collect();
+    held.sort();
+    assert_eq!(
+        held,
+        [("job-new".to_string(), 'U'), ("job-old".to_string(), 'D')]
+    );
+}
+
+/// S8 for research: after a relogin, an older copy of a job sent by a device that
+/// was behind does not replace ours, which goes up with the time it had.
+#[tokio::test]
+async fn an_older_job_does_not_replace_the_newer_one_after_a_relogin() {
+    let fixture = Fixture::new();
+    fixture.enable_capability();
+    let conn = fixture.connect();
+    let api = PushApi::new(capable_api());
+    let mut ours = research_row(5, "job-1");
+    ours.payload.as_mut().unwrap()["job"]["title"] = json!("Nuevo");
+    api.inner
+        .inner
+        .queue_pull_page(page(vec![ours], 5, false, true));
+    run(&fixture, &api, &no_warn()).await;
+
+    clear_sync_state(&conn).expect("logout");
+    write_sync_session(&conn, SERVER_URL, ACCOUNT_ID, "r@example.test", "device-b")
+        .expect("same account");
+    meta_set(&conn, "server_epoch", SERVER_EPOCH).expect("epoch");
+    fixture.enable_capability();
+    let mut older = research_row(9, "job-1");
+    older.changed_at = 4_999;
+    api.inner
+        .inner
+        .queue_pull_page(page(vec![older], 9, false, true));
+    api.script(push_response(
+        vec![applied_push_result("job-1", 10)],
+        SERVER_EPOCH,
+        true,
+    ));
+    run(&fixture, &api, &no_warn()).await;
+
+    let state = Connection::open(&fixture.research_state).expect("state");
+    let snapshot =
+        super::research_envelope::snapshot_job_conn(&state, &fixture.artifacts_root, "job-1")
+            .expect("job");
+    assert_eq!(
+        serde_json::to_value(&snapshot).unwrap()["job"]["title"],
+        "Nuevo"
+    );
+    let pushed = api.pushed();
+    assert_eq!(pushed.len(), 1);
+    assert_eq!(pushed[0].changed_at, 5_000, "the time the server had");
+}
+
+/// Two undated copies of a job: the winner's time is negative and still valid.
+#[tokio::test]
+async fn an_undated_winner_settles_the_push() {
+    let fixture = Fixture::new();
+    fixture.enable_capability();
+    fixture.complete_catchup();
+    fixture.insert_job("job-1", "research", "done");
+    let api = PushApi::new(capable_api());
+    let mut winner = research_row(7, "job-1");
+    winner.changed_at = -3;
+    api.script(push_response(
+        vec![PushResult {
+            table: ENVELOPE_TABLE.to_string(),
+            row_id: "job-1".to_string(),
+            status: "lww_lost".to_string(),
+            server_seq: 7,
+            winner: Some(winner),
+        }],
+        SERVER_EPOCH,
+        true,
+    ));
+    run(&fixture, &api, &no_warn()).await;
+    assert!(outbox_ids(&fixture.connect()).is_empty());
 }

@@ -29,10 +29,12 @@ pub fn new_app_schema_db() -> Connection {
 }
 
 /// Like [`new_app_schema_db`] but also ensures the sync schema is present, ready
-/// for capture/trigger tests.
+/// for capture/trigger tests. The account syncs everything, like the default
+/// [`MockSyncApi`]: an unset scope means writings only (see `scope_tests`).
 pub fn new_synced_test_db() -> Connection {
     let conn = new_app_schema_db();
     ensure_sync_schema(&conn).expect("ensure sync schema");
+    meta_set(&conn, "sync_scope", "all");
     conn
 }
 
@@ -95,10 +97,10 @@ pub fn trg_sync_count(conn: &Connection) -> i64 {
 // ---------------------------------------------------------------------------
 
 use crate::sync::http::{
-    BlobExists, DeleteAccountRequest, DevicesResponse, HealthLimits, HealthResponse, LoginRequest,
-    LoginResponse, NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse,
-    PushChange, PushRequest, PushResponse, PushResult, RegisterRequest, RegisterResponse, SyncApi,
-    SyncError, UsageResponse,
+    AccountScope, BlobExists, DeleteAccountRequest, DevicesResponse, FreedLibrary, HealthLimits,
+    HealthResponse, LoginRequest, LoginResponse, NotificationItem, PlanCatalogItem,
+    PlanChangeRequestResponse, PullResponse, PushChange, PushRequest, PushResponse, PushResult,
+    RegisterRequest, RegisterResponse, SyncApi, SyncError, UsageResponse,
 };
 use std::sync::Mutex;
 
@@ -163,10 +165,24 @@ pub struct MockSyncApi {
     /// Optional failure returned only by blob PUT uploads (HEAD/GET stay
     /// clean), so tests can fail one upload with a 413 while proving.
     pub blob_put_failure: Mutex<Option<MockBlobFailure>>,
+    /// What the account syncs, served by `get_sync_scope`. Defaults to "all".
+    pub account_scope: Mutex<String>,
+    /// The account's library generation, served with the scope.
+    pub library_generation: Mutex<i64>,
+    /// Number of writing pulls that asked for that table alone.
+    pub writings_only_pull_calls: Mutex<usize>,
+    /// Optional failure returned by both scope endpoints.
+    pub scope_failure: Mutex<Option<MockBlobFailure>>,
+    /// Runs while a scope read is in flight.
+    pub on_scope_get: Mutex<Option<Box<dyn FnMut() + Send>>>,
+    /// Runs on every blob PUT, so a test can act in the middle of an upload loop.
+    pub on_blob_put: Mutex<Option<Box<dyn FnMut() + Send>>>,
     /// Ordered blob and explicit writing-push calls.
     pub sync_events: Mutex<Vec<MockSyncEvent>>,
     /// Optional failure returned by explicit writing pushes only.
     pub writing_push_failure: Mutex<Option<MockBlobFailure>>,
+    /// Optional failure returned by explicit writing pulls only.
+    pub writing_pull_failure: Mutex<Option<MockBlobFailure>>,
     /// Optional exact response returned by explicit writing pushes.
     pub writing_push_response: Mutex<Option<PushResponse>>,
     /// When `Some(n)`, any batch with more than `n` changes is rejected 413.
@@ -241,8 +257,15 @@ impl Default for MockSyncApi {
             blob_events: Mutex::new(Vec::new()),
             blob_failure: Mutex::new(None),
             blob_put_failure: Mutex::new(None),
+            account_scope: Mutex::new("all".to_string()),
+            library_generation: Mutex::new(0),
+            writings_only_pull_calls: Mutex::new(0),
+            scope_failure: Mutex::new(None),
+            on_scope_get: Mutex::new(None),
+            on_blob_put: Mutex::new(None),
             sync_events: Mutex::new(Vec::new()),
             writing_push_failure: Mutex::new(None),
+            writing_pull_failure: Mutex::new(None),
             writing_push_response: Mutex::new(None),
             max_batch_changes: None,
             result_status: "applied".to_string(),
@@ -497,6 +520,49 @@ impl SyncApi for MockSyncApi {
         Ok(())
     }
 
+    async fn free_library(
+        &self,
+        _token: &str,
+        _req: DeleteAccountRequest,
+    ) -> Result<FreedLibrary, SyncError> {
+        *self.library_generation.lock().unwrap() += 1;
+        Ok(FreedLibrary { freed_bytes: 0 })
+    }
+
+    async fn pull_writings_only(
+        &self,
+        token: &str,
+        schema_tag: &str,
+        since: i64,
+        limit: i64,
+    ) -> Result<PullResponse, SyncError> {
+        *self.writings_only_pull_calls.lock().unwrap() += 1;
+        self.pull_with_writing_envelope_v1(token, schema_tag, since, limit)
+            .await
+    }
+
+    async fn get_sync_scope(&self, _token: &str) -> Result<AccountScope, SyncError> {
+        if let Some(failure) = self.scope_failure.lock().unwrap().as_ref() {
+            return Err(failure.to_sync_error());
+        }
+        let scope = self.account_scope.lock().unwrap().clone();
+        if let Some(hook) = self.on_scope_get.lock().unwrap().as_mut() {
+            hook();
+        }
+        Ok(AccountScope {
+            scope,
+            library_generation: *self.library_generation.lock().unwrap(),
+        })
+    }
+
+    async fn put_sync_scope(&self, _token: &str, scope: &str) -> Result<(), SyncError> {
+        if let Some(failure) = self.scope_failure.lock().unwrap().as_ref() {
+            return Err(failure.to_sync_error());
+        }
+        *self.account_scope.lock().unwrap() = scope.to_string();
+        Ok(())
+    }
+
     async fn health(&self) -> Result<HealthResponse, SyncError> {
         Ok(HealthResponse {
             status: "ok".to_string(),
@@ -562,6 +628,9 @@ impl SyncApi for MockSyncApi {
         _limit: i64,
     ) -> Result<PullResponse, SyncError> {
         *self.writing_capability_pull_calls.lock().unwrap() += 1;
+        if let Some(failure) = self.writing_pull_failure.lock().unwrap().as_ref() {
+            return Err(failure.to_sync_error());
+        }
         self.pull_response(since)
     }
 
@@ -628,6 +697,9 @@ impl SyncApi for MockSyncApi {
             .lock()
             .unwrap()
             .push(MockSyncEvent::BlobPut(sha256.to_string(), bytes.len()));
+        if let Some(hook) = self.on_blob_put.lock().unwrap().as_mut() {
+            hook();
+        }
         if let Some(error) = self
             .blob_put_failure
             .lock()

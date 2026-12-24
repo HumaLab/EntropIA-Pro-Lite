@@ -353,7 +353,7 @@ Cards show summary counts. When you open a collection, the statistics panel help
 > **Warning:** deleting a collection deletes its documents and associated data. Check the name before accepting. There is no undo: only an earlier [backup](#copias-de-seguridad) can bring it back.
 
 <a id="contexto-ia"></a>
-**Context for the AI.** Each collection can carry a short text describing the project: topic, period, place, transcription conventions and the correct spelling of the names that appear (for example, "Minutes of the Mar del Plata City Council, 1891. Original spelling. The mayor is Pedro Luro"). It is read by the **Research chat**, **Investigate** (when you pick collections by hand), **OCR correction** (OCRC and correction batches) and the **Writing agent**, which uses the one of the manuscript's main collection. It helps the model not to "correct" period spellings or confuse names. Left empty, everything works as before. It travels with sync and, like the rest of the prompt, is sent to the AI provider doing the task.
+**Context for the AI.** Each collection can carry a short text describing the project: topic, period, place, transcription conventions and the correct spelling of the names that appear (for example, "Minutes of the Mar del Plata City Council, 1891. Original spelling. The mayor is Pedro Luro"). It is read by the **Research chat**, **Investigate** (when you pick collections by hand), **OCR correction** (OCRC and correction batches) and the **Writing agent**, which uses the one of the manuscript's main collection. It helps the model not to "correct" period spellings or confuse names. Left empty, everything works as before. It travels with sync if you chose **Everything** and, like the rest of the prompt, is sent to the AI provider doing the task.
 
 ### 4.2. Import files
 
@@ -389,7 +389,7 @@ You can bring public PDFs and images from [archive.org](https://archive.org) wit
    - **The whole search:** **Select all N results** queues every result, not only those on the page. Internet Archive returns up to 10,000 per search; if there are more, you are told how many fit. **Remove the queue** undoes it.
    **Show selection** lists what you chose; you can remove a file before going on. Click **Continue**.
 4. In **Destination**, choose a collection or **+ New collection** and click **Prepare import**.
-5. Check **Review the preparation**: how many files will be imported, their size and the **Duplicates**. For a file that is already in this or another collection, choose under **What to do** between **Import an independent copy** and **Skip**. If sync is on, the **Estimated synced volume** is shown: each PDF takes about twice its size between the original and its pages; an image is synced once.
+5. Check **Review the preparation**: how many files will be imported, their size and the **Duplicates**. For a file that is already in this or another collection, choose under **What to do** between **Import an independent copy** and **Skip**. If sync is on with the **Everything** option, the **Estimated synced volume** is shown: each PDF takes about twice its size between the original and its pages; an image is synced once.
 6. Click **Start import**. Each file is downloaded, verified and imported like any PDF or image. When it finishes, **Import finished** details imported, skipped and failed files; **Open collection** takes you to the collection.
 
 **Batch import.** When you queued a whole search, EntropIA imports it in batches: it prepares one (**Batch of N records · X of Y already processed**), imports it and moves on to the next. If you close the importer or the application, the queue pauses; when you reopen the dialog, **Batch import pending** offers **Continue the queue** or **Discard the queue**. When it is done you are told the whole search was imported.
@@ -705,7 +705,7 @@ In **Entities** you can create, edit or delete people, organisations, places, da
 2. In **Canonical name**, type the correct form or choose one of **Other mentions in this document**. The **Original mention (alias)** stays as it is.
 3. Click **Save**.
 
-From then on, the document's entities and 3D relations read the alias as the canonical name across the whole archive, without modifying any mention. An alias cannot point to another alias: choose the final name directly. **Settings → Aliases** lists every alias to **Edit** or **Delete** (mentions do not change) and offers **Suggestions**: groups that look like the same person (same surname, initials, titles). Nothing is joined automatically: each group is **Accepted** or **Discarded**. Aliases travel with sync.
+From then on, the document's entities and 3D relations read the alias as the canonical name across the whole archive, without modifying any mention. An alias cannot point to another alias: choose the final name directly. **Settings → Aliases** lists every alias to **Edit** or **Delete** (mentions do not change) and offers **Suggestions**: groups that look like the same person (same surname, initials, titles). Nothing is joined automatically: each group is **Accepted** or **Discarded**. Aliases travel with sync if you chose **Everything**.
 
 The **Map** tab shows places associated with the document. You can select a marker, adjust the location and save it, or reset it when available. Viewing the map and searching places requires the Internet. Check that each place matches the source.
 
@@ -846,7 +846,7 @@ When you create the investigation there is no project selector or initial budget
 
 In the report header, click **Download** and choose Markdown, HTML or Word (`.docx`); PDF is not offered. To return to a work, open its card in **Previous**. **Delete the investigation → Delete** removes the report and its associated information with no undo; if it is still running, cancel it first. Keep a download before deleting it.
 
-With [sync](#capitulo-15-sincronizacion-y-nube) on, finished or failed investigations travel to your other computers with their report; those still running stay on the computer where they run. Deleting a synced investigation deletes it on the other computers too.
+With [sync](#capitulo-15-sincronizacion-y-nube) on and the **Everything** option, finished or failed investigations travel to your other computers with their report; those still running stay on the computer where they run. Deleting a synced investigation deletes it on the other computers too.
 
 ---
 
@@ -1014,7 +1014,7 @@ Sync works in the background and continues when you reopen EntropIA; works you o
 
 > **Costs and privacy.** In Lite with OCRH, reading the scanned PDFs of a large library may mean a significant number of paid pages at GLM-OCR, and the works' text is sent to OpenRouter to compute their embeddings. In Pro, with local OCR and embeddings, nothing is paid or sent, but processing a large library takes time. Try a small library or group first.
 
-> **You do not pay twice.** If you use [sync](#capitulo-15-sincronizacion-y-nube) with the same account on several computers, the GLM-OCR text and embeddings one computer already paid for travel through EntropIA's cloud. Another computer with the same Zotero and the same OCR and embedding configuration completes **Works** and **Passages** with those results instead of asking the provider again. The same goes for your collections' embeddings. When you sign in for the first time, the computer waits a moment for the cloud before the first paid call.
+> **You do not pay twice.** If you use [sync](#capitulo-15-sincronizacion-y-nube) with the **Everything** option and the same account on several computers, the GLM-OCR text and embeddings one computer already paid for travel through EntropIA's cloud. Another computer with the same Zotero and the same OCR and embedding configuration completes **Works** and **Passages** with those results instead of asking the provider again. The same goes for your collections' embeddings. When you sign in for the first time, the computer waits a moment for the cloud before the first paid call.
 
 **Browse the Library.** The **Library** button on the top bar (the books icon) shows the synced works as cards, like collections:
 
@@ -1444,11 +1444,21 @@ Sync is optional. If you work on a single computer, you can leave it off. When y
 
 1. Open **Settings → Sync**.
 2. Sign in or choose **Register account** if you do not have one yet. The new password must be at least 10 characters. After registering, click **Sign in**: registering does not start sync.
-3. Use **Sync now** or turn on **Automatic sync** and choose an interval in minutes (minimum 1). Those controls apply from their own section, not with the API save.
-4. Review connected computers, storage and your plan. You can revoke other computers; for the current one, sign out.
-5. To stop using the account on this computer, use **Sign out**.
+3. Under **What do you want to sync?**, choose **Writings only** (the default) or **Everything**.
+4. Use **Sync now** or turn on **Automatic sync** and choose an interval in minutes (minimum 1). Those controls apply from their own section, not with the API save.
+5. Review connected computers, storage and your plan. You can revoke other computers; for the current one, sign out.
+6. To stop using the account on this computer, use **Sign out**. Unsynced changes are not lost: those, and any you make while signed out, are uploaded when you sign in again with the same account.
 
-EntropIA (Lite and Pro) uses the included service; you cannot change its address or choose individual collections to sync. If the first sync includes more than 500 MiB (about 525 MB), EntropIA asks for confirmation before continuing.
+**What is synced.** There are two options, and you can change them at any time:
+
+- **Writings only** (the default, on any plan): your Writing documents, with their images and citations.
+- **Everything:** also collections, photos, files and the rest of the database. It uses more server storage.
+
+The choice applies to all your computers: you make it on one and the others adopt it on their next sync. It is saved in your account, and changing it needs a connection. When you choose **Everything**, EntropIA asks for confirmation (**Sync everything**), because each computer uploads what had been held back and downloads what it is missing. Computers with an EntropIA version older than this option keep syncing everything until you update them. Going back to **Writings only** deletes nothing already on the server: it stays there until you remove it with **Free up cloud space** ([15.2](#capitulo-15-sincronizacion-y-nube)).
+
+> **Warning:** with **Writings only**, your photos and collections are not backed up to the cloud. To protect them, make [backups](#copias-de-seguridad).
+
+EntropIA (Lite and Pro) uses the included service; you cannot change its address or choose individual collections to sync. With **Everything**, EntropIA can also ask for confirmation if the first sync exceeds 500 MiB (about 525 MB).
 
 ### 15.2. States, errors and data
 
@@ -1458,9 +1468,11 @@ The bottom indicator can show that sync is up to date, that there is activity, n
 
 **Refresh conflicts** queries the warnings again; details can be reviewed in **Logs**. **Mark seen** acknowledges the warning: it does not let you choose a version or resolve the difference by hand.
 
-**Re-verify files** queues them to be sent again for checking; it does not create a backup (that is what [backups](#copias-de-seguridad) are for). **Delete my server data** requires the password and confirming **Delete everything**. It removes the remote data but keeps this computer's. Do not use it as a test to fix an error.
+**Re-verify files** queues them to be sent again for checking; it does not create a backup (that is what [backups](#copias-de-seguridad) are for). **Delete my server data** requires the password and confirming **Delete everything**. It removes the remote data but keeps this computer's. Do not use it as a test to fix an error. **Re-verify files** only works with the **Everything** option.
 
-> **What travels and what does not.** Synced: collections (with their [Context for the AI](#contexto-ia)), documents and their files, texts, notes, topics, annotations, entities and their [aliases](#alias-de-entidades), relations (with their source sentence), summaries, embeddings and Chat conversations. **Writing** manuscripts are synced too, with their images, and can be shared with another account ([11.8](#compartir-manuscrito)); finished or failed investigations travel with their report ([10.4](#capitulo-10-investigacion)). **Not** synced: the [Library](#biblioteca) (each computer syncs it from its own Zotero, and its annotations travel through Zotero), paired external assistants and their import folders, help chat conversations, each document's process history, custom schemas and their tables, saved flows, sample collections, provider keys and Appearance preferences. What is shared from the Library is the paid result of its OCR and embeddings, so another computer of the same account does not pay again ([12.4](#biblioteca)).
+**Free up cloud space** appears only with **Writings only**. It removes collections, photos and files from the cloud; your writings stay. It requires the password and confirming **Free up space**. It deletes nothing from your computers, but anything that is only in the cloud is lost: first make sure your computers have everything you need. The dialog warns you if this computer still has files to download or never finished downloading your library: anything missing that is not on another computer is lost. If you later choose **Everything**, your computers upload it all again. Anything uploaded in the last hour may remain: repeat the operation later. Before freeing space, update EntropIA and sync on all your computers.
+
+> **What travels and what does not.** With **Writings only**, just the Writing manuscripts travel, with their images. With **Everything**, these are synced: collections (with their [Context for the AI](#contexto-ia)), documents and their files, texts, notes, topics, annotations, entities and their [aliases](#alias-de-entidades), relations (with their source sentence), summaries, embeddings and Chat conversations. **Writing** manuscripts are synced too, with their images, and can be shared with another account ([11.8](#compartir-manuscrito)); finished or failed investigations travel with their report ([10.4](#capitulo-10-investigacion)). **Not** synced: the [Library](#biblioteca) (each computer syncs it from its own Zotero, and its annotations travel through Zotero), paired external assistants and their import folders, help chat conversations, each document's process history, custom schemas and their tables, saved flows, sample collections, provider keys and Appearance preferences. What is shared from the Library is the paid result of its OCR and embeddings, so another computer of the same account does not pay again ([12.4](#biblioteca)).
 
 ![Decide, sign in, configure and review the sync state.](images/14-sincronizacion-opcional.svg)
 

@@ -57,8 +57,10 @@ fn connection() -> Connection {
         .expect("apply real writing migrations");
     crate::sync::schema::ensure_sync_schema(&connection).expect("sync schema");
     connection
-        .execute_batch("INSERT INTO sync_meta(key, value) VALUES ('capture_enabled', '1');")
-        .expect("enable capture");
+        .execute_batch(
+            "INSERT INTO sync_meta(key, value) VALUES ('capture_enabled', '1'), ('sync_scope', 'all');",
+        )
+        .expect("enable capture and corpus sync");
     connection
 }
 
