@@ -15986,6 +15986,8 @@ fn enable_derived_session(conn: &rusqlite::Connection, account: &str) {
     entropia_desktop_lib::sync::schema::ensure_sync_schema(conn).expect("sync schema");
     entropia_desktop_lib::sync::session::meta_set(conn, "account_id", account)
         .expect("session account");
+    // The gate only waits while the account syncs everything.
+    entropia_desktop_lib::sync::session::meta_set(conn, "sync_scope", "all").expect("sync scope");
 }
 
 fn native_basis_payload(conn: &rusqlite::Connection, task_id: &str) -> serde_json::Value {
