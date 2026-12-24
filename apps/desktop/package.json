@@ -1,6 +1,6 @@
 {
   "name": "@entropia-pro/desktop",
-  "version": "1.9.19",
+  "version": "1.9.20",
   "type": "module",
   "scripts": {
     "dev": "vite",
