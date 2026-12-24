@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FtsSearchController, getFtsTerms, splitHighlightedSegments } from './item-view-search'
+import {
+  FtsSearchController,
+  getFtsTerms,
+  getHighlightTerms,
+  splitHighlightedSegments,
+} from './item-view-search'
 
 describe('item view search helpers', () => {
   afterEach(() => {
@@ -12,6 +17,15 @@ describe('item view search helpers', () => {
 
   it('splits hyphenated names into the words the index holds', () => {
     expect(getFtsTerms('OTIZ-DE-ZARATE')).toEqual(['otiz', 'de', 'zarate'])
+  })
+
+  it('marks the words looked for, not the empty ones between them', () => {
+    expect(getHighlightTerms('huelga de los obreros')).toEqual(['huelga', 'obreros'])
+    // Nothing else to mark: the query is taken as typed.
+    expect(getHighlightTerms('de la')).toEqual(['de', 'la'])
+    expect(
+      splitHighlightedSegments('la huelga de 1921', 'huelga de').filter((part) => part.isMatch)
+    ).toEqual([{ text: 'huelga', isMatch: true }])
   })
 
   it('returns a single non-match segment for empty queries or empty text', () => {

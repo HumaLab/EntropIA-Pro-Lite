@@ -14,7 +14,7 @@
    * shell labels (it never builds or translates `title`/`body`).
    */
   import { onMount, onDestroy } from 'svelte'
-  import { ActionIcon, Button, IconButton, StatusBadge } from '@entropia/ui'
+  import { ActionIcon, Button, IconButton, portal, StatusBadge } from '@entropia/ui'
   import { locale, t } from '$lib/i18n'
   import { describeSyncError, type NotificationItem } from '$lib/sync'
   import { syncStore } from '$lib/sync-store'
@@ -44,6 +44,17 @@
 
   let open = $state(false)
   let rootEl: HTMLDivElement | undefined = $state()
+  let panelEl: HTMLDivElement | undefined = $state()
+  // The panel lives in the shell's overlay root, which is what makes the
+  // Navegador hide its native page (it draws above every HTML element), so it
+  // is placed over the bell by hand.
+  let panelPosition = $state('')
+
+  function placePanel() {
+    if (!rootEl) return
+    const bell = rootEl.getBoundingClientRect()
+    panelPosition = `right: ${window.innerWidth - bell.right}px; bottom: ${window.innerHeight - bell.top}px`
+  }
 
   const currentLocale = locale
   // The bell only exists once there is an active sync session.
@@ -68,6 +79,7 @@
 
   async function togglePanel() {
     open = !open
+    placePanel()
     if (open) {
       // Fetch the list lazily, only when the panel actually opens.
       await notificationStore.loadNotifications(describeSyncError)
@@ -80,7 +92,10 @@
 
   function handleWindowClick(event: MouseEvent) {
     if (!open) return
-    if (rootEl && event.target instanceof Node && !rootEl.contains(event.target)) {
+    // The composed path, not the target: a click that removes its own
+    // notification leaves a target that is no longer inside the panel.
+    const path = event.composedPath()
+    if (rootEl && !path.includes(rootEl) && !(panelEl && path.includes(panelEl))) {
       open = false
     }
   }
@@ -117,7 +132,7 @@
   }
 </script>
 
-<svelte:window onclick={handleWindowClick} onkeydown={handleKeydown} />
+<svelte:window onclick={handleWindowClick} onkeydown={handleKeydown} onresize={placePanel} />
 
 {#if hasSession}
   <!-- Leading separator owned by the bell so a `disabled` state renders no orphan `·`. -->
@@ -143,7 +158,14 @@
     {/if}
 
     {#if open}
-      <div class="notif__panel" role="dialog" aria-label={t('sync.notif.panelTitle')}>
+      <div
+        class="notif__panel"
+        style={panelPosition}
+        role="dialog"
+        aria-label={t('sync.notif.panelTitle')}
+        bind:this={panelEl}
+        {@attach portal}
+      >
         <div class="notif__panel-head">
           <span class="notif__panel-title">{t('sync.notif.panelTitle')}</span>
           <div class="notif__panel-actions">
@@ -240,9 +262,8 @@
   }
 
   .notif__panel {
-    position: absolute;
-    bottom: calc(100% + var(--space-2));
-    right: 0;
+    position: fixed;
+    margin-bottom: var(--space-2);
     z-index: var(--z-popover-raised);
     display: flex;
     flex-direction: column;

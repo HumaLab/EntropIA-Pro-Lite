@@ -1,3 +1,5 @@
+import { DEFAULT_STOPWORDS } from './stopwords'
+
 export type HighlightSegment = {
   text: string
   isMatch: boolean
@@ -92,8 +94,19 @@ export function getFtsTerms(rawQuery: string): string[] {
   return Array.from(new Set(terms.map((token) => token.toLocaleLowerCase())))
 }
 
-export function splitHighlightedSegments(text: string, rawQuery: string): HighlightSegment[] {
+/**
+ * The words worth marking on the page: a query's "de" or "la" is on every line
+ * and buries the words that were looked for. A query made only of them keeps
+ * them all, or nothing would be marked.
+ */
+export function getHighlightTerms(rawQuery: string): string[] {
   const terms = getFtsTerms(rawQuery)
+  const content = terms.filter((term) => !DEFAULT_STOPWORDS.has(term.normalize('NFC')))
+  return content.length > 0 ? content : terms
+}
+
+export function splitHighlightedSegments(text: string, rawQuery: string): HighlightSegment[] {
+  const terms = getHighlightTerms(rawQuery)
   if (terms.length === 0 || !text) return [{ text, isMatch: false }]
 
   const pattern = terms

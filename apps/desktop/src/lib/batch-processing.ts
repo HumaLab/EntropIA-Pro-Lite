@@ -629,6 +629,18 @@ export function isDraftBatch(batch: { state: string; desiredState: string }): bo
   return (batch.state === 'preparing' || batch.state === 'ready') && batch.desiredState !== 'run'
 }
 
+/** The analysis is done and left no document to work on. */
+export function draftIsEmpty(
+  draft: Pick<BatchSnapshot, 'planningDone' | 'membersByClassification'>
+): boolean {
+  const classes = draft.membersByClassification ?? []
+  return (
+    draft.planningDone &&
+    classes.length > 0 &&
+    !classes.some(({ name, count }) => name === 'admitted' && count > 0)
+  )
+}
+
 /**
  * The line that replaces the planning counter once a draft is classified.
  * A PDF that owns page members (`parent_has_pages`) is not a document of its

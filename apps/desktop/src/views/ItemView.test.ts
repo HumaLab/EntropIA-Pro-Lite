@@ -2737,7 +2737,7 @@ describe('ItemView asset-level embedding and similarity', () => {
     expect(within(fileMetadataSection).getByText('Extensión')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('.pdf')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('Tamaño')).toBeInTheDocument()
-    expect(within(fileMetadataSection).getByText('2.0 KB')).toBeInTheDocument()
+    expect(within(fileMetadataSection).getByText('2,0 KB')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('Documento ID')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('item-1')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('ID de página')).toBeInTheDocument()
@@ -2832,7 +2832,7 @@ describe('ItemView asset-level embedding and similarity', () => {
     expect(
       screen.getByText(/Excelentísimo señor: Tengo el honor de remitir la carta solicitada/)
     ).toBeInTheDocument()
-    expect(screen.getByText('91.3%')).toBeInTheDocument()
+    expect(screen.getByText('91,3%')).toBeInTheDocument()
     expect(resultCard.querySelector('img')).toHaveAttribute(
       'src',
       'https://asset.localhost/archivo/carta-manuscrita.jpg'
@@ -2896,7 +2896,7 @@ describe('ItemView asset-level embedding and similarity', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Carta manuscrita' })
     expect(within(dialog).getByText('Consulta por similitud semántica')).toBeInTheDocument()
-    expect(within(dialog).getByText('Similitud 91.3%')).toBeInTheDocument()
+    expect(within(dialog).getByText('Similitud 91,3%')).toBeInTheDocument()
     expect(within(dialog).getByText(/CIERRE_DEL_OCR/)).toHaveTextContent(fullOcrText)
     const previewViewer = within(dialog).getByTestId('similar-asset-preview-viewer')
     const documentViewer = within(previewViewer).getByTestId('mock-document-viewer')

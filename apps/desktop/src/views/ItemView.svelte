@@ -42,7 +42,7 @@
     getNoteStateAfterDelete,
     loadNotesForAssetScope,
   } from '$lib/item-view-notes'
-  import { FtsSearchController, getFtsTerms } from '$lib/item-view-search'
+  import { FtsSearchController, getHighlightTerms } from '$lib/item-view-search'
   import { fetchSearchSnippets, type ItemFtsResult } from '$lib/search-snippets'
   import { DebouncedAssetTextPersistor } from '$lib/item-view-text-persistence'
   import { LatestRequestGuard } from '$lib/item-view-load-guards'
@@ -3365,7 +3365,7 @@
       // Variants count as terms: an approximate result holds the variant, not
       // the word typed.
       const terms = [
-        ...new Set([...getFtsTerms(query), ...found.flatMap((row) => row.foundAs ?? [])]),
+        ...new Set([...getHighlightTerms(query), ...found.flatMap((row) => row.foundAs ?? [])]),
       ]
       const snippets = await fetchSearchSnippets(
         found.map((row) => row.itemId),

@@ -10,8 +10,11 @@ import { downloadKey, trackInflight } from './inflight.svelte'
 
 export interface PpocrV6LocalInfo {
   installed: boolean
-  /** The full package size. */
+  /** The full package size, plus the orientation model while Lite lacks it. */
   download_bytes: number
+  /** False only in Lite without the model that detects turned pages. */
+  orientation_installed?: boolean
+  orientation_bytes?: number
   models_dir: string
   repo_url: string
 }
@@ -26,6 +29,11 @@ export const OCRL_PACKAGE_DOWNLOAD = downloadKey('ocrl-package')
 /** Whether the shared OCRL package is ready, in either variant. */
 export function ppocrV6LocalInfo(): Promise<PpocrV6LocalInfo> {
   return invoke<PpocrV6LocalInfo>('ppocr_v6_local_info')
+}
+
+/** The package reads, but turned pages come out unreadable (Lite only). */
+export function missesOrientation(info: PpocrV6LocalInfo): boolean {
+  return info.installed && info.orientation_installed === false
 }
 
 /** The package size as the download buttons show it. */

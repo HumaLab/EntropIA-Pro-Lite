@@ -1257,7 +1257,7 @@ describe('CollectionView import flow', () => {
     expect(navigationRef.navigate).not.toHaveBeenCalled()
   })
 
-  it('shows import progress while the picker is pending', async () => {
+  it('says it is importing only once the files are chosen', async () => {
     const pendingPicker = deferred<string[]>()
     fileImportRef.pickFiles.mockReturnValueOnce(pendingPicker.promise)
 
@@ -1265,14 +1265,25 @@ describe('CollectionView import flow', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
 
-    expect(screen.getByRole('region', { name: 'Resumen de importación' })).toBeInTheDocument()
-    expect(screen.getByText('Importando archivos')).toBeInTheDocument()
+    expect(screen.queryByText('Importando archivos')).not.toBeInTheDocument()
+
+    const path = 'C:\\tmp\\first.png'
+    fileImportRef.classifyFiles.mockReturnValue({
+      classified: [{ sourcePath: path, name: 'first.png', type: 'image' }],
+      rejected: [],
+    })
+    const importing = deferred<unknown>()
+    vi.mocked(invoke).mockImplementation(((command: string) => {
+      if (command === 'resolve_data_dir') return Promise.resolve('/mock/app-data')
+      return command === 'corpus_import_path' ? importing.promise : Promise.resolve(undefined)
+    }) as never)
+    pendingPicker.resolve([path])
+
+    expect(await screen.findByText('Importando archivos')).toBeInTheDocument()
     expect(screen.getByText('Estamos copiando archivos y creando documentos.')).toBeInTheDocument()
 
-    pendingPicker.resolve([])
-    await waitFor(() => {
-      expect(screen.queryByText('Importando archivos')).not.toBeInTheDocument()
-    })
+    importing.resolve(undefined)
+    await waitFor(() => expect(screen.queryByText('Importando archivos')).not.toBeInTheDocument())
   })
 
   it('updates the import progress bar per completed source file and keeps successful batch summaries visible', async () => {
@@ -2497,7 +2508,7 @@ describe('CollectionView export flow', () => {
     await waitFor(() => {
       expect(screen.getByText(/2 archivo\(s\)/)).toBeInTheDocument()
     })
-    expect(screen.getByText(/1\.3 KB/)).toBeInTheDocument()
+    expect(screen.getByText(/1,3 KB/)).toBeInTheDocument()
 
     await fireEvent.click(screen.getByRole('checkbox', { name: /imágenes y los PDF/ }))
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
