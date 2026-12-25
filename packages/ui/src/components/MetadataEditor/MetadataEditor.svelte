@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tooltip } from '../Tooltip/tooltip'
   import ActionIcon from '../Button/ActionIcon.svelte'
   import Button from '../Button/Button.svelte'
@@ -144,7 +145,7 @@
     class="metadata-editor__add"
     type="button"
     aria-label={labels.addField}
-    use:tooltip={labels.addField}
+    {@attach fromAction(tooltip, () => labels.addField)}
     data-testid="metadata-add"
     onclick={addRow}
   >

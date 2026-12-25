@@ -24,6 +24,7 @@
 </script>
 
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { untrack } from 'svelte'
   import {
     ActionIcon,
@@ -192,7 +193,9 @@
     {#each works as work, index (work.itemKey + index)}
       <section class="cite__work" aria-label={nameOf(work)}>
         <div class="cite__work-head">
-          <span class="cite__work-name" use:tooltip={nameOf(work)}>{nameOf(work)}</span>
+          <span class="cite__work-name" {@attach fromAction(tooltip, () => nameOf(work))}>
+            {nameOf(work)}
+          </span>
           {#if works.length > 1}
             <IconButton
               size="sm"

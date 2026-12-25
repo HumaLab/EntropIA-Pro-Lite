@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tooltip } from '../Tooltip/tooltip'
   import { tick } from 'svelte'
   import { ActionIcon } from '../Button'
@@ -414,7 +415,7 @@
   <div
     bind:this={typeMenu}
     class="entity-viewer__type-menu"
-    use:floatingPopup={typePopupOptions}
+    {@attach fromAction(floatingPopup, () => typePopupOptions)}
     id={typeMenuId}
     role="listbox"
     tabindex="-1"
@@ -427,8 +428,11 @@
       <button
         id={`${typeMenuId}-option-${type}`}
         type="button"
-        class="entity-viewer__type-option entity-viewer__type-option--{type}"
-        class:entity-viewer__type-option--active={index === typeMenuIndex}
+        class={[
+          'entity-viewer__type-option',
+          `entity-viewer__type-option--${type}`,
+          { 'entity-viewer__type-option--active': index === typeMenuIndex },
+        ]}
         role="option"
         tabindex="-1"
         aria-selected={type === menuType}
@@ -453,13 +457,15 @@
 {:else}
   <div class="entity-viewer">
     {#each sortedEntities as entity (entity.id)}
-      {@const canonical = resolveAlias?.(entity.value) ?? entity.value}
+      {const canonical = $derived(resolveAlias?.(entity.value) ?? entity.value)}
       <div
-        class="entity-viewer__chip entity-viewer__chip--{editingEntityId === entity.id &&
-        editingType
-          ? editingType
-          : entity.entityType}"
-        class:entity-viewer__chip--editing={editingEntityId === entity.id}
+        class={[
+          'entity-viewer__chip',
+          `entity-viewer__chip--${
+            editingEntityId === entity.id && editingType ? editingType : entity.entityType
+          }`,
+          { 'entity-viewer__chip--editing': editingEntityId === entity.id },
+        ]}
         data-testid={`entity-chip-${entity.id}`}
         role="group"
         aria-label={labels.entityAriaLabel(entity.value)}
@@ -540,7 +546,7 @@
               class="entity-viewer__action"
               disabled={!editingIsComplete}
               aria-label={labels.saveEntityAria}
-              use:tooltip={labels.saveEntityTitle}
+              {@attach fromAction(tooltip, () => labels.saveEntityTitle)}
               data-testid={`entity-save-${entity.id}`}
               onmousedown={(event) => event.preventDefault()}
               onclick={() => void saveEntity(entity, editingValue)}
@@ -551,7 +557,7 @@
               type="button"
               class="entity-viewer__action"
               aria-label={labels.cancelEntityEditAria}
-              use:tooltip={labels.cancelEntityEditTitle}
+              {@attach fromAction(tooltip, () => labels.cancelEntityEditTitle)}
               data-testid={`entity-cancel-${entity.id}`}
               onmousedown={(event) => event.preventDefault()}
               onclick={() => oncancelentityedit?.()}
@@ -564,7 +570,7 @@
             type="button"
             class="entity-viewer__pill"
             onclick={() => handlePillClick(entity)}
-            use:tooltip={entity.value}
+            {@attach fromAction(tooltip, () => entity.value)}
           >
             <span class="entity-viewer__tag">{ENTITY_TYPE_TAGS[entity.entityType]}</span>
             {#if canonical !== entity.value}
@@ -582,7 +588,7 @@
                   type="button"
                   class="entity-viewer__action"
                   aria-label={labels.aliasEntityAria(entity.value)}
-                  use:tooltip={labels.aliasEntityTitle}
+                  {@attach fromAction(tooltip, () => labels.aliasEntityTitle)}
                   data-testid={`entity-alias-${entity.id}`}
                   onclick={(event) => {
                     event.stopPropagation()
@@ -596,7 +602,7 @@
                 type="button"
                 class="entity-viewer__action"
                 aria-label={labels.editEntityAria(entity.value)}
-                use:tooltip={labels.editEntityTitle}
+                {@attach fromAction(tooltip, () => labels.editEntityTitle)}
                 data-testid={`entity-edit-${entity.id}`}
                 onclick={(event) => {
                   event.stopPropagation()
@@ -607,15 +613,19 @@
               </button>
               <button
                 type="button"
-                class="entity-viewer__action entity-viewer__action--delete"
-                class:entity-viewer__action--pending={pendingDeleteEntityId === entity.id}
+                class={[
+                  'entity-viewer__action entity-viewer__action--delete',
+                  { 'entity-viewer__action--pending': pendingDeleteEntityId === entity.id },
+                ]}
                 aria-label={pendingDeleteEntityId === entity.id
                   ? labels.confirmDeleteEntityAria(entity.value)
                   : labels.deleteEntityAria(entity.value)}
                 data-testid={`entity-delete-${entity.id}`}
-                use:tooltip={pendingDeleteEntityId === entity.id
-                  ? labels.confirmDeleteEntityTitle
-                  : labels.deleteEntityTitle}
+                {@attach fromAction(tooltip, () =>
+                  pendingDeleteEntityId === entity.id
+                    ? labels.confirmDeleteEntityTitle
+                    : labels.deleteEntityTitle
+                )}
                 onclick={(event) => {
                   event.stopPropagation()
                   void handleDeleteRequest(entity.id)
@@ -684,7 +694,7 @@
               class="entity-viewer__action"
               disabled={!newEntityIsComplete}
               aria-label={labels.saveNewEntityAria}
-              use:tooltip={labels.saveEntityTitle}
+              {@attach fromAction(tooltip, () => labels.saveEntityTitle)}
               data-testid="entity-new-save"
               onmousedown={(event) => event.preventDefault()}
               onclick={() => void saveNewEntity()}
@@ -695,7 +705,7 @@
               type="button"
               class="entity-viewer__action"
               aria-label={labels.cancelNewEntityAria}
-              use:tooltip={labels.cancelEntityEditTitle}
+              {@attach fromAction(tooltip, () => labels.cancelEntityEditTitle)}
               data-testid="entity-new-cancel"
               onmousedown={(event) => event.preventDefault()}
               onclick={cancelCreatingEntity}
@@ -709,7 +719,7 @@
           type="button"
           class="entity-viewer__chip entity-viewer__chip--add"
           aria-label={labels.addEntity}
-          use:tooltip={labels.addEntity}
+          {@attach fromAction(tooltip, () => labels.addEntity)}
           data-testid="entity-add"
           onclick={startCreatingEntity}
         >

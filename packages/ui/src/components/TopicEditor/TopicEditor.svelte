@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { ActionIcon } from '../Button'
   import { floatingPopup } from '../FloatingPopup/floating-popup'
   import StatusBadge from '../StatusBadge/StatusBadge.svelte'
@@ -135,7 +136,7 @@
   </div>
 
   {#if showSuggestions && filteredSuggestions.length > 0}
-    <ul class="topic-editor__suggestions" use:floatingPopup={popupOptions}>
+    <ul class="topic-editor__suggestions" {@attach fromAction(floatingPopup, () => popupOptions)}>
       {#each filteredSuggestions as suggestion (suggestion)}
         <li>
           <button

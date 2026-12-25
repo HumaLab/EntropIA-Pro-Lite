@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { onMount, onDestroy } from 'svelte'
   import { openExternalUrl, openExternalUrlFromClick } from '$lib/external-links'
   import { MICROSOFT_STORE_PRODUCT_URI } from '$lib/store-updates'
@@ -718,11 +719,14 @@
        root above, which is also what hides the Navegador's native page. -->
   <CommandPalette />
 
-  <div class="workspace" class:workspace--home={$activeNav.current.name === 'home'}>
+  <div class={['workspace', { 'workspace--home': $activeNav.current.name === 'home' }]}>
     <!-- Sidebar: only mounted inside the Collections hierarchy, so the root
          sections (database, chat, settings) get the full workspace width. -->
     {#if showExplorer}
-      <aside class="sidebar" class:sidebar--collapsed={!dockedOpen} aria-label={sidebarLabels.aria}>
+      <aside
+        class={['sidebar', { 'sidebar--collapsed': !dockedOpen }]}
+        aria-label={sidebarLabels.aria}
+      >
         <!-- Sidebar toolbar -->
         <div class="sidebar__toolbar">
           <!-- Toggle sidebar; in split view it opens the drawer in the active pane -->
@@ -819,9 +823,13 @@
     {/snippet}
 
     <main
-      class="content"
-      class:content--item={$activeNav.current.name === 'item'}
-      class:content--home={$activeNav.current.name === 'home'}
+      class={[
+        'content',
+        {
+          'content--item': $activeNav.current.name === 'item',
+          'content--home': $activeNav.current.name === 'home',
+        },
+      ]}
     >
       {#if storeUpdateAvailable}
         <section class="store-update" aria-labelledby="store-update-title">
@@ -959,8 +967,10 @@
             />
           {/if}
           <div
-            class="content__pane"
-            class:content__pane--active={showBothPanes && wsSnapshot.activeTabId === paneId}
+            class={[
+              'content__pane',
+              { 'content__pane--active': showBothPanes && wsSnapshot.activeTabId === paneId },
+            ]}
             style:flex-basis={paneFlexBasis(index)}
             style:flex-grow={paneFlexGrow(index)}
             onfocusin={() => workspace.activateTab(paneId)}
@@ -1018,7 +1028,7 @@
           href={GITHUB_REPO_URL}
           onclick={openGithubRepo}
           aria-label={t('appshell.githubAria')}
-          use:tooltip={t('appshell.githubTitle')}
+          {@attach fromAction(tooltip, () => t('appshell.githubTitle'))}
           data-help-bubble-anchor
         >
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">

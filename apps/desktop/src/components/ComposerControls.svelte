@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tick } from 'svelte'
   import { SelectTrigger, ToolbarMenu, tooltip } from '@entropia/ui'
   import { formatNumber, t } from '$lib/i18n'
@@ -183,7 +184,9 @@
   <div
     class="model"
     bind:this={modelField}
-    use:tooltip={editing ? undefined : local ? t('settings.modelPicker.localHint') : shown}
+    {@attach fromAction(tooltip, () =>
+      editing ? undefined : local ? t('settings.modelPicker.localHint') : shown
+    )}
     onfocusout={() => (editing = false)}
     role="group"
     aria-label={modelLabel}
@@ -215,7 +218,9 @@
   {#key disabled || !remoteReady || support === 'none'}
     <ToolbarMenu label={reasoningLabel} {items}>
       {#snippet trigger(props, { open })}
-        <span use:tooltip={provider ? reasoningHintText(support) : undefined}>
+        <span
+          {@attach fromAction(tooltip, () => (provider ? reasoningHintText(support) : undefined))}
+        >
           <SelectTrigger
             {...props}
             size="sm"
@@ -233,7 +238,7 @@
     class="context"
     role="img"
     aria-label={details}
-    use:tooltip={details}
+    {@attach fromAction(tooltip, () => details)}
     style:--used="{percent ?? 0}%"
   >
     {percent === null ? '—' : percent < 1 ? '<1%' : `${Math.round(percent)}%`}

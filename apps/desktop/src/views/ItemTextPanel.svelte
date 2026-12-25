@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import {
     ActionIcon,
     Button,
@@ -419,10 +420,10 @@
 </script>
 
 {#if selectedAsset && selectedAsset.type !== 'audio' && ocrState}
-  {@const busy = ocrState.status === 'pending' || ocrState.status === 'running'}
-  {@const isPdfAsset = selectedAsset.type === 'pdf'}
+  {const busy = $derived(ocrState.status === 'pending' || ocrState.status === 'running')}
+  {const isPdfAsset = $derived(selectedAsset.type === 'pdf')}
   <!-- A text page (a post or a comment) has nothing to read off an image. -->
-  {@const isTextAsset = selectedAsset.type === 'text'}
+  {const isTextAsset = $derived(selectedAsset.type === 'text')}
   <section class="section">
     <h3>
       {translate('item.textExtraction')}{#if assetsCount > 1}
@@ -560,7 +561,7 @@
           </div>
           <span
             class="ocr-all-pages__force"
-            use:tooltip={translate('item.ocrAllPagesForceNativeTitle')}
+            {@attach fromAction(tooltip, () => translate('item.ocrAllPagesForceNativeTitle'))}
           >
             <Checkbox
               size="sm"
@@ -573,12 +574,13 @@
           </span>
         </div>
         {#if ocrAllPages}
-          {@const progress = ocrAllPages.progress}
-          {@const engine = ocrEngineLabel(ocrAllPages.mode)}
+          {const progress = $derived(ocrAllPages.progress)}
+          {const engine = $derived(ocrEngineLabel(ocrAllPages.mode))}
           <div
-            class="ocr-all-pages__notice"
-            class:is-done={progress.phase === 'done'}
-            class:is-failed={progress.phase === 'failed'}
+            class={[
+              'ocr-all-pages__notice',
+              { 'is-done': progress.phase === 'done', 'is-failed': progress.phase === 'failed' },
+            ]}
             data-testid="ocr-all-pages-notice"
           >
             <p class="ocr-all-pages__main" role="status">
@@ -687,7 +689,7 @@
       {/if}
 
       {#if ocrState.status === 'running'}
-        {@const ocrStageLabel = getOcrStageLabel(ocrState.stage)}
+        {const ocrStageLabel = $derived(getOcrStageLabel(ocrState.stage))}
         <!-- The backend reports stages, not a measure of the work left: the
              bar only says work is under way; the text says which stage and
              for how long. -->
@@ -711,7 +713,7 @@
           {translate('item.extractionFailed', { error: ocrState.error ?? '' })}
         </p>
         {#if ocrEditedText.trim()}
-          {@const displayLength = ocrEditedText.length}
+          {const displayLength = $derived(ocrEditedText.length)}
           <Disclosure open summary={translate('item.extractedText')}>
             {#snippet meta()}
               via {ocrState.method ?? translate('item.ocrMethodUnknown')} · {translate(
@@ -740,7 +742,7 @@
             {translate('item.ocrNoText')}
           </p>
         {/if}
-        {@const displayLength = ocrEditedText.length}
+        {const displayLength = $derived(ocrEditedText.length)}
         <Disclosure summary={translate('item.extractedText')}>
           {#snippet meta()}
             via {ocrState.method ?? translate('item.ocrMethodUnknown')} · {translate(
@@ -763,7 +765,9 @@
 {/if}
 
 {#if selectedAsset && selectedAsset.type === 'audio' && transcriptionState}
-  {@const busy = transcriptionState.status === 'pending' || transcriptionState.status === 'running'}
+  {const busy = $derived(
+    transcriptionState.status === 'pending' || transcriptionState.status === 'running'
+  )}
   <section class="section">
     <h3>
       {translate('item.audioTranscription')}{#if assetsCount > 1}
@@ -833,7 +837,7 @@
           {translate('item.transcriptionFailed', { error: transcriptionState.error ?? '' })}
         </p>
       {:else if transcriptionState.status === 'done'}
-        {@const displayLength = transcriptionEditedText.length}
+        {const displayLength = $derived(transcriptionEditedText.length)}
         <Disclosure summary={translate('item.transcription')}>
           {#snippet meta()}
             {#if transcriptionState.language}{transcriptionState.language} &middot;
@@ -855,7 +859,7 @@
         {#if transcriptionState.warning}
           <p class="ocr-status-text" role="note">{transcriptionState.warning}</p>
         {/if}
-        {@const speakerLabels = extractSpeakerLabels(transcriptionEditedText)}
+        {const speakerLabels = $derived(extractSpeakerLabels(transcriptionEditedText))}
         <div class="ocr-transcript-actions" data-testid="transcript-actions">
           {#key selectedAsset.id}
             <TranscriptVersions
@@ -917,7 +921,7 @@
 {/if}
 
 {#if tinyConsent && tinyConsent.assetId === selectedAsset?.id}
-  {@const size = ocrlPackageSize(tinyConsent.bytes)}
+  {const size = $derived(ocrlPackageSize(tinyConsent.bytes))}
   <ConfirmDialog
     title={tinyModelLabel}
     message={`PP-OCRv6 Tiny + PP-DocLayoutV4 (${size})`}

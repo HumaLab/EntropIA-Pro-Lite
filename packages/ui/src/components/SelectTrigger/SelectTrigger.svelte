@@ -28,14 +28,18 @@
   {...rest}
   bind:this={element}
   type="button"
-  class={['select-trigger', `select-trigger--${size}`, `select-trigger--${variant}`, className]}
-  class:select-trigger--open={open}
-  class:select-trigger--block={block}
+  class={[
+    ['select-trigger', `select-trigger--${size}`, `select-trigger--${variant}`, className],
+    { 'select-trigger--open': open, 'select-trigger--block': block },
+  ]}
   aria-haspopup="menu"
   aria-expanded={open ? 'true' : 'false'}
   {disabled}
 >
-  <span id={valueId} class="select-trigger__value" class:select-trigger__value--placeholder={empty}>
+  <span
+    id={valueId}
+    class={['select-trigger__value', { 'select-trigger__value--placeholder': empty }]}
+  >
     {empty ? (placeholder ?? '') : label}
   </span>
   <ActionIcon name="chevron-down" size={size === 'sm' ? 12 : 14} />

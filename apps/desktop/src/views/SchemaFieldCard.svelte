@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import {
     ActionIcon,
     Checkbox,
@@ -117,11 +118,15 @@
 </script>
 
 <article
-  class="schema-field-card"
-  class:schema-field-card--dragging={dragging}
-  class:schema-field-card--drop-target={dropIndicator !== null}
-  class:schema-field-card--drop-before={dropIndicator === 'before'}
-  class:schema-field-card--drop-after={dropIndicator === 'after'}
+  class={[
+    'schema-field-card',
+    {
+      'schema-field-card--dragging': dragging,
+      'schema-field-card--drop-target': dropIndicator !== null,
+      'schema-field-card--drop-before': dropIndicator === 'before',
+      'schema-field-card--drop-after': dropIndicator === 'after',
+    },
+  ]}
   role="group"
   aria-label={cardLabel}
   data-field-key={field.key}
@@ -131,7 +136,7 @@
     <button
       type="button"
       class="schema-field-card__handle"
-      use:tooltip={t('batch.schemaFieldDragHandle')}
+      {@attach fromAction(tooltip, () => t('batch.schemaFieldDragHandle'))}
       aria-label={t('batch.schemaFieldDragHandle')}
       data-handle="true"
       onpointerdown={handlePointerDown}
@@ -253,7 +258,10 @@
       />
     </span>
     {#if isText}
-      <span class="schema-field-card__allowed" use:tooltip={t('batch.schemaFieldAllowedHint')}>
+      <span
+        class="schema-field-card__allowed"
+        {@attach fromAction(tooltip, () => t('batch.schemaFieldAllowedHint'))}
+      >
         <Input
           size="sm"
           value={allowedText}

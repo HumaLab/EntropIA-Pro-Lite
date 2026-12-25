@@ -66,8 +66,7 @@
 >
   <legend
     id="{uid}-legend"
-    class="radio-group__legend"
-    class:radio-group__legend--hidden={hideLabel}
+    class={['radio-group__legend', { 'radio-group__legend--hidden': hideLabel }]}
   >
     {label}
   </legend>

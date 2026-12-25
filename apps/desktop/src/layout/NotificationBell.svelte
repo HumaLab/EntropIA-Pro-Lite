@@ -196,8 +196,11 @@
             <ul class="notif__list">
               {#each notif.items as item (item.id)}
                 <li
-                  class="notif__item notif__item--{severityVariant(item.severity)}"
-                  class:notif__item--unread={item.read_at === null}
+                  class={[
+                    'notif__item',
+                    `notif__item--${severityVariant(item.severity)}`,
+                    { 'notif__item--unread': item.read_at === null },
+                  ]}
                 >
                   <div class="notif__item-main">
                     <!-- Server-rendered content: NEVER translated client-side. -->

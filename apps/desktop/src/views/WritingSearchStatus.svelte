@@ -2,7 +2,7 @@
   let { message, error = false }: { message: string; error?: boolean } = $props()
 </script>
 
-<p class:error role="status" aria-atomic="true">{message}</p>
+<p class={{ error }} role="status" aria-atomic="true">{message}</p>
 
 <style>
   p {

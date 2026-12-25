@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { onDestroy, onMount } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
   import { getStore } from '$lib/db'
@@ -1177,8 +1178,10 @@
   {/if}
 
   <div
-    class="investigation-view__body"
-    class:investigation-view__body--with-source={selectedCitation !== null}
+    class={[
+      'investigation-view__body',
+      { 'investigation-view__body--with-source': selectedCitation !== null },
+    ]}
   >
     <div class="investigation-chat">
       {#if !structuredReport}
@@ -1458,8 +1461,10 @@
 
             {#if downloadNotice}
               <p
-                class="surface-message report__download-notice"
-                class:surface-message--error={downloadOutcome?.kind === 'failed'}
+                class={[
+                  'surface-message report__download-notice',
+                  { 'surface-message--error': downloadOutcome?.kind === 'failed' },
+                ]}
                 role="status"
               >
                 {downloadNotice}
@@ -1528,11 +1533,11 @@
                 <h3 class="report__label">{$currentLocale && t('investigation.report.framing')}</h3>
                 <dl class="report__framing-list">
                   {#each reportContent.clarification.questions as pregunta (pregunta.id)}
-                    {@const respuesta = reportContent.clarification?.answers?.find(
-                      (a) => a.id === pregunta.id
-                    )?.text}
+                    {const respuesta = $derived(
+                      reportContent.clarification?.answers?.find((a) => a.id === pregunta.id)?.text
+                    )}
                     <dt>{pregunta.text}</dt>
-                    <dd class:report__framing-empty={!respuesta?.trim()}>
+                    <dd class={{ 'report__framing-empty': !respuesta?.trim() }}>
                       {respuesta?.trim() || translate('investigation.report.unanswered')}
                     </dd>
                   {/each}
@@ -1594,7 +1599,10 @@
                           type="button"
                           class="report__quote"
                           onclick={(event) => openCitation(cita, event.currentTarget)}
-                          use:tooltip={$currentLocale && t('investigation.report.openSource')}
+                          {@attach fromAction(
+                            tooltip,
+                            () => $currentLocale && t('investigation.report.openSource')
+                          )}
                         >
                           <span class="report__quote-text">
                             {cita.text}{cita.truncated ? ' […]' : ''}
@@ -1724,7 +1732,10 @@
                         type="button"
                         class="report__source"
                         onclick={(event) => openCitation(referencia, event.currentTarget)}
-                        use:tooltip={$currentLocale && t('investigation.report.openSource')}
+                        {@attach fromAction(
+                          tooltip,
+                          () => $currentLocale && t('investigation.report.openSource')
+                        )}
                       >
                         <span class="report__source-heading">
                           <span class="report__quote-ref">[{referencia.n}]</span>

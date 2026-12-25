@@ -3152,9 +3152,13 @@
     {:else if activeTab === 'api' || activeTab === 'engines' || activeTab === 'localModels'}
       {#if saveFeedback}
         <p
-          class="surface-message"
-          class:surface-message--error={saveFeedback.tone === 'error'}
-          class:surface-message--success={saveFeedback.tone === 'success'}
+          class={[
+            'surface-message',
+            {
+              'surface-message--error': saveFeedback.tone === 'error',
+              'surface-message--success': saveFeedback.tone === 'success',
+            },
+          ]}
         >
           {saveFeedback.text}
         </p>
@@ -4201,8 +4205,10 @@
 
                 {#if openRouterKeyStatus}
                   <p
-                    class="settings__hint settings__key-status"
-                    class:settings__key-status--warn={openRouterKeyStatus.warn}
+                    class={[
+                      'settings__hint settings__key-status',
+                      { 'settings__key-status--warn': openRouterKeyStatus.warn },
+                    ]}
                   >
                     <ActionIcon
                       name={openRouterKeyStatus.warn ? 'triangle-alert' : 'circle-check'}
@@ -4216,9 +4222,13 @@
 
                 {#if testResult}
                   <p
-                    class="surface-message settings__feedback"
-                    class:surface-message--success={testResult.success}
-                    class:surface-message--error={!testResult.success}
+                    class={[
+                      'surface-message settings__feedback',
+                      {
+                        'surface-message--success': testResult.success,
+                        'surface-message--error': !testResult.success,
+                      },
+                    ]}
                   >
                     {testResult.message}
                   </p>
@@ -4309,9 +4319,13 @@
                 <p class="settings__hint">{t('settings.openaiCompatibleBaseUrl.description')}</p>
                 {#if customTestResult}
                   <p
-                    class="surface-message settings__feedback"
-                    class:surface-message--success={customTestResult.success}
-                    class:surface-message--error={!customTestResult.success}
+                    class={[
+                      'surface-message settings__feedback',
+                      {
+                        'surface-message--success': customTestResult.success,
+                        'surface-message--error': !customTestResult.success,
+                      },
+                    ]}
                   >
                     {customTestResult.message}
                   </p>
@@ -4408,8 +4422,10 @@
 
                 {#if assemblyAiKeyStatus}
                   <p
-                    class="settings__hint settings__key-status"
-                    class:settings__key-status--warn={assemblyAiKeyStatus.warn}
+                    class={[
+                      'settings__hint settings__key-status',
+                      { 'settings__key-status--warn': assemblyAiKeyStatus.warn },
+                    ]}
                   >
                     <ActionIcon
                       name={assemblyAiKeyStatus.warn ? 'triangle-alert' : 'circle-check'}
@@ -4423,9 +4439,13 @@
 
                 {#if assemblyAiTestResult}
                   <p
-                    class="surface-message settings__feedback"
-                    class:surface-message--success={assemblyAiTestResult.success}
-                    class:surface-message--error={!assemblyAiTestResult.success}
+                    class={[
+                      'surface-message settings__feedback',
+                      {
+                        'surface-message--success': assemblyAiTestResult.success,
+                        'surface-message--error': !assemblyAiTestResult.success,
+                      },
+                    ]}
                   >
                     {assemblyAiTestResult.message}
                   </p>
@@ -4547,8 +4567,10 @@
 
                 {#if glmOcrKeyStatus}
                   <p
-                    class="settings__hint settings__key-status"
-                    class:settings__key-status--warn={glmOcrKeyStatus.warn}
+                    class={[
+                      'settings__hint settings__key-status',
+                      { 'settings__key-status--warn': glmOcrKeyStatus.warn },
+                    ]}
                   >
                     <ActionIcon
                       name={glmOcrKeyStatus.warn ? 'triangle-alert' : 'circle-check'}
@@ -4562,9 +4584,13 @@
 
                 {#if glmOcrTestResult}
                   <p
-                    class="surface-message settings__feedback"
-                    class:surface-message--success={glmOcrTestResult.success}
-                    class:surface-message--error={!glmOcrTestResult.success}
+                    class={[
+                      'surface-message settings__feedback',
+                      {
+                        'surface-message--success': glmOcrTestResult.success,
+                        'surface-message--error': !glmOcrTestResult.success,
+                      },
+                    ]}
                   >
                     {glmOcrTestResult.message}
                   </p>
@@ -4682,8 +4708,10 @@
 
                 {#if zoteroKeyStatus}
                   <p
-                    class="settings__hint settings__key-status"
-                    class:settings__key-status--warn={zoteroKeyStatus.warn}
+                    class={[
+                      'settings__hint settings__key-status',
+                      { 'settings__key-status--warn': zoteroKeyStatus.warn },
+                    ]}
                   >
                     <ActionIcon
                       name={zoteroKeyStatus.warn ? 'triangle-alert' : 'circle-check'}
@@ -4724,9 +4752,13 @@
     {:else if activeTab === 'prompts'}
       {#if saveFeedback}
         <p
-          class="surface-message"
-          class:surface-message--error={saveFeedback.tone === 'error'}
-          class:surface-message--success={saveFeedback.tone === 'success'}
+          class={[
+            'surface-message',
+            {
+              'surface-message--error': saveFeedback.tone === 'error',
+              'surface-message--success': saveFeedback.tone === 'success',
+            },
+          ]}
         >
           {saveFeedback.text}
         </p>
@@ -4807,9 +4839,13 @@
     {:else if activeTab === 'modelParams'}
       {#if saveFeedback}
         <p
-          class="surface-message"
-          class:surface-message--error={saveFeedback.tone === 'error'}
-          class:surface-message--success={saveFeedback.tone === 'success'}
+          class={[
+            'surface-message',
+            {
+              'surface-message--error': saveFeedback.tone === 'error',
+              'surface-message--success': saveFeedback.tone === 'success',
+            },
+          ]}
         >
           {saveFeedback.text}
         </p>
@@ -4852,9 +4888,13 @@
     {:else if activeTab === 'ragParams'}
       {#if saveFeedback}
         <p
-          class="surface-message"
-          class:surface-message--error={saveFeedback.tone === 'error'}
-          class:surface-message--success={saveFeedback.tone === 'success'}
+          class={[
+            'surface-message',
+            {
+              'surface-message--error': saveFeedback.tone === 'error',
+              'surface-message--success': saveFeedback.tone === 'success',
+            },
+          ]}
         >
           {saveFeedback.text}
         </p>
@@ -5237,9 +5277,13 @@
     {:else if activeTab === 'agentParams'}
       {#if saveFeedback}
         <p
-          class="surface-message"
-          class:surface-message--error={saveFeedback.tone === 'error'}
-          class:surface-message--success={saveFeedback.tone === 'success'}
+          class={[
+            'surface-message',
+            {
+              'surface-message--error': saveFeedback.tone === 'error',
+              'surface-message--success': saveFeedback.tone === 'success',
+            },
+          ]}
         >
           {saveFeedback.text}
         </p>
@@ -5265,9 +5309,13 @@
     {:else if activeTab === 'help'}
       {#if saveFeedback}
         <p
-          class="surface-message"
-          class:surface-message--error={saveFeedback.tone === 'error'}
-          class:surface-message--success={saveFeedback.tone === 'success'}
+          class={[
+            'surface-message',
+            {
+              'surface-message--error': saveFeedback.tone === 'error',
+              'surface-message--success': saveFeedback.tone === 'success',
+            },
+          ]}
         >
           {saveFeedback.text}
         </p>
@@ -5331,7 +5379,7 @@
     {/if}
 
     {#if askingOcrlPackage && ppocrV6Local}
-      {@const size = ocrlPackageSize(ppocrV6Local.download_bytes)}
+      {const size = $derived(ocrlPackageSize(ppocrV6Local.download_bytes))}
       <ConfirmDialog
         title={t('batch.ocrlConsentTitle')}
         titleId="settings-ocrl-package-title"

@@ -638,8 +638,7 @@
          absent without evidence, and this line is where that promise is kept
          or broken. -->
       <p
-        class="zotero__state"
-        class:zotero__state--ok={snapshot.status.state === 'available'}
+        class={['zotero__state', { 'zotero__state--ok': snapshot.status.state === 'available' }]}
         role="status"
       >
         {say(snapshot.status)}

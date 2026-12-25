@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { getStore } from '$lib/db'
   import { openingAssetIndex, visibleAssets } from '$lib/asset-visibility'
   import { deleteAssetFile, duplicateAssetFile, getAssetUrl } from '$lib/file-import'
@@ -4764,8 +4765,10 @@
       <Panel variant="default" padding="none" class="right-panel">
         <header class="item-header">
           <span class="item-header__eyebrow">{translate('item.activeDocument')}</span>
-          <h2 class="item-title" use:tooltip={item.title}>{item.title}</h2>
-          <p class="item-header__meta" use:tooltip={activeAssetSummary}>{activeAssetSummary}</p>
+          <h2 class="item-title" {@attach fromAction(tooltip, () => item?.title)}>{item.title}</h2>
+          <p class="item-header__meta" {@attach fromAction(tooltip, () => activeAssetSummary)}>
+            {activeAssetSummary}
+          </p>
         </header>
 
         {#if error}
@@ -4850,7 +4853,7 @@
         </TabList>
 
         <div class="right-panel-content">
-          <div class="right-panel-pane" class:is-hidden={rightPanelTab !== 'notes'}>
+          <div class={['right-panel-pane', { 'is-hidden': rightPanelTab !== 'notes' }]}>
             <ItemNotesPanel
               {itemTopics}
               {topicSuggestions}
@@ -4877,7 +4880,7 @@
             />
           </div>
 
-          <div class="right-panel-pane" class:is-hidden={rightPanelTab !== 'metadata'}>
+          <div class={['right-panel-pane', { 'is-hidden': rightPanelTab !== 'metadata' }]}>
             <ItemMetadataPanel
               {savingMetadata}
               {fileMetadataEntries}
@@ -4906,7 +4909,7 @@
             />
           </div>
 
-          <div class="right-panel-pane" class:is-hidden={rightPanelTab !== 'layout'}>
+          <div class={['right-panel-pane', { 'is-hidden': rightPanelTab !== 'layout' }]}>
             {#if layoutOtherVersion}
               <LayoutVersionNotice
                 verdict={layoutOtherVersion.verdict}
@@ -4963,7 +4966,7 @@
             {/if}
           </div>
 
-          <div class="right-panel-pane" class:is-hidden={rightPanelTab !== 'text'}>
+          <div class={['right-panel-pane', { 'is-hidden': rightPanelTab !== 'text' }]}>
             {#if textOtherVersion}
               <OtherVersionNotice
                 testId="text-version-notice"
@@ -5049,7 +5052,7 @@
             />
           </div>
 
-          <div class="right-panel-pane" class:is-hidden={rightPanelTab !== 'analysis'}>
+          <div class={['right-panel-pane', { 'is-hidden': rightPanelTab !== 'analysis' }]}>
             <ItemAnalysisPanel
               assetsCount={assets.length}
               selectedAsset={Boolean(selectedAsset)}
@@ -5093,8 +5096,10 @@
           </div>
 
           <div
-            class="right-panel-pane right-panel-pane--map"
-            class:is-hidden={rightPanelTab !== 'map'}
+            class={[
+              'right-panel-pane right-panel-pane--map',
+              { 'is-hidden': rightPanelTab !== 'map' },
+            ]}
           >
             {#if rightPanelTab === 'map'}
               <ItemMapViewer
@@ -5109,7 +5114,7 @@
             {/if}
           </div>
 
-          <div class="right-panel-pane" class:is-hidden={rightPanelTab !== 'search'}>
+          <div class={['right-panel-pane', { 'is-hidden': rightPanelTab !== 'search' }]}>
             <ItemSearchPanel
               assetsCount={assets.length}
               selectedAsset={Boolean(selectedAsset)}
@@ -5148,9 +5153,11 @@
   {/if}
 
   {#if preprocessConsent && preprocessConsent.assetId === selectedAssetId}
-    {@const size = `${formatNumber(preprocessConsent.bytes / 1_048_576, {
-      maximumFractionDigits: 1,
-    })} MiB`}
+    {const size = $derived(
+      `${formatNumber(preprocessConsent.bytes / 1_048_576, {
+        maximumFractionDigits: 1,
+      })} MiB`
+    )}
     <ConfirmDialog
       title={translate('item.preprocess.consentTitle')}
       message={translate('item.preprocess.consentMessage', { size })}
@@ -5162,9 +5169,11 @@
   {/if}
 
   {#if unwarpConsent && unwarpConsent.assetId === selectedAssetId}
-    {@const size = `${formatNumber(unwarpConsent.bytes / 1_048_576, {
-      maximumFractionDigits: 1,
-    })} MiB`}
+    {const size = $derived(
+      `${formatNumber(unwarpConsent.bytes / 1_048_576, {
+        maximumFractionDigits: 1,
+      })} MiB`
+    )}
     <ConfirmDialog
       title={translate('item.unwarp.consentTitle')}
       message={translate('item.unwarp.consentMessage', { size })}

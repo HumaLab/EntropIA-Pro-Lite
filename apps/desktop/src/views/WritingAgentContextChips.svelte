@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tick } from 'svelte'
   import { ActionIcon, IconButton, tooltip } from '@entropia/ui'
   import type { ActionIconName } from '@entropia/ui'
@@ -116,7 +117,7 @@
     {#if shown.length > 0}
       <ul class="agent-context__chips">
         {#each shown as piece, index (piece.kind + piece.label + piece.text)}
-          <li class="agent-context__chip" use:tooltip={hintOf(piece)}>
+          <li class="agent-context__chip" {@attach fromAction(tooltip, () => hintOf(piece))}>
             <ActionIcon name={KIND_ICON[piece.kind]} size={12} />
             <span class="agent-context__label">{piece.label}</span>
             <span class="agent-context__size">{sizeOf(piece)}</span>

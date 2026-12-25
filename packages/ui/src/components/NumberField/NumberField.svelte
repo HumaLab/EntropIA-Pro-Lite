@@ -93,7 +93,14 @@
   }
 </script>
 
-<div class="number-field number-field--{size} {className}" class:number-field--disabled={disabled}>
+<div
+  class={[
+    'number-field',
+    `number-field--${size}`,
+    className,
+    { 'number-field--disabled': disabled },
+  ]}
+>
   <span
     role="button"
     class="number-field__step"

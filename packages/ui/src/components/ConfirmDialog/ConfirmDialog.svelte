@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tooltip } from '../Tooltip/tooltip'
   import { Dialog } from '../Dialog'
   import { ActionIcon, Button } from '../Button'
@@ -49,10 +50,12 @@
   {#if confirmIcon}
     <button
       type="button"
-      class="confirm-dialog__confirm-icon"
-      class:confirm-dialog__confirm-icon--destructive={isDestructive}
+      class={[
+        'confirm-dialog__confirm-icon',
+        { 'confirm-dialog__confirm-icon--destructive': isDestructive },
+      ]}
       aria-label={confirmAriaLabel}
-      use:tooltip={confirmTitle ?? confirmAriaLabel}
+      {@attach fromAction(tooltip, () => confirmTitle ?? confirmAriaLabel)}
       aria-busy={confirming}
       onclick={onconfirm}
       disabled={isConfirmDisabled}

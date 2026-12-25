@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { onDestroy, onMount } from 'svelte'
   import {
     ActionIcon,
@@ -451,8 +452,10 @@
                     : ''}
                 </th>
                 {#each runs as run (run)}
-                  {@const result = shown.results.find(
-                    (other) => other.asset_id === asset.asset_id && other.run_no === run
+                  {const result = $derived(
+                    shown.results.find(
+                      (other) => other.asset_id === asset.asset_id && other.run_no === run
+                    )
                   )}
                   <td>
                     {#if !result}
@@ -460,9 +463,9 @@
                     {:else if result.error !== null}
                       <span class="schema-trial__error">{describe(result.error)}</span>
                     {:else}
-                      {@const fields = resultFields(result)}
+                      {const fields = $derived(resultFields(result))}
                       {#each result.records ?? [] as record, index (index)}
-                        {@const problems = recordIssues(record)}
+                        {const problems = $derived(recordIssues(record))}
                         <div class="schema-trial__record">
                           <dl>
                             {#each recordValues(record, fields) as value (value.name)}
@@ -494,12 +497,12 @@
                             {t('batch.schemaRecordDetails')}
                           </Button>
                           {#if problems.length > 0}
-                            {@const label = issueLabel(problems)}
+                            {const label = $derived(issueLabel(problems))}
                             <span
                               class="schema-trial__issue"
                               role="img"
                               aria-label={label}
-                              use:tooltip={label}
+                              {@attach fromAction(tooltip, () => label)}
                             >
                               <ActionIcon name="triangle-alert" size={14} />
                             </span>

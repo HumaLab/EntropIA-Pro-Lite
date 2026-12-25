@@ -796,7 +796,7 @@
   <!-- Dependency list -->
   <div class="deps-list">
     {#each deps as dep (dep.id)}
-      <div class="deps-row" class:deps-row--failed={dep.status.type === 'failed'}>
+      <div class={['deps-row', { 'deps-row--failed': dep.status.type === 'failed' }]}>
         <!-- Status icon -->
         <span class="deps-row__icon {dependencyStatusIconClass(dep.status)}">
           <ActionIcon name={dependencyStatusIcon(dep.status)} size={16} />
@@ -810,7 +810,7 @@
               <StatusBadge variant="info" size="xs">{t('deps.required')}</StatusBadge>
             {/if}
             {#if dep.status.type === 'installed'}
-              {@const version = getInstalledVersion(dep)}
+              {const version = $derived(getInstalledVersion(dep))}
               {#if version}
                 <StatusBadge variant="success" size="xs">
                   <span class="deps-row__version">{version}</span>
@@ -882,14 +882,18 @@
   <p class="deps-section-hint">{t('deps.models.hint')}</p>
   <div class="deps-list">
     {#each modelComponents as component (component.id)}
-      {@const progress = setupProgress[component.id]}
-      {@const error = setupErrors[component.id]}
-      <div class="deps-row" class:deps-row--failed={Boolean(error)}>
+      {const progress = $derived(setupProgress[component.id])}
+      {const error = $derived(setupErrors[component.id])}
+      <div class={['deps-row', { 'deps-row--failed': Boolean(error) }]}>
         <span
-          class="deps-row__icon"
-          class:deps-row__icon--installed={component.ready}
-          class:deps-row__icon--missing={!component.ready && !component.unavailableReason}
-          class:deps-row__icon--neutral={!component.ready && Boolean(component.unavailableReason)}
+          class={[
+            'deps-row__icon',
+            {
+              'deps-row__icon--installed': component.ready,
+              'deps-row__icon--missing': !component.ready && !component.unavailableReason,
+              'deps-row__icon--neutral': !component.ready && Boolean(component.unavailableReason),
+            },
+          ]}
         >
           <!-- Shape carries the state: ready, missing, or not for this machine. -->
           <ActionIcon

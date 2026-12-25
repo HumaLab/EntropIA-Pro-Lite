@@ -505,8 +505,7 @@
 
 <canvas
   bind:this={canvas}
-  class="constellation"
-  class:constellation--motion={!reducedMotion}
+  class={['constellation', { 'constellation--motion': !reducedMotion }]}
   aria-hidden="true"
 ></canvas>
 

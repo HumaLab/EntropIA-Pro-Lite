@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import ComposerControls from '../components/ComposerControls.svelte'
   import DraftDictation from '../components/DraftDictation.svelte'
   import { onMount } from 'svelte'
@@ -595,9 +596,10 @@
 </script>
 
 <div
-  class="help-view page-shell"
-  class:help-view--embedded={embedded}
-  class:help-view--maximized={maximized}
+  class={[
+    'help-view page-shell',
+    { 'help-view--embedded': embedded, 'help-view--maximized': maximized },
+  ]}
 >
   <!-- The exchange (S21): one snippet rendered straight into the messages
     region when floating, or inside the centred maximized column, so the
@@ -640,7 +642,7 @@
             </p>
           {/if}
           {#if metaCount(message) > 0}
-            {@const metaId = `help-meta-${paneId}-${index}`}
+            {const metaId = $derived(`help-meta-${paneId}-${index}`)}
             <div class="help-view__meta">
               <button
                 type="button"
@@ -795,8 +797,10 @@
               <li class="help-view__history-item">
                 <button
                   type="button"
-                  class="help-view__history-open"
-                  class:help-view__history-open--current={conv.id === conversationId}
+                  class={[
+                    'help-view__history-open',
+                    { 'help-view__history-open--current': conv.id === conversationId },
+                  ]}
                   aria-current={conv.id === conversationId ? 'true' : undefined}
                   onclick={() => void openConversation(conv.id)}
                 >
@@ -856,11 +860,14 @@
         void send()
       }}
     >
-      <div class="help-view__optins" class:help-view__optins--compact={embedded && !maximized}>
+      <div class={['help-view__optins', { 'help-view__optins--compact': embedded && !maximized }]}>
         {#if localEngine && hasOpenrouterKey && provider !== 'local'}
           <div
             class="help-view__optin"
-            use:tooltip={$currentLocale && t('help.useRemoteHint', { model: modelId })}
+            {@attach fromAction(
+              tooltip,
+              () => $currentLocale && t('help.useRemoteHint', { model: modelId })
+            )}
           >
             <Checkbox
               bind:checked={useRemote}
@@ -884,10 +891,14 @@
             class="help-view__info"
             aria-label={$currentLocale && t('help.diagnosticsInfo')}
             aria-describedby="help-diagnostics-hint-{paneId}"
-            use:tooltip={$currentLocale &&
-              (localEngine && !useRemote
-                ? t('help.diagnosticsHintLocal', { model: localModelName ?? '' })
-                : t('help.diagnosticsHint'))}
+            {@attach fromAction(
+              tooltip,
+              () =>
+                $currentLocale &&
+                (localEngine && !useRemote
+                  ? t('help.diagnosticsHintLocal', { model: localModelName ?? '' })
+                  : t('help.diagnosticsHint'))
+            )}
           >
             <ActionIcon name="info" size={12} />
           </button>
@@ -911,10 +922,14 @@
             class="help-view__info"
             aria-label={$currentLocale && t('help.documentsInfo')}
             aria-describedby="help-documents-hint-{paneId}"
-            use:tooltip={$currentLocale &&
-              (documentsAvailable
-                ? t('help.documentsHint')
-                : t('help.documentsNeedRemote', { model: localModelName ?? '' }))}
+            {@attach fromAction(
+              tooltip,
+              () =>
+                $currentLocale &&
+                (documentsAvailable
+                  ? t('help.documentsHint')
+                  : t('help.documentsNeedRemote', { model: localModelName ?? '' }))
+            )}
           >
             <ActionIcon name="info" size={12} />
           </button>

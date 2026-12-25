@@ -113,7 +113,7 @@ describe('EntropicConstellation visual contract', () => {
     expect(source).toContain('const MAX_DEVICE_PIXEL_RATIO = 1.35')
     expect(source).toContain('const CANVAS_OVERSCAN = 140')
     expect(source).toContain("window.addEventListener('resize', scheduleResize)")
-    expect(source).toContain('class:constellation--motion={!reducedMotion}')
+    expect(source).toContain("{ 'constellation--motion': !reducedMotion }")
 
     // The static render path never schedules a frame.
     const staticRender = functionBody(source, 'renderConstellation')

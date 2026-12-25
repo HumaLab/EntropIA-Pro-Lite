@@ -280,10 +280,9 @@
       {/if}
       <ul class="annotations-panel__list">
         {#each group.entries as view (view.key)}
-          {@const state = stateLabel(view)}
+          {const state = $derived(stateLabel(view))}
           <li
-            class="annotation-entry"
-            class:annotation-entry--selected={view.key === selectedKey}
+            class={['annotation-entry', { 'annotation-entry--selected': view.key === selectedKey }]}
             data-testid="annotation-entry"
             data-annotation-key={view.key}
           >
@@ -369,7 +368,7 @@
                     {$currentLocale && t('bibliographyAnnotations.conflictTitle')}
                   </p>
                   {#each view.conflictFields as field (field)}
-                    {@const chosen = decisions[view.key]?.[field]}
+                    {const chosen = $derived(decisions[view.key]?.[field])}
                     {#if field === EXISTENCE_FIELD}
                       <p class="annotation-conflict__reason">
                         {$currentLocale && existenceText(view)}

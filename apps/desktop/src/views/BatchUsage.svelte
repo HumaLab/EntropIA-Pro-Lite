@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { ActionIcon, Disclosure, tooltip } from '@entropia/ui'
   import type { BatchUsageEntry } from '$lib/batch-processing'
   import { formatUsageCost, formatUsageTokens, sumUsage, usageProviders } from '$lib/batch-usage'
@@ -25,7 +26,7 @@
     <span class="usage-summary">
       <span class="usage-metric">
         <b>{t('batch.usageTitle')}</b>
-        <span class:usage-status--running={batchState === 'running'}>
+        <span class={{ 'usage-status--running': batchState === 'running' }}>
           {stateLabel}{#if totals.updatedAt !== null}
             &#32;·&#32;<time datetime={new Date(totals.updatedAt).toISOString()}>
               {formatDateTime(totals.updatedAt, { timeStyle: 'medium' })}
@@ -52,8 +53,8 @@
     </span>
   {/snippet}
   {#snippet meta()}
-    {@const action = t(open ? 'batch.usageHide' : 'batch.usageShow')}
-    <span class="usage-toggle" use:tooltip={action}>
+    {const action = $derived(t(open ? 'batch.usageHide' : 'batch.usageShow'))}
+    <span class="usage-toggle" {@attach fromAction(tooltip, () => action)}>
       <ActionIcon name={open ? 'eye' : 'eye-off'} size={16} />
       <span class="sr-only">{action}</span>
     </span>
@@ -78,7 +79,7 @@
           </thead>
           <tbody>
             {#each usage as entry (JSON.stringify([entry.kind, entry.model]))}
-              {@const providers = usageProviders([entry])}
+              {const providers = $derived(usageProviders([entry]))}
               <tr>
                 <td>{operationLabel(entry.kind)}</td>
                 <td>

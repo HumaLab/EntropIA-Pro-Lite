@@ -361,15 +361,19 @@
           </div>
         {:else}
           {#each sections as section (section.key)}
-            {@const offset = rows.indexOf(section.rows[0]!)}
+            {const offset = $derived(rows.indexOf(section.rows[0]!))}
             <div class="palette__group" role="group" aria-label={section.title}>
               <p class="palette__group-label">{section.title}</p>
               {#each section.rows as row, rowIndex (section.key + ':' + rowIndex)}
-                {@const index = offset + rowIndex}
+                {const index = $derived(offset + rowIndex)}
                 <button
-                  class="palette__row"
-                  class:palette__row--active={index === activeIndex}
-                  class:palette__row--denied={row.kind === 'action' && !row.availability.allowed}
+                  class={[
+                    'palette__row',
+                    {
+                      'palette__row--active': index === activeIndex,
+                      'palette__row--denied': row.kind === 'action' && !row.availability.allowed,
+                    },
+                  ]}
                   type="button"
                   role="option"
                   id={`${listboxId}-option-${index}`}

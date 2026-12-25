@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tooltip } from '../Tooltip/tooltip'
   import { Dialog } from '../Dialog'
   import { Input } from '../Input'
@@ -474,11 +475,10 @@
         {#each group.buttons as button (button.label)}
           <button
             type="button"
-            class="note-editor__tool"
-            class:note-editor__tool--active={button.isActive()}
+            class={['note-editor__tool', { 'note-editor__tool--active': button.isActive() }]}
             aria-pressed={button.isActive()}
             aria-label={button.label}
-            use:tooltip={button.label}
+            {@attach fromAction(tooltip, () => button.label)}
             onmousedown={(event) => event.preventDefault()}
             onclick={button.action}
           >
@@ -496,10 +496,12 @@
       >
         <button
           type="button"
-          class="note-editor__tool"
-          class:note-editor__tool--recording={dictation.state === 'recording'}
+          class={[
+            'note-editor__tool',
+            { 'note-editor__tool--recording': dictation.state === 'recording' },
+          ]}
           aria-label={dictation.buttonLabel}
-          use:tooltip={dictation.buttonLabel}
+          {@attach fromAction(tooltip, () => dictation.buttonLabel)}
           disabled={dictation.state === 'transcribing'}
           onmousedown={(event) => event.preventDefault()}
           onclick={dictation.toggle}
@@ -508,8 +510,10 @@
         </button>
         {#if dictation.state === 'recording' || dictation.state === 'transcribing'}
           <span
-            class="note-editor__dictation-status"
-            class:note-editor__dictation-status--recording={dictation.state === 'recording'}
+            class={[
+              'note-editor__dictation-status',
+              { 'note-editor__dictation-status--recording': dictation.state === 'recording' },
+            ]}
             data-testid="note-editor-dictation-timer"
           >
             {#if dictation.state === 'recording'}
@@ -527,8 +531,10 @@
 
   {#if dictation.message}
     <p
-      class="note-editor__dictation-message"
-      class:note-editor__dictation-message--error={dictation.state === 'error'}
+      class={[
+        'note-editor__dictation-message',
+        { 'note-editor__dictation-message--error': dictation.state === 'error' },
+      ]}
       data-testid="note-editor-dictation-message"
     >
       {dictation.message}
@@ -545,7 +551,7 @@
     </p>
   {/if}
 
-  <div class="note-editor__surface" class:note-editor__surface--focused={isFocused}>
+  <div class={['note-editor__surface', { 'note-editor__surface--focused': isFocused }]}>
     <div bind:this={editorElement}></div>
   </div>
 

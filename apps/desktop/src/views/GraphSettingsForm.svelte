@@ -230,8 +230,8 @@
       {/if}
       <div class="graph-settings__grid">
         {#each section.numbers as control (control.field)}
-          {@const id = `graph-setting-${control.field}`}
-          {@const range = bounds(control)}
+          {const id = $derived(`graph-setting-${control.field}`)}
+          {const range = $derived(bounds(control))}
           <label class="graph-settings__field" for={id}>
             <span class="graph-settings__label number-field-label">{translate(control.label)}</span>
             <NumberField

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tooltip } from '../Tooltip/tooltip'
   import type { ButtonProps } from './Button.types'
   import BorderBeam from './BorderBeam.svelte'
@@ -22,16 +23,23 @@
 </script>
 
 <button
-  class="btn btn--{variant} btn--{size} {className}"
-  class:btn--icon-only={iconOnly}
-  class:btn--wrap={wrap}
-  class:btn--loading={loading}
-  class:btn--processing={processing}
+  class={[
+    'btn',
+    `btn--${variant}`,
+    `btn--${size}`,
+    className,
+    {
+      'btn--icon-only': iconOnly,
+      'btn--wrap': wrap,
+      'btn--loading': loading,
+      'btn--processing': processing,
+    },
+  ]}
   {type}
   disabled={isDisabled}
   aria-busy={loading || processing}
   {...rest}
-  use:tooltip={title}
+  {@attach fromAction(tooltip, () => title)}
 >
   {#if loading}
     <span class="btn__spinner" aria-hidden="true"></span>
@@ -39,7 +47,7 @@
   {#if processing}
     <BorderBeam />
   {/if}
-  <span class="btn__label" class:btn__label--hidden={loading}>
+  <span class={['btn__label', { 'btn__label--hidden': loading }]}>
     {#if children}
       {@render children()}
     {/if}

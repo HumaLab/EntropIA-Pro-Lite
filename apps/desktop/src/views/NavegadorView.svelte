@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * In-app web browser, present in every build.
    *
@@ -581,12 +582,12 @@
       aria-label={$currentLocale && t('navegador.tabs.aria')}
     >
       {#each tabItems as item (item.id)}
-        <div class="navegador-view__tab" class:navegador-view__tab--active={item.active}>
+        <div class={['navegador-view__tab', { 'navegador-view__tab--active': item.active }]}>
           <button
             type="button"
             class="navegador-view__tab-label"
             aria-current={item.active ? 'true' : undefined}
-            use:tooltip={item.url ?? item.label}
+            {@attach fromAction(tooltip, () => item.url ?? item.label)}
             onclick={() => void changeTabs(() => navegadorActivateTab(item.id))}
           >
             {item.label}
@@ -807,8 +808,8 @@
           </p>
         {/if}
         <blockquote class="navegador-view__preview">{captureView.preview}</blockquote>
-        {@const state = saveState(captureView.id)}
-        {@const problem = $currentLocale && saveProblem(captureView.id)}
+        {const state = $derived(saveState(captureView.id))}
+        {const problem = $derived($currentLocale && saveProblem(captureView.id))}
         <div class="navegador-view__save">
           <Button
             size="sm"
@@ -854,7 +855,10 @@
         <ul class="navegador-view__downloads">
           {#each downloadViews as item (item.id)}
             <li>
-              <strong class="navegador-view__download-text" use:tooltip={item.fileName}>
+              <strong
+                class="navegador-view__download-text"
+                {@attach fromAction(tooltip, () => item.fileName)}
+              >
                 {item.fileName}
               </strong>
               <StatusBadge variant="neutral" size="sm">
@@ -863,29 +867,41 @@
               {#if item.size}<span>{item.size}</span>{/if}
               {#if item.shortSha}<code>{item.shortSha}</code>{/if}
               {#if item.host}
-                {@const origin =
+                {const origin = $derived(
                   $currentLocale &&
-                  (item.pageTitle
-                    ? t('navegador.download.fromPage', { host: item.host, title: item.pageTitle })
-                    : t('navegador.download.from', { host: item.host }))}
-                <span class="navegador-view__download-text" use:tooltip={origin}>{origin}</span>
+                    (item.pageTitle
+                      ? t('navegador.download.fromPage', { host: item.host, title: item.pageTitle })
+                      : t('navegador.download.from', { host: item.host }))
+                )}
+                <span
+                  class="navegador-view__download-text"
+                  {@attach fromAction(tooltip, () => origin)}
+                >
+                  {origin}
+                </span>
               {/if}
               {#if item.status === 'saved' && item.savedTo}
-                {@const saved =
-                  $currentLocale && t('navegador.download.savedIn', { folder: item.savedTo })}
-                <span class="navegador-view__download-text" use:tooltip={saved}>{saved}</span>
+                {const saved = $derived(
+                  $currentLocale && t('navegador.download.savedIn', { folder: item.savedTo })
+                )}
+                <span
+                  class="navegador-view__download-text"
+                  {@attach fromAction(tooltip, () => saved)}
+                >
+                  {saved}
+                </span>
               {/if}
               {#if item.status === 'rejected' || item.status === 'failed'}
-                {@const problem = $currentLocale && t(downloadReasonKey(item.reason))}
+                {const problem = $derived($currentLocale && t(downloadReasonKey(item.reason)))}
                 <span
                   class="navegador-view__problem navegador-view__download-text"
-                  use:tooltip={problem}
+                  {@attach fromAction(tooltip, () => problem)}
                 >
                   {problem}
                 </span>
               {/if}
               {#if item.status === 'ready' && item.alreadySavedIn}
-                {@const sourceId = item.alreadySavedIn}
+                {const sourceId = $derived(item.alreadySavedIn)}
                 <StatusBadge variant="neutral" size="sm">
                   {$currentLocale && t('navegador.download.alreadySaved')}
                 </StatusBadge>
@@ -899,8 +915,8 @@
                   {$currentLocale && t('navegador.download.showSource')}
                 </Button>
               {:else if item.status === 'ready'}
-                {@const state = saveState(item.id)}
-                {@const problem = $currentLocale && saveProblem(item.id)}
+                {const state = $derived(saveState(item.id))}
+                {const problem = $derived($currentLocale && saveProblem(item.id))}
                 <Button
                   size="sm"
                   variant="secondary"
@@ -930,7 +946,7 @@
                   <span
                     class="navegador-view__problem navegador-view__download-text"
                     role="alert"
-                    use:tooltip={problem}
+                    {@attach fromAction(tooltip, () => problem)}
                   >
                     {problem}
                   </span>

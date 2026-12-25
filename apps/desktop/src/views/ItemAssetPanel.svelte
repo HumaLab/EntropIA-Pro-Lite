@@ -477,8 +477,10 @@
       id="left-panel-document"
       role="tabpanel"
       aria-labelledby="left-panel-tab-document"
-      class="left-panel-pane left-panel-pane--document"
-      class:is-hidden={leftPanelTab !== 'document'}
+      class={[
+        'left-panel-pane left-panel-pane--document',
+        { 'is-hidden': leftPanelTab !== 'document' },
+      ]}
     >
       <div class="left-panel-viewer">
         {#if mountViewer}
@@ -561,8 +563,7 @@
       id="left-panel-text"
       role="tabpanel"
       aria-labelledby="left-panel-tab-text"
-      class="left-panel-pane left-panel-pane--text"
-      class:is-hidden={leftPanelTab !== 'text'}
+      class={['left-panel-pane left-panel-pane--text', { 'is-hidden': leftPanelTab !== 'text' }]}
       hidden={leftPanelTab !== 'text'}
     >
       {@render textNotice?.()}

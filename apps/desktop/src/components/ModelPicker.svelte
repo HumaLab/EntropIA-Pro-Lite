@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tick } from 'svelte'
   import { floatingPopup, Input, scrollOptionIntoView } from '@entropia/ui'
   import { locale, t } from '$lib/i18n'
@@ -696,13 +697,15 @@
         onblur={handleBlur}
       />
       {#if listOpen}
-        <div class="model-picker__dropdown" use:floatingPopup={popupOptions}>
+        <div class="model-picker__dropdown" {@attach fromAction(floatingPopup, () => popupOptions)}>
           <div class="model-picker__list" id="{uid}-listbox" role="listbox" aria-label={label}>
             {#each listOptions as option, index (option.key)}
               <button
                 type="button"
-                class="model-picker__option"
-                class:model-picker__option--active={index === highlight}
+                class={[
+                  'model-picker__option',
+                  { 'model-picker__option--active': index === highlight },
+                ]}
                 role="option"
                 id="{uid}-option-{index}"
                 aria-selected={index === highlight}

@@ -66,12 +66,14 @@
 </script>
 
 {#snippet details(record: ExtractionRecord, definitions: SchemaField[])}
-  {@const names = [...new Set([...definitions.map((field) => field.name), ...Object.keys(record)])]}
+  {const names = $derived([
+    ...new Set([...definitions.map((field) => field.name), ...Object.keys(record)]),
+  ])}
   {#each names as name (name)}
     {#if name !== '_issues'}
-      {@const field = definitions.find((f) => f.name === name)}
-      {@const value = Object.hasOwn(record, name) ? record[name] : null}
-      {@const items = Array.isArray(value) ? value : value == null ? [] : [value]}
+      {const field = $derived(definitions.find((f) => f.name === name))}
+      {const value = $derived(Object.hasOwn(record, name) ? record[name] : null)}
+      {const items = $derived(Array.isArray(value) ? value : value == null ? [] : [value])}
       {#if draft && field && !field.repeatable && field.type !== 'group'}
         <Textarea
           label={name}
@@ -85,7 +87,7 @@
         <div class="field">
           <strong>{name}{Array.isArray(value) ? ` (${items.length})` : ''}</strong>
           {#each items as item, index (index)}
-            {@const label = Array.isArray(value) ? `${name} ${index + 1}` : name}
+            {const label = $derived(Array.isArray(value) ? `${name} ${index + 1}` : name)}
             <div class="entry" role="group" aria-label={label}>
               {#if typeof item === 'object'}
                 {#if Array.isArray(value)}<strong>{label}</strong>{/if}

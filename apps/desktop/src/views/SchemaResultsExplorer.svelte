@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { untrack } from 'svelte'
   import { save } from '@tauri-apps/plugin-dialog'
   import { writeFile } from '@tauri-apps/plugin-fs'
@@ -388,7 +389,7 @@
         </thead>
         <tbody>
           {#each rows as row, index (index)}
-            {@const problems = recordIssues(row.record)}
+            {const problems = $derived(recordIssues(row.record))}
             <tr>
               <td>
                 {row.item_title}
@@ -397,12 +398,12 @@
                   {t('batch.schemaRecordDetails')}
                 </Button>
                 {#if problems.length > 0}
-                  {@const label = issueLabel(problems)}
+                  {const label = $derived(issueLabel(problems))}
                   <span
                     class="results-explorer__issue"
                     role="img"
                     aria-label={label}
-                    use:tooltip={label}
+                    {@attach fromAction(tooltip, () => label)}
                   >
                     <ActionIcon name="triangle-alert" size={14} />
                   </span>
@@ -410,9 +411,10 @@
               </td>
               <td>{row.version_no ?? '—'}</td>
               {#each columns as name (name)}
-                {@const value = row.record[name]}
-                {@const group =
-                  versionFields(row)?.find((field) => field.name === name)?.type === 'group'}
+                {const value = $derived(row.record[name])}
+                {const group = $derived(
+                  versionFields(row)?.find((field) => field.name === name)?.type === 'group'
+                )}
                 <td>
                   {#if Array.isArray(value) && (group || typeof value[0] === 'object')}
                     {value.length}

@@ -20,8 +20,13 @@
 </script>
 
 <label
-  class="checkbox checkbox--{variant} checkbox--{size} {className}"
-  class:checkbox--disabled={disabled}
+  class={[
+    'checkbox',
+    `checkbox--${variant}`,
+    `checkbox--${size}`,
+    className,
+    { 'checkbox--disabled': disabled },
+  ]}
 >
   <input
     type="checkbox"

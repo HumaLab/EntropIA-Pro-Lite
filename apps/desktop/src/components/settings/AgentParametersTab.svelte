@@ -166,14 +166,14 @@
         <legend class="agent-params__legend">{t(section.title)}</legend>
         <div class="agent-params__grid">
           {#each section.fields as key (key)}
-            {@const range = RANGES[key]}
+            {const range = $derived(RANGES[key])}
             {#if key === QUOTA_FIELD}
               <div class="agent-params__field agent-params__field--wide">
                 <span class="agent-params__label">{labelOf(key)}</span>
                 <p class="agent-params__hint">{hintOf(key)}</p>
                 <div class="agent-params__quotas">
                   {#each profiles as profile (profile)}
-                    {@const quotaId = `agent-param-max-consultas-${profile}`}
+                    {const quotaId = $derived(`agent-param-max-consultas-${profile}`)}
                     <div class="agent-params__quota">
                       <label class="agent-params__label number-field-label" for={quotaId}>
                         {profile}

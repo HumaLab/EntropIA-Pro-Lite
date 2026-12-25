@@ -610,7 +610,7 @@
     />
   {/if}
 
-  <div class="home-view__top-row" class:home-view__top-row--grow={isFirstRun}>
+  <div class={['home-view__top-row', { 'home-view__top-row--grow': isFirstRun }]}>
     <section
       class="home-panel home-view__continuar"
       aria-labelledby="home-continuar-title-{paneId}"
@@ -701,7 +701,7 @@
         total: number | null,
         full: boolean = false
       )}
-        <div class="home-view__corpus-stage" class:home-view__corpus-stage--full={full}>
+        <div class={['home-view__corpus-stage', { 'home-view__corpus-stage--full': full }]}>
           <span class="home-view__corpus-stage-icon"><ActionIcon name={icon} size={16} /></span>
           <div class="home-view__corpus-stage-body">
             <div class="home-view__corpus-stage-head">

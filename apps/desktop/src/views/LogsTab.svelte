@@ -128,9 +128,13 @@
 
   {#if feedback}
     <p
-      class="surface-message logs-tab__feedback"
-      class:surface-message--success={feedback.tone === 'success'}
-      class:surface-message--error={feedback.tone === 'error'}
+      class={[
+        'surface-message logs-tab__feedback',
+        {
+          'surface-message--success': feedback.tone === 'success',
+          'surface-message--error': feedback.tone === 'error',
+        },
+      ]}
     >
       {feedback.text}
     </p>

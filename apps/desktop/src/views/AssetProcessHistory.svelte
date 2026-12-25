@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { Button, tooltip } from '@entropia/ui'
   import { save } from '@tauri-apps/plugin-dialog'
   import { writeFile } from '@tauri-apps/plugin-fs'
@@ -197,14 +198,20 @@
             {#if event.inputSha256}
               <div>
                 <dt>{translate('item.processHistoryInput')}</dt>
-                <dd><code use:tooltip={event.inputSha256}>{shortHash(event.inputSha256)}</code></dd>
+                <dd>
+                  <code {@attach fromAction(tooltip, () => event.inputSha256)}>
+                    {shortHash(event.inputSha256)}
+                  </code>
+                </dd>
               </div>
             {/if}
             {#if event.outputSha256}
               <div>
                 <dt>{translate('item.processHistoryOutput')}</dt>
                 <dd>
-                  <code use:tooltip={event.outputSha256}>{shortHash(event.outputSha256)}</code>
+                  <code {@attach fromAction(tooltip, () => event.outputSha256)}>
+                    {shortHash(event.outputSha256)}
+                  </code>
                 </dd>
               </div>
             {/if}
@@ -216,8 +223,7 @@
 
   {#if message}
     <p
-      class="history-message"
-      class:history-message--error={message.tone === 'error'}
+      class={['history-message', { 'history-message--error': message.tone === 'error' }]}
       role="status"
       data-testid="asset-process-history-message"
     >

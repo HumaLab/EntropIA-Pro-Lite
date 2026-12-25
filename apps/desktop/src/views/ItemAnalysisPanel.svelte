@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tooltip } from '@entropia/ui'
   import {
     ActionIcon,
@@ -510,9 +511,13 @@
           <ul class="triples-list">
             {#each triples as triple (triple.id)}
               <li
-                class="triple-item"
-                class:triple-item--editing={editingTripleId === triple.id}
-                class:triple-item--pending={pendingDeleteTripleId === triple.id}
+                class={[
+                  'triple-item',
+                  {
+                    'triple-item--editing': editingTripleId === triple.id,
+                    'triple-item--pending': pendingDeleteTripleId === triple.id,
+                  },
+                ]}
                 data-testid={`triple-row-${triple.id}`}
                 onmouseleave={() => cancelPendingTripleDelete(triple.id)}
               >
@@ -576,14 +581,18 @@
                     </IconButton>
                     <button
                       type="button"
-                      class="triple-action triple-action--delete"
-                      class:triple-action--pending={pendingDeleteTripleId === triple.id}
+                      class={[
+                        'triple-action triple-action--delete',
+                        { 'triple-action--pending': pendingDeleteTripleId === triple.id },
+                      ]}
                       aria-label={pendingDeleteTripleId === triple.id
                         ? translate('item.tripleConfirmDeleteAria', { subject: triple.subject })
                         : translate('item.tripleDeleteAria', { subject: triple.subject })}
-                      use:tooltip={pendingDeleteTripleId === triple.id
-                        ? translate('item.tripleConfirmDeleteTitle')
-                        : translate('item.tripleDeleteTitle')}
+                      {@attach fromAction(tooltip, () =>
+                        pendingDeleteTripleId === triple.id
+                          ? translate('item.tripleConfirmDeleteTitle')
+                          : translate('item.tripleDeleteTitle')
+                      )}
                       data-testid={`triple-delete-${triple.id}`}
                       onclick={() => void handleTripleDeleteRequest(triple.id)}
                       onkeydown={(event) => handleTripleDeleteKeydown(event, triple.id)}

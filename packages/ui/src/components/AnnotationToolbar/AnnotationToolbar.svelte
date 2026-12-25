@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tooltip } from '../Tooltip/tooltip'
   import ActionIcon from '../Button/ActionIcon.svelte'
   import type { ActionIconName } from '../Button/ActionIcon.types'
@@ -384,7 +385,7 @@
     class="annotation-toolbar__fab"
     data-testid="annotation-toolbar-fab"
     aria-label={labels.expandToolbar}
-    use:tooltip={labels.expandToolbarTitle}
+    {@attach fromAction(tooltip, () => labels.expandToolbarTitle)}
     onclick={() => (collapsed = false)}
   >
     <ActionIcon name={readOnly ? 'expand' : 'edit'} size={16} />
@@ -392,8 +393,7 @@
 {:else}
   <div
     bind:this={toolbarEl}
-    class="annotation-toolbar"
-    class:annotation-toolbar--multi-column={toolbarColumns > 1}
+    class={['annotation-toolbar', { 'annotation-toolbar--multi-column': toolbarColumns > 1 }]}
     data-testid="annotation-toolbar"
     role="toolbar"
     aria-orientation="vertical"
@@ -405,7 +405,7 @@
         type="button"
         class="annotation-toolbar__button"
         aria-label={labels.undo}
-        use:tooltip={labels.undoTitle}
+        {@attach fromAction(tooltip, () => labels.undoTitle)}
         disabled={!canUndo}
         onclick={onUndo}
       >
@@ -415,7 +415,7 @@
         type="button"
         class="annotation-toolbar__button"
         aria-label={labels.redo}
-        use:tooltip={labels.redoTitle}
+        {@attach fromAction(tooltip, () => labels.redoTitle)}
         disabled={!canRedo}
         onclick={onRedo}
       >
@@ -425,7 +425,7 @@
         type="button"
         class="annotation-toolbar__button"
         aria-label={labels.duplicateAsset}
-        use:tooltip={labels.duplicateAsset}
+        {@attach fromAction(tooltip, () => labels.duplicateAsset)}
         disabled={duplicateAssetDisabled}
         onclick={() => void onDuplicateAsset()}
       >
@@ -434,11 +434,10 @@
     {/if}
     <button
       type="button"
-      class="annotation-toolbar__button"
-      class:annotation-toolbar__button--active={panActive}
+      class={['annotation-toolbar__button', { 'annotation-toolbar__button--active': panActive }]}
       aria-label={labels.panTool}
       aria-pressed={panActive}
-      use:tooltip={labels.panTool}
+      {@attach fromAction(tooltip, () => labels.panTool)}
       onclick={onPanToggle}
     >
       <ActionIcon name="hand" size={16} />
@@ -447,11 +446,13 @@
       {#each toolOptions as option (option.value)}
         <button
           type="button"
-          class="annotation-toolbar__button"
-          class:annotation-toolbar__button--active={tool === option.value}
+          class={[
+            'annotation-toolbar__button',
+            { 'annotation-toolbar__button--active': tool === option.value },
+          ]}
           aria-label={option.label}
           aria-pressed={tool === option.value}
-          use:tooltip={option.label}
+          {@attach fromAction(tooltip, () => option.label)}
           onclick={() => handleToolClick(option)}
         >
           <ActionIcon name={option.icon} size={16} />
@@ -460,11 +461,13 @@
       {#each editToolOptions as option (option.value)}
         <button
           type="button"
-          class="annotation-toolbar__button"
-          class:annotation-toolbar__button--active={editTool === option.value}
+          class={[
+            'annotation-toolbar__button',
+            { 'annotation-toolbar__button--active': editTool === option.value },
+          ]}
           aria-label={option.label}
           aria-pressed={editTool === option.value}
-          use:tooltip={option.label}
+          {@attach fromAction(tooltip, () => option.label)}
           onclick={() => handleEditToolClick(option)}
         >
           <ActionIcon name={option.icon} size={16} />
@@ -474,7 +477,7 @@
         type="button"
         class="annotation-toolbar__button"
         aria-label={labels.rotateLeft}
-        use:tooltip={labels.rotateLeft}
+        {@attach fromAction(tooltip, () => labels.rotateLeft)}
         onclick={onRotateLeft}
       >
         <ActionIcon name="rotate-ccw" size={16} />
@@ -484,7 +487,7 @@
         type="button"
         class="annotation-toolbar__button"
         aria-label={labels.rotateRight}
-        use:tooltip={labels.rotateRight}
+        {@attach fromAction(tooltip, () => labels.rotateRight)}
         onclick={onRotateRight}
       >
         <ActionIcon name="rotate-cw" size={16} />
@@ -493,10 +496,15 @@
       {#if fineRotationDegrees !== null}
         <button
           type="button"
-          class="annotation-toolbar__button"
-          class:annotation-toolbar__button--active={fineRotationDrag?.direction === -1}
+          class={[
+            'annotation-toolbar__button',
+            { 'annotation-toolbar__button--active': fineRotationDrag?.direction === -1 },
+          ]}
           aria-label={labels.fineRotateLeft}
-          use:tooltip={`${labels.fineRotateLeft} · ${labels.fineRotationAngle(fineRotationDegrees)}`}
+          {@attach fromAction(
+            tooltip,
+            () => `${labels.fineRotateLeft} · ${labels.fineRotationAngle(fineRotationDegrees)}`
+          )}
           disabled={!canFineRotateLeft}
           onclick={() => handleFineRotationClick(-1)}
           onpointerdown={(event) => startFineRotationDrag(-1, event)}
@@ -510,10 +518,15 @@
 
         <button
           type="button"
-          class="annotation-toolbar__button"
-          class:annotation-toolbar__button--active={fineRotationDrag?.direction === 1}
+          class={[
+            'annotation-toolbar__button',
+            { 'annotation-toolbar__button--active': fineRotationDrag?.direction === 1 },
+          ]}
           aria-label={labels.fineRotateRight}
-          use:tooltip={`${labels.fineRotateRight} · ${labels.fineRotationAngle(fineRotationDegrees)}`}
+          {@attach fromAction(
+            tooltip,
+            () => `${labels.fineRotateRight} · ${labels.fineRotationAngle(fineRotationDegrees)}`
+          )}
           disabled={!canFineRotateRight}
           onclick={() => handleFineRotationClick(1)}
           onpointerdown={(event) => startFineRotationDrag(1, event)}
@@ -531,7 +544,7 @@
           type="button"
           class="annotation-toolbar__button"
           aria-label={labels.preprocess}
-          use:tooltip={labels.preprocess}
+          {@attach fromAction(tooltip, () => labels.preprocess)}
           disabled={preprocessDisabled}
           onclick={() => void onPreprocess()}
         >
@@ -543,7 +556,7 @@
           type="button"
           class="annotation-toolbar__button"
           aria-label={labels.unwarp}
-          use:tooltip={labels.unwarp}
+          {@attach fromAction(tooltip, () => labels.unwarp)}
           disabled={unwarping}
           onclick={() => void onUnwarp()}
         >
@@ -556,12 +569,14 @@
       {#each markup.tools as option (option.value)}
         <button
           type="button"
-          class="annotation-toolbar__button"
-          class:annotation-toolbar__button--active={markup.tool === option.value}
+          class={[
+            'annotation-toolbar__button',
+            { 'annotation-toolbar__button--active': markup.tool === option.value },
+          ]}
           data-testid={`markup-tool-${option.value}`}
           aria-label={option.label}
           aria-pressed={markup.tool === option.value}
-          use:tooltip={option.label}
+          {@attach fromAction(tooltip, () => option.label)}
           onclick={() => markup.onToolChange(option.value)}
         >
           <ActionIcon name={option.icon} size={16} />
@@ -574,7 +589,7 @@
         type="button"
         class="annotation-toolbar__button"
         aria-label={labels.zoomIn}
-        use:tooltip={labels.zoomIn}
+        {@attach fromAction(tooltip, () => labels.zoomIn)}
         disabled={!canZoomIn}
         onclick={onZoomIn}
       >
@@ -587,7 +602,7 @@
         type="button"
         class="annotation-toolbar__button"
         aria-label={labels.zoomOut}
-        use:tooltip={labels.zoomOut}
+        {@attach fromAction(tooltip, () => labels.zoomOut)}
         disabled={!canZoomOut}
         onclick={onZoomOut}
       >
@@ -599,11 +614,13 @@
       {#each colors as option (option.value)}
         <button
           type="button"
-          class="annotation-toolbar__swatch"
-          class:annotation-toolbar__swatch--active={color === option.value}
+          class={[
+            'annotation-toolbar__swatch',
+            { 'annotation-toolbar__swatch--active': color === option.value },
+          ]}
           aria-label={labels.colorAriaLabel(option.label)}
           aria-pressed={color === option.value}
-          use:tooltip={option.label}
+          {@attach fromAction(tooltip, () => option.label)}
           onclick={() => onColorChange(option.value)}
         >
           <span class="annotation-toolbar__swatch-fill" style={`background:${option.value}`}></span>
@@ -614,7 +631,7 @@
         type="button"
         class="annotation-toolbar__button annotation-toolbar__button--danger"
         aria-label={labels.deleteSelected}
-        use:tooltip={labels.deleteSelected}
+        {@attach fromAction(tooltip, () => labels.deleteSelected)}
         disabled={!hasSelection}
         onclick={onDeleteSelected}
       >
@@ -626,11 +643,13 @@
       {#each markup.colors as option (option.value)}
         <button
           type="button"
-          class="annotation-toolbar__swatch"
-          class:annotation-toolbar__swatch--active={markup.color === option.value}
+          class={[
+            'annotation-toolbar__swatch',
+            { 'annotation-toolbar__swatch--active': markup.color === option.value },
+          ]}
           aria-label={markup.colorAriaLabel(option.value)}
           aria-pressed={markup.color === option.value}
-          use:tooltip={option.label}
+          {@attach fromAction(tooltip, () => option.label)}
           onclick={() => markup.onColorChange(option.value)}
         >
           <span class="annotation-toolbar__swatch-fill" style={`background:${option.value}`}></span>
@@ -641,7 +660,7 @@
         type="button"
         class="annotation-toolbar__button annotation-toolbar__button--danger"
         aria-label={markup.deleteLabel}
-        use:tooltip={markup.deleteLabel}
+        {@attach fromAction(tooltip, () => markup.deleteLabel)}
         disabled={!markup.hasSelection}
         onclick={markup.onDeleteSelected}
       >
@@ -653,7 +672,7 @@
       type="button"
       class="annotation-toolbar__button annotation-toolbar__button--collapse"
       aria-label={labels.collapseToolbar}
-      use:tooltip={labels.collapseToolbarTitle}
+      {@attach fromAction(tooltip, () => labels.collapseToolbarTitle)}
       onclick={() => (collapsed = true)}
     >
       <ActionIcon name="chevron-up" size={16} />

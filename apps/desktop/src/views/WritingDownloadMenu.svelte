@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { ActionIcon, IconButton, ToolbarMenu, tooltip, type ActionIconName } from '@entropia/ui'
   import { t, type I18nKey } from '$lib/i18n'
   import type { ExportFormat } from '$lib/export-fidelity'
@@ -77,7 +78,7 @@
           role="menuitem"
           tabindex="-1"
           aria-label={t(format.label)}
-          use:tooltip={t(format.label)}
+          {@attach fromAction(tooltip, () => t(format.label))}
           onclick={() =>
             select({
               id: format.id,

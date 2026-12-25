@@ -1492,9 +1492,13 @@
 </script>
 
 <div
-  class="document-viewer"
-  class:document-viewer--editable={type === 'image' || type === 'pdf'}
-  class:document-viewer--image={type === 'image'}
+  class={[
+    'document-viewer',
+    {
+      'document-viewer--editable': type === 'image' || type === 'pdf',
+      'document-viewer--image': type === 'image',
+    },
+  ]}
   bind:this={containerEl}
 >
   {#if type === 'image' || type === 'pdf'}
@@ -1587,14 +1591,18 @@
               >
                 {#if canRenderLayoutOverlay}
                   {#each displayedLayoutRegions as region (region.id)}
-                    {@const isSelectedRegion = region.id === selectedLayoutRegionId}
-                    {@const isHoveredRegion = region.id === hoveredLayoutRegionId}
+                    {const isSelectedRegion = $derived(region.id === selectedLayoutRegionId)}
+                    {const isHoveredRegion = $derived(region.id === hoveredLayoutRegionId)}
                     <rect
                       data-testid={`layout-overlay-${region.id}`}
-                      class:selected={isSelectedRegion}
-                      class:hovered={isHoveredRegion}
-                      class:editable={region.id === editableLayoutRegionId}
-                      class="document-viewer__layout-region"
+                      class={[
+                        'document-viewer__layout-region',
+                        {
+                          selected: isSelectedRegion,
+                          hovered: isHoveredRegion,
+                          editable: region.id === editableLayoutRegionId,
+                        },
+                      ]}
                       x={region.x}
                       y={region.y}
                       width={region.width}
@@ -1623,7 +1631,7 @@
                     />
                     {#if region.id === editableLayoutRegionId && layoutOverlayInteractive}
                       {#each LAYOUT_RESIZE_HANDLES as handle (handle)}
-                        {@const center = layoutHandleCenter(region, handle)}
+                        {const center = $derived(layoutHandleCenter(region, handle))}
                         <rect
                           data-testid={`layout-edit-handle-${handle}`}
                           class="document-viewer__layout-handle"
@@ -1743,12 +1751,14 @@
                 {/if}
 
                 {#if editDraft}
-                  {@const ebox = toEditBox(editDraft)}
-                  {@const isCrop = editTool === 'crop'}
-                  {@const editColor = isCrop ? 'var(--color-success)' : 'var(--color-danger)'}
-                  {@const editLabel = isCrop
-                    ? labels.cropRegionAriaLabel
-                    : labels.eraseRegionAriaLabel}
+                  {const ebox = $derived(toEditBox(editDraft))}
+                  {const isCrop = $derived(editTool === 'crop')}
+                  {const editColor = $derived(
+                    isCrop ? 'var(--color-success)' : 'var(--color-danger)'
+                  )}
+                  {const editLabel = $derived(
+                    isCrop ? labels.cropRegionAriaLabel : labels.eraseRegionAriaLabel
+                  )}
                   {#if ebox.width > 0.001 && ebox.height > 0.001}
                     <rect
                       x={0}
@@ -1827,8 +1837,10 @@
     {/if}
 
     <div
-      class="document-viewer__canvas-container"
-      class:document-viewer__canvas-container--centered={pdfFit === 'width'}
+      class={[
+        'document-viewer__canvas-container',
+        { 'document-viewer__canvas-container--centered': pdfFit === 'width' },
+      ]}
       data-testid="pdf-scroll-container"
       bind:this={pdfScrollEl}
     >
@@ -1887,14 +1899,18 @@
                 >
                   {#if canRenderLayoutOverlay}
                     {#each displayedLayoutRegions as region (region.id)}
-                      {@const isSelectedRegion = region.id === selectedLayoutRegionId}
-                      {@const isHoveredRegion = region.id === hoveredLayoutRegionId}
+                      {const isSelectedRegion = $derived(region.id === selectedLayoutRegionId)}
+                      {const isHoveredRegion = $derived(region.id === hoveredLayoutRegionId)}
                       <rect
                         data-testid={`layout-overlay-${region.id}`}
-                        class:selected={isSelectedRegion}
-                        class:hovered={isHoveredRegion}
-                        class:editable={region.id === editableLayoutRegionId}
-                        class="document-viewer__layout-region"
+                        class={[
+                          'document-viewer__layout-region',
+                          {
+                            selected: isSelectedRegion,
+                            hovered: isHoveredRegion,
+                            editable: region.id === editableLayoutRegionId,
+                          },
+                        ]}
                         x={layoutPx(region.x, 'x')}
                         y={layoutPx(region.y, 'y')}
                         width={layoutPx(region.width, 'x')}
@@ -1924,7 +1940,7 @@
                       />
                       {#if region.id === editableLayoutRegionId && layoutOverlayInteractive}
                         {#each LAYOUT_RESIZE_HANDLES as handle (handle)}
-                          {@const center = layoutHandleCenter(region, handle)}
+                          {const center = $derived(layoutHandleCenter(region, handle))}
                           <rect
                             data-testid={`layout-edit-handle-${handle}`}
                             class="document-viewer__layout-handle"
@@ -2061,8 +2077,8 @@
         </div>
 
         {#if hasRenderableBounds && editTool !== 'none'}
-          {@const isCrop = editTool === 'crop'}
-          {@const editColor = isCrop ? 'var(--color-success)' : 'var(--color-danger)'}
+          {const isCrop = $derived(editTool === 'crop')}
+          {const editColor = $derived(isCrop ? 'var(--color-success)' : 'var(--color-danger)')}
           <svg
             class="document-viewer__overlay document-viewer__pdf-edit-overlay"
             data-testid="pdf-edit-overlay"

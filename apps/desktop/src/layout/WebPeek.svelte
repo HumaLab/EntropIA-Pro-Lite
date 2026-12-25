@@ -175,8 +175,7 @@
 </script>
 
 <section
-  class="web-peek"
-  class:web-peek--minimized={minimized}
+  class={['web-peek', { 'web-peek--minimized': minimized }]}
   aria-label={$currentLocale && t('navegador.pageArea')}
 >
   <header class="web-peek__head">

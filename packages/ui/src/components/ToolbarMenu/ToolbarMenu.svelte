@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * A menu opened from a toolbar trigger: a list of commands, arbitrary
    * content, or both.
@@ -187,7 +188,7 @@
 {#if open}
   <div
     bind:this={menuEl}
-    use:floatingPopup={popupOptions}
+    {@attach fromAction(floatingPopup, () => popupOptions)}
     id={menuId}
     class="toolbar-menu"
     role="menu"

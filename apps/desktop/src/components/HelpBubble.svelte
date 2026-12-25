@@ -307,9 +307,7 @@
 <button
   type="button"
   bind:this={bubbleButton}
-  class="help-bubble"
-  class:help-bubble--dragging={dragging}
-  class:help-bubble--docked={docked}
+  class={['help-bubble', { 'help-bubble--dragging': dragging, 'help-bubble--docked': docked }]}
   style:left={docked ? null : `${position.x}px`}
   style:top={docked ? null : `${position.y}px`}
   aria-label={$currentLocale && t('help.title')}
@@ -342,9 +340,10 @@
 
 <div
   id={PANEL_ID}
-  class="help-bubble__panel"
-  class:help-bubble__panel--maximized={maximized && !docked}
-  class:help-bubble__panel--docked={docked}
+  class={[
+    'help-bubble__panel',
+    { 'help-bubble__panel--maximized': maximized && !docked, 'help-bubble__panel--docked': docked },
+  ]}
   role="dialog"
   aria-label={$currentLocale && t('help.title')}
   data-side={panelSide}

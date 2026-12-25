@@ -23,8 +23,13 @@
 </script>
 
 <span
-  class="status-badge status-badge--{colour} status-badge--{size} {className}"
-  class:status-badge--count={isCount}
+  class={[
+    'status-badge',
+    `status-badge--${colour}`,
+    `status-badge--${size}`,
+    className,
+    { 'status-badge--count': isCount },
+  ]}
   role={resolvedRole}
   {...rest}
 >

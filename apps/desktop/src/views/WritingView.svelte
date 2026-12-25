@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { onDestroy, onMount } from 'svelte'
   import { getCurrentWebview, type DragDropEvent } from '@tauri-apps/api/webview'
   import {
@@ -1176,7 +1177,7 @@
 
 {#snippet syncButton(size: 'sm' | 'md')}
   {#if syncState !== 'disabled'}
-    {@const busy = syncing || syncState === 'syncing'}
+    {const busy = $derived(syncing || syncState === 'syncing')}
     <IconButton
       {size}
       variant="ghost"
@@ -1429,7 +1430,10 @@
                     <button
                       type="button"
                       class="writing__outline-item"
-                      use:tooltip={entry.text || t('writing.outlineUntitled')}
+                      {@attach fromAction(
+                        tooltip,
+                        () => entry.text || t('writing.outlineUntitled')
+                      )}
                       style:padding-left="calc(var(--space-2) + {outlineDepth(outline, entry)} * var(--space-3))"
                       onclick={() => editorRef?.goToPosition(entry.position)}
                       ondblclick={() => (renamingSection = entry.childIndex)}
@@ -1612,7 +1616,9 @@
           <ul class="writing__sync-list">
             {#each syncNoticeSummaries as summary (summary.id)}
               <li class="writing__sync-item">
-                <span class="writing__sync-doc" use:tooltip={summary.title}>{summary.title}</span>
+                <span class="writing__sync-doc" {@attach fromAction(tooltip, () => summary.title)}>
+                  {summary.title}
+                </span>
                 {#each summary.lines as line (line.key)}
                   <p class="writing__sync-line">{t(line.key, line.params)}</p>
                 {/each}
@@ -1630,10 +1636,12 @@
     {:else}
       <ul class="writing__list">
         {#each documents as doc (doc.id)}
-          {@const notice = syncNotices.get(doc.id)}
+          {const notice = $derived(syncNotices.get(doc.id))}
           <li class="writing__row">
             <button type="button" class="writing__card" onclick={() => open(doc.id)}>
-              <span class="writing__card-title" use:tooltip={doc.title}>{doc.title}</span>
+              <span class="writing__card-title" {@attach fromAction(tooltip, () => doc.title)}>
+                {doc.title}
+              </span>
               <span class="writing__card-meta">{formatDate(doc.updated_at)}</span>
               {#if sharedIds.has(doc.id)}
                 <span class="writing__card-cue">{t('writing.shared')}</span>

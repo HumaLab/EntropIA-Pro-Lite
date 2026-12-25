@@ -13,9 +13,13 @@
 </script>
 
 <div
-  class="panel panel--{variant} panel--padding-{padding} {className}"
-  class:panel--hoverable={hoverable}
-  class:panel--active={active}
+  class={[
+    'panel',
+    `panel--${variant}`,
+    `panel--padding-${padding}`,
+    className,
+    { 'panel--hoverable': hoverable, 'panel--active': active },
+  ]}
   {...rest}
 >
   {#if children}
