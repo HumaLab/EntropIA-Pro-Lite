@@ -240,14 +240,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let info = local_info(&dir.path().join("entropia.sqlite"));
         assert!(!info.installed);
-        // The package, plus the orientation model the first install brings in Lite.
-        let orientation = if cfg!(feature = "local-ml") {
-            0
-        } else {
-            info.orientation_bytes
-        };
-        assert!(!info.orientation_installed);
-        assert_eq!(info.download_bytes, 70_242_664 + orientation);
+        // Pro bundles the orientation model, so its size counts as zero there.
+        assert_eq!(info.orientation_installed, cfg!(feature = "local-ml"));
+        assert_eq!(info.download_bytes, 70_242_664 + info.orientation_bytes);
         assert!(info.models_dir.ends_with(MODELS_SUBDIR));
     }
 

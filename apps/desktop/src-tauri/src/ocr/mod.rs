@@ -188,25 +188,16 @@ impl LayoutPersistencePayload {
     /// its boxes and dimensions back over the page as it is stored.
     fn undo_turn(&mut self, turn: i32) {
         let (width, height) = (self.image_width as i32, self.image_height as i32);
-        let back = |b: &mut paddle_vl_types::PaddleVlBbox| {
-            let (x, y, w, h) = (b.x, b.y, b.width, b.height);
-            (b.x, b.y, b.width, b.height) = match turn {
-                90 => (y, width - x - w, h, w),
-                180 => (width - x - w, height - y - h, w, h),
-                270 => (height - y - h, x, h, w),
-                _ => (x, y, w, h),
-            };
-        };
         if turn % 180 != 0 {
             std::mem::swap(&mut self.image_width, &mut self.image_height);
         }
         let (image_width, image_height) = (self.image_width, self.image_height);
         for region in &mut self.regions {
-            back(&mut region.bbox);
+            region.bbox.undo_turn(turn, width, height);
             (region.image_width, region.image_height) = (image_width, image_height);
         }
         for block in &mut self.blocks {
-            back(&mut block.bbox);
+            block.bbox.undo_turn(turn, width, height);
             (block.image_width, block.image_height) = (image_width, image_height);
         }
     }
@@ -1960,13 +1951,17 @@ async fn process_pdf(
                             // Light mode with layout: PP-DocLayoutV3 boxes, one
                             // lightweight PaddleOCR pass per segment. Falls back
                             // to the full-page heuristic when layout is missing.
+                            let (page_image, turn) = upright_page(provider_clone.as_ref(), page_image);
                             if let Some(ref engine) = engine_clone {
                                 match recognize_image_with_layout(
                                     &provider_clone,
                                     &page_image,
                                     engine,
                                 ) {
-                                    Ok((ocr, vl_output)) => Ok((ocr, Some(vl_output))),
+                                    Ok((ocr, mut vl_output)) => {
+                                        vl_output.undo_turn(turn);
+                                        Ok((ocr, Some(vl_output)))
+                                    }
                                     Err(error) => {
                                         log::warn!(target: "OCRH", "Layout unavailable for OCRL PDF page {}: {error}; using full-page heuristic", page_idx + 1);
                                         provider_clone
@@ -2168,6 +2163,15 @@ async fn process_image_light(
 ) -> Result<ProcessedOcrOutput, String> {
     emit_progress(app_handle, asset_id, 50, "ocr_inference");
 
+    let (upright, turn) = {
+        let provider = Arc::clone(provider);
+        let bytes = bytes.to_vec();
+        tokio::task::spawn_blocking(move || upright_page(provider.as_ref(), bytes))
+            .await
+            .map_err(|e| format!("OCR orientation task panicked: {e}"))?
+    };
+    let bytes = upright.as_slice();
+
     if let Some(engine) = paddle_vl_engine {
         let engine = engine.clone();
         let provider_clone = Arc::clone(provider);
@@ -2179,7 +2183,8 @@ async fn process_image_light(
         .await
         .map_err(|e| format!("OCR layout task panicked: {e}"))?;
         match layout_outcome {
-            Ok((ocr, vl_output)) => {
+            Ok((ocr, mut vl_output)) => {
+                vl_output.undo_turn(turn);
                 log::info!(
                     target: "OCRH",
                     "OCRL layout: {} boxes for {asset}",
@@ -2262,6 +2267,33 @@ fn log_layout_fallback(context: &str, error: &str) {
             target: "OCRH",
             "Layout unavailable for {context}, using full-image heuristic: {error}"
         );
+    }
+}
+
+/// The page brought upright, and the clockwise turn that did it. The layout
+/// detector and the reader both need upright text, so this goes before either;
+/// the page comes back untouched when it already stands or cannot be decoded.
+#[cfg(feature = "paddle-ocr")]
+fn upright_page(provider: &dyn OcrProvider, bytes: Vec<u8>) -> (Vec<u8>, i32) {
+    let Ok(page) = image::load_from_memory(&bytes) else {
+        return (bytes, 0);
+    };
+    let turn = provider.upright_turn(&page);
+    if turn == 0 {
+        return (bytes, 0);
+    }
+    let mut png = Vec::new();
+    match paddle::rotate_image(&page, turn)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+    {
+        Ok(()) => {
+            log::info!(target: "OCR", "OCRL reads the page turned {turn} degrees clockwise");
+            (png, turn)
+        }
+        Err(error) => {
+            log::warn!(target: "OCR", "Could not turn the page upright: {error}");
+            (bytes, 0)
+        }
     }
 }
 
@@ -3393,6 +3425,56 @@ mod tests {
             *spy.calls.lock().unwrap(),
             // Each 100 px box is cropped with crop_region's 5 px margin.
             vec![("upright", 400), ("upright", 110), ("upright", 110)]
+        );
+    }
+
+    #[cfg(feature = "paddle-ocr")]
+    struct TurnProvider(i32);
+    #[cfg(feature = "paddle-ocr")]
+    impl provider::OcrProvider for TurnProvider {
+        fn name(&self) -> &str {
+            "stub"
+        }
+        fn recognize(&self, _bytes: &[u8]) -> Result<provider::OcrOutput, String> {
+            Err("not read here".to_string())
+        }
+        fn upright_turn(&self, _page: &image::DynamicImage) -> i32 {
+            self.0
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "paddle-ocr")]
+    fn a_turned_page_is_straightened_before_layout_and_an_upright_one_keeps_its_bytes() {
+        // Red marks the top left corner of the stored 40x20 page.
+        let mut page = image::RgbImage::new(40, 20);
+        page.put_pixel(0, 0, image::Rgb([255, 0, 0]));
+        let mut bytes = Vec::new();
+        page.write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+
+        assert_eq!(
+            upright_page(&TurnProvider(0), bytes.clone()),
+            (bytes.clone(), 0)
+        );
+        for (turn, size, corner) in [
+            (90, (20, 40), (19, 0)),
+            (180, (40, 20), (39, 19)),
+            (270, (20, 40), (0, 39)),
+        ] {
+            let (turned, applied) = upright_page(&TurnProvider(turn), bytes.clone());
+            assert_eq!(applied, turn);
+            let turned = image::load_from_memory(&turned).unwrap().to_rgb8();
+            assert_eq!(turned.dimensions(), size, "{turn}");
+            assert_eq!(turned.get_pixel(corner.0, corner.1).0, [255, 0, 0]);
+        }
+        // Bytes that are not an image go on as they came.
+        assert_eq!(
+            upright_page(&TurnProvider(90), vec![1, 2, 3]),
+            (vec![1, 2, 3], 0)
         );
     }
 
