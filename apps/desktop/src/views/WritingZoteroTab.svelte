@@ -304,7 +304,9 @@
           text:
             status.errorCode === 'zotero_unreachable' || status.errorCode === 'zotero_timeout'
               ? t('writing.zoteroBibliographySyncWaiting')
-              : t('writing.zoteroBibliographySyncPaused', { detail }),
+              : status.errorCode === 'zotero_snapshot_changed'
+                ? t('writing.zoteroBibliographySyncRestarting')
+                : t('writing.zoteroBibliographySyncPaused', { detail }),
           error: false,
         }
       case 'blocked':

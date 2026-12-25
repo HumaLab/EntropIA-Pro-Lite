@@ -1968,6 +1968,8 @@ const es = {
   'writing.zoteroBibliographySyncApiDisabled':
     'En pausa: la API local de Zotero está apagada. Activala en Zotero y volvé a sincronizar.',
   'writing.zoteroBibliographySyncPaused': 'En pausa: {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'La biblioteca cambió mientras se sincronizaba. Vuelve a empezar sola en un momento.',
   'writing.zoteroBibliographySyncUpToDate': 'Biblioteca al día',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Sincronizada, pero {failed} fichas o pasajes fallaron al procesarse.',
@@ -4894,6 +4896,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.zoteroBibliographySyncApiDisabled':
     "Paused: Zotero's local API is off. Turn it on in Zotero and synchronize again.",
   'writing.zoteroBibliographySyncPaused': 'Paused: {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'The library changed while it was synchronizing. It starts again by itself in a moment.',
   'writing.zoteroBibliographySyncUpToDate': 'Library up to date',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Synced, but {failed} works or passages failed to process.',

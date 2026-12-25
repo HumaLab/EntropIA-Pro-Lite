@@ -2547,11 +2547,11 @@
   }
 
   .batch-table--history {
-    min-width: 32rem;
+    min-width: 34rem;
   }
 
   .batch-table--history .batch-table__row {
-    grid-template-columns: minmax(0, 1fr) 8.5rem 6.5rem 3.25rem 2.75rem 3.5rem 3.5rem;
+    grid-template-columns: minmax(0, 1fr) 10.5rem 6.5rem 3.25rem 2.75rem 3.5rem 3.5rem;
   }
 
   .batch-tasks {

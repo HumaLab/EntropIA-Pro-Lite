@@ -446,8 +446,9 @@
               <tr>
                 <!-- Numbered: two files of one document share its title. -->
                 <th scope="row">
-                  {position + 1}. {asset.item_title}{#if asset.page_number != null}
-                    · {t('item.pageShort', { page: asset.page_number })}{/if}
+                  {position + 1}. {asset.item_title}{asset.page_number != null
+                    ? ` · ${t('item.pageShort', { page: asset.page_number })}`
+                    : ''}
                 </th>
                 {#each runs as run (run)}
                   {@const result = shown.results.find(

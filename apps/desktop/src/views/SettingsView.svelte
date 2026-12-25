@@ -338,7 +338,7 @@
   $effect(() => {
     if (activeTab === shownTab) return
     shownTab = activeTab
-    const container = viewEl?.parentElement?.closest<HTMLElement>('.content, [data-pane]')
+    const container = viewEl?.closest<HTMLElement>('.work-pane__body')
     if (container) container.scrollTop = 0
   })
 

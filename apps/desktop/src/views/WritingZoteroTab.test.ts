@@ -420,6 +420,21 @@ describe('E2b-4 selected-library synchronization', () => {
       expect(button).not.toHaveAttribute('data-tooltip')
     })
 
+    it('says in the app language that a changed library starts over by itself', async () => {
+      await renderWith({
+        state: 'retry_wait',
+        errorCode: 'zotero_snapshot_changed',
+        errorMessage: 'library version changed during reconciliation',
+      })
+
+      expect(
+        screen.getByText(
+          'La biblioteca cambió mientras se sincronizaba. Vuelve a empezar sola en un momento.'
+        )
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/library version changed/)).toBeNull()
+    })
+
     it('says it is paused when Zotero stopped answering, never that it continues', async () => {
       await renderWith({ state: 'retry_wait', errorCode: 'zotero_unreachable' })
 

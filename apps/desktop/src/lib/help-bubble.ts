@@ -65,8 +65,12 @@ export function defaultBubbleOffsets(): BubbleOffsets {
 export const HELP_BUBBLE_ANCHOR_SELECTOR = '[data-help-bubble-anchor]'
 /** Air between the bubble's bottom edge and the top of the status bar. */
 export const HELP_BUBBLE_ANCHOR_GAP_PX = 8
-/** How many animation frames the bubble waits for a late anchor (T17). */
-export const HELP_BUBBLE_ANCHOR_RETRIES = 8
+/**
+ * How many animation frames the bubble waits for a late anchor (T17). The
+ * status bar mounts once the archive is open, which can take several seconds:
+ * a short wait left the bubble on its fallback, over the bar and its link.
+ */
+export const HELP_BUBBLE_ANCHOR_RETRIES = 1800
 
 /** Measured anchor: its horizontal centre and the status bar's top, in px. */
 export interface BubbleAnchor {

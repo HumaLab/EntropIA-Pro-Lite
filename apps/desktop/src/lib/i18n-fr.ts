@@ -1729,6 +1729,8 @@ export const fr: PartialDictionary = {
   'writing.zoteroBibliographySyncApiDisabled':
     'En pause : l’API locale de Zotero est désactivée. Activez-la dans Zotero et synchronisez à nouveau.',
   'writing.zoteroBibliographySyncPaused': 'En pause : {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'La bibliothèque a changé pendant la synchronisation. Elle recommence toute seule dans un instant.',
   'writing.zoteroBibliographySyncUpToDate': 'Bibliothèque à jour',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Synchronisé, mais le traitement de {failed} œuvres ou passages a échoué.',

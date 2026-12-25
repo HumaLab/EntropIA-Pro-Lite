@@ -110,25 +110,29 @@
 
 <div class="agent-context" bind:this={root}>
   <p class="agent-context__title">{t('writing.agentContext.title')}</p>
-  {#if shown.length > 0}
-    <ul class="agent-context__chips">
-      {#each shown as piece, index (piece.kind + piece.label + piece.text)}
-        <li class="agent-context__chip" use:tooltip={hintOf(piece)}>
-          <ActionIcon name={KIND_ICON[piece.kind]} size={12} />
-          <span class="agent-context__label">{piece.label}</span>
-          <span class="agent-context__size">{sizeOf(piece)}</span>
-          <IconButton
-            variant="ghost"
-            size="xs"
-            label={t('writing.agentContext.remove', { label: piece.label })}
-            onclick={() => removeAt(index)}
-          >
-            <ActionIcon name="close" size={12} />
-          </IconButton>
-        </li>
-      {/each}
-    </ul>
-  {/if}
+  <!-- The row keeps its place while empty: selecting text must not push the
+       action buttons down under the pointer. -->
+  <div class="agent-context__row">
+    {#if shown.length > 0}
+      <ul class="agent-context__chips">
+        {#each shown as piece, index (piece.kind + piece.label + piece.text)}
+          <li class="agent-context__chip" use:tooltip={hintOf(piece)}>
+            <ActionIcon name={KIND_ICON[piece.kind]} size={12} />
+            <span class="agent-context__label">{piece.label}</span>
+            <span class="agent-context__size">{sizeOf(piece)}</span>
+            <IconButton
+              variant="ghost"
+              size="xs"
+              label={t('writing.agentContext.remove', { label: piece.label })}
+              onclick={() => removeAt(index)}
+            >
+              <ActionIcon name="close" size={12} />
+            </IconButton>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
   <p class="agent-context__budget">
     {t('writing.agentContext.budget', {
       chars: String(built.chars),
@@ -161,6 +165,11 @@
     font-size: var(--font-size-2xs);
     text-transform: uppercase;
     letter-spacing: var(--letter-spacing-caps);
+  }
+
+  /* The height of one chip: its extra-small button, padding and border. */
+  .agent-context__row {
+    min-height: 30px;
   }
 
   .agent-context__chips {
