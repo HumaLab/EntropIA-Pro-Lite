@@ -1430,6 +1430,9 @@ const es = {
     'Archivo demasiado grande para el servidor: {file} ({size})',
   'sync.statusbar.storageFull': 'Sin espacio en la nube',
   'sync.statusbar.storageFullDetail': 'Archivos sin subir por falta de espacio: {count} ({size})',
+  'sync.statusbar.space.low': 'Poco espacio en la nube ({percent} %)',
+  'sync.statusbar.space.critical': 'Nube casi llena ({percent} %)',
+  'sync.statusbar.spaceDetail': 'Espacio usado en la nube: {used} de {total} ({percent} %)',
   'sync.card.title': 'Sincronización en la nube',
   'sync.card.description':
     'Sincronizá tus escritos, o todos tus datos y archivos, entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.',
@@ -1519,6 +1522,10 @@ const es = {
   'sync.card.storageFullFree':
     'También podés liberar espacio en la nube, con el botón de la zona de riesgo, más abajo.',
   'sync.card.storageFullAction': 'Pedir más espacio',
+  'sync.card.space.lowTitle': 'Te queda poco espacio en la nube',
+  'sync.card.space.criticalTitle': 'Tu espacio en la nube está casi lleno',
+  'sync.card.space.body':
+    'Usaste {used} de {total} ({percent} %). Cuando se llene, los archivos nuevos no se van a subir y lo demás se va a seguir sincronizando. Pedí más espacio o borrá archivos que no uses.',
   'sync.card.oversizedTitle': 'Un archivo no se puede sincronizar',
   'sync.card.oversizedBody':
     '«{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.',
@@ -6525,6 +6532,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.statusbar.blobTooLargeUnknownLimit': 'File too large for the server: {file} ({size})',
   'sync.statusbar.storageFull': 'Cloud storage full',
   'sync.statusbar.storageFullDetail': 'Files not uploaded for lack of space: {count} ({size})',
+  'sync.statusbar.space.low': 'Low cloud space ({percent}%)',
+  'sync.statusbar.space.critical': 'Cloud almost full ({percent}%)',
+  'sync.statusbar.spaceDetail': 'Cloud space used: {used} of {total} ({percent}%)',
   'sync.card.title': 'Cloud sync',
   'sync.card.description':
     'Sync your writings, or all your data and files, across devices. Optional: if you do not enable it, nothing leaves your machine.',
@@ -6613,6 +6623,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.storageFullFree':
     'You can also free up cloud space, with the button in the danger zone below.',
   'sync.card.storageFullAction': 'Ask for more space',
+  'sync.card.space.lowTitle': 'You are running low on cloud space',
+  'sync.card.space.criticalTitle': 'Your cloud space is almost full',
+  'sync.card.space.body':
+    'You have used {used} of {total} ({percent}%). Once it is full, new files will not upload and everything else will keep syncing. Ask for more space or delete files you do not use.',
   'sync.card.oversizedTitle': 'A file can’t be synced',
   'sync.card.oversizedBody':
     '“{file}” ({size}) exceeds the server limit ({limit}). Ask the server admin to raise the limit or replace the file with a smaller one.',

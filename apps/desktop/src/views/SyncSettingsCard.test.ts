@@ -433,6 +433,42 @@ describe('SyncSettingsCard — oversized file notice (S1)', () => {
   })
 
   it.each([
+    [80, 'Te queda poco espacio en la nube'],
+    [95, 'Tu espacio en la nube está casi lleno'],
+  ])('warns when %i % of the account is used', async (used, title) => {
+    const account_space = { used_bytes: used * 1024 ** 2, quota_bytes: 100 * 1024 ** 2 }
+    setSyncState(status({ account_space }))
+    render(SyncSettingsCard)
+
+    const notice = await screen.findByTestId('sync-space-warning')
+    expect(notice).toHaveTextContent(title)
+    expect(notice).toHaveTextContent(`${used},0 MB de 100,0 MB (${used} %)`)
+    await fireEvent.click(screen.getByRole('button', { name: 'Pedir más espacio' }))
+    expect(
+      await screen.findByText('Solicitar cambio de plan', { selector: 'h3' })
+    ).toBeInTheDocument()
+  })
+
+  it('reads the usage again after a pass, so it agrees with the warning', async () => {
+    setSyncState(status({ last_sync_at: 1 }))
+    render(SyncSettingsCard)
+    const reads = () => mockInvoke.mock.calls.filter(([command]) => command === 'sync_get_usage')
+    await waitFor(() => expect(reads()).toHaveLength(1))
+
+    setSyncState(status({ last_sync_at: 2 }))
+    await waitFor(() => expect(reads()).toHaveLength(2))
+  })
+
+  it('replaces the space warning once files are left out', async () => {
+    const account_space = { used_bytes: 99, quota_bytes: 100 }
+    setSyncState(status({ account_space, storage_full: { files: 2, bytes: 1024 } }))
+    render(SyncSettingsCard)
+
+    expect(await screen.findByTestId('sync-storage-full-notice')).toBeInTheDocument()
+    expect(screen.queryByTestId('sync-space-warning')).not.toBeInTheDocument()
+  })
+
+  it.each([
     ['writings', true],
     ['all', false],
   ])('with the storage full and scope %s, suggests freeing space: %s', async (scope, suggested) => {

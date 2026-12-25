@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { locale } from './i18n'
 import {
+  accountSpaceWarning,
   describeSyncError,
   ensureSyncCapture,
   SyncEventManager,
@@ -49,6 +50,25 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     ...overrides,
   }
 }
+
+describe('accountSpaceWarning', () => {
+  it.each([
+    [79, 100, null],
+    [799, 1000, null],
+    [80, 100, { level: 'low', percent: 80 }],
+    [94, 100, { level: 'low', percent: 94 }],
+    [95, 100, { level: 'critical', percent: 95 }],
+    [130, 100, { level: 'critical', percent: 100 }],
+    [500, 0, null],
+  ])('with %i of %i used', (used_bytes, quota_bytes, expected) => {
+    const warning = accountSpaceWarning({ account_space: { used_bytes, quota_bytes } })
+    expect(warning && { level: warning.level, percent: warning.percent }).toEqual(expected)
+  })
+
+  it('says nothing while the space is unknown', () => {
+    expect(accountSpaceWarning({})).toBeNull()
+  })
+})
 
 describe('sync.ts invoke wrappers', () => {
   beforeEach(() => {

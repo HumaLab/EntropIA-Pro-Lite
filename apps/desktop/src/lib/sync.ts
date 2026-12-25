@@ -54,6 +54,36 @@ export interface SyncStatus {
    * Everything else keeps syncing. Absent while every file fits.
    */
   storage_full?: { files: number; bytes: number } | null
+  /** The account's space as of the last cycle. Absent when the plan has no limit. */
+  account_space?: { used_bytes: number; quota_bytes: number } | null
+}
+
+/** From these shares of the plan on, the app warns that the space is running out. */
+const SPACE_LOW_PERCENT = 80
+const SPACE_CRITICAL_PERCENT = 95
+
+export interface AccountSpaceWarning {
+  level: 'low' | 'critical'
+  /** Used share of the plan, rounded down and never over 100. */
+  percent: number
+  used: number
+  total: number
+}
+
+/** The warning for the account's space, or `null` while there is plenty. */
+export function accountSpaceWarning(
+  status: Pick<SyncStatus, 'account_space'>
+): AccountSpaceWarning | null {
+  const space = status.account_space
+  if (!space || space.quota_bytes <= 0) return null
+  const percent = Math.min(Math.floor((space.used_bytes * 100) / space.quota_bytes), 100)
+  if (percent < SPACE_LOW_PERCENT) return null
+  return {
+    level: percent >= SPACE_CRITICAL_PERCENT ? 'critical' : 'low',
+    percent,
+    used: space.used_bytes,
+    total: space.quota_bytes,
+  }
 }
 
 /** One file set aside as too large for the server (Rust `OversizedBlobNotice`). */

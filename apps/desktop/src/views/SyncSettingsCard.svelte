@@ -17,6 +17,7 @@
   import { formatDateTime, formatNumber, locale, t } from '$lib/i18n'
   import {
     DEFAULT_SYNC_SERVER_URL,
+    accountSpaceWarning,
     describeSyncError,
     syncAckAllConflicts,
     syncDeleteAccount,
@@ -82,7 +83,7 @@
     // The pass may have brought a choice made on another device.
     if (synced) {
       void refreshScope()
-      void refreshSpace()
+      refreshRoom()
     }
   })
 
@@ -129,6 +130,11 @@
     if (!space.writings.fits) return 'Writings' as const
     return space.all.fits ? null : ('All' as const)
   })
+
+  /** The account is running out of space; once files are left out, that notice replaces it. */
+  const spaceWarning = $derived(
+    status.storage_full || writingsDoNotFit ? null : accountSpaceWarning(status)
+  )
 
   // ── Auto-sync ──
   let autoEnabled = $state(true)
@@ -883,6 +889,41 @@
               </p>
             </div>
             {#if !pendingPlanRequest}
+              <div class="sync-card__conflict-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onclick={openPlanModal}
+                  disabled={busy !== null}
+                >
+                  {t('sync.card.storageFullAction')}
+                </Button>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- ── The account is running out of space: everything still syncs ── -->
+        {#if spaceWarning}
+          <div
+            class="sync-card__conflict-summary sync-card__full-row"
+            data-testid="sync-space-warning"
+          >
+            <div>
+              <strong>{t(`sync.card.space.${spaceWarning.level}Title`)}</strong>
+              <p class="settings__hint">
+                {t('sync.card.space.body', {
+                  used: formatBytes(spaceWarning.used),
+                  total: formatBytes(spaceWarning.total),
+                  percent: spaceWarning.percent,
+                })}
+                {#if scope === 'writings'}
+                  {t('sync.card.storageFullFree')}
+                {/if}
+              </p>
+            </div>
+            <!-- The notice above, when shown, already has this button. -->
+            {#if !pendingPlanRequest && !noRoom}
               <div class="sync-card__conflict-actions">
                 <Button
                   variant="primary"

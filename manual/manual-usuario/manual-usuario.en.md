@@ -1458,6 +1458,8 @@ The choice applies to all your computers: you make it on one and the others adop
 
 Under each option you see how much is left to upload from this computer, and then the free cloud storage. If **Everything** does not fit in your plan, it cannot be chosen: stay with **Writings only** or use **Ask for more space**. The figure counts the files on this computer, not those still to be uploaded from the others.
 
+When your account reaches 80% of its space, the indicator at the bottom and the **Sync** tab warn you, and at 95% they tell you it is almost full. If it fills up, new files wait on your computer and everything else keeps syncing: they upload on their own once there is room. To get more, use **Ask for more space** or delete files you do not use.
+
 > **Warning:** with **Writings only**, your photos and collections are not backed up to the cloud. To protect them, make [backups](#copias-de-seguridad).
 
 EntropIA (Lite and Pro) uses the included service; you cannot change its address or choose individual collections to sync. With **Everything**, EntropIA can also ask for confirmation if the first sync exceeds 500 MiB (about 525 MB).
