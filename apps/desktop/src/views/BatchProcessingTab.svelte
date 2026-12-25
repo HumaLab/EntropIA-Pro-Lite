@@ -2546,12 +2546,14 @@
     gap: var(--space-2);
   }
 
+  /* Wide enough for every track and gap below, so a narrow pane scrolls the
+     table instead of squeezing the batch id out of sight. */
   .batch-table--history {
-    min-width: 34rem;
+    min-width: 42rem;
   }
 
   .batch-table--history .batch-table__row {
-    grid-template-columns: minmax(0, 1fr) 10.5rem 6.5rem 3.25rem 2.75rem 3.5rem 3.5rem;
+    grid-template-columns: minmax(8rem, 1fr) 10.5rem 6.5rem 3.25rem 2.75rem 3.5rem 3.5rem;
   }
 
   .batch-tasks {
