@@ -2,9 +2,9 @@
 
 **Español:** [PRIVACY.md](./PRIVACY.md)
 
-EntropIA is a local-first desktop app in two variants: **Pro** (local AI plus optional remote providers) and **Lite** (100% remote AI). Your collections, imported files, extracted text, notes, manuscripts, indexes, AI outputs, and backups are stored on your machine. Content is only sent when you configure or trigger a remote provider, when you sync a Zotero library into the Biblioteca, or when you turn on sync.
+EntropIA is a local-first desktop app in two variants: **Pro** (local AI plus optional remote providers) and **Lite** (remote AI, except text recognition with OCRL). Your collections, imported files, extracted text, notes, manuscripts, indexes, AI outputs, and backups are stored on your machine. Content is only sent when you configure or trigger a remote provider, when you sync a Zotero library into the Biblioteca, or when you turn on sync.
 
-**Lite** has no local engines: OCR, transcription, correction, summaries, entities, relations, embeddings, Chat, Research, and the Writing agent send the content they need to the remote providers you configure. In **Pro** those tasks can run on the machine; what is sent depends on the mode chosen in Settings.
+In **Lite** the only local text recognition engine is OCRL, which reads the pages on the machine and sends them to no provider. OCRH, transcription, correction, summaries, entities, relations, embeddings, Chat, Research, and the Writing agent send the content they need to the remote providers you configure. In **Pro** those tasks can run on the machine; what is sent depends on the mode chosen in Settings.
 
 Some network paths fire **automatically**, without you asking for them at that moment: the map tiles when the map opens, geocoding when a place entity is saved, the automatic title of a new chat conversation, the background processing of an already-synced Zotero library, the Microsoft Store update check (Lite on Windows) and, in Pro, the AI runtime download at startup. They are detailed below.
 
@@ -22,7 +22,7 @@ Some network paths fire **automatically**, without you asking for them at that m
 | Each document's process history                      | Stored locally; it does not travel with sync.                  |
 | Help chat conversations and its manual index          | Stored locally (history in the data folder, index in the cache); they do not travel with sync. |
 | External assistants' credentials                      | In the OS credential manager or in a file only your user can read; local audit log. |
-| Local model files and runtime dependencies (Pro)      | Stored locally in app/runtime directories.                     |
+| Local model files (Pro and Lite) and runtime dependencies (Pro) | Stored locally in app/runtime directories.                     |
 | Provider API keys and the sync session token          | Stored in the operating system's credential manager, not in the app database nor in backups. |
 
 ## Network activity
@@ -30,6 +30,7 @@ Some network paths fire **automatically**, without you asking for them at that m
 | Feature                           | Destination                                                       | What may be sent or downloaded                                                                                                                                        |
 | --------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | AI runtime (Pro)                  | Signed releases of the GitHub repository                          | At startup, downloads the AI runtime, verifying its signature and sha256; then installs the dependencies from its offline wheelhouse.                                 |
+| OCRL package (Pro and Lite)       | GitHub (`raw.githubusercontent.com/zibo-chen/rust-paddle-ocr`) and GitHub Releases (`HumaLab/EntropIA-Pro-Lite`, `models-ocrl-v1`) | Only when you accept the download, once (67 MiB): PP-OCRv6 Tiny and PP-DocLayoutV4. In Pro it is only needed if you choose that engine: the default one comes with Pro’s AI base. It sends no content; OCRL then runs offline. |
 | Local Gemma model download (Pro)  | Hugging Face model URL configured by the app                      | Downloads the model GGUF file.                                                                                                                                        |
 | Dependency bootstrap (Pro)        | Configured runtime and package sources                            | Downloads runtime files, Python packages, or tools when they are not already bundled.                                                                                |
 | LLM and embeddings with OpenRouter | OpenRouter API                                                   | Sends the text needed for the requested task (correction, summary, entities, relations, custom schemas, Chat, Research, Writing agent, embeddings, and passage reranking) and the configured API key. |
@@ -38,7 +39,7 @@ Some network paths fire **automatically**, without you asking for them at that m
 | OCRH with GLM-OCR                 | GLM-OCR API (z.ai)                                                | Uploads the selected images/PDFs for high-quality OCR and uses the configured API key.                                                                               |
 | Automatic conversation title      | OpenRouter API                                                    | When the first question of a new chat conversation is answered, sends that question and that answer (each trimmed to 600 characters) so the model can propose a title. It happens without an explicit user action. |
 | Local Zotero                      | Zotero's local API on the same machine (`127.0.0.1:23119`)        | Reads references, attachments, and libraries for citing and for the Biblioteca. It does not leave the machine.                                                       |
-| Biblioteca (syncing a Zotero library) | GLM-OCR and OpenRouter                                        | After you ask to sync a library, its works are processed in the background: scanned or unreadable PDF pages go to GLM-OCR, and the text of the works and their passages goes to OpenRouter to compute embeddings (in Pro, depending on the chosen OCR and embedding modes). It continues after the app reopens until it finishes. |
+| Biblioteca (syncing a Zotero library) | GLM-OCR and OpenRouter                                        | After you ask to sync a library, its works are processed in the background: in Lite with OCRH, the initial value, scanned or unreadable PDF pages go to GLM-OCR; in Lite with OCRL and in Pro, those pages are read on the machine. The text of the works and their passages goes to OpenRouter to compute embeddings (in Pro, depending on the chosen embedding mode). It continues after the app reopens until it finishes. |
 | Meaning search in the Biblioteca  | OpenRouter API                                                    | Sends the query (or the text selected with "Buscar desde la selección") to compute its embedding.                                                                    |
 | Research bibliographic queries    | Local Zotero and OpenAlex (`api.openalex.org`)                    | When you approve a plan with bibliographic queries, sends those queries to fetch work metadata.                                                                      |
 | Internet Archive import           | `archive.org` and its subdomains                                  | Sends the searches, identifiers, or links you type and downloads the PDFs you pick. The service receives the IP address and the queries.                             |
@@ -66,11 +67,12 @@ Sync is **off until you sign in**. When you turn it on:
 - the destination is EntropIA's sync service, operated by HLab; the app does not let you change its address;
 - the connection requires HTTPS;
 - the session token is stored in the operating system's credential manager — the keyring on Linux, Credential Manager on Windows, Keychain on macOS — and not in the app database;
-- the service receives collections, documents and their files, texts, notes, topics, annotations, entities, relations, AI results, embeddings, Chat conversations, manuscripts with their images, and finished or failed investigations, with the same sensitivity as your collections;
-- it also receives each collection's context for the AI, entity aliases and each relation's source sentence;
+- under **What do you want to sync?**, you choose what every device of the account sends: the choice is made on one device, needs a connection, is stored by the service, and the others adopt it on their next sync. With **Writings only**, the default, the service receives just the Writing manuscripts, with their images and citations; photos and collections are not sent or backed up to the cloud. Switching to **Everything** asks for confirmation and makes each device also upload what had been held back. Going back to **Writings only** deletes nothing already on the server: to remove it, use **Free up cloud space**, which deletes collections, photos and files from the service, keeps the writings and does not touch local data. If **Everything** is chosen later, the devices upload it all again;
+- with **Everything**, the service receives collections, documents and their files, texts, notes, topics, annotations, entities, relations, AI results, embeddings, Chat conversations, manuscripts with their images, and finished or failed investigations, with the same sensitivity as your collections;
+- with **Everything**, it also receives each collection's context for the AI, entity aliases and each relation's source sentence;
 - it does not receive the Biblioteca, custom schemas, the process history, help chat conversations, paired assistants, preferences, sample collections, or API keys.
 
-To cut the remote path entirely, sign out of sync. **Borrar mis datos del servidor**, in Settings → Sync, deletes your account's remote data and keeps the local data.
+To cut the remote path entirely, sign out of sync; unsynced changes, and any made while signed out, are sent if you sign in again with the same account. **Borrar mis datos del servidor**, in Settings → Sync, deletes your account's remote data and keeps the local data.
 
 ## API keys
 
@@ -82,9 +84,9 @@ The OpenRouter, Vercel AI Gateway, AssemblyAI, GLM-OCR, and Zotero API keys and 
 
 ## User control
 
-- In Pro, use local modes if you do not want to send content to a remote AI provider. In Lite, every AI task uses a remote provider: do not run it on material you do not want to send.
+- In Pro, use local modes if you do not want to send content to a remote AI provider. In Lite, every AI task except OCRL uses a remote provider: do not run it on material you do not want to send.
 - Remove provider API keys from Settings (the **Quitar clave** button) to disable those remote paths. Without an OpenRouter API key no automatic conversation title is generated and the Biblioteca is not processed for meaning search; without a Vercel key there is no fallback.
-- Do not sync Zotero libraries into the Biblioteca if you do not want the text of their works sent to OpenRouter and GLM-OCR.
+- Do not sync Zotero libraries into the Biblioteca if you do not want the text of their works sent to OpenRouter. In Lite, choosing **OCRL** under **Library OCR** keeps scanned pages from going to GLM-OCR.
 - Do not mark entities as places, or do not save them, if you do not want their text queried against Nominatim.
 - Leave **Permitir asistentes externos** (allow external assistants) off if you do not use assistants, revoke the ones you no longer use, and in the help do not tick **Diagnostics** or **My documents** if you do not want that information to travel to OpenRouter.
 - Sign out of sync so nothing leaves through that path.

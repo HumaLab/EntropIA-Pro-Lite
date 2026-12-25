@@ -46,8 +46,6 @@ function library(over: Record<string, unknown> = {}) {
     libraryType: 'user',
     libraryId: '0',
     name: 'Mi biblioteca',
-    works: 3,
-    passages: 0,
     ...over,
   }
 }
@@ -91,8 +89,8 @@ function backend(
   const blockSize = options.blockSize ?? all.length
   mockInvoke.mockImplementation(async (command: string, payload?: unknown) => {
     switch (command) {
-      case 'bibliography_library_status':
-        return { libraries: options.libraries ?? [library()], vectorReady: false }
+      case 'db_select':
+        return options.libraries ?? [library()]
       case 'bibliography_list_works': {
         const { offset } = (payload as { request: { offset: number } }).request
         if (options.pageErrorAt?.includes(offset)) throw new Error('boom')
@@ -132,9 +130,7 @@ beforeEach(() => {
 describe('BibliotecaView infinite scroll', () => {
   it('loads without the «Cargar más obras» button', async () => {
     mockInvoke.mockImplementation(async (command: string) => {
-      if (command === 'bibliography_library_status') {
-        return { libraries: [library()], vectorReady: false }
-      }
+      if (command === 'db_select') return [library()]
       if (command === 'bibliography_list_works') {
         return { works: [work()], total: 2 }
       }
@@ -184,9 +180,7 @@ describe('BibliotecaView infinite scroll', () => {
         resolve({ works: [work({ itemId: 'item-2', title: 'La sociedad' })], total: 2 })
     })
     mockInvoke.mockImplementation(async (command: string, payload?: unknown) => {
-      if (command === 'bibliography_library_status') {
-        return { libraries: [library()], vectorReady: false }
-      }
+      if (command === 'db_select') return [library()]
       if (command === 'bibliography_list_works') {
         const { offset } = (payload as { request: { offset: number } }).request
         if (offset === 0) return { works: [work()], total: 2 }
@@ -215,9 +209,7 @@ describe('BibliotecaView infinite scroll', () => {
 
   it('never renders a row twice when blocks overlap', async () => {
     mockInvoke.mockImplementation(async (command: string, payload?: unknown) => {
-      if (command === 'bibliography_library_status') {
-        return { libraries: [library()], vectorReady: false }
-      }
+      if (command === 'db_select') return [library()]
       if (command === 'bibliography_list_works') {
         const { offset } = (payload as { request: { offset: number } }).request
         // A sync moved the first row into the second block as well.
@@ -334,9 +326,7 @@ describe('BibliotecaView infinite scroll', () => {
 
     // The failed block is fetched again, not skipped.
     mockInvoke.mockImplementation(async (command: string, payload?: unknown) => {
-      if (command === 'bibliography_library_status') {
-        return { libraries: [library()], vectorReady: false }
-      }
+      if (command === 'db_select') return [library()]
       if (command === 'bibliography_list_works') {
         const { offset, limit } = (payload as { request: { offset: number; limit: number } })
           .request
@@ -392,9 +382,7 @@ describe('BibliotecaView infinite scroll', () => {
     let calls = 0
     const all = [work(), work({ itemId: 'item-2', title: 'La sociedad' })]
     mockInvoke.mockImplementation(async (command: string, payload?: unknown) => {
-      if (command === 'bibliography_library_status') {
-        return { libraries: [library()], vectorReady: false }
-      }
+      if (command === 'db_select') return [library()]
       if (command === 'bibliography_list_works') {
         calls += 1
         const { offset } = (payload as { request: { offset: number } }).request

@@ -784,6 +784,8 @@ fn a_session_with_an_unknown_channel_parks_the_first_paid_fragment() {
     let archive = archive(true);
     let conn = archive.conn();
     set_meta(&conn, "account_id", "acct-A");
+    // The gate only waits while the account syncs everything.
+    set_meta(&conn, "sync_scope", "all");
     admit_embedding(&conn);
     let embedder = Arc::new(CountingEmbedder::default());
 

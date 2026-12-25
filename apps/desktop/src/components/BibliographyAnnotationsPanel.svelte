@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte'
   import { ActionIcon, Button, IconButton, StatusBadge, Textarea } from '@entropia/ui'
-  import { locale, t } from '$lib/i18n'
+  import { formatDateTime, locale, t } from '$lib/i18n'
   import {
     EXISTENCE_FIELD,
     existenceReason,
@@ -237,7 +237,7 @@
   }
 
   function since(view: AnnotationView): string {
-    return new Date(view.updatedAt).toLocaleString($currentLocale)
+    return $currentLocale && formatDateTime(view.updatedAt)
   }
 </script>
 

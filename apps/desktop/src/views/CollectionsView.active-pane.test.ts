@@ -16,13 +16,17 @@ const { paneRef, workspaceRef } = vi.hoisted(() => ({
 vi.mock('$lib/db', () => ({
   getStore: () => ({
     collections: {
-      findAll: vi
-        .fn()
-        .mockResolvedValue([
-          { id: 'col-1', name: 'Historia', description: null, createdAt: 1, updatedAt: 1 },
-        ]),
+      findAllWithItemCounts: vi.fn().mockResolvedValue([
+        {
+          id: 'col-1',
+          name: 'Historia',
+          description: null,
+          createdAt: 1,
+          updatedAt: 1,
+          itemCount: 0,
+        },
+      ]),
       findAllNonEmpty: vi.fn().mockResolvedValue([]),
-      countItems: vi.fn().mockResolvedValue(0),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),

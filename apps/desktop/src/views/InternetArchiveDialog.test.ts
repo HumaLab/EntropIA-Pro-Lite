@@ -2,7 +2,10 @@
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
 import { locale } from '$lib/i18n'
+import type { SyncState } from '$lib/sync'
+import { syncStore } from '$lib/sync-store'
 import { DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT } from '$lib/document-explorer'
 import InternetArchiveDialog from './InternetArchiveDialog.svelte'
 
@@ -252,9 +255,18 @@ async function prepareIntoCollection(
   await screen.findByText('Revisa la preparación')
 }
 
+/** The sync the summary sees: signed in or not, and what the account syncs. */
+function syncIs(state: SyncState, scope: 'writings' | 'all') {
+  syncStore.setStatus({ ...syncStore.status, state })
+  vi.mocked(invoke).mockImplementation(async (command: string) =>
+    command === 'sync_get_scope' ? scope : undefined
+  )
+}
+
 beforeEach(() => {
   locale.set('es')
   vi.clearAllMocks()
+  syncIs('idle', 'all')
   jobHandler = null
   storeRef.current = {
     collections: {
@@ -861,7 +873,31 @@ describe('InternetArchiveDialog destination and preparation', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Preparar importación' }))
     await screen.findByText('Revisa la preparación')
 
-    expect(screen.getByText('Volumen sincronizado estimado: 3 MB')).toBeInTheDocument()
+    expect(await screen.findByText('Volumen sincronizado estimado: 3 MB')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['only writings sync', 'idle', 'writings'],
+    ['sync is off', 'disabled', 'all'],
+  ] as const)('says nothing of the synced volume when %s', async (_case, state, scope) => {
+    syncIs(state, scope)
+    await goToDestination()
+    iaRef.iaPrepareImport.mockResolvedValue(
+      prepareResult({
+        summary: {
+          ...prepareResult().summary,
+          entries: [prepareEntry({ size: 600_000_000 })],
+        },
+      })
+    )
+    await fireEvent.click(screen.getByRole('radio', { name: /Voces/ }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Preparar importación' }))
+    await screen.findByText('Revisa la preparación')
+    // The scope answers after the summary shows.
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(screen.queryByText(/Volumen sincronizado estimado/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/supera 1 GB/)).not.toBeInTheDocument()
   })
 
   it('asks to tick files, not only PDFs, while nothing is selected', async () => {
@@ -916,7 +952,7 @@ describe('InternetArchiveDialog destination and preparation', () => {
     expect(screen.getByText('Existe en otra colección.')).toBeInTheDocument()
     expect(screen.getByText(/1 archivo sin tamaño conocido/)).toBeInTheDocument()
     expect(screen.getByText('locked.pdf')).toBeInTheDocument()
-    expect(screen.getByText(/supera 1 GB/)).toBeInTheDocument()
+    expect(await screen.findByText(/supera 1 GB/)).toBeInTheDocument()
     // The duplicate set to omit by default is not counted as to-import.
     expect(screen.getByText('Archivos a importar: 1')).toBeInTheDocument()
   })

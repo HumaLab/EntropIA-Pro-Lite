@@ -416,6 +416,9 @@
     handoff = draft
     question = draft.question
     project = draft.project
+    if (draft.scope) evidenceScope = draft.scope
+    if (draft.collectionIds) normalizeSelection(draft.collectionIds)
+    if (draft.libraries) selectedLibraries = draft.libraries
   }
 
   async function refreshJobs({ silent = false }: { silent?: boolean } = {}) {

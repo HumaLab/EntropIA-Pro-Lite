@@ -66,10 +66,17 @@ export interface ReprocessPreviewTotals {
   estimatedUsd: number
 }
 
+/**
+ * What would read the OCR pages now: `glm` is the paid remote GLM-OCR; `tiny`
+ * and `v5_latin` are OCRL, free, on this computer.
+ */
+export type ReprocessOcrEngine = 'glm' | 'tiny' | 'v5_latin'
+
 /** The whole preview answer. `cancelled` holds only what was processed. */
 export interface ReprocessPreview {
   attachments: ReprocessPreviewAttachment[]
   totals: ReprocessPreviewTotals
+  ocrEngine: ReprocessOcrEngine
   cancelled: boolean
 }
 

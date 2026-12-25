@@ -390,7 +390,8 @@ export async function applyMigrations(client: DbClient): Promise<void> {
         name === '0068_processing_preprocess_tasks' ||
         name === '0069_extractions_edited_by_hand' ||
         name === '0070_schema_guidance' ||
-        name === '0071_extraction_record_original'
+        name === '0071_extraction_record_original' ||
+        name === '0072_extraction_trials'
       ) {
         const appliedAt = Math.floor(Date.now() / 1000)
         const escapedName = name.replaceAll("'", "''")

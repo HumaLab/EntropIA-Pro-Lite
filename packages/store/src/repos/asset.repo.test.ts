@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { AssetRepo } from './asset.repo'
-import type { DrizzleClient } from '../types'
-import type { DbClient } from '../types'
+import { createDrizzleClient } from '../client'
+import type { DbClient, DrizzleClient } from '../types'
 
 // Helper: create a chainable mock that resolves with the given value
 function createChainMock(resolveValue: unknown = []) {
@@ -116,7 +116,8 @@ function createOrderedRepo(
 
   return {
     sqlite,
-    repo: new AssetRepo({} as DrizzleClient, rawClient),
+    rawClient,
+    repo: new AssetRepo(createDrizzleClient(rawClient), rawClient),
   }
 }
 
@@ -325,6 +326,119 @@ describe('AssetRepo', () => {
       const result = await repo.findByItem('item-1')
 
       expect(result.map((asset) => asset.id)).toEqual(['page-1', 'page-2', 'page-10'])
+    })
+  })
+
+  describe('batched passage reads', () => {
+    function seedExtractionTexts(sqlite: DatabaseSync) {
+      sqlite.exec(`
+        CREATE TABLE extractions (
+          id TEXT PRIMARY KEY, asset_id TEXT NOT NULL, text_content TEXT NOT NULL,
+          method TEXT NOT NULL, confidence REAL, created_at INTEGER NOT NULL,
+          source_path TEXT, source_sha256 TEXT, edited_by_hand_at INTEGER
+        );
+        CREATE INDEX idx_extractions_asset_id ON extractions(asset_id);
+        INSERT INTO extractions (id, asset_id, text_content, method, created_at) VALUES
+          ('old', 'page-2', 'old text', 'light', 1),
+          ('current', 'page-2', 'edited text', 'light', 2),
+          ('empty', 'page-10', '', 'light', 1),
+          ('unrequested', 'other-page', 'unrequested text', 'light', 1);
+      `)
+    }
+
+    it('uses bounded queries and groups document assets in the same order as individual reads', async () => {
+      const { sqlite, rawClient, repo } = createOrderedRepo()
+      try {
+        sqlite.exec(`
+          INSERT INTO items(id) VALUES ('item-2'), ('unrequested-item');
+          INSERT INTO assets (id, item_id, path, type, sort_index, parent_asset_id, page_number, created_at) VALUES
+            ('page-10', 'item-1', 'page-10.png', 'image', 9, 'pdf', 10, 1),
+            ('page-2', 'item-1', 'page-2.png', 'image', 1, 'pdf', 2, 2),
+            ('pdf', 'item-1', 'source.pdf', 'pdf', 0, NULL, NULL, 3),
+            ('other-page', 'item-2', 'Zulu.png', 'image', 0, NULL, NULL, 1),
+            ('other-first', 'item-2', 'alpha.png', 'image', 0, NULL, NULL, 2),
+            ('not-requested', 'unrequested-item', 'extra.png', 'image', 0, NULL, NULL, 3);
+        `)
+        const selectRows = rawClient.selectRows.bind(rawClient)
+        const selects = vi.spyOn(rawClient, 'selectRows')
+        const ids = ['item-2', ...Array.from({ length: 64 }, (_, i) => `missing-${i}`), 'item-1']
+        const grouped = await repo.findByItems([...ids, 'item-2'])
+
+        expect(selects.mock.calls.map(([, params]) => params)).toEqual([
+          ids.slice(0, 64),
+          ids.slice(64),
+        ])
+        const expected = new Map([
+          ['item-2', await repo.findByItem('item-2')],
+          ['item-1', await repo.findByItem('item-1')],
+        ])
+        expect(grouped).toEqual(expected)
+        expect(grouped.get('item-1')?.map((asset) => asset.id)).toEqual([
+          'pdf',
+          'page-2',
+          'page-10',
+        ])
+
+        const select = rawClient.select.bind(rawClient)
+        selects.mockImplementation(async (sql, params) => {
+          if (params?.includes('missing-63')) throw new Error('batch unreadable')
+          return selectRows(sql, params)
+        })
+        const individual = vi.spyOn(rawClient, 'select').mockImplementation(async (sql, params) => {
+          if (params?.includes('missing-63')) throw new Error('item unreadable')
+          return select(sql, params)
+        })
+        expect(await repo.findByItems(ids)).toEqual(expected)
+        expect(individual.mock.calls.map(([, params]) => params)).toEqual([
+          ['missing-63'],
+          ['item-1'],
+        ])
+      } finally {
+        sqlite.close()
+      }
+    })
+
+    it('reads only requested latest extraction texts and keeps successful reads when a batch fails', async () => {
+      const { sqlite, rawClient, repo } = createOrderedRepo()
+      try {
+        seedExtractionTexts(sqlite)
+        const selectRows = rawClient.selectRows.bind(rawClient)
+        const selects = vi.spyOn(rawClient, 'selectRows')
+        const ids = [
+          'page-2',
+          ...Array.from({ length: 63 }, (_, i) => `missing-${i}`),
+          'page-10',
+          'failed',
+        ]
+        expect(await repo.findExtractionTexts([...ids, 'page-2'])).toEqual(
+          new Map([
+            ['page-2', 'edited text'],
+            ['page-10', ''],
+          ])
+        )
+        expect(selects.mock.calls.map(([, params]) => params)).toEqual([
+          ids.slice(0, 64),
+          ids.slice(64),
+        ])
+        selects.mockClear().mockImplementation(async (sql, params) => {
+          if (params?.includes('failed')) throw new Error('unreadable')
+          return selectRows(sql, params)
+        })
+        expect(await repo.findExtractionTexts(ids)).toEqual(
+          new Map([
+            ['page-2', 'edited text'],
+            ['page-10', ''],
+          ])
+        )
+        expect(selects.mock.calls.map(([, params]) => params)).toEqual([
+          ids.slice(0, 64),
+          ['page-10', 'failed'],
+          ['page-10', 1],
+          ['failed', 1],
+        ])
+      } finally {
+        sqlite.close()
+      }
     })
   })
 

@@ -189,7 +189,7 @@ jobs:
           node apps/desktop/scripts/build-agent-connector.mjs --target "$triple" --variant pro
 
       - name: Build Tauri application
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Pin the Pro frontend to local-ml=on (today this is unset and defaults to '1'
@@ -270,7 +270,7 @@ jobs:
         run: node apps/desktop/scripts/build-agent-connector.mjs --target x86_64-pc-windows-msvc
 
       - name: Build lean Tauri installers (NSIS + MSI)
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VITE_LOCAL_ML: '0'

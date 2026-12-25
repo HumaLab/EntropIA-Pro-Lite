@@ -42,7 +42,7 @@
     getNoteStateAfterDelete,
     loadNotesForAssetScope,
   } from '$lib/item-view-notes'
-  import { FtsSearchController, getFtsTerms } from '$lib/item-view-search'
+  import { FtsSearchController, getHighlightTerms } from '$lib/item-view-search'
   import { fetchSearchSnippets, type ItemFtsResult } from '$lib/search-snippets'
   import { DebouncedAssetTextPersistor } from '$lib/item-view-text-persistence'
   import { LatestRequestGuard } from '$lib/item-view-load-guards'
@@ -74,7 +74,11 @@
   import SocialThreadView from './SocialThreadView.svelte'
   import { readSocialThread } from '$lib/social-import'
   import OccurrenceStepper from './OccurrenceStepper.svelte'
-  import { locateOccurrences, type OccurrencePassage } from '$lib/relation-occurrences'
+  import {
+    locateOccurrences,
+    type OccurrencePassage,
+    type OccurrenceTarget,
+  } from '$lib/relation-occurrences'
   import {
     buildLayoutBlockViews,
     countLayoutBlocksByFilter,
@@ -100,8 +104,8 @@
   } from '$lib/layouts'
   import {
     checkLayoutVersion,
-    GLM_OCR_LAYOUT_MODEL,
     layoutRerunMode,
+    V4_LAYOUT_MODEL,
     type LayoutVersionCheck,
     type LayoutVersionVerdict,
   } from '$lib/layout-version'
@@ -161,7 +165,12 @@
     llmGetResults,
   } from '$lib/llm'
   import { GeoStore, geocodeEntity } from '$lib/geo'
-  import { processingAssetActiveTask } from '$lib/batch-processing'
+  import {
+    OCR_ACTIVE_TASKS_BATCH_SIZE,
+    processingAssetActiveTask,
+    processingAssetsActiveOcr,
+    type AssetActiveTask,
+  } from '$lib/batch-processing'
   import {
     clearOcrAllPagesRun,
     loadOcrAllPagesRun,
@@ -193,6 +202,7 @@
   import { rightPanelOnArrival } from '$lib/navigation'
   import { registerEscapeInterceptor } from '$lib/keyboard'
   import { LOCAL_ML } from '$lib/capabilities'
+  import { chosenOcrlEngine } from '$lib/settings'
   import { dictationHelp } from '$lib/dictation-help'
   import {
     DOCUMENT_ASSET_DELETED_EVENT,
@@ -371,11 +381,12 @@
   // waiting for the person to accept the wait (R17).
   let pendingCpuOcrh = $state<{ assetId: string; editedByHand: boolean } | null>(null)
   // "Every page" with OCRH on the CPU, waiting for the same acceptance — asked
-  // once for the whole document, not once per page. Keeps the engine and the
-  // forced-OCR opt-in the click carried.
-  let pendingCpuOcrhAllPages = $state<{ mode: OcrMode; forced: boolean } | null>(null)
+  // once for the whole document, not once per page. Keeps the forced-OCR opt-in
+  // the click carried.
+  let pendingCpuOcrhAllPages = $state<{ forced: boolean } | null>(null)
   // The last "every page" request, followed live until it ends and is closed.
   let ocrAllPagesRun = $state<OcrAllPagesRun | null>(null)
+  const provisionalNotices = new WeakSet<OcrAllPagesRun>()
   // A run being planned and admitted right now, before its pages are known:
   // the notice and the locked buttons appear at the click, not after every
   // page is admitted. Cleared when the run takes over or planning ends.
@@ -526,6 +537,10 @@
   })
   // Reactive tick counter: incremented on every OCR event to force Svelte re-evaluation
   let ocrTick = $state(0)
+  // Queue snapshots may finish after live events for the same page.
+  let ocrEventSequence = 0
+  const lastOcrEvent = new Map<string, number>()
+  let selectedOcrProbe: { id: string; result: Promise<AssetActiveTask | null> } | null = null
   // Edited text per asset — tracks user corrections to OCR output
   let ocrEditedText = $state(new Map<string, string>())
 
@@ -1507,13 +1522,17 @@
   let textOtherVersion = $derived(
     staleText && staleText.assetId === selectedAssetId ? staleText : null
   )
+  // A passage can display the stored text before the independent queue probe finishes.
+  let sourceRead = $state.raw<{ assetId: string; text: string | null } | null>(null)
   let textPanelOcrState = $derived(
     selectedAsset && selectedAsset.type !== 'audio' ? getOcrState(selectedAsset.id) : null
   )
   let textPanelOcrEditedText = $derived.by(() => {
     if (!selectedAsset || selectedAsset.type === 'audio') return ''
     const ocr = getOcrState(selectedAsset.id)
-    return ocrEditedText.get(selectedAsset.id) ?? ocr.textContent ?? ''
+    const preview =
+      occurrenceSession && sourceRead?.assetId === selectedAsset.id ? sourceRead.text : null
+    return ocrEditedText.get(selectedAsset.id) ?? ocr.textContent ?? preview ?? ''
   })
   let textPanelTranscriptionState = $derived(
     selectedAsset && selectedAsset.type === 'audio' ? getTranscriptionState(selectedAsset.id) : null
@@ -1661,6 +1680,7 @@
     layoutBoxBusy = true
     layoutBoxMessage = null
     try {
+      // Pro reads the box with PP-OCRv5 Latin while the package is missing.
       if (!LOCAL_ML) {
         const ready = await itemTextPanel?.checkTinyPackage(asset)
         if (selectedAsset?.id !== asset.id || layoutBoxDraft !== draft) return
@@ -2532,7 +2552,7 @@
    */
   async function requestExtractAllPages(mode: OcrMode, forced = false) {
     if (mode === 'high' && (await localOcrhInfo()).high_on_cpu) {
-      pendingCpuOcrhAllPages = { mode, forced }
+      pendingCpuOcrhAllPages = { forced }
       return
     }
     await extractAllPages(mode, forced)
@@ -2597,7 +2617,7 @@
    * stored text (read) or their missing one (failed), never as waiting. With
    * no usable memory of the run — started before this build, ended while
    * closed, or gone from the document — the notice falls back to the live
-   * queue alone, with its neutral engine. Probes each page once, never
+   * queue alone, with its neutral engine. Retries a failed group once, never
    * polls: the live OCR events keep every page current from there on. A run
    * started here owns the notice, so this only fills the gap when nothing
    * tracks the queue yet.
@@ -2607,36 +2627,88 @@
     startedForItem: string,
     requestToken: number
   ) {
-    if (ocrAllPagesStarting !== null || ocrAllPagesRun !== null) return
-    if (pages.length < 2) return
-    const probed = await Promise.all(
-      pages.map(async (page) =>
-        page.type === 'audio'
-          ? null
-          : await processingAssetActiveTask(page.id, 'ocr').catch(() => null)
-      )
-    )
-    if (
-      !itemLoadGuard.isCurrent(requestToken) ||
-      itemId !== startedForItem ||
-      ocrAllPagesStarting !== null ||
-      ocrAllPagesRun !== null
-    ) {
-      return
-    }
+    let provisional: OcrAllPagesRun | null = null
+    const canRestore = () =>
+      itemLoadGuard.isCurrent(requestToken) &&
+      itemId === startedForItem &&
+      ocrAllPagesStarting === null &&
+      ocrAllPagesRun === provisional
+    if (pages.length < 2 || !canRestore()) return
     const pageIds = pages.map((page) => page.id)
-    const activeIds = pages.filter((_, index) => probed[index] !== null).map((page) => page.id)
-    const remembered = restoreRememberedOcrAllPagesRun(
-      loadOcrAllPagesRun(startedForItem),
-      pageIds,
-      activeIds
-    )
+    const startedAtEvent = ocrEventSequence
+    const hasNewerEvent = (id: string) => (lastOcrEvent.get(id) ?? 0) > startedAtEvent
+    const unknown = new Set<string>()
+    const probed = new Map<string, AssetActiveTask>()
+    // Only one group is outstanding per restore, not one IPC per page. The
+    // selected-page reader can run independently while restoration is pending.
+    for (let offset = 0; offset < pageIds.length; offset += OCR_ACTIVE_TASKS_BATCH_SIZE) {
+      const ids = pageIds.slice(offset, offset + OCR_ACTIVE_TASKS_BATCH_SIZE)
+      let active = await processingAssetsActiveOcr(ids).catch(() => null)
+      if (!canRestore()) return
+      if (!active) {
+        active = await processingAssetsActiveOcr(ids).catch(() => null)
+        if (!canRestore()) return
+      }
+      if (active) {
+        for (const [id, task] of Object.entries(active)) probed.set(id, task)
+      } else {
+        // An unreadable group is not proof that its pages left the queue.
+        for (const id of ids) unknown.add(id)
+      }
+    }
+    function showConfirmed(activeIds: string[]) {
+      const rebuilt = reconstructOcrAllPagesRun(pageIds, activeIds)
+      if (!rebuilt) return
+      // The notice reads each page's own state: reflect the queue now, with the
+      // same mapping the open page gets above, so the segments and the page
+      // badges agree until the events take over.
+      pages.forEach((page) => {
+        const activeOcr = probed.get(page.id)
+        if (!activeOcr || hasNewerEvent(page.id)) return
+        const running = activeOcr.state === 'running'
+        ocrStore._updateState(page.id, {
+          status: running ? 'running' : 'pending',
+          progress:
+            running && activeOcr.progressTotal
+              ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
+              : 0,
+          stage: running ? 'running' : 'queued',
+          startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
+        })
+      })
+      ocrTick++
+      ocrAllPagesRun = rebuilt
+    }
+    const probe = selectedOcrProbe
+    if (probe && unknown.has(probe.id)) {
+      // Never hold confirmed work behind a slow fallback. Only replace this
+      // notice if it still belongs to us when the selected page answers.
+      if (probed.size) {
+        showConfirmed([...probed.keys()])
+        provisional = ocrAllPagesRun
+        if (provisional) provisionalNotices.add(provisional)
+      }
+      const task = await probe.result
+      if (!canRestore()) return
+      if (task && selectedOcrProbe === probe) {
+        probed.set(probe.id, task)
+        unknown.delete(probe.id)
+      }
+    }
+    const activeIds = pageIds.filter((id) => {
+      if (probed.has(id)) return true
+      if (!unknown.has(id) && !hasNewerEvent(id)) return false
+      const { status } = ocrStore.getState(id)
+      return status === 'running' || status === 'pending'
+    })
+    const saved = loadOcrAllPagesRun(startedForItem)
+    const remembered = restoreRememberedOcrAllPagesRun(saved, pageIds, activeIds)
     if (remembered) {
       const active = new Set(activeIds)
       const storedTextById = new Map(
         await Promise.all(
           remembered.assetIds
-            .filter((assetId) => !active.has(assetId))
+            .filter((id) => !active.has(id) && !unknown.has(id) && !hasNewerEvent(id))
             .map(async (assetId) => {
               const extraction = await getStore()
                 .extractions.findByAsset(assetId)
@@ -2645,21 +2717,19 @@
             })
         )
       )
-      if (
-        !itemLoadGuard.isCurrent(requestToken) ||
-        itemId !== startedForItem ||
-        ocrAllPagesStarting !== null ||
-        ocrAllPagesRun !== null
-      ) {
-        return
-      }
+      if (!canRestore()) return
       // The notice reads each page's own state: reflect the queue now for the
       // pages still in it, and the stored text for the ones that ended while
       // the view was closed, with the same mapping the open page gets above,
       // so the segments and the page badges agree until the events take over.
-      pages.forEach((page, index) => {
-        if (!remembered.assetIds.includes(page.id)) return
-        const activeOcr = probed[index]
+      pages.forEach((page) => {
+        if (
+          !remembered.assetIds.includes(page.id) ||
+          unknown.has(page.id) ||
+          hasNewerEvent(page.id)
+        )
+          return
+        const activeOcr = probed.get(page.id)
         if (activeOcr) {
           const running = activeOcr.state === 'running'
           ocrStore._updateState(page.id, {
@@ -2693,28 +2763,8 @@
     }
     // No usable memory of the run: forget the stale entry, if any, and fall
     // back to the live queue alone.
-    clearOcrAllPagesRun(startedForItem)
-    const rebuilt = reconstructOcrAllPagesRun(pageIds, activeIds)
-    if (!rebuilt) return
-    // The notice reads each page's own state: reflect the queue now, with the
-    // same mapping the open page gets above, so the segments and the page
-    // badges agree until the events take over.
-    pages.forEach((page, index) => {
-      const activeOcr = probed[index]
-      if (!activeOcr) return
-      const running = activeOcr.state === 'running'
-      ocrStore._updateState(page.id, {
-        status: running ? 'running' : 'pending',
-        progress:
-          running && activeOcr.progressTotal
-            ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
-            : 0,
-        stage: running ? 'running' : 'queued',
-        startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
-      })
-    })
-    ocrTick++
-    ocrAllPagesRun = rebuilt
+    if (!saved?.assetIds.some((id) => unknown.has(id))) clearOcrAllPagesRun(startedForItem)
+    showConfirmed(activeIds)
   }
 
   const ocrAllPagesProgress = $derived(
@@ -2728,6 +2778,8 @@
   const OCR_ALL_PAGES_CLOSE_MS = 6000
   $effect(() => {
     const phase = ocrAllPagesProgress?.phase
+    // A finished subset cannot end the run while the fallback is outstanding.
+    if (ocrAllPagesRun && provisionalNotices.has(ocrAllPagesRun)) return
     if (phase !== 'done' && phase !== 'nothing') return
     // The run ended: forget it now, so reopening the document finds nothing
     // to restore. The notice itself lingers a moment longer, then closes.
@@ -2745,11 +2797,11 @@
     ocrAllPagesRun = null
   }
 
-  async function confirmCpuOcrhAllPages(confirmed: OcrMode) {
+  async function confirmCpuOcrhAllPages() {
     const pending = pendingCpuOcrhAllPages
     pendingCpuOcrhAllPages = null
     if (!pending) return
-    await extractAllPages(confirmed, pending.forced)
+    await extractAllPages('high', pending.forced)
   }
 
   async function confirmCpuOcrh() {
@@ -2760,12 +2812,22 @@
     await confirmHandEditsOrRun(asset, 'high', pending.editedByHand)
   }
 
+  /** The OCRL button of the Text tab, from the warning OCRH showed. */
   async function useOcrlInstead() {
     const pending = pendingCpuOcrh
     pendingCpuOcrh = null
     const asset = selectedAsset
     if (!pending || !asset || asset.id !== pending.assetId) return
-    await confirmHandEditsOrRun(asset, 'light', pending.editedByHand)
+    rightPanelTab = 'text'
+    await itemTextPanel?.requestOcrl(asset)
+  }
+
+  async function useOcrlInsteadAllPages() {
+    const pending = pendingCpuOcrhAllPages
+    pendingCpuOcrhAllPages = null
+    if (!pending || !selectedAsset) return
+    rightPanelTab = 'text'
+    await itemTextPanel?.requestOcrl(selectedAsset, pending.forced)
   }
 
   async function confirmOcrRerun() {
@@ -2785,22 +2847,31 @@
     const asset = selectedAsset
     const stale = layoutOtherVersion
     if (!asset || !stale) return
-    if (!LOCAL_ML && stale.model !== GLM_OCR_LAYOUT_MODEL) {
-      // Lite runs local OCRL (Tiny + V4) for any non-GLM stale layout; its
-      // shared consent dialog and install status live in the Text tab.
-      rightPanelTab = 'text'
-      void itemTextPanel?.requestTinyOcr(asset)
-      return
-    }
-    void requestExtractText(asset, layoutRerunMode(stale.model, LOCAL_ML))
+    void rerunWithEngineOf(asset, stale.model)
   }
 
-  /** Reads the text of the image on screen again, with the engine that read the stale one. */
+  /**
+   * Reads the text of the image on screen again, with the engine that read the
+   * stale one. Both OCRL engines store the same method, and every OCR replaces
+   * the layout: a V4 one says the shared engine read this text.
+   */
   function rerunStaleText() {
     const asset = selectedAsset
     const stale = textOtherVersion
     if (!asset || !stale) return
-    void requestExtractText(asset, layoutRerunMode(stale.method, LOCAL_ML))
+    // While this page's layout loads, `assetLayout` is still the previous one's.
+    const current = assetLayout?.assetId === asset.id ? assetLayout : null
+    const layoutModel = (layoutOtherVersion ?? current)?.model
+    void rerunWithEngineOf(asset, layoutModel === V4_LAYOUT_MODEL ? V4_LAYOUT_MODEL : stale.method)
+  }
+
+  async function rerunWithEngineOf(asset: Asset, model: string) {
+    const mode = layoutRerunMode(model, await chosenOcrlEngine())
+    if (selectedAsset?.id !== asset.id) return
+    if (mode !== 'v6_tiny') return requestExtractText(selectedAsset, mode)
+    // The consent dialog and the install status live in the Text tab.
+    rightPanelTab = 'text'
+    await itemTextPanel?.requestTinyOcr(selectedAsset)
   }
 
   async function handleTranscribeAudio(asset: Asset) {
@@ -3294,7 +3365,7 @@
       // Variants count as terms: an approximate result holds the variant, not
       // the word typed.
       const terms = [
-        ...new Set([...getFtsTerms(query), ...found.flatMap((row) => row.foundAs ?? [])]),
+        ...new Set([...getHighlightTerms(query), ...found.flatMap((row) => row.foundAs ?? [])]),
       ]
       const snippets = await fetchSearchSnippets(
         found.map((row) => row.itemId),
@@ -3346,6 +3417,9 @@
     $navigation.current.name === 'item' ? ($navigation.current.occurrenceSession ?? null) : null
   )
   const occurrenceTargets = $derived(occurrenceSession?.targets)
+  const deferSimilarAssets = $derived(
+    occurrenceSession !== null && (!rightPanelOpen || rightPanelTab !== 'search')
+  )
   type OccurrenceStep = {
     targetIndex: number
     matchIndex: number
@@ -3355,69 +3429,105 @@
   }
   let occurrenceSteps = $state.raw<OccurrenceStep[]>([])
   let occurrencesLoading = $state(false)
+  const sourceError = $derived(
+    occurrenceSession !== null &&
+      sourceRead?.assetId === selectedAssetId &&
+      sourceRead?.text === null
+  )
+
+  // Both opening effects need the same asset list. Share only within this
+  // flush: a later navigation or reload must read the archive again.
+  let openingAssets: { itemId: string; rows: Promise<Asset[]> } | null = null
 
   // Resolve item-level rows across visible pages, not an arbitrary first image.
   // This is read-only; a session owns a snapshot and never writes extracted text.
   $effect(() => {
     const targets = occurrenceTargets
     occurrenceSteps = []
-    if (!targets) {
+    const first = targets?.[0]
+    if (!targets || !first) {
       occurrencesLoading = false
       return
     }
     occurrencesLoading = true
     let cancelled = false
+    const isCancelled = () => cancelled
     const store = getStore()
-    const itemAssets = new Map<string, Promise<Asset[]>>()
-    const texts = new Map<string, Promise<string>>()
-    void (async () => {
-      const steps: OccurrenceStep[] = []
-      for (const [targetIndex, target] of targets.entries()) {
-        let pendingAssets = itemAssets.get(target.itemId)
-        if (!pendingAssets) {
-          pendingAssets = store.assets.findByItem(target.itemId).then(visibleAssets)
-          itemAssets.set(target.itemId, pendingAssets)
-        }
-        const available = await pendingAssets
-        if (cancelled) return
-        const candidates = target.assetId
-          ? available.filter((asset) => asset.id === target.assetId)
-          : available
-        const found: OccurrenceStep[] = []
-        for (const asset of candidates) {
-          let pendingText = texts.get(asset.id)
-          if (!pendingText) {
-            pendingText = (
-              asset.type === 'audio'
-                ? store.transcriptions.findByAsset(asset.id)
-                : store.extractions.findByAsset(asset.id)
-            ).then((row) => row?.textContent ?? '')
-            texts.set(asset.id, pendingText)
-          }
-          const rawText = await pendingText
+    const texts = new Map<string, string>()
+    const steps: OccurrenceStep[] = []
+    const candidatesFor = (target: OccurrenceTarget, available: Asset[]) =>
+      target.assetId ? available.filter((asset) => asset.id === target.assetId) : available
+
+    async function appendSteps(target: OccurrenceTarget, targetIndex: number, candidates: Asset[]) {
+      let matchIndex = 0
+      for (const asset of candidates) {
+        let rawText = texts.get(asset.id)
+        if (rawText === undefined) {
+          rawText = await (
+            asset.type === 'audio'
+              ? store.transcriptions.findByAsset(asset.id)
+              : store.extractions.findByAsset(asset.id)
+          ).then(
+            (row) => row?.textContent ?? '',
+            () => ''
+          )
           if (cancelled) return
-          for (const passage of locateOccurrences(rawText, target)) {
-            found.push({
-              targetIndex,
-              matchIndex: found.length,
-              assetId: asset.id,
-              rawText,
-              passage,
-            })
+          texts.set(asset.id, rawText)
+        }
+        for (const passage of locateOccurrences(rawText, target)) {
+          steps.push({ targetIndex, matchIndex: matchIndex++, assetId: asset.id, rawText, passage })
+        }
+      }
+      if (!matchIndex) {
+        steps.push({
+          targetIndex,
+          matchIndex: 0,
+          assetId: target.assetId ?? candidates[0]?.id ?? null,
+          rawText: '',
+          passage: null,
+        })
+      }
+    }
+
+    void (async () => {
+      const rows = store.assets.findByItem(first.itemId)
+      openingAssets = { itemId: first.itemId, rows }
+      queueMicrotask(() => {
+        if (openingAssets?.rows === rows) openingAssets = null
+      })
+      const firstAssets = await rows.then(visibleAssets, () => [])
+      if (cancelled) return
+      await appendSteps(first, 0, candidatesFor(first, firstAssets))
+      if (cancelled) return
+      const remaining = targets.slice(1)
+      if (remaining.length) {
+        // Mark the first source without waiting for the remaining documents.
+        if (occurrenceSession?.index === 0) occurrenceSteps = [...steps]
+        const otherItems = [...new Set(remaining.map((target) => target.itemId))].filter(
+          (id) => id !== first.itemId
+        )
+        const available = await store.assets.findByItems(otherItems, isCancelled)
+        if (cancelled) return
+        for (const [id, rows] of available) available.set(id, visibleAssets(rows))
+        available.set(first.itemId, firstAssets)
+        const remainingCandidates = remaining.map((target) =>
+          candidatesFor(target, available.get(target.itemId) ?? [])
+        )
+        const pageIds = new Set<string>()
+        for (const candidates of remainingCandidates) {
+          for (const asset of candidates) {
+            if (asset.type !== 'audio' && !texts.has(asset.id)) pageIds.add(asset.id)
           }
         }
-        if (!found.length) {
-          found.push({
-            targetIndex,
-            matchIndex: 0,
-            assetId: target.assetId ?? candidates[0]?.id ?? null,
-            rawText: '',
-            passage: null,
-          })
+        const extracted = await store.assets.findExtractionTexts([...pageIds], isCancelled)
+        if (cancelled) return
+        for (const id of pageIds) texts.set(id, extracted.get(id) ?? '')
+        for (const [index, target] of remaining.entries()) {
+          await appendSteps(target, index + 1, remainingCandidates[index]!)
+          if (cancelled) return
         }
-        steps.push(...found)
       }
-      if (!cancelled) occurrenceSteps = steps
+      occurrenceSteps = steps
     })()
       .catch(() => {
         // Missing/deleted/unreadable text is evidence unavailable, never an exact match.
@@ -3450,6 +3560,14 @@
     )
   )
   const occurrenceStep = $derived(occurrenceSteps[occurrenceStepIndex] ?? null)
+  // A document-level target can still be moving from an empty cover to its passage.
+  const sourcePending = $derived.by(() => {
+    if (!occurrenceSession || !selectedAssetId) return false
+    if (sourceRead?.assetId !== selectedAssetId) return true
+    if (occurrenceSession.targets[occurrenceSession.index]?.assetId) return false
+    if (!occurrenceStep) return occurrencesLoading
+    return !!occurrenceStep.passage && occurrenceStep.assetId !== selectedAssetId
+  })
   const occurrenceText = $derived(
     selectedAsset?.type === 'audio' ? textPanelTranscriptionEditedText : textPanelOcrEditedText
   )
@@ -3487,7 +3605,8 @@
 
   $effect(() => {
     const step = occurrenceStep
-    if (!step || occurrencesLoading || loading || !occurrenceSession) return
+    if (!step || loading || !occurrenceSession || step.targetIndex !== occurrenceSession.index)
+      return
     const current = $navigation.current
     if (current.name === 'item' && current.itemId === itemId && current.assetId !== step.assetId) {
       untrack(() => navigateOccurrence(occurrenceStepIndex))
@@ -3588,7 +3707,7 @@
     if (options.triples) {
       reloads.push(loadTriples(asset))
     }
-    if (options.similarAssets) {
+    if (options.similarAssets && !deferSimilarAssets) {
       reloads.push(loadSimilarAssets(asset))
     }
     if (options.embedded) {
@@ -3720,7 +3839,7 @@
       const store = getStore()
       const [loadedItem, loadedAssets, loadedCollection] = await Promise.all([
         store.items.findById(itemId),
-        store.assets.findByItem(itemId),
+        openingAssets?.itemId === itemId ? openingAssets.rows : store.assets.findByItem(itemId),
         store.collections.findById(collectionId),
       ])
       // Discard stale responses: a newer navigation may have started another
@@ -4058,6 +4177,12 @@
     const asset = untrack(() => selectedAsset)
     if (!asset) return
     const requestToken = selectedAssetStateLoadGuard.next()
+    sourceRead = null
+    const publishRead = (text: string | null) => {
+      if (selectedAssetStateLoadGuard.isCurrent(requestToken) && isCurrentSelectedAsset(asset)) {
+        sourceRead = { assetId: asset.id, text }
+      }
+    }
     untrack(() => restoreInflightJobs(asset.id))
 
     const samePanelItem = panelItemId === asset.itemId
@@ -4078,66 +4203,111 @@
     // and coming back a running OCRH would otherwise show the old text as
     // DONE (R16). The previous text stays visible while the new one runs.
     const store = getStore()
-    void Promise.all([
-      store.extractions.findByAsset(asset.id),
+    const readAtEvent = lastOcrEvent.get(asset.id)
+    const extractionRead = store.extractions.findByAsset(asset.id)
+    if (asset.type !== 'audio') {
+      void extractionRead.then(
+        (row) => publishRead(row?.textContent ?? ''),
+        () => publishRead(null)
+      )
+    }
+    selectedOcrProbe =
       asset.type === 'audio'
-        ? Promise.resolve(null)
-        : processingAssetActiveTask(asset.id, 'ocr').catch(() => null),
-    ]).then(([extraction, activeOcr]) => {
-      if (!selectedAssetStateLoadGuard.isCurrent(requestToken) || !isCurrentSelectedAsset(asset)) {
-        return
-      }
-      if (!extraction && !activeOcr) return
-      const previous = extraction
-        ? {
-            textLength: extraction.textContent.length,
-            method: extraction.method,
-            textContent: extraction.textContent,
+        ? null
+        : {
+            id: asset.id,
+            result: processingAssetActiveTask(asset.id, 'ocr').catch(() => null),
           }
-        : {}
-      if (activeOcr) {
-        const running = activeOcr.state === 'running'
-        ocrStore._updateState(asset.id, {
-          ...previous,
-          status: running ? 'running' : 'pending',
-          progress:
-            running && activeOcr.progressTotal
-              ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
-              : 0,
-          stage: running ? 'running' : 'queued',
-          startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
-        })
-      } else {
-        ocrStore._updateState(asset.id, { ...previous, status: 'done', progress: 100 })
+    void Promise.all([extractionRead, selectedOcrProbe?.result ?? null]).then(
+      ([extraction, activeOcr]) => {
+        if (
+          !selectedAssetStateLoadGuard.isCurrent(requestToken) ||
+          !isCurrentSelectedAsset(asset)
+        ) {
+          return
+        }
+        if (!extraction && !activeOcr) return
+        if (lastOcrEvent.get(asset.id) !== readAtEvent) {
+          // Progress/error events carry no text. Keep the stored text without
+          // replacing a newer completion or rolling back the live queue state.
+          if (extraction && ocrStore.getTextContent(asset.id) === undefined) {
+            ocrStore.setTextContent(asset.id, extraction.textContent)
+            ocrTick++
+          }
+          publishRead('')
+          return
+        }
+        const previous = extraction
+          ? {
+              textLength: extraction.textContent.length,
+              method: extraction.method,
+              textContent: extraction.textContent,
+            }
+          : {}
+        if (activeOcr) {
+          const running = activeOcr.state === 'running'
+          ocrStore._updateState(asset.id, {
+            ...previous,
+            status: running ? 'running' : 'pending',
+            progress:
+              running && activeOcr.progressTotal
+                ? Math.round((activeOcr.progressDone / activeOcr.progressTotal) * 100)
+                : 0,
+            stage: running ? 'running' : 'queued',
+            startedAt: running ? (activeOcr.startedAt ?? undefined) : undefined,
+          })
+        } else {
+          ocrStore._updateState(asset.id, { ...previous, status: 'done', progress: 100 })
+        }
+        ocrTick++
+        // The store now owns the text. A later deletion must not revive the preview.
+        if (asset.type !== 'audio') publishRead('')
+        // The native-text restore is offered only while the file keeps a
+        // quality layer behind OCR text nobody corrected by hand.
+        void loadNativeRestoreAvailability(asset)
+      },
+      () => {
+        // The read failure is reported by the source panel, not as empty text.
       }
-      ocrTick++
-      // The native-text restore is offered only while the file keeps a
-      // quality layer behind OCR text nobody corrected by hand.
-      void loadNativeRestoreAvailability(asset)
-    })
+    )
 
     // Load existing transcription for audio assets
     if (asset.type === 'audio') {
-      void store.transcriptions.findByAsset(asset.id).then((transcription) => {
-        if (
-          selectedAssetStateLoadGuard.isCurrent(requestToken) &&
-          isCurrentSelectedAsset(asset) &&
-          transcription
-        ) {
-          transcriptionStore._updateState(asset.id, {
-            status: 'done',
-            progress: 100,
-            text: transcription.textContent,
-            language: transcription.language ?? undefined,
-            durationMs: transcription.durationMs ?? undefined,
-            segmentsCount: transcription.segments
-              ? TranscriptionRepo.parseSegments(transcription.segments).length
-              : 0,
-          })
-          transcriptionTick++
-        }
-      })
+      void store.transcriptions.findByAsset(asset.id).then(
+        (transcription) => {
+          publishRead(transcription?.textContent ?? '')
+          if (
+            selectedAssetStateLoadGuard.isCurrent(requestToken) &&
+            isCurrentSelectedAsset(asset) &&
+            transcription
+          ) {
+            transcriptionStore._updateState(asset.id, {
+              status: 'done',
+              progress: 100,
+              text: transcription.textContent,
+              language: transcription.language ?? undefined,
+              durationMs: transcription.durationMs ?? undefined,
+              segmentsCount: transcription.segments
+                ? TranscriptionRepo.parseSegments(transcription.segments).length
+                : 0,
+            })
+            transcriptionTick++
+          }
+        },
+        () => publishRead(null)
+      )
     }
+  })
+
+  // Keep the vector scan off the occurrence reader's connection until Search
+  // is visible. A retained Search tab also needs fresh results on page changes.
+  $effect(() => {
+    similarAssets = []
+    if (!selectedAssetId || deferSimilarAssets) {
+      similarAssetsLoadGuard.invalidate()
+      return
+    }
+    void loadSimilarAssets(untrack(() => selectedAsset))
   })
 
   // Reload analysis data when the selected asset changes (keyed on the asset
@@ -4148,7 +4318,6 @@
     if (!asset) return
     void reloadEntitiesAndGeoMarkers(asset)
     void loadTriples(asset)
-    void loadSimilarAssets(asset)
     void loadAssetEmbedded(asset)
     // Load persisted LLM results for this asset so previous
     // asset-level results (summarize, correct_ocr, etc.) are visible.
@@ -4220,11 +4389,9 @@
   onMount(() => {
     ocrStore
       .startListening((eventName, callback) =>
-        listen(eventName, callback).then((unlisten) => {
-          // Wrap unlisten to also trigger reactivity tick
-          return () => {
-            unlisten()
-          }
+        listen<{ asset_id: string }>(eventName, (event) => {
+          lastOcrEvent.set(event.payload.asset_id, ++ocrEventSequence)
+          callback(event)
         })
       )
       .then(() => {
@@ -4414,7 +4581,7 @@
           index={occurrenceStepIndex}
           total={occurrenceSteps.length}
           kind={occurrenceSession.kind}
-          status={occurrencesLoading
+          status={occurrencesLoading || sourcePending
             ? 'loading'
             : !occurrencePassage
               ? 'none'
@@ -4462,6 +4629,8 @@
           {citationRange}
           {citationSeconds}
           occurrenceActive={occurrenceSession !== null}
+          {sourcePending}
+          {sourceError}
           occurrenceRanges={occurrencePassage?.ranges ?? []}
           transcriptionState={textPanelTranscriptionState}
           transcriptionEditedText={textPanelTranscriptionEditedText}
@@ -4652,8 +4821,9 @@
             active={rightPanelTab === 'search'}
             class="right-panel-tab"
             onclick={() => {
+              // A deferred search starts in the visibility effect above.
+              if (!deferSimilarAssets) void loadSimilarAssets()
               rightPanelTab = 'search'
-              loadSimilarAssets()
               loadFtsStats()
             }}
           >
@@ -4818,8 +4988,6 @@
               llmState={textPanelLlmState}
               {llmAvailable}
               {ocrCorrectionEngine}
-              localOcrAvailable={LOCAL_ML}
-              manualTinyAvailable={!LOCAL_ML}
               isOcrCorrected={selectedAsset ? ocrCorrectedAssets.has(selectedAsset.id) : false}
               ocrEditingDisabled={correctingOcrAssetId === selectedAsset?.id ||
                 ((textPanelLlmState.status === 'pending' ||
@@ -5040,13 +5208,11 @@
       cancelLabel={translate('collections.cancel')}
       confirmLabel={translate('item.ocrhCpuContinue')}
       oncancel={() => (pendingCpuOcrhAllPages = null)}
-      onconfirm={() => confirmCpuOcrhAllPages('high')}
+      onconfirm={confirmCpuOcrhAllPages}
     >
-      {#if LOCAL_ML}
-        <Button variant="secondary" size="sm" onclick={() => confirmCpuOcrhAllPages('light')}>
-          {translate('item.ocrhCpuUseOcrl')}
-        </Button>
-      {/if}
+      <Button variant="secondary" size="sm" onclick={useOcrlInsteadAllPages}>
+        {translate('item.ocrhCpuUseOcrl')}
+      </Button>
     </ConfirmDialog>
   {/if}
 
@@ -5193,7 +5359,9 @@
   .asset-pagination {
     display: flex;
     align-items: center;
-    justify-content: center;
+    /* At the start: the Help bubble rests at the bottom centre of the window,
+       and centred buttons ended up under it. */
+    justify-content: flex-start;
     gap: var(--space-2);
     padding: var(--space-2) 0;
   }

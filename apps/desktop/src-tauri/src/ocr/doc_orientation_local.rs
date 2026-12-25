@@ -101,6 +101,29 @@ pub(crate) fn model_path(app_handle: &tauri::AppHandle, db_path: &Path) -> Optio
     #[cfg(not(feature = "local-ml"))]
     {
         let _ = app_handle;
+        engine_model_path(db_path)
+    }
+}
+
+/// The app whose bundled model the shared OCRL engine uses in Pro. That engine
+/// only knows the archive path, and the bundled folder needs the app.
+#[cfg(feature = "local-ml")]
+static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Called once at startup.
+#[cfg(feature = "local-ml")]
+pub(crate) fn register_app(app_handle: &tauri::AppHandle) {
+    let _ = APP.set(app_handle.clone());
+}
+
+/// [`model_path`] for a caller that has no app handle.
+pub(crate) fn engine_model_path(db_path: &Path) -> Option<PathBuf> {
+    #[cfg(feature = "local-ml")]
+    {
+        model_path(APP.get()?, db_path)
+    }
+    #[cfg(not(feature = "local-ml"))]
+    {
         let dir = models_dir(db_path);
         verified(&dir, &MODEL).then(|| dir.join(MODEL.filename))
     }

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { createTauriDbClient } from './tauri-db-client'
 
 /**
  * The Biblioteca read adapter (P2): the works of the synced Zotero
@@ -6,6 +7,21 @@ import { invoke } from '@tauri-apps/api/core'
  * the in-app viewer. Every function is a thin wrapper over a read-only
  * backend command — nothing here writes, opens or launches anything.
  */
+
+export interface BibliographyLibrary {
+  libraryType: 'user' | 'group'
+  libraryId: string
+  name: string
+}
+
+/** The same catalog rows and order as library status, without search statistics. */
+export function bibliographyListLibraries(): Promise<BibliographyLibrary[]> {
+  return createTauriDbClient().select<BibliographyLibrary>(
+    `SELECT library_type AS libraryType, library_id AS libraryId, name
+       FROM zotero_libraries
+      ORDER BY library_type, library_id`
+  )
+}
 
 /** One work row as the Biblioteca list shows it. */
 export interface BibliographyWorkRow {

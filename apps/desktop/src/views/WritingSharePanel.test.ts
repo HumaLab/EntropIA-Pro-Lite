@@ -10,6 +10,9 @@ vi.mock('$lib/settings', async (original) => ({
 
 import WritingShareMenu from './WritingShareMenu.svelte'
 import WritingSharePanel from './WritingSharePanel.svelte'
+import { webPeek } from '$lib/web-peek'
+import { get } from 'svelte/store'
+import { syncStore } from '$lib/sync-store'
 
 const site = { id: 12, titulo: 'Mi tesis', publicado: false, tiene_documento: true }
 const chapter = {
@@ -27,15 +30,18 @@ function answer(replies: Record<string, unknown>) {
   })
 }
 
-function open() {
+function open(mode: 'site' | 'share' = 'site') {
   return render(WritingSharePanel, {
-    mode: 'site',
+    mode,
     documentId: 'doc-1',
     title: 'Conserveros',
     articleHtml: () => Promise.resolve('<p>Texto</p>'),
     onclose: () => {},
+    onmode,
   })
 }
+
+const onmode = vi.fn()
 
 async function send() {
   const button = await screen.findByRole('button', { name: 'Enviar a mi sitio' })
@@ -70,8 +76,9 @@ describe('WritingSharePanel: publish to my site', () => {
       siteId: 12,
       newSite: null,
     })
-    await fireEvent.click(screen.getByRole('button', { name: 'Revisar en mi sitio' }))
-    expect(invoke).toHaveBeenCalledWith('open_external_url', { url: chapter.url })
+    await fireEvent.click(screen.getByRole('button', { name: 'Ver cómo queda' }))
+    expect(get(webPeek)).toEqual({ url: chapter.url })
+    webPeek.set(null)
   })
 
   it('offers a new site, named after the manuscript, to someone who has none', async () => {
@@ -124,13 +131,30 @@ describe('WritingSharePanel: publish to my site', () => {
       },
     })
     open()
-    const button = await screen.findByRole('button', { name: 'Conectar mi cuenta' })
+    const button = await screen.findByRole('button', { name: 'Ya tengo cuenta' })
     await waitFor(() => expect(button).toBeEnabled())
-    expect(invoke).not.toHaveBeenCalledWith('open_external_url', expect.anything())
+    expect(get(webPeek)).toBeNull()
     await fireEvent.click(button)
     expect(await screen.findByText(/ya estás conectado/)).toBeInTheDocument()
     await send()
     await waitFor(() => expect(sent()).toHaveLength(1))
+  })
+
+  it('opens the sign-up for a new account, and brings a closed window back', async () => {
+    const page = 'https://hlab.com.ar/conectar-entropia/x'
+    answer({
+      entropia_web_sites: () => Promise.reject('entropia_web_not_connected'),
+      entropia_web_connect_url: page,
+      entropia_web_connect: () => new Promise(() => {}),
+    })
+    open()
+    const create = await screen.findByRole('button', { name: 'Crear cuenta y seguir' })
+    await waitFor(() => expect(create).toBeEnabled())
+    await fireEvent.click(create)
+    await waitFor(() => expect(get(webPeek)?.url).toBe(`${page}?cuenta=nueva`))
+    webPeek.set(null)
+    await fireEvent.click(screen.getByRole('button', { name: 'Ya tengo cuenta' }))
+    await waitFor(() => expect(get(webPeek)?.url).toBe(page))
   })
 })
 
@@ -139,17 +163,195 @@ describe('WritingShareMenu', () => {
     settingsGet.mockReset().mockResolvedValue(null)
     const onselect = vi.fn()
     const { unmount } = render(WritingShareMenu, { mode: null, onselect })
-    await fireEvent.click(screen.getByRole('button', { name: 'Compartir y publicar' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Compartir o enviar a mi sitio' }))
     expect(screen.getAllByRole('menuitem')).toHaveLength(2)
-    await fireEvent.click(screen.getByRole('menuitem', { name: 'Publicar en mi sitio' }))
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Enviar a mi sitio' }))
     expect(onselect).toHaveBeenCalledWith('site')
     unmount()
 
     settingsGet.mockResolvedValue('clave')
     render(WritingShareMenu, { mode: null, onselect })
-    await fireEvent.click(screen.getByRole('button', { name: 'Compartir y publicar' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Compartir o enviar a mi sitio' }))
     expect(
       await screen.findByRole('menuitem', { name: 'Enviar a hlab.com.ar' })
     ).toBeInTheDocument()
+  })
+})
+
+describe('WritingSharePanel: share with another account', () => {
+  const off = {
+    state: 'disabled' as const,
+    last_sync_at: null,
+    pending: 0,
+    blobs_pending: 0,
+    pending_blob_bytes: 0,
+    conflicts: 0,
+    clock_warning: false,
+  }
+  const shared = {
+    document_id: 'doc-1',
+    owner_email: 'yo@ejemplo.org',
+    members: ['otra@ejemplo.org'],
+    is_owner: true,
+  }
+
+  beforeEach(() => {
+    invoke.mockReset()
+    onmode.mockReset()
+    settingsGet.mockReset().mockResolvedValue(null)
+    syncStore.reset()
+  })
+
+  async function shareWith(address: string) {
+    await fireEvent.input(await screen.findByLabelText('Mail de su cuenta de EntropIA'), {
+      target: { value: address },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Compartir' }))
+  }
+
+  it('creates the cloud account first, shares, and leads on to publishing', async () => {
+    answer({ sync_status: off, sync_writing_shares: [], sync_writing_share: shared })
+    open('share')
+
+    expect(await screen.findByText(/necesitás una cuenta de EntropIA Cloud/)).toBeInTheDocument()
+    await fireEvent.input(screen.getByLabelText('Tu mail'), {
+      target: { value: 'yo@ejemplo.org' },
+    })
+    await fireEvent.input(screen.getByLabelText('Contraseña'), {
+      target: { value: 'una-clave-larga' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta y seguir' }))
+
+    expect(await screen.findByText(/Tu cuenta está lista/)).toBeInTheDocument()
+    const commands = invoke.mock.calls.map(([command]) => command as string)
+    expect(commands.indexOf('sync_register_account')).toBeGreaterThan(-1)
+    expect(commands.indexOf('sync_login')).toBeGreaterThan(
+      commands.indexOf('sync_register_account')
+    )
+
+    await shareWith('otra@ejemplo.org')
+    expect(await screen.findByText(/Listo: otra@ejemplo\.org lo recibe/)).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole('button', { name: /También querés ver/ }))
+    expect(onmode).toHaveBeenCalledWith('site')
+  })
+
+  it('uploads a document the server does not have yet, then shares it', async () => {
+    let uploaded = false
+    answer({
+      sync_status: { ...off, state: 'idle' },
+      sync_writing_shares: [],
+      sync_writing_share: () =>
+        uploaded
+          ? Promise.resolve(shared)
+          : Promise.reject(
+              'Ese documento todavía no llegó al servidor: sincronizá y volvé a probar.'
+            ),
+      sync_now: () => {
+        uploaded = true
+        queueMicrotask(() => syncStore.setStatus({ ...off, state: 'idle', last_sync_at: 5 }))
+        return Promise.resolve(null)
+      },
+    })
+    open('share')
+    await shareWith('otra@ejemplo.org')
+    expect(await screen.findByText(/Listo: otra@ejemplo\.org lo recibe/)).toBeInTheDocument()
+  })
+
+  it('says what to do when the other person has no account', async () => {
+    answer({
+      sync_status: { ...off, state: 'idle' },
+      sync_writing_shares: [],
+      sync_writing_share: () =>
+        Promise.reject('api error 400 (bad_request): no existe una cuenta con ese email'),
+    })
+    open('share')
+    await shareWith('otra@ejemplo.org')
+    expect(
+      await screen.findByText(/otra@ejemplo\.org todavía no tiene cuenta de EntropIA Cloud/)
+    ).toBeInTheDocument()
+  })
+
+  // What `sync_writing_share` answers to the server's 404 (src-tauri sync/commands.rs).
+  const NOT_ON_SERVER = 'Ese documento todavía no llegó al servidor: sincronizá y volvé a probar.'
+  const idle = { ...off, state: 'idle' as const, last_sync_at: 1 }
+  const shares = () => invoke.mock.calls.filter(([command]) => command === 'sync_writing_share')
+
+  /** Shares a document the server lacks; `then` is what it answers after the sync. */
+  async function shareMissing(
+    then: () => Promise<unknown>,
+    syncNow: () => Promise<unknown> = () => Promise.resolve(idle)
+  ) {
+    let calls = 0
+    answer({
+      sync_status: idle,
+      sync_writing_shares: [],
+      sync_now: syncNow,
+      sync_writing_share: () => (calls++ === 0 ? Promise.reject(NOT_ON_SERVER) : then()),
+    })
+    open('share')
+    await shareWith('otra@ejemplo.org')
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('sync_now'))
+    // The queued pass answered; it has not run yet.
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+
+  function failSync() {
+    syncStore.setStatus({ ...idle, state: 'syncing' })
+    syncStore.setStatus({ ...idle, state: 'error', message: 'el servidor no respondió' })
+  }
+
+  it('retries a missing document only once the sync has finished', async () => {
+    await shareMissing(() => Promise.resolve(shared))
+    syncStore.setStatus({ ...idle, state: 'syncing' })
+    expect(shares()).toHaveLength(1)
+    expect(screen.getByText(/Subiendo a la nube antes de compartir/)).toBeInTheDocument()
+
+    syncStore.setStatus({ ...idle, last_sync_at: 2 })
+    expect(await screen.findByText(/Listo: otra@ejemplo\.org lo recibe/)).toBeInTheDocument()
+    expect(shares()).toHaveLength(2)
+  })
+
+  it('shares anyway when the sync fails: the document may already be there', async () => {
+    await shareMissing(() => Promise.resolve(shared))
+    expect(shares()).toHaveLength(1)
+    failSync()
+
+    expect(await screen.findByText(/Listo: otra@ejemplo\.org lo recibe/)).toBeInTheDocument()
+    expect(shares()).toHaveLength(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the share error when both fail for different reasons', async () => {
+    await shareMissing(() =>
+      Promise.reject('api error 400 (bad_request): no podés compartir con vos mismo')
+    )
+    failSync()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/^no podés compartir con vos mismo$/)
+    expect(shares()).toHaveLength(2)
+  })
+
+  it('shows the sync error when the document never arrived', async () => {
+    await shareMissing(() => Promise.reject(NOT_ON_SERVER))
+    failSync()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('el servidor no respondió')
+    expect(alert).not.toHaveTextContent('todavía no llegó')
+    expect(shares()).toHaveLength(2)
+    expect(screen.queryByText(/Subiendo a la nube/)).not.toBeInTheDocument()
+  })
+
+  it('explains a sync that times out, never showing «sync_timeout»', async () => {
+    await shareMissing(
+      () => Promise.reject(NOT_ON_SERVER),
+      () => Promise.reject('sync_timeout')
+    )
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('La sincronización está tardando más de lo esperado.')
+    expect(alert).not.toHaveTextContent('sync_timeout')
+    expect(shares()).toHaveLength(2)
   })
 })

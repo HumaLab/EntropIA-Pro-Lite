@@ -12,7 +12,7 @@ Para verificar qual versão e qual variante você tem instalada, olhe a barra in
 
 Este manual acompanha o percurso completo: **preparar o espaço de trabalho → reunir fontes → obter e revisar texto → buscar e analisar → investigar → escrever com citações → exportar e fazer backup**. Você não precisa configurar todas as funções para começar.
 
-**Um manual para as duas variantes.** O EntropIA é distribuído como **Lite** (toda a IA por serviços da Internet) e **Pro** (motores de IA que rodam no seu computador, além dos mesmos serviços remotos como opção). As telas, os botões e os fluxos são os mesmos; muda *quem faz* o reconhecimento de texto, a transcrição e as tarefas de IA. Este manual descreve a base comum e marca as diferenças com quadros **No Pro** ou **No Lite**. O resumo completo está em [Lite e Pro: o que muda](#lite-y-pro).
+**Um manual para as duas variantes.** O EntropIA é distribuído como **Lite** (a IA por serviços da Internet, exceto o reconhecimento de texto com OCRL, que roda no seu computador) e **Pro** (motores de IA que rodam no seu computador, além dos mesmos serviços remotos como opção). As telas, os botões e os fluxos são os mesmos; muda *quem faz* o reconhecimento de texto, a transcrição e as tarefas de IA. Este manual descreve a base comum e marca as diferenças com quadros **No Pro** ou **No Lite**. O resumo completo está em [Lite e Pro: o que muda](#lite-y-pro).
 
 > **Como ler as imagens.** As capturas mostram o EntropIA Lite com um corpus de exemplo; seus títulos, contagens e resultados serão diferentes, e no Pro algumas telas acrescentam controles dos motores locais. Os recortes estão identificados como «Detalhe» e conservam a interface original. Os diagramas explicam processos, não representam telas. A maioria das capturas corresponde à versão 1.3.0. As do Chat, de Investigar e seu relatório, do Navegador e do detalhe do Zotero são da 1.1.1, porque mostram respostas de IA, páginas web ou uma biblioteca do Zotero que não podem ser reproduzidas com o corpus de exemplo; essas telas não mudaram de forma visível. As novidades da 1.4.0 à 1.9.1 (a correção de caixas do layout, o histórico de processos, as versões de imagens, os aliases de entidades, a aba **Frases**, o chat de ajuda, as abas **Motores** e **Modelos locais** no Pro, entre outras) são descritas sem captura. Na edição web, clique em qualquer imagem para abri-la em tamanho completo em outra aba.
 
@@ -77,12 +77,12 @@ Se é a primeira vez que você usa o EntropIA, comece por aqui. Neste percurso v
 
 ![Percurso rápido: coleção, importação, abertura, texto e busca.](images/01-inicio-rapido-flujo.svg)
 
-Escolha um PDF digitalizado ou uma imagem **PNG ou JPG** que você possa usar como exemplo. Se contiver informações privadas, escolha outro arquivo para testar: no Lite, ao pedir o reconhecimento de texto, o EntropIA envia a página ou imagem ao serviço GLM-OCR pela Internet.
+Escolha um PDF digitalizado ou uma imagem **PNG ou JPG** que você possa usar como exemplo. Se contiver informações privadas, escolha outro arquivo para testar: no Lite, ao pedir o reconhecimento com **OCRH**, o EntropIA envia a página ou imagem ao serviço GLM-OCR pela Internet.
 
 **Antes de começar:**
 
-- **No Lite**, para reconhecer texto em imagens ou PDF você precisa de conexão com a Internet e de uma chave de acesso do GLM-OCR. Se ela já estiver configurada, siga para o passo 1. Se não, abra **Configurações → APIs remotas → GLM-OCR**, cole a chave, clique em **Testar conexão** e depois em **Salvar alterações**. A chave é obtida na conta do provedor; o EntropIA não cria essa conta por você.
-- **No Pro**, na primeira vez que você abre o aplicativo, a base de IA local é baixada automaticamente (um aviso mostra o progresso e permite pausar ou tentar de novo) e depois as dependências são instaladas. Quando termina, você pode reconhecer texto sem conexão com o **OCRL**, ou com o **OCRH** conforme o modo escolhido em **Configurações → Motores**. Não é preciso nenhuma chave para o percurso deste capítulo.
+- **No Lite**, para reconhecer texto em imagens ou PDF com **OCRH** você precisa de conexão com a Internet e de uma chave de acesso do GLM-OCR. Se ela já estiver configurada, siga para o passo 1. Se não, abra **Configurações → APIs remotas → GLM-OCR**, cole a chave, clique em **Testar conexão** e depois em **Salvar alterações**. A chave é obtida na conta do provedor; o EntropIA não cria essa conta por você. Se você não tem chave, use o **OCRL**: ele lê no seu computador, grátis, depois de baixar uma única vez o seu pacote (67 MiB).
+- **No Pro**, na primeira vez que você abre o aplicativo, a base de IA local é baixada automaticamente (um aviso mostra o progresso e permite pausar ou tentar de novo) e depois as dependências são instaladas. Quando termina, você pode reconhecer texto no seu computador com o **OCRL**, que vem com a base de IA do Pro, ou com o **OCRH** conforme o modo escolhido em **Configurações → Motores**. Não é preciso nenhuma chave para o percurso deste capítulo.
 
 Mais detalhes em [Configuração](#capitulo-16-configuracion-y-herramientas-generales) e, para o Pro, em [Motores locais](#motores-locales-pro).
 
@@ -152,7 +152,7 @@ A importação **não** executa OCR nem transcreve áudio automaticamente. A ún
 Se já houver texto processado —por exemplo, o texto nativo de um PDF digital—, escolha **Texto extraído** para vê-lo. Se a página for uma digitalização ou uma foto, ela ainda não tem texto: é preciso reconhecê-lo.
 
 1. Com um PDF ou uma imagem **PNG/JPG** aberto, escolha **Texto** no painel direito.
-2. Clique em **OCRH** para reconhecer as palavras visíveis na página e espere terminar. No Pro também há o **OCRL**, um reconhecimento local mais rápido e sem conexão. Se o seu computador não tiver uma GPU capaz de rodar o GLM-OCR (NVIDIA, ou AMD, Intel ou Apple com 4 GB de memória de vídeo), use o **OCRL**: o OCRH local roda no processador e leva cerca de 15 minutos por página, enquanto o OCRL leva segundos.
+2. Clique em **OCRH** para reconhecer as palavras visíveis na página e espere terminar. Também há o **OCRL**, um reconhecimento mais rápido que roda no seu computador, no Lite e no Pro, e funciona sem conexão: no Lite, na primeira vez ele pergunta antes de baixar o seu pacote (67 MiB); no Pro, ele vem com a base de IA do Pro. No Pro, se o seu computador não tiver uma GPU capaz de rodar o GLM-OCR (NVIDIA, ou AMD, Intel ou Apple com 4 GB de memória de vídeo), use o **OCRL**: o OCRH local roda no processador e leva cerca de 15 minutos por página, enquanto o OCRL leva segundos.
 3. **No Lite**, o OCRH usa o GLM-OCR pela Internet e precisa de uma chave válida. **No Pro**, o OCRH usa o motor local ou o GLM-OCR conforme o **Modo OCRH** das Configurações. Nos dois casos, clicar em OCRH sempre passa a página pelo motor de OCR, mesmo que ela já tivesse texto nativo, e o substitui.
 4. Quando o resultado aparecer, compare-o com a página original.
 
@@ -221,7 +221,7 @@ Se você excluir uma coleção, um documento ou uma página, ele desaparece de t
 
 O EntropIA é um aplicativo de desktop para reunir materiais, reconhecer texto, buscar informações, fazer anotações, analisar fontes e redigir a partir dos seus documentos. Há duas variantes, **Lite** e **Pro**, construídas com o mesmo código: compartilham telas, arquivo e fluxos de trabalho (veja [2.3](#lite-y-pro)).
 
-Suas notas e arquivos são guardados neste computador. **No Lite**, para reconhecer texto, transcrever áudio e usar as funções de inteligência artificial, o EntropIA se conecta pela Internet a outros serviços, que precisam de uma chave de acesso válida. **No Pro**, essas mesmas tarefas podem rodar no seu computador, sem conexão, com motores locais; os serviços remotos ficam como opção ou reserva.
+Suas notas e arquivos são guardados neste computador. **No Lite**, para reconhecer texto com OCRH, transcrever áudio e usar as funções de inteligência artificial, o EntropIA se conecta pela Internet a outros serviços, que precisam de uma chave de acesso válida. **No Pro**, essas mesmas tarefas podem rodar no seu computador, sem conexão, com motores locais; os serviços remotos ficam como opção ou reserva.
 
 Um fluxo habitual é:
 
@@ -235,8 +235,8 @@ As respostas e os resumos automáticos são ajudas para o trabalho. Confira semp
 |---|---|---|
 | Criar coleções, importar, consultar arquivos locais, fazer anotações e escrever | Nada mais. | Nada mais. |
 | Buscar palavras, ver frases frequentes e contar frequências sobre texto já salvo | Nada mais: primeiro é preciso ter o texto. | Igual ao Lite. |
-| Reconhecer texto de imagens ou PDF | **OCRH**: Internet e uma chave do GLM-OCR / z.ai. | **OCRL** ou **OCRH** local, sem conexão; ou o GLM-OCR remoto se você o escolher em **Modo OCRH**. |
-| Corrigir uma caixa do layout e reconhecer de novo o seu texto | Internet e a chave do GLM-OCR: cada caixa é uma consulta ao provedor. | Igual ao Lite: a correção de caixas usa o GLM-OCR remoto. |
+| Reconhecer texto de imagens ou PDF | **OCRL** local, grátis e sem chave; ou **OCRH**: Internet e uma chave do GLM-OCR / z.ai. | **OCRL** ou **OCRH** local, sem conexão; ou o GLM-OCR remoto se você o escolher em **Modo OCRH**. |
+| Corrigir uma caixa do layout e reconhecer de novo o seu texto | **OCRL** local, sem conexão nem chave. | Igual ao Lite. |
 | Consultar e exportar o histórico de processos de um documento | Nada mais: o histórico fica neste computador. | Igual ao Lite. |
 | Transcrever áudios ou ditar | Internet e AssemblyAI; permissão de microfone para ditado. | Transcrição e ditado locais (Parakeet ou Whisper), ou AssemblyAI conforme o **Modo STT**. |
 | Corrigir, resumir e extrair entidades e relações | Internet e OpenRouter (ou um servidor compatível com OpenAI, veja [16.1](#capitulo-16-configuracion-y-herramientas-generales)); Vercel AI Gateway como reserva opcional. | O modelo local (Gemma) ou o OpenRouter conforme o **Modo LLM**; corretor local Qwen3-VL para o OCRC; spaCy local para NER. |
@@ -245,7 +245,7 @@ As respostas e os resumos automáticos são ajudas para o trabalho. Confira semp
 | Usar Investigar e o agente de Escrita | Internet e OpenRouter. | Igual ao Lite: essas duas ferramentas usam sempre o OpenRouter. |
 | Usar o [chat de ajuda](#ayuda-en-la-app) | As perguntas frequentes, nada mais; o resto, a chave do OpenRouter com crédito. | Com o **Modo LLM** em **Local**, o Gemma responde no computador com o manual, sem chave; para que ele execute ações ou leia seus documentos, a chave do OpenRouter. Nos outros modos, igual ao Lite. |
 | Importar do Internet Archive | Internet; não é preciso conta nem chave. | Igual ao Lite. |
-| Sincronizar e buscar na sua biblioteca do Zotero (**Biblioteca**) | Zotero aberto com comunicação local; OpenRouter para buscar por significado e GLM-OCR para ler PDF digitalizados. | Zotero aberto; os motores de OCR e embeddings que você escolheu (locais ou remotos). |
+| Sincronizar e buscar na sua biblioteca do Zotero (**Biblioteca**) | Zotero aberto com comunicação local; OpenRouter para buscar por significado e GLM-OCR para ler PDF digitalizados, ou o OCRL local se você o escolher nas Configurações. | Zotero aberto; o OCRL local para ler PDF digitalizados e o motor de embeddings que você escolheu (local ou remoto). |
 | Citar a partir do Zotero | Zotero aberto neste computador e comunicação local habilitada. | Igual ao Lite. |
 | Anotar os PDF da Biblioteca e sincronizar as anotações com o Zotero | Internet e uma chave da Web API do Zotero com permissão de escrita na sua biblioteca pessoal. | Igual ao Lite. |
 | Conectar um assistente externo (Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor ou outro assistente MCP) | O assistente instalado neste computador, com seu próprio provedor e sua conta. Ler o arquivo não gera gastos nos provedores do EntropIA. | Igual ao Lite. |
@@ -279,7 +279,7 @@ As duas variantes têm as mesmas telas, o mesmo arquivo e os mesmos fluxos: cole
 
 | Tarefa | **EntropIA Lite** | **EntropIA Pro** |
 |---|---|---|
-| OCR rápido (**OCRL**) | Não disponível. | PaddleOCR local, com layout e ordem de leitura. **Perfil OCRL**: **Preciso (PP-OCRv5 Latin)** incluído ou **Rápido (PP-OCRv6 Tiny)** para baixar (~3 MB). |
+| OCR rápido (**OCRL**) | PP-DocLayoutV4 + PP-OCRv6 Tiny, no computador: encontra os blocos da página e lê o texto. É baixado uma única vez (67 MiB), depois de perguntar. | PP-DocLayoutV3 + PP-OCRv5 Latin, no computador: vem com a base de IA do Pro, sem outro download. Em **Motor OCRL** você também pode escolher o motor do Lite, mais rápido, com o mesmo download. |
 | OCR de alta precisão (**OCRH**) | GLM-OCR remoto (z.ai). | **Modo OCRH**: local (**GLM-OCR local** ou **PaddleOCR-VL 1.6 GGUF** em GPU, ou **PaddleOCR-VL** em CPU), GLM-OCR remoto ou **Automático**. |
 | Correção de OCR (**OCRC**) | OpenRouter. | OpenRouter ou o corretor local **Qwen3-VL**: com o **Modo LLM** em **Local** ou **Automático**, ele é preferido automaticamente quando está instalado e há GPU com ≥6 GB de VRAM (mesmo que você tenha chave do OpenRouter). |
 | Transcrição (**STT**) | AssemblyAI. | **Modo STT**: local (Parakeet TDT ou Whisper, com detecção de falantes opcional), AssemblyAI ou **Automático**. |
@@ -288,11 +288,11 @@ As duas variantes têm as mesmas telas, o mesmo arquivo e os mesmos fluxos: cole
 | Entidades (**NER**) | OpenRouter. | spaCy local, ou OpenRouter. |
 | Embeddings | OpenRouter (`baai/bge-m3`). | BGE-M3 local (ONNX) ou OpenRouter. |
 | Reordenação de passagens do Chat | `cohere/rerank-4-fast` via OpenRouter. | Reranker BGE v2 M3 local. |
-| Abas exclusivas em Configurações | Não aparecem (14 abas). | **Motores** (inicial), **Modelos locais** e **Dependências de IA** (17 abas no total). |
+| Abas exclusivas em Configurações | Não aparecem (15 abas). | **Motores** (inicial) e **Dependências de IA** (17 abas no total). |
 | Instalação | Instalador pequeno, sem modelos. Windows, macOS e Linux. | Instalador leve; a base de IA (cerca de 2,2 GB) é baixada automaticamente ao iniciar. Windows (`.exe`, `.msi`, Microsoft Store) e Linux (`.deb`). |
-| Privacidade | Cada tarefa de IA envia o conteúdo necessário ao provedor. | Com os modos locais, o conteúdo não sai do computador. |
+| Privacidade | Cada tarefa de IA, exceto o OCRL, envia o conteúdo necessário ao provedor. | Com os modos locais, o conteúdo não sai do computador. |
 
-Nas duas, a correção de caixas do layout usa o GLM-OCR remoto, Investigar e o agente de Escrita usam o OpenRouter, e o chat de ajuda usa o OpenRouter para o que não responde no computador (no Pro com o **Modo LLM** em **Local**, quem responde é o Gemma, no computador).
+Nas duas, a correção de caixas do layout usa o OCRL no computador, Investigar e o agente de Escrita usam o OpenRouter, e o chat de ajuda usa o OpenRouter para o que não responde no computador (no Pro com o **Modo LLM** em **Local**, quem responde é o Gemma, no computador).
 
 **Qual me convém?** O Lite, se você quer começar rápido, em qualquer sistema, e não se incomoda em pagar o uso dos provedores. O Pro, se você trabalha com material sensível que não pode sair do computador, processa muito volume ou nem sempre tem conexão; em troca, ele precisa de mais disco, de um primeiro download longo e de um computador mais potente.
 
@@ -310,7 +310,7 @@ Nas duas, a correção de caixas do layout usa o GLM-OCR remoto, Investigar e o 
 | **Asset** | Em alguns controles aparece «asset»: refere-se a uma página ou arquivo dentro de um documento. |
 | **Corpus** | O conjunto de documentos e coleções que você reúne para trabalhar. |
 | **Texto extraído** | Texto digital obtido de uma página, uma imagem ou um áudio. Não é criado sozinho ao importar. |
-| **OCR** | Reconhecimento das palavras visíveis em uma imagem ou PDF digitalizado. No Lite é solicitado pela Internet; no Pro pode ser feito no computador. |
+| **OCR** | Reconhecimento das palavras visíveis em uma imagem ou PDF digitalizado. Com OCRL é feito no computador; com OCRH, no Lite é solicitado pela Internet e no Pro pode ser feito no computador. |
 | **Transcrição** | Texto gerado a partir das palavras de um áudio. No Lite é solicitada pela Internet; no Pro pode ser feita no computador. |
 | **Metadados** | Dados que descrevem um arquivo, como nome, tipo e outros campos. |
 | **Tópico** | Uma etiqueta para classificar um documento, por exemplo `migración` ou `vivienda`. |
@@ -327,7 +327,7 @@ Nas duas, a correção de caixas do layout usa o GLM-OCR remoto, Investigar e o 
 | **Texto nativo** | Texto digital que um PDF já traz. É salvo ao importar, sem OCR; o **OCRH** o substitui se você pedir para reconhecer a página. |
 | **Contexto para a IA** | Descrição de uma coleção (tema, período, convenções, grafias de nomes) que o Chat, Investigar, a correção de OCR e o agente de Escrita leem. |
 | **Alias** | Uma forma alternativa de um nome (`C. Cuevas`) unida ao seu nome canônico (`Carmela Cuevas`) em todo o arquivo. |
-| **Variante** | **Lite** (IA pela Internet) ou **Pro** (IA local mais serviços remotos opcionais). |
+| **Variante** | **Lite** (IA pela Internet, com OCRL no computador) ou **Pro** (IA local mais serviços remotos opcionais). |
 | **Chat de ajuda** | Assistente que responde como usar o EntropIA a partir deste manual; é diferente do Chat de investigação. |
 | **MCP** | Protocolo com o qual um assistente externo (Claude Code, Codex…) se conecta ao EntropIA para consultar o seu arquivo. |
 
@@ -351,7 +351,7 @@ Os cartões mostram contagens resumidas. Ao abrir uma coleção, o painel de est
 > **Atenção:** excluir uma coleção apaga os documentos e os dados associados a ela. Confirme o nome antes de aceitar. Não há uma ação de desfazer: só um [backup](#copias-de-seguridad) anterior permite recuperá-la.
 
 <a id="contexto-ia"></a>
-**Contexto para a IA.** Cada coleção pode levar um texto breve que descreve o projeto: tema, período, lugar, convenções de transcrição e a forma correta de escrever os nomes que aparecem (por exemplo, «Atas do Concejo Deliberante de Mar del Plata, 1891. Grafia original. O intendente se chama Pedro Luro»). Ele é lido pelo **Chat de investigação**, por **Investigar** (quando você escolhe coleções à mão), pela **correção de OCR** (OCRC e lotes de correção) e pelo **agente de Escrita**, que usa o da coleção principal do manuscrito. Ajuda o modelo a não «corrigir» grafias de época nem confundir nomes. Vazio, tudo funciona como antes. Ele acompanha a sincronização e, como o resto do prompt, é enviado ao provedor de IA que faz a tarefa.
+**Contexto para a IA.** Cada coleção pode levar um texto breve que descreve o projeto: tema, período, lugar, convenções de transcrição e a forma correta de escrever os nomes que aparecem (por exemplo, «Atas do Concejo Deliberante de Mar del Plata, 1891. Grafia original. O intendente se chama Pedro Luro»). Ele é lido pelo **Chat de investigação**, por **Investigar** (quando você escolhe coleções à mão), pela **correção de OCR** (OCRC e lotes de correção) e pelo **agente de Escrita**, que usa o da coleção principal do manuscrito. Ajuda o modelo a não «corrigir» grafias de época nem confundir nomes. Vazio, tudo funciona como antes. Ele acompanha a sincronização se você escolheu **Tudo** e, como o resto do prompt, é enviado ao provedor de IA que faz a tarefa.
 
 ### 4.2. Importar arquivos
 
@@ -387,12 +387,12 @@ Você pode trazer PDF e imagens públicos do [archive.org](https://archive.org) 
    - **Busca inteira:** **Selecionar todos os N resultados** põe na fila todos os resultados, não só os da página. O Internet Archive entrega até 10.000 por busca; se houver mais, é avisado quantos entram. **Remover a fila** a desfaz.
    **Mostrar seleção** mostra o que foi escolhido; você pode remover um arquivo antes de continuar. Clique em **Continuar**.
 4. Em **Destino**, escolha uma coleção ou **+ Nova coleção** e clique em **Preparar importação**.
-5. Revise **Revise a preparação**: quantos arquivos serão importados, o tamanho deles e os **Duplicados**. Para um arquivo que já está nesta ou em outra coleção, escolha em **O que fazer** entre **Importar uma cópia independente** ou **Pular**. Se a sincronização estiver ativa, aparece o **Volume sincronizado estimado**: cada PDF ocupa cerca do dobro entre o original e suas páginas; uma imagem é sincronizada uma vez.
+5. Revise **Revise a preparação**: quantos arquivos serão importados, o tamanho deles e os **Duplicados**. Para um arquivo que já está nesta ou em outra coleção, escolha em **O que fazer** entre **Importar uma cópia independente** ou **Pular**. Se a sincronização estiver ativa com a opção **Tudo**, aparece o **Volume sincronizado estimado**: cada PDF ocupa cerca do dobro entre o original e suas páginas; uma imagem é sincronizada uma vez.
 6. Clique em **Iniciar importação**. Cada arquivo é baixado, verificado e importado como qualquer PDF ou imagem. Ao terminar, **Importação concluída** detalha os importados, os ignorados e os com erro; **Abrir coleção** leva você à coleção.
 
 **Importar em lotes.** Quando você pôs na fila uma busca inteira, o EntropIA a importa em lotes: prepara um (**Lote de N registros · X de Y já processados**), importa-o e continua com o próximo. Se você fechar o importador ou o aplicativo, a fila fica pausada; ao abrir de novo a caixa de diálogo, aparece **Importação em lotes pendente** com **Continuar a fila** ou **Descartar a fila**. Ao terminar, é indicado **A busca inteira foi importada**.
 
-Só é feita uma importação do Internet Archive por vez. Se você fechar a caixa de diálogo ou o aplicativo enquanto uma importação comum está sendo baixada, ao abri-la de novo aparece **Importações em andamento → Retomar importação**. Assim como com os seus arquivos, a importação não executa OCR: se o PDF traz texto digital legível, ele é salvo como texto nativo; as páginas digitalizadas e as imagens precisam do **OCRH** (ou do **OCRL** no Pro) ou de um lote. Revise os direitos de uso de cada obra antes de reutilizá-la.
+Só é feita uma importação do Internet Archive por vez. Se você fechar a caixa de diálogo ou o aplicativo enquanto uma importação comum está sendo baixada, ao abri-la de novo aparece **Importações em andamento → Retomar importação**. Assim como com os seus arquivos, a importação não executa OCR: se o PDF traz texto digital legível, ele é salvo como texto nativo; as páginas digitalizadas e as imagens precisam do **OCRL**, do **OCRH** ou de um lote. Revise os direitos de uso de cada obra antes de reutilizá-la.
 
 <a id="paquetes-entropia-app"></a>
 **Pacotes do EntropIA App.** O que você levanta com o aplicativo móvel chega como um arquivo `.entropia.zip`. Abra **Início → Importar → Importar pacote do EntropIA App** e clique em **Escolher pacote**. O EntropIA revisa o pacote completo antes de gravar qualquer coisa e mostra a sua **Impressão digital** (oito caracteres): compare-a com a que o aplicativo mostra. Se o pacote tiver um problema de conjunto, nada é importado; se o problema for de um único item, ele é rejeitado com o motivo e o resto é importado. Ao clicar em **Importar**, o lote se converte em uma coleção com o mesmo nome: as fotos e as páginas de cada documento ficam em ordem, com a versão editada como versão atual e o original intacto; as entrevistas trazem o áudio, as marcações e o consentimento. As entrevistas com consentimento pendente ou negado são puladas. No final, o **Resultado da importação** conta os importados, os pulados e os rejeitados, e dá o **Código de confirmação** para compará-lo com o aplicativo.
@@ -504,12 +504,12 @@ Você pode ocultar o painel direito e voltar a exibi-lo com o controle lateral.
 
 1. Em **Layout**, selecione o bloco afetado ou, se o texto não tiver caixa, o bloco que o precede na leitura.
 2. No inspetor, em **Corrigir caixa**, escolha **Ajustar caixa** para mudar a caixa desse bloco, ou **Nova caixa depois desta** para desenhar uma caixa nova logo depois dele.
-3. Sobre o documento, a caixa fica destacada com alças. Arraste uma borda ou um canto para esticá-la —por exemplo, a altura até caber o parágrafo inteiro— ou o interior para movê-la. Você pode ajustá-la várias vezes: o provedor ainda não é consultado.
+3. Sobre o documento, a caixa fica destacada com alças. Arraste uma borda ou um canto para esticá-la —por exemplo, a altura até caber o parágrafo inteiro— ou o interior para movê-la. Você pode ajustá-la várias vezes: nada é reconhecido ainda.
 4. Clique em **Reconhecer texto da caixa**. **Cancelar** descarta a caixa sem mudar nada.
 
-O EntropIA recorta a página nessa caixa e envia só esse recorte ao GLM-OCR. O bloco mantém seu lugar na ordem de leitura, e uma caixa nova vai imediatamente depois do bloco escolhido. O texto reconhecido entra em **Texto extraído** nesse mesmo lugar: substitui o texto anterior do bloco e respeita as correções que você tiver feito à mão no restante. Se não encontrar o texto anterior (por exemplo, porque você reescreveu esse trecho), ele o coloca depois do bloco anterior; se também não conseguir localizá-lo, ele o adiciona ao final e avisa você para movê-lo.
+O EntropIA recorta a página nessa caixa e lê só esse recorte com o OCRL, no seu computador. O bloco mantém seu lugar na ordem de leitura, e uma caixa nova vai imediatamente depois do bloco escolhido. O texto reconhecido entra em **Texto extraído** nesse mesmo lugar: substitui o texto anterior do bloco e respeita as correções que você tiver feito à mão no restante. Se não encontrar o texto anterior (por exemplo, porque você reescreveu esse trecho), ele o coloca depois do bloco anterior; se também não conseguir localizá-lo, ele o adiciona ao final e avisa você para movê-lo.
 
-Requer internet e a chave do GLM-OCR —também no Pro—, e cada reconhecimento é uma consulta ao provedor. Se o layout mudou enquanto você editava —por exemplo, porque terminou outro OCR do mesmo documento—, nada é salvo e é preciso tentar de novo. Como em uma edição manual, a busca se atualiza sozinha; as entidades e as triplas que já existiam não são refeitas até que você as peça.
+Não requer chave nem tem custo. No Lite, se o pacote OCRL estiver faltando, ele pergunta antes de baixá-lo. O Pro lê a caixa com o **Motor OCRL** escolhido: o PP-OCRv5 Latin, a não ser que você tenha escolhido o do Lite e o pacote dele esteja baixado. Se o layout mudou enquanto você editava —por exemplo, porque terminou outro OCR do mesmo documento—, nada é salvo e é preciso tentar de novo. Como em uma edição manual, a busca se atualiza sozinha; as entidades e as triplas que já existiam não são refeitas até que você as peça.
 
 Em **Metadados**, consulte os dados do arquivo. **Metadados personalizados** permite adicionar um campo, editar seu valor ou removê-lo. Não altera o arquivo original.
 
@@ -556,14 +556,14 @@ O texto permite buscar e analisar o que aparece em uma página ou é dito em um 
 ### 6.1. OCR de PDF ou imagem
 
 1. Selecione um PDF ou uma imagem compatível.
-2. Abra **Texto** e clique em **OCRH** (no Pro você também pode usar **OCRL**).
+2. Abra **Texto** e clique em **OCRL** ou **OCRH**.
 3. Espere a solicitação terminar.
 4. Leia o resultado e compare-o com a página original.
 5. Corrija à mão os erros relevantes, se necessário.
 
 | Botão | No Lite | No Pro |
 |---|---|---|
-| **OCRL** (*Extrair texto*) | Não aparece. | OCR local rápido com PaddleOCR: detecta o layout da página e monta o texto em ordem de leitura. Sem conexão nem chave. Em **Configurações → Motores** você pode escolher o **Perfil OCRL**: **Preciso (PP-OCRv5 Latin)** (incluído) ou **Rápido (PP-OCRv6 Tiny)** (para download, ~3 MB, em **Modelos locais**). |
+| **OCRL** (*Extrair texto*) | OCR local rápido: o PP-DocLayoutV4 detecta o layout da página e o PP-OCRv6 Tiny lê o texto, em ordem de leitura. Sem chave nem custo. Na primeira vez pergunta antes de baixar o seu pacote (67 MiB, uma única vez); depois funciona sem conexão. | OCR local rápido: o PP-DocLayoutV3 detecta o layout e o PP-OCRv5 Latin lê o texto. Vem com a base de IA do Pro: sem outro download, chave nem custo, e sem conexão. Em **Configurações → Motores → Motor OCRL** você também pode escolher o motor do Lite, mais rápido, que é baixado uma única vez. |
 | **OCRH** (*OCR de alta precisão*) | GLM-OCR pela internet; requer a chave em **Configurações → APIs remotas**. As tabelas aparecem como tabelas. | Conforme o **Modo OCRH** (**Configurações → Motores**): **Local** (**GLM-OCR local** ou **PaddleOCR-VL 1.6 GGUF** em GPU —NVIDIA, AMD, Intel ou Apple com ≥4 GB de VRAM—, ou **PaddleOCR-VL** em CPU), **GLM-OCR (z.ai)** remoto ou **Automático** (tenta o GLM-OCR remoto e, se falhar ou responder vazio, o local). |
 
 **Todas as páginas.** Em um documento de várias páginas (como um PDF), a aba **Texto** oferece **Todas as páginas** junto a **OCRL** / **OCRH** para processar de uma vez todas as páginas que ainda não têm texto. Ela pula automaticamente as páginas já reconhecidas, as editadas à mão e as que já estão na fila, e ao terminar mostra um aviso com o resumo do resultado.
@@ -705,7 +705,7 @@ Em **Entidades** você pode criar, editar ou excluir pessoas, organizações, lu
 2. Em **Nome canônico**, digite a forma correta ou escolha uma de **Outras menções neste documento**. A **Menção original (alias)** fica como está.
 3. Clique em **Salvar**.
 
-A partir desse momento, as entidades do documento e as Relações 3D leem o alias como o nome canônico em todo o arquivo, sem modificar nenhuma menção. Um alias não pode apontar para outro alias: escolha diretamente o nome final. **Configurações → Aliases** lista todos os aliases para **Editar** ou **Excluir** (as menções não mudam) e oferece **Sugestões**: grupos que parecem a mesma pessoa (mesmo sobrenome, iniciais, tratamentos). Antes de clicar em **Aceitar**, você pode escolher qual nome do grupo fica como nome canônico. Nada é unido sozinho: cada grupo é aceito com **Aceitar** ou descartado com **Descartar**. Os aliases viajam com a sincronização.
+A partir desse momento, as entidades do documento e as Relações 3D leem o alias como o nome canônico em todo o arquivo, sem modificar nenhuma menção. Um alias não pode apontar para outro alias: escolha diretamente o nome final. **Configurações → Aliases** lista todos os aliases para **Editar** ou **Excluir** (as menções não mudam) e oferece **Sugestões**: grupos que parecem a mesma pessoa (mesmo sobrenome, iniciais, tratamentos). Antes de clicar em **Aceitar**, você pode escolher qual nome do grupo fica como nome canônico. Nada é unido sozinho: cada grupo é aceito com **Aceitar** ou descartado com **Descartar**. Os aliases viajam com a sincronização se você escolheu **Tudo**.
 
 A aba **Mapa** mostra lugares associados ao documento. Você pode selecionar um marcador, ajustar a localização e salvá-la, ou restaurá-la quando disponível. Ver o mapa e buscar lugares requer internet. Confira se cada lugar corresponde à fonte.
 
@@ -846,7 +846,7 @@ Ao criar a investigação não há um seletor de projeto nem orçamento inicial:
 
 No cabeçalho do relatório, clique em **Baixar** e escolha Markdown, HTML ou Word (`.docx`); não há opção de PDF. Para voltar a um trabalho, abra seu cartão em **Anteriores**. **Excluir a investigação → Excluir** exclui o relatório e as informações associadas sem possibilidade de desfazer; se ainda estiver em andamento, cancele-o primeiro. Guarde um download antes de excluí-lo.
 
-Com a [sincronização](#capitulo-15-sincronizacion-y-nube) ativa, as investigações concluídas ou com falha viajam para seus outros computadores com o relatório; as que ainda estão em andamento ficam no computador onde rodam. Excluir uma investigação sincronizada a exclui também nos outros computadores.
+Com a [sincronização](#capitulo-15-sincronizacion-y-nube) ativa e a opção **Tudo**, as investigações concluídas ou com falha viajam para seus outros computadores com o relatório; as que ainda estão em andamento ficam no computador onde rodam. Excluir uma investigação sincronizada a exclui também nos outros computadores.
 
 ---
 
@@ -927,7 +927,7 @@ Não é preciso ir às Configurações para sincronizar um manuscrito: o botão 
 
 Para escrever a quatro mãos, cada pessoa usa sua própria conta de sincronização e as duas compartilham o mesmo manuscrito.
 
-1. Com o manuscrito aberto, clique em **Compartilhar e publicar** na barra (o ícone do avião de papel) e escolha **Compartilhar com outra conta**.
+1. Com o manuscrito aberto, clique em **Compartilhar ou enviar para o meu site** na barra (o ícone do avião de papel) e escolha **Compartilhar com outra conta**.
 2. Digite o e-mail da conta do EntropIA da outra pessoa e clique em **Compartilhar**.
 3. A outra pessoa o recebe na próxima sincronização. Na lista de Escrita, os manuscritos compartilhados levam a marca **Compartilhado**.
 
@@ -943,7 +943,7 @@ As coleções às quais o manuscrito está vinculado não são compartilhadas: c
 
 Esta opção é para a equipe do HLab: envia o manuscrito para o blog de hlab.com.ar sem copiar e colar.
 
-1. Clique em **Compartilhar e publicar** na barra do manuscrito e escolha **Enviar para hlab.com.ar**. A opção aparece nos computadores onde a chave da equipe já foi salva.
+1. Clique em **Compartilhar ou enviar para o meu site** na barra do manuscrito e escolha **Enviar para hlab.com.ar**. A opção aparece nos computadores onde a chave da equipe já foi salva.
 2. Se o site recusar a chave salva, cole a **Chave para publicar em hlab.com.ar** que a equipe lhe passou e clique em **Salvar chave**. Ela fica guardada no armazenamento de chaves do sistema.
 3. Clique em **Enviar para hlab.com.ar**. Quando terminar, aparece **Pronto** e **Abrir no painel de administração** leva ao artigo no painel de administração do site.
 
@@ -954,10 +954,10 @@ O primeiro envio chega como **rascunho oculto**: ninguém o vê até que seja pu
 
 Serve para mostrar os resultados da sua pesquisa em um site próprio, sem copiar e colar. É preciso ter uma conta do EntropIA Web, que é gratuita.
 
-1. Clique em **Compartilhar e publicar** na barra do manuscrito e escolha **Publicar no meu site**.
-2. Na primeira vez, clique em **Conectar minha conta**. O navegador é aberto: entre com sua conta (ou crie uma) e aprove a conexão. O EntropIA avisa que você já está conectado.
+1. Clique em **Compartilhar ou enviar para o meu site** na barra do manuscrito e escolha **Enviar para o meu site**.
+2. Na primeira vez, clique em **Criar conta e continuar** ou, se já tiver uma do EntropIA Web, em **Já tenho conta**. Uma janela é aberta dentro do EntropIA: preencha seus dados e aprove a conexão. O EntropIA avisa que você já está conectado.
 3. Em **Para qual site enviamos?**, escolha um dos seus ou **Criar um novo site** e escreva o nome.
-4. Clique em **Enviar para o meu site**. Quando terminar, **Revisar no meu site** abre o capítulo na web.
+4. Clique em **Enviar para o meu site**. Quando terminar, **Ver como fica** abre o capítulo.
 
 O manuscrito chega como um **capítulo oculto**: ninguém o vê até você publicá-lo na web. Se enviar de novo para o mesmo site, esse capítulo é atualizado; se já estava publicado, a alteração entra no ar na hora. As citações são enviadas como notas de rodapé, como no download em HTML.
 
@@ -1008,11 +1008,13 @@ Em **Escrita → Exportar**, deixe ativada a opção **Incluir a bibliografia** 
 2. Em **Escrita → Zotero**, escolha a biblioteca no menu **Biblioteca** e clique em **Sincronizar biblioteca**.
 3. A aba mostra o andamento: **Obras** e **Passagens** processadas, a obra em curso com sua página e o tempo restante estimado. Ao terminar, indica **Biblioteca atualizada** ou quantas obras e anexos novos foram incorporados. Se algumas obras ou passagens não puderam ser processadas, isso aparece à parte: **Sincronizado, mas N obras ou passagens não puderam ser processadas.** **Atualizar** só renova a lista de referências; não reinicia uma sincronização em curso.
 
-A sincronização trabalha em segundo plano e continua quando você reabre o EntropIA; as obras que você abriu recentemente são processadas primeiro. Para cada obra, ela lê os PDFs anexados e as capturas web salvas: usa o texto digital do PDF quando ele é legível e passa pelo OCR as páginas digitalizadas ou com texto ilegível (**GLM-OCR** no Lite; no Pro, o motor do **Modo OCRH**). Depois prepara as obras e suas passagens para buscá-las por significado com o **Modelo de embeddings** (OpenRouter no Lite; no Pro, o escolhido em **Embeddings BGE-M3**). Se faltar uma dessas chaves, o andamento indica **aguardando** e o que configurar; o resto continua. Se o Zotero deixar de responder, a sincronização fica **Pausado** e tenta de novo sozinha quando ele responder.
+A sincronização trabalha em segundo plano e continua quando você reabre o EntropIA; as obras que você abriu recentemente são processadas primeiro. Para cada obra, ela lê os PDFs anexados e as capturas web salvas: usa o texto digital do PDF quando ele é legível e passa pelo OCR as páginas digitalizadas ou com texto ilegível (no Lite, **GLM-OCR** ou **OCRL**, conforme **Configurações → APIs remotas → OCR da Biblioteca**; no Pro, sempre OCRL, com o **Motor OCRL** escolhido). Depois prepara as obras e suas passagens para buscá-las por significado com o **Modelo de embeddings** (OpenRouter no Lite; no Pro, o escolhido em **Embeddings BGE-M3**). Se faltar uma dessas chaves ou o pacote OCRL, o andamento indica **aguardando** e o que configurar; o resto continua. Se o Zotero deixar de responder, a sincronização fica **Pausado** e tenta de novo sozinha quando ele responder.
 
-> **Custos e privacidade.** No Lite, ler PDFs digitalizados de uma biblioteca grande pode significar uma quantidade importante de páginas pagas ao GLM-OCR, e o texto das obras é enviado ao OpenRouter para calcular seus embeddings. No Pro, com OCR e embeddings locais, nada é pago nem enviado, mas processar uma biblioteca grande leva tempo. Teste primeiro com uma biblioteca ou um grupo pequeno.
+**Com que se leem as páginas digitalizadas.** No Lite, **OCR da Biblioteca** começa em **OCRH**, remoto e pago. Com **OCRL** elas são lidas no seu computador, grátis; se o pacote estiver faltando, as obras que precisam de OCR esperam e continuam sozinhas quando você o baixar: nunca vão para a nuvem no lugar disso. No Pro elas são lidas com o **Motor OCRL** escolhido, que começa no PP-OCRv5 Latin; se você escolher o do Lite, a Biblioteca continua com o PP-OCRv5 Latin enquanto o pacote dele estiver faltando. Trocar de motor não lê de novo o que já foi lido; as obras em espera usam o motor escolhido no momento em que chega a vez delas.
 
-> **Não se paga duas vezes.** Se você usa a [sincronização](#capitulo-15-sincronizacion-y-nube) com a mesma conta em vários computadores, o texto lido pelo GLM-OCR e os embeddings que um computador já pagou viajam pela nuvem do EntropIA. Outro computador com o mesmo Zotero e a mesma configuração de OCR e embeddings completa **Obras** e **Passagens** com esses resultados em vez de pedi-los de novo ao provedor. O mesmo vale para os embeddings das suas coleções. Ao entrar pela primeira vez, o computador espera um momento pela nuvem antes da primeira chamada paga.
+> **Custos e privacidade.** No Lite com OCRH, ler PDFs digitalizados de uma biblioteca grande pode significar uma quantidade importante de páginas pagas ao GLM-OCR, e o texto das obras é enviado ao OpenRouter para calcular seus embeddings. No Pro, com OCR e embeddings locais, nada é pago nem enviado, mas processar uma biblioteca grande leva tempo. Teste primeiro com uma biblioteca ou um grupo pequeno.
+
+> **Não se paga duas vezes.** Se você usa a [sincronização](#capitulo-15-sincronizacion-y-nube) com a opção **Tudo** e a mesma conta em vários computadores, o texto lido pelo GLM-OCR e os embeddings que um computador já pagou viajam pela nuvem do EntropIA. Outro computador com o mesmo Zotero e a mesma configuração de OCR e embeddings completa **Obras** e **Passagens** com esses resultados em vez de pedi-los de novo ao provedor. O mesmo vale para os embeddings das suas coleções. Ao entrar pela primeira vez, o computador espera um momento pela nuvem antes da primeira chamada paga.
 
 **Percorrer a Biblioteca.** O botão **Biblioteca** da barra superior (o ícone dos livros) mostra as obras sincronizadas como cartões, igual às coleções:
 
@@ -1040,10 +1042,10 @@ A busca envia sua consulta ao provedor de embeddings para buscar por significado
 Alguns PDFs trazem um texto digital que parece completo mas é ilegível, ou foram processados com uma versão anterior que não detectava isso. **Reprocessar texto**, na Biblioteca e no cabeçalho de uma obra com PDF, procura esses casos e os lê de novo.
 
 1. Clique em **Reprocessar texto**. O EntropIA revisa os anexos (**Procurando obras com texto danificado…**).
-2. Leia o resumo: anexos e páginas afetadas, **Páginas para GLM-OCR**, páginas corrigidas sem OCR, OCR reaproveitado e o **Custo estimado** em dólares. **Não enfileirados** lista os anexos que não podem ser lidos ou que já estão em processamento.
-3. Clique em **Reprocessar (≈ USD …)** para colocá-los na fila ou em **Cancelar**.
+2. Leia o resumo: anexos e páginas afetadas, **Páginas para GLM-OCR** (ou **Páginas para OCRL**), páginas corrigidas sem OCR, OCR reaproveitado e o **Custo estimado** em dólares, que com OCRL é **sem custo de OCR**. **Não enfileirados** lista os anexos que não podem ser lidos ou que já estão em processamento.
+3. Clique em **Reprocessar (≈ USD …)** (com OCRL, **Reprocessar**) para colocá-los na fila ou em **Cancelar**.
 
-O custo é uma estimativa (supõe cerca de 3000 unidades de texto por página); o preço real é cobrado pelo provedor. O andamento, a pausa e o cancelamento ficam em **Configurações → Lotes**.
+Com o GLM-OCR, o custo é uma estimativa (supõe cerca de 3000 unidades de texto por página); o preço real é cobrado pelo provedor. O andamento, a pausa e o cancelamento ficam em **Configurações → Lotes**.
 
 <a id="anotaciones-zotero"></a>
 ### 12.7. Anotar os PDFs da Biblioteca
@@ -1369,7 +1371,7 @@ Os lotes permitem processar várias coleções de uma vez: **OCR** para reconhec
 
 1. Abra **Configurações → Lotes** e selecione uma ou várias coleções. **Selecionar tudo** marca todas as disponíveis.
 2. Escolha **OCR** para reconhecer palavras em imagens ou PDF (com **Incluir texto nativo** marcado, também passam pelo OCR as páginas que só têm o texto nativo do PDF, que é substituído; as que já passaram pelo OCR são ignoradas do mesmo jeito), **Embeddings** para preparar uma comparação por semelhança, **Entidades**, **Triplas**, **Correção de OCR**, **Resumos**, ou várias ao mesmo tempo. Depois, clique em **Analisar seleção**. No Lite, se você marcou Embeddings, Entidades, Triplas, Correção de OCR, Resumos ou um esquema e ainda não salvou a chave do OpenRouter, o botão fica desabilitado e, ao passar o cursor, indica que primeiro é preciso cadastrá-la em **Configurações → APIs remotas → OpenRouter**. No Pro, a chave do OpenRouter só é exigida para as operações configuradas no modo remoto e para a **Correção de OCR** em lote.
-   **No Pro**, com o **Modo OCRH** em **Local**, o lote usa o OCRL (layout + PaddleOCR, segundos por página). Marque **OCRH local** para que ele use layout + OCRH local (PaddleOCR-VL ou GLM-OCR): mais preciso e muito mais lento. Sem uma GPU capaz de rodar o GLM-OCR, o formulário avisa que o OCRH local leva cerca de 15 minutos por página. O mesmo acontece com o botão **OCRH** de um documento: antes de executá-lo no processador, ele pergunta e oferece **Usar OCRL** ou **Executar OCRH mesmo assim**.
+   Junto de **OCR**, escolha **OCRL** ou **OCRH**. O **OCRL** lê no seu computador, grátis e sem chave, em segundos por página; no Lite, ou no Pro se você escolheu o motor do Lite, o EntropIA pergunta antes de baixar o seu pacote (67 MiB), se ele estiver faltando. O **OCRH** usa o GLM-OCR no Lite e o **Modo OCRH** no Pro; em **Local**, executa layout + OCRH local (PaddleOCR-VL ou GLM-OCR), muito mais lento. **OCRH** já vem escolhido, exceto no Pro com o **Modo OCRH** em **Local**, em que vem escolhido **OCRL**. Os fluxos salvos que você já tinha continuam como antes; os novos lembram a sua escolha. No Pro, sem uma GPU capaz de rodar o GLM-OCR, o formulário avisa que o OCRH local leva cerca de 15 minutos por página. O mesmo acontece com o botão **OCRH** de um documento: antes de executá-lo no processador, ele pergunta e oferece **Usar OCRL** ou **Executar OCRH mesmo assim**.
 3. Revise quais documentos e tarefas a proposta inclui. Se o alcance não estiver correto, descarte-a.
 4. Quando a análise terminar, clique em **Iniciar lote**.
 5. Acompanhe o estado na aba ou pelo indicador de lotes da barra inferior.
@@ -1387,7 +1389,7 @@ Um OCR concluído sem texto pode contar como completo. Abra essa página e revis
 
 O que você pede à mão em um documento — por exemplo, clicar em **OCRH** — passa na frente dos lotes em segundo plano. Nesta aba também aparecem os processos da [Biblioteca](#biblioteca): a sincronização de uma biblioteca do Zotero e o [reprocessamento de texto](#reprocesar-texto), com seu andamento, pausa e cancelamento. Também aparecem os lotes preparados por um [assistente externo](#asistentes-externos), que são controlados como os seus.
 
-No Lite, reconhecer texto, comparar materiais e extrair entidades, triplas ou um esquema personalizado depende de serviços pela Internet e de chaves configuradas. No Pro, o lote usa o motor de cada modo das Configurações (**Modo OCRH**, **Embeddings BGE-M3**, **Modo LLM**): com os motores locais não há custo, mas o computador trabalha mais. Se você configurou o fallback do Vercel, as entidades, triplas, esquemas, a correção e os resumos usam o Vercel quando o OpenRouter falha; os embeddings não. **Entidades** e **Triplas** vêm desligadas: no Lite cada documento é uma consulta paga ao OpenRouter, e a proposta do lote informa quantos documentos passam por cada uma antes que você o inicie. **Correção de OCR** e **Resumos** também vêm desligados, e a proposta informa quantas páginas passam por cada um. No Lite, os dois são chamadas pagas ao OpenRouter por página. No Pro, **Resumos** segue o **Modo LLM** e roda localmente com o Gemma quando o modo é local (não exige o OpenRouter); já a **Correção de OCR** em lote ainda exige uma chave do OpenRouter habilitada na interface (mesmo que exista o corretor local Qwen3-VL para páginas individuais). Os resultados aparecem no painel direito de cada documento, como se você usasse **NER** ou **TRIPLET** um por um, e convém revisá-los: são uma proposta do modelo. O fato de o lote mostrar andamento não garante que o serviço esteja disponível nem que cada tarefa termine corretamente.
+No Lite, reconhecer texto com OCRH, comparar materiais e extrair entidades, triplas ou um esquema personalizado depende de serviços pela Internet e de chaves configuradas. No Pro, o lote usa o motor de cada modo das Configurações (**Modo OCRH**, **Embeddings BGE-M3**, **Modo LLM**): com os motores locais não há custo, mas o computador trabalha mais. Se você configurou o fallback do Vercel, as entidades, triplas, esquemas, a correção e os resumos usam o Vercel quando o OpenRouter falha; os embeddings não. **Entidades** e **Triplas** vêm desligadas: no Lite cada documento é uma consulta paga ao OpenRouter, e a proposta do lote informa quantos documentos passam por cada uma antes que você o inicie. **Correção de OCR** e **Resumos** também vêm desligados, e a proposta informa quantas páginas passam por cada um. No Lite, os dois são chamadas pagas ao OpenRouter por página. No Pro, **Resumos** segue o **Modo LLM** e roda localmente com o Gemma quando o modo é local (não exige o OpenRouter); já a **Correção de OCR** em lote ainda exige uma chave do OpenRouter habilitada na interface (mesmo que exista o corretor local Qwen3-VL para páginas individuais). Os resultados aparecem no painel direito de cada documento, como se você usasse **NER** ou **TRIPLET** um por um, e convém revisá-los: são uma proposta do modelo. O fato de o lote mostrar andamento não garante que o serviço esteja disponível nem que cada tarefa termine corretamente.
 
 <a id="corregir-y-resumir-por-lote"></a>
 ### 14.1. Corrigir o texto ou resumir em lote
@@ -1410,8 +1412,12 @@ As entidades e as triplas sempre buscam a mesma coisa. Com um **esquema personal
 2. Dê um nome ao esquema e, se quiser, escolha em **Modelo** um só para este esquema: é uma lista com busca como em [Nova investigação](#capitulo-10-investigacion), com o catálogo do OpenRouter ou com o que o seu servidor próprio publica, conforme o mecanismo ativo. **O modelo geral** usa o de **Parâmetros do modelo**; cada mecanismo guarda sua escolha e trocar de mecanismo a restaura sem apagar a outra. Só é possível escolher um modelo do catálogo; se o servidor próprio publica um só, ele escolhe sozinho. O catálogo do OpenRouter é carregado com a chave salva; sem ela, o campo avisa e oferece **Abrir Configurações**. Adicione um **Campo** para cada dado. Em **O que é (ajuda o modelo)** explique com suas palavras o que o modelo deve procurar, por exemplo «nome da embarcação».
 3. Para uma lista de valores simples, marque **Pode se repetir** no campo. Para registrar cada pessoa de uma família, escolha **Grupo**, dê o nome «Pessoas» e marque **Pode se repetir**. Use **Adicionar campo filho** para nome e idade. Você pode aninhar até cinco níveis de grupos, por exemplo para listar os empregos de cada pessoa.
 4. Clique em **Salvar esquema**. Ele fica selecionado em **Esquema personalizado**.
-5. Selecione as coleções e clique em **Analisar seleção**. A proposta informa quantos documentos passam pelo esquema. Depois, **Iniciar lote**.
-6. Quando terminar, escolha o esquema e clique em **Mostrar resultados**. A tabela mostra uma linha por caso, com o documento de onde ele saiu.
+5. Antes do lote completo, teste o esquema: selecione uma ou mais coleções e, em **Teste com uma amostra**, escolha o **Tamanho da amostra** (de 1 a 10 documentos) e clique em **Processar amostra aleatória**. Só entram documentos que já têm texto; se nenhum tiver, passe-os primeiro pelo OCR. **Parar** encerra o teste ao terminar o documento em andamento.
+6. Compare os resultados com os documentos. Se for preciso, ajuste os campos, os esclarecimentos ou o modelo com **Editar** e salve, ou mude os parâmetros nas Configurações. **Processar esta amostra novamente** usa os mesmos documentos e acrescenta uma coluna ao lado da anterior, com a versão do esquema, o modelo e os parâmetros de cada teste. **Processar amostra aleatória** escolhe outra amostra; as anteriores continuam na lista **Amostra** até você clicar em **Descartar amostra**.
+7. Selecione as coleções e clique em **Analisar seleção**. A proposta informa quantos documentos passam pelo esquema. Depois, **Iniciar lote**.
+8. Quando terminar, escolha o esquema e clique em **Mostrar resultados**. A tabela mostra uma linha por caso, com o documento de onde ele saiu.
+
+Os resultados dos testes ficam separados: não aparecem em **Mostrar resultados** nem nos downloads, e o lote completo também processa os documentos da amostra. No Lite, cada documento de cada teste é uma consulta paga ao OpenRouter; esse gasto não é somado ao consumo mostrado nos lotes. No Pro, quem decide é o **Modo LLM**: no modo local, o teste roda com o modelo local mesmo que o esquema tenha outro escolhido; para comparar modelos do OpenRouter, escolha o modo OpenRouter. Cada coluna indica o modelo que respondeu. Se um resultado diz que não foi possível ler a resposta, isso não significa que não haja casos: aumente **maxTokens** em **Parâmetros do modelo** ou teste outro modelo.
 
 **Ver registro** mostra cada grupo separadamente. Se a versão do esquema for conhecida, você pode corrigir valores, adicionar ou remover registros filhos e salvar. Enquanto houver correções, o reprocessamento não substitui os resultados desse documento e esquema. Confirme **Restaurar original** apenas se quiser descartar as correções desse registro e remover a proteção.
 
@@ -1437,11 +1443,21 @@ A sincronização é opcional. Se você trabalha em um único computador, pode d
 
 1. Abra **Configurações → Sincronização**.
 2. Entre ou escolha **Registrar conta** se ainda não tiver uma. A senha nova deve ter pelo menos 10 caracteres. Depois de se registrar, clique em **Entrar**: o registro não inicia a sincronização.
-3. Use **Sincronizar agora** ou ative **Sincronização automática** e escolha um intervalo em minutos (mínimo 1). Esses controles se aplicam a partir da própria seção, não com o salvamento das APIs.
-4. Revise os computadores conectados, o espaço e o seu plano. Você pode revogar outros computadores; para o atual, saia da conta.
-5. Para deixar de usar a conta neste computador, use **Sair**.
+3. Em **O que você quer sincronizar?**, escolha **Só escritos** (a opção padrão) ou **Tudo**.
+4. Use **Sincronizar agora** ou ative **Sincronização automática** e escolha um intervalo em minutos (mínimo 1). Esses controles se aplicam a partir da própria seção, não com o salvamento das APIs.
+5. Revise os computadores conectados, o espaço e o seu plano. Você pode revogar outros computadores; para o atual, saia da conta.
+6. Para deixar de usar a conta neste computador, use **Sair**. As alterações não sincronizadas não se perdem: elas, e as que você fizer sem sessão, são enviadas quando você entrar de novo com a mesma conta.
 
-O EntropIA (Lite e Pro) usa o serviço incluído; não é possível mudar o endereço dele nem escolher coleções individuais para sincronizar. Se a primeira sincronização incluir mais de 500 MiB (cerca de 525 MB), o EntropIA pede sua confirmação antes de continuar.
+**O que é sincronizado.** Há duas opções, que você pode mudar a qualquer momento:
+
+- **Só escritos** (padrão, com qualquer plano): os documentos de Escrita, com suas imagens e citações.
+- **Tudo:** além disso, as coleções, as fotos, os arquivos e o resto do banco de dados. Ocupa mais espaço no servidor.
+
+A escolha se aplica a todos os seus computadores: você a faz em um e os demais a adotam na próxima sincronização. Ela fica salva na sua conta, e para mudá-la é preciso ter conexão. Ao escolher **Tudo**, o EntropIA pede confirmação (**Sincronizar tudo**), porque cada computador envia o que tinha ficado sem enviar e baixa o que lhe falta. Os computadores com uma versão do EntropIA anterior a esta opção continuam sincronizando tudo até que você os atualize. Voltar para **Só escritos** não apaga nada do que já está no servidor: fica lá até que você o remova com **Liberar espaço na nuvem** ([15.2](#capitulo-15-sincronizacion-y-nube)).
+
+> **Atenção:** com **Só escritos**, suas fotos e coleções não ficam salvas na nuvem. Para protegê-las, faça [backups](#copias-de-seguridad).
+
+O EntropIA (Lite e Pro) usa o serviço incluído; não é possível mudar o endereço dele nem escolher coleções individuais para sincronizar. Com **Tudo**, o EntropIA também pode pedir sua confirmação se a primeira sincronização ultrapassar 500 MiB (cerca de 525 MB).
 
 ### 15.2. Estados, erros e dados
 
@@ -1451,9 +1467,11 @@ O indicador inferior pode mostrar que a sincronização está em dia, que há at
 
 **Atualizar conflitos** consulta os avisos de novo; os detalhes podem ser revisados em **Registros**. **Marcar vistos** reconhece o aviso: não permite escolher uma versão nem resolve manualmente a diferença.
 
-**Refazer sincronização completa** baixa de novo o estado completo do servidor, mantendo as alterações locais que ainda não foram enviadas; serve se você precisar reconstruir o estado sincronizado neste computador. **Reverificar arquivos** coloca os arquivos na fila para reenvio a fim de verificá-los; não cria uma cópia de segurança (para isso existem os [backups](#copias-de-seguridad)). **Excluir meus dados do servidor** exige a senha e a confirmação de **Excluir tudo**. Elimina os dados remotos, mas mantém os deste computador. Não use isso como teste para resolver um erro.
+**Refazer sincronização completa** baixa de novo o estado completo do servidor, mantendo as alterações locais que ainda não foram enviadas; serve se você precisar reconstruir o estado sincronizado neste computador. **Reverificar arquivos** coloca os arquivos na fila para reenvio a fim de verificá-los; não cria uma cópia de segurança (para isso existem os [backups](#copias-de-seguridad)). **Excluir meus dados do servidor** exige a senha e a confirmação de **Excluir tudo**. Elimina os dados remotos, mas mantém os deste computador. Não use isso como teste para resolver um erro. **Reverificar arquivos** só atua com a opção **Tudo**.
 
-> **O que viaja e o que não viaja.** São sincronizadas as coleções (com o seu [Contexto para a IA](#contexto-ia)), os documentos e seus arquivos, textos, notas, tópicos, anotações, entidades e seus [aliases](#alias-de-entidades), relações (com sua frase de origem), resumos, embeddings e conversas do Chat. Os manuscritos de **Escrita** também são sincronizados, com suas imagens, e podem ser compartilhados com outra conta ([11.8](#compartir-manuscrito)); as investigações concluídas ou com falha viajam com seu relatório ([10.4](#capitulo-10-investigacion)). **Não** são sincronizados o catálogo nem os PDFs da [Biblioteca](#biblioteca) (cada computador os sincroniza a partir do seu Zotero, e suas anotações viajam pelo Zotero), as **Versões anteriores** de transcrições (`transcription_versions`), os assistentes externos pareados e suas pastas de entrada, as conversas do chat de ajuda, o histórico de processos de cada documento, os esquemas personalizados e suas tabelas, os fluxos salvos, as coleções de exemplo, as chaves dos provedores nem as preferências de Aparência. Quando o servidor aceita o canal derivado da Biblioteca, são sincronizados, sim, os resultados pagos de OCR por página e os embeddings derivados dessas obras, para que outro computador da mesma conta não pague por eles de novo ([12.4](#biblioteca)).
+**Liberar espaço na nuvem** aparece só com **Só escritos**. Remove da nuvem as coleções, as fotos e os arquivos; seus escritos ficam. Exige a senha e a confirmação de **Liberar espaço**. Não apaga nada dos seus computadores, mas o que estiver só na nuvem se perde: antes, confira se seus computadores têm tudo de que você precisa. O diálogo avisa se faltam baixar arquivos neste computador ou se ele nunca terminou de baixar sua biblioteca: o que faltar e não estiver em outro computador se perde. Se depois você escolher **Tudo**, seus computadores enviam tudo de novo. O que foi enviado na última hora pode permanecer: repita a operação mais tarde. Antes de liberar espaço, atualize o EntropIA e sincronize em todos os seus computadores.
+
+> **O que viaja e o que não viaja.** Com **Só escritos**, viajam apenas os manuscritos de Escrita, com suas imagens. Com **Tudo**, são sincronizadas as coleções (com o seu [Contexto para a IA](#contexto-ia)), os documentos e seus arquivos, textos, notas, tópicos, anotações, entidades e seus [aliases](#alias-de-entidades), relações (com sua frase de origem), resumos, embeddings e conversas do Chat. Os manuscritos de **Escrita** também são sincronizados, com suas imagens, e podem ser compartilhados com outra conta ([11.8](#compartir-manuscrito)); as investigações concluídas ou com falha viajam com seu relatório ([10.4](#capitulo-10-investigacion)). **Não** são sincronizados o catálogo nem os PDFs da [Biblioteca](#biblioteca) (cada computador os sincroniza a partir do seu Zotero, e suas anotações viajam pelo Zotero), as **Versões anteriores** de transcrições (`transcription_versions`), os assistentes externos pareados e suas pastas de entrada, as conversas do chat de ajuda, o histórico de processos de cada documento, os esquemas personalizados e suas tabelas, os fluxos salvos, as coleções de exemplo, as chaves dos provedores nem as preferências de Aparência. Quando o servidor aceita o canal derivado da Biblioteca, são sincronizados, sim, os resultados pagos de OCR por página e os embeddings derivados dessas obras, para que outro computador da mesma conta não pague por eles de novo ([12.4](#biblioteca)).
 
 ![Decidir, entrar, configurar e revisar o estado da sincronização.](images/14-sincronizacion-opcional.svg)
 
@@ -1468,12 +1486,12 @@ Se você precisar de outra capacidade, abra **Solicitar mudança de plano**, esc
 
 ![Captura das Configurações no Lite recém-instalado: cartões do OpenRouter, do fallback Vercel AI Gateway e do AssemblyAI ainda sem chave salva, e a fileira de abas, incluindo Assistentes e Aparência.](images/EntropIA-Configuracion.webp)
 
-Abra **Configurações** com o botão de engrenagem da barra superior. O Lite tem **14 abas** e o Pro tem **17 abas**, porque acrescenta **Motores** (a aba inicial no Pro), **Modelos locais** e **Dependências de IA**. Se você sair das Configurações ou pressionar **Esc** com alterações não salvas, aparece um aviso para voltar e salvar ou confirmar com **Descartar alterações**:
+Abra **Configurações** com o botão de engrenagem da barra superior. O Lite tem **15 abas** e o Pro tem **17 abas**, porque acrescenta **Motores** (a aba inicial no Pro) e **Dependências de IA**. Se você sair das Configurações ou pressionar **Esc** com alterações não salvas, aparece um aviso para voltar e salvar ou confirmar com **Descartar alterações**:
 
 | Aba | Para que serve | Recomendação inicial |
 |---|---|---|
-| **Motores** *(só Pro, inicial)* | Escolher onde cada tarefa roda (**Modo LLM**, **Modo STT**, **Modo OCRH**, **Embeddings BGE-M3**, **Perfil OCRL** e **Detecção de layout da página**) ([16.7](#motores-locales-pro)). | No Pro, comece por aqui para decidir o que roda localmente e o que vai para a nuvem. |
-| **Modelos locais** *(só Pro)* | Baixar, acompanhar o andamento e excluir os modelos locais (**Gemma**, **BGE-M3**, **Reranker RAG**, **GLM-OCR**, **PaddleOCR-VL 1.6 GGUF**, **Qwen3-VL**, **PP-OCRv6 Tiny**) e o servidor local `llama-server` ([16.7](#motores-locales-pro)). | Baixe só os modelos das tarefas que você for usar localmente. |
+| **Motores** *(só Pro, inicial)* | Escolher onde cada tarefa roda (**Modo LLM**, **Modo STT**, **Modo OCRH**, **Embeddings BGE-M3**, **Motor OCRL** e **Detecção de layout da página**) ([16.7](#motores-locales-pro)). | No Pro, comece por aqui para decidir o que roda localmente e o que vai para a nuvem. |
+| **Modelos locais** | Baixar, acompanhar o andamento e excluir os modelos locais: no Lite, o **Pacote OCRL** e **Recorte de página**; no Pro, também os demais (**Gemma**, **BGE-M3**, **Reranker RAG**, **GLM-OCR**, **PaddleOCR-VL 1.6 GGUF**, **Qwen3-VL**) e o servidor local `llama-server` ([16.7](#motores-locales-pro)). | Baixe só os modelos das tarefas que você for usar localmente. |
 | **APIs remotas** | Conectar e ligar ou desligar os serviços que reconhecem texto, transcrevem áudio e ajudam com tarefas de IA. | Configure só os que você for usar; teste a conexão e salve. |
 | **Prompts** | Revisar as instruções que o EntropIA segue ao corrigir texto, resumir ou propor nomes e relações. | Mantenha os valores iniciais se não precisar mudá-los. |
 | **Parâmetros do modelo** | Ajustar o modelo e a forma como ele prepara cada resposta. | Deixe os valores padrão. |
@@ -1490,11 +1508,11 @@ Abra **Configurações** com o botão de engrenagem da barra superior. O Lite te
 | **Manutenção** | **Índice de busca → Unir palavras cortadas por hífen no fim da linha** (ativada por padrão) e revisão/reparo de versões de imagens que não correspondem ao seu layout ([16.6](#mantenimiento)). | Use-a se você vir avisos de «outra versão da imagem» em muitos documentos. |
 | **Aparência** | Mudar tema, contraste, zoom da interface, tipografia e idioma. | Ajuste a legibilidade antes de começar uma sessão longa. |
 
-No **Pro**, toda a configuração local fica concentrada nessas três abas dedicadas: **Motores**, **Modelos locais** e **Dependências de IA** ([16.7](#motores-locales-pro)). O Lite não tem motores locais nem essas três abas.
+No **Pro**, toda a configuração local fica concentrada em três abas: **Motores**, **Modelos locais** e **Dependências de IA** ([16.7](#motores-locales-pro)). O Lite só tem **Modelos locais**: o seu único motor de reconhecimento de texto local é o OCRL.
 
 ### 16.1. Configurar provedores
 
-Em **APIs remotas**, cada um dos cinco cartões de provedor (**OpenRouter**, **Alternativa: Vercel AI Gateway**, **AssemblyAI**, **GLM-OCR** e **Zotero**) inclui também o interruptor **Usar esta API**: desligá-lo pausa o uso desse serviço sem apagar a chave salva no chaveiro do sistema, e ligá-lo de novo o reativa imediatamente.
+Em **APIs remotas**, cada um dos cinco cartões de provedor (**OpenRouter**, **Alternativa: Vercel AI Gateway**, **AssemblyAI**, **GLM-OCR** e **Zotero**) inclui também o interruptor **Usar esta API**: desligá-lo pausa o uso desse serviço sem apagar a chave salva no chaveiro do sistema, e ligá-lo de novo o reativa imediatamente. No Lite, o cartão **OCR da Biblioteca** escolhe com que se leem as páginas digitalizadas das suas obras do Zotero: **OCRH**, o valor inicial, ou **OCRL** ([12.4](#biblioteca)).
 
 1. Procure o provedor da tarefa de que você precisa e confira se **Usar esta API** está ligado.
 2. Cole a chave de acesso em **Chave de API**. Use o controle para mostrá-la ou ocultá-la ao revisá-la.
@@ -1618,7 +1636,7 @@ Se o acervo mudou entre a revisão e a aplicação, nada é aplicado e é precis
 <a id="motores-locales-pro"></a>
 ### 16.7. Motores, modelos locais e dependências de IA (só Pro)
 
-O EntropIA Pro traz motores de IA que rodam no seu computador e organiza a configuração deles em três abas exclusivas: **Motores** (aba inicial no Pro), **Modelos locais** e **Dependências de IA**. Na primeira vez que você abre o Pro, ele baixa sua **base de IA** (cerca de 2,2 GB, verificada com assinatura) e depois instala as dependências; um aviso mostra o andamento e permite pausar ou tentar de novo. Os modelos maiores são baixados em **Modelos locais** ou com **Preparar o EntropIA Pro**.
+O EntropIA Pro traz motores de IA que rodam no seu computador e organiza a configuração deles em três abas: **Motores** (aba inicial no Pro), **Modelos locais** e **Dependências de IA**. Na primeira vez que você abre o Pro, ele baixa sua **base de IA** (cerca de 2,2 GB, verificada com assinatura) e depois instala as dependências; um aviso mostra o andamento e permite pausar ou tentar de novo. Os modelos maiores são baixados em **Modelos locais** ou com **Preparar o EntropIA Pro**.
 
 #### Aba Motores
 
@@ -1628,12 +1646,12 @@ O EntropIA Pro traz motores de IA que rodam no seu computador e organiza a confi
 | **Embeddings BGE-M3** | **API do OpenRouter** ou **ONNX local** | **Pasta do modelo BGE-M3 local** permite apontar para outra pasta com `model.onnx`, `model.onnx_data` e `tokenizer.json`. |
 | **Modo STT** | **Local**, **AssemblyAI**, **Automático** | **Motor STT local**: **Parakeet (rápido)** (cerca de 2,5 GB, 25 idiomas; não exige o ambiente Python) ou **Whisper** (exige o Faster Whisper em **Dependências de IA**). **Detectar falantes**: até 4, só com o Parakeet (cerca de 400 MB a mais). |
 | **Modo OCRH** | **Local**, **GLM-OCR (z.ai)**, **Automático** | **Motor OCRH local**: **Automático** (GLM-OCR local ou PaddleOCR-VL 1.6 GGUF na GPU, se estiverem instalados; senão, PaddleOCR-VL na CPU), **GLM-OCR local** (~1,4 GB, GPU ≥4 GB de VRAM), **PaddleOCR-VL 1.6 GGUF** (na GPU via `llama-server`) ou **PaddleOCR-VL** (CPU). Muda sem reiniciar. |
-| **Perfil OCRL** | **Preciso (PP-OCRv5 Latin)** ou **Rápido (PP-OCRv6 Tiny)** | **Preciso (PP-OCRv5 Latin)** vem incluído com a base de IA; **Rápido (PP-OCRv6 Tiny)** é baixado à parte (~3 MB) em **Modelos locais**. |
-| **Detecção de layout da página** | **Limiar de detecção de caixas** (`0,1` a `0,9`; padrão `0,4`) | Usa o `PP-DocLayoutV3` antes de ler, compartilhado pelo OCRL e pelo OCRH local (GLM-OCR e PaddleOCR-VL) para detectar as mesmas caixas de texto, títulos e imagens. Um valor mais baixo encontra mais caixas (e mais ruído das margens); um mais alto pode perder títulos. Vale a partir da próxima página que você processar. |
+| **Motor OCRL** | **PP-DocLayoutV3 + PP-OCRv5 Latin** (padrão) ou **PP-DocLayoutV4 + PP-OCRv6 Tiny** | O primeiro vem com a base de IA do Pro e é o que o Pro já usava: atualizar não muda o seu motor, a não ser que você tivesse escolhido o perfil **Rápido (PP-OCRv6 Tiny)** de versões anteriores: esse perfil não existe mais e, para continuar com o Tiny, é preciso escolher o segundo. O segundo é o do EntropIA Lite, a opção mais rápida: nos testes do projeto levou cerca de metade do tempo e encontrou menos palavras. É baixado uma única vez (67 MiB), na primeira vez que você usa o OCRL depois de escolhê-lo e de o app perguntar, ou em **Modelos locais**. O motor escolhido vale para o botão **OCRL**, os lotes e a Biblioteca. |
+| **Detecção de layout da página** | **Limiar de detecção de caixas** (`0,1` a `0,9`; padrão `0,4`) | Usa o `PP-DocLayoutV3` antes de ler, compartilhado pelo OCRL com PP-OCRv5 Latin e pelo OCRH local (GLM-OCR e PaddleOCR-VL) para detectar as mesmas caixas de texto, títulos e imagens. O PP-DocLayoutV4 não usa este limiar. Um valor mais baixo encontra mais caixas (e mais ruído das margens); um mais alto pode perder títulos. Vale a partir da próxima página que você processar. |
 
 #### Aba Modelos locais
 
-Reúne os cartões de download e gerenciamento dos modelos instalados no computador, com estado, barra de progresso, **Baixar modelos**, **Tentar baixar de novo** e botões para liberar espaço (**Excluir modelos** ou **Excluir PP-OCRv6 Tiny**):
+Reúne os cartões de download e gerenciamento dos modelos instalados no computador, com estado, barra de progresso, **Baixar modelos**, **Tentar baixar de novo** e botões para liberar espaço (**Excluir modelos** ou **Excluir pacote OCRL**). No Lite mostra só o pacote OCRL e o recorte de página:
 
 - **Modelo local:** arquivo GGUF para Chat, resumos, relações, esquemas e ajuda local. Sem ele, essas funções usam o OpenRouter (se estiver configurado) ou ficam desabilitadas.
 - **Embeddings BGE-M3:** download do modelo ONNX local.
@@ -1641,7 +1659,7 @@ Reúne os cartões de download e gerenciamento dos modelos instalados no computa
 - **GLM-OCR local:** modelos (~1,4 GB) para OCRH de alta precisão na GPU (≥4 GB de VRAM).
 - **PaddleOCR-VL 1.6 GGUF:** variante GGUF do PaddleOCR-VL acelerada na GPU por meio do `llama-server`.
 - **Corretor local (Qwen3-VL):** modelo de 4B (~2,9 GB, GPU ≥6 GB de VRAM). Com o **Modo LLM** em **Local** ou **Automático**, o `OCRC` o prefere automaticamente quando ele está instalado e há uma GPU compatível, mesmo que você tenha uma chave do OpenRouter salva.
-- **PP-OCRv6 Tiny:** modelo leve (~3 MB) para o perfil rápido do OCRL; você pode removê-lo quando quiser com **Excluir PP-OCRv6 Tiny**.
+- **Pacote OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny):** o motor OCRL do Lite (67 MiB); no Pro só é necessário se você o escolher em **Motor OCRL**. Você pode removê-lo quando quiser com **Excluir pacote OCRL**.
 
 **Servidor local (`llama-server`).** O GLM-OCR local, o **PaddleOCR-VL 1.6 GGUF**, o corretor **Qwen3-VL** e o **Gemma 4 na GPU** (para o Chat interativo e a ajuda local) compartilham o servidor local `llama-server`. O aplicativo detecta sua placa de vídeo e, com **Baixar llama-server**, baixa a compilação correspondente: **CUDA** no Windows com GPU NVIDIA (~656 MB), **Vulkan** no Windows com GPU AMD ou Intel (~33 MB), **ROCm/HIP** no Linux com GPU AMD ou Intel (~244 MB, com fallback **Vulkan** de ~32 MB) e **Metal** no macOS com Apple Silicon (~12 MB). No Linux Pro (`.deb`), a compilação CUDA do `llama-server` já vem incluída no instalador. São necessários pelo menos 4 GB de memória de vídeo para o OCRH na GPU e 6 GB para o Qwen3-VL ou a IA de texto na GPU; o cartão avisa quando a placa não é suficiente. Sem uma GPU compatível, o cartão indica que nada é baixado e que convém usar o PaddleOCR-VL na CPU e a correção pelo OpenRouter. Os modelos e o servidor ficam nas pastas do aplicativo e não entram nos backups: são baixados de novo.
 
@@ -1729,7 +1747,7 @@ Se você usa a sincronização, ao abrir o EntropIA de novo o backup recuperado 
 
 1. Crie ou escolha uma coleção e clique em **Importar documento**.
 2. Abra o PDF e escolha a primeira página.
-3. Em **Texto**, execute o **OCRH**. No Lite, você precisa do GLM-OCR configurado e de conexão; no Pro, pode usar o **OCRL** ou o **OCRH** local, sem conexão.
+3. Em **Texto**, execute o **OCRL** ou o **OCRH**. O OCRL roda no seu computador; o OCRH precisa do GLM-OCR configurado e de conexão no Lite, e no Pro pode ser local.
 4. Compare o texto com a imagem; corrija nomes ou números lidos errado. Se faltar um parágrafo inteiro ou o final de um, abra **Layout** e [corrija essa caixa](#corregir-cajas) em vez de digitá-lo à mão.
 5. Pesquise uma palavra em **Busca** ou na barra superior. Se ela não aparecer, use **Análise → INDEX** e repita a busca.
 
@@ -1845,7 +1863,7 @@ O link guarda um instantâneo e permite consultar a nota de novo; ele não atual
 |---|---|
 | Nenhum texto aparece depois de importar | A importação não reconhece texto automaticamente (só salva o texto nativo dos PDFs digitais). Abra **Texto** e use **OCRH** para uma imagem ou PDF compatível, ou **STT** para passar o áudio para texto. |
 | O reconhecimento de texto produziu erros | Compare o resultado com a imagem e corrija o que for necessário. Para fotos, use PNG/JPG e confira se a imagem não está borrada, inclinada ou escura. |
-| O OCRH não está disponível ou dá erro | No Lite, o reconhecimento de texto precisa de Internet. Verifique o GLM-OCR em **Configurações → APIs remotas**, teste a conexão e salve as alterações. No Pro, verifique o **Modo OCRH** em **Configurações → Motores** e o motor local escolhido. |
+| O OCRH não está disponível ou dá erro | No Lite, o OCRH precisa de Internet; o **OCRL** não. Verifique o GLM-OCR em **Configurações → APIs remotas**, teste a conexão e salve as alterações. No Pro, verifique o **Modo OCRH** em **Configurações → Motores** e o motor local escolhido. |
 | Não encontro um documento | Abra a coleção certa, limpe os filtros e procure pelo nome em **Pesquisar documentos...** ou use a busca superior. |
 | Uma busca não retorna resultados | Confira se o texto da página certa foi reconhecido. Em **Análise**, clique em **INDEX** para prepará-lo e tente uma palavra mais curta ou escrita de outra forma. |
 | **Páginas semelhantes** não mostra resultados | Confira se a página ou o arquivo tem texto e se o **EMBED** terminou. No Lite, verifique a conexão com o OpenRouter; no Pro, o motor de embeddings escolhido. |
@@ -1883,7 +1901,7 @@ O link guarda um instantâneo e permite consultar a nota de novo; ele não atual
 | Um PDF do Internet Archive diz que é restrito, criptografado ou privado | O Internet Archive não permite baixá-lo. Procure outra edição ou um arquivo derivado que esteja disponível. |
 | Uma importação do Internet Archive foi interrompida | Abra de novo o diálogo do Internet Archive e use **Importações em andamento → Retomar importação** (ou, para uma fila de uma busca inteira, **Continuar a fila**). |
 | A Biblioteca está vazia | Você ainda não sincronizou nenhuma biblioteca. Abra o Zotero e, em **Escrita → Zotero**, clique em **Sincronizar biblioteca**. |
-| A sincronização da Biblioteca está pausada ou em espera | **Pausado:** o Zotero não responde ou a comunicação local dele está desligada; o EntropIA tenta de novo sozinho. **Em espera:** falta configurar o OpenRouter ou o GLM-OCR (ou, no Pro, o motor local escolhido); a mensagem indica qual. |
+| A sincronização da Biblioteca está pausada ou em espera | **Pausado:** o Zotero não responde ou a comunicação local dele está desligada; o EntropIA tenta de novo sozinho. **Em espera:** falta configurar o OpenRouter ou o GLM-OCR, ou baixar o pacote OCRL; a mensagem indica qual. |
 | O Chat diz que não buscou na Biblioteca | Não há bibliotecas escolhidas sincronizadas, a indexação não terminou ou não foi possível calcular a consulta com o provedor de embeddings. Leia o aviso e verifique **Configurações → APIs remotas → OpenRouter**. |
 | **Relações 3D** não mostra nada | A coleção ainda não tem triplas. Extraia-as com **TRIPLET** ou com um lote de **Triplas**. |
 | O backup falha | Confira se a pasta escolhida existe e tem espaço (por exemplo, se o disco está conectado). Se houver outro backup em andamento, espere ele terminar. |
@@ -1923,7 +1941,7 @@ Antes de pedir ajuda, anote o nome da tela, o passo, a mensagem exata, o formato
 
 > **Importante**
 >
-> No Lite, o OCR, a transcrição, o Chat e muitas ações de IA enviam conteúdo ao provedor externo que realiza a tarefa. No Pro, escolha os modos **Local** para que o conteúdo não saia do computador; Investigar, o agente de Escrita e a correção de caixas usam serviços remotos nas duas variantes, e o chat de ajuda também, exceto no Pro com o **Modo LLM** em **Local**. Sincronizar uma biblioteca do Zotero na Biblioteca também envia o texto das obras ao OpenRouter e as páginas digitalizadas ao GLM-OCR. A sincronização envia dados ao serviço de nuvem só quando você configura uma conta e a ativa. Revise as condições do provedor antes de usar material confidencial.
+> No Lite, o OCRH, a transcrição, o Chat e muitas ações de IA enviam conteúdo ao provedor externo que realiza a tarefa. No Pro, escolha os modos **Local** para que o conteúdo não saia do computador; Investigar e o agente de Escrita usam serviços remotos nas duas variantes, e o chat de ajuda também, exceto no Pro com o **Modo LLM** em **Local**. Sincronizar uma biblioteca do Zotero na Biblioteca também envia o texto das obras ao OpenRouter e, no Lite com OCRH, as páginas digitalizadas ao GLM-OCR. A sincronização envia dados ao serviço de nuvem só quando você configura uma conta e a ativa. Revise as condições do provedor antes de usar material confidencial.
 
 > **Importante**
 >

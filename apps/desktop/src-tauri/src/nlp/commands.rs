@@ -1486,12 +1486,29 @@ pub async fn ocr_plain_texts(texts: Vec<String>) -> Result<Vec<String>, String> 
         ));
     }
     tokio::task::spawn_blocking(move || {
-        texts
-            .iter()
-            .map(|text| crate::ocr::markup::ocr_plain_text(text))
-            .collect()
+        // Keep short batches on the blocking worker. For a large collection,
+        // convert disjoint slices in place so completion order cannot reorder pages.
+        let mut texts = texts;
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        let batch = texts.len().div_ceil(workers).max(64);
+        let local_len = batch.min(texts.len());
+        let (local, rest) = texts.split_at_mut(local_len);
+        let convert = |pages: &mut [String]| {
+            for page in pages {
+                *page = crate::ocr::markup::ocr_plain_text(page);
+            }
+        };
+        std::thread::scope(|scope| -> std::io::Result<()> {
+            for pages in rest.chunks_mut(batch) {
+                std::thread::Builder::new().spawn_scoped(scope, move || convert(pages))?;
+            }
+            convert(local);
+            Ok(())
+        })
+        .map(|()| texts)
     })
     .await
+    .map_err(|e| format!("plain text task failed: {e}"))?
     .map_err(|e| format!("plain text task failed: {e}"))
 }
 
@@ -1508,6 +1525,24 @@ mod plain_texts_tests {
         ];
         let plain = ocr_plain_texts(texts).await.unwrap();
         assert_eq!(plain, ["Huelga general", "Paro en el puerto"]);
+    }
+
+    #[tokio::test]
+    async fn large_uneven_batch_matches_serial_conversion_at_every_position() {
+        let texts: Vec<_> = (0..2282)
+            .map(|i| match i % 5 {
+                0 => format!("<table><tr><th>Año {i}</th><td>20,5</td></tr></table>"),
+                1 => format!("## Página {i}\r\n\r\n![](image)\n**Texto**"),
+                2 => format!("  {i}\u{85}\n\n\n> Una cita"),
+                3 => String::new(),
+                _ => format!("<div>Sección {i}</div>\n{}", "una línea más\n".repeat(80)),
+            })
+            .collect();
+        let expected: Vec<_> = texts
+            .iter()
+            .map(|text| crate::ocr::markup::ocr_plain_text(text))
+            .collect();
+        assert_eq!(ocr_plain_texts(texts).await.unwrap(), expected);
     }
 
     #[tokio::test]

@@ -822,6 +822,39 @@ describe('ItemRepo', () => {
       return db
     }
 
+    it('skips document lookups when all entities and triples belong to individual files', async () => {
+      const db = createStatsSqlite()
+      let documentReads = 0
+      db.function('read_item', (value) => {
+        documentReads++
+        return value
+      })
+      // Count real SQLite evaluations, not elapsed time or a particular query plan.
+      for (const table of ['entities', 'triples']) {
+        db.exec(`
+          DELETE FROM ${table} WHERE asset_id IS NULL;
+          ALTER TABLE ${table} RENAME TO stored_${table};
+          CREATE VIEW ${table} AS
+            SELECT read_item(item_id) AS item_id, asset_id FROM stored_${table};
+        `)
+      }
+
+      expect(await repoOver(db).getCollectionStats('col-1')).toEqual({
+        items: 3,
+        assets: 5,
+        ocr: 2,
+        embeddings: 2,
+        ner: 1,
+        triples: 1,
+        pdfPages: 1,
+        images: 2,
+        audios: 2,
+        texts: 0,
+        stt: 1,
+      })
+      expect(documentReads).toBe(0)
+    })
+
     it('counts items, all assets, and processed assets across real SQLite rows', async () => {
       const db = createStatsSqlite()
       const rawClient = {
@@ -872,6 +905,35 @@ describe('ItemRepo', () => {
       })
     })
 
+    it('scans collection assets once and still counts documents without files', async () => {
+      const sqlite = createStatsSqlite()
+      let reads = 0
+      sqlite.function('read_item', (itemId) => {
+        reads++
+        return itemId
+      })
+      sqlite.exec(`
+        INSERT INTO items VALUES ('empty','Empty','col-1',NULL,0,0);
+        CREATE TEMP VIEW assets AS
+          SELECT id, read_item(item_id) AS item_id, type, parent_asset_id FROM main.assets;
+      `)
+      const result = await repoOver(sqlite).getCollectionStats('col-1')
+      expect(result).toEqual({
+        items: 4,
+        assets: 5,
+        ocr: 2,
+        embeddings: 2,
+        ner: 2,
+        triples: 4,
+        pdfPages: 1,
+        images: 2,
+        audios: 2,
+        texts: 0,
+        stt: 1,
+      })
+      expect(reads).toBeLessThanOrEqual(7)
+    })
+
     it('maps raw row counts into the typed result', async () => {
       const rawSelectMock = vi.fn().mockResolvedValue([
         {
@@ -897,15 +959,6 @@ describe('ItemRepo', () => {
       const result = await repoWithRaw.getCollectionStats('col-1')
 
       expect(rawSelectMock).toHaveBeenCalledWith(expect.stringContaining('FROM extractions e'), [
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
-        'col-1',
         'col-1',
         'col-1',
       ])
@@ -979,6 +1032,16 @@ describe('ItemRepo', () => {
       })
     })
   })
+
+  function repoOver(db: DatabaseSync) {
+    const rawClient = {
+      select: async <T>(sql: string, params: unknown[] = []): Promise<T[]> =>
+        db
+          .prepare(sql)
+          .all(...(params as Array<null | string | number | bigint | Uint8Array>)) as T[],
+    } as unknown as DbClient
+    return new ItemRepo({} as unknown as DrizzleClient, rawClient)
+  }
 
   describe('getCorpusStats', () => {
     function createCorpusStatsSqlite() {
@@ -1091,16 +1154,7 @@ describe('ItemRepo', () => {
     }
 
     it('counts collections, documents and the OCR/STT -> Texto -> Embeddings pipeline at viewable-file granularity across the whole corpus', async () => {
-      const db = createCorpusStatsSqlite()
-      const rawClient = {
-        select: async <T>(sql: string, params: unknown[] = []): Promise<T[]> =>
-          db
-            .prepare(sql)
-            .all(...(params as Array<null | string | number | bigint | Uint8Array>)) as T[],
-      } as unknown as DbClient
-      const repoWithRaw = new ItemRepo({} as unknown as DrizzleClient, rawClient)
-
-      const result = await repoWithRaw.getCorpusStats()
+      const result = await repoOver(createCorpusStatsSqlite()).getCorpusStats()
 
       // viewable files (textUniverse, 10): cap-ocr, cap-native, cap-none,
       // img-none, img-ocr, audio-yes, audio-no, img-vec-only, pdf-ocr-vec,
@@ -1134,6 +1188,47 @@ describe('ItemRepo', () => {
       expect(result.stt).toBeLessThanOrEqual(result.sttUniverse)
       expect(result.text).toBeLessThanOrEqual(result.textUniverse)
       expect(result.embeddings).toBeLessThanOrEqual(result.text)
+    })
+
+    it('checks each extraction once and combines nonblank methods per file', async () => {
+      const sqlite = createCorpusStatsSqlite()
+      let reads = 0
+      sqlite.function('read_text', (value) => {
+        reads++
+        return value
+      })
+      sqlite.exec(`
+        INSERT INTO extractions VALUES
+          ('ex6','img-vec-only','   ','ocr',0.9,0),
+          ('ex7','cap-ocr','   ','native',0.9,0),
+          ('ex8','img-ocr','native layer','native',0.9,0),
+          ('ex9','cap-none','  text  ','ocr',0.9,0),
+          ('ex10','cap-none','native layer','native',0.9,0);
+        INSERT INTO processing_tasks VALUES
+          ('t9','ocr','img-none','blocked','configuration_changed',0,0),
+          ('t10','embedding','audio-yes','skipped',NULL,0,0),
+          ('t11','ocr','img-ocr','cancelled',NULL,0,0),
+          ('t12','ner','img-ocr','pending',NULL,0,0);
+        CREATE TEMP VIEW extractions AS
+          SELECT asset_id, method, read_text(text_content) AS text_content FROM main.extractions;
+      `)
+
+      const result = await repoOver(sqlite).getCorpusStats()
+      expect(result).toEqual({
+        collections: 2,
+        items: 6,
+        ocr: 3,
+        ocrUniverse: 5,
+        stt: 1,
+        sttUniverse: 2,
+        text: 7,
+        textUniverse: 10,
+        embeddings: 2,
+        pendingOcr: 2,
+        pendingEmbeddings: 1,
+        pausedEmbeddings: 2,
+      })
+      expect(reads).toBe(10)
     })
 
     it('maps raw row counts into the typed result', async () => {
@@ -1445,16 +1540,6 @@ describe('ItemRepo', () => {
       return db
     }
 
-    function repoOver(db: DatabaseSync) {
-      const rawClient = {
-        select: async <T>(sql: string, params: unknown[] = []): Promise<T[]> =>
-          db
-            .prepare(sql)
-            .all(...(params as Array<null | string | number | bigint | Uint8Array>)) as T[],
-      } as unknown as DbClient
-      return new ItemRepo({} as unknown as DrizzleClient, rawClient)
-    }
-
     it('orders documents by their latest import, OCR, transcription or image edit, ignoring embeddings', async () => {
       const result = await repoOver(createActivitySqlite()).findRecentActivity(10)
 
@@ -1500,6 +1585,39 @@ describe('ItemRepo', () => {
           activityAt: 3000,
         },
       ])
+    })
+
+    it('skips old history and resolves ties across pages before limiting distinct documents', async () => {
+      const sqlite = createActivitySqlite()
+      let reads = 0
+      sqlite.function('read_process', (value) => {
+        reads++
+        return value
+      })
+      sqlite.exec(`
+        CREATE INDEX idx_assets_item ON assets(item_id);
+        CREATE INDEX idx_asset_process_events_asset ON asset_process_events(asset_id, created_at);
+        UPDATE items SET created_at = 6000 WHERE id = 'i3';
+        WITH RECURSIVE edits(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM edits WHERE n < 100)
+        INSERT INTO asset_process_events SELECT 'edit-' || n, 'a1', 'text_edit', 6000 + n FROM edits;
+        INSERT INTO asset_process_events VALUES
+          ('import','a1','import',7000),
+          ('z','a1p','ocr_correction',7000),
+          ('a','a1','image_crop',7000),
+          ('newer','a1p','embedding',8000),
+          ('tie','a3','pdf_rotate',6000);
+        CREATE TEMP VIEW asset_process_events AS
+          SELECT rowid, id, asset_id, read_process(process) AS process, created_at
+            FROM main.asset_process_events;
+      `)
+
+      const result = await repoOver(sqlite).findRecentActivity(3)
+      expect(result.map(({ id, process, activityAt }) => [id, process, activityAt])).toEqual([
+        ['i1', 'ocr_correction', 7000],
+        ['i4', 'import', 6000],
+        ['i3', 'pdf_rotate', 6000],
+      ])
+      expect(reads).toBeLessThan(100) // No need to inspect the 100 superseded edits.
     })
 
     it('lists each document once and caps the result at the requested limit', async () => {

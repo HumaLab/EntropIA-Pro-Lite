@@ -197,6 +197,11 @@ impl Device {
         meta_set(&self.conn, "account_email", email).unwrap();
         meta_set(&self.conn, "device_id", &self.device_id).unwrap();
         meta_set(&self.conn, "capture_enabled", "1").unwrap();
+        meta_set(&self.conn, "sync_scope", "all").unwrap();
+        // An older server has no scope endpoint and answers 404.
+        if let Err(error) = self.api.put_sync_scope(&self.token, "all").await {
+            assert_eq!(error.status(), Some(404), "account scope: {error}");
+        }
         resp.account_id
     }
 

@@ -5,6 +5,8 @@
  * and the cloud does not jump between re-renders.
  */
 
+import { analysisSlot } from './analysis-cache'
+
 export interface CloudWordInput {
   word: string
   count: number
@@ -45,6 +47,22 @@ const SPIRAL_PITCH = 7
 const SPIRAL_ARC_STEP = 9
 /** Vertical squish so the spiral fills a landscape canvas. */
 const SPIRAL_ECCENTRICITY = 0.72
+
+const layouts = analysisSlot<{ key: string; placed: PlacedCloudWord[] }>()
+
+export function collectionCloud(
+  id: string,
+  words: CloudWordInput[],
+  width: number,
+  height: number
+) {
+  const key = JSON.stringify([width, height, words])
+  const previous = layouts.get(id)
+  if (previous?.key === key) return previous.placed
+  const placed = layoutWordCloud(words, { width, height })
+  layouts.set(id, { key, placed }, key.length * 4 + placed.length * 160)
+  return placed
+}
 
 function hashWord(word: string): number {
   let hash = 5381

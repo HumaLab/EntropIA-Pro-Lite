@@ -4,7 +4,8 @@
   import { getAssetDisplayPath, getAssetPathLabel, getAssetTypeLabel } from '$lib/item-metadata'
   import { splitHighlightedSegments } from '$lib/item-view-search'
   import { Disclosure, SearchBar } from '@entropia/ui'
-  import type { I18nKey, I18nParams } from '$lib/i18n'
+  import { formatNumber, type I18nKey, type I18nParams } from '$lib/i18n'
+  import { previewText } from '$lib/preview-text'
   import type { SimilarAsset } from '$lib/nlp'
   import type { ItemFtsResult } from '$lib/search-snippets'
   import { ThumbnailQueue, thumbnailCacheKey } from '$lib/thumbnail-queue'
@@ -65,12 +66,7 @@
   }
 
   function getSimilarAssetPreview(asset: SimilarAsset) {
-    return asset.textPreview
-      ?.split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .slice(0, 3)
-      .join(' ')
+    return previewText(asset.textPreview)
   }
 
   function isImageAsset(asset: SimilarAsset) {
@@ -246,7 +242,12 @@
                   <span class="similar-item-main">
                     <span class="similar-title-row">
                       <span class="similar-title">{getSimilarAssetTitle(asset)}</span>
-                      <span class="similar-score">{(asset.similarity * 100).toFixed(1)}%</span>
+                      <span class="similar-score">
+                        {formatNumber(asset.similarity * 100, {
+                          minimumFractionDigits: 1,
+                          maximumFractionDigits: 1,
+                        })}%
+                      </span>
                     </span>
                     {#if getSimilarAssetPreview(asset)}
                       <span class="similar-preview">{getSimilarAssetPreview(asset)}</span>

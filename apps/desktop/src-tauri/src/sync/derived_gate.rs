@@ -19,6 +19,7 @@
 //! | State | Condition | Verdict |
 //! | --- | --- | --- |
 //! | No session | no `account_id` in `sync_meta` | pay: the cache was already read with the effective account (§2.9) and nothing will arrive by itself |
+//! | Writings only | the sync scope is not "all" | pay: the engine never pulls the channel |
 //! | Unknown capability | a session but no verdict for the current epoch (or no epoch yet) | wait, bounded |
 //! | Supported, catch-up pending | advertised for this epoch and its since-zero catch-up has not finished | wait, bounded |
 //! | Supported and caught up | advertised and the catch-up finished | freshness barrier: see below |
@@ -120,6 +121,8 @@ pub enum ProceedReason {
     /// No session: the cache was read with the archive's bound account (§2.9)
     /// and no pull can arrive.
     NoSession,
+    /// The account syncs writings only: no derived pull ever runs.
+    WritingsOnly,
     /// The server confirmed it does not implement the channel for this epoch.
     Unsupported,
     /// The last pull is later than the admission and younger than `F`.
@@ -151,6 +154,7 @@ impl ProceedReason {
     pub fn as_str(self) -> &'static str {
         match self {
             ProceedReason::NoSession => "no session",
+            ProceedReason::WritingsOnly => "writings only",
             ProceedReason::Unsupported => "unsupported",
             ProceedReason::Fresh => "fresh",
             ProceedReason::LocalInput => "local input",
@@ -228,6 +232,10 @@ pub fn evaluate(conn: &Connection, task_id: &str, now_ms: i64) -> GateVerdict {
         Ok(Some(_)) => {}
         // Unreadable session metadata: pay, never withhold the owner's work.
         Err(_) => return GateVerdict::Proceed(ProceedReason::Unreadable),
+    }
+    // Writings only: the engine never runs the derived pull, so do not ask for it.
+    if super::engine::writings_only(conn) {
+        return GateVerdict::Proceed(ProceedReason::WritingsOnly);
     }
     match capability_state(conn) {
         DerivedCapability::Unsupported => return GateVerdict::Proceed(ProceedReason::Unsupported),
@@ -429,6 +437,24 @@ mod tests {
             meta_get(&conn, "derived_wait_verdict").expect("wait memory"),
             None,
             "no wait is even recorded"
+        );
+        assert!(!pull_requested(&conn).expect("pull flag"));
+    }
+
+    /// S7 (sync scope): with writings only no derived pull ever runs, so waiting
+    /// for one would only delay the work.
+    #[test]
+    fn with_writings_only_the_gate_never_waits() {
+        let conn = archive(1_000);
+        conn.execute("DELETE FROM sync_meta WHERE key = 'sync_scope'", [])
+            .expect("default scope");
+        assert_eq!(
+            proceed(evaluate(&conn, TASK, 1_000)),
+            ProceedReason::WritingsOnly
+        );
+        assert_eq!(
+            meta_get(&conn, "derived_wait_verdict").expect("wait memory"),
+            None
         );
         assert!(!pull_requested(&conn).expect("pull flag"));
     }

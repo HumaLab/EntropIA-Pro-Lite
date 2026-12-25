@@ -2,7 +2,7 @@
 
 **Español:** [README.md](./README.md) · **Português:** [README.pt.md](./README.pt.md) · **Français:** [README.fr.md](./README.fr.md)
 
-A single source tree that produces **two variants** of the desktop app for research with document corpora: **EntropIA Pro** (local + remote AI) and **EntropIA Lite** (100% remote, via APIs). Both are built from the same tree; the variant is chosen at compile time. Built for researchers and teams who organize, process, analyze, and write from collections of images, PDFs, and audio.
+A single source tree that produces **two variants** of the desktop app for research with document corpora: **EntropIA Pro** (local + remote AI) and **EntropIA Lite** (remote, via APIs, except the light OCR, which runs on the machine). Both are built from the same tree; the variant is chosen at compile time. Built for researchers and teams who organize, process, analyze, and write from collections of images, PDFs, and audio.
 
 EntropIA organizes collections, processes images/PDFs/audio, and enriches results with OCR, transcription, search, embeddings, entities, and semantic triples.
 
@@ -10,7 +10,7 @@ EntropIA organizes collections, processes images/PDFs/audio, and enriches result
 
 |                     | **EntropIA Pro**                                         | **EntropIA Lite**                                                                                 |
 | ------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| OCR                 | layout-assisted local PaddleOCR (Light) + PaddleOCR-VL, local GLM-OCR (NVIDIA, AMD, Intel or Apple GPU) or remote GLM-OCR (High); local Qwen3-VL corrector | remote GLM-OCR (Light and High use the same provider)                                             |
+| OCR                 | local OCRL with the bundled PP-DocLayoutV3 + PP-OCRv5 Latin or, by choice, the engine of Lite (PP-DocLayoutV4 + PP-OCRv6 Tiny, a 67 MiB package downloaded once) (Light) + PaddleOCR-VL, local GLM-OCR (NVIDIA, AMD, Intel or Apple GPU) or remote GLM-OCR (High); local Qwen3-VL corrector | local OCRL with PP-DocLayoutV4 + PP-OCRv6 Tiny, a 67 MiB package downloaded once (Light) + remote GLM-OCR (High) |
 | Transcription       | local Parakeet TDT or faster-whisper (optional Sortformer diarization) + AssemblyAI | AssemblyAI                                                                                        |
 | LLM / NER / RAG     | local Gemma 4 + OpenRouter; local spaCy for NER; local BGE reranker | OpenRouter (Gemma 4 by default) or a self-hosted OpenAI-compatible server; optional Vercel AI Gateway fallback |
 | Embeddings          | local BGE-M3 (ONNX) + OpenRouter (`baai/bge-m3`)         | OpenRouter (`baai/bge-m3`)                                                                        |
@@ -20,7 +20,7 @@ EntropIA organizes collections, processes images/PDFs/audio, and enriches result
 | Store MSIX identity | `CONICET.EntropIAPro`                                  | `CONICET.EntropIALite`                                                                            |
 | Built with          | `--features local-ml` + `VITE_LOCAL_ML=1`                | lean default features + `VITE_LOCAL_ML=0`                                                         |
 
-**Pro** runs AI on the machine by default (offline-first) and lets users select remote providers in settings; `auto` modes apply fallback where implemented. **Lite** is 100% remote (OpenRouter / AssemblyAI / GLM-OCR, with Vercel AI Gateway as an optional OpenRouter fallback): no native models or runtime, small installer, Microsoft Store distribution.
+**Pro** runs AI on the machine by default (offline-first) and lets users select remote providers in settings; `auto` modes apply fallback where implemented. **Lite** uses remote providers (OpenRouter / AssemblyAI / GLM-OCR, with Vercel AI Gateway as an optional OpenRouter fallback), except for OCRL, which reads on the machine with a package downloaded once and with consent (67 MiB): no models in the installer and no Python runtime, small installer, Microsoft Store distribution.
 
 ## Quick start
 
@@ -63,7 +63,7 @@ pnpm exec tauri dev   --features local-ml      # dev with hot-reload
 pnpm exec tauri build --features local-ml --bundles nsis,msi  # NSIS + MSI installers
 ```
 
-**EntropIA Lite** (lean, no MNN → starts fast):
+**EntropIA Lite** (lean; it also compiles MNN, which OCRL uses):
 
 ```powershell
 cd apps/desktop
@@ -101,7 +101,7 @@ Both variants cover the same core research workflows; the engine changes (local 
 - Home: startup view with what to resume, corpus status (OCR, embeddings, pending work), and quick access to Collections, Chat, Research, and Writing. A new archive comes with three sample collections, analysis included, kept off sync.
 - Corpus organization into collections, items, and local assets (SQLite).
 - Image, PDF, and audio ingestion, with a PDF's native text stored at import; import of PDFs and images from Internet Archive (search, collection or link; file-kind filter, whole records and whole-search queues imported in batches, with verification, deduplication and resume); exporting a collection to JSON (documents, text, notes, entities, layout) and all its text to TXT, Markdown, PDF, Word or CSV.
-- OCR Light + OCR High with layout persistence (blocks, regions, pages, bounding boxes), manual box correction re-recognised with GLM-OCR, and a record of the file each layout and text came from, to warn when they belong to another image version.
+- OCR Light + OCR High with layout persistence (blocks, regions, pages, bounding boxes), local OCRL in both variants (PP-OCRv6 Tiny in Lite; Pro starts with PP-OCRv5 Latin and can choose the engine of Lite in Engines), a choice of OCRL or OCRH in batches and, in Lite, for the Library too (in Pro OCRL reads it), manual box correction re-recognised with OCRL, and a record of the file each layout and text came from, to warn when they belong to another image version.
 - Audio transcription, with speaker renaming; hand-corrected transcriptions and texts are never replaced without confirmation.
 - LLM-assisted correction, summary, and semantic extraction, with a per-collection project context read by the chat, research, correction and the writing agent.
 - Entities (with global aliases and merge suggestions), triples with their source sentence, NER, FTS, and asset-level embeddings (RAG).
@@ -128,11 +128,11 @@ Both variants cover the same core research workflows; the engine changes (local 
 
 ## How the variant flag works
 
-The unification is a **strangler** over the Pro code: all local inference lives behind the `local-ml` Cargo feature (with a `paddle-ocr` sub-feature for MNN/PaddleOCR), mirrored by the `VITE_LOCAL_ML` frontend flag.
+The unification is a **strangler** over the Pro code: local inference lives behind the `local-ml` Cargo feature (with a `paddle-ocr` sub-feature for PP-OCRv5 and PaddleOCR-VL), except OCRL, which both variants compile with MNN. The `VITE_LOCAL_ML` flag mirrors it in the frontend.
 
 - **`cargo build --features local-ml`** = **Pro** (local + remote engines).
-- **`cargo build` (default)** = lean → **Lite** (remote only). Drops `ort`/onnxruntime, `llama-cpp-2`, MNN/`ocr-rs`, `tokenizers`, and the signed runtime download.
-- The **frontend** reads `VITE_LOCAL_ML`: in Lite it hides DependenciasTab, the deps banners, and the local-model UI, and the brand becomes "EntropIA Lite".
+- **`cargo build` (default)** = lean → **Lite** (remote, except OCRL, which uses MNN/`ocr-rs`). Drops `ort`/onnxruntime, `llama-cpp-2`, `tokenizers`, and the signed runtime download.
+- The **frontend** reads `VITE_LOCAL_ML`: in Lite it hides DependenciasTab, the deps banners, and the UI of the Pro-only local models, and the brand becomes "EntropIA Lite".
 - The **Tauri command list is identical** in both variants; only the bodies branch (the Lite arm returns healthy/no-op, like EntropIA Lite did).
 
 On every push/PR, CI runs workspace lint, typecheck, and tests with the Pro frontend, plus desktop typecheck and tests with `VITE_LOCAL_ML=0`; it also builds the Pro frontend and audits dependencies (`pnpm audit --prod --audit-level high` and `cargo audit`, blocking). Lint and svelte-check fail on any warning. When relevant Rust/Tauri files change, the Windows feature contract compiles and links Pro and Lite, the Linux Rust Lite job runs `rustfmt`, `clippy`, and `cargo test`, and the Linux Rust Pro job runs `clippy --features local-ml`, as blocking gates. The **Verify binary provenance** workflow checks every committed binary against `apps/desktop/src-tauri/binary-provenance.json`.
@@ -181,4 +181,4 @@ The version lives in one place: `apps/desktop/package.json`. Bump it with `pnpm 
 
 ---
 
-**Local AI in Pro. Remote APIs in Lite.**
+**Local AI in Pro. Remote APIs and local OCRL in Lite.**

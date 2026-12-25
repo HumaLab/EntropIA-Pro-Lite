@@ -1733,7 +1733,7 @@ mod tests {
     }
 
     /// Existing behavior this slice touches: `clear_sync_state` still empties
-    /// every session state table and resets `sync_blob_index.uploaded`.
+    /// every session state table (the pending oplog is not one) and resets `sync_blob_index.uploaded`.
     #[test]
     fn clear_sync_state_still_wipes_session_tables_and_resets_blob_uploads() {
         let conn = new_synced_test_db();
@@ -1771,6 +1771,7 @@ mod tests {
         for table in SESSION_STATE_TABLES {
             assert_eq!(count(&conn, table), 0, "{table} is session state");
         }
+        assert_eq!(count(&conn, "sync_oplog"), 1, "pending changes survive");
         let (sha, uploaded): (String, i64) = conn
             .query_row(
                 "SELECT sha256, uploaded FROM sync_blob_index WHERE asset_id = 'a1'",

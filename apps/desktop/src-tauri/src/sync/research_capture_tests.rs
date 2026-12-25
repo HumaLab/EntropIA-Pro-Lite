@@ -11,7 +11,7 @@ use rusqlite::Connection;
 
 use super::research_capture::{
     abort_delete_intent, acknowledge_outbox_entry, begin_delete_intent, clear_account_metadata,
-    enqueue_terminal_job, outbox_entries, record_capability, seed_terminal_outbox,
+    clear_outbox, enqueue_terminal_job, outbox_entries, record_capability, seed_terminal_outbox,
     settle_delete_intent, supports_research, CAPABILITY_KEY, DELETE_INTENT_PREFIX, ENVELOPE_TABLE,
     OUTBOX_PREFIX, RECEIVE_PREFIX, RESEARCH_CAPABILITY,
 };
@@ -302,6 +302,9 @@ fn account_cleanup_removes_research_metadata_and_nothing_else() {
 
     clear_account_metadata(&sync).expect("clear");
 
+    // The outbox has its own rule: it waits for its account.
+    assert!(read_meta(&sync, &format!("{OUTBOX_PREFIX}j-a")).is_some());
+    clear_outbox(&sync).expect("clear outbox");
     assert_eq!(read_meta(&sync, &format!("{OUTBOX_PREFIX}j-a")), None);
     assert_eq!(read_meta(&sync, &format!("{OUTBOX_PREFIX}j-b")), None);
     assert_eq!(read_meta(&sync, CAPABILITY_KEY), None);

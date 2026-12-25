@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
-use super::blobs::{download_blob, hash_file, BlobDownloadError, PendingBlob};
+use super::blobs::{download_blob, hash_file, BlobDownloadError, PendingBlob, UploadError};
 use super::http::{PushChange, SyncApi};
 use crate::navegador::capture_files::{self, Located};
 
@@ -208,6 +208,34 @@ pub(crate) enum WebPushOutcome {
     Ready,
     /// The row must not be pushed (the caller journals it and purges the oplog).
     Skip(String),
+    /// The account has no room left for a file of this size (507): the row
+    /// waits with its oplog entries intact and is tried again next cycle.
+    StorageFull(i64),
+}
+
+/// The `sync_blob_index` key of a capture. Its files are confirmed together; the
+/// row only carries that flag, so every reset of the index covers captures too.
+pub(crate) const INDEX_PREFIX: &str = "web_capture:";
+
+/// Records that the server holds every file of a capture.
+pub(crate) fn confirm_files(conn: &Connection, capture_id: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sync_blob_index(asset_id, sha256, size, file_mtime_ms, uploaded)
+         VALUES (?1, '', 0, 0, 1)
+         ON CONFLICT(asset_id) DO UPDATE SET uploaded = 1",
+        [format!("{INDEX_PREFIX}{capture_id}")],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to confirm the files of {capture_id}: {e}"))
+}
+
+/// True when every file the row names is on this device.
+pub(crate) fn has_local_files(app_data_dir: &Path, payload: &Value) -> bool {
+    ["rel_path", "text_rel_path"]
+        .iter()
+        .filter_map(|key| payload.get(key).and_then(Value::as_str))
+        .filter(|rel| !rel.is_empty())
+        .all(|rel| is_regular_file(&local_path(app_data_dir, rel)))
 }
 
 /// Makes every file of one `web_captures` upsert available on the server BEFORE
@@ -223,7 +251,7 @@ pub(crate) async fn prepare_web_capture_push<A: SyncApi>(
     token: &str,
     app_data_dir: &Path,
     change: &mut PushChange,
-) -> Result<WebPushOutcome, String> {
+) -> Result<WebPushOutcome, UploadError> {
     let Some(Value::Object(payload)) = change.payload.as_mut() else {
         return Ok(WebPushOutcome::Skip(
             "capture upsert has no payload".to_string(),
@@ -268,20 +296,20 @@ pub(crate) async fn prepare_web_capture_push<A: SyncApi>(
                     file.role.as_str()
                 )));
             }
-            let present = api
-                .blob_head(token, &file.sha256)
-                .await
-                .map_err(String::from)?;
+            let present = api.blob_head(token, &file.sha256).await?;
             if !present {
-                api.blob_put_file(token, &file.sha256, &path, file.size)
+                match api
+                    .blob_put_file(token, &file.sha256, &path, file.size)
                     .await
-                    .map_err(String::from)?;
+                {
+                    Ok(()) => {}
+                    Err(error) if crate::sync::blobs::is_storage_full(&error) => {
+                        return Ok(WebPushOutcome::StorageFull(file.size));
+                    }
+                    Err(error) => return Err(error.into()),
+                }
             }
-        } else if !api
-            .blob_head(token, &file.sha256)
-            .await
-            .map_err(String::from)?
-        {
+        } else if !api.blob_head(token, &file.sha256).await? {
             return Ok(WebPushOutcome::Skip(format!(
                 "the {} file is missing and the server does not hold it",
                 file.role.as_str()
@@ -531,7 +559,14 @@ pub(crate) async fn drain_pending_web_blobs<A: SyncApi>(
         match download_blob(api, token, &blob, app_data_dir).await {
             Ok(()) => {
                 delete_pending(conn, &entry.capture_id, entry.role)?;
+                confirm_files(conn, &entry.capture_id)?;
                 installed += 1;
+            }
+            // Freed library: the file waits for a device to send it again.
+            Err(BlobDownloadError::NotFound)
+                if crate::sync::push::base_seq(conn, "web_captures", &entry.capture_id)? == 0 =>
+            {
+                record_failure(conn, &entry.capture_id, entry.role, "not_found")?;
             }
             Err(BlobDownloadError::NotFound) => {
                 if entry.retry_count + 1 >= MAX_DOWNLOAD_RETRIES {

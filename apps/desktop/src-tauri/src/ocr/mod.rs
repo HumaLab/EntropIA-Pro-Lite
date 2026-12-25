@@ -40,6 +40,7 @@ pub(crate) mod preprocess;
 pub mod qwen_local;
 pub mod reading_order;
 pub mod restore_native;
+pub(crate) mod shared_engine;
 
 pub(crate) fn init_pdfium_for_ocr_correction(app_handle: &AppHandle) {
     pdf::init_pdfium_path(app_handle);
@@ -180,6 +181,26 @@ struct PersistedLayoutBlock {
     bbox: paddle_vl_types::PaddleVlBbox,
     order: i32,
     group_id: i32,
+}
+
+impl LayoutPersistencePayload {
+    /// The layout was read on the page turned `turn` degrees clockwise: put
+    /// its boxes and dimensions back over the page as it is stored.
+    fn undo_turn(&mut self, turn: i32) {
+        let (width, height) = (self.image_width as i32, self.image_height as i32);
+        if turn % 180 != 0 {
+            std::mem::swap(&mut self.image_width, &mut self.image_height);
+        }
+        let (image_width, image_height) = (self.image_width, self.image_height);
+        for region in &mut self.regions {
+            region.bbox.undo_turn(turn, width, height);
+            (region.image_width, region.image_height) = (image_width, image_height);
+        }
+        for block in &mut self.blocks {
+            block.bbox.undo_turn(turn, width, height);
+            (block.image_width, block.image_height) = (image_width, image_height);
+        }
+    }
 }
 
 // `from_page`/`push_page` build layout payloads from PaddleVL subprocess output;
@@ -605,20 +626,11 @@ fn glm_response_to_processed_output(
 
 pub(crate) const V4_LAYOUT_MODEL: &str = "PP-DocLayoutV4";
 
-#[cfg(not(feature = "local-ml"))]
-pub(crate) fn v4_page_to_processed_output(
+/// One page the shared engine read, its blocks in reading order.
+fn v4_page_to_processed_output(
     (image_width, image_height): (u32, u32),
-    recognized: impl IntoIterator<
-        Item = Result<
-            (
-                layout_v4::LayoutBlock,
-                paddle_vl_types::PaddleVlBbox,
-                String,
-            ),
-            String,
-        >,
-    >,
-) -> Result<ProcessedOcrOutput, String> {
+    recognized: Vec<shared_engine::PageBlock>,
+) -> ProcessedOcrOutput {
     // This is one raster page. The PDF worker assigns the actual page number
     // when merging per-page checkpoints.
     let page = 1;
@@ -629,14 +641,13 @@ pub(crate) fn v4_page_to_processed_output(
         regions: Vec::new(),
         blocks: Vec::new(),
     };
-    for result in recognized {
-        let (block, bbox, content) = result?;
+    for (order, block) in recognized.into_iter().enumerate() {
         layout.regions.push(PersistedLayoutRegion {
             page,
             image_width,
             image_height,
             category: block.label.to_string(),
-            bbox: bbox.clone(),
+            bbox: block.bbox.clone(),
             // The V4 block contract carries no score, like GLM layout details.
             confidence: 1.0,
         });
@@ -645,9 +656,9 @@ pub(crate) fn v4_page_to_processed_output(
             image_width,
             image_height,
             label: block.label.to_string(),
-            content: content.trim().to_string(),
-            bbox,
-            order: block.order as i32,
+            content: block.text,
+            bbox: block.bbox,
+            order: order as i32,
             group_id: page as i32,
         });
     }
@@ -658,7 +669,7 @@ pub(crate) fn v4_page_to_processed_output(
         .filter(|content| !content.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
-    Ok(ProcessedOcrOutput {
+    ProcessedOcrOutput {
         ocr: provider::OcrOutput {
             text,
             regions: Vec::new(), // The page-space regions live in the layout payload.
@@ -666,7 +677,7 @@ pub(crate) fn v4_page_to_processed_output(
         },
         layout: Some(layout),
         degradation_reason: None,
-    })
+    }
 }
 
 /// One output per page of a multi-page GLM-OCR response, each with its own
@@ -1255,45 +1266,11 @@ fn installed_paddle_model_dir(
     )
 }
 
-/// Setting that chooses the OCRL recognition profile (`v5_latin`, the
-/// default, or `v6_tiny`).
+/// The profile `ocr:light` runs in Pro: always v5 Latin. PP-OCRv6 Tiny only
+/// runs inside the shared engine (`shared_engine`), under its own contract.
 #[cfg(feature = "paddle-ocr")]
-pub(crate) const OCRL_SETTING_PROFILE: &str = "ocrl_profile";
-
-/// The profile a light OCR run uses: the chosen one, except that v6 Tiny
-/// needs its downloaded files and runs as v5 Latin without them.
-#[cfg(feature = "paddle-ocr")]
-pub(crate) fn effective_light_profile(
-    requested: paddle::RecProfile,
-    v6_installed: bool,
-) -> paddle::RecProfile {
-    match requested {
-        paddle::RecProfile::V6Tiny if !v6_installed => paddle::RecProfile::V5Latin,
-        profile => profile,
-    }
-}
-
-/// The light OCR profile to run now, read from the settings archive.
-#[cfg(feature = "paddle-ocr")]
-pub(crate) fn desired_light_profile(db_path: &std::path::Path) -> paddle::RecProfile {
-    let requested = crate::db::open::open_archive_connection(db_path)
-        .ok()
-        .and_then(|conn| crate::settings::get_setting(&conn, OCRL_SETTING_PROFILE))
-        .map(|value| paddle::RecProfile::from_setting(&value))
-        .unwrap_or_default();
-    let v6_dir = ppocr_v6_local::models_dir(db_path);
-    let profile =
-        effective_light_profile(requested, ppocr_v6_local::missing_files(&v6_dir).is_empty());
-    if profile != requested {
-        log::warn!(
-            target: "OCR",
-            "OCRL profile {} chosen but its files are not in {}; running {}",
-            requested.id(),
-            v6_dir.display(),
-            profile.id()
-        );
-    }
-    profile
+pub(crate) fn desired_light_profile(_db_path: &std::path::Path) -> paddle::RecProfile {
+    paddle::RecProfile::V5Latin
 }
 
 /// Build the light OCR engine for `profile`. The orientation model always
@@ -1974,13 +1951,17 @@ async fn process_pdf(
                             // Light mode with layout: PP-DocLayoutV3 boxes, one
                             // lightweight PaddleOCR pass per segment. Falls back
                             // to the full-page heuristic when layout is missing.
+                            let (page_image, turn) = upright_page(provider_clone.as_ref(), page_image);
                             if let Some(ref engine) = engine_clone {
                                 match recognize_image_with_layout(
                                     &provider_clone,
                                     &page_image,
                                     engine,
                                 ) {
-                                    Ok((ocr, vl_output)) => Ok((ocr, Some(vl_output))),
+                                    Ok((ocr, mut vl_output)) => {
+                                        vl_output.undo_turn(turn);
+                                        Ok((ocr, Some(vl_output)))
+                                    }
                                     Err(error) => {
                                         log::warn!(target: "OCRH", "Layout unavailable for OCRL PDF page {}: {error}; using full-page heuristic", page_idx + 1);
                                         provider_clone
@@ -2182,6 +2163,15 @@ async fn process_image_light(
 ) -> Result<ProcessedOcrOutput, String> {
     emit_progress(app_handle, asset_id, 50, "ocr_inference");
 
+    let (upright, turn) = {
+        let provider = Arc::clone(provider);
+        let bytes = bytes.to_vec();
+        tokio::task::spawn_blocking(move || upright_page(provider.as_ref(), bytes))
+            .await
+            .map_err(|e| format!("OCR orientation task panicked: {e}"))?
+    };
+    let bytes = upright.as_slice();
+
     if let Some(engine) = paddle_vl_engine {
         let engine = engine.clone();
         let provider_clone = Arc::clone(provider);
@@ -2193,7 +2183,8 @@ async fn process_image_light(
         .await
         .map_err(|e| format!("OCR layout task panicked: {e}"))?;
         match layout_outcome {
-            Ok((ocr, vl_output)) => {
+            Ok((ocr, mut vl_output)) => {
+                vl_output.undo_turn(turn);
                 log::info!(
                     target: "OCRH",
                     "OCRL layout: {} boxes for {asset}",
@@ -2279,6 +2270,33 @@ fn log_layout_fallback(context: &str, error: &str) {
     }
 }
 
+/// The page brought upright, and the clockwise turn that did it. The layout
+/// detector and the reader both need upright text, so this goes before either;
+/// the page comes back untouched when it already stands or cannot be decoded.
+#[cfg(feature = "paddle-ocr")]
+fn upright_page(provider: &dyn OcrProvider, bytes: Vec<u8>) -> (Vec<u8>, i32) {
+    let Ok(page) = image::load_from_memory(&bytes) else {
+        return (bytes, 0);
+    };
+    let turn = provider.upright_turn(&page);
+    if turn == 0 {
+        return (bytes, 0);
+    }
+    let mut png = Vec::new();
+    match paddle::rotate_image(&page, turn)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+    {
+        Ok(()) => {
+            log::info!(target: "OCR", "OCRL reads the page turned {turn} degrees clockwise");
+            (png, turn)
+        }
+        Err(error) => {
+            log::warn!(target: "OCR", "Could not turn the page upright: {error}");
+            (bytes, 0)
+        }
+    }
+}
+
 /// Segment-by-segment light OCR: crop each PP-DocLayoutV3 box and read it
 /// with the lightweight provider, assembling text in reading order.
 ///
@@ -2351,7 +2369,27 @@ fn assemble_layout_output(
     // added from the full-page pass have one.
     let mut ordered: Vec<(paddle_vl_types::LayoutV3Box, Option<String>)> =
         boxes.into_iter().map(|b| (b, None)).collect();
-    insert_uncovered_lines(provider, image, &mut ordered);
+    let covered: Vec<paddle_vl_types::PaddleVlBbox> =
+        ordered.iter().map(|(b, _)| b.bbox.clone()).collect();
+    insert_uncovered_lines(
+        provider.as_ref(),
+        image,
+        &mut ordered,
+        &covered,
+        |(b, _)| &b.bbox,
+        |bbox, text, confidence| {
+            (
+                paddle_vl_types::LayoutV3Box {
+                    label: "text".to_string(),
+                    category: "plain_text".to_string(),
+                    bbox,
+                    confidence,
+                    order: 0,
+                },
+                Some(text),
+            )
+        },
+    );
     for (index, (b, known_text)) in ordered.iter().enumerate() {
         let category = layout_category_from_name(&b.category);
         let bbox = provider::BoundingBox {
@@ -2440,56 +2478,53 @@ fn assemble_layout_output(
 
 /// Whether a layout box already reads this detected line: its center falls
 /// inside one.
-#[cfg(feature = "paddle-ocr")]
-fn line_is_covered(line: &provider::BoundingBox, boxes: &[paddle_vl_types::LayoutV3Box]) -> bool {
+fn line_is_covered(line: &provider::BoundingBox, boxes: &[paddle_vl_types::PaddleVlBbox]) -> bool {
     let x = line.x + line.width as i32 / 2;
     let y = line.y + line.height as i32 / 2;
-    boxes.iter().any(|b| {
-        x >= b.bbox.x
-            && x <= b.bbox.x + b.bbox.width
-            && y >= b.bbox.y
-            && y <= b.bbox.y + b.bbox.height
-    })
+    boxes
+        .iter()
+        .any(|b| x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height)
 }
 
 /// Share of the page width, at each side, where a detected line is taken for
 /// a fragment the photo's edge cut off (usually from the facing page).
-#[cfg(feature = "paddle-ocr")]
 const SIDE_EDGE_FRACTION: f64 = 0.01;
 
 /// Whether a detected line reaches into the left or right edge band.
-#[cfg(feature = "paddle-ocr")]
 fn touches_side_edge(line: &provider::BoundingBox, page_width: u32) -> bool {
     let margin = (f64::from(page_width) * SIDE_EDGE_FRACTION).ceil() as i32;
     line.x <= margin || line.x + line.width as i32 >= page_width as i32 - margin
 }
 
 /// Whether a line and a box overlap horizontally: they share a column.
-#[cfg(feature = "paddle-ocr")]
 fn shares_column(line: &provider::BoundingBox, b: &paddle_vl_types::PaddleVlBbox) -> bool {
     line.x.max(b.x) < (line.x + line.width as i32).min(b.x + b.width)
 }
 
-/// Adds, as plain-text boxes, the lines the full-page detector reads but no
-/// layout box covers: the layout model can leave a real line between its
-/// boxes, and OCR that only reads inside the boxes would drop it. Lines that
-/// touch the page's left or right edge are fragments and are not added.
+/// Adds to `ordered`, the boxes of a page in reading order, the lines the
+/// full-page detector reads outside every `covered` box: the layout model can
+/// leave a real line between its boxes, and OCR that only reads inside the
+/// boxes would drop it. Lines that touch the page's left or right edge are
+/// fragments and are not added.
 ///
 /// Each added line goes before the first box of its column that starts below
 /// it, or after the last box of its column. A line that shares no column
 /// with any box goes before the first box that starts below it. Best effort:
 /// if the full-page pass fails, the layout boxes stay as they are.
-#[cfg(feature = "paddle-ocr")]
-fn insert_uncovered_lines(
-    provider: &Arc<dyn OcrProvider>,
+///
+/// Both OCRL engines use it: `bbox_of` gives the box of an entry, `added`
+/// builds the entry of a line from its box, text and confidence.
+fn insert_uncovered_lines<T>(
+    provider: &dyn provider::OcrProvider,
     image: &image::DynamicImage,
-    ordered: &mut Vec<(paddle_vl_types::LayoutV3Box, Option<String>)>,
+    ordered: &mut Vec<T>,
+    covered: &[paddle_vl_types::PaddleVlBbox],
+    bbox_of: impl Fn(&T) -> &paddle_vl_types::PaddleVlBbox,
+    added: impl Fn(paddle_vl_types::PaddleVlBbox, String, f32) -> T,
 ) {
-    let layout_boxes: Vec<paddle_vl_types::LayoutV3Box> =
-        ordered.iter().map(|(b, _)| b.clone()).collect();
     let page_width = image.width();
     let uncovered = |line: &provider::BoundingBox| {
-        !line_is_covered(line, &layout_boxes) && !touches_side_edge(line, page_width)
+        !line_is_covered(line, covered) && !touches_side_edge(line, page_width)
     };
     let lines = match provider.read_lines_where(image, &uncovered) {
         Ok(lines) => lines,
@@ -2506,33 +2541,24 @@ fn insert_uncovered_lines(
         log::info!(target: "OCRL", "Keeping a line outside every layout box at y={}", bbox.y);
         let position = ordered
             .iter()
-            .position(|(b, _)| shares_column(&bbox, &b.bbox) && b.bbox.y > bbox.y)
+            .position(|b| shares_column(&bbox, bbox_of(b)) && bbox_of(b).y > bbox.y)
             .or_else(|| {
                 ordered
                     .iter()
-                    .rposition(|(b, _)| shares_column(&bbox, &b.bbox))
+                    .rposition(|b| shares_column(&bbox, bbox_of(b)))
                     .map(|last| last + 1)
             })
-            .or_else(|| ordered.iter().position(|(b, _)| b.bbox.y > bbox.y))
+            .or_else(|| ordered.iter().position(|b| bbox_of(b).y > bbox.y))
             .unwrap_or(ordered.len());
-        let text = line.text.trim().to_string();
+        let page_bbox = paddle_vl_types::PaddleVlBbox {
+            x: bbox.x,
+            y: bbox.y,
+            width: bbox.width as i32,
+            height: bbox.height as i32,
+        };
         ordered.insert(
             position,
-            (
-                paddle_vl_types::LayoutV3Box {
-                    label: "text".to_string(),
-                    category: "plain_text".to_string(),
-                    bbox: paddle_vl_types::PaddleVlBbox {
-                        x: bbox.x,
-                        y: bbox.y,
-                        width: bbox.width as i32,
-                        height: bbox.height as i32,
-                    },
-                    confidence: line.confidence,
-                    order: 0,
-                },
-                Some(text),
-            ),
+            added(page_bbox, line.text.trim().to_string(), line.confidence),
         );
     }
 }
@@ -3402,11 +3428,61 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "paddle-ocr")]
+    struct TurnProvider(i32);
+    #[cfg(feature = "paddle-ocr")]
+    impl provider::OcrProvider for TurnProvider {
+        fn name(&self) -> &str {
+            "stub"
+        }
+        fn recognize(&self, _bytes: &[u8]) -> Result<provider::OcrOutput, String> {
+            Err("not read here".to_string())
+        }
+        fn upright_turn(&self, _page: &image::DynamicImage) -> i32 {
+            self.0
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "paddle-ocr")]
+    fn a_turned_page_is_straightened_before_layout_and_an_upright_one_keeps_its_bytes() {
+        // Red marks the top left corner of the stored 40x20 page.
+        let mut page = image::RgbImage::new(40, 20);
+        page.put_pixel(0, 0, image::Rgb([255, 0, 0]));
+        let mut bytes = Vec::new();
+        page.write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+
+        assert_eq!(
+            upright_page(&TurnProvider(0), bytes.clone()),
+            (bytes.clone(), 0)
+        );
+        for (turn, size, corner) in [
+            (90, (20, 40), (19, 0)),
+            (180, (40, 20), (39, 19)),
+            (270, (20, 40), (0, 39)),
+        ] {
+            let (turned, applied) = upright_page(&TurnProvider(turn), bytes.clone());
+            assert_eq!(applied, turn);
+            let turned = image::load_from_memory(&turned).unwrap().to_rgb8();
+            assert_eq!(turned.dimensions(), size, "{turn}");
+            assert_eq!(turned.get_pixel(corner.0, corner.1).0, [255, 0, 0]);
+        }
+        // Bytes that are not an image go on as they came.
+        assert_eq!(
+            upright_page(&TurnProvider(90), vec![1, 2, 3]),
+            (vec![1, 2, 3], 0)
+        );
+    }
+
     #[test]
     #[cfg(feature = "paddle-ocr")]
     fn a_line_is_covered_when_its_center_falls_inside_a_layout_box() {
         // test_box spans x 10..110, y 10..50.
-        let boxes = vec![test_box("text", "plain_text", 1)];
+        let boxes = vec![test_box("text", "plain_text", 1).bbox];
         let line = |x: i32, y: i32| provider::BoundingBox {
             x,
             y,
@@ -4433,43 +4509,24 @@ mod tests {
 
     #[cfg(feature = "paddle-ocr")]
     #[test]
-    fn v6_tiny_runs_only_when_its_files_are_installed() {
-        use super::paddle::RecProfile::{V5Latin, V6Tiny};
-        assert_eq!(super::effective_light_profile(V6Tiny, true), V6Tiny);
-        assert_eq!(super::effective_light_profile(V6Tiny, false), V5Latin);
-        assert_eq!(super::effective_light_profile(V5Latin, true), V5Latin);
-        assert_eq!(super::effective_light_profile(V5Latin, false), V5Latin);
-    }
-
-    #[cfg(feature = "paddle-ocr")]
-    #[test]
-    fn the_light_profile_follows_the_setting_and_the_installed_files() {
-        use super::paddle::RecProfile::{V5Latin, V6Tiny};
+    fn ocr_light_stays_on_v5_latin_whatever_the_settings_say() {
+        use super::paddle::RecProfile::V5Latin;
         use super::ppocr_v6_local::{models_dir, FILES};
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("entropia.sqlite");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-        )
-        .unwrap();
-        // No setting: the default profile.
-        assert_eq!(super::desired_light_profile(&db_path), V5Latin);
-
-        conn.execute(
-            "INSERT INTO app_settings (key, value) VALUES ('ocrl_profile', 'v6_tiny')",
-            [],
-        )
-        .unwrap();
-        // Chosen but not downloaded: v5 Latin.
-        assert_eq!(super::desired_light_profile(&db_path), V5Latin);
-
+        rusqlite::Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO app_settings VALUES ('ocrl_profile', 'v6_tiny'), ('ocrl_engine', 'tiny');",
+            )
+            .unwrap();
         let v6_dir = models_dir(&db_path);
         std::fs::create_dir_all(&v6_dir).unwrap();
         for file in FILES {
             std::fs::write(v6_dir.join(file.filename), vec![0_u8; file.size as usize]).unwrap();
         }
-        assert_eq!(super::desired_light_profile(&db_path), V6Tiny);
+        assert_eq!(super::desired_light_profile(&db_path), V5Latin);
     }
 
     #[cfg(feature = "paddle-ocr")]

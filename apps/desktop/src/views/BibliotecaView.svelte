@@ -1,18 +1,28 @@
+<script module lang="ts">
+  /** The search and the library of the last visit, for this run of the app only. */
+  let remembered: {
+    query: string
+    selected: { libraryType: 'user' | 'group'; libraryId: string } | null
+  } = { query: '', selected: null }
+
+  export function resetRememberedBibliotecaSearch(): void {
+    remembered = { query: '', selected: null }
+  }
+</script>
+
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { locale, t } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
   import { workspace } from '$lib/workspace'
+  import { bibliographySearchWorks } from '$lib/bibliography-search'
   import {
-    bibliographyLibraryStatus,
-    bibliographySearchWorks,
-    type BibliographyLibraryStatusRow,
-  } from '$lib/bibliography-search'
-  import {
+    bibliographyListLibraries,
     bibliographyListWorks,
     readBibliotecaSort,
     writeBibliotecaSort,
     type BibliotecaSort,
+    type BibliographyLibrary,
     type BibliographyWorkRow,
   } from '$lib/bibliography-library'
   import {
@@ -67,8 +77,8 @@
     libraryName: string
   }
 
-  let libraries = $state<BibliographyLibraryStatusRow[]>([])
-  let selected = $state<LibraryRef | null>(null)
+  let libraries = $state<BibliographyLibrary[]>([])
+  let selected = $state<LibraryRef | null>(remembered.selected)
   let noLibraries = $state(false)
   let works = $state<BibliographyWorkRow[]>([])
   let total = $state(0)
@@ -83,7 +93,7 @@
   let requestSeq = 0
   let sentinelEl: HTMLDivElement | undefined = $state()
   let ioAvailable = $state(typeof IntersectionObserver !== 'undefined')
-  let query = $state('')
+  let query = $state(remembered.query)
   let searchHits = $state<DisplayRow[] | null>(null)
   let searchFailed = $state(false)
   let libraryMenuOpen = $state(false)
@@ -136,7 +146,7 @@
     },
     ...libraries.map((library) => {
       const ref: LibraryRef = {
-        libraryType: library.libraryType as 'user' | 'group',
+        libraryType: library.libraryType,
         libraryId: library.libraryId,
       }
       return {
@@ -224,8 +234,7 @@
 
   async function bootstrap(): Promise<void> {
     try {
-      const status = await bibliographyLibraryStatus()
-      libraries = status.libraries
+      libraries = await bibliographyListLibraries()
       if (libraries.length === 0) {
         noLibraries = true
         loading = false
@@ -236,11 +245,27 @@
       loading = false
       return
     }
+    // A library removed meanwhile cannot stay chosen.
+    if (
+      selected &&
+      !libraries.some(
+        (library) =>
+          library.libraryType === selected?.libraryType && library.libraryId === selected?.libraryId
+      )
+    ) {
+      selected = null
+    }
     await loadPage(true)
+    if (query.trim()) await runSearch(query)
   }
 
   onMount(() => {
     void bootstrap()
+  })
+
+  // Opening a work unmounts this view; coming back finds the same search.
+  $effect(() => {
+    remembered = { query, selected }
   })
 
   function chooseLibrary(ref: LibraryRef | null): void {
@@ -366,6 +391,7 @@
              the box and the listing can never disagree. -->
         {#key `${selected ? `${selected.libraryType}/${selected.libraryId}` : 'all'}:${sort}`}
           <SearchBar
+            value={untrack(() => query)}
             placeholder={$currentLocale && t('biblioteca.searchPlaceholder')}
             ariaLabel={$currentLocale && t('biblioteca.searchLabel')}
             clearAriaLabel={$currentLocale && t('biblioteca.searchClear')}

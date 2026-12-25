@@ -18,7 +18,7 @@ const { storeRef, navigationRef, fileImportRef, collectionImportRef } = vi.hoist
   storeRef: {
     current: {
       collections: {
-        findAll: vi.fn(),
+        findAllWithItemCounts: vi.fn(),
         countItems: vi.fn(),
         create: vi.fn(),
       },
@@ -47,8 +47,10 @@ type CollectionRow = {
 function createStore(rows: CollectionRow[], counts: Record<string, number> = {}) {
   return {
     collections: {
-      findAll: vi.fn().mockResolvedValue(rows),
-      countItems: vi.fn().mockImplementation((id: string) => Promise.resolve(counts[id] ?? 0)),
+      findAllWithItemCounts: vi
+        .fn()
+        .mockResolvedValue(rows.map((row) => ({ ...row, itemCount: counts[row.id] ?? 0 }))),
+      countItems: vi.fn(),
       create: vi.fn(),
     },
   }
@@ -121,6 +123,8 @@ describe('ImportSourcesDialog', () => {
     expect(screen.getByText('+ Nueva colección')).toBeInTheDocument()
     expect(screen.getByText('19')).toBeInTheDocument()
     expect(screen.getByText('1.244')).toBeInTheDocument()
+    expect(storeRef.current.collections.findAllWithItemCounts).toHaveBeenCalledOnce()
+    expect(storeRef.current.collections.countItems).not.toHaveBeenCalled()
   })
 
   it('exposes the destination choice as an accessible group with a legend', async () => {
@@ -357,7 +361,7 @@ describe('ImportSourcesDialog', () => {
   })
 
   it('shows an inline error when loading collections fails', async () => {
-    storeRef.current.collections.findAll.mockRejectedValue(new Error('db locked'))
+    storeRef.current.collections.findAllWithItemCounts.mockRejectedValue(new Error('db locked'))
     render(ImportSourcesDialog, { props: { onClose } })
 
     expect(await screen.findByRole('alert')).toHaveTextContent('db locked')

@@ -32,6 +32,17 @@ describe('OCR correction messages', () => {
     ).toBe('The correction kept repeating the same paragraph; the original was kept.')
   })
 
+  it('explains a provider content filter without confusing it with other empty replies', () => {
+    locale.set('es')
+    const empty = (reason: string) => `OpenRouter returned no content (finish_reason: ${reason})`
+    expect(correctionErrorMessage(empty('content_filter'))).toBe(
+      'El filtro de contenido del proveedor bloqueó la respuesta. Se conservó el texto original del OCR.'
+    )
+    expect(correctionErrorMessage(empty('length'))).toBe(
+      `No se pudo corregir el texto con OCR: ${empty('length')}`
+    )
+  })
+
   it('keeps the generic failure for any other error', () => {
     locale.set('es')
     expect(correctionErrorMessage('connection refused')).toBe(

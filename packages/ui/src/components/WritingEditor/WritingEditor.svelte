@@ -36,7 +36,13 @@
   import { sectionWeight, type SectionWeight } from './sections'
   import { newCitationId } from './unique-citation-ids'
   import { citeWork } from './citation-cluster'
-  import { applySuggestion, insertBelow, locateText, serializeSelection } from './apply-suggestion'
+  import {
+    applySuggestion,
+    insertBelow,
+    locateText,
+    needsSpaceBefore,
+    serializeSelection,
+  } from './apply-suggestion'
   import {
     WRITING_SCHEMA_VERSION,
     validateCanonical,
@@ -333,7 +339,10 @@
     const inserted = editor
       .chain()
       .focus()
-      .insertContent({ type: 'documentCitation', attrs: { ...attrs, citationNodeId } })
+      .insertContent([
+        ...(needsSpaceBefore(editor.state.selection.$from) ? [{ type: 'text', text: ' ' }] : []),
+        { type: 'documentCitation', attrs: { ...attrs, citationNodeId } },
+      ])
       .run()
     return inserted ? citationNodeId : null
   }
@@ -468,6 +477,20 @@
     if (!editor) return ''
     const { from, to } = editor.state.selection
     return serializeSelection(editor.state.doc, from, to)
+  }
+
+  /**
+   * How many citations stand inside the selection. They are nodes, not words:
+   * `selectedText` leaves them out, and replacing the passage removes them.
+   */
+  export function selectedCitations(): number {
+    if (!editor) return 0
+    const { from, to } = editor.state.selection
+    let count = 0
+    editor.state.doc.nodesBetween(from, to, (node) => {
+      if (node.type.name === 'documentCitation' || node.type.name === 'zoteroCitation') count += 1
+    })
+    return count
   }
 
   /**

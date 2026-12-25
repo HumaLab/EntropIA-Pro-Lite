@@ -85,6 +85,24 @@ describe('batch flows', () => {
     })
   })
 
+  it('stores and restores which OCR reads the pages', () => {
+    for (const ocrChoice of ['ocrl', 'ocrh'] as const) {
+      const saved = { ...steps, ocrChoice, ocrLocalHigh: ocrChoice === 'ocrh' }
+      const stored = JSON.stringify(upsertFlow([], { name: 'Leer', steps: saved }))
+
+      expect(parseFlows(stored)[0]!.steps).toStrictEqual(saved)
+    }
+  })
+
+  it.each([undefined, null, '', 'tiny', 'OCRL', true])(
+    'reads an OCR choice of %j as absent and keeps the rest of the flow',
+    (ocrChoice) => {
+      const raw = JSON.stringify([{ name: 'Leer', steps: { ...steps, ocrChoice } }])
+
+      expect(parseFlows(raw)).toStrictEqual([{ name: 'Leer', steps }])
+    }
+  )
+
   it('replaces a flow with the same name and keeps the list sorted', () => {
     const flows: BatchFlow[] = [
       { name: 'Prensa', steps },

@@ -84,6 +84,9 @@ export interface BatchSnapshot {
   progressUnknownTasks: number
   /** Configuration-blocked tasks eligible for bulk Retry. */
   configurationBlockedTasks?: number
+  /** The batch still has pages for the shared OCRL engine. The backend knows the
+      engine each page was planned with, whatever Settings says now. */
+  needsSharedOcrEngine?: boolean
   tasksByState: StateCount[]
   tasksByKind: StateCount[]
   collections: BatchCollectionRef[]
@@ -307,6 +310,16 @@ export function processingAssetActiveTask(
   kind: string
 ): Promise<AssetActiveTask | null> {
   return invoke<AssetActiveTask | null>('processing_asset_active_task', { assetId, kind })
+}
+
+// Keep in step with MAX_ACTIVE_OCR_ASSETS in processing/commands.rs.
+export const OCR_ACTIVE_TASKS_BATCH_SIZE = 64
+
+/** Returns only pages with live OCR; the queue still owns each page's state. */
+export function processingAssetsActiveOcr(
+  assetIds: string[]
+): Promise<Record<string, AssetActiveTask>> {
+  return invoke<Record<string, AssetActiveTask>>('processing_assets_active_ocr', { assetIds })
 }
 
 /**
@@ -614,6 +627,18 @@ export function isTerminalBatchState(state: string): boolean {
  */
 export function isDraftBatch(batch: { state: string; desiredState: string }): boolean {
   return (batch.state === 'preparing' || batch.state === 'ready') && batch.desiredState !== 'run'
+}
+
+/** The analysis is done and left no document to work on. */
+export function draftIsEmpty(
+  draft: Pick<BatchSnapshot, 'planningDone' | 'membersByClassification'>
+): boolean {
+  const classes = draft.membersByClassification ?? []
+  return (
+    draft.planningDone &&
+    classes.length > 0 &&
+    !classes.some(({ name, count }) => name === 'admitted' && count > 0)
+  )
 }
 
 /**

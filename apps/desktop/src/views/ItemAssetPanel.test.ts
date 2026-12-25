@@ -167,6 +167,53 @@ afterEach(() => {
 })
 
 describe('ItemAssetPanel', () => {
+  it('defers a passage PDF until Documento and keeps the opened viewer across tabs', async () => {
+    const props = {
+      ...makeProps({ selectedAsset: { type: 'pdf', path: '338.pdf' }, viewerType: 'pdf' }),
+      occurrenceActive: true,
+    }
+    const { rerender } = render(ItemAssetPanel, props)
+    const viewer = () => screen.queryByTestId('mock-item-asset-panel-document-viewer')
+    expect(screen.getByRole('tab', { name: 'item.extractedTextTab' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    expect(viewer()).toBeNull()
+    await fireEvent.click(screen.getByRole('tab', { name: 'item.documentTab' }))
+    const opened = viewer()
+    expect(opened).toHaveAttribute('data-path', '338.pdf')
+    await openExtractedTextTab()
+    expect(viewer()).toBe(opened)
+    await fireEvent.click(screen.getByRole('tab', { name: 'item.documentTab' }))
+    expect(viewer()).toBe(opened)
+    await rerender({
+      ...props,
+      selectedAsset: { ...props.selectedAsset!, id: 'page-339', path: '339.pdf' },
+    })
+    expect(viewer()).toBeNull()
+    await rerender({
+      ...props,
+      occurrenceActive: false,
+      selectedAsset: { ...props.selectedAsset!, id: 'page-340', path: '340.pdf' },
+    })
+    expect(viewer()).toHaveAttribute('data-path', '340.pdf')
+    const reading = viewer()
+    await rerender({
+      ...props,
+      occurrenceActive: false,
+      selectedAsset: { ...props.selectedAsset!, id: 'page-342', path: '342.pdf' },
+    })
+    expect(viewer()).toBe(reading)
+    expect(viewer()).toHaveAttribute('data-path', '342.pdf')
+    await rerender({
+      ...props,
+      occurrenceActive: false,
+      selectedAsset: { ...props.selectedAsset!, id: 'page-341', path: '341.pdf' },
+      citationRange: { start: 0, end: 6, text: 'Fuente' },
+    })
+    expect(viewer()).toBeNull()
+  })
+
   it('uses labeled ranges on the citation path and opens text even for an unlocated occurrence', async () => {
     const ranges = [{ start: 0, end: 4, role: 'subject' as const }]
     const props = {

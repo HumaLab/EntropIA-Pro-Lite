@@ -186,6 +186,35 @@ describe('SyncStatusIndicator', () => {
     expect(tooltip).toContain('200')
   })
 
+  it('says the cloud storage is full and how many files were left out', async () => {
+    render(SyncStatusIndicator)
+    setSyncState(status({ state: 'idle', storage_full: { files: 176, bytes: 10 * 1024 ** 2 } }))
+    await waitFor(() => {
+      expect(screen.getByText('Sin espacio en la nube')).toHaveClass('status-badge--warning')
+    })
+    expect(screen.queryByText('Sincronización al día')).not.toBeInTheDocument()
+    expect(screen.getByRole('button').getAttribute('data-tooltip')).toContain('176 (10,0 MB)')
+  })
+
+  it.each([
+    [80, 'Poco espacio en la nube (80 %)'],
+    [95, 'Nube casi llena (95 %)'],
+  ])('warns when %i % of the account is used', async (used, label) => {
+    render(SyncStatusIndicator)
+    const account_space = { used_bytes: used * 1024 ** 2, quota_bytes: 100 * 1024 ** 2 }
+    setSyncState(status({ state: 'idle', account_space }))
+    await waitFor(() => {
+      expect(screen.getByText(label)).toHaveClass('status-badge--warning')
+    })
+    expect(screen.getByRole('button').getAttribute('data-tooltip')).toContain(
+      `${used},0 MB de 100,0 MB (${used} %)`
+    )
+
+    // Once files are left out, that is what the badge says.
+    setSyncState(status({ state: 'idle', account_space, storage_full: { files: 1, bytes: 10 } }))
+    await waitFor(() => expect(screen.getByText('Sin espacio en la nube')).toBeInTheDocument())
+  })
+
   it('opens the sync settings section on click', async () => {
     render(SyncStatusIndicator)
     setSyncState(status({ state: 'idle' }))

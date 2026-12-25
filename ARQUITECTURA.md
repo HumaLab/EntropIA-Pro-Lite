@@ -1,6 +1,6 @@
 # Arquitectura técnica de EntropIA Pro y Lite
 
-EntropIA (`v1.9.1+`) es una aplicación de escritorio construida sobre un monorepo **pnpm/Turborepo** con interfaz en **Svelte 5 + Vite 8** y backend nativo en **Tauri 2 + Rust**. Un único código base produce dos variantes —**Pro** (con inferencia local) y **Lite** (solo APIs remotas)— que comparten la misma superficie IPC de **325 comandos Tauri**, el mismo esquema SQLite de **66 migraciones** y el mismo directorio de archivo local (`com.entropia.shared`).
+EntropIA (`v1.9.1+`) es una aplicación de escritorio construida sobre un monorepo **pnpm/Turborepo** con interfaz en **Svelte 5 + Vite 8** y backend nativo en **Tauri 2 + Rust**. Un único código base produce dos variantes —**Pro** (con inferencia local) y **Lite** (APIs remotas, salvo OCRL, que es local)— que comparten la misma superficie IPC de **352 comandos Tauri**, el mismo esquema SQLite de **66 migraciones** y el mismo directorio de archivo local (`com.entropia.shared`).
 
 ## Visión general de capas
 
@@ -8,14 +8,14 @@ EntropIA (`v1.9.1+`) es una aplicación de escritorio construida sobre un monore
 flowchart TD
   UI["Interfaz Svelte 5\napps/desktop/src + @entropia/ui\n13 vistas + Ayuda embebida"]
   STORE["Capa de datos TS\n@entropia/store\nDrizzle ORM + 15 repos"]
-  IPC["Puente IPC Tauri 2\n325 comandos idénticos en Pro y Lite\ncapabilities/default.json"]
+  IPC["Puente IPC Tauri 2\n352 comandos idénticos en Pro y Lite\ncapabilities/default.json"]
   RUST["Backend Rust\napps/desktop/src-tauri/src"]
 
   DB["SQLite principal\ncom.entropia.shared/entropia.sqlite\n66 migraciones + autorizador 2 capas"]
   AGENTDB["SQLite del Agente\nEstado duradero entropia-agent"]
   KEYRING["Llavero del SO\n6 claves API + token de sync + tokens MCP"]
 
-  LOCAL["IA local (solo Pro: local-ml)\nMNN ocr-rs, PP-DocLayoutV3 layout_server.py,\nllama-server / llama-cpp-2, ort ONNX,\nparakeet-rs + Sortformer, runtime-pack Python"]
+  LOCAL["IA local (Pro: local-ml; OCRL en Pro y Lite)\nMNN ocr-rs, PP-DocLayoutV4, PP-DocLayoutV3 layout_server.py,\nllama-server / llama-cpp-2, ort ONNX,\nparakeet-rs + Sortformer, runtime-pack Python"]
   REMOTE["APIs remotas (Pro y Lite)\nOpenRouter, Vercel fallback, GLM-OCR,\nAssemblyAI, Zotero, Nominatim, hlab.com.ar"]
   SYNC["Sincronización entre dispositivos\nConexión dedicada + 57 triggers\nHTTPS/TLS + Bearer (sin E2EE)"]
   MCP["Asistentes externos (MCP)\nrmcp loopback 127.0.0.1 + named pipe\n24 herramientas + entropia-agent-connector"]
@@ -55,11 +55,11 @@ Ambas variantes se compilan desde el mismo árbol de código aplicando un **patr
 
 | Dimensión | EntropIA Pro | EntropIA Lite |
 |---|---|---|
-| Feature de Cargo | `--features local-ml` (habilita `paddle-ocr`/`ocr-rs`, `ort`, `parakeet-rs`, `llama-cpp-2`) | Sin features locales (perfil lean por defecto) |
+| Feature de Cargo | `--features local-ml` (habilita `paddle-ocr`, `ort`, `parakeet-rs`, `llama-cpp-2`) | Sin features locales (perfil lean por defecto); `ocr-rs`/MNN se compila igual, para OCRL |
 | Variable de frontend | `VITE_LOCAL_ML=1` | `VITE_LOCAL_ML=0` |
 | Configuración Tauri | `tauri.conf.json` + overlay de plataforma | `tauri.conf.json` + `tauri.lite.conf.json` + overlay Lite |
 | Módulo de dependencias | `apps/desktop/src-tauri/src/deps/mod.rs` | `apps/desktop/src-tauri/src/deps/mod_lite.rs` |
-| Superficie IPC | 325 comandos en `generate_handler!` (`src/lib.rs`) | Exactamente los mismos 325 comandos (con respuestas controladas cuando falta `local-ml`) |
+| Superficie IPC | 352 comandos en `generate_handler!` (`src/lib.rs`) | Exactamente los mismos 352 comandos (con respuestas controladas cuando falta `local-ml`) |
 | Archivo de datos | `<data>/com.entropia.shared` | Exactamente el mismo `<data>/com.entropia.shared` |
 
 - **Invariante de compilación:** `apps/desktop/src-tauri/src/lib.rs` intercambia el módulo `deps` según `#[cfg(feature = "local-ml")]`, manteniendo alineadas las firmas de comandos y estructuras.
@@ -74,6 +74,8 @@ Toda la información de usuario vive en `<data>/com.entropia.shared` (o en `<dat
 
 - **Propiedad del esquema en Rust:** las **66 migraciones SQL** (`packages/store/src/migrations/0001_*.sql` a `0066_*.sql`) se aplican en el arranque del backend (`apps/desktop/src-tauri/src/db/migrations.rs`) antes de abrir la interfaz. El frontend (`@entropia/store` `runMigrations`) opera en modo de solo verificación.
 - **Defensa SQL en dos capas (`db/commands.rs` + `db/authorizer.rs`):** las consultas enviadas por el renderer pasan primero por validación textual (capa 1) y luego por un `SQLite authorizer` instalado mediante guardia RAII sobre `ui_conn` (capa 2). La capa 2 bloquea `ATTACH`/`DETACH` (incluyendo `VACUUM`), toda sentencia DDL (`CREATE`/`DROP`/`ALTER`, `REINDEX`, `ANALYZE`), todo `PRAGMA` salvo `PRAGMA data_version` sin valor (requerido por FTS5), cualquier acceso a `app_settings` y cualquier escritura directa en tablas `sync_*` fuera de los triggers `trg_sync_*`.
+- **Pasajes del grafo:** `db_graph_passages` recibe el identificador de colección y una revisión opcional, nunca SQL. La primera lectura calcula el SHA-256 de los títulos, las relaciones con evidencia y las menciones en orden. Si coinciden la revisión, la colección y la marca local validada en esta sesión, devuelve solo la revisión sin repetir la consulta completa. Ante cambios o si no puede comprobar la marca, recalcula el SHA-256. La interfaz vuelve a consultar los alias por separado antes de habilitar los pasajes.
+- **Topología del grafo:** `db_graph_topology` recibe solo el identificador de colección y devuelve los extremos de cada relación (`[sujeto, predicado, objeto]`) en el mismo orden que `db_graph_passages`, sin evidencia ni revisión. Usa una conexión propia de solo lectura (`graph_read_conn`), que se abre con la primera lectura y no espera a `ui_conn` ni a `worker_conn`. La interfaz la usa para dibujar antes el grafo, sin controles; solo la lectura completa lo confirma y habilita. Si falla o llega tarde, se ignora.
 - **Estado del Agente de Investigación:** el motor duradero `entropia-agent` (`apps/desktop/src-tauri/src/research.rs`) mantiene su propia base SQLite de estado y carpeta de artefactos separadas del archivo principal.
 
 ### Credenciales y aislamiento de archivos
@@ -100,12 +102,13 @@ El motor de sincronización (`apps/desktop/src-tauri/src/sync/`) opera sobre una
 
 ## Motores de IA: local (Pro) frente a remoto (Pro y Lite)
 
-### Pila local (solo Pro con `local-ml`)
+### Pila local (solo Pro con `local-ml`, salvo OCRL)
 
 | Capacidad | Motores y archivos clave | Ejecución |
 |---|---|---|
-| OCR ligero (OCRL) | `ocr-rs` sobre MNN con `PP-OCRv5` Latin (`PP-OCRv5_mobile_det.mnn` + `latin_PP-OCRv5_mobile_rec_infer.mnn`) y `PP-OCRv6` Tiny (`ocr/paddle.rs`, `ocr/commands.rs`). | Nativo en Rust/MNN. |
-| Detección de diseño | `PP-DocLayoutV3` mediante el servidor persistente `scripts/layout_server.py` (`ocr/layout_server.rs`, timeout 300 s por página e inactividad) con respaldo por página en `scripts/layout_v3.py`. | Subproceso Python del `runtime-pack`. |
+| OCR ligero (OCRL) en Lite; en Pro, a elección | Motor compartido `tiny` (`ocr/shared_engine.rs`): `PP-DocLayoutV4` (`ocr/layout_v4.rs`) + `PP-OCRv6` Tiny (`ocr/paddle.rs`), con un paquete que se descarga una sola vez con consentimiento (67 MiB, `ocr/ppocr_v6_local.rs`). En Pro se elige con el ajuste `ocrl_engine`. Lo usan el botón, la corrección de cajas, los lotes y la Biblioteca. | Nativo en Rust/MNN. |
+| OCRL predeterminado de Pro | Motor `v5_latin`, incluido y activo mientras `ocrl_engine` no diga `tiny`: `PP-DocLayoutV3` + `PP-OCRv5_mobile_det.mnn` + `latin_PP-OCRv5_mobile_rec_infer.mnn` (`ocr/paddle.rs`). Lo usan el botón, la corrección de cajas, los lotes y la Biblioteca. Con `tiny` elegido, sigue leyendo la Biblioteca y las cajas corregidas mientras falta el paquete compartido. | Nativo en Rust/MNN. |
+| Detección de diseño (OCRH local y OCRL con `PP-OCRv5`) | `PP-DocLayoutV3` mediante el servidor persistente `scripts/layout_server.py` (`ocr/layout_server.rs`, timeout 300 s por página e inactividad) con respaldo por página en `scripts/layout_v3.py`. | Subproceso Python del `runtime-pack`. |
 | OCR de alta precisión (OCRH), corrección OCR y LLM local en GPU | Servidor `llama-server` compartido para **GLM-OCR**, **PaddleOCR-VL 1.6 GGUF**, **Qwen3-VL** (corrección OCR) y **Gemma 4** en GPU (`ocr/glm_ocr.rs`, `ocr/paddle_vl.rs`, `llm/`), más inferencia embebida con `llama-cpp-2` (`llm/engine.rs`). | `llama-server` / `llama-cpp-2`. |
 | Embeddings y reranking locales | `ort` (ONNX Runtime) con **BGE-M3** (1024 dimensiones) y **`bge-reranker-v2-m3`** (`nlp/`, `rag/reranker.rs`). | Nativo en Rust/ONNX. |
 | Transcripción y diarización local | `parakeet-rs` sobre ONNX + diarización **Sortformer** (y alternativa **Whisper** en Python; `transcription/`). | Nativo ONNX / Python. |
@@ -118,7 +121,7 @@ El motor de sincronización (`apps/desktop/src-tauri/src/sync/`) opera sobre una
 | LLM general (resúmenes, NER, tripletas, RAG, Escritura, Investigación, Ayuda) | **OpenRouter** con `openai/gpt-6-luna` por defecto (`settings.rs`), respaldo opcional automático en **Vercel AI Gateway** (`vercel_ai_gateway_api_key`) o URL personalizada compatible con la API de OpenAI. |
 | Corrección de OCR remota | **OpenRouter** con `google/gemini-2.5-flash-lite` por defecto (`DEFAULT_OCR_CORRECTION_OPENROUTER_MODEL`). |
 | Reranking remoto (Lite o modo remoto) | **OpenRouter** con `cohere/rerank-4-fast` por defecto (`rag/reranker.rs`). |
-| OCRH remoto | API de **GLM-OCR** (`glm_ocr_api_key`). |
+| OCRH remoto | API de **GLM-OCR** (`glm_ocr_api_key`). En Lite también lee la Biblioteca, salvo que `library_ocr_engine` sea `ocrl`. |
 | Transcripción remota | API de **AssemblyAI** (`assemblyai_api_key`, con opción de identificación de hablantes). |
 | Integraciones de dominio | **Zotero Web API** (`zotero_web.rs`), **Nominatim** (`geo/`), **Internet Archive** (`crates/internet-archive`) y publicación de Escritura en **`hlab.com.ar`** (`writing/publish.rs`). |
 
