@@ -23,6 +23,12 @@ const TOKEN_KEY: &str = "device_token";
 
 const LOG_SOURCE: &str = "sync/session";
 pub(crate) const SYNC_SESSION_INCARNATION_KEY: &str = "sync_session_incarnation";
+/// Files the last cycle left out for lack of space (JSON of the engine's
+/// `StorageFullNotice`); absent while everything fits.
+pub(crate) const STORAGE_FULL_KEY: &str = "storage_full";
+/// Space used by the account and its limit (JSON of the engine's
+/// `AccountSpace`) as of the last cycle; absent without a limit.
+pub(crate) const ACCOUNT_SPACE_KEY: &str = "account_space";
 
 // ---------------------------------------------------------------------------
 // sync_meta typed accessors (used across the push/pull slices)
@@ -244,18 +250,34 @@ const SESSION_META_KEYS: &[&str] = &[
     SYNC_SESSION_INCARNATION_KEY,
     "seeded_account",
     "server_epoch",
-    "capture_enabled",
     "clock_offset_ms",
+    "sync_scope",
+    "library_generation",
+    LIBRARY_PULL_OPEN_KEY,
+    STORAGE_FULL_KEY,
+    ACCOUNT_SPACE_KEY,
 ];
 
-/// State tables fully emptied on logout / account change (DESIGN §6.3). Note
+/// Set while a cycle that syncs everything runs, and left behind when it stops
+/// halfway: this device may lack part of the library.
+pub(crate) const LIBRARY_PULL_OPEN_KEY: &str = "library_pull_open";
+
+/// Whose changes the oplog and the writing and research outboxes hold after a
+/// logout. Only that account's next login may push them; any other one drops
+/// them. While it is set, capture stays on: what the person changes before that
+/// login belongs to the same account.
+pub(crate) const PENDING_CHANGES_ACCOUNT_KEY: &str = "oplog_account";
+
+/// State tables fully emptied on logout / account change (DESIGN §6.3).
+/// `sync_oplog` and `sync_row_times` are NOT in this list: changes never pushed,
+/// and the times of the rows, wait for their account
+/// (see [`PENDING_CHANGES_ACCOUNT_KEY`]). Note
 /// `sync_blob_index` is NOT in this list: its hashes are content-derived and
 /// retained; only the `uploaded` flag is reset (see [`clear_sync_state`]). The
 /// `sync_derived_*` tables are not in it either: they hold paid results, so
 /// [`crate::sync::derived::clear_account_metadata`] resets `pushed` and keeps the
 /// rows (plan-sync-bibliografia-derivada §2.9).
 pub(crate) const SESSION_STATE_TABLES: &[&str] = &[
-    "sync_oplog",
     "sync_row_versions",
     "sync_conflicts",
     "sync_pending_rows",
@@ -266,7 +288,9 @@ pub(crate) const SESSION_STATE_TABLES: &[&str] = &[
     "sync_blob_rejected",
 ];
 
-/// Wipes ALL local sync state per DESIGN §6.3, in one transaction:
+/// Wipes the local sync state per DESIGN §6.3, in one transaction, except the
+/// changes the account never pushed, which stay marked as its own (without them
+/// its next full pull would revert its edits and bring back what it deleted):
 /// delete the per-session state tables, clear session plus writing- and
 /// research-account `sync_meta`, reset `uploaded=0` across the WHOLE `sync_blob_index`
 /// (hashes survive — they are content-derived), and reset the derived cache's
@@ -278,6 +302,14 @@ pub fn clear_sync_state(conn: &Connection) -> Result<(), String> {
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin logout transaction: {e}"))?;
 
+    // A second logout finds no account and keeps the mark of the first.
+    if let Some(account) = meta_get(&tx_guard, "account_id")? {
+        meta_set(&tx_guard, PENDING_CHANGES_ACCOUNT_KEY, &account)?;
+    } else if meta_get(&tx_guard, PENDING_CHANGES_ACCOUNT_KEY)?.is_none() {
+        meta_delete(&tx_guard, "capture_enabled")?;
+    }
+
+    crate::sync::pull::remember_row_order(&tx_guard)?;
     for table in SESSION_STATE_TABLES {
         // Table names come from a compile-time allowlist — safe to interpolate.
         tx_guard
@@ -351,6 +383,7 @@ fn platform_label() -> String {
 
 /// Atomically persists one successful login and gives it a fresh incarnation.
 /// Repeating the same account/server/device identity still creates a new value.
+/// Changes never pushed stay only when they belong to this same account.
 pub(crate) fn write_sync_session(
     conn: &Connection,
     server_url: &str,
@@ -361,6 +394,28 @@ pub(crate) fn write_sync_session(
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin login transaction: {e}"))?;
+    // The open session's account, or the one that logged out last.
+    let owner = match meta_get(&tx, "account_id")? {
+        Some(account) => Some(account),
+        None => meta_get(&tx, PENDING_CHANGES_ACCOUNT_KEY)?,
+    };
+    if owner.as_deref() != Some(account_id) {
+        tx.execute_batch("DELETE FROM sync_oplog; DELETE FROM sync_row_times;")
+            .map_err(|e| format!("[sync] failed to drop another account's oplog: {e}"))?;
+        crate::writing::sync_capture::clear_outbox(&tx).map_err(|error| {
+            format!(
+                "[sync] failed to drop another account's writing outbox: {}",
+                error.message
+            )
+        })?;
+        crate::sync::research_capture::clear_outbox(&tx).map_err(|error| {
+            format!(
+                "[sync] failed to drop another account's research outbox: {}",
+                error.message
+            )
+        })?;
+    }
+    meta_delete(&tx, PENDING_CHANGES_ACCOUNT_KEY)?;
     let incarnation = Uuid::new_v4().to_string();
     meta_set(&tx, "server_url", server_url)?;
     meta_set(&tx, "account_id", account_id)?;
@@ -458,6 +513,32 @@ async fn keep_login_or_revoke<A: SyncApi>(
     result
 }
 
+/// Reads what the account syncs right after a login, so Settings shows it before
+/// the first cycle ends. It never replaces a value stored meanwhile, nor stores
+/// one after a logout. The library generation is left to the first cycle: with
+/// nothing known about the server, adopting it there forgets nothing.
+async fn store_account_scope<A: SyncApi>(
+    api: &A,
+    token: &str,
+    db_path: std::path::PathBuf,
+) -> Result<(), String> {
+    let account = api.get_sync_scope(token).await.map_err(String::from)?;
+    let scope = super::engine::known_scope(&account.scope);
+    run_blocking("account scope", move || {
+        open_sync_connection(&db_path)?
+            .execute(
+                "INSERT INTO sync_meta(key, value)
+                 SELECT 'sync_scope', ?1
+                  WHERE EXISTS (SELECT 1 FROM sync_meta WHERE key = 'account_id')
+                 ON CONFLICT(key) DO NOTHING",
+                [scope],
+            )
+            .map(|_| ())
+            .map_err(|e| format!("[sync] failed to store the account scope: {e}"))
+    })
+    .await
+}
+
 /// Logs in (PROTOCOL `POST /v1/auth/login`): creates a fresh device, stores the
 /// token in the keyring, persists `device_id`/`account_id`/`account_email`/
 /// `server_url` plus a fresh session incarnation in `sync_meta`, and turns
@@ -513,6 +594,15 @@ pub async fn sync_login(
     )
     .await?;
 
+    if let Err(error) = store_account_scope(&api, &response.device_token, db.db_path.clone()).await
+    {
+        crate::app_logs::warn(
+            &app_handle,
+            LOG_SOURCE,
+            format!("No se pudo leer el alcance de la cuenta: {error}"),
+        );
+    }
+
     // A first binding makes this account the archive owner: seed the derived
     // cache with what the archive already paid for (plan §2.3b).
     crate::bibliography::derived_backfill::request_backfill(db.db_path.clone());
@@ -522,9 +612,10 @@ pub async fn sync_login(
 }
 
 /// Logs out (DESIGN §6.3): best-effort remote revoke of the current device
-/// token, then a full local wipe of every sync state table + session
-/// `sync_meta` key, `uploaded=0` on `sync_blob_index`, capture turned OFF, and
-/// the token removed from the keyring. Local app data is untouched.
+/// token, then a local wipe of every sync state table (the changes never pushed
+/// stay for this account, see [`clear_sync_state`]) + session `sync_meta` key,
+/// `uploaded=0` on `sync_blob_index`, capture kept on for that account, and the token removed
+/// from the keyring. Local app data is untouched.
 #[tauri::command]
 pub async fn sync_logout(db: State<'_, AppDbState>, app_handle: AppHandle) -> Result<(), String> {
     crate::dev_profile::require_sync()?;
@@ -559,8 +650,7 @@ pub async fn sync_logout(db: State<'_, AppDbState>, app_handle: AppHandle) -> Re
         }
     }
 
-    // Local wipe (DESIGN §6.3) — capture turns off as part of clearing the
-    // `capture_enabled` meta key.
+    // Local wipe (DESIGN §6.3). Capture stays on for this account's next login.
     tokio::task::spawn_blocking({
         let db_path = db_path.clone();
         move || -> Result<(), String> {
@@ -590,6 +680,47 @@ mod tests {
     fn count(conn: &Connection, table: &str) -> i64 {
         conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
             .expect("count")
+    }
+
+    #[tokio::test]
+    async fn a_login_reads_the_accounts_scope_without_undoing_a_newer_choice() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("archive.sqlite");
+        let conn = open_sync_connection(&db_path).expect("open");
+        crate::sync::schema::ensure_sync_schema(&conn).expect("sync schema");
+        write_sync_session(&conn, "https://sync.test", "acc", "a@x", "dev").expect("session");
+        let api = crate::sync::test_support::MockSyncApi::default();
+
+        store_account_scope(&api, "tok", db_path.clone())
+            .await
+            .expect("scope");
+        assert_eq!(
+            meta_get(&conn, "sync_scope").unwrap().as_deref(),
+            Some("all")
+        );
+
+        meta_set(&conn, "sync_scope", "writings").unwrap();
+        store_account_scope(&api, "tok", db_path.clone())
+            .await
+            .expect("scope");
+        assert_eq!(
+            meta_get(&conn, "sync_scope").unwrap().as_deref(),
+            Some("writings"),
+            "a choice made or a cycle run meanwhile wins"
+        );
+
+        clear_sync_state(&conn).expect("logout");
+        store_account_scope(&api, "tok", db_path.clone())
+            .await
+            .expect("scope");
+        assert_eq!(meta_get(&conn, "sync_scope").unwrap(), None, "no session");
+
+        *api.scope_failure.lock().unwrap() = Some(
+            crate::sync::test_support::MockBlobFailure::Network("reset".to_string()),
+        );
+        store_account_scope(&api, "tok", db_path)
+            .await
+            .expect_err("the caller only logs it");
     }
 
     // Same WSL failures as settings.rs: logging in on Linux without a usable
@@ -1019,6 +1150,9 @@ mod tests {
             ("seeded_account", "acc-1"),
             ("server_epoch", "ep-1"),
             ("capture_enabled", "1"),
+            ("sync_scope", "all"),
+            ("library_generation", "2"),
+            (LIBRARY_PULL_OPEN_KEY, "1"),
             ("last_pull_seq", "99"),
             ("clock_offset_ms", "1500"),
             ("triggers_version", "1"),
@@ -1062,9 +1196,21 @@ mod tests {
 
         clear_sync_state(&conn).expect("clear");
 
-        // Every per-session state table is empty.
+        // What the account had not pushed waits for it, under its name.
+        assert_eq!(count(&conn, "sync_oplog"), 1, "pending changes survive");
+        assert_eq!(
+            meta_get(&conn, "oplog_account").unwrap().as_deref(),
+            Some("acc-1")
+        );
+        for (key, value) in [
+            ("writing_outbox:doc-writing", "outbox"),
+            ("capture_enabled", "1"),
+        ] {
+            assert_eq!(meta_get(&conn, key).unwrap().as_deref(), Some(value));
+        }
+
+        // Every other per-session state table is empty.
         for table in [
-            "sync_oplog",
             "sync_row_versions",
             "sync_conflicts",
             "sync_pending_rows",
@@ -1077,7 +1223,6 @@ mod tests {
 
         // Session and writing-account metadata are gone.
         for key in SESSION_META_KEYS.iter().copied().chain([
-            "writing_outbox:doc-writing",
             "writing_capability",
             "writing_manifest:doc-writing",
             "writing_pending_assets:doc-writing",

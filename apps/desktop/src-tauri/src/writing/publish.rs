@@ -43,6 +43,16 @@ pub(crate) fn hlab_base() -> Result<String, String> {
     }
 }
 
+/// Whether `url` is on the local copy of the site a dev profile was given.
+/// Always false in a release build and outside a profile.
+pub(crate) fn is_dev_site(url: &tauri::Url) -> bool {
+    crate::dev_profile::active().is_some() && hlab_base().is_ok_and(|base| same_origin(&base, url))
+}
+
+fn same_origin(base: &str, url: &tauri::Url) -> bool {
+    tauri::Url::parse(base).is_ok_and(|base| base.origin() == url.origin())
+}
+
 #[tauri::command]
 pub async fn writing_publish_hlab(
     document_id: String,
@@ -97,5 +107,22 @@ pub async fn writing_publish_hlab(
                 body.chars().take(300).collect::<String>()
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dev_site_is_that_exact_origin() {
+        let url = |text: &str| tauri::Url::parse(text).unwrap();
+        let base = "http://sitio.test";
+        assert!(same_origin(base, &url("http://sitio.test/login")));
+        assert!(!same_origin(base, &url("https://sitio.test/login")));
+        assert!(!same_origin(base, &url("http://sitio.test:8080/")));
+        assert!(!same_origin(base, &url("http://otro.test/")));
+        // Without a profile nothing is a dev site.
+        assert!(!is_dev_site(&url("http://sitio.test/")));
     }
 }

@@ -7,7 +7,7 @@ Aplicación de escritorio principal de **EntropIA Pro y Lite** (`v1.9.1+`), cons
 | Ruta | Responsabilidad |
 |---|---|
 | `src/` | Frontend Svelte 5 + TypeScript: 13 vistas de navegación (`src/views/`), panel de Ayuda integrado (`HelpView.svelte`), estado de pestañas/vista dividida y puentes IPC (`src/lib/`). |
-| `src-tauri/` | Backend Rust/Tauri 2: 325 comandos IPC (`src/lib.rs`), SQLite, sincronización, procesamiento por lotes, motores de IA locales y remotos, Escritura, Biblioteca, Navegador, Ayuda y servidor MCP. |
+| `src-tauri/` | Backend Rust/Tauri 2: 352 comandos IPC (`src/lib.rs`), SQLite, sincronización, procesamiento por lotes, motores de IA locales y remotos, Escritura, Biblioteca, Navegador, Ayuda y servidor MCP. |
 | `scripts/` | Automatización de build, empaquetado, verificación de binarios, mapa de pantallas y versionado. |
 
 ### Vistas y Configuración

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { formatNumber } from './i18n'
 
 // API-only (lite) variant: there is no managed local runtime. AppShell
 // static-imports this module, so it stays importable and every consumed symbol
@@ -144,7 +145,7 @@ export function cancelRuntimeDownload(): Promise<boolean> {
 /** Archive bytes as decimal gigabytes with one decimal (`2,4 GB`); null when unknown. */
 export function formatBootstrapSize(bytes: number | null | undefined): string | null {
   if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return null
-  return `${(bytes / 1_000_000_000).toFixed(1).replace('.', ',')} GB`
+  return `${formatNumber(bytes / 1_000_000_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`
 }
 
 export function onRuntimeStatus(callback: (status: RuntimeStatus) => void): Promise<UnlistenFn> {

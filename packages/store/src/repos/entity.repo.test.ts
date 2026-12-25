@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EntityRepo } from './entity.repo'
+import { TripleRepo } from './triple.repo'
 import { applyMigrations } from '../runner'
 import { createDrizzleClient } from '../client'
 import type { DbClient, DrizzleClient } from '../types'
@@ -253,7 +254,7 @@ describe('EntityRepo', () => {
     })
   })
 
-  describe('listDistinctValues (T5 suggestions)', () => {
+  describe('collection queries with SQLite', () => {
     let sqlite: DatabaseSync
     let realRepo: EntityRepo
 
@@ -295,6 +296,100 @@ describe('EntityRepo', () => {
 
     afterEach(() => {
       sqlite.close()
+    })
+
+    it('loads graph rows in three reads with the same order and exclusions as item queries', async () => {
+      sqlite.exec(`
+        INSERT INTO collections (id, name, created_at, updated_at) VALUES ('other', 'Other', 0, 0);
+        INSERT INTO items (id, title, collection_id, created_at, updated_at) VALUES
+          ('b', 'abc', 'col-1', 0, 0), ('a', 'ABC', 'col-1', 0, 0), ('c', 'C', 'other', 0, 0);
+        INSERT INTO triples (id, item_id, subject, predicate, object, created_at) VALUES
+          ('x', 'c', 'X', 'p', 'Y', 0), ('z', 'b', 'B', 'p', 'C', 0),
+          ('t', 'a', 'A', 'p', 'B', 0), ('s', 'a', 'A', 'p', 'C', 0);
+        INSERT INTO entities (id, item_id, entity_type, value, source, created_at) VALUES
+          ('1', 'b', 'place', 'B', NULL, 0), ('2', 'a', 'person', 'A', 'manual', 0),
+          ('3', 'a', 'place', 'C', 'manual_deleted', 0), ('4', 'c', 'place', 'X', NULL, 0);
+      `)
+      const client = shim(sqlite)
+      const reads = vi.spyOn(client, 'selectRows')
+      const repo = new TripleRepo(createDrizzleClient(client))
+      const rows = await repo.findGraphRows('col-1')
+      expect(reads).toHaveBeenCalledTimes(3)
+      expect(rows.items).toEqual([
+        { id: 'a', title: 'ABC' },
+        { id: 'b', title: 'abc' },
+        { id: 'item-1', title: 'Doc' },
+      ])
+      const ids = rows.items.map((item) => item.id)
+      expect(rows.triples).toEqual(
+        (await Promise.all(ids.map((id) => repo.findByItemId(id)))).flat()
+      )
+      expect(rows.entities).toEqual(
+        (await Promise.all(ids.map((id) => realRepo.findByItemId(id)))).flat()
+      )
+    })
+
+    it('ships only passage fields for the viewer without losing evidence or mention order', async () => {
+      sqlite.exec(`
+        INSERT INTO triples (id, item_id, asset_id, subject, predicate, object, created_at, evidence_text, evidence_start, evidence_end)
+        VALUES ('z', 'item-1', 'page', 'A', 'p', 'B', 1700000000001, 'A p B', 0, 5),
+               ('a', 'item-1', NULL, 'A', 'q', 'B', 1700000000000, 'A q B', NULL, NULL);
+        INSERT INTO entities (id, item_id, asset_id, entity_type, value, source, created_at, start_offset, end_offset) VALUES
+          ('z', 'item-1', 'page', 'person', 'A', 'manual', 0, 0, 1),
+          ('y', 'item-1', NULL, 'organization', 'A', NULL, 0, 0, 1),
+          ('x', 'item-1', NULL, 'place', 'C', 'manual_deleted', 0, 0, 1);
+      `)
+      const insert = sqlite.prepare(`
+        INSERT INTO triples (id, item_id, subject, predicate, object, created_at)
+        VALUES (?, 'item-1', 'Álvaro', 'visita', 'Lima', 1700000000002)
+      `)
+      for (let i = 0; i < 1000; i++) insert.run(`synthetic-${i}`)
+
+      const client = shim(sqlite)
+      const reads = vi.spyOn(client, 'selectRows')
+      const repo = new TripleRepo(createDrizzleClient(client))
+      const full = await repo.findGraphRows('col-1')
+      const fullTripleRows = await reads.mock.results[1]!.value
+      reads.mockClear()
+      const view = await repo.findGraphPassages('col-1')
+      expect(reads).toHaveBeenCalledTimes(3)
+      const passageTripleRows = await reads.mock.results[1]!.value
+      const bytes = (data: unknown) => new TextEncoder().encode(JSON.stringify(data)).byteLength
+      // Removing a timestamp from a JSON row also removes one comma.
+      const timestampBytes = full.triples.reduce(
+        (sum, { createdAt }) => sum + bytes(createdAt) + 1,
+        0
+      )
+      expect(bytes(fullTripleRows) - bytes(passageTripleRows)).toBe(timestampBytes)
+      expect(view.items).toEqual(full.items)
+      expect(full.triples.slice(0, 2).map(({ id, createdAt }) => [id, createdAt])).toEqual([
+        ['z', 1700000000001],
+        ['a', 1700000000000],
+      ])
+      expect(view.triples).toEqual(
+        full.triples.map(({ createdAt: _createdAt, ...triple }) => triple)
+      )
+      expect(view.entities).toEqual([
+        {
+          itemId: 'item-1',
+          assetId: 'page',
+          entityType: 'person',
+          value: 'A',
+          startOffset: 0,
+          endOffset: 1,
+        },
+        {
+          itemId: 'item-1',
+          assetId: null,
+          entityType: 'organization',
+          value: 'A',
+          startOffset: 0,
+          endOffset: 1,
+        },
+      ])
+      const mentions = await reads.mock.results[2]!.value
+      expect(mentions).toHaveLength(2)
+      expect(mentions[0]).toHaveLength(6)
     })
 
     function seed(value: string, type: string, source: string | null, count: number): void {

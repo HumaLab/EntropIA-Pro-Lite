@@ -15,6 +15,7 @@ const { navigateMock, downloadRagConversationPdfMock, storeMock } = vi.hoisted((
   navigateMock: vi.fn(),
   downloadRagConversationPdfMock: vi.fn(),
   storeMock: {
+    collections: { findAllWithItemCounts: vi.fn().mockResolvedValue([]) },
     extractions: { findByAsset: vi.fn() },
     transcriptions: { findByAsset: vi.fn() },
   },

@@ -15,6 +15,8 @@
 //! that it must not claim sources it was not given — an invented citation in an
 //! academic article is worse than no suggestion at all.
 
+use once_cell::sync::Lazy;
+use regex::Regex;
 use serde_json::{json, Value};
 
 /// One labelled piece of what the model is told (§14.3).
@@ -289,6 +291,22 @@ pub fn messages_with_settings(
     ]
 }
 
+/// The proposal without Markdown marks.
+///
+/// It goes into the manuscript as plain text, so `**word**` would land there
+/// with its asterisks. Only paired marks around words and heading signs go: a
+/// lone asterisk is something the writer may have typed.
+fn plain_text(text: &str) -> String {
+    static HEADING: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^#{1,6}[ \t]+").unwrap());
+    static BOLD: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*").unwrap());
+    static ITALIC: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r#"(^|[\s(«"“])\*([^\s*](?:[^*\n]*[^\s*])?)\*"#).unwrap());
+    let text = HEADING.replace_all(text, "");
+    let text = BOLD.replace_all(&text, "$1");
+    ITALIC.replace_all(&text, "$1$2").into_owned()
+}
+
 /// Reads the model's answer.
 ///
 /// JSON is asked for and usually given. When it is not, the whole answer is
@@ -320,14 +338,14 @@ pub fn parse(answer: &str) -> Proposal {
                 .filter(|s| !s.is_empty())
                 .map(str::to_string);
             return Proposal {
-                suggested_text: text.to_string(),
+                suggested_text: plain_text(text),
                 rationale,
             };
         }
     }
 
     Proposal {
-        suggested_text: trimmed.to_string(),
+        suggested_text: plain_text(trimmed),
         rationale: None,
     }
 }
@@ -590,6 +608,17 @@ mod parse_tests {
 
     /// A model that ignored the format still wrote something a person can read
     /// and judge. Discarding it would turn a formatting quirk into a failure.
+    #[test]
+    fn a_proposal_reaches_the_manuscript_without_markdown_marks() {
+        let out = parse(
+            r###"{"texto":"## Título\n**Texto en negrita.** Sigue *esto*, 5 * 3 * 2 y nota*."}"###,
+        );
+        assert_eq!(
+            out.suggested_text,
+            "Título\nTexto en negrita. Sigue esto, 5 * 3 * 2 y nota*."
+        );
+    }
+
     #[test]
     fn keeps_a_plain_answer_as_the_proposal() {
         let out = parse("Este es el texto propuesto, sin JSON.");

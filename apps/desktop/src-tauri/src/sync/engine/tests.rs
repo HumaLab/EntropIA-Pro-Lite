@@ -776,6 +776,22 @@ async fn network_error_in_cycle_surfaces_as_offline() {
         async fn delete_notification(&self, _t: &str, _id: &str) -> Result<(), SyncError> {
             unreachable!()
         }
+        async fn free_library(
+            &self,
+            _t: &str,
+            _r: crate::sync::http::DeleteAccountRequest,
+        ) -> Result<crate::sync::http::FreedLibrary, SyncError> {
+            unreachable!()
+        }
+        async fn get_sync_scope(
+            &self,
+            _t: &str,
+        ) -> Result<crate::sync::http::AccountScope, SyncError> {
+            unreachable!()
+        }
+        async fn put_sync_scope(&self, _t: &str, _scope: &str) -> Result<(), SyncError> {
+            unreachable!()
+        }
         async fn health(&self) -> Result<crate::sync::http::HealthResponse, SyncError> {
             Err(SyncError::Network("connection refused".into()))
         }
@@ -973,6 +989,93 @@ async fn oversized_blob_is_set_aside_without_failing_the_cycle() {
         .expect("the frontend notice names the file and the limit");
     assert_eq!(notice.file_name, "huge.pdf");
     assert_eq!(notice.size_bytes, 10);
+}
+
+#[tokio::test]
+async fn a_full_account_keeps_syncing_and_reports_the_files_left_out() {
+    let conn = engine_session_db();
+    seed_collection(&conn);
+    let dir = tmp_app_dir();
+    seed_item_with_asset_file(&conn, &dir, "i1", "a1", "one.pdf", b"0123456789");
+    seed_item_with_asset_file(&conn, &dir, "i2", "a2", "two.pdf", b"0123456789ab");
+    let api = MockSyncApi::default();
+    *api.blob_put_failure.lock().unwrap() = Some(MockBlobFailure::Api {
+        status: 507,
+        code: "insufficient_storage".to_string(),
+        message: "se alcanzó la cuota de almacenamiento de la cuenta".to_string(),
+    });
+    let warn = no_warn();
+
+    // Not Offline: the cycle completes, so the pull still runs.
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("a full account must not fail the cycle");
+
+    assert_eq!(put_attempts(&api), 1, "a file at least as big is not tried");
+    assert!(api
+        .pushed
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|change| change.table != "assets"));
+    assert_eq!(oplog_for(&conn, "assets", "a1"), 1);
+    assert_eq!(oplog_for(&conn, "assets", "a2"), 1);
+    let status = build_status(&conn, SyncState::Idle, None);
+    assert_eq!(status.conflicts, 0);
+    assert_eq!(
+        status.storage_full,
+        Some(StorageFullNotice {
+            files: 2,
+            bytes: 22
+        })
+    );
+
+    // Once there is room both files go up and the notice disappears.
+    *api.blob_put_failure.lock().unwrap() = None;
+    run_cycle(&api, "tok", &conn, dir.path(), &warn)
+        .await
+        .expect("cycle with room");
+    assert_eq!(oplog_for(&conn, "assets", "a1"), 0);
+    assert_eq!(oplog_for(&conn, "assets", "a2"), 0);
+    assert_eq!(
+        build_status(&conn, SyncState::Idle, None).storage_full,
+        None
+    );
+}
+
+/// With either scope: the writings also fill the account.
+#[tokio::test]
+async fn the_status_carries_the_space_of_the_account_after_a_cycle() {
+    for scope in ["all", "writings"] {
+        let conn = engine_session_db();
+        let dir = tmp_app_dir();
+        let api = MockSyncApi::default();
+        *api.account_scope.lock().unwrap() = scope.to_string();
+        let space = || build_status(&conn, SyncState::Idle, None).account_space;
+        let account = |used, quota| {
+            let mut usage = api.usage.lock().unwrap();
+            usage.blobs_bytes = used;
+            usage.quota_bytes = quota;
+        };
+        assert_eq!(space(), None);
+
+        account(80, 100);
+        run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+            .await
+            .expect("cycle");
+        let known = Some(AccountSpace {
+            used_bytes: 80,
+            quota_bytes: 100,
+        });
+        assert_eq!(space(), known, "{scope}");
+
+        // A plan without a limit has nothing to warn about.
+        account(80, 0);
+        run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+            .await
+            .expect("cycle");
+        assert_eq!(space(), None, "{scope}");
+    }
 }
 
 #[tokio::test]

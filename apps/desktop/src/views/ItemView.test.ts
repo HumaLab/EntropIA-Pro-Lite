@@ -12,6 +12,11 @@ import { DOCUMENT_ASSET_DELETED_EVENT } from '$lib/document-explorer'
 import type { OcrCorrectionEngine } from '$lib/llm'
 import { resetInflightForTests } from '$lib/inflight.svelte'
 import { formatDate } from '$lib/i18n'
+import { webPeek } from '$lib/web-peek'
+import { get } from 'svelte/store'
+
+/** What OCRL sends while nobody chose its engine. */
+const OWN_OCRL = LOCAL_ML ? 'light' : 'v6_tiny'
 
 const {
   nlpEventHandlers,
@@ -247,6 +252,19 @@ function createStore({
     },
     assets: {
       findByItem: vi.fn().mockResolvedValue(assetsRows),
+      findByItems: vi.fn(
+        async (ids: string[]) =>
+          new Map(ids.map((id) => [id, assetsRows.filter((asset) => asset.itemId === id)]))
+      ),
+      findExtractionTexts: vi.fn(
+        async (ids: string[]) =>
+          new Map(
+            ids.flatMap((id) => {
+              const row = extractionsByAsset[id]
+              return row ? [[id, row.textContent] as const] : []
+            })
+          )
+      ),
       create: vi.fn().mockImplementation(async (data) => ({
         ...data,
         id: 'asset-pdf-crop-1',
@@ -349,12 +367,13 @@ const storeRef: { current: ReturnType<typeof createStore> } = {
   current: createStore(),
 }
 
-const { highlightCitationRangeMock } = vi.hoisted(() => ({
+const { highlightCitationRangeMock, passageMark } = vi.hoisted(() => ({
+  passageMark: vi.fn(() => true),
   highlightCitationRangeMock: vi.fn(),
 }))
 vi.mock('$lib/highlight-fragment', () => ({
   highlightCitationRange: highlightCitationRangeMock,
-  highlightLabeledRanges: vi.fn(() => true),
+  highlightLabeledRanges: passageMark,
   clearHighlight: vi.fn(),
 }))
 
@@ -729,6 +748,468 @@ describe('ItemView multi-asset navigation', () => {
     workspace.activeNavigation.back()
     expect(workspace.activeNavigation.current).toEqual(collection)
   })
+
+  it('opens the passage on PDF page 338 of 518 while queue restoration is pending', async () => {
+    const pages = Array.from({ length: 518 }, (_, i) => ({
+      id: `pdf-${i + 1}`,
+      itemId: 'item-1',
+      type: 'pdf' as const,
+      path: `docs/archive_page_${i + 1}.pdf`,
+      createdAt: i + 1,
+    }))
+    const textContent = 'José en el archivo. ' + 'Texto de la página. '.repeat(38)
+    storeRef.current = createStore({
+      assetsRows: pages,
+      extractionsByAsset: { 'pdf-338': { textContent } },
+    })
+    const queue = deferred<Record<string, never>>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) =>
+      command === 'processing_assets_active_ocr' ? queue.promise : fallback?.(command, args)
+    )
+    const target = {
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Acta histórica',
+      assetId: 'pdf-338',
+    }
+    workspace.activeNavigation.navigate({
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
+    })
+    const { unmount } = render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    try {
+      // Occurrence navigation replaces the page picker. Only page 338 has this text.
+      expect(await screen.findByText('Aparición 1 de 1')).toBeVisible()
+      expect(invokeMock).toHaveBeenCalledWith('processing_asset_active_task', {
+        assetId: 'pdf-338',
+        kind: 'ocr',
+      })
+      await waitFor(() =>
+        expect(document.querySelector('.left-text-panel-body')).toHaveTextContent(
+          'José en el archivo'
+        )
+      )
+      expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
+      expect(invokeMock).toHaveBeenCalledWith('processing_assets_active_ocr', {
+        assetIds: pages.slice(0, 64).map((page) => page.id),
+      })
+    } finally {
+      unmount()
+      queue.resolve({})
+    }
+  })
+
+  it('marks the first passage before batching only the remaining visible document pages', async () => {
+    const first = deferred<{ textContent: string; method: string }>()
+    const remaining = deferred<Map<string, string>>()
+    passageMark.mockClear()
+    const otherAssets = [
+      { id: 'cover', itemId: 'item-2', path: 'container.pdf', type: 'pdf' as const, createdAt: 1 },
+      {
+        id: 'audio',
+        itemId: 'item-2',
+        path: 'interview.mp3',
+        type: 'audio' as const,
+        createdAt: 2,
+      },
+      {
+        id: 'page',
+        itemId: 'item-2',
+        path: 'scan.png',
+        type: 'image' as const,
+        createdAt: 3,
+        parentAssetId: 'cover',
+        pageNumber: 1,
+      },
+    ]
+    const store = createStore({
+      assetsRows: [...multiPageAssets, ...otherAssets],
+      transcriptionsByAsset: { audio: { textContent: 'José en audio' } },
+    })
+    storeRef.current = store
+    store.assets.findByItem.mockImplementation(async (id: string) =>
+      id === 'item-1' ? multiPageAssets : otherAssets
+    )
+    store.assets.findExtractionTexts.mockReturnValue(remaining.promise)
+    store.extractions.findByAsset.mockImplementation(async (id: string) =>
+      id === 'asset-page-2' ? first.promise : null
+    )
+    const target = {
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Primer documento',
+      assetId: 'asset-page-2',
+    }
+    const targets = [
+      target,
+      { ...target, itemId: 'item-2', itemTitle: 'Segundo documento', assetId: null },
+      { ...target, assetId: 'asset-page-1' },
+      target,
+    ]
+    const collection: View = { name: 'collection', id: 'col-1', collectionName: 'Colección 1' }
+    workspace.activeNavigation.resetToPath([
+      collection,
+      { name: 'item', ...target, occurrenceSession: { kind: 'entity', targets, index: 0 } },
+    ])
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await waitFor(() => expect(store.extractions.findByAsset).toHaveBeenCalledWith('asset-page-2'))
+    expect(store.assets.findByItem.mock.calls).toEqual([['item-1']])
+    expect(store.assets.findByItems).not.toHaveBeenCalled()
+    expect(store.assets.findExtractionTexts).not.toHaveBeenCalled()
+
+    first.resolve({ textContent: 'José en el primero', method: 'light' })
+    await waitFor(() =>
+      expect(passageMark).toHaveBeenCalledWith(
+        expect.any(HTMLElement),
+        'José en el primero',
+        expect.arrayContaining([{ start: 0, end: 4, role: 'passage' }])
+      )
+    )
+    expect(screen.getByText('Aparición 1 de 1')).toBeVisible()
+    expect(similarAssetsMock).not.toHaveBeenCalled()
+    expect(store.assets.findByItems).toHaveBeenCalledOnce()
+    expect(store.assets.findByItems.mock.calls[0]?.[0]).toEqual(['item-2'])
+    expect(store.assets.findExtractionTexts).toHaveBeenCalledOnce()
+    expect(store.assets.findExtractionTexts.mock.calls[0]?.[0]).toEqual(['page', 'asset-page-1'])
+
+    remaining.resolve(
+      new Map([
+        ['asset-page-1', 'José en otro folio'],
+        ['page', 'José y José'],
+      ])
+    )
+    expect(await screen.findByText('Aparición 1 de 6')).toBeVisible()
+    expect(similarAssetsMock).not.toHaveBeenCalled()
+    expect(store.transcriptions.findByAsset).toHaveBeenCalledWith('audio')
+    expect(store.extractions.findByAsset).not.toHaveBeenCalledWith('page')
+    expect(store.extractions.findByAsset).not.toHaveBeenCalledWith('cover')
+    expect(store.extractions.findByAsset).not.toHaveBeenCalledWith('asset-page-1')
+    await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+    expect(workspace.activeNavigation.current).toMatchObject({
+      itemId: 'item-2',
+      assetId: 'audio',
+      occurrenceSession: { index: 1, matchIndex: 0 },
+    })
+    workspace.activeNavigation.back()
+    expect(workspace.activeNavigation.current).toEqual(collection)
+  })
+
+  it('loads similarity only for visible occurrence searches and discards stale page results', async () => {
+    const store = createStore({
+      assetsRows: multiPageAssets,
+      extractionsByAsset: {
+        'asset-page-1': { textContent: 'José en el primero' },
+        'asset-page-2': { textContent: 'José en el segundo' },
+      },
+    })
+    storeRef.current = store
+    const target = {
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Primer documento',
+      assetId: 'asset-page-1',
+    }
+    const targets = [target, { ...target, assetId: 'asset-page-2' }]
+    workspace.activeNavigation.navigate({
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets, index: 0 },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    expect(await screen.findByText('Aparición 1 de 2')).toBeVisible()
+    const finishEmbedding = () =>
+      nlpEventHandlers.get('nlp:complete')?.({
+        payload: { item_id: 'item-1', asset_id: 'asset-page-1', job: 'embed' },
+      })
+    finishEmbedding()
+    expect(store.assets.hasEmbedding).toHaveBeenCalledTimes(2)
+    expect(similarAssetsMock).not.toHaveBeenCalled()
+
+    const result = {
+      assetId: 'match',
+      itemId: 'item-2',
+      collectionId: 'col-1',
+      title: 'Carta',
+      assetPath: 'carta.jpg',
+      assetType: 'image',
+      similarity: 0.9,
+    }
+    similarAssetsMock.mockResolvedValueOnce([result])
+    await fireEvent.click(screen.getByRole('tab', { name: 'Búsquedas' }))
+    expect(await screen.findByText('Carta')).toBeVisible()
+    expect(similarAssetsMock.mock.calls).toEqual([['asset-page-1', 5]])
+
+    const refresh = deferred<(typeof result)[]>()
+    const pageTwo = deferred<(typeof result)[]>()
+    similarAssetsMock.mockReturnValueOnce(refresh.promise).mockReturnValueOnce(pageTwo.promise)
+    finishEmbedding()
+    expect(similarAssetsMock).toHaveBeenNthCalledWith(2, 'asset-page-1', 5)
+    await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+    expect(screen.getByText('Aparición 2 de 2')).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'Búsquedas' })).toHaveAttribute('aria-selected', 'true')
+    expect(similarAssetsMock).toHaveBeenNthCalledWith(3, 'asset-page-2', 5)
+    expect(screen.queryByText('Carta')).toBeNull()
+    pageTwo.resolve([{ ...result, title: 'Diario' }])
+    expect(await screen.findByText('Diario')).toBeVisible()
+    refresh.resolve([result])
+    await tick()
+    expect(screen.getByText('Diario')).toBeVisible()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Ocultar panel derecho' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Anterior' }))
+    expect(screen.getByText('Aparición 1 de 2')).toBeVisible()
+    expect(similarAssetsMock).toHaveBeenCalledTimes(3)
+    await fireEvent.click(screen.getByRole('button', { name: 'Mostrar panel derecho' }))
+    expect(similarAssetsMock).toHaveBeenCalledTimes(4)
+    expect(similarAssetsMock).toHaveBeenLastCalledWith('asset-page-1', 5)
+    expect(screen.queryByText('Diario')).toBeNull()
+  })
+
+  it('does not mark an occurrence from a batch if the opened page has since been edited', async () => {
+    const store = createStore({
+      assetsRows: multiPageAssets,
+      extractionsByAsset: {
+        'asset-page-1': { textContent: 'José en el primero' },
+        'asset-page-2': { textContent: 'Texto editado' },
+      },
+    })
+    storeRef.current = store
+    store.assets.findExtractionTexts.mockResolvedValue(
+      new Map([['asset-page-2', 'José antes de la edición']])
+    )
+    const target = {
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Primer documento',
+      assetId: 'asset-page-1',
+    }
+    const targets = [target, { ...target, assetId: 'asset-page-2' }]
+    workspace.activeNavigation.navigate({
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets, index: 0 },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await screen.findByText('Aparición 1 de 2')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Siguiente' })).toBeEnabled())
+    passageMark.mockClear()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+    expect(
+      await screen.findByText('No se encontró el pasaje en el texto disponible.')
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('Texto editado')
+    )
+    expect(screen.getByText('Aparición 2 de 2')).toBeVisible()
+    expect(passageMark).not.toHaveBeenCalled()
+  })
+
+  it('discards a superseded occurrence batch before reading its pages', async () => {
+    const assets = deferred<Map<string, typeof multiPageAssets>>()
+    const store = createStore({
+      assetsRows: multiPageAssets,
+      extractionsByAsset: {
+        'asset-page-1': { textContent: 'José' },
+        'asset-page-2': { textContent: 'Ana' },
+      },
+    })
+    storeRef.current = store
+    store.assets.findByItems.mockReturnValue(assets.promise)
+    const target = {
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Primer documento',
+      assetId: 'asset-page-1',
+    }
+    const next = { ...target, value: 'Ana', assetId: 'asset-page-2' }
+    workspace.activeNavigation.navigate({
+      name: 'item',
+      ...target,
+      occurrenceSession: {
+        kind: 'entity',
+        targets: [target, { ...target, itemId: 'item-2' }],
+        index: 0,
+      },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await waitFor(() => expect(store.assets.findByItems).toHaveBeenCalledOnce())
+
+    workspace.activeNavigation.replace({
+      name: 'item',
+      ...next,
+      occurrenceSession: { kind: 'entity', targets: [next], index: 0 },
+    })
+    assets.resolve(new Map([['item-2', multiPageAssets]]))
+    await waitFor(() =>
+      expect(document.querySelector('.left-text-panel-body')).toHaveTextContent('Ana')
+    )
+    expect(screen.getByText('Aparición 1 de 1')).toBeVisible()
+    expect(store.assets.findExtractionTexts).not.toHaveBeenCalled()
+    expect(workspace.activeNavigation.current).toMatchObject({ assetId: 'asset-page-2' })
+  })
+
+  it('shows the passage text before the queue probe finishes, never an empty placeholder while reading', async () => {
+    const read = deferred<{ textContent: string; method: string }>()
+    const queue = deferred<null>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+      command === 'processing_asset_active_task' ? queue.promise : fallback?.(command, args)
+    )
+    storeRef.current.extractions.findByAsset.mockImplementation(async (id: string) =>
+      id === 'asset-page-1' ? read.promise : null
+    )
+    const target = {
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Acta histórica',
+      assetId: 'asset-page-1',
+    }
+    workspace.activeNavigation.navigate({
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    try {
+      await screen.findByRole('tab', { name: 'Texto extraído' })
+      expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
+      expect(await screen.findByText('Cargando texto completo...')).toBeVisible()
+      read.resolve({ textContent: 'José en el archivo', method: 'light' })
+      await waitFor(() =>
+        expect(document.querySelector('.left-text-panel-body')).toHaveTextContent(
+          'José en el archivo'
+        )
+      )
+      expect(screen.queryByText('Cargando texto completo...')).toBeNull()
+    } finally {
+      queue.resolve(null)
+    }
+  })
+
+  it.each(['audio', 'empty', 'error'])('waits for a confirmed passage read: %s', async (result) => {
+    const audio = result === 'audio'
+    const read = deferred<{ textContent: string } | null>()
+    storeRef.current = createStore({
+      assetsRows: [
+        {
+          id: 'source',
+          itemId: 'item-1',
+          path: audio ? 'a.mp3' : 'a.jpg',
+          type: audio ? 'audio' : 'image',
+          createdAt: 1,
+        },
+      ],
+    })
+    const repo = audio ? storeRef.current.transcriptions : storeRef.current.extractions
+    repo.findByAsset.mockReturnValue(read.promise)
+    const target = {
+      kind: 'entity' as const,
+      value: 'José',
+      collectionId: 'col-1',
+      collectionName: 'Colección 1',
+      itemId: 'item-1',
+      itemTitle: 'Acta histórica',
+      assetId: 'source',
+    }
+    workspace.activeNavigation.navigate({
+      name: 'item',
+      ...target,
+      occurrenceSession: { kind: 'entity', targets: [target], index: 0 },
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    const empty = 'Todavía no hay texto extraído para este documento.'
+    expect(await screen.findByText('Cargando texto completo...')).toBeVisible()
+    expect(screen.queryByText(empty)).toBeNull()
+    if (result === 'error') {
+      read.reject(new Error('read failed'))
+      expect(await screen.findByText('No se pudo cargar el documento')).toBeVisible()
+      expect(screen.queryByText(empty)).toBeNull()
+    } else if (audio) {
+      read.resolve({ textContent: 'José en la entrevista' })
+      await waitFor(() =>
+        expect(document.querySelector('.left-text-panel-body')).toHaveTextContent(
+          'José en la entrevista'
+        )
+      )
+    } else {
+      read.resolve(null)
+      expect(await screen.findByText(empty)).toBeVisible()
+    }
+    expect(screen.queryByText('Cargando texto completo...')).toBeNull()
+  })
+
+  it.each([false, true])(
+    'keeps a second-page passage when a later read fails: %s',
+    async (failLater) => {
+      const page = deferred<{ textContent: string; method: string }>()
+      const later = deferred<null>()
+      passageMark.mockClear()
+      storeRef.current.extractions.findByAsset.mockImplementation(async (id: string) =>
+        id === 'asset-page-2' ? page.promise : null
+      )
+      storeRef.current.assets.findExtractionTexts.mockImplementation(async () => {
+        // The repository reports only successful page reads in the batch.
+        await later.promise.catch(() => null)
+        return new Map()
+      })
+      const target = {
+        kind: 'entity' as const,
+        value: 'José',
+        collectionId: 'col-1',
+        collectionName: 'Colección 1',
+        itemId: 'item-1',
+        itemTitle: 'Acta histórica',
+        assetId: failLater ? 'asset-page-2' : null,
+      }
+      const targets = failLater ? [target, { ...target, assetId: 'asset-page-1' }] : [target]
+      workspace.activeNavigation.navigate({
+        name: 'item',
+        ...target,
+        occurrenceSession: { kind: 'entity', targets, index: 0 },
+      })
+      render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+      await screen.findByRole('tab', { name: 'Texto extraído' })
+      await waitFor(() =>
+        expect(storeRef.current.extractions.findByAsset).toHaveBeenCalledWith('asset-page-2')
+      )
+      expect(screen.queryByText('Todavía no hay texto extraído para este documento.')).toBeNull()
+      page.resolve({ textContent: 'José en la segunda página', method: 'light' })
+      await waitFor(() =>
+        expect(passageMark).toHaveBeenCalledWith(
+          expect.any(HTMLElement),
+          'José en la segunda página',
+          expect.arrayContaining([{ start: 0, end: 4, role: 'passage' }])
+        )
+      )
+      if (failLater) {
+        later.reject(new Error('unreadable'))
+        await screen.findByText('Aparición 1 de 2')
+        expect(screen.queryByText('No se encontró el pasaje en el texto disponible.')).toBeNull()
+      }
+      expect(workspace.activeNavigation.current).toMatchObject({ assetId: 'asset-page-2' })
+    }
+  )
 
   it('keeps the missing-passage notice for an unavailable occurrence asset', async () => {
     const target = {
@@ -2256,7 +2737,7 @@ describe('ItemView asset-level embedding and similarity', () => {
     expect(within(fileMetadataSection).getByText('Extensión')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('.pdf')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('Tamaño')).toBeInTheDocument()
-    expect(within(fileMetadataSection).getByText('2.0 KB')).toBeInTheDocument()
+    expect(within(fileMetadataSection).getByText('2,0 KB')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('Documento ID')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('item-1')).toBeInTheDocument()
     expect(within(fileMetadataSection).getByText('ID de página')).toBeInTheDocument()
@@ -2341,6 +2822,9 @@ describe('ItemView asset-level embedding and similarity', () => {
       expect(similarAssetsMock).toHaveBeenCalledWith('asset-source-1', 5)
     })
 
+    expect(similarAssetsMock).toHaveBeenCalledOnce()
+    await fireEvent.click(screen.getByRole('tab', { name: 'Búsquedas' }))
+    expect(similarAssetsMock).toHaveBeenNthCalledWith(2, 'asset-source-1', 5)
     expect(await screen.findByText('Páginas similares')).toBeInTheDocument()
     const resultCard = await screen.findByTestId('similar-asset-asset-sim-2')
     expect(resultCard).toBeInTheDocument()
@@ -2348,7 +2832,7 @@ describe('ItemView asset-level embedding and similarity', () => {
     expect(
       screen.getByText(/Excelentísimo señor: Tengo el honor de remitir la carta solicitada/)
     ).toBeInTheDocument()
-    expect(screen.getByText('91.3%')).toBeInTheDocument()
+    expect(screen.getByText('91,3%')).toBeInTheDocument()
     expect(resultCard.querySelector('img')).toHaveAttribute(
       'src',
       'https://asset.localhost/archivo/carta-manuscrita.jpg'
@@ -2412,7 +2896,7 @@ describe('ItemView asset-level embedding and similarity', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Carta manuscrita' })
     expect(within(dialog).getByText('Consulta por similitud semántica')).toBeInTheDocument()
-    expect(within(dialog).getByText('Similitud 91.3%')).toBeInTheDocument()
+    expect(within(dialog).getByText('Similitud 91,3%')).toBeInTheDocument()
     expect(within(dialog).getByText(/CIERRE_DEL_OCR/)).toHaveTextContent(fullOcrText)
     const previewViewer = within(dialog).getByTestId('similar-asset-preview-viewer')
     const documentViewer = within(previewViewer).getByTestId('mock-document-viewer')
@@ -2999,9 +3483,10 @@ describe('ItemView note editing', () => {
     await fireEvent.click(screen.getByRole('button', { name: /Texto con enlace/i }))
     await fireEvent.click(screen.getByRole('link', { name: 'enlace' }))
 
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
+    expect(get(webPeek)).toEqual({
       url: 'https://entropia.dev/docs',
     })
+    webPeek.set(null)
   })
 
   it('leaves mailto note links to the browser instead of routing them through the desktop bridge', async () => {
@@ -3015,7 +3500,7 @@ describe('ItemView note editing', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'email' }))
     await fireEvent.click(screen.getByRole('link', { name: 'email' }))
 
-    expect(invokeMock).not.toHaveBeenCalledWith('open_external_url', expect.anything())
+    expect(get(webPeek)).toBeNull()
   })
 
   it('clicking note edit action does not toggle expansion', async () => {
@@ -4469,9 +4954,9 @@ describe('ItemView image annotations', () => {
       expect(extractTextMock).not.toHaveBeenCalled()
     })
 
-    it.skipIf(LOCAL_ML)(
-      'uses consent and a fresh local OCRL click for a stale V4 layout',
-      async () => {
+    it.each(LOCAL_ML ? ['tiny', 'v5_latin', null] : ['tiny'])(
+      'uses consent and a fresh local OCRL click for a stale V4 layout, with OCRL on %s',
+      async (engine) => {
         storeRef.current = createStore({ assetsRows: [imageAsset] })
         getLayoutByAssetMock.mockResolvedValue({ ...layoutFixture, model: 'PP-DocLayoutV4' })
         assetFileFactsMock.mockResolvedValue({
@@ -4482,6 +4967,7 @@ describe('ItemView image annotations', () => {
         })
         let installed = false
         invokeMock.mockImplementation(async (command) => {
+          if (command === 'settings_get') return engine
           if (command === 'ppocr_v6_local_info') return { installed, download_bytes: 70_242_664 }
           if (command === 'ppocr_v6_download_models') {
             installed = true
@@ -4498,14 +4984,14 @@ describe('ItemView image annotations', () => {
         const rerun = () =>
           within(notice()!).getByRole('button', { name: 'Volver a correr el layout' })
         await fireEvent.click(rerun())
+        const dialog = await screen.findByRole('dialog', { name: 'PP-OCRv6 Tiny · Local' })
         expect(extractTextMock).not.toHaveBeenCalled()
         expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_local_info')
         expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
-        const dialog = await screen.findByRole('dialog', { name: 'PP-OCRv6 Tiny · Local' })
         expect(dialog).toHaveTextContent('PP-OCRv6 Tiny + PP-DocLayoutV4 (67 MiB)')
         await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
         expect(invokeMock).toHaveBeenCalledWith('ppocr_v6_download_models')
-        await screen.findByText('Modelos PP-OCRv6 Tiny instalados.')
+        await screen.findByText('Paquete de OCRL instalado.')
         expect(extractTextMock).not.toHaveBeenCalled()
 
         await showLayoutTab()
@@ -4527,14 +5013,12 @@ describe('ItemView image annotations', () => {
         height: 4608,
         sha256: null,
       })
-      if (!LOCAL_ML) {
-        invokeMock.mockImplementation(async (command) => {
-          if (command === 'ppocr_v6_local_info') {
-            return { installed: true, download_bytes: 70_242_664 }
-          }
-          return tauriDefaults(command)
-        })
-      }
+      invokeMock.mockImplementation(async (command) => {
+        if (command === 'ppocr_v6_local_info') {
+          return { installed: true, download_bytes: 70_242_664 }
+        }
+        return tauriDefaults(command)
+      })
 
       render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
       await screen.findByTestId('mock-document-viewer')
@@ -4551,14 +5035,13 @@ describe('ItemView image annotations', () => {
       await fireEvent.click(
         within(notice()!).getByRole('button', { name: 'Volver a correr el layout' })
       )
-      // Pro reruns with its local PaddleVL ('light'); Lite reruns any non-GLM
-      // layout through local OCRL ('v6_tiny').
+      // Any layout GLM-OCR did not compute reruns with OCRL.
       await waitFor(() => {
         expect(extractTextMock).toHaveBeenCalledWith(
           'asset-image-1',
           'docs/photo-a.jpg',
           'image',
-          LOCAL_ML ? 'light' : 'v6_tiny'
+          OWN_OCRL
         )
       })
 
@@ -4588,7 +5071,34 @@ describe('ItemView image annotations', () => {
       })
     })
 
-    it.skipIf(LOCAL_ML)('requests Tiny consent for a stale pre-V4 local layout', async () => {
+    it.runIf(LOCAL_ML)('reruns a stale v5 layout with the OCRL engine chosen', async () => {
+      storeRef.current = createStore({ assetsRows: [imageAsset] })
+      getLayoutByAssetMock.mockResolvedValue({ ...layoutFixture, model: 'paddle' })
+      assetFileFactsMock.mockResolvedValue({
+        orientation: 1,
+        width: 3456,
+        height: 4608,
+        sha256: null,
+      })
+      invokeMock.mockImplementation(async (command) =>
+        command === 'settings_get' ? 'v5_latin' : tauriDefaults(command)
+      )
+
+      render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+      await screen.findByTestId('mock-document-viewer')
+      await waitFor(() => expect(notice()).toBeInTheDocument())
+      await fireEvent.click(
+        within(notice()!).getByRole('button', { name: 'Volver a correr el layout' })
+      )
+      await waitFor(() =>
+        expect(extractTextMock.mock.calls).toEqual([
+          ['asset-image-1', 'docs/photo-a.jpg', 'image', 'light'],
+        ])
+      )
+      expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_local_info')
+    })
+
+    it('requests Tiny consent for a stale pre-V4 local layout', async () => {
       storeRef.current = createStore({ assetsRows: [imageAsset] })
       getLayoutByAssetMock.mockResolvedValue({ ...layoutFixture, model: 'paddle_vl' })
       assetFileFactsMock.mockResolvedValue({
@@ -4598,6 +5108,7 @@ describe('ItemView image annotations', () => {
         sha256: null,
       })
       invokeMock.mockImplementation(async (command) => {
+        if (command === 'settings_get') return 'tiny'
         if (command === 'ppocr_v6_local_info') {
           return { installed: false, download_bytes: 70_242_664 }
         }
@@ -5704,7 +6215,7 @@ describe('ItemView image annotations', () => {
     const dialog = await screen.findByRole('dialog', { name: 'PP-OCRv6 Tiny · Local' })
     expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_download_models')
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar (67 MiB)' }))
-    await screen.findByText('Modelos PP-OCRv6 Tiny instalados.')
+    await screen.findByText('Paquete de OCRL instalado.')
     expect(invokeMock).not.toHaveBeenCalledWith('reocr_layout_block', expect.anything())
     await fireEvent.click(screen.getByRole('tab', { name: 'Layout' }))
     await fireEvent.click(screen.getByTestId('layout-box-edit-apply'))
@@ -6518,7 +7029,6 @@ describe('ItemView processing labels by asset type', () => {
   it('shows the OCR controls available for the current build variant', async () => {
     await renderTextTabForAsset('image')
 
-    // Pro runs its OCRL profile; Lite runs PP-OCRv6 Tiny under the same name.
     expect(screen.getByRole('button', { name: 'OCRL' })).toBeInTheDocument()
     expect(invokeMock).not.toHaveBeenCalledWith('ppocr_v6_local_info')
     expect(screen.getByRole('button', { name: 'OCRH' })).toBeInTheDocument()
@@ -7273,16 +7783,18 @@ describe('ItemView processing labels by asset type', () => {
     expect(screen.queryByRole('button', { name: 'PDFR' })).not.toBeInTheDocument()
   })
 
-  it('offers OCRL on PDF pages in Pro, as on images', async () => {
+  it('runs OCRL on PDF pages, as on images', async () => {
+    invokeMock.mockImplementation(async (command: string) =>
+      command === 'ppocr_v6_local_info' ? { installed: true } : null
+    )
     await renderTextTabForAsset('pdf')
 
-    if (!LOCAL_ML) {
-      // Lite: OCRL is the local Tiny engine, which checks its model first.
-      expect(screen.getByRole('button', { name: 'OCRL' })).toBeInTheDocument()
-      return
-    }
     await fireEvent.click(screen.getByRole('button', { name: 'OCRL' }))
-    expect(extractTextMock).toHaveBeenCalledWith('asset-pdf-1', 'docs/sample.pdf', 'pdf', 'light')
+    await waitFor(() =>
+      expect(extractTextMock.mock.calls).toEqual([
+        ['asset-pdf-1', 'docs/sample.pdf', 'pdf', OWN_OCRL],
+      ])
+    )
   })
 
   it('uses transcription and summary labels for audio assets without OCR wording', async () => {
@@ -7556,6 +8068,10 @@ describe('ItemView text of another version of the image', () => {
     extractTextMock.mockReset().mockResolvedValue(undefined)
     similarAssetsMock.mockReset().mockResolvedValue([])
     assetFileFactsMock.mockReset()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+      command === 'ppocr_v6_local_info' ? { installed: true } : fallback?.(command, args)
+    )
   })
 
   async function openTextTab(
@@ -7611,7 +8127,7 @@ describe('ItemView text of another version of the image', () => {
         'asset-image-1',
         'docs/photo-a.jpg',
         'image',
-        LOCAL_ML ? 'light' : 'high'
+        OWN_OCRL
       )
     })
   })
@@ -7666,10 +8182,46 @@ describe('ItemView text of another version of the image', () => {
         'asset-image-1',
         'docs/photo-a.jpg',
         'image',
-        LOCAL_ML ? 'light' : 'high'
+        OWN_OCRL
       )
     })
   })
+
+  it.runIf(LOCAL_ML).each([null, 'tiny'])(
+    'reads a stale text again with the engine that read it, with %j stored',
+    async (engine) => {
+      const fallback = invokeMock.getMockImplementation()
+      invokeMock.mockImplementation(async (command: string, args?: unknown) =>
+        command === 'settings_get' ? engine : fallback?.(command, args)
+      )
+      // Both OCRL engines store the method `paddle`: the layout tells them apart.
+      getLayoutByAssetMock.mockResolvedValue({
+        assetId: 'asset-image-1',
+        model: 'PP-DocLayoutV4',
+        imageWidth: 1000,
+        imageHeight: 1400,
+        regions: [],
+        blocks: [],
+        sourceSha256: 'sha-original',
+        createdAt: 1,
+      })
+      assetFileFactsMock.mockResolvedValue(fileWithSha('sha-edited'))
+      await openTextTab(imageAsset, {
+        textContent: 'Texto viejo',
+        method: 'paddle',
+        sourceSha256: 'sha-original',
+      })
+      await waitFor(() => expect(notice()).toBeInTheDocument())
+      await fireEvent.click(
+        within(notice()!).getByRole('button', { name: 'Volver a correr el OCR' })
+      )
+      await waitFor(() =>
+        expect(extractTextMock.mock.calls).toEqual([
+          ['asset-image-1', 'docs/photo-a.jpg', 'image', 'v6_tiny'],
+        ])
+      )
+    }
+  )
 
   it('stops warning once a new OCR has read the current file', async () => {
     assetFileFactsMock.mockResolvedValue(fileWithSha('sha-edited'))
@@ -7745,6 +8297,7 @@ describe('ItemView text of another version of the image', () => {
     function editedByHand(edited: boolean) {
       invokeMock.mockImplementation(async (command: string) => {
         if (command === 'extraction_is_edited_by_hand') return edited
+        if (command === 'ppocr_v6_local_info') return { installed: true }
         if (command === 'llm_get_results') return []
         if (command === 'llm_is_available') return true
         if (command === 'db_select') return []
@@ -7793,36 +8346,33 @@ describe('ItemView text of another version of the image', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
-    it.skipIf(LOCAL_ML)(
-      'does not admit Tiny until the single-page edit warning is accepted',
-      async () => {
-        editedByHand(true)
-        const fallback = invokeMock.getMockImplementation()
-        invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-          command === 'ppocr_v6_local_info' ? { installed: true } : fallback?.(command, args)
-        )
-        const actualOcr = await vi.importActual<typeof import('$lib/ocr')>('$lib/ocr')
-        extractTextMock.mockImplementationOnce(actualOcr.extractText)
-        await openTextTab(imageAsset, { textContent: 'Texto corregido a mano' })
-        await fireEvent.click(screen.getByRole('button', { name: 'OCRL' }))
-        const dialog = await screen.findByRole('dialog')
-        expect(dialog).toHaveTextContent(CONFIRMATION)
-        expect(extractTextMock).not.toHaveBeenCalled()
-        expect(ocrText()).toHaveValue('Texto corregido a mano')
-        await fireEvent.click(
-          within(dialog).getByRole('button', { name: 'Volver a correr el OCR' })
-        )
-        await waitFor(() =>
-          expect(invokeMock).toHaveBeenCalledWith('extract_text', {
-            assetId: 'asset-image-1',
-            assetPath: 'docs/photo-a.jpg',
-            assetType: 'image',
-            mode: 'v6_tiny',
-          })
-        )
-        expect(extractTextMock).toHaveBeenCalledTimes(1)
-      }
-    )
+    it('does not admit Tiny until the single-page edit warning is accepted', async () => {
+      editedByHand(true)
+      const fallback = invokeMock.getMockImplementation()
+      invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+        if (command === 'settings_get') return 'tiny'
+        if (command === 'ppocr_v6_local_info') return { installed: true }
+        return fallback?.(command, args)
+      })
+      const actualOcr = await vi.importActual<typeof import('$lib/ocr')>('$lib/ocr')
+      extractTextMock.mockImplementationOnce(actualOcr.extractText)
+      await openTextTab(imageAsset, { textContent: 'Texto corregido a mano' })
+      await fireEvent.click(screen.getByRole('button', { name: 'OCRL' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveTextContent(CONFIRMATION)
+      expect(extractTextMock).not.toHaveBeenCalled()
+      expect(ocrText()).toHaveValue('Texto corregido a mano')
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Volver a correr el OCR' }))
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith('extract_text', {
+          assetId: 'asset-image-1',
+          assetPath: 'docs/photo-a.jpg',
+          assetType: 'image',
+          mode: 'v6_tiny',
+        })
+      )
+      expect(extractTextMock).toHaveBeenCalledTimes(1)
+    })
 
     it('does not ask when the text was not touched', async () => {
       editedByHand(false)
@@ -7892,9 +8442,11 @@ describe('ItemView text of another version of the image', () => {
   })
 
   describe('OCRH that would run on the CPU (R17)', () => {
-    function onCpu(highOnCpu: boolean) {
+    function onCpu(highOnCpu: boolean, engine: string | null = null, installed = true) {
       invokeMock.mockImplementation(async (command: string) => {
         if (command === 'ocr_local_high_info') return { local_mode: true, high_on_cpu: highOnCpu }
+        if (command === 'settings_get') return engine
+        if (command === 'ppocr_v6_local_info') return { installed, download_bytes: 70_242_664 }
         if (command === 'extraction_is_edited_by_hand') return false
         if (command === 'llm_get_results') return []
         if (command === 'llm_is_available') return true
@@ -7918,10 +8470,55 @@ describe('ItemView text of another version of the image', () => {
           'asset-image-1',
           'docs/photo-a.jpg',
           'image',
-          'light'
+          OWN_OCRL
         )
       })
       expect(extractTextMock).toHaveBeenCalledTimes(1)
+    })
+
+    it.runIf(LOCAL_ML)('runs PP-OCRv5 Latin instead without the package', async () => {
+      onCpu(true, null, false)
+      await openTextTab(imageAsset, { textContent: 'Texto del OCR' })
+
+      await fireEvent.click(screen.getByRole('button', { name: 'OCRH' }))
+      await fireEvent.click(await screen.findByRole('button', { name: 'Usar OCRL' }))
+      await waitFor(() =>
+        expect(extractTextMock.mock.calls).toEqual([
+          ['asset-image-1', 'docs/photo-a.jpg', 'image', 'light'],
+        ])
+      )
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('asks to download OCRL when it is chosen instead and is not installed', async () => {
+      onCpu(true, 'tiny', false)
+      await openTextTab(imageAsset, { textContent: 'Texto del OCR' })
+
+      await fireEvent.click(screen.getByRole('button', { name: 'OCRH' }))
+      await fireEvent.click(await screen.findByRole('button', { name: 'Usar OCRL' }))
+      expect(await screen.findByRole('dialog', { name: 'PP-OCRv6 Tiny · Local' })).toBeVisible()
+      expect(extractTextMock).not.toHaveBeenCalled()
+    })
+
+    it('reads every page with OCRL instead, forcing what the click asked for', async () => {
+      onCpu(true)
+      const second = { ...imageAsset, id: 'asset-image-2', path: 'docs/photo-b.jpg' }
+      storeRef.current = createStore({
+        assetsRows: [imageAsset, second],
+        extractionsByAsset: { [imageAsset.id]: { textContent: 'Nativo', method: 'native' } },
+      })
+      render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+      await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+      const all = within(await screen.findByRole('group', { name: 'Todas las páginas' }))
+      await fireEvent.click(all.getByRole('checkbox'))
+      await fireEvent.click(all.getByRole('button', { name: 'OCRH' }))
+      await fireEvent.click(await screen.findByRole('button', { name: 'Usar OCRL' }))
+      await waitFor(() =>
+        expect(extractTextMock.mock.calls).toEqual([
+          ['asset-image-1', 'docs/photo-a.jpg', 'image', OWN_OCRL],
+          ['asset-image-2', 'docs/photo-b.jpg', 'image', OWN_OCRL],
+        ])
+      )
     })
 
     it('runs OCRH once confirmed', async () => {
@@ -7940,6 +8537,43 @@ describe('ItemView text of another version of the image', () => {
         )
       })
     })
+  })
+
+  it('does not reread a page with the engine of the page shown before it', async () => {
+    const second = { ...imageAsset, id: 'asset-image-2', path: 'docs/photo-b.jpg', createdAt: 2 }
+    storeRef.current = createStore({
+      assetsRows: [imageAsset, second],
+      extractionsByAsset: {
+        'asset-image-1': { textContent: 'Uno', method: 'paddle', sourceSha256: 'sha-original' },
+        'asset-image-2': { textContent: 'Dos', method: 'glm_ocr', sourceSha256: 'sha-original' },
+      },
+    })
+    assetFileFactsMock.mockImplementation(async (id: string) =>
+      fileWithSha(id === 'asset-image-1' ? 'sha-original' : 'sha-edited')
+    )
+    getLayoutByAssetMock.mockImplementation((id: string) =>
+      id === 'asset-image-1'
+        ? Promise.resolve({
+            assetId: id,
+            model: 'PP-DocLayoutV4',
+            imageWidth: 1000,
+            imageHeight: 1400,
+            regions: [],
+            blocks: [],
+            sourceSha256: 'sha-original',
+            createdAt: 1,
+          })
+        : new Promise(() => {})
+    )
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+    await waitFor(() => expect(ocrText()).toHaveValue('Uno'))
+    await fireEvent.click(screen.getByRole('button', { name: /Página siguiente/i }))
+    await waitFor(() => expect(ocrText()).toHaveValue('Dos'))
+    await waitFor(() => expect(notice()).toBeInTheDocument())
+    await fireEvent.click(within(notice()!).getByRole('button', { name: 'Volver a correr el OCR' }))
+    await waitFor(() => expect(extractTextMock).toHaveBeenCalled())
+    expect(extractTextMock.mock.calls[0]![3]).toBe('high')
   })
 })
 
@@ -8095,6 +8729,22 @@ describe('ItemView every-page OCR run notice', () => {
     await findAssetPage(page, 3)
   }
 
+  function mockActiveOcrQueue(activeByAsset: Record<string, unknown>) {
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === 'processing_asset_active_task') {
+        return activeByAsset[(args as { assetId: string }).assetId] ?? null
+      }
+      if (command === 'processing_assets_active_ocr') {
+        const { assetIds } = args as { assetIds: string[] }
+        return Object.fromEntries(
+          assetIds.filter((id) => id in activeByAsset).map((id) => [id, activeByAsset[id]])
+        )
+      }
+      return fallback?.(command, args)
+    })
+  }
+
   it('shows the notice from the click, even while planning stalls and across pages', async () => {
     cleanup()
     // Planning never answers: the "in queue" probe hangs for every page.
@@ -8111,7 +8761,7 @@ describe('ItemView every-page OCR run notice', () => {
     const notice = await screen.findByTestId('ocr-all-pages-notice')
     expect(notice).toHaveTextContent('Empezando a leer todas las páginas con OCRH…')
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
-    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
 
     // Paging to another page keeps the notice, with the buttons still locked.
     await goToPage(2)
@@ -8138,15 +8788,268 @@ describe('ItemView every-page OCR run notice', () => {
       'Leyendo con OCRH · página 1 de 3'
     )
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
-    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
     // The page left behind still shows its own queued state.
     expect(screen.getByText('Iniciando extracción…')).toBeInTheDocument()
   })
 
+  it('recovers live OCR when the only group fails once', async () => {
+    cleanup()
+    let attempts = 0
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command !== 'processing_assets_active_ocr') return fallback?.(command, args)
+      if (++attempts === 1) throw new Error('archive busy')
+      return {
+        'asset-page-2': { taskId: 'two', state: 'running', progressDone: 1, progressTotal: 3 },
+        'asset-page-3': { taskId: 'three', state: 'pending' },
+      }
+    })
+    await openAllPagesGroup()
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCR · página 1 de 2'
+    )
+    expect(attempts).toBe(2)
+    expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
+  })
+
+  it('excludes audio from both the OCR lookup and the restored count', async () => {
+    cleanup()
+    storeRef.current = createStore({
+      assetsRows: [
+        runAssets[0]!,
+        runAssets[1]!,
+        { ...runAssets[2]!, type: 'audio', path: 'audio.mp3' },
+      ],
+    })
+    mockActiveOcrQueue({
+      'asset-page-1': { taskId: 'one', state: 'running' },
+      'asset-page-2': { taskId: 'two', state: 'pending' },
+      'asset-page-3': { taskId: 'audio', state: 'pending' },
+    })
+    await openAllPagesGroup()
+    expect(invokeMock).toHaveBeenCalledWith('processing_assets_active_ocr', {
+      assetIds: ['asset-page-1', 'asset-page-2'],
+    })
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCR · página 1 de 2'
+    )
+  })
+
+  it('keeps a completion received while the last OCR group is pending', async () => {
+    cleanup()
+    const pages = Array.from({ length: 65 }, (_, index) => ({
+      ...runAssets[0]!,
+      id: `page-${index + 1}`,
+      path: `page_${index + 1}.png`,
+      createdAt: index + 1,
+    }))
+    storeRef.current = createStore({ assetsRows: pages })
+    const last = deferred<Record<string, never>>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command !== 'processing_assets_active_ocr') return fallback?.(command, args)
+      if ((args as { assetIds: string[] }).assetIds.length === 1) return last.promise
+      return {
+        'page-2': { taskId: 'two', state: 'running' },
+        'page-3': { taskId: 'three', state: 'pending' },
+      }
+    })
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    await findAssetPage(1, 65)
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('processing_assets_active_ocr', {
+        assetIds: ['page-65'],
+      })
+    )
+    nlpEventHandlers.get('ocr:complete')?.({
+      payload: { asset_id: 'page-2', method: 'paddle', text_content: 'lectura nueva' },
+    })
+    last.resolve({})
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCR · página 2 de 2'
+    )
+  })
+
+  it('keeps the remembered run when the queue stays unavailable', async () => {
+    cleanup()
+    const key = 'entropia-ocr-all-pages:item-1'
+    const saved = JSON.stringify({
+      mode: 'high',
+      assetIds: runAssets.map((page) => page.id),
+      skipped: 0,
+      skippedByReason: { native: 0, previousOcr: 0, handEdited: 0, queued: 0, unreadable: 0 },
+    })
+    localStorage.setItem(key, saved)
+    const fallback = invokeMock.getMockImplementation()
+    let attempts = 0
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command !== 'processing_assets_active_ocr') return fallback?.(command, args)
+      attempts++
+      throw new Error('archive busy')
+    })
+    await openAllPagesGroup()
+    expect(localStorage.getItem(key)).toBe(saved)
+    expect(attempts).toBe(2)
+    expect(screen.queryByTestId('ocr-all-pages-notice')).toBeNull()
+  })
+
+  it.each([3, 65, 66])(
+    'recovers a delayed selected-page probe after group failure (%i pages)',
+    async (count) => {
+      cleanup()
+      const pages = Array.from({ length: count }, (_, index) => ({
+        ...runAssets[0]!,
+        id: `page-${index + 1}`,
+        path: `page_${index + 1}.png`,
+        createdAt: index + 1,
+      }))
+      storeRef.current = createStore({ assetsRows: pages })
+      const single = deferred<{ taskId: string; state: string }>()
+      const fallback = invokeMock.getMockImplementation()
+      let attempts = 0
+      invokeMock.mockImplementation(async (command, args) => {
+        if (command === 'processing_asset_active_task') return single.promise
+        if (command === 'processing_assets_active_ocr') {
+          if ((args as { assetIds: string[] }).assetIds[0] === 'page-65') {
+            return { 'page-65': { taskId: 'last', state: 'pending' } }
+          }
+          attempts++
+          throw new Error('archive busy')
+        }
+        return fallback?.(command, args)
+      })
+      render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+      await findAssetPage(1, count)
+      await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+      expect(attempts).toBe(2)
+      if (count > 64) {
+        expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+          'Leyendo con OCR · página 1 de 1'
+        )
+      }
+      if (count === 66) {
+        vi.useFakeTimers()
+        try {
+          nlpEventHandlers.get('ocr:complete')?.({
+            payload: { asset_id: 'page-65', method: 'paddle', text_content: 'texto' },
+          })
+          await tick()
+          await vi.advanceTimersByTimeAsync(6100)
+          expect(screen.getByTestId('ocr-all-pages-notice')).toBeVisible()
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+      single.resolve({ taskId: 'one', state: 'running' })
+      await waitFor(() =>
+        expect(screen.getByTestId('ocr-all-pages-notice')).toHaveTextContent(
+          `Leyendo con OCR · página ${count === 66 ? 2 : 1} de ${count > 64 ? 2 : 1}`
+        )
+      )
+      expect(
+        invokeMock.mock.calls.filter(([cmd]) => cmd === 'processing_asset_active_task')
+      ).toHaveLength(1)
+    }
+  )
+
+  it('keeps live completion ahead of the delayed selected-page probe', async () => {
+    cleanup()
+    const single = deferred<{ taskId: string; state: string }>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === 'processing_asset_active_task') return single.promise
+      if (command === 'processing_assets_active_ocr')
+        return {
+          'asset-page-1': { taskId: 'one', state: 'running' },
+          'asset-page-2': { taskId: 'two', state: 'pending' },
+        }
+      return fallback?.(command, args)
+    })
+    await openAllPagesGroup()
+    const notice = await screen.findByTestId('ocr-all-pages-notice')
+    nlpEventHandlers.get('ocr:complete')?.({
+      payload: { asset_id: 'asset-page-1', method: 'paddle', text_content: 'texto reciente' },
+    })
+    await waitFor(() => expect(notice).toHaveTextContent('Leyendo con OCR · página 2 de 2'))
+    single.resolve({ taskId: 'one', state: 'running' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(notice).toHaveTextContent('Leyendo con OCR · página 2 de 2')
+  })
+
+  it('bounds queue reads for 518 pages without holding up the selected text', async () => {
+    cleanup()
+    const largeDocument = Array.from({ length: 518 }, (_, index) => ({
+      ...runAssets[0]!,
+      id: `large-page-${index + 1}`,
+      path: `docs/large-page-${index + 1}.png`,
+      createdAt: index + 1,
+    }))
+    const ids = largeDocument.map((asset) => asset.id)
+    storeRef.current = createStore({
+      assetsRows: largeDocument,
+      extractionsByAsset: { 'large-page-1': { textContent: 'Texto de la primera página' } },
+    })
+    const firstGroup = deferred<Record<string, never>>()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command !== 'processing_assets_active_ocr') return fallback?.(command, args)
+      const { assetIds } = args as { assetIds: string[] }
+      if (assetIds[0] === 'large-page-1') return firstGroup.promise
+      if (assetIds[0] === 'large-page-65') throw new Error('archive busy')
+      return Object.fromEntries(
+        assetIds
+          .filter((id) => id === 'large-page-517' || id === 'large-page-518')
+          .map((id) => [
+            id,
+            { taskId: id, state: 'pending', progressDone: 0, progressTotal: null, queuedAt: 1 },
+          ])
+      )
+    })
+    const singleCalls = () =>
+      invokeMock.mock.calls.filter(([command]) => command === 'processing_asset_active_task')
+    const groupedIds = () =>
+      invokeMock.mock.calls.flatMap(([command, args]) =>
+        command === 'processing_assets_active_ocr'
+          ? [(args as { assetIds: string[] }).assetIds]
+          : []
+      )
+
+    render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
+    try {
+      await findAssetPage(1, 518)
+      await fireEvent.click(await screen.findByRole('tab', { name: 'Texto' }))
+      await waitFor(() =>
+        expect(document.querySelector('.left-text-panel-body')).toHaveTextContent(
+          'Texto de la primera página'
+        )
+      )
+      expect(singleCalls()).toHaveLength(1)
+      expect(singleCalls()[0]).toEqual([
+        'processing_asset_active_task',
+        { assetId: 'large-page-1', kind: 'ocr' },
+      ])
+      expect(groupedIds()).toEqual([ids.slice(0, 64)])
+      expect(screen.queryByTestId('ocr-all-pages-notice')).not.toBeInTheDocument()
+    } finally {
+      firstGroup.resolve({})
+    }
+
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCR · página 1 de 2'
+    )
+    const groups = groupedIds()
+    expect(groups[2]).toEqual(ids.slice(64, 128)) // only the rejected group is retried
+    const originalReads = groups.filter((_, index) => index !== 2)
+    expect(originalReads.map((group) => group.length)).toEqual([64, 64, 64, 64, 64, 64, 64, 64, 6])
+    expect(originalReads.flat()).toEqual(ids)
+    expect(singleCalls()).toHaveLength(1)
+  })
+
   it('rebuilds the run notice from the queue when the document is reopened', async () => {
     cleanup()
-    const fallback = invokeMock.getMockImplementation()
-    const activeByAsset: Record<string, unknown> = {
+    mockActiveOcrQueue({
       'asset-page-1': {
         taskId: 'ocr-1',
         state: 'running',
@@ -8162,12 +9065,7 @@ describe('ItemView every-page OCR run notice', () => {
         progressTotal: null,
         queuedAt: 2,
       },
-    }
-    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-      command === 'processing_asset_active_task'
-        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
-        : fallback?.(command, args)
-    )
+    })
     storeRef.current = createStore({
       assetsRows: runAssets,
       extractionsByAsset: {
@@ -8184,7 +9082,7 @@ describe('ItemView every-page OCR run notice', () => {
     const notice = await screen.findByTestId('ocr-all-pages-notice')
     expect(notice).toHaveTextContent('Leyendo con OCR · página 1 de 2')
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
-    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
 
     // The queued page shows its queue state when opened.
     await goToPage(2)
@@ -8223,8 +9121,7 @@ describe('ItemView every-page OCR run notice', () => {
         },
       })
     )
-    const fallback = invokeMock.getMockImplementation()
-    const activeByAsset: Record<string, unknown> = {
+    mockActiveOcrQueue({
       'asset-page-2': {
         taskId: 'ocr-2',
         state: 'running',
@@ -8240,12 +9137,7 @@ describe('ItemView every-page OCR run notice', () => {
         progressTotal: null,
         queuedAt: 3,
       },
-    }
-    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-      command === 'processing_asset_active_task'
-        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
-        : fallback?.(command, args)
-    )
+    })
     storeRef.current = createStore({
       assetsRows: runAssets,
       extractionsByAsset: {
@@ -8263,7 +9155,7 @@ describe('ItemView every-page OCR run notice', () => {
     const notice = await screen.findByTestId('ocr-all-pages-notice')
     expect(notice).toHaveTextContent('Leyendo con OCRH · página 2 de 3')
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeDisabled()
-    if (LOCAL_ML) expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
   })
 
   it('counts pages finished while the view was closed as read or failed', async () => {
@@ -8283,8 +9175,7 @@ describe('ItemView every-page OCR run notice', () => {
         },
       })
     )
-    const fallback = invokeMock.getMockImplementation()
-    const activeByAsset: Record<string, unknown> = {
+    mockActiveOcrQueue({
       'asset-page-3': {
         taskId: 'ocr-3',
         state: 'pending',
@@ -8292,12 +9183,7 @@ describe('ItemView every-page OCR run notice', () => {
         progressTotal: null,
         queuedAt: 3,
       },
-    }
-    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-      command === 'processing_asset_active_task'
-        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
-        : fallback?.(command, args)
-    )
+    })
     storeRef.current = createStore({
       assetsRows: runAssets,
       extractionsByAsset: {
@@ -8324,8 +9210,7 @@ describe('ItemView every-page OCR run notice', () => {
   it('falls back to the neutral queue notice when the remembered entry is malformed', async () => {
     cleanup()
     localStorage.setItem('entropia-ocr-all-pages:item-1', 'not json at all')
-    const fallback = invokeMock.getMockImplementation()
-    const activeByAsset: Record<string, unknown> = {
+    mockActiveOcrQueue({
       'asset-page-1': {
         taskId: 'ocr-1',
         state: 'running',
@@ -8341,12 +9226,7 @@ describe('ItemView every-page OCR run notice', () => {
         progressTotal: null,
         queuedAt: 2,
       },
-    }
-    invokeMock.mockImplementation(async (command: string, args?: unknown) =>
-      command === 'processing_asset_active_task'
-        ? (activeByAsset[(args as { assetId: string }).assetId] ?? null)
-        : fallback?.(command, args)
-    )
+    })
 
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     await findAssetPage(1, 3)
@@ -8388,52 +9268,52 @@ describe('ItemView every-page OCR run notice', () => {
     expect(allPagesButtons().getByRole('button', { name: 'OCRH' })).toBeEnabled()
   })
 
-  it.skipIf(LOCAL_ML)(
-    'queues the eligible pages with Tiny and keeps the engine on reopen',
-    async () => {
-      cleanup()
-      const fallback = invokeMock.getMockImplementation()
-      let reopened = false
-      invokeMock.mockImplementation(async (command: string, args?: unknown) => {
-        if (command === 'ppocr_v6_local_info') return { installed: true }
-        if (reopened && command === 'processing_asset_active_task') {
-          return (args as { assetId: string }).assetId === 'asset-page-3'
-            ? { taskId: 'ocr-3', state: 'running', progressDone: 1, progressTotal: 2, startedAt: 1 }
-            : null
-        }
-        return fallback?.(command, args)
-      })
-      const previous = { textContent: 'Texto previo', method: 'paddle' }
-      storeRef.current = createStore({
-        assetsRows: runAssets,
-        extractionsByAsset: { 'asset-page-1': previous },
-      })
-      const group = await openAllPagesGroup()
-      await fireEvent.click(within(group).getByRole('button', { name: 'OCRL' }))
-      await waitFor(() =>
-        expect(extractTextMock.mock.calls).toEqual([
-          ['asset-page-2', 'docs/run_page_2.png', 'image', 'v6_tiny'],
-          ['asset-page-3', 'docs/run_page_3.png', 'image', 'v6_tiny'],
-        ])
-      )
-      expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
-        'Leyendo con OCRL · página 1 de 2'
-      )
+  it('queues the eligible pages with Tiny and keeps the engine on reopen', async () => {
+    cleanup()
+    const fallback = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === 'settings_get') return 'tiny'
+      if (command === 'ppocr_v6_local_info') return { installed: true }
+      return fallback?.(command, args)
+    })
+    const previous = { textContent: 'Texto previo', method: 'paddle' }
+    storeRef.current = createStore({
+      assetsRows: runAssets,
+      extractionsByAsset: { 'asset-page-1': previous },
+    })
+    const group = await openAllPagesGroup()
+    await fireEvent.click(within(group).getByRole('button', { name: 'OCRL' }))
+    await waitFor(() =>
+      expect(extractTextMock.mock.calls).toEqual([
+        ['asset-page-2', 'docs/run_page_2.png', 'image', 'v6_tiny'],
+        ['asset-page-3', 'docs/run_page_3.png', 'image', 'v6_tiny'],
+      ])
+    )
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCRL · página 1 de 2'
+    )
 
-      cleanup()
-      reopened = true
-      storeRef.current = createStore({
-        assetsRows: runAssets,
-        extractionsByAsset: { 'asset-page-1': previous, 'asset-page-2': previous },
-      })
-      await openAllPagesGroup()
-      expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
-        'Leyendo con OCRL · página 2 de 2'
-      )
-      expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
-      expect(extractTextMock).toHaveBeenCalledTimes(2)
-    }
-  )
+    cleanup()
+    mockActiveOcrQueue({
+      'asset-page-3': {
+        taskId: 'ocr-3',
+        state: 'running',
+        progressDone: 1,
+        progressTotal: 2,
+        startedAt: 1,
+      },
+    })
+    storeRef.current = createStore({
+      assetsRows: runAssets,
+      extractionsByAsset: { 'asset-page-1': previous, 'asset-page-2': previous },
+    })
+    await openAllPagesGroup()
+    expect(await screen.findByTestId('ocr-all-pages-notice')).toHaveTextContent(
+      'Leyendo con OCRL · página 2 de 2'
+    )
+    expect(allPagesButtons().getByRole('button', { name: 'OCRL' })).toBeDisabled()
+    expect(extractTextMock).toHaveBeenCalledTimes(2)
+  })
 
   it('remembers the run when it starts and forgets it when it ends', async () => {
     cleanup()

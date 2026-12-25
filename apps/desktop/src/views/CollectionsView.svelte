@@ -22,7 +22,7 @@
   const navigation = getNavigation()
   const paneId = getPaneId()
 
-  let collections = $state<Collection[]>([])
+  let collections = $state<Array<Collection & { itemCount: number }>>([])
   let searchQuery = $state('')
   let showCreate = $state(false)
   let showImport = $state(false)
@@ -33,7 +33,6 @@
   let newNameInput = $state<HTMLInputElement>()
   let loading = $state(true)
   let error = $state<string | null>(null)
-  let itemCounts = $state<Record<string, number>>({})
   let editingId = $state<string | null>(null)
   let editName = $state('')
   let editDescription = $state('')
@@ -70,17 +69,9 @@
       error = null
       const store = getStore()
       // Load ALL collections (including newly created ones with 0 items)
-      const loadedCollections = await store.collections.findAll()
+      const loadedCollections = await store.collections.findAllWithItemCounts()
       if (requestId !== collectionsLoadRequestId) return
-
-      // Load item counts
-      const counts: Record<string, number> = {}
-      for (const c of loadedCollections) {
-        counts[c.id] = await store.collections.countItems(c.id)
-        if (requestId !== collectionsLoadRequestId) return
-      }
       collections = loadedCollections
-      itemCounts = counts
     } catch (e) {
       if (requestId !== collectionsLoadRequestId) return
       error = e instanceof Error ? e.message : t('collections.error.load')
@@ -366,10 +357,10 @@
             id={collection.id}
             name={collection.name}
             description={collection.description ?? undefined}
-            itemCount={itemCounts[collection.id] ?? 0}
-            countLabel={(itemCounts[collection.id] ?? 0) === 1
-              ? t('collections.cardDocumentCount.one', { count: itemCounts[collection.id] ?? 0 })
-              : t('collections.cardDocumentCount.other', { count: itemCounts[collection.id] ?? 0 })}
+            itemCount={collection.itemCount}
+            countLabel={collection.itemCount === 1
+              ? t('collections.cardDocumentCount.one', { count: collection.itemCount })
+              : t('collections.cardDocumentCount.other', { count: collection.itemCount })}
             updatedAt={new Date(collection.updatedAt).getTime()}
             locale={$currentLocale}
             onclick={() =>

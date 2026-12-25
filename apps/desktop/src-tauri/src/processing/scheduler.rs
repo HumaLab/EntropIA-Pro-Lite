@@ -206,6 +206,13 @@ impl ExecCtx {
         let conn = open_archive_connection(&self.db_path)?;
         repository::set_progress_total(&conn, &task.task_id, task.lease_epoch, total)
     }
+
+    /// For a task whose units came from a cache: they are done, and no
+    /// checkpoint says so.
+    pub fn progress_done(&self, task: &ClaimedTask, done: i64) -> Result<(), String> {
+        let conn = open_archive_connection(&self.db_path)?;
+        repository::set_progress_done(&conn, &task.task_id, task.lease_epoch, done)
+    }
 }
 
 /// The full product of one execution: confirmed checkpoints plus the verdict.

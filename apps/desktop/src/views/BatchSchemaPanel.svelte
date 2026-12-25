@@ -40,20 +40,36 @@
   import ModelPicker from '../components/ModelPicker.svelte'
   import SchemaResultsExplorer from './SchemaResultsExplorer.svelte'
   import SchemaFieldCard from './SchemaFieldCard.svelte'
+  import SchemaTrialPanel from './SchemaTrialPanel.svelte'
 
   /**
    * Extraction with a user-defined schema (T-51), under the batch operations.
    *
-   * Pick the schema the next batch runs (or none), write a new one, and look
-   * at what earlier batches extracted with it, in the results explorer.
+   * Pick the schema the next batch runs (or none), write a new one, try it
+   * on a random sample, and look at what earlier batches extracted with it,
+   * in the results explorer.
    */
 
   interface Props {
     /** The schema the next batch runs; '' runs none. */
     schemaId: string
+    /** The selected collections, where a trial draws its random sample. */
+    collectionIds?: string[]
+    /** Why the schema's engine cannot run now; '' when it can. */
+    blockedReason?: string
+    /** Which engine a trial uses and what it costs; '' says nothing. */
+    engineNotice?: string
+    /** Told when saving a schema pins the provider of the schema flow. */
+    onprovider?: (provider: ModelRoute) => void
   }
 
-  let { schemaId = $bindable('') }: Props = $props()
+  let {
+    schemaId = $bindable(''),
+    collectionIds = [],
+    blockedReason = '',
+    engineNotice = '',
+    onprovider,
+  }: Props = $props()
 
   let schemas = $state<ExtractionSchema[]>([])
   /**
@@ -66,6 +82,9 @@
   let showResults = $state(false)
   let error = $state('')
   let busy = $state(false)
+  /** A trial is running: its schema must not change under it. */
+  let trialRunning = $state(false)
+  const locked = $derived(busy || trialRunning)
   /** Where the editor DOM lives, for delegated post-action focus. */
   let editorRoot = $state<HTMLDivElement | null>(null)
   /** Polite announcement of the last reorder (field moves only). */
@@ -434,7 +453,10 @@
       // Never clear the other slot.
       if (saved?.id) {
         if (schemaProvider) {
-          await settingsSet(providerKeyFor('schema'), schemaProvider).catch(() => {})
+          const provider = schemaProvider
+          await settingsSet(providerKeyFor('schema'), provider)
+            .then(() => onprovider?.(provider))
+            .catch(() => {})
         }
         if (schemaRoute === 'custom' || editingCustomModel.trim()) {
           await settingsSet(customKeyForSchema(saved.id), editingCustomModel.trim()).catch(() => {})
@@ -473,11 +495,11 @@
           {open}
           label={current?.name ?? t('batch.schemaNone')}
           aria-labelledby="schema-panel-label schema-panel-value"
-          disabled={busy}
+          disabled={locked}
         />
       {/snippet}
     </ToolbarMenu>
-    <Button variant="ghost" size="sm" disabled={busy} onclick={newEditing}>
+    <Button variant="ghost" size="sm" disabled={locked} onclick={newEditing}>
       <ActionIcon name="add" size={14} />
       {t('batch.schemaNew')}
     </Button>
@@ -485,7 +507,7 @@
       <Button
         variant="ghost"
         size="sm"
-        disabled={busy}
+        disabled={locked}
         onclick={() => current && startEditing(current)}
       >
         <ActionIcon name="edit" size={14} />
@@ -499,7 +521,7 @@
         size="sm"
         variant="ghost"
         label={t('batch.schemaDelete')}
-        disabled={busy}
+        disabled={locked}
         onclick={removeCurrent}
       >
         <ActionIcon name="delete" size={14} />
@@ -591,6 +613,19 @@
       </div>
       <p class="schema-panel__announcement" role="status" aria-live="polite">{announcement}</p>
     </div>
+  {/if}
+
+  {#if current}
+    {#key current.id}
+      <SchemaTrialPanel
+        schema={current}
+        {collectionIds}
+        editing={editing !== null}
+        {blockedReason}
+        {engineNotice}
+        onrunning={(running) => (trialRunning = running)}
+      />
+    {/key}
   {/if}
 
   {#if showResults && current}

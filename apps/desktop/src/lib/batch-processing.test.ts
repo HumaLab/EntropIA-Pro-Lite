@@ -7,6 +7,7 @@ import {
   isTerminalBatchState,
   taskHasDetail,
   type BatchSnapshot,
+  draftIsEmpty,
   type BatchSummary,
   type BatchTaskSummary,
 } from './batch-processing'
@@ -43,6 +44,27 @@ function snapshot(
     collections: [],
   }
 }
+
+describe('draftIsEmpty', () => {
+  const planned = (members: Array<[string, number]>, planningDone = true) => ({
+    ...snapshot([]),
+    planningDone,
+    membersByClassification: members.map(([name, count]) => ({ name, count })),
+  })
+
+  it('is empty only when planning ended and admitted nothing', () => {
+    expect(draftIsEmpty(planned([['already_done', 4]]))).toBe(true)
+    expect(
+      draftIsEmpty(
+        planned([
+          ['already_done', 4],
+          ['admitted', 1],
+        ])
+      )
+    ).toBe(false)
+    expect(draftIsEmpty(planned([['already_done', 4]], false))).toBe(false)
+  })
+})
 
 describe('batchProgress', () => {
   it('reports no total instead of dividing by zero', () => {

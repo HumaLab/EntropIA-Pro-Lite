@@ -34,7 +34,8 @@
 //! - Catch-up ([`super::research_capture::CATCHUP_KEY`], via
 //!   [`record_catchup_done`]) is recorded only
 //!   when the page reports `has_more: false` and the durable queue holds no
-//!   unresolved rows.
+//!   unresolved rows, other than those waiting behind an unpushed local change:
+//!   only the push that the catch-up opens can resolve them.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -42,7 +43,8 @@ use serde::{Deserialize, Serialize};
 use super::engine::read_schema_tag;
 use super::http::{PullResponse, PullRow, SyncApi, SyncError};
 use super::research_capture::{
-    catchup_needed, record_catchup_done, supports_research, ENVELOPE_TABLE, PULL_CURSOR_KEY,
+    catchup_needed, has_pending_outbox_entry, record_catchup_done, supports_research,
+    ENVELOPE_TABLE, PULL_CURSOR_KEY,
 };
 use super::research_envelope::ResearchError;
 use super::research_receive::{
@@ -219,11 +221,14 @@ pub(crate) fn stage_research_pull_page(
     let next_since = previous_since.max(response.next_since);
     write_cursor(&tx, &current, next_since)?;
 
+    let mut unresolved = false;
+    for queued in queued_research_receives(&tx).map_err(local_from_research)? {
+        unresolved |=
+            !has_pending_outbox_entry(&tx, &queued.job_id).map_err(local_from_research)?;
+    }
     let mut catchup_recorded = false;
     if !response.has_more
-        && queued_research_receives(&tx)
-            .map_err(local_from_research)?
-            .is_empty()
+        && !unresolved
         && catchup_needed(&tx, &current.server_epoch).map_err(local_from_research)?
     {
         record_catchup_done(&tx, &current.server_epoch).map_err(local_from_research)?;

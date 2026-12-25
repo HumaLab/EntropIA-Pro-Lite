@@ -140,6 +140,18 @@ impl DocOrientation {
     }
 }
 
+impl OrientationVote {
+    /// The clockwise turn that brings the picture upright: 0 when it already
+    /// is, or when fewer than [`ORIENTATION_MIN_VOTES`] turns agree.
+    pub(crate) fn correction(self) -> i32 {
+        if self.votes >= ORIENTATION_MIN_VOTES {
+            (360 - self.angle) % 360
+        } else {
+            0
+        }
+    }
+}
+
 /// Show `classify` the picture turned 0, 90, 180 and 270° clockwise. It answers
 /// with the turn it sees (0, 90, 180, 270); an answer for the turned copy maps
 /// back to the original by subtracting the turn we added. `None` when it
@@ -220,15 +232,9 @@ pub(crate) fn preprocess_with_vote(
         perspective_corrected: false,
     };
 
-    // A page found turned `angle` clockwise is brought back by the rest of
-    // the circle.
-    let mut current: Option<DynamicImage> = match vote {
-        Some(v) if v.votes >= ORIENTATION_MIN_VOTES && v.angle != 0 => {
-            report.rotation_degrees = (360 - v.angle) % 360;
-            Some(rotate_image(image, report.rotation_degrees))
-        }
-        _ => None,
-    };
+    report.rotation_degrees = vote.map_or(0, OrientationVote::correction);
+    let mut current: Option<DynamicImage> =
+        (report.rotation_degrees != 0).then(|| rotate_image(image, report.rotation_degrees));
 
     let skew = estimate_skew(current.as_ref().unwrap_or(image));
     if skew.abs() >= DESKEW_APPLY_MIN_DEGREES {

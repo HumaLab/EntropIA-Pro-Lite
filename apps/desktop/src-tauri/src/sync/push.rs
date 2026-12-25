@@ -38,6 +38,12 @@ use crate::sync::session::{meta_get_i64, meta_set, meta_set_i64};
 /// (PROTOCOL: `SYNC_MAX_PUSH_MB` default 8 MB).
 pub const DEFAULT_MAX_PUSH_BYTES: i64 = 8 * 1024 * 1024;
 
+/// Time of a version whose real `changed_at` is unknown. Negative, so any real
+/// change beats it. A row the server once had carries `UNDATED_MS + its last
+/// known server_seq`: between two devices, the one that saw the newer version
+/// wins.
+pub const UNDATED_MS: i64 = -1_000_000_000_000;
+
 /// Hard cap on the number of changes in a single push request (PROTOCOL: ≤500).
 pub const MAX_PUSH_CHANGES: usize = 500;
 
@@ -52,6 +58,51 @@ pub struct CoalescedOp {
     /// The maximum `changed_at` (ms, local clock) across the row's oplog
     /// entries up to the snapshot.
     pub changed_at: i64,
+    /// Nobody changed the row: it is only sent again, and `changed_at` is already
+    /// the server's time. Any real change among the entries makes this false.
+    pub reupload: bool,
+}
+
+impl CoalescedOp {
+    /// The time that travels (PROTOCOL "Reloj"): local clock plus offset, except
+    /// for a re-upload, which carries a time that came from the server.
+    fn wire_time(&self, clock_offset_ms: i64) -> i64 {
+        if self.reupload {
+            self.changed_at
+        } else {
+            self.changed_at.saturating_add(clock_offset_ms)
+        }
+    }
+}
+
+/// Records the server's `changed_at` of the version (`server_seq`) this device holds.
+pub fn record_row_time(
+    conn: &Connection,
+    table: &str,
+    row_id: &str,
+    server_seq: i64,
+    changed_at: i64,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sync_row_times(table_name, row_id, server_seq, changed_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(table_name, row_id) DO UPDATE SET
+           server_seq = excluded.server_seq, changed_at = excluded.changed_at",
+        rusqlite::params![table, row_id, server_seq, changed_at],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to record the time of {table}/{row_id}: {e}"))
+}
+
+/// The time recorded by [`record_row_time`], if any. Only meaningful once the
+/// version itself is forgotten: `pull::remember_row_order` settles it then.
+pub fn row_time(conn: &Connection, table: &str, row_id: &str) -> Result<Option<i64>, String> {
+    conn.query_row(
+        "SELECT MAX(changed_at) FROM sync_row_times WHERE table_name = ?1 AND row_id = ?2",
+        [table, row_id],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("[sync] failed to read the time of {table}/{row_id}: {e}"))
 }
 
 /// The current snapshot of the oplog: `MAX(seq)`, or `0` when empty (DESIGN
@@ -65,7 +116,7 @@ pub fn snapshot_oplog(conn: &Connection) -> Result<i64, String> {
 
 /// Coalesces the oplog up to and including `snapshot` into one [`CoalescedOp`]
 /// per `(table, row_id)`: the op of the highest-seq entry and the maximum
-/// `changed_at` across the row's entries. Ordered by table then row_id for
+/// `changed_at` across the row's entries (of its real changes, when it has any). Ordered by table then row_id for
 /// determinism.
 pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>, String> {
     // The op is taken from the entry with the highest seq; changed_at is the max
@@ -77,7 +128,9 @@ pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>
                      WHERE x.table_name = o.table_name AND x.row_id = o.row_id
                        AND x.seq <= ?1
                      ORDER BY x.seq DESC LIMIT 1) AS last_op,
-                    MAX(o.changed_at) AS max_changed
+                    COALESCE(MAX(CASE WHEN o.reupload = 0 THEN o.changed_at END),
+                             MAX(o.changed_at)) AS max_changed,
+                    MIN(o.reupload) AS reupload
              FROM sync_oplog o
              WHERE o.seq <= ?1
              GROUP BY o.table_name, o.row_id
@@ -91,13 +144,13 @@ pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>
             let row_id: String = row.get(1)?;
             let op_str: String = row.get(2)?;
             let changed_at: i64 = row.get(3)?;
-            Ok((table, row_id, op_str, changed_at))
+            Ok((table, row_id, op_str, changed_at, row.get::<_, bool>(4)?))
         })
         .map_err(|e| format!("[sync] failed to query coalesce: {e}"))?;
 
     let mut out = Vec::new();
     for row in rows {
-        let (table, row_id, op_str, changed_at) =
+        let (table, row_id, op_str, changed_at, reupload) =
             row.map_err(|e| format!("[sync] failed to read coalesced op: {e}"))?;
         let op = op_str.chars().next().unwrap_or('U');
         out.push(CoalescedOp {
@@ -105,9 +158,32 @@ pub fn coalesce_ops(conn: &Connection, snapshot: i64) -> Result<Vec<CoalescedOp>
             row_id,
             op,
             changed_at,
+            reupload,
         });
     }
     Ok(out)
+}
+
+/// Keeps one oplog entry per row, the one [`coalesce_ops`] would produce: the
+/// latest op with the highest `changed_at`. While only writings sync, or while
+/// logged out, the oplog is never drained and would otherwise grow with every
+/// edit. No transaction needed: each statement keeps that same result.
+pub fn compact_oplog(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        "UPDATE sync_oplog
+                SET (changed_at, reupload) = (
+                      SELECT COALESCE(MAX(CASE WHEN x.reupload = 0 THEN x.changed_at END),
+                                      MAX(x.changed_at)),
+                             MIN(x.reupload)
+                        FROM sync_oplog x
+                       WHERE x.table_name = sync_oplog.table_name
+                         AND x.row_id = sync_oplog.row_id)
+              WHERE seq IN (SELECT MAX(seq) FROM sync_oplog
+                             GROUP BY table_name, row_id HAVING COUNT(*) > 1);
+             DELETE FROM sync_oplog
+              WHERE seq NOT IN (SELECT MAX(seq) FROM sync_oplog GROUP BY table_name, row_id);",
+    )
+    .map_err(|e| format!("[sync] failed to compact oplog: {e}"))
 }
 
 /// The sample collections (T-37) stay on the device that created them: every
@@ -120,33 +196,48 @@ pub const SAMPLE_COLLECTION_ID_PREFIX: &str = "00000000-0000-4000-8000-0000005a3
 /// True when `row_id` of `table` sits under the sample collection. Tables that
 /// never hang off a collection answer false. A deleted row can no longer be
 /// traced, so its delete still goes out (harmless: the server never had it).
-fn is_sample_row(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
+pub(crate) fn is_sample_row(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
     if table == "collections" {
         return Ok(row_id.starts_with(SAMPLE_COLLECTION_ID_PREFIX));
     }
-    const ITEMS: &str = "SELECT id FROM items WHERE collection_id LIKE ?2";
-    const ASSETS: &str =
-        "SELECT a.id FROM assets a JOIN items i ON i.id = a.item_id WHERE i.collection_id LIKE ?2";
+    let Some(sql) = sample_row_sql(table) else {
+        return Ok(false);
+    };
+    let sample = format!("{SAMPLE_COLLECTION_ID_PREFIX}%");
+    conn.prepare_cached(&sql)
+        .and_then(|mut statement| {
+            statement.query_row(rusqlite::params![row_id, sample], |row| row.get(0))
+        })
+        .map_err(|e| format!("[sync] failed to trace {table} {row_id} to the sample: {e}"))
+}
+
+/// The query of [`is_sample_row`] for a table that hangs off a collection. It
+/// follows the row's own keys up to its collection: listing what the sample holds
+/// would read every item of the archive once per change.
+fn sample_row_sql(table: &str) -> Option<String> {
+    let item = |id: &str| {
+        format!("EXISTS(SELECT 1 FROM items i WHERE i.id = {id} AND i.collection_id LIKE ?2)")
+    };
+    let asset = |id: &str| {
+        format!(
+            "EXISTS(SELECT 1 FROM assets a JOIN items i ON i.id = a.item_id
+                     WHERE a.id = {id} AND i.collection_id LIKE ?2)"
+        )
+    };
     let owner = match table {
-        "items" => "collection_id LIKE ?2".to_string(),
+        "items" => "t.collection_id LIKE ?2".to_string(),
         "assets" | "notes" | "entities" | "triples" | "item_topics" | "vec_assets" => {
-            format!("item_id IN ({ITEMS})")
+            item("t.item_id")
         }
-        "annotations" | "extractions" | "transcriptions" | "layouts" => {
-            format!("asset_id IN ({ASSETS})")
-        }
-        "llm_results" => format!("target_id IN ({ITEMS}) OR target_id IN ({ASSETS})"),
-        _ => return Ok(false),
+        "annotations" | "extractions" | "transcriptions" | "layouts" => asset("t.asset_id"),
+        "llm_results" => format!("{} OR {}", item("t.target_id"), asset("t.target_id")),
+        _ => return None,
     };
     // Identifiers come from the compile-time allowlist — safe to interpolate.
     let pk = crate::sync::capture::pk_column(table);
-    let sql = format!("SELECT EXISTS(SELECT 1 FROM \"{table}\" WHERE {pk} = ?1 AND ({owner}))");
-    conn.query_row(
-        &sql,
-        rusqlite::params![row_id, format!("{SAMPLE_COLLECTION_ID_PREFIX}%")],
-        |row| row.get(0),
-    )
-    .map_err(|e| format!("[sync] failed to trace {table} {row_id} to the sample: {e}"))
+    Some(format!(
+        "SELECT EXISTS(SELECT 1 FROM \"{table}\" t WHERE t.{pk} = ?1 AND ({owner}))"
+    ))
 }
 
 /// Drops the sample collection's rows from `ops` and purges their oplog entries
@@ -356,7 +447,7 @@ pub fn build_change(
     clock_offset_ms: i64,
 ) -> Result<PushChange, String> {
     let base = base_seq(conn, &op.table, &op.row_id)?;
-    let changed_at = op.changed_at.saturating_add(clock_offset_ms);
+    let changed_at = op.wire_time(clock_offset_ms);
 
     // Explicit delete, OR an insert/update whose row vanished after the snapshot.
     if op.op == 'D' {
@@ -514,7 +605,9 @@ pub fn journal_and_purge_unpushable(
 /// inside a transaction with the `applying` echo-suppression flag set:
 ///
 /// - delete oplog entries `seq <= snapshot` for every result row;
-/// - update `sync_row_versions` with each `server_seq`;
+/// - update `sync_row_versions` with each `server_seq`, and `sync_row_times` with
+///   the time each accepted change carried (`ops` as they were sent, with the
+///   clock offset of that moment);
 /// - for each `lww_lost`, journal the loser and apply the `winner` locally ONLY
 ///   when the row is not dirty after the snapshot (skip-if-dirty, DESIGN §4.4).
 ///
@@ -525,12 +618,18 @@ pub fn journal_and_purge_unpushable(
 pub fn apply_push_results<F>(
     conn: &Connection,
     snapshot: i64,
+    ops: &[CoalescedOp],
+    clock_offset_ms: i64,
     results: &[PushResult],
     mut winner_apply: F,
 ) -> Result<(), String>
 where
     F: FnMut(&Connection, &PullRow) -> Result<(), String>,
 {
+    let sent: std::collections::HashMap<(&str, &str), &CoalescedOp> = ops
+        .iter()
+        .map(|op| ((op.table.as_str(), op.row_id.as_str()), op))
+        .collect();
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin push-result transaction: {e}"))?;
@@ -550,9 +649,11 @@ where
         .map_err(|e| format!("[sync] failed to purge pushed oplog: {e}"))?;
 
         let is_lost = result.status == "lww_lost";
+        let op = sent.get(&(result.table.as_str(), result.row_id.as_str()));
 
-        if is_lost {
-            // Journal the loser regardless (nothing is lost silently, DESIGN §4.2).
+        if is_lost && !op.is_some_and(|op| op.reupload) {
+            // Journal the loser (nothing is lost silently, DESIGN §4.2). A row that
+            // was only being sent again lost nothing.
             journal_lww_lost(&tx, result)?;
         }
 
@@ -598,6 +699,10 @@ where
                     rusqlite::params![result.table, result.row_id, result.server_seq],
                 )
                 .map_err(|e| format!("[sync] failed to update row version: {e}"))?;
+                if let Some(op) = op.filter(|_| !is_lost) {
+                    let time = op.wire_time(clock_offset_ms);
+                    record_row_time(&tx, &result.table, &result.row_id, result.server_seq, time)?;
+                }
             }
         }
     }
@@ -825,6 +930,86 @@ mod tests {
             )
             .unwrap();
         assert_eq!(left, 0, "sample entries are purged, not left pending");
+    }
+
+    const TABLES_UNDER_A_COLLECTION: [&str; 12] = [
+        "items",
+        "assets",
+        "notes",
+        "entities",
+        "triples",
+        "item_topics",
+        "vec_assets",
+        "annotations",
+        "extractions",
+        "transcriptions",
+        "layouts",
+        "llm_results",
+    ];
+
+    /// One row per table under `collection`; the ids carry `name`.
+    fn seed_every_table(conn: &Connection, collection: &str, name: &str) {
+        conn.execute_batch(&format!(
+            "INSERT INTO collections(id,name,created_at,updated_at) VALUES('{collection}','{name}',1,1);
+             INSERT INTO items(id,title,collection_id,created_at,updated_at) VALUES('{name}-i','T','{collection}',1,1);
+             INSERT INTO assets(id,item_id,path,type,created_at) VALUES('{name}-a','{name}-i','{name}.jpg','image',1);
+             INSERT INTO notes(id,item_id,content,created_at,updated_at) VALUES('{name}','{name}-i','n',1,1);
+             INSERT INTO entities(id,item_id,entity_type,value) VALUES('{name}','{name}-i','person','v');
+             INSERT INTO triples(id,item_id,subject,predicate,object) VALUES('{name}','{name}-i','s','p','o');
+             INSERT INTO topics(id,name,created_at) VALUES('{name}-t','{name}',1);
+             INSERT INTO item_topics(id,item_id,topic_id,created_at) VALUES('{name}','{name}-i','{name}-t',1);
+             INSERT INTO vec_assets(asset_id,item_id,embedding) VALUES('{name}-a','{name}-i',x'00000000');
+             INSERT INTO annotations(id,asset_id,kind,color,x,y,width,height,created_at,updated_at) VALUES('{name}','{name}-a','rectangle','yellow',0,0,1,1,1,1);
+             INSERT INTO extractions(id,asset_id,text_content,method,created_at) VALUES('{name}','{name}-a','t','ocr',1);
+             INSERT INTO transcriptions(id,asset_id,text_content,model,created_at) VALUES('{name}','{name}-a','t','m',1);
+             INSERT INTO layouts(id,asset_id,regions,model,image_width,image_height,created_at) VALUES('{name}','{name}-a','[]','m',1,1,1);
+             INSERT INTO llm_results(id,target_id,target_type,job_type,result,created_at) VALUES('{name}','{name}-a','asset','summary','r',1);
+             INSERT INTO llm_results(id,target_id,target_type,job_type,result,created_at) VALUES('{name}-of-item','{name}-i','item','summary','r',1);"
+        ))
+        .expect("one row per table");
+    }
+
+    #[test]
+    fn a_row_is_traced_to_the_sample_collection_from_every_table() {
+        let conn = capturing_db();
+        seed_every_table(&conn, &format!("{SAMPLE_COLLECTION_ID_PREFIX}01"), "sample");
+        seed_every_table(&conn, "c1", "own");
+        let traced = |table: &str, id: &str| is_sample_row(&conn, table, id).expect("trace");
+        for table in TABLES_UNDER_A_COLLECTION {
+            let suffix = match table {
+                "items" => "-i",
+                "assets" | "vec_assets" => "-a",
+                _ => "",
+            };
+            assert!(traced(table, &format!("sample{suffix}")), "{table}");
+            assert!(!traced(table, &format!("own{suffix}")), "{table}");
+            assert!(!traced(table, "gone"), "{table}");
+        }
+        assert!(traced("llm_results", "sample-of-item"));
+        assert!(!traced("llm_results", "own-of-item"));
+        assert!(!traced("topics", "sample-t"));
+    }
+
+    /// It runs once per change of a first upload: reading a whole table each
+    /// time took minutes with 175,000 changes.
+    #[test]
+    fn tracing_a_row_to_the_sample_collection_never_reads_a_whole_table() {
+        let conn = capturing_db();
+        for table in TABLES_UNDER_A_COLLECTION {
+            let sql = sample_row_sql(table).expect("table under a collection");
+            let steps: Vec<String> = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .and_then(|mut statement| {
+                    let steps = statement.query_map(["x", "y"], |row| row.get(3))?;
+                    steps.collect()
+                })
+                .expect("query plan");
+            let scans: Vec<&String> = steps
+                .iter()
+                .filter(|step| step.starts_with("SCAN ") && *step != "SCAN CONSTANT ROW")
+                .collect();
+            assert!(scans.is_empty(), "{table}: {scans:?}");
+        }
     }
 
     #[test]
@@ -1094,7 +1279,7 @@ mod tests {
             server_seq: 87,
             winner: None,
         }];
-        apply_push_results(&conn, snap, &results, |_, _| {
+        apply_push_results(&conn, snap, &[], 0, &results, |_, _| {
             panic!("no winner expected for applied")
         })
         .expect("apply results");
@@ -1144,10 +1329,17 @@ mod tests {
         };
 
         let mut applied = Vec::new();
-        apply_push_results(&conn, snap, std::slice::from_ref(&result), |_, w| {
-            applied.push(w.row_id.clone());
-            Ok(())
-        })
+        apply_push_results(
+            &conn,
+            snap,
+            &[],
+            0,
+            std::slice::from_ref(&result),
+            |_, w| {
+                applied.push(w.row_id.clone());
+                Ok(())
+            },
+        )
         .expect("apply results");
 
         assert!(
@@ -1209,17 +1401,24 @@ mod tests {
         // winner applied, `apply_push_results` does NOT pre-advance the version
         // (that pre-advance used to poison the apply idempotency guard and skip
         // the winner write — see the inline comment in `apply_push_results`).
-        apply_push_results(&conn, snap, std::slice::from_ref(&result), |c, w| {
-            applied.push(w.row_id.clone());
-            c.execute(
-                "INSERT INTO sync_row_versions(table_name, row_id, server_seq)
+        apply_push_results(
+            &conn,
+            snap,
+            &[],
+            0,
+            std::slice::from_ref(&result),
+            |c, w| {
+                applied.push(w.row_id.clone());
+                c.execute(
+                    "INSERT INTO sync_row_versions(table_name, row_id, server_seq)
                  VALUES (?1, ?2, ?3)
                  ON CONFLICT(table_name, row_id) DO UPDATE SET server_seq = excluded.server_seq",
-                rusqlite::params![w.table, w.row_id, w.server_seq],
-            )
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-        })
+                    rusqlite::params![w.table, w.row_id, w.server_seq],
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+            },
+        )
         .expect("apply results");
 
         assert_eq!(applied, vec!["i1".to_string()], "clean winner applied");

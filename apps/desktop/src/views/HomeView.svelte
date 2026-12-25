@@ -12,9 +12,8 @@
    * how the corpus stands, and where the main workspaces are.
    * Design: odd/tasks/home-view.md (canvas artboards InicioV3 / InicioV3Nuevo).
    *
-   * Data comes from `loadHomeSnapshot()` ($lib/home, T2); this view only knows
-   * how to lay it out. The snapshot reloads on every mount (App.svelte renders
-   * HomeView behind an `{#if}`, so mounting == becoming the current view).
+   * Each panel loads on mount. Processing changes only refresh the corpus
+   * and recent activity; opening Home again reads all three panels afresh.
    */
   import { onMount } from 'svelte'
   import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -24,19 +23,24 @@
   import { workspace } from '$lib/workspace'
   import {
     loadHomeSnapshot,
+    refreshHomeProcessing,
     resumePausedEmbeddings,
     CONTINUAR_LIMIT,
     isUntitledWritingTitle,
     type HomeRecentEntry,
     type HomeRecentEntryKind,
     type HomeActivityEntry,
+    type HomePanels,
   } from '$lib/home'
-  import type { HomeSnapshot } from '$lib/home'
   import { batchStore, type BatchGlobalSummary, type BatchSummary } from '$lib/batch-processing'
   import { requestSettingsTab } from '$lib/settings-tab-request'
   import { writing, isReusableBlankDocument } from '$lib/writing'
   import { ragChat } from '$lib/rag-chat'
-  import { requestCreateCollection } from '$lib/document-explorer'
+  import {
+    DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT,
+    DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT,
+    requestCreateCollection,
+  } from '$lib/document-explorer'
   import ActiveProcessBand from './ActiveProcessBand.svelte'
   import ImportSourcesFlow from './ImportSourcesFlow.svelte'
   import { ActionIcon, Button, formatRelativeDate, type ActionIconName } from '@entropia/ui'
@@ -46,10 +50,13 @@
 
   const currentLocale = locale
 
-  let snapshot = $state<HomeSnapshot | null>(null)
+  let statsPanel = $state.raw<HomePanels['stats'] | null>(null)
+  let continuarPanel = $state.raw<HomePanels['continuar'] | null>(null)
+  let activityPanel = $state.raw<HomePanels['activity'] | null>(null)
+  let autoloading = $state(false)
   let showImportDialog = $state(false)
-  let loading = $state(true)
   let error = $state<string | null>(null)
+  let mounted = false
   // A header-action failure (e.g. "Nuevo documento") never blanks the page
   // the way a snapshot-load failure does — it is its own inline message, and
   // the user stays exactly where they were (T5).
@@ -85,7 +92,10 @@
     resumeEmbeddingsError = null
     try {
       await resumePausedEmbeddings()
-      await loadSnapshot()
+      if (mounted) {
+        error = null
+        await refreshHomeProcessing(processingHandlers()).catch(showLoadError)
+      }
     } catch (caught) {
       resumeEmbeddingsError = caught instanceof Error ? caught.message : String(caught)
     } finally {
@@ -93,56 +103,116 @@
     }
   }
 
-  async function loadSnapshot() {
-    loading = true
-    error = null
-    try {
-      snapshot = await loadHomeSnapshot()
-      if (snapshot.isFirstRun && (await claimSampleAutoload())) {
-        await loadSampleCollection()
-        snapshot = await loadHomeSnapshot()
+  function showLoadError(caught: unknown) {
+    if (mounted) error = caught instanceof Error ? caught.message : String(caught)
+  }
+
+  let processingRead = 0
+  let statsRead = 0
+  let activityRead = 0
+
+  function processingHandlers() {
+    const read = ++processingRead
+    // Accept results without waiting for overlapping reads, but never let
+    // an older response overwrite a newer result in the same panel.
+    return {
+      stats(next: HomePanels['stats']) {
+        if (!mounted || read <= statsRead) return
+        statsRead = read
+        statsPanel = next
+      },
+      activity(next: HomePanels['activity']) {
+        if (!mounted || read <= activityRead) return
+        activityRead = read
+        activityPanel = next
+      },
+    }
+  }
+
+  let snapshotRead = 0
+
+  async function loadSnapshot(allowAutoload = true) {
+    const read = ++snapshotRead
+    const processing = processingHandlers()
+    let continuarPublished = false
+    const continuar = async (next: HomePanels['continuar']) => {
+      if (!mounted || read !== snapshotRead || continuarPublished) return
+      continuarPublished = true
+      continuarPanel = next
+      autoloading = allowAutoload && next.isFirstRun
+      if (!autoloading) return
+
+      try {
+        if (await claimSampleAutoload()) {
+          await loadSampleCollection()
+          if (mounted) void loadSnapshot(false)
+          return
+        }
+      } catch (caught) {
+        showLoadError(caught)
       }
+      if (mounted) autoloading = false
+    }
+
+    try {
+      const next = await loadHomeSnapshot({
+        ...processing,
+        continuar,
+        // Only the initial read publishes partial rows; refresh replaces the full list.
+        continuarProgress: allowAutoload
+          ? (entries) => {
+              if (!mounted || read !== snapshotRead || continuarPublished) return
+              continuarPanel = { continuar: entries, isFirstRun: false, error: null }
+            }
+          : undefined,
+      })
+      processing.stats({ stats: next.stats, error: next.errors.stats ?? null })
+      processing.activity({ activity: next.activity, error: next.errors.activity ?? null })
+      await continuar({
+        continuar: next.continuar,
+        isFirstRun: next.isFirstRun,
+        error: next.errors.continuar ?? null,
+      })
     } catch (caught) {
-      error = caught instanceof Error ? caught.message : String(caught)
-    } finally {
-      loading = false
+      if (read !== snapshotRead) return
+      showLoadError(caught)
+      if (mounted) autoloading = false
     }
   }
 
   onMount(() => {
+    mounted = true
     void loadSnapshot()
     void loadModeOffer()
     // Idempotent (BatchStore memoizes the bootstrap): safe even when
     // BatchStatusIndicator already initialized the same singleton.
     void batchStore.initialize()
 
-    let mounted = true
+    // Collection edits in another pane affect all panels, unlike queue progress.
+    const collectionsChanged = () => void loadSnapshot(false)
+    window.addEventListener(DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT, collectionsChanged)
+    window.addEventListener(DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT, collectionsChanged)
+
     let unlistenProcessingChanged: UnlistenFn | null = null
-    let corpusRefreshTimer: ReturnType<typeof setTimeout> | null = null
+    let processingRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
-    const refreshSnapshot = async () => {
-      try {
-        const nextSnapshot = await loadHomeSnapshot()
-        if (mounted) snapshot = nextSnapshot
-      } catch {
-        // Keep the last usable snapshot if a best-effort refresh fails.
-      }
-    }
-
-    const scheduleCorpusRefresh = () => {
-      // A throttle with a trailing refresh: a fast stream of queue events can
-      // trigger at most one corpus query every two seconds, without starving
-      // the refresh until the batch stops.
-      if (corpusRefreshTimer !== null) return
-      corpusRefreshTimer = setTimeout(() => {
-        corpusRefreshTimer = null
-        if (mounted) void refreshSnapshot()
+    const scheduleProcessingRefresh = () => {
+      // A trailing refresh lets fast queue events share one set of reads
+      // every two seconds without starving a continuously changing batch.
+      if (processingRefreshTimer !== null) return
+      processingRefreshTimer = setTimeout(() => {
+        processingRefreshTimer = null
+        if (mounted) {
+          void refreshHomeProcessing(processingHandlers()).catch(() => {
+            // Keep the last usable results if the store is unavailable.
+          })
+        }
       }, 2000)
     }
 
     void (async () => {
       try {
-        const unlisten = await listen('processing:changed', scheduleCorpusRefresh)
+        const unlisten = await listen('processing:changed', scheduleProcessingRefresh)
         if (mounted) unlistenProcessingChanged = unlisten
         else unlisten()
       } catch {
@@ -152,8 +222,10 @@
 
     return () => {
       mounted = false
+      window.removeEventListener(DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT, collectionsChanged)
+      window.removeEventListener(DOCUMENT_EXPLORER_COLLECTIONS_CHANGED_EVENT, collectionsChanged)
       unlistenProcessingChanged?.()
-      if (corpusRefreshTimer !== null) clearTimeout(corpusRefreshTimer)
+      if (processingRefreshTimer !== null) clearTimeout(processingRefreshTimer)
       unsubscribeBatch()
     }
   })
@@ -308,21 +380,14 @@
 
   // ─── Presentation ───────────────────────────────────────────────────────
 
-  const continuarEntries = $derived(snapshot?.continuar.slice(0, CONTINUAR_LIMIT) ?? [])
-  const activityEntries = $derived(snapshot?.activity.slice(0, 5) ?? [])
+  const isFirstRun = $derived(continuarPanel?.isFirstRun ?? false)
+  const continuarEntries = $derived(continuarPanel?.continuar.slice(0, CONTINUAR_LIMIT) ?? [])
+  const activityEntries = $derived(activityPanel?.activity.slice(0, 5) ?? [])
 
-  // Per-panel degradation (T3l): a failing source must never blank the whole
-  // page. `stats` is `null` exactly when the corpus-stats query failed, and
-  // `errors.continuar`/`errors.activity` mark that Continuar/Actividad have
-  // nothing because their source(s) failed, not because the archive is
-  // genuinely empty (isFirstRun already accounts for that distinction).
-  const stats = $derived(snapshot?.stats ?? null)
-  const continuarHasError = $derived(
-    Boolean(snapshot?.errors.continuar) && continuarEntries.length === 0
-  )
-  const activityHasError = $derived(
-    Boolean(snapshot?.errors.activity) && activityEntries.length === 0
-  )
+  // Per-panel degradation (T3l): distinguish a query failure from an empty archive.
+  const stats = $derived(statsPanel?.stats ?? null)
+  const continuarError = $derived(continuarEntries.length === 0 ? continuarPanel?.error : null)
+  const activityError = $derived(activityEntries.length === 0 ? activityPanel?.error : null)
 
   // Bare 'es'/'en' locale tags resolve inconsistently across ICU builds (no
   // thousands grouping on some Node builds); the region-qualified tags format
@@ -468,7 +533,7 @@
       <p class="home-view__description">{$currentLocale && t('home.description')}</p>
     </div>
     <div class="home-view__header-actions">
-      {#if !snapshot?.isFirstRun}
+      {#if !isFirstRun}
         <!-- First run carries this action inside the "Empezá con EntropIA"
              block below, so the header does not offer it twice. -->
         <Button variant="primary" onclick={openImportSources}>
@@ -545,12 +610,12 @@
     />
   {/if}
 
-  <div class="home-view__top-row" class:home-view__top-row--grow={snapshot?.isFirstRun}>
+  <div class="home-view__top-row" class:home-view__top-row--grow={isFirstRun}>
     <section
       class="home-panel home-view__continuar"
       aria-labelledby="home-continuar-title-{paneId}"
     >
-      {#if !loading && snapshot?.isFirstRun}
+      {#if isFirstRun && !autoloading}
         <div class="home-panel__header">
           <span id="home-continuar-title-{paneId}" class="home-panel__label">
             {$currentLocale && t('home.firstRun.title')}
@@ -578,10 +643,10 @@
             {$currentLocale && t('home.continuar.title')}
           </span>
         </div>
-        {#if !loading}
-          {#if continuarHasError}
+        {#if continuarPanel && !autoloading}
+          {#if continuarError}
             <p class="surface-message surface-message--error home-view__panel-error" role="alert">
-              {snapshot?.errors.continuar}
+              {continuarError}
             </p>
           {:else}
             <ul class="home-view__continuar-list">
@@ -660,9 +725,9 @@
         </div>
       {/snippet}
 
-      {#if !loading && snapshot && !stats}
+      {#if statsPanel && !stats}
         <p class="surface-message surface-message--error home-view__panel-error" role="alert">
-          {snapshot.errors.stats}
+          {statsPanel.error}
         </p>
       {:else}
         <div class="home-view__corpus-grid">
@@ -719,7 +784,7 @@
             true
           )}
         </div>
-        {#if stats && snapshot && !snapshot.isFirstRun && (stats.pendingOcr > 0 || stats.pendingEmbeddings > 0 || stats.pausedEmbeddings > 0)}
+        {#if stats && !isFirstRun && (stats.pendingOcr > 0 || stats.pendingEmbeddings > 0 || stats.pausedEmbeddings > 0)}
           <div class="home-view__corpus-footer">
             {#if stats.pendingOcr > 0}
               <button
@@ -820,15 +885,15 @@
     </div>
   </section>
 
-  {#if snapshot && !snapshot.isFirstRun && (activityEntries.length > 0 || activityHasError)}
+  {#if !isFirstRun && (activityEntries.length > 0 || activityError)}
     <section class="home-view__activity" aria-labelledby="home-activity-title-{paneId}">
       <span id="home-activity-title-{paneId}" class="home-view__section-label">
         {$currentLocale && t('home.activity.title')}
       </span>
-      {#if activityHasError}
+      {#if activityError}
         <div class="home-panel home-view__recent">
           <p class="surface-message surface-message--error home-view__panel-error" role="alert">
-            {snapshot.errors.activity}
+            {activityError}
           </p>
         </div>
       {:else}

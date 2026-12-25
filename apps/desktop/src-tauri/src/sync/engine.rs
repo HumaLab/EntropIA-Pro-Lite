@@ -25,28 +25,35 @@
 //! new account, push, pull (which itself drains blobs + FTS at the end), then emit
 //! `sync:status`. `schema_tag` is NEVER cached between cycles.
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 
 use crate::sync::apply::{retry_pending_rows, ApplyContext};
 use crate::sync::blobs::{
     blob_rejected, clear_blob_rejected, drain_pending_blobs, prepare_asset_push, AssetPushOutcome,
+    UploadError,
 };
-use crate::sync::http::{HealthLimits, HttpSyncApi, SyncApi, SyncError};
+use crate::sync::http::{HealthLimits, HttpSyncApi, PushChange, SyncApi, SyncError};
 use crate::sync::pull::{pull_loop, seed_account};
 use crate::sync::push::{
-    apply_push_results, batching, build_changes, clock_offset, coalesce_ops, drop_sample_ops,
-    journal_and_purge_oversized, snapshot_oplog, split_into_batches, update_clock_offset,
-    DEFAULT_MAX_PUSH_BYTES,
+    apply_push_results, batching, build_changes, clock_offset, coalesce_ops, compact_oplog,
+    drop_sample_ops, journal_and_purge_oversized, read_row_payload, snapshot_oplog,
+    split_into_batches, update_clock_offset, DEFAULT_MAX_PUSH_BYTES,
 };
 use crate::sync::research_capture::{OUTBOX_PREFIX, RECEIVE_PREFIX};
-use crate::sync::session::{meta_get, meta_get_i64, meta_set_i64, read_token};
+use crate::sync::session::{
+    meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64, read_token, ACCOUNT_SPACE_KEY,
+    LIBRARY_PULL_OPEN_KEY, STORAGE_FULL_KEY,
+};
+use crate::sync::web_blobs;
+use crate::writing::sync_capture;
 
 const LOG_SOURCE: &str = "sync/engine";
 
@@ -99,6 +106,57 @@ pub struct OversizedBlobNotice {
     pub limit_mb: Option<i64>,
 }
 
+/// Files left out of the last cycle because the account's storage is full (507
+/// `insufficient_storage`). Everything else keeps syncing, so this travels next
+/// to the state instead of being one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageFullNotice {
+    pub files: i64,
+    pub bytes: i64,
+}
+
+/// Space used by the account and its limit, both from `GET /v1/usage`. The
+/// frontend warns from here before the account fills up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSpace {
+    pub used_bytes: i64,
+    pub quota_bytes: i64,
+}
+
+/// The files the account had no room for in one cycle, over every push and the
+/// file check. By row, so a file tried twice counts once.
+#[derive(Default)]
+struct NoRoom {
+    files: BTreeMap<(String, String), i64>,
+    /// Size of the smallest asset refused (see [`prepare_asset_push`]).
+    refused_size: Option<i64>,
+}
+
+impl NoRoom {
+    fn add(&mut self, change: &PushChange, size: i64) {
+        self.files
+            .insert((change.table.clone(), change.row_id.clone()), size);
+        if change.table == "assets" {
+            self.refused_size = Some(self.refused_size.map_or(size, |refused| refused.min(size)));
+        }
+    }
+
+    fn assets(&self) -> HashSet<String> {
+        self.files
+            .keys()
+            .filter(|(table, _)| table == "assets")
+            .map(|(_, row_id)| row_id.clone())
+            .collect()
+    }
+
+    fn notice(&self) -> StorageFullNotice {
+        StorageFullNotice {
+            files: self.files.len() as i64,
+            bytes: self.files.values().sum(),
+        }
+    }
+}
+
 /// The full `sync:status` payload (DESIGN §11, PROTOCOL step 9). Emitted on every
 /// transition and at the end of every cycle. Also returned verbatim by the
 /// `sync_status` command for UI bootstrap.
@@ -132,6 +190,12 @@ pub struct SyncStatus {
     /// carries the file name + limit for the localized frontend notice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oversized_blob: Option<OversizedBlobNotice>,
+    /// Files that did not fit in the account's storage: `None` while all fit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_full: Option<StorageFullNotice>,
+    /// The account's space as of the last cycle: `None` without a limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_space: Option<AccountSpace>,
 }
 
 impl SyncStatus {
@@ -146,6 +210,8 @@ impl SyncStatus {
             clock_warning: false,
             message: None,
             oversized_blob: None,
+            storage_full: None,
+            account_space: None,
         }
     }
 }
@@ -443,6 +509,12 @@ async fn engine_loop(
 
         // Gate (DESIGN §3.1): refuse to run until capture ensured + session.
         if !is_gated_open(&conn) {
+            // Logged out, no cycle drains what the person keeps changing.
+            if snapshot_oplog(&conn).unwrap_or(0) > 0 {
+                if let Err(error) = compact_oplog(&conn) {
+                    log::warn!(target: "sync", "{error}");
+                }
+            }
             publish(&app_handle, &status, &conn, SyncState::Disabled, None);
             continue;
         }
@@ -588,6 +660,12 @@ pub(crate) fn auto_enabled(conn: &Connection) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether the account syncs only the Escritura documents (the default), by this
+/// device's copy of the choice. The one reader of `sync_meta['sync_scope']`.
+pub(crate) fn writings_only(conn: &Connection) -> bool {
+    meta_get(conn, "sync_scope").ok().flatten().as_deref() != Some("all")
+}
+
 /// Configured auto-sync interval (DESIGN §3.1: default 5 min, floor 1 min).
 pub(crate) fn auto_interval(conn: &Connection) -> Duration {
     let mins = meta_get_i64(conn, "auto_sync_interval_min")
@@ -658,10 +736,21 @@ fn classify_error(error: SyncError) -> CycleError {
     }
 }
 
+/// A file that could not go up: the server's answer reads as in any other phase; a
+/// local failure backs off.
+fn classify_upload(error: UploadError) -> CycleError {
+    match error {
+        UploadError::Server(error) => classify_error(error),
+        UploadError::Local(detail) => CycleError::Offline(detail),
+    }
+}
+
 /// Runs one full sync cycle (PROTOCOL "Flujo de sincronización del cliente").
 /// Generic over [`SyncApi`] so the cycle is testable end-to-end against the
 /// in-memory mock. Order: schema_tag fresh → epoch (health) → drain inherited
 /// queues → seed → push → pull (which drains blobs + FTS) → persist last_sync_at.
+/// With writings only (the default scope) just the epoch check, the scope read
+/// and the writing phase run.
 ///
 /// `warn` is a logging sink (the engine passes one that writes to `app_logs`;
 /// tests pass a no-op) so the cycle stays free of any `AppHandle` dependency and
@@ -673,6 +762,10 @@ pub async fn run_cycle<A: SyncApi>(
     app_data_dir: &std::path::Path,
     warn: &(dyn Fn(String) + Sync),
 ) -> Result<(), CycleError> {
+    // The startup step may have failed (it only logs): on the tables of an older
+    // version no cycle runs. The next tick tries again.
+    crate::sync::schema::ensure_sync_schema(conn).map_err(|e| CycleError::Fatal { message: e })?;
+
     // 0. Fresh schema_tag from the _migrations head (NEVER cached, DESIGN §3.1).
     let schema_tag = read_schema_tag(conn).map_err(|e| CycleError::Fatal { message: e })?;
 
@@ -699,6 +792,196 @@ pub async fn run_cycle<A: SyncApi>(
         Err(error) => return Err(classify_error(error)),
     };
 
+    refresh_scope(api, token, conn).await?;
+    let mut no_room = NoRoom::default();
+    if !writings_only(conn) {
+        let open = |value| match value {
+            true => meta_set(conn, LIBRARY_PULL_OPEN_KEY, "1"),
+            false => meta_delete(conn, LIBRARY_PULL_OPEN_KEY),
+        };
+        open(true).map_err(|e| CycleError::Fatal { message: e })?;
+        let whole = corpus_cycle(
+            api,
+            token,
+            &schema_tag,
+            &account_id,
+            conn,
+            app_data_dir,
+            &health.limits,
+            &mut no_room,
+            warn,
+        )
+        .await?;
+        if whole {
+            open(false).map_err(|e| CycleError::Fatal { message: e })?;
+        }
+    }
+
+    // 8b. Bounded writing sync (W-ENGINE activation, PROTOCOL "Negociación de
+    // capacidades"): exact-capability discovery from an ordinary response,
+    // since-zero writing catch-up before incremental writing pulls, durable
+    // staging with downloads outside transactions, the W-GUARD2 dirty barrier,
+    // and prepare/send/settle pushes gated on a recorded catch-up. Failures stay
+    // pending for the next cycle and never change the corpus cycle result; with
+    // writings only this phase is the whole sync, so its failure is the cycle's.
+    let only_writings = writings_only(conn);
+    if only_writings {
+        let tidied =
+            crate::sync::derived::clear_pull_request(conn).and_then(|()| compact_oplog(conn));
+        if let Err(error) = tidied {
+            warn(error);
+        }
+    }
+    let writing = crate::sync::writing_cycle::run_writing_cycle(
+        api,
+        token,
+        conn,
+        app_data_dir,
+        &health,
+        warn,
+    )
+    .await;
+    if only_writings {
+        if let Some(error) = writing.transport_error {
+            return Err(classify_error(error));
+        }
+    }
+
+    // 8c. Bounded Investigations research sync (IS5a/IS5b activation, PROTOCOL
+    // "Negociación de capacidades"): the same activation shape as writing —
+    // ordinary capability discovery, since-zero research catch-up, durable
+    // `research_receive:` staging, report-blob-before-apply settlement into
+    // `research/estado.sqlite`, outbox seeding gated on the recorded catch-up,
+    // and bounded prepare/send/settle pushes (report blob before the row,
+    // exact-generation settlement, `lww_lost` winner install with the loser
+    // preserved). The phase is a no-op without a research state database,
+    // failures stay pending, and the corpus cycle result is never changed by it.
+    if !writings_only(conn) {
+        let research_state_path = app_data_dir.join("research").join("estado.sqlite");
+        let research_artifacts = app_data_dir.join("research").join("artifacts");
+        crate::sync::research_cycle::run_research_cycle(
+            api,
+            token,
+            conn,
+            app_data_dir,
+            &research_state_path,
+            &research_artifacts,
+            &health,
+            warn,
+        )
+        .await;
+    }
+
+    // 8d. Derived Bibliography cache (`bibliography-derived-v1`, plan
+    // plan-sync-bibliografia-derivada §2.5 option (b)): a dedicated channel with
+    // its own outbox (`pushed`), cursor and since-zero catch-up per epoch. It
+    // only ever runs after an ordinary response advertised the token for the
+    // current epoch, so a legacy server never receives a derived call and the
+    // corpus cycle above is unaffected either way. The network runs outside
+    // every transaction and the request scope is frozen from the session (§2.9).
+    if !writings_only(conn) {
+        crate::sync::derived_transport::run_derived_cycle(
+            api,
+            token,
+            conn,
+            health.limits.max_push_bytes,
+            warn,
+        )
+        .await;
+    }
+
+    // 8e. Files whose row the server has but whose upload is not confirmed. Last,
+    // so a long check delays nothing else.
+    confirm_files(
+        api,
+        token,
+        conn,
+        app_data_dir,
+        &health.limits,
+        &mut no_room,
+        warn,
+    )
+    .await?;
+
+    // The whole cycle was tried: what did not fit, or nothing.
+    let notice = no_room.notice();
+    if notice.files > 0 {
+        warn(format!(
+            "Sin espacio en la cuenta: {} archivos sin subir ({} bytes)",
+            notice.files, notice.bytes
+        ));
+    }
+    record_storage_full(conn, &notice)?;
+    // Only a warning depends on it: without an answer the last one stays.
+    if let Err(error) = refresh_account_space(api, token, conn).await {
+        warn(format!("No se pudo leer el espacio de la cuenta: {error}"));
+    }
+
+    // Record the successful sync time (PROTOCOL step 9 status payload).
+    meta_set_i64(conn, "last_sync_at", now_ms()).map_err(|e| CycleError::Fatal { message: e })?;
+    Ok(())
+}
+
+/// Adopts the account's scope, which another device may have changed, and forgets
+/// the library when the account freed it since the last cycle. A server without
+/// the endpoint (404) keeps the local copy, and a scope this version does not
+/// know counts as `writings`.
+///
+/// The generation is compared as different, not higher: a restored server can go
+/// back. Only the engine adopts it, between cycles: anything still recording what
+/// a push or a pull left on the server would otherwise mix both libraries.
+async fn refresh_scope<A: SyncApi>(
+    api: &A,
+    token: &str,
+    conn: &Connection,
+) -> Result<(), CycleError> {
+    let before = meta_get(conn, "sync_scope").map_err(|e| CycleError::Fatal { message: e })?;
+    let account = match api.get_sync_scope(token).await {
+        Ok(account) => account,
+        Err(error) if error.status() == Some(404) => return Ok(()),
+        Err(error) => return Err(classify_error(error)),
+    };
+    let adopt = || -> Result<(), String> {
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        // A choice made here during the request is newer than this answer.
+        if meta_get(&tx, "sync_scope")? == before {
+            let scope = known_scope(&account.scope);
+            meta_set(&tx, "sync_scope", scope)?;
+        }
+        if meta_get_i64(&tx, "library_generation")? != account.library_generation {
+            crate::sync::pull::forget_library(&tx)?;
+            meta_set_i64(&tx, "library_generation", account.library_generation)?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    };
+    adopt().map_err(|e| CycleError::Fatal { message: e })
+}
+
+/// The scope to store for what the server answered.
+pub(crate) fn known_scope(scope: &str) -> &'static str {
+    if scope == "all" {
+        "all"
+    } else {
+        "writings"
+    }
+}
+
+/// The corpus phases of a cycle: inherited queues, seeding, push, pull and the
+/// one-time catch-ups. Never runs with writings only, and a switch to it stops
+/// the phases still ahead; what they did not move keeps its oplog and cursor.
+/// Returns whether the whole library was pulled.
+#[allow(clippy::too_many_arguments)]
+async fn corpus_cycle<A: SyncApi>(
+    api: &A,
+    token: &str,
+    schema_tag: &str,
+    account_id: &str,
+    conn: &Connection,
+    app_data_dir: &std::path::Path,
+    limits: &HealthLimits,
+    no_room: &mut NoRoom,
+    warn: &(dyn Fn(String) + Sync),
+) -> Result<bool, CycleError> {
     // 0c. Drain inherited pending-row + blob queues from a prior interrupted cycle
     // (PROTOCOL step 0). Parked rows first so a now-present parent unblocks them.
     {
@@ -714,13 +997,13 @@ pub async fn run_cycle<A: SyncApi>(
     // is part of pull_loop below for an already-seeded account; for a new account
     // we run it up front so seeding sees the server's known versions.
     let seeded = meta_get(conn, "seeded_account").map_err(|e| CycleError::Fatal { message: e })?;
-    if seeded.as_deref() != Some(account_id.as_str()) {
+    if seeded.as_deref() != Some(account_id) {
         // Full reconciliation pull from since=0 first.
         meta_set_i64(conn, "last_pull_seq", 0).map_err(|e| CycleError::Fatal { message: e })?;
-        pull_loop(api, token, &schema_tag, conn, app_data_dir)
+        pull_loop(api, token, schema_tag, conn, app_data_dir)
             .await
             .map_err(classify_error)?;
-        seed_account(conn, &account_id).map_err(|e| CycleError::Fatal { message: e })?;
+        seed_account(conn, account_id).map_err(|e| CycleError::Fatal { message: e })?;
     }
 
     // 2-5. Push (snapshot → coalesce → blobs-before-rows → batched POST → reconcile).
@@ -731,23 +1014,32 @@ pub async fn run_cycle<A: SyncApi>(
     push_cycle(
         api,
         token,
-        &schema_tag,
+        schema_tag,
         conn,
         app_data_dir,
-        &health.limits,
+        limits,
+        no_room,
         warn,
     )
     .await?;
 
+    if writings_only(conn) {
+        return Ok(false);
+    }
+
     // 6-8. Pull loop (paginated apply + parked-row retries + blob/FTS drains).
-    pull_loop(api, token, &schema_tag, conn, app_data_dir)
+    let pulled = pull_loop(api, token, schema_tag, conn, app_data_dir)
         .await
         .map_err(classify_error)?;
+
+    if writings_only(conn) {
+        return Ok(false);
+    }
 
     // 8a. Saved web captures: the one-time since-zero catch-up for rows a legacy
     // pull never showed, and, the first time the capability is seen, the push of
     // the web rows that were held back above.
-    crate::sync::web_capture::run_catchup(api, token, &schema_tag, conn, app_data_dir)
+    crate::sync::web_capture::run_catchup(api, token, schema_tag, conn, app_data_dir)
         .await
         .map_err(classify_error)?;
     if !web_known_before
@@ -757,19 +1049,24 @@ pub async fn run_cycle<A: SyncApi>(
         push_cycle(
             api,
             token,
-            &schema_tag,
+            schema_tag,
             conn,
             app_data_dir,
-            &health.limits,
+            limits,
+            no_room,
             warn,
         )
         .await?;
     }
 
+    if writings_only(conn) {
+        return Ok(false);
+    }
+
     // 8a'. Entity aliases: the one-time since-zero catch-up for rows a legacy
     // pull never showed, and, the first time the capability is seen, the push
     // of the alias rows that were held back above.
-    crate::sync::entity_aliases::run_catchup(api, token, &schema_tag, conn, app_data_dir)
+    crate::sync::entity_aliases::run_catchup(api, token, schema_tag, conn, app_data_dir)
         .await
         .map_err(classify_error)?;
     if !aliases_known_before
@@ -779,72 +1076,138 @@ pub async fn run_cycle<A: SyncApi>(
         push_cycle(
             api,
             token,
-            &schema_tag,
+            schema_tag,
             conn,
             app_data_dir,
-            &health.limits,
+            limits,
+            no_room,
             warn,
         )
         .await?;
     }
 
-    // 8b. Bounded writing sync (W-ENGINE activation, PROTOCOL "Negociación de
-    // capacidades"): exact-capability discovery from an ordinary response,
-    // since-zero writing catch-up before incremental writing pulls, durable
-    // staging with downloads outside transactions, the W-GUARD2 dirty barrier,
-    // and prepare/send/settle pushes gated on a recorded catch-up. Failures stay
-    // pending for the next cycle and never change the corpus cycle result.
-    crate::sync::writing_cycle::run_writing_cycle(api, token, conn, app_data_dir, &health, warn)
-        .await;
+    Ok(!pulled.schema_cut)
+}
 
-    // 8c. Bounded Investigations research sync (IS5a/IS5b activation, PROTOCOL
-    // "Negociación de capacidades"): the same activation shape as writing —
-    // ordinary capability discovery, since-zero research catch-up, durable
-    // `research_receive:` staging, report-blob-before-apply settlement into
-    // `research/estado.sqlite`, outbox seeding gated on the recorded catch-up,
-    // and bounded prepare/send/settle pushes (report blob before the row,
-    // exact-generation settlement, `lww_lost` winner install with the loser
-    // preserved). The phase is a no-op without a research state database,
-    // failures stay pending, and the corpus cycle result is never changed by it.
-    let research_state_path = app_data_dir.join("research").join("estado.sqlite");
-    let research_artifacts = app_data_dir.join("research").join("artifacts");
-    crate::sync::research_cycle::run_research_cycle(
-        api,
-        token,
-        conn,
-        app_data_dir,
-        &research_state_path,
-        &research_artifacts,
-        &health,
-        warn,
-    )
-    .await;
-
-    // 8d. Derived Bibliography cache (`bibliography-derived-v1`, plan
-    // plan-sync-bibliografia-derivada §2.5 option (b)): a dedicated channel with
-    // its own outbox (`pushed`), cursor and since-zero catch-up per epoch. It
-    // only ever runs after an ordinary response advertised the token for the
-    // current epoch, so a legacy server never receives a derived call and the
-    // corpus cycle above is unaffected either way. The network runs outside
-    // every transaction and the request scope is frozen from the session (§2.9).
-    crate::sync::derived_transport::run_derived_cycle(
-        api,
-        token,
-        conn,
-        health.limits.max_push_bytes,
-        warn,
-    )
-    .await;
-
-    // Record the successful sync time (PROTOCOL step 9 status payload).
-    meta_set_i64(conn, "last_sync_at", now_ms()).map_err(|e| CycleError::Fatal { message: e })?;
+/// S9: asks the server for the file of every asset and capture whose row it has
+/// but whose upload nothing confirms, and uploads the ones it lacks. The row is
+/// not sent again. With everything confirmed this is one query. A file the account
+/// has no room for waits, as in [`push_cycle`]. A file that cannot
+/// be read here or that the server refuses is tried again next cycle and does not
+/// stop the others.
+#[allow(clippy::too_many_arguments)]
+async fn confirm_files<A: SyncApi>(
+    api: &A,
+    token: &str,
+    conn: &Connection,
+    app_data_dir: &std::path::Path,
+    limits: &HealthLimits,
+    no_room: &mut NoRoom,
+    warn: &(dyn Fn(String) + Sync),
+) -> Result<(), CycleError> {
+    let fatal = |message| CycleError::Fatal { message };
+    for table in ["assets", "web_captures"] {
+        for row_id in unconfirmed_files(conn, table).map_err(fatal)? {
+            if writings_only(conn) {
+                return Ok(());
+            }
+            let Some(payload) = read_row_payload(conn, table, &row_id).map_err(fatal)? else {
+                continue;
+            };
+            // The same preparation as before a push, without the push.
+            let is_capture = table == "web_captures";
+            if is_capture && !web_blobs::has_local_files(app_data_dir, &payload) {
+                continue;
+            }
+            let mut change = PushChange {
+                table: table.to_string(),
+                row_id,
+                op: "upsert".to_string(),
+                changed_at: 0,
+                base_seq: 0,
+                payload: Some(payload),
+            };
+            let failed = if is_capture {
+                match web_blobs::prepare_web_capture_push(api, token, app_data_dir, &mut change)
+                    .await
+                {
+                    Ok(web_blobs::WebPushOutcome::Ready) => {
+                        web_blobs::confirm_files(conn, &change.row_id).map_err(fatal)?;
+                        None
+                    }
+                    Ok(web_blobs::WebPushOutcome::StorageFull(size)) => {
+                        no_room.add(&change, size);
+                        None
+                    }
+                    Ok(_) => None,
+                    Err(error) => Some(error),
+                }
+            } else {
+                match prepare_asset_push(
+                    api,
+                    token,
+                    conn,
+                    app_data_dir,
+                    &mut change,
+                    limits,
+                    no_room.refused_size,
+                )
+                .await
+                {
+                    Ok(AssetPushOutcome::StorageFull(size)) => {
+                        no_room.add(&change, size);
+                        None
+                    }
+                    Ok(_) => None,
+                    Err(error) => Some(error),
+                }
+            };
+            match failed {
+                None => {}
+                Some(UploadError::Server(error)) if !error.concerns_content() => {
+                    return Err(classify_error(error));
+                }
+                Some(error) => warn(format!("Archivo de {} sin subir: {error:?}", change.row_id)),
+            }
+        }
+    }
     Ok(())
+}
+
+/// Rows of `table` the server has, with nothing queued in either direction, whose
+/// files are not confirmed there.
+fn unconfirmed_files(conn: &Connection, table: &str) -> Result<Vec<String>, String> {
+    let (queue, prefix) = match table {
+        "assets" => ("sync_pending_blobs q WHERE q.asset_id", ""),
+        _ => (
+            "sync_web_pending_blobs q WHERE q.capture_id",
+            web_blobs::INDEX_PREFIX,
+        ),
+    };
+    let sql = format!(
+        "SELECT t.id FROM {table} t
+           JOIN sync_row_versions v ON v.table_name = '{table}' AND v.row_id = t.id
+           LEFT JOIN sync_blob_index i ON i.asset_id = '{prefix}' || t.id
+          WHERE v.server_seq > 0 AND COALESCE(i.uploaded, 0) = 0
+            AND NOT EXISTS (SELECT 1 FROM {queue} = t.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM sync_oplog o WHERE o.table_name = '{table}' AND o.row_id = t.id
+            )
+          ORDER BY t.id"
+    );
+    conn.prepare(&sql)
+        .and_then(|mut statement| {
+            let ids = statement.query_map([], |row| row.get(0))?;
+            ids.collect()
+        })
+        .map_err(|e| format!("[sync] failed to list unconfirmed files: {e}"))
 }
 
 /// The push half of a cycle (PROTOCOL steps 2-5): snapshot + coalesce the oplog,
 /// build wire changes (uploading asset blobs HEAD→PUT before their rows), split
 /// into capped batches, POST with 413 bisection, then reconcile the results
 /// (purge oplog, advance versions, apply clean winners).
+#[allow(clippy::too_many_arguments)]
 async fn push_cycle<A: SyncApi>(
     api: &A,
     token: &str,
@@ -852,6 +1215,7 @@ async fn push_cycle<A: SyncApi>(
     conn: &Connection,
     app_data_dir: &std::path::Path,
     limits: &HealthLimits,
+    no_room: &mut NoRoom,
     warn: &(dyn Fn(String) + Sync),
 ) -> Result<(), CycleError> {
     let snapshot = snapshot_oplog(conn).map_err(|e| CycleError::Fatal { message: e })?;
@@ -890,10 +1254,40 @@ async fn push_cycle<A: SyncApi>(
     // its blob is accepted, and purging it would lose the reference). The
     // set-aside is retried only when the advertised limit grows or the file
     // changes — never in a loop, never as offline.
+    //
+    // A file the account has no room for (507) also waits with its oplog entries,
+    // and the rest of the cycle (the pull included) goes on.
+    let held = held_assets(conn).map_err(|e| CycleError::Fatal { message: e })?;
     let mut ready = Vec::with_capacity(changes.len());
     for mut change in changes.drain(..) {
+        // Switched to writings only: no further file goes up, and every row
+        // keeps its oplog entry.
+        if matches!(change.table.as_str(), "assets" | "web_captures") && writings_only(conn) {
+            return Ok(());
+        }
+        // Its file is still to be downloaded: the row waits for it, and so does
+        // what hangs from an asset the server does not have yet (another device
+        // would drop a text whose asset it never saw).
+        if change.op == "upsert"
+            && (hangs_from(&change, &held)
+                || awaits_file(conn, &change.table, &change.row_id)
+                    .map_err(|e| CycleError::Fatal { message: e })?)
+        {
+            continue;
+        }
         if change.table == "assets" && change.op == "upsert" {
-            match prepare_asset_push(api, token, conn, app_data_dir, &mut change, limits).await {
+            match prepare_asset_push(
+                api,
+                token,
+                conn,
+                app_data_dir,
+                &mut change,
+                limits,
+                no_room.refused_size,
+            )
+            .await
+            {
+                Ok(AssetPushOutcome::StorageFull(size)) => no_room.add(&change, size),
                 Ok(AssetPushOutcome::Ready) => ready.push(change),
                 Ok(AssetPushOutcome::SetAside) => {
                     // Kept aside: oplog entries stay, the row skips this push.
@@ -909,8 +1303,7 @@ async fn push_cycle<A: SyncApi>(
                         .map_err(|e| CycleError::Fatal { message: e })?;
                 }
                 Err(error) => {
-                    // A network failure during blob upload → back off.
-                    return Err(CycleError::Offline(error));
+                    return Err(classify_upload(error));
                 }
             }
         } else if change.table == "web_captures" && change.op == "upsert" {
@@ -923,7 +1316,14 @@ async fn push_cycle<A: SyncApi>(
             )
             .await
             {
-                Ok(crate::sync::web_blobs::WebPushOutcome::Ready) => ready.push(change),
+                Ok(crate::sync::web_blobs::WebPushOutcome::Ready) => {
+                    web_blobs::confirm_files(conn, &change.row_id)
+                        .map_err(|e| CycleError::Fatal { message: e })?;
+                    ready.push(change);
+                }
+                Ok(crate::sync::web_blobs::WebPushOutcome::StorageFull(size)) => {
+                    no_room.add(&change, size);
+                }
                 Ok(crate::sync::web_blobs::WebPushOutcome::Skip(reason)) => {
                     warn(format!(
                         "Capture {} omitida del push: {reason}",
@@ -934,7 +1334,7 @@ async fn push_cycle<A: SyncApi>(
                     )
                     .map_err(|e| CycleError::Fatal { message: e })?;
                 }
-                Err(error) => return Err(CycleError::Offline(error)),
+                Err(error) => return Err(classify_upload(error)),
             }
         } else if change.table == "assets" && change.op == "delete" {
             // The local file is gone with the row: a set-aside for it is resolved
@@ -953,7 +1353,15 @@ async fn push_cycle<A: SyncApi>(
         }
     }
 
-    if ready.is_empty() {
+    if !no_room.files.is_empty() {
+        // The rest of the cycle may fail: what is known so far is kept now.
+        record_storage_full(conn, &no_room.notice())?;
+        // The texts of an asset that waits for room wait with it, as in `held`.
+        let waiting = no_room.assets();
+        ready.retain(|change| !hangs_from(change, &waiting));
+    }
+
+    if ready.is_empty() || writings_only(conn) {
         return Ok(());
     }
 
@@ -982,13 +1390,99 @@ async fn push_cycle<A: SyncApi>(
     // Reconcile (PROTOCOL step 5): purge oplog ≤ snapshot, advance versions, apply
     // clean lww_lost winners. The winner-apply callback delegates to the apply
     // machinery (which validates the envelope + skip-if-dirty).
-    apply_push_results(conn, snapshot, &outcome.results, |c, winner| {
-        let mut ctx = ApplyContext::new(app_data_dir);
-        crate::sync::apply::apply_row(c, &mut ctx, winner).map(|_| ())
-    })
+    apply_push_results(
+        conn,
+        snapshot,
+        &ops,
+        offset,
+        &outcome.results,
+        |c, winner| {
+            let mut ctx = ApplyContext::new(app_data_dir);
+            crate::sync::apply::apply_row(c, &mut ctx, winner).map(|_| ())
+        },
+    )
     .map_err(|e| CycleError::Fatal { message: e })?;
 
     Ok(())
+}
+
+/// Assets the server does not have whose file is still to be downloaded, and the
+/// pages under them.
+fn held_assets(conn: &Connection) -> Result<HashSet<String>, String> {
+    conn.prepare(
+        "WITH RECURSIVE held(id) AS (
+           SELECT q.asset_id FROM sync_pending_blobs q
+            WHERE NOT EXISTS (
+              SELECT 1 FROM sync_row_versions v
+               WHERE v.table_name = 'assets' AND v.row_id = q.asset_id
+            )
+           UNION
+           SELECT a.id FROM assets a JOIN held ON a.parent_asset_id = held.id
+         ) SELECT id FROM held",
+    )
+    .and_then(|mut statement| {
+        let ids = statement.query_map([], |row| row.get(0))?;
+        ids.collect()
+    })
+    .map_err(|e| format!("[sync] failed to list held assets: {e}"))
+}
+
+/// Whether a row is one of the held assets or belongs to one.
+fn hangs_from(change: &PushChange, held: &HashSet<String>) -> bool {
+    match change.table.as_str() {
+        "assets" => held.contains(&change.row_id),
+        "extractions" | "transcriptions" | "layouts" | "annotations" => change
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.get("asset_id")?.as_str())
+            .is_some_and(|asset_id| held.contains(asset_id)),
+        _ => false,
+    }
+}
+
+/// Whether the file of an asset or web capture is still in a download queue.
+fn awaits_file(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
+    let queue = match table {
+        "assets" => "sync_pending_blobs WHERE asset_id",
+        "web_captures" => "sync_web_pending_blobs WHERE capture_id",
+        _ => return Ok(false),
+    };
+    conn.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM {queue} = ?1)"),
+        [row_id],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("[sync] failed to look for a pending file: {e}"))
+}
+
+/// Keeps what the cycle left out for lack of space, for [`build_status`].
+fn record_storage_full(conn: &Connection, notice: &StorageFullNotice) -> Result<(), CycleError> {
+    let saved = if notice.files == 0 {
+        meta_delete(conn, STORAGE_FULL_KEY)
+    } else {
+        serde_json::to_string(notice)
+            .map_err(|e| e.to_string())
+            .and_then(|json| meta_set(conn, STORAGE_FULL_KEY, &json))
+    };
+    saved.map_err(|e| CycleError::Fatal { message: e })
+}
+
+/// Keeps the account's used space and limit, for [`build_status`].
+async fn refresh_account_space<A: SyncApi>(
+    api: &A,
+    token: &str,
+    conn: &Connection,
+) -> Result<(), String> {
+    let usage = api.usage(token).await.map_err(String::from)?;
+    if usage.quota_bytes <= 0 {
+        return meta_delete(conn, ACCOUNT_SPACE_KEY);
+    }
+    let space = AccountSpace {
+        used_bytes: usage.blobs_bytes.max(0),
+        quota_bytes: usage.quota_bytes,
+    };
+    let json = serde_json::to_string(&space).map_err(|e| e.to_string())?;
+    meta_set(conn, ACCOUNT_SPACE_KEY, &json)
 }
 
 // ---------------------------------------------------------------------------
@@ -1017,8 +1511,16 @@ pub fn read_schema_tag(conn: &Connection) -> Result<String, String> {
 /// plus pending Investigations research work stored in `sync_meta`: outbox
 /// entries awaiting their push and durable `research_receive:` queue rows.
 /// Count-only: research sync state surfaces through the existing generic
-/// "pending changes" indicator without any behavior change.
+/// "pending changes" indicator without any behavior change. With writings only,
+/// the queued writing pushes and receives instead.
 fn pending_count(conn: &Connection) -> i64 {
+    if writings_only(conn) {
+        return queued_meta_count(
+            conn,
+            sync_capture::OUTBOX_PREFIX,
+            sync_capture::RECEIVE_PREFIX,
+        );
+    }
     let corpus: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM (SELECT 1 FROM sync_oplog GROUP BY table_name, row_id)",
@@ -1026,17 +1528,17 @@ fn pending_count(conn: &Connection) -> i64 {
             |row| row.get(0),
         )
         .unwrap_or(0);
-    corpus + research_pending_count(conn)
+    corpus + queued_meta_count(conn, OUTBOX_PREFIX, RECEIVE_PREFIX)
 }
 
-/// Pending research sync work in `sync_meta`, counted by literal prefix (SQL
+/// Queued pushes and receives in `sync_meta`, counted by literal prefix (SQL
 /// `LIKE` would treat prefix underscores as wildcards).
-fn research_pending_count(conn: &Connection) -> i64 {
+fn queued_meta_count(conn: &Connection, outbox: &str, receive: &str) -> i64 {
     conn.query_row(
         "SELECT COUNT(*) FROM sync_meta
           WHERE substr(key, 1, length(?1)) = ?1
              OR substr(key, 1, length(?2)) = ?2",
-        rusqlite::params![OUTBOX_PREFIX, RECEIVE_PREFIX],
+        [outbox, receive],
         |row| row.get(0),
     )
     .unwrap_or(0)
@@ -1078,23 +1580,45 @@ fn conflicts_count(conn: &Connection) -> i64 {
 pub fn build_status(conn: &Connection, state: SyncState, message: Option<String>) -> SyncStatus {
     let last_sync_at = meta_get_i64(conn, "last_sync_at").ok().filter(|v| *v > 0);
     let offset = clock_offset(conn).unwrap_or(0);
+    // Files do not sync with writings only, so none of them is pending.
+    let files_sync = !writings_only(conn);
     let oversized_blob = crate::sync::blobs::latest_rejected_blob(conn)
         .unwrap_or(None)
+        .filter(|_| files_sync)
         .map(|rejected| OversizedBlobNotice {
             file_name: rejected.file_name,
             size_bytes: rejected.size,
             limit_mb: rejected.limit_mb,
         });
+    let storage_full = meta_get(conn, STORAGE_FULL_KEY)
+        .ok()
+        .flatten()
+        .filter(|_| files_sync)
+        .and_then(|json| serde_json::from_str(&json).ok());
+    let account_space = meta_get(conn, ACCOUNT_SPACE_KEY)
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str(&json).ok());
     SyncStatus {
         state,
         last_sync_at,
         pending: pending_count(conn),
-        blobs_pending: blobs_pending_count(conn),
-        pending_blob_bytes: pending_blob_bytes(conn),
+        blobs_pending: if files_sync {
+            blobs_pending_count(conn)
+        } else {
+            0
+        },
+        pending_blob_bytes: if files_sync {
+            pending_blob_bytes(conn)
+        } else {
+            0
+        },
         conflicts: conflicts_count(conn),
         clock_warning: offset.abs() > CLOCK_WARNING_MS,
         message,
         oversized_blob,
+        storage_full,
+        account_space,
     }
 }
 
@@ -1245,6 +1769,8 @@ mod close_tests {
             clock_warning: false,
             message: None,
             oversized_blob: None,
+            storage_full: None,
+            account_space: None,
         }
     }
 

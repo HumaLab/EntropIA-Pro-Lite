@@ -1306,6 +1306,29 @@ describe('InvestigationView', () => {
   })
 })
 
+describe('InvestigationView plan de un trabajo solo sobre el corpus', () => {
+  it('no lista consultas bibliográficas que no se van a hacer', async () => {
+    const payload = gatePlanPayload()
+    invokeMock.mockResolvedValue({
+      ...payload,
+      artifacts: [
+        ...payload.artifacts,
+        {
+          id: 'art-request',
+          kind: 'request',
+          version: 1,
+          obsolete: false,
+          content: { question: 'q', alcance: 'corpus' },
+        },
+      ],
+    })
+    render(InvestigationView, { props: { jobId: 'job-65972-0', title: 'Investigación' } })
+
+    expect(await screen.findByText('huelga pescado 1966')).toBeInTheDocument()
+    expect(screen.queryByText('historia sindical Mar del Plata')).not.toBeInTheDocument()
+  })
+})
+
 describe('InvestigationView citas bibliográficas', () => {
   beforeEach(() => {
     locale.set('es')

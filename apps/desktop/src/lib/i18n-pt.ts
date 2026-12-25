@@ -290,9 +290,9 @@ export const pt: PartialDictionary = {
   'settings.localModels.deleteToFree': 'Você pode excluí-los para liberar cerca de {gb} GB.',
   'settings.localModels.glmOcrTitle': 'OCRH local (GLM-OCR)',
   'settings.localModels.paddleVlTitle': 'OCRH local (PaddleOCR-VL na GPU)',
-  'settings.localModels.ppocrV6Title': 'OCRL rápido (PP-OCRv6 Tiny)',
+  'settings.localModels.ppocrV6Title': 'Pacote OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
   'settings.localModels.ppocrV6Description':
-    'Modelo OCRL opcional, cerca de três vezes mais rápido na CPU que o incluído. Usado quando o perfil OCRL (em Motores) é Rápido.',
+    'O motor OCRL do EntropIA Lite; no Pro é a opção mais rápida, se você a escolher em Motores. São quatro arquivos: PP-DocLayoutV4, que encontra os blocos da página, e o detector, o leitor e o alfabeto do PP-OCRv6 Tiny, que leem o texto. São baixados uma única vez e rodam neste computador, sem API nem GPU.',
   'settings.localModels.docQuadTitle': 'Recorte de página (DocQuadNet-256 v4)',
   'settings.localModels.docQuadDescription':
     'Detector opcional dos cantos da página (~13 MB, Apache-2.0) que complementa o recorte automático, especialmente em fundos difíceis.',
@@ -514,25 +514,44 @@ export const pt: PartialDictionary = {
   'settings.glmOcrLocal.retry': 'Tentar baixar de novo',
   'settings.paddleVlLocal.modelsReady': 'Modelos PaddleOCR-VL instalados.',
   'settings.paddleVlLocal.download': 'Baixar modelos (~1,8 GB)',
-  'settings.ocrlProfile.title': 'Perfil OCRL',
-  'settings.ocrlProfile.description':
-    'Reconhecimento local leve, sem API nem GPU. O perfil rápido lê cerca de três vezes mais rápido e erra um pouco mais em palavras acentuadas.',
-  'settings.ocrlProfile.v5_latin.label': 'Preciso (PP-OCRv5 Latin)',
-  'settings.ocrlProfile.v5_latin.description': 'Vem com o app. Recomendado para texto em espanhol.',
-  'settings.ocrlProfile.v6_tiny.label': 'Rápido (PP-OCRv6 Tiny)',
-  'settings.ocrlProfile.v6_tiny.description':
-    'Cerca de três vezes mais rápido na CPU. Baixe-o em Modelos locais (3 MB).',
-  'settings.ocrlProfile.notInstalled':
-    'O PP-OCRv6 Tiny não está baixado: o OCRL usa o PP-OCRv5 Latin até você baixá-lo em Modelos locais.',
+  'settings.ocrlEngine.title': 'Motor OCRL',
+  'settings.ocrlEngine.description':
+    'Leitura local leve, sem API nem GPU. Os dois motores encontram os blocos da página e leem o texto neste computador. O escolhido também lê as páginas digitalizadas da Biblioteca.',
+  'settings.ocrlEngine.v5_latin.label': 'PP-DocLayoutV3 + PP-OCRv5 Latin',
+  'settings.ocrlEngine.v5_latin.description':
+    'O padrão. Vem com a base de IA do Pro, sem outro download.',
+  'settings.ocrlEngine.tiny.label': 'PP-DocLayoutV4 + PP-OCRv6 Tiny',
+  'settings.ocrlEngine.tiny.description':
+    'A opção mais rápida, o motor do EntropIA Lite: nos testes do projeto levou cerca de metade do tempo e encontrou menos palavras. É baixado uma única vez.',
+  'settings.ocrlEngine.notInstalled':
+    'O motor ainda não está neste computador: ele é baixado na primeira vez que você usar o OCRL, depois de perguntar. Você também pode baixá-lo em Modelos locais. Até lá, a Biblioteca lê com o PP-OCRv5 Latin.',
+  'settings.libraryOcr.title': 'OCR da Biblioteca',
+  'settings.libraryOcr.description':
+    'O motor que lê as páginas digitalizadas ou ilegíveis das suas obras do Zotero. O que já foi lido não é lido de novo. As obras que esperam são lidas com o motor escolhido no momento em que chega a vez delas.',
+  'settings.libraryOcr.ocrh.label': 'OCRH (GLM-OCR)',
+  'settings.libraryOcr.ocrh.description':
+    'Remoto e pago: envia as páginas à API do GLM-OCR com a sua chave.',
+  'settings.libraryOcr.ocrl.label': 'OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)',
+  'settings.libraryOcr.ocrl.description':
+    'Lê neste computador, grátis e sem chave. Precisa do pacote OCRL (67 MiB), que é baixado uma única vez.',
+  'settings.libraryOcr.waiting':
+    'O pacote OCRL não está neste computador. Você pode salvar mesmo assim: as obras que precisam de OCR esperam e continuam sozinhas quando você o baixar.',
+  'settings.libraryOcr.consentMessage':
+    'Para ler a Biblioteca com OCRL, o EntropIA precisa baixar o PP-DocLayoutV4 e o PP-OCRv6 Tiny ({size}). O download é feito uma única vez. Se você cancelar, o OCRL continua escolhido e as obras que precisam de OCR esperam.',
   'settings.layoutThreshold.title': 'Detecção de layout da página',
   'settings.layoutThreshold.description':
-    'Antes de ler, o OCRL e o OCRH local encontram as caixas de texto, título e imagem na página. Os três motores usam o mesmo limiar, então encontram as mesmas caixas.',
+    'Antes de ler, o OCRH local e o OCRL com PP-OCRv5 Latin encontram as caixas de texto, título e imagem na página com este limiar, então encontram as mesmas caixas. O PP-DocLayoutV4 não o usa.',
   'settings.layoutThreshold.label': 'Limiar de detecção de caixas',
   'settings.layoutThreshold.hint':
     'Entre 0.1 e 0.9; recomendado {value}. Mais baixo encontra mais caixas, incluindo ruído das margens; mais alto pode perder manchetes.',
-  'settings.ppocrV6Local.modelsReady': 'Modelos PP-OCRv6 Tiny instalados.',
-  'settings.ppocrV6Local.download': 'Baixar modelos (3 MB)',
-  'settings.ppocrV6Local.delete': 'Excluir PP-OCRv6 Tiny',
+  'settings.ppocrV6Local.modelsReady': 'Pacote OCRL instalado.',
+  'settings.ppocrV6Local.optional':
+    'Não está instalado. Só é necessário se você escolher este motor em Motores.',
+  'settings.ppocrV6Local.download': 'Baixar pacote ({size})',
+  'settings.ppocrV6Local.orientationMissing':
+    'Falta o detector de orientação: as páginas giradas são lidas como estão e ficam ilegíveis.',
+  'settings.ppocrV6Local.orientationDownload': 'Baixar detector de orientação ({size})',
+  'settings.ppocrV6Local.delete': 'Excluir pacote OCRL',
   'settings.qwenCorrectLocal.title': 'Corretor local (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':
     'Corrige o OCR neste computador com um modelo 4B, a menos que o modo LLM seja OpenRouter. Requer uma GPU NVIDIA, ou AMD, Intel ou Apple com 6 GB; sem ela, a correção usa o modelo remoto.',
@@ -1150,6 +1169,8 @@ export const pt: PartialDictionary = {
   'item.error.summarize': 'Não foi possível gerar o resumo.',
   'item.error.correctOcr': 'Não foi possível corrigir o texto do OCR.',
   'item.error.correctOcrFailed': 'Não foi possível corrigir o texto do OCR: {error}',
+  'item.ocrCorrectionContentFilter':
+    'O filtro de conteúdo do provedor bloqueou a resposta. O texto original do OCR foi mantido.',
   'item.ocrCorrectionRejected.deleted':
     'A correção apagou boa parte do texto; o original foi mantido.',
   'item.ocrCorrectionRejected.loop':
@@ -1677,12 +1698,20 @@ export const pt: PartialDictionary = {
   'writing.zoteroBibliographySyncApiDisabled':
     'Pausado: a API local do Zotero está desativada. Ative-a no Zotero e sincronize novamente.',
   'writing.zoteroBibliographySyncPaused': 'Pausado: {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'A biblioteca mudou durante a sincronização. Ela recomeça sozinha em instantes.',
   'writing.zoteroBibliographySyncUpToDate': 'Biblioteca atualizada',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Sincronizado, mas {failed} obras ou passagens não puderam ser processadas.',
   'writing.zoteroBibliographySyncDone':
     'Sincronizado. Obras novas ou atualizadas: {works}. Novos anexos: {attachments}.',
   'writing.zoteroBibliographySyncCancelled': 'A sincronização foi cancelada.',
+  'writing.zoteroBibliographySyncNoAnswer':
+    'A sincronização falhou: o Zotero não está respondendo. Abra o Zotero e sincronize de novo.',
+  'writing.zoteroBibliographySyncNoLibrary':
+    'A sincronização falhou: essa biblioteca não existe neste Zotero.',
+  'writing.zoteroBibliographySyncBadAnswer':
+    'A sincronização falhou: o Zotero enviou uma resposta que não pôde ser lida. Tente de novo.',
   'writing.zoteroBibliographySyncFailed': 'A sincronização falhou: {detail}',
   'writing.zoteroBibliographySyncUnreadable':
     'Não foi possível ler o status da sincronização: {detail}',
@@ -1704,6 +1733,10 @@ export const pt: PartialDictionary = {
     'Relê o catálogo do Zotero; não reinicia o processamento em andamento',
   'writing.zoteroBlockedReasonEmbedding': 'configure o OpenRouter em Configurações',
   'writing.zoteroBlockedReasonOcr': 'configure o GLM-OCR em Configurações › OCR',
+  'writing.zoteroBlockedReasonOcrl':
+    'o pacote OCRL está faltando ou danificado: baixe-o em Configurações › Modelos locais',
+  'writing.zoteroBlockedReasonOcrlOrOcrh':
+    'o pacote OCRL está faltando ou danificado: baixe-o em Configurações › Modelos locais, ou escolha OCRH para a Biblioteca em Configurações › APIs remotas',
   'writing.zoteroBlockedReasonEmbeddingAndOcr':
     'configure o OpenRouter em Configurações e o GLM-OCR em Configurações › OCR',
   'writing.zoteroEtaUnderMinute': '<1 min',
@@ -1882,7 +1915,7 @@ export const pt: PartialDictionary = {
   'writing.downloadMarkdown': 'Baixar como Markdown',
   'writing.downloadHtml': 'Baixar como HTML',
   'writing.downloadDocx': 'Baixar como Word (.docx)',
-  'writing.shareToggle': 'Compartilhar e publicar',
+  'writing.shareToggle': 'Compartilhar ou enviar para o meu site',
   'writing.historyTitle': 'Histórico de versões',
   'writing.historyEmpty':
     'Ainda não há versões salvas. Uma é guardada a cada dez minutos de trabalho e outra antes de chegarem alterações de outra conta.',
@@ -1911,9 +1944,24 @@ export const pt: PartialDictionary = {
   'writing.shareFrom': 'Compartilhado por {email}',
   'writing.shareUnavailable': 'O servidor de sincronização ainda não suporta compartilhamento.',
   'writing.shareNeedsSync': 'Compartilhar requer a sincronização ativada.',
-  'writing.siteTitle': 'Publicar no meu site',
+  'writing.cloudNeeded':
+    'Para compartilhar você precisa de uma conta do EntropIA Cloud, o serviço que leva suas alterações de um computador a outro. Crie aqui mesmo ou entre com a que já tem.',
+  'writing.cloudEmail': 'Seu e-mail',
+  'writing.cloudUploads':
+    'Ao conectá-la, seus outros documentos de Escrita também são enviados para a nuvem. Suas coleções, fotos e arquivos, só se a conta sincronizar «Tudo».',
+  'writing.cloudCreate': 'Criar conta e continuar',
+  'writing.cloudLogin': 'Já tenho conta',
+  'writing.cloudReady': 'Sua conta está pronta. Agora escreva com quem quer compartilhar.',
+  'writing.shareUploading':
+    'Enviando para a nuvem antes de compartilhar. A primeira vez pode demorar: você pode continuar trabalhando, sem fechar este painel.',
+  'writing.shareDone': 'Pronto: {email} recebe na próxima sincronização.',
+  'writing.shareNoAccount':
+    '{email} ainda não tem conta do EntropIA Cloud. Peça que a crie no EntropIA dela, pelo aviãozinho da Escrita, e compartilhe de novo.',
+  'writing.shareThenPublish': 'Quer também ver como fica no seu site?',
+  'writing.publishThenShare': 'Quer que outra pessoa edite com você? Compartilhe',
+  'writing.siteTitle': 'Enviar para o meu site',
   'writing.siteHint':
-    'Seu texto chega ao seu site do EntropIA Web como um capítulo oculto: ninguém mais o vê até você mostrá-lo pela web.',
+    'Enviar meu texto oculto para o meu site do EntropIA Web para pré-visualizar como ficaria em um site.',
   'writing.siteChoose': 'Para qual site enviamos?',
   'writing.siteAccount': 'Conectado como {email}',
   'writing.siteConnected': 'Pronto, você já está conectado. Escolha o site e envie.',
@@ -1923,16 +1971,15 @@ export const pt: PartialDictionary = {
   'writing.siteDoneHidden': 'Está oculto. Revise e, quando quiser, mostre ao público por lá.',
   'writing.siteDoneLive': 'Está visível: qualquer pessoa pode ler esta versão.',
   'writing.siteAgain': 'Enviar de novo',
-  'writing.siteConnect': 'Conectar minha conta',
   'writing.siteConnectHint':
-    'Conecte sua conta do EntropIA Web uma única vez. O navegador abre para você aprovar e depois você volta para cá.',
+    'Para enviar você precisa de uma conta do EntropIA Web, separada da do EntropIA Cloud. Uma janela abre para criá-la ou entrar, e ali você aprova a conexão uma única vez.',
   'writing.siteChecking': 'Verificando sua conexão com o EntropIA Web…',
   'writing.siteNew': 'Criar um novo site',
   'writing.siteNewName': 'Nome do site',
   'writing.siteSend': 'Enviar para o meu site',
-  'writing.siteConnecting': 'O navegador foi aberto: entre com sua conta e aprove a conexão.',
-  'writing.siteConnectTimeout': 'A conexão não foi aprovada no navegador. Tente de novo.',
-  'writing.siteOpen': 'Revisar no meu site',
+  'writing.siteConnecting': 'Uma janela foi aberta: entre com sua conta e aprove a conexão.',
+  'writing.siteConnectTimeout': 'A conexão não foi aprovada. Tente de novo.',
+  'writing.siteOpen': 'Ver como fica',
   'writing.publishTitle': 'Enviar para hlab.com.ar',
   'writing.publishHint':
     'Chega como rascunho oculto. Se já estava publicado, a alteração entra no ar.',
@@ -1997,6 +2044,10 @@ export const pt: PartialDictionary = {
     'Selecione uma passagem do documento para perguntar ao agente sobre ela.',
   'writing.agentWillSend': 'A seleção',
   'writing.agentSent': 'Isto foi o que se enviou',
+  'writing.agentCitationsLeftOut':
+    'A seleção tem {count} citações. O agente não as recebe, e substituir o trecho as remove: use «Inserir abaixo» para mantê-las.',
+  'writing.agentCitationsLeftOut.one':
+    'A seleção tem uma citação. O agente não a recebe, e substituir o trecho a remove: use «Inserir abaixo» para mantê-la.',
   'writing.agentOmitted': 'Deixados de fora: {count} trecho(s), acima do limite ou repetidos.',
   'writing.agentChars': '{chars} caracteres em {pieces} trecho(s).',
   'writing.agentAsk': 'Perguntar ao agente',
@@ -2214,6 +2265,7 @@ export const pt: PartialDictionary = {
   'batch.newBatch': 'Novo lote',
   'batch.collections': 'Coleções',
   'batch.selectAll': 'Selecionar tudo',
+  'batch.selectedCount.one': '{count} selecionada',
   'batch.selectedCount': '{count} selecionadas',
   'batch.operations': 'Operações',
   'batch.opPreprocess': 'Pré-processamento',
@@ -2228,9 +2280,20 @@ export const pt: PartialDictionary = {
   'batch.opOcrIncludeNative': 'Incluir texto nativo',
   'batch.opOcrIncludeNativeHint':
     'Também executa OCR nas páginas que só têm o texto nativo do PDF, substituindo esse texto. Páginas que já passaram por OCR continuam sendo ignoradas.',
-  'batch.opOcrLocalHigh': 'OCRH local',
-  'batch.opOcrLocalHighHint':
-    'Com o modo OCRH definido como local, o lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL ou GLM-OCR): mais preciso e muito mais lento.',
+  'batch.ocrChoice': 'Qual OCR usar',
+  'batch.ocrChoiceHint':
+    'O OCRL encontra os blocos da página e lê o texto neste computador: grátis, sem chave, segundos por página. O OCRH é mais preciso e usa o modo escolhido em Configurações: a API do GLM-OCR, que precisa de chave, ou o modelo local, muito mais lento.',
+  'batch.ocrChoiceHintLite':
+    'O OCRL encontra os blocos da página e lê o texto neste computador: grátis, sem chave, segundos por página. O OCRH é mais preciso: envia as páginas para a API do GLM-OCR e precisa de chave.',
+  'batch.draftOcrl': 'O OCR é feito com OCRL, neste computador.',
+  'batch.draftOcrh': 'O OCR é feito com OCRH.',
+  'batch.ocrlConsentTitle': 'Pacote do OCRL',
+  'batch.ocrlConsentMessage':
+    'Para ler com OCRL, o EntropIA precisa baixar o PP-DocLayoutV4 e o PP-OCRv6 Tiny ({size}). O download é feito uma única vez. Se você cancelar, o lote fica como está.',
+  'batch.ocrlPackageMissing':
+    'O pacote do OCRL está faltando ou danificado neste computador. Baixe-o e as páginas que esperam por ele continuam sozinhas.',
+  'batch.planWaitsOcr':
+    'Outro trabalho tem algumas destas páginas na fila com outro motor de OCR. A análise continua sozinha quando esse trabalho terminar; se for um lote pausado, retome-o ou cancele-o.',
   'batch.ocrhCpuNotice':
     'Este computador não tem uma GPU capaz de executar o GLM-OCR (NVIDIA, ou AMD, Intel ou Apple com 4 GB): o OCRH local roda no processador e leva cerca de 15 minutos por página.',
   'batch.opEmbeddingsHint':
@@ -2345,9 +2408,49 @@ export const pt: PartialDictionary = {
   'batch.schemaRevalidateHint':
     'Revê os resultados guardados com as regras da versão atual, sem usar o modelo',
   'batch.schemaRevalidated': '{checked} linhas verificadas; {with_issues} com problemas',
+  'batch.trialTitle': 'Teste com uma amostra',
+  'batch.trialHint':
+    'Teste o esquema salvo com alguns documentos aleatórios antes do lote completo. Estes resultados ficam separados dos definitivos: o lote completo também processa os documentos da amostra.',
+  'batch.trialPaid': 'Cada documento do teste é uma solicitação paga ao OpenRouter.',
+  'batch.trialLocal':
+    'O teste roda com o modelo local, sem custo: no Modo LLM local, o modelo do esquema não é usado.',
+  'batch.trialAuto':
+    'O teste usa o modelo local. Se ele não puder rodar, cada documento é uma solicitação paga ao OpenRouter.',
+  'batch.trialSize': 'Tamanho da amostra',
+  'batch.trialRunNew': 'Processar amostra aleatória',
+  'batch.trialNeedsCollection': 'Para uma nova amostra, selecione pelo menos uma coleção.',
+  'batch.trialNeedsSave': 'O teste usa o esquema salvo. Salve ou cancele a edição para continuar.',
+  'batch.trialSample': 'Amostra',
+  'batch.trialSampleOption': 'Amostra {number} · {date} · {count} documentos',
+  'batch.trialSampleOption.one': 'Amostra {number} · {date} · 1 documento',
+  'batch.trialShort':
+    'Você pediu {size} documentos e a amostra tem {count}: só entram os que têm texto.',
+  'batch.trialRerun': 'Processar esta amostra novamente',
+  'batch.trialDiscard': 'Descartar amostra',
+  'batch.trialStop': 'Parar',
+  'batch.trialStopping': 'Para ao terminar o documento em andamento.',
+  'batch.trialProgress': '{done} de {total}',
+  'batch.trialTable': 'Comparação de testes',
+  'batch.trialRun': 'Teste {number}',
+  'batch.trialTemperature': 'Temperatura {value}',
+  'batch.trialMaxTokens': 'Máx. de tokens {value}',
+  'batch.trialTopP': 'Top P {value}',
+  'batch.trialReasoning': 'Raciocínio {value}',
+  'batch.trialNoRecords': 'Sem registros',
+  'batch.trialRecordLabel': 'Ver registro {record} de {document}, teste {run}',
+  'batch.trialErrorNoText':
+    'Nenhum documento das coleções selecionadas tem texto. Passe-os primeiro pelo OCR.',
+  'batch.trialErrorNotFound': 'A amostra ou um de seus documentos não existe mais.',
+  'batch.trialErrorAlreadyRun': 'Esse documento já tem resultado neste teste.',
+  'batch.trialErrorSchemaDeleted': 'O esquema não existe mais.',
+  'batch.trialErrorNoSourceText': 'O documento não tem texto.',
+  'batch.trialErrorUnreadable':
+    'Não foi possível ler a resposta do modelo. Ela pode ter sido cortada: tente aumentar maxTokens em Parâmetros do modelo ou trocar de modelo.',
   'batch.schemaCount': '{count} documentos passam pelo esquema personalizado.',
   'batch.schemaCount.one': '1 documento passa pelo esquema personalizado.',
   'batch.extractionPaidNotice': 'Nesta versão, cada um é uma solicitação paga ao OpenRouter.',
+  'batch.nerLocalFirstNotice':
+    'É resolvido neste computador; só um documento sem entidades detectadas passa a uma solicitação paga ao OpenRouter.',
   'batch.analyze': 'Analisar seleção',
   'batch.start': 'Iniciar lote',
   'batch.discard': 'Descartar rascunho',
@@ -2419,6 +2522,7 @@ export const pt: PartialDictionary = {
   'bibliography.reprocess.summaryAttachments': 'Anexos',
   'bibliography.reprocess.summaryPages': 'Páginas',
   'bibliography.reprocess.summaryOcrPages': 'Páginas para GLM-OCR',
+  'bibliography.reprocess.summaryOcrlPages': 'Páginas para OCRL',
   'bibliography.reprocess.summaryReusedOcr': 'Páginas de OCR reutilizadas',
   'bibliography.reprocess.summaryFixedWithoutOcr': 'Páginas corrigidas sem OCR',
   'bibliography.reprocess.summaryCost': 'Custo estimado',
@@ -2426,6 +2530,7 @@ export const pt: PartialDictionary = {
   'bibliography.reprocess.noOcrCost': 'sem custo de OCR',
   'bibliography.reprocess.estimateNote':
     'GLM-OCR: USD 0.03 por milhão de tokens · suposição: ~3000 tokens por página.',
+  'bibliography.reprocess.ocrlNote': 'O OCRL lê as páginas neste computador: grátis e sem chave.',
   'bibliography.reprocess.skippedTitle': 'Não enfileirados',
   'bibliography.reprocess.busy': 'ocupado',
   'bibliography.reprocess.unreadableAttachmentMissing': 'nenhum anexo no catálogo',
@@ -2435,6 +2540,7 @@ export const pt: PartialDictionary = {
   'bibliography.reprocess.unreadableReadFailed': 'não foi possível ler o arquivo',
   'bibliography.reprocess.unreadableUnknown': 'não foi possível ler ({reason})',
   'bibliography.reprocess.confirm': 'Reprocessar (≈ USD {usd})',
+  'bibliography.reprocess.confirmFree': 'Reprocessar',
   'bibliography.reprocess.cancel': 'Cancelar',
   'bibliography.reprocess.close': 'Fechar',
   'bibliography.reprocess.noCandidates': 'Não há obras com texto danificado.',
@@ -2688,9 +2794,14 @@ export const pt: PartialDictionary = {
     'Arquivo grande demais para o servidor: {file} ({size}, limite {limit})',
   'sync.statusbar.blobTooLargeUnknownLimit':
     'Arquivo grande demais para o servidor: {file} ({size})',
+  'sync.statusbar.storageFull': 'Sem espaço na nuvem',
+  'sync.statusbar.storageFullDetail': 'Arquivos não enviados por falta de espaço: {count} ({size})',
+  'sync.statusbar.space.low': 'Pouco espaço na nuvem ({percent}%)',
+  'sync.statusbar.space.critical': 'Nuvem quase cheia ({percent}%)',
+  'sync.statusbar.spaceDetail': 'Espaço usado na nuvem: {used} de {total} ({percent}%)',
   'sync.card.title': 'Sincronização na nuvem',
   'sync.card.description':
-    'Sincronize seus dados e arquivos entre dispositivos. Opcional: se você não ativá-la, nada sai do seu computador.',
+    'Sincronize seus escritos, ou todos os seus dados e arquivos, entre dispositivos. Opcional: se você não ativá-la, nada sai do seu computador.',
   'sync.card.serverUrlLabel': 'URL do servidor',
   'sync.card.serverUrlPlaceholder': 'https://sync.your-domain.com',
   'sync.card.serverUrlInvalid': 'Use uma URL https (ou http apenas para localhost).',
@@ -2712,6 +2823,30 @@ export const pt: PartialDictionary = {
   'sync.card.syncing': 'Sincronizando…',
   'sync.card.syncDone': 'Sincronização concluída.',
   'sync.card.neverSynced': 'Ainda não sincronizado',
+  'sync.card.scopeTitle': 'O que você quer sincronizar?',
+  'sync.card.scopeWritings': 'Só escritos',
+  'sync.card.scopeWritingsDescription':
+    'Os documentos de Escrita, com suas imagens e citações. É a opção padrão. As fotos e as coleções não ficam salvas na nuvem.',
+  'sync.card.scopeAll': 'Tudo',
+  'sync.card.scopeAllDescription':
+    'Também as coleções, as fotos, os arquivos e o resto do banco de dados. Ocupa mais espaço.',
+  'sync.card.scopeHint':
+    'Aplica-se a todos os seus dispositivos. Se você passar de «Tudo» para «Só escritos», o que já enviou fica na nuvem até que você o remova com «Liberar espaço na nuvem».',
+  'sync.card.scopeAllTitle': 'Sincronizar tudo?',
+  'sync.card.scopeAllMessage':
+    'Todos os seus dispositivos vão enviar suas coleções, fotos e arquivos, e baixar os dos outros. Pode ocupar muito espaço e demorar.',
+  'sync.card.scopeAllConfirm': 'Sincronizar tudo',
+  'sync.card.spaceChecking': 'Calculando quanto ocupa…',
+  'sync.card.spaceToUpload': 'A enviar deste dispositivo: {size}.',
+  'sync.card.spaceFree': 'Espaço livre na nuvem: {free} de {total}.',
+  'sync.card.noRoomAllTitle': '«Tudo» não cabe no seu plano',
+  'sync.card.noRoomAllBody':
+    'Este dispositivo tem {size} para enviar e restam {free} livres. Você pode continuar com «Só escritos» ou pedir mais espaço.',
+  'sync.card.noRoomWritingsTitle': 'Seus escritos não cabem no seu plano',
+  'sync.card.noRoomWritingsBody':
+    'As imagens ocupam {size} e restam {free} livres. Os escritos sem imagens são sincronizados mesmo assim; os que têm imagens que não cabem esperam neste dispositivo.',
+  'sync.error.scopeWithoutRoom':
+    'Não há espaço na nuvem para sincronizar tudo. Peça mais espaço ou continue com «Só escritos».',
   'sync.card.autoSyncTitle': 'Sincronização automática',
   'sync.card.autoSyncToggle': 'Sincronizar automaticamente',
   'sync.card.autoSyncInterval': 'Intervalo (minutos)',
@@ -2745,6 +2880,17 @@ export const pt: PartialDictionary = {
   'sync.card.conflictsSummary':
     '{count} conflitos pendentes. Os detalhes foram registrados como avisos em Logs.',
   'sync.card.conflictLogMessage': 'Conflito de sincronização: {reason} em {table} · {row}',
+  'sync.card.storageFullTitle': 'Você ficou sem espaço na nuvem',
+  'sync.card.storageFullBody':
+    'Arquivos não enviados: {count} ({size}). Eles continuam neste computador e o restante segue sincronizando. Peça mais espaço ou apague arquivos que não usa: eles são enviados sozinhos quando houver espaço.',
+  'sync.card.storageFullWritings': 'Há escritos com imagens que não puderam ser enviadas.',
+  'sync.card.storageFullFree':
+    'Você também pode liberar espaço na nuvem, com o botão da zona de perigo, mais abaixo.',
+  'sync.card.storageFullAction': 'Pedir mais espaço',
+  'sync.card.space.lowTitle': 'Resta pouco espaço na nuvem',
+  'sync.card.space.criticalTitle': 'Seu espaço na nuvem está quase cheio',
+  'sync.card.space.body':
+    'Você usou {used} de {total} ({percent}%). Quando encher, os arquivos novos não serão enviados e o restante continuará sincronizando. Peça mais espaço ou apague arquivos que não usa.',
   'sync.card.oversizedTitle': 'Um arquivo não pode ser sincronizado',
   'sync.card.oversizedBody':
     '«{file}» ({size}) excede o limite do servidor ({limit}). Peça ao administrador do servidor para aumentar o limite ou substitua o arquivo por um menor.',
@@ -2753,7 +2899,7 @@ export const pt: PartialDictionary = {
   'sync.card.dangerTitle': 'Zona de perigo',
   'sync.card.reverifyBlobs': 'Reverificar arquivos',
   'sync.card.reverifyBlobsHint':
-    'Força um novo envio dos seus arquivos. Útil depois de restaurar o servidor.',
+    'Força um novo envio dos seus arquivos. Útil depois de restaurar o servidor. Só atua com a opção «Tudo».',
   'sync.card.reverifyDone': 'Reverificação na fila.',
   'sync.card.fullResync': 'Refazer sincronização completa',
   'sync.card.fullResyncHint':
@@ -2764,6 +2910,21 @@ export const pt: PartialDictionary = {
   'sync.card.fullResyncConfirm': 'Refazer sincronização',
   'sync.card.fullResyncCancel': 'Cancelar',
   'sync.card.fullResyncDone': 'Ressincronização completa em andamento.',
+  'sync.card.freeLibrary': 'Liberar espaço na nuvem',
+  'sync.card.freeLibraryHint':
+    'Remove da nuvem as coleções, as fotos e os arquivos. Seus escritos ficam. Não apaga nada dos seus dispositivos.',
+  'sync.card.freeLibraryTitle': 'Liberar espaço na nuvem?',
+  'sync.card.freeLibraryMessage':
+    'Suas coleções, fotos e arquivos serão removidos da nuvem. Nada é apagado dos seus dispositivos, mas o que estiver só na nuvem se perde. Se você tem outro dispositivo, confira se ele tem tudo de que você precisa.',
+  'sync.card.freeLibraryConfirm': 'Liberar espaço',
+  'sync.card.freeLibraryMissing.one':
+    'Falta baixar {count} arquivo neste dispositivo: se você liberar agora e ele não estiver em outro dispositivo, ele se perde.',
+  'sync.card.freeLibraryMissing.other':
+    'Faltam baixar {count} arquivos neste dispositivo: se você liberar agora e eles não estiverem em outro dispositivo, eles se perdem.',
+  'sync.card.freeLibraryIncomplete':
+    'Este dispositivo ainda não terminou de baixar sua biblioteca: se você liberar agora, o que faltar e não estiver em outro dispositivo se perde.',
+  'sync.card.freeLibraryDone':
+    'Foram liberados {size}. O que foi enviado na última hora pode continuar na nuvem: se for preciso, repita a operação mais tarde.',
   'sync.card.deleteAccount': 'Excluir meus dados do servidor',
   'sync.card.deleteAccountHint':
     'Exclui todos os seus dados e arquivos do servidor. Seus dados locais não são afetados.',
@@ -2788,6 +2949,8 @@ export const pt: PartialDictionary = {
   'sync.error.registrationClosed': 'O registro está fechado neste servidor.',
   'sync.error.unauthorized': 'Credenciais inválidas ou sessão revogada.',
   'sync.error.emailTaken': 'Já existe uma conta com esse e-mail.',
+  'sync.error.timeout':
+    'A sincronização está demorando mais que o esperado. Ela continua sozinha: tente de novo daqui a pouco.',
   'sync.error.generic': 'Não foi possível concluir a operação de sincronização.',
   'sync.error.devProfile': 'A sincronização está desativada no perfil de desenvolvimento isolado.',
   'sync.error.devProfileServer':
@@ -2796,6 +2959,8 @@ export const pt: PartialDictionary = {
     'A sincronização está desativada no perfil de desenvolvimento isolado: esta cópia nunca toca sua conta nem sua sessão.',
   'sync.error.credentialStoreUnavailable':
     'A sincronização precisa do chaveiro do sistema e nenhum está disponível. No Linux, instale o gnome-keyring ou o KWallet e crie um chaveiro padrão (por exemplo, com o app “Senhas e chaves”), depois entre novamente.',
+  'sync.error.scopeNotWritings':
+    'A conta está em «Tudo». Escolha «Só escritos» antes de liberar espaço.',
   'sync.error.planRequestPending': 'Você já tem uma solicitação de mudança de plano em análise.',
   'sync.error.blobTooLarge': 'Um arquivo excede o tamanho máximo permitido pelo servidor.',
   'sync.notif.bellLabel': 'Notificações',
@@ -3310,11 +3475,17 @@ export const pt: PartialDictionary = {
   'collection.publish.confirm': 'Publicar',
   'collection.publish.splitNotice':
     'É pesada: vai sair em {count} ou mais lotes, um depois do outro. Todos ficam na mesma coleção da web.',
-  'collection.publish.preparing': 'Preparando a coleção...',
-  'collection.publish.sending': 'Publicando no EntropIA Web...',
-  'collection.publish.sendingPart': 'Publicando no EntropIA Web: lote {index} de {total}...',
-  'collection.publish.connecting':
-    'O navegador abriu: entre com a sua conta e clique em «Conectar». A publicação continua sozinha depois.',
+  'entropiaWeb.sending.preparing': 'Preparando «{name}» para o EntropIA Web...',
+  'entropiaWeb.sending.upload': 'Enviando «{name}» ao EntropIA Web: {percent} %',
+  'entropiaWeb.sending.saving': 'O EntropIA Web está salvando «{name}»...',
+  'entropiaWeb.sending.part': '(lote {index} de {total})',
+  'entropiaWeb.sending.connecting':
+    'Uma janela abriu: entre com a sua conta e clique em «Conectar». A publicação continua sozinha depois.',
+  'webPeek.openInNavegador': 'Abrir no Navegador',
+  'webPeek.minimize': 'Minimizar',
+  'webPeek.restore': 'Mostrar de novo',
+  'webPeek.close': 'Fechar',
+  'entropiaWeb.sending.open': 'Ver o que está sendo enviado',
   'collection.publish.done': 'Publicada no EntropIA Web, em «{project}»: {count} documento(s).',
   'collection.publish.open': 'Abrir no EntropIA Web',
   'collection.publish.skippedAssets':

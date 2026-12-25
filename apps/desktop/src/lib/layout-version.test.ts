@@ -80,14 +80,19 @@ describe('layout version rule (table shared with Rust)', () => {
 })
 
 describe('layoutRerunMode', () => {
-  it('runs the engine that computed the stale layout again', () => {
-    expect(layoutRerunMode('glm_ocr', true)).toBe('high')
-    expect(layoutRerunMode('paddle_vl', true)).toBe('light')
-  })
-
-  it('falls back to the engine every build has when the local one is not there', () => {
-    expect(layoutRerunMode('paddle_vl', false)).toBe('high')
-    expect(layoutRerunMode('glm_ocr', false)).toBe('high')
+  it.each([
+    // [model of the stale layout, chosen OCRL engine, action]
+    ['PP-DocLayoutV4', 'tiny', 'v6_tiny'],
+    ['PP-DocLayoutV4', 'v5_latin', 'v6_tiny'],
+    ['paddle', 'tiny', 'v6_tiny'],
+    ['paddle', 'v5_latin', 'light'],
+    ['paddle_vl', 'v5_latin', 'light'],
+    ['glm_ocr', 'tiny', 'high'],
+    ['glm_ocr', 'v5_latin', 'high'],
+    ['glm_ocr_local', 'tiny', 'v6_tiny'],
+    ['glm_ocr_local', 'v5_latin', 'light'],
+  ] as const)('reruns a %s layout, with OCRL on %s, as %s', (model, engine, mode) => {
+    expect(layoutRerunMode(model, engine)).toBe(mode)
   })
 })
 

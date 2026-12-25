@@ -43,6 +43,7 @@
      * Bumped by the editor on every selection change; forwarded to the agent
      * tab so its chips follow the current selection.
      */
+    selectionCitations?: () => number
     selectionVersion?: number
     /** Raised to put a bibliographic citation in (§11.5). */
     oncitezotero?: (attrs: Record<string, unknown>) => string | null
@@ -77,6 +78,7 @@
     oncopynote,
     onlinknote,
     selection,
+    selectionCitations,
     selectionVersion = 0,
     oncitezotero,
     citationDraft = null,
@@ -152,6 +154,7 @@
         <WritingAgentTab
           {documentId}
           {selection}
+          {selectionCitations}
           {selectionVersion}
           {hasChat}
           {hasRetrieval}

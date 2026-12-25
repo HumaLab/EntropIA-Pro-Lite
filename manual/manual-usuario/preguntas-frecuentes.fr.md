@@ -35,7 +35,7 @@ Variantes: texte d’un pdf numérisé; lire un pdf scanné; extraire le texte d
 Source: Capítulo 18. Ejemplos paso a paso › 18.1. Tengo un PDF escaneado y quiero buscar su contenido
 
 1. Ouvrez le PDF, choisissez la page et ouvrez **Texte** dans le panneau de droite.
-2. Cliquez sur **OCRH** (ou sur **Toutes les pages** pour traiter toutes les pages en attente du PDF). Dans Lite, il vous faut une connexion et **GLM-OCR** configuré et actif dans **Paramètres → API distantes** ; dans Pro, vous pouvez utiliser **OCRL** hors ligne ou **OCRH** en local selon **Paramètres → Moteurs** et **Modèles locaux**.
+2. Cliquez sur **OCRL** ou **OCRH** (ou sur **Toutes les pages** pour traiter toutes les pages en attente du PDF). **OCRL** tourne sur votre ordinateur, gratuitement et sans clé : dans Pro, il est fourni avec la base d’IA de Pro ; dans Lite, son paquet se télécharge une seule fois (67 MiB). Dans Lite, **OCRH** nécessite une connexion et **GLM-OCR** configuré et actif dans **Paramètres → API distantes** ; dans Pro, il peut être local selon **Paramètres → Moteurs** et **Modèles locaux**.
 3. Comparez le texte avec l’image et corrigez les noms ou les chiffres. S’il manque un paragraphe entier, corrigez ce bloc dans **Mise en page** au lieu de le saisir à la main.
 4. Recherchez un mot ; s’il n’apparaît pas, utilisez **Analyse → INDEX** et relancez la recherche.
 
@@ -44,7 +44,7 @@ Variantes: reconnaître le texte; extraire le texte d’une image; reconnaissanc
 Source: Capítulo 6. Obtener texto de documentos › 6.1. OCR de PDF o imagen
 
 1. Sélectionnez un PDF ou une image compatible et ouvrez **Texte** dans le panneau de droite.
-2. Cliquez sur **OCRH** (ou **OCRL** hors ligne dans Pro) ; pour un PDF de plusieurs pages, vous pouvez aussi utiliser **Toutes les pages**. Dans Lite, il faut **GLM-OCR** dans **Paramètres → API distantes** ; dans Pro, le moteur choisi dans **Paramètres → Moteurs** et téléchargé dans **Modèles locaux**.
+2. Cliquez sur **OCRL**, qui lit sur votre ordinateur, ou sur **OCRH** ; pour un PDF de plusieurs pages, vous pouvez aussi utiliser **Toutes les pages**. Dans Lite, **OCRH** nécessite **GLM-OCR** dans **Paramètres → API distantes** ; dans Pro, le moteur choisi dans **Paramètres → Moteurs** et téléchargé dans **Modèles locaux**.
 3. Relisez le résultat en regard de la page d’origine et corrigez à la main les erreurs qui comptent.
 4. Convertissez en PNG ou JPG les images WebP, TIFF ou TIF avant de les reconnaître avec GLM-OCR : ce fournisseur n’accepte pas ces formats.
 
@@ -99,7 +99,7 @@ Variantes: pas de texte après l’importation; importé sans texte; texte vide 
 Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
 1. C’est normal : l’importation n’exécute pas l’OCR et ne transcrit rien automatiquement (elle enregistre seulement le **texte natif** des PDF numériques) ; les pages numérisées et les images restent sans texte tant que vous ne les reconnaissez pas.
-2. Ouvrez **Texte** et utilisez **OCRH** (ou **OCRL** dans Pro) pour une image ou un PDF compatible, ou **STT** pour convertir l’audio en texte.
+2. Ouvrez **Texte** et utilisez **OCRL** ou **OCRH** pour une image ou un PDF compatible, ou **STT** pour convertir l’audio en texte.
 3. Si le texte existe déjà et que vous ne le trouvez pas, préparez-le avec **Analyse → INDEX**.
 
 ### La reconnaissance confond des lettres et des mots, comment corriger ?
@@ -114,7 +114,7 @@ Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 Variantes: ocrh ne fonctionne pas; ocrh renvoie une erreur; erreur de reconnaissance distante; ocrh indisponible
 Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
-1. Dans Lite, la reconnaissance nécessite Internet : vérifiez la connexion, ouvrez **Paramètres → API distantes → GLM-OCR**, vérifiez que **Utiliser cette API** est activé, testez la connexion et cliquez sur **Enregistrer les modifications**.
+1. Dans Lite, OCRH nécessite Internet (**OCRL** non) : vérifiez la connexion, ouvrez **Paramètres → API distantes → GLM-OCR**, vérifiez que **Utiliser cette API** est activé, testez la connexion et cliquez sur **Enregistrer les modifications**.
 2. Dans Pro, vérifiez le **Mode OCRH** dans **Paramètres → Moteurs**, contrôlez les modèles et `llama-server` dans **Modèles locaux** et l’état de l’environnement dans **Dépendances d’IA** (ou utilisez **OCRL** si vous n’avez pas de GPU compatible).
 3. Convertissez en PNG ou JPG les images WebP, TIFF ou TIF avant de les reconnaître avec GLM-OCR.
 
@@ -214,6 +214,8 @@ Source: Capítulo 15. Sincronización y nube › 15.1. Iniciar sesión y sincron
 1. Après **Créer un compte**, cliquez sur **Se connecter** : l’inscription ne lance pas la synchronisation.
 2. Utilisez **Synchroniser maintenant** ou activez la **Synchronisation automatique** avec un intervalle en minutes.
 3. Vérifiez l’indicateur en bas, la connexion et la session dans **Paramètres → Synchronisation** ; ne supprimez pas de données pour tester.
+4. S’il manque les collections ou les photos, choisissez **Tout** sous **Que voulez-vous synchroniser ?** et confirmez, en étant connecté à Internet ; vos autres ordinateurs l’adoptent à leur prochaine synchronisation. L’option par défaut, **Écrits uniquement**, ne synchronise que les documents d’Écriture.
+5. Si vous manquez d’espace dans le cloud, avec **Écrits uniquement** utilisez **Libérer de l’espace dans le cloud** : cela retire les collections, les photos et les fichiers du cloud, pas de vos ordinateurs. Si vous choisissez ensuite **Tout**, ils sont renvoyés.
 
 ### Internet Archive indique restreint ou le téléchargement s’est interrompu, que faire ?
 Variantes: archive restreint; téléchargement interrompu archive; reprendre l’import archive; internet archive bloqué
@@ -221,7 +223,7 @@ Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 
 1. S’il indique **restreint**, **chiffré** ou **privé**, Internet Archive ne permet pas de le télécharger : cherchez une autre édition ou un dérivé disponible.
 2. S’il s’est interrompu, rouvrez la boîte de dialogue d’Internet Archive et utilisez **Imports en cours → Reprendre l’import** (ou **Poursuivre la file** si vous importiez toute une recherche par lots).
-3. L’importation n’exécute pas l’OCR : utilisez ensuite **OCRH** ou un lot.
+3. L’importation n’exécute pas l’OCR : utilisez ensuite **OCRL**, **OCRH** ou un lot.
 
 ### Je ne trouve pas Télécharger dans une transcription, comment l’enregistrer ?
 Variantes: télécharger la transcription; enregistrer la transcription; copier la transcription; sauvegarder une transcription

@@ -13,6 +13,8 @@ import { invoke } from '@tauri-apps/api/core'
 // guard reads this same registry via `currentPaneRects()`.
 import { registerPaneRect, unregisterPaneRect } from '$lib/pane-rects'
 import { normalizeGraphSettings } from '$lib/analysis-settings'
+import { webPeek } from '$lib/web-peek'
+import { get } from 'svelte/store'
 
 const { storeRef, navigationRef, workspaceRef, fileImportRef, dragDropRef } = vi.hoisted(() => ({
   storeRef: {
@@ -160,6 +162,8 @@ vi.mock('$lib/db', () => ({
   getStore: () => storeRef.current,
 }))
 
+// The analysis panel starts loading the 3D renderer early; these tests never draw it.
+vi.mock('$lib/graph-renderer', () => ({ loadGraphRenderer: () => new Promise(() => {}) }))
 vi.mock('$lib/pane-context', () => ({
   getNavigation: () => navigationRef,
   getPaneId: () => 'pane-test',
@@ -209,7 +213,10 @@ const { publishRef } = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('$lib/entropia-web', () => publishRef)
+vi.mock('$lib/entropia-web', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/entropia-web')>()),
+  ...publishRef,
+}))
 
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: vi.fn(() => ({
@@ -752,6 +759,41 @@ describe('CollectionView consumer compatibility', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('does not scan collection stats when page one finishes after leaving the view', async () => {
+    const page = deferred<{ items: never[]; nextCursor: null; hasMore: false }>()
+    const store = createStore([])
+    const findCardSummariesPage = vi.fn(() => page.promise)
+    Object.assign(store.items, { findCardSummariesPage })
+    storeRef.current = store
+    const { unmount } = render(CollectionView, { collectionId: 'col-1' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(findCardSummariesPage).toHaveBeenCalledTimes(1)
+    unmount()
+    page.resolve({ items: [], nextCursor: null, hasMore: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.items.getCollectionStats).not.toHaveBeenCalled()
+  })
+
+  it('does not reload a closed collection when an earlier import finishes', async () => {
+    const { trackInflight } = await import('$lib/inflight.svelte')
+    const done = deferred<void>()
+    const importing = trackInflight('collection:import:col-1', () => done.promise)
+    const store = createStore([])
+    const findCardSummariesPage = vi
+      .fn()
+      .mockResolvedValue({ items: [], nextCursor: null, hasMore: false })
+    Object.assign(store.items, { findCardSummariesPage })
+    storeRef.current = store
+    const { unmount } = render(CollectionView, { collectionId: 'col-1' })
+    await vi.advanceTimersByTimeAsync(0)
+    unmount()
+    done.resolve()
+    await importing
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.items.getCollectionStats.mock.calls).toEqual([['col-1']])
+    expect(findCardSummariesPage).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores stale item loads that resolve after a newer search', async () => {
     const firstLoad = deferred<ItemRow[]>()
     const searchLoad = deferred<ItemRow[]>()
@@ -1215,7 +1257,7 @@ describe('CollectionView import flow', () => {
     expect(navigationRef.navigate).not.toHaveBeenCalled()
   })
 
-  it('shows import progress while the picker is pending', async () => {
+  it('says it is importing only once the files are chosen', async () => {
     const pendingPicker = deferred<string[]>()
     fileImportRef.pickFiles.mockReturnValueOnce(pendingPicker.promise)
 
@@ -1223,14 +1265,25 @@ describe('CollectionView import flow', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
 
-    expect(screen.getByRole('region', { name: 'Resumen de importación' })).toBeInTheDocument()
-    expect(screen.getByText('Importando archivos')).toBeInTheDocument()
+    expect(screen.queryByText('Importando archivos')).not.toBeInTheDocument()
+
+    const path = 'C:\\tmp\\first.png'
+    fileImportRef.classifyFiles.mockReturnValue({
+      classified: [{ sourcePath: path, name: 'first.png', type: 'image' }],
+      rejected: [],
+    })
+    const importing = deferred<unknown>()
+    vi.mocked(invoke).mockImplementation(((command: string) => {
+      if (command === 'resolve_data_dir') return Promise.resolve('/mock/app-data')
+      return command === 'corpus_import_path' ? importing.promise : Promise.resolve(undefined)
+    }) as never)
+    pendingPicker.resolve([path])
+
+    expect(await screen.findByText('Importando archivos')).toBeInTheDocument()
     expect(screen.getByText('Estamos copiando archivos y creando documentos.')).toBeInTheDocument()
 
-    pendingPicker.resolve([])
-    await waitFor(() => {
-      expect(screen.queryByText('Importando archivos')).not.toBeInTheDocument()
-    })
+    importing.resolve(undefined)
+    await waitFor(() => expect(screen.queryByText('Importando archivos')).not.toBeInTheDocument())
   })
 
   it('updates the import progress bar per completed source file and keeps successful batch summaries visible', async () => {
@@ -2437,6 +2490,7 @@ describe('CollectionView export flow', () => {
     expect(
       await screen.findByText('Publicada en EntropIA Web, en «Cartas»: 3 documento(s).')
     ).toBeInTheDocument()
+    expect(screen.queryByText(/EntropIA Web está guardando/)).not.toBeInTheDocument()
     expect(publishRef.publishToEntropiaWeb).toHaveBeenCalledWith(
       '{"items":[]}',
       expect.any(Function)
@@ -2454,7 +2508,7 @@ describe('CollectionView export flow', () => {
     await waitFor(() => {
       expect(screen.getByText(/2 archivo\(s\)/)).toBeInTheDocument()
     })
-    expect(screen.getByText(/1\.3 KB/)).toBeInTheDocument()
+    expect(screen.getByText(/1,3 KB/)).toBeInTheDocument()
 
     await fireEvent.click(screen.getByRole('checkbox', { name: /imágenes y los PDF/ }))
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
@@ -2511,9 +2565,10 @@ describe('CollectionView export flow', () => {
 
     expect(await screen.findByText(/Listo: \/exports\/col\.json/)).toBeInTheDocument()
     await fireEvent.click(screen.getByRole('button', { name: /importar-entropia/ }))
-    expect(invoke).toHaveBeenCalledWith('open_external_url', {
+    expect(get(webPeek)).toEqual({
       url: 'https://hlab.com.ar/investigacion/importar-entropia',
     })
+    webPeek.set(null)
   })
 
   it('reports the files that could not be read after a partial export', async () => {

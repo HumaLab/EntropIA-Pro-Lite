@@ -270,6 +270,74 @@ export async function fetchAllRecords(
   return all
 }
 
+/** Largest random sample a trial takes; the backend enforces the same limit. */
+export const MAX_TRIAL_SIZE = 10
+
+export interface TrialParams {
+  max_tokens: number | null
+  temperature: number | null
+  top_p: number | null
+  reasoning: string | null
+}
+
+/** One asset of a sample in one run: `records` or `error`, never both. */
+export interface TrialResult {
+  asset_id: string
+  run_no: number
+  schema_version_no: number | null
+  provider: string | null
+  model_id: string | null
+  params: TrialParams | null
+  /** `[]` means the model found no case. */
+  records: ExtractionRecord[] | null
+  error: string | null
+  created_at: number
+}
+
+/** A random sample of assets a schema is tried on before the full batch.
+    Its results never mix with the records the batch stores. */
+export interface TrialSample {
+  id: string
+  schema_id: string
+  created_at: number
+  assets: {
+    asset_id: string
+    item_id: string
+    item_title: string
+    /** 1-based page inside its PDF; null for a loose file. */
+    page_number?: number | null
+  }[]
+  results: TrialResult[]
+}
+
+/** Draws `size` random assets with text; fewer when there are not enough. */
+export function createTrialSample(
+  schemaId: string,
+  collectionIds: string[],
+  size: number
+): Promise<TrialSample> {
+  return invoke<TrialSample>('extraction_trial_sample_create', { schemaId, collectionIds, size })
+}
+
+/** Samples of a schema, newest first. */
+export function listTrialSamples(schemaId: string): Promise<TrialSample[]> {
+  return invoke<TrialSample[]>('extraction_trial_samples_list', { schemaId })
+}
+
+/** Runs one asset with the saved schema and the current settings. A model
+    failure resolves with `error` set; only a rejected request throws. */
+export function runTrialAsset(
+  sampleId: string,
+  assetId: string,
+  runNo: number
+): Promise<TrialResult> {
+  return invoke<TrialResult>('extraction_trial_run_asset', { sampleId, assetId, runNo })
+}
+
+export function deleteTrialSample(sampleId: string): Promise<void> {
+  return invoke('extraction_trial_sample_delete', { sampleId })
+}
+
 /** The batch operation that runs `schemaId`. */
 export function schemaOperation(schemaId: string): string {
   return `schema:${schemaId}`

@@ -38,6 +38,8 @@ const NEVER_IN_A_PANE: Record<string, string> = {
     'mounted once by AppShell at the shell root, outside every work pane',
   'apps/desktop/src/layout/EntropicConstellation.svelte':
     'the window background, mounted by AppShell before the shell',
+  'apps/desktop/src/layout/WebPeek.svelte':
+    'mounted once by AppShell at the shell root, outside every work pane',
 }
 
 const FIXED = /position:\s*fixed|style:position=["']fixed["']/

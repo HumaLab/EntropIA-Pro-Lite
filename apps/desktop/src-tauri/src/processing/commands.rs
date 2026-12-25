@@ -98,6 +98,9 @@ pub struct BatchSnapshotDto {
     pub progress_total: Option<i64>,
     pub progress_unknown_tasks: i64,
     pub configuration_blocked_tasks: i64,
+    /// The batch still has pages to read with the shared OCRL engine, which
+    /// needs its downloaded package (`ppocr_v6_local_info`).
+    pub needs_shared_ocr_engine: bool,
     pub tasks_by_state: Vec<StateCountDto>,
     pub tasks_by_kind: Vec<StateCountDto>,
     pub collections: Vec<CollectionRefDto>,
@@ -450,6 +453,7 @@ fn snapshot_dto(conn: &Connection, snapshot: repository::BatchSnapshot) -> Batch
         progress_total: snapshot.progress_total,
         progress_unknown_tasks: snapshot.progress_unknown_tasks,
         configuration_blocked_tasks: snapshot.configuration_blocked_tasks,
+        needs_shared_ocr_engine: snapshot.needs_shared_ocr_engine,
         tasks_by_state: snapshot
             .tasks_by_state
             .into_iter()
@@ -572,6 +576,10 @@ pub const OCR_INCLUDE_NATIVE: &str = "ocr_include_native";
 /// local OCRH pipeline (layout + PaddleOCR-VL or GLM-OCR) instead of OCRL
 /// (layout + PaddleOCR). Remote and auto modes already run OCRH.
 pub const OCR_LOCAL_HIGH: &str = "ocr_local_high";
+/// Batch OCR modifier: read with OCRL whatever the OCRH mode is. In Lite that
+/// is the shared local engine; in Pro, the engine chosen for OCRL. It cannot
+/// be combined with [`OCR_LOCAL_HIGH`].
+pub const OCR_LOCAL_LIGHT: &str = "ocr_local_light";
 
 pub fn prepare_batch(
     conn: &Connection,
@@ -585,6 +593,10 @@ pub fn prepare_batch(
             "invalid_selection: a request id and at least one collection or item are required"
                 .to_string(),
         );
+    }
+    let asks = |modifier: &str| operations.iter().any(|op| op == modifier);
+    if asks(OCR_LOCAL_LIGHT) && asks(OCR_LOCAL_HIGH) {
+        return Err("invalid_selection: choose OCRL or local OCRH, not both".to_string());
     }
     let mut ops: Vec<String> = operations
         .iter()
@@ -602,10 +614,10 @@ pub fn prepare_batch(
         })
         .cloned()
         .collect();
-    // Both OCR modifiers only refine OCR; alone they select nothing.
+    // The OCR modifiers only refine OCR; alone they select nothing.
     if ops.iter().any(|op| op == "ocr") {
-        for modifier in [OCR_INCLUDE_NATIVE, OCR_LOCAL_HIGH] {
-            if operations.iter().any(|op| op == modifier) {
+        for modifier in [OCR_INCLUDE_NATIVE, OCR_LOCAL_HIGH, OCR_LOCAL_LIGHT] {
+            if asks(modifier) {
                 ops.push(modifier.to_string());
             }
         }
@@ -1353,6 +1365,66 @@ pub async fn processing_asset_active_task(
     .await
 }
 
+// Keep in step with OCR_ACTIVE_TASKS_BATCH_SIZE in batch-processing.ts.
+const MAX_ACTIVE_OCR_ASSETS: usize = 64;
+
+fn active_ocr_batch(
+    conn: &Connection,
+    asset_ids: &[String],
+) -> Result<HashMap<String, AssetActiveTaskDto>, String> {
+    // Prefilter only to live candidates using the queue's partial index. The
+    // single-page reader still decides demand, state, and attempt progress.
+    let excluded = TERMINAL_TASK_STATES
+        .iter()
+        .map(|state| format!("'{state}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let placeholders = vec!["?"; asset_ids.len()].join(", ");
+    let lookup_error = |e| format!("Failed to look up live OCR candidates: {e}");
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT subject_id FROM processing_tasks
+             WHERE domain = 'corpus' AND subject_kind = 'asset' AND kind = 'ocr'
+               AND subject_id IN ({placeholders}) AND state NOT IN ({excluded})"
+        ))
+        .map_err(lookup_error)?;
+    let candidates = stmt
+        .query_map(rusqlite::params_from_iter(asset_ids), |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(lookup_error)?;
+    let mut active = HashMap::new();
+    for candidate in candidates {
+        let asset_id = candidate.map_err(lookup_error)?;
+        // Restoration has always treated an error on a page as no active task.
+        if let Ok(Some(task)) = asset_active_task(conn, &asset_id, "ocr") {
+            active.insert(asset_id, task);
+        }
+    }
+    Ok(active)
+}
+
+#[tauri::command]
+pub async fn processing_assets_active_ocr(
+    asset_ids: Vec<String>,
+    db: State<'_, AppDbState>,
+) -> Result<HashMap<String, AssetActiveTaskDto>, String> {
+    if asset_ids.len() > MAX_ACTIVE_OCR_ASSETS {
+        return Err(format!(
+            "Expected at most {MAX_ACTIVE_OCR_ASSETS} asset IDs"
+        ));
+    }
+    if asset_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let db_path = db.db_path.clone();
+    blocking(move || {
+        let conn = open_ready(&db_path)?;
+        active_ocr_batch(&conn, &asset_ids)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn processing_list_tasks(
     batch_id: String,
@@ -1506,6 +1578,65 @@ mod tests {
         );
     }
 
+    #[test]
+    fn active_ocr_batch_matches_single_page_probe() {
+        let (_dir, conn) = archive();
+        conn.execute(
+            "INSERT INTO processing_batches (id, request_id, origin, state, desired_state, operations, created_at, updated_at)
+             VALUES ('b', 'req', 'manual', 'running', 'run', '[\"ocr\"]', 1, 1)",
+            [],
+        )
+        .unwrap();
+        let pending =
+            repository::admit_or_attach(&conn, "b", "ocr", "ast_alfa_1", 0, "fp", "c", None)
+                .unwrap()
+                .task_id;
+        let running =
+            repository::admit_or_attach(&conn, "b", "ocr", "ast_alfa_2", 0, "fp", "c", None)
+                .unwrap()
+                .task_id;
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'running', progress_done = 2, progress_total = 5
+             WHERE id = ?1",
+            [&running],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO processing_attempts (task_id, attempt_number, lease_epoch, started_at, finished_at, outcome)
+             VALUES (?1, 1, 1, 2000, NULL, 'open')",
+            [&running],
+        )
+        .unwrap();
+
+        let ids = ["ast_alfa_1", "missing", "ast_alfa_2", "ast_alfa_1"].map(str::to_owned);
+        let only_requested = active_ocr_batch(&conn, &ids[..2]).unwrap();
+        assert_eq!(only_requested.len(), 1);
+        assert!(only_requested.contains_key("ast_alfa_1"));
+        let compare = |expected_len| {
+            let active = active_ocr_batch(&conn, &ids).unwrap();
+            assert_eq!(active.len(), expected_len);
+            for asset_id in &ids {
+                let single = asset_active_task(&conn, asset_id, "ocr").unwrap();
+                assert_eq!(
+                    serde_json::to_value(active.get(asset_id)).unwrap(),
+                    serde_json::to_value(single).unwrap(),
+                    "{asset_id}"
+                );
+            }
+        };
+        compare(2);
+
+        conn.execute(
+            "UPDATE processing_tasks SET state = 'interrupted' WHERE id = ?1",
+            [&pending],
+        )
+        .unwrap();
+        compare(1);
+        conn.execute("UPDATE processing_batches SET desired_state = 'pause'", [])
+            .unwrap();
+        compare(0);
+    }
+
     /// Planning normally moves a draft to `ready` in the background; these
     /// tests drive the transition by hand to exercise start's fencing alone.
     fn mark_ready(conn: &Connection, batch_id: &str) {
@@ -1597,6 +1728,39 @@ mod tests {
             batch_snapshot(&conn, &high.batch_id).unwrap().operations,
             vec!["ocr".to_string(), "ocr_local_high".to_string()]
         );
+    }
+
+    #[test]
+    fn prepare_takes_ocrl_with_ocr_and_refuses_it_beside_local_ocrh() {
+        let (_dir, conn) = archive();
+        let prepare = |request: &str, operations: &[&str]| {
+            prepare_batch(&conn, request, &[ALFA.to_string()], &[], &ops(operations))
+        };
+        let stored = |prepared: PrepareResponse| {
+            batch_snapshot(&conn, &prepared.batch_id)
+                .unwrap()
+                .operations
+        };
+        assert_eq!(
+            stored(prepare("req-1", &["ocr_local_light", "ocr", "ocr_include_native"]).unwrap()),
+            ["ocr", "ocr_include_native", "ocr_local_light"]
+        );
+        // Like the other modifiers, it only refines OCR.
+        assert_eq!(
+            stored(prepare("req-2", &["embeddings", "ocr_local_light"]).unwrap()),
+            ["embeddings"]
+        );
+        assert!(prepare("req-3", &["ocr_local_light"])
+            .unwrap_err()
+            .starts_with("invalid_selection: select OCR"));
+
+        let before = batch_count(&conn);
+        assert_eq!(
+            prepare("req-4", &["ocr", "ocr_local_light", "ocr_local_high"]).unwrap_err(),
+            "invalid_selection: choose OCRL or local OCRH, not both"
+        );
+        assert_eq!(batch_count(&conn), before);
+        assert!(repository::find_request(&conn, "req-4").unwrap().is_none());
     }
 
     fn snapshot_collection_ids(conn: &Connection, batch_id: &str) -> Vec<String> {

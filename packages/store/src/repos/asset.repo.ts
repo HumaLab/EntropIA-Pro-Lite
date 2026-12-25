@@ -1,6 +1,7 @@
-import { eq, asc } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import type { DrizzleClient, DbClient } from '../types'
-import { assets } from '../schema'
+import { assets, extractions } from '../schema'
+import { ExtractionRepo } from './extraction.repo'
 
 // The relationship fields were added after existing callers and persisted
 // fixtures. Keep them optional at this boundary so legacy asset records remain
@@ -40,6 +41,32 @@ function orderAssetsForDisplay(rows: Asset[]): Asset[] {
     if (byPath !== 0) return byPath
     return a.id.localeCompare(b.id)
   })
+}
+
+// Bound each SQLite request, including the number of potentially large OCR values.
+const PASSAGE_READ_BATCH_SIZE = 64
+
+async function readInBatches<T>(
+  ids: readonly string[],
+  readBatch: (ids: string[]) => PromiseLike<T[]>,
+  readOne: (id: string) => Promise<T[]>,
+  cancelled?: () => boolean
+): Promise<T[]> {
+  const uniqueIds = [...new Set(ids)]
+  const rows: T[] = []
+  for (let i = 0; i < uniqueIds.length && !cancelled?.(); i += PASSAGE_READ_BATCH_SIZE) {
+    const batch = uniqueIds.slice(i, i + PASSAGE_READ_BATCH_SIZE)
+    try {
+      for (const row of await readBatch(batch)) rows.push(row)
+    } catch {
+      // A failed batch does not make every item or page in it unreadable.
+      for (const id of batch) {
+        if (cancelled?.()) return rows
+        for (const row of await readOne(id).catch(() => [])) rows.push(row)
+      }
+    }
+  }
+  return rows
 }
 
 /** A card prefers a picture, then a PDF, then whatever else the item holds. */
@@ -299,6 +326,62 @@ export class AssetRepo {
       .where(eq(assets.itemId, itemId))
       .orderBy(asc(assets.path), asc(assets.id))
     return orderAssetsForDisplay(rows)
+  }
+
+  /** Assets grouped by requested item, in the same display order as findByItem. */
+  async findByItems(
+    itemIds: readonly string[],
+    cancelled?: () => boolean
+  ): Promise<Map<string, Asset[]>> {
+    const rows = await readInBatches<Asset>(
+      itemIds,
+      (ids) =>
+        this.db
+          .select()
+          .from(assets)
+          .where(inArray(assets.itemId, ids))
+          .orderBy(asc(sql`${assets.path} COLLATE NOCASE`), asc(assets.id)),
+      (id) => this.findByItem(id),
+      cancelled
+    )
+    const grouped = new Map<string, Asset[]>()
+    for (const row of rows) {
+      const group = grouped.get(row.itemId)
+      if (group) group.push(row)
+      else grouped.set(row.itemId, [row])
+    }
+    for (const [id, group] of grouped) grouped.set(id, orderAssetsForDisplay(group))
+    return grouped
+  }
+
+  /** Only the latest extraction text of each requested page, omitting missing reads. */
+  async findExtractionTexts(
+    assetIds: readonly string[],
+    cancelled?: () => boolean
+  ): Promise<Map<string, string>> {
+    const extractionRepo = new ExtractionRepo(this.db)
+    const rows = await readInBatches<{ assetId: string; textContent: string }>(
+      assetIds,
+      (ids) =>
+        this.db
+          .select({ assetId: extractions.assetId, textContent: extractions.textContent })
+          .from(extractions)
+          .where(
+            and(
+              inArray(extractions.assetId, ids),
+              sql`${extractions.id} = (
+                SELECT id FROM extractions AS latest WHERE latest.asset_id = ${extractions.assetId}
+                ORDER BY latest.created_at DESC LIMIT 1
+              )`
+            )
+          ),
+      async (id) => {
+        const row = await extractionRepo.findByAsset(id)
+        return row ? [row] : []
+      },
+      cancelled
+    )
+    return new Map(rows.map((row) => [row.assetId, row.textContent]))
   }
 
   /**

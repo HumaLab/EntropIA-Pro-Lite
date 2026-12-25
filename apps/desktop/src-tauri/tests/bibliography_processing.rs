@@ -13079,6 +13079,7 @@ fn terminal_attempt_codes_decide_whether_the_sync_re_demands() {
         ("failed", repository::RATE_LIMITED_CODE, true, false),
         ("failed", "ocr_failed", true, false),
         ("failed", "configuration_required_ocr", true, false),
+        ("failed", "configuration_required_ocrl", true, false),
         ("failed", "source_changed", true, false),
         ("cancelled", "ocr_failed", true, false),
         ("cancelled", "extraction_io", true, false),
@@ -15985,6 +15986,8 @@ fn enable_derived_session(conn: &rusqlite::Connection, account: &str) {
     entropia_desktop_lib::sync::schema::ensure_sync_schema(conn).expect("sync schema");
     entropia_desktop_lib::sync::session::meta_set(conn, "account_id", account)
         .expect("session account");
+    // The gate only waits while the account syncs everything.
+    entropia_desktop_lib::sync::session::meta_set(conn, "sync_scope", "all").expect("sync scope");
 }
 
 fn native_basis_payload(conn: &rusqlite::Connection, task_id: &str) -> serde_json::Value {
@@ -16325,4 +16328,520 @@ fn a_profile_fully_answered_by_the_cache_never_waits() {
     );
     assert!(embedder.singles.lock().expect("singles").is_empty());
     assert!(embedder.batches.lock().expect("batches").is_empty());
+}
+
+// ── The library's OCR engine: the shared OCRL engine or this build's own ───
+
+use entropia_desktop_lib::bibliography::ocr_engine::{LibraryOcrEngine, SharedPageOcr};
+
+const SHARED_CONTRACT: &str = "ocr-v1:paddle:PP-DocLayoutV4_PP-OCRv6_tiny:p1";
+const OWN_CONTRACT: &str = if cfg!(feature = "local-ml") {
+    "ocr-v1:paddle:PP-OCRv5_mobile:p1"
+} else {
+    "ocr-v1:glm:glm-ocr:p1"
+};
+
+/// This build's own engine: PP-OCRv5 page by page in Pro, GLM-OCR with whole
+/// document windows in Lite. Page 2 can be made to time out.
+#[derive(Default)]
+struct OwnEngine {
+    calls: Mutex<usize>,
+    page_two_times_out: bool,
+}
+
+impl OwnEngine {
+    fn calls(&self) -> usize {
+        *self.calls.lock().expect("calls")
+    }
+}
+
+impl PageOcrProvider for OwnEngine {
+    fn recognize_page(&self, _: &[u8]) -> Result<String, String> {
+        let mut calls = self.calls.lock().expect("calls");
+        *calls += 1;
+        if self.page_two_times_out && *calls == 2 {
+            return Err("request timed out after 30s".to_string());
+        }
+        Ok("Pagina leida por el motor propio de esta version de la app".to_string())
+    }
+
+    fn pdf_pages_per_request(&self) -> Option<usize> {
+        (cfg!(not(feature = "local-ml")) && !self.page_two_times_out).then_some(100)
+    }
+
+    fn recognize_pdf_pages(&self, _: &[u8], first: u32, last: u32) -> Result<Vec<String>, String> {
+        *self.calls.lock().expect("calls") += 1;
+        Ok((first..=last)
+            .map(|page| format!("Pagina {page} leida por el motor propio de esta version"))
+            .collect())
+    }
+
+    fn name(&self) -> &str {
+        OWN_CONTRACT.split(':').nth(1).unwrap()
+    }
+
+    fn model_id(&self) -> &str {
+        OWN_CONTRACT.split(':').nth(2).unwrap()
+    }
+}
+
+const SHARED_TEXT: &str = "Pagina leida por el motor OCRL compartido entre las dos versiones";
+
+/// The shared engine as production runs it, reading with a counter instead of
+/// its models.
+fn shared_engine() -> (Arc<SharedPageOcr>, Arc<Mutex<usize>>) {
+    let calls = Arc::new(Mutex::new(0));
+    let counter = Arc::clone(&calls);
+    let engine = SharedPageOcr::with_engine(
+        || Ok(()),
+        move |_| {
+            *counter.lock().expect("calls") += 1;
+            Ok(SHARED_TEXT.to_string())
+        },
+    );
+    (Arc::new(engine), calls)
+}
+
+fn save_setting(conn: &rusqlite::Connection, key: &str, value: &str) {
+    create_app_settings(conn);
+    conn.execute(
+        "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?1, ?2)",
+        [key, value],
+    )
+    .expect("save setting");
+}
+
+/// Chooses the engine the way Settings does in this build.
+fn choose_engine(conn: &rusqlite::Connection, shared: bool) {
+    let (key, value) = match (cfg!(feature = "local-ml"), shared) {
+        (false, true) => ("library_ocr_engine", "ocrl"),
+        (false, false) => ("library_ocr_engine", "ocrh"),
+        (true, true) => ("ocrl_engine", "tiny"),
+        (true, false) => ("ocrl_engine", "v5_latin"),
+    };
+    save_setting(conn, key, value);
+}
+
+/// One queue step with the engine the archive's settings choose.
+fn run_extract_with_engines(
+    dir: &tempfile::TempDir,
+    conn: &rusqlite::Connection,
+    renderer: &Arc<FakeRenderer>,
+    own: &Arc<OwnEngine>,
+    shared: &Arc<SharedPageOcr>,
+    now_ms: i64,
+) -> RunOneOutcome {
+    let (own, shared) = (Arc::clone(own), Arc::clone(shared));
+    let mut registry = ExecutorRegistry::new();
+    registry.register(Arc::new(BibliographyExtractExecutor::with_ocr_engines(
+        renderer.clone(),
+        Arc::new(move |conn| match LibraryOcrEngine::chosen(conn, || true) {
+            LibraryOcrEngine::Shared => shared.clone(),
+            _ => own.clone(),
+        }),
+    )));
+    run_one(
+        conn,
+        &ctx_of(dir),
+        &registry,
+        "extract-session",
+        now_ms,
+        &|_, _| {},
+        &|_, _, _, _| {},
+    )
+    .expect("extract run")
+}
+
+/// The contract of every cached page, in page order.
+fn cached_contracts(conn: &rusqlite::Connection) -> Vec<(i64, String)> {
+    derived_ocr_rows(conn)
+        .into_iter()
+        .map(|row| (row.page_number, row.ocr_contract))
+        .collect()
+}
+
+/// S2: the chosen engine alone reads the work, and its pages are stored under
+/// the contract that names it. With the shared one no whole-document request
+/// exists; the other engine keeps its exact string.
+#[test]
+fn the_chosen_engine_reads_every_page_under_its_own_contract() {
+    for shared_chosen in [true, false] {
+        let (dir, mut conn) = migrated_db();
+        let (_library, attachment_id) = seed_scanned_pdf(&dir, &mut conn, 3);
+        enable_derived_cache(&conn, None);
+        choose_engine(&conn, shared_chosen);
+        admit_extract_demand(&conn, &attachment_id);
+        let own = Arc::new(OwnEngine::default());
+        let (shared, shared_calls) = shared_engine();
+
+        let outcome = run_extract_with_engines(
+            &dir,
+            &conn,
+            &fresh_renderer(),
+            &own,
+            &shared,
+            repository::now_ms(),
+        );
+        assert!(
+            matches!(outcome, RunOneOutcome::Succeeded { .. }),
+            "{outcome:?}"
+        );
+        let contract = if shared_chosen {
+            assert_eq!((own.calls(), *shared_calls.lock().unwrap()), (0, 3));
+            assert_eq!(
+                published_page_text(&conn, &attachment_id, 2),
+                ("ocr".to_string(), SHARED_TEXT.to_string())
+            );
+            SHARED_CONTRACT
+        } else {
+            assert_eq!(*shared_calls.lock().unwrap(), 0);
+            assert!(own.calls() > 0);
+            OWN_CONTRACT
+        };
+        assert_eq!(
+            cached_contracts(&conn),
+            [1, 2, 3].map(|page| (page, contract.to_string()))
+        );
+    }
+}
+
+/// Every row a processed work left, apart from the queue.
+fn processed_state(conn: &rusqlite::Connection) -> Vec<String> {
+    [
+        "bibliographic_extractions",
+        "bibliographic_page_texts",
+        "bibliographic_chunks",
+        "bibliographic_chunk_embeddings",
+        "bibliographic_item_embeddings",
+        "bibliographic_index_generations",
+        "sync_derived_ocr_pages",
+        "sync_derived_vectors",
+        "processing_tasks",
+    ]
+    .into_iter()
+    .flat_map(|table| {
+        let mut statement = conn
+            .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
+            .expect("state query");
+        let columns = statement.column_count();
+        let rows: Vec<String> = statement
+            .query_map([], |row| {
+                (0..columns)
+                    .map(|column| row.get::<_, rusqlite::types::Value>(column))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .expect("state map")
+            .map(|row| format!("{table}: {:?}", row.expect("state row")))
+            .collect();
+        assert!(!rows.is_empty(), "{table} holds something to compare");
+        rows
+    })
+    .collect()
+}
+
+/// S5: «Lo ya procesado no se rehace en ningún caso». Changing the engine, in
+/// either direction, queues nothing and leaves every page, chunk, vector and
+/// index as it was; a demand that arrives anyway reads nothing.
+#[test]
+fn changing_the_engine_leaves_processed_works_alone() {
+    for shared_first in [true, false] {
+        let (dir, mut conn) = migrated_db();
+        let (library, attachment_id) = seed_scanned_pdf(&dir, &mut conn, 2);
+        enable_derived_cache(&conn, None);
+        choose_engine(&conn, shared_first);
+        admit_extract_demand(&conn, &attachment_id);
+        let own = Arc::new(OwnEngine::default());
+        let (shared, shared_calls) = shared_engine();
+        let run = |conn: &rusqlite::Connection| {
+            run_extract_with_engines(
+                &dir,
+                conn,
+                &fresh_renderer(),
+                &own,
+                &shared,
+                repository::now_ms(),
+            )
+        };
+        assert!(matches!(run(&conn), RunOneOutcome::Succeeded { .. }));
+        let profile = run_profile_task(&dir, &conn, FakeProfileEmbedder::ok(4));
+        assert!(
+            matches!(profile, RunOneOutcome::Succeeded { .. }),
+            "{profile:?}"
+        );
+        // What a sync queues for the work.
+        let sync = || {
+            [
+                repository::admit_stale_extraction_demands(&conn, &library).expect("sync"),
+                repository::admit_stale_profile_demands(&conn, &library).expect("sync"),
+            ]
+        };
+        // A first sync settles the index by itself, whatever the engine.
+        assert_eq!(sync(), [0, 0]);
+        let before = processed_state(&conn);
+        let calls = (own.calls(), *shared_calls.lock().unwrap());
+
+        choose_engine(&conn, !shared_first);
+        assert_eq!(sync(), [0, 0]);
+        assert_eq!(processed_state(&conn), before);
+
+        admit_extract_demand(&conn, &attachment_id);
+        assert!(matches!(run(&conn), RunOneOutcome::Succeeded { .. }));
+        assert_eq!((own.calls(), *shared_calls.lock().unwrap()), calls);
+        assert!(live_profile_tasks_for(&conn, &work_of(&conn, &attachment_id)).is_empty());
+    }
+}
+
+fn work_of(conn: &rusqlite::Connection, attachment_id: &str) -> String {
+    conn.query_row(
+        "SELECT item_id FROM zotero_attachments WHERE id = ?1",
+        [attachment_id],
+        |row| row.get(0),
+    )
+    .expect("the attachment's work")
+}
+
+/// S5: the reprocess the user asks for reads with the engine of the moment.
+#[test]
+fn an_explicit_reprocess_reads_with_the_engine_of_the_moment() {
+    use entropia_desktop_lib::bibliography::reprocess::{
+        confirm_reprocess, run_reprocess_preview, ReprocessConfirmEntry,
+    };
+    for shared_now in [true, false] {
+        let (dir, mut conn) = migrated_db();
+        let (_library, attachment_id) = seed_scanned_pdf(&dir, &mut conn, 1);
+        enable_derived_cache(&conn, None);
+        choose_engine(&conn, !shared_now);
+        // Settled without OCR, so the page is still there to be read.
+        let first = admit_extract_demand(&conn, &attachment_id);
+        run_extract(&dir, &conn, &first);
+
+        choose_engine(&conn, shared_now);
+        let preview = run_reprocess_preview(
+            &conn,
+            std::slice::from_ref(&attachment_id),
+            &std::sync::atomic::AtomicBool::new(false),
+            |_| {},
+        )
+        .expect("preview");
+        assert_eq!(preview.totals.ocr_pages, 1);
+        confirm_reprocess(
+            &conn,
+            &[ReprocessConfirmEntry {
+                attachment_id: attachment_id.clone(),
+                plan_hash: preview.attachments[0].plan_hash.clone().expect("plan"),
+            }],
+        )
+        .expect("confirm");
+        let own = Arc::new(OwnEngine::default());
+        let (shared, shared_calls) = shared_engine();
+        let outcome = run_extract_with_engines(
+            &dir,
+            &conn,
+            &fresh_renderer(),
+            &own,
+            &shared,
+            repository::now_ms(),
+        );
+        assert!(
+            matches!(outcome, RunOneOutcome::Succeeded { .. }),
+            "{outcome:?}"
+        );
+        assert_eq!(
+            (own.calls() > 0, *shared_calls.lock().unwrap() > 0),
+            (!shared_now, shared_now)
+        );
+        let contract = if shared_now {
+            SHARED_CONTRACT
+        } else {
+            OWN_CONTRACT
+        };
+        assert_eq!(cached_contracts(&conn), [(1, contract.to_string())]);
+    }
+}
+
+/// A work interrupted half-way and resumed after the engine changed is read
+/// whole by the new engine: the pages of the other one are not passed off as
+/// its own.
+#[test]
+fn a_resumed_work_never_mixes_the_pages_of_two_engines() {
+    let (dir, mut conn) = migrated_db();
+    let (_library, attachment_id) = seed_scanned_pdf(&dir, &mut conn, 2);
+    enable_derived_cache(&conn, None);
+    choose_engine(&conn, false);
+    let task_id = admit_extract_demand(&conn, &attachment_id);
+    let own = Arc::new(OwnEngine {
+        page_two_times_out: true,
+        ..OwnEngine::default()
+    });
+    let (shared, shared_calls) = shared_engine();
+    let base = repository::now_ms();
+    let run =
+        |now_ms| run_extract_with_engines(&dir, &conn, &fresh_renderer(), &own, &shared, now_ms);
+    let outcome = run(base);
+    assert!(
+        matches!(outcome, RunOneOutcome::Waiting { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(checkpoint_rows(&conn, &task_id), 1);
+
+    choose_engine(&conn, true);
+    let outcome = run(base + 120_000);
+    assert!(
+        matches!(outcome, RunOneOutcome::Succeeded { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!((own.calls(), *shared_calls.lock().unwrap()), (2, 2));
+    assert_eq!(
+        published_page_text(&conn, &attachment_id, 1).1,
+        SHARED_TEXT,
+        "page 1 is the new engine's too"
+    );
+    assert_eq!(
+        cached_contracts(&conn),
+        [1, 2].map(|page| (page, SHARED_CONTRACT.to_string()))
+    );
+}
+
+/// A page the shared engine read on another device arrives by sync under the
+/// same contract and is used as it is, even with no package here.
+#[test]
+fn a_synced_page_of_the_shared_engine_needs_no_engine_here() {
+    let (dir, mut conn) = migrated_db();
+    let (_library, attachment_id) = seed_scanned_pdf(&dir, &mut conn, 1);
+    enable_derived_cache(&conn, Some("account-a"));
+    choose_engine(&conn, true);
+    seed_cached_ocr_page(
+        &conn,
+        "account-a",
+        &fixture_hash(&dir, "escaneado.pdf"),
+        1,
+        SHARED_CONTRACT,
+        "text",
+        SHARED_TEXT,
+    );
+    admit_extract_demand(&conn, &attachment_id);
+    let own = Arc::new(OwnEngine::default());
+    let missing = Arc::new(SharedPageOcr::new(dir.path().join("entropia.sqlite")));
+    let outcome = run_extract_with_engines(
+        &dir,
+        &conn,
+        &fresh_renderer(),
+        &own,
+        &missing,
+        repository::now_ms(),
+    );
+    assert!(
+        matches!(outcome, RunOneOutcome::Succeeded { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(own.calls(), 0);
+    assert_eq!(
+        published_page_text(&conn, &attachment_id, 1),
+        ("ocr".to_string(), SHARED_TEXT.to_string())
+    );
+}
+
+/// The real shared engine without its package. Lite waits with its own code,
+/// having rendered and sent nothing and asked for no key; saving a key leaves
+/// it waiting and the install wakes it. Pro tries again, because its next
+/// attempt reads with v5.
+#[test]
+fn without_its_package_the_shared_engine_sends_nothing_and_asks_for_no_key() {
+    let (dir, mut conn) = migrated_db();
+    let (_library, attachment_id) = seed_scanned_pdf(&dir, &mut conn, 2);
+    choose_engine(&conn, true);
+    let task_id = admit_extract_demand(&conn, &attachment_id);
+    let own = Arc::new(OwnEngine::default());
+    let missing = Arc::new(SharedPageOcr::new(dir.path().join("entropia.sqlite")));
+    let renderer = fresh_renderer();
+    run_extract_with_engines(&dir, &conn, &renderer, &own, &missing, repository::now_ms());
+    assert_eq!(own.calls(), 0);
+    assert!(renderer.rendered_pages.lock().unwrap().is_empty());
+    let task = || -> (String, Option<String>, Option<String>) {
+        conn.query_row(
+            "SELECT state, last_error_code, last_error_message FROM processing_tasks WHERE id = ?1",
+            [&task_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("task")
+    };
+    if cfg!(feature = "local-ml") {
+        assert_eq!(task().0, "retry_wait");
+        return;
+    }
+    let (state, code, message) = task();
+    assert_eq!(
+        (state.as_str(), code.as_deref()),
+        ("blocked", Some("configuration_required_ocrl"))
+    );
+    assert_eq!(
+        message.as_deref(),
+        Some("configuration: el paquete de OCRL no está instalado o está dañado. Descargalo en Configuración, o elegí OCRH para la Biblioteca.")
+    );
+
+    save_setting(&conn, "glm_ocr_api_key", "sk-test");
+    assert_eq!(
+        repository::resume_ocr_configuration_blocked(&conn).unwrap(),
+        0
+    );
+    assert_eq!(task().0, "blocked");
+    assert_eq!(repository::resume_ocrl_package_blocked(&conn).unwrap(), 1);
+    assert_eq!(task(), ("pending".to_string(), None, None));
+}
+
+/// The backfill labels a stored page with the engine that read it when the
+/// archive remembers it, whoever was logged in then, and with this build's own
+/// engine when nothing says.
+#[test]
+fn the_backfill_labels_a_page_with_the_engine_that_read_it() {
+    use entropia_desktop_lib::bibliography::derived_backfill::{run_backfill, BackfillStatus};
+    for (remembered, expected) in [
+        (Some("account-a"), SHARED_CONTRACT),
+        (Some("account-b"), SHARED_CONTRACT),
+        (None, OWN_CONTRACT),
+    ] {
+        let (dir, mut conn) = migrated_db();
+        let (_library, attachment_id) = seed_scanned_pdf(&dir, &mut conn, 1);
+        enable_derived_cache(&conn, Some(remembered.unwrap_or("account-a")));
+        choose_engine(&conn, true);
+        admit_extract_demand(&conn, &attachment_id);
+        let own = Arc::new(OwnEngine::default());
+        let (shared, _) = shared_engine();
+        let outcome = run_extract_with_engines(
+            &dir,
+            &conn,
+            &fresh_renderer(),
+            &own,
+            &shared,
+            repository::now_ms(),
+        );
+        assert!(
+            matches!(outcome, RunOneOutcome::Succeeded { .. }),
+            "{outcome:?}"
+        );
+        if remembered.is_none() {
+            conn.execute("DELETE FROM sync_derived_ocr_pages", [])
+                .unwrap();
+        }
+        for key in [
+            "account_id",
+            "derived_bound_account",
+            "derived_owner_account",
+        ] {
+            entropia_desktop_lib::sync::session::meta_set(&conn, key, "account-a").unwrap();
+        }
+
+        let report = run_backfill(&conn);
+        assert_eq!(report.status, BackfillStatus::Completed);
+        let owned: Vec<_> = derived_ocr_rows(&conn)
+            .into_iter()
+            .filter(|row| row.account == "account-a")
+            .map(|row| (row.ocr_contract, row.text_content))
+            .collect();
+        assert_eq!(
+            owned,
+            [(expected.to_string(), SHARED_TEXT.to_string())],
+            "{remembered:?}"
+        );
+    }
 }

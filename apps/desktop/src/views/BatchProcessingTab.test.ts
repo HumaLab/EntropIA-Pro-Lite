@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { get } from 'svelte/store'
 import { invoke } from '@tauri-apps/api/core'
 import BatchProcessingTab from './BatchProcessingTab.svelte'
-import { batchStore, type BatchTaskSummary, type BatchUsageEntry } from '$lib/batch-processing'
+import {
+  batchStore,
+  type BatchCursor,
+  type BatchSummary,
+  type BatchTaskSummary,
+  type BatchUsageEntry,
+} from '$lib/batch-processing'
 import { LOCAL_ML } from '$lib/capabilities'
 import { locale } from '$lib/i18n'
 
@@ -17,8 +23,7 @@ const { storeRef } = vi.hoisted(() => ({
   storeRef: {
     current: {
       collections: {
-        findAll: vi.fn(),
-        countItems: vi.fn(),
+        findAllWithItemCounts: vi.fn(),
       },
     },
   },
@@ -153,8 +158,9 @@ function bibliographyTask(taskId: string, itemsSeen: number | null, remoteTotal:
 }
 
 beforeEach(() => {
-  storeRef.current.collections.findAll.mockResolvedValue(COLLECTIONS)
-  storeRef.current.collections.countItems.mockResolvedValue(3)
+  storeRef.current.collections.findAllWithItemCounts
+    .mockReset()
+    .mockResolvedValue(COLLECTIONS.map((collection) => ({ ...collection, itemCount: 3 })))
   mockInvoke.mockImplementation(async (command: string) => {
     switch (command) {
       case 'processing_list_batches':
@@ -169,6 +175,178 @@ afterEach(() => {
   batchStore.destroy()
   vi.useRealTimers()
   vi.clearAllMocks()
+})
+
+describe('batch list loading', () => {
+  type Page = { batches: BatchSummary[]; nextCursor: BatchCursor | null }
+  type ListArgs = { states: string[]; cursorId: string | null }
+  const empty: Page = { batches: [], nextCursor: null }
+  const active = vi.fn<() => Promise<Page>>()
+  const history = vi.fn<(args: ListArgs) => Promise<Page>>()
+
+  function deferredPage() {
+    let resolve!: (page: Page) => void
+    const promise = new Promise<Page>((done) => (resolve = done))
+    return { promise, resolve }
+  }
+
+  function page(id: string, state: string, nextCursor: BatchCursor | null = null): Page {
+    return {
+      batches: [
+        { ...runningSnapshot(), id, state, activeUnits: 0, failedUnits: 0, succeededUnits: 4 },
+      ],
+      nextCursor,
+    }
+  }
+
+  beforeEach(async () => {
+    // The app-wide indicator may already own the store when this tab opens.
+    // Complete bootstrap separately so these counts concern the tab's own reads.
+    await batchStore.initialize()
+    active.mockReset().mockResolvedValue(empty)
+    history.mockReset().mockResolvedValue(empty)
+    mockInvoke.mockImplementation(async (command, args) => {
+      if (command !== 'processing_list_batches') return undefined
+      const request = args as ListArgs
+      return request.states.includes('completed') ? history(request) : active()
+    })
+  })
+
+  it('requests each initial list once and does not show empty states before they resolve', async () => {
+    const pending = deferredPage()
+    active.mockReturnValue(pending.promise)
+    history.mockReturnValue(pending.promise)
+    render(BatchProcessingTab)
+
+    expect(storeRef.current.collections.findAllWithItemCounts).toHaveBeenCalledTimes(1)
+    expect.soft(active).toHaveBeenCalledTimes(1)
+    expect.soft(history).toHaveBeenCalledTimes(1)
+    expect.soft(screen.queryAllByText('Sin trabajo pendiente')).toHaveLength(0)
+
+    await act(() => pending.resolve(empty))
+    expect(screen.getAllByText('Sin trabajo pendiente')).toHaveLength(2)
+  })
+
+  it.each(['history', 'active'] as const)(
+    'shows %s at 10 ms without waiting for the other list at 1000 ms',
+    async (first) => {
+      vi.useFakeTimers()
+      const pendingActive = deferredPage()
+      const pendingHistory = deferredPage()
+      active.mockReturnValue(pendingActive.promise)
+      history.mockReturnValue(pendingHistory.promise)
+      setTimeout(
+        () => pendingActive.resolve(page('active-batch', 'running')),
+        first === 'active' ? 10 : 1000
+      )
+      setTimeout(
+        () => pendingHistory.resolve(page('historic-batch', 'completed')),
+        first === 'history' ? 10 : 1000
+      )
+      render(BatchProcessingTab)
+      const [fast, slow] =
+        first === 'history'
+          ? ['historic-batch', 'active-batch']
+          : ['active-batch', 'historic-batch']
+
+      await act(() => vi.advanceTimersByTimeAsync(10))
+      expect.soft(screen.queryByText(fast)).toBeInTheDocument()
+      expect(screen.queryByText(slow)).not.toBeInTheDocument()
+
+      await act(() => vi.advanceTimersByTimeAsync(990))
+      expect(screen.getByText(fast)).toBeInTheDocument()
+      expect(screen.getByText(slow)).toBeInTheDocument()
+    }
+  )
+
+  it('renders ready history even while the next live refresh is pending', async () => {
+    const initial = deferredPage()
+    const refreshed = deferredPage()
+    history.mockReturnValueOnce(initial.promise).mockReturnValueOnce(refreshed.promise)
+    render(BatchProcessingTab)
+    await batchStore.refresh()
+
+    await act(() => initial.resolve(page('initial-history', 'completed')))
+    expect.soft(screen.queryByText('initial-history')).toBeInTheDocument()
+
+    await act(() => refreshed.resolve(page('refreshed-history', 'completed')))
+    expect(screen.getByText('refreshed-history')).toBeInTheDocument()
+    expect(screen.queryByText('initial-history')).not.toBeInTheDocument()
+  })
+
+  it('keeps the latest live results when the initial requests finish later', async () => {
+    const oldActive = deferredPage()
+    const oldHistory = deferredPage()
+    active.mockReturnValue(oldActive.promise)
+    history.mockReturnValue(oldHistory.promise)
+    render(BatchProcessingTab)
+
+    active.mockResolvedValue(page('current-active', 'running'))
+    history.mockResolvedValue(page('current-history', 'completed'))
+    await batchStore.refresh()
+    expect(await screen.findByText('current-active')).toBeInTheDocument()
+    expect(await screen.findByText('current-history')).toBeInTheDocument()
+
+    await act(async () => {
+      oldActive.resolve(page('old-active', 'running'))
+      oldHistory.resolve(page('old-history', 'completed'))
+      // Drain the promise chains before checking that neither response rendered.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    })
+    expect.soft(screen.queryByText('old-active')).not.toBeInTheDocument()
+    expect.soft(screen.queryByText('old-history')).not.toBeInTheDocument()
+    expect.soft(screen.queryByText('current-active')).toBeInTheDocument()
+    expect(screen.queryByText('current-history')).toBeInTheDocument()
+  })
+
+  it('keeps cursor pagination without appending a page from a previous history', async () => {
+    const pending = deferredPage()
+    const refreshed = deferredPage()
+    const oldFirst = page('old-first', 'completed', { id: 'old-first', createdAt: 4 })
+    const currentFirst = page('current-first', 'completed', { id: 'current-first', createdAt: 8 })
+    history.mockImplementation(({ cursorId }) => {
+      if (cursorId === 'old-first') return pending.promise
+      if (cursorId === 'current-first') return Promise.resolve(page('current-next', 'completed'))
+      return Promise.resolve(cursorId === null ? oldFirst : empty)
+    })
+    render(BatchProcessingTab)
+
+    const loadMore = await screen.findByRole('button', { name: 'Cargar más' })
+    history.mockReturnValueOnce(refreshed.promise)
+    await batchStore.refresh()
+    // The refresh is pending, so pagination still uses the visible page's cursor.
+    await fireEvent.click(loadMore)
+    expect(loadMore).toBeDisabled()
+    expect(history).toHaveBeenLastCalledWith({
+      states: ['completed', 'completed_with_errors', 'cancelled'],
+      cursorId: 'old-first',
+      cursorCreatedAt: 4,
+      limit: 20,
+    })
+
+    await act(() => refreshed.resolve(currentFirst))
+    expect(await screen.findByText('current-first')).toBeInTheDocument()
+    await act(() =>
+      pending.resolve(page('old-next', 'completed', { id: 'old-next', createdAt: 3 }))
+    )
+    expect.soft(screen.queryByText('old-next')).not.toBeInTheDocument()
+    expect(screen.queryByText('old-first')).not.toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }))
+    expect.soft(history).toHaveBeenLastCalledWith({
+      states: ['completed', 'completed_with_errors', 'cancelled'],
+      cursorId: 'current-first',
+      cursorCreatedAt: 8,
+      limit: 20,
+    })
+    const table = screen.getByRole('table', { name: 'Historial de lotes' })
+    expect(
+      within(table)
+        .getAllByRole('button')
+        .map((button) => button.textContent?.trim())
+    ).toEqual(['current-first', 'current-next'])
+    expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument()
+  })
 })
 
 describe('BatchProcessingTab batch controls', () => {
@@ -387,39 +565,6 @@ describe('BatchProcessingTab batch controls', () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]).toEqual(['ocr', 'ocr_include_native', 'embeddings'])
   })
-
-  it.runIf(LOCAL_ML)(
-    'runs local OCRH only when asked, and warns that it is slow on the CPU',
-    async () => {
-      const sent: unknown[] = []
-      mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
-        const args = rest[0] as Record<string, unknown> | undefined
-        if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
-        if (command === 'ocr_local_high_info') return { local_mode: true, high_on_cpu: true }
-        if (command === 'processing_prepare') {
-          sent.push(args?.['operations'])
-          return { batchId: 'b-draft', created: true, members: 4 }
-        }
-        if (command === 'processing_get_batch')
-          return { ...draftSnapshot(), operations: ['embeddings', 'ocr', 'ocr_local_high'] }
-        return undefined
-      })
-      render(BatchProcessingTab)
-
-      await screen.findByText('Legajo 1')
-      await fireEvent.click(screen.getByText('Legajo 1'))
-      const high = await screen.findByRole('checkbox', { name: 'OCRH local' })
-      expect(high).not.toBeChecked()
-      expect(screen.queryByText(/unos 15 minutos por página/)).not.toBeInTheDocument()
-
-      await fireEvent.click(high)
-      expect(screen.getByText(/unos 15 minutos por página/)).toBeInTheDocument()
-      await fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
-
-      await vi.waitFor(() => expect(sent).toHaveLength(1))
-      expect(sent[0]).toEqual(['ocr', 'ocr_local_high', 'embeddings'])
-    }
-  )
 
   it('sends triples when asked and says how many documents will go through it', async () => {
     mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
@@ -887,6 +1032,7 @@ describe('BatchProcessingTab batch controls', () => {
           nextCursor: null,
         }
       }
+      if (command === 'processing_get_batch') return draftSnapshot()
       return undefined
     })
     render(BatchProcessingTab)
@@ -1556,7 +1702,7 @@ describe('the batch detail is compact and dark all the way down', () => {
     // and `failed` was reaching a Spanish interface untranslated.
     const attempt = await screen.findByText(/#3/)
     expect(attempt).toHaveTextContent('Fallido')
-    expect(attempt).toHaveTextContent('1.5 s')
+    expect(attempt).toHaveTextContent('1,5 s')
     expect(screen.queryByText(/failed/)).not.toBeInTheDocument()
   })
 
@@ -2722,6 +2868,7 @@ describe('batch image preprocessing (S9/D9)', () => {
         }
         if (command === 'doc_orientation_model_status')
           return { installed: false, bundled: false, bytes: 6_714_052 }
+        if (command === 'processing_get_batch') return preprocessDraft()
         if (command === 'processing_control') return { affected: 1, snapshot: null }
         return undefined
       })
@@ -2774,5 +2921,802 @@ describe('batch image preprocessing (S9/D9)', () => {
     expect(
       screen.queryByRole('heading', { name: 'Modelo de orientación de documentos' })
     ).not.toBeInTheDocument()
+  })
+})
+
+describe('schema trial from the batch composer', () => {
+  function backend(settings: Record<string, string | null>) {
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'processing_list_batches') return { batches: [], nextCursor: null }
+      if (command === 'settings_get') return settings[String(args?.['key'])] ?? null
+      if (command === 'extraction_schemas_list')
+        return [{ id: 's1', name: 'Ficha', model: '', fields: [] }]
+      if (command === 'extraction_trial_samples_list') return []
+      return undefined
+    })
+  }
+
+  async function chooseSchema() {
+    render(BatchProcessingTab)
+    await screen.findByText('Legajo 1')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Esquema propio Ninguno' }))
+    await fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Ficha' }))
+    return screen.findByRole('button', { name: 'Procesar muestra aleatoria' })
+  }
+
+  it('samples the selected collections, whatever the other operations need', async () => {
+    // No OpenRouter key: Lite embeddings are blocked, a custom-server schema is not.
+    backend({ schema_provider: 'custom' })
+    const start = await chooseSchema()
+    expect(start).toBeDisabled()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+    await fireEvent.click(start)
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith('extraction_trial_sample_create', {
+        schemaId: 's1',
+        collectionIds: ['c1'],
+        size: 5,
+      })
+    )
+  })
+
+  it('is off, with the reason, when the schema goes to OpenRouter without a key', async () => {
+    backend({ schema_provider: 'openrouter', llm_mode: 'openrouter' })
+    const start = await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() =>
+      expect(start).toHaveAccessibleDescription(/Primero cargá tu API key de OpenRouter/)
+    )
+    expect(start).toBeDisabled()
+    expect(
+      screen.getByText('Cada documento de la prueba es una consulta paga a OpenRouter.')
+    ).toBeInTheDocument()
+  })
+
+  it('says the API is switched off when the key is there but disabled', async () => {
+    backend({
+      schema_provider: 'openrouter',
+      llm_mode: 'openrouter',
+      openrouter_api_key: 'secret_ref:openrouter_api_key',
+      openrouter_api_key_disabled: '1',
+    })
+    const start = await chooseSchema()
+    await waitFor(() => expect(start).toHaveAccessibleDescription(/OpenRouter está desactivada/))
+    expect(start).toBeDisabled()
+  })
+
+  it.each([
+    ['openrouter', 'ervidor', 'custom', true],
+    ['custom', 'OpenRouter', 'openrouter', false],
+  ])('follows a provider changed in the editor: %s to %s', async (from, row, to, enabled) => {
+    const settings: Record<string, string> = {
+      schema_provider: from,
+      llm_mode: 'openrouter',
+      openai_compatible_base_url: 'http://127.0.0.1:1',
+    }
+    backend(settings)
+    const base = mockInvoke.getMockImplementation()!
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      if (command === 'settings_set') {
+        settings[String(args?.['key'])] = String(args?.['value'])
+        return undefined
+      }
+      if (command === 'llm_model_catalog')
+        return [{ id: 'vendor/x', name: 'X', context_length: 1000 }]
+      if (command === 'llm_local_model_ids') return { generation: 'g', ocrCorrection: 'q' }
+      if (command === 'extraction_schemas_list')
+        return [
+          {
+            id: 's1',
+            name: 'Ficha',
+            model: '',
+            fields: [{ name: 'barco', description: '', repeatable: false }],
+          },
+        ]
+      if (command === 'extraction_schema_save') return args?.['schema']
+      return base(command, ...(rest as []))
+    })
+    await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Editar' }))
+    const model = await screen.findByRole('combobox', { name: 'Modelo' })
+    await waitFor(() => expect(model).toBeEnabled())
+    await fireEvent.focus(model)
+    const option = await waitFor(() => {
+      const found = screen
+        .getAllByRole('option')
+        .find((o) => o.textContent!.includes('vendor/x') && o.textContent!.includes(row))
+      expect(found).toBeDefined()
+      return found!
+    })
+    await fireEvent.click(option)
+    await fireEvent.click(screen.getByRole('button', { name: /Guardar esquema/ }))
+    await waitFor(() => expect(settings['schema_provider']).toBe(to))
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Guardar esquema/ })).not.toBeInTheDocument()
+      const start = screen.getByRole('button', { name: 'Procesar muestra aleatoria' })
+      if (enabled) expect(start).toBeEnabled()
+      else expect(start).toBeDisabled()
+    })
+  })
+
+  // In Pro `llm_mode` picks the engine before the schema's provider does.
+  it.runIf(LOCAL_ML)('neither bills nor needs a key when llm_mode runs it locally', async () => {
+    backend({ schema_provider: 'openrouter', llm_mode: 'local' })
+    const start = await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(screen.queryByText(/consulta paga a OpenRouter/)).not.toBeInTheDocument()
+    expect(screen.getByText(/corre con el modelo local/)).toBeInTheDocument()
+  })
+
+  it.runIf(LOCAL_ML)('says auto mode may bill when the local model cannot run', async () => {
+    backend({ schema_provider: 'openrouter', llm_mode: 'auto' })
+    const start = await chooseSchema()
+    await fireEvent.click(screen.getByText('Legajo 1'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(screen.getByText(/Si no puede correr, cada documento/)).toBeInTheDocument()
+  })
+})
+
+describe('which OCR a batch reads with', () => {
+  const TINY_BYTES = 73_400_320
+  const NOTICE = /unos 15 minutos por página/
+  const CONSENT = 'Paquete de OCRL'
+
+  interface Setup {
+    mode?: { local_mode: boolean; high_on_cpu: boolean }
+    engine?: string | null
+    installed?: boolean
+    operations?: string[]
+    flows?: unknown[]
+    download?: () => Promise<string>
+    orientationMissing?: boolean
+    batches?: unknown[]
+    history?: unknown[]
+    /** Fields over the snapshot the backend answers with. */
+    snapshot?: Record<string, unknown>
+    tasks?: unknown[]
+  }
+
+  /** With the shared engine chosen, unless `engine` says otherwise. */
+  function setup(options: Setup = {}) {
+    const engine = options.engine === undefined ? 'tiny' : options.engine
+    const calls: string[] = []
+    const sent: string[][] = []
+    const state = { installed: options.installed ?? true, flows: '' }
+    state.flows = JSON.stringify(options.flows ?? [])
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      const args = rest[0] as Record<string, unknown> | undefined
+      switch (command) {
+        case 'processing_list_batches': {
+          const history = (args?.['states'] as string[]).includes('completed')
+          return {
+            batches: (history ? options.history : options.batches) ?? [],
+            nextCursor: null,
+          }
+        }
+        case 'ocr_local_high_info':
+          return options.mode ?? { local_mode: false, high_on_cpu: false }
+        case 'settings_get':
+          if (args?.['key'] === 'ocrl_engine') return engine
+          if (args?.['key'] === 'batch_flows') return state.flows
+          return null
+        case 'settings_set':
+          state.flows = String(args?.['value'])
+          return undefined
+        case 'ppocr_v6_local_info':
+          calls.push('info')
+          return {
+            installed: state.installed,
+            download_bytes: TINY_BYTES,
+            models_dir: '/models',
+            repo_url: 'https://example.org',
+          }
+        case 'ppocr_v6_download_models': {
+          calls.push('download')
+          const answer = await (options.download?.() ?? Promise.resolve('already complete'))
+          state.installed = true
+          return answer
+        }
+        case 'doc_orientation_model_status':
+          return {
+            installed: !options.orientationMissing,
+            bundled: false,
+            bytes: 6_714_052,
+          }
+        case 'processing_prepare':
+          calls.push('prepare')
+          sent.push(args?.['operations'] as string[])
+          return { batchId: 'b-draft', created: true, members: 4 }
+        case 'processing_get_batch': {
+          const operations = options.operations ?? sent.at(-1) ?? ['ocr']
+          return {
+            ...draftSnapshot(),
+            state: 'ready',
+            planningDone: true,
+            operations,
+            needsSharedOcrEngine: operations.includes('ocr_local_light'),
+            ...options.snapshot,
+          }
+        }
+        case 'processing_start':
+          calls.push('start')
+          return runningSnapshot()
+        case 'processing_control':
+          calls.push('control')
+          return { affected: 1, snapshot: null }
+        case 'processing_list_tasks':
+          return { tasks: options.tasks ?? [], nextCursor: null }
+        default:
+          return undefined
+      }
+    })
+    return { calls, sent, state }
+  }
+
+  const LOCAL = { local_mode: true, high_on_cpu: true }
+  const choice = (name: 'OCRL' | 'OCRH') => screen.getByRole('radio', { name })
+
+  /** Renders the form with a collection and OCR alone, so no other key counts. */
+  async function open() {
+    render(BatchProcessingTab)
+    await fireEvent.click(await screen.findByText('Legajo 1'))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Embeddings' }))
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('radio').some((radio) => (radio as HTMLInputElement).checked)
+      ).toBe(true)
+    )
+  }
+
+  const analyze = () => fireEvent.click(screen.getByRole('button', { name: 'Analizar selección' }))
+
+  /** The draft is on screen and the form takes another analysis. */
+  async function draftReady() {
+    await screen.findByRole('button', { name: 'Iniciar lote' })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Analizar selección' })).toBeEnabled()
+    )
+  }
+
+  it('discards the draft it replaces, whose pages would hold the new one back', async () => {
+    const { calls, sent } = setup()
+    await open()
+    await analyze()
+    await draftReady()
+    await fireEvent.click(choice('OCRL'))
+    await analyze()
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(calls.filter((call) => call === 'prepare' || call === 'control')).toEqual([
+      'prepare',
+      'control',
+      'prepare',
+    ])
+    expect(mockInvoke).toHaveBeenCalledWith('processing_control', {
+      request: { action: 'cancel', batchId: 'b-draft', expectedRevision: 0 },
+    })
+  })
+
+  // Resumed, cancelled or finished from the list of active batches.
+  const SETTLED = [
+    { state: 'running', desiredState: 'run', startedAt: 5 },
+    { state: 'ready', desiredState: 'run', startedAt: null },
+    { state: 'paused', desiredState: 'pause', startedAt: 5 },
+    { state: 'cancelled', desiredState: 'cancel', startedAt: null },
+    { state: 'completed', desiredState: 'run', startedAt: 5 },
+  ]
+
+  it.each(SETTLED)('forgets a draft that is $state by now, never cancels it', async (settled) => {
+    const snapshot: Record<string, unknown> = {}
+    const { calls, sent } = setup({ snapshot })
+    await open()
+    await analyze()
+    await draftReady()
+    Object.assign(snapshot, settled)
+    await analyze()
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(calls).not.toContain('control')
+  })
+
+  it.each(SETTLED)('discarding a draft that is $state by now only closes it', async (settled) => {
+    const snapshot: Record<string, unknown> = {}
+    const { calls } = setup({ snapshot })
+    await open()
+    await analyze()
+    await draftReady()
+    Object.assign(snapshot, settled)
+    await fireEvent.click(screen.getByRole('button', { name: 'Descartar borrador' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Iniciar lote' })).not.toBeInTheDocument()
+    )
+    expect(calls).not.toContain('control')
+  })
+
+  it('leaves alone the draft of other collections, to start it from the list', async () => {
+    const { calls, sent } = setup({ snapshot: { collections: [{ id: 'other', name: 'Otra' }] } })
+    await open()
+    await analyze()
+    await draftReady()
+    await analyze()
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(calls).not.toContain('control')
+  })
+
+  it('reads the draft again when it moves before the cancel lands', async () => {
+    const { sent } = setup()
+    const answer = mockInvoke.getMockImplementation()!
+    let refusals = 1
+    mockInvoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      if (command === 'processing_control' && refusals-- > 0) throw 'revision_conflict: moved'
+      return answer(command, ...(rest as []))
+    })
+    await open()
+    await analyze()
+    await draftReady()
+    await analyze()
+    await waitFor(() => expect(sent).toHaveLength(2))
+  })
+
+  it('keeps the draft when the new analysis is not accepted', async () => {
+    const { calls } = setup({ installed: false })
+    await open()
+    await analyze()
+    await screen.findByRole('button', { name: 'Iniciar lote' })
+    await fireEvent.click(choice('OCRL'))
+    await analyze()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    expect(calls).not.toContain('control')
+    expect(screen.getByRole('button', { name: 'Iniciar lote' })).toBeInTheDocument()
+  })
+
+  it('starts in OCRH and offers OCRL only while OCR is ticked', async () => {
+    setup()
+    await open()
+
+    expect(screen.getByRole('radiogroup', { name: 'Qué OCR usar' })).toBeEnabled()
+    expect(choice('OCRH')).toBeChecked()
+    expect(choice('OCRL')).not.toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: 'OCRH local' })).not.toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'OCR' }))
+    expect(choice('OCRL')).toBeDisabled()
+    expect(choice('OCRH')).toBeDisabled()
+  })
+
+  it.runIf(LOCAL_ML)('in Pro, starts in OCRL when the OCRH mode is local', async () => {
+    setup({ mode: LOCAL })
+    await open()
+
+    expect(choice('OCRL')).toBeChecked()
+  })
+
+  it.each([
+    { pick: 'OCRL', mode: undefined, expected: ['ocr', 'ocr_local_light'] },
+    { pick: 'OCRH', mode: undefined, expected: ['ocr'] },
+    ...(LOCAL_ML
+      ? ([
+          { pick: 'OCRL', mode: LOCAL, expected: ['ocr', 'ocr_local_light'] },
+          { pick: 'OCRH', mode: LOCAL, expected: ['ocr', 'ocr_local_high'] },
+        ] as const)
+      : []),
+  ] as const)('sends $expected for $pick with mode $mode', async ({ pick, mode, expected }) => {
+    const { sent } = setup(mode ? { mode } : {})
+    await open()
+
+    await fireEvent.click(choice(pick))
+    await analyze()
+
+    // No GLM or OpenRouter key exists here: neither choice is gated on one.
+    await waitFor(() => expect(sent).toEqual([expected]))
+  })
+
+  it('keeps native text independent of the choice, and sends no choice without OCR', async () => {
+    const { sent } = setup()
+    await open()
+
+    await fireEvent.click(choice('OCRL'))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Incluir texto nativo' }))
+    await analyze()
+    await waitFor(() => expect(sent).toEqual([['ocr', 'ocr_include_native', 'ocr_local_light']]))
+
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'OCR' }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Preprocesado' }))
+    await analyze()
+    await waitFor(() => expect(sent[1]).toEqual(['preprocess']))
+  })
+
+  it('asks for the missing package before preparing, and declining prepares nothing', async () => {
+    const { calls } = setup({ installed: false })
+    await open()
+    await fireEvent.click(choice('OCRL'))
+    await analyze()
+
+    const dialog = await screen.findByRole('dialog', { name: CONSENT })
+    expect(dialog).toHaveTextContent('70 MiB')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(calls).toEqual(['info'])
+    expect(choice('OCRL')).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Analizar selección' })).toBeEnabled()
+  })
+
+  it('downloads the package when accepted and then prepares', async () => {
+    let finish!: (answer: string) => void
+    const { calls, sent } = setup({
+      installed: false,
+      download: () => new Promise((resolve) => (finish = resolve)),
+    })
+    await open()
+    await fireEvent.click(choice('OCRL'))
+    await analyze()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Descargar (70 MiB)' }))
+
+    await waitFor(() => expect(calls).toEqual(['info', 'download']))
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
+
+    await act(() => finish('already complete'))
+    await waitFor(() => expect(calls).toEqual(['info', 'download', 'prepare']))
+    expect(sent).toEqual([['ocr', 'ocr_local_light']])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('shows a failed download and prepares nothing', async () => {
+    const { calls } = setup({
+      installed: false,
+      download: () => Promise.reject(new Error('sin red')),
+    })
+    await open()
+    await fireEvent.click(choice('OCRL'))
+    await analyze()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Descargar (70 MiB)' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('sin red')
+    expect(calls).toEqual(['info', 'download'])
+  })
+
+  it('never asks with OCRH or with the package installed', async () => {
+    const { calls } = setup({ installed: false })
+    await open()
+    await analyze()
+    await waitFor(() => expect(calls).toEqual(['prepare']))
+  })
+
+  it('goes straight on with OCRL when the package is installed', async () => {
+    const { calls } = setup()
+    await open()
+    await fireEvent.click(choice('OCRL'))
+    await analyze()
+    await waitFor(() => expect(calls).toEqual(['info', 'prepare']))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it.runIf(LOCAL_ML).each([null, 'v5_latin'])(
+    'never asks when Pro reads OCRL with PP-OCRv5 Latin (stored %j)',
+    async (engine) => {
+      const { calls, sent } = setup({
+        installed: false,
+        engine,
+        mode: LOCAL,
+        snapshot: { needsSharedOcrEngine: false },
+      })
+      await open()
+      await fireEvent.click(choice('OCRL'))
+      await analyze()
+      await fireEvent.click(await screen.findByRole('button', { name: 'Iniciar lote' }))
+      await waitFor(() => expect(calls).toEqual(['prepare', 'start']))
+      expect(sent).toEqual([['ocr', 'ocr_local_light']])
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    }
+  )
+
+  it('asks again before starting a draft whose package is gone', async () => {
+    const { calls, state } = setup()
+    await open()
+    await fireEvent.click(choice('OCRL'))
+    await analyze()
+    const start = await screen.findByRole('button', { name: 'Iniciar lote' })
+    state.installed = false
+    await fireEvent.click(start)
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    expect(calls).not.toContain('start')
+
+    await fireEvent.click(start)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Descargar (70 MiB)' }))
+    await waitFor(() => expect(calls.slice(-2)).toEqual(['download', 'start']))
+  })
+
+  it.runIf(!LOCAL_ML)('asks for both downloads, one after the other', async () => {
+    const { calls } = setup({
+      installed: false,
+      orientationMissing: true,
+      operations: ['ocr', 'ocr_local_light', 'preprocess'],
+    })
+    await open()
+    await analyze()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Iniciar lote' }))
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Descargar (70 MiB)' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Modelo de orientación de documentos' })
+    ).toBeInTheDocument()
+    expect(calls).not.toContain('start')
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Solo enderezar' }))
+    await waitFor(() => expect(calls.at(-1)).toBe('start'))
+  })
+
+  const paused = (operations: string[]) => ({
+    id: 'b-paused',
+    state: 'paused',
+    desiredState: 'pause',
+    operations,
+    revision: 3,
+    createdAt: 1,
+    updatedAt: 2,
+    activeUnits: 0,
+    failedUnits: 0,
+    succeededUnits: 0,
+  })
+
+  // Plain `ocr` too: in Pro with the OCRH mode in local it also means OCRL.
+  it.each([[['ocr', 'ocr_local_light']], [['ocr']]])(
+    'asks before resuming %j with pages for the shared engine; declining leaves it paused',
+    async (operations) => {
+      const { calls } = setup({
+        installed: false,
+        batches: [paused(operations)],
+        snapshot: { needsSharedOcrEngine: true },
+      })
+      render(BatchProcessingTab)
+      await screen.findAllByText('b-paused')
+      await fireEvent.click(screen.getByRole('button', { name: 'Reanudar' }))
+
+      const dialog = await screen.findByRole('dialog', { name: CONSENT })
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+      expect(calls).not.toContain('control')
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Reanudar' }))
+      await fireEvent.click(await screen.findByRole('button', { name: 'Descargar (70 MiB)' }))
+      await waitFor(() => expect(calls.at(-1)).toBe('control'))
+    }
+  )
+
+  it('resumes without asking a batch planned with another engine', async () => {
+    const { calls } = setup({
+      installed: false,
+      batches: [paused(['ocr', 'ocr_local_light'])],
+      snapshot: { needsSharedOcrEngine: false },
+    })
+    render(BatchProcessingTab)
+    await screen.findAllByText('b-paused')
+    await fireEvent.click(screen.getByRole('button', { name: 'Reanudar' }))
+
+    await waitFor(() => expect(calls).toEqual(['control']))
+  })
+
+  describe('when pages wait for a missing package', () => {
+    const SENTENCE = /paquete de OCRL falta o está dañado/i
+    const waiting = {
+      ...failedTask(),
+      state: 'blocked',
+      errorCode: 'configuration_required_ocrl',
+      errorMessage: 'configuration: PP-OCRv6 Tiny models missing',
+    }
+
+    async function openDetail(options: Setup) {
+      const context = setup({
+        tasks: [waiting],
+        ...options,
+        snapshot: {
+          ...runningSnapshot(),
+          needsSharedOcrEngine: true,
+          configurationBlockedTasks: 1,
+          ...options.snapshot,
+        },
+      })
+      render(BatchProcessingTab)
+      batchStore.requestFocus('b-run')
+      await screen.findByText('Detalle del lote')
+      await screen.findByRole('table', { name: 'Tareas del lote' })
+      return context
+    }
+
+    it('says so in the detail and downloads it after asking', async () => {
+      const { calls } = await openDetail({ installed: false })
+
+      const notice = (await screen.findByText(SENTENCE)).closest<HTMLElement>('[role="status"]')!
+      expect(document.querySelector('[data-tooltip*="models missing"]')).toBeNull()
+      await fireEvent.click(within(notice).getByRole('button', { name: 'Descargar' }))
+      expect(calls).not.toContain('download')
+
+      await fireEvent.click(await screen.findByRole('button', { name: 'Descargar (70 MiB)' }))
+      await waitFor(() => expect(calls).toContain('download'))
+      await waitFor(() => expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument())
+      // The backend requeues the tasks itself.
+      expect(calls).not.toContain('control')
+      expect(mockInvoke).not.toHaveBeenCalledWith('processing_retry', expect.anything())
+    })
+
+    it.each([
+      { installed: true, snapshot: {} },
+      { installed: false, snapshot: { needsSharedOcrEngine: false } },
+      { installed: false, snapshot: { configurationBlockedTasks: 0 } },
+    ])('shows no download for %j', async (options) => {
+      await openDetail(options)
+      await new Promise((done) => setTimeout(done, 20))
+      expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('while planning waits for another OCR engine', () => {
+    const SENTENCE = /otro trabajo tiene en cola con otro motor de OCR/
+    const busy = 'ocr_contract_busy: Ya hay un trabajo OCR incompatible en curso.'
+
+    it('says it in the draft instead of looking stuck', async () => {
+      setup({ snapshot: { planningDone: false, lastError: busy } })
+      await open()
+      await analyze()
+
+      expect(await screen.findByText(SENTENCE)).toBeInTheDocument()
+      expect(screen.queryByText(/ocr_contract_busy/)).not.toBeInTheDocument()
+    })
+
+    it('says it in the detail of a draft that outlived its panel', async () => {
+      setup({ snapshot: { planningDone: false, lastError: busy } })
+      render(BatchProcessingTab)
+      batchStore.requestFocus('b-draft')
+
+      expect(await screen.findByText(SENTENCE)).toBeInTheDocument()
+    })
+
+    it('says nothing once planning ends or without that error', async () => {
+      setup({ snapshot: { planningDone: true, lastError: busy } })
+      await open()
+      await analyze()
+
+      await screen.findByRole('button', { name: 'Iniciar lote' })
+      expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument()
+    })
+  })
+
+  it.runIf(LOCAL_ML)('warns about the slow CPU only with local OCRH', async () => {
+    setup({ mode: LOCAL })
+    await open()
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument()
+
+    await fireEvent.click(choice('OCRH'))
+    expect(screen.getByText(NOTICE)).toBeInTheDocument()
+
+    await fireEvent.click(choice('OCRL'))
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument()
+  })
+
+  it.runIf(LOCAL_ML)('drops the slow CPU notice with OCRL in auto mode without a key', async () => {
+    setup({ mode: { local_mode: false, high_on_cpu: true } })
+    await open()
+    expect(screen.getByText(NOTICE)).toBeInTheDocument()
+
+    await fireEvent.click(choice('OCRL'))
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { pick: 'OCRL', line: 'El OCR se hace con OCRL, en este equipo.' },
+    { pick: 'OCRH', line: 'El OCR se hace con OCRH.' },
+  ] as const)('says in the draft that it reads with $pick', async ({ pick, line }) => {
+    setup()
+    await open()
+    await fireEvent.click(choice(pick))
+    await analyze()
+
+    expect(await screen.findByText(line)).toBeInTheDocument()
+  })
+
+  it('names in the history the OCR a batch asked for', async () => {
+    const batch = (id: string, operations: string[]) => ({
+      id,
+      state: 'completed',
+      desiredState: 'run',
+      operations,
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      activeUnits: 0,
+      failedUnits: 0,
+      succeededUnits: 1,
+    })
+    setup({
+      history: [
+        batch('b-light', ['ocr', 'ocr_local_light']),
+        batch('b-high', ['ocr', 'ocr_local_high']),
+        batch('b-plain', ['ocr']),
+      ],
+    })
+    render(BatchProcessingTab)
+
+    const ocrCell = async (id: string) =>
+      within(
+        (await screen.findByRole('button', { name: id })).closest<HTMLElement>('[role="row"]')!
+      ).getAllByRole('cell')[3]!
+    expect((await ocrCell('b-light')).textContent?.trim()).toBe('OCRL')
+    expect((await ocrCell('b-high')).textContent?.trim()).toBe('OCRH')
+    // An older batch followed the OCRH mode of its day, which it did not keep.
+    expect((await ocrCell('b-plain')).textContent?.trim()).toBe('Incluida')
+  })
+
+  describe('in saved flows', () => {
+    const old = (ocrLocalHigh: boolean) => ({
+      name: 'Viejo',
+      steps: { ocr: true, ocrLocalHigh, embeddings: false, schemaId: '' },
+    })
+
+    async function apply(name: string) {
+      await fireEvent.click(screen.getByRole('button', { name: /Flujo guardado/ }))
+      await fireEvent.click(await screen.findByRole('menuitemradio', { name }))
+    }
+
+    it('saves the choice and restores it', async () => {
+      const { state } = setup()
+      await open()
+      await fireEvent.click(choice('OCRL'))
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar como flujo' }))
+      await fireEvent.input(screen.getByLabelText('Nombre del flujo'), {
+        target: { value: 'Rápido' },
+      })
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+      await waitFor(() =>
+        expect(JSON.parse(state.flows)[0].steps).toMatchObject({
+          ocrChoice: 'ocrl',
+          ocrLocalHigh: false,
+        })
+      )
+
+      await fireEvent.click(choice('OCRH'))
+      await apply('Rápido')
+      await waitFor(() => expect(choice('OCRL')).toBeChecked())
+    })
+
+    it('tells an older build to run local OCRH when the flow chose OCRH', async () => {
+      const { state } = setup()
+      await open()
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar como flujo' }))
+      await fireEvent.input(screen.getByLabelText('Nombre del flujo'), {
+        target: { value: 'Preciso' },
+      })
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+      await waitFor(() =>
+        expect(JSON.parse(state.flows)[0].steps).toMatchObject({
+          ocrChoice: 'ocrh',
+          ocrLocalHigh: true,
+        })
+      )
+    })
+
+    it.each([
+      { high: false, mode: undefined, expected: 'OCRH' },
+      { high: true, mode: undefined, expected: 'OCRH' },
+      ...(LOCAL_ML
+        ? ([
+            { high: false, mode: LOCAL, expected: 'OCRL' },
+            { high: true, mode: LOCAL, expected: 'OCRH' },
+          ] as const)
+        : []),
+    ] as const)(
+      'runs an older flow (local OCRH $high, mode $mode) as before: $expected',
+      async ({ high, mode, expected }) => {
+        setup({ flows: [old(high)], ...(mode ? { mode } : {}) })
+        await open()
+        await fireEvent.click(choice(expected === 'OCRL' ? 'OCRH' : 'OCRL'))
+        await apply('Viejo')
+        await waitFor(() => expect(choice(expected)).toBeChecked())
+      }
+    )
   })
 })

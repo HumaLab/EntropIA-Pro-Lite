@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildRelationGraph, describeNode, linkLabelText, splitRelations } from './relation-graph'
 
 describe('linkLabelText', () => {
@@ -7,6 +7,23 @@ describe('linkLabelText', () => {
       linkLabelText({ source: 'a', target: 'b', predicates: ['firma', 'convoca'], counts: [7, 1] })
     ).toBe('firma ×7 · convoca')
   })
+})
+
+it('keeps first-seen ties at collection scale without quadratic ranking', () => {
+  const triples = Array.from({ length: 15_946 }, (_, i) => ({
+    subject: `Nombre ${2 * i}`,
+    predicate: 'p',
+    object: `Nombre ${2 * i + 1}`,
+  }))
+  const start = performance.now()
+  const graph = buildRelationGraph(triples)
+  const elapsed = performance.now() - start
+  expect(graph.nodes.map((node) => node.label)).toEqual(
+    Array.from({ length: 300 }, (_, i) => `Nombre ${i}`)
+  )
+  expect(graph.links).toHaveLength(150)
+  expect(graph.hiddenNodes).toBe(31_592)
+  expect(elapsed).toBeLessThan(2000)
 })
 
 describe('graph structure options', () => {
@@ -274,5 +291,36 @@ describe('entity aliases (T2)', () => {
 
     expect(shown).toHaveLength(2)
     expect(hidden).toHaveLength(0)
+  })
+})
+
+describe('buildRelationGraph name resolution', () => {
+  it('resolves each written name once, however many relations repeat it', () => {
+    const resolveAlias = vi.fn((name: string) => (name === 'J. Pérez' ? 'Juan Pérez' : name))
+    const rows = [
+      { subject: 'J. Pérez', predicate: 'visita', object: 'Mar del Plata' },
+      { subject: 'juan  pérez', predicate: 'visita', object: 'Mar del Plata' },
+      { subject: 'J. Pérez', predicate: 'Visita', object: 'Mar del Plata' },
+    ]
+
+    const graph = buildRelationGraph(rows, 300, [], resolveAlias)
+
+    expect(graph.nodes).toEqual([
+      { id: 'juan pérez', label: 'Juan Pérez', degree: 1, hiddenRelations: 0 },
+      { id: 'mar del plata', label: 'Mar del Plata', degree: 1, hiddenRelations: 0 },
+    ])
+    expect(graph.links).toEqual([
+      {
+        source: 'juan pérez',
+        target: 'mar del plata',
+        predicates: ['visita', 'Visita'],
+        counts: [2, 1],
+      },
+    ])
+    expect(resolveAlias.mock.calls.map(([name]) => name)).toEqual([
+      'J. Pérez',
+      'Mar del Plata',
+      'juan  pérez',
+    ])
   })
 })

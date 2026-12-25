@@ -106,7 +106,9 @@ pub(crate) fn audit_and_repair(
     data_dir: &Path,
 ) -> Result<SchemaAuditReport, String> {
     let started = Instant::now();
-    let canonical = build_canonical(data_dir)?;
+    let mut canonical = build_canonical(data_dir)?;
+    super::commands::graph::marks::include_in_audit(conn, &mut canonical)
+        .map_err(|error| format!("Failed to build canonical graph triggers: {error}"))?;
     let canonical_build_ms = started.elapsed().as_millis();
 
     let canonical_objects = read_objects(&canonical)?;
@@ -193,7 +195,8 @@ pub(crate) fn audit_and_repair(
 
 /// Builds the canonical trigger/view set in memory: the migrations the runner
 /// applies to an empty archive, the relative asset-path guard, and the sync
-/// capture bootstrap — the three production sources of triggers and views.
+/// capture bootstrap. The audit adds local graph triggers only for archives
+/// with the corresponding private table.
 fn build_canonical(data_dir: &Path) -> Result<Connection, String> {
     let mut canonical = Connection::open_in_memory()
         .map_err(|error| format!("Failed to open the canonical database: {error}"))?;

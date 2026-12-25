@@ -1974,6 +1974,7 @@ mod tests {
 
 // ── Per-work profile engine (E3b-WU2) ──────────────────────────────────────
 
+use crate::bibliography::ocr_engine::{LibraryOcrEngine, SharedPageOcr};
 use crate::bibliography::profile::BIBLIOGRAPHY_PROFILE_TEMPLATE_V1;
 use crate::processing::eligibility::resolve_effective_embedding_contract;
 use crate::processing::embedding::map_embedding_error;
@@ -2939,6 +2940,9 @@ struct ExtractedDocument {
     /// SHA-256 of the ORIGINAL file bytes (§2.2, D2): the derived cache's key
     /// for every answer below. Empty for a web snapshot, which never OCRs.
     source_hash: String,
+    /// The contract of the engine that gave those answers, or `None` when no
+    /// page needed OCR.
+    ocr_contract: Option<String>,
     /// The provider answers this extraction paid for, empty ones included.
     ocr_outcomes: Vec<OcrPageAnswer>,
 }
@@ -3020,6 +3024,7 @@ fn extract_html_document(bytes: &[u8]) -> ExtractedDocument {
         // A web snapshot never reaches a provider, so it pays for no answer
         // and has no cache key of its own.
         source_hash: String::new(),
+        ocr_contract: None,
         ocr_outcomes: Vec::new(),
     }
 }
@@ -3227,10 +3232,23 @@ pub struct BibliographyExtractExecutor {
     /// the bibliography page reader resolves the bundled Pdfium library
     /// through it before reading (never through the ML runtime).
     app: Option<tauri::AppHandle>,
-    selective_ocr: Option<(
-        std::sync::Arc<dyn crate::bibliography::selective_ocr::PageRenderer>,
-        std::sync::Arc<dyn crate::bibliography::selective_ocr::PageOcrProvider>,
-    )>,
+    selective_ocr: Option<SelectiveOcr>,
+}
+
+/// Chooses, from the archive's settings, the engine one work is read with.
+pub type ChooseOcrEngine = std::sync::Arc<
+    dyn Fn(
+            &rusqlite::Connection,
+        ) -> std::sync::Arc<dyn crate::bibliography::selective_ocr::PageOcrProvider>
+        + Send
+        + Sync,
+>;
+
+/// What the OCR pass runs with. The engine is chosen once per pass, when the
+/// work is processed, so every page of a run comes from the same one.
+struct SelectiveOcr {
+    renderer: std::sync::Arc<dyn crate::bibliography::selective_ocr::PageRenderer>,
+    choose_engine: ChooseOcrEngine,
 }
 
 impl BibliographyExtractExecutor {
@@ -3243,13 +3261,20 @@ impl BibliographyExtractExecutor {
     }
 
     /// Native extraction plus production selective OCR (pdfium rendering
-    /// with the configured recognition provider). Used by the production
+    /// with the engine [`LibraryOcrEngine`] names). Used by the production
     /// supervisor; tests inject fakes through with_selective_ocr.
     pub fn with_production_ocr(app: tauri::AppHandle, db_path: std::path::PathBuf) -> Self {
-        let production = std::sync::Arc::new(ProductionSelectiveOcr::new(app.clone(), db_path));
+        let shared = std::sync::Arc::new(SharedPageOcr::new(db_path.clone()));
+        let own = std::sync::Arc::new(ProductionSelectiveOcr::new(app.clone(), db_path));
         Self {
             app: Some(app),
-            selective_ocr: Some((production.clone(), production)),
+            ..Self::with_ocr_engines(
+                own.clone(),
+                std::sync::Arc::new(move |conn| match LibraryOcrEngine::of_archive(conn) {
+                    LibraryOcrEngine::Shared => shared.clone(),
+                    LibraryOcrEngine::V5Latin | LibraryOcrEngine::Glm => own.clone(),
+                }),
+            )
         }
     }
 
@@ -3260,21 +3285,25 @@ impl BibliographyExtractExecutor {
         renderer: std::sync::Arc<dyn crate::bibliography::selective_ocr::PageRenderer>,
         provider: std::sync::Arc<dyn crate::bibliography::selective_ocr::PageOcrProvider>,
     ) -> Self {
-        Self {
-            app: None,
-            selective_ocr: Some((renderer, provider)),
-        }
+        Self::with_ocr_engines(
+            renderer,
+            std::sync::Arc::new(move |_| std::sync::Arc::clone(&provider)),
+        )
     }
 
-    /// The OCR contract (plan D3) of the provider this executor would use:
-    /// `ocr-v<version>:<provider>:<model>:p<version>`, or `None` when it runs
-    /// native-only. Cached pages are read and written under exactly this
-    /// string, so a change of provider, model or prompt/parser version misses
-    /// them.
-    pub fn ocr_contract(&self) -> Option<String> {
-        self.selective_ocr
-            .as_ref()
-            .map(|(_, provider)| provider.ocr_contract())
+    /// [`Self::with_selective_ocr`] with an engine that depends on the
+    /// archive's settings.
+    pub fn with_ocr_engines(
+        renderer: std::sync::Arc<dyn crate::bibliography::selective_ocr::PageRenderer>,
+        choose_engine: ChooseOcrEngine,
+    ) -> Self {
+        Self {
+            app: None,
+            selective_ocr: Some(SelectiveOcr {
+                renderer,
+                choose_engine,
+            }),
+        }
     }
 
     fn stage(
@@ -3437,7 +3466,7 @@ impl BibliographyExtractExecutor {
                     // current extraction is already published, and whatever it
                     // cost was cached when it landed (or is T7's seeding job).
                     source_hash: String::new(),
-                    ocr_contract: self.ocr_contract(),
+                    ocr_contract: None,
                     ocr_outcomes: Vec::new(),
                 };
                 let receipt = serde_json::json!({
@@ -3514,6 +3543,7 @@ impl BibliographyExtractExecutor {
             ocr_attempted,
             ocr_pages,
             source_hash,
+            ocr_contract,
             ocr_outcomes,
         } = document;
         let text_chars = text.chars().count() as i64;
@@ -3530,7 +3560,7 @@ impl BibliographyExtractExecutor {
             source_bytes: bytes.len() as i64,
             already_current: false,
             source_hash,
-            ocr_contract: self.ocr_contract(),
+            ocr_contract,
             ocr_outcomes,
         };
         let mut receipt = serde_json::json!({
@@ -3617,6 +3647,7 @@ impl BibliographyExtractExecutor {
             failed_pages: ocr_failed_pages,
             attempted: ocr_attempted,
             pages_needed: ocr_pages,
+            contract: ocr_contract,
             outcomes: ocr_outcomes,
         } = match ocr_pass {
             Ok(pass) => pass,
@@ -3650,6 +3681,7 @@ impl BibliographyExtractExecutor {
             ocr_attempted,
             ocr_pages,
             source_hash,
+            ocr_contract,
             ocr_outcomes,
         })
     }
@@ -3758,6 +3790,7 @@ impl BibliographyExtractExecutor {
             failed_pages: ocr_failed_pages,
             attempted: ocr_attempted,
             pages_needed: ocr_pages,
+            contract: ocr_contract,
             outcomes: ocr_outcomes,
         } = self.maybe_ocr_pages(
             ctx,
@@ -3782,6 +3815,7 @@ impl BibliographyExtractExecutor {
                 // The plan already hashed the ORIGINAL file bytes (2.3): the
                 // same hash the cache keys the answers below by.
                 source_hash: source_sha256.clone(),
+                ocr_contract,
                 ocr_outcomes,
             },
             ReprocessReceipt {
@@ -3793,7 +3827,8 @@ impl BibliographyExtractExecutor {
 
     /// Runs the selective OCR pass over pages whose native layer is
     /// sparse or empty. Rich and unreadable pages never reach a
-    /// provider. Each OCR page checkpoints under `ocr-page:{n}` through
+    /// provider. Each OCR page checkpoints under the engine's own unit name
+    /// (`ocr-page:{n}`, `ocrl-page:{n}` for the shared one) through
     /// `ctx.unit`, so resume reuses confirmed texts — including a blank
     /// answer and a DEFINITIVE failure verdict (JD8-A-002) — without
     /// re-sending content, and demand loss stops before
@@ -3828,40 +3863,47 @@ impl BibliographyExtractExecutor {
         selection: OcrPageSelection<'_>,
     ) -> Result<OcrPass, crate::processing::scheduler::ExecOutput> {
         use crate::processing::scheduler::ExecOutput;
-        let Some((renderer, provider)) = &self.selective_ocr else {
-            return Ok(OcrPass {
-                pages,
-                failed_pages: Vec::new(),
-                attempted: false,
-                pages_needed: 0,
-                outcomes: Vec::new(),
-            });
-        };
-        let _capability = crate::bibliography::selective_ocr::probe_page_ocr_capability(
-            true,
-            Some(provider.name()),
-        );
-        let mut ocr_attempted = false;
-        // Whole-document recognition first, when the provider offers it and
-        // the document is mostly scan: one request per window of pages, no
-        // page rendering. A window the provider rejects (not a rate limit or
-        // a credential problem) drops back to the per-page path below.
         let candidates = match &selection {
             OcrPageSelection::Automatic => ocr_candidate_pages(&pages, native_blank),
             // 2.3 "El ejecutor no vuelve a elegir páginas": the approved plan
             // is the page list, without recomputation.
             OcrPageSelection::Exactly(list) => list.to_vec(),
         };
+        let (
+            Some(SelectiveOcr {
+                renderer,
+                choose_engine,
+            }),
+            false,
+        ) = (&self.selective_ocr, candidates.is_empty())
+        else {
+            return Ok(OcrPass {
+                pages,
+                failed_pages: Vec::new(),
+                attempted: false,
+                pages_needed: 0,
+                contract: None,
+                outcomes: Vec::new(),
+            });
+        };
+        let provider = open_archive_connection(&ctx.db_path)
+            .map(|conn| choose_engine(&conn))
+            .map_err(|error| ExecOutput::Fatal {
+                code: "storage_unavailable".to_string(),
+                message: error,
+            })?;
+        let _capability = crate::bibliography::selective_ocr::probe_page_ocr_capability(
+            true,
+            Some(provider.name()),
+        );
+        let ocr_contract = provider.ocr_contract();
+        let mut ocr_attempted = false;
         // §2.4: ask the cache BEFORE planning any provider request, so a
         // cached page never becomes part of a window. The read never fails the
         // pass: a missing table, an unreadable cache or an archive that cannot
         // name an account simply yields no hits and the pass pays as before.
-        let cached_pages = read_cached_ocr_pages(
-            &ctx.db_path,
-            source_hash,
-            self.ocr_contract().as_deref(),
-            &candidates,
-        );
+        let cached_pages =
+            read_cached_ocr_pages(&ctx.db_path, source_hash, Some(&ocr_contract), &candidates);
         // A hit costs nothing and is not a miss: only misses are planned and
         // sent. The progress total still counts every candidate, so a hit
         // advances it exactly like a checkpoint re-walked after a restart.
@@ -3878,6 +3920,10 @@ impl BibliographyExtractExecutor {
         // whatever the requested pull installed is used before paying.
         if !needing.is_empty() {
             gate_before_paid_call(ctx, task)?;
+            // An engine that cannot run says so before any page is rendered.
+            provider
+                .ready()
+                .map_err(|error| provider.map_error(&error))?;
         }
         // Honest page progress before the first provider call: the task row
         // reads 0 over the pages that need OCR, and every settled page — a
@@ -3890,6 +3936,10 @@ impl BibliographyExtractExecutor {
         if pages_needed > 0 {
             record_page_progress(ctx, task, 0, pages_needed)?;
         }
+        // Whole-document recognition first, when the provider offers it and
+        // the document is mostly scan: one request per window of pages, no
+        // page rendering. A window the provider rejects (not a rate limit or
+        // a credential problem) drops back to the per-page path below.
         let mut windowed: std::collections::HashMap<i64, String> = std::collections::HashMap::new();
         // Reprocess is page-only (2.3 "OCR solo por página"): the approved
         // plan is the whole spend, so the whole-PDF window path never runs
@@ -3941,7 +3991,7 @@ impl BibliographyExtractExecutor {
                             if error.starts_with("lease_lost") || error.starts_with("demand_lost") {
                                 return Err(ExecOutput::Stopped);
                             }
-                            match crate::bibliography::selective_ocr::map_page_ocr_error(&error) {
+                            match provider.map_error(&error) {
                                 ExecOutput::Fatal { .. } => {
                                     log::warn!(
                                         target: "bibliography",
@@ -3991,7 +4041,7 @@ impl BibliographyExtractExecutor {
                     if stop.stopped() {
                         return Err(ExecOutput::Stopped);
                     }
-                    let unit_key = format!("ocr-page:{}", page.page_number);
+                    let unit_key = format!("{}:{}", provider.page_unit(), page.page_number);
                     match ctx.unit(task, &unit_key, || {
                         let image = match renderer.render_page(bytes, page.page_number as u32) {
                             Ok(image) => image,
@@ -4028,8 +4078,7 @@ impl BibliographyExtractExecutor {
                                 // configuration verdicts stay errors — the
                                 // whole task backs off or waits for the user —
                                 // and are never checkpointed.
-                                match crate::bibliography::selective_ocr::map_page_ocr_error(&error)
-                                {
+                                match provider.map_error(&error) {
                                     ExecOutput::Fatal { message, .. } => {
                                         Ok(PageOcrOutcome::Failed { message })
                                     }
@@ -4063,7 +4112,7 @@ impl BibliographyExtractExecutor {
                             // checkpoint machinery itself failing; it keeps the
                             // page unsettled (nothing is recorded) and fails
                             // exactly as before.
-                            match crate::bibliography::selective_ocr::map_page_ocr_error(&error) {
+                            match provider.map_error(&error) {
                                 ExecOutput::Fatal { message, .. } => {
                                     log::warn!(
                                         target: "bibliography",
@@ -4127,6 +4176,7 @@ impl BibliographyExtractExecutor {
             failed_pages: ocr_failed_pages,
             attempted: ocr_attempted,
             pages_needed,
+            contract: Some(ocr_contract),
             outcomes: ocr_outcomes,
         })
     }
@@ -4141,6 +4191,8 @@ struct OcrPass {
     failed_pages: Vec<i64>,
     attempted: bool,
     pages_needed: i64,
+    /// The contract of the engine that read the pages, when any needed it.
+    contract: Option<String>,
     outcomes: Vec<OcrPageAnswer>,
 }
 
@@ -4163,17 +4215,16 @@ enum PageOcrOutcome {
     Failed { message: String },
 }
 
-/// Production selective OCR: pdfium page rendering plus the configured
-/// recognition provider — the Paddle engine when this build compiles it,
-/// the remote GLM provider otherwise. It mirrors the documentary worker's
-/// provider selection without invoking its executor: missing models or a
-/// missing API key surface as ordinary provider errors, which the engine
-/// maps to Blocked instead of failing the task. Page numbers are 1-based;
-/// the renderer converts to pdfium's 0-based index.
+/// Production selective OCR: pdfium page rendering, for every engine, plus the
+/// engine only this build has — PP-OCRv5 Latin when it compiles it (Pro), the
+/// remote GLM provider otherwise (Lite). The engine both builds share is
+/// [`SharedPageOcr`]. Missing models or a missing API key surface as ordinary
+/// provider errors, which the engine maps to Blocked instead of failing the
+/// task. Page numbers are 1-based; the renderer converts to pdfium's 0-based
+/// index.
 pub struct ProductionSelectiveOcr {
     app: tauri::AppHandle,
-    // The remote GLM path reads its API key from this archive; the Paddle
-    // build reads the OCRL profile setting.
+    // The remote GLM path reads its API key from this archive.
     db_path: std::path::PathBuf,
     #[cfg(feature = "paddle-ocr")]
     paddle: std::sync::Mutex<Option<crate::ocr::paddle::PaddleOcrProvider>>,
@@ -4196,7 +4247,7 @@ impl ProductionSelectiveOcr {
             .paddle
             .lock()
             .map_err(|e| format!("Paddle engine lock poisoned: {e}"))?;
-        // Rebuilt when the OCRL profile changed in Settings since the last page.
+        // The v5 profile `ocr:light` runs in Pro, whatever OCRL reads with.
         let profile = crate::ocr::desired_light_profile(&self.db_path);
         if guard
             .as_ref()
@@ -4325,16 +4376,14 @@ const PRODUCTION_PAGE_OCR_MODEL: &str = crate::bibliography::ocr_contract::PADDL
 #[cfg(not(feature = "paddle-ocr"))]
 const PRODUCTION_PAGE_OCR_MODEL: &str = crate::ocr::glm_ocr::GLM_OCR_MODEL_ID;
 
-/// The OCR contract (`ocr-v<version>:<provider>:<model>:p<version>`, D3) the
-/// production page path stamps today — the string
-/// [`BibliographyExtractExecutor::ocr_contract`] hands the cache when the
-/// extractor runs on the production provider.
+/// The OCR contract (`ocr-v<version>:<provider>:<model>:p<version>`, D3) of
+/// this build's own engine: PP-OCRv5 in Pro, GLM-OCR in Lite. Until the shared
+/// engine existed it was the only one, so it is also the label of stored pages
+/// whose engine nothing recorded.
 ///
 /// It is resolved without an executor or an app handle on purpose: the
 /// backfill of already-paid pages (§2.3b) runs on a background thread with a
-/// plain archive connection and must key its rows under exactly the contract a
-/// later run of this build reads them with, or it would seed nothing anyone
-/// could ever reuse.
+/// plain archive connection.
 pub fn production_page_ocr_contract() -> String {
     crate::bibliography::ocr_contract::ocr_contract_for(
         PRODUCTION_PAGE_OCR_PROVIDER,
@@ -5083,65 +5132,8 @@ fn cache_extraction_ocr_answers(
 }
 
 /// The OCR contract seam (plan-sync-bibliografia-derivada D3, WU3).
-///
-/// Kept below [`ProductionSelectiveOcr`] on purpose: `ocr::pdf`'s
-/// `the_bundled_resolver_never_calls_the_ml_runtime_bootstrap` reads the
-/// *first* `render_page(&self` body in this file and pins it to the
-/// runtime-free pdfium resolver, so the test double that renderer must come
-/// after the production one.
 #[cfg(test)]
 mod ocr_contract_tests {
-    use super::BibliographyExtractExecutor;
-
-    struct NoopRenderer;
-
-    impl crate::bibliography::selective_ocr::PageRenderer for NoopRenderer {
-        fn render_page(&self, _pdf_bytes: &[u8], _page_number: u32) -> Result<Vec<u8>, String> {
-            Ok(Vec::new())
-        }
-
-        fn name(&self) -> &'static str {
-            "noop"
-        }
-    }
-
-    struct GlmLikeProvider;
-
-    impl crate::bibliography::selective_ocr::PageOcrProvider for GlmLikeProvider {
-        fn recognize_page(&self, _image_bytes: &[u8]) -> Result<String, String> {
-            Ok(String::new())
-        }
-
-        fn name(&self) -> &str {
-            "glm"
-        }
-
-        fn model_id(&self) -> &str {
-            "glm-ocr"
-        }
-    }
-
-    /// T5/T3 need one place to ask "which contract is this work priced
-    /// under?": the executor answers for the provider it was built with.
-    #[test]
-    fn the_extractor_reports_the_contract_of_the_provider_it_would_use() {
-        let executor = BibliographyExtractExecutor::with_selective_ocr(
-            std::sync::Arc::new(NoopRenderer),
-            std::sync::Arc::new(GlmLikeProvider),
-        );
-        assert_eq!(
-            executor.ocr_contract().as_deref(),
-            Some("ocr-v1:glm:glm-ocr:p1")
-        );
-    }
-
-    /// Native-only extraction pays for no OCR, so it has no contract to key a
-    /// cache on.
-    #[test]
-    fn a_native_only_extractor_reports_no_ocr_contract() {
-        assert!(BibliographyExtractExecutor::new().ocr_contract().is_none());
-    }
-
     /// PRESERVE (T7): the backfill resolves the production contract with no
     /// executor and no app handle, so it may not drift from what the production
     /// provider reports. Pulling `name`/`model_id` into constants moved no

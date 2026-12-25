@@ -70,15 +70,13 @@ export function tokenize(text: string, opts?: FrequencyOptions): string[] {
 }
 
 function countTokens(
-  texts: CorpusText[],
+  { text, kind }: CorpusText,
   opts: FrequencyOptions | undefined,
   counts: Map<string, number>
 ) {
-  for (const { text, kind } of texts) {
-    const prepared = kind === 'transcription' ? stripSpeakerLabels(text.normalize('NFC')) : text
-    for (const token of tokenize(prepared, opts)) {
-      counts.set(token, (counts.get(token) ?? 0) + 1)
-    }
+  const prepared = kind === 'transcription' ? stripSpeakerLabels(text.normalize('NFC')) : text
+  for (const token of tokenize(prepared, opts)) {
+    counts.set(token, (counts.get(token) ?? 0) + 1)
   }
 }
 
@@ -90,25 +88,29 @@ function sortFrequencies(counts: Map<string, number>): WordFrequency[] {
 
 export function buildFrequencies(texts: CorpusText[], opts?: FrequencyOptions): WordFrequency[] {
   const counts = new Map<string, number>()
-  countTokens(texts, opts, counts)
+  for (const text of texts) countTokens(text, opts, counts)
   return sortFrequencies(counts)
 }
 
-const ASYNC_CHUNK_SIZE = 25
+const ASYNC_SLICE_MS = 8
 
 /**
- * Same output as buildFrequencies, but yields the main thread between
- * chunks of texts so the UI can paint loading state on large corpora.
+ * Same output as buildFrequencies. Check the budget after each text so
+ * slow pages can yield promptly and short ones share a single UI turn.
  */
 export async function buildFrequenciesAsync(
   texts: CorpusText[],
   opts?: FrequencyOptions
 ): Promise<WordFrequency[]> {
   const counts = new Map<string, number>()
-  for (let i = 0; i < texts.length; i += ASYNC_CHUNK_SIZE) {
-    countTokens(texts.slice(i, i + ASYNC_CHUNK_SIZE), opts, counts)
-    if (i + ASYNC_CHUNK_SIZE < texts.length) {
-      await new Promise((resolve) => setTimeout(resolve, 0))
+  let sliceStart = performance.now()
+  for (let i = 0; i < texts.length; i++) {
+    countTokens(texts[i]!, opts, counts)
+    if (i + 1 < texts.length && performance.now() - sliceStart >= ASYNC_SLICE_MS) {
+      // Avoid the minimum delay imposed on nested timers in Chromium.
+      if (typeof globalThis.scheduler?.yield === 'function') await globalThis.scheduler.yield()
+      else await new Promise((resolve) => setTimeout(resolve, 0))
+      sliceStart = performance.now()
     }
   }
   return sortFrequencies(counts)

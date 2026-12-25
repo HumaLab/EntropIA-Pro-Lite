@@ -92,6 +92,8 @@
      * reads from the editor, through no store and no event.
      */
     selection?: () => string
+    /** Citations inside that passage: the agent does not receive them. */
+    selectionCitations?: () => number
     /**
      * Bumped by the editor on every selection change, so the chips follow the
      * current selection without any typing or focus in this panel.
@@ -119,6 +121,7 @@
     hasChat = false,
     hasRetrieval = false,
     selection,
+    selectionCitations,
     selectionVersion = 0,
     sourceRevision = 0,
     passagePresent,
@@ -472,6 +475,13 @@
 
   /** The preview, built — never a second count beside the send. */
   let preview: BuiltContext = $derived(buildContext(explicitPieces()))
+
+  let citationsLeftOut = $derived.by(() => {
+    void selectionVersion
+    return preview.pieces.some((piece) => piece.kind === 'selection')
+      ? (selectionCitations?.() ?? 0)
+      : 0
+  })
 
   function resetExplicit(): void {
     attached = []
@@ -1055,6 +1065,19 @@
         </li>
       {/each}
     </ul>
+  {/if}
+
+  <!-- Below the buttons: it comes and goes with the selection, and above them
+       it would move the action the writer is about to press. -->
+  {#if citationsLeftOut > 0}
+    <p class="agent__notice" role="status">
+      {t(
+        citationsLeftOut === 1
+          ? 'writing.agentCitationsLeftOut.one'
+          : 'writing.agentCitationsLeftOut',
+        { count: citationsLeftOut }
+      )}
+    </p>
   {/if}
 
   {#if searching}

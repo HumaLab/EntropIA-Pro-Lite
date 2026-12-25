@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { t } from '$lib/i18n'
 import type { StoredSocialThread } from '$lib/social-import'
 import SocialThreadView from './SocialThreadView.svelte'
+import { webPeek } from '$lib/web-peek'
+import { get } from 'svelte/store'
 
 const invokeMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
@@ -76,9 +78,10 @@ describe('SocialThreadView', () => {
     expect(screen.getByText('Responde a este comentario')).toBeInTheDocument()
     expect(screen.getByText('Qué vergüenza 😡')).toBeInTheDocument()
     await fireEvent.click(screen.getByText('Ver comentario original'))
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
+    expect(get(webPeek)).toEqual({
       url: 'https://www.facebook.com/c/3',
     })
+    webPeek.set(null)
     await fireEvent.click(screen.getByLabelText('Anterior'))
     expect(onSelect).toHaveBeenLastCalledWith(1)
     await fireEvent.click(screen.getByText('Volver a la conversación'))
@@ -95,8 +98,9 @@ describe('SocialThreadView', () => {
       translate: t,
     })
     await fireEvent.click(screen.getByText('Abrir la nota'))
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
+    expect(get(webPeek)).toEqual({
       url: 'https://www.0223.com.ar/nota/1',
     })
+    webPeek.set(null)
   })
 })

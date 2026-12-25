@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import type { ResolvedPos } from '@tiptap/pm/model'
 import { BLOCK_BREAK, findMatches } from './search'
 
 /**
@@ -133,6 +134,17 @@ function locateBlocksTolerant(
     if (ok) found.push({ from: blocks[i]!.from, to: blocks[i + needleBlocks.length - 1]!.to })
   }
   return found.length === 1 ? found[0]! : null
+}
+
+/**
+ * Whether a citation put here would touch the word before it. In the editor its
+ * pill has air of its own; every export prints it right after the text.
+ */
+export function needsSpaceBefore(at: ResolvedPos): boolean {
+  const before = at.nodeBefore
+  if (!before) return false
+  if (!before.isText) return before.type.name.endsWith('Citation')
+  return !/[\s([{«“‘"'¿¡/–—-]$/.test(before.text ?? '')
 }
 
 /** The proposal's blocks, as the writer would have typed them. */

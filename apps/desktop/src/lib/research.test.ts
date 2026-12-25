@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  readableDesign,
   agentParametersForm,
   agentParametersJson,
   frozenResearchModel,
@@ -213,5 +214,32 @@ describe('stripProjectContext', () => {
     expect(stripProjectContext('Contexto del proyecto (incompleto')).toBe(
       'Contexto del proyecto (incompleto'
     )
+  })
+})
+
+describe('readableDesign', () => {
+  it('names the collections the model cited by their id', () => {
+    const coverage = {
+      id: 'a1',
+      kind: 'coverage',
+      version: 1,
+      obsolete: false,
+      content: { collections: [{ id: '0f8b-22', name: 'Archivo SOIP' }] },
+    } as unknown as ResearchArtifact
+    expect(
+      readableDesign(
+        {
+          hypothesis: 'La huelga creció en 0f8b-22',
+          scope: 'Colección 0f8b-22',
+          closing_criteria: ['Leer 0f8b-22 completa'],
+        },
+        [coverage]
+      )
+    ).toEqual({
+      hypothesis: 'La huelga creció en Archivo SOIP',
+      scope: 'Colección Archivo SOIP',
+      closing_criteria: ['Leer Archivo SOIP completa'],
+    })
+    expect(readableDesign(null, [coverage])).toBeNull()
   })
 })

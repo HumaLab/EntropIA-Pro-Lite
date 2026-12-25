@@ -26,10 +26,10 @@ use std::sync::Mutex;
 use entropia_desktop_lib::sync::capture::ensure_capture;
 use entropia_desktop_lib::sync::engine::run_cycle;
 use entropia_desktop_lib::sync::http::{
-    BlobExists, DeleteAccountRequest, DevicesResponse, HealthLimits, HealthResponse, LoginRequest,
-    LoginResponse, NotificationItem, PlanCatalogItem, PlanChangeRequestResponse, PullResponse,
-    PullRow, PushChange, PushRequest, PushResponse, PushResult, RegisterRequest, RegisterResponse,
-    SyncApi, SyncError, UsageResponse,
+    AccountScope, BlobExists, DeleteAccountRequest, DevicesResponse, FreedLibrary, HealthLimits,
+    HealthResponse, LoginRequest, LoginResponse, NotificationItem, PlanCatalogItem,
+    PlanChangeRequestResponse, PullResponse, PullRow, PushChange, PushRequest, PushResponse,
+    PushResult, RegisterRequest, RegisterResponse, SyncApi, SyncError, UsageResponse,
 };
 use entropia_desktop_lib::sync::session::{clear_sync_state, meta_set};
 use rusqlite::Connection;
@@ -377,6 +377,27 @@ impl SyncApi for MockServer {
         Ok(())
     }
 
+    /// These suites are about the corpus and the derived cache: every account
+    /// syncs everything.
+    async fn get_sync_scope(&self, _token: &str) -> Result<AccountScope, SyncError> {
+        Ok(AccountScope {
+            scope: "all".to_string(),
+            library_generation: 0,
+        })
+    }
+
+    async fn free_library(
+        &self,
+        _token: &str,
+        _req: DeleteAccountRequest,
+    ) -> Result<FreedLibrary, SyncError> {
+        Ok(FreedLibrary { freed_bytes: 0 })
+    }
+
+    async fn put_sync_scope(&self, _token: &str, _scope: &str) -> Result<(), SyncError> {
+        Ok(())
+    }
+
     async fn health(&self) -> Result<HealthResponse, SyncError> {
         Ok(HealthResponse {
             status: "ok".to_string(),
@@ -505,6 +526,7 @@ impl TestDevice {
         meta_set(&self.conn, "account_email", "reader@example.test").expect("email");
         meta_set(&self.conn, "device_id", &self.device_id).expect("device id");
         meta_set(&self.conn, "capture_enabled", "1").expect("capture");
+        meta_set(&self.conn, "sync_scope", "all").expect("scope");
         meta_set(
             &self.conn,
             SESSION_INCARNATION_KEY,

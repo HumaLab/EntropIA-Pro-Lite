@@ -1,6 +1,7 @@
 import type { Asset, AssetLayout } from '@entropia/store'
 import { assetFileFacts, type AssetFileFacts } from './asset-file-facts'
 import type { OcrMode } from './ocr'
+import type { OcrlEngine } from './settings'
 
 /**
  * Does a stored layout belong to the file its asset shows right now?
@@ -91,20 +92,22 @@ export function layoutVersionVerdict(
   }
 }
 
-/** `layouts.model` of a layout computed by GLM-OCR (the OCRH action). */
-export const GLM_OCR_LAYOUT_MODEL = 'glm_ocr'
+/** `layouts.model` of a layout computed by remote GLM-OCR (OCRH). */
+const GLM_OCR_LAYOUT_MODEL = 'glm_ocr'
 
-/** `layouts.model` of a layout computed by Lite OCRL. */
+/** `layouts.model` of a layout computed by the OCRL engine Lite and Pro share. */
 export const V4_LAYOUT_MODEL = 'PP-DocLayoutV4'
 
 /**
- * Which OCR action computes the layout of an image again: the one that computed
- * the stale layout. A layout from the local engine (OCRL) is run again there
- * when this build has it; every other case goes to GLM-OCR (OCRH), the engine
- * every build has.
+ * Which OCR action computes the layout (or the text) of an image again. One
+ * from remote GLM-OCR goes back to OCRH and one from the shared OCRL engine to
+ * that engine, whatever Settings say; any other goes to `ocrlEngine`, the OCRL
+ * engine chosen now. That includes local GLM-OCR: OCRH can be the cloud, and a
+ * page read on this computer is not sent there to be read again.
  */
-export function layoutRerunMode(layoutModel: string, localOcrAvailable: boolean): OcrMode {
-  return localOcrAvailable && layoutModel !== GLM_OCR_LAYOUT_MODEL ? 'light' : 'high'
+export function layoutRerunMode(model: string, ocrlEngine: OcrlEngine): OcrMode {
+  if (model === GLM_OCR_LAYOUT_MODEL) return 'high'
+  return ocrlEngine === 'v5_latin' && model !== V4_LAYOUT_MODEL ? 'light' : 'v6_tiny'
 }
 
 /** `unknown`: the current file could not be read, so nothing can be said. */

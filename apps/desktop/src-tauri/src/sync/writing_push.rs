@@ -8,6 +8,7 @@
 
 #![allow(dead_code)]
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -55,6 +56,8 @@ pub(crate) struct WritingPushPending {
     pub(crate) kind: WritingPushPendingKind,
     pub(crate) document_ids: Vec<String>,
     pub(crate) message: String,
+    /// The server or network failure behind this, when there is one.
+    pub(crate) transport: Option<SyncError>,
 }
 
 impl WritingPushPending {
@@ -63,6 +66,7 @@ impl WritingPushPending {
             kind,
             document_ids: Vec::new(),
             message: message.into(),
+            transport: None,
         }
     }
 
@@ -75,6 +79,7 @@ impl WritingPushPending {
             kind,
             document_ids: vec![document_id.to_string()],
             message: message.into(),
+            transport: None,
         }
     }
 
@@ -87,6 +92,7 @@ impl WritingPushPending {
             kind,
             document_ids,
             message: message.into(),
+            transport: None,
         }
     }
 }
@@ -188,14 +194,16 @@ pub(crate) enum WritingPushOutcome {
 
 /// Captures one coherent outbox/document snapshot and preflights the exact JSON
 /// request body against the server-advertised byte limit. This helper only
-/// reads catch-up evidence; it never marks catch-up complete.
+/// reads catch-up evidence; it never marks catch-up complete. Documents in
+/// `skip` were already tried in this cycle.
 pub(crate) fn prepare_writing_push(
     conn: &Connection,
     data_root: &Path,
     health: &HealthResponse,
+    skip: &HashSet<String>,
 ) -> WritingPushPreparation {
     match with_local_savepoint(conn, PREPARE_SAVEPOINT, || {
-        prepare_writing_push_in_savepoint(conn, data_root, health)
+        prepare_writing_push_in_savepoint(conn, data_root, health, skip)
     }) {
         Ok(Some(prepared)) => WritingPushPreparation::Ready(prepared),
         Ok(None) => WritingPushPreparation::Idle,
@@ -207,6 +215,7 @@ fn prepare_writing_push_in_savepoint(
     conn: &Connection,
     data_root: &Path,
     health: &HealthResponse,
+    skip: &HashSet<String>,
 ) -> Result<Option<PreparedWritingPush>, WritingPushPending> {
     if health.epoch.is_empty() {
         return Err(WritingPushPending::new(
@@ -238,7 +247,11 @@ fn prepare_writing_push_in_savepoint(
     let clock_offset = super::push::clock_offset(conn)
         .map_err(|message| WritingPushPending::new(WritingPushPendingKind::LocalState, message))?;
     let build = build_push_changes(conn, data_root).map_err(pending_from_writing)?;
-    let Some(draft) = build.ready.into_iter().next() else {
+    let Some(draft) = build
+        .ready
+        .into_iter()
+        .find(|draft| !skip.contains(&draft.document_id))
+    else {
         if build.pending_files.is_empty() {
             return Ok(None);
         }
@@ -693,11 +706,14 @@ fn pending_from_writing(error: crate::writing::repository::WritingError) -> Writ
 }
 
 fn pending_from_blob(document_id: &str, error: WritingBlobPending) -> WritingPushPending {
-    WritingPushPending::for_document(
-        WritingPushPendingKind::Blob(error.kind),
-        document_id,
-        error.message,
-    )
+    WritingPushPending {
+        transport: error.transport,
+        ..WritingPushPending::for_document(
+            WritingPushPendingKind::Blob(error.kind),
+            document_id,
+            error.message,
+        )
+    }
 }
 
 fn pending_from_sync(document_id: &str, error: SyncError) -> WritingPushPending {
@@ -708,7 +724,10 @@ fn pending_from_sync(document_id: &str, error: SyncError) -> WritingPushPending 
         SyncError::Decode(_) => WritingPushPendingKind::MalformedResponse,
         SyncError::InvalidUrl(_) | SyncError::Api { .. } => WritingPushPendingKind::RemoteRejected,
     };
-    WritingPushPending::for_document(kind, document_id, error.to_string())
+    WritingPushPending {
+        transport: Some(error.clone()),
+        ..WritingPushPending::for_document(kind, document_id, error.to_string())
+    }
 }
 
 fn with_local_savepoint<T>(

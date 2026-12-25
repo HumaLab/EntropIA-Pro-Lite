@@ -68,13 +68,17 @@
   const skipped = $derived(
     (preview?.attachments ?? []).filter((entry) => entry.busy || entry.unreadable)
   )
+  /** OCRL reads the pages: no price anywhere. Anything else is shown as paid. */
+  const freeOcr = $derived(preview?.ocrEngine === 'tiny' || preview?.ocrEngine === 'v5_latin')
   const usdLabel = $derived.by(() => {
     $currentLocale
     return formatEstimatedUsd(preview?.totals.estimatedUsd ?? 0, $currentLocale)
   })
   const confirmLabel = $derived.by(() => {
     $currentLocale
-    return t('bibliography.reprocess.confirm', { usd: usdLabel })
+    return freeOcr
+      ? t('bibliography.reprocess.confirmFree')
+      : t('bibliography.reprocess.confirm', { usd: usdLabel })
   })
   const cancelLabel = $derived.by(() => {
     $currentLocale
@@ -264,7 +268,12 @@
         <dd>{preview.totals.pages}</dd>
       </div>
       <div>
-        <dt>{$currentLocale && t('bibliography.reprocess.summaryOcrPages')}</dt>
+        <dt>
+          {$currentLocale &&
+            (freeOcr
+              ? t('bibliography.reprocess.summaryOcrlPages')
+              : t('bibliography.reprocess.summaryOcrPages'))}
+        </dt>
         <dd>{preview.totals.ocrPages}</dd>
       </div>
       <div>
@@ -279,14 +288,15 @@
         <dt>{$currentLocale && t('bibliography.reprocess.summaryCost')}</dt>
         <dd>
           {$currentLocale &&
-            (preview.totals.ocrPages === 0
+            (freeOcr || preview.totals.ocrPages === 0
               ? t('bibliography.reprocess.noOcrCost')
               : t('bibliography.reprocess.estimated', { usd: usdLabel }))}
         </dd>
       </div>
     </dl>
     <p class="reprocess-dialog__note">
-      {$currentLocale && t('bibliography.reprocess.estimateNote')}
+      {$currentLocale &&
+        (freeOcr ? t('bibliography.reprocess.ocrlNote') : t('bibliography.reprocess.estimateNote'))}
     </p>
     {#if skipped.length > 0}
       <div class="reprocess-dialog__skipped">

@@ -7,10 +7,14 @@
 //! `snapshot_document` merges them back so a push never drops the other
 //! account's links. Both lists live in `sync_meta`, which only exists once sync
 //! was initialised; without it nothing is shared and nothing is parked.
+//!
+//! The same parking serves an account that syncs writings only: its own documents
+//! may be linked to collections that never came here. [`relink_parked_collections`]
+//! turns a parked link into a local one once the collection exists.
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::repository::{WritingError, WritingResult};
+use super::repository::{now_ms, WritingError, WritingResult};
 use super::sync_envelope::CollectionAssociationV1;
 
 const SHARE_PREFIX: &str = "writing_share:";
@@ -25,7 +29,7 @@ fn has_sync_meta(conn: &Connection) -> WritingResult<bool> {
     .map_err(|error| WritingError::sql("Failed to look for sync_meta", error))
 }
 
-pub(crate) fn is_shared_document(conn: &Connection, document_id: &str) -> WritingResult<bool> {
+fn is_shared_document(conn: &Connection, document_id: &str) -> WritingResult<bool> {
     if !has_sync_meta(conn)? {
         return Ok(false);
     }
@@ -35,6 +39,17 @@ pub(crate) fn is_shared_document(conn: &Connection, document_id: &str) -> Writin
         |row| row.get(0),
     )
     .map_err(|error| WritingError::sql("Failed to read the shared-document list", error))
+}
+
+/// Whether links of `document_id` to collections missing here are parked instead
+/// of deferring the document: shared documents, and every document while the
+/// account syncs writings only, because the collection will not arrive.
+pub(crate) fn parks_missing_collections(
+    conn: &Connection,
+    document_id: &str,
+) -> WritingResult<bool> {
+    Ok(has_sync_meta(conn)?
+        && (crate::sync::engine::writings_only(conn) || is_shared_document(conn, document_id)?))
 }
 
 /// Replaces the shared-document list with the server's current answer. The
@@ -107,4 +122,47 @@ pub(crate) fn store_parked_collections(
     result
         .map(|_| ())
         .map_err(|error| WritingError::sql("Failed to store foreign collections", error))
+}
+
+/// Links every parked collection that exists on this device now. The document's
+/// snapshot already merged the parked link, so nothing changes on the wire and
+/// nothing is enqueued.
+pub(crate) fn relink_parked_collections(conn: &Connection) -> WritingResult<()> {
+    let sql = |error| WritingError::sql("Failed to relink parked collections", error);
+    let tx = conn.unchecked_transaction().map_err(sql)?;
+    let document_ids: Vec<String> = tx
+        .prepare(
+            "SELECT id FROM writing_documents
+              WHERE EXISTS (SELECT 1 FROM sync_meta WHERE key = ?1 || id)",
+        )
+        .and_then(|mut statement| {
+            let ids = statement.query_map([FOREIGN_PREFIX], |row| row.get(0))?;
+            ids.collect()
+        })
+        .map_err(sql)?;
+    for document_id in document_ids {
+        let mut missing = Vec::new();
+        for link in load_parked_collections(&tx, &document_id)? {
+            let exists: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM collections WHERE id = ?1)",
+                    [&link.collection_id],
+                    |row| row.get(0),
+                )
+                .map_err(sql)?;
+            if !exists {
+                missing.push(link);
+                continue;
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO writing_document_collections
+                   (document_id, collection_id, is_primary, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![document_id, link.collection_id, link.is_primary, now_ms()],
+            )
+            .map_err(sql)?;
+        }
+        store_parked_collections(&tx, &document_id, &missing)?;
+    }
+    tx.commit().map_err(sql)
 }

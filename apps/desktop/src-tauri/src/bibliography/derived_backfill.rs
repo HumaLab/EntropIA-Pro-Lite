@@ -67,6 +67,16 @@
 //! and paying one page once more is the same bounded loss §2.3b already accepts
 //! for answers that left no evidence.
 //!
+//! # Which engine read a page
+//!
+//! A page row does not say. The cache does: every page an engine reads is
+//! recorded there under its contract, whichever account was logged in. So a page
+//! is seeded under the contract whose recorded answer gives exactly the stored
+//! text ([`RecordedReadings`]), and only a page nothing recorded gets the label
+//! of this build's own engine ([`production_page_ocr_contract`]), the only one
+//! there was before the shared one. Retained checkpoints need no such search:
+//! the shared engine names its pages `ocrl-page:N`.
+//!
 //! Empty answers (`''`, the `quality='empty'` row `settled_page_row` publishes
 //! when OCR owns a garbled native page, and the retained empty checkpoints) are
 //! seeded as `outcome='empty'`: a reader replays them against its own native
@@ -995,29 +1005,94 @@ fn extraction_exists(conn: &Connection, attachment_id: &str, report: &mut Backfi
     }
 }
 
-/// One answer to seed: the page, what the provider answered and its text.
+/// One answer to seed: the page, the contract of the engine that read it, what
+/// it answered and its text.
 struct OcrAnswer {
     page_number: i64,
+    ocr_contract: String,
     outcome: &'static str,
     text: String,
 }
 
+/// What the cache remembers of one file: `(page, contract, text as published)`
+/// of every answer, under any account.
+struct RecordedReadings(Vec<(i64, String, String)>);
+
+impl RecordedReadings {
+    /// The accounts with recorded answers: the index starts with the account,
+    /// so [`Self::of_file`] needs them to find a file without a table scan.
+    fn accounts(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+        conn.prepare("SELECT DISTINCT account_id FROM sync_derived_ocr_pages")?
+            .query_map([], |row| row.get(0))?
+            .collect()
+    }
+
+    fn of_file(
+        conn: &Connection,
+        accounts: &[String],
+        source_hash: &str,
+    ) -> rusqlite::Result<Self> {
+        let mut statement = conn.prepare(
+            "SELECT page_number, ocr_contract, text_content FROM sync_derived_ocr_pages
+              WHERE account_id = ?1 AND source_hash = ?2
+              ORDER BY page_number, ocr_contract",
+        )?;
+        let mut readings = Vec::new();
+        for account in accounts {
+            let rows = statement.query_map([account, source_hash], |row| {
+                let text: String = row.get(2)?;
+                Ok((row.get(0)?, row.get(1)?, ocr_markup_to_text(&text)))
+            })?;
+            for row in rows {
+                readings.push(row?);
+            }
+        }
+        Ok(Self(readings))
+    }
+
+    /// The contract of the engine that gave page `page_number` its stored
+    /// `text`; `own` when it did too, or when nothing says.
+    fn contract_of(&self, page_number: i64, text: &str, own: &str) -> String {
+        let blank = text.trim().is_empty();
+        let mut contracts = self
+            .0
+            .iter()
+            .filter(|(page, _, read)| {
+                *page == page_number && (read == text || blank && read.trim().is_empty())
+            })
+            .map(|(_, contract, _)| contract.as_str());
+        let first = contracts.next().unwrap_or(own);
+        if contracts.any(|contract| contract == own) {
+            own.to_string()
+        } else {
+            first.to_string()
+        }
+    }
+}
+
 /// The cache identity of one attachment's OCR answers: the account and file
-/// every row is keyed by, under the contract the production page path stamps
-/// today.
+/// every row is keyed by, and the contract of this build's own engine for the
+/// pages whose engine nothing recorded.
 struct OcrSeed<'a> {
     account: &'a str,
     source_hash: &'a str,
     ocr_contract: &'a str,
+    recorded: RecordedReadings,
     answers: Vec<OcrAnswer>,
 }
 
 impl<'a> OcrSeed<'a> {
-    fn new(account: &'a str, source_hash: &'a str, ocr_contract: &'a str) -> Self {
+    fn new(
+        account: &'a str,
+        source_hash: &'a str,
+        ocr_contract: &'a str,
+        recorded: RecordedReadings,
+    ) -> Self {
         OcrSeed {
             account,
             source_hash,
             ocr_contract,
+            recorded,
             answers: Vec::new(),
         }
     }
@@ -1041,7 +1116,10 @@ impl<'a> OcrSeed<'a> {
             // The blank answer: `settled_page_row` publishes an empty `ocr` row
             // only when OCR owns a garbled native page, and a reader replays this
             // against its own native page exactly like a fresh blank answer.
-            self.push_empty(page_number);
+            let ocr_contract = self
+                .recorded
+                .contract_of(page_number, text, self.ocr_contract);
+            self.push_empty(page_number, ocr_contract);
             return;
         }
         if ocr_markup_to_text(text) != text || stored_hash != sha256_hex(text.as_bytes()) {
@@ -1055,15 +1133,19 @@ impl<'a> OcrSeed<'a> {
         }
         self.answers.push(OcrAnswer {
             page_number,
+            ocr_contract: self
+                .recorded
+                .contract_of(page_number, text, self.ocr_contract),
             outcome: "text",
             text: text.to_string(),
         });
     }
 
     /// Queues a page whose paid answer was blank: `outcome='empty'`, no text.
-    fn push_empty(&mut self, page_number: i64) {
+    fn push_empty(&mut self, page_number: i64, ocr_contract: String) {
         self.answers.push(OcrAnswer {
             page_number,
+            ocr_contract,
             outcome: "empty",
             text: String::new(),
         });
@@ -1095,7 +1177,7 @@ impl<'a> OcrSeed<'a> {
                 self.account,
                 self.source_hash,
                 answer.page_number,
-                self.ocr_contract,
+                &answer.ocr_contract,
                 answer.outcome,
                 &answer.text,
                 "local",
@@ -1145,6 +1227,14 @@ fn seed_ocr(conn: &Connection, account: &str, report: &mut BackfillReport) {
         return;
     }
     let ocr_contract = production_page_ocr_contract();
+    let accounts = match RecordedReadings::accounts(conn) {
+        Ok(accounts) => accounts,
+        Err(error) => {
+            log::warn!(target: "bibliography", "derived backfill OCR read skipped: {error}");
+            report.failures += 1;
+            return;
+        }
+    };
     let data_dir = crate::settings::get_setting(conn, ZOTERO_DATA_DIR_SETTING_KEY);
     for (attachment_id, work) in work {
         // The pages of THIS attachment only: an archive can hold tens of
@@ -1234,7 +1324,18 @@ fn seed_ocr(conn: &Connection, account: &str, report: &mut BackfillReport) {
             continue;
         }
         let source_hash = sha256_hex(&bytes);
-        let mut seed = OcrSeed::new(account, &source_hash, &ocr_contract);
+        let recorded = match RecordedReadings::of_file(conn, &accounts, &source_hash) {
+            Ok(recorded) => recorded,
+            Err(error) => {
+                log::warn!(
+                    target: "bibliography",
+                    "derived backfill skipped OCR of {attachment_id}: {error}"
+                );
+                report.failures += 1;
+                continue;
+            }
+        };
+        let mut seed = OcrSeed::new(account, &source_hash, &ocr_contract, recorded);
         if matches_source {
             for (page_number, text, stored_hash) in &published {
                 seed.push_published(*page_number, text, stored_hash, report);
@@ -1248,7 +1349,7 @@ fn seed_ocr(conn: &Connection, account: &str, report: &mut BackfillReport) {
             report.ocr_skipped += published.len();
         }
         for page_number in &work.empty_checkpoint_pages {
-            seed.push_empty(*page_number);
+            seed.push_empty(*page_number, ocr_contract.clone());
         }
         seed.commit(conn, report);
     }

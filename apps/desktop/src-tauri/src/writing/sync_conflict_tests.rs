@@ -1129,3 +1129,51 @@ fn pending_outbox_assets_and_receive_are_reported_without_mutating_them() {
         ]
     );
 }
+
+/// S5 (sync scope): with writings only, a collection missing here defers
+/// neither the winner nor the conflict copy, and both keep their link.
+#[test]
+fn with_writings_only_a_missing_collection_does_not_defer_the_conflict() {
+    let connection = migrated_connection();
+    connection
+        .execute_batch("CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+        .expect("sync_meta");
+    let missing = vec![CollectionAssociationV1 {
+        collection_id: "missing-collection".to_string(),
+        is_primary: true,
+    }];
+    let mut loser = envelope("doc-1", "Local");
+    loser.collection_associations = missing.clone();
+    create(&connection, &loser);
+    let (revision, fingerprint) = expected_state(&connection, "doc-1");
+    let mut winner = envelope("doc-1", "Remote");
+    winner.collection_associations = missing.clone();
+
+    let outcome = preserve_loser_then_receive_winner(
+        &connection,
+        &loser,
+        &source("doc-1", "Laptop", 100),
+        &receipt(&loser),
+        &winner,
+        revision,
+        &fingerprint,
+        &receipt(&winner),
+    )
+    .expect("conflict");
+
+    let ConflictThenReceiveOutcome::Applied {
+        conflict_document_id,
+        ..
+    } = outcome
+    else {
+        panic!("expected both to be stored, got {outcome:?}");
+    };
+    for id in ["doc-1", conflict_document_id.as_str()] {
+        assert_eq!(
+            snapshot_document(&connection, id)
+                .expect("snapshot")
+                .collection_associations,
+            missing
+        );
+    }
+}

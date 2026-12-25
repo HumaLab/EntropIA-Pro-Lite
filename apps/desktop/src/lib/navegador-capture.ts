@@ -10,6 +10,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { formatNumber } from './i18n'
 import { hostOf } from './navegador-tabs'
 
 /** Mirrors `CaptureDraft` in `navegador/capture.rs` (the HTML stays in Rust). */
@@ -138,7 +139,7 @@ export function formatBytes(bytes: number): string {
     value /= 1024
     unit++
   }
-  return `${value.toFixed(1)} ${units[unit]}`
+  return `${formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${units[unit]}`
 }
 
 export const CAPTURE_ERROR_CODES = [

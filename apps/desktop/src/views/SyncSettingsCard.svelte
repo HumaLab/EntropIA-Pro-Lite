@@ -7,20 +7,24 @@
    *
    * Surface: fixed EntropIA Cloud endpoint, email/password with Registrar/Iniciar
    * sesión/Cerrar sesión, device list with revoke (ConfirmDialog),
-   * auto-sync toggle + interval, "Sincronizar ahora", storage usage, compact conflicts
-   * summary + logs notification, "Borrar mis datos del servidor" (password ConfirmDialog),
+   * what the account syncs, auto-sync toggle + interval, "Sincronizar ahora",
+   * storage usage, compact conflicts summary + logs notification, "Liberar espacio
+   * en la nube" and "Borrar mis datos del servidor" (password ConfirmDialog),
    * "Re-verificar archivos", and a first-sync preflight confirm when pending blob
    * bytes exceed 500 MB.
    */
   import { onMount, onDestroy } from 'svelte'
-  import { formatDateTime, locale, t } from '$lib/i18n'
+  import { formatDateTime, formatNumber, locale, t } from '$lib/i18n'
   import {
     DEFAULT_SYNC_SERVER_URL,
+    accountSpaceWarning,
     describeSyncError,
     syncAckAllConflicts,
     syncDeleteAccount,
+    syncFreeLibrary,
     syncFullResync,
     syncGetUsage,
+    syncLibraryMissing,
     syncListConflicts,
     syncListDevices,
     syncListPlans,
@@ -32,9 +36,15 @@
     syncRevokeDevice,
     syncGetAuto,
     syncSetAuto,
+    syncGetScope,
+    syncSetScope,
+    syncCheckSpace,
+    type LibraryMissing,
     type PlanCatalogItem,
     type SyncConflict,
     type SyncDevice,
+    type SyncScope,
+    type SyncSpaceCheck,
     type SyncStatus,
     type SyncUsage,
   } from '$lib/sync'
@@ -51,6 +61,8 @@
     IconButton,
     Input,
     NumberField,
+    RadioCard,
+    RadioGroup,
     SelectTrigger,
     StatusBadge,
     Textarea,
@@ -66,7 +78,13 @@
   // ── Live status (from the module-level store) ──
   let status = $state<SyncStatus>(syncStore.status)
   const unsubscribe = syncStore.subscribe((next) => {
+    const synced = next.last_sync_at && next.last_sync_at !== status.last_sync_at
     status = next
+    // The pass may have brought a choice made on another device.
+    if (synced) {
+      void refreshScope()
+      refreshRoom()
+    }
   })
 
   const loggedIn = $derived(status.state !== 'disabled')
@@ -90,6 +108,33 @@
   let email = $state('')
   let password = $state('')
   let showPassword = $state(false)
+
+  // ── What the account syncs ──
+  let scope = $state<SyncScope>('writings')
+  /** With writings only, a full account (507) arrives as the cycle's error, worded
+   * by `classify_error` (src-tauri/src/sync/engine.rs), without a file count. */
+  const writingsDoNotFit = $derived(
+    scope === 'writings' && status.message === 'El almacenamiento del servidor está lleno.'
+  )
+  /** «Todo» is marked but waits for its confirmation. */
+  let showScopeAll = $state(false)
+
+  // ── Room in the account for each choice ──
+  let space = $state<SyncSpaceCheck | null>(null)
+  let checkingSpace = $state(false)
+  const freeSpace = $derived(space ? Math.max(space.quota_bytes - space.used_bytes, 0) : 0)
+  /** The first check decides whether «Todo» can be chosen; the server settles it if it fails. */
+  const allBlocked = $derived(scope === 'writings' && (space ? !space.all.fits : checkingSpace))
+  const noRoom = $derived.by(() => {
+    if (!space || scope !== 'writings') return null
+    if (!space.writings.fits) return 'Writings' as const
+    return space.all.fits ? null : ('All' as const)
+  })
+
+  /** The account is running out of space; once files are left out, that notice replaces it. */
+  const spaceWarning = $derived(
+    status.storage_full || writingsDoNotFit ? null : accountSpaceWarning(status)
+  )
 
   // ── Auto-sync ──
   let autoEnabled = $state(true)
@@ -116,8 +161,13 @@
   let deviceToRevoke = $state<SyncDevice | null>(null)
   let revoking = $state(false)
   let showDeleteAccount = $state(false)
+  let showFreeLibrary = $state(false)
+  // Shared by the two password dialogs, never open at once.
   let deletePassword = $state('')
   let deleting = $state(false)
+  let passwordDialogError = $state<string | null>(null)
+  /** Read each time the free dialog opens; null until it answers. */
+  let libraryMissing = $state<LibraryMissing | null>(null)
   // A full resync keeps running after the user leaves Configuración: coming
   // back reopens its dialog, still confirming, until it ends.
   const FULL_RESYNC_KEY = 'sync:full-resync'
@@ -178,7 +228,7 @@
     const units = ['B', 'KB', 'MB', 'GB', 'TB']
     const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
     const value = bytes / 1024 ** exp
-    return `${value.toFixed(exp === 0 ? 0 : 1)} ${units[exp]}`
+    return `${formatNumber(value, { minimumFractionDigits: exp === 0 ? 0 : 1, maximumFractionDigits: exp === 0 ? 0 : 1 })} ${units[exp]}`
   }
 
   function formatWhen(ms: number): string {
@@ -187,7 +237,46 @@
   }
 
   async function refreshAll() {
-    await Promise.all([refreshDevices(), refreshUsage(), refreshConflicts(), refreshAuto()])
+    await Promise.all([
+      refreshDevices(),
+      refreshUsage(),
+      refreshConflicts(),
+      refreshScope(),
+      refreshAuto(),
+      refreshSpace(),
+    ])
+  }
+
+  async function refreshSpace() {
+    checkingSpace = true
+    try {
+      space = (await syncCheckSpace()) ?? null
+    } catch {
+      // Unknown room: the sizes are not shown, and saving «Todo» checks again.
+      space = null
+    } finally {
+      checkingSpace = false
+    }
+  }
+
+  function refreshRoom() {
+    void refreshUsage()
+    void refreshSpace()
+  }
+
+  /** The option's text, with what it still has to upload from here. */
+  function scopeDescription(text: string, bytes: number | undefined): string {
+    if (bytes === undefined) return text
+    return `${text} ${t('sync.card.spaceToUpload', { size: formatBytes(bytes) })}`
+  }
+
+  async function refreshScope() {
+    try {
+      const stored = await syncGetScope()
+      if (!showScopeAll) scope = stored
+    } catch (error) {
+      setError(error)
+    }
   }
 
   /** The toggle shows what is stored, not its default. */
@@ -334,6 +423,7 @@
       await syncLogout()
       devices = []
       usage = null
+      space = null
       conflicts = []
       syncStore.setStatus(disabledStatus)
     } catch (error) {
@@ -385,6 +475,40 @@
 
   async function confirmPreflight() {
     await handleSyncNow(true)
+  }
+
+  /** «Todo» makes every device upload and download, so it is confirmed first. */
+  function handleScopeChange(next: SyncScope) {
+    scope = next
+    if (next === 'all') showScopeAll = true
+    else void saveScope(next, 'all')
+  }
+
+  function cancelScopeAll() {
+    showScopeAll = false
+    scope = 'writings'
+    // Another device may have chosen «Todo» while the dialog was open.
+    void refreshScope()
+  }
+
+  function confirmScopeAll() {
+    showScopeAll = false
+    void saveScope('all', 'writings')
+  }
+
+  /** Leaves `busy` alone: the choice can change at any time, also mid-sync. */
+  async function saveScope(next: SyncScope, previous: SyncScope) {
+    feedback = null
+    try {
+      await syncSetScope(next)
+      // A pass that ended before the save has put the old choice back.
+      await refreshScope()
+      await syncStore.refresh()
+    } catch (error) {
+      scope = previous
+      setError(error)
+      void refreshSpace()
+    }
   }
 
   async function handleAutoSyncChange() {
@@ -469,17 +593,19 @@
   async function confirmDeleteAccount() {
     if (!deletePassword) return
     deleting = true
+    passwordDialogError = null
     try {
       await syncDeleteAccount(deletePassword)
       showDeleteAccount = false
       deletePassword = ''
       devices = []
       usage = null
+      space = null
       conflicts = []
       await syncStore.refresh()
       setSuccess(t('sync.card.deleteAccountDone'))
     } catch (error) {
-      setError(error)
+      passwordDialogError = describeSyncError(error)
     } finally {
       deleting = false
     }
@@ -488,6 +614,42 @@
   function cancelDeleteAccount() {
     showDeleteAccount = false
     deletePassword = ''
+    passwordDialogError = null
+  }
+
+  async function openFreeLibrary() {
+    showFreeLibrary = true
+    libraryMissing = null
+    try {
+      libraryMissing = await syncLibraryMissing()
+    } catch {
+      // Unknown: warn as if the download had not finished.
+      libraryMissing = { files: 0, complete: false }
+    }
+  }
+
+  async function confirmFreeLibrary() {
+    if (!deletePassword) return
+    deleting = true
+    passwordDialogError = null
+    try {
+      const { freed_bytes } = await syncFreeLibrary(deletePassword)
+      cancelFreeLibrary()
+      setSuccess(t('sync.card.freeLibraryDone', { size: formatBytes(freed_bytes) }))
+      await Promise.all([refreshUsage(), refreshSpace(), syncStore.refresh()])
+    } catch (error) {
+      passwordDialogError = describeSyncError(error)
+      // Another device put the account on «Todo».
+      if (String(error).includes('scope_not_writings')) void refreshScope()
+    } finally {
+      deleting = false
+    }
+  }
+
+  function cancelFreeLibrary() {
+    showFreeLibrary = false
+    deletePassword = ''
+    passwordDialogError = null
   }
 
   // ── Plan change request ──
@@ -672,6 +834,146 @@
           </p>
         </div>
 
+        <!-- ── What the account syncs ── -->
+        <div class="sync-card__block">
+          <h3>{t('sync.card.scopeTitle')}</h3>
+          <RadioGroup
+            bind:value={() => scope, (next) => handleScopeChange(next as SyncScope)}
+            label={t('sync.card.scopeTitle')}
+            hideLabel
+            columnMin="100%"
+          >
+            <RadioCard
+              value="writings"
+              label={t('sync.card.scopeWritings')}
+              description={scopeDescription(
+                t('sync.card.scopeWritingsDescription'),
+                space?.writings.bytes
+              )}
+              wrapDescription
+            />
+            <RadioCard
+              value="all"
+              label={t('sync.card.scopeAll')}
+              description={scopeDescription(t('sync.card.scopeAllDescription'), space?.all.bytes)}
+              disabled={allBlocked}
+              wrapDescription
+            />
+          </RadioGroup>
+          {#if space && space.quota_bytes > 0}
+            <p class="settings__hint">
+              {t('sync.card.spaceFree', {
+                free: formatBytes(freeSpace),
+                total: formatBytes(space.quota_bytes),
+              })}
+            </p>
+          {:else if checkingSpace && !space}
+            <p class="settings__hint" role="status">{t('sync.card.spaceChecking')}</p>
+          {/if}
+          <p class="settings__hint">{t('sync.card.scopeHint')}</p>
+        </div>
+
+        <!-- ── The account has no room for a choice, before anything is uploaded ── -->
+        {#if space && noRoom && !status.storage_full && !writingsDoNotFit}
+          <div
+            class="sync-card__conflict-summary sync-card__full-row"
+            data-testid="sync-no-room-notice"
+          >
+            <div>
+              <strong>{t(`sync.card.noRoom${noRoom}Title`)}</strong>
+              <p class="settings__hint">
+                {t(`sync.card.noRoom${noRoom}Body`, {
+                  size: formatBytes(noRoom === 'All' ? space.all.bytes : space.writings.bytes),
+                  free: formatBytes(freeSpace),
+                })}
+              </p>
+            </div>
+            {#if !pendingPlanRequest}
+              <div class="sync-card__conflict-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onclick={openPlanModal}
+                  disabled={busy !== null}
+                >
+                  {t('sync.card.storageFullAction')}
+                </Button>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- ── The account is running out of space: everything still syncs ── -->
+        {#if spaceWarning}
+          <div
+            class="sync-card__conflict-summary sync-card__full-row"
+            data-testid="sync-space-warning"
+          >
+            <div>
+              <strong>{t(`sync.card.space.${spaceWarning.level}Title`)}</strong>
+              <p class="settings__hint">
+                {t('sync.card.space.body', {
+                  used: formatBytes(spaceWarning.used),
+                  total: formatBytes(spaceWarning.total),
+                  percent: spaceWarning.percent,
+                })}
+                {#if scope === 'writings'}
+                  {t('sync.card.storageFullFree')}
+                {/if}
+              </p>
+            </div>
+            <!-- The notice above, when shown, already has this button. -->
+            {#if !pendingPlanRequest && !noRoom}
+              <div class="sync-card__conflict-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onclick={openPlanModal}
+                  disabled={busy !== null}
+                >
+                  {t('sync.card.storageFullAction')}
+                </Button>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- ── Account storage full: files left out of the last push (507) ── -->
+        {#if status.storage_full || writingsDoNotFit}
+          <div
+            class="sync-card__conflict-summary sync-card__full-row"
+            data-testid="sync-storage-full-notice"
+          >
+            <div>
+              <strong>{t('sync.card.storageFullTitle')}</strong>
+              <p class="settings__hint">
+                {status.storage_full
+                  ? t('sync.card.storageFullBody', {
+                      count: status.storage_full.files,
+                      size: formatBytes(status.storage_full.bytes),
+                    })
+                  : t('sync.card.storageFullWritings')}
+                {#if scope === 'writings'}
+                  {t('sync.card.storageFullFree')}
+                {/if}
+              </p>
+            </div>
+            <!-- A request already in review has its own banner next to the usage. -->
+            {#if !pendingPlanRequest}
+              <div class="sync-card__conflict-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onclick={openPlanModal}
+                  disabled={busy !== null}
+                >
+                  {t('sync.card.storageFullAction')}
+                </Button>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
         <!-- ── Auto-sync ── -->
         <div class="sync-card__block">
           <h3>{t('sync.card.autoSyncTitle')}</h3>
@@ -742,7 +1044,7 @@
         <div class="sync-card__block">
           <div class="sync-card__block-head">
             <h3>{t('sync.card.usageTitle')}</h3>
-            <Button variant="secondary" size="sm" onclick={refreshUsage}>
+            <Button variant="secondary" size="sm" onclick={refreshRoom}>
               {t('sync.card.refreshUsage')}
             </Button>
           </div>
@@ -841,7 +1143,7 @@
       <!-- ── Danger zone ── -->
       <div class="sync-card__block sync-card__block--danger">
         <h3>{t('sync.card.dangerTitle')}</h3>
-        <div class="sync-card__danger-row">
+        <div class="sync-card__danger-row" class:sync-card__danger-row--four={scope === 'writings'}>
           <div class="settings__field--stacked">
             <Button variant="secondary" onclick={handleReverify} disabled={busy !== null}>
               {t('sync.card.reverifyBlobs')}
@@ -854,6 +1156,14 @@
             </Button>
             <p class="settings__hint">{t('sync.card.fullResyncHint')}</p>
           </div>
+          {#if scope === 'writings'}
+            <div class="settings__field--stacked">
+              <Button variant="secondary" onclick={openFreeLibrary} disabled={busy !== null}>
+                {t('sync.card.freeLibrary')}
+              </Button>
+              <p class="settings__hint">{t('sync.card.freeLibraryHint')}</p>
+            </div>
+          {/if}
           <div class="settings__field--stacked">
             <Button
               variant="secondary"
@@ -896,6 +1206,7 @@
     variant="destructive"
     confirming={deleting}
     confirmDisabled={!deletePassword}
+    error={passwordDialogError}
     oncancel={cancelDeleteAccount}
     onconfirm={confirmDeleteAccount}
   >
@@ -906,6 +1217,55 @@
       placeholder={t('sync.card.passwordPlaceholder')}
     />
   </ConfirmDialog>
+{/if}
+
+{#if showFreeLibrary}
+  <ConfirmDialog
+    title={t('sync.card.freeLibraryTitle')}
+    titleId="sync-free-library-title"
+    message={t('sync.card.freeLibraryMessage')}
+    cancelLabel={t('sync.card.deleteAccountCancel')}
+    confirmLabel={t('sync.card.freeLibraryConfirm')}
+    variant="destructive"
+    confirming={deleting}
+    confirmDisabled={!deletePassword || !libraryMissing}
+    error={passwordDialogError}
+    oncancel={cancelFreeLibrary}
+    onconfirm={confirmFreeLibrary}
+  >
+    {#if libraryMissing && (libraryMissing.files > 0 || !libraryMissing.complete)}
+      <p class="surface-message" role="status">
+        {#if libraryMissing.files > 0}
+          {t(
+            libraryMissing.files === 1
+              ? 'sync.card.freeLibraryMissing.one'
+              : 'sync.card.freeLibraryMissing.other',
+            { count: libraryMissing.files }
+          )}
+        {:else}
+          {t('sync.card.freeLibraryIncomplete')}
+        {/if}
+      </p>
+    {/if}
+    <Input
+      label={t('sync.card.passwordLabel')}
+      type="password"
+      bind:value={deletePassword}
+      placeholder={t('sync.card.passwordPlaceholder')}
+    />
+  </ConfirmDialog>
+{/if}
+
+{#if showScopeAll}
+  <ConfirmDialog
+    title={t('sync.card.scopeAllTitle')}
+    titleId="sync-scope-all-title"
+    message={t('sync.card.scopeAllMessage')}
+    cancelLabel={t('sync.preflight.cancel')}
+    confirmLabel={t('sync.card.scopeAllConfirm')}
+    oncancel={cancelScopeAll}
+    onconfirm={confirmScopeAll}
+  />
 {/if}
 
 {#if showFullResync}
@@ -1066,6 +1426,11 @@
     align-items: start;
   }
 
+  /* Between two rows of the grid: half a row would leave a hole. */
+  .sync-card__full-row {
+    grid-column: 1 / -1;
+  }
+
   .sync-card__block {
     display: flex;
     flex-direction: column;
@@ -1207,6 +1572,11 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: var(--space-4);
+  }
+
+  /* Four actions go two by two (or in one column), never three and one. */
+  .sync-card__danger-row--four {
+    grid-template-columns: repeat(auto-fit, minmax(max(240px, 34%), 1fr));
   }
 
   @container pane (max-width: 860px) {
