@@ -492,6 +492,17 @@ NO superes las 15 líneas. NO cortes a mitad de frase.
 Texto:
 {text}`
     expect(resolveSummaryPrompt(legacy)).toBe(DEFAULT_PROMPTS.summaryPrompt)
+    const older = `Resumí este texto de documento histórico en un ÚNICO párrafo conciso. El resumen debe:
+- Tener entre 10 y 15 líneas
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}`
+    expect(resolveSummaryPrompt(older)).toBe(DEFAULT_PROMPTS.summaryPrompt)
     expect(resolveSummaryPrompt(null)).toBe(DEFAULT_PROMPTS.summaryPrompt)
     expect(resolveSummaryPrompt('Resumí en una línea: {text}')).toBe('Resumí en una línea: {text}')
   })

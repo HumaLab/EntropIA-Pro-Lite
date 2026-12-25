@@ -629,8 +629,9 @@ export const DEFAULT_HELP_HISTORY_TURNS = '6'
 export const DEFAULT_HELP_MAX_ROUNDS = '8'
 export const DEFAULT_HELP_LOCAL_ANSWERS = true
 
-/** The summary default before 1.9.21, kept to recognise a stored copy of it. */
-const LEGACY_SUMMARY_PROMPT = `Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
+/** The summary defaults before 1.9.21, kept to recognise a stored copy of one. */
+const LEGACY_SUMMARY_PROMPTS = [
+  `Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
 - Preservar nombres propios, fechas, lugares y eventos clave
 - Estar escrito en el mismo idioma que el texto original (por defecto, español)
 - SIEMPRE terminar con una oración completa que termine en punto
@@ -638,10 +639,21 @@ const LEGACY_SUMMARY_PROMPT = `Resumí este texto de documento histórico en uno
 NO superes las 15 líneas. NO cortes a mitad de frase.
 
 Texto:
-{text}`
+{text}`,
+  `Resumí este texto de documento histórico en un ÚNICO párrafo conciso. El resumen debe:
+- Tener entre 10 y 15 líneas
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}`,
+]
 
 /** The summary prompt in force: an untouched copy of the old default is not a choice. */
 export function resolveSummaryPrompt(stored: string | null | undefined): string {
   const prompt = stored?.trim()
-  return !prompt || prompt === LEGACY_SUMMARY_PROMPT.trim() ? DEFAULT_PROMPTS.summaryPrompt : prompt
+  return !prompt || LEGACY_SUMMARY_PROMPTS.includes(prompt) ? DEFAULT_PROMPTS.summaryPrompt : prompt
 }

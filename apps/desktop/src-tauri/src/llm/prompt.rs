@@ -146,10 +146,11 @@ NO superes las 15 líneas. NO cortes a mitad de frase.
 Texto:
 {text}"#;
 
-/// The summary default before 1.9.21. It demanded 10 to 15 lines whatever the
-/// source, so a three-line page came back padded with invented facts. A stored
-/// copy of it byte for byte resolves to the current default.
-pub const LEGACY_DEFAULT_SUMMARY_PROMPT: &str = r#"Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
+/// The summary defaults before 1.9.21. They demanded 10 to 15 lines whatever
+/// the source, so a three-line page came back padded with invented facts. A
+/// stored copy of one, byte for byte, resolves to the current default.
+pub const LEGACY_DEFAULT_SUMMARY_PROMPTS: [&str; 2] = [
+    r#"Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
 - Preservar nombres propios, fechas, lugares y eventos clave
 - Estar escrito en el mismo idioma que el texto original (por defecto, español)
 - SIEMPRE terminar con una oración completa que termine en punto
@@ -157,7 +158,18 @@ pub const LEGACY_DEFAULT_SUMMARY_PROMPT: &str = r#"Resumí este texto de documen
 NO superes las 15 líneas. NO cortes a mitad de frase.
 
 Texto:
-{text}"#;
+{text}"#,
+    r#"Resumí este texto de documento histórico en un ÚNICO párrafo conciso. El resumen debe:
+- Tener entre 10 y 15 líneas
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}"#,
+];
 
 /// Second (and later) map-reduce pass: fuse per-chunk summaries into the same
 /// shape as [`DEFAULT_SUMMARY_PROMPT`]. Internal step, not a user
