@@ -26,6 +26,9 @@ pub(crate) const SYNC_SESSION_INCARNATION_KEY: &str = "sync_session_incarnation"
 /// Files the last cycle left out for lack of space (JSON of the engine's
 /// `StorageFullNotice`); absent while everything fits.
 pub(crate) const STORAGE_FULL_KEY: &str = "storage_full";
+/// Space used by the account and its limit (JSON of the engine's
+/// `AccountSpace`) as of the last cycle; absent without a limit.
+pub(crate) const ACCOUNT_SPACE_KEY: &str = "account_space";
 
 // ---------------------------------------------------------------------------
 // sync_meta typed accessors (used across the push/pull slices)
@@ -252,6 +255,7 @@ const SESSION_META_KEYS: &[&str] = &[
     "library_generation",
     LIBRARY_PULL_OPEN_KEY,
     STORAGE_FULL_KEY,
+    ACCOUNT_SPACE_KEY,
 ];
 
 /// Set while a cycle that syncs everything runs, and left behind when it stops

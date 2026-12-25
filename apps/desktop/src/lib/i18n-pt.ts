@@ -2796,6 +2796,9 @@ export const pt: PartialDictionary = {
     'Arquivo grande demais para o servidor: {file} ({size})',
   'sync.statusbar.storageFull': 'Sem espaço na nuvem',
   'sync.statusbar.storageFullDetail': 'Arquivos não enviados por falta de espaço: {count} ({size})',
+  'sync.statusbar.space.low': 'Pouco espaço na nuvem ({percent}%)',
+  'sync.statusbar.space.critical': 'Nuvem quase cheia ({percent}%)',
+  'sync.statusbar.spaceDetail': 'Espaço usado na nuvem: {used} de {total} ({percent}%)',
   'sync.card.title': 'Sincronização na nuvem',
   'sync.card.description':
     'Sincronize seus escritos, ou todos os seus dados e arquivos, entre dispositivos. Opcional: se você não ativá-la, nada sai do seu computador.',
@@ -2884,6 +2887,10 @@ export const pt: PartialDictionary = {
   'sync.card.storageFullFree':
     'Você também pode liberar espaço na nuvem, com o botão da zona de perigo, mais abaixo.',
   'sync.card.storageFullAction': 'Pedir mais espaço',
+  'sync.card.space.lowTitle': 'Resta pouco espaço na nuvem',
+  'sync.card.space.criticalTitle': 'Seu espaço na nuvem está quase cheio',
+  'sync.card.space.body':
+    'Você usou {used} de {total} ({percent}%). Quando encher, os arquivos novos não serão enviados e o restante continuará sincronizando. Peça mais espaço ou apague arquivos que não usa.',
   'sync.card.oversizedTitle': 'Um arquivo não pode ser sincronizado',
   'sync.card.oversizedBody':
     '«{file}» ({size}) excede o limite do servidor ({limit}). Peça ao administrador do servidor para aumentar o limite ou substitua o arquivo por um menor.',

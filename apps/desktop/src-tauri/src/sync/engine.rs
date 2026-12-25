@@ -49,8 +49,8 @@ use crate::sync::push::{
 };
 use crate::sync::research_capture::{OUTBOX_PREFIX, RECEIVE_PREFIX};
 use crate::sync::session::{
-    meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64, read_token, LIBRARY_PULL_OPEN_KEY,
-    STORAGE_FULL_KEY,
+    meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64, read_token, ACCOUNT_SPACE_KEY,
+    LIBRARY_PULL_OPEN_KEY, STORAGE_FULL_KEY,
 };
 use crate::sync::web_blobs;
 use crate::writing::sync_capture;
@@ -113,6 +113,14 @@ pub struct OversizedBlobNotice {
 pub struct StorageFullNotice {
     pub files: i64,
     pub bytes: i64,
+}
+
+/// Space used by the account and its limit, both from `GET /v1/usage`. The
+/// frontend warns from here before the account fills up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSpace {
+    pub used_bytes: i64,
+    pub quota_bytes: i64,
 }
 
 /// The files the account had no room for in one cycle, over every push and the
@@ -185,6 +193,9 @@ pub struct SyncStatus {
     /// Files that did not fit in the account's storage: `None` while all fit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_full: Option<StorageFullNotice>,
+    /// The account's space as of the last cycle: `None` without a limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_space: Option<AccountSpace>,
 }
 
 impl SyncStatus {
@@ -200,6 +211,7 @@ impl SyncStatus {
             message: None,
             oversized_blob: None,
             storage_full: None,
+            account_space: None,
         }
     }
 }
@@ -900,6 +912,10 @@ pub async fn run_cycle<A: SyncApi>(
         ));
     }
     record_storage_full(conn, &notice)?;
+    // Only a warning depends on it: without an answer the last one stays.
+    if let Err(error) = refresh_account_space(api, token, conn).await {
+        warn(format!("No se pudo leer el espacio de la cuenta: {error}"));
+    }
 
     // Record the successful sync time (PROTOCOL step 9 status payload).
     meta_set_i64(conn, "last_sync_at", now_ms()).map_err(|e| CycleError::Fatal { message: e })?;
@@ -1451,6 +1467,24 @@ fn record_storage_full(conn: &Connection, notice: &StorageFullNotice) -> Result<
     saved.map_err(|e| CycleError::Fatal { message: e })
 }
 
+/// Keeps the account's used space and limit, for [`build_status`].
+async fn refresh_account_space<A: SyncApi>(
+    api: &A,
+    token: &str,
+    conn: &Connection,
+) -> Result<(), String> {
+    let usage = api.usage(token).await.map_err(String::from)?;
+    if usage.quota_bytes <= 0 {
+        return meta_delete(conn, ACCOUNT_SPACE_KEY);
+    }
+    let space = AccountSpace {
+        used_bytes: usage.blobs_bytes.max(0),
+        quota_bytes: usage.quota_bytes,
+    };
+    let json = serde_json::to_string(&space).map_err(|e| e.to_string())?;
+    meta_set(conn, ACCOUNT_SPACE_KEY, &json)
+}
+
 // ---------------------------------------------------------------------------
 // schema_tag + status helpers
 // ---------------------------------------------------------------------------
@@ -1561,6 +1595,10 @@ pub fn build_status(conn: &Connection, state: SyncState, message: Option<String>
         .flatten()
         .filter(|_| files_sync)
         .and_then(|json| serde_json::from_str(&json).ok());
+    let account_space = meta_get(conn, ACCOUNT_SPACE_KEY)
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str(&json).ok());
     SyncStatus {
         state,
         last_sync_at,
@@ -1580,6 +1618,7 @@ pub fn build_status(conn: &Connection, state: SyncState, message: Option<String>
         message,
         oversized_blob,
         storage_full,
+        account_space,
     }
 }
 
@@ -1731,6 +1770,7 @@ mod close_tests {
             message: None,
             oversized_blob: None,
             storage_full: None,
+            account_space: None,
         }
     }
 

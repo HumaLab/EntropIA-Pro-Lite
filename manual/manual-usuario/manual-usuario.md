@@ -1457,6 +1457,8 @@ La elección se aplica a todos tus equipos: la hacés en uno y los demás la ado
 
 Debajo de cada opción ves cuánto falta subir desde este equipo, y después el espacio libre en la nube. Si **Todo** no entra en tu plan, no se puede elegir: seguí con **Solo escritos** o usá **Pedir más espacio**. El cálculo cuenta los archivos de este equipo, no los que falte subir desde los demás.
 
+Cuando tu cuenta llega al 80 % de su espacio, el indicador inferior y la pestaña **Sincronización** te avisan, y al 95 % te dicen que está casi llena. Si se llena, los archivos nuevos esperan en tu equipo y lo demás se sigue sincronizando: se suben solos cuando haya lugar. Para tener más, usá **Pedir más espacio** o borrá archivos que no uses.
+
 > **Atención:** con **Solo escritos**, tus fotos y colecciones no quedan respaldadas en la nube. Para protegerlas, hacé [copias de seguridad](#copias-de-seguridad).
 
 EntropIA (Lite y Pro) usa el servicio incluido; no podés cambiar su dirección ni elegir colecciones individuales para sincronizar. Con **Todo**, EntropIA también puede pedirte confirmación si la primera sincronización supera los 500 MiB (unos 525 MB).

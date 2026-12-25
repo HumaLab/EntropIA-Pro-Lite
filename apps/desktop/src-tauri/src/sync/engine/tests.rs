@@ -1043,6 +1043,41 @@ async fn a_full_account_keeps_syncing_and_reports_the_files_left_out() {
     );
 }
 
+/// With either scope: the writings also fill the account.
+#[tokio::test]
+async fn the_status_carries_the_space_of_the_account_after_a_cycle() {
+    for scope in ["all", "writings"] {
+        let conn = engine_session_db();
+        let dir = tmp_app_dir();
+        let api = MockSyncApi::default();
+        *api.account_scope.lock().unwrap() = scope.to_string();
+        let space = || build_status(&conn, SyncState::Idle, None).account_space;
+        let account = |used, quota| {
+            let mut usage = api.usage.lock().unwrap();
+            usage.blobs_bytes = used;
+            usage.quota_bytes = quota;
+        };
+        assert_eq!(space(), None);
+
+        account(80, 100);
+        run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+            .await
+            .expect("cycle");
+        let known = Some(AccountSpace {
+            used_bytes: 80,
+            quota_bytes: 100,
+        });
+        assert_eq!(space(), known, "{scope}");
+
+        // A plan without a limit has nothing to warn about.
+        account(80, 0);
+        run_cycle(&api, "tok", &conn, dir.path(), &no_warn())
+            .await
+            .expect("cycle");
+        assert_eq!(space(), None, "{scope}");
+    }
+}
+
 #[tokio::test]
 async fn set_aside_blob_is_not_retried_while_nothing_changed() {
     let conn = engine_session_db();

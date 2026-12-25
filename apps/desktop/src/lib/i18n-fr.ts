@@ -2853,6 +2853,9 @@ export const fr: PartialDictionary = {
     'Fichier trop volumineux pour le serveur : {file} ({size})',
   'sync.statusbar.storageFull': 'Espace cloud saturé',
   'sync.statusbar.storageFullDetail': 'Fichiers non envoyés faute d’espace : {count} ({size})',
+  'sync.statusbar.space.low': 'Peu d’espace cloud ({percent} %)',
+  'sync.statusbar.space.critical': 'Cloud presque plein ({percent} %)',
+  'sync.statusbar.spaceDetail': 'Espace cloud utilisé : {used} sur {total} ({percent} %)',
   'sync.card.title': 'Synchronisation cloud',
   'sync.card.description':
     'Synchronisez vos écrits, ou toutes vos données et tous vos fichiers, entre appareils. Facultatif : si vous ne l’activez pas, rien ne quitte votre machine.',
@@ -2942,6 +2945,10 @@ export const fr: PartialDictionary = {
   'sync.card.storageFullFree':
     'Vous pouvez aussi libérer de l’espace dans le cloud, avec le bouton de la zone de danger, plus bas.',
   'sync.card.storageFullAction': 'Demander plus d’espace',
+  'sync.card.space.lowTitle': 'Il vous reste peu d’espace dans le cloud',
+  'sync.card.space.criticalTitle': 'Votre espace cloud est presque plein',
+  'sync.card.space.body':
+    'Vous avez utilisé {used} sur {total} ({percent} %). Une fois l’espace saturé, les nouveaux fichiers ne seront plus envoyés et le reste continuera de se synchroniser. Demandez plus d’espace ou supprimez des fichiers inutiles.',
   'sync.card.oversizedTitle': 'Un fichier ne peut pas être synchronisé',
   'sync.card.oversizedBody':
     '« {file} » ({size}) dépasse la limite du serveur ({limit}). Demandez à l’administrateur du serveur d’augmenter la limite ou remplacez le fichier par un plus petit.',

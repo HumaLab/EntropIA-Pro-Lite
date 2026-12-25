@@ -3663,25 +3663,28 @@
 - «Tabla {table} · fila {row}»
 - «También las colecciones, las fotos, los archivos y el resto de la base de datos. Ocupa más espacio.»
 - «También podés liberar espacio en la nube, con el botón de la zona de riesgo, más abajo.»
+- «Te queda poco espacio en la nube»
 - «Te quedaste sin espacio en la nube»
 - «Todavía no se sincronizó»
 - «Todo»
 - «Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.»
+- «Tu espacio en la nube está casi lleno»
 - «Tus escritos no entran en tu plan»
 - «URL del servidor»
 - «Un archivo no se puede sincronizar»
+- «Usaste {used} de {total} ({percent} %). Cuando se llene, los archivos nuevos no se van a subir y lo demás se va a seguir sincronizando. Pedí más espacio o borrá archivos que no uses.»
 - «Usá una URL https (o http solo para localhost).»
 - «Ver detalle»
 - «Visto: {when}»
 - «Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos.»
 - «Zona de riesgo»
+
+### card (3/3)
+
 - «https://sync.tu-dominio.com»
 - «tu@email.com»
 - «{count} conflictos pendientes. El detalle se registró como advertencia en Logs.»
 - ««Todo» no entra en tu plan»
-
-### card (3/3)
-
 - ««{file}» ({size}) fue rechazado por el servidor por exceder el tamaño máximo. Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
 - ««{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
 - «¿Liberar espacio en la nube?»
@@ -3710,7 +3713,10 @@
 - «Archivos sin subir por falta de espacio: {count} ({size})»
 - «Cambios pendientes: {count}»
 - «Conflictos: {count}»
+- «Espacio usado en la nube: {used} de {total} ({percent} %)»
 - «Estado de sincronización»
+- «Nube casi llena ({percent} %)»
+- «Poco espacio en la nube ({percent} %)»
 - «Revisá el reloj del dispositivo»
 - «Sin conexión»
 - «Sin espacio en la nube»

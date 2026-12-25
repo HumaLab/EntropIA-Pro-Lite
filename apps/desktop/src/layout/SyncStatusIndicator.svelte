@@ -13,7 +13,7 @@
   import { workspace } from '$lib/workspace'
   import { requestSettingsTab } from '$lib/settings-tab-request'
   import { syncStore, badgeVariantForState } from '$lib/sync-store'
-  import { describeSyncError, type SyncStatus } from '$lib/sync'
+  import { accountSpaceWarning, describeSyncError, type SyncStatus } from '$lib/sync'
   import { tooltip, StatusBadge } from '@entropia/ui'
 
   let status = $state<SyncStatus>(syncStore.status)
@@ -37,8 +37,15 @@
       /reloj del dispositivo|clock[_ ]skew|device clock/i.test(status.message ?? '')
   )
 
+  const spaceWarning = $derived(accountSpaceWarning(status))
+
   const variant = $derived(
-    badgeVariantForState(status.state, status.conflicts, clockWarning, Boolean(status.storage_full))
+    badgeVariantForState(
+      status.state,
+      status.conflicts,
+      clockWarning,
+      Boolean(status.storage_full || spaceWarning)
+    )
   )
 
   const label = $derived.by(() => {
@@ -54,7 +61,11 @@
         return t('sync.statusbar.error')
       case 'idle':
       default:
-        return t(status.storage_full ? 'sync.statusbar.storageFull' : 'sync.statusbar.idle')
+        if (status.storage_full) return t('sync.statusbar.storageFull')
+        if (spaceWarning) {
+          return t(`sync.statusbar.space.${spaceWarning.level}`, { percent: spaceWarning.percent })
+        }
+        return t('sync.statusbar.idle')
     }
   })
 
@@ -102,6 +113,14 @@
         t('sync.statusbar.storageFullDetail', {
           count: status.storage_full.files,
           size: formatBytes(status.storage_full.bytes),
+        })
+      )
+    if (spaceWarning)
+      lines.push(
+        t('sync.statusbar.spaceDetail', {
+          used: formatBytes(spaceWarning.used),
+          total: formatBytes(spaceWarning.total),
+          percent: spaceWarning.percent,
         })
       )
     if (status.message) lines.push(describeSyncError(status.message))

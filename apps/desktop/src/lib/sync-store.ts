@@ -140,7 +140,7 @@ export function badgeVariantForState(
   state: SyncState,
   conflicts: number,
   clockWarning = false,
-  storageFull = false
+  spaceWarning = false
 ): 'success' | 'neutral' | 'info' | 'warning' | 'danger' {
   // Unacknowledged conflicts dominate even an otherwise-idle state.
   if (conflicts > 0) return 'danger'
@@ -155,7 +155,7 @@ export function badgeVariantForState(
     case 'idle':
     case 'disabled':
     default:
-      return storageFull ? 'warning' : 'success'
+      return spaceWarning ? 'warning' : 'success'
   }
 }
 
