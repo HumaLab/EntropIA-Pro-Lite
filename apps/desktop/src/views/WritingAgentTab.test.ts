@@ -621,6 +621,19 @@ describe('after a send', () => {
  * writer types, attaches, removes, focuses the input, or settles a send.
  */
 describe('the passage an action is about', () => {
+  it('says that the citations of the passage are not sent', async () => {
+    render(WritingAgentTab, {
+      props: {
+        documentId: 'doc1',
+        hasChat: true,
+        selection: () => 'el parrafo',
+        selectionCitations: () => 1,
+      },
+    })
+
+    expect(await screen.findByText(/La selección tiene una cita/)).toBeInTheDocument()
+  })
+
   it('sends the passage captured when the action was pressed, even if the selection collapses mid-flight', async () => {
     let sel = 'el parrafo'
     render(WritingAgentTab, {

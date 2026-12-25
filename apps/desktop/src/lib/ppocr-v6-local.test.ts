@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_ML } from './capabilities'
 import { isInflight } from './inflight.svelte'
 import {
+  missesOrientation,
   OCRL_PACKAGE_DOWNLOAD,
   ppocrV6DeleteModels,
   ppocrV6DownloadModels,
   ppocrV6LocalInfo,
+  type PpocrV6LocalInfo,
 } from './ppocr-v6-local'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
@@ -101,5 +103,15 @@ describe.runIf(LOCAL_ML)('the background download of Pro', () => {
     await expect(download).rejects.toThrow('Verificación fallida')
     expect(isInflight(OCRL_PACKAGE_DOWNLOAD)).toBe(false)
     expect(unlisten).toHaveBeenCalledTimes(handlers.size)
+  })
+})
+
+describe('missesOrientation', () => {
+  const info = { installed: true, orientation_installed: false } as PpocrV6LocalInfo
+
+  it('is true only for an installed package without the orientation model', () => {
+    expect(missesOrientation(info)).toBe(true)
+    expect(missesOrientation({ ...info, orientation_installed: true })).toBe(false)
+    expect(missesOrientation({ ...info, installed: false })).toBe(false)
   })
 })

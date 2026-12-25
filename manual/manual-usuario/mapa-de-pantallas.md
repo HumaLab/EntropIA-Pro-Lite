@@ -384,6 +384,7 @@
 - «Se detiene al terminar el documento en curso.» `batch.trialStopping`
 - «Se perderán las correcciones manuales y el reprocesamiento podrá reemplazar este registro. ¿Querés restaurar el original?» `batch.schemaRecordRestoreWarning`
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
+- «Se resuelve en este equipo; solo un documento sin entidades detectadas pasa a una consulta paga a OpenRouter.» `batch.nerLocalFirstNotice`
 - «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
 - «Se suma cada respuesta recibida, incluidos los reintentos.» `batch.usageIncludesRetries`
 - «Seleccionar todas» `batch.selectAll`
@@ -416,12 +417,12 @@
 - «Tripletes» `batch.opTriples`
 - «Usá un array JSON con los campos exactos de cada nivel. Usá texto para los valores y objetos para los grupos. Si se repiten, usá listas; si faltan, null o una lista vacía.» `batch.schemaInvalidExample`
 - «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
-- «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
-- «Ver detalle» `batch.viewDetail`
-- «Ver intentos de {kind} · {asset}» `batch.expandTask`
 
 ### Varios (7/7)
 
+- «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
+- «Ver detalle» `batch.viewDetail`
+- «Ver intentos de {kind} · {asset}» `batch.expandTask`
 - «Ver registro» `batch.schemaRecordDetails`
 - «Ver registro {record} de {document}, prueba {run}» `batch.trialRecordLabel`
 - «Ver resultados» `batch.schemaResults`
@@ -447,6 +448,7 @@
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
+- «{count} seleccionada» `batch.selectedCount.one`
 - «{count} seleccionadas» `batch.selectedCount`
 - «{count} ya procesados» `batch.planDone.other`
 - «{done} de {total}» `batch.trialProgress`
@@ -3296,6 +3298,15 @@
 - «Modelo Parakeet descargado.»
 - «Reintentar descarga»
 
+### ppocrV6Local
+
+- «Borrar paquete de OCRL»
+- «Descargar detector de orientación ({size})»
+- «Descargar paquete ({size})»
+- «Falta el detector de orientación: las páginas giradas se leen como están y salen ilegibles.»
+- «No está instalado. Solo hace falta si elegís este motor en Motores.»
+- «Paquete de OCRL instalado.»
+
 ### promptValidation
 
 - «Debe incluir el placeholder {text}.»
@@ -3440,7 +3451,6 @@
 - «Asistentes» `settings.assistantsTab`
 - «AssemblyAI» `settings.assemblyai.title`
 - «Ayuda» `settings.helpTab`
-- «Borrar paquete de OCRL» `settings.ppocrV6Local.delete`
 - «Cambios sin guardar» `settings.unsavedChanges`
 - «Cargando la configuración…» `settings.loading`
 - «Clave cargada: {key}» `settings.loadedKey`
@@ -3461,14 +3471,13 @@
 - «Desactivado» `settings.optionDisabled`
 - «Descargable» `settings.badge.downloadable`
 - «Descargar modelos (~1,8 GB)» `settings.paddleVlLocal.download`
-- «Descargar paquete ({size})» `settings.ppocrV6Local.download`
 - «Descartar» `settings.discardConfirm`
 - «Descartar cambios» `settings.discardTitle`
+- «Deshabilitado: nada se envía a {service}. La dirección, la clave y los modelos quedan guardados.» `settings.provider.enabledOff`
+- «Detección de diseño de página» `settings.layoutThreshold.title`
 
 ### Varios (2/4)
 
-- «Deshabilitado: nada se envía a {service}. La dirección, la clave y los modelos quedan guardados.» `settings.provider.enabledOff`
-- «Detección de diseño de página» `settings.layoutThreshold.title`
 - «Detectar hablantes» `settings.sttLocalDiarize.label`
 - «Dictado en vivo» `settings.liveDictation`
 - «Dirección de tu servidor (vLLM, Ollama, pasarela propia). Cada tarea manda el modelo que tiene en Model Params, así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.» `settings.openaiCompatibleBaseUrl.description`
@@ -3499,25 +3508,23 @@
 - «Model Params» `settings.modelParamsTab`
 - «Modelo generativo» `settings.model`
 - «Modelo no encontrado» `settings.badge.notFound`
-
-### Varios (3/4)
-
 - «Modelos PaddleOCR-VL instalados.» `settings.paddleVlLocal.modelsReady`
 - «Modelos locales» `settings.localModelsTab`
 - «Modelos sugeridos desde OpenRouter» `settings.suggestedModels`
 - «Modo LLM» `settings.llmModeTitle`
+
+### Varios (3/4)
+
 - «Modo OCRH» `settings.ocrhModeTitle`
 - «Modo STT» `settings.sttModeTitle`
 - «Mostrar API key» `settings.showApiKey`
 - «Motores» `settings.enginesTab`
 - «No está en el catálogo de OpenRouter: se valida al crear.» `settings.modelList.unknownModel`
-- «No está instalado. Solo hace falta si elegís este motor en Motores.» `settings.ppocrV6Local.optional`
 - «No se pudo guardar la clave: el sistema no tiene un llavero disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a guardar.» `settings.credentialStoreUnavailable`
 - «Obtener API key» `settings.getApiKeyShort`
 - «Obtener API key en {provider}» `settings.getApiKeyLink`
 - «Ocultar API key» `settings.hideApiKey`
 - «OpenRouter» `settings.openrouter.title`
-- «Paquete de OCRL instalado.» `settings.ppocrV6Local.modelsReady`
 - «Para elegir un modelo de la lista, primero cargá la clave de OpenRouter.» `settings.modelList.noKey`
 - «Parakeet y Whisper muestran transcripciones parciales mientras hablás, sin enviar audio a la nube. La demora depende de tu equipo.» `settings.liveDictationLocalHint`
 - «Português» `settings.languageOptionPt`
@@ -3538,13 +3545,13 @@
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
 - «Solo para dictar con el micrófono. No cambia la transcripción de audios importados.» `settings.liveDictationScope`
-
-### Varios (4/4)
-
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
+
+### Varios (4/4)
+
 - «Usar esta API» `settings.apiSwitch.label`
 - «Usar este proveedor» `settings.provider.enabled`
 - «Ver modelos por tarea» `settings.openaiCompatibleBaseUrl.openModelParams`
@@ -4028,7 +4035,7 @@
 - «Restaurar «{title}»»
 - ««{title}» volvió a la lista.»
 
-### Varios (1/9)
+### Varios (1/10)
 
 - «(sin verificar)» `writing.zoteroLibraryUnverified`
 - «1 pieza de contexto enviada» `writing.agentSentCount.one`
@@ -4077,7 +4084,7 @@
 - «Buscá en tus colecciones para citar una fuente.» `writing.corpusStart`
 - «Buscá entre tus notas para citarlas o vincularlas.» `writing.notesStart`
 
-### Varios (2/9)
+### Varios (2/10)
 
 - «Búsqueda por significado no disponible: sin espacio semántico activo. Solo se muestran coincidencias de texto.» `writing.zoteroSemanticLexicalOnly`
 - «Cambios pendientes» `writing.status.pending`
@@ -4120,7 +4127,7 @@
 - «El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.» `writing.agentTargetChanged`
 - «El vínculo queda vivo: si la nota cambia, te lo avisamos sin tocar tu texto.» `writing.notesLinkHelp`
 
-### Varios (3/9)
+### Varios (3/10)
 
 - «Elegí una acción» `writing.agentPick`
 - «Elegí una versión para verla.» `writing.historyPick`
@@ -4157,7 +4164,7 @@
 - «Exacto: {words}» `writing.searchFoundExact`
 - «Exportando…» `writing.exportRunning`
 
-### Varios (4/9)
+### Varios (4/10)
 
 - «Falta la credencial de OpenRouter. Cargala en Configuración y el agente queda disponible.» `writing.agentNoCredential`
 - «Fecha» `writing.zoteroDetailDate`
@@ -4188,21 +4195,27 @@
 - «Insertar como vínculo» `writing.notesLink`
 - «Insertar debajo» `writing.agentInsertBelow`
 - «Investigación» `writing.research`
+- «La biblioteca cambió mientras se sincronizaba. Vuelve a empezar sola en un momento.» `writing.zoteroBibliographySyncRestarting`
 - «La fuente cambió desde que citaste» `writing.sourceModifiedTitle`
 - «La fuente de esta cita ya no está» `writing.sourceMissingTitle`
 - «La nota cambió desde que la vinculaste» `writing.noteChangedTitle`
 - «La nota vinculada ya no está» `writing.noteMissingTitle`
 - «La otra persona lo recibe en su próxima sincronización y los cambios de cada uno le llegan al otro.» `writing.shareHint`
 - «La propuesta repite el pasaje» `writing.agentEchoRepeat`
+- «La selección tiene una cita. El agente no la recibe, y al reemplazar el pasaje se quita: usá «Insertar debajo» para conservarla.» `writing.agentCitationsLeftOut.one`
+
+### Varios (5/10)
+
+- «La selección tiene {count} citas. El agente no las recibe, y al reemplazar el pasaje se quitan: usá «Insertar debajo» para conservarlas.» `writing.agentCitationsLeftOut`
+- «La sincronización falló: Zotero devolvió una respuesta que no se pudo leer. Probá de nuevo.» `writing.zoteroBibliographySyncBadAnswer`
+- «La sincronización falló: Zotero no responde. Abrí Zotero y volvé a sincronizar.» `writing.zoteroBibliographySyncNoAnswer`
+- «La sincronización falló: esa biblioteca no existe en este Zotero.» `writing.zoteroBibliographySyncNoLibrary`
 - «La sincronización se canceló.» `writing.zoteroBibliographySyncCancelled`
 - «Las citas no se pudieron volver a generar: {message}. El archivo se exportó igual, con lo último que cada cita mostraba.» `writing.exportTrouble`
 - «Leyendo la biblioteca…» `writing.zoteroLoading`
 - «Leyendo la ficha…» `writing.zoteroDetailLoading`
 - «Listo» `writing.citeDone`
 - «Listo, ya estás conectado. Elegí el sitio y envialo.» `writing.siteConnected`
-
-### Varios (5/9)
-
 - «Listo: el artículo está en hlab.com.ar.» `writing.publishDone`
 - «Listo: {email} lo recibe en su próxima sincronización.» `writing.shareDone`
 - «Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.» `writing.publishHint`
@@ -4224,6 +4237,9 @@
 - «No disponible» `writing.agentUnavailable`
 - «No hay espacio para el esquema con este ancho.» `writing.outlineNoRoom`
 - «No hay sugerencias pendientes.» `writing.agentNonePending`
+
+### Varios (6/10)
+
 - «No hay un modelo de chat configurado, así que el agente no puede proponer nada. Escribir a mano sigue funcionando igual.» `writing.agentNoModel`
 - «No se aprobó la conexión. Probá de nuevo.» `writing.siteConnectTimeout`
 - «No se exportó nada. DOCX debe conservar {elements}, y con esta configuración se perdería. Corregilo o elegí otro formato.» `writing.exportRefused`
@@ -4237,9 +4253,6 @@
 - «Nota al pie» `writing.exportCiteFootnote`
 - «Nota creada en «{item}».» `writing.noteCreated`
 - «Nota insertada en el manuscrito.» `writing.notesInserted`
-
-### Varios (6/9)
-
 - «Obra no disponible en Zotero» `writing.zoteroDetailLost`
 - «Ocultar tags automáticos» `writing.zoteroAutomaticTagsHide`
 - «Otra ventana guardó este documento mientras escribías, así que reintentar pisaría ese trabajo. Lo que escribiste sigue acá y en el registro de recuperación: copialo antes de volver a abrir el documento.» `writing.saveConflict`
@@ -4256,6 +4269,9 @@
 - «Procesando «{title}» · ~{eta} restantes» `writing.zoteroBibliographyCurrentEta`
 - «Procesando «{title}»: página {done} de {total}» `writing.zoteroBibliographyCurrentPages`
 - «Procesando «{title}»: página {done} de {total} · ~{eta} restantes» `writing.zoteroBibliographyCurrentPagesEta`
+
+### Varios (7/10)
+
 - «Publicación» `writing.zoteroDetailPublication`
 - «Página» `writing.locatorPage`
 - «Página {page}» `writing.corpusPage`
@@ -4274,9 +4290,6 @@
 - «Resumen» `writing.zoteroDetailAbstract`
 - «Revisión {revision}» `writing.revision`
 - «Se abrió una ventana: entrá con tu cuenta y aprobá la conexión.» `writing.siteConnecting`
-
-### Varios (7/9)
-
 - «Se elimina «{title}» y todo lo que hay debajo: {words} palabra(s) en {headings} título(s). Se puede deshacer con Ctrl+Z, pero el autoguardado lo persiste enseguida.» `writing.sectionDeleteMessage`
 - «Se quitaron {count} marcador(es) de nota al pie sin nota asociada, que impedían abrir el documento. El cambio se guarda con tu próxima edición.» `writing.repaired`
 - «Sección» `writing.locatorSection`
@@ -4296,6 +4309,9 @@
 - «Sincronizada. Obras nuevas o actualizadas: {works}. Adjuntos nuevos: {attachments}.» `writing.zoteroBibliographySyncDone`
 - «Sincronizado el {date}» `writing.zoteroDetailSynced`
 - «Sincronizando…» `writing.zoteroBibliographySyncRunning`
+
+### Varios (8/10)
+
 - «Sincronizando… {done} de {total} obras» `writing.zoteroBibliographySyncRunningOf`
 - «Sincronizar biblioteca» `writing.zoteroBibliographySync`
 - «Sobre qué se apoya» `writing.agentEvidence`
@@ -4308,9 +4324,6 @@
 - «Subir la sección» `writing.sectionUp`
 - «Sugerencias para revisar» `writing.agentPending`
 - «Texto citado y nota» `writing.exportCiteQuote`
-
-### Varios (8/9)
-
 - «Texto original» `writing.agentOriginal`
 - «Texto propuesto» `writing.agentProposed`
 - «Tipo» `writing.zoteroDetailType, writing.zoteroLibraryType`
@@ -4337,6 +4350,9 @@
 - «Volver a los documentos» `writing.backToList`
 - «Volver a los resultados» `writing.corpusBack`
 - «Volver a referencias» `writing.zoteroBack`
+
+### Varios (9/10)
+
 - «Vuelve a leer el catálogo de Zotero; no reinicia el procesamiento en curso» `writing.zoteroBibliographySyncReread`
 - «Ya nombré al autor en mi frase» `writing.citeSuppress`
 - «Ya tengo cuenta» `writing.cloudLogin`
@@ -4347,9 +4363,6 @@
 - «configurá GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonOcr`
 - «configurá OpenRouter en Configuración» `writing.zoteroBlockedReasonEmbedding`
 - «configurá OpenRouter en Configuración y GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonEmbeddingAndOcr`
-
-### Varios (9/9)
-
 - «falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales» `writing.zoteroBlockedReasonOcrl`
 - «falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales, o elegí OCRH para la Biblioteca en Configuración › APIs remotas» `writing.zoteroBlockedReasonOcrlOrOcrh`
 - «p. ej. 0, 6680944» `writing.zoteroLibraryIdPlaceholder`
@@ -4370,5 +4383,8 @@
 - «¿A qué sitio lo mandamos?» `writing.siteChoose`
 - «¿Eliminar el documento?» `writing.discardTitle`
 - «¿Eliminar esta sección?» `writing.sectionDeleteTitle`
+
+### Varios (10/10)
+
 - «¿Querés que otra persona lo edite con vos? Compartilo» `writing.publishThenShare`
 - «¿También querés ver cómo queda en tu sitio?» `writing.shareThenPublish`

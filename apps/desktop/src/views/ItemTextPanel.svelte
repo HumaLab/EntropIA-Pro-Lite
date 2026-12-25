@@ -22,6 +22,7 @@
   import { isInflight } from '$lib/inflight.svelte'
   import {
     OCRL_PACKAGE_DOWNLOAD,
+    missesOrientation,
     ocrlPackageSize,
     ppocrV6DownloadModels,
     ppocrV6LocalInfo,
@@ -170,7 +171,9 @@
   // A download only holds the engine that needs it.
   const ocrlWaiting = $derived(checkingOcrl || (ocrlEngine === 'tiny' && tinyDownloading))
   let tinyConsent = $state<{ assetId: string; bytes: number } | null>(null)
-  let tinyNotice = $state<{ error: string } | 'installed' | null>(null)
+  let tinyNotice = $state<{ error: string } | { orientationBytes: number } | 'installed' | null>(
+    null
+  )
   let destroyed = false
   onDestroy(() => {
     destroyed = true
@@ -255,6 +258,7 @@
         return
       }
       if (info?.installed === true) {
+        if (missesOrientation(info)) tinyNotice = { orientationBytes: info.orientation_bytes ?? 0 }
         await onInstalled?.(selectedAsset)
         return true
       } else if (
@@ -278,6 +282,16 @@
   async function downloadTiny() {
     if (!tinyConsent || tinyConsent.assetId !== selectedAsset?.id || tinyDownloading) return
     tinyConsent = null
+    await installTiny()
+  }
+
+  /** The button names the size, so the click is the consent. */
+  async function downloadOrientation() {
+    if (tinyDownloading) return
+    await installTiny()
+  }
+
+  async function installTiny() {
     try {
       await ppocrV6DownloadModels()
       if (!destroyed) tinyNotice = 'installed'
@@ -656,6 +670,15 @@
       {:else if tinyNotice === 'installed'}
         <p role="status" class="ocr-status-text">
           {translate('settings.ppocrV6Local.modelsReady')}
+        </p>
+      {:else if tinyNotice && 'orientationBytes' in tinyNotice}
+        <p role="status" class="ocr-status-text">
+          {translate('settings.ppocrV6Local.orientationMissing')}
+          <Button variant="secondary" size="sm" onclick={downloadOrientation}>
+            {translate('settings.ppocrV6Local.orientationDownload', {
+              size: ocrlPackageSize(tinyNotice.orientationBytes),
+            })}
+          </Button>
         </p>
       {:else if tinyNotice}
         <p role="alert" class="ocr-error">

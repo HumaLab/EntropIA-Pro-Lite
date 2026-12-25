@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { locale } from '$lib/i18n'
-import BibliotecaView from './BibliotecaView.svelte'
+import BibliotecaView, { resetRememberedBibliotecaSearch } from './BibliotecaView.svelte'
 
 const mockInvoke = vi.mocked(invoke)
 
@@ -145,6 +145,7 @@ beforeEach(() => {
   navigationRef.navigate.mockReset()
   workspaceRef.navigateActive.mockReset()
   localStorage.clear()
+  resetRememberedBibliotecaSearch()
   locale.set('es')
   installObserverStub()
 })
@@ -244,6 +245,20 @@ describe('BibliotecaView', () => {
 
     await screen.findByText('El oficio de historiador')
     expect(screen.queryByRole('button', { name: /Elegir biblioteca/ })).toBeNull()
+  })
+
+  it('comes back from a work with the search as it was left', async () => {
+    backend()
+    const first = render(BibliotecaView)
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'sociedad' } })
+    await screen.findByText('La sociedad')
+    first.unmount()
+
+    render(BibliotecaView)
+
+    expect(screen.getByRole('searchbox')).toHaveValue('sociedad')
+    expect(await screen.findByText('La sociedad')).toBeInTheDocument()
+    expect(screen.queryByText('El oficio de historiador')).not.toBeInTheDocument()
   })
 
   it('searches through the works search and renders the hits as the same rows', async () => {

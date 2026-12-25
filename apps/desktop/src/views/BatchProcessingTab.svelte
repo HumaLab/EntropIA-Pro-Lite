@@ -38,6 +38,7 @@
   import {
     batchProgress,
     batchStore,
+    draftIsEmpty,
     draftPlanSummary,
     isTerminalBatchState,
     newBatchRequestId,
@@ -776,11 +777,14 @@
     await pending.proceed()
   }
 
-  /** The orientation model a preprocess batch needs in Lite, or null when
-   *  the batch can run as chosen: Pro bundles it, and a Lite archive that
+  /** The orientation model a preprocess or OCRL batch needs in Lite, or null
+   *  when the batch can run as chosen: Pro bundles it, and a Lite archive that
    *  already downloaded it needs no asking. */
-  async function preprocessConsentBytes(operations: string[]): Promise<number | null> {
-    if (LOCAL_ML || !operations.includes('preprocess')) return null
+  async function orientationConsentBytes(
+    operations: string[],
+    readsWithOcrl = false
+  ): Promise<number | null> {
+    if (LOCAL_ML || !(readsWithOcrl || operations.includes('preprocess'))) return null
     const status = await docOrientationModelStatus()
     return needsOrientationDownload(status) ? status.bytes : null
   }
@@ -794,7 +798,10 @@
     // A failed status read already reported itself: never start blind.
     let consent: number | null
     try {
-      consent = await preprocessConsentBytes(draft?.operations ?? [])
+      consent = await orientationConsentBytes(
+        draft?.operations ?? [],
+        draft?.needsSharedOcrEngine === true
+      )
     } catch (error) {
       fail(error, 'start')
       return
@@ -862,7 +869,7 @@
     // same Lite consent as starting applies, before anything is resumed.
     let consent: number | null
     try {
-      consent = await preprocessConsentBytes(batch.operations)
+      consent = await orientationConsentBytes(batch.operations)
     } catch (error) {
       fail(error, 'resume')
       return
@@ -1141,7 +1148,8 @@
     if (finishedAt == null) return null
     const elapsed = Math.max(0, finishedAt - startedAt)
     if (elapsed < 1000) return `${elapsed} ms`
-    if (elapsed < 60_000) return `${(elapsed / 1000).toFixed(1)} s`
+    if (elapsed < 60_000)
+      return `${formatNumber(elapsed / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`
     return `${Math.floor(elapsed / 60_000)} min ${Math.round((elapsed % 60_000) / 1000)} s`
   }
 
@@ -1619,6 +1627,8 @@
                             {t('batch.usageProviders', { providers: providers.join(', ') })}
                           </span>
                         {/if}
+                      {:else if task.plannedModel && (task.state === 'succeeded' || task.state === 'failed')}
+                        {task.plannedModel}
                       {:else if task.plannedModel}
                         <span class="batch-tasks__planned">
                           {t('batch.usagePlannedModel', { model: task.plannedModel })}
@@ -1795,7 +1805,12 @@
             </span>
             <Checkbox size="sm" checked={allSelected} onchange={toggleSelectAll}>
               <span class="batch-field__select-all">
-                {t('batch.selectAll')} · {t('batch.selectedCount', { count: selectedCount })}
+                {t('batch.selectAll')} · {t(
+                  selectedCount === 1 ? 'batch.selectedCount.one' : 'batch.selectedCount',
+                  {
+                    count: selectedCount,
+                  }
+                )}
               </span>
             </Checkbox>
           </div>
@@ -1946,7 +1961,11 @@
                 <p>
                   {count === 1 ? t(extraction.one) : t(extraction.label, { count })}
                   {#if paidOnOpenrouter(extraction.kind) && count > 0}
-                    {t('batch.extractionPaidNotice')}
+                    {t(
+                      LOCAL_ML && extraction.kind === 'ner'
+                        ? 'batch.nerLocalFirstNotice'
+                        : 'batch.extractionPaidNotice'
+                    )}
                   {/if}
                 </p>
               {/if}
@@ -1958,7 +1977,7 @@
               <Button
                 variant="primary"
                 size="sm"
-                disabled={starting || ocrlChecking || !draft.planningDone}
+                disabled={starting || ocrlChecking || !draft.planningDone || draftIsEmpty(draft)}
                 onclick={handleStart}
               >
                 {t('batch.start')}
@@ -2528,11 +2547,11 @@
   }
 
   .batch-table--history {
-    min-width: 32rem;
+    min-width: 34rem;
   }
 
   .batch-table--history .batch-table__row {
-    grid-template-columns: minmax(0, 1fr) 8.5rem 6.5rem 3.25rem 2.75rem 3.5rem 3.5rem;
+    grid-template-columns: minmax(0, 1fr) 10.5rem 6.5rem 3.25rem 2.75rem 3.5rem 3.5rem;
   }
 
   .batch-tasks {

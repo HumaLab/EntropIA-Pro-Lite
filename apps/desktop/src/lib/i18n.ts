@@ -50,7 +50,20 @@ export function formatDate(value: number | Date, options?: Intl.DateTimeFormatOp
 
 /** A date and time in the app's language; see {@link formatDate}. */
 export function formatDateTime(value: number | Date, options?: Intl.DateTimeFormatOptions): string {
-  return new Date(value).toLocaleString(currentIntlLocale(), options)
+  return new Date(value).toLocaleString(currentIntlLocale(), { ...clock(), ...options })
+}
+
+/** A time in the app's language; see {@link formatDate}. */
+export function formatTime(value: number | Date, options?: Intl.DateTimeFormatOptions): string {
+  return new Date(value).toLocaleTimeString(currentIntlLocale(), { ...clock(), ...options })
+}
+
+/**
+ * `es-AR` defaults to a 12-hour clock whose a. m./p. m. the WebView leaves out
+ * in some formats («3:07» for the afternoon): Spanish always reads 24 hours.
+ */
+function clock(): Intl.DateTimeFormatOptions {
+  return currentIntlLocale().startsWith('es') ? { hourCycle: 'h23' } : {}
 }
 
 /** A number written in the app language (2,4 in Spanish, 2.4 in English). */
@@ -597,6 +610,7 @@ const es = {
   'batch.newBatch': 'Nuevo lote',
   'batch.collections': 'Colecciones',
   'batch.selectAll': 'Seleccionar todas',
+  'batch.selectedCount.one': '{count} seleccionada',
   'batch.selectedCount': '{count} seleccionadas',
   'batch.operations': 'Operaciones',
   'batch.opPreprocess': 'Preprocesado',
@@ -781,6 +795,8 @@ const es = {
   'batch.schemaCount': '{count} documentos pasan por el esquema propio.',
   'batch.schemaCount.one': '1 documento pasa por el esquema propio.',
   'batch.extractionPaidNotice': 'En esta versión cada uno es una consulta paga a OpenRouter.',
+  'batch.nerLocalFirstNotice':
+    'Se resuelve en este equipo; solo un documento sin entidades detectadas pasa a una consulta paga a OpenRouter.',
   'batch.analyze': 'Analizar selección',
   'batch.start': 'Iniciar lote',
   'batch.discard': 'Descartar borrador',
@@ -1267,6 +1283,9 @@ const es = {
   'settings.ppocrV6Local.optional':
     'No está instalado. Solo hace falta si elegís este motor en Motores.',
   'settings.ppocrV6Local.download': 'Descargar paquete ({size})',
+  'settings.ppocrV6Local.orientationMissing':
+    'Falta el detector de orientación: las páginas giradas se leen como están y salen ilegibles.',
+  'settings.ppocrV6Local.orientationDownload': 'Descargar detector de orientación ({size})',
   'settings.ppocrV6Local.delete': 'Borrar paquete de OCRL',
   'settings.qwenCorrectLocal.title': 'Corrector local (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':
@@ -1949,12 +1968,20 @@ const es = {
   'writing.zoteroBibliographySyncApiDisabled':
     'En pausa: la API local de Zotero está apagada. Activala en Zotero y volvé a sincronizar.',
   'writing.zoteroBibliographySyncPaused': 'En pausa: {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'La biblioteca cambió mientras se sincronizaba. Vuelve a empezar sola en un momento.',
   'writing.zoteroBibliographySyncUpToDate': 'Biblioteca al día',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Sincronizada, pero {failed} fichas o pasajes fallaron al procesarse.',
   'writing.zoteroBibliographySyncDone':
     'Sincronizada. Obras nuevas o actualizadas: {works}. Adjuntos nuevos: {attachments}.',
   'writing.zoteroBibliographySyncCancelled': 'La sincronización se canceló.',
+  'writing.zoteroBibliographySyncNoAnswer':
+    'La sincronización falló: Zotero no responde. Abrí Zotero y volvé a sincronizar.',
+  'writing.zoteroBibliographySyncNoLibrary':
+    'La sincronización falló: esa biblioteca no existe en este Zotero.',
+  'writing.zoteroBibliographySyncBadAnswer':
+    'La sincronización falló: Zotero devolvió una respuesta que no se pudo leer. Probá de nuevo.',
   'writing.zoteroBibliographySyncFailed': 'La sincronización falló: {detail}',
   'writing.zoteroBibliographySyncUnreadable':
     'No se pudo leer el estado de la sincronización: {detail}',
@@ -2289,6 +2316,10 @@ const es = {
   'writing.agentNoSelection': 'Seleccioná un pasaje del documento para pedirle algo al agente.',
   'writing.agentWillSend': 'Lo seleccionado',
   'writing.agentSent': 'Esto es lo que se envió',
+  'writing.agentCitationsLeftOut':
+    'La selección tiene {count} citas. El agente no las recibe, y al reemplazar el pasaje se quitan: usá «Insertar debajo» para conservarlas.',
+  'writing.agentCitationsLeftOut.one':
+    'La selección tiene una cita. El agente no la recibe, y al reemplazar el pasaje se quita: usá «Insertar debajo» para conservarla.',
   'writing.agentOmitted': 'Queda afuera: {count} pieza(s), por límite o por estar repetida(s).',
   'writing.agentChars': '{chars} caracteres en {pieces} pieza(s).',
   'writing.agentAsk': 'Pedirle al agente',
@@ -4865,12 +4896,20 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.zoteroBibliographySyncApiDisabled':
     "Paused: Zotero's local API is off. Turn it on in Zotero and synchronize again.",
   'writing.zoteroBibliographySyncPaused': 'Paused: {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'The library changed while it was synchronizing. It starts again by itself in a moment.',
   'writing.zoteroBibliographySyncUpToDate': 'Library up to date',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Synced, but {failed} works or passages failed to process.',
   'writing.zoteroBibliographySyncDone':
     'Synchronized. New or updated works: {works}. New attachments: {attachments}.',
   'writing.zoteroBibliographySyncCancelled': 'The synchronization was cancelled.',
+  'writing.zoteroBibliographySyncNoAnswer':
+    'The synchronization failed: Zotero is not answering. Open Zotero and synchronize again.',
+  'writing.zoteroBibliographySyncNoLibrary':
+    'The synchronization failed: that library does not exist in this Zotero.',
+  'writing.zoteroBibliographySyncBadAnswer':
+    'The synchronization failed: Zotero sent an answer that could not be read. Try again.',
   'writing.zoteroBibliographySyncFailed': 'The synchronization failed: {detail}',
   'writing.zoteroBibliographySyncUnreadable': 'Could not read the synchronization status: {detail}',
   'writing.zoteroBibliographySyncError': 'Could not request synchronization: {detail}',
@@ -5200,6 +5239,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.agentNoSelection': 'Select a passage of the document to ask the agent about it.',
   'writing.agentWillSend': 'The selection',
   'writing.agentSent': 'This is what was sent',
+  'writing.agentCitationsLeftOut':
+    'The selection holds {count} citations. The agent does not receive them, and replacing the passage removes them: use “Insert below” to keep them.',
+  'writing.agentCitationsLeftOut.one':
+    'The selection holds a citation. The agent does not receive it, and replacing the passage removes it: use “Insert below” to keep it.',
   'writing.agentOmitted': 'Left out: {count} piece(s), over the limit or repeated.',
   'writing.agentChars': '{chars} characters in {pieces} piece(s).',
   'writing.agentAsk': 'Ask the agent',
@@ -5658,6 +5701,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.newBatch': 'New batch',
   'batch.collections': 'Collections',
   'batch.selectAll': 'Select all',
+  'batch.selectedCount.one': '{count} selected',
   'batch.selectedCount': '{count} selected',
   'batch.operations': 'Operations',
   'batch.opPreprocess': 'Preprocessing',
@@ -5840,6 +5884,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.schemaCount': '{count} documents go through the custom schema.',
   'batch.schemaCount.one': '1 document goes through the custom schema.',
   'batch.extractionPaidNotice': 'In this version each one is a paid OpenRouter request.',
+  'batch.nerLocalFirstNotice':
+    'It runs on this computer; only a document with no entities found goes to a paid OpenRouter request.',
   'batch.analyze': 'Analyze selection',
   'batch.start': 'Start batch',
   'batch.discard': 'Discard draft',
@@ -6325,6 +6371,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.ppocrV6Local.optional':
     'Not installed. You only need it if you choose this engine in Engines.',
   'settings.ppocrV6Local.download': 'Download package ({size})',
+  'settings.ppocrV6Local.orientationMissing':
+    'The orientation detector is missing: turned pages are read as they are and come out unreadable.',
+  'settings.ppocrV6Local.orientationDownload': 'Download orientation detector ({size})',
   'settings.ppocrV6Local.delete': 'Delete OCRL package',
   'settings.qwenCorrectLocal.title': 'Local corrector (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':

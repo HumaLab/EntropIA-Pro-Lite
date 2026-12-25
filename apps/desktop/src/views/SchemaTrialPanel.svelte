@@ -121,7 +121,8 @@
   )
 
   function sampleLabel(sample: TrialSample, number: number): string {
-    const count = sample.assets.length
+    // A PDF contributes one row per page: the documents are fewer than the rows.
+    const count = new Set(sample.assets.map((asset) => asset.item_id)).size
     return t(count === 1 ? 'batch.trialSampleOption.one' : 'batch.trialSampleOption', {
       number,
       date: formatDateTime(sample.created_at, { dateStyle: 'short', timeStyle: 'short' }),
@@ -444,7 +445,11 @@
             {#each shown.assets as asset, position (asset.asset_id)}
               <tr>
                 <!-- Numbered: two files of one document share its title. -->
-                <th scope="row">{position + 1}. {asset.item_title}</th>
+                <th scope="row">
+                  {position + 1}. {asset.item_title}{asset.page_number != null
+                    ? ` · ${t('item.pageShort', { page: asset.page_number })}`
+                    : ''}
+                </th>
                 {#each runs as run (run)}
                   {@const result = shown.results.find(
                     (other) => other.asset_id === asset.asset_id && other.run_no === run

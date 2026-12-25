@@ -304,6 +304,16 @@ pub fn reorder_ocr_regions(
         }
     }
 
+    // A line above a full-width one is read before it, however short: a title
+    // over the opening paragraph must not wait for the columns.
+    if let Some(last_wide) = top_wide.iter().map(|it| it.y1).reduce(f32::max) {
+        let (above, rest) = column_candidates
+            .into_iter()
+            .partition(|it| (it.y1 + it.y2) / 2.0 < last_wide);
+        column_candidates = rest;
+        top_wide.extend::<Vec<OcrItem>>(above);
+    }
+
     // Sort headers top-to-bottom
     top_wide.sort_by(|a, b| {
         a.y1.partial_cmp(&b.y1)
@@ -594,6 +604,26 @@ mod tests {
     }
 
     // ── New tests (OcrRegion-based reading order) ─────────────────────────
+
+    #[test]
+    fn a_short_title_over_full_width_lines_stays_first() {
+        // A one-column page whose first lines span it: the title is the only
+        // narrow line up there, and the last one falls under the top band.
+        let regions = vec![
+            make_ocr_region("Opening line", 100, 90, 800, 20, 0.95),
+            make_ocr_region("TITLE", 100, 40, 300, 30, 0.95),
+            make_ocr_region("Second line", 100, 130, 800, 20, 0.95),
+            make_ocr_region("Later line", 100, 400, 800, 20, 0.95),
+        ];
+
+        let ordered = reorder_ocr_regions(&regions, 1000, 1000);
+
+        let texts: Vec<_> = ordered.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["TITLE", "Opening line", "Second line", "Later line"]
+        );
+    }
 
     #[test]
     fn test_ocr_single_column_reading_order() {

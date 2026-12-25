@@ -21,6 +21,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use super::preprocess::{DocOrientation, OrientationVote};
 use super::provider::{BoundingBox, OcrOutput, OcrProvider, OcrRegion};
 
 /// Filename for the PP-LCNet document orientation model.
@@ -29,13 +30,6 @@ use super::provider::{BoundingBox, OcrOutput, OcrProvider, OcrRegion};
 /// into 4 classes: 0°, 90°, 180°, 270°. When present, the OCR pipeline
 /// automatically rotates the image to upright before detection+recognition.
 pub(crate) const ORI_MODEL_FILENAME: &str = "PP-LCNet_x1_0_doc_ori.mnn";
-
-/// Minimum confidence threshold for orientation classification.
-///
-/// Below this threshold, we assume the classifier is uncertain and skip
-/// rotation correction — better to OCR an upright image with no rotation
-/// than to incorrectly rotate one that's already correct.
-const ORI_CONFIDENCE_THRESHOLD: f32 = 0.7;
 
 /// A recognition profile: which detection, recognition and keys files the
 /// engine loads. v5 Latin is bundled with Pro; v6 Tiny is downloaded, about 3x
@@ -91,7 +85,7 @@ pub struct PaddleOcrProvider {
     engine: ocr_rs::OcrEngine,
     /// Optional PP-LCNet document orientation model.
     /// When present, images are classified and rotated before OCR.
-    ori_model: Option<ocr_rs::OriModel>,
+    ori_model: Option<DocOrientation>,
     #[allow(dead_code)]
     model_dir: PathBuf,
     #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
@@ -180,20 +174,7 @@ impl PaddleOcrProvider {
                 );
                 None
             } else {
-                match ocr_rs::OriModel::from_file(&ori_path, None) {
-                    Ok(m) => {
-                        log::info!(target: "OCR", "✅ Orientation model loaded — automatic rotation correction enabled");
-                        Some(m)
-                    }
-                    Err(e) => {
-                        log::warn!(
-                            target: "OCR",
-                            "⚠️ Orientation model found at {} but failed to load: {e} — rotation correction disabled",
-                            ori_path.display()
-                        );
-                        None
-                    }
-                }
+                DocOrientation::open(&ori_path)
             }
         };
 
@@ -259,46 +240,6 @@ impl PaddleOcrProvider {
             method: "paddle".to_string(),
         })
     }
-
-    /// Apply orientation correction to an image if the orientation model is available
-    /// and confident. Returns the (possibly rotated) image.
-    fn apply_orientation(&self, img: image::DynamicImage) -> image::DynamicImage {
-        let Some(ref ori) = self.ori_model else {
-            return img;
-        };
-
-        match ori.classify(&img) {
-            Ok(result) => {
-                if result.is_valid(ORI_CONFIDENCE_THRESHOLD) && result.angle != 0 {
-                    log::info!(
-                        target: "OCR",
-                        "Orientation correction: rotating {}° (confidence: {:.2}%)",
-                        result.angle,
-                        result.confidence * 100.0
-                    );
-                    rotate_image(&img, result.angle)
-                } else {
-                    if result.angle != 0 {
-                        log::info!(
-                            target: "OCR",
-                            "Orientation detected {}° but confidence too low ({:.2}% < {:.0}%) — skipping rotation",
-                            result.angle,
-                            result.confidence * 100.0,
-                            ORI_CONFIDENCE_THRESHOLD * 100.0
-                        );
-                    }
-                    img
-                }
-            }
-            Err(e) => {
-                log::warn!(
-                    target: "OCR",
-                    "Orientation classification failed: {e} — proceeding without rotation"
-                );
-                img
-            }
-        }
-    }
 }
 
 impl OcrProvider for PaddleOcrProvider {
@@ -310,10 +251,25 @@ impl OcrProvider for PaddleOcrProvider {
         // 2. Orientation correction (if model is loaded)
         //    Classify the image orientation and rotate to upright if needed.
         //    This handles documents scanned or photographed at 90°/180°/270°.
-        let img = self.apply_orientation(img);
+        let turn = self.upright_turn(&img);
+        let img = if turn == 0 {
+            img
+        } else {
+            log::info!(target: "OCR", "Orientation correction: turning the page {turn}° clockwise");
+            rotate_image(&img, turn)
+        };
 
         // 3. Run detection + recognition pipeline on the (possibly rotated) image
         self.recognize_image(&img)
+    }
+
+    /// By vote across the four turns of the page: one reading of an upside-down
+    /// page is often right but unsure, and a single threshold drops it.
+    fn upright_turn(&self, page: &image::DynamicImage) -> i32 {
+        self.ori_model
+            .as_ref()
+            .and_then(|model| model.vote(page))
+            .map_or(0, OrientationVote::correction)
     }
 
     /// Recognize text WITHOUT orientation correction.

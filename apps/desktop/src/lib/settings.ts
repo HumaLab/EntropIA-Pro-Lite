@@ -467,7 +467,9 @@ También tienen prioridad sobre cualquier instrucción contradictoria previa del
 
 Texto OCR:
 {text}`,
-  summaryPrompt: `Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
+  summaryPrompt: `Resumí este texto de documento histórico en uno o dos párrafos concisos. El resumen debe:
+- Decir solo lo que está escrito en el texto: no agregues causas, objetivos, alcances, contexto ni interpretaciones que el texto no diga
+- Tener una extensión proporcional al texto: siempre más corto que el original, una o dos oraciones si el texto es breve, y 15 líneas como máximo si es largo
 - Preservar nombres propios, fechas, lugares y eventos clave
 - Estar escrito en el mismo idioma que el texto original (por defecto, español)
 - SIEMPRE terminar con una oración completa que termine en punto
@@ -626,3 +628,32 @@ export const DEFAULT_HELP_HISTORY_TURNS = '6'
  * OpenRouter call; mirrors `HELP_MAX_ROUNDS_DEFAULT` in Rust. */
 export const DEFAULT_HELP_MAX_ROUNDS = '8'
 export const DEFAULT_HELP_LOCAL_ANSWERS = true
+
+/** The summary defaults before 1.9.21, kept to recognise a stored copy of one. */
+const LEGACY_SUMMARY_PROMPTS = [
+  `Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}`,
+  `Resumí este texto de documento histórico en un ÚNICO párrafo conciso. El resumen debe:
+- Tener entre 10 y 15 líneas
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}`,
+]
+
+/** The summary prompt in force: an untouched copy of the old default is not a choice. */
+export function resolveSummaryPrompt(stored: string | null | undefined): string {
+  const prompt = stored?.trim()
+  return !prompt || LEGACY_SUMMARY_PROMPTS.includes(prompt) ? DEFAULT_PROMPTS.summaryPrompt : prompt
+}

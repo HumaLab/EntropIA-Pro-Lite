@@ -423,7 +423,7 @@ describe('SyncSettingsCard — oversized file notice (S1)', () => {
     render(SyncSettingsCard)
 
     expect(await screen.findByText('Te quedaste sin espacio en la nube')).toBeInTheDocument()
-    expect(screen.getByText(/Archivos sin subir: 176 \(10\.0 MB\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Archivos sin subir: 176 \(10,0 MB\)/)).toBeInTheDocument()
 
     // The way out is right there: the button opens the plan request.
     await fireEvent.click(screen.getByRole('button', { name: 'Pedir más espacio' }))
@@ -1057,7 +1057,7 @@ describe('SyncSettingsCard — free cloud space (S6)', () => {
 
     expect(
       await screen.findByText(
-        'Se liberaron 1.5 MB. Lo que se subió en la última hora puede seguir en la nube: si hace falta, repetí la operación más tarde.'
+        'Se liberaron 1,5 MB. Lo que se subió en la última hora puede seguir en la nube: si hace falta, repetí la operación más tarde.'
       )
     ).toBeInTheDocument()
     expect(freeSpy.mock.calls).toEqual([[{ password: 'contraseña-larga' }]])

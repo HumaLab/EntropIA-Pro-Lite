@@ -9,6 +9,7 @@
     openLogsDir,
     type AppLogEntry,
   } from '$lib/logs'
+  import { formatTime } from '$lib/i18n'
 
   let entries = $state<AppLogEntry[]>([])
   let loading = $state(false)
@@ -143,7 +144,7 @@
     {:else}
       {#each entries as entry (entry.id)}
         <article class="logs-tab__entry logs-tab__entry--{entry.level}">
-          <time>{new Date(entry.timestamp_ms).toLocaleTimeString('es-AR')}</time>
+          <time>{formatTime(entry.timestamp_ms)}</time>
           <span class="logs-tab__level">{entry.level.toUpperCase()}</span>
           <span class="logs-tab__source">{entry.source}</span>
           <p>{entry.message}</p>

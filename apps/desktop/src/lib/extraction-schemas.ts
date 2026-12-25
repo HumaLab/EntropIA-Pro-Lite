@@ -300,7 +300,13 @@ export interface TrialSample {
   id: string
   schema_id: string
   created_at: number
-  assets: { asset_id: string; item_id: string; item_title: string }[]
+  assets: {
+    asset_id: string
+    item_id: string
+    item_title: string
+    /** 1-based page inside its PDF; null for a loose file. */
+    page_number?: number | null
+  }[]
   results: TrialResult[]
 }
 

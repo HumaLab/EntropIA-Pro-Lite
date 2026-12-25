@@ -760,7 +760,15 @@ fn install_ocrl_package(
             Ok(())
         })
     };
-    let result = install();
+    let result = install().and_then(|state| {
+        // After the package: pages can already be read without it.
+        let orientation = install_orientation_for_ocrl(app_handle, db_path)?;
+        Ok(if orientation == "complete" {
+            orientation
+        } else {
+            state
+        })
+    });
     match &result {
         Ok(_) => resume_ocr_waiting_for_the_package(db_path),
         Err(error) => crate::app_logs::error(
@@ -770,6 +778,65 @@ fn install_ocrl_package(
         ),
     }
     result
+}
+
+/// Lite: the orientation model comes with the package, so turned pages are read
+/// upright. Pro bundles it.
+fn install_orientation_for_ocrl(
+    app_handle: &AppHandle,
+    db_path: &std::path::Path,
+) -> Result<&'static str, String> {
+    #[cfg(feature = "local-ml")]
+    {
+        let _ = (app_handle, db_path);
+        Ok("already complete")
+    }
+    #[cfg(not(feature = "local-ml"))]
+    install_doc_orientation(app_handle, db_path, "ppocr-v6")
+}
+
+/// Download the orientation model when it is missing, reporting under `scope`,
+/// and drop the loaded OCRL engine so its next page uses the model.
+#[cfg(not(feature = "local-ml"))]
+fn install_doc_orientation(
+    app_handle: &AppHandle,
+    db_path: &std::path::Path,
+    scope: &str,
+) -> Result<&'static str, String> {
+    use super::doc_orientation_local::{install, models_dir, url};
+    use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
+
+    let dir = models_dir(db_path);
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        format!(
+            "Failed to create document orientation dir {}: {e}",
+            dir.display()
+        )
+    })?;
+    open_managed_models_dir(&dir)?;
+    let state = install(&dir, |missing| {
+        ensure_room_in(&dir, missing.iter().map(|file| file.size).sum())?;
+        crate::app_logs::info(
+            app_handle,
+            "doc-orientation/download",
+            "Inicio descarga del modelo de orientación de documentos",
+        );
+        for file in missing {
+            download_pinned_file(
+                scope,
+                &url(),
+                open_managed_models_dir(&dir)?,
+                file.filename,
+                &dir.join(file.filename),
+                app_handle,
+            )?;
+        }
+        Ok(())
+    })?;
+    if state == "complete" {
+        super::shared_engine::release();
+    }
+    Ok(state)
 }
 
 /// Requeues the OCR parked for the OCRL package, now that it is installed.
@@ -900,41 +967,12 @@ pub async fn download_doc_orientation_model(
 
     #[cfg(not(feature = "local-ml"))]
     {
-        use super::doc_orientation_local::{
-            install, models_dir, url, DocOrientationStatus, EVENT_SCOPE,
-        };
-        use crate::llm::download::{download_pinned_file, ensure_room_in, open_managed_models_dir};
+        use super::doc_orientation_local::{DocOrientationStatus, EVENT_SCOPE};
 
         let log_handle = app_handle.clone();
         let result =
             tokio::task::spawn_blocking(move || -> Result<DocOrientationStatus, String> {
-                let dir = models_dir(&db_path);
-                std::fs::create_dir_all(&dir).map_err(|e| {
-                    format!(
-                        "Failed to create document orientation dir {}: {e}",
-                        dir.display()
-                    )
-                })?;
-                open_managed_models_dir(&dir)?;
-                install(&dir, |missing| {
-                    ensure_room_in(&dir, missing.iter().map(|file| file.size).sum())?;
-                    crate::app_logs::info(
-                        &app_handle,
-                        "doc-orientation/download",
-                        "Inicio descarga del modelo de orientación de documentos",
-                    );
-                    for file in missing {
-                        download_pinned_file(
-                            EVENT_SCOPE,
-                            &url(),
-                            open_managed_models_dir(&dir)?,
-                            file.filename,
-                            &dir.join(file.filename),
-                            &app_handle,
-                        )?;
-                    }
-                    Ok(())
-                })?;
+                install_doc_orientation(&app_handle, &db_path, EVENT_SCOPE)?;
                 Ok(status(&db_path))
             })
             .await

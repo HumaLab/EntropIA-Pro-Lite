@@ -73,8 +73,8 @@
 </script>
 
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte'
-  import { locale, t } from '$lib/i18n'
+  import { onMount, onDestroy, untrack } from 'svelte'
+  import { formatNumber, locale, t } from '$lib/i18n'
   import {
     downloadKey,
     isInflight,
@@ -115,6 +115,7 @@
     normalizeLibraryOcrEngine,
     normalizeOcrlEngine,
     DEFAULT_PROMPTS,
+    resolveSummaryPrompt,
     DEFAULT_MODEL_PARAMS_BY_FLOW,
     DEFAULT_RAG_REASONING,
     isReasoningChoice,
@@ -191,6 +192,7 @@
   } from '$lib/paddle-vl-local'
   import {
     OCRL_PACKAGE_DOWNLOAD,
+    missesOrientation,
     ocrlPackageSize,
     ppocrV6LocalInfo,
     ppocrV6DownloadModels,
@@ -329,6 +331,16 @@
   let activeTab = $state<SettingsTab>(
     isCriticalMissing() ? 'dependencias' : LOCAL_ML ? 'engines' : 'api'
   )
+
+  let viewEl = $state<HTMLDivElement>()
+  let shownTab = untrack(() => activeTab)
+  // Every tab scrolls in the same container: a new tab starts from its top.
+  $effect(() => {
+    if (activeTab === shownTab) return
+    shownTab = activeTab
+    const container = viewEl?.closest<HTMLElement>('.work-pane__body')
+    if (container) container.scrollTop = 0
+  })
 
   // State
   let apiKey = $state('')
@@ -1346,7 +1358,7 @@
       parakeetModel = parakeetInfo
       parakeetDownloading = parakeetInfo?.downloading ?? false
       ocrCorrectionPrompt = storedOcrCorrectionPrompt?.trim() || DEFAULT_PROMPTS.ocrCorrectionPrompt
-      summaryPrompt = storedSummaryPrompt?.trim() || DEFAULT_PROMPTS.summaryPrompt
+      summaryPrompt = resolveSummaryPrompt(storedSummaryPrompt)
       nerPrompt = storedNerPrompt?.trim() || DEFAULT_PROMPTS.nerPrompt
       tripletsPrompt = storedTripletsPrompt?.trim() || DEFAULT_PROMPTS.tripletsPrompt
       schemaPrompt = storedSchemaPrompt?.trim() || DEFAULT_PROMPTS.schemaPrompt
@@ -2582,7 +2594,7 @@
     const k = 1024
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
     const i = Math.floor(Math.log(bytes) / Math.log(k))
-    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`
+    return `${formatNumber(bytes / Math.pow(k, i), { maximumFractionDigits: 2 })} ${sizes[i]}`
   }
 
   function validateLocalModelDownload(
@@ -2891,7 +2903,7 @@
 </script>
 
 {#key activeLocale}
-  <div class="settings-view page-shell" data-locale={activeLocale}>
+  <div class="settings-view page-shell" data-locale={activeLocale} bind:this={viewEl}>
     <div class="settings-view__sticky-header">
       <section class="page-header settings-view__header">
         <div class="page-header__content">
@@ -3012,6 +3024,13 @@
       {:else if !info.installed}
         <Button variant="primary" size="sm" onclick={handleDownloadPpocrV6Models}>
           {t('settings.ppocrV6Local.download', { size: ocrlPackageSize(info.download_bytes) })}
+        </Button>
+      {:else if missesOrientation(info)}
+        <p class="settings__hint">{t('settings.ppocrV6Local.orientationMissing')}</p>
+        <Button variant="primary" size="sm" onclick={handleDownloadPpocrV6Models}>
+          {t('settings.ppocrV6Local.orientationDownload', {
+            size: ocrlPackageSize(info.orientation_bytes ?? 0),
+          })}
         </Button>
       {/if}
 

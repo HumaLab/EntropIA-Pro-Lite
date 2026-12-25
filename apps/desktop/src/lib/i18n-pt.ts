@@ -548,6 +548,9 @@ export const pt: PartialDictionary = {
   'settings.ppocrV6Local.optional':
     'Não está instalado. Só é necessário se você escolher este motor em Motores.',
   'settings.ppocrV6Local.download': 'Baixar pacote ({size})',
+  'settings.ppocrV6Local.orientationMissing':
+    'Falta o detector de orientação: as páginas giradas são lidas como estão e ficam ilegíveis.',
+  'settings.ppocrV6Local.orientationDownload': 'Baixar detector de orientação ({size})',
   'settings.ppocrV6Local.delete': 'Excluir pacote OCRL',
   'settings.qwenCorrectLocal.title': 'Corretor local (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':
@@ -1695,12 +1698,20 @@ export const pt: PartialDictionary = {
   'writing.zoteroBibliographySyncApiDisabled':
     'Pausado: a API local do Zotero está desativada. Ative-a no Zotero e sincronize novamente.',
   'writing.zoteroBibliographySyncPaused': 'Pausado: {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'A biblioteca mudou durante a sincronização. Ela recomeça sozinha em instantes.',
   'writing.zoteroBibliographySyncUpToDate': 'Biblioteca atualizada',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Sincronizado, mas {failed} obras ou passagens não puderam ser processadas.',
   'writing.zoteroBibliographySyncDone':
     'Sincronizado. Obras novas ou atualizadas: {works}. Novos anexos: {attachments}.',
   'writing.zoteroBibliographySyncCancelled': 'A sincronização foi cancelada.',
+  'writing.zoteroBibliographySyncNoAnswer':
+    'A sincronização falhou: o Zotero não está respondendo. Abra o Zotero e sincronize de novo.',
+  'writing.zoteroBibliographySyncNoLibrary':
+    'A sincronização falhou: essa biblioteca não existe neste Zotero.',
+  'writing.zoteroBibliographySyncBadAnswer':
+    'A sincronização falhou: o Zotero enviou uma resposta que não pôde ser lida. Tente de novo.',
   'writing.zoteroBibliographySyncFailed': 'A sincronização falhou: {detail}',
   'writing.zoteroBibliographySyncUnreadable':
     'Não foi possível ler o status da sincronização: {detail}',
@@ -2033,6 +2044,10 @@ export const pt: PartialDictionary = {
     'Selecione uma passagem do documento para perguntar ao agente sobre ela.',
   'writing.agentWillSend': 'A seleção',
   'writing.agentSent': 'Isto foi o que se enviou',
+  'writing.agentCitationsLeftOut':
+    'A seleção tem {count} citações. O agente não as recebe, e substituir o trecho as remove: use «Inserir abaixo» para mantê-las.',
+  'writing.agentCitationsLeftOut.one':
+    'A seleção tem uma citação. O agente não a recebe, e substituir o trecho a remove: use «Inserir abaixo» para mantê-la.',
   'writing.agentOmitted': 'Deixados de fora: {count} trecho(s), acima do limite ou repetidos.',
   'writing.agentChars': '{chars} caracteres em {pieces} trecho(s).',
   'writing.agentAsk': 'Perguntar ao agente',
@@ -2250,6 +2265,7 @@ export const pt: PartialDictionary = {
   'batch.newBatch': 'Novo lote',
   'batch.collections': 'Coleções',
   'batch.selectAll': 'Selecionar tudo',
+  'batch.selectedCount.one': '{count} selecionada',
   'batch.selectedCount': '{count} selecionadas',
   'batch.operations': 'Operações',
   'batch.opPreprocess': 'Pré-processamento',
@@ -2433,6 +2449,8 @@ export const pt: PartialDictionary = {
   'batch.schemaCount': '{count} documentos passam pelo esquema personalizado.',
   'batch.schemaCount.one': '1 documento passa pelo esquema personalizado.',
   'batch.extractionPaidNotice': 'Nesta versão, cada um é uma solicitação paga ao OpenRouter.',
+  'batch.nerLocalFirstNotice':
+    'É resolvido neste computador; só um documento sem entidades detectadas passa a uma solicitação paga ao OpenRouter.',
   'batch.analyze': 'Analisar seleção',
   'batch.start': 'Iniciar lote',
   'batch.discard': 'Descartar rascunho',

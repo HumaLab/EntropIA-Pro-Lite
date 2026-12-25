@@ -786,6 +786,9 @@ impl Executor for EmbeddingExecutor {
             aggregate_input_hash,
             sources: staged_all,
         };
+        if let Err(error) = ctx.progress_done(task, total) {
+            return fatal("storage_unavailable", error);
+        }
         ExecResult {
             checkpoints: Vec::new(),
             progress_total: Some(total),

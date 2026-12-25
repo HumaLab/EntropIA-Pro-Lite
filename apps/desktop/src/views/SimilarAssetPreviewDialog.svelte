@@ -10,7 +10,7 @@
   import OcrRichText from '../components/OcrRichText.svelte'
   import { getAssetUrl, loadAudioPreviewBlob } from '$lib/file-import'
   import { getAssetPathLabel, getAssetTypeLabel } from '$lib/item-metadata'
-  import type { I18nKey, I18nParams } from '$lib/i18n'
+  import { formatNumber, type I18nKey, type I18nParams } from '$lib/i18n'
   import type { OcrSourceType } from '$lib/ocr-rich-text'
   import type { SimilarAsset } from '$lib/nlp'
 
@@ -39,7 +39,9 @@
   // El renderer solo distingue imagen y PDF para recortar regiones OCR; el
   // audio no trae ninguna, así que cae del lado de imagen sin consecuencias.
   let ocrSourceType = $derived<OcrSourceType>(viewerType === 'pdf' ? 'pdf' : 'image')
-  let similarityPercent = $derived((asset.similarity * 100).toFixed(1))
+  let similarityPercent = $derived(
+    formatNumber(asset.similarity * 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  )
   let fullTextPromise = $derived(loadFullText(asset.assetId))
 
   function getDisplayText(fullText: string | null | undefined) {
