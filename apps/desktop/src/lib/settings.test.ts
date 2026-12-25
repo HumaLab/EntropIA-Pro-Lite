@@ -509,8 +509,11 @@ Texto:
 
   it('is the same text the backend summarizes with', async () => {
     const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
     const { DEFAULT_PROMPTS } = await import('./settings')
-    const rust = readFileSync('src-tauri/src/llm/prompt.rs', 'utf8').replace(/\r\n/g, '\n')
+    // From this file, not the working directory: the root run starts elsewhere.
+    const promptPath = resolve(import.meta.dirname, '../../src-tauri/src/llm/prompt.rs')
+    const rust = readFileSync(promptPath, 'utf8').replace(/\r\n/g, '\n')
     expect(rust).toContain(`DEFAULT_SUMMARY_PROMPT: &str = r#"${DEFAULT_PROMPTS.summaryPrompt}"#;`)
   })
 })
