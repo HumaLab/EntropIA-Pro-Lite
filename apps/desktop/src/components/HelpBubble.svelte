@@ -281,6 +281,7 @@
   // anyway). A drag in between wins over every retry.
   onMount(() => {
     if (typeof requestAnimationFrame === 'undefined') return
+    if (measureAnchor()) return
     let attempts = 0
     let cancelled = false
     function tick(): void {
@@ -294,8 +295,7 @@
       attempts += 1
       if (attempts < HELP_BUBBLE_ANCHOR_RETRIES) requestAnimationFrame(tick)
     }
-    // At once too: the bar can mount between the first paint and here.
-    tick()
+    requestAnimationFrame(tick)
     return () => {
       cancelled = true
     }

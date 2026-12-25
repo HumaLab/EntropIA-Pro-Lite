@@ -4035,7 +4035,7 @@
 - «Restaurar «{title}»»
 - ««{title}» volvió a la lista.»
 
-### Varios (1/9)
+### Varios (1/10)
 
 - «(sin verificar)» `writing.zoteroLibraryUnverified`
 - «1 pieza de contexto enviada» `writing.agentSentCount.one`
@@ -4084,7 +4084,7 @@
 - «Buscá en tus colecciones para citar una fuente.» `writing.corpusStart`
 - «Buscá entre tus notas para citarlas o vincularlas.» `writing.notesStart`
 
-### Varios (2/9)
+### Varios (2/10)
 
 - «Búsqueda por significado no disponible: sin espacio semántico activo. Solo se muestran coincidencias de texto.» `writing.zoteroSemanticLexicalOnly`
 - «Cambios pendientes» `writing.status.pending`
@@ -4127,7 +4127,7 @@
 - «El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.» `writing.agentTargetChanged`
 - «El vínculo queda vivo: si la nota cambia, te lo avisamos sin tocar tu texto.» `writing.notesLinkHelp`
 
-### Varios (3/9)
+### Varios (3/10)
 
 - «Elegí una acción» `writing.agentPick`
 - «Elegí una versión para verla.» `writing.historyPick`
@@ -4164,7 +4164,7 @@
 - «Exacto: {words}» `writing.searchFoundExact`
 - «Exportando…» `writing.exportRunning`
 
-### Varios (4/9)
+### Varios (4/10)
 
 - «Falta la credencial de OpenRouter. Cargala en Configuración y el agente queda disponible.» `writing.agentNoCredential`
 - «Fecha» `writing.zoteroDetailDate`
@@ -4195,6 +4195,7 @@
 - «Insertar como vínculo» `writing.notesLink`
 - «Insertar debajo» `writing.agentInsertBelow`
 - «Investigación» `writing.research`
+- «La biblioteca cambió mientras se sincronizaba. Vuelve a empezar sola en un momento.» `writing.zoteroBibliographySyncRestarting`
 - «La fuente cambió desde que citaste» `writing.sourceModifiedTitle`
 - «La fuente de esta cita ya no está» `writing.sourceMissingTitle`
 - «La nota cambió desde que la vinculaste» `writing.noteChangedTitle`
@@ -4202,10 +4203,10 @@
 - «La otra persona lo recibe en su próxima sincronización y los cambios de cada uno le llegan al otro.» `writing.shareHint`
 - «La propuesta repite el pasaje» `writing.agentEchoRepeat`
 - «La selección tiene una cita. El agente no la recibe, y al reemplazar el pasaje se quita: usá «Insertar debajo» para conservarla.» `writing.agentCitationsLeftOut.one`
+
+### Varios (5/10)
+
 - «La selección tiene {count} citas. El agente no las recibe, y al reemplazar el pasaje se quitan: usá «Insertar debajo» para conservarlas.» `writing.agentCitationsLeftOut`
-
-### Varios (5/9)
-
 - «La sincronización falló: Zotero devolvió una respuesta que no se pudo leer. Probá de nuevo.» `writing.zoteroBibliographySyncBadAnswer`
 - «La sincronización falló: Zotero no responde. Abrí Zotero y volvé a sincronizar.» `writing.zoteroBibliographySyncNoAnswer`
 - «La sincronización falló: esa biblioteca no existe en este Zotero.» `writing.zoteroBibliographySyncNoLibrary`
@@ -4236,11 +4237,11 @@
 - «No disponible» `writing.agentUnavailable`
 - «No hay espacio para el esquema con este ancho.» `writing.outlineNoRoom`
 - «No hay sugerencias pendientes.» `writing.agentNonePending`
+
+### Varios (6/10)
+
 - «No hay un modelo de chat configurado, así que el agente no puede proponer nada. Escribir a mano sigue funcionando igual.» `writing.agentNoModel`
 - «No se aprobó la conexión. Probá de nuevo.» `writing.siteConnectTimeout`
-
-### Varios (6/9)
-
 - «No se exportó nada. DOCX debe conservar {elements}, y con esta configuración se perdería. Corregilo o elegí otro formato.» `writing.exportRefused`
 - «No se pierde nada: lo que tenés ahora queda guardado como otra versión.» `writing.historyRestoreHint`
 - «No se pudo comprobar que la fuente siga igual.» `writing.sourceUnverifiable`
@@ -4268,14 +4269,14 @@
 - «Procesando «{title}» · ~{eta} restantes» `writing.zoteroBibliographyCurrentEta`
 - «Procesando «{title}»: página {done} de {total}» `writing.zoteroBibliographyCurrentPages`
 - «Procesando «{title}»: página {done} de {total} · ~{eta} restantes» `writing.zoteroBibliographyCurrentPagesEta`
+
+### Varios (7/10)
+
 - «Publicación» `writing.zoteroDetailPublication`
 - «Página» `writing.locatorPage`
 - «Página {page}» `writing.corpusPage`
 - «Párrafo» `writing.locatorParagraph`
 - «Queda afuera: {count} pieza(s), por límite o por estar repetida(s).» `writing.agentOmitted`
-
-### Varios (7/9)
-
 - «Quita el autor de la cita y conserva el año y la página.» `writing.citeSuppressHelp`
 - «Quitar» `writing.shareRemove`
 - «Quitar esta obra de la cita» `writing.citeRemoveWork`
@@ -4308,12 +4309,12 @@
 - «Sincronizada. Obras nuevas o actualizadas: {works}. Adjuntos nuevos: {attachments}.» `writing.zoteroBibliographySyncDone`
 - «Sincronizado el {date}» `writing.zoteroDetailSynced`
 - «Sincronizando…» `writing.zoteroBibliographySyncRunning`
+
+### Varios (8/10)
+
 - «Sincronizando… {done} de {total} obras» `writing.zoteroBibliographySyncRunningOf`
 - «Sincronizar biblioteca» `writing.zoteroBibliographySync`
 - «Sobre qué se apoya» `writing.agentEvidence`
-
-### Varios (8/9)
-
 - «Solicita la sincronización del catálogo bibliográfico seleccionado en segundo plano. «Actualizar» solo renueva esta lista desde Zotero.» `writing.zoteroBibliographySyncHelp`
 - «Solicitando la sincronización…» `writing.zoteroBibliographySyncRequesting`
 - «Solicitud aceptada. Consultando el estado…» `writing.zoteroBibliographySyncRequested`
@@ -4349,12 +4350,12 @@
 - «Volver a los documentos» `writing.backToList`
 - «Volver a los resultados» `writing.corpusBack`
 - «Volver a referencias» `writing.zoteroBack`
+
+### Varios (9/10)
+
 - «Vuelve a leer el catálogo de Zotero; no reinicia el procesamiento en curso» `writing.zoteroBibliographySyncReread`
 - «Ya nombré al autor en mi frase» `writing.citeSuppress`
 - «Ya tengo cuenta» `writing.cloudLogin`
-
-### Varios (9/9)
-
 - «Zotero contestó algo que esta versión no sabe leer: {detail}» `writing.zoteroStateInvalid`
 - «Zotero está ahí, pero su API local está apagada. Activala en Zotero: Editar → Configuración → Avanzado → «Permitir que otras aplicaciones se comuniquen con Zotero».» `writing.zoteroStateDisabled`
 - «Zotero responde y la biblioteca está accesible.» `writing.zoteroStateAvailable`
@@ -4382,5 +4383,8 @@
 - «¿A qué sitio lo mandamos?» `writing.siteChoose`
 - «¿Eliminar el documento?» `writing.discardTitle`
 - «¿Eliminar esta sección?» `writing.sectionDeleteTitle`
+
+### Varios (10/10)
+
 - «¿Querés que otra persona lo edite con vos? Compartilo» `writing.publishThenShare`
 - «¿También querés ver cómo queda en tu sitio?» `writing.shareThenPublish`
