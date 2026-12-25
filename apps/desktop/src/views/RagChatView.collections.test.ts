@@ -150,7 +150,10 @@ describe('RagChatView collection choice', () => {
     screen
       .getAllByRole('menuitemcheckbox')
       .forEach((item) => expect(item).toHaveAttribute('aria-checked', 'false'))
-    const note = screen.getByText('Elegí al menos una colección para buscar en el corpus.')
+    // With the menu open the note would push the rows under the pointer.
+    expect(screen.queryByText('Elegí al menos una colección para buscar en el corpus.')).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: /Ninguna colección/ }))
+    const note = await screen.findByText('Elegí al menos una colección para buscar en el corpus.')
     expect(note).toHaveAttribute('role', 'status')
 
     // Neither the button nor Enter sends while no collection is chosen.
@@ -160,7 +163,10 @@ describe('RagChatView collection choice', () => {
     await fireEvent.keyDown(composer, { key: 'Enter' })
     expect(askMock).not.toHaveBeenCalled()
 
-    await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Todas las colecciones' }))
+    await fireEvent.click(screen.getByRole('button', { name: /Ninguna colección/ }))
+    await fireEvent.click(
+      await screen.findByRole('menuitemcheckbox', { name: 'Todas las colecciones' })
+    )
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Todas las colecciones/ })).toBeVisible()
     )

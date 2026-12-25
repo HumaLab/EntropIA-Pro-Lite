@@ -327,6 +327,7 @@ const APP_COMMANDS: &[&str] = &[
     "sync_set_scope",
     "sync_free_library",
     "sync_library_missing",
+    "sync_check_space",
     "sync_list_devices",
     "sync_revoke_device",
     "sync_list_conflicts",

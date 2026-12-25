@@ -50,7 +50,20 @@ export function formatDate(value: number | Date, options?: Intl.DateTimeFormatOp
 
 /** A date and time in the app's language; see {@link formatDate}. */
 export function formatDateTime(value: number | Date, options?: Intl.DateTimeFormatOptions): string {
-  return new Date(value).toLocaleString(currentIntlLocale(), options)
+  return new Date(value).toLocaleString(currentIntlLocale(), { ...clock(), ...options })
+}
+
+/** A time in the app's language; see {@link formatDate}. */
+export function formatTime(value: number | Date, options?: Intl.DateTimeFormatOptions): string {
+  return new Date(value).toLocaleTimeString(currentIntlLocale(), { ...clock(), ...options })
+}
+
+/**
+ * `es-AR` defaults to a 12-hour clock whose a. m./p. m. the WebView leaves out
+ * in some formats («3:07» for the afternoon): Spanish always reads 24 hours.
+ */
+function clock(): Intl.DateTimeFormatOptions {
+  return currentIntlLocale().startsWith('es') ? { hourCycle: 'h23' } : {}
 }
 
 /** A number written in the app language (2,4 in Spanish, 2.4 in English). */
@@ -597,6 +610,7 @@ const es = {
   'batch.newBatch': 'Nuevo lote',
   'batch.collections': 'Colecciones',
   'batch.selectAll': 'Seleccionar todas',
+  'batch.selectedCount.one': '{count} seleccionada',
   'batch.selectedCount': '{count} seleccionadas',
   'batch.operations': 'Operaciones',
   'batch.opPreprocess': 'Preprocesado',
@@ -781,6 +795,8 @@ const es = {
   'batch.schemaCount': '{count} documentos pasan por el esquema propio.',
   'batch.schemaCount.one': '1 documento pasa por el esquema propio.',
   'batch.extractionPaidNotice': 'En esta versión cada uno es una consulta paga a OpenRouter.',
+  'batch.nerLocalFirstNotice':
+    'Se resuelve en este equipo; solo un documento sin entidades detectadas pasa a una consulta paga a OpenRouter.',
   'batch.analyze': 'Analizar selección',
   'batch.start': 'Iniciar lote',
   'batch.discard': 'Descartar borrador',
@@ -1267,6 +1283,9 @@ const es = {
   'settings.ppocrV6Local.optional':
     'No está instalado. Solo hace falta si elegís este motor en Motores.',
   'settings.ppocrV6Local.download': 'Descargar paquete ({size})',
+  'settings.ppocrV6Local.orientationMissing':
+    'Falta el detector de orientación: las páginas giradas se leen como están y salen ilegibles.',
+  'settings.ppocrV6Local.orientationDownload': 'Descargar detector de orientación ({size})',
   'settings.ppocrV6Local.delete': 'Borrar paquete de OCRL',
   'settings.qwenCorrectLocal.title': 'Corrector local (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':
@@ -1411,6 +1430,9 @@ const es = {
     'Archivo demasiado grande para el servidor: {file} ({size})',
   'sync.statusbar.storageFull': 'Sin espacio en la nube',
   'sync.statusbar.storageFullDetail': 'Archivos sin subir por falta de espacio: {count} ({size})',
+  'sync.statusbar.space.low': 'Poco espacio en la nube ({percent} %)',
+  'sync.statusbar.space.critical': 'Nube casi llena ({percent} %)',
+  'sync.statusbar.spaceDetail': 'Espacio usado en la nube: {used} de {total} ({percent} %)',
   'sync.card.title': 'Sincronización en la nube',
   'sync.card.description':
     'Sincronizá tus escritos, o todos tus datos y archivos, entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.',
@@ -1448,6 +1470,17 @@ const es = {
   'sync.card.scopeAllMessage':
     'Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.',
   'sync.card.scopeAllConfirm': 'Sincronizar todo',
+  'sync.card.spaceChecking': 'Calculando cuánto ocupa…',
+  'sync.card.spaceToUpload': 'Por subir desde este equipo: {size}.',
+  'sync.card.spaceFree': 'Espacio libre en la nube: {free} de {total}.',
+  'sync.card.noRoomAllTitle': '«Todo» no entra en tu plan',
+  'sync.card.noRoomAllBody':
+    'Este equipo tiene {size} para subir y quedan {free} libres. Podés seguir con «Solo escritos» o pedir más espacio.',
+  'sync.card.noRoomWritingsTitle': 'Tus escritos no entran en tu plan',
+  'sync.card.noRoomWritingsBody':
+    'Sus imágenes ocupan {size} y quedan {free} libres. Los escritos sin imágenes se sincronizan igual; los que tengan imágenes que no entren esperan en este equipo hasta que haya lugar.',
+  'sync.error.scopeWithoutRoom':
+    'No hay espacio en la nube para sincronizar todo. Pedí más espacio o seguí con «Solo escritos».',
   'sync.card.autoSyncTitle': 'Sincronización automática',
   'sync.card.autoSyncToggle': 'Sincronizar automáticamente',
   'sync.card.autoSyncInterval': 'Intervalo (minutos)',
@@ -1489,6 +1522,10 @@ const es = {
   'sync.card.storageFullFree':
     'También podés liberar espacio en la nube, con el botón de la zona de riesgo, más abajo.',
   'sync.card.storageFullAction': 'Pedir más espacio',
+  'sync.card.space.lowTitle': 'Te queda poco espacio en la nube',
+  'sync.card.space.criticalTitle': 'Tu espacio en la nube está casi lleno',
+  'sync.card.space.body':
+    'Usaste {used} de {total} ({percent} %). Cuando se llene, los archivos nuevos no se van a subir y lo demás se va a seguir sincronizando. Pedí más espacio o borrá archivos que no uses.',
   'sync.card.oversizedTitle': 'Un archivo no se puede sincronizar',
   'sync.card.oversizedBody':
     '«{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.',
@@ -1949,12 +1986,20 @@ const es = {
   'writing.zoteroBibliographySyncApiDisabled':
     'En pausa: la API local de Zotero está apagada. Activala en Zotero y volvé a sincronizar.',
   'writing.zoteroBibliographySyncPaused': 'En pausa: {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'La biblioteca cambió mientras se sincronizaba. Vuelve a empezar sola en un momento.',
   'writing.zoteroBibliographySyncUpToDate': 'Biblioteca al día',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Sincronizada, pero {failed} fichas o pasajes fallaron al procesarse.',
   'writing.zoteroBibliographySyncDone':
     'Sincronizada. Obras nuevas o actualizadas: {works}. Adjuntos nuevos: {attachments}.',
   'writing.zoteroBibliographySyncCancelled': 'La sincronización se canceló.',
+  'writing.zoteroBibliographySyncNoAnswer':
+    'La sincronización falló: Zotero no responde. Abrí Zotero y volvé a sincronizar.',
+  'writing.zoteroBibliographySyncNoLibrary':
+    'La sincronización falló: esa biblioteca no existe en este Zotero.',
+  'writing.zoteroBibliographySyncBadAnswer':
+    'La sincronización falló: Zotero devolvió una respuesta que no se pudo leer. Probá de nuevo.',
   'writing.zoteroBibliographySyncFailed': 'La sincronización falló: {detail}',
   'writing.zoteroBibliographySyncUnreadable':
     'No se pudo leer el estado de la sincronización: {detail}',
@@ -2289,6 +2334,10 @@ const es = {
   'writing.agentNoSelection': 'Seleccioná un pasaje del documento para pedirle algo al agente.',
   'writing.agentWillSend': 'Lo seleccionado',
   'writing.agentSent': 'Esto es lo que se envió',
+  'writing.agentCitationsLeftOut':
+    'La selección tiene {count} citas. El agente no las recibe, y al reemplazar el pasaje se quitan: usá «Insertar debajo» para conservarlas.',
+  'writing.agentCitationsLeftOut.one':
+    'La selección tiene una cita. El agente no la recibe, y al reemplazar el pasaje se quita: usá «Insertar debajo» para conservarla.',
   'writing.agentOmitted': 'Queda afuera: {count} pieza(s), por límite o por estar repetida(s).',
   'writing.agentChars': '{chars} caracteres en {pieces} pieza(s).',
   'writing.agentAsk': 'Pedirle al agente',
@@ -4865,12 +4914,20 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.zoteroBibliographySyncApiDisabled':
     "Paused: Zotero's local API is off. Turn it on in Zotero and synchronize again.",
   'writing.zoteroBibliographySyncPaused': 'Paused: {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'The library changed while it was synchronizing. It starts again by itself in a moment.',
   'writing.zoteroBibliographySyncUpToDate': 'Library up to date',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Synced, but {failed} works or passages failed to process.',
   'writing.zoteroBibliographySyncDone':
     'Synchronized. New or updated works: {works}. New attachments: {attachments}.',
   'writing.zoteroBibliographySyncCancelled': 'The synchronization was cancelled.',
+  'writing.zoteroBibliographySyncNoAnswer':
+    'The synchronization failed: Zotero is not answering. Open Zotero and synchronize again.',
+  'writing.zoteroBibliographySyncNoLibrary':
+    'The synchronization failed: that library does not exist in this Zotero.',
+  'writing.zoteroBibliographySyncBadAnswer':
+    'The synchronization failed: Zotero sent an answer that could not be read. Try again.',
   'writing.zoteroBibliographySyncFailed': 'The synchronization failed: {detail}',
   'writing.zoteroBibliographySyncUnreadable': 'Could not read the synchronization status: {detail}',
   'writing.zoteroBibliographySyncError': 'Could not request synchronization: {detail}',
@@ -5200,6 +5257,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'writing.agentNoSelection': 'Select a passage of the document to ask the agent about it.',
   'writing.agentWillSend': 'The selection',
   'writing.agentSent': 'This is what was sent',
+  'writing.agentCitationsLeftOut':
+    'The selection holds {count} citations. The agent does not receive them, and replacing the passage removes them: use “Insert below” to keep them.',
+  'writing.agentCitationsLeftOut.one':
+    'The selection holds a citation. The agent does not receive it, and replacing the passage removes it: use “Insert below” to keep it.',
   'writing.agentOmitted': 'Left out: {count} piece(s), over the limit or repeated.',
   'writing.agentChars': '{chars} characters in {pieces} piece(s).',
   'writing.agentAsk': 'Ask the agent',
@@ -5658,6 +5719,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.newBatch': 'New batch',
   'batch.collections': 'Collections',
   'batch.selectAll': 'Select all',
+  'batch.selectedCount.one': '{count} selected',
   'batch.selectedCount': '{count} selected',
   'batch.operations': 'Operations',
   'batch.opPreprocess': 'Preprocessing',
@@ -5840,6 +5902,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'batch.schemaCount': '{count} documents go through the custom schema.',
   'batch.schemaCount.one': '1 document goes through the custom schema.',
   'batch.extractionPaidNotice': 'In this version each one is a paid OpenRouter request.',
+  'batch.nerLocalFirstNotice':
+    'It runs on this computer; only a document with no entities found goes to a paid OpenRouter request.',
   'batch.analyze': 'Analyze selection',
   'batch.start': 'Start batch',
   'batch.discard': 'Discard draft',
@@ -6325,6 +6389,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.ppocrV6Local.optional':
     'Not installed. You only need it if you choose this engine in Engines.',
   'settings.ppocrV6Local.download': 'Download package ({size})',
+  'settings.ppocrV6Local.orientationMissing':
+    'The orientation detector is missing: turned pages are read as they are and come out unreadable.',
+  'settings.ppocrV6Local.orientationDownload': 'Download orientation detector ({size})',
   'settings.ppocrV6Local.delete': 'Delete OCRL package',
   'settings.qwenCorrectLocal.title': 'Local corrector (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':
@@ -6465,6 +6532,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.statusbar.blobTooLargeUnknownLimit': 'File too large for the server: {file} ({size})',
   'sync.statusbar.storageFull': 'Cloud storage full',
   'sync.statusbar.storageFullDetail': 'Files not uploaded for lack of space: {count} ({size})',
+  'sync.statusbar.space.low': 'Low cloud space ({percent}%)',
+  'sync.statusbar.space.critical': 'Cloud almost full ({percent}%)',
+  'sync.statusbar.spaceDetail': 'Cloud space used: {used} of {total} ({percent}%)',
   'sync.card.title': 'Cloud sync',
   'sync.card.description':
     'Sync your writings, or all your data and files, across devices. Optional: if you do not enable it, nothing leaves your machine.',
@@ -6502,6 +6572,17 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.scopeAllMessage':
     'All your devices will upload their collections, photos and files, and download those of the others. It can use a lot of storage and take a while.',
   'sync.card.scopeAllConfirm': 'Sync everything',
+  'sync.card.spaceChecking': 'Calculating how much it takes up…',
+  'sync.card.spaceToUpload': 'To upload from this device: {size}.',
+  'sync.card.spaceFree': 'Free cloud storage: {free} of {total}.',
+  'sync.card.noRoomAllTitle': '“Everything” does not fit in your plan',
+  'sync.card.noRoomAllBody':
+    'This device has {size} to upload and {free} is free. You can stay with “Writings only” or ask for more space.',
+  'sync.card.noRoomWritingsTitle': 'Your writings do not fit in your plan',
+  'sync.card.noRoomWritingsBody':
+    'Their images take up {size} and {free} is free. Text-only writings still sync; those with images that do not fit wait on this device until there is room.',
+  'sync.error.scopeWithoutRoom':
+    'There is no cloud storage left to sync everything. Ask for more space or stay with “Writings only”.',
   'sync.card.autoSyncTitle': 'Automatic sync',
   'sync.card.autoSyncToggle': 'Sync automatically',
   'sync.card.autoSyncInterval': 'Interval (minutes)',
@@ -6542,6 +6623,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.storageFullFree':
     'You can also free up cloud space, with the button in the danger zone below.',
   'sync.card.storageFullAction': 'Ask for more space',
+  'sync.card.space.lowTitle': 'You are running low on cloud space',
+  'sync.card.space.criticalTitle': 'Your cloud space is almost full',
+  'sync.card.space.body':
+    'You have used {used} of {total} ({percent}%). Once it is full, new files will not upload and everything else will keep syncing. Ask for more space or delete files you do not use.',
   'sync.card.oversizedTitle': 'A file can’t be synced',
   'sync.card.oversizedBody':
     '“{file}” ({size}) exceeds the server limit ({limit}). Ask the server admin to raise the limit or replace the file with a smaller one.',

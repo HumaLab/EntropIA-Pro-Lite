@@ -300,7 +300,7 @@ describe('saved source detail', () => {
     expect(within(items[1]!).getByText('Página')).toBeInTheDocument()
     expect(within(items[0]!).getByText('UTC: 2026-09-30T13:00:00Z')).toBeInTheDocument()
     expect(within(items[1]!).getByText('ba7816bf8f01')).toBeInTheDocument()
-    expect(within(items[1]!).getByText('Tamaño: 2.0 KB')).toBeInTheDocument()
+    expect(within(items[1]!).getByText('Tamaño: 2,0 KB')).toBeInTheDocument()
     expect(within(items[1]!).getByText('The readable text of the page')).toBeInTheDocument()
   })
 

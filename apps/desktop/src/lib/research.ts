@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { RagLibraryRef } from './rag'
 import type { ReasoningChoice } from './settings'
 
 export type ResearchJobStatus =
@@ -79,6 +80,35 @@ export function frozenResearchCollections(artifacts: ResearchArtifact[]): string
         : ''
     )
     .filter(Boolean)
+}
+
+/**
+ * The design as a person reads it: the model sees the collections by id and
+ * sometimes writes that id, which says nothing on screen. The names are in the
+ * coverage snapshot of the same job.
+ */
+export function readableDesign(
+  design: ResearchDesign | null,
+  artifacts: ResearchArtifact[]
+): ResearchDesign | null {
+  if (!design) return null
+  const coverage = artifacts
+    .filter((artifact) => artifact.kind === 'coverage' && !artifact.obsolete)
+    .sort((a, b) => b.version - a.version)[0]
+  const content = coverage?.content as { collections?: unknown } | null | undefined
+  const names = (Array.isArray(content?.collections) ? content.collections : []).flatMap(
+    (entry: { id?: unknown; name?: unknown } | null) =>
+      typeof entry?.id === 'string' && entry.id && typeof entry.name === 'string'
+        ? [[entry.id, entry.name.trim()] as const]
+        : []
+  )
+  const named = (text: string) =>
+    names.reduce((result, [id, name]) => result.replaceAll(id, name), text)
+  return {
+    hypothesis: named(design.hypothesis),
+    scope: named(design.scope),
+    closing_criteria: design.closing_criteria.map(named),
+  }
 }
 
 /**
@@ -275,6 +305,12 @@ export interface ResearchHandoffDraft {
   question: string
   project: string
   context: ResearchContextMessage[] | null
+  /** Where the chat was looking, so the investigation starts from there. */
+  scope?: ResearchScope
+  /** Collections chosen by hand in the chat; `null` or absent is all of them. */
+  collectionIds?: string[] | null
+  /** Libraries chosen by hand in the chat; `null` or absent is every synced one. */
+  libraries?: RagLibraryRef[] | null
 }
 
 export interface ResearchCreateRequest {

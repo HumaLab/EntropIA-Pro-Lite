@@ -97,6 +97,12 @@ pub trait OcrProvider: Send + Sync {
     /// bounding boxes, or an error message on failure.
     fn recognize(&self, image_bytes: &[u8]) -> Result<OcrOutput, String>;
 
+    /// The clockwise turn that brings `page` upright, 0 when it already is or
+    /// the provider cannot tell.
+    fn upright_turn(&self, _page: &image::DynamicImage) -> i32 {
+        0
+    }
+
     /// Recognize text without applying orientation correction.
     ///
     /// Used for per-region OCR after layout detection, where each crop is

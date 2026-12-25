@@ -401,7 +401,7 @@ fn invalid_manifest_path(path: &str) -> WritingBlobPending {
     )
 }
 
-fn source_regions(envelope: &WritingEnvelopeV1) -> Vec<serde_json::Value> {
+pub(crate) fn source_regions(envelope: &WritingEnvelopeV1) -> Vec<serde_json::Value> {
     envelope
         .citation_projections
         .corpus

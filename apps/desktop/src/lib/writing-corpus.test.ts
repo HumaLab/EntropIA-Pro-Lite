@@ -414,7 +414,7 @@ describe('opening an item', () => {
 
     await store.openItem('it1')
 
-    expect(store.snapshot.highlight).toEqual(['crosito', 'ortiz', 'de', 'crocitto'])
+    expect(store.snapshot.highlight).toEqual(['crosito', 'ortiz', 'crocitto'])
   })
 
   it('forgets what it marked once the item is closed', async () => {

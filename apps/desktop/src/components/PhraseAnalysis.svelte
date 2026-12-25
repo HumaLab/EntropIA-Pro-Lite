@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import { Button, NumberField, SearchBar } from '@entropia/ui'
-  import { t } from '$lib/i18n'
+  import { formatNumber, t } from '$lib/i18n'
   import { DEFAULT_STOPWORDS } from '$lib/stopwords'
   import {
     buildCollocates,
@@ -113,7 +113,10 @@
               <span class="phrases__count">
                 {t('phraseAnalysis.collocateStats', {
                   count: collocate.count,
-                  g2: collocate.g2.toFixed(1),
+                  g2: formatNumber(collocate.g2, {
+                    minimumFractionDigits: 1,
+                    maximumFractionDigits: 1,
+                  }),
                 })}
               </span>
             </li>

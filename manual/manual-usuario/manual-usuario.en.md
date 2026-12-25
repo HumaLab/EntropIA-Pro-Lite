@@ -927,7 +927,7 @@ You do not need to go to Settings to sync a manuscript: the **Sync now** button 
 
 To write as a pair, each person uses their own sync account and they share the same manuscript.
 
-1. With the manuscript open, click **Share and publish** on the bar (the paper-plane icon) and choose **Share with another account**.
+1. With the manuscript open, click **Share or send to my site** on the bar (the paper-plane icon) and choose **Share with another account**.
 2. Type the email of the other person's EntropIA account and click **Share**.
 3. The other person receives it on their next sync. In the Writing list, shared manuscripts carry the **Shared** mark.
 
@@ -943,7 +943,7 @@ The collections the manuscript is linked to are not shared: each person sees onl
 
 This option is for the HLab team: it sends the manuscript to the hlab.com.ar blog without copying and pasting.
 
-1. Click **Share and publish** on the manuscript bar and choose **Send to hlab.com.ar**. It appears on computers where the team's key was already saved.
+1. Click **Share or send to my site** on the manuscript bar and choose **Send to hlab.com.ar**. It appears on computers where the team's key was already saved.
 2. If the site rejects the saved key, paste the **Key for publishing to hlab.com.ar** the team gave you and click **Save key**. It is stored in the system keyring.
 3. Click **Send to hlab.com.ar**. When it finishes you see **Ready** and **Open in the admin panel** takes you to the article in the site's administration panel.
 
@@ -954,10 +954,10 @@ The first send arrives as a **hidden draft**: nobody sees it until it is publish
 
 Use it to show your research results on a site of your own, without copying and pasting. You need an EntropIA Web account, which is free.
 
-1. Click **Share and publish** on the manuscript bar and choose **Publish to my site**.
-2. The first time, click **Connect my account**. The browser opens: sign in with your account (or create one) and approve the connection. EntropIA tells you that you are connected.
+1. Click **Share or send to my site** on the manuscript bar and choose **Send to my site**.
+2. The first time, click **Create account and continue** or, if you already have an EntropIA Web account, **I have an account**. A window opens inside EntropIA: fill in your details and approve the connection. EntropIA tells you that you are connected.
 3. Under **Which site should it go to?**, choose one of yours or **Create a new site** and type its name.
-4. Click **Send to my site**. When it finishes, **Review on my site** opens the chapter on the web.
+4. Click **Send to my site**. When it finishes, **See how it looks** opens the chapter.
 
 The manuscript arrives as a **hidden chapter**: nobody sees it until you publish it on the web. If you send it to the same site again, that chapter is updated; if it was already published, the change goes live immediately. Citations are sent as footnotes, as in the HTML download.
 
@@ -1455,6 +1455,10 @@ Sync is optional. If you work on a single computer, you can leave it off. When y
 - **Everything:** also collections, photos, files and the rest of the database. It uses more server storage.
 
 The choice applies to all your computers: you make it on one and the others adopt it on their next sync. It is saved in your account, and changing it needs a connection. When you choose **Everything**, EntropIA asks for confirmation (**Sync everything**), because each computer uploads what had been held back and downloads what it is missing. Computers with an EntropIA version older than this option keep syncing everything until you update them. Going back to **Writings only** deletes nothing already on the server: it stays there until you remove it with **Free up cloud space** ([15.2](#capitulo-15-sincronizacion-y-nube)).
+
+Under each option you see how much is left to upload from this computer, and then the free cloud storage. If **Everything** does not fit in your plan, it cannot be chosen: stay with **Writings only** or use **Ask for more space**. The figure counts the files on this computer, not those still to be uploaded from the others.
+
+When your account reaches 80% of its space, the indicator at the bottom and the **Sync** tab warn you, and at 95% they tell you it is almost full. If it fills up, new files wait on your computer and everything else keeps syncing: they upload on their own once there is room. To get more, use **Ask for more space** or delete files you do not use.
 
 > **Warning:** with **Writings only**, your photos and collections are not backed up to the cloud. To protect them, make [backups](#copias-de-seguridad).
 

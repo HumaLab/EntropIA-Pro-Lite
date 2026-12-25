@@ -1282,6 +1282,9 @@ pub fn run() {
                 Err(error) => log::warn!(target: "setup", "embedding contract re-stamp skipped: {error}"),
             }
 
+            #[cfg(feature = "local-ml")]
+            ocr::doc_orientation_local::register_app(app.handle());
+
             let research = research::ResearchState::new(app_dir.clone(), db_path.clone())
                 .map_err(|e| fail("No se pudo abrir el estado de investigaciones.", e))?;
             app.manage(research.clone());
@@ -2159,6 +2162,7 @@ pub fn run() {
             sync::commands::sync_set_scope,
             sync::commands::sync_free_library,
             sync::commands::sync_library_missing,
+            sync::commands::sync_check_space,
             sync::commands::sync_list_devices,
             sync::commands::sync_revoke_device,
             sync::commands::sync_list_conflicts,

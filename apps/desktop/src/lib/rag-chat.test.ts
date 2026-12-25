@@ -1162,6 +1162,37 @@ describe('RagChatStore.rename', () => {
 })
 
 describe('RagChatStore persistence across unmounts', () => {
+  it('keeps the stage and the start of the question for a view that comes back', async () => {
+    let settle: (value: ReturnType<typeof answer>) => void = () => {}
+    setupBackend({ ask: () => new Promise((resolve) => (settle = resolve)) as never })
+    const store = new RagChatStore()
+    const sending = store.send('¿Quién convocó la huelga?')
+    await vi.waitFor(() => expect(callsFor('rag_ask')).toHaveLength(1))
+
+    const before = snapshotOf(store)
+    expect(before.askedAt).toEqual(expect.any(Number))
+    expect(before.stage).toBe('understanding')
+    expect(before.messages).toEqual([{ role: 'user', content: '¿Quién convocó la huelga?' }])
+    // A second subscriber is the view mounted again: same start, not zero.
+    expect(snapshotOf(store).askedAt).toBe(before.askedAt)
+
+    settle(answer(null))
+    await sending
+    expect(snapshotOf(store).askedAt).toBeNull()
+  })
+
+  it('gives back the question the app was closed on, once', async () => {
+    setupBackend()
+    localStorage.setItem('entropia.ragChat.pendingQuestion', '¿Qué pasó en 1921?')
+    const store = new RagChatStore()
+    await store.initialize()
+    expect(snapshotOf(store).draft).toBe('¿Qué pasó en 1921?')
+
+    const next = new RagChatStore()
+    await next.initialize()
+    expect(snapshotOf(next).draft).toBe('')
+  })
+
   it('keeps messages and state across subscribe/unsubscribe cycles', async () => {
     const state = setupBackend()
     state.ask = () => answer('conv-new')

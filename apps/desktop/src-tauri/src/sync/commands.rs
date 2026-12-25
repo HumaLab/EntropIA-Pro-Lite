@@ -191,6 +191,10 @@ pub async fn sync_set_scope(
 ) -> Result<(), String> {
     let (url, token) = session_creds(db.db_path.clone()).await?;
     let api = HttpSyncApi::new(&url).map_err(String::from)?;
+    if scope == "all" {
+        let data_dir = crate::path_utils::data_dir(&app_handle)?;
+        super::space::require_room(&api, &token, db.db_path.clone(), data_dir).await?;
+    }
     if change_scope(&api, &token, db.db_path.clone(), &scope).await? {
         if let Some(engine) = app_handle.try_state::<SyncEngine>() {
             engine.request(SyncRequest::SyncNow);
@@ -202,6 +206,18 @@ pub async fn sync_set_scope(
         format!("Alcance de la sincronización: {scope}"),
     );
     Ok(())
+}
+
+/// How much each choice would upload from this device, and whether it fits.
+#[tauri::command]
+pub async fn sync_check_space(
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<super::space::SpaceCheck, String> {
+    let (url, token) = session_creds(db.db_path.clone()).await?;
+    let api = HttpSyncApi::new(&url).map_err(String::from)?;
+    let data_dir = crate::path_utils::data_dir(&app_handle)?;
+    super::space::check_space(&api, &token, db.db_path.clone(), data_dir).await
 }
 
 fn scope(conn: &Connection) -> &'static str {

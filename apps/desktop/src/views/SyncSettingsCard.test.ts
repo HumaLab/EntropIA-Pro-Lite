@@ -423,13 +423,49 @@ describe('SyncSettingsCard — oversized file notice (S1)', () => {
     render(SyncSettingsCard)
 
     expect(await screen.findByText('Te quedaste sin espacio en la nube')).toBeInTheDocument()
-    expect(screen.getByText(/Archivos sin subir: 176 \(10\.0 MB\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Archivos sin subir: 176 \(10,0 MB\)/)).toBeInTheDocument()
 
     // The way out is right there: the button opens the plan request.
     await fireEvent.click(screen.getByRole('button', { name: 'Pedir más espacio' }))
     expect(
       await screen.findByText('Solicitar cambio de plan', { selector: 'h3' })
     ).toBeInTheDocument()
+  })
+
+  it.each([
+    [80, 'Te queda poco espacio en la nube'],
+    [95, 'Tu espacio en la nube está casi lleno'],
+  ])('warns when %i % of the account is used', async (used, title) => {
+    const account_space = { used_bytes: used * 1024 ** 2, quota_bytes: 100 * 1024 ** 2 }
+    setSyncState(status({ account_space }))
+    render(SyncSettingsCard)
+
+    const notice = await screen.findByTestId('sync-space-warning')
+    expect(notice).toHaveTextContent(title)
+    expect(notice).toHaveTextContent(`${used},0 MB de 100,0 MB (${used} %)`)
+    await fireEvent.click(screen.getByRole('button', { name: 'Pedir más espacio' }))
+    expect(
+      await screen.findByText('Solicitar cambio de plan', { selector: 'h3' })
+    ).toBeInTheDocument()
+  })
+
+  it('reads the usage again after a pass, so it agrees with the warning', async () => {
+    setSyncState(status({ last_sync_at: 1 }))
+    render(SyncSettingsCard)
+    const reads = () => mockInvoke.mock.calls.filter(([command]) => command === 'sync_get_usage')
+    await waitFor(() => expect(reads()).toHaveLength(1))
+
+    setSyncState(status({ last_sync_at: 2 }))
+    await waitFor(() => expect(reads()).toHaveLength(2))
+  })
+
+  it('replaces the space warning once files are left out', async () => {
+    const account_space = { used_bytes: 99, quota_bytes: 100 }
+    setSyncState(status({ account_space, storage_full: { files: 2, bytes: 1024 } }))
+    render(SyncSettingsCard)
+
+    expect(await screen.findByTestId('sync-storage-full-notice')).toBeInTheDocument()
+    expect(screen.queryByTestId('sync-space-warning')).not.toBeInTheDocument()
   })
 
   it.each([
@@ -929,6 +965,95 @@ describe('SyncSettingsCard — what to sync (S1, S2)', () => {
     expect(setCalls()).toHaveLength(0)
   })
 
+  const MB = 1024 * 1024
+  const room = (writings: number, all: number, used = 0, quota = 100 * MB) => ({
+    used_bytes: used,
+    quota_bytes: quota,
+    writings: { files: 1, bytes: writings, fits: quota === 0 || used + writings <= quota },
+    all: { files: 9, bytes: all, fits: quota === 0 || used + all <= quota },
+  })
+  const noRoomNotice = () => screen.queryByTestId('sync-no-room-notice')
+
+  it('shows what each choice would upload and the free storage', async () => {
+    routeInvoke({ ...scopeRoutes, sync_check_space: () => room(2 * MB, 30 * MB, 10 * MB) })
+    render(SyncSettingsCard)
+
+    expect(await screen.findByText(/Por subir desde este equipo: 2,0 MB/)).toBeInTheDocument()
+    expect(screen.getByText(/Por subir desde este equipo: 30,0 MB/)).toBeInTheDocument()
+    expect(screen.getByText('Espacio libre en la nube: 90,0 MB de 100,0 MB.')).toBeInTheDocument()
+    expect(await option('Todo')).toBeEnabled()
+    expect(noRoomNotice()).not.toBeInTheDocument()
+  })
+
+  it('blocks «Todo» when it does not fit, says why and offers more space', async () => {
+    routeInvoke({ ...scopeRoutes, sync_check_space: () => room(2 * MB, 300 * MB) })
+    render(SyncSettingsCard)
+
+    const notice = await screen.findByTestId('sync-no-room-notice')
+    expect(notice).toHaveTextContent('«Todo» no entra en tu plan')
+    expect(notice).toHaveTextContent('300,0 MB para subir y quedan 100,0 MB libres')
+    expect(await option('Todo')).toBeDisabled()
+    expect(await option('Solo escritos')).toBeEnabled()
+
+    await fireEvent.click(within(notice).getByRole('button', { name: 'Pedir más espacio' }))
+    expect(
+      await screen.findByText('Solicitar cambio de plan', { selector: 'h3' })
+    ).toBeInTheDocument()
+  })
+
+  it('keeps «Todo» blocked until the first check ends', async () => {
+    let finish: (check: unknown) => void = () => {}
+    routeInvoke({
+      ...scopeRoutes,
+      sync_check_space: () => new Promise((resolve) => (finish = resolve)),
+    })
+    render(SyncSettingsCard)
+
+    expect(await screen.findByText('Calculando cuánto ocupa…')).toBeInTheDocument()
+    expect(await option('Todo')).toBeDisabled()
+
+    finish(room(0, MB))
+    await waitFor(async () => expect(await option('Todo')).toBeEnabled())
+  })
+
+  it('warns when not even the writings fit', async () => {
+    routeInvoke({ ...scopeRoutes, sync_check_space: () => room(120 * MB, 300 * MB) })
+    render(SyncSettingsCard)
+
+    expect(await screen.findByTestId('sync-no-room-notice')).toHaveTextContent(
+      'Tus escritos no entran en tu plan'
+    )
+  })
+
+  it('never blocks an account that already syncs everything', async () => {
+    stored = 'all'
+    routeInvoke({ ...scopeRoutes, sync_check_space: () => room(2 * MB, 300 * MB) })
+    render(SyncSettingsCard)
+
+    await screen.findByText(/Por subir desde este equipo: 300,0 MB/)
+    await waitFor(async () => expect(await option('Todo')).toBeChecked())
+    expect(await option('Todo')).toBeEnabled()
+    expect(noRoomNotice()).not.toBeInTheDocument()
+  })
+
+  it('leaves «Todo» available when the room is unknown, and explains a refusal', async () => {
+    routeInvoke({
+      ...scopeRoutes,
+      sync_check_space: () => Promise.reject('sin conexión'),
+      sync_set_scope: () =>
+        Promise.reject('sync_scope_without_room: 5074260 bytes to upload, 0 of 100 used'),
+    })
+    render(SyncSettingsCard)
+    await waitFor(async () => expect(await option('Todo')).toBeEnabled())
+    const dialog = await chooseAll()
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sincronizar todo' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No hay espacio en la nube para sincronizar todo'
+    )
+    expect(await option('Solo escritos')).toBeChecked()
+  })
+
   it('goes back to «Solo escritos» at once, without asking', async () => {
     stored = 'all'
     render(SyncSettingsCard)
@@ -1057,7 +1182,7 @@ describe('SyncSettingsCard — free cloud space (S6)', () => {
 
     expect(
       await screen.findByText(
-        'Se liberaron 1.5 MB. Lo que se subió en la última hora puede seguir en la nube: si hace falta, repetí la operación más tarde.'
+        'Se liberaron 1,5 MB. Lo que se subió en la última hora puede seguir en la nube: si hace falta, repetí la operación más tarde.'
       )
     ).toBeInTheDocument()
     expect(freeSpy.mock.calls).toEqual([[{ password: 'contraseña-larga' }]])

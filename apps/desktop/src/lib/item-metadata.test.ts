@@ -91,12 +91,12 @@ describe('item metadata helpers', () => {
         { label: 'Nombre del archivo', value: 'archivo.pdf' },
         { label: 'Tipo de archivo', value: 'PDF' },
         { label: 'Extensión', value: '.pdf' },
-        { label: 'Tamaño', value: '1.5 KB' },
+        { label: 'Tamaño', value: '1,5 KB' },
         { label: 'Documento ID', value: 'item-1' },
         { label: 'ID de página', value: 'asset-1' },
         { label: 'Colección', value: 'Archivo histórico' },
         { label: 'Nombre original', value: 'acta-original.pdf' },
-        { label: 'Tamaño original', value: '2.0 KB' },
+        { label: 'Tamaño original', value: '2,0 KB' },
         { label: 'Solo lectura', value: 'Sí' },
       ])
     )

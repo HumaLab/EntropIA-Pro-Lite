@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
   import { getStore } from '$lib/db'
-  import { locale, t, type I18nKey } from '$lib/i18n'
+  import { formatNumber, locale, t, type I18nKey } from '$lib/i18n'
   import { renderMarkdown } from '$lib/markdown'
   import { getAssetPathLabel } from '$lib/item-metadata'
   import { classifyFileType, getAssetUrl } from '$lib/file-import'
@@ -30,6 +30,7 @@
     type ResearchReportContent,
     researchGet,
     researchPause,
+    readableDesign,
     stripProjectContext,
     researchResume,
     describeBackendError,
@@ -129,7 +130,7 @@
 
   function formatBudget(value: number | null): string {
     if (value === null) return '∞'
-    return Number.isInteger(value) ? String(value) : value.toFixed(2)
+    return formatNumber(value, { maximumFractionDigits: 2 })
   }
 
   function uniqueEvents(list: ResearchEvent[]): ResearchEvent[] {
@@ -168,7 +169,7 @@
     return actual.round
   })
 
-  const roundDesign = $derived(currentDesign(artifacts))
+  const roundDesign = $derived(readableDesign(currentDesign(artifacts), artifacts))
 
   /** Una entrada por línea, sin las vacías: así se escriben criterios y búsquedas. */
   function splitLines(text: string): string[] {
@@ -870,8 +871,7 @@
   /** El `budget` del motor son bytes en múltiplos decimales (48 000 es su
    *  «lote de 48 KB»); se lee en KB con la misma cuenta que el motor. */
   function formatBatchBudget(bytes: number): string {
-    const kb = bytes / 1000
-    return Number.isInteger(kb) ? String(kb) : kb.toFixed(1)
+    return formatNumber(bytes / 1000, { maximumFractionDigits: 1 })
   }
 
   /**
@@ -1359,16 +1359,18 @@
                   disabled={planActionInFlight !== null}
                 />
               </label>
-              <label class="investigation-round__field">
-                <span class="investigation-round__axis">
-                  {$currentLocale && t('investigation.planGate.bibliographyEdit')}
-                </span>
-                <Textarea
-                  rows={3}
-                  bind:value={planDraft.bibliography}
-                  disabled={planActionInFlight !== null}
-                />
-              </label>
+              {#if frozenScope?.alcance !== 'corpus'}
+                <label class="investigation-round__field">
+                  <span class="investigation-round__axis">
+                    {$currentLocale && t('investigation.planGate.bibliographyEdit')}
+                  </span>
+                  <Textarea
+                    rows={3}
+                    bind:value={planDraft.bibliography}
+                    disabled={planActionInFlight !== null}
+                  />
+                </label>
+              {/if}
             </div>
           {:else}
             <h4 class="investigation-round__axis">
@@ -1382,7 +1384,7 @@
                 <li>{consulta}</li>
               {/each}
             </ol>
-            {#if planGate.plan.bibliography_queries.length > 0}
+            {#if frozenScope?.alcance !== 'corpus' && planGate.plan.bibliography_queries.length > 0}
               <h4 class="investigation-round__axis">
                 {$currentLocale && t('investigation.planGate.bibliography')}
               </h4>

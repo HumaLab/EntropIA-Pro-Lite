@@ -54,6 +54,36 @@ export interface SyncStatus {
    * Everything else keeps syncing. Absent while every file fits.
    */
   storage_full?: { files: number; bytes: number } | null
+  /** The account's space as of the last cycle. Absent when the plan has no limit. */
+  account_space?: { used_bytes: number; quota_bytes: number } | null
+}
+
+/** From these shares of the plan on, the app warns that the space is running out. */
+const SPACE_LOW_PERCENT = 80
+const SPACE_CRITICAL_PERCENT = 95
+
+export interface AccountSpaceWarning {
+  level: 'low' | 'critical'
+  /** Used share of the plan, rounded down and never over 100. */
+  percent: number
+  used: number
+  total: number
+}
+
+/** The warning for the account's space, or `null` while there is plenty. */
+export function accountSpaceWarning(
+  status: Pick<SyncStatus, 'account_space'>
+): AccountSpaceWarning | null {
+  const space = status.account_space
+  if (!space || space.quota_bytes <= 0) return null
+  const percent = Math.min(Math.floor((space.used_bytes * 100) / space.quota_bytes), 100)
+  if (percent < SPACE_LOW_PERCENT) return null
+  return {
+    level: percent >= SPACE_CRITICAL_PERCENT ? 'critical' : 'low',
+    percent,
+    used: space.used_bytes,
+    total: space.quota_bytes,
+  }
 }
 
 /** One file set aside as too large for the server (Rust `OversizedBlobNotice`). */
@@ -253,6 +283,26 @@ export function syncSetScope(scope: SyncScope): Promise<void> {
   return invoke<void>('sync_set_scope', { scope })
 }
 
+/** What one choice still has to upload from this device. */
+export interface SyncScopeSpace {
+  files: number
+  bytes: number
+  fits: boolean
+}
+
+export interface SyncSpaceCheck {
+  used_bytes: number
+  /** `0` = unlimited. */
+  quota_bytes: number
+  writings: SyncScopeSpace
+  all: SyncScopeSpace
+}
+
+/** How much each choice would upload from this device, and whether the account has room for it. */
+export function syncCheckSpace(): Promise<SyncSpaceCheck> {
+  return invoke<SyncSpaceCheck>('sync_check_space')
+}
+
 /** What the account syncs, as this device last knew it (default: `writings`). */
 export function syncGetScope(): Promise<SyncScope> {
   return invoke<SyncScope>('sync_get_scope')
@@ -418,6 +468,8 @@ export function describeSyncError(error: unknown): string {
   if (lower.includes('sync_server_refused_in_dev_profile')) return t('sync.error.devProfileServer')
 
   // HTTP status / stable code mapping (DESIGN §11, PROTOCOL "Errores").
+  // Before the status codes: its byte counts may contain one.
+  if (lower.includes('sync_scope_without_room')) return t('sync.error.scopeWithoutRoom')
   if (lower.includes('426') || lower.includes('schema_upgrade_required')) return t('sync.error.426')
   if (lower.includes('507') || lower.includes('insufficient_storage')) return t('sync.error.507')
   if (lower.includes('blob_too_large')) return t('sync.error.blobTooLarge')

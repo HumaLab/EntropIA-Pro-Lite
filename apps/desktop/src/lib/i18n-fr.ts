@@ -563,6 +563,9 @@ export const fr: PartialDictionary = {
   'settings.ppocrV6Local.optional':
     'Pas installé. Il n’est nécessaire que si vous choisissez ce moteur dans Moteurs.',
   'settings.ppocrV6Local.download': 'Télécharger le paquet ({size})',
+  'settings.ppocrV6Local.orientationMissing':
+    'Le détecteur d’orientation manque : les pages tournées sont lues telles quelles et deviennent illisibles.',
+  'settings.ppocrV6Local.orientationDownload': 'Télécharger le détecteur d’orientation ({size})',
   'settings.ppocrV6Local.delete': 'Supprimer le paquet OCRL',
   'settings.qwenCorrectLocal.title': 'Correcteur local (Qwen3-VL)',
   'settings.qwenCorrectLocal.description':
@@ -1726,12 +1729,20 @@ export const fr: PartialDictionary = {
   'writing.zoteroBibliographySyncApiDisabled':
     'En pause : l’API locale de Zotero est désactivée. Activez-la dans Zotero et synchronisez à nouveau.',
   'writing.zoteroBibliographySyncPaused': 'En pause : {detail}',
+  'writing.zoteroBibliographySyncRestarting':
+    'La bibliothèque a changé pendant la synchronisation. Elle recommence toute seule dans un instant.',
   'writing.zoteroBibliographySyncUpToDate': 'Bibliothèque à jour',
   'writing.zoteroBibliographySyncDrainedWithFailures':
     'Synchronisé, mais le traitement de {failed} œuvres ou passages a échoué.',
   'writing.zoteroBibliographySyncDone':
     'Synchronisé. Œuvres nouvelles ou mises à jour : {works}. Nouvelles pièces jointes : {attachments}.',
   'writing.zoteroBibliographySyncCancelled': 'La synchronisation a été annulée.',
+  'writing.zoteroBibliographySyncNoAnswer':
+    'La synchronisation a échoué : Zotero ne répond pas. Ouvrez Zotero puis relancez la synchronisation.',
+  'writing.zoteroBibliographySyncNoLibrary':
+    'La synchronisation a échoué : cette bibliothèque n’existe pas dans ce Zotero.',
+  'writing.zoteroBibliographySyncBadAnswer':
+    'La synchronisation a échoué : Zotero a renvoyé une réponse illisible. Réessayez.',
   'writing.zoteroBibliographySyncFailed': 'La synchronisation a échoué : {detail}',
   'writing.zoteroBibliographySyncUnreadable':
     'Impossible de lire l’état de la synchronisation : {detail}',
@@ -2070,6 +2081,10 @@ export const fr: PartialDictionary = {
     'Sélectionnez un passage du document pour interroger l’agent à son sujet.',
   'writing.agentWillSend': 'La sélection',
   'writing.agentSent': 'Voici ce qui a été envoyé',
+  'writing.agentCitationsLeftOut':
+    'La sélection contient {count} citations. L’agent ne les reçoit pas, et remplacer le passage les supprime : utilisez « Insérer dessous » pour les conserver.',
+  'writing.agentCitationsLeftOut.one':
+    'La sélection contient une citation. L’agent ne la reçoit pas, et remplacer le passage la supprime : utilisez « Insérer dessous » pour la conserver.',
   'writing.agentOmitted': 'Laissés de côté : {count} fragment(s), au-delà de la limite ou répétés.',
   'writing.agentChars': '{chars} caractères en {pieces} fragment(s).',
   'writing.agentAsk': 'Interroger l’agent',
@@ -2293,6 +2308,7 @@ export const fr: PartialDictionary = {
   'batch.newBatch': 'Nouveau lot',
   'batch.collections': 'Collections',
   'batch.selectAll': 'Tout sélectionner',
+  'batch.selectedCount.one': '{count} sélectionnée',
   'batch.selectedCount': '{count} sélectionnées',
   'batch.operations': 'Opérations',
   'batch.opPreprocess': 'Prétraitement',
@@ -2480,6 +2496,8 @@ export const fr: PartialDictionary = {
   'batch.schemaCount': '{count} documents passent par le schéma personnalisé.',
   'batch.schemaCount.one': '1 document passe par le schéma personnalisé.',
   'batch.extractionPaidNotice': 'Dans cette version, chacun est une requête OpenRouter payante.',
+  'batch.nerLocalFirstNotice':
+    'Traité sur cet ordinateur ; seul un document sans entité détectée passe à une requête OpenRouter payante.',
   'batch.analyze': 'Analyser la sélection',
   'batch.start': 'Lancer le lot',
   'batch.discard': 'Abandonner le brouillon',
@@ -2835,6 +2853,9 @@ export const fr: PartialDictionary = {
     'Fichier trop volumineux pour le serveur : {file} ({size})',
   'sync.statusbar.storageFull': 'Espace cloud saturé',
   'sync.statusbar.storageFullDetail': 'Fichiers non envoyés faute d’espace : {count} ({size})',
+  'sync.statusbar.space.low': 'Peu d’espace cloud ({percent} %)',
+  'sync.statusbar.space.critical': 'Cloud presque plein ({percent} %)',
+  'sync.statusbar.spaceDetail': 'Espace cloud utilisé : {used} sur {total} ({percent} %)',
   'sync.card.title': 'Synchronisation cloud',
   'sync.card.description':
     'Synchronisez vos écrits, ou toutes vos données et tous vos fichiers, entre appareils. Facultatif : si vous ne l’activez pas, rien ne quitte votre machine.',
@@ -2872,6 +2893,17 @@ export const fr: PartialDictionary = {
   'sync.card.scopeAllMessage':
     'Tous vos appareils vont envoyer leurs collections, photos et fichiers, et télécharger ceux des autres. Cela peut occuper beaucoup d’espace et prendre du temps.',
   'sync.card.scopeAllConfirm': 'Tout synchroniser',
+  'sync.card.spaceChecking': 'Calcul de l’espace nécessaire…',
+  'sync.card.spaceToUpload': 'À envoyer depuis cet appareil : {size}.',
+  'sync.card.spaceFree': 'Espace libre dans le cloud : {free} sur {total}.',
+  'sync.card.noRoomAllTitle': '« Tout » ne tient pas dans votre forfait',
+  'sync.card.noRoomAllBody':
+    'Cet appareil a {size} à envoyer et il reste {free}. Vous pouvez garder « Écrits uniquement » ou demander plus d’espace.',
+  'sync.card.noRoomWritingsTitle': 'Vos écrits ne tiennent pas dans votre forfait',
+  'sync.card.noRoomWritingsBody':
+    'Leurs images occupent {size} et il reste {free}. Les écrits sans image se synchronisent quand même ; ceux dont les images ne tiennent pas attendent sur cet appareil.',
+  'sync.error.scopeWithoutRoom':
+    'Il n’y a pas assez d’espace dans le cloud pour tout synchroniser. Demandez plus d’espace ou gardez « Écrits uniquement ».',
   'sync.card.autoSyncTitle': 'Synchronisation automatique',
   'sync.card.autoSyncToggle': 'Synchroniser automatiquement',
   'sync.card.autoSyncInterval': 'Intervalle (minutes)',
@@ -2913,6 +2945,10 @@ export const fr: PartialDictionary = {
   'sync.card.storageFullFree':
     'Vous pouvez aussi libérer de l’espace dans le cloud, avec le bouton de la zone de danger, plus bas.',
   'sync.card.storageFullAction': 'Demander plus d’espace',
+  'sync.card.space.lowTitle': 'Il vous reste peu d’espace dans le cloud',
+  'sync.card.space.criticalTitle': 'Votre espace cloud est presque plein',
+  'sync.card.space.body':
+    'Vous avez utilisé {used} sur {total} ({percent} %). Une fois l’espace saturé, les nouveaux fichiers ne seront plus envoyés et le reste continuera de se synchroniser. Demandez plus d’espace ou supprimez des fichiers inutiles.',
   'sync.card.oversizedTitle': 'Un fichier ne peut pas être synchronisé',
   'sync.card.oversizedBody':
     '« {file} » ({size}) dépasse la limite du serveur ({limit}). Demandez à l’administrateur du serveur d’augmenter la limite ou remplacez le fichier par un plus petit.',

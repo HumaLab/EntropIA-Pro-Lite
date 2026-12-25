@@ -6,7 +6,7 @@
   import { workspace } from '$lib/workspace'
   import { resolveDropPaneId } from '$lib/pane-drop-target'
   import { currentPaneRects } from '$lib/pane-rects'
-  import { locale, t, type I18nKey } from '$lib/i18n'
+  import { formatNumber, locale, t, type I18nKey } from '$lib/i18n'
   import { pickFiles } from '$lib/file-import'
   import {
     importSocialThreads,
@@ -910,27 +910,30 @@
     }
   }
 
+  let pickingFiles = false
+
   async function handleImport() {
-    ownImporting = true
+    if (pickingFiles) return
     error = null
-    importSummary = null
-    importProgress = null
 
     // Open file picker — get raw paths BEFORE creating any items.
+    // Choosing them is not importing yet: the notice waits for the answer.
     let selectedPaths: string[]
+    pickingFiles = true
     try {
       selectedPaths = await pickFiles()
     } catch (e) {
       error = formatImportStageError('Failed to import files', 'selecting files', e)
-      ownImporting = false
       return
+    } finally {
+      pickingFiles = false
     }
 
-    if (selectedPaths.length === 0) {
-      ownImporting = false
-      return
-    }
+    if (selectedPaths.length === 0) return
 
+    ownImporting = true
+    importSummary = null
+    importProgress = null
     const key = importKey
     await trackInflight(key, () => importClassifiedPaths(selectedPaths, 'Failed to import files'))
     ownImporting = false
@@ -1025,7 +1028,7 @@
       value /= 1024
       unit += 1
     }
-    return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
+    return `${formatNumber(value, { maximumFractionDigits: value >= 10 ? 0 : 1 })} ${units[unit]}`
   }
 
   /** Opens the dialog and weighs the files, so the size is seen before deciding. */

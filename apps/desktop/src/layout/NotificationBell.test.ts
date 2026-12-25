@@ -182,6 +182,16 @@ describe('NotificationBell', () => {
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
   })
 
+  it('opens the panel over everything else, not inside the status bar', async () => {
+    const { container } = render(NotificationBell)
+    setSyncState(status({ state: 'idle' }))
+    await waitFor(() => screen.getByRole('button'))
+    await fireEvent.click(screen.getByRole('button'))
+
+    // The Navegador hides its native page only while something is in the overlay root.
+    expect(container).not.toContainElement(await screen.findByRole('dialog'))
+  })
+
   it('renders server-rendered title + body plus mark-read and delete controls', async () => {
     render(NotificationBell)
     setSyncState(status({ state: 'idle' }))

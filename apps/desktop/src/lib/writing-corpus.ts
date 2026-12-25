@@ -2,7 +2,7 @@ import { getStore } from '$lib/db'
 import { readPageSource } from './page-text'
 import { visibleAssets } from './asset-visibility'
 import { getAssetPathLabel } from './item-metadata'
-import { getFtsTerms, type HighlightSegment } from './item-view-search'
+import { getHighlightTerms, type HighlightSegment } from './item-view-search'
 import { fetchSearchSnippets } from './search-snippets'
 import { SearchPreferences, searchPreferences } from './search-preferences'
 
@@ -264,7 +264,7 @@ export class WritingCorpusStore {
       // The same passages the item view's search shows. Variants count as
       // terms: an approximate hit holds the variant, not the word typed.
       const terms = [
-        ...new Set([...getFtsTerms(query), ...results.flatMap((hit) => hit.foundAs ?? [])]),
+        ...new Set([...getHighlightTerms(query), ...results.flatMap((hit) => hit.foundAs ?? [])]),
       ]
       const snippets = await this.#snippets(
         results.map((hit) => hit.itemId),
@@ -314,7 +314,7 @@ export class WritingCorpusStore {
 
       const hit = this.#state.results.find((result) => result.itemId === itemId)
       this.#set({
-        highlight: [...getFtsTerms(this.#state.query), ...(hit?.foundAs ?? [])],
+        highlight: [...getHighlightTerms(this.#state.query), ...(hit?.foundAs ?? [])],
         openItem: {
           itemId,
           title: item.title,

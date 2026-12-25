@@ -16,7 +16,8 @@ use crate::sync::capture::SYNCED_TABLES;
 use crate::sync::http::{SyncApi, SyncError};
 use crate::sync::push::UNDATED_MS;
 use crate::sync::session::{
-    meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64, STORAGE_FULL_KEY,
+    meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64, ACCOUNT_SPACE_KEY,
+    STORAGE_FULL_KEY,
 };
 use crate::writing::sync_capture::{CATCHUP_EPOCH_KEY, PULL_CURSOR_KEY};
 
@@ -133,6 +134,7 @@ pub fn forget_library(conn: &Connection) -> Result<(), String> {
     meta_set_i64(conn, "last_pull_seq", 0)?;
     meta_delete(conn, "seeded_account")?;
     meta_delete(conn, STORAGE_FULL_KEY)?;
+    meta_delete(conn, ACCOUNT_SPACE_KEY)?;
     crate::sync::research_capture::forget_server_state(conn).map_err(|error| error.message)?;
     crate::sync::derived::clear_account_metadata(conn)
 }

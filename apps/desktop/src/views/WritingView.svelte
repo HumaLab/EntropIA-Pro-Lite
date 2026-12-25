@@ -516,6 +516,7 @@
         containsPoint: (x: number, y: number) => boolean
         posAtCoords: (x: number, y: number) => number | null
         selectedText: () => string
+        selectedCitations: () => number
         insertNoteText: (text: string) => boolean
         insertNoteLink: (attrs: Record<string, unknown>) => string | null
         insertZoteroCitation: (attrs: Record<string, unknown>) => string | null
@@ -1554,6 +1555,7 @@
             oncopynote={copyNoteText}
             onlinknote={linkNote}
             selection={() => editorRef?.selectedText() ?? ''}
+            selectionCitations={() => editorRef?.selectedCitations() ?? 0}
             selectionVersion={agentSelectionVersion}
             oncitezotero={citeZotero}
             citationDraft={editingCitation}

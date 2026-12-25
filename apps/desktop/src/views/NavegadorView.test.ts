@@ -335,7 +335,7 @@ describe('NavegadorView downloads', () => {
 
     handlers['navegador://download']!({ payload: pdf })
     await waitFor(() => expect(within(panel).getByText('PDF verificado')).toBeInTheDocument())
-    expect(within(panel).getByText('1.5 KB')).toBeInTheDocument()
+    expect(within(panel).getByText('1,5 KB')).toBeInTheDocument()
     expect(within(panel).getByText('ba7816bf8f01')).toBeInTheDocument()
     expect(within(panel).getAllByText('paper.pdf')).toHaveLength(1)
   })
@@ -580,7 +580,7 @@ describe('NavegadorView download folder', () => {
     expect(within(panel).getByText('data.zip')).toBeInTheDocument()
     expect(within(panel).getByText('Guardado')).toBeInTheDocument()
     expect(within(panel).getByText('Guardado en C:/Users/x/Downloads')).toBeInTheDocument()
-    expect(within(panel).getByText('2.0 KB')).toBeInTheDocument()
+    expect(within(panel).getByText('2,0 KB')).toBeInTheDocument()
     expect(within(panel).queryByText('No es un PDF.')).not.toBeInTheDocument()
   })
 })

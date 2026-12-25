@@ -196,33 +196,48 @@ pub const SAMPLE_COLLECTION_ID_PREFIX: &str = "00000000-0000-4000-8000-0000005a3
 /// True when `row_id` of `table` sits under the sample collection. Tables that
 /// never hang off a collection answer false. A deleted row can no longer be
 /// traced, so its delete still goes out (harmless: the server never had it).
-fn is_sample_row(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
+pub(crate) fn is_sample_row(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
     if table == "collections" {
         return Ok(row_id.starts_with(SAMPLE_COLLECTION_ID_PREFIX));
     }
-    const ITEMS: &str = "SELECT id FROM items WHERE collection_id LIKE ?2";
-    const ASSETS: &str =
-        "SELECT a.id FROM assets a JOIN items i ON i.id = a.item_id WHERE i.collection_id LIKE ?2";
+    let Some(sql) = sample_row_sql(table) else {
+        return Ok(false);
+    };
+    let sample = format!("{SAMPLE_COLLECTION_ID_PREFIX}%");
+    conn.prepare_cached(&sql)
+        .and_then(|mut statement| {
+            statement.query_row(rusqlite::params![row_id, sample], |row| row.get(0))
+        })
+        .map_err(|e| format!("[sync] failed to trace {table} {row_id} to the sample: {e}"))
+}
+
+/// The query of [`is_sample_row`] for a table that hangs off a collection. It
+/// follows the row's own keys up to its collection: listing what the sample holds
+/// would read every item of the archive once per change.
+fn sample_row_sql(table: &str) -> Option<String> {
+    let item = |id: &str| {
+        format!("EXISTS(SELECT 1 FROM items i WHERE i.id = {id} AND i.collection_id LIKE ?2)")
+    };
+    let asset = |id: &str| {
+        format!(
+            "EXISTS(SELECT 1 FROM assets a JOIN items i ON i.id = a.item_id
+                     WHERE a.id = {id} AND i.collection_id LIKE ?2)"
+        )
+    };
     let owner = match table {
-        "items" => "collection_id LIKE ?2".to_string(),
+        "items" => "t.collection_id LIKE ?2".to_string(),
         "assets" | "notes" | "entities" | "triples" | "item_topics" | "vec_assets" => {
-            format!("item_id IN ({ITEMS})")
+            item("t.item_id")
         }
-        "annotations" | "extractions" | "transcriptions" | "layouts" => {
-            format!("asset_id IN ({ASSETS})")
-        }
-        "llm_results" => format!("target_id IN ({ITEMS}) OR target_id IN ({ASSETS})"),
-        _ => return Ok(false),
+        "annotations" | "extractions" | "transcriptions" | "layouts" => asset("t.asset_id"),
+        "llm_results" => format!("{} OR {}", item("t.target_id"), asset("t.target_id")),
+        _ => return None,
     };
     // Identifiers come from the compile-time allowlist — safe to interpolate.
     let pk = crate::sync::capture::pk_column(table);
-    let sql = format!("SELECT EXISTS(SELECT 1 FROM \"{table}\" WHERE {pk} = ?1 AND ({owner}))");
-    conn.query_row(
-        &sql,
-        rusqlite::params![row_id, format!("{SAMPLE_COLLECTION_ID_PREFIX}%")],
-        |row| row.get(0),
-    )
-    .map_err(|e| format!("[sync] failed to trace {table} {row_id} to the sample: {e}"))
+    Some(format!(
+        "SELECT EXISTS(SELECT 1 FROM \"{table}\" t WHERE t.{pk} = ?1 AND ({owner}))"
+    ))
 }
 
 /// Drops the sample collection's rows from `ops` and purges their oplog entries
@@ -915,6 +930,86 @@ mod tests {
             )
             .unwrap();
         assert_eq!(left, 0, "sample entries are purged, not left pending");
+    }
+
+    const TABLES_UNDER_A_COLLECTION: [&str; 12] = [
+        "items",
+        "assets",
+        "notes",
+        "entities",
+        "triples",
+        "item_topics",
+        "vec_assets",
+        "annotations",
+        "extractions",
+        "transcriptions",
+        "layouts",
+        "llm_results",
+    ];
+
+    /// One row per table under `collection`; the ids carry `name`.
+    fn seed_every_table(conn: &Connection, collection: &str, name: &str) {
+        conn.execute_batch(&format!(
+            "INSERT INTO collections(id,name,created_at,updated_at) VALUES('{collection}','{name}',1,1);
+             INSERT INTO items(id,title,collection_id,created_at,updated_at) VALUES('{name}-i','T','{collection}',1,1);
+             INSERT INTO assets(id,item_id,path,type,created_at) VALUES('{name}-a','{name}-i','{name}.jpg','image',1);
+             INSERT INTO notes(id,item_id,content,created_at,updated_at) VALUES('{name}','{name}-i','n',1,1);
+             INSERT INTO entities(id,item_id,entity_type,value) VALUES('{name}','{name}-i','person','v');
+             INSERT INTO triples(id,item_id,subject,predicate,object) VALUES('{name}','{name}-i','s','p','o');
+             INSERT INTO topics(id,name,created_at) VALUES('{name}-t','{name}',1);
+             INSERT INTO item_topics(id,item_id,topic_id,created_at) VALUES('{name}','{name}-i','{name}-t',1);
+             INSERT INTO vec_assets(asset_id,item_id,embedding) VALUES('{name}-a','{name}-i',x'00000000');
+             INSERT INTO annotations(id,asset_id,kind,color,x,y,width,height,created_at,updated_at) VALUES('{name}','{name}-a','rectangle','yellow',0,0,1,1,1,1);
+             INSERT INTO extractions(id,asset_id,text_content,method,created_at) VALUES('{name}','{name}-a','t','ocr',1);
+             INSERT INTO transcriptions(id,asset_id,text_content,model,created_at) VALUES('{name}','{name}-a','t','m',1);
+             INSERT INTO layouts(id,asset_id,regions,model,image_width,image_height,created_at) VALUES('{name}','{name}-a','[]','m',1,1,1);
+             INSERT INTO llm_results(id,target_id,target_type,job_type,result,created_at) VALUES('{name}','{name}-a','asset','summary','r',1);
+             INSERT INTO llm_results(id,target_id,target_type,job_type,result,created_at) VALUES('{name}-of-item','{name}-i','item','summary','r',1);"
+        ))
+        .expect("one row per table");
+    }
+
+    #[test]
+    fn a_row_is_traced_to_the_sample_collection_from_every_table() {
+        let conn = capturing_db();
+        seed_every_table(&conn, &format!("{SAMPLE_COLLECTION_ID_PREFIX}01"), "sample");
+        seed_every_table(&conn, "c1", "own");
+        let traced = |table: &str, id: &str| is_sample_row(&conn, table, id).expect("trace");
+        for table in TABLES_UNDER_A_COLLECTION {
+            let suffix = match table {
+                "items" => "-i",
+                "assets" | "vec_assets" => "-a",
+                _ => "",
+            };
+            assert!(traced(table, &format!("sample{suffix}")), "{table}");
+            assert!(!traced(table, &format!("own{suffix}")), "{table}");
+            assert!(!traced(table, "gone"), "{table}");
+        }
+        assert!(traced("llm_results", "sample-of-item"));
+        assert!(!traced("llm_results", "own-of-item"));
+        assert!(!traced("topics", "sample-t"));
+    }
+
+    /// It runs once per change of a first upload: reading a whole table each
+    /// time took minutes with 175,000 changes.
+    #[test]
+    fn tracing_a_row_to_the_sample_collection_never_reads_a_whole_table() {
+        let conn = capturing_db();
+        for table in TABLES_UNDER_A_COLLECTION {
+            let sql = sample_row_sql(table).expect("table under a collection");
+            let steps: Vec<String> = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .and_then(|mut statement| {
+                    let steps = statement.query_map(["x", "y"], |row| row.get(3))?;
+                    steps.collect()
+                })
+                .expect("query plan");
+            let scans: Vec<&String> = steps
+                .iter()
+                .filter(|step| step.starts_with("SCAN ") && *step != "SCAN CONSTANT ROW")
+                .collect();
+            assert!(scans.is_empty(), "{table}: {scans:?}");
+        }
     }
 
     #[test]

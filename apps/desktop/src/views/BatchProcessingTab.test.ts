@@ -1702,7 +1702,7 @@ describe('the batch detail is compact and dark all the way down', () => {
     // and `failed` was reaching a Spanish interface untranslated.
     const attempt = await screen.findByText(/#3/)
     expect(attempt).toHaveTextContent('Fallido')
-    expect(attempt).toHaveTextContent('1.5 s')
+    expect(attempt).toHaveTextContent('1,5 s')
     expect(screen.queryByText(/failed/)).not.toBeInTheDocument()
   })
 
