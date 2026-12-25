@@ -4,19 +4,21 @@
   import { writeFile } from '@tauri-apps/plugin-fs'
   import { getStore } from '$lib/db'
   import { buildAnalysisCorpus } from '$lib/analysis-corpus'
+  import { prefetchGraphAliases } from '$lib/graph-alias-prefetch'
+  import { prefetchGraphPassages } from '$lib/graph-passages'
+  import { loadGraphRenderer } from '$lib/graph-renderer'
   import { locale, t, type I18nKey, type I18nParams } from '$lib/i18n'
   import { LatestRequestGuard } from '$lib/item-view-load-guards'
   import {
-    buildFrequenciesAsync,
     topN,
     computeTicks,
     truncateLabel,
     type CorpusText,
     type WordFrequency,
   } from '$lib/text-analysis'
-  import { DEFAULT_STOPWORDS } from '$lib/stopwords'
+  import { collectionFrequencies } from '$lib/collection-frequencies'
   import PhraseAnalysis from '../components/PhraseAnalysis.svelte'
-  import { layoutWordCloud, CLOUD_FONT_STACK, CLOUD_FONT_WEIGHT } from '$lib/cloud-layout'
+  import { collectionCloud, CLOUD_FONT_STACK, CLOUD_FONT_WEIGHT } from '$lib/cloud-layout'
   import {
     clampCloudTermCount,
     loadAnalysisSettings,
@@ -59,8 +61,8 @@
   })
 
   let status = $state<'loading' | 'ready' | 'error'>('loading')
-  let corpus = $state<CorpusText[] | null>(null)
-  let frequencies = $state<WordFrequency[]>([])
+  let corpus = $state.raw<CorpusText[] | null>(null)
+  let frequencies = $state.raw<WordFrequency[]>([])
   // Loaded synchronously, not in the effect below: a restored graph must be
   // built under the saved settings on its first render, or its layout (keyed
   // by the structure settings) would be thrown away for the defaults.
@@ -74,7 +76,14 @@
   // svelte-ignore state_referenced_locally
   let activeTab = $state<'viz' | 'phrases' | 'graph' | 'settings'>(restore?.tab ?? 'viz')
 
+  // Returning from a passage restores the graph, which doesn't need the corpus.
+  // svelte-ignore state_referenced_locally
+  let needsCorpus = $state(activeTab !== 'graph')
   const fetchGuard = new LatestRequestGuard()
+  let graphVisitedFor: string | undefined
+  $effect(() => {
+    if (activeTab === 'graph') graphVisitedFor = collectionId
+  })
   const computeGuard = new LatestRequestGuard()
   // matches the settings loaded above
   // svelte-ignore state_referenced_locally
@@ -92,7 +101,7 @@
   const CLOUD_H = 320
   const PNG_EXPORT_SCALE = 3
 
-  let placedWords = $derived(layoutWordCloud(cloudWords, { width: CLOUD_W, height: CLOUD_H }))
+  let placedWords = $derived(collectionCloud(collectionId, cloudWords, CLOUD_W, CLOUD_H))
 
   // Bar chart geometry (SVG viewBox units)
   const CHART_W = 480
@@ -120,6 +129,12 @@
     return 'var(--color-text-secondary)'
   }
 
+  /** The passages hold the shared connection: the short alias read goes first. */
+  async function prefetchGraphReads(id: string, requestToken: number) {
+    await prefetchGraphAliases(id)
+    if (fetchGuard.isCurrent(requestToken) && graphVisitedFor !== id) void prefetchGraphPassages(id)
+  }
+
   async function loadCorpus() {
     const requestToken = fetchGuard.next()
     status = 'loading'
@@ -130,7 +145,13 @@
         store.transcriptions.findTextByCollection(collectionId),
       ])
       if (!fetchGuard.isCurrent(requestToken)) return
-      const texts = await buildAnalysisCorpus(extractionRows, transcriptionRows)
+      const building = buildAnalysisCorpus(collectionId, extractionRows, transcriptionRows)
+      if (graphVisitedFor !== collectionId) {
+        void prefetchGraphReads(collectionId, requestToken)
+        // Speculative: the graph tab loads it again and reports its own failure.
+        void loadGraphRenderer().catch(() => undefined)
+      }
+      const texts = await building
       if (!fetchGuard.isCurrent(requestToken)) return
       corpus = texts
     } catch (e) {
@@ -144,9 +165,7 @@
 
   async function recompute(texts: CorpusText[], customStopwords: string[]) {
     const requestToken = computeGuard.next()
-    const stopwords =
-      customStopwords.length > 0 ? new Set([...DEFAULT_STOPWORDS, ...customStopwords]) : undefined
-    const result = await buildFrequenciesAsync(texts, stopwords ? { stopwords } : undefined)
+    const result = await collectionFrequencies(collectionId, texts, customStopwords)
     if (!computeGuard.isCurrent(requestToken)) return
     frequencies = result
     status = 'ready'
@@ -160,7 +179,7 @@
       settings = loaded
       stopwordsInput = loaded.customStopwords.join(', ')
     }
-    void loadCorpus()
+    if (needsCorpus) void loadCorpus()
   })
 
   $effect(() => {
@@ -277,6 +296,7 @@
   }
 
   onDestroy(() => {
+    fetchGuard.invalidate()
     clearTimeout(stopwordsTimer)
   })
 </script>
@@ -302,6 +322,7 @@
           active={activeTab === 'viz'}
           class="analysis-panel-tab"
           onclick={() => {
+            needsCorpus = true
             activeTab = 'viz'
           }}
         >
@@ -311,6 +332,7 @@
           active={activeTab === 'phrases'}
           class="analysis-panel-tab"
           onclick={() => {
+            needsCorpus = true
             activeTab = 'phrases'
           }}
         >

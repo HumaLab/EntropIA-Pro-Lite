@@ -13,7 +13,7 @@
   import { onMount } from 'svelte'
   import { listen, type UnlistenFn } from '@tauri-apps/api/event'
   import { Button, ConfirmDialog, portal } from '@entropia/ui'
-  import { formatDateTime } from '$lib/i18n'
+  import { formatDateTime, formatNumber } from '$lib/i18n'
   import {
     AGENT_APPROVALS_CHANGED_EVENT,
     agentApprovalDecide,
@@ -105,7 +105,7 @@
   function sizeLabel(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`
     if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    return `${formatNumber(bytes / (1024 * 1024), { maximumFractionDigits: 1 })} MB`
   }
 
   function expiresLabel(approval: AgentApproval): string {
@@ -231,7 +231,10 @@
         <dt>Presupuesto</dt>
         <dd>
           hasta {researching.max_llm_calls} llamadas LLM{#if researching.max_cost_cents !== null}
-            · máx. USD {(researching.max_cost_cents / 100).toFixed(2)}{/if}
+            · máx. USD {formatNumber(researching.max_cost_cents / 100, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}{/if}
         </dd>
         <dt>Modalidad</dt>
         <dd>{researching.modalidad}</dd>

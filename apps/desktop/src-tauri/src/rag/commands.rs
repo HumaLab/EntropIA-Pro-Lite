@@ -415,9 +415,12 @@ fn composer_route(conn: &Connection) -> Result<RagComposerRoute, String> {
 pub async fn rag_composer_route(
     db: tauri::State<'_, crate::db::state::AppDbState>,
 ) -> Result<RagComposerRoute, String> {
-    let conn_arc = db.worker_conn.clone();
+    let db_path = db.db_path.clone();
     tokio::task::spawn_blocking(move || {
-        let conn = conn_arc.lock().map_err(|e| e.to_string())?;
+        // Own connection: the chat asks for the route before showing the
+        // question, and the worker one stays locked during a long search.
+        let conn = crate::db::open::open_archive_connection(&db_path)
+            .map_err(|e| format!("Failed to open DB for the RAG composer route: {e}"))?;
         composer_route(&conn)
     })
     .await

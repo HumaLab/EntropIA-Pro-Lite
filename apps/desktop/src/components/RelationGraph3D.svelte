@@ -11,22 +11,28 @@
    */
   import { onDestroy, untrack } from 'svelte'
   import { ActionIcon, IconButton, tooltip } from '@entropia/ui'
-  import type { Entity, Triple } from '@entropia/store'
+  import type { TripleRepo } from '@entropia/store'
   import { getStore } from '$lib/db'
+  import { takeGraphAliases } from '$lib/graph-alias-prefetch'
+  import { hasGraphPassages, readGraphPassages } from '$lib/graph-passages'
+  import { readGraphTopology } from '$lib/graph-topology'
+  import { loadGraphRenderer } from '$lib/graph-renderer'
+  import { identityEntityAliasResolver, type EntityAliasResolver } from '$lib/entity-aliases'
   import {
-    identityEntityAliasResolver,
-    loadEntityAliasResolver,
-    type EntityAliasResolver,
-  } from '$lib/entity-aliases'
+    collectionEntityIndex,
+    collectionGraph,
+    indexGraphEntities,
+    previewGraph,
+    rememberNodeList,
+    takeNodeList,
+  } from '$lib/collection-graph'
+  import { loadRouteView } from '$lib/route-loader'
   import { locale, t, type I18nKey } from '$lib/i18n'
   import { getNavigation } from '$lib/pane-context'
   import {
-    buildRelationGraph,
-    describeNode,
     linkLabelText,
     splitRelations,
     key as nameKey,
-    type NodeDetails,
     type NodeRelation,
     type GraphLink,
     type GraphNode,
@@ -35,7 +41,7 @@
   import { graphStructureKey, type GraphSettings } from '$lib/analysis-settings'
   import { layoutConfig } from '$lib/graph-layouts'
   import {
-    buildNodeTargets,
+    prepareNode,
     buildRelationTargets,
     type OccurrenceContext,
     type OccurrenceTarget,
@@ -72,8 +78,9 @@
   } = $props()
 
   const currentLocale = locale
-  let status = $state<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  let status = $state<'idle' | 'loading' | 'preview' | 'ready' | 'error'>('idle')
   let graph = $state<RelationGraph | null>(null)
+  let graphId: number | undefined
   let container: HTMLDivElement | undefined = $state()
   type ForceGraph3DConstructor = (typeof import('3d-force-graph'))['default']
   let instance: ForceGraph3DInstance | null = null
@@ -87,16 +94,26 @@
   // a snapshot only restores the first build
   // svelte-ignore state_referenced_locally
   let pendingSnapshot: GraphViewSnapshot | null = snapshot
+  const requestKey = $derived(`${collectionId}:${refreshToken}`)
+  let nodePreview = $state.raw<
+    | (NonNullable<ReturnType<typeof takeNodeList>> & {
+        requestKey: string
+        structureKey: string
+      })
+    | undefined
+  >()
   let appliedPhysics = ''
   const navigation = getNavigation()
 
   // What a click needs, kept from the last load: the raw rows (with their
   // item and asset, so a click can reach the passage), document titles, and
   // the entity type each name was tagged with (first one wins).
-  let tripleRows: Triple[] = []
-  let entityRows: Entity[] = []
+  type PassageRows = Awaited<ReturnType<TripleRepo['findGraphPassages']>>
+  let tripleRows = $state.raw<PassageRows['triples']>([])
+  let entityRows = $state.raw<PassageRows['entities']>([])
   let titles = new Map<string, string>()
-  let types = $state.raw(new Map<string, string>())
+  let entityIndex = $state.raw(indexGraphEntities([], identityEntityAliasResolver))
+  const types = $derived(entityIndex.types)
   let selected = $state<ResolvedSelection | null>(null)
   /** Entities the user asked to see whole, past the caps (view state). */
   let expanded = $state<string[]>([])
@@ -111,39 +128,32 @@
   let panelWide = $state(false)
 
   /** The graph's identity: structure settings plus the expanded entities. */
-  function viewKey(): string {
-    return `${graphStructureKey(settings)}|${[...expanded].sort().join(',')}`
+  function viewKey(ids: readonly string[] = expanded): string {
+    return `${graphStructureKey(settings)}|${[...ids].sort().join(',')}`
   }
 
   function toggleExpanded(id: string) {
     expanded = expanded.includes(id) ? expanded.filter((other) => other !== id) : [...expanded, id]
   }
-  const nodeDetails = $derived<NodeDetails | null>(
-    selected?.kind === 'node' ? describeNode(selected.node.id, tripleRows, resolveAlias) : null
+  const nodeDetail = $derived(
+    status === 'ready' && selected?.kind === 'node' && graph
+      ? prepareNode(
+          selected.node.id,
+          selected.node.label,
+          entityRows,
+          tripleRows,
+          occurrenceContext,
+          resolveAlias,
+          entityIndex.keys,
+          graphId === undefined ? undefined : { collectionId, graphId }
+        )
+      : null
   )
-
-  async function loadRows(): Promise<void> {
-    const store = getStore()
-    const items = await store.items.findByCollection(collectionId)
-    // ponytail: one query per item, like the JSON export; a collection-wide
-    // query in the store if large collections make this slow.
-    const [perItem, entities] = await Promise.all([
-      Promise.all(
-        items.map((item) => store.triples?.findByItemId?.(item.id) ?? Promise.resolve([]))
-      ),
-      Promise.all(
-        items.map((item) => store.entities?.findByItemId?.(item.id) ?? Promise.resolve([]))
-      ),
-    ])
-    tripleRows = perItem.flat()
-    entityRows = entities.flat()
-    titles = new Map(items.map((item) => [item.id, item.title]))
-    types = new Map()
-    for (const entity of entityRows) {
-      const k = nameKey(resolveAlias(entity.value))
-      if (!types.has(k)) types.set(k, entity.entityType)
-    }
-  }
+  const nodeRelations = $derived(
+    nodeDetail && graph
+      ? splitRelations(nodeDetail.relations, graph, resolveAlias)
+      : { shown: [], hidden: [] }
+  )
 
   function typeLabel(type: string): string {
     return t(`item.entityType.${type}` as I18nKey)
@@ -165,10 +175,9 @@
   const endpointId = (end: unknown): string =>
     typeof end === 'object' && end !== null ? (end as GraphNode).id : String(end)
 
-  function selectLink(link: object) {
-    const source = endpointId((link as GraphLink).source)
-    const target = endpointId((link as GraphLink).target)
-    selected = graph ? resolveSelection(graph, { kind: 'link', source, target }) : null
+  function select(current: GraphSelection | null) {
+    if (current?.kind !== 'node' || nodePreview?.nodeId !== current.id) nodePreview = undefined
+    selected = graph ? resolveSelection(graph, current) : null
   }
 
   function nodeLabel(id: string): string {
@@ -207,6 +216,7 @@
     }
     const camera = readCamera()
     return {
+      graphId,
       structureKey: builtStructureKey,
       positions,
       // A broken camera must not come back with «Volver»: the view is framed anew.
@@ -263,13 +273,6 @@
     }
   }
 
-  function nodeTargets(id: string, labelText: string): OccurrenceTarget[] {
-    const rows = tripleRows.filter(
-      (row) => nameKey(resolveAlias(row.subject)) === id || nameKey(resolveAlias(row.object)) === id
-    )
-    return buildNodeTargets(labelText, entityRows, rows, occurrenceContext, resolveAlias)
-  }
-
   function relationTargets(
     subject: string,
     object: string,
@@ -285,9 +288,12 @@
     const first = targets[0]
     if (!first) return
     const current = navigation.current
-    if (current.name === 'collection') {
-      navigation.replace({ ...current, analysis: { tab: 'graph', graph: captureSnapshot() } })
+    if (status !== 'ready' || current.name !== 'collection' || current.id !== collectionId) return
+    const snapshot = captureSnapshot()
+    if (snapshot?.selection?.kind === 'node') {
+      rememberNodeList(collectionId, snapshot.graphId, snapshot.selection.id, nodeRelations.shown)
     }
+    navigation.replace({ ...current, analysis: { tab: 'graph', graph: snapshot } })
     navigation.navigate({
       name: 'item',
       collectionId: first.collectionId,
@@ -304,7 +310,9 @@
 
   /** Writes the graph as drawn (filters and caps included) to a GEXF file. */
   async function exportGexf() {
-    if (!graph) return
+    if (status !== 'ready' || !graph) return
+    // Kept from the click: a refresh behind the dialog may draw an unconfirmed graph.
+    const [confirmed, confirmedTypes] = [graph, types]
     exportFailed = false
     try {
       const filePath = await save({
@@ -312,7 +320,10 @@
         filters: [{ name: 'GEXF', extensions: ['gexf'] }],
       })
       if (!filePath) return
-      await writeFile(filePath, new TextEncoder().encode(relationGraphToGexf(graph, types)))
+      await writeFile(
+        filePath,
+        new TextEncoder().encode(relationGraphToGexf(confirmed, confirmedTypes))
+      )
     } catch (failure) {
       console.warn('[RelationGraph3D] failed to save the graph:', failure)
       exportFailed = true
@@ -622,49 +633,158 @@
             : node.label
         )
       })
-      .onNodeClick((n) => {
-        selected = graph ? resolveSelection(graph, { kind: 'node', id: (n as GraphNode).id }) : null
-      })
-      .onLinkClick((l) => selectLink(l))
-      .onBackgroundClick(() => (selected = null))
+      .onNodeClick((n) => select({ kind: 'node', id: (n as GraphNode).id }))
+      .onLinkClick((l) =>
+        select({
+          kind: 'link',
+          source: endpointId((l as GraphLink).source),
+          target: endpointId((l as GraphLink).target),
+        })
+      )
+      .onBackgroundClick(() => select(null))
       .linkDirectionalArrowRelPos(1)
       // A cycle (A → B → A) only bends the radial rings; it must not throw.
       .onDagError(() => {})
       .linkDirectionalParticleWidth(2)
   }
 
+  let aliasRows: Parameters<typeof collectionGraph>[4] = []
+  let generation = 0
+
   function rebuild() {
-    graph = buildRelationGraph(tripleRows, settings.structure, expanded, resolveAlias)
+    const result = collectionGraph(
+      collectionId,
+      tripleRows,
+      settings.structure,
+      expanded,
+      aliasRows
+    )
+    graphId = result.id
+    graph = result.graph
     draw()
   }
 
+  function showGraph() {
+    if (!container || !ForceGraph) return
+    if (!instance) createInstance(ForceGraph)
+    if (!observer) {
+      observer = new ResizeObserver(() => syncVisibility())
+      observer.observe(container)
+    }
+    configureInstance()
+    appliedPhysics = ''
+    applyRender(settings)
+    draw()
+    syncVisibility()
+  }
+
+  /** Whether the snapshot's own graph is still in memory to be shown at once. */
+  function hasReusableGraph(): boolean {
+    return (
+      !!pendingSnapshot &&
+      pendingSnapshot.structureKey === viewKey(pendingSnapshot.expanded ?? []) &&
+      !!previewGraph(collectionId, pendingSnapshot.graphId)
+    )
+  }
+
   async function render() {
-    const loadKey = `${collectionId}:${refreshToken}`
+    const loadKey = requestKey
     if (!container || loadedFor === loadKey) return
     loadedFor = loadKey
+    const request = ++generation
+    let aliasesFailed = false
+    nodePreview = undefined
     status = 'loading'
+    let early: RelationGraph | undefined
     try {
-      const [{ default: ForceGraph3D }] = await Promise.all([import('3d-force-graph'), loadRows()])
-      ForceGraph = ForceGraph3D
-      if (loadedFor !== loadKey || !container) return
-      selected = null
-      // A restored view brings back the entities the user had expanded.
-      expanded = pendingSnapshot?.expanded ?? []
-      // Alias failures fall back to identity inside the loader.
-      resolveAlias = await loadEntityAliasResolver()
-      graph = buildRelationGraph(tripleRows, settings.structure, expanded, resolveAlias)
-      status = 'ready'
-      if (!instance) createInstance(ForceGraph3D)
-      if (!observer) {
-        observer = new ResizeObserver(() => syncVisibility())
-        observer.observe(container)
+      const reused = loadGraphRenderer().then(({ default: renderer }) => {
+        if (generation !== request || !container) return
+        ForceGraph = renderer
+        expanded = pendingSnapshot?.expanded ?? []
+        selected = null
+        if (!pendingSnapshot || pendingSnapshot.structureKey !== viewKey()) return
+        const { graphId: cachedId, selection: savedSelection, structureKey } = pendingSnapshot
+        const cached = previewGraph(collectionId, cachedId)
+        if (!cached) return
+        if (request === 1 && loadKey === requestKey && savedSelection?.kind === 'node') {
+          const list = takeNodeList(collectionId, cachedId, savedSelection.id)
+          if (list && !aliasesFailed) nodePreview = { ...list, requestKey: loadKey, structureKey }
+        }
+        graph = cached
+        graphId = cachedId
+        status = 'preview'
+        showGraph()
+        return cached
+      })
+      const passages = readGraphPassages(collectionId)
+      const aliasList = getStore()
+        .entityAliases.list()
+        .catch(() => {
+          aliasesFailed = true
+          if (generation === request) nodePreview = undefined
+          return null
+        })
+      // Taken even if unused: a later drawing must not find an old list.
+      const earlyAliases = takeGraphAliases(collectionId)
+      // Passages at hand only need a short confirmation: a second read would
+      // delay them more than it advances the drawing.
+      if (!hasGraphPassages(collectionId) && !untrack(hasReusableGraph)) {
+        // Draw the bare endpoints if they beat the full rows. Best effort: any
+        // failure here leaves the graph to the full rows, as without this read.
+        // The live aliases may queue behind other reads: the panel's early list
+        // serves this drawing only. A saved view waits for the live ones: the
+        // first drawing consumes it, and an outdated name would lose its selection.
+        const drawingAliases = pendingSnapshot
+          ? aliasList
+          : (earlyAliases?.then((list) => list ?? aliasList) ?? aliasList)
+        void Promise.all([readGraphTopology(collectionId), reused, drawingAliases])
+          .then(([triples, , aliases]) => {
+            if (generation !== request || loadKey !== requestKey || !active || !container) return
+            if (status !== 'loading' || !aliases) return
+            const result = collectionGraph(
+              collectionId,
+              triples,
+              settings.structure,
+              expanded,
+              aliases
+            )
+            graph = result.graph
+            graphId = result.id
+            status = 'preview'
+            showGraph()
+            early = result.graph
+          })
+          .catch(() => undefined)
       }
-      configureInstance()
-      appliedPhysics = ''
-      applyRender(settings)
-      draw()
-      syncVisibility()
+      const [cached, rows, liveAliases] = await Promise.all([reused, passages, aliasList])
+      if (generation !== request || !container) return
+      nodePreview = undefined
+      const preview = cached ?? early
+      if (cached && !liveAliases) throw new Error('Cannot validate graph aliases')
+      const aliases = liveAliases ?? []
+      tripleRows = rows.triples
+      entityRows = rows.entities
+      titles = new Map(rows.items.map((item) => [item.id, item.title]))
+      aliasRows = aliases
+      const result = collectionGraph(
+        collectionId,
+        tripleRows,
+        settings.structure,
+        expanded,
+        aliases
+      )
+      resolveAlias = result.resolveAlias
+      entityIndex = collectionEntityIndex(collectionId, entityRows, result)
+      status = 'ready'
+      if (preview === result.graph) return
+      if (preview) pendingSnapshot = captureSnapshot()
+      graphId = result.id
+      graph = result.graph
+      showGraph()
     } catch (failure) {
+      if (generation !== request || !container) return
+      generation++
+      nodePreview = undefined
       console.warn('[RelationGraph3D] failed to build the graph:', failure)
       status = 'error'
       loadedFor = ''
@@ -733,18 +853,23 @@
 
   // Selection changes (clicks, closing the panel) restyle the live graph.
   $effect(() => {
-    void selected
-    if (status === 'ready') applyHighlight()
+    const selection = selected
+    if (status !== 'ready') return
+    applyHighlight()
+    // Load only the view code while the user reads the detail. WorkPane shares
+    // this promise and handles import errors on actual navigation.
+    if (selection) void loadRouteView('item').catch(() => undefined)
   })
 
   onDestroy(() => {
+    generation++
     observer?.disconnect()
     disposeInstance()
   })
 </script>
 
 <div class="relation-graph">
-  {#if status === 'loading'}
+  {#if status === 'loading' || status === 'preview'}
     <p class="relation-graph__note">{$currentLocale && t('collectionAnalysis.graphLoading')}</p>
   {:else if status === 'error'}
     <p class="relation-graph__note">{$currentLocale && t('collectionAnalysis.graphError')}</p>
@@ -774,7 +899,7 @@
   <div class="relation-graph__stage">
     <div
       class="relation-graph__canvas"
-      class:is-empty={status !== 'ready' || !graph?.nodes.length}
+      class:is-empty={(status !== 'ready' && status !== 'preview') || !graph?.nodes.length}
       bind:this={container}
     ></div>
     {#if status === 'ready' && graph?.nodes.length}
@@ -791,30 +916,45 @@
         </IconButton>
       </div>
     {/if}
-    {#if selected}
+    {#snippet relationText(
+      relation: Pick<NodeRelation, 'subject' | 'predicate' | 'object' | 'count'>
+    )}
+      <span class="relation-graph__subject">{relation.subject}</span>
+      <em>{relation.predicate}</em>
+      <span class="relation-graph__object">{relation.object}</span>
+      {#if relation.count > 1}
+        <span class="relation-graph__count">
+          {t('collectionAnalysis.graphRelationCount', { count: relation.count })}
+        </span>
+      {/if}
+    {/snippet}
+    {#if status === 'preview' && nodePreview?.requestKey === requestKey && nodePreview.structureKey === viewKey() && selected?.kind === 'node' && nodePreview.nodeId === selected.node.id}
+      <section class="relation-graph__details" aria-label={selected.node.label} aria-busy="true">
+        <h3>{selected.node.label}</h3>
+        <h4>{t('collectionAnalysis.graphRelationsShown', { count: nodePreview.count })}</h4>
+        <ul>
+          {#each nodePreview.rows as relation, index (index)}
+            <li>{@render relationText(relation)}</li>
+          {/each}
+        </ul>
+      </section>
+    {:else if selected && status === 'ready'}
       {@const heading = selectionHeading(selected)}
-      {#snippet relationRow(relation: NodeRelation)}
-        {@const relationTargetsFor = relationTargets(
-          relation.subject,
-          relation.object,
-          relation.predicate
-        )}
+      {#snippet relationRow(relation: NodeRelation, passages: ReturnType<typeof prepareNode>)}
         <li>
           <button
             type="button"
             class="relation-graph__relation"
-            disabled={relationTargetsFor.length === 0}
+            disabled={!nameKey(resolveAlias(relation.subject)) ||
+              !nameKey(resolveAlias(relation.object))}
             use:tooltip={t('collectionAnalysis.graphOpenRelation')}
-            onclick={() => openOccurrences('relation', relationTargetsFor)}
+            onclick={() =>
+              openOccurrences(
+                'relation',
+                passages.forRelation(relation.subject, relation.object, relation.predicate)
+              )}
           >
-            <span class="relation-graph__subject">{relation.subject}</span>
-            <em>{relation.predicate}</em>
-            <span class="relation-graph__object">{relation.object}</span>
-            {#if relation.count > 1}
-              <span class="relation-graph__count">
-                {t('collectionAnalysis.graphRelationCount', { count: relation.count })}
-              </span>
-            {/if}
+            {@render relationText(relation)}
           </button>
         </li>
       {/snippet}
@@ -850,7 +990,8 @@
 
         {#if selected.kind === 'node'}
           {@const node = selected.node}
-          {@const targets = nodeTargets(node.id, node.label)}
+          {@const passages = nodeDetail!}
+          {@const targets = passages.targets}
           <button
             type="button"
             class="relation-graph__open"
@@ -860,20 +1001,19 @@
             <ActionIcon name="external-link" size={12} />
             {t('collectionAnalysis.graphOpenEntity', { count: targets.length })}
           </button>
-          {@const split = splitRelations(
-            nodeDetails?.relations ?? [],
-            graph ?? { links: [] },
-            resolveAlias
-          )}
-          <h4>{t('collectionAnalysis.graphRelationsShown', { count: split.shown.length })}</h4>
+          <h4>
+            {t('collectionAnalysis.graphRelationsShown', { count: nodeRelations.shown.length })}
+          </h4>
           <ul>
-            {#each split.shown as relation, index (index)}
-              {@render relationRow(relation)}
+            {#each nodeRelations.shown as relation, index (index)}
+              {@render relationRow(relation, passages)}
             {/each}
           </ul>
-          {#if split.hidden.length || expanded.includes(node.id)}
-            <h4>{t('collectionAnalysis.graphRelationsHidden', { count: split.hidden.length })}</h4>
-            {#if split.hidden.length}
+          {#if nodeRelations.hidden.length || expanded.includes(node.id)}
+            <h4>
+              {t('collectionAnalysis.graphRelationsHidden', { count: nodeRelations.hidden.length })}
+            </h4>
+            {#if nodeRelations.hidden.length}
               <p class="relation-graph__hint">{t('collectionAnalysis.graphRelationsHiddenHint')}</p>
             {/if}
             <button
@@ -887,8 +1027,8 @@
                 : t('collectionAnalysis.graphExpandNode')}
             </button>
             <ul class="relation-graph__hidden">
-              {#each split.hidden as relation, index (index)}
-                {@render relationRow(relation)}
+              {#each nodeRelations.hidden as relation, index (index)}
+                {@render relationRow(relation, passages)}
               {/each}
             </ul>
           {/if}

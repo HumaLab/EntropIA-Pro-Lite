@@ -164,7 +164,7 @@
 
 ## Lotes
 
-### Varios (1/6)
+### Varios (1/7)
 
 - « (copia)» `batch.schemaFieldCopySuffix`
 - «1 documento pasa por el esquema propio.» `batch.schemaCount.one`
@@ -200,10 +200,11 @@
 - «Borrar este flujo» `batch.flowDelete`
 - «Busca personas, lugares y organizaciones en cada documento con texto. Saltea los que ya tienen entidades.» `batch.opNerHint`
 - «Buscar en los resultados» `batch.schemaResultsSearch, batch.schemaResultsSearchLabel`
+- «Cada documento de la prueba es una consulta paga a OpenRouter.» `batch.trialPaid`
+
+### Varios (2/7)
+
 - «Cada grupo necesita al menos un campo. Usá nombres únicos en cada nivel, sin dejar campos hijos en blanco ni usar _issues. Máximo: cinco niveles de grupos.» `batch.schemaInvalidFields`
-
-### Varios (2/6)
-
 - «Cada repetición reúne los valores de sus campos hijos. Para cambiar el tipo, eliminá primero los hijos.» `batch.schemaGroupHint`
 - «Campo» `batch.schemaFieldName`
 - «Cancelado» `batch.attemptCancelled, batch.batchStateCancelled`
@@ -215,11 +216,11 @@
 - «Cargar más» `batch.loadMore`
 - «Ciclo de reintento {n}» `batch.cycle`
 - «Colecciones» `batch.collections`
+- «Comparación de pruebas» `batch.trialTable`
 - «Compartida con {ids}» `batch.sharedWith`
 - «Completado» `batch.attemptSucceeded, batch.batchStateCompleted`
 - «Completado con errores» `batch.batchStateCompletedWithErrors`
 - «Completados» `batch.stateSucceeded`
-- «Con el modo OCRH en local, el lote usa OCRL (layout + PaddleOCR, segundos por página). Marcado, usa layout + OCRH local (PaddleOCR-VL o GLM-OCR): más preciso y mucho más lento.» `batch.opOcrLocalHighHint`
 - «Consumo del lote» `batch.usageTitle`
 - «Corrección OCR» `batch.opOcrCorrection`
 - «Corregido» `batch.schemaRecordEdited`
@@ -230,31 +231,39 @@
 - «Descargar JSON» `batch.schemaDownloadJson`
 - «Descargar JSONL» `batch.schemaDownloadJsonl`
 - «Descartar borrador» `batch.discard`
+- «Descartar muestra» `batch.trialDiscard`
 - «Desglose por operación y modelo» `batch.usageBreakdown`
 - «Deslizá la tabla para ver todas las columnas.» `batch.usageScroll`
 - «Detalle del lote» `batch.detail`
+- «Detener» `batch.trialStop`
 - «Documento» `batch.colDocument, batch.schemaDocument`
 - «Duplicar» `batch.schemaFieldDuplicate`
 - «Editar» `batch.schemaEdit`
 - «Ejemplo de salida JSON (opcional)» `batch.schemaOutputExample`
+- «El OCR se hace con OCRH.» `batch.draftOcrh`
+- «El OCR se hace con OCRL, en este equipo.» `batch.draftOcrl`
+- «El documento no tiene texto.» `batch.trialErrorNoSourceText`
+- «El esquema ya no existe.» `batch.trialErrorSchemaDeleted`
 - «El modelo general» `batch.schemaModelPlaceholder`
+- «El paquete de OCRL falta o está dañado en este equipo. Descargalo y las páginas que lo esperan siguen solas.» `batch.ocrlPackageMissing`
 - «Elegir a mano» `batch.flowNone`
 - «Eliminar campo» `batch.schemaFieldRemove`
 - «Emb.» `batch.colEmbeddingsShort`
 - «Embeddings» `batch.opEmbeddings`
 - «En curso» `batch.attemptRunning`
+
+### Varios (3/7)
+
 - «En ejecución» `batch.batchStateRunning, batch.stateRunning`
 - «En esta versión cada uno es una consulta paga a OpenRouter.» `batch.extractionPaidNotice`
 - «En {count} solicitud faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissingOne`
 - «En {count} solicitudes faltan tokens o gasto. Solo se suman los datos disponibles.» `batch.usageMissing`
-
-### Varios (3/6)
-
 - «Endereza las imágenes (orientación automática y perspectiva) antes del OCR. Solo imágenes: los PDF se saltean.» `batch.opPreprocessHint`
 - «Entidades» `batch.opNer`
 - «Entrada» `batch.usageInput`
 - «Errores» `batch.colErrors, batch.summaryErrors`
 - «Escribe un resumen por página.» `batch.opSummaryHint`
+- «Ese documento ya tiene resultado en esta prueba.» `batch.trialErrorAlreadyRun`
 - «Esquema propio» `batch.schema`
 - «Estado» `batch.colState, batch.filterState`
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página.» `batch.ocrhCpuNotice`
@@ -269,6 +278,7 @@
 - «Guardar» `batch.flowSave`
 - «Guardar como flujo» `batch.flowSaveAs`
 - «Guardar esquema» `batch.schemaSave`
+- «Hay páginas que otro trabajo tiene en cola con otro motor de OCR. El análisis sigue solo cuando ese trabajo termine; si es un lote en pausa, reanudalo o cancelalo.» `batch.planWaitsOcr`
 - «Historial» `batch.history`
 - «Historial de lotes» `batch.historyTable`
 - «Incluida» `batch.opIncluded`
@@ -280,6 +290,14 @@
 - «Interrumpido» `batch.attemptInterrupted, batch.batchStateInterrupted`
 - «Interrumpidos» `batch.stateInterrupted`
 - «La base todavía está migrando. Reintentá en un momento.» `batch.schemaNotReady`
+- «La muestra o uno de sus documentos ya no existe.» `batch.trialErrorNotFound`
+- «La prueba corre con el modelo local, sin costo: en Modo LLM local no se usa el modelo del esquema.» `batch.trialLocal`
+
+### Varios (4/7)
+
+- «La prueba usa el esquema guardado. Guardá o cancelá la edición para seguir.» `batch.trialNeedsSave`
+- «La prueba usa el modelo local. Si no puede correr, cada documento es una consulta paga a OpenRouter.» `batch.trialAuto`
+- «La respuesta del modelo no se pudo leer. Puede haber quedado cortada: probá subir maxTokens en Model Params o cambiar de modelo.» `batch.trialErrorUnreadable`
 - «Limpiar filtros» `batch.schemaClearFilters`
 - «Limpiar la búsqueda» `batch.schemaResultsSearchClear`
 - «Listo» `batch.batchStateReady`
@@ -291,7 +309,12 @@
 - «Modelo predeterminado de Esquemas» `batch.schemaModelDefault`
 - «Modelo utilizado» `batch.usageUsedModel`
 - «Mostrar desglose» `batch.usageShow`
+- «Muestra» `batch.trialSample`
+- «Muestra {number} · {date} · 1 documento» `batch.trialSampleOption.one`
+- «Muestra {number} · {date} · {count} documentos» `batch.trialSampleOption`
+- «Máx. tokens {value}» `batch.trialMaxTokens`
 - «Ninguno» `batch.schemaNone`
+- «Ningún documento de las colecciones elegidas tiene texto. Pasalos primero por OCR.» `batch.trialErrorNoText`
 - «Ningún resultado coincide con los filtros: ajustalos o limpialos.» `batch.schemaNoResultsFiltered`
 - «No incluida» `batch.opNotIncluded`
 - «Nombre del esquema» `batch.schemaName`
@@ -300,10 +323,8 @@
 - «Nuevo lote» `batch.newBatch`
 - «Número» `batch.schemaFieldTypeNumber`
 - «OCR» `batch.colOcrShort, batch.opOcr`
-
-### Varios (4/6)
-
-- «OCRH local» `batch.opOcrLocalHigh`
+- «OCRL encuentra los bloques de la página y lee el texto en este equipo: gratis, sin clave, segundos por página. OCRH es más preciso y usa el modo que elegiste en Configuración: la API de GLM-OCR, que necesita clave, o el modelo local, mucho más lento.» `batch.ocrChoiceHint`
+- «OCRL encuentra los bloques de la página y lee el texto en este equipo: gratis, sin clave, segundos por página. OCRH es más preciso: manda las páginas a la API de GLM-OCR y necesita clave.» `batch.ocrChoiceHintLite`
 - «Obligatorio» `batch.schemaFieldRequired`
 - «Ocultar desglose» `batch.usageHide`
 - «Omitidos» `batch.stateSkipped`
@@ -312,11 +333,18 @@
 - «Operaciones» `batch.operations`
 - «Operación» `batch.colOperation`
 - «Paginación de tareas» `batch.pagination`
+
+### Varios (5/7)
+
+- «Paquete de OCRL» `batch.ocrlConsentTitle`
+- «Para leer con OCRL, EntropIA necesita descargar PP-DocLayoutV4 y PP-OCRv6 Tiny ({size}). Se descargan una sola vez. Si cancelás, el lote queda como está.» `batch.ocrlConsentMessage`
+- «Para una muestra nueva, seleccioná al menos una colección.» `batch.trialNeedsCollection`
 - «Pasa por OCR también las páginas que solo tienen el texto nativo del PDF y reemplaza ese texto. Las páginas que ya pasaron por OCR se saltean igual.» `batch.opOcrIncludeNativeHint`
 - «Pausado» `batch.batchStatePaused, batch.paused`
 - «Pausando» `batch.batchStatePausing`
 - «Pausando…» `batch.pausing`
 - «Pausar» `batch.pause`
+- «Pediste {size} documentos y la muestra tiene {count}: solo entran los que tienen texto.» `batch.trialShort`
 - «Pendientes» `batch.statePending, batch.summaryPending`
 - «Preparando» `batch.batchStatePreparing`
 - «Preprocesado» `batch.opPreprocess`
@@ -324,16 +352,22 @@
 - «Primero cargá tu API key de OpenRouter, en Ajustes → OpenRouter. Sin ella no se pueden pedir embeddings, entidades, tripletes ni esquemas.» `batch.needsOpenrouterKey`
 - «Prioridad» `batch.priority`
 - «Problemas» `batch.schemaIssues`
+- «Probá el esquema guardado con unos pocos documentos al azar antes del lote completo. Estos resultados quedan aparte de los definitivos: el lote completo procesa también los documentos de la muestra.» `batch.trialHint`
 - «Procesamiento por lote» `batch.title`
 - «Procesando {count}» `batch.statusRunning`
+- «Procesar muestra aleatoria» `batch.trialRunNew`
 - «Procesá colecciones enteras en segundo plano: OCR, embeddings, entidades, tripletes, corrección de OCR y resúmenes. Si se interrumpe, retoma donde quedó.» `batch.subtitle`
 - «Progreso» `batch.colProgress`
+- «Prueba con una muestra» `batch.trialTitle`
+- «Prueba {number}» `batch.trialRun`
 - «Próximo reintento: {when}» `batch.nextRetry`
 - «Puede repetirse» `batch.schemaFieldRepeatable`
 - «Página anterior» `batch.prevPage`
 - «Página siguiente» `batch.nextPage`
 - «Quitar» `batch.schemaRecordRemove`
+- «Qué OCR usar» `batch.ocrChoice`
 - «Qué es (ayuda al modelo)» `batch.schemaFieldDescription`
+- «Razonamiento {value}» `batch.trialReasoning`
 - «Reanudar» `batch.resume, batch.resumeSelected`
 - «Registro con observaciones: {issues}» `batch.schemaRecordIssues`
 - «Reintentando…» `batch.retrying`
@@ -343,12 +377,14 @@
 - «Resúmenes» `batch.opSummary`
 - «Revalidar con las reglas actuales» `batch.schemaRevalidate`
 - «Salida» `batch.usageOutput`
+
+### Varios (6/7)
+
 - «Se detendrá el procesamiento y se conservará el trabajo confirmado. La unidad en curso puede terminarse; no se iniciarán unidades nuevas. ¿Cancelar el lote?» `batch.confirmCancelMessage`
+- «Se detiene al terminar el documento en curso.» `batch.trialStopping`
 - «Se perderán las correcciones manuales y el reprocesamiento podrá reemplazar este registro. ¿Querés restaurar el original?» `batch.schemaRecordRestoreWarning`
-
-### Varios (5/6)
-
 - «Se recuperaron {batches} lotes pendientes: {done} tareas completadas, {todo} por continuar, {stuck} interrumpidas.» `batch.recovered`
+- «Se resuelve en este equipo; solo un documento sin entidades detectadas pasa a una consulta paga a OpenRouter.» `batch.nerLocalFirstNotice`
 - «Se revisaron {checked} filas; {with_issues} con problemas» `batch.schemaRevalidated`
 - «Se suma cada respuesta recibida, incluidos los reintentos.» `batch.usageIncludesRetries`
 - «Seleccionar todas» `batch.selectAll`
@@ -356,13 +392,16 @@
 - «Sin actividad» `batch.statusIdle`
 - «Sin dato» `batch.usageNoData`
 - «Sin nombre» `batch.schemaFieldUnnamed`
+- «Sin registros» `batch.trialNoRecords`
 - «Sin resultados para este filtro» `batch.noFilterResults`
 - «Sin trabajo pendiente» `batch.noWork`
 - «Sin versión (legado)» `batch.schemaVersionLegacy`
 - «Solo con problemas» `batch.schemaIssuesOnly`
 - «Subir» `batch.schemaFieldMoveUp`
+- «Tamaño de la muestra» `batch.trialSize`
 - «Tareas con total de páginas o fragmentos aún desconocido: {count}.» `batch.unknownProgressTotals`
 - «Tareas del lote» `batch.tasksTable`
+- «Temperatura {value}» `batch.trialTemperature`
 - «Texto» `batch.schemaFieldTypeText`
 - «Tipo» `batch.schemaFieldType`
 - «Todas las versiones» `batch.schemaVersionAll`
@@ -371,18 +410,24 @@
 - «Todos» `batch.filterAll`
 - «Tokens» `batch.usageTokens`
 - «Tokens totales» `batch.usageTotalTokens`
+- «Top P {value}» `batch.trialTopP`
 - «Total» `batch.colTotal, batch.summaryTotal`
 - «Total remoto desconocido; todavía no hay cursor confirmado» `batch.bibliographyTotalUnknown`
 - «Total remoto: {total}; todavía no hay cursor confirmado» `batch.bibliographyRemoteTotalOnly`
 - «Tripletes» `batch.opTriples`
 - «Usá un array JSON con los campos exactos de cada nivel. Usá texto para los valores y objetos para los grupos. Si se repiten, usá listas; si faltan, null o una lista vacía.» `batch.schemaInvalidExample`
 - «Valores permitidos (separados por comas)» `batch.schemaFieldAllowed`
+
+### Varios (7/7)
+
 - «Valores permitidos, p. ej.: huelga, paro, toma» `batch.schemaFieldAllowedPlaceholder`
 - «Ver detalle» `batch.viewDetail`
 - «Ver intentos de {kind} · {asset}» `batch.expandTask`
 - «Ver registro» `batch.schemaRecordDetails`
+- «Ver registro {record} de {document}, prueba {run}» `batch.trialRecordLabel`
 - «Ver resultados» `batch.schemaResults`
 - «Versión» `batch.schemaVersionColumn, batch.schemaVersionFilter`
+- «Volver a procesar esta muestra» `batch.trialRerun`
 - «Vuelve a revisar los resultados guardados con las reglas de la versión actual, sin usar el modelo» `batch.schemaRevalidateHint`
 - «falta un valor obligatorio» `batch.schemaIssue_missing_required`
 - «fecha inválida» `batch.schemaIssue_invalid_date`
@@ -390,9 +435,6 @@
 - «valor no permitido» `batch.schemaIssue_not_allowed`
 - «valor sí/no inválido» `batch.schemaIssue_invalid_boolean`
 - «vía {providers}» `batch.usageProviders`
-
-### Varios (6/6)
-
 - «{count} checkpoints» `batch.checkpointCount`
 - «{count} documentos pasan por el esquema propio.» `batch.schemaCount`
 - «{count} documentos pasan por la búsqueda de entidades.» `batch.nerCount`
@@ -406,8 +448,10 @@
 - «{count} páginas reciben un resumen. Las que ya tienen uno se saltean.» `batch.summaryCount`
 - «{count} requieren atención» `batch.statusAttention`
 - «{count} resultados» `batch.resultCount`
+- «{count} seleccionada» `batch.selectedCount.one`
 - «{count} seleccionadas» `batch.selectedCount`
 - «{count} ya procesados» `batch.planDone.other`
+- «{done} de {total}» `batch.trialProgress`
 - «{done} de {total} páginas o fragmentos procesados» `batch.unitsOf`
 - «{done} de {total} registros sincronizados» `batch.bibliographyProgress`
 - «{done} de {total} resueltos» `batch.resolvedOf`
@@ -435,10 +479,13 @@
 - «No encolados: {notQueued} adjuntos.»
 - «No hay obras con texto dañado.»
 - «No se encolan»
+- «OCRL lee las páginas en este equipo: gratis y sin clave.»
 - «Páginas»
 - «Páginas corregidas sin OCR»
 - «Páginas de OCR reutilizadas»
 - «Páginas para GLM-OCR»
+- «Páginas para OCRL»
+- «Reprocesar»
 - «Reprocesar (≈ USD {usd})»
 - «Reprocesar texto» `bibliography.reprocess.action, bibliography.reprocess.title`
 - «Revisando {done} de {total} adjuntos»
@@ -680,12 +727,8 @@
 - «Incluir las imágenes y los PDF»
 - «La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la publicaste antes, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.»
 - «No llegó la aprobación desde el navegador. Volvé a apretar «Publicar en EntropIA Web».»
-- «Preparando la colección...»
 - «Publicada en EntropIA Web, en «{project}»: {count} documento(s).»
-- «Publicando en EntropIA Web...»
-- «Publicando en EntropIA Web: tanda {index} de {total}...»
 - «Publicar»
-- «Se abrió el navegador: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
 - «Se publicó, pero {count} archivo(s) no se pudieron leer del disco y quedaron sin su imagen.»
 - «Suma {count} imagen(es) o PDF, unos {size} además del texto. Sin esta opción se publica el texto, pero no las imágenes.»
 - «Va a tu cuenta de EntropIA Web: {email}.»
@@ -1026,6 +1069,17 @@
 - ««{alias}» dejará de resolverse como «{canonical}». Las menciones no cambian.» `entityAliases.deleteMessage`
 - «¿Eliminar el alias?» `entityAliases.deleteTitle`
 
+## entropiaWeb
+
+### sending
+
+- «(tanda {index} de {total})»
+- «EntropIA Web está guardando «{name}»...»
+- «Enviando «{name}» a EntropIA Web: {percent} %»
+- «Preparando «{name}» para EntropIA Web...»
+- «Se abrió una ventana: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
+- «Ver qué se está enviando»
+
 ## Errores
 
 ### batch
@@ -1267,8 +1321,11 @@
 - «El perfil de desarrollo solo puede sincronizar con el servidor local indicado en ENTROPIA_DEV_SYNC_SERVER.»
 - «El registro está cerrado en este servidor.»
 - «Error de sincronización»
+- «La cuenta está en «Todo». Elegí «Solo escritos» antes de liberar espacio.»
 - «La sincronización está desactivada en el perfil de desarrollo aislado.»
+- «La sincronización está tardando más de lo esperado. Sigue sola: probá de nuevo en un rato.»
 - «La sincronización necesita el llavero del sistema y no hay ninguno disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a iniciar sesión.»
+- «No hay espacio en la nube para sincronizar todo. Pedí más espacio o seguí con «Solo escritos».»
 - «No se pudieron cargar las notificaciones.»
 - «No se pudieron cargar los planes.»
 - «No se pudo completar la operación de sincronización.»
@@ -2183,6 +2240,7 @@
 - «Editar tripleta {subject}» `item.tripleEditAria`
 - «Editar valor de entidad» `item.entityEditValueAria`
 - «Ejecutando…» `item.extractionInProgress`
+- «El filtro de contenido del proveedor bloqueó la respuesta. Se conservó el texto original del OCR.» `item.ocrCorrectionContentFilter`
 - «El texto tiene correcciones hechas a mano. Si volvés a correr el OCR, se reemplazan. ¿Continuar?» `item.reocrWarning`
 - «Eliminar entidad» `item.entityDeleteTitle`
 - «Eliminar entidad {value}» `item.entityDeleteAria`
@@ -2203,10 +2261,10 @@
 - «Este audio no tiene versiones anteriores.» `item.transcriptVersionsEmpty`
 - «Este audio ya tiene una transcripción. Si lo volvés a transcribir, se reemplaza; la actual, con sus nombres de hablante, queda en «Versiones anteriores» y la podés restaurar. ¿Continuar?» `item.retranscribeExistingWarning`
 - «Este equipo no tiene una GPU que alcance para el corrector local (NVIDIA, o AMD, Intel o Apple con 6 GB). Configurá OpenRouter para corregir con un modelo remoto.» `item.ocrCorrectUnavailableHardware`
-- «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página. OCRL tarda segundos.» `item.ocrhCpuWarning`
 
 ### Varios (3/7)
 
+- «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página. OCRL tarda segundos.» `item.ocrhCpuWarning`
 - «Este layout corresponde a otra versión de la imagen ({width}×{height}); la actual mide {currentWidth}×{currentHeight}.» `item.layoutOtherVersionSized`
 - «Este layout corresponde a otra versión de la imagen.» `item.layoutOtherVersion`
 - «Este texto se extrajo de otra versión de la imagen. Puede no coincidir con lo que ves.» `item.textOtherVersion`
@@ -2247,10 +2305,10 @@
 - «La corrección agregó mucho texto ({ratio} veces las palabras del OCR). Revisala; si no corresponde, usá «{restore}».» `item.ocrCorrectionGrown`
 - «La corrección agregó texto que no está en el OCR y no vio la imagen; se conservó el original.» `item.ocrCorrectionRejected.grew`
 - «La corrección borró buena parte del texto; se conservó el original.» `item.ocrCorrectionRejected.deleted`
-- «La corrección devolvió el texto repetido; se conservó el original.» `item.ocrCorrectionRejected.repeated`
 
 ### Varios (4/7)
 
+- «La corrección devolvió el texto repetido; se conservó el original.» `item.ocrCorrectionRejected.repeated`
 - «La corrección se quedó repitiendo el mismo párrafo; se conservó el original.» `item.ocrCorrectionRejected.loop`
 - «La similitud semántica requiere OpenRouter configurado en Configuración.» `item.searchReadiness.openRouterNeeded`
 - «La transcripción tiene correcciones hechas a mano. Si la volvés a transcribir, se reemplaza; la versión corregida queda en «Versiones anteriores». ¿Continuar?» `item.retranscribeWarning`
@@ -2291,12 +2349,12 @@
 - «OCR de alta precisión» `item.ocrHighTitle`
 - «OCRC» `item.ocrCorrectAction, item.pdfCorrectAction`
 - «OCRH» `item.ocrHighAction`
-- «OCRH local sin GPU» `item.ocrhCpuTitle`
-- «OCRL» `item.ocrFastAction`
-- «OCRR» `item.summaryAction, item.summaryPdfAction`
 
 ### Varios (5/7)
 
+- «OCRH local sin GPU» `item.ocrhCpuTitle`
+- «OCRL» `item.ocrFastAction`
+- «OCRR» `item.summaryAction, item.summaryPdfAction`
 - «Objeto de la nueva tripleta» `item.newTripleObjectAria`
 - «Objeto de la tripleta» `item.tripleObjectAria`
 - «Ocultar» `item.renameSpeakersHide`
@@ -2344,11 +2402,11 @@
 - «Restaurar» `item.transcriptVersionRestore`
 - «Restaurar OCR original» `item.restoreOriginalOcr`
 - «Restaurar texto nativo» `item.ocrRestoreNative`
-- «Restaurar versión original del OCR» `item.restoreOriginalOcrAria`
-- «Resumen» `item.summary, item.summaryAudioAction`
 
 ### Varios (6/7)
 
+- «Restaurar versión original del OCR» `item.restoreOriginalOcrAria`
+- «Resumen» `item.summary, item.summaryAudioAction`
 - «Retroceder 5 segundos» `item.audioSkipBack`
 - «STT» `item.transcribeShortAction`
 - «STTR» `item.transcribeBusyAction`
@@ -2384,11 +2442,11 @@
 - «Todavía no hay procesos registrados para este documento. Los documentos importados antes de la versión con historial no tienen sus procesos anteriores.» `item.processHistoryEmpty`
 - «Todavía no hay páginas similares. Generá embeddings para esta página y compararla contra el resto.» `item.similarAssetsEmpty`
 - «Todavía no hay texto extraído para este documento.» `item.noExtractedText`
-- «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
-- «Transcribiendo…» `item.transcribing`
 
 ### Varios (7/7)
 
+- «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
+- «Transcribiendo…» `item.transcribing`
 - «Transcribiendo… {progress}%» `item.transcriptionRunning`
 - «Transcribir» `item.transcribeAction`
 - «Transcribir de nuevo» `item.retranscribeAction`
@@ -3035,6 +3093,17 @@
 - «Turnos de historial»
 - «Vueltas máximas del agente»
 
+### libraryOcr
+
+- «El motor que lee las páginas escaneadas o ilegibles de tus obras de Zotero. Lo que ya está leído no se vuelve a leer. Las obras que esperan se leen con el motor elegido en el momento en que les toca.»
+- «El paquete de OCRL no está en este equipo. Podés guardar igual: las obras que necesiten OCR esperan y siguen solas cuando lo descargues.»
+- «Lee en este equipo, gratis y sin clave. Necesita el paquete de OCRL (67 MiB), que se descarga una sola vez.»
+- «OCR de la Biblioteca»
+- «OCRH (GLM-OCR)»
+- «OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)»
+- «Para leer la Biblioteca con OCRL, EntropIA necesita descargar PP-DocLayoutV4 y PP-OCRv6 Tiny ({size}). Se descargan una sola vez. Si cancelás, OCRL queda elegido y las obras que necesiten OCR esperan.»
+- «Remoto y pago: manda las páginas a la API de GLM-OCR con tu clave.»
+
 ### llamaServer
 
 - «Descargando llama-server…»
@@ -3085,17 +3154,17 @@
 - «Descargando DocQuadNet-256 v4…»
 - «Descargar modelo (~13 MB)»
 - «Detector opcional de esquinas de página (~13 MB, Apache-2.0) que complementa el recorte automático, especialmente en fondos difíciles.»
+- «El motor de OCRL de EntropIA Lite; en Pro es la opción más rápida, si la elegís en Motores. Son cuatro archivos: PP-DocLayoutV4, que encuentra los bloques de la página, y el detector, el lector y el alfabeto de PP-OCRv6 Tiny, que leen el texto. Se descargan una sola vez y corren en este equipo, sin API ni GPU.»
 - «Embeddings locales (BGE-M3)»
 - «Modelo de OCR de alta precisión que corre en la GPU de este equipo (NVIDIA, o AMD, Intel o Apple con 4 GB o más). Se usa cuando el Modo OCRH es Local.»
 - «Modelo instalado»
 - «Modelo no instalado»
-- «Modelo opcional de OCRL, unas tres veces más rápido en CPU que el incluido. Se usa cuando el Perfil de OCRL (en Motores) es Rápido.»
 - «Modelo que transcribe audio y dictado en este equipo, en 25 idiomas. Se usa cuando el Modo STT está en Local o Automático.»
 - «Modelo que vectoriza el texto en este equipo para la búsqueda semántica y el Chat. Se usa cuando Embeddings está en Local ONNX.»
 - «Necesita una GPU NVIDIA, o AMD, Intel o Apple con al menos {gb} GB de memoria de video: este equipo no tiene, así que no se descarga. Esta función usa el motor remoto o PaddleOCR-VL.»
 - «OCRH local (GLM-OCR)»
 - «OCRH local (PaddleOCR-VL en la GPU)»
-- «OCRL rápido (PP-OCRv6 Tiny)»
+- «Paquete de OCRL (PP-DocLayoutV4 + PP-OCRv6 Tiny)»
 - «Podés borrarlos para liberar unos {gb} GB.»
 - «Recorte de página (DocQuadNet-256 v4)»
 - «Reintentar descarga»
@@ -3212,15 +3281,15 @@
 - «Usa GLM-OCR como proveedor cloud para el botón OCRH.»
 - «Usa el pipeline local actual de OCR de alta precisión.»
 
-### ocrlProfile
+### ocrlEngine
 
-- «PP-OCRv6 Tiny no está descargado: OCRL usa PP-OCRv5 Latin hasta que lo descargues en Modelos locales.»
-- «Perfil de OCRL»
-- «Preciso (PP-OCRv5 Latin)»
-- «Reconocimiento local liviano, sin API ni GPU. El perfil rápido lee unas tres veces más rápido y se equivoca un poco más en palabras con tilde.»
-- «Rápido (PP-OCRv6 Tiny)»
-- «Unas tres veces más rápido en CPU. Se descarga en Modelos locales (3 MB).»
-- «Viene con la app. Recomendado para textos en español.»
+- «El motor todavía no está en este equipo: se descarga la primera vez que uses OCRL, después de preguntarte. También podés descargarlo en Modelos locales. Hasta entonces, la Biblioteca lee con PP-OCRv5 Latin.»
+- «El predeterminado. Viene con la base de IA de Pro, sin otra descarga.»
+- «La opción más rápida, el motor de EntropIA Lite: en las pruebas del proyecto tardó cerca de la mitad y encontró menos palabras. Se descarga una sola vez.»
+- «Lectura local liviana, sin API ni GPU. Los dos motores encuentran los bloques de la página y leen el texto en este equipo. El elegido también lee las páginas escaneadas de la Biblioteca.»
+- «Motor de OCRL»
+- «PP-DocLayoutV3 + PP-OCRv5 Latin»
+- «PP-DocLayoutV4 + PP-OCRv6 Tiny»
 
 ### parakeetModel
 
@@ -3229,6 +3298,15 @@
 - «El modelo Parakeet no está descargado: el dictado y la transcripción local no funcionan hasta descargarlo. Si la descarga se corta, continúa desde donde quedó.»
 - «Modelo Parakeet descargado.»
 - «Reintentar descarga»
+
+### ppocrV6Local
+
+- «Borrar paquete de OCRL»
+- «Descargar detector de orientación ({size})»
+- «Descargar paquete ({size})»
+- «Falta el detector de orientación: las páginas giradas se leen como están y salen ilegibles.»
+- «No está instalado. Solo hace falta si elegís este motor en Motores.»
+- «Paquete de OCRL instalado.»
 
 ### promptValidation
 
@@ -3369,12 +3447,11 @@
 - «Agente» `settings.agentParamsTab`
 - «Ajustá proveedores, credenciales y parámetros de inteligencia artificial para {product}.» `settings.subtitle`
 - «Alias» `settings.aliasesTab`
-- «Antes de leer, OCRL y OCRH local buscan en la página las cajas de texto, títulos e imágenes. Los tres motores usan el mismo umbral, así que encuentran las mismas cajas.» `settings.layoutThreshold.description`
+- «Antes de leer, OCRH local y OCRL con PP-OCRv5 Latin buscan en la página las cajas de texto, títulos e imágenes con este umbral, así que encuentran las mismas cajas. PP-DocLayoutV4 no lo usa.» `settings.layoutThreshold.description`
 - «Apariencia» `settings.appearanceTab`
 - «Asistentes» `settings.assistantsTab`
 - «AssemblyAI» `settings.assemblyai.title`
 - «Ayuda» `settings.helpTab`
-- «Borrar PP-OCRv6 Tiny» `settings.ppocrV6Local.delete`
 - «Cambios sin guardar» `settings.unsavedChanges`
 - «Cargando la configuración…» `settings.loading`
 - «Clave cargada: {key}» `settings.loadedKey`
@@ -3394,15 +3471,14 @@
 - «Desactivada: EntropIA no envía nada a {service}. La clave queda guardada; marcá la casilla y guardá para volver a usarla.» `settings.apiSwitch.off`
 - «Desactivado» `settings.optionDisabled`
 - «Descargable» `settings.badge.downloadable`
-- «Descargar modelos (3 MB)» `settings.ppocrV6Local.download`
 - «Descargar modelos (~1,8 GB)» `settings.paddleVlLocal.download`
 - «Descartar» `settings.discardConfirm`
 - «Descartar cambios» `settings.discardTitle`
+- «Deshabilitado: nada se envía a {service}. La dirección, la clave y los modelos quedan guardados.» `settings.provider.enabledOff`
+- «Detección de diseño de página» `settings.layoutThreshold.title`
 
 ### Varios (2/4)
 
-- «Deshabilitado: nada se envía a {service}. La dirección, la clave y los modelos quedan guardados.» `settings.provider.enabledOff`
-- «Detección de diseño de página» `settings.layoutThreshold.title`
 - «Detectar hablantes» `settings.sttLocalDiarize.label`
 - «Dictado en vivo» `settings.liveDictation`
 - «Dirección de tu servidor (vLLM, Ollama, pasarela propia). Cada tarea manda el modelo que tiene en Model Params, así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.» `settings.openaiCompatibleBaseUrl.description`
@@ -3433,14 +3509,13 @@
 - «Model Params» `settings.modelParamsTab`
 - «Modelo generativo» `settings.model`
 - «Modelo no encontrado» `settings.badge.notFound`
-
-### Varios (3/4)
-
-- «Modelos PP-OCRv6 Tiny instalados.» `settings.ppocrV6Local.modelsReady`
 - «Modelos PaddleOCR-VL instalados.» `settings.paddleVlLocal.modelsReady`
 - «Modelos locales» `settings.localModelsTab`
 - «Modelos sugeridos desde OpenRouter» `settings.suggestedModels`
 - «Modo LLM» `settings.llmModeTitle`
+
+### Varios (3/4)
+
 - «Modo OCRH» `settings.ocrhModeTitle`
 - «Modo STT» `settings.sttModeTitle`
 - «Mostrar API key» `settings.showApiKey`
@@ -3472,12 +3547,12 @@
 - «Sincronización» `settings.syncTab`
 - «Solo para dictar con el micrófono. No cambia la transcripción de audios importados.» `settings.liveDictationScope`
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
-
-### Varios (4/4)
-
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
+
+### Varios (4/4)
+
 - «Usar esta API» `settings.apiSwitch.label`
 - «Usar este proveedor» `settings.provider.enabled`
 - «Ver modelos por tarea» `settings.openaiCompatibleBaseUrl.openModelParams`
@@ -3501,17 +3576,21 @@
 
 ## Sincronización
 
-### card (1/2)
+### card (1/3)
 
+- «A este equipo le falta bajar {count} archivo: si liberás ahora y no está en otro equipo, se pierde.»
+- «A este equipo le faltan bajar {count} archivos: si liberás ahora y no están en otro equipo, se pierden.»
 - «Actualizar conflictos»
 - «Actualizar lista»
 - «Actualizar uso»
 - «Almacenamiento del servidor»
+- «Archivos sin subir: {count} ({size}). Siguen en este equipo y lo demás se sincroniza normalmente. Pedí más espacio o borrá archivos que no uses: se suben solos cuando haya lugar.»
 - «Archivos: {count} ({size})»
 - «Borra todos tus datos y archivos del servidor. Tus datos locales no se tocan.»
 - «Borrar datos del servidor»
 - «Borrar mis datos del servidor»
 - «Borrar todo»
+- «Calculando cuánto ocupa…»
 - «Cancelar» `sync.card.deleteAccountCancel, sync.card.fullResyncCancel, sync.card.revokeDeviceCancel`
 - «Cerrando sesión…»
 - «Cerrar sesión»
@@ -3526,14 +3605,21 @@
 - «Dispositivos»
 - «El dispositivo «{name}» perderá el acceso a la cuenta. ¿Confirmás?»
 - «Email»
+- «Espacio libre en la nube: {free} de {total}.»
 - «Este dispositivo»
+- «Este equipo tiene {size} para subir y quedan {free} libres. Podés seguir con «Solo escritos» o pedir más espacio.»
+- «Este equipo todavía no terminó de bajar tu biblioteca: si liberás ahora, lo que falte y no esté en otro equipo se pierde.»
 - «Esto borra de forma permanente todos tus datos y archivos del servidor. Tus datos locales quedan intactos. Ingresá tu contraseña para confirmar.»
 - «Filas: {count}»
-- «Fuerza una re-subida de tus archivos. Útil tras restaurar el servidor.»
+- «Fuerza una re-subida de tus archivos. Útil tras restaurar el servidor. Solo actúa con la opción «Todo».»
+- «Hay escritos con imágenes que no se pudieron subir.»
 - «Iniciando sesión…»
 - «Iniciar sesión»
 - «Intervalo (minutos)»
 - «La sincronización está desactivada en el perfil de desarrollo aislado: esta copia no toca tu cuenta ni tu sesión.»
+- «Liberar espacio»
+- «Liberar espacio en la nube»
+- «Los documentos de Escritura, con sus imágenes y sus citas. Es la opción predeterminada. Las fotos y las colecciones no quedan respaldadas en la nube.»
 - «Marcar como visto»
 - «Marcar vistos»
 - «Motivo: {reason}»
@@ -3542,7 +3628,13 @@
 - «No hay otros dispositivos en esta cuenta.»
 - «No hay una sesión de sincronización activa.»
 - «Ocultar detalle»
+- «Pedir más espacio»
 - «Plan: {plan}»
+- «Por subir desde este equipo: {size}.»
+
+### card (2/3)
+
+- «Quita de la nube las colecciones, las fotos y los archivos. Tus escritos quedan. No borra nada de tus equipos.»
 - «Re-verificación encolada.»
 - «Re-verificar archivos»
 - «Registrando…»
@@ -3552,6 +3644,9 @@
 - «Resincronización completa en marcha.»
 - «Revocar» `sync.card.deviceRevoke, sync.card.revokeDeviceConfirm`
 - «Revocar dispositivo»
+- «Se aplica a todos tus equipos. Si pasás de «Todo» a «Solo escritos», lo que ya subiste queda en la nube hasta que lo quites con «Liberar espacio en la nube».»
+- «Se liberaron {size}. Lo que se subió en la última hora puede seguir en la nube: si hace falta, repetí la operación más tarde.»
+- «Se van a quitar de la nube tus colecciones, fotos y archivos. No se borra nada de tus equipos, pero lo que esté solo en la nube se pierde. Si tenés otro equipo, asegurate de que tenga todo lo que necesitás.»
 - «Se vuelve a descargar todo lo que está en el servidor para corregir diferencias entre equipos. Los cambios que todavía no se subieron se conservan. Puede tardar unos minutos.»
 - «Sesión»
 - «Sesión iniciada como {email}»
@@ -3561,25 +3656,41 @@
 - «Sincronizando…»
 - «Sincronizar ahora»
 - «Sincronizar automáticamente»
-- «Sincronizá tus datos y archivos entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.»
+- «Sincronizar todo»
+- «Sincronizá tus escritos, o todos tus datos y archivos, entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.»
+- «Solo escritos»
+- «Sus imágenes ocupan {size} y quedan {free} libres. Los escritos sin imágenes se sincronizan igual; los que tengan imágenes que no entren esperan en este equipo hasta que haya lugar.»
 - «Tabla {table} · fila {row}»
+- «También las colecciones, las fotos, los archivos y el resto de la base de datos. Ocupa más espacio.»
+- «También podés liberar espacio en la nube, con el botón de la zona de riesgo, más abajo.»
+- «Te queda poco espacio en la nube»
+- «Te quedaste sin espacio en la nube»
 - «Todavía no se sincronizó»
+- «Todo»
+- «Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.»
+- «Tu espacio en la nube está casi lleno»
+- «Tus escritos no entran en tu plan»
 - «URL del servidor»
 - «Un archivo no se puede sincronizar»
+- «Usaste {used} de {total} ({percent} %). Cuando se llene, los archivos nuevos no se van a subir y lo demás se va a seguir sincronizando. Pedí más espacio o borrá archivos que no uses.»
 - «Usá una URL https (o http solo para localhost).»
 - «Ver detalle»
 - «Visto: {when}»
 - «Vuelve a bajar todo del servidor. Sirve si dos equipos muestran datos distintos.»
 - «Zona de riesgo»
 
-### card (2/2)
+### card (3/3)
 
 - «https://sync.tu-dominio.com»
 - «tu@email.com»
 - «{count} conflictos pendientes. El detalle se registró como advertencia en Logs.»
+- ««Todo» no entra en tu plan»
 - ««{file}» ({size}) fue rechazado por el servidor por exceder el tamaño máximo. Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
 - ««{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
+- «¿Liberar espacio en la nube?»
+- «¿Qué querés sincronizar?»
 - «¿Rehacer la sincronización completa?»
+- «¿Sincronizar todo?»
 
 ### notif
 
@@ -3599,11 +3710,16 @@
 - «Archivo demasiado grande para el servidor: {file} ({size})»
 - «Archivo demasiado grande para el servidor: {file} ({size}, límite {limit})»
 - «Archivos pendientes: {count}»
+- «Archivos sin subir por falta de espacio: {count} ({size})»
 - «Cambios pendientes: {count}»
 - «Conflictos: {count}»
+- «Espacio usado en la nube: {used} de {total} ({percent} %)»
 - «Estado de sincronización»
+- «Nube casi llena ({percent} %)»
+- «Poco espacio en la nube ({percent} %)»
 - «Revisá el reloj del dispositivo»
 - «Sin conexión»
+- «Sin espacio en la nube»
 - «Sincronización al día»
 - «Sincronizando…»
 - «Todavía no se sincronizó»
@@ -3700,6 +3816,15 @@
 - «Investigación, archivo y escritura» `typography.sampleReading`
 - «Moderna» `typography.modern`
 - «Tipografía» `typography.title`
+
+## webPeek
+
+### Varios
+
+- «Abrir en el Navegador» `webPeek.openInNavegador`
+- «Cerrar» `webPeek.close`
+- «Minimizar» `webPeek.minimize`
+- «Volver a mostrar» `webPeek.restore`
 
 ## Paneles
 
@@ -3927,7 +4052,7 @@
 - «Restaurar «{title}»»
 - ««{title}» volvió a la lista.»
 
-### Varios (1/9)
+### Varios (1/10)
 
 - «(sin verificar)» `writing.zoteroLibraryUnverified`
 - «1 pieza de contexto enviada» `writing.agentSentCount.one`
@@ -3948,6 +4073,7 @@
 - «Agregar biblioteca» `writing.zoteroAddLibrary`
 - «Agregar una sección debajo» `writing.sectionAdd`
 - «Ajustar la cita» `writing.citeDialogTitle`
+- «Al conectarla también se suben a la nube tus otros documentos de Escritura. Tus colecciones, fotos y archivos, solo si la cuenta sincroniza «Todo».» `writing.cloudUploads`
 - «Ancho del esquema» `writing.outlineWidth`
 - «Ancho del panel de investigación» `writing.researchWidth`
 - «Antes de la cita» `writing.citePrefix`
@@ -3974,11 +4100,11 @@
 - «Buscá el documento al que pertenece la nota» `writing.noteCreateTarget`
 - «Buscá en tus colecciones para citar una fuente.» `writing.corpusStart`
 - «Buscá entre tus notas para citarlas o vincularlas.» `writing.notesStart`
+
+### Varios (2/10)
+
 - «Búsqueda por significado no disponible: sin espacio semántico activo. Solo se muestran coincidencias de texto.» `writing.zoteroSemanticLexicalOnly`
 - «Cambios pendientes» `writing.status.pending`
-
-### Varios (2/9)
-
 - «Cancelar» `writing.citeCancel, writing.discardCancel, writing.noteCreateCancel, writing.sectionDeleteCancel, writing.zoteroLibraryCancel`
 - «Capítulo» `writing.locatorChapter`
 - «Cerrar» `writing.exportClose, writing.noteDismiss, writing.sourceDismiss`
@@ -3992,13 +4118,12 @@
 - «Compartido por {email}» `writing.shareFrom`
 - «Compartir» `writing.shareAdd`
 - «Compartir con otra cuenta» `writing.shareTitle`
-- «Compartir y publicar» `writing.shareToggle`
+- «Compartir o enviar a mi sitio» `writing.shareToggle`
 - «Comprobando tu conexión con EntropIA Web…» `writing.siteChecking`
 - «Conectado como {email}» `writing.siteAccount`
-- «Conectar mi cuenta» `writing.siteConnect`
-- «Conectá tu cuenta de EntropIA Web una sola vez. Se abre el navegador para que lo apruebes y volvés acá.» `writing.siteConnectHint`
 - «Consultando al modelo…» `writing.agentAsking`
 - «Copia local sin verificar ahora» `writing.zoteroDetailLocalCopy`
+- «Crear cuenta y seguir» `writing.cloudCreate`
 - «Crear un sitio nuevo» `writing.siteNew`
 - «DOI» `writing.zoteroDetailDoi`
 - «Dejar de recibir cambios» `writing.shareLeave`
@@ -4018,10 +4143,10 @@
 - «El texto queda independiente: si la nota cambia después, tu documento no.» `writing.notesCopyHelp`
 - «El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.» `writing.agentTargetChanged`
 - «El vínculo queda vivo: si la nota cambia, te lo avisamos sin tocar tu texto.» `writing.notesLinkHelp`
+
+### Varios (3/10)
+
 - «Elegí una acción» `writing.agentPick`
-
-### Varios (3/9)
-
 - «Elegí una versión para verla.» `writing.historyPick`
 - «Eliminar» `writing.discardConfirm`
 - «Eliminar la sección» `writing.sectionDeleteConfirm`
@@ -4033,7 +4158,8 @@
 - «En pausa: {detail}» `writing.zoteroBibliographySyncPaused`
 - «Enlace» `writing.zoteroDetailUrl`
 - «Enviar a hlab.com.ar» `writing.publishSend, writing.publishTitle`
-- «Enviar a mi sitio» `writing.siteSend`
+- «Enviar a mi sitio» `writing.siteSend, writing.siteTitle`
+- «Enviar mi texto oculto a mi sitio de EntropIA Web para previsualizar cómo quedaría en un sitio web.» `writing.siteHint`
 - «Enviar otra vez» `writing.siteAgain`
 - «Esa biblioteca no se encontró en Zotero. Revisá el tipo y el ID.» `writing.zoteroLibraryNotFound`
 - «Escribir sin perder el camino hasta las fuentes.» `writing.subtitle`
@@ -4054,12 +4180,12 @@
 - «Etiquetas» `writing.zoteroDetailTags`
 - «Exacto: {words}» `writing.searchFoundExact`
 - «Exportando…» `writing.exportRunning`
+
+### Varios (4/10)
+
 - «Falta la credencial de OpenRouter. Cargala en Configuración y el agente queda disponible.» `writing.agentNoCredential`
 - «Fecha» `writing.zoteroDetailDate`
 - «Ficha de la obra» `writing.zoteroDetailTitle`
-
-### Varios (4/9)
-
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal}» `writing.zoteroBibliographySyncIndexingNoEta`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · {blocked} en espera: {reason}» `writing.zoteroBibliographySyncBlockedBacklog`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · ~{eta} restantes» `writing.zoteroBibliographySyncIndexing`
@@ -4086,12 +4212,21 @@
 - «Insertar como vínculo» `writing.notesLink`
 - «Insertar debajo» `writing.agentInsertBelow`
 - «Investigación» `writing.research`
+- «La biblioteca cambió mientras se sincronizaba. Vuelve a empezar sola en un momento.» `writing.zoteroBibliographySyncRestarting`
 - «La fuente cambió desde que citaste» `writing.sourceModifiedTitle`
 - «La fuente de esta cita ya no está» `writing.sourceMissingTitle`
 - «La nota cambió desde que la vinculaste» `writing.noteChangedTitle`
 - «La nota vinculada ya no está» `writing.noteMissingTitle`
 - «La otra persona lo recibe en su próxima sincronización y los cambios de cada uno le llegan al otro.» `writing.shareHint`
 - «La propuesta repite el pasaje» `writing.agentEchoRepeat`
+- «La selección tiene una cita. El agente no la recibe, y al reemplazar el pasaje se quita: usá «Insertar debajo» para conservarla.» `writing.agentCitationsLeftOut.one`
+
+### Varios (5/10)
+
+- «La selección tiene {count} citas. El agente no las recibe, y al reemplazar el pasaje se quitan: usá «Insertar debajo» para conservarlas.» `writing.agentCitationsLeftOut`
+- «La sincronización falló: Zotero devolvió una respuesta que no se pudo leer. Probá de nuevo.» `writing.zoteroBibliographySyncBadAnswer`
+- «La sincronización falló: Zotero no responde. Abrí Zotero y volvé a sincronizar.» `writing.zoteroBibliographySyncNoAnswer`
+- «La sincronización falló: esa biblioteca no existe en este Zotero.» `writing.zoteroBibliographySyncNoLibrary`
 - «La sincronización se canceló.» `writing.zoteroBibliographySyncCancelled`
 - «Las citas no se pudieron volver a generar: {message}. El archivo se exportó igual, con lo último que cada cita mostraba.» `writing.exportTrouble`
 - «Leyendo la biblioteca…» `writing.zoteroLoading`
@@ -4099,10 +4234,8 @@
 - «Listo» `writing.citeDone`
 - «Listo, ya estás conectado. Elegí el sitio y envialo.» `writing.siteConnected`
 - «Listo: el artículo está en hlab.com.ar.» `writing.publishDone`
+- «Listo: {email} lo recibe en su próxima sincronización.» `writing.shareDone`
 - «Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.» `writing.publishHint`
-
-### Varios (5/9)
-
 - «Lo seleccionado» `writing.agentWillSend`
 - «Localizador» `writing.citeLocator`
 - «Línea» `writing.locatorLine`
@@ -4121,8 +4254,11 @@
 - «No disponible» `writing.agentUnavailable`
 - «No hay espacio para el esquema con este ancho.» `writing.outlineNoRoom`
 - «No hay sugerencias pendientes.» `writing.agentNonePending`
+
+### Varios (6/10)
+
 - «No hay un modelo de chat configurado, así que el agente no puede proponer nada. Escribir a mano sigue funcionando igual.» `writing.agentNoModel`
-- «No se aprobó la conexión en el navegador. Probá de nuevo.» `writing.siteConnectTimeout`
+- «No se aprobó la conexión. Probá de nuevo.» `writing.siteConnectTimeout`
 - «No se exportó nada. DOCX debe conservar {elements}, y con esta configuración se perdería. Corregilo o elegí otro formato.» `writing.exportRefused`
 - «No se pierde nada: lo que tenés ahora queda guardado como otra versión.» `writing.historyRestoreHint`
 - «No se pudo comprobar que la fuente siga igual.» `writing.sourceUnverifiable`
@@ -4136,11 +4272,10 @@
 - «Nota insertada en el manuscrito.» `writing.notesInserted`
 - «Obra no disponible en Zotero» `writing.zoteroDetailLost`
 - «Ocultar tags automáticos» `writing.zoteroAutomaticTagsHide`
-
-### Varios (6/9)
-
 - «Otra ventana guardó este documento mientras escribías, así que reintentar pisaría ese trabajo. Lo que escribiste sigue acá y en el registro de recuperación: copialo antes de volver a abrir el documento.» `writing.saveConflict`
 - «Para compartir hace falta tener la sincronización activa.» `writing.shareNeedsSync`
+- «Para compartir necesitás una cuenta de EntropIA Cloud, el servicio que lleva tus cambios de una computadora a otra. Creala acá mismo o entrá con la que ya tenés.» `writing.cloudNeeded`
+- «Para enviarlo necesitás una cuenta de EntropIA Web, que es aparte de la de EntropIA Cloud. Se abre una ventana para crearla o entrar, y ahí aprobás la conexión una sola vez.» `writing.siteConnectHint`
 - «Para sincronizar, Zotero tiene que estar respondiendo en el puerto local.» `writing.zoteroBibliographySyncNeedsZotero`
 - «Parámetros del modelo» `writing.agentModelParams`
 - «Pedirle al agente» `writing.agentAsk`
@@ -4151,8 +4286,10 @@
 - «Procesando «{title}» · ~{eta} restantes» `writing.zoteroBibliographyCurrentEta`
 - «Procesando «{title}»: página {done} de {total}» `writing.zoteroBibliographyCurrentPages`
 - «Procesando «{title}»: página {done} de {total} · ~{eta} restantes» `writing.zoteroBibliographyCurrentPagesEta`
+
+### Varios (7/10)
+
 - «Publicación» `writing.zoteroDetailPublication`
-- «Publicar en mi sitio» `writing.siteTitle`
 - «Página» `writing.locatorPage`
 - «Página {page}» `writing.corpusPage`
 - «Párrafo» `writing.locatorParagraph`
@@ -4168,16 +4305,12 @@
 - «Restaurar esta versión» `writing.historyRestore`
 - «Restaurar solo este apartado» `writing.historyRestoreSection`
 - «Resumen» `writing.zoteroDetailAbstract`
-- «Revisar en mi sitio» `writing.siteOpen`
 - «Revisión {revision}» `writing.revision`
-- «Se abrió el navegador: entrá con tu cuenta y aprobá la conexión.» `writing.siteConnecting`
+- «Se abrió una ventana: entrá con tu cuenta y aprobá la conexión.» `writing.siteConnecting`
 - «Se elimina «{title}» y todo lo que hay debajo: {words} palabra(s) en {headings} título(s). Se puede deshacer con Ctrl+Z, pero el autoguardado lo persiste enseguida.» `writing.sectionDeleteMessage`
 - «Se quitaron {count} marcador(es) de nota al pie sin nota asociada, que impedían abrir el documento. El cambio se guarda con tu próxima edición.» `writing.repaired`
 - «Sección» `writing.locatorSection`
 - «Seleccioná el fragmento que querés citar.» `writing.corpusSelectFirst`
-
-### Varios (7/9)
-
 - «Seleccioná un pasaje del documento para guardarlo como nota.» `writing.noteCreateNoSelection`
 - «Seleccioná un pasaje del documento para pedirle algo al agente.» `writing.agentNoSelection`
 - «Sin copia de los metadatos.» `writing.zoteroDetailNoSnapshot`
@@ -4193,6 +4326,9 @@
 - «Sincronizada. Obras nuevas o actualizadas: {works}. Adjuntos nuevos: {attachments}.» `writing.zoteroBibliographySyncDone`
 - «Sincronizado el {date}» `writing.zoteroDetailSynced`
 - «Sincronizando…» `writing.zoteroBibliographySyncRunning`
+
+### Varios (8/10)
+
 - «Sincronizando… {done} de {total} obras» `writing.zoteroBibliographySyncRunningOf`
 - «Sincronizar biblioteca» `writing.zoteroBibliographySync`
 - «Sobre qué se apoya» `writing.agentEvidence`
@@ -4201,6 +4337,7 @@
 - «Solicitud aceptada. Consultando el estado…» `writing.zoteroBibliographySyncRequested`
 - «Solo las colecciones de este documento.» `writing.notesScoped`
 - «Solo «{title}» vuelve a esta versión; el resto del manuscrito queda como está, y lo que cambia se guarda como otra versión.» `writing.historyRestoreSectionHint`
+- «Subiendo a la nube antes de compartir. La primera vez puede tardar: podés seguir trabajando, sin cerrar este panel.» `writing.shareUploading`
 - «Subir la sección» `writing.sectionUp`
 - «Sugerencias para revisar» `writing.agentPending`
 - «Texto citado y nota» `writing.exportCiteQuote`
@@ -4212,17 +4349,16 @@
 - «Todavía no hay versiones guardadas. Se guarda una cada diez minutos de trabajo y otra antes de recibir cambios de otra cuenta.» `writing.historyEmpty`
 - «Todos los apartados» `writing.historySectionAll`
 - «Tu biblioteca aparece acá cuando Zotero responde.» `writing.zoteroStart`
-
-### Varios (8/9)
-
+- «Tu cuenta está lista. Ahora escribí con quién querés compartir.» `writing.cloudReady`
 - «Tu documento sigue diciendo lo que insertaste — no lo tocamos. Así dice la nota ahora:» `writing.noteChangedBody`
-- «Tu texto llega a tu sitio de EntropIA Web como un capítulo oculto: nadie más lo ve hasta que lo muestres desde la web.» `writing.siteHint`
+- «Tu mail» `writing.cloudEmail`
 - «Tu texto no se modificó y el fragmento sigue acá. Esto es lo que quedó registrado cuando la vinculaste:» `writing.noteMissingBody`
 - «Tu texto ya está en «{site}»» `writing.siteDone`
 - «Título del documento» `writing.titleLabel`
 - «Título sin texto» `writing.outlineUntitled`
 - «Una nota siempre pertenece a un documento real del corpus. Elegí cuál.» `writing.noteCreateWhy`
 - «Usuario» `writing.zoteroLibraryTypeUser`
+- «Ver cómo queda» `writing.siteOpen`
 - «Ver ficha» `writing.zoteroDetails`
 - «Ver y editar los prompts» `writing.agentEditPrompts`
 - «Versión guardada» `writing.historyOther`
@@ -4231,8 +4367,12 @@
 - «Volver a los documentos» `writing.backToList`
 - «Volver a los resultados» `writing.corpusBack`
 - «Volver a referencias» `writing.zoteroBack`
+
+### Varios (9/10)
+
 - «Vuelve a leer el catálogo de Zotero; no reinicia el procesamiento en curso» `writing.zoteroBibliographySyncReread`
 - «Ya nombré al autor en mi frase» `writing.citeSuppress`
+- «Ya tengo cuenta» `writing.cloudLogin`
 - «Zotero contestó algo que esta versión no sabe leer: {detail}» `writing.zoteroStateInvalid`
 - «Zotero está ahí, pero su API local está apagada. Activala en Zotero: Editar → Configuración → Avanzado → «Permitir que otras aplicaciones se comuniquen con Zotero».» `writing.zoteroStateDisabled`
 - «Zotero responde y la biblioteca está accesible.» `writing.zoteroStateAvailable`
@@ -4240,6 +4380,8 @@
 - «configurá GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonOcr`
 - «configurá OpenRouter en Configuración» `writing.zoteroBlockedReasonEmbedding`
 - «configurá OpenRouter en Configuración y GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonEmbeddingAndOcr`
+- «falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales» `writing.zoteroBlockedReasonOcrl`
+- «falta el paquete de OCRL o está dañado: descargalo en Configuración › Modelos locales, o elegí OCRH para la Biblioteca en Configuración › APIs remotas» `writing.zoteroBlockedReasonOcrlOrOcrh`
 - «p. ej. 0, 6680944» `writing.zoteroLibraryIdPlaceholder`
 - «página {page}» `writing.sourcePage`
 - «ver, cf., según…» `writing.citePrefixPlaceholder`
@@ -4250,9 +4392,7 @@
 - «{count} referencia(s) leída(s).» `writing.zoteroLoaded`
 - «{element}: {count} caso(s) no se pueden representar en este formato.» `writing.exportDropped`
 - «{element}: {count} caso(s) van representados de otra manera.» `writing.exportSubstituted`
-
-### Varios (9/9)
-
+- «{email} todavía no tiene cuenta de EntropIA Cloud. Pedile que la cree en su EntropIA, con el avioncito de Escritura, y volvé a compartirlo.» `writing.shareNoAccount`
 - «{hours} h {minutes} min» `writing.zoteroEtaHoursMinutes`
 - «{minutes} min» `writing.zoteroEtaMinutes`
 - «{provider} · {model}» `writing.agentModel`
@@ -4260,3 +4400,8 @@
 - «¿A qué sitio lo mandamos?» `writing.siteChoose`
 - «¿Eliminar el documento?» `writing.discardTitle`
 - «¿Eliminar esta sección?» `writing.sectionDeleteTitle`
+
+### Varios (10/10)
+
+- «¿Querés que otra persona lo edite con vos? Compartilo» `writing.publishThenShare`
+- «¿También querés ver cómo queda en tu sitio?» `writing.shareThenPublish`

@@ -201,6 +201,19 @@ fn asset_in_scope(column: &str, param: usize) -> String {
     )
 }
 
+/// Si un asset tiene chunks en el espacio efectivo.
+///
+/// El `+` deja a las columnas del contrato fuera del índice a propósito. Sin
+/// estadísticas SQLite prefiere `idx_rag_chunks_embedding_contract` (tres
+/// igualdades), que coincide con TODOS los chunks del corpus: cada página
+/// recorría 40.000 filas y una pregunta tardaba más de quince minutos. Por
+/// `asset_id` son los pocos chunks de esa página.
+const ASSET_HAS_CHUNKS_SQL: &str = "SELECT EXISTS(SELECT 1 FROM rag_chunks
+     WHERE asset_id = ?1
+       AND +embedding_model = ?2
+       AND +embedding_contract = ?3
+       AND +dimensions = ?4)";
+
 /// Pregunta, por asset, si ya tiene chunks en el espacio efectivo.
 struct ChunkCoverage<'c, 'a> {
     stmt: Option<(rusqlite::Statement<'c>, &'a EffectiveEmbeddingContract)>,
@@ -211,14 +224,8 @@ impl<'c, 'a> ChunkCoverage<'c, 'a> {
         let stmt = match filter {
             AssetFilter::All => None,
             AssetFilter::WithoutChunks(effective) => Some((
-                conn.prepare(
-                    "SELECT EXISTS(SELECT 1 FROM rag_chunks
-                                   WHERE asset_id = ?1
-                                     AND embedding_model = ?2
-                                     AND embedding_contract = ?3
-                                     AND dimensions = ?4)",
-                )
-                .map_err(|e| format!("Failed to prepare RAG chunk coverage check: {e}"))?,
+                conn.prepare(ASSET_HAS_CHUNKS_SQL)
+                    .map_err(|e| format!("Failed to prepare RAG chunk coverage check: {e}"))?,
                 effective,
             )),
         };
@@ -443,11 +450,8 @@ pub struct RagChunkCoverage {
     pub assets_with_chunks: i64,
 }
 
-pub(crate) fn chunk_coverage(conn: &Connection) -> Result<RagChunkCoverage, String> {
-    // Sin espacio efectivo resoluble ningún chunk cuenta (ver `retrieval_legs`).
-    let effective = crate::processing::eligibility::resolve_effective_embedding_contract(conn).ok();
-    conn.query_row(
-        "WITH with_text AS (
+/// `+` por la misma razón que en [`ASSET_HAS_CHUNKS_SQL`].
+const CHUNK_COVERAGE_SQL: &str = "WITH with_text AS (
              SELECT a.id
              FROM assets a
              WHERE EXISTS(SELECT 1 FROM extractions e
@@ -462,9 +466,15 @@ pub(crate) fn chunk_coverage(conn: &Connection) -> Result<RagChunkCoverage, Stri
              (SELECT COUNT(*) FROM with_text w
               WHERE EXISTS(SELECT 1 FROM rag_chunks rc
                            WHERE rc.asset_id = w.id
-                             AND rc.embedding_model = ?1
-                             AND rc.embedding_contract = ?2
-                             AND rc.dimensions = ?3))",
+                             AND +rc.embedding_model = ?1
+                             AND +rc.embedding_contract = ?2
+                             AND +rc.dimensions = ?3))";
+
+pub(crate) fn chunk_coverage(conn: &Connection) -> Result<RagChunkCoverage, String> {
+    // Sin espacio efectivo resoluble ningún chunk cuenta (ver `retrieval_legs`).
+    let effective = crate::processing::eligibility::resolve_effective_embedding_contract(conn).ok();
+    conn.query_row(
+        CHUNK_COVERAGE_SQL,
         rusqlite::params![
             effective.as_ref().map(|contract| contract.model.as_str()),
             effective
@@ -3747,6 +3757,33 @@ mod tests {
                 .map(|chunk| chunk.chunk_ordinal),
             Some(0)
         );
+    }
+
+    #[test]
+    fn per_page_chunk_checks_search_by_asset_not_by_the_whole_embedding_space() {
+        let conn = Connection::open_in_memory().expect("in-memory DB failed");
+        conn.execute_batch(include_str!("../../tests/fixtures/schema_full.sql"))
+            .expect("full schema");
+        for sql in [ASSET_HAS_CHUNKS_SQL, CHUNK_COVERAGE_SQL] {
+            let mut stmt = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .expect("plan");
+            let nulls = vec![rusqlite::types::Null; stmt.parameter_count()];
+            let plan: Vec<String> = stmt
+                .query_map(rusqlite::params_from_iter(nulls), |row| row.get(3))
+                .expect("plan rows")
+                .collect::<Result<_, _>>()
+                .expect("plan text");
+            let chunk_steps: Vec<&String> = plan
+                .iter()
+                .filter(|step| step.contains("rag_chunks") || step.contains(" rc "))
+                .collect();
+            assert!(!chunk_steps.is_empty(), "{plan:?}");
+            assert!(
+                chunk_steps.iter().all(|step| step.contains("asset_id=?")),
+                "{plan:?}"
+            );
+        }
     }
 
     #[test]

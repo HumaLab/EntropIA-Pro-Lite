@@ -1,5 +1,5 @@
 import type { Asset, Collection, Item } from '@entropia/store'
-import { formatDateTime, t, type I18nKey, type I18nParams } from './i18n'
+import { formatDateTime, formatNumber, t, type I18nKey, type I18nParams } from './i18n'
 
 export const IMPORTED_FILE_METADATA_KEY = '__entropia_file_metadata'
 
@@ -291,7 +291,7 @@ function formatBytes(size: number | null | undefined): string | null {
   }
 
   const digits = value >= 10 ? 0 : 1
-  return `${value.toFixed(digits)} ${units[unitIndex]}`
+  return `${formatNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${units[unitIndex]}`
 }
 
 function formatTimestamp(timestamp: number | string | null | undefined): string | null {

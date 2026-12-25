@@ -1282,6 +1282,9 @@ pub fn run() {
                 Err(error) => log::warn!(target: "setup", "embedding contract re-stamp skipped: {error}"),
             }
 
+            #[cfg(feature = "local-ml")]
+            ocr::doc_orientation_local::register_app(app.handle());
+
             let research = research::ResearchState::new(app_dir.clone(), db_path.clone())
                 .map_err(|e| fail("No se pudo abrir el estado de investigaciones.", e))?;
             app.manage(research.clone());
@@ -1854,6 +1857,8 @@ pub fn run() {
             db::commands::db_execute_transaction,
             db::commands::db_select,
             db::commands::db_select_rows,
+            db::commands::graph::db_graph_passages,
+            db::commands::graph::db_graph_topology,
             db::commands::db_browser_list_tables,
             db::commands::db_browser_describe_table,
             db::commands::db_browser_query_rows,
@@ -1868,6 +1873,10 @@ pub fn run() {
             processing::schema_extract::extraction_records_page,
             processing::schema_extract::extraction_records_revalidate,
             processing::schema_extract::extraction_schema_versions_list,
+            processing::schema_extract::trial::extraction_trial_sample_create,
+            processing::schema_extract::trial::extraction_trial_samples_list,
+            processing::schema_extract::trial::extraction_trial_run_asset,
+            processing::schema_extract::trial::extraction_trial_sample_delete,
             processing::commands::processing_start,
             processing::commands::processing_control,
             processing::commands::processing_set_priority,
@@ -1902,6 +1911,7 @@ pub fn run() {
             processing::commands::processing_list_batches,
             processing::commands::processing_get_batch,
             processing::commands::processing_asset_active_task,
+            processing::commands::processing_assets_active_ocr,
             processing::commands::processing_list_tasks,
             processing::commands::processing_get_task,
             writing::commands::writing_is_ready,
@@ -2148,6 +2158,11 @@ pub fn run() {
             sync::commands::sync_full_resync,
             sync::commands::sync_get_auto,
             sync::commands::sync_set_auto,
+            sync::commands::sync_get_scope,
+            sync::commands::sync_set_scope,
+            sync::commands::sync_free_library,
+            sync::commands::sync_library_missing,
+            sync::commands::sync_check_space,
             sync::commands::sync_list_devices,
             sync::commands::sync_revoke_device,
             sync::commands::sync_list_conflicts,

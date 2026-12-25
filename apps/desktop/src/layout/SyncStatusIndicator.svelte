@@ -9,11 +9,11 @@
    * Sincronización tab (`requestSettingsTab('sync')`, then `navigateActive`).
    */
   import { onMount, onDestroy } from 'svelte'
-  import { formatDateTime, locale, t } from '$lib/i18n'
+  import { formatDateTime, formatNumber, locale, t } from '$lib/i18n'
   import { workspace } from '$lib/workspace'
   import { requestSettingsTab } from '$lib/settings-tab-request'
   import { syncStore, badgeVariantForState } from '$lib/sync-store'
-  import { describeSyncError, type SyncStatus } from '$lib/sync'
+  import { accountSpaceWarning, describeSyncError, type SyncStatus } from '$lib/sync'
   import { tooltip, StatusBadge } from '@entropia/ui'
 
   let status = $state<SyncStatus>(syncStore.status)
@@ -37,7 +37,16 @@
       /reloj del dispositivo|clock[_ ]skew|device clock/i.test(status.message ?? '')
   )
 
-  const variant = $derived(badgeVariantForState(status.state, status.conflicts, clockWarning))
+  const spaceWarning = $derived(accountSpaceWarning(status))
+
+  const variant = $derived(
+    badgeVariantForState(
+      status.state,
+      status.conflicts,
+      clockWarning,
+      Boolean(status.storage_full || spaceWarning)
+    )
+  )
 
   const label = $derived.by(() => {
     $currentLocale
@@ -52,6 +61,10 @@
         return t('sync.statusbar.error')
       case 'idle':
       default:
+        if (status.storage_full) return t('sync.statusbar.storageFull')
+        if (spaceWarning) {
+          return t(`sync.statusbar.space.${spaceWarning.level}`, { percent: spaceWarning.percent })
+        }
         return t('sync.statusbar.idle')
     }
   })
@@ -78,7 +91,7 @@
     const units = ['B', 'KB', 'MB', 'GB', 'TB']
     const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
     const value = bytes / 1024 ** exp
-    return `${value.toFixed(exp === 0 ? 0 : 1)} ${units[exp]}`
+    return `${formatNumber(value, { minimumFractionDigits: exp === 0 ? 0 : 1, maximumFractionDigits: exp === 0 ? 0 : 1 })} ${units[exp]}`
   }
 
   const statusTooltip = $derived.by(() => {
@@ -95,6 +108,21 @@
     if (status.conflicts > 0)
       lines.push(t('sync.statusbar.conflictsTooltip', { count: status.conflicts }))
     if (status.oversized_blob) lines.push(describeOversized(status.oversized_blob))
+    if (status.storage_full)
+      lines.push(
+        t('sync.statusbar.storageFullDetail', {
+          count: status.storage_full.files,
+          size: formatBytes(status.storage_full.bytes),
+        })
+      )
+    if (spaceWarning)
+      lines.push(
+        t('sync.statusbar.spaceDetail', {
+          used: formatBytes(spaceWarning.used),
+          total: formatBytes(spaceWarning.total),
+          percent: spaceWarning.percent,
+        })
+      )
     if (status.message) lines.push(describeSyncError(status.message))
     if (status.clock_warning) lines.push(t('sync.statusbar.clockWarning'))
     return lines.join('\n')

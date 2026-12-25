@@ -218,6 +218,28 @@ impl Fixture {
             .unwrap();
         self.conn
             .execute(
+                "INSERT INTO extraction_trial_samples (id, schema_id, created_at)
+                 VALUES ('sample-1', 'schema-1', 1)",
+                [],
+            )
+            .unwrap();
+        self.conn
+            .execute(
+                "INSERT INTO extraction_trial_assets (sample_id, asset_id, position)
+                 VALUES ('sample-1', ?1, 0)",
+                [asset],
+            )
+            .unwrap();
+        self.conn
+            .execute(
+                "INSERT INTO extraction_trial_results
+                    (sample_id, asset_id, run_no, records_json, created_at)
+                 VALUES ('sample-1', ?1, 1, '[]', 1)",
+                [asset],
+            )
+            .unwrap();
+        self.conn
+            .execute(
                 "INSERT INTO vec_assets (asset_id, item_id, embedding) VALUES (?1, ?2, X'00')",
                 params![asset, item],
             )
@@ -307,6 +329,8 @@ fn deleting_items_removes_every_row_the_store_removes() {
         "rag_chunks",
         "processing_asset_revisions",
         "extraction_records",
+        "extraction_trial_assets",
+        "extraction_trial_results",
         "vec_assets",
     ] {
         assert_eq!(f.count(table), 0, "{table} still holds rows");
@@ -329,6 +353,11 @@ fn deleting_items_removes_every_row_the_store_removes() {
     assert_eq!(f.count("ocr_correction_backups"), 1);
     assert_eq!(f.count("processing_tasks"), 1);
     assert_eq!(f.count("topics"), 1, "the topic itself is not an item row");
+    assert_eq!(
+        f.count("extraction_trial_samples"),
+        1,
+        "a trial sample belongs to its schema"
+    );
 }
 
 #[test]
@@ -816,6 +845,8 @@ fn deleting_a_collection_removes_its_rows_files_and_records_d_tombstones() {
         "rag_chunks",
         "processing_asset_revisions",
         "extraction_records",
+        "extraction_trial_assets",
+        "extraction_trial_results",
         "vec_assets",
     ] {
         assert_eq!(f.count(table), 0, "{table} still holds rows");
@@ -852,6 +883,11 @@ fn deleting_a_collection_removes_its_rows_files_and_records_d_tombstones() {
     // Left as today: neither table points at the corpus by foreign key.
     assert_eq!(f.count("ocr_correction_backups"), 1);
     assert_eq!(f.count("processing_tasks"), 1);
+    assert_eq!(
+        f.count("extraction_trial_samples"),
+        1,
+        "a trial sample belongs to its schema"
+    );
 
     assert_eq!(f.d_rows("collections", ALFA), 1);
     assert_eq!(f.d_rows("items", &first), 1);

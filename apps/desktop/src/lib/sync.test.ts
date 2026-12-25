@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { locale } from './i18n'
 import {
+  accountSpaceWarning,
   describeSyncError,
   ensureSyncCapture,
   SyncEventManager,
@@ -9,13 +10,16 @@ import {
   syncAckConflict,
   syncDeleteAccount,
   syncDeleteNotification,
+  syncGetScope,
   syncGetUsage,
+  syncLibraryMissing,
   syncListConflicts,
   syncListDevices,
   syncListNotifications,
   syncListPlans,
   syncLogin,
   syncLogout,
+  syncFreeLibrary,
   syncFullResync,
   syncMarkNotificationRead,
   syncNow,
@@ -24,6 +28,7 @@ import {
   syncReverifyBlobs,
   syncRevokeDevice,
   syncSetAuto,
+  syncSetScope,
   syncStatus,
   SYNC_STATUS_EVENT,
   type NotificationItem,
@@ -45,6 +50,25 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     ...overrides,
   }
 }
+
+describe('accountSpaceWarning', () => {
+  it.each([
+    [79, 100, null],
+    [799, 1000, null],
+    [80, 100, { level: 'low', percent: 80 }],
+    [94, 100, { level: 'low', percent: 94 }],
+    [95, 100, { level: 'critical', percent: 95 }],
+    [130, 100, { level: 'critical', percent: 100 }],
+    [500, 0, null],
+  ])('with %i of %i used', (used_bytes, quota_bytes, expected) => {
+    const warning = accountSpaceWarning({ account_space: { used_bytes, quota_bytes } })
+    expect(warning && { level: warning.level, percent: warning.percent }).toEqual(expected)
+  })
+
+  it('says nothing while the space is unknown', () => {
+    expect(accountSpaceWarning({})).toBeNull()
+  })
+})
 
 describe('sync.ts invoke wrappers', () => {
   beforeEach(() => {
@@ -83,6 +107,13 @@ describe('sync.ts invoke wrappers', () => {
     await syncSetAuto(true, 7)
     expect(mockInvoke).toHaveBeenCalledWith('sync_set_auto', { enabled: true, intervalMin: 7 })
 
+    mockInvoke.mockResolvedValueOnce('all')
+    await expect(syncGetScope()).resolves.toBe('all')
+    expect(mockInvoke).toHaveBeenCalledWith('sync_get_scope')
+
+    await syncSetScope('writings')
+    expect(mockInvoke).toHaveBeenCalledWith('sync_set_scope', { scope: 'writings' })
+
     await syncListDevices()
     expect(mockInvoke).toHaveBeenCalledWith('sync_list_devices')
 
@@ -103,6 +134,14 @@ describe('sync.ts invoke wrappers', () => {
 
     await syncDeleteAccount('supersecret1')
     expect(mockInvoke).toHaveBeenCalledWith('sync_delete_account', { password: 'supersecret1' })
+
+    mockInvoke.mockResolvedValueOnce({ freed_bytes: 42 })
+    await expect(syncFreeLibrary('supersecret1')).resolves.toEqual({ freed_bytes: 42 })
+    expect(mockInvoke).toHaveBeenCalledWith('sync_free_library', { password: 'supersecret1' })
+
+    mockInvoke.mockResolvedValueOnce({ files: 3, complete: true })
+    await expect(syncLibraryMissing()).resolves.toEqual({ files: 3, complete: true })
+    expect(mockInvoke).toHaveBeenCalledWith('sync_library_missing')
 
     await syncReverifyBlobs()
     expect(mockInvoke).toHaveBeenCalledWith('sync_reverify_blobs')
@@ -206,6 +245,18 @@ describe('sync.ts invoke wrappers', () => {
 describe('describeSyncError', () => {
   beforeEach(() => {
     locale.set('es')
+  })
+
+  it('shows a server message without its status prefix', () => {
+    expect(describeSyncError('api error 400 (bad_request): No existe esa cuenta')).toBe(
+      'No existe esa cuenta'
+    )
+  })
+
+  it('explains why space cannot be freed while the account syncs everything', () => {
+    expect(describeSyncError('api error 409 (scope_not_writings): m')).toBe(
+      'La cuenta está en «Todo». Elegí «Solo escritos» antes de liberar espacio.'
+    )
   })
 
   it('explains that the isolated dev profile has sync off', () => {

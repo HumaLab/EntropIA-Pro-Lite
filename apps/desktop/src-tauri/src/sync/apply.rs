@@ -122,12 +122,14 @@ fn local_columns(conn: &Connection, table: &str) -> Result<Vec<String>, String> 
 // Skip-if-dirty (PROTOCOL step 6, DESIGN §4.4)
 // ---------------------------------------------------------------------------
 
-/// True when `(table, row_id)` has ANY pending oplog entry — a local edit not
-/// yet pushed. Such a row is never overwritten by a remote apply.
+/// True when `(table, row_id)` has a pending oplog entry of a real change — a
+/// local edit not yet pushed. Such a row is never overwritten by a remote apply.
+/// A row that is only being sent again (`reupload`) holds no edit.
 pub fn row_has_pending_oplog(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
     let found: Option<i64> = conn
         .query_row(
-            "SELECT 1 FROM sync_oplog WHERE table_name = ?1 AND row_id = ?2 LIMIT 1",
+            "SELECT 1 FROM sync_oplog
+              WHERE table_name = ?1 AND row_id = ?2 AND reupload = 0 LIMIT 1",
             rusqlite::params![table, row_id],
             |row| row.get(0),
         )
@@ -276,19 +278,59 @@ pub fn known_version(conn: &Connection, table: &str, row_id: &str) -> Result<i64
     Ok(seq.unwrap_or(0))
 }
 
+/// Records which version this device holds and when it was made. An entry that
+/// only wanted to send the row again is settled by that.
 fn record_version(
     conn: &Connection,
     table: &str,
     row_id: &str,
-    server_seq: i64,
+    row: &PullRow,
 ) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM sync_oplog WHERE table_name = ?1 AND row_id = ?2 AND reupload = 1",
+        rusqlite::params![table, row_id],
+    )
+    .map_err(|e| format!("[sync] failed to drop re-upload entry: {e}"))?;
+    crate::sync::push::record_row_time(conn, table, row_id, row.server_seq, row.changed_at)?;
     conn.execute(
         "INSERT INTO sync_row_versions(table_name, row_id, server_seq) VALUES (?1, ?2, ?3)
          ON CONFLICT(table_name, row_id) DO UPDATE SET server_seq = excluded.server_seq",
-        rusqlite::params![table, row_id, server_seq],
+        rusqlite::params![table, row_id, row.server_seq],
     )
     .map(|_| ())
     .map_err(|e| format!("[sync] failed to record row version: {e}"))
+}
+
+/// True when a synced row exists locally. An unknown table has none.
+fn row_exists(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
+    if !is_synced_table(table) {
+        return Ok(false);
+    }
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM {} WHERE {} = ?1)",
+            quote_identifier(table),
+            quote_identifier(pk_column(table))
+        ),
+        [row_id],
+        |r| r.get(0),
+    )
+    .map_err(|e| format!("[sync] failed to look for {table}/{row_id}: {e}"))
+}
+
+/// Queues a row to be sent again with the time of its version, unless something
+/// is already queued for it.
+fn queue_reupload(conn: &Connection, table: &str, row_id: &str, time: i64) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sync_oplog(table_name, row_id, op, changed_at, reupload)
+         SELECT ?1, ?2, 'U', ?3, 1
+          WHERE NOT EXISTS (
+            SELECT 1 FROM sync_oplog WHERE table_name = ?1 AND row_id = ?2
+          )",
+        rusqlite::params![table, row_id, time],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to queue {table}/{row_id} again: {e}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -756,8 +798,31 @@ pub fn apply_row(
 
     // Already at/above this version → idempotent skip (PROTOCOL pull: skip rows
     // already seen).
-    if known_version(conn, table, row_id)? >= row.server_seq && row.server_seq != 0 {
+    let known = known_version(conn, table, row_id)?;
+    if known >= row.server_seq && row.server_seq != 0 {
+        if known == row.server_seq {
+            // Own echo: the server's time, exact even if it adjusted ours.
+            crate::sync::push::record_row_time(
+                conn,
+                table,
+                row_id,
+                row.server_seq,
+                row.changed_at,
+            )?;
+        }
         return Ok(RowOutcome::Skipped);
+    }
+
+    // This device no longer knows what the server has (logout, resync, a freed
+    // library), but it does hold a newer version than the one arriving, sent by a
+    // device that was behind: keep it and send it.
+    if known == 0 {
+        if let Some(time) = crate::sync::push::row_time(conn, table, row_id)? {
+            if row.changed_at < time && row_exists(conn, table, row_id)? {
+                queue_reupload(conn, table, row_id, time)?;
+                return Ok(RowOutcome::Skipped);
+            }
+        }
     }
 
     if row.deleted {
@@ -796,7 +861,7 @@ pub fn apply_row(
             // The local folder follows the rows, after this page commits.
             crate::sync::web_capture::queue_folder_removal(conn, row_id)?;
         }
-        record_version(conn, table, row_id, row.server_seq)?;
+        record_version(conn, table, row_id, row)?;
         return Ok(RowOutcome::Applied);
     }
 
@@ -837,7 +902,7 @@ pub fn apply_row(
         if let Some(_local) = resolve_topic_collision(conn, row_id, &payload_obj)? {
             // The local topic already exists; just record the version so we don't
             // re-process this remote topic, and skip the insert.
-            record_version(conn, table, row_id, row.server_seq)?;
+            record_version(conn, table, row_id, row)?;
             return Ok(RowOutcome::Applied);
         }
     }
@@ -903,7 +968,7 @@ pub fn apply_row(
     }
 
     apply_upsert(conn, ctx, table, &payload_obj)?;
-    record_version(conn, table, row_id, row.server_seq)?;
+    record_version(conn, table, row_id, row)?;
 
     // Post-apply queues (in the SAME transaction — DESIGN §4.3).
     if table == "assets" {
@@ -1113,6 +1178,15 @@ fn apply_page_in_tx(
                 conn.execute_batch("RELEASE row_sp;")
                     .map_err(|e| PageError::Sql(format!("[sync] release savepoint: {e}")))?;
                 outcome.journaled += 1;
+            }
+            // A sync table of an older version: not this row's fault. Fail the page
+            // so the cursor stays before it.
+            Err(e)
+                if e.contains("no such table: sync_")
+                    || e.contains("no such column")
+                    || e.contains("has no column named") =>
+            {
+                return Err(PageError::Sql(e));
             }
             Err(_sql_err) => {
                 // Row-local failure → revert just this row and park it as

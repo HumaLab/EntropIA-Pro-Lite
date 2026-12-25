@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { formatDateTime } from './i18n'
 
 export type AppLogLevel = 'info' | 'warn' | 'error'
 
@@ -32,6 +33,6 @@ export function onLogEntry(callback: (entry: AppLogEntry) => void): Promise<Unli
 }
 
 export function formatLogEntry(entry: AppLogEntry): string {
-  const time = new Date(entry.timestamp_ms).toLocaleString('es-AR')
+  const time = formatDateTime(entry.timestamp_ms)
   return `[${time}] [${entry.level.toUpperCase()}] [${entry.source}] ${entry.message}`
 }

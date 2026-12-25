@@ -28,7 +28,12 @@ pub(crate) mod research_pull;
 pub(crate) mod research_receive;
 pub(crate) mod research_transport;
 pub mod schema;
+#[cfg(test)]
+mod scope_tests;
 pub mod session;
+pub(crate) mod space;
+#[cfg(test)]
+mod space_tests;
 pub(crate) mod web_blobs;
 pub(crate) mod web_capture;
 pub(crate) mod writing_blobs;

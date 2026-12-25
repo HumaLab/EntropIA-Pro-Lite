@@ -814,3 +814,39 @@ async fn files_of_rows_found_by_the_catch_up_are_installed_in_the_same_cycle() {
     assert_eq!(std::fs::read(path).unwrap(), html);
     assert!(!has_pending_download(&conn, CAPTURE));
 }
+
+/// S9: the files of a saved page are confirmed on their own, like an asset's.
+#[tokio::test]
+async fn a_capture_file_the_server_lost_goes_up_without_its_row() {
+    let conn = session_db();
+    let dir = tempfile::tempdir().unwrap();
+    let html = b"<html>saved</html>";
+    insert_source(&conn);
+    insert_capture_row(&conn, html, None);
+    let path = dir.path().join(key("html"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, html).unwrap();
+    let api = MockSyncApi::default();
+    api.server_capabilities
+        .lock()
+        .unwrap()
+        .push("web-capture-v1".to_string());
+    run_cycle(&api, "tok", &conn, dir.path(), &|_| {})
+        .await
+        .expect("first");
+    api.blob_events.lock().unwrap().clear();
+    run_cycle(&api, "tok", &conn, dir.path(), &|_| {})
+        .await
+        .expect("quiet");
+    assert!(api.blob_events.lock().unwrap().is_empty());
+
+    super::blobs::reverify_all_blobs(&conn).unwrap();
+    api.existing_blobs.lock().unwrap().clear();
+    api.put_blobs.lock().unwrap().clear();
+    api.pushed.lock().unwrap().clear();
+    run_cycle(&api, "tok", &conn, dir.path(), &|_| {})
+        .await
+        .expect("file");
+    assert_eq!(api.put_blobs.lock().unwrap().as_slice(), [sha(html)]);
+    assert!(api.pushed.lock().unwrap().is_empty());
+}

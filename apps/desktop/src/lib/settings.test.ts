@@ -36,7 +36,11 @@ import {
   DEFAULT_MODEL_PARAMS_BY_FLOW,
   DEFAULT_RAG_PARAMS,
   DEFAULT_LAYOUT_THRESHOLD,
+  DEFAULT_OCRL_ENGINE,
   normalizeLayoutThreshold,
+  chosenOcrlEngine,
+  normalizeOcrlEngine,
+  normalizeLibraryOcrEngine,
 } from './settings'
 
 const mockInvoke = vi.mocked(invoke)
@@ -46,6 +50,54 @@ beforeEach(() => {
 })
 
 describe('settings', () => {
+  describe('OCRL engine', () => {
+    // Pro starts with PP-OCRv5 Latin; Lite only has the shared engine.
+    const ownDefault = LOCAL_ML ? 'v5_latin' : 'tiny'
+
+    it.each([
+      [undefined, ownDefault],
+      [null, ownDefault],
+      ['', ownDefault],
+      ['  ', ownDefault],
+      ['v6_tiny', ownDefault],
+      ['TINY', ownDefault],
+      [' tiny ', ownDefault],
+      ['v5_latin', ownDefault],
+      ['tiny', 'tiny'],
+    ])('reads %j as %s', (stored, engine) => {
+      expect(normalizeOcrlEngine(stored)).toBe(engine)
+    })
+
+    it.each([
+      [null, 'ocrh'],
+      ['  ', 'ocrh'],
+      ['ocrh', 'ocrh'],
+      ['OCRL', 'ocrh'],
+      ['glm', 'ocrh'],
+      [' ocrl\n', 'ocrl'],
+    ])('reads the library engine %j as %s', (stored, engine) => {
+      expect(normalizeLibraryOcrEngine(stored)).toBe(engine)
+    })
+
+    it('is the stored choice in Pro and always the shared one in Lite', async () => {
+      mockInvoke.mockResolvedValue(LOCAL_ML ? 'tiny' : 'v5_latin')
+      await expect(chosenOcrlEngine()).resolves.toBe('tiny')
+      expect(mockInvoke.mock.calls).toEqual(
+        LOCAL_ML ? [['settings_get', { key: 'ocrl_engine' }]] : []
+      )
+      mockInvoke.mockReset()
+    })
+
+    it('is the default of the variant with no choice, or when it cannot be read', async () => {
+      expect(DEFAULT_OCRL_ENGINE).toBe(ownDefault)
+      mockInvoke.mockResolvedValueOnce(null)
+      await expect(chosenOcrlEngine()).resolves.toBe(ownDefault)
+      mockInvoke.mockReset().mockRejectedValueOnce(new Error('locked'))
+      await expect(chosenOcrlEngine()).resolves.toBe(ownDefault)
+      mockInvoke.mockReset()
+    })
+  })
+
   describe('settingsGet', () => {
     it('calls invoke with correct command and key', async () => {
       mockInvoke.mockResolvedValueOnce('test-value')
@@ -424,5 +476,44 @@ describe('normalizeLayoutThreshold', () => {
     expect(normalizeLayoutThreshold('')).toBe('0.4')
     expect(normalizeLayoutThreshold(null)).toBe('0.4')
     expect(normalizeLayoutThreshold('abc')).toBe('0.4')
+  })
+})
+
+describe('resolveSummaryPrompt', () => {
+  it('replaces an untouched copy of the old default and keeps what a person wrote', async () => {
+    const { DEFAULT_PROMPTS, resolveSummaryPrompt } = await import('./settings')
+    const legacy = `Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}`
+    expect(resolveSummaryPrompt(legacy)).toBe(DEFAULT_PROMPTS.summaryPrompt)
+    const older = `Resumí este texto de documento histórico en un ÚNICO párrafo conciso. El resumen debe:
+- Tener entre 10 y 15 líneas
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}`
+    expect(resolveSummaryPrompt(older)).toBe(DEFAULT_PROMPTS.summaryPrompt)
+    expect(resolveSummaryPrompt(null)).toBe(DEFAULT_PROMPTS.summaryPrompt)
+    expect(resolveSummaryPrompt('Resumí en una línea: {text}')).toBe('Resumí en una línea: {text}')
+  })
+
+  it('is the same text the backend summarizes with', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const { DEFAULT_PROMPTS } = await import('./settings')
+    // From this file, not the working directory: the root run starts elsewhere.
+    const promptPath = resolve(import.meta.dirname, '../../src-tauri/src/llm/prompt.rs')
+    const rust = readFileSync(promptPath, 'utf8').replace(/\r\n/g, '\n')
+    expect(rust).toContain(`DEFAULT_SUMMARY_PROMPT: &str = r#"${DEFAULT_PROMPTS.summaryPrompt}"#;`)
   })
 })

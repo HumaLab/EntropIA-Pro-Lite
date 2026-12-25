@@ -79,6 +79,18 @@ pub fn recover_once_if_needed(db_path: &Path) -> Result<Option<RecoverySummary>,
         Err(error) => return Err(format!("Cannot acquire processing ownership: {error}")),
     }
     let summary = recover_session(&conn, "", repository::now_ms())?;
+    // The package may have been installed without its resume (the app closed
+    // right then). Checking it reads 70 MB, so only when something waits.
+    if repository::has_ocrl_package_blocked(&conn)?
+        && crate::ocr::shared_engine::OcrlEngine::Tiny.package_installed(db_path)
+    {
+        repository::resume_ocrl_package_blocked(&conn)?;
+    }
+    // Lite may have parked library works in this same archive. Pro reads them
+    // on this computer, with v5 while there is no package.
+    if cfg!(feature = "local-ml") {
+        repository::resume_library_ocr_blocked(&conn)?;
+    }
     // Startup sweep: an existing manual system batch is interactive again
     // before the user clicks anything — its pending work must not wait behind
     // the aged background backlog (see `raise_manual_system_batch`).

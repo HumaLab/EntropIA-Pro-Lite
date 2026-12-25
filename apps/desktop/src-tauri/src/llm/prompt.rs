@@ -134,7 +134,9 @@ Ejemplo válido:
 Texto:
 {text}"#;
 
-pub const DEFAULT_SUMMARY_PROMPT: &str = r#"Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
+pub const DEFAULT_SUMMARY_PROMPT: &str = r#"Resumí este texto de documento histórico en uno o dos párrafos concisos. El resumen debe:
+- Decir solo lo que está escrito en el texto: no agregues causas, objetivos, alcances, contexto ni interpretaciones que el texto no diga
+- Tener una extensión proporcional al texto: siempre más corto que el original, una o dos oraciones si el texto es breve, y 15 líneas como máximo si es largo
 - Preservar nombres propios, fechas, lugares y eventos clave
 - Estar escrito en el mismo idioma que el texto original (por defecto, español)
 - SIEMPRE terminar con una oración completa que termine en punto
@@ -144,12 +146,37 @@ NO superes las 15 líneas. NO cortes a mitad de frase.
 Texto:
 {text}"#;
 
+/// The summary defaults before 1.9.21. They demanded 10 to 15 lines whatever
+/// the source, so a three-line page came back padded with invented facts. A
+/// stored copy of one, byte for byte, resolves to the current default.
+pub const LEGACY_DEFAULT_SUMMARY_PROMPTS: [&str; 2] = [
+    r#"Resumí este texto de documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total. El resumen debe:
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}"#,
+    r#"Resumí este texto de documento histórico en un ÚNICO párrafo conciso. El resumen debe:
+- Tener entre 10 y 15 líneas
+- Preservar nombres propios, fechas, lugares y eventos clave
+- Estar escrito en el mismo idioma que el texto original (por defecto, español)
+- SIEMPRE terminar con una oración completa que termine en punto
+
+NO superes las 15 líneas. NO cortes a mitad de frase.
+
+Texto:
+{text}"#,
+];
+
 /// Second (and later) map-reduce pass: fuse per-chunk summaries into the same
-/// 10-15 line shape as [`DEFAULT_SUMMARY_PROMPT`]. Internal step, not a user
+/// shape as [`DEFAULT_SUMMARY_PROMPT`]. Internal step, not a user
 /// setting: chunk summaries already follow the user's summary prompt.
 /// Local-only: the only caller is the local-ml map-reduce summarizer.
 #[cfg(feature = "local-ml")]
-pub const SUMMARY_FUSION_PROMPT: &str = r#"Combiná estos resúmenes parciales de un mismo documento histórico en uno o dos párrafos concisos, de 10 a 15 líneas en total, sin repetir información. Preservá nombres propios, fechas, lugares y eventos clave, en el mismo idioma de los textos (por defecto, español). SIEMPRE terminá con una oración completa que termine en punto. NO superes las 15 líneas. NO cortes a mitad de frase.
+pub const SUMMARY_FUSION_PROMPT: &str = r#"Combiná estos resúmenes parciales de un mismo documento histórico en uno o dos párrafos concisos, de 15 líneas como máximo, sin repetir información ni agregar nada que no esté en ellos. Preservá nombres propios, fechas, lugares y eventos clave, en el mismo idioma de los textos (por defecto, español). SIEMPRE terminá con una oración completa que termine en punto. NO superes las 15 líneas. NO cortes a mitad de frase.
 
 Resúmenes parciales:
 {text}"#;

@@ -90,7 +90,9 @@ struct StoredOutboxEntry {
     generation: String,
 }
 
-/// Clears every account-bound metadata entry owned by research sync.
+/// Clears every account-bound metadata entry owned by research sync, except the
+/// outbox: what was never pushed waits for its account's next login, like the
+/// corpus oplog, and [`clear_outbox`] drops it for any other account.
 ///
 /// The caller supplies the account-reset transaction. Prefixes are compared as
 /// literal substrings because SQL `LIKE` would treat their underscores as
@@ -102,19 +104,44 @@ pub(crate) fn clear_account_metadata(conn: &Connection) -> ResearchResult<()> {
              OR key = ?2
              OR key = ?3
              OR substr(key, 1, length(?4)) = ?4
-             OR substr(key, 1, length(?5)) = ?5
-             OR substr(key, 1, length(?6)) = ?6",
+             OR substr(key, 1, length(?5)) = ?5",
         params![
             CAPABILITY_KEY,
             PULL_CURSOR_KEY,
             CATCHUP_KEY,
-            OUTBOX_PREFIX,
             RECEIVE_PREFIX,
             DELETE_INTENT_PREFIX
         ],
     )
     .map(|_| ())
     .map_err(|error| ResearchError::sql("Failed to clear research sync metadata", error))
+}
+
+/// Forgets what the server held, after the account freed its library: the
+/// catch-up runs again from zero and every terminal job is sent again. A queued
+/// remote job lost its report with the library; a queued delete still applies.
+/// The row versions go with the corpus ones.
+pub(crate) fn forget_server_state(conn: &Connection) -> ResearchResult<()> {
+    conn.execute(
+        "DELETE FROM sync_meta
+          WHERE key IN (?1, ?2)
+             OR (substr(key, 1, length(?3)) = ?3
+                 AND json_valid(value) AND json_extract(value, '$.deleted') = 0)",
+        params![CATCHUP_KEY, PULL_CURSOR_KEY, RECEIVE_PREFIX],
+    )
+    .map(|_| ())
+    .map_err(|error| ResearchError::sql("Failed to forget research sync state", error))
+}
+
+/// Drops every pending job snapshot or delete, when another account logs in.
+/// Runs inside the caller's transaction.
+pub(crate) fn clear_outbox(conn: &Connection) -> ResearchResult<()> {
+    conn.execute(
+        "DELETE FROM sync_meta WHERE substr(key, 1, length(?1)) = ?1",
+        [OUTBOX_PREFIX],
+    )
+    .map(|_| ())
+    .map_err(|error| ResearchError::sql("Failed to clear research outbox", error))
 }
 
 /// Records one pending terminal job snapshot. A no-op when sync capture is off
@@ -174,6 +201,8 @@ pub(crate) fn seed_terminal_outbox(conn: &Connection, state: &Connection) -> Res
         return Ok(0);
     }
     let job_ids = terminal_research_job_ids(state)?;
+    let time_error = |message| ResearchError::new("research_row_time", message);
+    let offset = super::push::clock_offset(conn).map_err(time_error)?;
     let mut seeded = 0;
     for job_id in job_ids {
         let acknowledged: bool = conn
@@ -190,13 +219,17 @@ pub(crate) fn seed_terminal_outbox(conn: &Connection, state: &Connection) -> Res
         if acknowledged {
             continue;
         }
+        // Nobody changed it now: it goes with the time of the version held, or with
+        // none. The push adds the clock offset, which that time already has.
+        let time = super::push::row_time(conn, ENVELOPE_TABLE, &job_id).map_err(time_error)?;
+        let changed_at = time.map_or(0, |time| time.saturating_sub(offset).max(0));
         seeded += conn
             .execute(
                 "INSERT INTO sync_meta(key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO NOTHING",
                 params![
                     format!("{OUTBOX_PREFIX}{job_id}"),
-                    new_outbox_value('U', now_ms()),
+                    new_outbox_value('U', changed_at),
                 ],
             )
             .map_err(|error| ResearchError::sql("Failed to seed research outbox", error))?;

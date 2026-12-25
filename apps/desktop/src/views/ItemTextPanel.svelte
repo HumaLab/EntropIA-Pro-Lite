@@ -18,9 +18,16 @@
   import type { Asset } from '@entropia/store'
   import type { AssetOcrState, OcrMode } from '$lib/ocr'
   import { formatElapsed } from '$lib/ocr'
-  import { onDestroy } from 'svelte'
-  import { downloadKey, isInflight, trackInflight } from '$lib/inflight.svelte'
-  import { ppocrV6DownloadModels, ppocrV6LocalInfo } from '$lib/ppocr-v6-local'
+  import { onDestroy, onMount } from 'svelte'
+  import { isInflight } from '$lib/inflight.svelte'
+  import {
+    OCRL_PACKAGE_DOWNLOAD,
+    missesOrientation,
+    ocrlPackageSize,
+    ppocrV6DownloadModels,
+    ppocrV6LocalInfo,
+  } from '$lib/ppocr-v6-local'
+  import { chosenOcrlEngine, DEFAULT_OCRL_ENGINE, type OcrlEngine } from '$lib/settings'
   import {
     extractSpeakerLabels,
     renameSpeakers,
@@ -46,8 +53,6 @@
     llmState,
     llmAvailable,
     ocrCorrectionEngine,
-    localOcrAvailable,
-    manualTinyAvailable = false,
     isOcrCorrected,
     ocrEditingDisabled,
     isSummarizing,
@@ -82,8 +87,6 @@
     llmState: ItemLlmState
     llmAvailable: boolean
     ocrCorrectionEngine: OcrCorrectionEngine | null
-    localOcrAvailable: boolean
-    manualTinyAvailable?: boolean
     isOcrCorrected: boolean
     ocrEditingDisabled: boolean
     currentSummary: string | null
@@ -150,18 +153,27 @@
   // Forcing is off until the person asks: the checkbox travels with the
   // click that starts the run and never touches a run already going.
   let forceNative = $state(false)
-  // Lite's local OCR is OCRL, like Pro's; the model name stays on the download dialog.
-  // Same short tooltip in every language (owner request).
+  // The engine OCRL runs, for the tooltip only: Settings can change it while
+  // this panel is open, so every click reads it again.
+  let ocrlEngine = $state<OcrlEngine>(DEFAULT_OCRL_ENGINE)
+  onMount(async () => {
+    ocrlEngine = await chosenOcrlEngine()
+  })
+  // Same short tooltip in every language (owner request); the model name stays
+  // on the download dialog.
   const TINY_TOOLTIP = 'PP-OCRv6 Tiny en Local'
-  const tinyLabel = $derived(translate('item.ocrFastAction'))
   const tinyModelLabel = $derived(
     `PP-OCRv6 Tiny · ${translate('settings.modelPicker.provider.local')}`
   )
-  const tinyDownloadKey = downloadKey('ppocr-v6-manual-lite')
-  const tinyDownloading = $derived(manualTinyAvailable && isInflight(tinyDownloadKey))
-  let checkingTiny = $state(false)
+  const tinyDownloading = $derived(isInflight(OCRL_PACKAGE_DOWNLOAD))
+  // A click on OCRL is being answered: which engine, and is its package here?
+  let checkingOcrl = $state(false)
+  // A download only holds the engine that needs it.
+  const ocrlWaiting = $derived(checkingOcrl || (ocrlEngine === 'tiny' && tinyDownloading))
   let tinyConsent = $state<{ assetId: string; bytes: number } | null>(null)
-  let tinyNotice = $state<{ error: string } | 'installed' | null>(null)
+  let tinyNotice = $state<{ error: string } | { orientationBytes: number } | 'installed' | null>(
+    null
+  )
   let destroyed = false
   onDestroy(() => {
     destroyed = true
@@ -186,25 +198,48 @@
   )
 
   function ocrEngineLabel(mode: OcrMode | 'unknown') {
-    if (mode === 'v6_tiny') return tinyLabel
-    if (mode === 'light') return translate('item.ocrFastAction')
+    if (isOcrl(mode)) return translate('item.ocrFastAction')
     if (mode === 'high') return translate('item.ocrHighAction')
     return translate('item.ocrAllPagesEngineUnknown')
   }
 
-  function tinyOcrLocked(allPages: boolean) {
+  /** Whether a run was sent with OCRL, with either of its engines. */
+  function isOcrl(mode: OcrMode | 'unknown' | null) {
+    return mode === 'light' || mode === 'v6_tiny'
+  }
+
+  function ocrlLocked(allPages: boolean) {
     if (allPagesLocked) return true
     if (allPages) return ocrAllPages !== null
     return ocrState?.status === 'pending' || ocrState?.status === 'running'
   }
 
-  // A boolean is the force-native choice for all pages. With no second
-  // argument this is a single-page click, through the usual edit warning.
+  /**
+   * The OCRL buttons: reads with the engine chosen in Settings. A boolean is
+   * the force-native choice for all pages. With no second argument this is a
+   * single-page click, through the usual edit warning.
+   */
+  export async function requestOcrl(asset: Asset, force?: boolean) {
+    const allPages = force !== undefined
+    if (checkingOcrl || ocrlLocked(allPages)) return
+    checkingOcrl = true
+    ocrlEngine = await chosenOcrlEngine()
+    checkingOcrl = false
+    if (destroyed || selectedAsset?.id !== asset.id || ocrlLocked(allPages)) return
+    if (ocrlEngine === 'v5_latin') await sendOcrl(selectedAsset, 'light', force)
+    else await requestTinyOcr(selectedAsset, force)
+  }
+
+  /** Reads with the shared engine, asking to download it when it is missing. */
   export async function requestTinyOcr(asset: Asset, force?: boolean) {
-    await checkTinyPackage(asset, force !== undefined, async (currentAsset) => {
-      if (force !== undefined) await onExtractAllPages?.('v6_tiny', force)
-      else await onExtractText(currentAsset, 'v6_tiny')
-    })
+    await checkTinyPackage(asset, force !== undefined, (currentAsset) =>
+      sendOcrl(currentAsset, 'v6_tiny', force)
+    )
+  }
+
+  async function sendOcrl(asset: Asset, mode: OcrMode, force?: boolean) {
+    if (force !== undefined) await onExtractAllPages?.(mode, force)
+    else await onExtractText(asset, mode)
   }
 
   // A crop only needs the package. Never start page OCR on its behalf.
@@ -213,21 +248,17 @@
     allPages = false,
     onInstalled?: (currentAsset: Asset) => Promise<void>
   ) {
-    if (!manualTinyAvailable || checkingTiny || tinyDownloading || tinyOcrLocked(allPages)) return
-    checkingTiny = true
+    if (checkingOcrl || tinyDownloading || ocrlLocked(allPages)) return
+    checkingOcrl = true
     tinyConsent = null
     tinyNotice = null
     try {
-      const info = await ppocrV6LocalInfo({ manualLite: true })
-      if (
-        destroyed ||
-        selectedAsset?.id !== asset.id ||
-        tinyDownloading ||
-        tinyOcrLocked(allPages)
-      ) {
+      const info = await ppocrV6LocalInfo()
+      if (destroyed || selectedAsset?.id !== asset.id || tinyDownloading || ocrlLocked(allPages)) {
         return
       }
       if (info?.installed === true) {
+        if (missesOrientation(info)) tinyNotice = { orientationBytes: info.orientation_bytes ?? 0 }
         await onInstalled?.(selectedAsset)
         return true
       } else if (
@@ -244,23 +275,26 @@
         tinyNotice = { error: error instanceof Error ? error.message : String(error) }
       }
     } finally {
-      checkingTiny = false
+      checkingOcrl = false
     }
   }
 
   async function downloadTiny() {
     if (!tinyConsent || tinyConsent.assetId !== selectedAsset?.id || tinyDownloading) return
     tinyConsent = null
+    await installTiny()
+  }
+
+  /** The button names the size, so the click is the consent. */
+  async function downloadOrientation() {
+    if (tinyDownloading) return
+    await installTiny()
+  }
+
+  async function installTiny() {
     try {
-      const state = await trackInflight(tinyDownloadKey, () =>
-        ppocrV6DownloadModels({ manualLite: true })
-      )
-      if (!destroyed) {
-        tinyNotice =
-          state === 'complete' || state === 'already complete'
-            ? 'installed'
-            : { error: translate('settings.localModel.downloadError') }
-      }
+      await ppocrV6DownloadModels()
+      if (!destroyed) tinyNotice = 'installed'
     } catch (error) {
       if (!destroyed) tinyNotice = { error: error instanceof Error ? error.message : String(error) }
     }
@@ -409,32 +443,22 @@
         <div class="ocr-btn-group">
           {#if isTextAsset}
             <!-- no OCR to run -->
-          {:else if localOcrAvailable}
+          {:else}
             <Button
               variant="secondary"
               size="sm"
               class="ocr-btn"
-              disabled={busy}
-              processing={busy && !ocrFromAllPages && ocrRequestedMode === 'light'}
-              onclick={() => onExtractText(selectedAsset, 'light')}
-              title={busy ? translate('item.ocrFastBusyTitle') : translate('item.ocrFastTitle')}
+              disabled={ocrlLocked(false) || ocrlWaiting}
+              processing={busy && !ocrFromAllPages && isOcrl(ocrRequestedMode)}
+              onclick={() => requestOcrl(selectedAsset)}
+              title={ocrlEngine === 'tiny'
+                ? TINY_TOOLTIP
+                : busy
+                  ? translate('item.ocrFastBusyTitle')
+                  : translate('item.ocrFastTitle')}
             >
               {translate('item.ocrFastAction')}
             </Button>
-          {:else if manualTinyAvailable}
-            <Button
-              variant="secondary"
-              size="sm"
-              class="ocr-btn"
-              disabled={tinyOcrLocked(false) || checkingTiny || tinyDownloading}
-              processing={busy && !ocrFromAllPages && ocrRequestedMode === 'v6_tiny'}
-              onclick={() => requestTinyOcr(selectedAsset)}
-              title={TINY_TOOLTIP}
-            >
-              {tinyLabel}
-            </Button>
-          {/if}
-          {#if !isTextAsset}
             <Button
               variant="secondary"
               size="sm"
@@ -509,33 +533,18 @@
         <div class="ocr-all-pages" role="group" aria-label={translate('item.ocrAllPages')}>
           <span class="ocr-all-pages__label">{translate('item.ocrAllPages')}</span>
           <div class="ocr-btn-group">
-            {#if localOcrAvailable}
-              <Button
-                variant="secondary"
-                size="sm"
-                class="ocr-btn"
-                disabled={allPagesLocked}
-                processing={(allPagesRunning && ocrAllPages?.mode === 'light') ||
-                  ocrAllPagesStarting === 'light'}
-                onclick={() => onExtractAllPages('light', forceNative)}
-                title={translate('item.ocrAllPagesFastTitle')}
-              >
-                {translate('item.ocrFastAction')}
-              </Button>
-            {:else if manualTinyAvailable}
-              <Button
-                variant="secondary"
-                size="sm"
-                class="ocr-btn"
-                disabled={tinyOcrLocked(true) || checkingTiny || tinyDownloading}
-                processing={(allPagesRunning && ocrAllPages?.mode === 'v6_tiny') ||
-                  ocrAllPagesStarting === 'v6_tiny'}
-                onclick={() => requestTinyOcr(selectedAsset, forceNative)}
-                title={TINY_TOOLTIP}
-              >
-                {tinyLabel}
-              </Button>
-            {/if}
+            <Button
+              variant="secondary"
+              size="sm"
+              class="ocr-btn"
+              disabled={ocrlLocked(true) || ocrlWaiting}
+              processing={(allPagesRunning && isOcrl(ocrAllPages?.mode ?? null)) ||
+                isOcrl(ocrAllPagesStarting)}
+              onclick={() => requestOcrl(selectedAsset, forceNative)}
+              title={ocrlEngine === 'tiny' ? TINY_TOOLTIP : translate('item.ocrAllPagesFastTitle')}
+            >
+              {translate('item.ocrFastAction')}
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -653,21 +662,28 @@
         {/if}
       {/if}
 
-      {#if manualTinyAvailable}
-        {#if tinyDownloading}
-          <ProgressBar indeterminate label={translate('settings.glmOcrLocal.downloading')} />
-          <p role="status" class="ocr-status-text">
-            {translate('settings.glmOcrLocal.downloading')}
-          </p>
-        {:else if tinyNotice === 'installed'}
-          <p role="status" class="ocr-status-text">
-            {translate('settings.ppocrV6Local.modelsReady')}
-          </p>
-        {:else if tinyNotice}
-          <p role="alert" class="ocr-error">
-            {translate('item.extractionFailed', { error: tinyNotice.error })}
-          </p>
-        {/if}
+      {#if tinyDownloading}
+        <ProgressBar indeterminate label={translate('settings.glmOcrLocal.downloading')} />
+        <p role="status" class="ocr-status-text">
+          {translate('settings.glmOcrLocal.downloading')}
+        </p>
+      {:else if tinyNotice === 'installed'}
+        <p role="status" class="ocr-status-text">
+          {translate('settings.ppocrV6Local.modelsReady')}
+        </p>
+      {:else if tinyNotice && 'orientationBytes' in tinyNotice}
+        <p role="status" class="ocr-status-text">
+          {translate('settings.ppocrV6Local.orientationMissing')}
+          <Button variant="secondary" size="sm" onclick={downloadOrientation}>
+            {translate('settings.ppocrV6Local.orientationDownload', {
+              size: ocrlPackageSize(tinyNotice.orientationBytes),
+            })}
+          </Button>
+        </p>
+      {:else if tinyNotice}
+        <p role="alert" class="ocr-error">
+          {translate('item.extractionFailed', { error: tinyNotice.error })}
+        </p>
       {/if}
 
       {#if ocrState.status === 'running'}
@@ -901,9 +917,7 @@
 {/if}
 
 {#if tinyConsent && tinyConsent.assetId === selectedAsset?.id}
-  {@const size = `${new Intl.NumberFormat(document.documentElement.lang || undefined, {
-    maximumFractionDigits: 0,
-  }).format(tinyConsent.bytes / 1_048_576)} MiB`}
+  {@const size = ocrlPackageSize(tinyConsent.bytes)}
   <ConfirmDialog
     title={tinyModelLabel}
     message={`PP-OCRv6 Tiny + PP-DocLayoutV4 (${size})`}

@@ -5,6 +5,7 @@
  * Mirrors the NavigationStore subscription idiom.
  */
 
+import { listen } from '@tauri-apps/api/event'
 import { t } from './i18n'
 import {
   ragAsk,
@@ -23,6 +24,7 @@ import {
   type RagScope,
   type RagSource,
 } from './rag'
+import { RAG_PROGRESS_EVENT, type RagProgressPayload, type RagProgressStage } from './rag-progress'
 import { noCollectionsChosen } from './rag-scope'
 import {
   settingsDelete,
@@ -66,6 +68,33 @@ export interface RagChatSnapshot {
   libraries: RagLibraryRef[] | null
   /** Corpus collections to search; `null` is all of them, an empty list none. */
   collections: string[] | null
+  /** The stage the pending answer is in, as `rag_ask` reports it. */
+  stage: RagProgressStage
+  /** When the pending question was sent; `null` with no question pending. */
+  askedAt: number | null
+}
+
+/** The question of an answer still pending, kept until it arrives: closing
+ *  the app meanwhile would lose it, since only answered ones are stored. */
+const PENDING_QUESTION_KEY = 'entropia.ragChat.pendingQuestion'
+
+function rememberPendingQuestion(question: string | null): void {
+  try {
+    if (question === null) localStorage.removeItem(PENDING_QUESTION_KEY)
+    else localStorage.setItem(PENDING_QUESTION_KEY, question)
+  } catch {
+    // Best effort: without storage the question is only lost on close.
+  }
+}
+
+function takePendingQuestion(): string {
+  try {
+    const question = localStorage.getItem(PENDING_QUESTION_KEY) ?? ''
+    localStorage.removeItem(PENDING_QUESTION_KEY)
+    return question
+  } catch {
+    return ''
+  }
 }
 
 type RagChatSubscriber = (snapshot: RagChatSnapshot) => void
@@ -97,6 +126,10 @@ export class RagChatStore {
   private _error: string | null = null
   private _errorSource: RagChatErrorSource | null = null
   private _draft = ''
+  private _stage: RagProgressStage = 'understanding'
+  private _askedAt: number | null = null
+  private _progressListening = false
+  private _stopProgress: (() => void) | null = null
   private _defaults: RagComposerRoute | null = null
   private _composerSequence = 0
   private _overrides: Pick<RagAskOptions, 'modelOverride' | 'reasoning'> = {}
@@ -142,7 +175,26 @@ export class RagChatStore {
       scope: this._scope,
       libraries: this._libraries ? [...this._libraries] : null,
       collections: this._collections ? [...this._collections] : null,
+      stage: this._stage,
+      askedAt: this._loading ? this._askedAt : null,
     }
+  }
+
+  /** Follows the stages for the life of the app, whatever view is open. */
+  private listenProgress(): void {
+    if (this._progressListening) return
+    this._progressListening = true
+    listen<RagProgressPayload>(RAG_PROGRESS_EVENT, (event) => {
+      if (this._askedAt === null) return
+      this._stage = event.payload.stage
+      this.emit()
+    })
+      .then((stop) => {
+        this._stopProgress = stop
+      })
+      .catch(() => {
+        this._progressListening = false
+      })
   }
 
   private emit(): void {
@@ -156,7 +208,11 @@ export class RagChatStore {
    * rehydrates its messages. Subsequent calls are no-ops.
    */
   initialize(): Promise<void> {
-    this._initPromise ??= this.doInitialize()
+    if (!this._initPromise) {
+      this.listenProgress()
+      if (!this._draft) this._draft = takePendingQuestion()
+      this._initPromise = this.doInitialize()
+    }
     return this._initPromise
   }
 
@@ -263,6 +319,13 @@ export class RagChatStore {
     this._error = null
     this._errorSource = null
     this._loading = true
+    this._stage = 'understanding'
+    this._askedAt = Date.now()
+    // Shown before anything is awaited: the question must never look unsent.
+    const previousMessages = this._messages
+    this._messages = [...previousMessages, { role: 'user', content: question }]
+    this._draft = ''
+    rememberPendingQuestion(question)
     this.emit()
 
     try {
@@ -274,12 +337,12 @@ export class RagChatStore {
           options.expectedProvider !== this._defaults?.provider ||
           options.expectedEndpointId !== this._defaults?.endpointId
         ) {
+          // Not sent: the question goes back to the composer.
+          this._messages = previousMessages
+          this._draft = rawQuestion
           throw new Error(t('ragChat.providerChanged'))
         }
       }
-      this._messages = [...this._messages, { role: 'user', content: question }]
-      this._draft = ''
-      this.emit()
       const response = await ragAsk(
         question,
         requestConversationId ?? undefined,
@@ -340,6 +403,8 @@ export class RagChatStore {
       // descartado.
       if (this._requestId === requestId) {
         this._loading = false
+        this._askedAt = null
+        rememberPendingQuestion(null)
         this.emit()
       }
     }
@@ -553,6 +618,12 @@ export class RagChatStore {
     this._activeConversationId = null
     this._messages = []
     this._loading = false
+    this._askedAt = null
+    this._stage = 'understanding'
+    this._stopProgress?.()
+    this._stopProgress = null
+    this._progressListening = false
+    rememberPendingQuestion(null)
     this._error = null
     this._errorSource = null
     this._draft = ''

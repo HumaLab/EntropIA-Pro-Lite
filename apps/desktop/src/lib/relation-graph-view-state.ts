@@ -36,6 +36,8 @@ export function isUsableCamera(camera: GraphCamera): boolean {
 }
 
 export interface GraphViewSnapshot {
+  /** Display-only cache entry; never authorizes opening evidence. */
+  graphId?: number
   /** Identity of the graph the layout was computed for (settings and expanded entities). */
   structureKey: string
   positions: Record<string, Vec3>

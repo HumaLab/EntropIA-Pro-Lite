@@ -164,6 +164,24 @@ pub(crate) fn scan_document_attachments(
     }
 }
 
+/// The referenced files that are on this device, leaving out the ones that
+/// cannot be resolved.
+pub(crate) fn attachment_files(
+    content_json: &Value,
+    source_regions: &[Value],
+    data_root: &Path,
+) -> Vec<AttachmentFileV1> {
+    let mut references: BTreeSet<String> = BTreeSet::new();
+    let mut unresolved: Vec<UnresolvedAttachment> = Vec::new();
+    for value in std::iter::once(content_json).chain(source_regions) {
+        collect_references(value, &mut references, &mut unresolved);
+    }
+    references
+        .iter()
+        .filter_map(|reference| scan_one(reference, data_root).ok())
+        .collect()
+}
+
 /// Proves that a validated manifest names exactly every attachment reference
 /// and that every named local file matches its hash, size, media type and
 /// supported path. A manifest is evidence only for this local verification;

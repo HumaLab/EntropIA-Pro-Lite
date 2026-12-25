@@ -9,6 +9,8 @@ import { locale } from '$lib/i18n'
 import { PRODUCT_NAME_BADGE } from '$lib/product'
 import { MIN_PANE_PX } from '$lib/split-ratio'
 import { workspace } from '$lib/workspace'
+import { webPeek } from '$lib/web-peek'
+import { get } from 'svelte/store'
 
 type EventListenerCallback = (event: { payload: unknown }) => void
 
@@ -21,6 +23,7 @@ const { invokeMock, listenMock, storeRef } = vi.hoisted(() => ({
     current: {
       collections: {
         findAll: vi.fn().mockResolvedValue([]),
+        findAllWithItemCounts: vi.fn().mockResolvedValue([]),
         countItems: vi.fn().mockResolvedValue(0),
         findById: vi.fn().mockResolvedValue(null),
       },
@@ -312,14 +315,16 @@ describe('AppShell', () => {
     render(AppShellHost)
 
     await fireEvent.click(screen.getByRole('link', { name: 'GitHub' }))
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
+    expect(get(webPeek)).toEqual({
       url: 'https://github.com/HumaLab/EntropIA-Pro-Lite',
     })
+    webPeek.set(null)
 
     await fireEvent.click(screen.getByRole('link', { name: 'HLab' }))
-    expect(invokeMock).toHaveBeenCalledWith('open_external_url', {
+    expect(get(webPeek)).toEqual({
       url: 'https://hlab.com.ar/',
     })
+    webPeek.set(null)
   })
 
   it('marks the GitHub status-bar link as the help-bubble anchor (T17)', () => {

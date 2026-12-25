@@ -40,8 +40,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use entropia_desktop_lib::sync::capture::ensure_capture;
 use entropia_desktop_lib::sync::engine::{read_schema_tag, run_cycle};
-use entropia_desktop_lib::sync::http::{HttpSyncApi, LoginRequest, RegisterRequest, SyncApi};
-use entropia_desktop_lib::sync::session::meta_set;
+use entropia_desktop_lib::sync::http::{
+    DeleteAccountRequest, HttpSyncApi, LoginRequest, RegisterRequest, SyncApi,
+};
+use entropia_desktop_lib::sync::session::{clear_sync_state, meta_set};
 use entropia_desktop_lib::writing::repository::{
     create_document, list_documents, load_document, save_document, set_status, NewDocument,
     SaveDocument,
@@ -422,6 +424,11 @@ impl Device {
         meta_set(&self.conn, "account_email", email).expect("account_email meta");
         meta_set(&self.conn, "device_id", &self.device_id).expect("device_id meta");
         meta_set(&self.conn, "capture_enabled", "1").expect("capture_enabled meta");
+        meta_set(&self.conn, "sync_scope", "all").expect("sync_scope meta");
+        // An older server has no scope endpoint and answers 404.
+        if let Err(error) = self.api.put_sync_scope(&self.token, "all").await {
+            assert_eq!(error.status(), Some(404), "account scope: {error}");
+        }
         meta_set(
             &self.conn,
             "sync_session_incarnation",
@@ -597,6 +604,127 @@ async fn two_device_create_push_receive_text_title_status() {
         1,
         "B keeps exactly one document after reopen"
     );
+}
+
+/// The account scope against a real server: with writings only a document and
+/// its later edit travel while the collection it is linked to stays home; the
+/// choice made on one device reaches the other, and "all" brings the rest.
+#[tokio::test]
+async fn two_device_writings_only_then_everything() {
+    let Some(server) = TestServer::start().await else {
+        server_skip_notice();
+        return;
+    };
+    let mut a = Device::new(&server.base_url);
+    let email = a.register_and_login().await;
+    let mut b = Device::new(&server.base_url);
+    b.login(&email).await;
+    let links = |device: &Device| -> i64 {
+        device
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM writing_document_collections
+                  WHERE collection_id = 'legajo'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("links")
+    };
+    let collections = |device: &Device| -> i64 {
+        device
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM collections WHERE id = 'legajo'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("collections")
+    };
+
+    a.api
+        .put_sync_scope(&a.token, "writings")
+        .await
+        .expect("choose writings");
+    a.conn
+        .execute(
+            "INSERT INTO collections (id, name, created_at, updated_at)
+             VALUES ('legajo', 'Legajo', 1, 1)",
+            [],
+        )
+        .expect("collection");
+    let id = create_doc(&a.conn, "Acta", &content_text("Texto base"));
+    a.conn
+        .execute(
+            "INSERT INTO writing_document_collections
+               (document_id, collection_id, is_primary, created_at)
+             VALUES (?1, 'legajo', 1, 1)",
+            [&id],
+        )
+        .expect("link");
+    converge(&a, &b, 3).await;
+
+    let received = load_document(&b.conn, &id).expect("B receives the document");
+    assert_eq!((collections(&b), links(&b)), (0, 0));
+    let usage = a.api.usage(&a.token).await.expect("usage");
+    assert_eq!(usage.rows, 1, "only the document reached the server");
+
+    // B's edit must not strip the link it cannot store.
+    save_doc(
+        &mut b.conn,
+        &id,
+        received.revision,
+        &content_text("Texto editado en B"),
+    );
+    converge(&b, &a, 3).await;
+    let edited = load_document(&a.conn, &id).expect("A keeps the document");
+    assert!(text_of(&edited.current_content_json).contains("Texto editado en B"));
+    assert_eq!(links(&a), 1, "A keeps its link");
+
+    b.api
+        .put_sync_scope(&b.token, "all")
+        .await
+        .expect("choose everything");
+    converge(&a, &b, 3).await;
+    assert_eq!((collections(&b), links(&b)), (1, 1));
+    assert_eq!((a.document_count(), b.document_count()), (1, 1));
+
+    // Changes held back with writings only survive a logout, and the server
+    // accepts them once the same account is back and chooses everything.
+    b.conn
+        .execute(
+            "INSERT INTO collections (id, name, created_at, updated_at)
+             VALUES ('borrada', 'Borrada', 1, 1)",
+            [],
+        )
+        .expect("second collection");
+    converge(&b, &a, 2).await;
+    b.api
+        .put_sync_scope(&b.token, "writings")
+        .await
+        .expect("back to writings");
+    b.sync().await;
+    b.conn
+        .execute_batch(
+            "UPDATE collections SET name = 'Renombrado' WHERE id = 'legajo';
+             DELETE FROM collections WHERE id = 'borrada';",
+        )
+        .expect("held changes");
+    b.sync().await;
+    clear_sync_state(&b.conn).expect("logout");
+    // `login` signs in as the app does and sets the account back to "all".
+    b.login(&email).await;
+    converge(&b, &a, 3).await;
+    for device in [&a, &b] {
+        let names: Vec<String> = device
+            .conn
+            .prepare("SELECT name FROM collections ORDER BY id")
+            .and_then(|mut statement| {
+                let names = statement.query_map([], |row| row.get(0))?;
+                names.collect()
+            })
+            .expect("collection names");
+        assert_eq!(names, ["Renombrado"]);
+    }
 }
 
 /// Divergent edits on the same document must converge to the LWW winner plus
@@ -837,4 +965,225 @@ fn write_image(device: &Device, sha256: &str, bytes: &[u8]) {
     let dir = device.app_data_dir.join("writing-images");
     std::fs::create_dir_all(&dir).expect("writing-images dir");
     std::fs::write(dir.join(format!("{sha256}.png")), bytes).expect("write image file");
+}
+
+/// Ids of the library rows the server holds, by table.
+async fn server_library(device: &Device) -> Vec<(String, String)> {
+    let schema_tag = read_schema_tag(&device.conn).expect("schema tag");
+    let page = device
+        .api
+        .pull(&device.token, &schema_tag, 0, 1000)
+        .await
+        .expect("pull everything");
+    let mut rows: Vec<_> = page
+        .rows
+        .into_iter()
+        .filter(|row| !row.deleted)
+        .map(|row| (row.table, row.row_id))
+        .collect();
+    rows.sort();
+    rows
+}
+
+fn text(conn: &Connection, sql: &str) -> String {
+    conn.query_row(sql, [], |row| row.get(0)).expect(sql)
+}
+
+/// Freeing the library deletes nothing on any device, and with everything
+/// syncing again the server gets it back whole: the newest version of each row
+/// even when the device that was behind goes first, the edits held meanwhile,
+/// and the files. Writings are never touched.
+#[tokio::test]
+async fn a_freed_library_comes_back_from_two_devices_without_losses() {
+    let Some(server) = TestServer::start().await else {
+        server_skip_notice();
+        return;
+    };
+    let mut a = Device::new(&server.base_url);
+    let mut b = Device::new(&server.base_url);
+    let email = a.register_and_login().await;
+    b.login(&email).await;
+
+    let file = a.app_data_dir.join("assets").join("scan.pdf");
+    std::fs::write(&file, b"scanned page").expect("asset file");
+    a.conn
+        .execute_batch(
+            "INSERT INTO collections(id, name, created_at, updated_at)
+               VALUES ('c1', 'Old', 1, 1), ('c2', 'Second', 1, 1);
+             INSERT INTO items(id, title, collection_id, created_at, updated_at)
+               VALUES ('i1', 'Item', 'c2', 1, 1);
+             INSERT INTO assets(id, item_id, path, type, size, created_at)
+               VALUES ('a1', 'i1', 'assets/scan.pdf', 'document', 12, 1);",
+        )
+        .expect("library");
+    let document = create_doc(&a.conn, "Manuscrito", &content_text("Texto"));
+    converge(&a, &b, 2).await;
+    let library = server_library(&a).await;
+    assert_eq!(library.len(), 4, "{library:?}");
+    assert!(b.app_data_dir.join("assets/scan.pdf").is_file());
+
+    // B misses the last version of c1.
+    a.conn
+        .execute("UPDATE collections SET name = 'New' WHERE id = 'c1'", [])
+        .expect("rename");
+    a.sync().await;
+
+    a.api
+        .put_sync_scope(&a.token, "writings")
+        .await
+        .expect("writings");
+    a.sync().await;
+    b.sync().await;
+    b.conn
+        .execute("UPDATE items SET title = 'Edited' WHERE id = 'i1'", [])
+        .expect("held edit");
+    a.api
+        .free_library(
+            &a.token,
+            DeleteAccountRequest {
+                password: PASSWORD.to_string(),
+            },
+        )
+        .await
+        .expect("free");
+    // The server keeps a recent file for a while; this one is already old.
+    let sha = sha256_hex(b"scanned page");
+    let stored = server.store_path(&a.account_id, &sha);
+    if let Some(stored) = &stored {
+        std::fs::remove_file(stored).expect("aged file");
+    }
+    a.sync().await;
+    b.sync().await;
+    assert!(server_library(&a).await.is_empty(), "nothing goes up yet");
+
+    a.api.put_sync_scope(&a.token, "all").await.expect("all");
+    b.sync().await;
+    converge(&a, &b, 2).await;
+
+    assert_eq!(server_library(&a).await, library, "the server has it again");
+    if let Some(stored) = &stored {
+        assert!(stored.is_file(), "the file too");
+    }
+    for device in [&a, &b] {
+        let conn = &device.conn;
+        assert_eq!(
+            text(
+                conn,
+                "SELECT group_concat(id) FROM (SELECT id FROM collections ORDER BY id)"
+            ),
+            "c1,c2"
+        );
+        assert_eq!(
+            text(conn, "SELECT name FROM collections WHERE id = 'c1'"),
+            "New"
+        );
+        assert_eq!(text(conn, "SELECT title FROM items"), "Edited");
+        assert_eq!(text(conn, "SELECT id FROM assets"), "a1");
+        assert!(device.app_data_dir.join("assets/scan.pdf").is_file());
+        assert_eq!(device.document_count(), 1);
+        assert!(load_document(conn, &document).is_ok());
+        assert_eq!(
+            text(conn, "SELECT CAST(COUNT(*) AS TEXT) FROM sync_oplog"),
+            "0"
+        );
+    }
+}
+
+/// After a free the outcome is the one the changes had by their real times,
+/// whoever sends the library first: B holds changes older than what A synced (B2)
+/// and missed A's last ones, A logged out and in again and no longer knows what
+/// the server had (B1), and C was offline since before the free.
+#[tokio::test]
+async fn after_a_free_the_latest_changes_win_on_three_devices() {
+    let Some(server) = TestServer::start().await else {
+        server_skip_notice();
+        return;
+    };
+    let mut a = Device::new(&server.base_url);
+    let mut b = Device::new(&server.base_url);
+    let mut c = Device::new(&server.base_url);
+    let email = a.register_and_login().await;
+    b.login(&email).await;
+    c.login(&email).await;
+    a.conn
+        .execute_batch(
+            "INSERT INTO collections(id, name, created_at, updated_at) VALUES
+               ('renamed', 'Old', 1, 1), ('deleted', 'Old', 1, 1),
+               ('edited-twice', 'Old', 1, 1), ('kept', 'Old', 1, 1);",
+        )
+        .expect("library");
+    converge(&a, &b, 1).await;
+    c.sync().await;
+
+    let pause = || tokio::time::sleep(Duration::from_millis(20));
+    pause().await;
+    b.conn
+        .execute_batch(
+            "UPDATE collections SET name = 'January' WHERE id = 'edited-twice';
+             DELETE FROM collections WHERE id = 'kept';",
+        )
+        .expect("older changes, never sent");
+    pause().await;
+    a.conn
+        .execute_batch(
+            "UPDATE collections SET name = 'February' WHERE id <> 'deleted';
+             DELETE FROM collections WHERE id = 'deleted';",
+        )
+        .expect("newer changes");
+    a.sync().await;
+
+    clear_sync_state(&a.conn).expect("logout");
+    a.login(&email).await;
+    a.api
+        .put_sync_scope(&a.token, "writings")
+        .await
+        .expect("writings");
+    a.api
+        .free_library(
+            &a.token,
+            DeleteAccountRequest {
+                password: PASSWORD.to_string(),
+            },
+        )
+        .await
+        .expect("free");
+    b.sync().await;
+    a.sync().await;
+
+    a.api.put_sync_scope(&a.token, "all").await.expect("all");
+    b.sync().await;
+    converge(&a, &b, 2).await;
+    c.sync().await;
+    converge(&a, &c, 2).await;
+    b.sync().await;
+
+    for (name, device) in [("a", &a), ("b", &b), ("c", &c)] {
+        assert_eq!(
+            text(
+                &device.conn,
+                "SELECT group_concat(id || '=' || name) FROM
+                   (SELECT id, name FROM collections ORDER BY id)"
+            ),
+            "edited-twice=February,kept=February,renamed=February",
+            "device {name}"
+        );
+        assert_eq!(
+            text(
+                &device.conn,
+                "SELECT CAST(COUNT(*) AS TEXT) FROM sync_oplog"
+            ),
+            "0",
+            "device {name}"
+        );
+    }
+    for device in [&a, &c] {
+        assert_eq!(
+            text(
+                &device.conn,
+                "SELECT CAST(COUNT(*) AS TEXT) FROM sync_conflicts"
+            ),
+            "0",
+            "sending the library again is no conflict"
+        );
+    }
 }

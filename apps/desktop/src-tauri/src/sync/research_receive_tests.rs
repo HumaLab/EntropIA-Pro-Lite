@@ -437,7 +437,7 @@ fn settle_applies_the_row_to_the_research_database_and_removes_the_stage() {
 }
 
 #[test]
-fn logout_clears_research_receive_and_delete_intent_keys_only() {
+fn logout_clears_research_receive_and_delete_intent_but_keeps_the_outbox() {
     let conn = sync_connection();
     meta_set(&conn, "research_receive:job-1", "queued").expect("queue");
     meta_set(&conn, "research_delete_intent:job-1", "intent").expect("intent");
@@ -458,8 +458,11 @@ fn logout_clears_research_receive_and_delete_intent_keys_only() {
         None
     );
     assert_eq!(
-        meta_get(&conn, &format!("{OUTBOX_PREFIX}job-1")).expect("read"),
-        None
+        meta_get(&conn, &format!("{OUTBOX_PREFIX}job-1"))
+            .expect("read")
+            .as_deref(),
+        Some("outbox"),
+        "what was never pushed waits for its account"
     );
     assert_eq!(meta_get(&conn, "research_capability").expect("read"), None);
     assert_eq!(

@@ -14,18 +14,16 @@ use rusqlite::Connection;
 use crate::sync::apply::{apply_page, retry_pending_rows, ApplyContext};
 use crate::sync::capture::SYNCED_TABLES;
 use crate::sync::http::{SyncApi, SyncError};
-use crate::sync::session::{meta_get, meta_get_i64, meta_set, meta_set_i64};
+use crate::sync::push::UNDATED_MS;
+use crate::sync::session::{
+    meta_delete, meta_get, meta_get_i64, meta_set, meta_set_i64, ACCOUNT_SPACE_KEY,
+    STORAGE_FULL_KEY,
+};
+use crate::writing::sync_capture::{CATCHUP_EPOCH_KEY, PULL_CURSOR_KEY};
 
 /// Default page size requested from the server (PROTOCOL: `limit` default 500,
 /// max 1000).
 pub const PULL_LIMIT: i64 = 500;
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
 
 /// Summary of a pull cycle for the caller / status event.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -51,8 +49,11 @@ pub struct PullCycleOutcome {
 // ---------------------------------------------------------------------------
 
 /// Resets the local cursor and row-versions for a full reconciliation pull
-/// (DESIGN §4.9): `last_pull_seq=0`, empty `sync_row_versions`, and (when a
-/// non-empty `new_epoch` is given) persist the new epoch. `sync_blob_index` is
+/// (DESIGN §4.9): `last_pull_seq=0`, empty `sync_row_versions` (the times of the
+/// rows in `sync_row_times` stay), the writing
+/// cursor and catch-up mark forgotten (so documents also come again from zero,
+/// before anything is seeded without a known version), and (when a non-empty
+/// `new_epoch` is given) persist the new epoch. `sync_blob_index` is
 /// intentionally retained (content-addressed; HEAD auto-corrects). Runs in one
 /// transaction. The `409 cursor_ahead` path passes an empty epoch (it doesn't
 /// have a fresh one yet — the next response's `check_epoch` persists it).
@@ -61,6 +62,9 @@ pub fn reset_for_reconciliation(conn: &Connection, new_epoch: &str) -> Result<()
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin reconciliation reset: {e}"))?;
     meta_set_i64(&tx, "last_pull_seq", 0)?;
+    meta_delete(&tx, PULL_CURSOR_KEY)?;
+    meta_delete(&tx, CATCHUP_EPOCH_KEY)?;
+    remember_row_order(&tx)?;
     tx.execute_batch("DELETE FROM sync_row_versions;")
         .map_err(|e| format!("[sync] failed to clear row versions: {e}"))?;
     if !new_epoch.is_empty() {
@@ -91,22 +95,69 @@ pub fn check_epoch(conn: &Connection, server_epoch: &str) -> Result<bool, String
     }
 }
 
+/// Keeps the order of the versions about to be forgotten for the rows whose time
+/// is unknown: never recorded, or recorded for an older version (an app from
+/// before `sync_row_times` synced in between). Every reset of
+/// `sync_row_versions` calls it first, inside its transaction.
+pub(crate) fn remember_row_order(conn: &Connection) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sync_row_times(table_name, row_id, server_seq, changed_at)
+         SELECT table_name, row_id, server_seq, ?1 + server_seq FROM sync_row_versions
+          WHERE table_name <> 'writing_envelopes'
+         ON CONFLICT(table_name, row_id) DO UPDATE SET
+           server_seq = excluded.server_seq, changed_at = excluded.changed_at
+          WHERE sync_row_times.server_seq <> excluded.server_seq",
+        [UNDATED_MS],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("[sync] failed to keep the order of the versions: {e}"))
+}
+
+/// Forgets that the server has the library: the account freed it, from this device
+/// or another. Everything goes up again in the next cycle that syncs everything;
+/// writings, local data and unsent changes are not touched. Runs inside the
+/// caller's transaction.
+///
+/// Web captures and entity aliases keep their catch-up marks: the full pull that
+/// follows brings their rows too.
+pub fn forget_library(conn: &Connection) -> Result<(), String> {
+    remember_row_order(conn)?;
+    // Parked rows and topic aliases name server rows that are gone. A parked
+    // delete still counts: someone did delete that row.
+    conn.execute_batch(
+        "DELETE FROM sync_row_versions WHERE table_name <> 'writing_envelopes';
+         DELETE FROM sync_pending_rows WHERE deleted = 0;
+         DELETE FROM sync_topic_aliases;
+         UPDATE sync_blob_index SET uploaded = 0;",
+    )
+    .map_err(|e| format!("[sync] failed to forget the freed library: {e}"))?;
+    meta_set_i64(conn, "last_pull_seq", 0)?;
+    meta_delete(conn, "seeded_account")?;
+    meta_delete(conn, STORAGE_FULL_KEY)?;
+    meta_delete(conn, ACCOUNT_SPACE_KEY)?;
+    crate::sync::research_capture::forget_server_state(conn).map_err(|error| error.message)?;
+    crate::sync::derived::clear_account_metadata(conn)
+}
+
 // ---------------------------------------------------------------------------
 // Seeding (DESIGN §4.5)
 // ---------------------------------------------------------------------------
 
-/// Seeds the oplog with `'I'` entries for every pre-existing local row the server
-/// has NOT already versioned (DESIGN §4.5), for all 19 synced tables, in one
-/// transaction, guarded by `sync_meta['seeded_account']`. Idempotent: re-running
-/// after a crash adds no duplicates (the `WHERE NOT EXISTS` against
-/// `sync_row_versions` plus the natural coalescing of identical `(table, row_id)`
-/// oplog entries converge). Must run AFTER `ensure_capture` and AFTER the first
-/// full `since=0` pull (which populates `sync_row_versions`).
+/// Seeds the oplog with `'I'` entries for every pre-existing local row the
+/// server has NOT already versioned (DESIGN §4.5) and that has no pending entry
+/// (a change kept from before the login goes out with its own op and time), for
+/// all 19 synced tables, in one transaction, guarded by
+/// `sync_meta['seeded_account']`. Each goes with the time of the version held, or
+/// undated ([`UNDATED_MS`]) when the server never had it: nobody changed these
+/// rows now, so they never beat a real change of another device. Idempotent:
+/// re-running after a crash adds no duplicates (the `WHERE NOT EXISTS` against `sync_row_versions` plus the
+/// natural coalescing of identical `(table, row_id)` oplog entries converge).
+/// Must run AFTER `ensure_capture` and AFTER the first full `since=0` pull
+/// (which populates `sync_row_versions`).
 pub fn seed_account(conn: &Connection, account_id: &str) -> Result<(), String> {
     if meta_get(conn, "seeded_account")?.as_deref() == Some(account_id) {
         return Ok(());
     }
-    let now = now_ms();
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("[sync] failed to begin seeding tx: {e}"))?;
@@ -115,14 +166,21 @@ pub fn seed_account(conn: &Connection, account_id: &str) -> Result<(), String> {
         // Identifiers come from the compile-time allowlist — safe to interpolate.
         let pk = crate::sync::capture::pk_column(table);
         let sql = format!(
-            "INSERT INTO sync_oplog(table_name, row_id, op, changed_at)
-             SELECT '{table}', {pk}, 'I', ?1 FROM \"{table}\"
+            "INSERT INTO sync_oplog(table_name, row_id, op, changed_at, reupload)
+             SELECT '{table}', {pk}, 'I', COALESCE((
+               SELECT t.changed_at FROM sync_row_times t
+               WHERE t.table_name = '{table}' AND t.row_id = \"{table}\".{pk}
+             ), ?1), 1 FROM \"{table}\"
              WHERE NOT EXISTS (
                SELECT 1 FROM sync_row_versions v
                WHERE v.table_name = '{table}' AND v.row_id = \"{table}\".{pk}
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM sync_oplog o
+               WHERE o.table_name = '{table}' AND o.row_id = \"{table}\".{pk}
              )",
         );
-        tx.execute(&sql, rusqlite::params![now])
+        tx.execute(&sql, [UNDATED_MS])
             .map_err(|e| format!("[sync] failed to seed {table}: {e}"))?;
     }
 

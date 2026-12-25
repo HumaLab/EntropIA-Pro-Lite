@@ -292,7 +292,12 @@ fn pending(preparation: WritingPushPreparation) -> WritingPushPending {
 
 fn prepare(fixture: &Fixture, limits: &HealthResponse) -> PreparedWritingPush {
     let conn = fixture.connect();
-    ready(prepare_writing_push(&conn, &fixture.data_root, limits))
+    ready(prepare_writing_push(
+        &conn,
+        &fixture.data_root,
+        limits,
+        &Default::default(),
+    ))
 }
 
 fn outbox_ack(fixture: &Fixture) -> Option<crate::writing::sync_capture::OutboxAcknowledgment> {
@@ -343,6 +348,7 @@ fn missing_capability_keeps_outbox_and_performs_no_network_calls() {
         &fixture.connect(),
         &fixture.data_root,
         &health(1_000_000),
+        &Default::default(),
     ));
 
     assert_eq!(blocked.kind, WritingPushPendingKind::CapabilityUnavailable);
@@ -367,6 +373,7 @@ fn incomplete_catchup_keeps_outbox_and_is_not_marked_complete() {
         &fixture.connect(),
         &fixture.data_root,
         &health(1_000_000),
+        &Default::default(),
     ));
 
     assert_eq!(blocked.kind, WritingPushPendingKind::CatchupIncomplete);
@@ -388,6 +395,7 @@ fn stale_health_epoch_prevents_preparation_without_network() {
         &fixture.connect(),
         &fixture.data_root,
         &stale,
+        &Default::default(),
     ));
 
     assert_eq!(blocked.kind, WritingPushPendingKind::EpochMismatch);
@@ -411,6 +419,7 @@ fn missing_session_incarnation_fails_preparation_without_synthesizing_identity()
         &conn,
         &fixture.data_root,
         &health(1_000_000),
+        &Default::default(),
     ));
 
     assert_eq!(blocked.kind, WritingPushPendingKind::MissingSession);
@@ -433,6 +442,7 @@ fn malformed_session_incarnation_fails_preparation_closed() {
         &conn,
         &fixture.data_root,
         &health(1_000_000),
+        &Default::default(),
     ));
 
     assert_eq!(blocked.kind, WritingPushPendingKind::LocalState);
@@ -723,6 +733,7 @@ fn exact_serialized_request_size_includes_the_push_wrapper() {
         &fixture.connect(),
         &fixture.data_root,
         &health((exact_request_bytes - 1) as i64),
+        &Default::default(),
     ));
 
     assert_eq!(blocked.kind, WritingPushPendingKind::RequestTooLarge);
@@ -986,6 +997,7 @@ fn missing_document_remains_an_explicit_pending_outbox_entry() {
         &fixture.connect(),
         &fixture.data_root,
         &health(1_000_000),
+        &Default::default(),
     ));
 
     assert_eq!(blocked.kind, WritingPushPendingKind::LocalFiles);

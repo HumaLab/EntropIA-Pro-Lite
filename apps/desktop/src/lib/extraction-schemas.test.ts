@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import {
   blankFieldDraft,
+  createTrialSample,
+  deleteTrialSample,
   editExtractionRecord,
   restoreExtractionRecord,
   fetchAllRecords,
   issuesText,
+  listTrialSamples,
   newFieldKey,
   recordCell,
   recordIssues,
@@ -13,6 +16,7 @@ import {
   recordsJson,
   recordsJsonl,
   revalidateRecords,
+  runTrialAsset,
   stripFieldKeys,
   toFieldDrafts,
   validOutputExample,
@@ -428,5 +432,22 @@ describe('schema field drafts (client keys)', () => {
     for (const field of stripped) {
       expect(Object.keys(field)).not.toContain('key')
     }
+  })
+})
+
+describe('schema trials', () => {
+  it('sends each command with its camelCase arguments', async () => {
+    const mock = vi.mocked(invoke)
+    mock.mockClear()
+    await createTrialSample('s1', ['c1', 'c2'], 5)
+    await listTrialSamples('s1')
+    await runTrialAsset('t1', 'a1', 2)
+    await deleteTrialSample('t1')
+    expect(mock.mock.calls).toEqual([
+      ['extraction_trial_sample_create', { schemaId: 's1', collectionIds: ['c1', 'c2'], size: 5 }],
+      ['extraction_trial_samples_list', { schemaId: 's1' }],
+      ['extraction_trial_run_asset', { sampleId: 't1', assetId: 'a1', runNo: 2 }],
+      ['extraction_trial_sample_delete', { sampleId: 't1' }],
+    ])
   })
 })

@@ -6,7 +6,7 @@
   import { workspace } from '$lib/workspace'
   import { resolveDropPaneId } from '$lib/pane-drop-target'
   import { currentPaneRects } from '$lib/pane-rects'
-  import { locale, t, type I18nKey } from '$lib/i18n'
+  import { formatNumber, locale, t, type I18nKey } from '$lib/i18n'
   import { pickFiles } from '$lib/file-import'
   import {
     importSocialThreads,
@@ -32,7 +32,15 @@
     type ExportAiConfig,
   } from '$lib/export'
   import { openExternalUrl } from '$lib/external-links'
-  import { listWebSites, publishToEntropiaWeb, type PublishedCollection } from '$lib/entropia-web'
+  import {
+    listWebSites,
+    publishToEntropiaWeb,
+    sendingLabel,
+    sendingPercent,
+    webSending,
+    whileSending,
+    type PublishedCollection,
+  } from '$lib/entropia-web'
   import {
     CollectionOcrExportEmptyError,
     exportCollectionOcrText,
@@ -116,8 +124,14 @@
   let webExportPaths = $state<string[]>([])
   /** The dialog sends the collection to EntropIA Web instead of saving a file. */
   let exportPublishing = $state(false)
-  /** What publishing is doing now; null when idle. */
-  let publishStatus = $state<string | null>(null)
+  /** This collection on its way to EntropIA Web, also after leaving and coming back. */
+  const ownSending = $derived(
+    $webSending?.kind === 'collection' && $webSending.id === collectionId ? $webSending : null
+  )
+  const ownSendingLabel = $derived.by(() => {
+    $currentLocale
+    return ownSending ? sendingLabel(ownSending) : ''
+  })
   let publishResult = $state<PublishedCollection | null>(null)
   /** The account the collection goes to; null until known or when not connected. */
   let publishAccount = $state<string | null>(null)
@@ -685,6 +699,8 @@
   }
 
   async function loadItems() {
+    // An import from an earlier visit can settle after this view is gone.
+    if (destroyed) return
     const requestId = ++itemsLoadRequestId
     try {
       loading = true
@@ -894,27 +910,30 @@
     }
   }
 
+  let pickingFiles = false
+
   async function handleImport() {
-    ownImporting = true
+    if (pickingFiles) return
     error = null
-    importSummary = null
-    importProgress = null
 
     // Open file picker — get raw paths BEFORE creating any items.
+    // Choosing them is not importing yet: the notice waits for the answer.
     let selectedPaths: string[]
+    pickingFiles = true
     try {
       selectedPaths = await pickFiles()
     } catch (e) {
       error = formatImportStageError('Failed to import files', 'selecting files', e)
-      ownImporting = false
       return
+    } finally {
+      pickingFiles = false
     }
 
-    if (selectedPaths.length === 0) {
-      ownImporting = false
-      return
-    }
+    if (selectedPaths.length === 0) return
 
+    ownImporting = true
+    importSummary = null
+    importProgress = null
     const key = importKey
     await trackInflight(key, () => importClassifiedPaths(selectedPaths, 'Failed to import files'))
     ownImporting = false
@@ -1009,7 +1028,7 @@
       value /= 1024
       unit += 1
     }
-    return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
+    return `${formatNumber(value, { maximumFractionDigits: value >= 10 ? 0 : 1 })} ${units[unit]}`
   }
 
   /** Opens the dialog and weighs the files, so the size is seen before deciding. */
@@ -1104,21 +1123,22 @@
     try {
       ownExporting = true
       error = null
-      publishStatus = t('collection.publish.preparing')
-      const result = await trackInflight(exportKey, () =>
-        exportCollectionById(getStore(), publishedId, {
-          includeAssetData,
-          publish: async (json, part) => {
-            publishStatus = part
-              ? t('collection.publish.sendingPart', { index: part.index, total: part.total })
-              : t('collection.publish.sending')
-            const sent = await publishToEntropiaWeb(json, () => {
-              publishStatus = t('collection.publish.connecting')
+      const result = await whileSending(
+        { kind: 'collection', id: publishedId, name: collectionTitle },
+        (update) =>
+          trackInflight(exportKey, () =>
+            exportCollectionById(getStore(), publishedId, {
+              includeAssetData,
+              publish: async (json, part) => {
+                update({ part: part ?? undefined, sent: 0, total: 0 })
+                const sent = await publishToEntropiaWeb(json, () => update({ connecting: true }))
+                documents += sent.documentos
+                last = sent
+                // Building the next part shows as preparing, not as the site saving.
+                update({ sent: 0, total: 0 })
+              },
             })
-            documents += sent.documentos
-            last = sent
-          },
-        })
+          )
       )
       const published = last as PublishedCollection | null
       if (!published || publishedId !== collectionId) return
@@ -1143,7 +1163,6 @@
           : t('collection.publish.error', { message })
     } finally {
       ownExporting = false
-      publishStatus = null
     }
   }
 
@@ -1365,6 +1384,8 @@
 
   onDestroy(() => {
     destroyed = true
+    // A late first page must not start a stats scan on the shared UI connection.
+    itemsLoadRequestId++
     if (statsRefreshTimer !== null) clearTimeout(statsRefreshTimer)
     window.removeEventListener(
       DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT,
@@ -1490,8 +1511,17 @@
       <p class="surface-message surface-message--error">{error}</p>
     {/if}
 
-    {#if publishStatus}
-      <p class="surface-message" role="status">{publishStatus}</p>
+    {#if ownSending}
+      {@const percent = sendingPercent(ownSending)}
+      <div class="collection-publish-progress" role="status">
+        <p class="surface-message">{ownSendingLabel}</p>
+        <ProgressBar
+          size="sm"
+          value={percent ?? 0}
+          indeterminate={percent === null || percent === 100}
+          label={ownSendingLabel}
+        />
+      </div>
     {/if}
 
     {#if publishResult}
@@ -1955,6 +1985,12 @@
 
   .export-option__warning {
     color: var(--color-warning);
+  }
+
+  .collection-publish-progress {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
   }
 
   .collection-text-export-notice {

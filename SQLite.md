@@ -3,14 +3,14 @@
 **English:** [SQLite.en.md](./SQLite.en.md)  
 **Ver también:** [DOCUMENTACION.md](./DOCUMENTACION.md) · [ARQUITECTURA.md](./ARQUITECTURA.md) · [DATABASE_DEBUGGING.md](./DATABASE_DEBUGGING.md)
 
-Guía operativa del esquema SQLite actual, su creación en runtime y las consultas de diagnóstico. El horizonte migrado es **`0066_transcription_versions`** (66 migraciones, `0001`–`0066`).
+Guía operativa del esquema SQLite actual, su creación en runtime y las consultas de diagnóstico. El horizonte migrado es **`0072_extraction_trials`** (72 migraciones, `0001`–`0072`).
 
 ## Contrato actual en una mirada
 
 | Capa | Autoridad | Qué crea |
 |---|---|---|
-| Esquema migrado | `packages/store/src/migrations/*.sql` (`0001`..`0066`), aplicado por Rust (`apps/desktop/src-tauri/src/db/migrations.rs`); fixture `schema_full.sql` | Tablas de negocio, procesamiento por lotes, Escritura, Zotero/Biblioteca, capturas web, esquemas propios, historial de procesos, alias, versiones de transcripción, `vec_assets`, `rag_chunks`, FTS e índices/triggers de migración |
-| Inicio/runtime Rust | `db/repairs.rs`, `db/schema_audit.rs`, `settings.rs`, `nlp/embeddings.rs`, `sync/schema.rs` | Reparaciones idempotentes, auditoría de triggers/vistas, `app_settings`, `rag_asset_embedding_state` y trece tablas `sync_*` |
+| Esquema migrado | `packages/store/src/migrations/*.sql` (`0001`..`0072`), aplicado por Rust (`apps/desktop/src-tauri/src/db/migrations.rs`); fixture `schema_full.sql` | Tablas de negocio, procesamiento por lotes, Escritura, Zotero/Biblioteca, capturas web, esquemas propios, historial de procesos, alias, versiones de transcripción, `vec_assets`, `rag_chunks`, FTS e índices/triggers de migración |
+| Inicio/runtime Rust | `db/repairs.rs`, `db/schema_audit.rs`, `db/commands/graph/marks.rs`, `settings.rs`, `nlp/embeddings.rs`, `sync/schema.rs` | Reparaciones idempotentes, auditoría de triggers/vistas, `app_settings`, `rag_asset_embedding_state` y trece tablas `sync_*` |
 | Internas de SQLite/FTS5 | SQLite | `sqlite_sequence` y tablas shadow de `fts_items`, `rag_chunks_fts` y `bibliographic_profile_fts` |
 
 `packages/store/src/schema.ts` es un modelo ORM parcial. No reemplaza al DDL migrado ni al DDL creado por Rust. El registro de migraciones que usa el renderer (`packages/store/src/migrations.generated.ts`) se genera desde los `.sql` con `pnpm --filter @entropia/store generate-migrations`; las notas de diseño de cada migración están en `packages/store/src/migrations/NOTES.md`.
@@ -55,7 +55,7 @@ Las copias de seguridad (**Configuración → Copias**) son carpetas `entropia-b
 5. El renderer ejecuta `runMigrations()` solo como verificación: comprueba que el horizonte esté aplicado y no ejecuta DDL. Desde la Fase 4.4a un authorizer de SQLite rechaza toda sentencia de esquema (CREATE/DROP/ALTER, REINDEX, ANALYZE) que venga del renderer.
 6. Al cerrar, si conviene, la app compacta la base con `VACUUM` y la pasa a `auto_vacuum = INCREMENTAL` (`db/compact.rs`); desde entonces recupera páginas libres de a tramos al iniciar.
 
-`apps/desktop/src-tauri/tests/fixtures/schema_full.sql` representa el resultado migrado de una instalación nueva y `schema_canonical.json` es el volcado canónico que ata el runner de Rust al de TypeScript. No incluyen las tablas exclusivamente runtime (`app_settings`, `rag_asset_embedding_state`, `sync_*`) ni las tablas shadow que SQLite crea al materializar FTS5.
+`apps/desktop/src-tauri/tests/fixtures/schema_full.sql` representa el resultado migrado de una instalación nueva y `schema_canonical.json` es el volcado canónico que ata el runner de Rust al de TypeScript. No incluyen las tablas exclusivamente runtime (`app_settings`, `dev_graph_marks`, `rag_asset_embedding_state`, `sync_*`) ni las tablas shadow que SQLite crea al materializar FTS5.
 
 ## Clasificación de tablas
 
@@ -80,9 +80,9 @@ Las copias de seguridad (**Configuración → Copias**) son carpetas `entropia-b
 
 ### Capturas web y esquemas propios (`0057`, `0058`)
 
-`web_sources`, `web_captures` (capturas del Navegador) y `extraction_schemas`, `extraction_records` (esquemas propios de Lotes; locales, no se sincronizan).
+`web_sources`, `web_captures` (capturas del Navegador) y `extraction_schemas`, `extraction_schema_versions`, `extraction_runs`, `extraction_records` (esquemas propios de Lotes) y `extraction_trial_samples`, `extraction_trial_assets`, `extraction_trial_results` (pruebas de un esquema sobre una muestra aleatoria, separadas de los resultados definitivos). Las tablas `extraction_*` son locales, no se sincronizan.
 
-### Anotaciones, historial de procesos, alias y versiones (`0059`–`0066`)
+### Anotaciones, historial de procesos, alias y versiones (`0059`–`0072`)
 
 - `0059_zotero_annotations`: `zotero_annotation_items` y `zotero_annotation_sync_state`, anotaciones de los PDF de la Biblioteca con su estado de sincronización con la Web API de Zotero (`sync_state IN ('synced','pending','waiting_parent','conflict','error')`). Locales: cada equipo las obtiene de Zotero.
 - `0060_processing_ocr_correction_summary_tasks`: reconstruye `processing_tasks` y sus tablas hijas para sumar los `kind` `ocr_correction` y `summary` (lotes de corrección OCR y resúmenes por página).
@@ -92,6 +92,12 @@ Las copias de seguridad (**Configuración → Copias**) son carpetas `entropia-b
 - `0064_derived_source_path`: columnas `source_path` y `source_sha256` en `layouts` y `extractions` (archivo del que surgieron, para detectar otra versión de la imagen). Sincronizadas; `NULL` = origen desconocido.
 - `0065_entity_aliases`: `entity_aliases` (`alias_key` UNIQUE, `alias`, `canonical`), alias globales de entidades. Sincronizada (en `SYNCED_TABLES`, habilitada por la capacidad `entity-aliases-v1`).
 - `0066_transcription_versions`: `transcription_versions` (`asset_id` CASCADE, `text_content`, `language`, `duration_ms`, `model`, `segments`, `confidence`, `transcribed_at`, `replaced_at`), instantáneas de transcripciones previas reemplazadas al retranscribir un asset (`transcriptions` conserva una sola fila vigente por asset). Local al dispositivo, no se sincroniza.
+- `0067_extraction_schema_versions`: `extraction_schema_versions` (versiones inmutables del contenido de cada esquema) y `extraction_runs` (una fila por tarea de extracción ejecutada); columnas `run_id` y `schema_version_id` en `extraction_records`. Local.
+- `0068_processing_preprocess_tasks`: reconstruye `processing_tasks` y sus tablas hijas para sumar el `kind` del preprocesamiento de imágenes por lotes.
+- `0069_extractions_edited_by_hand`: columna `edited_by_hand_at` en `extractions` (cuándo se editó el texto a mano; `NULL` si no se editó).
+- `0070_schema_guidance`: columnas `clarifications` y `output_example_json` en `extraction_schemas` y `extraction_schema_versions`. Local.
+- `0071_extraction_record_original`: columna `original_record_json` en `extraction_records` (el registro original antes de la primera corrección manual). Local.
+- `0072_extraction_trials`: `extraction_trial_samples`, `extraction_trial_assets` y `extraction_trial_results`, pruebas de un esquema sobre 1 a 10 assets al azar; cada resultado guarda versión del esquema, proveedor, modelo y parámetros, y exactamente uno de `records_json` o `error`. Local.
 
 Cada columna nueva de una tabla sincronizada y cada migración nueva elevan el `schema_tag` de la cuenta en el primer push de un equipo actualizado; los equipos sin actualizar descartan las columnas o tablas desconocidas al aplicar. Ver `packages/store/src/migrations/NOTES.md`.
 
@@ -100,6 +106,8 @@ Cada columna nueva de una tabla sincronizada y cada migración nueva elevan el `
 `_migrations`, `vec_assets`, `rag_chunks`, `fts_items`, `fts_items_vocab`, `rag_chunks_fts`.
 
 ### Creadas o gestionadas en runtime Rust
+
+La primera lectura del grafo en Lite o Pro instala `dev_graph_marks` y nueve disparadores locales. Pese al nombre histórico, esta tabla privada no es exclusiva de desarrollo. Guarda una marca aleatoria por colección consultada, no el contenido de los pasajes. No entra en `_migrations` ni en `sync_oplog` y no eleva `schema_tag`. Al reabrir, la auditoría verifica las definiciones de los disparadores y el grafo debe volver a validar el contenido.
 
 `app_settings`, `rag_asset_embedding_state` y trece tablas `sync_*`: `sync_meta`, `sync_oplog`, `sync_row_versions`, `sync_conflicts`, `sync_pending_rows`, `sync_pending_blobs`, `sync_web_pending_blobs`, `sync_pending_fts`, `sync_topic_aliases`, `sync_blob_index`, `sync_derived_vectors`, `sync_derived_ocr_pages`, `sync_derived_contracts`.
 
@@ -184,8 +192,13 @@ entropia.sqlite
 ├── migrado: capturas web y esquemas propios
 │   ├── web_sources: id, original_url, final_url, canonical_url, title, site_name, first_accessed_at, created_at, updated_at
 │   ├── web_captures: id, web_source_id, accessed_at, final_url, kind, mime_type, text, text_rel_path, quote_prefix, quote_suffix, rel_path, sha256, hash_of, size_bytes, extractor_version, title, created_at
-│   ├── extraction_schemas: id, name, fields_json, model, created_at, updated_at
-│   └── extraction_records: id, schema_id, asset_id, item_id, record_json, created_at
+│   ├── extraction_schemas: id, name, fields_json, model, created_at, updated_at, clarifications, output_example_json
+│   ├── extraction_schema_versions: id, schema_id, version_no, fields_json, model, protocol_hash, created_at, clarifications, output_example_json
+│   ├── extraction_runs: id, schema_id, schema_version_id, asset_id, provider, model_id, record_count, created_at
+│   ├── extraction_records: id, schema_id, asset_id, item_id, record_json, created_at, run_id, schema_version_id, original_record_json
+│   ├── extraction_trial_samples: id, schema_id, created_at
+│   ├── extraction_trial_assets: sample_id, asset_id, position
+│   └── extraction_trial_results: sample_id, asset_id, run_no, schema_version_no, provider, model_id, params_json, records_json, error, created_at
 ├── migrado: historial de procesos, alias y versiones
 │   ├── asset_process_events: id, asset_id, process, tool, tool_version, model, model_version, app_version, params_json, input_sha256, output_sha256, created_at
 │   ├── entity_aliases: id, alias_key, alias, canonical, created_at, updated_at
@@ -200,6 +213,7 @@ entropia.sqlite
 │   └── bibliographic_profile_fts: item_id, canonical_text
 ├── runtime Rust
 │   ├── app_settings: key, value
+│   ├── dev_graph_marks: id, stamp
 │   ├── rag_asset_embedding_state: asset_id, item_id, rag_incomplete, failure_count, next_retry_at_ms, last_error, updated_at_ms
 │   ├── sync_meta: key, value
 │   ├── sync_oplog: seq, table_name, row_id, op, changed_at
@@ -326,7 +340,7 @@ El resto de PK son `TEXT` UUIDv4; la PK de `vec_assets` es `asset_id`.
 
 `rag_chunks.source_id` apunta lógicamente a `extractions.id` o `transcriptions.id` según `source_kind`, pero no tiene FK física. Lo mismo ocurre con varias referencias auxiliares y sync: su integridad depende del runtime.
 
-### Familias nuevas (`0032`–`0066`)
+### Familias nuevas (`0032`–`0072`)
 
 | Tabla | PK | FK físicas y constraints principales |
 |---|---|---|
@@ -355,6 +369,11 @@ El resto de PK son `TEXT` UUIDv4; la PK de `vec_assets` es `asset_id`.
 | `bibliographic_ingest_operations` | `id` | `library_id -> zotero_libraries.id ON DELETE CASCADE` |
 | `web_captures` | `id` | `web_source_id -> web_sources.id ON DELETE CASCADE` |
 | `extraction_records` | `id` | `schema_id -> extraction_schemas.id` y `asset_id -> assets.id`, ambas CASCADE |
+| `extraction_schema_versions` | `id` | `schema_id -> extraction_schemas.id ON DELETE CASCADE`; UNIQUE(`schema_id`, `version_no`) |
+| `extraction_runs` | `id` | `asset_id -> assets.id ON DELETE CASCADE`; `schema_version_id -> extraction_schema_versions.id ON DELETE SET NULL`; `schema_id` sin FK |
+| `extraction_trial_samples` | `id` | `schema_id -> extraction_schemas.id ON DELETE CASCADE` |
+| `extraction_trial_assets` | `(sample_id, asset_id)` | `sample_id -> extraction_trial_samples.id` y `asset_id -> assets.id`, ambas CASCADE |
+| `extraction_trial_results` | `(sample_id, asset_id, run_no)` | `(sample_id, asset_id) -> extraction_trial_assets ON DELETE CASCADE`; exactamente uno de `records_json` / `error` |
 | `zotero_annotation_items`, `zotero_annotation_sync_state` | `(library_row_id, …)` | `library_row_id -> zotero_libraries.id ON DELETE CASCADE`; sin FK a `zotero_attachments` a propósito; `zotero_annotation_items` valida `length(annotation_key) = 8`, `sync_state` y `local_deleted = 0 OR local_json IS NULL` |
 | `asset_process_events` | `id` | `asset_id -> assets.id ON DELETE CASCADE`; `params_json` válido como JSON |
 | `entity_aliases` | `id` | `alias_key` UNIQUE; sin FK (los alias se resuelven por texto) |
@@ -383,7 +402,7 @@ El resto de PK son `TEXT` UUIDv4; la PK de `vec_assets` es `asset_id`.
 - Lotes: `idx_processing_batches_priority`, `idx_processing_tasks_state_id`, `idx_processing_tasks_claimable`, `idx_processing_tasks_subject_active_unique` (UNIQUE parcial), `idx_processing_batch_tasks_batch`, `idx_processing_batch_tasks_task`, `idx_processing_batch_tasks_dependency`, `idx_processing_members_batch_asset`, `idx_processing_attempts_task`.
 - Escritura: `idx_writing_documents_status_updated`, `idx_writing_document_versions_document`, `idx_writing_journal_replay`, `idx_writing_document_citations_asset`, `idx_writing_zotero_citations_item`, `idx_writing_document_collections_collection`, `idx_writing_provenance_events_document`, `idx_writing_agent_suggestions_document`.
 - Zotero/Biblioteca: índices de identidad por biblioteca (`idx_bibliographic_items_library_key`, `idx_zotero_collections_library_key`, `idx_zotero_tags_library_text`, `idx_zotero_attachments_item_key`, `idx_zotero_libraries_identity`), `idx_bibliographic_items_title`, `idx_bibliographic_chunks_item`, `idx_bibliographic_page_texts_attachment`, `idx_bibliographic_generations_single_active`, los índices por hash y generación de los embeddings y los índices de anotaciones PDF (`idx_zotero_annotation_items_parent(library_row_id, parent_key)` e `idx_zotero_annotation_items_state(library_row_id, sync_state)`).
-- Capturas web, esquemas propios, historial, alias y versiones: `idx_web_sources_final_url`, `idx_web_sources_updated`, `idx_web_captures_source`, `idx_extraction_records_schema_asset`, `idx_asset_process_events_asset(asset_id, created_at)` e `idx_transcription_versions_asset(asset_id, replaced_at)`. (`entity_aliases` y `zotero_annotation_sync_state` no definen índices secundarios explícitos: operan sobre sus índices automáticos de PK/`UNIQUE`, incluido `entity_aliases.alias_key`.)
+- Capturas web, esquemas propios, historial, alias y versiones: `idx_web_sources_final_url`, `idx_web_sources_updated`, `idx_web_captures_source`, `idx_extraction_records_schema_asset`, `idx_extraction_runs_schema_asset`, `idx_extraction_trial_samples_schema`, `idx_extraction_trial_assets_asset`, `idx_asset_process_events_asset(asset_id, created_at)` e `idx_transcription_versions_asset(asset_id, replaced_at)`. (`entity_aliases` y `zotero_annotation_sync_state` no definen índices secundarios explícitos: operan sobre sus índices automáticos de PK/`UNIQUE`, incluido `entity_aliases.alias_key`.)
 
 SQLite también crea índices automáticos para PK/UNIQUE; no se enumeran porque sus nombres `sqlite_autoindex_*` son detalles de implementación.
 
@@ -396,6 +415,7 @@ SQLite también crea índices automáticos para PK/UNIQUE; no se enumeran porque
 | `trg_processing_extractions_*`, `trg_processing_transcriptions_*` | 6 | INSERT/UPDATE/DELETE sobre `extractions` y `transcriptions` | Marcan la revisión de origen del asset en `processing_asset_revisions` para que el lote invalide embeddings viejos |
 | `processing_tasks_settle_dependents` | 1 | `processing_tasks` | Cuando una tarea termina, pasa a `pending` las tareas bloqueadas que dependían de ella o, si no tuvo éxito, las marca `failed` con `dependency_failed` |
 | `bibliographic_profile_fts_*` | 3 | INSERT/UPDATE/DELETE sobre `bibliographic_semantic_profiles` | Mantienen `bibliographic_profile_fts` |
+| `dev_graph_*` | 9 | `items`, `triples`, `entities` | Renuevan las marcas de las colecciones afectadas incluso durante un pull, sin generar envíos |
 | `trg_sync_*` | 57 | 19 tablas x INSERT/UPDATE/DELETE | Agrega operaciones a `sync_oplog` cuando capture está habilitado y no se está aplicando un pull |
 
 La allowlist sync exacta (`SYNCED_TABLES` en `apps/desktop/src-tauri/src/sync/capture.rs`) es: `collections`, `items`, `assets`, `notes`, `annotations`, `extractions`, `transcriptions`, `layouts`, `entities`, `triples`, `topics`, `item_topics`, `llm_results`, `rag_conversations`, `rag_messages`, `vec_assets`, `web_sources`, `web_captures` (estas dos solo viajan si el servidor anuncia la capacidad `web-capture-v1`) y `entity_aliases` (habilitada por la capacidad `entity-aliases-v1`).
@@ -495,6 +515,8 @@ zotero_attachments 1 ── 0..1 bibliographic_extractions, N bibliographic_page
 bibliographic_chunks 1 ── N bibliographic_chunk_spans / bibliographic_chunk_embeddings
 
 extraction_schemas 1 ── N extraction_records N ── 1 assets
+extraction_schemas 1 ── N extraction_trial_samples 1 ── N extraction_trial_assets N ── 1 assets
+extraction_trial_assets 1 ── N extraction_trial_results
 web_sources 1 ── N web_captures
 ```
 
@@ -543,7 +565,7 @@ LIMIT 10;
 
 SELECT name
 FROM _migrations
-WHERE name = '0066_transcription_versions';
+WHERE name = '0072_extraction_trials';
 
 -- Si aparece alguna, una migración de reconstrucción no terminó.
 SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '\_backup\_%' ESCAPE '\';
@@ -830,7 +852,7 @@ ORDER BY s.name;
 ## Checklist de diagnóstico
 
 1. Confirmar que se abrió la base correcta: la compartida o la de un perfil de desarrollo, y no una copia de seguridad.
-2. Verificar que `_migrations` contenga `0066_transcription_versions`, el horizonte actual, y que no queden tablas `_backup_*`.
+2. Verificar que `_migrations` contenga `0072_extraction_trials`, el horizonte actual, y que no queden tablas `_backup_*`.
 3. Revisar `PRAGMA foreign_keys`, `journal_mode` y la estructura real con `table_xinfo`/`index_list`.
 4. Para FTS de ítems, unir `fts_items` con `items` por `rowid`; no leer payload de la tabla contentless.
 5. Para RAG, revisar en conjunto `vec_assets`, `rag_chunks`, `rag_chunks_fts` y `rag_asset_embedding_state`.

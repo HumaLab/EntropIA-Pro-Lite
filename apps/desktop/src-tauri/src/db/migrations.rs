@@ -213,6 +213,7 @@ static REGISTRY: &[Migration] = &[
     migration!("0069_extractions_edited_by_hand", Atomic),
     migration!("0070_schema_guidance", Atomic),
     migration!("0071_extraction_record_original", Atomic),
+    migration!("0072_extraction_trials", Atomic),
 ];
 
 // ---------------------------------------------------------------------------
@@ -702,8 +703,8 @@ mod tests {
         );
         assert_eq!(
             from_registry.len(),
-            71,
-            "the Phase 4 shell must keep all 71 migrations"
+            72,
+            "the Phase 4 shell must keep all 72 migrations"
         );
     }
 
@@ -726,7 +727,7 @@ mod tests {
         );
         assert_eq!(
             expected.len(),
-            40,
+            41,
             "the TS atomic condition changed shape; re-check the extractor"
         );
     }
@@ -738,7 +739,7 @@ mod tests {
             apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply everything");
         assert_eq!(
             report.applied.len(),
-            71,
+            72,
             "every registry migration must run once"
         );
         assert_matches_canonical_fixture(
@@ -878,7 +879,8 @@ mod tests {
                 "0068_processing_preprocess_tasks",
                 "0069_extractions_edited_by_hand",
                 "0070_schema_guidance",
-                "0071_extraction_record_original"
+                "0071_extraction_record_original",
+                "0072_extraction_trials"
             ]
         );
 
@@ -994,7 +996,8 @@ mod tests {
             vec![
                 "0069_extractions_edited_by_hand",
                 "0070_schema_guidance",
-                "0071_extraction_record_original"
+                "0071_extraction_record_original",
+                "0072_extraction_trials"
             ]
         );
 
@@ -1034,7 +1037,8 @@ mod tests {
                 "0068_processing_preprocess_tasks",
                 "0069_extractions_edited_by_hand",
                 "0070_schema_guidance",
-                "0071_extraction_record_original"
+                "0071_extraction_record_original",
+                "0072_extraction_trials"
             ]
         );
         assert!(table_exists(&conn, "entity_aliases"));
@@ -1546,8 +1550,11 @@ mod tests {
         .expect("link the record to its run and version");
 
         let report =
-            apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply 0071");
-        assert_eq!(report.applied, vec!["0071_extraction_record_original"]);
+            apply_migrations_with(&mut conn, REGISTRY, &fixed_clock()).expect("apply 0071 on");
+        assert_eq!(
+            report.applied,
+            vec!["0071_extraction_record_original", "0072_extraction_trials"]
+        );
         let upgraded: (String, String, String, Option<String>) = conn
             .query_row(
                 "SELECT record_json, run_id, schema_version_id, original_record_json

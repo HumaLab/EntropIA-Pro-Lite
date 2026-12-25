@@ -329,6 +329,23 @@ pub trait PageOcrProvider: Send + Sync {
         Err("pdf_mode_unsupported: this provider reads page images only".to_string())
     }
 
+    /// Whether the engine can run now, asked once before a work's first page.
+    fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// What the queue does with one of this engine's failures.
+    fn map_error(&self, error: &str) -> crate::processing::scheduler::ExecOutput {
+        map_page_ocr_error(error)
+    }
+
+    /// The name a settled page is checkpointed under, followed by its number.
+    /// An engine that takes turns with another needs its own: a resumed work
+    /// must not take the other's pages for this one's.
+    fn page_unit(&self) -> &'static str {
+        "ocr-page"
+    }
+
     fn name(&self) -> &str;
 
     /// The model this provider bills against — the second half of the OCR

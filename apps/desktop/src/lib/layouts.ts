@@ -1,6 +1,7 @@
 import type { AssetLayout, LayoutBlock, LayoutBoundingBox, LayoutRegion } from '@entropia/store'
 import { invoke } from '@tauri-apps/api/core'
 import { getStore } from './db'
+import { previewText } from './preview-text'
 
 export type { AssetLayout } from '@entropia/store'
 
@@ -376,7 +377,7 @@ export function matchLayoutRegionToBlock(
 }
 
 function normalizeTextPreview(value: string) {
-  const compact = value.replace(/\s+/g, ' ').trim()
+  const compact = previewText(value)
   if (compact.length <= BLOCK_PREVIEW_MAX) {
     return compact
   }

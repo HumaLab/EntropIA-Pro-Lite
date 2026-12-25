@@ -381,7 +381,7 @@ describe('AgentApprovalDialog', () => {
     expect(dialog).toHaveTextContent('¿Qué ocurrió en Alfa?')
     expect(dialog).toHaveTextContent('Alfa')
     expect(dialog).toHaveTextContent('hasta 15 llamadas LLM')
-    expect(dialog).toHaveTextContent('máx. USD 1.25')
+    expect(dialog).toHaveTextContent('máx. USD 1,25')
     expect(dialog).toHaveTextContent('cronologia')
     expect(dialog).toHaveTextContent('llamadas pagas a tu proveedor de IA')
     expect(within(dialog).getByRole('button', { name: 'Aprobar' })).toBeInTheDocument()

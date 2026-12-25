@@ -97,6 +97,12 @@ pub trait OcrProvider: Send + Sync {
     /// bounding boxes, or an error message on failure.
     fn recognize(&self, image_bytes: &[u8]) -> Result<OcrOutput, String>;
 
+    /// The clockwise turn that brings `page` upright, 0 when it already is or
+    /// the provider cannot tell.
+    fn upright_turn(&self, _page: &image::DynamicImage) -> i32 {
+        0
+    }
+
     /// Recognize text without applying orientation correction.
     ///
     /// Used for per-region OCR after layout detection, where each crop is
@@ -112,8 +118,7 @@ pub trait OcrProvider: Send + Sync {
     /// `recognize` for providers that do not expose a separate
     /// no-orientation path.
     ///
-    /// Layout-aware OCRL reads each box through it; Lite has no such path.
-    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
+    /// Layout-aware OCRL reads each box through it.
     fn recognize_no_ori(&self, image: &image::DynamicImage) -> Result<OcrOutput, String> {
         let mut png = Vec::new();
         image
@@ -131,7 +136,6 @@ pub trait OcrProvider: Send + Sync {
     /// The default reads the whole page and filters the lines afterwards;
     /// a provider that can detect lines without reading them should only
     /// read the wanted ones.
-    #[cfg_attr(not(feature = "paddle-ocr"), allow(dead_code))]
     fn read_lines_where(
         &self,
         page: &image::DynamicImage,

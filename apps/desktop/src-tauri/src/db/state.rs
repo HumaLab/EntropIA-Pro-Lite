@@ -9,6 +9,10 @@ pub struct AppDbState {
     pub worker_conn: Arc<Mutex<Connection>>,
     /// Path to the SQLite file — needed by subsystems that open their own connections.
     pub db_path: PathBuf,
+    /// Read-only connection for the graph's first drawing, opened by its first
+    /// read so it never waits for `ui_conn` or `worker_conn`.
+    pub(crate) graph_read_conn: Arc<Mutex<Option<Connection>>>,
+    pub(crate) graph_marks: Arc<super::commands::graph::marks::Marks>,
 }
 
 impl AppDbState {
@@ -16,6 +20,8 @@ impl AppDbState {
         Self {
             ui_conn: Arc::new(Mutex::new(ui_conn)),
             worker_conn: Arc::new(Mutex::new(worker_conn)),
+            graph_read_conn: Default::default(),
+            graph_marks: Default::default(),
             db_path,
         }
     }

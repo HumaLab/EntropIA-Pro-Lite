@@ -145,7 +145,7 @@ describe('describeCapture', () => {
     expect(view.accessedUtc).toBe('2026-09-30T12:00:00Z')
     expect(view.accessedLocal).toContain('09:00')
     expect(view.shortSha).toBe('ba7816bf8f01')
-    expect(view.size).toBe('2.0 KB')
+    expect(view.size).toBe('2,0 KB')
     expect(view.file).toBe('present')
     expect(view.preview).toBe('The readable text')
   })

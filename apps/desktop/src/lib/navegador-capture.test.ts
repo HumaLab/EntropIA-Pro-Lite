@@ -103,11 +103,11 @@ describe('formatBytes', () => {
   it.each([
     [0, '0 B'],
     [512, '512 B'],
-    [1024, '1.0 KB'],
-    [1536, '1.5 KB'],
-    [1_500_000, '1.4 MB'],
-    [104_857_600, '100.0 MB'],
-    [3 * 1024 ** 3, '3.0 GB'],
+    [1024, '1,0 KB'],
+    [1536, '1,5 KB'],
+    [1_500_000, '1,4 MB'],
+    [104_857_600, '100,0 MB'],
+    [3 * 1024 ** 3, '3,0 GB'],
   ])('formats %d as %s', (bytes, text) => {
     expect(formatBytes(bytes)).toBe(text)
   })
@@ -183,7 +183,7 @@ describe('describeDownload', () => {
   it('shows a verified pdf', () => {
     const view = describeDownload(download())
     expect(view.fileName).toBe('paper.pdf')
-    expect(view.size).toBe('1.4 MB')
+    expect(view.size).toBe('1,4 MB')
     expect(view.shortSha).toBe('ba7816bf8f01')
     expect(view.status).toBe('ready')
     expect(view.reason).toBeNull()
@@ -208,7 +208,7 @@ describe('describeDownload', () => {
     expect(view.status).toBe('saved')
     expect(view.savedTo).toBe('C:/Users/x/Downloads')
     expect(view.shortSha).toBe('')
-    expect(view.size).toBe('2.0 KB')
+    expect(view.size).toBe('2,0 KB')
   })
 
   it('has no folder to show for a file EntropIA keeps', () => {
