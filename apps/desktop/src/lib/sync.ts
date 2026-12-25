@@ -253,6 +253,26 @@ export function syncSetScope(scope: SyncScope): Promise<void> {
   return invoke<void>('sync_set_scope', { scope })
 }
 
+/** What one choice still has to upload from this device. */
+export interface SyncScopeSpace {
+  files: number
+  bytes: number
+  fits: boolean
+}
+
+export interface SyncSpaceCheck {
+  used_bytes: number
+  /** `0` = unlimited. */
+  quota_bytes: number
+  writings: SyncScopeSpace
+  all: SyncScopeSpace
+}
+
+/** How much each choice would upload from this device, and whether the account has room for it. */
+export function syncCheckSpace(): Promise<SyncSpaceCheck> {
+  return invoke<SyncSpaceCheck>('sync_check_space')
+}
+
 /** What the account syncs, as this device last knew it (default: `writings`). */
 export function syncGetScope(): Promise<SyncScope> {
   return invoke<SyncScope>('sync_get_scope')
@@ -418,6 +438,8 @@ export function describeSyncError(error: unknown): string {
   if (lower.includes('sync_server_refused_in_dev_profile')) return t('sync.error.devProfileServer')
 
   // HTTP status / stable code mapping (DESIGN §11, PROTOCOL "Errores").
+  // Before the status codes: its byte counts may contain one.
+  if (lower.includes('sync_scope_without_room')) return t('sync.error.scopeWithoutRoom')
   if (lower.includes('426') || lower.includes('schema_upgrade_required')) return t('sync.error.426')
   if (lower.includes('507') || lower.includes('insufficient_storage')) return t('sync.error.507')
   if (lower.includes('blob_too_large')) return t('sync.error.blobTooLarge')

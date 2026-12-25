@@ -1325,6 +1325,7 @@
 - «La sincronización está desactivada en el perfil de desarrollo aislado.»
 - «La sincronización está tardando más de lo esperado. Sigue sola: probá de nuevo en un rato.»
 - «La sincronización necesita el llavero del sistema y no hay ninguno disponible. En Linux, instalá gnome-keyring o KWallet y creá un llavero predeterminado (por ejemplo, con la app «Contraseñas y claves»); después volvé a iniciar sesión.»
+- «No hay espacio en la nube para sincronizar todo. Pedí más espacio o seguí con «Solo escritos».»
 - «No se pudieron cargar las notificaciones.»
 - «No se pudieron cargar los planes.»
 - «No se pudo completar la operación de sincronización.»
@@ -3575,7 +3576,7 @@
 
 ## Sincronización
 
-### card (1/2)
+### card (1/3)
 
 - «A este equipo le falta bajar {count} archivo: si liberás ahora y no está en otro equipo, se pierde.»
 - «A este equipo le faltan bajar {count} archivos: si liberás ahora y no están en otro equipo, se pierden.»
@@ -3589,6 +3590,7 @@
 - «Borrar datos del servidor»
 - «Borrar mis datos del servidor»
 - «Borrar todo»
+- «Calculando cuánto ocupa…»
 - «Cancelar» `sync.card.deleteAccountCancel, sync.card.fullResyncCancel, sync.card.revokeDeviceCancel`
 - «Cerrando sesión…»
 - «Cerrar sesión»
@@ -3603,7 +3605,9 @@
 - «Dispositivos»
 - «El dispositivo «{name}» perderá el acceso a la cuenta. ¿Confirmás?»
 - «Email»
+- «Espacio libre en la nube: {free} de {total}.»
 - «Este dispositivo»
+- «Este equipo tiene {size} para subir y quedan {free} libres. Podés seguir con «Solo escritos» o pedir más espacio.»
 - «Este equipo todavía no terminó de bajar tu biblioteca: si liberás ahora, lo que falte y no esté en otro equipo se pierde.»
 - «Esto borra de forma permanente todos tus datos y archivos del servidor. Tus datos locales quedan intactos. Ingresá tu contraseña para confirmar.»
 - «Filas: {count}»
@@ -3626,6 +3630,10 @@
 - «Ocultar detalle»
 - «Pedir más espacio»
 - «Plan: {plan}»
+- «Por subir desde este equipo: {size}.»
+
+### card (2/3)
+
 - «Quita de la nube las colecciones, las fotos y los archivos. Tus escritos quedan. No borra nada de tus equipos.»
 - «Re-verificación encolada.»
 - «Re-verificar archivos»
@@ -3633,9 +3641,6 @@
 - «Registrar cuenta»
 - «Rehacer sincronización»
 - «Rehacer sincronización completa»
-
-### card (2/2)
-
 - «Resincronización completa en marcha.»
 - «Revocar» `sync.card.deviceRevoke, sync.card.revokeDeviceConfirm`
 - «Revocar dispositivo»
@@ -3654,6 +3659,7 @@
 - «Sincronizar todo»
 - «Sincronizá tus escritos, o todos tus datos y archivos, entre dispositivos. Es opcional: si no la activás, nada sale de tu equipo.»
 - «Solo escritos»
+- «Sus imágenes ocupan {size} y quedan {free} libres. Los escritos sin imágenes se sincronizan igual; los que tengan imágenes que no entren esperan en este equipo hasta que haya lugar.»
 - «Tabla {table} · fila {row}»
 - «También las colecciones, las fotos, los archivos y el resto de la base de datos. Ocupa más espacio.»
 - «También podés liberar espacio en la nube, con el botón de la zona de riesgo, más abajo.»
@@ -3661,6 +3667,7 @@
 - «Todavía no se sincronizó»
 - «Todo»
 - «Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.»
+- «Tus escritos no entran en tu plan»
 - «URL del servidor»
 - «Un archivo no se puede sincronizar»
 - «Usá una URL https (o http solo para localhost).»
@@ -3671,6 +3678,10 @@
 - «https://sync.tu-dominio.com»
 - «tu@email.com»
 - «{count} conflictos pendientes. El detalle se registró como advertencia en Logs.»
+- ««Todo» no entra en tu plan»
+
+### card (3/3)
+
 - ««{file}» ({size}) fue rechazado por el servidor por exceder el tamaño máximo. Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
 - ««{file}» ({size}) supera el límite del servidor ({limit}). Pedí al administrador del servidor que suba el límite o reemplazá el archivo por uno más chico.»
 - «¿Liberar espacio en la nube?»

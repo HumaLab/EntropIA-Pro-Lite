@@ -37,11 +37,13 @@
     syncSetAuto,
     syncGetScope,
     syncSetScope,
+    syncCheckSpace,
     type LibraryMissing,
     type PlanCatalogItem,
     type SyncConflict,
     type SyncDevice,
     type SyncScope,
+    type SyncSpaceCheck,
     type SyncStatus,
     type SyncUsage,
   } from '$lib/sync'
@@ -78,7 +80,10 @@
     const synced = next.last_sync_at && next.last_sync_at !== status.last_sync_at
     status = next
     // The pass may have brought a choice made on another device.
-    if (synced) void refreshScope()
+    if (synced) {
+      void refreshScope()
+      void refreshSpace()
+    }
   })
 
   const loggedIn = $derived(status.state !== 'disabled')
@@ -112,6 +117,18 @@
   )
   /** «Todo» is marked but waits for its confirmation. */
   let showScopeAll = $state(false)
+
+  // ── Room in the account for each choice ──
+  let space = $state<SyncSpaceCheck | null>(null)
+  let checkingSpace = $state(false)
+  const freeSpace = $derived(space ? Math.max(space.quota_bytes - space.used_bytes, 0) : 0)
+  /** The first check decides whether «Todo» can be chosen; the server settles it if it fails. */
+  const allBlocked = $derived(scope === 'writings' && (space ? !space.all.fits : checkingSpace))
+  const noRoom = $derived.by(() => {
+    if (!space || scope !== 'writings') return null
+    if (!space.writings.fits) return 'Writings' as const
+    return space.all.fits ? null : ('All' as const)
+  })
 
   // ── Auto-sync ──
   let autoEnabled = $state(true)
@@ -220,7 +237,31 @@
       refreshConflicts(),
       refreshScope(),
       refreshAuto(),
+      refreshSpace(),
     ])
+  }
+
+  async function refreshSpace() {
+    checkingSpace = true
+    try {
+      space = (await syncCheckSpace()) ?? null
+    } catch {
+      // Unknown room: the sizes are not shown, and saving «Todo» checks again.
+      space = null
+    } finally {
+      checkingSpace = false
+    }
+  }
+
+  function refreshRoom() {
+    void refreshUsage()
+    void refreshSpace()
+  }
+
+  /** The option's text, with what it still has to upload from here. */
+  function scopeDescription(text: string, bytes: number | undefined): string {
+    if (bytes === undefined) return text
+    return `${text} ${t('sync.card.spaceToUpload', { size: formatBytes(bytes) })}`
   }
 
   async function refreshScope() {
@@ -376,6 +417,7 @@
       await syncLogout()
       devices = []
       usage = null
+      space = null
       conflicts = []
       syncStore.setStatus(disabledStatus)
     } catch (error) {
@@ -459,6 +501,7 @@
     } catch (error) {
       scope = previous
       setError(error)
+      void refreshSpace()
     }
   }
 
@@ -551,6 +594,7 @@
       deletePassword = ''
       devices = []
       usage = null
+      space = null
       conflicts = []
       await syncStore.refresh()
       setSuccess(t('sync.card.deleteAccountDone'))
@@ -586,7 +630,7 @@
       const { freed_bytes } = await syncFreeLibrary(deletePassword)
       cancelFreeLibrary()
       setSuccess(t('sync.card.freeLibraryDone', { size: formatBytes(freed_bytes) }))
-      await Promise.all([refreshUsage(), syncStore.refresh()])
+      await Promise.all([refreshUsage(), refreshSpace(), syncStore.refresh()])
     } catch (error) {
       passwordDialogError = describeSyncError(error)
       // Another device put the account on «Todo».
@@ -796,18 +840,62 @@
             <RadioCard
               value="writings"
               label={t('sync.card.scopeWritings')}
-              description={t('sync.card.scopeWritingsDescription')}
+              description={scopeDescription(
+                t('sync.card.scopeWritingsDescription'),
+                space?.writings.bytes
+              )}
               wrapDescription
             />
             <RadioCard
               value="all"
               label={t('sync.card.scopeAll')}
-              description={t('sync.card.scopeAllDescription')}
+              description={scopeDescription(t('sync.card.scopeAllDescription'), space?.all.bytes)}
+              disabled={allBlocked}
               wrapDescription
             />
           </RadioGroup>
+          {#if space && space.quota_bytes > 0}
+            <p class="settings__hint">
+              {t('sync.card.spaceFree', {
+                free: formatBytes(freeSpace),
+                total: formatBytes(space.quota_bytes),
+              })}
+            </p>
+          {:else if checkingSpace && !space}
+            <p class="settings__hint" role="status">{t('sync.card.spaceChecking')}</p>
+          {/if}
           <p class="settings__hint">{t('sync.card.scopeHint')}</p>
         </div>
+
+        <!-- ── The account has no room for a choice, before anything is uploaded ── -->
+        {#if space && noRoom && !status.storage_full && !writingsDoNotFit}
+          <div
+            class="sync-card__conflict-summary sync-card__full-row"
+            data-testid="sync-no-room-notice"
+          >
+            <div>
+              <strong>{t(`sync.card.noRoom${noRoom}Title`)}</strong>
+              <p class="settings__hint">
+                {t(`sync.card.noRoom${noRoom}Body`, {
+                  size: formatBytes(noRoom === 'All' ? space.all.bytes : space.writings.bytes),
+                  free: formatBytes(freeSpace),
+                })}
+              </p>
+            </div>
+            {#if !pendingPlanRequest}
+              <div class="sync-card__conflict-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onclick={openPlanModal}
+                  disabled={busy !== null}
+                >
+                  {t('sync.card.storageFullAction')}
+                </Button>
+              </div>
+            {/if}
+          </div>
+        {/if}
 
         <!-- ── Account storage full: files left out of the last push (507) ── -->
         {#if status.storage_full || writingsDoNotFit}
@@ -915,7 +1003,7 @@
         <div class="sync-card__block">
           <div class="sync-card__block-head">
             <h3>{t('sync.card.usageTitle')}</h3>
-            <Button variant="secondary" size="sm" onclick={refreshUsage}>
+            <Button variant="secondary" size="sm" onclick={refreshRoom}>
               {t('sync.card.refreshUsage')}
             </Button>
           </div>

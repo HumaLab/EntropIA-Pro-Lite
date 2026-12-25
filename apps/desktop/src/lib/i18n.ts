@@ -1467,6 +1467,17 @@ const es = {
   'sync.card.scopeAllMessage':
     'Todos tus equipos van a subir sus colecciones, fotos y archivos, y a bajar los de los demás. Puede ocupar mucho espacio y tardar.',
   'sync.card.scopeAllConfirm': 'Sincronizar todo',
+  'sync.card.spaceChecking': 'Calculando cuánto ocupa…',
+  'sync.card.spaceToUpload': 'Por subir desde este equipo: {size}.',
+  'sync.card.spaceFree': 'Espacio libre en la nube: {free} de {total}.',
+  'sync.card.noRoomAllTitle': '«Todo» no entra en tu plan',
+  'sync.card.noRoomAllBody':
+    'Este equipo tiene {size} para subir y quedan {free} libres. Podés seguir con «Solo escritos» o pedir más espacio.',
+  'sync.card.noRoomWritingsTitle': 'Tus escritos no entran en tu plan',
+  'sync.card.noRoomWritingsBody':
+    'Sus imágenes ocupan {size} y quedan {free} libres. Los escritos sin imágenes se sincronizan igual; los que tengan imágenes que no entren esperan en este equipo hasta que haya lugar.',
+  'sync.error.scopeWithoutRoom':
+    'No hay espacio en la nube para sincronizar todo. Pedí más espacio o seguí con «Solo escritos».',
   'sync.card.autoSyncTitle': 'Sincronización automática',
   'sync.card.autoSyncToggle': 'Sincronizar automáticamente',
   'sync.card.autoSyncInterval': 'Intervalo (minutos)',
@@ -6551,6 +6562,17 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'sync.card.scopeAllMessage':
     'All your devices will upload their collections, photos and files, and download those of the others. It can use a lot of storage and take a while.',
   'sync.card.scopeAllConfirm': 'Sync everything',
+  'sync.card.spaceChecking': 'Calculating how much it takes up…',
+  'sync.card.spaceToUpload': 'To upload from this device: {size}.',
+  'sync.card.spaceFree': 'Free cloud storage: {free} of {total}.',
+  'sync.card.noRoomAllTitle': '“Everything” does not fit in your plan',
+  'sync.card.noRoomAllBody':
+    'This device has {size} to upload and {free} is free. You can stay with “Writings only” or ask for more space.',
+  'sync.card.noRoomWritingsTitle': 'Your writings do not fit in your plan',
+  'sync.card.noRoomWritingsBody':
+    'Their images take up {size} and {free} is free. Text-only writings still sync; those with images that do not fit wait on this device until there is room.',
+  'sync.error.scopeWithoutRoom':
+    'There is no cloud storage left to sync everything. Ask for more space or stay with “Writings only”.',
   'sync.card.autoSyncTitle': 'Automatic sync',
   'sync.card.autoSyncToggle': 'Sync automatically',
   'sync.card.autoSyncInterval': 'Interval (minutes)',

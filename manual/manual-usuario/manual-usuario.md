@@ -1455,6 +1455,8 @@ La sincronización es opcional. Si trabajás en un solo equipo, podés dejarla d
 
 La elección se aplica a todos tus equipos: la hacés en uno y los demás la adoptan en su próxima sincronización. Queda guardada en tu cuenta, y para cambiarla hace falta conexión. Al elegir **Todo**, EntropIA pide confirmación (**Sincronizar todo**), porque cada equipo sube lo que había quedado sin subir y baja lo que le falta. Los equipos con una versión de EntropIA anterior a esta opción siguen sincronizando todo hasta que los actualices. Volver a **Solo escritos** no borra nada de lo que ya está en el servidor: queda allí hasta que lo quites con **Liberar espacio en la nube** ([15.2](#capitulo-15-sincronizacion-y-nube)).
 
+Debajo de cada opción ves cuánto falta subir desde este equipo, y después el espacio libre en la nube. Si **Todo** no entra en tu plan, no se puede elegir: seguí con **Solo escritos** o usá **Pedir más espacio**. El cálculo cuenta los archivos de este equipo, no los que falte subir desde los demás.
+
 > **Atención:** con **Solo escritos**, tus fotos y colecciones no quedan respaldadas en la nube. Para protegerlas, hacé [copias de seguridad](#copias-de-seguridad).
 
 EntropIA (Lite y Pro) usa el servicio incluido; no podés cambiar su dirección ni elegir colecciones individuales para sincronizar. Con **Todo**, EntropIA también puede pedirte confirmación si la primera sincronización supera los 500 MiB (unos 525 MB).

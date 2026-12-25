@@ -196,7 +196,7 @@ pub const SAMPLE_COLLECTION_ID_PREFIX: &str = "00000000-0000-4000-8000-0000005a3
 /// True when `row_id` of `table` sits under the sample collection. Tables that
 /// never hang off a collection answer false. A deleted row can no longer be
 /// traced, so its delete still goes out (harmless: the server never had it).
-fn is_sample_row(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
+pub(crate) fn is_sample_row(conn: &Connection, table: &str, row_id: &str) -> Result<bool, String> {
     if table == "collections" {
         return Ok(row_id.starts_with(SAMPLE_COLLECTION_ID_PREFIX));
     }
