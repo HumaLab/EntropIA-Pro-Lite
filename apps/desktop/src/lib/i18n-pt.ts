@@ -2833,6 +2833,17 @@ export const pt: PartialDictionary = {
   'sync.card.scopeAllMessage':
     'Todos os seus dispositivos vão enviar suas coleções, fotos e arquivos, e baixar os dos outros. Pode ocupar muito espaço e demorar.',
   'sync.card.scopeAllConfirm': 'Sincronizar tudo',
+  'sync.card.spaceChecking': 'Calculando quanto ocupa…',
+  'sync.card.spaceToUpload': 'A enviar deste dispositivo: {size}.',
+  'sync.card.spaceFree': 'Espaço livre na nuvem: {free} de {total}.',
+  'sync.card.noRoomAllTitle': '«Tudo» não cabe no seu plano',
+  'sync.card.noRoomAllBody':
+    'Este dispositivo tem {size} para enviar e restam {free} livres. Você pode continuar com «Só escritos» ou pedir mais espaço.',
+  'sync.card.noRoomWritingsTitle': 'Seus escritos não cabem no seu plano',
+  'sync.card.noRoomWritingsBody':
+    'As imagens ocupam {size} e restam {free} livres. Os escritos sem imagens são sincronizados mesmo assim; os que têm imagens que não cabem esperam neste dispositivo.',
+  'sync.error.scopeWithoutRoom':
+    'Não há espaço na nuvem para sincronizar tudo. Peça mais espaço ou continue com «Só escritos».',
   'sync.card.autoSyncTitle': 'Sincronização automática',
   'sync.card.autoSyncToggle': 'Sincronizar automaticamente',
   'sync.card.autoSyncInterval': 'Intervalo (minutos)',

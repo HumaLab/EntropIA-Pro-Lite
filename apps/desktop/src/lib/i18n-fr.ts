@@ -2890,6 +2890,17 @@ export const fr: PartialDictionary = {
   'sync.card.scopeAllMessage':
     'Tous vos appareils vont envoyer leurs collections, photos et fichiers, et télécharger ceux des autres. Cela peut occuper beaucoup d’espace et prendre du temps.',
   'sync.card.scopeAllConfirm': 'Tout synchroniser',
+  'sync.card.spaceChecking': 'Calcul de l’espace nécessaire…',
+  'sync.card.spaceToUpload': 'À envoyer depuis cet appareil : {size}.',
+  'sync.card.spaceFree': 'Espace libre dans le cloud : {free} sur {total}.',
+  'sync.card.noRoomAllTitle': '« Tout » ne tient pas dans votre forfait',
+  'sync.card.noRoomAllBody':
+    'Cet appareil a {size} à envoyer et il reste {free}. Vous pouvez garder « Écrits uniquement » ou demander plus d’espace.',
+  'sync.card.noRoomWritingsTitle': 'Vos écrits ne tiennent pas dans votre forfait',
+  'sync.card.noRoomWritingsBody':
+    'Leurs images occupent {size} et il reste {free}. Les écrits sans image se synchronisent quand même ; ceux dont les images ne tiennent pas attendent sur cet appareil.',
+  'sync.error.scopeWithoutRoom':
+    'Il n’y a pas assez d’espace dans le cloud pour tout synchroniser. Demandez plus d’espace ou gardez « Écrits uniquement ».',
   'sync.card.autoSyncTitle': 'Synchronisation automatique',
   'sync.card.autoSyncToggle': 'Synchroniser automatiquement',
   'sync.card.autoSyncInterval': 'Intervalle (minutes)',

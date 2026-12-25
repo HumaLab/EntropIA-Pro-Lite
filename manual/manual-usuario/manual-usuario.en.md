@@ -1456,6 +1456,8 @@ Sync is optional. If you work on a single computer, you can leave it off. When y
 
 The choice applies to all your computers: you make it on one and the others adopt it on their next sync. It is saved in your account, and changing it needs a connection. When you choose **Everything**, EntropIA asks for confirmation (**Sync everything**), because each computer uploads what had been held back and downloads what it is missing. Computers with an EntropIA version older than this option keep syncing everything until you update them. Going back to **Writings only** deletes nothing already on the server: it stays there until you remove it with **Free up cloud space** ([15.2](#capitulo-15-sincronizacion-y-nube)).
 
+Under each option you see how much is left to upload from this computer, and then the free cloud storage. If **Everything** does not fit in your plan, it cannot be chosen: stay with **Writings only** or use **Ask for more space**. The figure counts the files on this computer, not those still to be uploaded from the others.
+
 > **Warning:** with **Writings only**, your photos and collections are not backed up to the cloud. To protect them, make [backups](#copias-de-seguridad).
 
 EntropIA (Lite and Pro) uses the included service; you cannot change its address or choose individual collections to sync. With **Everything**, EntropIA can also ask for confirmation if the first sync exceeds 500 MiB (about 525 MB).
