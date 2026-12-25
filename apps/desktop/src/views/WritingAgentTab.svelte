@@ -968,16 +968,6 @@
       onremove={removeExplicit}
       onempty={() => inputEl?.focus()}
     />
-    {#if citationsLeftOut > 0}
-      <p class="agent__notice" role="status">
-        {t(
-          citationsLeftOut === 1
-            ? 'writing.agentCitationsLeftOut.one'
-            : 'writing.agentCitationsLeftOut',
-          { count: citationsLeftOut }
-        )}
-      </p>
-    {/if}
     <div class="agent__input-row" bind:this={mentionAnchorEl}>
       <div class="agent__input-field">
         <Input
@@ -1075,6 +1065,19 @@
         </li>
       {/each}
     </ul>
+  {/if}
+
+  <!-- Below the buttons: it comes and goes with the selection, and above them
+       it would move the action the writer is about to press. -->
+  {#if citationsLeftOut > 0}
+    <p class="agent__notice" role="status">
+      {t(
+        citationsLeftOut === 1
+          ? 'writing.agentCitationsLeftOut.one'
+          : 'writing.agentCitationsLeftOut',
+        { count: citationsLeftOut }
+      )}
+    </p>
   {/if}
 
   {#if searching}
