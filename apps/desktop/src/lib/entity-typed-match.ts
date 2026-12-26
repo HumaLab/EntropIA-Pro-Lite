@@ -35,6 +35,8 @@ interface Name {
 
 /** The names that are written differently but read the same. */
 interface Group {
+  /** What its names read as. */
+  id: string
   names: Name[]
   /** The owner's reference names among them. */
   references: string[]
@@ -46,7 +48,7 @@ interface Group {
 type Identify = (name: string) => { id: string; standard?: string } | null
 
 /** One key per name, the one aliases use; composed and decomposed accents are the same. */
-function keyOf(name: string): string {
+export function keyOf(name: string): string {
   return normalizeEntityAliasKey(name.normalize('NFC'))
 }
 
@@ -152,14 +154,19 @@ function geoIndexOf(geo: readonly GeoEntry[]): { exact: GeoIndex; plain: GeoInde
   return index
 }
 
-function placeIdentity(geo: readonly GeoEntry[], references: readonly string[]): Identify {
+/** Every place a name can be. */
+function placesNamed(geo: readonly GeoEntry[], key: string): GeoEntry[] {
   const { exact, plain } = geoIndexOf(geo)
+  return [...(exact.get(key) ?? plain.get(key) ?? new Map<string, GeoEntry>()).values()]
+}
+
+function placeIdentity(geo: readonly GeoEntry[], references: readonly string[]): Identify {
   const catalogued = new Set(references.map(placeKey))
-  const entriesOf = (key: string) => [...(exact.get(key) ?? plain.get(key) ?? new Map()).values()]
+  const entriesOf = (key: string) => placesNamed(geo, key)
   return (name) => {
     const key = placeKey(name)
     if (!key) return null
-    const [entry, ...homonyms]: GeoEntry[] = entriesOf(key)
+    const [entry, ...homonyms] = entriesOf(key)
     if (!entry) return { id: `name:${key}` }
     // Several places share the name: only the owner's own reference settles it.
     if (homonyms.length > 0) return catalogued.has(key) ? { id: `name:${key}` } : null
@@ -198,12 +205,8 @@ function mergeSpellings(values: TypedSuggestionInput['values']): Name[] {
   })
 }
 
-/**
- * Groups of names that read the same, most mentioned first. The canonical is
- * the owner's reference, else the name already used as canonical, else the
- * standard one, else the best written; it may have no mentions of its own.
- */
-export function typedSuggestions(input: TypedSuggestionInput): EntityAliasSuggestion[] {
+/** Every suggestion with the group it comes from, and what they were read from. */
+function readSuggestions(input: TypedSuggestionInput) {
   const { kind, state } = input
   const names = mergeSpellings(input.values)
   const mentionsByKey = new Map(names.map(({ key, mentions }) => [key, mentions]))
@@ -221,7 +224,7 @@ export function typedSuggestions(input: TypedSuggestionInput): EntityAliasSugges
     if (!identity) return null
     let group = groups.get(identity.id)
     if (!group) {
-      group = { names: [], references: [], standard: identity.standard }
+      group = { id: identity.id, names: [], references: [], standard: identity.standard }
       groups.set(identity.id, group)
     }
     return group
@@ -248,7 +251,7 @@ export function typedSuggestions(input: TypedSuggestionInput): EntityAliasSugges
     return used?.display ?? group.standard ?? open[0]?.display ?? null
   }
 
-  const suggestions: EntityAliasSuggestion[] = []
+  const suggested: { suggestion: EntityAliasSuggestion; group: Group }[] = []
   for (const group of groups.values()) {
     const open = group.names.filter(({ key }) => !aliasKeys.has(key)).sort(byQuality)
     const canonical = canonicalOf(group, open)
@@ -272,16 +275,88 @@ export function typedSuggestions(input: TypedSuggestionInput): EntityAliasSugges
     if (variants.length === 0) continue
 
     const mentions = mentionsByKey.get(canonicalKey) ?? 0
-    suggestions.push({
+    const suggestion = {
       canonical,
       mentions,
       variants: variants.sort((a, b) => compareText(a.key, b.key)).map(({ display }) => display),
       totalMentions: variants.reduce((sum, name) => sum + name.mentions, mentions),
-    })
+    }
+    suggested.push({ suggestion, group })
   }
-  return suggestions.sort(
-    (a, b) =>
-      b.totalMentions - a.totalMentions || compareText(keyOf(a.canonical), keyOf(b.canonical))
+  return { names, identify, groups, suggested, aliasKeys, aliasesByCanonical }
+}
+
+/**
+ * Groups of names that read the same, most mentioned first. The canonical is
+ * the owner's reference, else the name already used as canonical, else the
+ * standard one, else the best written; it may have no mentions of its own.
+ */
+export function typedSuggestions(input: TypedSuggestionInput): EntityAliasSuggestion[] {
+  return readSuggestions(input)
+    .suggested.map(({ suggestion }) => suggestion)
+    .sort(
+      (a, b) =>
+        b.totalMentions - a.totalMentions || compareText(keyOf(a.canonical), keyOf(b.canonical))
+    )
+}
+
+// --- Groups to merge by hand -----------------------------------------------------
+
+/** A suggested group, or a name no suggestion has. */
+export interface MergeGroup {
+  /** The suggested canonical name first. */
+  names: string[]
+  mentions: number
+  /** The owner's reference names that read the same, homonyms repeated. */
+  references: string[]
+  /** The places its names, or those already merged into them, are known to be. */
+  places: string[]
+  /** Several places share the name, and no reference name settles which it is. */
+  ambiguous: boolean
+}
+
+/**
+ * Everything of the kind the owner can merge by hand, most mentioned first.
+ * Names that are already an alias of another are left out.
+ */
+export function typedMergeGroups(input: TypedSuggestionInput): MergeGroup[] {
+  const { names, identify, groups, suggested, aliasKeys, aliasesByCanonical } =
+    readSuggestions(input)
+
+  /** One place, a mark of its own for a name several share, or null if unknown. */
+  function placeOf(name: string): string | null {
+    if (input.kind !== 'place') return null
+    const reading = placeKey(name)
+    const [entry, ...homonyms] = placesNamed(input.geo ?? [], reading)
+    if (!entry) return null
+    return homonyms.length > 0 ? `homonym:${reading}` : `geo:${entry.id}`
+  }
+
+  function toGroup(members: string[], mentions: number, group: Group | undefined): MergeGroup {
+    const merged = members.flatMap((name) => aliasesByCanonical.get(keyOf(name)) ?? [])
+    // The group knows better: a standard name can be a homonym by itself.
+    const own = group?.id.startsWith('geo:') ? group.id : placeOf(members[0]!)
+    const places = [own, ...merged.map(placeOf)].filter((place) => place !== null)
+    return {
+      names: members,
+      mentions,
+      references: group?.references ?? [],
+      places: [...new Set(places)],
+      ambiguous: !group,
+    }
+  }
+
+  const result = suggested.map(({ suggestion, group }) =>
+    toGroup([suggestion.canonical, ...suggestion.variants], suggestion.totalMentions, group)
+  )
+  const grouped = new Set(result.flatMap((group) => group.names.map(keyOf)))
+  for (const { key, display, mentions } of names) {
+    if (grouped.has(key) || aliasKeys.has(key)) continue
+    const identity = identify(display)
+    result.push(toGroup([display], mentions, identity ? groups.get(identity.id) : undefined))
+  }
+  return result.sort(
+    (a, b) => b.mentions - a.mentions || compareText(keyOf(a.names[0]!), keyOf(b.names[0]!))
   )
 }
 

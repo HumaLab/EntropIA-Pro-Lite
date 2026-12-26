@@ -26,9 +26,12 @@
     onaccept: (canonical: string, variants: string[]) => void
     ondiscard: () => void
     ondiscardname: (name: string) => void
+    /** Merges it with other groups; missing for the types that cannot be. */
+    onmerge?: () => void
   }
 
-  let { kind, group, guard, busy, accepting, onaccept, ondiscard, ondiscardname }: Props = $props()
+  let { kind, group, guard, busy, accepting, onaccept, ondiscard, ondiscardname, onmerge }: Props =
+    $props()
 
   const uid = $props.id()
   let chosen = $state<string | null>(null)
@@ -175,6 +178,18 @@
       >
         {t('entityAliases.suggestions.discard')}
       </Button>
+      {#if onmerge}
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`${t('entityGroupMerge.open')}: ${group.canonical}`}
+          aria-haspopup="dialog"
+          disabled={busy}
+          onclick={onmerge}
+        >
+          {t('entityGroupMerge.open')}
+        </Button>
+      {/if}
     </div>
   </div>
 </div>

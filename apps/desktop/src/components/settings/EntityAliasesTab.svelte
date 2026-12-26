@@ -51,6 +51,7 @@
     updateAuthorityState,
     type AuthorityState,
   } from '$lib/entity-authorities'
+  import { isMergeKind, type MergeKind } from '$lib/entity-group-merge'
   import { createEntityMatcher } from '$lib/entity-match-candidates'
   import { loadMatchContext, type MatchContextProfile } from '$lib/entity-match-context'
   import { matchLabel } from '$lib/entity-match-labels'
@@ -73,6 +74,7 @@
   import EntityAliasKindFilter from './EntityAliasKindFilter.svelte'
   import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityAuthorityPanel from './EntityAuthorityPanel.svelte'
+  import EntityGroupMerge from './EntityGroupMerge.svelte'
   import EntityMatchExplanation from './EntityMatchExplanation.svelte'
   import EntityPagedList from './EntityPagedList.svelte'
   import EntitySuggestions from './EntitySuggestions.svelte'
@@ -116,11 +118,18 @@
   let acceptingKey = $state<string | null>(null)
   /** A discarded or restored match is being saved. */
   let savingMatch = $state(false)
+  /** The group whose merge with others is being prepared. */
+  let merging = $state.raw<{ kind: MergeKind; name: string } | null>(null)
+  /** The last change was a merge of several groups. */
+  let groupsMerged = $state(false)
   const typed = createTypedSuggestions({
     aliases: () => (aliasesRead ? aliases : null),
     busy: () => busy,
     reloadAliases: loadAliases,
-    report: (problem) => (suggestionsError = problem),
+    report: (problem) => {
+      suggestionsError = problem
+      groupsMerged = false
+    },
   })
   const busy = $derived(acceptingKey !== null || savingMatch || saving || deleting || typed.busy)
   /** The canonical the owner picked per suggestion, keyed by the suggested one. */
@@ -1001,6 +1010,12 @@
     </div>
   {/if}
 
+  {#if groupsMerged}
+    <p class="surface-message surface-message--success" role="status">
+      {t('entityGroupMerge.success')}
+    </p>
+  {/if}
+
   <div class="entity-disambiguation__lists">
     <Card>
       <section class="entity-aliases" aria-labelledby="entity-aliases-title">
@@ -1116,6 +1131,7 @@
         {#if row.kind === 'person'}
           {@render personDetails(row.suggestion, index)}
         {:else}
+          {const mergeKind = $derived(isMergeKind(row.kind) ? row.kind : null)}
           <EntityTypedGroup
             kind={row.kind}
             group={row.group}
@@ -1125,6 +1141,12 @@
             onaccept={(canonical, variants) => void typed.accept(row, canonical, variants)}
             ondiscard={() => void typed.discardGroup(row)}
             ondiscardname={(name) => void typed.discardName(row, name)}
+            onmerge={mergeKind
+              ? () => {
+                  groupsMerged = false
+                  merging = { kind: mergeKind, name: row.group.canonical }
+                }
+              : undefined}
           />
         {/if}
       {/snippet}
@@ -1142,6 +1164,19 @@
     {/key}
   {/if}
 </div>
+
+{#if merging}
+  <EntityGroupMerge
+    kind={merging.kind}
+    start={merging.name}
+    {typed}
+    {busy}
+    onclose={(saved) => {
+      merging = null
+      groupsMerged = saved
+    }}
+  />
+{/if}
 
 {#if pendingDelete}
   <ConfirmDialog
@@ -1174,6 +1209,7 @@
     gap: var(--space-2);
   }
 
+  .entity-disambiguation > p,
   .entity-disambiguation__errors p {
     margin: 0;
   }
