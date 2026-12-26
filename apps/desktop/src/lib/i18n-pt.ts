@@ -3756,7 +3756,7 @@ export const pt: PartialDictionary = {
   'entityAliases.error.generic': 'Não foi possível salvar o alias.',
   'entityAliases.suggestions.title': 'Sugestões',
   'entityAliases.suggestions.description':
-    'Grupos que parecem a mesma pessoa (sobrenome em comum, iniciais, tratamentos). Nada é fundido automaticamente: cada grupo é aceito ou descartado, e você pode remover os nomes que não pertencem a ele.',
+    'Grupos que parecem a mesma pessoa (sobrenome em comum, iniciais, tratamentos). Nada é fundido automaticamente: cada grupo é aceito ou descartado, e você pode remover os nomes que não pertencem a ele ou adicionar variantes que faltem.',
   'entityAliases.suggestions.empty':
     'Nenhuma sugestão no momento: não há grupos de menções semelhantes entre as pessoas do arquivo.',
   'entityAliases.suggestions.loading': 'Procurando sugestões…',
@@ -3768,6 +3768,15 @@ export const pt: PartialDictionary = {
   'entityAliases.suggestions.discard': 'Descartar',
   'entityAliases.suggestions.discardAria': 'Descartar a sugestão {canonical}',
   'entityAliases.suggestions.removeNameAria': 'Remover {name} da sugestão {canonical}',
+  'entityAliases.suggestions.manualAria': 'Nova variante para a sugestão {canonical}',
+  'entityAliases.suggestions.manualAdd': 'Adicionar variante',
+  'entityAliases.suggestions.manualAddAria': 'Adicionar variante à sugestão {canonical}',
+  'entityAliases.suggestions.manualPlaceholder': 'Ex.: Crossitto',
+  'entityAliases.suggestions.manualDuplicate': '“{name}” já está na sugestão {canonical}.',
+  'entityAliases.suggestions.manualExists':
+    '“{name}” já é um alias de {canonical}. Para mudá-lo, edite-o na lista de aliases.',
+  'entityAliases.suggestions.manualPending':
+    'Adicione esta variante ou limpe o campo antes de aceitar.',
   'entityAliases.suggestions.canonicalLabel': 'Nome canônico',
   'entityAliases.suggestions.canonicalAria': 'Nome canônico: {canonical}. Escolha outro do grupo',
   'navegador.title': 'Navegador',

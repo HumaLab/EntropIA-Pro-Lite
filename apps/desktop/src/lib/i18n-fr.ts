@@ -3823,7 +3823,7 @@ export const fr: PartialDictionary = {
   'entityAliases.error.generic': 'Impossible d’enregistrer l’alias.',
   'entityAliases.suggestions.title': 'Suggestions',
   'entityAliases.suggestions.description':
-    'Groupes qui semblent désigner la même personne (nom de famille commun, initiales, titres de civilité). Rien n’est fusionné automatiquement : chaque groupe est accepté ou écarté, et vous pouvez retirer les noms qui n’en font pas partie.',
+    'Groupes qui semblent désigner la même personne (nom de famille commun, initiales, titres de civilité). Rien n’est fusionné automatiquement : chaque groupe est accepté ou écarté, et vous pouvez retirer les noms qui n’en font pas partie ou ajouter des variantes manquantes.',
   'entityAliases.suggestions.empty':
     'Aucune suggestion pour le moment : il n’y a pas de groupes de mentions similaires parmi les personnes de l’archive.',
   'entityAliases.suggestions.loading': 'Recherche de suggestions…',
@@ -3835,6 +3835,16 @@ export const fr: PartialDictionary = {
   'entityAliases.suggestions.discard': 'Écarter',
   'entityAliases.suggestions.discardAria': 'Écarter la suggestion {canonical}',
   'entityAliases.suggestions.removeNameAria': 'Retirer {name} de la suggestion {canonical}',
+  'entityAliases.suggestions.manualAria': 'Nouvelle variante pour la suggestion {canonical}',
+  'entityAliases.suggestions.manualAdd': 'Ajouter la variante',
+  'entityAliases.suggestions.manualAddAria': 'Ajouter la variante à la suggestion {canonical}',
+  'entityAliases.suggestions.manualPlaceholder': 'Ex. : Crossitto',
+  'entityAliases.suggestions.manualDuplicate':
+    '« {name} » figure déjà dans la suggestion {canonical}.',
+  'entityAliases.suggestions.manualExists':
+    '« {name} » est déjà un alias de {canonical}. Pour le changer, modifiez-le dans la liste des alias.',
+  'entityAliases.suggestions.manualPending':
+    'Ajoutez cette variante ou videz le champ avant d’accepter.',
   'entityAliases.suggestions.canonicalLabel': 'Nom canonique',
   'entityAliases.suggestions.canonicalAria':
     'Nom canonique : {canonical}. Choisissez-en un autre dans le groupe',

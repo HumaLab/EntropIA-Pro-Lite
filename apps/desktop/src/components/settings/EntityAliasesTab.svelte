@@ -53,7 +53,24 @@
   /** Mentions per normalized name, to leave removed names out of the total. */
   let mentionsByKey = $state.raw<ReadonlyMap<string, number>>(new Map())
 
-  /** A suggestion as shown: only the names the owner has not removed. */
+  /** What the owner typed into one suggestion; nothing here is saved yet. */
+  interface ManualVariants {
+    /** The group's suggested canonical, to show it if it is no longer detected. */
+    canonical: string
+    /** Names added by hand, waiting for the group to be accepted. */
+    names: string[]
+    /** Text still in the field, and why it was refused. */
+    text: string
+    error: string | null
+  }
+
+  /**
+   * Manual variants per suggestion key. They live outside `suggestions`, so
+   * recomputing those never loses them.
+   */
+  let manualVariants = $state<Record<string, ManualVariants>>({})
+
+  /** A suggestion as shown: detected names not removed, then manual ones. */
   interface VisibleSuggestion {
     /** Identity of the group: its suggested canonical, even once removed. */
     key: string
@@ -66,8 +83,21 @@
   }
 
   const visibleSuggestions = $derived(
-    suggestions.map(toVisible).filter((suggestion) => suggestion.aliases.length > 0)
+    [...suggestions, ...undetectedGroups()]
+      .map(toVisible)
+      .filter((suggestion) => suggestion.aliases.length > 0)
   )
+
+  /** Groups a reload no longer detects but that still hold manual variants. */
+  function undetectedGroups(): EntityAliasSuggestion[] {
+    const detected = new Set(suggestions.map((item) => normalizeEntityAliasKey(item.canonical)))
+    return Object.entries(manualVariants)
+      .filter(([key, manual]) => manual.names.length > 0 && !detected.has(key))
+      .map(([key, { canonical }]) => {
+        const mentions = mentionsByKey.get(key) ?? 0
+        return { canonical, mentions, variants: [], totalMentions: mentions }
+      })
+  }
 
   function toVisible(source: EntityAliasSuggestion): VisibleSuggestion {
     const key = normalizeEntityAliasKey(source.canonical)
@@ -78,11 +108,76 @@
       if (removedKeys.has(nameKey)) mentions -= mentionsByKey.get(nameKey) ?? 0
       else names.push(name)
     }
+    for (const name of manualVariants[key]?.names ?? []) {
+      // A reload may have detected it by itself: show it once.
+      if (hasName(names, name)) continue
+      names.push(name)
+      mentions += mentionsByKey.get(normalizeEntityAliasKey(name)) ?? 0
+    }
     const chosen = chosenCanonical[key]
     // The chosen name may be gone after a reload: fall back to the first left.
     const canonical = names.find((name) => name === chosen) ?? names[0] ?? source.canonical
     const aliases = names.filter((name) => name !== canonical)
     return { key, source, names, canonical, aliases, mentions }
+  }
+
+  function hasName(names: string[], name: string): boolean {
+    const nameKey = normalizeEntityAliasKey(name)
+    return names.some((other) => normalizeEntityAliasKey(other) === nameKey)
+  }
+
+  function updateManual(suggestion: VisibleSuggestion, change: Partial<ManualVariants>): void {
+    const { key, source } = suggestion
+    const current = manualVariants[key] ?? {
+      canonical: source.canonical,
+      names: [],
+      text: '',
+      error: null,
+    }
+    manualVariants[key] = { ...current, ...change }
+  }
+
+  /**
+   * Why a manual name cannot become an alias of `canonical`, or null. The
+   * store would silently point an existing alias at the new canonical, so
+   * that case is refused here; a row that already says the same is fine.
+   */
+  function manualConflict(name: string, canonical: string, rows: EntityAlias[]): string | null {
+    const nameKey = normalizeEntityAliasKey(name)
+    const existing = rows.find((item) => item.aliasKey === nameKey)
+    if (existing && existing.canonical !== canonical) {
+      return t('entityAliases.suggestions.manualExists', { name, canonical: existing.canonical })
+    }
+    if (rows.some((item) => normalizeEntityAliasKey(item.canonical) === nameKey)) {
+      return t('entityAliases.error.chainAlias', { alias: name })
+    }
+    return null
+  }
+
+  /** Adds the typed name to the suggestion as a draft; saves nothing. */
+  function addManualVariant(suggestion: VisibleSuggestion): void {
+    if (acceptingKey) return
+    const manual = manualVariants[suggestion.key]
+    const name = (manual?.text ?? '').trim().replace(/\s+/g, ' ')
+    const holder = visibleSuggestions.find((item) => hasName(item.names, name))
+    const refusal = !name
+      ? t('entityAliases.error.emptyAlias')
+      : holder
+        ? t('entityAliases.suggestions.manualDuplicate', { name, canonical: holder.canonical })
+        : manualConflict(name, suggestion.canonical, aliases)
+    if (refusal) {
+      updateManual(suggestion, { error: refusal })
+      return
+    }
+    const { source } = suggestion
+    let names = manual?.names ?? []
+    // Typing a detected name that was removed brings that one back.
+    if (hasName([source.canonical, ...source.variants], name)) {
+      removedKeys.delete(normalizeEntityAliasKey(name))
+    } else {
+      names = [...names, name]
+    }
+    updateManual(suggestion, { names, text: '', error: null })
   }
 
   function canonicalItems(suggestion: VisibleSuggestion): ToolbarMenuItem[] {
@@ -149,22 +244,37 @@
 
   /**
    * Accepts one suggestion (S5): one alias row per remaining name, all
-   * pointing at the canonical the owner left chosen. On any refusal
+   * pointing at the canonical the owner left chosen. Manual names are checked
+   * against the stored list first, before any write. On any refusal
    * the readable message is shown and the suggestion stays, so the owner can
    * fix the canonical and retry from «Es la misma persona que…».
    */
   async function acceptSuggestion(suggestion: VisibleSuggestion): Promise<void> {
     if (acceptingKey) return
+    const manual = manualVariants[suggestion.key]
+    if (manual?.text.trim()) {
+      updateManual(suggestion, { error: t('entityAliases.suggestions.manualPending') })
+      return
+    }
     acceptingKey = suggestion.key
     suggestionsError = null
     const { canonical, aliases: variants } = suggestion
     let failedVariant = variants[0] ?? canonical
     try {
+      const manualNames = variants.filter((name) => hasName(manual?.names ?? [], name))
+      if (manualNames.length > 0) {
+        aliases = await getStore().entityAliases.list()
+        for (const name of manualNames) {
+          suggestionsError ??= manualConflict(name, canonical, aliases)
+        }
+        if (suggestionsError) return
+      }
       for (const variant of variants) {
         failedVariant = variant
         await getStore().entityAliases.upsert({ alias: variant, canonical })
       }
       await refreshEntityAliases()
+      delete manualVariants[suggestion.key]
       suggestions = suggestions.filter((item) => item !== suggestion.source)
       await load()
     } catch (acceptFailure) {
@@ -177,12 +287,24 @@
   /** Hides a suggestion for this session only (S6: rejected, never merged). */
   function dismissSuggestion(suggestion: VisibleSuggestion): void {
     dismissedKeys.add(suggestion.key)
+    delete manualVariants[suggestion.key]
     suggestions = suggestions.filter((item) => item !== suggestion.source)
   }
 
-  /** Takes one name out of its suggestion for this session; saves nothing. */
-  function removeName(name: string): void {
-    removedKeys.add(normalizeEntityAliasKey(name))
+  /**
+   * Takes one name out of its suggestion for this session; saves nothing. A
+   * manual name is just dropped: only detected ones are remembered as removed.
+   */
+  function removeName(suggestion: VisibleSuggestion, name: string): void {
+    const { key, source } = suggestion
+    const manual = manualVariants[key]
+    if (manual && hasName(manual.names, name)) {
+      const names = manual.names.filter((other) => !hasName([other], name))
+      updateManual(suggestion, { names })
+    }
+    if (hasName([source.canonical, ...source.variants], name)) {
+      removedKeys.add(normalizeEntityAliasKey(name))
+    }
   }
 
   function startEditing(row: EntityAlias): void {
@@ -339,7 +461,10 @@
     {:else}
       <ul class="entity-aliases__list">
         {#each visibleSuggestions as suggestion, index (suggestion.key)}
-          <li class="entity-aliases__row" data-testid={`entity-alias-suggestion-${index}`}>
+          <li
+            class="entity-aliases__row entity-aliases__row--suggestion"
+            data-testid={`entity-alias-suggestion-${index}`}
+          >
             <span class="entity-aliases__pair entity-aliases__pair--suggestion">
               <ToolbarMenu
                 label={t('entityAliases.suggestions.canonicalLabel')}
@@ -376,7 +501,7 @@
                     label={removeLabel}
                     title={removeLabel}
                     disabled={acceptingKey !== null}
-                    onclick={() => removeName(name)}
+                    onclick={() => removeName(suggestion, name)}
                   >
                     <ActionIcon name="close" size={12} />
                   </IconButton>
@@ -421,6 +546,41 @@
                 {t('entityAliases.suggestions.accepting')}
               </span>
             {/if}
+            <form
+              class="entity-aliases__manual"
+              onsubmit={(event) => {
+                event.preventDefault()
+                addManualVariant(suggestion)
+              }}
+            >
+              <div class="entity-aliases__manual-field">
+                <Input
+                  size="sm"
+                  autocomplete="off"
+                  placeholder={t('entityAliases.suggestions.manualPlaceholder')}
+                  aria-label={t('entityAliases.suggestions.manualAria', {
+                    canonical: suggestion.canonical,
+                  })}
+                  error={manualVariants[suggestion.key]?.error ?? undefined}
+                  disabled={acceptingKey !== null}
+                  bind:value={
+                    () => manualVariants[suggestion.key]?.text ?? '',
+                    (text) => updateManual(suggestion, { text, error: null })
+                  }
+                />
+              </div>
+              <Button
+                type="submit"
+                variant="secondary"
+                size="sm"
+                aria-label={t('entityAliases.suggestions.manualAddAria', {
+                  canonical: suggestion.canonical,
+                })}
+                disabled={acceptingKey !== null}
+              >
+                {t('entityAliases.suggestions.manualAdd')}
+              </Button>
+            </form>
           </li>
         {/each}
       </ul>
@@ -500,6 +660,10 @@
     background: var(--color-surface-raised);
   }
 
+  .entity-aliases__row--suggestion {
+    flex-wrap: wrap;
+  }
+
   .entity-aliases__pair {
     display: flex;
     align-items: baseline;
@@ -510,8 +674,24 @@
   }
 
   .entity-aliases__pair--suggestion {
+    flex: 1 1 16rem;
     flex-wrap: wrap;
     align-items: center;
+  }
+
+  /* Its own line under the names; the button drops below when it is narrow. */
+  .entity-aliases__manual {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .entity-aliases__manual-field {
+    flex: 0 1 20rem;
+    min-width: 0;
   }
 
   .entity-aliases__variant {
