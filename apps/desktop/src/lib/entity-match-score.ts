@@ -3,11 +3,11 @@
  * `odd/tasks/entity-disambiguation.md`, S4–S7). Pure and local: it only rates a
  * pair, and the owner still approves every association.
  *
- * The name sets a 0–100 starting point and the context then moves it: positive
- * evidence closes part of the distance to 100, negative evidence takes a part
- * away, each in proportion to its weight. Missing evidence moves nothing, so a
- * well-matching pair with no context keeps its name score and shows as low
- * coverage instead of as a low score.
+ * The score is a weighted sum: each factor gives its value times its share of
+ * the total weight, so a name similarity of 0.80 with weight 60 of 100 gives 48
+ * points. Contrary context subtracts and missing evidence gives nothing. A pair
+ * known only by name can therefore reach 60 at most by default, and `coverage`
+ * tells that apart from a poor match.
  */
 
 import { stripHonorific } from './entity-alias-suggestions'
@@ -43,14 +43,14 @@ export interface MatchFactor {
   weight: number
   /** 0…1 for the name, -1…1 for context; null when the evidence is missing. */
   value: number | null
-  /** Points added to (or taken from) the score; all of them add up to it. */
+  /** Points added to (or taken from) the score, which is their sum, never below 0. */
   contribution: number
 }
 
 export interface MatchScore {
   /** 0–100, unrounded. */
   score: number
-  /** Whether the score reaches the configured minimum. */
+  /** The score reaches the configured minimum and the names do not contradict. */
   suggested: boolean
   /** 0–1: share of the total weight that had evidence to judge. */
   coverage: number
@@ -67,8 +67,8 @@ const FACTORS: readonly MatchFactorName[] = ['name', 'relations', 'time', 'place
 export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   weights: { name: 60, relations: 18, time: 10, places: 8, documents: 4 },
   // Low enough for a misspelled bare surname («Crosito» for «Juan Crossitto»)
-  // with no context, above anything a contradictory name can reach.
-  minScore: 55,
+  // with no context, which scores 35 of the 60 points a name can give.
+  minScore: 33,
   // Roughly one adult life between the two nearest known years.
   maxActivityGapYears: 60,
 }
@@ -319,18 +319,18 @@ export function scoreMatch(
   }
 
   const totalWeight = FACTORS.reduce((sum, factor) => sum + weights[factor], 0)
-  const base = name.value * 100
+  // Context supports a plausible name; it never rescues a contradictory one.
+  const plausible = name.value > 0 && !name.contradictory
   const factors = FACTORS.map((factor): MatchFactor => {
     const value = values[factor]
     const weight = weights[factor]
-    let contribution = 0
-    if (!vetoed && factor === 'name') contribution = base
-    else if (!vetoed && value !== null && value !== 0) {
-      // Context supports a plausible name; it never rescues a contradictory one.
-      const room = value < 0 ? base : name.contradictory || base === 0 ? 0 : 100 - base
-      contribution = room === 0 ? 0 : room * value * (weight / totalWeight)
+    const counts = !vetoed && value && (factor === 'name' || value < 0 || plausible)
+    return {
+      factor,
+      weight,
+      value,
+      contribution: counts ? (100 * weight * value) / totalWeight : 0,
     }
-    return { factor, weight, value, contribution }
   })
 
   const sum = factors.reduce((total, { contribution }) => total + contribution, 0)
@@ -341,7 +341,7 @@ export function scoreMatch(
   )
   return {
     score,
-    suggested: score > 0 && score >= minScore,
+    suggested: plausible && score > 0 && score >= minScore,
     coverage: covered / totalWeight,
     contradictory: name.contradictory,
     veto: vetoed ? { reason: 'chronology', gapYears } : null,

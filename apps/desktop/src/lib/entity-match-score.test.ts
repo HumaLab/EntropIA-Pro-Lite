@@ -22,6 +22,7 @@ describe('name similarity', () => {
     ['Juan Crossitto', 'Crossitto'],
     ['Juan Crossitto', 'Crosito'],
     ['Juan Crossitto', 'J. Crosito'],
+    ['Juan Cruz', 'Crus'],
     ['Juan Crossitto', 'Cap. Crossitto'],
     ['Juan Crossitto', 'Sr. J. Crossitto'],
     ['Juan Crossitto', 'CROSSITTO, Juan'],
@@ -78,7 +79,7 @@ describe('name similarity', () => {
     const exact = names('Néstor Ramírez', 'NESTOR RAMIREZ').score
     const typo = names('Néstor Ramírez', 'Néstor Ramires').score
     const bare = names('Néstor Ramírez', 'Ramírez').score
-    expect(exact).toBe(100)
+    expect(exact).toBeCloseTo(60)
     expect(typo).toBeLessThan(exact)
     expect(bare).toBeLessThan(typo)
   })
@@ -128,6 +129,46 @@ describe('context', () => {
     expect(factorOf(result, 'relations').value).toBe(1)
     expect(factorOf(result, 'places').value).toBe(1)
     expect(factorOf(result, 'documents').value).toBe(0)
+  })
+
+  it('adds 100 × weight / total weight × value for each known factor', () => {
+    // «J.» 0.8 and «Crossitto» 1 average 0.9, so the name gives 54 of its 60.
+    const left = { name: 'Juan Crossitto', relations: ['x', 'y'], documents: ['d'] }
+    const right = { name: 'J. Crossitto', relations: ['x', 'z'], documents: ['d'] }
+    const result = scoreMatch(left, right)
+    expect(factorOf(result, 'name').contribution).toBeCloseTo(54)
+    expect(factorOf(result, 'relations').contribution).toBeCloseTo(9)
+    expect(factorOf(result, 'documents').contribution).toBeCloseTo(4)
+    expect(factorOf(result, 'time').contribution).toBe(0)
+    expect(factorOf(result, 'places').contribution).toBe(0)
+    expect(result.score).toBeCloseTo(67)
+  })
+
+  it('gives the same contextual gain whatever the name score', () => {
+    const gain = (name: string) =>
+      scoreMatch({ ...a, relations: ['x'] }, { name, relations: ['x'] }).score -
+      scoreMatch(a, { name }).score
+    expect(gain('Juan Crossitto')).toBeCloseTo(18)
+    expect(gain('Crosito')).toBeCloseTo(18)
+  })
+
+  it('reaches 100 only with every factor at its best', () => {
+    const full = {
+      ...a,
+      relations: ['x'],
+      places: ['p'],
+      documents: ['d'],
+      activity: { from: 1900, to: 1910 },
+    }
+    expect(scoreMatch(full, full).score).toBeCloseTo(100)
+    expect(scoreMatch(full, full).coverage).toBe(1)
+  })
+
+  it('never goes below zero, nor lets context stand in for a missing name', () => {
+    const far = { relations: ['x', 'y', 'z'], places: ['p', 'q', 'r'] }
+    const other = { relations: ['1', '2', '3'], places: ['4', '5', '6'] }
+    expect(scoreMatch({ name: 'Juan', ...far }, { name: 'Juan Rossi', ...other }).score).toBe(0)
+    expect(scoreMatch({ name: '', ...far }, { name: 'Rossi', ...far }).score).toBe(0)
   })
 
   it('explains the score: contributions add up, order does not matter', () => {
@@ -218,6 +259,27 @@ describe('settings', () => {
     expect(() =>
       scoreMatch({ name: 'a' }, { name: 'a' }, value as unknown as MatchSettings)
     ).toThrow(RangeError)
+  })
+
+  it('normalizes the weights by their total', () => {
+    const settings: MatchSettings = {
+      ...DEFAULT_MATCH_SETTINGS,
+      weights: { name: 30, relations: 10, time: 0, places: 0, documents: 0 },
+    }
+    const pair = { name: 'Crossitto', relations: ['x'] }
+    const result = scoreMatch(pair, pair, settings)
+    expect(factorOf(result, 'name').contribution).toBeCloseTo(75)
+    expect(factorOf(result, 'relations').contribution).toBeCloseTo(25)
+  })
+
+  it('never suggests a contradictory name, whatever the weights', () => {
+    const settings: MatchSettings = {
+      ...DEFAULT_MATCH_SETTINGS,
+      weights: { name: 100, relations: 0, time: 0, places: 0, documents: 0 },
+    }
+    const result = scoreMatch({ name: 'Sr. Rossi' }, { name: 'Sra. Rossi' }, settings)
+    expect(result.score).toBeCloseTo(35)
+    expect(result.suggested).toBe(false)
   })
 
   it('applies custom weights and threshold', () => {
