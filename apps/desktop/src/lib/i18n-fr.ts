@@ -3829,7 +3829,7 @@ export const fr: PartialDictionary = {
   'entityAliases.error.generic': 'Impossible d’enregistrer l’alias.',
   'entityAliases.suggestions.title': 'Suggestions',
   'entityAliases.suggestions.description':
-    'Groupes qui semblent désigner la même personne (même nom de famille, initiales, titres). Rien n’est fusionné automatiquement : ouvrez un groupe pour vérifier ses noms, retirer ceux qui n’ont pas leur place ou ajouter ceux qui manquent, puis acceptez-le ou écartez-le.',
+    'Une seule liste avec les groupes de tous les types d’entité ; chaque groupe indique le sien. Le filtre ne change ni les alias enregistrés ni la catégorie des noms de référence. Rien n’est fusionné automatiquement : ouvrez un groupe, vérifiez ses noms, puis acceptez-le ou écartez-le.',
   'entityAliases.suggestions.empty':
     'Aucune suggestion pour le moment : il n’y a pas de groupes de mentions similaires parmi les personnes de l’archive.',
   'entityAliases.suggestions.loading': 'Recherche de suggestions…',
@@ -3885,6 +3885,10 @@ export const fr: PartialDictionary = {
   'entityAliases.kinds.other': 'Autres / sans type',
   'entityAliases.kinds.error':
     'Impossible de lire les types : tous les alias sont affichés. {error}',
+  'entitySuggestions.kinds.label': 'Type d’entité des suggestions',
+  'entitySuggestions.kinds.current': '{label} : {kind}',
+  'entitySuggestions.kinds.error': 'Impossible de charger les suggestions ({kind}) : {error}',
+  'entitySuggestions.kinds.empty': 'Aucune suggestion pour cette sélection pour le moment.',
   'entityAuthorities.title': 'Noms de référence',
   'entityAuthorities.description':
     'Une liste de noms canoniques qui guide la recherche de variantes. Rien n’est fusionné sans votre accord.',

@@ -1076,7 +1076,6 @@
 - «Descartar la sugerencia {canonical}»
 - «Dudas: no se unen al aceptar»
 - «Ej.: Crossitto»
-- «Grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Nada se une solo: abrí un grupo para revisar sus nombres, quitar los que no correspondan o agregar los que falten, y después aceptalo o descartalo.»
 - «Nombre canónico»
 - «Nombre canónico: {canonical}. Elegí otro del grupo»
 - «Nueva variante para la sugerencia {canonical}»
@@ -1086,6 +1085,7 @@
 - «Sin sugerencias por ahora: no hay grupos de menciones parecidas entre las personas del archivo.»
 - «Sugerencias»
 - «Todavía no hay variantes para unir: resolvé las dudas o agregá una.»
+- «Una sola lista con los grupos de todos los tipos de entidad; cada grupo indica el suyo. El filtro no cambia los alias guardados ni la categoría de los nombres de referencia. Nada se une solo: abrí un grupo, revisá sus nombres y después aceptalo o descartalo.»
 - «{count} menciones»
 - «{count} mención»
 - «{count} por revisar»
@@ -1210,6 +1210,14 @@
 - «Restaurar valores iniciales»
 - «Si la actividad conocida de dos nombres está más separada, el puntaje es cero.»
 - «Umbrales»
+
+## entitySuggestions
+
+### Varios
+
+- «Sin sugerencias por ahora para esta selección.» `entitySuggestions.kinds.empty`
+- «Tipo de entidad de las sugerencias» `entitySuggestions.kinds.label`
+- «{label}: {kind}» `entitySuggestions.kinds.current`
 
 ## entityTyped
 
@@ -1573,6 +1581,7 @@
 - «No se pudieron cambiar los modos: {error}» `home.localModes.failed`
 - «No se pudieron cargar las colecciones» `collections.error.load`
 - «No se pudieron cargar las obras.» `biblioteca.error`
+- «No se pudieron cargar las sugerencias ({kind}): {error}» `entitySuggestions.kinds.error`
 - «No se pudieron cargar los documentos de ejemplo: {error}» `home.firstRun.sampleFailed`
 - «No se pudieron cargar los trabajos.» `research.loadError`
 - «No se pudieron guardar los criterios: {error}» `entityMatch.settings.saveError`

@@ -3870,7 +3870,7 @@ const es = {
   'entityAliases.error.generic': 'No se pudo guardar el alias.',
   'entityAliases.suggestions.title': 'Sugerencias',
   'entityAliases.suggestions.description':
-    'Grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Nada se une solo: abrí un grupo para revisar sus nombres, quitar los que no correspondan o agregar los que falten, y después aceptalo o descartalo.',
+    'Una sola lista con los grupos de todos los tipos de entidad; cada grupo indica el suyo. El filtro no cambia los alias guardados ni la categoría de los nombres de referencia. Nada se une solo: abrí un grupo, revisá sus nombres y después aceptalo o descartalo.',
   'entityAliases.suggestions.empty':
     'Sin sugerencias por ahora: no hay grupos de menciones parecidas entre las personas del archivo.',
   'entityAliases.suggestions.loading': 'Buscando sugerencias…',
@@ -3924,6 +3924,10 @@ const es = {
   'entityAliases.kinds.other': 'Otros / sin tipo',
   'entityAliases.kinds.error':
     'No se pudieron leer los tipos: se muestran todos los alias. {error}',
+  'entitySuggestions.kinds.label': 'Tipo de entidad de las sugerencias',
+  'entitySuggestions.kinds.current': '{label}: {kind}',
+  'entitySuggestions.kinds.error': 'No se pudieron cargar las sugerencias ({kind}): {error}',
+  'entitySuggestions.kinds.empty': 'Sin sugerencias por ahora para esta selección.',
   'entityAuthorities.title': 'Nombres de referencia',
   'entityAuthorities.description':
     'Una lista de nombres canónicos que guía la búsqueda de variantes. Nada se une sin tu aprobación.',
@@ -8538,7 +8542,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'entityAliases.error.generic': 'Could not save the alias.',
   'entityAliases.suggestions.title': 'Suggestions',
   'entityAliases.suggestions.description':
-    'Groups that look like the same person (same surname, initials, titles). Nothing merges on its own: open a group to review its names, remove the ones that do not belong or add missing ones, then accept or dismiss it.',
+    'A single list with the groups of every entity type; each group shows its own. The filter does not change the saved aliases or the category of the reference names. Nothing merges on its own: open a group, review its names, then accept or dismiss it.',
   'entityAliases.suggestions.empty':
     'No suggestions right now: there are no similar mention groups among the people in the archive.',
   'entityAliases.suggestions.loading': 'Looking for suggestions…',
@@ -8592,6 +8596,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'entityAliases.kinds.all': 'All types',
   'entityAliases.kinds.other': 'Other / no type',
   'entityAliases.kinds.error': 'Could not read the types, so every alias is shown. {error}',
+  'entitySuggestions.kinds.label': 'Entity type of the suggestions',
+  'entitySuggestions.kinds.current': '{label}: {kind}',
+  'entitySuggestions.kinds.error': 'Could not load the suggestions ({kind}): {error}',
+  'entitySuggestions.kinds.empty': 'No suggestions for this selection right now.',
   'entityAuthorities.title': 'Reference names',
   'entityAuthorities.description':
     'A list of canonical names that guides the search for variants. Nothing is merged without your approval.',
