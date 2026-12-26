@@ -1030,6 +1030,24 @@
 - «Ver detalle del error» `deps.showDetail`
 - «{pct}% instalado» `deps.installedPct`
 
+## entityAcronym
+
+### Varios
+
+- «Descartar coincidencia» `entityAcronym.discard`
+- «Documentos compartidos: {count}» `entityAcronym.documents`
+- «El puntaje es una guía para ordenar las propuestas, no una probabilidad. Confirmá en los documentos que ambos nombres identifican a la misma organización: nada se une automáticamente.» `entityAcronym.description`
+- «Entidades relacionadas en común: {count}» `entityAcronym.relations`
+- «Iniciales coincidentes: {count}» `entityAcronym.initials`
+- «Los dos son nombres de referencia. Revisá las referencias antes de unirlos.» `entityAcronym.reference`
+- «Otros significados posibles: {count}» `entityAcronym.competition`
+- «Períodos compatibles» `entityAcronym.chronology`
+- «Posible sigla» `entityAcronym.badge`
+- «Puntaje: {score}/100» `entityAcronym.score`
+- «Revisar unión» `entityAcronym.review`
+- «Sin períodos para comparar» `entityAcronym.unknown`
+- «También puede significar: {names}» `entityAcronym.alternatives`
+
 ## Alias
 
 ### dialog
@@ -1193,6 +1211,7 @@
 - «Unir variantes» `entityGroupMerge.confirm`
 - «Variantes que se van a unir» `entityGroupMerge.eligible`
 - «Variantes unidas.» `entityGroupMerge.success`
+- «Ya se guardó: {names}. Revisá los alias guardados antes de reintentar.» `entityGroupMerge.partial`
 
 ## entityMatch
 
@@ -1285,7 +1304,7 @@
 - «Ninguna variante se puede unir a este nombre canónico.» `entityTyped.nothingToAccept`
 - «Nombres canónicos que guían las sugerencias de este tipo de entidad. La lista y los descartes se guardan solo en este dispositivo: no se sincronizan.» `entityTyped.references.description`
 - «Nombres que parecen el mismo lugar, según tus nombres de referencia y el catálogo de GeoNames. Nada se une sin tu aprobación.» `entityTyped.suggestions.place`
-- «Nombres que parecen la misma organización, escrita con otros acentos, puntos o abreviaturas. Nada se une sin tu aprobación.» `entityTyped.suggestions.organization`
+- «Nombres que parecen la misma organización: escrita con otros acentos, puntos o abreviaturas, o como posible sigla de un nombre completo. Nada se une sin tu aprobación.» `entityTyped.suggestions.organization`
 - «Sin resolver: se puede leer de más de una forma» `entityTyped.examples.unresolved`
 - «Sin sugerencias por ahora para este tipo de entidad.» `entityTyped.suggestions.empty`
 - «Tipo de entidad» `entityTyped.kindLabel`
@@ -1597,7 +1616,7 @@
 - «No se pudo solicitar la sincronización: {detail}»
 - «Último error: {error}»
 
-### Varios
+### Varios (1/2)
 
 - «Cerrar error» `deps.closeError`
 - «El paquete cambió desde que se revisó. Volvé a elegirlo.» `appPackage.error.changed`
@@ -1612,6 +1631,7 @@
 - «No se pudieron cargar las sugerencias ({kind}): {error}» `entitySuggestions.kinds.error`
 - «No se pudieron cargar los documentos de ejemplo: {error}» `home.firstRun.sampleFailed`
 - «No se pudieron cargar los trabajos.» `research.loadError`
+- «No se pudieron consultar las siglas. {error}» `entityAcronym.error`
 - «No se pudieron guardar los criterios: {error}» `entityMatch.settings.saveError`
 - «No se pudieron reanudar los embeddings: {error}» `home.corpus.resumeEmbeddingsFailed`
 - «No se pudieron revisar las dependencias: {error}» `deps.checkFailed`
@@ -1635,6 +1655,9 @@
 - «No se pudo inicializar la base de datos» `app.initError`
 - «No se pudo iniciar la investigación.» `research.startError`
 - «no se pudo leer el archivo» `bibliography.reprocess.unreadableReadFailed`
+
+### Varios (2/2)
+
 - «{assistant}: salida {exitCode}; {detail}» `assistants.install.command_failed`
 
 ## Explorador

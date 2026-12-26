@@ -713,6 +713,15 @@ In **Laboratory → Aliases**, use **Entity type of the aliases** to filter save
 
 An alias applies to the **variant**, not the **canonical name**. You cannot merge a variant that also occurs under another entity type, as that would change how those other mentions are read. A canonical name already used for both an organization and a place can receive variants specific to the organization. Choosing another canonical name triggers a new check.
 
+**Review a possible acronym.** In **Organizations**, a row marked **Possible acronym** inside **Suggestions** proposes that an acronym and a full name are the same organization, for example **CGT** and **Confederación General del Trabajo**. It only appears if the initials match and the two names also share documents or related entities.
+
+1. In the **Suggestions** search box, type the acronym or the full name: either one finds the row.
+2. Review the evidence: matching initials, shared documents, related entities in common, periods and other possible meanings. The score is a guide, not a probability.
+3. Check in the documents that it is the same organization. One acronym can name several.
+4. Click **Review merge** to open the same **Merge groups** dialog, explained below, or **Dismiss match** if it is not right.
+
+Nothing is merged automatically: it is only saved when you confirm in that dialog. **No periods to compare** is neutral: it neither adds to nor lowers the score.
+
 **Merge groups that name the same entity.** An acronym and its full name can end up in separate groups. For example, to bring together **CGT** and **Confederación General del Trabajo**:
 
 1. In **Suggestions**, open the organization's group and click **Merge groups**.

@@ -4013,7 +4013,7 @@ const es = {
   'entityTyped.suggestions.place':
     'Nombres que parecen el mismo lugar, según tus nombres de referencia y el catálogo de GeoNames. Nada se une sin tu aprobación.',
   'entityTyped.suggestions.organization':
-    'Nombres que parecen la misma organización, escrita con otros acentos, puntos o abreviaturas. Nada se une sin tu aprobación.',
+    'Nombres que parecen la misma organización: escrita con otros acentos, puntos o abreviaturas, o como posible sigla de un nombre completo. Nada se une sin tu aprobación.',
   'entityTyped.suggestions.temporal':
     'Distintas formas de escribir lo mismo, con igual precisión. Las formas ambiguas no se sugieren. Nada se une sin tu aprobación.',
   'entityTyped.suggestions.empty': 'Sin sugerencias por ahora para este tipo de entidad.',
@@ -4113,6 +4113,24 @@ const es = {
     'Los nombres apuntan a personas distintas, así que el contexto compartido no suma.',
   'entityMatch.explain.belowMinimum': 'Por debajo del puntaje mínimo que definiste.',
   'entityMatch.explain.missingNote': 'La falta de datos no cuenta en contra de la coincidencia.',
+  'entityAcronym.badge': 'Posible sigla',
+  'entityAcronym.score': 'Puntaje: {score}/100',
+  'entityAcronym.description':
+    'El puntaje es una guía para ordenar las propuestas, no una probabilidad. Confirmá en los documentos que ambos nombres identifican a la misma organización: nada se une automáticamente.',
+  'entityAcronym.initials': 'Iniciales coincidentes: {count}',
+  'entityAcronym.documents': 'Documentos compartidos: {count}',
+  'entityAcronym.relations': 'Entidades relacionadas en común: {count}',
+  'entityAcronym.chronology': 'Períodos compatibles',
+  'entityAcronym.unknown': 'Sin períodos para comparar',
+  'entityAcronym.competition': 'Otros significados posibles: {count}',
+  'entityAcronym.alternatives': 'También puede significar: {names}',
+  'entityAcronym.reference':
+    'Los dos son nombres de referencia. Revisá las referencias antes de unirlos.',
+  'entityGroupMerge.partial':
+    'Ya se guardó: {names}. Revisá los alias guardados antes de reintentar.',
+  'entityAcronym.review': 'Revisar unión',
+  'entityAcronym.error': 'No se pudieron consultar las siglas. {error}',
+  'entityAcronym.discard': 'Descartar coincidencia',
   'item.entityType.person': 'Persona',
   'item.entityType.place': 'Lugar',
   'item.entityType.date': 'Fecha',
@@ -8710,7 +8728,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'entityTyped.suggestions.place':
     'Names that look like the same place, based on your reference names and the GeoNames catalogue. Nothing is merged without your approval.',
   'entityTyped.suggestions.organization':
-    'Names that look like the same organization, written with other accents, dots or abbreviations. Nothing is merged without your approval.',
+    'Names that look like the same organization: written with other accents, dots or abbreviations, or as a possible acronym of a full name. Nothing is merged without your approval.',
   'entityTyped.suggestions.temporal':
     'Different ways of writing the same thing, with equal precision. Ambiguous forms are not suggested. Nothing is merged without your approval.',
   'entityTyped.suggestions.empty': 'No suggestions for this entity type for now.',
@@ -8810,6 +8828,22 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'The names point to different people, so shared context adds nothing.',
   'entityMatch.explain.belowMinimum': 'Below the minimum score you set.',
   'entityMatch.explain.missingNote': 'Missing data does not count against the match.',
+  'entityAcronym.badge': 'Possible acronym',
+  'entityAcronym.score': 'Score: {score}/100',
+  'entityAcronym.description':
+    'The score is a guide for ordering the proposals, not a probability. Confirm in the documents that both names identify the same organization: nothing is merged automatically.',
+  'entityAcronym.initials': 'Matching initials: {count}',
+  'entityAcronym.documents': 'Shared documents: {count}',
+  'entityAcronym.relations': 'Related entities in common: {count}',
+  'entityAcronym.chronology': 'Compatible periods',
+  'entityAcronym.unknown': 'No periods to compare',
+  'entityAcronym.competition': 'Other possible meanings: {count}',
+  'entityAcronym.alternatives': 'It may also stand for: {names}',
+  'entityAcronym.reference': 'Both are reference names. Review the references before merging them.',
+  'entityGroupMerge.partial': 'Already saved: {names}. Check saved aliases before retrying.',
+  'entityAcronym.review': 'Review merge',
+  'entityAcronym.error': 'Could not look up the acronyms. {error}',
+  'entityAcronym.discard': 'Dismiss match',
   'item.entityType.person': 'Person',
   'item.entityType.place': 'Place',
   'item.entityType.date': 'Date',

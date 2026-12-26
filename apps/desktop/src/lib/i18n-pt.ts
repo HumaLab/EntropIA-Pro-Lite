@@ -3902,7 +3902,7 @@ export const pt: PartialDictionary = {
   'entityTyped.suggestions.place':
     'Nomes que parecem o mesmo lugar, segundo seus nomes de referência e o catálogo do GeoNames. Nada é unido sem a sua aprovação.',
   'entityTyped.suggestions.organization':
-    'Nomes que parecem a mesma organização, escrita com outros acentos, pontos ou abreviações. Nada é unido sem a sua aprovação.',
+    'Nomes que parecem a mesma organização: escrita com outros acentos, pontos ou abreviações, ou como possível sigla de um nome completo. Nada é unido sem a sua aprovação.',
   'entityTyped.suggestions.temporal':
     'Formas diferentes de escrever a mesma coisa, com igual precisão. As formas ambíguas não são sugeridas. Nada é unido sem a sua aprovação.',
   'entityTyped.suggestions.empty': 'Sem sugestões por enquanto para este tipo de entidade.',
@@ -4003,6 +4003,24 @@ export const pt: PartialDictionary = {
     'Os nomes apontam para pessoas diferentes, por isso o contexto compartilhado não soma.',
   'entityMatch.explain.belowMinimum': 'Abaixo da pontuação mínima que você definiu.',
   'entityMatch.explain.missingNote': 'A falta de dados não conta contra a correspondência.',
+  'entityAcronym.badge': 'Possível sigla',
+  'entityAcronym.score': 'Pontuação: {score}/100',
+  'entityAcronym.description':
+    'A pontuação é um guia para ordenar as propostas, não uma probabilidade. Confirme nos documentos que os dois nomes identificam a mesma organização: nada é unido automaticamente.',
+  'entityAcronym.initials': 'Iniciais coincidentes: {count}',
+  'entityAcronym.documents': 'Documentos compartilhados: {count}',
+  'entityAcronym.relations': 'Entidades relacionadas em comum: {count}',
+  'entityAcronym.chronology': 'Períodos compatíveis',
+  'entityAcronym.unknown': 'Sem períodos para comparar',
+  'entityAcronym.competition': 'Outros significados possíveis: {count}',
+  'entityAcronym.alternatives': 'Também pode significar: {names}',
+  'entityAcronym.reference':
+    'Os dois são nomes de referência. Revise as referências antes de uni-los.',
+  'entityGroupMerge.partial':
+    'Já foi salvo: {names}. Confira os aliases salvos antes de tentar de novo.',
+  'entityAcronym.review': 'Revisar união',
+  'entityAcronym.error': 'Não foi possível consultar as siglas. {error}',
+  'entityAcronym.discard': 'Descartar correspondência',
   'navegador.title': 'Navegador',
   'navegador.address': 'Endereço',
   'navegador.addressPlaceholder': 'Digite um endereço ou pesquise na web',
