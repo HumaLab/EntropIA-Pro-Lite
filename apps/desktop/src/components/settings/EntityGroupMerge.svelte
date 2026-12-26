@@ -3,9 +3,9 @@
    * Merges several groups of one type by hand (S3 of
    * `odd/tasks/alias-merge-direction.md`): the owner looks for the groups, picks
    * the canonical name and sees exactly which names become its aliases and which
-   * stay out, before anything is saved. Nothing is added or picked beforehand
-   * but the group it was opened from. The archive is read on opening and again
-   * before writing.
+   * stay out, before anything is saved. It starts with the group it was opened
+   * from and those of `related`; the canonical name is never picked beforehand.
+   * The archive is read on opening and again before writing.
    */
   import { Button, Dialog, RadioCard, RadioGroup, SearchBar } from '@entropia/ui'
   import { onMount } from 'svelte'
@@ -28,6 +28,8 @@
     kind: MergeKind
     /** A name of the group it was opened from. */
     start: string
+    /** Names whose groups are chosen too when it opens. */
+    related?: readonly string[]
     typed: TypedSuggestions
     /** Something is being saved: no other change can start. */
     busy: boolean
@@ -35,7 +37,7 @@
     onclose: (saved: boolean) => void
   }
 
-  let { kind, start, typed, busy, onclose }: Props = $props()
+  let { kind, start, related = [], typed, busy, onclose }: Props = $props()
 
   const PAGE_SIZE = 10
   const uid = $props.id()
@@ -50,9 +52,9 @@
   let limit = $state(PAGE_SIZE)
   let picked = $state<string | null>(null)
   /** A name of each chosen group, so the choice outlives the search and a new read. */
-  // Only the group it opens from; the owner chooses the rest.
+  // Only what it opens with; the owner chooses the rest.
   // svelte-ignore state_referenced_locally
-  const selected = new SvelteSet([keyOf(start)])
+  const selected = new SvelteSet([start, ...related].map(keyOf))
   let searchInput: HTMLInputElement | undefined
 
   const chosen = $derived(snapshot?.groups.filter((group) => isChosen(group, selected)) ?? [])

@@ -8,6 +8,7 @@
    */
   import { Button, Card, Disclosure, Select, StatusBadge } from '@entropia/ui'
   import type { Snippet } from 'svelte'
+  import type { AcronymCandidate } from '$lib/entity-acronym'
   import { matchLabel } from '$lib/entity-match-labels'
   import {
     joinFailures,
@@ -66,6 +67,11 @@
         ? t('entityAliases.suggestions.empty')
         : t('entityTyped.suggestions.empty')
   )
+
+  /** Only the proposals of an acronym bring one. */
+  function hasAcronym(row: SuggestionRow): row is SuggestionRow & { acronym: AcronymCandidate } {
+    return 'acronym' in row
+  }
 
   function countLabel(noun: 'mentions' | 'variants', count: number): string {
     return t(`entityAliases.suggestions.${noun}.${count === 1 ? 'one' : 'other'}`, { count })
@@ -151,6 +157,10 @@
                         <StatusBadge data-testid="entity-suggestion-kind">
                           {t(`entityTyped.kind.${row.kind}`)}
                         </StatusBadge>
+                        {#if hasAcronym(row)}
+                          <StatusBadge variant="info">{t('entityAcronym.badge')}</StatusBadge>
+                          <span>{t('entityAcronym.score', { score: row.acronym.score })}</span>
+                        {/if}
                         {#if row.toReview > 0}
                           <StatusBadge variant="warning">
                             {t('entityAliases.suggestions.toReview', { count: row.toReview })}
