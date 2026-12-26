@@ -17,6 +17,7 @@ const {
   deleteMock,
   distinctValuesMock,
   contextMock,
+  checkMergeMock,
   stored,
   settingsGetMock,
   settingsSetMock,
@@ -26,6 +27,7 @@ const {
   deleteMock: vi.fn(),
   distinctValuesMock: vi.fn(),
   contextMock: vi.fn(),
+  checkMergeMock: vi.fn(),
   /** The archive's `app_settings` rows. */
   stored: new Map<string, string>(),
   settingsGetMock: vi.fn(),
@@ -33,6 +35,10 @@ const {
 }))
 
 vi.mock('$lib/entity-match-context', () => ({ loadMatchContext: contextMock }))
+vi.mock('$lib/entity-typed-store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/entity-typed-store')>()),
+  checkTypedMerge: checkMergeMock,
+}))
 vi.mock('$lib/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/settings')>()),
   settingsGet: settingsGetMock,
@@ -81,6 +87,7 @@ beforeEach(() => {
   )
   deleteMock.mockResolvedValue(undefined)
   contextMock.mockResolvedValue(new Map())
+  checkMergeMock.mockResolvedValue(true)
   stored.clear()
   settingsGetMock.mockImplementation(async (key: string) => stored.get(key) ?? null)
   settingsSetMock.mockImplementation(async (key: string, value: string) => {
@@ -1126,6 +1133,36 @@ describe('EntityAliasesTab: scored suggestions', () => {
     expect(upsertMock).not.toHaveBeenCalled()
   })
 
+  it('refuses to accept while a name is also used by another type, checking each time', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    checkMergeMock.mockResolvedValue(false)
+
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No se puede aceptar: alguno de estos nombres también figura en el archivo como otro tipo de entidad'
+    )
+    expect(checkMergeMock).toHaveBeenCalledExactlyOnceWith('person', ['Juan Crossitto', 'Crosito'])
+    expect(upsertMock).not.toHaveBeenCalled()
+    expect(variantNames(suggestion)).toEqual(['Crosito'])
+
+    checkMergeMock.mockResolvedValue(true)
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    await waitFor(() => expect(upsertMock).toHaveBeenCalledOnce())
+  })
+
+  it('writes nothing when the other types cannot be checked', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    render(EntityAliasesTab)
+    await firstSuggestion()
+    checkMergeMock.mockRejectedValue(new Error('db locked'))
+
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(upsertMock).not.toHaveBeenCalled()
+  })
+
   it('shows no suggestions while the discarded matches cannot be read, and can retry', async () => {
     storeCatalogue({ name: 'Juan Crossitto' })
     const valid = stored.get(ENTITY_AUTHORITIES_SETTING)!
@@ -1391,5 +1428,92 @@ describe('EntityAliasesTab: layout and long lists', () => {
     expect(within(group).getByRole('alert')).toHaveTextContent(
       '«Roberto Zabala» ya está en la sugerencia Roberto H. Zabala.'
     )
+  })
+})
+
+describe('EntityAliasesTab: kinds of entity', () => {
+  let rows: AliasRow[]
+
+  beforeEach(() => {
+    rows = []
+    listMock.mockImplementation(async () => [...rows])
+    upsertMock.mockImplementation(async (input: { alias: string; canonical: string }) => {
+      const added = row(`n${rows.length}`, input.alias, input.canonical)
+      rows.push(added)
+      return added
+    })
+    const byType: Record<string, { value: string; mentions: number }[]> = {
+      person: [
+        { value: 'Roberto H. Crocitto', mentions: 5 },
+        { value: 'Roberto Crocitto', mentions: 1 },
+      ],
+      organization: [
+        { value: 'Y.P.F.', mentions: 5 },
+        { value: 'YPF', mentions: 1 },
+      ],
+    }
+    distinctValuesMock.mockImplementation(async ({ types }: { types: string[] }) =>
+      types.flatMap((type) => byType[type] ?? [])
+    )
+  })
+
+  function people(): HTMLElement {
+    return document.querySelector<HTMLElement>('.entity-disambiguation')!
+  }
+
+  async function show(kind: string): Promise<void> {
+    await fireEvent.click(screen.getByRole('tab', { name: kind }))
+  }
+
+  /** Every id of the page that more than one element has. */
+  function repeatedIds(): string[] {
+    const ids = [...document.querySelectorAll('[id]')].map(({ id }) => id)
+    return ids.filter((id, index) => ids.indexOf(id) !== index)
+  }
+
+  it('starts with people and shows one kind at a time, without repeated ids', async () => {
+    render(EntityAliasesTab)
+    await screen.findByTestId('entity-alias-suggestion-0')
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Personas')
+    expect(people()).not.toHaveAttribute('hidden')
+
+    for (const kind of ['Organizaciones', 'Fechas']) {
+      await show(kind)
+      expect(people()).toHaveAttribute('hidden')
+      const headings = () => document.querySelectorAll('.typed-tab h2')
+      await waitFor(() => expect(headings()).toHaveLength(3))
+      expect(repeatedIds()).toEqual([])
+    }
+
+    await show('Personas')
+    expect(people()).not.toHaveAttribute('hidden')
+    expect(document.querySelector('.typed-tab')).toBeNull()
+  })
+
+  it('shows aliases accepted in another kind on return, and keeps what was typed', async () => {
+    render(EntityAliasesTab)
+    const suggestion = await openSuggestion()
+    const field = () => within(screen.getByTestId('entity-alias-suggestion-0')).getByRole('textbox')
+    await fireEvent.input(field(), { target: { value: 'Beto Crocitto' } })
+    await fireEvent.click(within(suggestion).getByRole('button', { name: /^Agregar variante/ }))
+    await fireEvent.input(field(), { target: { value: 'Tito' } })
+    expect(within(people()).queryAllByTestId(/^entity-alias-row-/)).toHaveLength(0)
+
+    await show('Organizaciones')
+    await fireEvent.click(await screen.findByRole('button', { name: /Y\.P\.F\..*YPF/ }))
+    const accept = await screen.findByRole('button', { name: 'Aceptar la sugerencia Y.P.F.' })
+    await waitFor(() => expect(accept).toBeEnabled())
+    await fireEvent.click(accept)
+    await waitFor(() =>
+      expect(upsertMock).toHaveBeenCalledExactlyOnceWith({ alias: 'YPF', canonical: 'Y.P.F.' })
+    )
+
+    await show('Personas')
+    const added = await within(people()).findByTestId('entity-alias-row-n0')
+    expect(added).toHaveTextContent('YPF')
+    expect(added).toHaveTextContent('Y.P.F.')
+    const group = screen.getByTestId('entity-alias-suggestion-0')
+    expect(variantNames(group)).toEqual(['Roberto Crocitto', 'Beto Crocitto'])
+    expect(field()).toHaveValue('Tito')
   })
 })
