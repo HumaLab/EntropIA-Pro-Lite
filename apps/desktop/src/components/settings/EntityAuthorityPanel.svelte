@@ -1,11 +1,12 @@
 <script lang="ts">
   /**
-   * Reference names, discarded associations and score criteria of the entity
-   * disambiguation (T6, S1/S3/S5/S6/S8). Everything belongs to this device's
+   * Reference names, their import and the score criteria of the entity
+   * disambiguation (T6, S1/S3/S5/S6/S8), folded until needed. A folded block
+   * stays mounted, so what was typed in it is kept. Everything belongs to this device's
    * archive. Each change is saved over the stored state first and only then
    * handed to the parent, which owns the values shown here.
    */
-  import { ActionIcon, Card, ConfirmDialog, IconButton, StatusBadge } from '@entropia/ui'
+  import { ActionIcon, ConfirmDialog, Disclosure, IconButton, StatusBadge } from '@entropia/ui'
   import {
     addAuthority,
     findHomonyms,
@@ -18,7 +19,6 @@
   import type { MatchSettings } from '$lib/entity-match-score'
   import { t } from '$lib/i18n'
   import EntityAuthorityError from './EntityAuthorityError.svelte'
-  import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityAuthorityForm from './EntityAuthorityForm.svelte'
   import EntityAuthorityImport from './EntityAuthorityImport.svelte'
   import EntityMatchSettingsForm from './EntityMatchSettingsForm.svelte'
@@ -82,103 +82,102 @@
   }
 </script>
 
-<Card>
-  <section class="authority-panel" aria-labelledby="entity-authorities-title">
-    <div class="authority-panel__copy">
-      <h2 id="entity-authorities-title">{t('entityAuthorities.title')}</h2>
-      <p>{t('entityAuthorities.description')}</p>
-      <p>{t('entityAuthorities.localOnly')}</p>
+<div class="authority-blocks">
+  <Disclosure variant="card" summary={t('entityAuthorities.title')}>
+    <div class="authority-panel">
+      <div class="authority-panel__copy">
+        <p>{t('entityAuthorities.description')}</p>
+        <p>{t('entityAuthorities.localOnly')}</p>
+      </div>
+
+      <EntityAuthorityForm
+        onsave={(draft, options) => apply((state) => addAuthority(state, draft, options))}
+      />
+
+      {#if error}
+        <EntityAuthorityError {error} />
+      {/if}
+
+      {#if homonyms.length > 0}
+        <p class="authority-panel__homonyms">
+          <ActionIcon name="triangle-alert" size={16} />
+          <span>
+            {t('entityAuthorities.homonyms', {
+              names: homonyms.map((group) => group[0]!.name).join(', '),
+            })}
+          </span>
+        </p>
+      {/if}
+
+      {#if sorted.length === 0}
+        <p>{t('entityAuthorities.empty')}</p>
+      {:else}
+        <ul>
+          {#each sorted as authority (authority.id)}
+            <li>
+              {#if editingId === authority.id}
+                <EntityAuthorityForm
+                  {authority}
+                  onsave={async (draft, options) => {
+                    await apply((state) => {
+                      // The stored one, so details this form does not show are kept.
+                      const stored = state.authorities.find(({ id }) => id === authority.id)
+                      return updateAuthority(state, { ...(stored ?? authority), ...draft }, options)
+                    })
+                    editingId = null
+                  }}
+                  oncancel={() => (editingId = null)}
+                />
+              {:else}
+                <span class="authority-panel__entry">
+                  <span class="authority-panel__name">
+                    <span>{authority.name}</span>
+                    {#if homonymIds.has(authority.id)}
+                      <StatusBadge variant="warning" size="xs">
+                        {t('entityAuthorities.homonym')}
+                      </StatusBadge>
+                    {/if}
+                  </span>
+                  <span class="authority-panel__details">
+                    {#each details(authority) as detail (detail)}
+                      <span>{detail}</span>
+                    {/each}
+                  </span>
+                </span>
+                <span class="authority-panel__actions">
+                  <IconButton
+                    size="sm"
+                    label={t('entityAuthorities.editAria', { name: authority.name })}
+                    title={t('entityAuthorities.editAria', { name: authority.name })}
+                    onclick={() => (editingId = authority.id)}
+                  >
+                    <ActionIcon name="edit" size={14} />
+                  </IconButton>
+                  <IconButton
+                    size="sm"
+                    label={t('entityAuthorities.removeAria', { name: authority.name })}
+                    title={t('entityAuthorities.removeAria', { name: authority.name })}
+                    onclick={() => (pendingRemoval = authority)}
+                  >
+                    <ActionIcon name="delete" size={14} />
+                  </IconButton>
+                </span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </div>
+  </Disclosure>
 
-    <EntityAuthorityForm
-      onsave={(draft, options) => apply((state) => addAuthority(state, draft, options))}
-    />
-
-    {#if error}
-      <EntityAuthorityError {error} />
-    {/if}
-
-    {#if homonyms.length > 0}
-      <p class="authority-panel__homonyms">
-        <ActionIcon name="triangle-alert" size={16} />
-        <span>
-          {t('entityAuthorities.homonyms', {
-            names: homonyms.map((group) => group[0]!.name).join(', '),
-          })}
-        </span>
-      </p>
-    {/if}
-
-    {#if sorted.length === 0}
-      <p>{t('entityAuthorities.empty')}</p>
-    {:else}
-      <ul>
-        {#each sorted as authority (authority.id)}
-          <li>
-            {#if editingId === authority.id}
-              <EntityAuthorityForm
-                {authority}
-                onsave={async (draft, options) => {
-                  await apply((state) => {
-                    // The stored one, so details this form does not show are kept.
-                    const stored = state.authorities.find(({ id }) => id === authority.id)
-                    return updateAuthority(state, { ...(stored ?? authority), ...draft }, options)
-                  })
-                  editingId = null
-                }}
-                oncancel={() => (editingId = null)}
-              />
-            {:else}
-              <span class="authority-panel__entry">
-                <span class="authority-panel__name">
-                  <span>{authority.name}</span>
-                  {#if homonymIds.has(authority.id)}
-                    <StatusBadge variant="warning" size="xs">
-                      {t('entityAuthorities.homonym')}
-                    </StatusBadge>
-                  {/if}
-                </span>
-                <span class="authority-panel__details">
-                  {#each details(authority) as detail (detail)}
-                    <span>{detail}</span>
-                  {/each}
-                </span>
-              </span>
-              <span class="authority-panel__actions">
-                <IconButton
-                  size="sm"
-                  label={t('entityAuthorities.editAria', { name: authority.name })}
-                  title={t('entityAuthorities.editAria', { name: authority.name })}
-                  onclick={() => (editingId = authority.id)}
-                >
-                  <ActionIcon name="edit" size={14} />
-                </IconButton>
-                <IconButton
-                  size="sm"
-                  label={t('entityAuthorities.removeAria', { name: authority.name })}
-                  title={t('entityAuthorities.removeAria', { name: authority.name })}
-                  onclick={() => (pendingRemoval = authority)}
-                >
-                  <ActionIcon name="delete" size={14} />
-                </IconButton>
-              </span>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
+  <Disclosure variant="card" summary={t('entityAuthorities.import.title')}>
     <EntityAuthorityImport {apply} />
-  </section>
-</Card>
+  </Disclosure>
 
-<Card>
-  <EntityAuthorityExclusions exclusions={catalogue.exclusions} {apply} />
-</Card>
-
-<Card>
-  <EntityMatchSettingsForm {settings} {onsettings} />
-</Card>
+  <Disclosure variant="card" summary={t('entityMatch.settings.title')}>
+    <EntityMatchSettingsForm {settings} {onsettings} />
+  </Disclosure>
+</div>
 
 {#if pendingRemoval}
   <ConfirmDialog
@@ -195,11 +194,17 @@
 {/if}
 
 <style>
+  .authority-blocks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
   .authority-panel {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    padding: var(--space-5);
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
     color: var(--color-text-secondary);
@@ -211,14 +216,8 @@
     gap: var(--space-2);
   }
 
-  h2,
   p {
     margin: 0;
-  }
-
-  h2 {
-    font-size: var(--font-size-lg);
-    color: var(--color-text-primary);
   }
 
   .authority-panel__homonyms {

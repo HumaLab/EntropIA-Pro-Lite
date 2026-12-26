@@ -705,7 +705,17 @@ En **Entidades** podés crear, editar o eliminar personas, organizaciones, lugar
 2. En **Nombre canónico**, escribí la forma correcta o elegí una de **Otras menciones de este documento**. La **Mención original (alias)** queda como está.
 3. Pulsá **Guardar**.
 
-Desde ese momento, las entidades del documento y Relaciones 3D leen el alias como el nombre canónico en todo el archivo, sin modificar ninguna mención. Un alias no puede apuntar a otro alias: elegí directamente el nombre final. **Configuración → Alias** lista todos los alias para **Editar** o **Eliminar** (las menciones no cambian) y ofrece **Sugerencias**: grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Antes de pulsar **Aceptar**, podés elegir qué nombre del grupo queda como nombre canónico. Nada se une solo: cada grupo se **Acepta** o se **Descarta**. Los alias viajan con la sincronización si elegiste **Todo**.
+Desde ese momento, las entidades del documento y Relaciones 3D leen el alias como el nombre canónico en todo el archivo, sin modificar ninguna mención. Un alias no puede apuntar a otro alias: elegí directamente el nombre final. En **Configuración → Alias** podés **Editar** o **Eliminar** los alias guardados. Los alias viajan con la sincronización si elegiste **Todo**.
+
+Al principio de **Alias**, pulsá **Nombres de referencia**, **Pegar o importar una lista** o **Criterios de coincidencia** para abrir o cerrar cada sección. Las tres empiezan plegadas.
+
+**Alias de entidades**, **Sugerencias** y **Coincidencias descartadas** tienen buscadores, filtros y páginas independientes de hasta 10 registros. La búsqueda abarca todas las páginas de esa lista. Podés filtrar los alias según si el nombre canónico figura entre los de referencia, las sugerencias según si tienen dudas y los descartes según si son pares o grupos.
+
+Para revisar una propuesta en **Sugerencias**:
+
+1. Abrí el grupo y elegí el **Nombre canónico**. Desplegá el puntaje de una variante para ver qué datos se tuvieron en cuenta.
+2. Revisá **Se unen al aceptar**. Usá **Quitar** para excluir un nombre o **Agregar variante** para incorporar uno que falta. Las variantes en **Dudas** no se unen mientras sigan en esa sección.
+3. Pulsá **Aceptar** para guardar las asociaciones indicadas o **Descartar** para rechazar el grupo. Los descartes se guardan en este dispositivo y podés restaurarlos desde la misma solapa.
 
 La pestaña **Mapa** muestra lugares asociados al documento. Podés seleccionar un marcador, ajustar la ubicación y guardarla, o restablecerla cuando esté disponible. Ver el mapa y buscar lugares requiere Internet. Comprobá que cada lugar corresponda a la fuente.
 

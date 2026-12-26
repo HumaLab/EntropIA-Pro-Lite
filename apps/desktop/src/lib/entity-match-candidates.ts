@@ -67,6 +67,32 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
+const TABLE_MARKUP = [
+  // A tag, even cut short: «<td>», «</tr», «<TD class=…». «<Col. Pérez>» is a colonel.
+  /<\s*\/?\s*(?:table|thead|tbody|tfoot|tr|td|th|caption|colgroup)(?![\p{L}\p{N}])/iu,
+  /<\s*\/?\s*col(?:\s*\/?>|\s+(?:span|style|class|width)\s*=)/i,
+  /<(?:\/t?|t)$/i,
+  // The end of a tag whose start was cut off: «td>…», «/tr>…», «d>…».
+  /^\/?(?:(?:table|thead|tbody|tfoot|tr|td|th|caption|colgroup)(?:\s[^<>]*)?|[rdh])>/i,
+  /(?:^|[\s"'])(?:col|row)span\s*=/i,
+]
+
+/**
+ * Whether an extracted name carries leftovers of an OCR table, written as tags or
+ * as (repeatedly) encoded ones. Only looks: the stored name is never changed.
+ */
+function hasTableMarkup(name: string): boolean {
+  let text = name.trim()
+  for (let before = ''; before !== text;) {
+    before = text
+    text = text.replace(/&(?:amp|#0*38|#x0*26);/gi, '&')
+  }
+  text = text
+    .replace(/&(?:lt|#0*60|#x0*3c);?|^(?:amp;)*lt;/gi, '<')
+    .replace(/&(?:gt|#0*62|#x0*3e);?/gi, '>')
+  return TABLE_MARKUP.some((pattern) => pattern.test(text))
+}
+
 const titles = new Map<string, boolean>()
 /** Asks the score itself, so both agree on what is a title («Cap. Crossitto»). */
 function isTitle(word: string): boolean {
@@ -238,10 +264,13 @@ export function createEntityMatcher(input: EntityMatchInput): EntityMatcher {
 
   // --- Names worth comparing -------------------------------------------------
 
+  /** Text of a table is nobody's name: it keeps its mentions but is never proposed. */
+  const comparable = [...names.values()].filter(({ display }) => !hasTableMarkup(display))
+
   const wordsByKey = new Map<string, NameWords>()
   const keysByWord = new Map<string, string[]>()
   const wordsByTypoKey = new Map<string, string[]>()
-  for (const { key, display } of names.values()) {
+  for (const { key, display } of comparable) {
     const nameWords = wordsOf(display)
     wordsByKey.set(key, nameWords)
     for (const word of surnameWords(nameWords)) {
@@ -399,7 +428,7 @@ export function createEntityMatcher(input: EntityMatchInput): EntityMatcher {
   // --- Groups ------------------------------------------------------------------
 
   function buildGroups(): EntityAliasSuggestion[] {
-    const candidates = [...names.values()]
+    const candidates = comparable
       .filter(({ key }) => !canonicalByAlias.has(key))
       // Fullest first, then best written: the order canonicals are chosen in.
       .sort(

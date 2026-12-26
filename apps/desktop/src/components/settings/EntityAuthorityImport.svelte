@@ -130,8 +130,7 @@
   }
 </script>
 
-<section class="authority-import" aria-labelledby="entity-authority-import-title">
-  <h3 id="entity-authority-import-title">{t('entityAuthorities.import.title')}</h3>
+<div class="authority-import">
   <p>{t('entityAuthorities.import.description')}</p>
 
   <Textarea
@@ -199,7 +198,7 @@
       {/if}
     {/if}
   </div>
-</section>
+</div>
 
 <style>
   .authority-import,
@@ -217,15 +216,9 @@
     display: none;
   }
 
-  h3,
   p {
     margin: 0;
     overflow-wrap: anywhere;
-  }
-
-  h3 {
-    font-size: var(--font-size-base);
-    color: var(--color-text-primary);
   }
 
   .authority-import__actions {

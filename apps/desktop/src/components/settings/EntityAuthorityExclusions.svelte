@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Discarded associations, each of which can be suggested again (S1). */
-  import { Button } from '@entropia/ui'
+  import { Button, Card } from '@entropia/ui'
   import {
     restoreGroup,
     restorePair,
@@ -9,6 +9,7 @@
   } from '$lib/entity-authorities'
   import { t } from '$lib/i18n'
   import EntityAuthorityError from './EntityAuthorityError.svelte'
+  import EntityPagedList from './EntityPagedList.svelte'
 
   type Props = {
     exclusions: PairExclusion[]
@@ -81,42 +82,53 @@
   }
 </script>
 
-<section class="authority-exclusions" aria-labelledby="entity-authority-exclusions-title">
-  <h2 id="entity-authority-exclusions-title">{t('entityAuthorities.exclusions.title')}</h2>
-  <p>{t('entityAuthorities.exclusions.description')}</p>
+<Card>
+  <section class="authority-exclusions" aria-labelledby="entity-authority-exclusions-title">
+    <h2 id="entity-authority-exclusions-title">{t('entityAuthorities.exclusions.title')}</h2>
+    <p>{t('entityAuthorities.exclusions.description')}</p>
 
-  {#if error}
-    <EntityAuthorityError {error} />
-  {/if}
+    {#if error}
+      <EntityAuthorityError {error} />
+    {/if}
 
-  {#if discarded.length === 0}
-    <p>{t('entityAuthorities.exclusions.empty')}</p>
-  {:else}
-    <ul>
-      {#each discarded as entry (entry.key)}
-        <li>
-          <span class="authority-exclusions__entry">
-            <span class="authority-exclusions__kind">
-              {entry.group
-                ? t('entityAuthorities.exclusions.group')
-                : t('entityAuthorities.exclusions.pair')}
-            </span>
-            <span class="authority-exclusions__names">{entry.label}</span>
-          </span>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={restoring}
-            aria-label={t('entityAuthorities.exclusions.restoreAria', { names: entry.label })}
-            onclick={() => void restore(entry)}
-          >
-            {t('entityAuthorities.exclusions.restore')}
-          </Button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-</section>
+    {#if discarded.length === 0}
+      <p>{t('entityAuthorities.exclusions.empty')}</p>
+    {:else}
+      <EntityPagedList
+        kind="exclusions"
+        items={discarded}
+        text={(entry) => entry.label}
+        flagged={(entry) => entry.group}
+      >
+        {#snippet children(page)}
+          <ul>
+            {#each page as entry (entry.key)}
+              <li>
+                <span class="authority-exclusions__entry">
+                  <span class="authority-exclusions__kind">
+                    {entry.group
+                      ? t('entityAuthorities.exclusions.group')
+                      : t('entityAuthorities.exclusions.pair')}
+                  </span>
+                  <span class="authority-exclusions__names">{entry.label}</span>
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={restoring}
+                  aria-label={t('entityAuthorities.exclusions.restoreAria', { names: entry.label })}
+                  onclick={() => void restore(entry)}
+                >
+                  {t('entityAuthorities.exclusions.restore')}
+                </Button>
+              </li>
+            {/each}
+          </ul>
+        {/snippet}
+      </EntityPagedList>
+    {/if}
+  </section>
+</Card>
 
 <style>
   .authority-exclusions {
@@ -139,14 +151,13 @@
     color: var(--color-text-primary);
   }
 
+  /* As many columns as the window has room for. */
   ul {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    max-height: 24rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+    gap: var(--space-2);
     margin: 0;
     padding: 0;
-    overflow-y: auto;
     list-style: none;
   }
 
@@ -156,6 +167,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    min-width: 0;
     padding: var(--space-2);
     border: 1px solid var(--color-hairline);
     border-radius: var(--radius-control);
@@ -164,7 +176,7 @@
 
   .authority-exclusions__entry {
     display: flex;
-    flex: 1 1 14rem;
+    flex: 1 1 10rem;
     flex-direction: column;
     min-width: 0;
   }

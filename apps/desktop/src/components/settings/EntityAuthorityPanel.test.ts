@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ENTITY_AUTHORITIES_SETTING,
   emptyAuthorityState,
-  excludeGroup,
   excludePair,
   type Authority,
   type AuthorityState,
@@ -36,8 +35,11 @@ function savedState(): AuthorityState {
   return JSON.parse(stored.get(ENTITY_AUTHORITIES_SETTING) ?? 'null') as AuthorityState
 }
 
+const BLOCKS = ['Reference names', 'Paste or import a list', 'Matching criteria']
+const header = (name: string) => screen.getByRole('button', { name })
+
 /** Renders the panel over a stored state, feeding callbacks back as the parent does. */
-function open(state: Partial<AuthorityState> = {}) {
+function renderPanel(state: Partial<AuthorityState> = {}) {
   const initial = { ...emptyAuthorityState(), ...state }
   stored.set(ENTITY_AUTHORITIES_SETTING, JSON.stringify(initial))
   const onstate = vi.fn((next: AuthorityState) => {
@@ -58,6 +60,13 @@ function open(state: Partial<AuthorityState> = {}) {
   return { onstate, onsettings }
 }
 
+/** The panel with its three blocks unfolded. */
+async function open(state: Partial<AuthorityState> = {}) {
+  const callbacks = renderPanel(state)
+  for (const name of BLOCKS) await fireEvent.click(header(name))
+  return callbacks
+}
+
 const addForm = () => within(screen.getByRole('form', { name: 'New reference name' }))
 const type = (field: HTMLElement, value: string | number) =>
   fireEvent.input(field, { target: { value: String(value) } })
@@ -70,14 +79,47 @@ async function addAuthority(name: string, from = '', to = ''): Promise<void> {
   await fireEvent.click(addForm().getByRole('button', { name: 'Add' }))
 }
 
+describe('EntityAuthorityPanel blocks', () => {
+  it('starts with the three blocks folded, in order, and nothing else', () => {
+    const { exclusions } = excludePair(emptyAuthorityState(), 'Ana', 'Anna')
+    renderPanel({ exclusions })
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(BLOCKS)
+    for (const button of buttons) expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Ana ≠ Anna')).not.toBeInTheDocument()
+  })
+
+  it.each(BLOCKS)('unfolds and folds «%s» without moving the others', async (name) => {
+    renderPanel()
+    const others = BLOCKS.filter((other) => other !== name)
+    await fireEvent.click(header(name))
+    expect(screen.getByRole('region', { name })).toBeVisible()
+    for (const other of others) expect(header(other)).toHaveAttribute('aria-expanded', 'false')
+    await fireEvent.click(header(name))
+    expect(screen.queryByRole('region', { name })).not.toBeInTheDocument()
+  })
+
+  it('keeps what was typed while a block is folded', async () => {
+    await open()
+    await type(addForm().getByLabelText('Canonical name'), 'Juan')
+    await type(screen.getByLabelText('List of names'), 'Ana')
+    await type(screen.getByLabelText('Minimum score'), 42)
+    for (const name of BLOCKS) await fireEvent.click(header(name))
+    for (const name of BLOCKS) await fireEvent.click(header(name))
+    expect(addForm().getByLabelText('Canonical name')).toHaveValue('Juan')
+    expect(screen.getByLabelText('List of names')).toHaveValue('Ana')
+    expect(screen.getByLabelText('Minimum score')).toHaveValue(42)
+  })
+})
+
 describe('EntityAuthorityPanel catalogue', () => {
-  it('says that everything stays on this device', () => {
-    open()
+  it('says that everything stays on this device', async () => {
+    await open()
     expect(screen.getByText(/saved only on this device/)).toBeInTheDocument()
   })
 
   it('adds a name with a single year of activity, saved before it is reported', async () => {
-    const { onstate } = open()
+    const { onstate } = await open()
     await addAuthority('  Juan   Crossitto ', '1850', '1850')
     await waitFor(() => expect(onstate).toHaveBeenCalledOnce())
     expect(savedState().authorities).toEqual([
@@ -92,7 +134,7 @@ describe('EntityAuthorityPanel catalogue', () => {
     ['Juan', '1850', '', /both years/],
     ['Juan', '1860', '1850', /both years/],
   ])('refuses «%s» %s–%s and saves nothing', async (name, from, to, message) => {
-    const { onstate } = open()
+    const { onstate } = await open()
     await addAuthority(name, from, to)
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(setMock).not.toHaveBeenCalled()
@@ -101,7 +143,7 @@ describe('EntityAuthorityPanel catalogue', () => {
   })
 
   it('adds a homonym only after it is confirmed as someone else, and points it out', async () => {
-    const { onstate } = open({ authorities: [JUAN] })
+    const { onstate } = await open({ authorities: [JUAN] })
     await addAuthority('juan pérez', '1900', '1910')
     expect(await screen.findByRole('alert')).toHaveTextContent(/already in the list/)
     expect(setMock).not.toHaveBeenCalled()
@@ -114,7 +156,7 @@ describe('EntityAuthorityPanel catalogue', () => {
   })
 
   it('edits name and years without losing the id or the imported details', async () => {
-    const { onstate } = open({ authorities: [JUAN] })
+    const { onstate } = await open({ authorities: [JUAN] })
     await click('Edit Juan Pérez')
     const form = within(screen.getByRole('form', { name: 'Edit Juan Pérez' }))
     await type(form.getByLabelText('Canonical name'), 'Juan B. Pérez')
@@ -130,7 +172,7 @@ describe('EntityAuthorityPanel catalogue', () => {
   })
 
   it('removes a name after confirmation', async () => {
-    const { onstate } = open({ authorities: [JUAN] })
+    const { onstate } = await open({ authorities: [JUAN] })
     await click('Remove Juan Pérez')
     expect(setMock).not.toHaveBeenCalled()
     await click('Remove')
@@ -139,7 +181,7 @@ describe('EntityAuthorityPanel catalogue', () => {
   })
 
   it('reports a failed save and does not tell the parent', async () => {
-    const { onstate } = open()
+    const { onstate } = await open()
     setMock.mockRejectedValue(new Error('disk full'))
     await addAuthority('Juan')
     expect(await screen.findByRole('alert')).toHaveTextContent('disk full')
@@ -152,7 +194,7 @@ describe('EntityAuthorityPanel import', () => {
   const list = () => screen.getByLabelText('List of names')
 
   it('imports a pasted table and accounts for every line left out', async () => {
-    const { onstate } = open({ authorities: [JUAN] })
+    const { onstate } = await open({ authorities: [JUAN] })
     const text = [
       'name,from,to,notes',
       'Ana Gómez,1850,1850,x',
@@ -173,7 +215,7 @@ describe('EntityAuthorityPanel import', () => {
   })
 
   it('reports imported homonyms and clears the list once all is in', async () => {
-    open({ authorities: [{ ...JUAN, activity: { from: 1850, to: 1860 } }] })
+    await open({ authorities: [{ ...JUAN, activity: { from: 1850, to: 1860 } }] })
     await type(list(), 'Juan Pérez,1950,1960')
     await click('Import')
     expect(await screen.findByText('Homonyms added: Juan Pérez')).toBeInTheDocument()
@@ -181,7 +223,7 @@ describe('EntityAuthorityPanel import', () => {
   })
 
   it('takes a TXT file as one name per line, for review before importing', async () => {
-    const { onstate } = open()
+    const { onstate } = await open()
     const file = new File(['Crossitto, Juan\nAna Gómez\n'], 'names.TXT')
     await fireEvent.change(screen.getByLabelText('Choose a CSV or TXT file'), {
       target: { files: [file] },
@@ -198,7 +240,7 @@ describe('EntityAuthorityPanel import', () => {
   })
 
   it('reads a CSV file saved with the old Windows encoding', async () => {
-    open()
+    await open()
     const bytes = Uint8Array.from('nombre;desde;hasta\nAna Gómez;1850;1851', (char) =>
       char.charCodeAt(0)
     )
@@ -210,37 +252,16 @@ describe('EntityAuthorityPanel import', () => {
   })
 
   it('says when there is nothing to import', async () => {
-    open()
+    await open()
     await click('Import')
     expect(await screen.findByRole('alert')).toHaveTextContent('There are no names to import.')
     expect(setMock).not.toHaveBeenCalled()
   })
 })
 
-describe('EntityAuthorityPanel exclusions', () => {
-  it('restores a whole group without touching the pair discarded on its own', async () => {
-    const group = excludeGroup(emptyAuthorityState(), ['Ana', 'Anna', 'Hanna'])
-    const { exclusions } = excludePair(group.state, 'Ana', 'Anna')
-    const { onstate } = open({ exclusions })
-    await click('Suggest again: Ana · Anna · Hanna')
-    await waitFor(() => expect(onstate).toHaveBeenCalledOnce())
-    expect(savedState().exclusions).toEqual([{ a: 'Ana', b: 'Anna' }])
-  })
-
-  it('restores a pair and shows what is left of a group that held it', async () => {
-    const group = excludeGroup(emptyAuthorityState(), ['Ana', 'Anna', 'Hanna'])
-    const { exclusions } = excludePair(group.state, 'Ana', 'Anna')
-    const { onstate } = open({ exclusions })
-    await click('Suggest again: Ana ≠ Anna')
-    await waitFor(() => expect(onstate).toHaveBeenCalledOnce())
-    expect(savedState().exclusions).toHaveLength(2)
-    expect(await screen.findByText('Ana ≠ Hanna, Anna ≠ Hanna')).toBeInTheDocument()
-  })
-})
-
 describe('EntityAuthorityPanel criteria', () => {
   it('saves weights and thresholds, then reports them', async () => {
-    const { onsettings } = open()
+    const { onsettings } = await open()
     await type(screen.getByLabelText('Relationships'), 0)
     await type(screen.getByLabelText('Minimum score'), 42)
     await type(screen.getByLabelText('Maximum gap between periods (years)'), 25)
@@ -265,7 +286,7 @@ describe('EntityAuthorityPanel criteria', () => {
     ['Minimum score', ''],
     ['Minimum score', '101'],
   ])('refuses %s = «%s» and saves nothing', async (label, value) => {
-    const { onsettings } = open()
+    const { onsettings } = await open()
     await type(screen.getByLabelText(label), value)
     await click('Save criteria')
     expect(await screen.findByRole('alert')).toHaveTextContent(/from 0 to 100/)
@@ -277,6 +298,6 @@ describe('EntityAuthorityPanel criteria', () => {
 it.each(['es', 'en', 'pt', 'fr'] as const)('has every text in %s', (language) => {
   locale.set(language)
   const { exclusions } = excludePair(emptyAuthorityState(), 'Ana', 'Anna')
-  open({ authorities: [JUAN, { id: 'j2', name: 'Juan Pérez' }], exclusions })
+  renderPanel({ authorities: [JUAN, { id: 'j2', name: 'Juan Pérez' }], exclusions })
   expect(document.body.textContent).not.toMatch(/entity(Authorities|Match)\./)
 })

@@ -187,6 +187,67 @@ describe('candidates from the catalogue', () => {
   })
 })
 
+describe('names with leftover table markup', () => {
+  const contaminated = [
+    'LE.5.321.348</td></tr><tr><td>Juan Crositto',
+    'Organizacion</td><td></td></tr><tr><td>Juan Crositto',
+    'Juan Crositto</td><td>29</td><td>4</td><td>54</td><td',
+    'Juan Crositto<td',
+    'Juan Crositto</t',
+    'Juan Crositto</',
+    'td>Juan Crositto',
+    '/tr>Juan Crositto',
+    'd>Juan Crositto',
+    'colspan="2">Juan Crositto',
+    '<TD>Juan Crositto',
+    '<td class="x" colspan="2">Juan Crositto',
+    '<col/>Juan Crositto',
+    '&lt;td&gt;Juan Crositto',
+    'lt;td&gt;Juan Crositto',
+    'Juan Crositto&lt;/td',
+    '&#60;td&#62;Juan Crositto',
+    '&#x3C;td&#x3E;Juan Crositto',
+    '&amp;lt;TD&amp;gt;Juan Crositto',
+    '&amp;amp;lt;td&amp;amp;gt;Juan Crositto',
+  ]
+
+  it.each(contaminated)('never proposes %s as a variant or a rival', (name) => {
+    const names: [string, number][] = [
+      ['Juan Crossitto', 2],
+      ['J. Crossitto', 1],
+      [name, 9],
+    ]
+    const result = matcher(names)
+    expect(result.groups).toEqual([
+      { canonical: 'Juan Crossitto', mentions: 2, variants: ['J. Crossitto'], totalMentions: 3 },
+    ])
+    expect(result.rivals('J. Crossitto', 'Juan Crossitto')).toEqual([])
+    // Only left out of the proposals: the archive still has it, untouched.
+    expect(result.mentionsOf(name)).toBe(9)
+    expect(names[2]).toEqual([name, 9])
+  })
+
+  it.each(contaminated)('never proposes %s as a canonical name', (name) => {
+    expect(groupsOf(matcher([name, 'J. Crositto', 'Crositto']))).toEqual([])
+    const authorities = catalogue(name)
+    expect(groupsOf(matcher(['J. Crositto', 'Crositto'], { authorities }))).toEqual([])
+    expect(authorities.authorities.map((authority) => authority.name)).toEqual([name])
+  })
+
+  it.each([
+    'Juan Th. Crositto',
+    'Juan Crositto <Col. Pérez>',
+    'Juan <Tito> Crositto',
+    'Juan Crositto & Table',
+    'Juan Crositto &amp; Cía.',
+    'Td Crositto',
+  ])('keeps comparing %s', (name) => {
+    expect(groupsOf(matcher([name], { authorities: catalogue(`${name}s`) }))).toEqual([
+      [`${name}s`, name],
+    ])
+  })
+})
+
 describe('trusted years', () => {
   it('vetoes a pair whose two catalogued periods are incompatible', () => {
     const authorities = catalogue(active('Juan Crossitto', 1850), active('J. Crossitto', 2002))

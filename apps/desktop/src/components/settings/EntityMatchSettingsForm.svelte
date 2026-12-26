@@ -93,13 +93,12 @@
 <form
   class="match-settings"
   novalidate
-  aria-labelledby="{uid}-title"
+  aria-label={t('entityMatch.settings.title')}
   onsubmit={(event) => {
     event.preventDefault()
     void save()
   }}
 >
-  <h2 id="{uid}-title">{t('entityMatch.settings.title')}</h2>
   <p>{t('entityMatch.settings.description')}</p>
 
   <fieldset>
@@ -168,20 +167,13 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    padding: var(--space-5);
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
     color: var(--color-text-secondary);
   }
 
-  h2,
   p {
     margin: 0;
-  }
-
-  h2 {
-    font-size: var(--font-size-lg);
-    color: var(--color-text-primary);
   }
 
   fieldset {
