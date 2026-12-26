@@ -145,6 +145,10 @@
   let useRemote = $state(false)
   // The local engine cannot use tools, so documents need OpenRouter.
   const documentsAvailable = $derived(!localEngine || useRemote)
+  // The checkbox that asks the remote agent. An own server needs no key.
+  const remoteOffered = $derived(
+    localEngine && (provider === 'custom' || (hasOpenrouterKey && provider !== 'local'))
+  )
   const localComposerModel = $derived(localEngine && !useRemote ? localModelName : null)
   const remoteProvider = $derived(
     documentsAvailable && provider !== 'local' && modelId ? provider : null
@@ -177,10 +181,10 @@
 
   function documentsHint(): string {
     if (!documentsAvailable) {
-      return t('help.documentsNeedRemote', {
-        model: localModelName ?? '',
-        service: remoteServiceLabel(),
-      })
+      const model = localModelName ?? ''
+      return remoteOffered
+        ? t('help.documentsNeedRemote', { model, service: remoteServiceLabel() })
+        : t('help.documentsNeedSetup', { model })
     }
     return provider === 'custom' ? t('help.documentsHintCustom') : t('help.documentsHint')
   }
@@ -889,7 +893,7 @@
       }}
     >
       <div class={['help-view__optins', { 'help-view__optins--compact': embedded && !maximized }]}>
-        {#if localEngine && (provider === 'custom' || (hasOpenrouterKey && provider !== 'local'))}
+        {#if remoteOffered}
           <div
             class="help-view__optin"
             {@attach fromAction(tooltip, () => $currentLocale && useRemoteHint())}

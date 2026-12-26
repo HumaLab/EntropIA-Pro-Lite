@@ -483,7 +483,6 @@
   .help-bubble__panel--maximized {
     width: auto;
     height: auto;
-    background: color-mix(in srgb, var(--color-surface-elevated) 85%, transparent);
   }
 
   .help-bubble__panel[hidden] {

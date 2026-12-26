@@ -459,6 +459,14 @@ describe('HelpBubble (S13, T17)', () => {
     expect(panel.style.bottom).toBe('46px')
   })
 
+  it('a maximized panel hides the screen behind it like the small one does', () => {
+    const styles = readFileSync(resolve(import.meta.dirname, 'HelpBubble.svelte'), 'utf-8')
+    const maximizedRule = /\.help-bubble__panel--maximized\s*\{[^}]*\}/.exec(styles)?.[0]
+    expect(maximizedRule).toBeDefined()
+    // No background of its own: it keeps the opaque one of the panel.
+    expect(maximizedRule).not.toMatch(/background|opacity|transparent/)
+  })
+
   it('the maximized state persists across close and reopen', async () => {
     render(HelpBubble)
     await openPanel()

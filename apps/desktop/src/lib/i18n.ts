@@ -1832,6 +1832,8 @@ const es = {
     'Lo lee {model} local en este equipo: no viaja a ningún servicio. No incluye claves.',
   'help.documentsNeedRemote':
     '{model} local no puede leer tus documentos. Marcá «{service}» para esta pregunta.',
+  'help.documentsNeedSetup':
+    '{model} local no puede leer tus documentos. Para usarlos, configurá OpenRouter o un servidor propio para la Ayuda en Configuración.',
   'help.suggestionsLabel': 'Probá con:',
   'help.suggestion1': '¿Cómo importo un PDF?',
   'help.suggestion2': '¿Cómo cargo mi clave de OpenRouter?',
@@ -6938,6 +6940,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Local {model} reads it on this computer: it goes to no service. It includes no keys.',
   'help.documentsNeedRemote':
     'Local {model} cannot read your documents. Tick «{service}» for this question.',
+  'help.documentsNeedSetup':
+    'Local {model} cannot read your documents. To use them, set up OpenRouter or your own server for Help in Settings.',
   'help.suggestionsLabel': 'Try:',
   'help.suggestion1': 'How do I import a PDF?',
   'help.suggestion2': 'How do I load my OpenRouter key?',
