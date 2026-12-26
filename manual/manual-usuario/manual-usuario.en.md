@@ -104,7 +104,7 @@ When you open EntropIA you land on **Home → Workspace**, not directly on the c
 
 In an empty workspace, **Get started with EntropIA** offers **Import**, **Create collection** or **Try it with sample documents**. To find your way around the other screens, learn these areas:
 
-1. **Top bar:** work tabs, **Open new tab**, the global search and shortcuts to **Home**, **Collections**, **Library**, **Research chat**, **Research agent**, **Writing**, **Split view**, **Database** and **Settings**. Icon-only buttons show their name on hover. Theme, language and interface zoom are set in **Settings → Appearance**.
+1. **Top bar:** work tabs, **Open new tab**, the global search and shortcuts to **Home**, **Collections**, **Library**, **Research chat**, **Research agent**, **Laboratory**, **Writing**, **Split view**, **Database** and **Settings**. Icon-only buttons show their name on hover. Theme, language and interface zoom are set in **Settings → Appearance**.
 2. **Explorer:** collections and, inside them, documents and pages or files. In a single pane it stays on the left. In split view it opens over the active pane.
 3. **Work area:** whatever the active tab shows. It can be Home, a collection, a document or another tool.
 4. **Panels:** tools that change with the view. In a document you get **Notes**, **Text**, **Analysis**, **Map**, **Search**, **Layout** (page structure) and **Metadata** (descriptive data about the file).
@@ -705,7 +705,7 @@ In **Entities** you can create, edit or delete people, organisations, places, da
 2. In **Canonical name**, type the correct form or choose one of **Other mentions in this document**. The **Original mention (alias)** stays as it is.
 3. Click **Save**.
 
-From then on, the document's entities and 3D relations read the alias as the canonical name across the whole archive, without modifying any mention. An alias cannot point to another alias: choose the final name directly. **Settings → Aliases** lists every alias to **Edit** or **Delete** (mentions do not change) and offers **Suggestions**: groups that look like the same person (same surname, initials, titles). Nothing is joined automatically: each group is **Accepted** or **Discarded**. Aliases travel with sync if you chose **Everything**.
+From then on, the document's entities and 3D relations read the alias as the canonical name across the whole archive, without modifying any mention. An alias cannot point to another alias: choose the final name directly. **Laboratory → Aliases** lists every alias to **Edit** or **Delete** (mentions do not change) and offers **Suggestions**: groups that look like the same person (same surname, initials, titles). Nothing is joined automatically: each group is **Accepted** or **Discarded**. Aliases travel with sync if you chose **Everything**.
 
 The **Map** tab shows places associated with the document. You can select a marker, adjust the location and save it, or reset it when available. Viewing the map and searching places requires the Internet. Check that each place matches the source.
 
@@ -1045,7 +1045,7 @@ Some PDFs carry digital text that looks complete but is illegible, or were proce
 2. Read the summary: affected attachments and pages, **Pages for GLM-OCR** (or **Pages for OCRL**), pages fixed without OCR, OCR that is reused and the **Estimated cost** in dollars, which with OCRL is **no OCR cost**. **Not queued** lists the attachments that cannot be read or are already being processed.
 3. Click **Reprocess (≈ USD …)** (with OCRL, **Reprocess**) to queue them, or **Cancel**.
 
-With GLM-OCR, the cost is an estimate (it assumes about 3,000 text units per page); the provider charges the real price. Progress, pausing and cancelling are in **Settings → Batches**.
+With GLM-OCR, the cost is an estimate (it assumes about 3,000 text units per page); the provider charges the real price. Progress, pausing and cancelling are in **Laboratory → Batches**.
 
 <a id="anotaciones-zotero"></a>
 ### 12.7. Annotate Library PDFs
@@ -1231,7 +1231,7 @@ A newly connected assistant **can only read**. Under each one there are two perm
 
 There is no tool to run SQL, system commands or anything outside this list, and none reaches the Internet by itself.
 
-**Approvals.** Anything that costs money, deletes, imports or replaces text is never done without you. EntropIA comes to the front with a dialog saying which assistant asks and what will happen: operations, collections and number of files for a batch; the list of files for an import; the start of the **Proposed text** for a correction; or, for a deletion, what is lost ("3 documents, 14 pages, 2 notes… are lost"), that it cannot be undone and that it deletes on every computer. **Reject** is preselected and Esc rejects; only **Approve** (or **Delete**) runs it. A request with no answer expires after ten minutes, and if the batch, the page or the collection changed meanwhile, nothing runs. Approvals are not kept across a restart. An approved correction is undone with **Restore original OCR** in the document and is recorded in its [process history](#historial-de-procesos) as text replaced by the assistant. Batches an assistant prepares appear in **Settings → Batches** like your own, and what is already processed, or shared from another computer, is not paid for again.
+**Approvals.** Anything that costs money, deletes, imports or replaces text is never done without you. EntropIA comes to the front with a dialog saying which assistant asks and what will happen: operations, collections and number of files for a batch; the list of files for an import; the start of the **Proposed text** for a correction; or, for a deletion, what is lost ("3 documents, 14 pages, 2 notes… are lost"), that it cannot be undone and that it deletes on every computer. **Reject** is preselected and Esc rejects; only **Approve** (or **Delete**) runs it. A request with no answer expires after ten minutes, and if the batch, the page or the collection changed meanwhile, nothing runs. Approvals are not kept across a restart. An approved correction is undone with **Restore original OCR** in the document and is recorded in its [process history](#historial-de-procesos) as text replaced by the assistant. Batches an assistant prepares appear in **Laboratory → Batches** like your own, and what is already processed, or shared from another computer, is not paid for again.
 
 **Import folders.** An assistant with permission to edit the corpus can only propose importing files from folders you add under **Carpetas de entrada** (*import folders*; **Agregar carpeta** adds one, **Quitar** removes it). Turn on **Incluir subcarpetas** for each folder to include its subfolders; when it is off, EntropIA shows how many importable files were skipped there. Nested files are listed with their relative paths. You approve each import seeing the list of files.
 
@@ -1371,7 +1371,7 @@ Batches let you process several collections at once: **OCR** to recognise text, 
 
 ![Select collections, review tasks and follow the batch's progress.](images/06-lotes-progreso.svg)
 
-1. Open **Settings → Batches** and select one or more collections. **Select all** ticks every available one.
+1. Open **Laboratory → Batches** and select one or more collections. **Select all** ticks every available one.
 2. Choose **OCR** to recognise words in images or PDFs (with **Include native text** ticked, pages that only have the PDF's native text also go through OCR, and that text is replaced; pages that already went through OCR are still skipped), **Embeddings** to prepare a similarity comparison, **Entities**, **Triples**, **OCR correction**, **Summaries**, or several at once. Then click **Analyze selection**. If you ticked Embeddings, Entities, Triples, OCR correction, Summaries or a schema and have not saved the OpenRouter key yet, the button stays disabled and, on hover, says the key must first be loaded in **Settings → Remote APIs → OpenRouter**.
    Next to **OCR**, choose **OCRL** or **OCRH**. **OCRL** reads on your computer, free and without a key, in seconds per page; in Lite, or in Pro if you chose the engine of Lite, EntropIA asks before downloading its package (67 MiB) if it is missing. **OCRH** uses GLM-OCR in Lite and the **OCRH mode** in Pro; on **Local** it runs layout + local OCRH (PaddleOCR-VL or GLM-OCR), much slower. **OCRH** comes chosen, except in Pro with the **OCRH mode** set to **Local**, where **OCRL** does. The saved flows you already had stay as before; new ones remember your choice. In Pro, without a GPU that can run GLM-OCR, the form warns that local OCRH takes about 15 minutes per page. The **OCRH** button of a document does the same: before running it on the processor it asks, and offers **Use OCRL** or **Run OCRH anyway**.
 3. Review which documents and tasks the proposal includes. If the scope is wrong, discard it.
@@ -1409,7 +1409,7 @@ Both are paid OpenRouter calls per page, in Pro too, and need the key saved in *
 
 Entities and triples always look for the same things. With a **custom schema** you decide which data to take from each document, and the batch builds a table with one row for each case it finds. For example, for port records: **ship**, **cargo** and **destination**.
 
-1. In **Settings → Batches**, below the operations, find **Custom schema** and click **New schema**.
+1. In **Laboratory → Batches**, below the operations, find **Custom schema** and click **New schema**.
 2. Name the schema and, optionally, choose in **Model** one for this schema only: it is a searchable list as in [New investigation](#capitulo-10-investigacion), with the OpenRouter catalogue or with what your custom server publishes, depending on the active engine. **The general model** uses the one in **Model Params**; each engine keeps its own choice and switching engines restores it without clearing the other. Only a catalogue entry can be chosen; when the custom server publishes a single model, it picks it automatically. The OpenRouter catalogue loads with the saved key; without it, the field says so and offers **Open Settings**. Add a **Field** for each piece of data. In **What it is (helps the model)** explain in your own words what the model should look for, for example "name of the vessel".
 3. For a list of individual values, tick **Can repeat** on the field. For each person in a household, choose **Group**, name it “People” and tick **Can repeat**. Use **Add child field** for name and age. Nest up to five group levels, for example to list each person’s jobs.
 4. Click **Save schema**. It is selected in **Custom schema**.
@@ -1505,14 +1505,20 @@ Open **Settings** with the gear button on the top bar. The tabs are the same in 
 | **Assistants** | Let an external assistant (Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor or another MCP assistant) query the archive, connect it with one click, grant permissions and choose its import folders ([13.4](#asistentes-externos)). | Leave it off if you do not use an external assistant. |
 | **Help** | Model, context, answer length, temperature, history, agent rounds and local answers of the help chat ([13.5](#ayuda-en-la-app)). | Leave the defaults; an empty model uses the general one. |
 | **AI dependencies** (Pro only) | State of the local AI base and its components; install, repair or reset the environment ([16.7](#motores-locales-pro)). | Check it if a local engine does not respond. |
-| **Batches** | Process several collections: OCR, embeddings, entities, triples, OCR correction, summaries and custom schemas; also follow the Library sync. | Run a test with a small collection first. |
-| **Aliases** | See, edit and delete [entity aliases](#alias-de-entidades) and review the **Suggestions**. | Accept only the groups you have checked. |
 | **Logs** | Read activity and error messages. | Note the visible message before sharing it with support. |
 | **Backups** | Choose the backup folder and frequency, and make one right away. | Choose a folder on another disk and turn on an automatic backup. |
 | **Maintenance** | **Search index → Join words cut by a hyphen at a line end** (on by default): search finds "trabajadores" even when the OCR left it as "trabaja-" and "dores" on two lines; the stored text does not change, and changing it rebuilds the index in the background. Also, review and repair image versions that do not match their layout ([16.6](#mantenimiento)). | Use it if you see "another version of the image" notices in many documents. |
 | **Appearance** | Change theme, contrast, interface zoom, typography and language. | Adjust legibility before starting a long session. |
 
 In **Pro**, several tabs add controls for the local engines: **Remote APIs** also shows **LLM mode**, **Local model**, **BGE-M3 embeddings**, **Local RAG reranker**, **STT mode** and **OCRH mode** with their engines and downloads ([16.7](#motores-locales-pro)). Lite has none of those controls: its only local text recognition engine is OCRL, whose package is in **Local models**.
+
+<a id="laboratorio"></a>
+**Laboratory.** **Batches** and **Aliases** are not in Settings. Open **Laboratory** with the test-tube icon on the top bar, right after **Research agent**:
+
+| Tab | What it is for | Initial recommendation |
+|---|---|---|
+| **Batches** | Process several collections: OCR, embeddings, entities, triples, OCR correction, summaries and custom schemas; also follow the Library sync. | Run a test with a small collection first. |
+| **Aliases** | See, edit and delete [entity aliases](#alias-de-entidades) and review the **Suggestions**. | Accept only the groups you have checked. |
 
 ### 16.1. Configure providers
 
@@ -1854,7 +1860,7 @@ The link keeps a snapshot and lets you consult the note again; it does not autom
 | An AI operation fails | Check the connection and the access key of the relevant service. Read the message before repeating the operation. |
 | No model is available | In Lite, check which model is selected in OpenRouter and whether it is available to your account. In Pro, also check the **LLM mode** and that the local model is downloaded. |
 | I cannot process a file | Confirm the file opens and is in a supported format. To recognise text, try a PNG/JPG copy or a supported PDF. |
-| A batch shows an error | Open **Settings → Batches**, expand the task and read the message. Fix the problem first and then try again. |
+| A batch shows an error | Open **Laboratory → Batches**, expand the task and read the message. Fix the problem first and then try again. |
 | I cannot sync | Check the bottom state, the connection and the session. In **Settings → Sync** and **Logs** you can read more details; do not delete data as a test. |
 | Zotero does not appear in Writing | Open Zotero and enable **Allow other applications on this computer to communicate with Zotero** in **Edit → Settings → Advanced**. Then go back to **Writing → Zotero** and use **Refresh** if available. |
 | Library annotations do not reach Zotero | Read the notice in the **Annotations** panel. You need a Web API key with write access to the personal library (**Settings → Remote APIs → Zotero → Verify key**), from the same account you have open in Zotero; groups cannot be annotated. Offline they stay **Pending**; click **Sync with Zotero** when the connection returns. See [12.7](#anotaciones-zotero). |
@@ -1896,7 +1902,7 @@ The link keeps a snapshot and lets you consult the note again; it does not autom
 | My assistant is not Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot or Cursor | Use **Copy setup instruction for any assistant** and paste it into its chat ([13.4](#asistentes-externos)). |
 | A notice says the layout or the text belongs to **another version of the image** | Click **Run the layout again** or **Run the OCR again**, or choose the right version in **Metadata → Image versions**. For many documents, use **Settings → Maintenance** ([16.6](#mantenimiento)). |
 | When running OCR or transcribing again, EntropIA asks whether to continue | The text has manual corrections that will be replaced. Cancel if you want to keep them. Batches never overwrite them. |
-| A name appears spelled in several ways in the entities or the graph | Join them with **Same as…** or from **Settings → Aliases** ([8.2](#alias-de-entidades)). |
+| A name appears spelled in several ways in the entities or the graph | Join them with **Same as…** or from **Laboratory → Aliases** ([8.2](#alias-de-entidades)). |
 | A digital PDF already has text without any OCR | It is its native text, stored at import. If it is broken or illegible, click **OCRH** to recognise the page. |
 | The OCR batch skips PDF pages | They are pages with native text. Tick **Include native text** if you want to recognise them anyway. |
 | **3D relations** says it hides names | A maximum or a threshold in **Settings → 3D relations** leaves them out. Lower the thresholds or use **Add all its relations to the graph** on a name. |

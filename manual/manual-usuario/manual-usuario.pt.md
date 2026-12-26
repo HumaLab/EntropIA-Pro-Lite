@@ -102,7 +102,7 @@ Ao abrir o EntropIA você chega a **Início → Espaço de trabalho**, e não di
 
 Em um espaço vazio, **Comece a usar o EntropIA** oferece **Importar**, **Criar coleção** ou **Experimente com documentos de exemplo**. Para se orientar nas demais telas, reconheça estas áreas:
 
-1. **Barra superior:** abas de trabalho, **Abrir nova aba**, busca geral e acessos a **Início**, **Coleções**, **Biblioteca**, **Navegador**, **Chat de investigação**, **Agente de investigação**, **Escrita**, **Visão dividida**, **Banco de dados** e **Configurações**. Os botões que têm apenas um ícone mostram o nome ao passar o cursor. O tema, o idioma e o zoom da interface são ajustados em **Configurações → Aparência**.
+1. **Barra superior:** abas de trabalho, **Abrir nova aba**, busca geral e acessos a **Início**, **Coleções**, **Biblioteca**, **Navegador**, **Chat de investigação**, **Agente de investigação**, **Laboratório**, **Escrita**, **Visão dividida**, **Banco de dados** e **Configurações**. Os botões que têm apenas um ícone mostram o nome ao passar o cursor. O tema, o idioma e o zoom da interface são ajustados em **Configurações → Aparência**.
 2. **Explorador:** coleções e, dentro delas, documentos e páginas ou arquivos. Em uma única tela, fica à esquerda. Na visão dividida, abre por cima do painel ativo.
 3. **Área de trabalho:** o que a aba ativa mostra. Pode ser o Início, uma coleção, um documento ou outra ferramenta.
 4. **Painéis:** ferramentas que mudam conforme a visualização. Em um documento aparecem **Notas**, **Texto**, **Análise**, **Mapa**, **Busca**, **Layout** (estrutura da página) e **Metadados** (dados descritivos do arquivo).
@@ -288,7 +288,7 @@ As duas variantes têm as mesmas telas, o mesmo arquivo e os mesmos fluxos: cole
 | Entidades (**NER**) | OpenRouter. | spaCy local, ou OpenRouter. |
 | Embeddings | OpenRouter (`baai/bge-m3`). | BGE-M3 local (ONNX) ou OpenRouter. |
 | Reordenação de passagens do Chat | `cohere/rerank-4-fast` via OpenRouter. | Reranker BGE v2 M3 local. |
-| Abas exclusivas em Configurações | Não aparecem (15 abas). | **Motores** (inicial) e **Dependências de IA** (17 abas no total). |
+| Abas exclusivas em Configurações | Não aparecem (13 abas). | **Motores** (inicial) e **Dependências de IA** (15 abas no total). |
 | Instalação | Instalador pequeno, sem modelos. Windows, macOS e Linux. | Instalador leve; a base de IA (cerca de 2,2 GB) é baixada automaticamente ao iniciar. Windows (`.exe`, `.msi`, Microsoft Store) e Linux (`.deb`). |
 | Privacidade | Cada tarefa de IA, exceto o OCRL, envia o conteúdo necessário ao provedor. | Com os modos locais, o conteúdo não sai do computador. |
 
@@ -705,7 +705,7 @@ Em **Entidades** você pode criar, editar ou excluir pessoas, organizações, lu
 2. Em **Nome canônico**, digite a forma correta ou escolha uma de **Outras menções neste documento**. A **Menção original (alias)** fica como está.
 3. Clique em **Salvar**.
 
-A partir desse momento, as entidades do documento e as Relações 3D leem o alias como o nome canônico em todo o arquivo, sem modificar nenhuma menção. Um alias não pode apontar para outro alias: escolha diretamente o nome final. **Configurações → Aliases** lista todos os aliases para **Editar** ou **Excluir** (as menções não mudam) e oferece **Sugestões**: grupos que parecem a mesma pessoa (mesmo sobrenome, iniciais, tratamentos). Antes de clicar em **Aceitar**, você pode escolher qual nome do grupo fica como nome canônico. Nada é unido sozinho: cada grupo é aceito com **Aceitar** ou descartado com **Descartar**. Os aliases viajam com a sincronização se você escolheu **Tudo**.
+A partir desse momento, as entidades do documento e as Relações 3D leem o alias como o nome canônico em todo o arquivo, sem modificar nenhuma menção. Um alias não pode apontar para outro alias: escolha diretamente o nome final. **Laboratório → Aliases** lista todos os aliases para **Editar** ou **Excluir** (as menções não mudam) e oferece **Sugestões**: grupos que parecem a mesma pessoa (mesmo sobrenome, iniciais, tratamentos). Antes de clicar em **Aceitar**, você pode escolher qual nome do grupo fica como nome canônico. Nada é unido sozinho: cada grupo é aceito com **Aceitar** ou descartado com **Descartar**. Os aliases viajam com a sincronização se você escolheu **Tudo**.
 
 A aba **Mapa** mostra lugares associados ao documento. Você pode selecionar um marcador, ajustar a localização e salvá-la, ou restaurá-la quando disponível. Ver o mapa e buscar lugares requer internet. Confira se cada lugar corresponde à fonte.
 
@@ -1045,7 +1045,7 @@ Alguns PDFs trazem um texto digital que parece completo mas é ilegível, ou for
 2. Leia o resumo: anexos e páginas afetadas, **Páginas para GLM-OCR** (ou **Páginas para OCRL**), páginas corrigidas sem OCR, OCR reaproveitado e o **Custo estimado** em dólares, que com OCRL é **sem custo de OCR**. **Não enfileirados** lista os anexos que não podem ser lidos ou que já estão em processamento.
 3. Clique em **Reprocessar (≈ USD …)** (com OCRL, **Reprocessar**) para colocá-los na fila ou em **Cancelar**.
 
-Com o GLM-OCR, o custo é uma estimativa (supõe cerca de 3000 unidades de texto por página); o preço real é cobrado pelo provedor. O andamento, a pausa e o cancelamento ficam em **Configurações → Lotes**.
+Com o GLM-OCR, o custo é uma estimativa (supõe cerca de 3000 unidades de texto por página); o preço real é cobrado pelo provedor. O andamento, a pausa e o cancelamento ficam em **Laboratório → Lotes**.
 
 <a id="anotaciones-zotero"></a>
 ### 12.7. Anotar os PDFs da Biblioteca
@@ -1231,7 +1231,7 @@ Um assistente recém-conectado **só pode ler**. Abaixo de cada um há duas perm
 
 Não há nenhuma ferramenta para executar SQL, comandos do sistema nem nada fora desta lista, e nenhuma acessa a Internet por conta própria.
 
-**Aprovações.** O que custa dinheiro, exclui, importa ou substitui texto não é feito sem você. O EntropIA vem para a frente com uma caixa que diz qual assistente está pedindo e o que vai acontecer: operações, coleções e quantidade de arquivos para um lote; a lista de arquivos para uma importação; o começo do **Texto proposto** para uma correção; ou, para uma exclusão, o que se perde («Perdem-se: 3 documentos, 14 páginas, 2 notas…»), que isso não pode ser desfeito e que é excluído em todos os computadores. **Rejeitar** é a opção pré-selecionada e Esc rejeita; só **Aprovar** (ou **Excluir**) executa. Um pedido sem resposta expira em dez minutos e, se o lote, a página ou a coleção mudaram nesse meio-tempo, nada é executado. As aprovações não são mantidas ao reiniciar. Uma correção aprovada é desfeita com **Restaurar OCR original** no documento e fica no seu [histórico de processos](#historial-de-procesos) como texto substituído pelo assistente. Os lotes que um assistente monta aparecem em **Configurações → Lotes** como os seus, e o que já está processado, ou compartilhado a partir de outro computador, não é pago de novo.
+**Aprovações.** O que custa dinheiro, exclui, importa ou substitui texto não é feito sem você. O EntropIA vem para a frente com uma caixa que diz qual assistente está pedindo e o que vai acontecer: operações, coleções e quantidade de arquivos para um lote; a lista de arquivos para uma importação; o começo do **Texto proposto** para uma correção; ou, para uma exclusão, o que se perde («Perdem-se: 3 documentos, 14 páginas, 2 notas…»), que isso não pode ser desfeito e que é excluído em todos os computadores. **Rejeitar** é a opção pré-selecionada e Esc rejeita; só **Aprovar** (ou **Excluir**) executa. Um pedido sem resposta expira em dez minutos e, se o lote, a página ou a coleção mudaram nesse meio-tempo, nada é executado. As aprovações não são mantidas ao reiniciar. Uma correção aprovada é desfeita com **Restaurar OCR original** no documento e fica no seu [histórico de processos](#historial-de-procesos) como texto substituído pelo assistente. Os lotes que um assistente monta aparecem em **Laboratório → Lotes** como os seus, e o que já está processado, ou compartilhado a partir de outro computador, não é pago de novo.
 
 **Pastas de entrada.** Um assistente com permissão para editar o corpus só pode propor a importação de arquivos das pastas que você adicionar em **Carpetas de entrada** (*pastas de entrada*; **Agregar carpeta** adiciona uma, **Quitar** a remove). Ative **Incluir subcarpetas** em cada pasta para incluir as subpastas; se estiver desativado, o EntropIA mostra quantos arquivos importáveis foram ignorados nelas. Os arquivos aninhados aparecem com seus caminhos relativos. Você aprova cada importação vendo a lista de arquivos.
 
@@ -1369,7 +1369,7 @@ Os lotes permitem processar várias coleções de uma vez: **OCR** para reconhec
 
 ![Selecionar coleções, revisar tarefas e acompanhar o andamento do lote.](images/06-lotes-progreso.svg)
 
-1. Abra **Configurações → Lotes** e selecione uma ou várias coleções. **Selecionar tudo** marca todas as disponíveis.
+1. Abra **Laboratório → Lotes** e selecione uma ou várias coleções. **Selecionar tudo** marca todas as disponíveis.
 2. Escolha **OCR** para reconhecer palavras em imagens ou PDF (com **Incluir texto nativo** marcado, também passam pelo OCR as páginas que só têm o texto nativo do PDF, que é substituído; as que já passaram pelo OCR são ignoradas do mesmo jeito), **Embeddings** para preparar uma comparação por semelhança, **Entidades**, **Triplas**, **Correção de OCR**, **Resumos**, ou várias ao mesmo tempo. Depois, clique em **Analisar seleção**. No Lite, se você marcou Embeddings, Entidades, Triplas, Correção de OCR, Resumos ou um esquema e ainda não salvou a chave do OpenRouter, o botão fica desabilitado e, ao passar o cursor, indica que primeiro é preciso cadastrá-la em **Configurações → APIs remotas → OpenRouter**. No Pro, a chave do OpenRouter só é exigida para as operações configuradas no modo remoto e para a **Correção de OCR** em lote.
    Junto de **OCR**, escolha **OCRL** ou **OCRH**. O **OCRL** lê no seu computador, grátis e sem chave, em segundos por página; no Lite, ou no Pro se você escolheu o motor do Lite, o EntropIA pergunta antes de baixar o seu pacote (67 MiB), se ele estiver faltando. O **OCRH** usa o GLM-OCR no Lite e o **Modo OCRH** no Pro; em **Local**, executa layout + OCRH local (PaddleOCR-VL ou GLM-OCR), muito mais lento. **OCRH** já vem escolhido, exceto no Pro com o **Modo OCRH** em **Local**, em que vem escolhido **OCRL**. Os fluxos salvos que você já tinha continuam como antes; os novos lembram a sua escolha. No Pro, sem uma GPU capaz de rodar o GLM-OCR, o formulário avisa que o OCRH local leva cerca de 15 minutos por página. O mesmo acontece com o botão **OCRH** de um documento: antes de executá-lo no processador, ele pergunta e oferece **Usar OCRL** ou **Executar OCRH mesmo assim**.
 3. Revise quais documentos e tarefas a proposta inclui. Se o alcance não estiver correto, descarte-a.
@@ -1408,7 +1408,7 @@ No Lite, os dois são chamadas pagas ao OpenRouter por página e precisam da cha
 
 As entidades e as triplas sempre buscam a mesma coisa. Com um **esquema personalizado** é você quem decide quais dados tirar de cada documento, e o lote monta uma tabela com uma linha para cada caso que encontrar. Por exemplo, para registros de um porto: **navio**, **carga** e **destino**.
 
-1. Em **Configurações → Lotes**, abaixo das operações, procure **Esquema personalizado** e clique em **Novo esquema**.
+1. Em **Laboratório → Lotes**, abaixo das operações, procure **Esquema personalizado** e clique em **Novo esquema**.
 2. Dê um nome ao esquema e, se quiser, escolha em **Modelo** um só para este esquema: é uma lista com busca como em [Nova investigação](#capitulo-10-investigacion), com o catálogo do OpenRouter ou com o que o seu servidor próprio publica, conforme o mecanismo ativo. **O modelo geral** usa o de **Parâmetros do modelo**; cada mecanismo guarda sua escolha e trocar de mecanismo a restaura sem apagar a outra. Só é possível escolher um modelo do catálogo; se o servidor próprio publica um só, ele escolhe sozinho. O catálogo do OpenRouter é carregado com a chave salva; sem ela, o campo avisa e oferece **Abrir Configurações**. Adicione um **Campo** para cada dado. Em **O que é (ajuda o modelo)** explique com suas palavras o que o modelo deve procurar, por exemplo «nome da embarcação».
 3. Para uma lista de valores simples, marque **Pode se repetir** no campo. Para registrar cada pessoa de uma família, escolha **Grupo**, dê o nome «Pessoas» e marque **Pode se repetir**. Use **Adicionar campo filho** para nome e idade. Você pode aninhar até cinco níveis de grupos, por exemplo para listar os empregos de cada pessoa.
 4. Clique em **Salvar esquema**. Ele fica selecionado em **Esquema personalizado**.
@@ -1486,7 +1486,7 @@ Se você precisar de outra capacidade, abra **Solicitar mudança de plano**, esc
 
 ![Captura das Configurações no Lite recém-instalado: cartões do OpenRouter, do fallback Vercel AI Gateway e do AssemblyAI ainda sem chave salva, e a fileira de abas, incluindo Assistentes e Aparência.](images/EntropIA-Configuracion.webp)
 
-Abra **Configurações** com o botão de engrenagem da barra superior. O Lite tem **15 abas** e o Pro tem **17 abas**, porque acrescenta **Motores** (a aba inicial no Pro) e **Dependências de IA**. Se você sair das Configurações ou pressionar **Esc** com alterações não salvas, aparece um aviso para voltar e salvar ou confirmar com **Descartar alterações**:
+Abra **Configurações** com o botão de engrenagem da barra superior. O Lite tem **13 abas** e o Pro tem **15 abas**, porque acrescenta **Motores** (a aba inicial no Pro) e **Dependências de IA**. Se você sair das Configurações ou pressionar **Esc** com alterações não salvas, aparece um aviso para voltar e salvar ou confirmar com **Descartar alterações**:
 
 | Aba | Para que serve | Recomendação inicial |
 |---|---|---|
@@ -1501,14 +1501,20 @@ Abra **Configurações** com o botão de engrenagem da barra superior. O Lite te
 | **Assistentes** | Permitir que um assistente externo (Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot, Cursor ou outro assistente MCP) consulte o acervo, conectá-lo com um clique, dar-lhe permissões e escolher suas pastas de entrada ([13.4](#asistentes-externos)). | Deixe-a desligada se você não usa um assistente externo. |
 | **Ajuda** | Modelo, contexto, tamanho da resposta, temperatura, histórico, rodadas do agente e respostas locais do chat de ajuda ([13.5](#ayuda-en-la-app)). | Deixe os valores padrão; com o modelo vazio, usa o modelo geral. |
 | **Dependências de IA** *(só Pro)* | Preparar o EntropIA Pro com um clique, ativar a GPU NVIDIA, consultar o inventário de modelos/servidores locais e reparar ou reiniciar o ambiente ([16.7](#motores-locales-pro)). | Revise-a se um motor local não responder ou para preparar o computador do zero. |
-| **Lotes** | Processar várias coleções: OCR, embeddings, entidades, triplas, correção de OCR, resumos e esquemas personalizados; acompanhar também a sincronização da Biblioteca. | Faça primeiro um teste com uma coleção pequena. |
-| **Aliases** | Ver, editar e excluir os [aliases de entidades](#alias-de-entidades) e revisar as **Sugestões**. | Aceite só os grupos que você conferiu. |
 | **Registros** | Ler mensagens de atividade e de erro. | Anote a mensagem visível antes de compartilhá-la com o suporte. |
 | **Backups** | Escolher a pasta e a frequência dos backups e fazer um na hora. | Escolha uma pasta em outro disco e ative um backup automático. |
 | **Manutenção** | **Índice de busca → Unir palavras cortadas por hífen no fim da linha** (ativada por padrão) e revisão/reparo de versões de imagens que não correspondem ao seu layout ([16.6](#mantenimiento)). | Use-a se você vir avisos de «outra versão da imagem» em muitos documentos. |
 | **Aparência** | Mudar tema, contraste, zoom da interface, tipografia e idioma. | Ajuste a legibilidade antes de começar uma sessão longa. |
 
 No **Pro**, toda a configuração local fica concentrada em três abas: **Motores**, **Modelos locais** e **Dependências de IA** ([16.7](#motores-locales-pro)). O Lite só tem **Modelos locais**: o seu único motor de reconhecimento de texto local é o OCRL.
+
+<a id="laboratorio"></a>
+**Laboratório.** **Lotes** e **Aliases** não ficam em Configurações. Abra o **Laboratório** pelo ícone de tubos de ensaio da barra superior, logo depois de **Agente de investigação**:
+
+| Aba | Para que serve | Recomendação inicial |
+|---|---|---|
+| **Lotes** | Processar várias coleções: OCR, embeddings, entidades, triplas, correção de OCR, resumos e esquemas personalizados; acompanhar também a sincronização da Biblioteca. | Faça primeiro um teste com uma coleção pequena. |
+| **Aliases** | Ver, editar e excluir os [aliases de entidades](#alias-de-entidades) e revisar as **Sugestões**. | Aceite só os grupos que você conferiu. |
 
 ### 16.1. Configurar provedores
 
@@ -1870,7 +1876,7 @@ O link guarda um instantâneo e permite consultar a nota de novo; ele não atual
 | Uma operação de IA falha | Verifique a conexão e a chave de acesso do serviço correspondente. Leia a mensagem antes de repetir a operação. |
 | Não há modelo disponível | No Lite, verifique qual modelo está selecionado no OpenRouter e se ele está disponível para a sua conta. No Pro, verifique também o **Modo LLM** em **Configurações → Motores** e se o modelo local foi baixado em **Modelos locais**. |
 | Não consigo processar um arquivo | Confirme que o arquivo pode ser aberto e está em um formato aceito. Para reconhecer texto, tente uma cópia em PNG/JPG ou um PDF compatível. |
-| Um lote mostra um erro | Abra **Configurações → Lotes**, expanda a tarefa e leia a mensagem. Corrija primeiro o problema e depois tente de novo. |
+| Um lote mostra um erro | Abra **Laboratório → Lotes**, expanda a tarefa e leia a mensagem. Corrija primeiro o problema e depois tente de novo. |
 | Não consigo sincronizar | Verifique o estado na barra inferior, a conexão e a sessão. Em **Configurações → Sincronização** e **Registros** você pode ler mais detalhes; não apague dados como teste. |
 | O Zotero não aparece em Escrita | Abra o Zotero e habilite **Permitir que outros aplicativos se comuniquem com o Zotero** em **Editar → Configurações → Avançado**. Depois, volte a **Escrita → Zotero** e use **Atualizar**, se estiver disponível. |
 | As anotações da Biblioteca não chegam ao Zotero | Leia o aviso do painel **Anotações**. É preciso uma chave da Web API com permissão de escrita na biblioteca pessoal (**Configurações → APIs remotas → Zotero → Verificar chave**), da mesma conta que você tem aberta no Zotero; nos grupos não é possível anotar. Sem conexão, elas ficam **Pendente**; clique em **Sincronizar com o Zotero** quando a conexão voltar. Veja [12.7](#anotaciones-zotero). |
@@ -1912,7 +1918,7 @@ O link guarda um instantâneo e permite consultar a nota de novo; ele não atual
 | Meu assistente não é Claude Code, Codex, OpenCode, Pi, Antigravity, Gemini, GitHub Copilot nem Cursor | Use **Copiar instrução de configuração para qualquer assistente** e cole-a no chat dele ([13.4](#asistentes-externos)). |
 | Um aviso diz que o layout ou o texto correspondem a **outra versão da imagem** | Clique em **Executar o layout novamente** ou **Executar o OCR novamente**, ou escolha a versão certa em **Metadados → Versões da imagem**. Para muitos documentos, use **Configurações → Manutenção** ([16.6](#mantenimiento)). |
 | Ao refazer o OCR ou transcrever de novo, o EntropIA pergunta se deve continuar | No OCR, a página tem correções feitas à mão que serão substituídas; no áudio, **Transcrever novamente** sempre pede confirmação quando já existe uma transcrição (guardando até 10 **Versões anteriores** locais). Cancele se não quiser substituí-la. Os lotes nunca sobrescrevem um texto corrigido à mão. |
-| Um nome aparece escrito de várias formas nas entidades ou no grafo | Unifique-as com **Igual a…** ou em **Configurações → Aliases** ([8.2](#alias-de-entidades)). |
+| Um nome aparece escrito de várias formas nas entidades ou no grafo | Unifique-as com **Igual a…** ou em **Laboratório → Aliases** ([8.2](#alias-de-entidades)). |
 | Um PDF digital já tem texto sem ter passado por OCR | É o texto nativo dele, salvo ao importar. Se estiver quebrado ou ilegível, clique em **OCRH** para reconhecer a página. |
 | O lote de OCR pula páginas de PDF | São páginas com texto nativo. Marque **Incluir texto nativo** se quiser reconhecê-las mesmo assim. |
 | **Relações 3D** diz que oculta nomes | Um máximo ou um limiar de **Configurações → Relações 3D** os deixa de fora. Reduza os limiares ou use **Adicionar todas as suas relações ao grafo** em um nome. |

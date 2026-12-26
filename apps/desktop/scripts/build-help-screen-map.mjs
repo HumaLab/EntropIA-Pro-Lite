@@ -8,8 +8,9 @@
 //   - `apps/desktop/src/lib/i18n.ts`: solo el bloque español (`const es = {`
 //     hasta `} as const`); el bloque inglés (`const en: ... = {`) no se lee.
 //   - `apps/desktop/src/lib/navigation.ts`: los nombres de `View`.
-//   - `apps/desktop/src/views/SettingsView.svelte`: las pestañas en el orden
-//     en que aparecen (`t('settings.*Tab')`).
+//   - `apps/desktop/src/views/SettingsView.svelte` y `LaboratoryView.svelte`:
+//     las pestañas de cada vista en el orden en que aparecen
+//     (`{t('settings.*Tab')}`; Laboratorio conserva esas claves).
 //
 // Uso:
 //   node apps/desktop/scripts/build-help-screen-map.mjs [--root <dir>]
@@ -27,6 +28,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const I18N_PATH = 'apps/desktop/src/lib/i18n.ts'
 const NAVIGATION_PATH = 'apps/desktop/src/lib/navigation.ts'
 const SETTINGS_VIEW_PATH = 'apps/desktop/src/views/SettingsView.svelte'
+const LABORATORY_VIEW_PATH = 'apps/desktop/src/views/LaboratoryView.svelte'
 const MAP_PATH = 'manual/manual-usuario/mapa-de-pantallas.md'
 
 /** Cada sección `###` se parte para no pasar este tamaño (la indexa FTS5). */
@@ -58,6 +60,7 @@ const AREA_TITLES = {
   internetArchive: 'Internet Archive',
   investigation: 'Informes de investigación',
   item: 'Documento',
+  laboratory: 'Laboratorio',
   navegador: 'Navegador',
   nav: 'Navegación',
   numberField: 'Campos numéricos',
@@ -133,9 +136,9 @@ function readViews(root) {
   return names
 }
 
-/** Claves `settings.*Tab` en el orden de las pestañas de SettingsView. */
-function readSettingsTabs(root) {
-  const text = readFileSync(resolve(root, SETTINGS_VIEW_PATH), 'utf-8')
+/** Claves `settings.*Tab` en el orden de las pestañas de la vista. */
+function readTabs(root, viewPath, minTabs) {
+  const text = readFileSync(resolve(root, viewPath), 'utf-8')
   const keys = []
   const re = /\{t\('settings\.([A-Za-z]+Tab)'\)\}/g
   let match
@@ -143,7 +146,7 @@ function readSettingsTabs(root) {
     const key = `settings.${match[1]}`
     if (!keys.includes(key)) keys.push(key)
   }
-  if (keys.length < 10) throw new Error(`${SETTINGS_VIEW_PATH}: solo ${keys.length} pestañas, raro`)
+  if (keys.length < minTabs) throw new Error(`${viewPath}: solo ${keys.length} pestañas, raro`)
   return keys
 }
 
@@ -206,8 +209,8 @@ export function generateScreenMap(root) {
   blocks.push('# Mapa de pantallas de EntropIA')
   blocks.push(
     '> Generado por `apps/desktop/scripts/build-help-screen-map.mjs`; no editar a mano.\n' +
-      `> Fuentes: \`${I18N_PATH}\` (bloque español), \`${NAVIGATION_PATH}\` (vistas) y\n` +
-      `> \`${SETTINGS_VIEW_PATH}\` (pestañas).\n` +
+      `> Fuentes: \`${I18N_PATH}\` (bloque español), \`${NAVIGATION_PATH}\` (vistas),\n` +
+      `> \`${SETTINGS_VIEW_PATH}\` y \`${LABORATORY_VIEW_PATH}\` (pestañas).\n` +
       '> Regenerar desde `apps/desktop` con `pnpm help:screen-map`;\n' +
       '> comprobar con `pnpm help:screen-map:check`.'
   )
@@ -221,14 +224,19 @@ export function generateScreenMap(root) {
   }
   blocks.push('### Vistas de la app')
   blocks.push(viewLines.join('\n'))
-  const tabLines = []
-  for (const key of readSettingsTabs(root)) {
-    const label = es[key]
-    if (label === undefined) throw new Error(`${key}: la pestaña no está en i18n.ts`)
-    tabLines.push(`- «${label}» \`${key}\``)
+  for (const [title, viewPath, minTabs] of [
+    ['Pestañas de Configuración', SETTINGS_VIEW_PATH, 10],
+    ['Pestañas de Laboratorio', LABORATORY_VIEW_PATH, 2],
+  ]) {
+    const tabLines = []
+    for (const key of readTabs(root, viewPath, minTabs)) {
+      const label = es[key]
+      if (label === undefined) throw new Error(`${key}: la pestaña no está en i18n.ts`)
+      tabLines.push(`- «${label}» \`${key}\``)
+    }
+    blocks.push(`### ${title}`)
+    blocks.push(tabLines.join('\n'))
   }
-  blocks.push('### Pestañas de Configuración')
-  blocks.push(tabLines.join('\n'))
 
   // Los grupos chicos (< MIN_GROUP_LINES) se juntan en «Varios»: con el
   // espacio de nombres tan plano, un ### por segmento daría cientos de

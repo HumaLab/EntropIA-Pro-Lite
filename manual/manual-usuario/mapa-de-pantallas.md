@@ -1,8 +1,8 @@
 # Mapa de pantallas de EntropIA
 
 > Generado por `apps/desktop/scripts/build-help-screen-map.mjs`; no editar a mano.
-> Fuentes: `apps/desktop/src/lib/i18n.ts` (bloque español), `apps/desktop/src/lib/navigation.ts` (vistas) y
-> `apps/desktop/src/views/SettingsView.svelte` (pestañas).
+> Fuentes: `apps/desktop/src/lib/i18n.ts` (bloque español), `apps/desktop/src/lib/navigation.ts` (vistas),
+> `apps/desktop/src/views/SettingsView.svelte` y `apps/desktop/src/views/LaboratoryView.svelte` (pestañas).
 > Regenerar desde `apps/desktop` con `pnpm help:screen-map`;
 > comprobar con `pnpm help:screen-map:check`.
 
@@ -21,6 +21,7 @@
 - «Escritura» `writing`
 - «Biblioteca» `biblioteca`
 - `bibliography-work`
+- «Laboratorio» `laboratory`
 - «Configuración» `settings`
 - «Navegador» `navegador`
 
@@ -37,12 +38,15 @@
 - «Asistentes» `settings.assistantsTab`
 - «Ayuda» `settings.helpTab`
 - «Dependencias de IA» `settings.dependenciesTab`
-- «Lotes» `settings.batchTab`
-- «Alias» `settings.aliasesTab`
 - «Logs» `settings.logsTab`
 - «Copias» `settings.backupTab`
 - «Mantenimiento» `settings.maintenanceTab`
 - «Apariencia» `settings.appearanceTab`
+
+### Pestañas de Laboratorio
+
+- «Lotes» `settings.batchTab`
+- «Alias» `settings.aliasesTab`
 
 ## Aplicación
 
@@ -470,7 +474,7 @@
 - «Cancelar»
 - «Cerrar»
 - «Costo estimado»
-- «El avance, la pausa y la cancelación están en la pestaña «{tab}» de Configuración.»
+- «El avance, la pausa y la cancelación están en la pestaña «{tab}» de Laboratorio.»
 - «En proceso, no encolados: {busy} adjuntos.»
 - «Encolados: {queued} adjuntos.»
 - «GLM-OCR: USD 0,03 por millón de tokens · supuesto: ~3000 tokens por página.»
@@ -830,7 +834,7 @@
 - «Se ocultan {count} nombres por los umbrales mínimos (Parámetros → Relaciones 3D).» `collectionAnalysis.graphHiddenByThresholds`
 - «Separá las palabras con comas o saltos de línea. Se excluyen del análisis de esta colección.» `collectionAnalysis.stopwordsHelp`
 - «Stopwords personalizadas» `collectionAnalysis.stopwordsLabel`
-- «Todavía no hay relaciones. Se extraen en Configuración → Lotes, con el paso de relaciones.» `collectionAnalysis.graphEmpty`
+- «Todavía no hay relaciones. Se extraen en Laboratorio → Lotes, con el paso de relaciones.» `collectionAnalysis.graphEmpty`
 - «Top 20 palabras» `collectionAnalysis.barsTitle`
 - «Top {count} palabras» `collectionAnalysis.cloudTitle`
 - «Términos en la nube» `collectionAnalysis.termCountLabel`
@@ -2691,6 +2695,14 @@
 - «¿Eliminar?» `item.entityDeletePrompt, item.tripleDeletePrompt`
 - «¿Seguro que querés eliminar esta nota? Esta acción no se puede deshacer.» `item.deleteNoteMessage`
 
+## Laboratorio
+
+### Varios
+
+- «Laboratorio» `laboratory.title`
+- «Procesá documentos por lotes y unificá los nombres de una misma entidad.» `laboratory.subtitle`
+- «Secciones de Laboratorio» `laboratory.tabsAria`
+
 ## Navegación
 
 ### Varios
@@ -2701,6 +2713,7 @@
 - «Colecciones» `nav.collections`
 - «Configuración» `nav.settings`
 - «Investigación» `nav.research`
+- «Laboratorio» `nav.laboratory`
 - «Navegador» `nav.navegador`
 
 ## Navegador
@@ -3969,6 +3982,7 @@
 - «Abrir Colecciones» `topbar.collectionsAria`
 - «Abrir Escritura» `topbar.writingAria`
 - «Abrir Inicio» `topbar.homeAria`
+- «Abrir Laboratorio» `topbar.laboratoryAria`
 - «Abrir agente de investigación» `topbar.researchAria`
 - «Abrir chat de investigación» `topbar.ragChatAria`
 - «Abrir configuración» `topbar.settingsAria`
@@ -3994,6 +4008,7 @@
 - «Escritura» `topbar.writingTitle`
 - «Inicio» `topbar.homeTitle`
 - «La ventana es muy angosta para la vista dividida» `topbar.splitDisabledTitle`
+- «Laboratorio» `topbar.laboratoryTitle`
 - «Limpiar búsqueda» `topbar.searchClear`
 - «Navegador» `topbar.navegadorTitle`
 - «Reducir zoom» `topbar.zoomOut`
