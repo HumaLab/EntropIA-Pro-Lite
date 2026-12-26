@@ -16,6 +16,7 @@ pub mod prompt;
 pub(crate) mod qwen_correction;
 pub mod reasoning_support;
 pub(crate) mod route;
+pub(crate) mod stop;
 
 use std::collections::HashSet;
 use std::path::PathBuf;

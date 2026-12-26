@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fromAction } from 'svelte/attachments'
   import ComposerControls from '../components/ComposerControls.svelte'
+  import ComposerStopButton from '../components/ComposerStopButton.svelte'
   import DraftDictation from '../components/DraftDictation.svelte'
   import { onMount } from 'svelte'
   import { getNavigation, getPaneId } from '$lib/pane-context'
@@ -981,16 +982,11 @@
             }}
           />
           {#if sending}
-            <Button
-              variant="primary"
-              type="button"
-              aria-label={$currentLocale && t('help.stop')}
-              title={$currentLocale && t('help.stop')}
-              disabled={stopping}
-              onclick={() => void stop()}
-            >
-              {$currentLocale && t('help.stop')}
-            </Button>
+            <ComposerStopButton
+              label={$currentLocale && t('help.stop')}
+              {stopping}
+              onstop={() => void stop()}
+            />
           {:else}
             {#key conversationId ?? blankConversation}
               <DraftDictation

@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex};
 use rusqlite::Connection;
 use tauri::Emitter;
 
+use super::asks::{Ask, RagAsks};
 use super::intent::{format_history, IntentProvider, IntentRoute};
 use super::params::{rag_params_from_settings, RagParams, TOP_K_MAX, TOP_K_MIN};
 use super::scope::{self, RagLibraryRef, RagScope};
@@ -41,6 +42,9 @@ const GENERATED_TITLE_MAX_WORDS: usize = 10;
 /// Presupuesto del titulado automático. Corto a propósito: el usuario ya tiene
 /// su respuesta y este camino no debe hacerlo esperar.
 const TITLE_GENERATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+/// An answer normally takes well under a minute; past this the provider is
+/// stalled and the person should not keep waiting for it.
+const ANSWER_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
 const TITLE_GENERATION_MAX_TOKENS: i32 = 64;
 const TITLE_GENERATION_TEMPERATURE: f32 = 0.2;
 
@@ -427,10 +431,58 @@ pub async fn rag_composer_route(
     .map_err(|e| format!("RAG composer route task panicked: {e}"))?
 }
 
+/// Stops waiting for a question. `false` when its answer is already stored
+/// and on its way to the chat.
+#[tauri::command]
+pub async fn rag_cancel(
+    request_id: String,
+    asks: tauri::State<'_, RagAsks>,
+) -> Result<bool, String> {
+    Ok(asks.cancel(&request_id))
+}
+
 // Each argument is a field of the IPC payload: grouping them would change it.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn rag_ask(
+    request_id: Option<String>,
+    question: String,
+    conversation_id: Option<String>,
+    top_k: Option<u8>,
+    scope: Option<String>,
+    libraries: Option<Vec<RagLibraryRef>>,
+    collections: Option<Vec<String>>,
+    expected_provider: Option<String>,
+    expected_endpoint_id: Option<String>,
+    model_override: Option<String>,
+    reasoning: Option<String>,
+    app_handle: tauri::AppHandle,
+    db: tauri::State<'_, crate::db::state::AppDbState>,
+    asks: tauri::State<'_, RagAsks>,
+) -> Result<RagAnswer, String> {
+    let ask = asks.start(request_id);
+    // Boxed: the pipeline is a large future and `select!` would copy it.
+    ask.run(Box::pin(answer_question(
+        &ask,
+        question,
+        conversation_id,
+        top_k,
+        scope,
+        libraries,
+        collections,
+        expected_provider,
+        expected_endpoint_id,
+        model_override,
+        reasoning,
+        app_handle,
+        db,
+    )))
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn answer_question(
+    ask: &Ask,
     question: String,
     conversation_id: Option<String>,
     top_k: Option<u8>,
@@ -577,6 +629,7 @@ pub async fn rag_ask(
             "outcome=direct sources=0",
         );
 
+        ask.settle()?;
         let conversation_id = persist_exchange_or_warn(
             db.worker_conn.clone(),
             conversation_id,
@@ -926,6 +979,7 @@ pub async fn rag_ask(
     // persiste para que la conversación quede completa.
     if sources.is_empty() {
         trace_stage(trace, "total", started.elapsed(), "outcome=no_sources");
+        ask.settle()?;
         let conversation_id = persist_exchange_or_warn(
             db.worker_conn.clone(),
             conversation_id,
@@ -985,6 +1039,7 @@ pub async fn rag_ask(
     // arriba ya propagó el error sin persistir. Si la PERSISTENCIA falla, la
     // respuesta ya computada no se descarta: se devuelve con
     // `conversation_id: None`.
+    ask.settle()?;
     let conversation_id = persist_exchange_or_warn(
         db.worker_conn.clone(),
         conversation_id,
@@ -1019,6 +1074,18 @@ impl RagContextUsage {
     }
 }
 
+/// How long one provider gets to answer. Long reasoning is the one case that
+/// legitimately needs the full budget, and the person asked for it.
+fn answer_time_limit(
+    reasoning: Option<crate::llm::generation::ReasoningConfig>,
+) -> std::time::Duration {
+    if reasoning == Some(crate::llm::generation::ReasoningConfig::HIGH) {
+        crate::llm::openrouter::OpenRouterClient::REQUEST_TIMEOUT
+    } else {
+        ANSWER_TIME_LIMIT
+    }
+}
+
 async fn generate_remote_answer(
     api_key: &str,
     endpoint: Option<&str>,
@@ -1028,7 +1095,8 @@ async fn generate_remote_answer(
 ) -> Result<(String, RagContextUsage), String> {
     let client =
         crate::llm::openrouter::OpenRouterClient::new(api_key.to_owned(), model.to_owned())
-            .with_custom_endpoint(endpoint.map(str::to_owned));
+            .with_custom_endpoint(endpoint.map(str::to_owned))
+            .with_time_limit(answer_time_limit(params.reasoning));
     let mut generation = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
         params.max_tokens,
         params.temperature,
@@ -1095,7 +1163,7 @@ async fn generate_answer(
             let sources = sources.to_vec();
             let history = history.to_vec();
             let params = *params;
-            tokio::task::spawn_blocking(move || {
+            crate::llm::stop::spawn_blocking(move || {
                 let conn = crate::db::open::open_archive_connection(&db_path).map_err(|error| {
                     format!("Failed to open DB for local RAG generation: {error}")
                 })?;
@@ -1174,7 +1242,7 @@ async fn generate_direct_answer(
             let question = question.to_string();
             let history = history.to_vec();
             let params = *params;
-            tokio::task::spawn_blocking(move || {
+            crate::llm::stop::spawn_blocking(move || {
                 let conn = crate::db::open::open_archive_connection(&db_path).map_err(|error| {
                     format!("Failed to open DB for local direct generation: {error}")
                 })?;
@@ -2054,6 +2122,20 @@ fn parse_citation_group(inner: &str) -> Option<Vec<u32>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_high_reasoning_gets_the_full_answer_time() {
+        use crate::llm::generation::ReasoningConfig;
+        assert_eq!(answer_time_limit(None), ANSWER_TIME_LIMIT);
+        assert_eq!(
+            answer_time_limit(Some(ReasoningConfig::MEDIUM)),
+            ANSWER_TIME_LIMIT
+        );
+        assert_eq!(
+            answer_time_limit(Some(ReasoningConfig::HIGH)),
+            crate::llm::openrouter::OpenRouterClient::REQUEST_TIMEOUT
+        );
+    }
+
     #[test]
     fn the_conversation_title_asks_for_no_reasoning() {
         // A reasoning model spent the 64-token title budget thinking and

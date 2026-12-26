@@ -13,6 +13,7 @@ use bootstrap_guard::{bootstrap_guard_error, BootstrapGuardInput};
 /// list, the handler list and `capabilities/default.json` identical.
 const APP_COMMANDS: &[&str] = &[
     "resolve_data_dir",
+    "dialog_start_folder",
     "assets_check_integrity",
     "research_request",
     "research_parameters_defaults",
@@ -214,6 +215,7 @@ const APP_COMMANDS: &[&str] = &[
     "geocode_item_entities",
     "rag_composer_route",
     "rag_ask",
+    "rag_cancel",
     "help_status",
     "help_diagnostics_preview",
     "help_ask",

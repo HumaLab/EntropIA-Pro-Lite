@@ -35,6 +35,7 @@ pub mod deps;
 #[path = "deps/mod_lite.rs"]
 pub mod deps;
 mod derived_source;
+mod dialog_folder;
 mod geo;
 mod help;
 mod image_edit;
@@ -1306,6 +1307,8 @@ pub fn run() {
             // `help_ask` registers the frontend's `requestId`, `help_stop`
             // flips it.
             app.manage(help::commands::HelpAgentRuns::default());
+            // The chat questions in flight, for the chat's own stop button.
+            app.manage(rag::asks::RagAsks::default());
 
             phases.mark("base");
             // Asset integrity scan: reconciles `assets` rows against files on
@@ -1848,6 +1851,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             resolve_data_dir,
+            dialog_folder::dialog_start_folder,
             asset_integrity::assets_check_integrity,
             research::research_request,
             research::research_parameters_defaults,
@@ -2055,6 +2059,7 @@ pub fn run() {
             geo::commands::geocode_item_entities,
             rag::commands::rag_composer_route,
             rag::commands::rag_ask,
+            rag::commands::rag_cancel,
             help::commands::help_status,
             help::commands::help_diagnostics_preview,
             help::commands::help_ask,

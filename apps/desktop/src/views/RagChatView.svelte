@@ -38,6 +38,7 @@
   } from '$lib/rag-scope'
   import { downloadRagConversationPdf } from '$lib/rag-chat-export'
   import ComposerControls from '../components/ComposerControls.svelte'
+  import ComposerStopButton from '../components/ComposerStopButton.svelte'
   import { ragChat, type UiMessage } from '$lib/rag-chat'
   import { formatWaitTime, ragProgressLabelKey } from '$lib/rag-progress'
   import { renderMarkdown } from '$lib/markdown'
@@ -1076,16 +1077,24 @@
                 />
               {/key}
             {/if}
-            <Button
-              variant="primary"
-              iconOnly
-              type="submit"
-              aria-label={$currentLocale && t('ragChat.send')}
-              title={$currentLocale && t('ragChat.send')}
-              disabled={!canSend}
-            >
-              <ActionIcon name="arrow-up" size={20} />
-            </Button>
+            {#if $ragChat.askedAt !== null}
+              <ComposerStopButton
+                label={$currentLocale && t('ragChat.stop')}
+                stopping={$ragChat.cancelling}
+                onstop={() => void ragChat.cancel()}
+              />
+            {:else}
+              <Button
+                variant="primary"
+                iconOnly
+                type="submit"
+                aria-label={$currentLocale && t('ragChat.send')}
+                title={$currentLocale && t('ragChat.send')}
+                disabled={!canSend}
+              >
+                <ActionIcon name="arrow-up" size={20} />
+              </Button>
+            {/if}
           </div>
         </form>
       </div>

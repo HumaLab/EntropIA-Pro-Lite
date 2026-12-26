@@ -1547,7 +1547,10 @@ fn format_region_text(category: &LayoutCategory, text: &str) -> Option<String> {
     }
 
     match category {
-        LayoutCategory::Title => Some(format!("## {trimmed}")),
+        LayoutCategory::Title => {
+            let title = without_heading_mark(trimmed);
+            (!title.is_empty()).then(|| format!("## {title}"))
+        }
         LayoutCategory::PlainText => Some(trimmed.to_string()),
         LayoutCategory::Table => Some(format!("---\n{trimmed}\n---")),
         LayoutCategory::Figure => None, // Skip figures in text output
@@ -1558,6 +1561,18 @@ fn format_region_text(category: &LayoutCategory, text: &str) -> Option<String> {
         LayoutCategory::Code => Some(format!("```\n{trimmed}\n```")),
         LayoutCategory::Reference => Some(trimmed.to_string()),
         LayoutCategory::Abandoned => None, // Skip abandoned content
+    }
+}
+
+/// A title without the Markdown heading mark some engines already put on it.
+/// Only a real mark goes: `#12 de octubre` is a title that starts with `#`.
+fn without_heading_mark(title: &str) -> &str {
+    let rest = title.trim_start_matches('#');
+    let is_mark = title.len() - rest.len() <= 6 && (rest.is_empty() || rest.starts_with(' '));
+    if is_mark {
+        rest.trim()
+    } else {
+        title
     }
 }
 
@@ -3540,6 +3555,20 @@ mod tests {
     fn test_format_region_text_title() {
         let result = format_region_text(&LayoutCategory::Title, "Introduction");
         assert_eq!(result, Some("## Introduction".to_string()));
+    }
+
+    #[test]
+    fn a_title_that_already_carries_its_mark_gets_only_one() {
+        for content in ["## HUELGA", "# HUELGA", " ### HUELGA"] {
+            let result = format_region_text(&LayoutCategory::Title, content);
+            assert_eq!(result, Some("## HUELGA".to_string()), "{content:?}");
+        }
+        assert_eq!(format_region_text(&LayoutCategory::Title, "##"), None);
+        // A number sign is part of the title, not a heading mark.
+        assert_eq!(
+            format_region_text(&LayoutCategory::Title, "#12 de octubre"),
+            Some("## #12 de octubre".to_string())
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { save } from '@tauri-apps/plugin-dialog'
+  import { save } from '$lib/file-dialog'
   import { writeFile } from '@tauri-apps/plugin-fs'
   import { getStore } from '$lib/db'
   import { buildAnalysisCorpus } from '$lib/analysis-corpus'

@@ -658,7 +658,7 @@
 
 ### importSummary
 
-- «Abrimos el último documento importado: {title}.»
+- «Abrimos el documento importado: {title}.»
 - «Algunos archivos no se pudieron importar. Revisá el detalle antes de continuar.»
 - «Algunos archivos ya estaban en esta colección y no se volvieron a importar.»
 - «Archivo actual: {name}.»
@@ -2842,6 +2842,7 @@
 - «Copiar respuesta» `ragChat.copyResponse`
 - «Corpus» `ragChat.scopeCorpus`
 - «Descargar conversación en PDF» `ragChat.downloadConversation`
+- «Detener» `ragChat.stop`
 - «Editar nombre de la conversación» `ragChat.editConversationName`
 - «El PDF se abre en la página citada; el pasaje queda marcado en el texto de al lado.» `ragChat.passageOriginalNote`
 - «El archivo original no está disponible en este equipo.» `ragChat.passageOriginalUnavailable`
@@ -2874,6 +2875,8 @@
 - «Original» `ragChat.passageOriginalEyebrow`
 - «PDF descargado» `ragChat.downloadedConversation`
 - «Pasajes indexados en {chunked} de {total} documentos con texto en este equipo. El resto se busca por página entera, con menos precisión.» `ragChat.chunkCoveragePartial`
+- «Pregunta» `ragChat.export.question`
+- «Respuesta» `ragChat.export.answer`
 - «Revisando las bibliotecas de Zotero…» `ragChat.libraryStatusLoading`
 - «Se va a eliminar la conversación y sus mensajes. Esta acción no se puede deshacer.» `ragChat.deleteConversationMessage`
 - «Sin conversaciones todavía» `ragChat.noConversations`
@@ -2891,10 +2894,10 @@
 - «{count} documento» `ragChat.collectionItemsOne`
 - «{count} documentos» `ragChat.collectionItemsMany`
 - «{count} documentos esperan sus pasajes: se indexan en segundo plano y, hasta que terminen, el chat no encuentra su texto nuevo.» `ragChat.embeddingQueueMany`
-- «{works} obras · {passages} pasajes» `ragChat.libraryCounts`
 
 ### Varios (3/3)
 
+- «{works} obras · {passages} pasajes» `ragChat.libraryCounts`
 - «¿Eliminar esta conversación?» `ragChat.deleteConversationTitle`
 
 ## Investigación

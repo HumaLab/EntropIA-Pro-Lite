@@ -11,6 +11,7 @@
 //! solo cuando `llm_mode` lo selecciona explícitamente; el camino por defecto
 //! funciona SIN ninguna API key configurada.
 
+pub(crate) mod asks;
 #[cfg(test)]
 mod baseline;
 #[cfg(test)]
@@ -25,6 +26,10 @@ pub(crate) mod scope;
 pub(crate) mod store;
 
 use serde::{Deserialize, Serialize};
+
+/// Budget of the short requests before an answer (intent and query rewrite).
+/// Both have a default to continue with, so a slow provider is not waited for.
+const HELPER_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Un turno previo de la conversación, reconstruido desde la base de
 /// conversaciones persistidas (`rag_messages`). Tipo interno: nunca cruza

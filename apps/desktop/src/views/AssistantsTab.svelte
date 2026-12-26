@@ -12,7 +12,7 @@
    */
   import { onMount } from 'svelte'
   import { locale, t } from '$lib/i18n'
-  import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
+  import { open as openFolderDialog } from '$lib/file-dialog'
   import { isInflight, trackInflight, whenInflightSettles } from '$lib/inflight.svelte'
   import {
     ActionIcon,

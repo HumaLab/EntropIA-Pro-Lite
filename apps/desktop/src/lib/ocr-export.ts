@@ -1,4 +1,4 @@
-import { save } from '@tauri-apps/plugin-dialog'
+import { save } from './file-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
 
 import { generateDocxBytes } from './ocr-docx'

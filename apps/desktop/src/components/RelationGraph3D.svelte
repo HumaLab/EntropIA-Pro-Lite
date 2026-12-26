@@ -59,7 +59,7 @@
     type Vec3,
   } from '$lib/relation-graph-view-state'
   import { relationGraphToGexf } from '$lib/relation-graph-gexf'
-  import { save } from '@tauri-apps/plugin-dialog'
+  import { save } from '$lib/file-dialog'
   import { writeFile } from '@tauri-apps/plugin-fs'
   import type { ForceGraph3DInstance } from '3d-force-graph'
 

@@ -1,4 +1,4 @@
-import { save } from '@tauri-apps/plugin-dialog'
+import { save } from './file-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
 import { citedWorks, clusterOf } from './citation-clusters'
 import type { ExportContext, Node } from './export-document'

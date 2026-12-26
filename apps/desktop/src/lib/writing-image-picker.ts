@@ -1,4 +1,4 @@
-import { open } from '@tauri-apps/plugin-dialog'
+import { open } from './file-dialog'
 import { readFile } from '@tauri-apps/plugin-fs'
 import { appendLog } from './logs'
 import { importWritingImage, type WritingImageIo } from './writing-images'

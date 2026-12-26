@@ -8,7 +8,9 @@
 import { listen } from '@tauri-apps/api/event'
 import { t } from './i18n'
 import {
+  RAG_CANCELLED,
   ragAsk,
+  ragCancel,
   ragComposerRoute,
   type RagComposerRoute,
   ragDeleteConversation,
@@ -72,6 +74,8 @@ export interface RagChatSnapshot {
   stage: RagProgressStage
   /** When the pending question was sent; `null` with no question pending. */
   askedAt: number | null
+  /** The person asked to stop waiting and the backend has not confirmed yet. */
+  cancelling: boolean
 }
 
 /** The question of an answer still pending, kept until it arrives: closing
@@ -128,6 +132,11 @@ export class RagChatStore {
   private _draft = ''
   private _stage: RagProgressStage = 'understanding'
   private _askedAt: number | null = null
+  private _cancelling = false
+  /** The id of the question the backend is answering; `null` until it is sent. */
+  private _askId: string | null = null
+  /** Puts the pending question back in the composer. */
+  private _undoSend: (() => void) | null = null
   private _progressListening = false
   private _stopProgress: (() => void) | null = null
   private _defaults: RagComposerRoute | null = null
@@ -177,6 +186,7 @@ export class RagChatStore {
       collections: this._collections ? [...this._collections] : null,
       stage: this._stage,
       askedAt: this._loading ? this._askedAt : null,
+      cancelling: this._cancelling,
     }
   }
 
@@ -325,6 +335,10 @@ export class RagChatStore {
     const previousMessages = this._messages
     this._messages = [...previousMessages, { role: 'user', content: question }]
     this._draft = ''
+    this._undoSend = () => {
+      this._messages = previousMessages
+      this._draft = rawQuestion
+    }
     rememberPendingQuestion(question)
     this.emit()
 
@@ -338,17 +352,16 @@ export class RagChatStore {
           options.expectedEndpointId !== this._defaults?.endpointId
         ) {
           // Not sent: the question goes back to the composer.
-          this._messages = previousMessages
-          this._draft = rawQuestion
+          this._undoSend?.()
           throw new Error(t('ragChat.providerChanged'))
         }
       }
-      const response = await ragAsk(
-        question,
-        requestConversationId ?? undefined,
-        undefined,
-        options
-      )
+      const askId = crypto.randomUUID()
+      this._askId = askId
+      const response = await ragAsk(question, requestConversationId ?? undefined, undefined, {
+        ...options,
+        requestId: askId,
+      })
       if (!this.isRequestCurrent(requestId, requestConversationId)) {
         // La respuesta llegó tarde para esta vista, pero la base SÍ cambió:
         // refrescamos el listado para no mostrar conversaciones fantasma.
@@ -393,8 +406,12 @@ export class RagChatStore {
       }
     } catch (error) {
       if (!this.isRequestCurrent(requestId, requestConversationId)) return
-      this._error = describeError(error)
-      this._errorSource = 'send'
+      if (error === RAG_CANCELLED) {
+        this._undoSend?.()
+      } else {
+        this._error = describeError(error)
+        this._errorSource = 'send'
+      }
       this.emit()
     } finally {
       // El reset de loading está desacoplado de aplicar la respuesta: si
@@ -402,12 +419,47 @@ export class RagChatStore {
       // hacen su propio reset), lo soltamos acá aunque la respuesta se haya
       // descartado.
       if (this._requestId === requestId) {
-        this._loading = false
-        this._askedAt = null
-        rememberPendingQuestion(null)
-        this.emit()
+        this.endSend()
       }
     }
+  }
+
+  private endSend(): void {
+    this._loading = false
+    this.forgetAsk()
+    rememberPendingQuestion(null)
+    this.emit()
+  }
+
+  private forgetAsk(): void {
+    this._askedAt = null
+    this._askId = null
+    this._undoSend = null
+    this._cancelling = false
+  }
+
+  /**
+   * Stops waiting for the pending answer: nothing is stored and the question
+   * goes back to the composer. An answer that was already stored still arrives.
+   */
+  async cancel(): Promise<void> {
+    if (!this._loading || this._askedAt === null || this._cancelling) return
+    if (this._askId === null) {
+      // Not sent yet: moving on is enough, `send` checks before asking.
+      this._requestId++
+      this._undoSend?.()
+      this.endSend()
+      return
+    }
+
+    const requestId = this._requestId
+    this._cancelling = true
+    this.emit()
+    const stopped = await ragCancel(this._askId).catch(() => false)
+    // Stopped: `send` finishes when its question is rejected.
+    if (stopped || this._requestId !== requestId) return
+    this._cancelling = false
+    this.emit()
   }
 
   /** Loads a past conversation and makes it the active one. */
@@ -416,6 +468,7 @@ export class RagChatStore {
 
     const requestId = ++this._requestId
     this.clearComposerChoices()
+    this.forgetAsk()
     this._loading = true
     this._error = null
     this._errorSource = null
@@ -456,6 +509,7 @@ export class RagChatStore {
     this._errorSource = null
     this._draft = ''
     this._loading = false
+    this.forgetAsk()
     this.emit()
     void this.persistActiveConversation(null)
   }
@@ -618,7 +672,7 @@ export class RagChatStore {
     this._activeConversationId = null
     this._messages = []
     this._loading = false
-    this._askedAt = null
+    this.forgetAsk()
     this._stage = 'understanding'
     this._stopProgress?.()
     this._stopProgress = null

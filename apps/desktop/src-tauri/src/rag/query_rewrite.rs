@@ -66,7 +66,8 @@ pub(crate) async fn rewrite_query(
                 api_key.to_string(),
                 model.to_string(),
             )
-            .with_custom_endpoint(endpoint.map(str::to_string));
+            .with_custom_endpoint(endpoint.map(str::to_string))
+            .with_time_limit(super::HELPER_TIME_LIMIT);
             let params =
                 crate::llm::generation::OpenRouterGenerationParams::provider_defaults(128, 0.0);
             client.generate(&request.prompt, &params).await
@@ -79,7 +80,7 @@ pub(crate) async fn rewrite_query(
             let app_handle = app_handle.clone();
             let db_path = db_path.to_path_buf();
             let prompt = request.prompt;
-            match tokio::task::spawn_blocking(move || -> Result<String, String> {
+            match crate::llm::stop::spawn_blocking(move || -> Result<String, String> {
                 let conn = crate::db::open::open_archive_connection(&db_path)
                     .map_err(|error| format!("Failed to open DB for query rewrite: {error}"))?;
                 crate::llm::generate_local_chat(

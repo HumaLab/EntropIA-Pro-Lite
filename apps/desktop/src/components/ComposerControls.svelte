@@ -175,13 +175,18 @@
   const used = $derived(tokenCount(usage?.inputTokens))
   const available = $derived(used && limit ? Math.max(0, limit - used) : null)
   const percent = $derived(used && limit ? (100 * used) / limit : null)
+  const share = $derived(
+    percent === null ? '' : percent < 1 ? ' (<1%)' : ` (${Math.round(percent)}%)`
+  )
+  // The colour only says how close the window is to filling up.
+  const level = $derived((percent ?? 0) >= 90 ? 'full' : (percent ?? 0) >= 70 ? 'high' : 'low')
   const details = $derived.by(() => {
     const source = t(usage ? 'composer.lastCall' : 'composer.unknownUsage')
     const window = t('composer.window', { value: tokens(limit) })
     return [
       [source, contextModel].filter(Boolean).join(' · '),
       limit ? `${window} (${t(reported ? 'composer.provider' : 'composer.catalog')})` : window,
-      t('composer.used', { value: tokens(used) }),
+      t('composer.used', { value: tokens(used) }) + share,
       t('composer.available', { value: tokens(available) }),
     ].join('\n')
   })
@@ -242,14 +247,12 @@
     </ToolbarMenu>
   {/key}
   <span
-    class="context"
+    class={['context', `context--${level}`]}
     role="img"
     aria-label={details}
     {@attach fromAction(tooltip, () => details)}
     style:--used="{percent ?? 0}%"
-  >
-    {percent === null ? '—' : percent < 1 ? '<1%' : `${Math.round(percent)}%`}
-  </span>
+  ></span>
 </div>
 
 <style>
@@ -278,22 +281,27 @@
     font-size: var(--font-size-xs);
   }
 
+  /* A ring that fills clockwise from the top; the numbers are in its tooltip. */
   .context {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    color: var(--color-text-secondary);
-    font: var(--font-size-xs) var(--font-ui);
-    font-variant-numeric: tabular-nums;
+    --level: var(--color-success);
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-inline: auto var(--space-1);
+    border-radius: 50%;
+    background: conic-gradient(
+      var(--level) var(--used, 0%),
+      color-mix(in srgb, var(--color-text-secondary) 35%, transparent) 0
+    );
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 2.5px));
     cursor: help;
   }
 
-  .context::before {
-    content: '';
-    width: 1em;
-    height: 1em;
-    border-radius: 50%;
-    border: 1px solid currentColor;
-    background: conic-gradient(currentColor var(--used, 0%), transparent 0);
+  .context--high {
+    --level: var(--color-warning);
+  }
+
+  .context--full {
+    --level: var(--color-danger);
   }
 </style>

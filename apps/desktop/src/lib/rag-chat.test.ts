@@ -23,6 +23,9 @@ interface BackendState {
   summaries: RagConversationSummary[]
   conversations: Record<string, RagConversation>
   ask: (args: { question: string; conversationId?: string }) => Promise<RagAnswer> | RagAnswer
+  cancel?: () => Promise<boolean>
+  /** Holds the composer route back, to act before a question is sent. */
+  routeGate?: () => Promise<void>
   rename?: (args: { conversationId: string; title: string }) => Promise<void> | void
   deleteConversation?: (args: { conversationId: string }) => Promise<void> | void
   /** Auto-title backend. Undefined behaves like "nothing was written". */
@@ -69,7 +72,10 @@ function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
 
   mockInvoke.mockImplementation((async (command: string, args?: Record<string, unknown>) => {
     switch (command) {
+      case 'rag_cancel':
+        return state.cancel?.() ?? false
       case 'rag_composer_route':
+        await state.routeGate?.()
         if (!state.route) throw new Error('provider_unavailable')
         return state.route
       case 'settings_get':
@@ -379,7 +385,12 @@ describe('RagChatStore.send', () => {
     expect(callsFor('rag_ask')).toEqual([
       [
         'rag_ask',
-        { question: '¿Cuándo comenzó la huelga?', conversationId: undefined, topK: undefined },
+        {
+          question: '¿Cuándo comenzó la huelga?',
+          conversationId: undefined,
+          topK: undefined,
+          requestId: expect.any(String),
+        },
       ],
     ])
     expect(callsFor('settings_set')).toEqual([
@@ -412,7 +423,15 @@ describe('RagChatStore.send', () => {
     await store.send('¿Quién la lideró?')
 
     expect(callsFor('rag_ask')).toEqual([
-      ['rag_ask', { question: '¿Quién la lideró?', conversationId: 'conv-1', topK: undefined }],
+      [
+        'rag_ask',
+        {
+          question: '¿Quién la lideró?',
+          conversationId: 'conv-1',
+          topK: undefined,
+          requestId: expect.any(String),
+        },
+      ],
     ])
     const snapshot = snapshotOf(store)
     expect(snapshot.messages).toHaveLength(4)
@@ -648,6 +667,80 @@ describe('RagChatStore.send', () => {
     // La base SÍ cambió aunque la respuesta se descartó: el listado se
     // refresca igual para no mostrar conversaciones fantasma (init + discard).
     expect(callsFor('rag_list_conversations')).toHaveLength(2)
+  })
+})
+
+describe('RagChatStore cancel', () => {
+  async function pendingStore(cancel: () => Promise<boolean>) {
+    const pendingAsk = deferred<RagAnswer>()
+    setupBackend({ ask: () => pendingAsk.promise, cancel })
+    const store = new RagChatStore()
+    await store.initialize()
+    const sendPromise = store.send('  ¿Cuándo comenzó la huelga?')
+    await vi.waitFor(() => expect(callsFor('rag_ask')).toHaveLength(1))
+    return { store, pendingAsk, sendPromise }
+  }
+
+  it('gives the question back to the composer without an error', async () => {
+    const { store, pendingAsk, sendPromise } = await pendingStore(async () => {
+      pendingAsk.reject('rag_cancelled')
+      return true
+    })
+
+    await store.cancel()
+    await sendPromise
+
+    const { requestId } = callsFor('rag_ask')[0]![1] as { requestId: string }
+    expect(callsFor('rag_cancel')).toEqual([['rag_cancel', { requestId }]])
+    const snapshot = snapshotOf(store)
+    expect(snapshot.loading).toBe(false)
+    expect(snapshot.cancelling).toBe(false)
+    expect(snapshot.askedAt).toBeNull()
+    expect(snapshot.error).toBeNull()
+    expect(snapshot.messages).toEqual([])
+    expect(snapshot.draft).toBe('  ¿Cuándo comenzó la huelga?')
+  })
+
+  it('keeps waiting when the answer was already stored', async () => {
+    const { store, pendingAsk, sendPromise } = await pendingStore(async () => false)
+
+    await store.cancel()
+    expect(snapshotOf(store).loading).toBe(true)
+    expect(snapshotOf(store).cancelling).toBe(false)
+
+    pendingAsk.resolve(answer('conv-new'))
+    await sendPromise
+    expect(snapshotOf(store).messages).toHaveLength(2)
+  })
+
+  it('stops a question that has not reached the backend yet', async () => {
+    const route = deferred<void>()
+    const state = setupBackend()
+    const store = new RagChatStore()
+    await store.initialize()
+    state.route = { provider: 'openrouter', modelId: 'test-model', reasoning: 'medium' }
+    await store.refreshComposer()
+    state.routeGate = () => route.promise
+
+    const sendPromise = store.send('pregunta')
+    await vi.waitFor(() => expect(snapshotOf(store).loading).toBe(true))
+    await store.cancel()
+    route.resolve()
+    await sendPromise
+
+    expect(callsFor('rag_ask')).toHaveLength(0)
+    expect(callsFor('rag_cancel')).toHaveLength(0)
+    expect(snapshotOf(store).loading).toBe(false)
+    expect(snapshotOf(store).messages).toEqual([])
+    expect(snapshotOf(store).draft).toBe('pregunta')
+  })
+
+  it('does nothing without a pending question', async () => {
+    setupBackend()
+    const store = new RagChatStore()
+    await store.initialize()
+    await store.cancel()
+    expect(callsFor('rag_cancel')).toHaveLength(0)
   })
 })
 
