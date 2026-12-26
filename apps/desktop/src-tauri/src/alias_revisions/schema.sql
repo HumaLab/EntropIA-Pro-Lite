@@ -66,11 +66,44 @@ CREATE TABLE IF NOT EXISTS alias_revision_completions (
 CREATE INDEX IF NOT EXISTS alias_completed_scope
     ON alias_revision_completions(item_id,asset_id,change_id,stream);
 
-CREATE VIEW IF NOT EXISTS alias_automatic_evidence AS
+-- Only writes through this local view express a human decision. Never infer
+-- authorship from a missing revision, or let a reused id inherit a decision.
+CREATE TABLE IF NOT EXISTS alias_manual_triples (triple_id TEXT PRIMARY KEY NOT NULL);
+CREATE TRIGGER IF NOT EXISTS alias_manual_reset_insert AFTER INSERT ON triples
+BEGIN
+    DELETE FROM alias_manual_triples WHERE triple_id=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS alias_manual_reset_update AFTER UPDATE ON triples
+BEGIN
+    DELETE FROM alias_manual_triples WHERE triple_id IN (OLD.id,NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS alias_manual_reset_delete AFTER DELETE ON triples
+BEGIN
+    DELETE FROM alias_manual_triples WHERE triple_id=OLD.id;
+END;
+
+-- Keep the row and provenance atomic even over the desktop SQL proxy.
+CREATE VIEW IF NOT EXISTS alias_manual_writes AS SELECT * FROM triples;
+CREATE TRIGGER IF NOT EXISTS alias_manual_create INSTEAD OF INSERT ON alias_manual_writes
+BEGIN
+    INSERT INTO triples(id,item_id,asset_id,subject,predicate,object,created_at)
+    VALUES (NEW.id,NEW.item_id,NEW.asset_id,NEW.subject,NEW.predicate,NEW.object,NEW.created_at);
+    INSERT INTO alias_manual_triples VALUES (NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS alias_manual_edit INSTEAD OF UPDATE ON alias_manual_writes
+BEGIN
+    UPDATE triples SET subject=NEW.subject,predicate=NEW.predicate,object=NEW.object WHERE id=OLD.id;
+    INSERT INTO alias_manual_triples VALUES (OLD.id);
+END;
+
+-- Reinstall the definition on archives that already have the revision views.
+DROP VIEW IF EXISTS alias_automatic_evidence;
+CREATE VIEW alias_automatic_evidence AS
 SELECT 'entities' AS stream, id AS evidence_id, item_id, asset_id FROM entities
 WHERE coalesce(source,'') NOT IN ('manual','manual_deleted')
 UNION ALL
-SELECT 'triples', id, item_id, asset_id FROM triples;
+SELECT 'triples', id, item_id, asset_id FROM triples
+WHERE NOT EXISTS (SELECT 1 FROM alias_manual_triples WHERE triple_id=triples.id);
 
 -- A completion records a run, not proof for future rows. Only publish can
 -- certify evidence. Reusing an id (including REPLACE) must lose its proof.

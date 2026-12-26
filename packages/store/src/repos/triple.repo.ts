@@ -1,4 +1,4 @@
-import { eq, and, or, isNull, getTableColumns, ne, sql } from 'drizzle-orm'
+import { aliasedTable, eq, and, or, isNull, getTableColumns, ne, sql } from 'drizzle-orm'
 import type { DrizzleClient } from '../types'
 import { entities, items, triples } from '../schema'
 
@@ -109,16 +109,23 @@ export class TripleRepo {
       )
   }
 
-  /**
-   * Inserts ONE triple, for manual entry.
-   *
-   * Builds exactly the same row `replaceByItemId` builds for extracted triples
-   * — same id shape, same `createdAt` clock — so a hand-written triple is
-   * indistinguishable from a generated one everywhere downstream.
-   */
+  // Desktop installs a writable view with the same columns. Standalone stores
+  // have only the shared triples table and keep their original behavior.
+  private async hasManualWrites() {
+    const rows = await this.db
+      .select({ name: sql<string>`name` })
+      .from(sql`sqlite_master`)
+      .where(sql`type = 'view' AND name = 'alias_manual_writes'`)
+    return rows.length > 0
+  }
+
+  private async manualTarget() {
+    return (await this.hasManualWrites()) ? aliasedTable(triples, 'alias_manual_writes') : triples
+  }
+
   async create(data: NewTriple & { itemId: string }): Promise<Triple> {
     const rows = await this.db
-      .insert(triples)
+      .insert(await this.manualTarget())
       .values({
         id: crypto.randomUUID(),
         itemId: data.itemId,
@@ -141,34 +148,30 @@ export class TripleRepo {
    * document or page, and never touches sibling rows.
    */
   async update(id: string, data: TripleUpdate): Promise<Triple> {
+    const target = await this.manualTarget()
     const rows = await this.db
-      .update(triples)
+      .update(target)
       .set({
         ...(data.subject !== undefined ? { subject: data.subject } : {}),
         ...(data.predicate !== undefined ? { predicate: data.predicate } : {}),
         ...(data.object !== undefined ? { object: data.object } : {}),
       })
-      .where(eq(triples.id, id))
+      .where(eq(target.id, id))
       .returning()
 
     return rows[0]!
   }
 
-  /**
-   * Removes ONE triple, by id.
-   *
-   * Hard delete on purpose. Entities are tombstoned instead (`source` set to
-   * `manual_deleted`) because a later NER run appends to the same table and
-   * would resurrect them. Triples have no `source` column and every extraction
-   * goes through `replaceByItemId`, which wipes the item's rows first — a
-   * tombstone would have nothing to protect and nowhere to live.
-   */
+  /** Explicit deletion also removes any local manual provenance. */
   async delete(id: string): Promise<void> {
     await this.db.delete(triples).where(eq(triples.id, id))
   }
 
   async replaceByItemId(itemId: string, rows: NewTriple[]): Promise<void> {
-    await this.db.delete(triples).where(eq(triples.itemId, itemId))
+    const automatic = (await this.hasManualWrites())
+      ? sql`NOT EXISTS (SELECT 1 FROM alias_manual_triples WHERE triple_id = ${triples.id})`
+      : undefined
+    await this.db.delete(triples).where(and(eq(triples.itemId, itemId), automatic))
     if (rows.length === 0) return
 
     await this.db.insert(triples).values(

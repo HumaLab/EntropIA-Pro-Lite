@@ -88,7 +88,7 @@ describe('loadTypedValues', () => {
     distinctMock.mockResolvedValue(values)
 
     expect(await loadTypedValues(kind)).toEqual(values)
-    expect(distinctMock).toHaveBeenCalledExactlyOnceWith({ types })
+    expect(distinctMock).toHaveBeenCalledExactlyOnceWith({ types }, 'alias')
   })
 })
 

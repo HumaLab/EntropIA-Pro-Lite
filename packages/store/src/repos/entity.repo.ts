@@ -38,6 +38,20 @@ function assertCoordinates(latitude: number, longitude: number) {
 export class EntityRepo {
   constructor(private db: DrizzleClient) {}
 
+  // Only local Alias reads have the revision schema. Look up each automatic
+  // row by id before grouping; neither manual rows nor tombstones are in the view.
+  static readonly aliasMention = `(entities.source = 'manual' OR EXISTS (
+    SELECT 1 FROM alias_evidence_status s
+     WHERE s.stream = 'entities' AND s.evidence_id = entities.id AND s.status <> 'stale'
+  ))`
+
+  static readonly aliasRelation = `(EXISTS (
+    SELECT 1 FROM alias_manual_triples WHERE triple_id = triples.id
+  ) OR EXISTS (
+    SELECT 1 FROM alias_evidence_status s
+     WHERE s.stream = 'triples' AND s.evidence_id = triples.id AND s.status <> 'stale'
+  ))`
+
   async findByItemId(itemId: string): Promise<Entity[]> {
     return this.db
       .select()
@@ -173,7 +187,10 @@ export class EntityRepo {
    * longest, then alphabetical). Manually deleted mentions
    * (`source = 'manual_deleted'`) are excluded, like every other read.
    */
-  async listDistinctValues(input: { types: string[] }): Promise<DistinctEntityValue[]> {
+  async listDistinctValues(
+    input: { types: string[] },
+    scope?: 'alias'
+  ): Promise<DistinctEntityValue[]> {
     if (input.types.length === 0) return []
     const rows = await this.db
       .select({ value: entities.value, mentions: sql<number>`count(*)` })
@@ -181,7 +198,9 @@ export class EntityRepo {
       .where(
         and(
           inArray(entities.entityType, input.types),
-          or(isNull(entities.source), ne(entities.source, 'manual_deleted'))
+          scope === 'alias'
+            ? sql.raw(EntityRepo.aliasMention)
+            : or(isNull(entities.source), ne(entities.source, 'manual_deleted'))
         )
       )
       .groupBy(entities.value)

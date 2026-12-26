@@ -11,7 +11,7 @@
  * accepted alias; only the *other* side of a relation, and places, are compared
  * by their canonical name.
  */
-import { normalizeEntityAliasKey } from '@entropia/store'
+import { EntityRepo, normalizeEntityAliasKey } from '@entropia/store'
 import { loadEntityAliasResolver } from './entity-aliases'
 import { readDistinctValues, type DistinctReader } from './entity-distinct'
 import { createTauriDbClient } from './tauri-db-client'
@@ -51,9 +51,9 @@ const MENTIONS_SQL = `SELECT DISTINCT item_id AS itemId, asset_id AS assetId,
          entity_type AS entityType, value
     FROM entities
    WHERE entity_type IN ('person', 'place')
-     AND (source IS NULL OR source <> 'manual_deleted')`
+     AND ${EntityRepo.aliasMention}`
 
-const TRIPLES_SQL = 'SELECT DISTINCT subject, predicate, object FROM triples'
+const TRIPLES_SQL = `SELECT DISTINCT subject, predicate, object FROM triples WHERE ${EntityRepo.aliasRelation}`
 
 /** Every distinct relation of the archive; always a new read. */
 export function loadDistinctTriples(): Promise<TripleRow[]> {
