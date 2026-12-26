@@ -113,6 +113,8 @@ const MALE_TITLE = /^(sr|senor|don|dr|mr|profesor)$/
 interface NameParts {
   tokens: string[]
   joined: string
+  /** The words as one text: a fixed order for any two names. */
+  order: string
   gender: 'f' | 'm' | null
 }
 
@@ -148,8 +150,10 @@ function parseName(raw: string): NameParts {
 
   const title = titleKey(text.split(/\s+/)[0]!)
   const titled = bare !== text
+  const tokens = kept.length > 0 ? kept : all
   return {
-    tokens: kept.length > 0 ? kept : all,
+    tokens,
+    order: tokens.join(' '),
     joined: all.join(''),
     gender:
       titled && FEMALE_TITLE.test(title) ? 'f' : titled && MALE_TITLE.test(title) ? 'm' : null,
@@ -189,6 +193,8 @@ function tokenSimilarity(a: string, b: string, given: boolean): number {
   if (given && differInGender(a, b)) return 0
   const shortest = Math.min(a.length, b.length)
   const typos = shortest < 4 ? 0 : shortest < 7 ? 1 : 2
+  // Different words need a typo, and at least one per letter of difference.
+  if (typos === 0 || Math.abs(a.length - b.length) > typos) return 0
   const distance = editDistance(a, b)
   return distance <= typos ? 1 - distance / Math.max(a.length, b.length) : 0
 }
@@ -226,13 +232,12 @@ function align(a: string[], b: string[]): Alignment {
   return previous[b.length]!
 }
 
-function compareNames(rawA: string, rawB: string): { value: number; contradictory: boolean } {
+function compareNames(
+  first: NameParts,
+  second: NameParts
+): { value: number; contradictory: boolean } {
   // A fixed order keeps the result independent of which name comes first.
-  const [a, b] = [parseName(rawA), parseName(rawB)].sort((x, y) => {
-    const keyX = x.tokens.join(' ')
-    const keyY = y.tokens.join(' ')
-    return keyX < keyY ? -1 : keyX > keyY ? 1 : 0
-  }) as [NameParts, NameParts]
+  const [a, b] = second.order < first.order ? [second, first] : [first, second]
   if (a.tokens.length === 0 || b.tokens.length === 0) return { value: 0, contradictory: false }
 
   const opposedTitles = a.gender !== null && b.gender !== null && a.gender !== b.gender
@@ -283,6 +288,29 @@ function activityGap(a: MatchProfile['activity'], b: MatchProfile['activity']): 
   return Math.max(0, a!.from - b!.to, b!.from - a!.to)
 }
 
+/** A profile already parsed, to rate it against many others. */
+export interface PreparedProfile {
+  name: NameParts
+  relations: Set<string>
+  places: Set<string>
+  documents: Set<string>
+  activity: MatchProfile['activity']
+}
+
+export function prepareRelations(relations: string[] | undefined): Set<string> {
+  return evidence(relations, foldText)
+}
+
+export function prepareProfile(profile: MatchProfile): PreparedProfile {
+  return {
+    name: parseName(profile.name),
+    relations: prepareRelations(profile.relations),
+    places: evidence(profile.places, foldText),
+    documents: evidence(profile.documents, (value) => value),
+    activity: profile.activity,
+  }
+}
+
 /**
  * Rates how likely two profiles name the same person. Symmetric. Throws a
  * `RangeError` on invalid settings: check stored ones with `isMatchSettings`.
@@ -292,20 +320,24 @@ export function scoreMatch(
   b: MatchProfile,
   settings: MatchSettings = DEFAULT_MATCH_SETTINGS
 ): MatchScore {
+  return scorePrepared(prepareProfile(a), prepareProfile(b), settings)
+}
+
+/** `scoreMatch` for profiles prepared beforehand. */
+export function scorePrepared(
+  a: PreparedProfile,
+  b: PreparedProfile,
+  settings: MatchSettings
+): MatchScore {
   if (!isMatchSettings(settings)) throw new RangeError('Invalid match settings')
   const { weights, minScore, maxActivityGapYears } = settings
 
   const name = compareNames(a.name, b.name)
   const gapYears = activityGap(a.activity, b.activity)
   const vetoed = gapYears !== null && gapYears > maxActivityGapYears
-  const exact = (value: string) => value
   const values: Record<MatchFactorName, number | null> = {
     name: name.value,
-    relations: overlap(
-      evidence(a.relations, foldText),
-      evidence(b.relations, foldText),
-      'negative'
-    ),
+    relations: overlap(a.relations, b.relations, 'negative'),
     // From 1 (same years) down to -1 at the limit, where the veto takes over.
     time:
       gapYears === null
@@ -313,9 +345,9 @@ export function scoreMatch(
         : vetoed
           ? -1
           : 1 - (2 * gapYears) / Math.max(1, maxActivityGapYears),
-    places: overlap(evidence(a.places, foldText), evidence(b.places, foldText), 'negative'),
+    places: overlap(a.places, b.places, 'negative'),
     // One person is often named differently in separate documents.
-    documents: overlap(evidence(a.documents, exact), evidence(b.documents, exact), 'neutral'),
+    documents: overlap(a.documents, b.documents, 'neutral'),
   }
 
   const totalWeight = FACTORS.reduce((sum, factor) => sum + weights[factor], 0)

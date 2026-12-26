@@ -18,10 +18,13 @@ import {
 import { createExclusionLookup, type Authority, type AuthorityState } from './entity-authorities'
 import type { MatchContextProfile } from './entity-match-context'
 import {
+  prepareProfile,
+  prepareRelations,
   scoreMatch,
-  type MatchProfile,
+  scorePrepared,
   type MatchScore,
   type MatchSettings,
+  type PreparedProfile,
 } from './entity-match-score'
 import { foldText } from './text-fold'
 
@@ -58,9 +61,20 @@ const RIVAL_RATIO = 0.9
 
 const PARTICLES = new Set('de del la las los da das do dos di van von y e'.split(' '))
 
-/** One key per name; accents written as one or two characters are the same. */
-function keyOf(name: string): string {
-  return normalizeEntityAliasKey(name.normalize('NFC'))
+/**
+ * One key per name; accents written as one or two characters are the same. Each
+ * matcher remembers its own: the same names are compared again and again.
+ */
+function createKeyOf(): (name: string) => string {
+  const known = new Map<string, string>()
+  return (name) => {
+    let key = known.get(name)
+    if (key === undefined) {
+      key = normalizeEntityAliasKey(name.normalize('NFC'))
+      known.set(name, key)
+    }
+    return key
+  }
 }
 
 function compareText(a: string, b: string): number {
@@ -165,21 +179,34 @@ function mayBeSamePerson(a: NameWords, b: NameWords): boolean {
   return a.words.filter((word) => b.words.some((other) => mayMatch(word, other))).length > 1
 }
 
+/** The text without each one of its letters, from the given one on. */
+function withoutOneLetter(text: string, from = 0): string[] {
+  const shorter: string[] = []
+  const letters = [...text].length
+  for (let i = from; i < letters; i++) shorter.push(text.slice(0, i) + text.slice(i + 1))
+  return shorter
+}
+
 /** The word and what is left after dropping as many letters as typos allowed. */
 function typoKeys(word: string): Set<string> {
-  const keys = new Set([word])
-  let last = [word]
-  for (let typo = typosIn(word.length); typo > 0; typo--) {
-    last = last.flatMap((text) => [...text].map((_, i) => text.slice(0, i) + text.slice(i + 1)))
-    for (const text of last) keys.add(text)
+  const typos = typosIn(word.length)
+  const one = typos > 0 ? withoutOneLetter(word) : []
+  const keys = new Set([word, ...one])
+  if (typos > 1) {
+    one.forEach((text, dropped) => {
+      // Dropping an earlier letter second gives a text already seen.
+      for (const shorter of withoutOneLetter(text, dropped)) keys.add(shorter)
+    })
   }
   return keys
 }
 
 interface Evidence {
-  profile: MatchProfile
+  profile: PreparedProfile
   /** Names of the related entities, comparable with catalogued relations. */
   related: string[]
+  /** The profile with those names as its relations, once a comparison needs it. */
+  relatedProfile?: PreparedProfile
   catalogued: boolean
 }
 
@@ -207,6 +234,7 @@ function relatedName(signature: string): string[] {
 
 export function createEntityMatcher(input: EntityMatchInput): EntityMatcher {
   const { settings } = input
+  const keyOf = createKeyOf()
   const isExcluded = createExclusionLookup(input.authorities)
   const canonicalByAlias = new Map(
     input.aliases.map(({ aliasKey, canonical }) => [keyOf(aliasKey), keyOf(canonical)])
@@ -270,6 +298,8 @@ export function createEntityMatcher(input: EntityMatchInput): EntityMatcher {
   const wordsByKey = new Map<string, NameWords>()
   const keysByWord = new Map<string, string[]>()
   const wordsByTypoKey = new Map<string, string[]>()
+  /** The lists of `wordsByTypoKey` each archive word is in, until they are joined. */
+  const nearLists = new Map<string, string[][]>()
   for (const { key, display } of comparable) {
     const nameWords = wordsOf(display)
     wordsByKey.set(key, nameWords)
@@ -280,11 +310,15 @@ export function createEntityMatcher(input: EntityMatchInput): EntityMatcher {
         continue
       }
       keysByWord.set(word, [key])
+      const lists: string[][] = []
       for (const typoKey of typoKeys(word)) {
-        const near = wordsByTypoKey.get(typoKey)
+        let near = wordsByTypoKey.get(typoKey)
         if (near) near.push(word)
-        else wordsByTypoKey.set(typoKey, [word])
+        // Most lists keep one word: pushing it to an empty one reserves far more.
+        else wordsByTypoKey.set(typoKey, (near = [word]))
+        lists.push(near)
       }
+      nearLists.set(word, lists)
     }
   }
 
@@ -292,8 +326,11 @@ export function createEntityMatcher(input: EntityMatchInput): EntityMatcher {
   function nearWords(word: string): Set<string> {
     let near = nearCache.get(word)
     if (!near) {
-      near = new Set([...typoKeys(word)].flatMap((key) => wordsByTypoKey.get(key) ?? []))
+      const lists =
+        nearLists.get(word) ?? [...typoKeys(word)].map((key) => wordsByTypoKey.get(key) ?? [])
+      near = new Set(lists.flat())
       nearCache.set(word, near)
+      nearLists.delete(word)
     }
     return near
   }
@@ -333,13 +370,13 @@ export function createEntityMatcher(input: EntityMatchInput): EntityMatcher {
         (list ?? []).map((entry) => canonicalByAlias.get(keyOf(entry)) ?? keyOf(entry))
       const authorities: (Authority | null)[] = authoritiesByKey.get(key) ?? [null]
       entries = authorities.map((authority) => ({
-        profile: {
+        profile: prepareProfile({
           name,
           documents,
           relations,
           places: [...places, ...canonicalKeys(authority?.places)],
           activity: authority?.activity,
-        },
+        }),
         related: [...related, ...canonicalKeys(authority?.relations)],
         catalogued: Boolean(authority?.relations),
       }))
@@ -348,14 +385,15 @@ export function createEntityMatcher(input: EntityMatchInput): EntityMatcher {
     return entries
   }
 
+  function relatedProfileOf(entry: Evidence): PreparedProfile {
+    entry.relatedProfile ??= { ...entry.profile, relations: prepareRelations(entry.related) }
+    return entry.relatedProfile
+  }
+
   function rateEvidence(a: Evidence, b: Evidence): MatchScore {
     // The catalogue lists who is related, not how: compare only names then.
-    if (!a.catalogued && !b.catalogued) return scoreMatch(a.profile, b.profile, settings)
-    return scoreMatch(
-      { ...a.profile, relations: a.related },
-      { ...b.profile, relations: b.related },
-      settings
-    )
+    if (!a.catalogued && !b.catalogued) return scorePrepared(a.profile, b.profile, settings)
+    return scorePrepared(relatedProfileOf(a), relatedProfileOf(b), settings)
   }
 
   const scoreCache = new Map<string, MatchScore>()
