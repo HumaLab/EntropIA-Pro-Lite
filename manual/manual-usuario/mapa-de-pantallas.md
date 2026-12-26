@@ -1476,6 +1476,7 @@
 - «Falló una transcripción, ¿qué hago?» `help.suggestion3`
 - «Falta el modelo de texto local ({model}): descargalo en Configuración › Modelos locales.» `help.engineLocalMissing`
 - «Fragmentos de tus documentos viajarán a OpenRouter solo por esta pregunta.» `help.documentsHint`
+- «Fragmentos de tus documentos viajarán a tu servidor propio solo por esta pregunta.» `help.documentsHintCustom`
 - «Fuentes y pasos ({count})» `help.metaToggle`
 - «Historial» `help.history`
 - «Historial ({count})» `help.historyCount`
@@ -1495,10 +1496,10 @@
 - «Probá con:» `help.suggestionsLabel`
 - «Rechazado» `help.approvalOutcomeRejected`
 - «Rechazar» `help.reject`
-- «Rechazaste: {summary}» `help.approvalRejected`
 
 ### Varios (2/2)
 
+- «Rechazaste: {summary}» `help.approvalRejected`
 - «Responde {model} en local, en este equipo y solo con el manual: no hace acciones ni lee tus documentos.» `help.engineLocal`
 - «Responde {model} vía OpenRouter.» `help.engineRemote`
 - «Respuesta de {model} local, solo con el manual» `help.localModelAnswer`
@@ -1507,13 +1508,15 @@
 - «Se eliminan todas las conversaciones guardadas en este equipo. No se puede deshacer.» `help.clearHistoryMessage`
 - «Todavía no hay conversaciones guardadas.» `help.historyEmpty`
 - «Usar OpenRouter ({model}) para esta pregunta» `help.useRemoteHint`
+- «Usar tu servidor propio ({model}) para esta pregunta» `help.useRemoteHintCustom`
 - «Usó» `help.stepsUsed`
 - «Venció» `help.approvalOutcomeExpired`
 - «Ver el manual en línea» `help.openManual`
 - «Ver input» `help.previewToggle`
 - «Viaja a OpenRouter junto con tu pregunta. No incluye claves ni el contenido de tus documentos.» `help.diagnosticsHint`
+- «Viaja a tu servidor propio junto con tu pregunta. No incluye claves ni el contenido de tus documentos.» `help.diagnosticsHintCustom`
 - «ahora mismo» `help.historyNow`
-- «{model} local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.» `help.documentsNeedRemote`
+- «{model} local no puede leer tus documentos. Marcá «{service}» para esta pregunta.» `help.documentsNeedRemote`
 - «¿Borrar el historial?» `help.clearHistoryTitle`
 - «¿Cómo cargo mi clave de OpenRouter?» `help.suggestion2`
 - «¿Cómo importo un PDF?» `help.suggestion1`
