@@ -3197,6 +3197,8 @@ export const pt: PartialDictionary = {
     'O {model} local lê isso neste computador: não vai para nenhum serviço. Não inclui chaves.',
   'help.documentsNeedRemote':
     'O {model} local não consegue ler seus documentos. Marque «{service}» para esta pergunta.',
+  'help.documentsNeedSetup':
+    'O {model} local não consegue ler seus documentos. Para usá-los, configure o OpenRouter ou um servidor próprio para a Ajuda em Configurações.',
   'help.suggestionsLabel': 'Experimente:',
   'help.suggestion1': 'Como importo um PDF?',
   'help.suggestion2': 'Como carrego minha chave do OpenRouter?',

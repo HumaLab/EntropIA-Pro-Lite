@@ -1517,6 +1517,7 @@
 - «Viaja a tu servidor propio junto con tu pregunta. No incluye claves ni el contenido de tus documentos.» `help.diagnosticsHintCustom`
 - «ahora mismo» `help.historyNow`
 - «{model} local no puede leer tus documentos. Marcá «{service}» para esta pregunta.» `help.documentsNeedRemote`
+- «{model} local no puede leer tus documentos. Para usarlos, configurá OpenRouter o un servidor propio para la Ayuda en Configuración.» `help.documentsNeedSetup`
 - «¿Borrar el historial?» `help.clearHistoryTitle`
 - «¿Cómo cargo mi clave de OpenRouter?» `help.suggestion2`
 - «¿Cómo importo un PDF?» `help.suggestion1`

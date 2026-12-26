@@ -325,9 +325,50 @@ describe('HelpView', () => {
       screen.getByRole('button', { name: 'Más información sobre Mis documentos' })
     ).toHaveAttribute(
       'data-tooltip',
-      'otro-modelo.gguf local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.'
+      'otro-modelo.gguf local no puede leer tus documentos. Para usarlos, configurá OpenRouter o un servidor propio para la Ayuda en Configuración.'
     )
     expect(screen.queryByText(/Gemma/)).toBeNull()
+  })
+
+  it.each([
+    ['es', 'Mis documentos', 'Configuración', { provider: null, hasKey: false }],
+    ['en', 'My documents', 'Settings', { provider: null, hasKey: false }],
+    ['fr', 'Mes documents', 'Paramètres', { provider: null, hasKey: false }],
+    ['pt', 'Meus documentos', 'Configurações', { provider: null, hasKey: false }],
+    // Help pinned to the local model: a key alone offers no way out.
+    ['es', 'Mis documentos', 'Configuración', { provider: 'local', hasKey: true }],
+  ] as const)(
+    'points at Settings, not at a checkbox, when nothing remote is offered (%s %s %s %o)',
+    async (language, documentsLabel, settings, { provider, hasKey }) => {
+      locale.set(language)
+      backend({ hasKey, status: { provider, localEngine: true, localModelReady: true } })
+      render(HelpView)
+
+      const hint = (await screen.findByRole('checkbox', { name: documentsLabel }))
+        .closest('.help-view__optin')!
+        .querySelector('.help-view__info')!
+      await waitFor(() =>
+        expect(hint).toHaveAttribute('data-tooltip', expect.stringContaining(settings))
+      )
+      expect(hint).not.toHaveAttribute('data-tooltip', expect.stringMatching(/«|Cochez/))
+      expect(screen.queryByRole('checkbox', { name: 'OpenRouter' })).not.toBeInTheDocument()
+    }
+  )
+
+  it('points at the OpenRouter checkbox when it is there', async () => {
+    backend({
+      hasKey: true,
+      status: { provider: 'openrouter', localEngine: true, localModelReady: true },
+    })
+    render(HelpView)
+
+    await screen.findByRole('checkbox', { name: 'OpenRouter' })
+    expect(
+      screen.getByRole('button', { name: 'Más información sobre Mis documentos' })
+    ).toHaveAttribute(
+      'data-tooltip',
+      'otro-modelo.gguf local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.'
+    )
   })
 
   it('names the OpenRouter model when the agent answers remotely', async () => {
