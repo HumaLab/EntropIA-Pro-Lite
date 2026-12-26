@@ -145,4 +145,26 @@ describe('EntityPagedList', () => {
       view.unmount()
     }
   })
+
+  it('goes back to the first page when the reset key changes, keeping search and filter', async () => {
+    const { rerender } = open(rows(90))
+    await rerender({ resetKey: 'a' })
+    await search('row')
+    await filter('Without a reference name')
+    await click(/^Next page/)
+    expect(screen.getByRole('status')).toHaveTextContent('11–20 of 60')
+
+    // New records or the same key leave the page alone.
+    await rerender({ items: rows(60), resetKey: 'a' })
+    expect(screen.getByRole('status')).toHaveTextContent('11–20 of 40')
+
+    await rerender({ resetKey: 'b' })
+    expect(screen.getByRole('status')).toHaveTextContent('1–10 of 40')
+    expect(screen.getByRole('searchbox')).toHaveValue('row')
+    expect(screen.getByRole('button', { name: /^Filter / })).toHaveAccessibleName(
+      /: Without a reference name$/
+    )
+    await click(/^Next page/)
+    expect(screen.getByRole('status')).toHaveTextContent('11–20 of 40')
+  })
 })

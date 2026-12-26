@@ -19,10 +19,12 @@
      * name, a suggestion with doubts, a group (against a pair) of exclusions.
      */
     flagged: (item: T) => boolean
+    /** The list goes back to its first page when this changes; search and filter stay. */
+    resetKey?: string
     children: Snippet<[T[]]>
   }
 
-  let { kind, items, text, flagged, children }: Props = $props()
+  let { kind, items, text, flagged, resetKey, children }: Props = $props()
 
   const PAGE_SIZE = 10
   const TITLES = {
@@ -33,7 +35,13 @@
 
   let query = $state('')
   let filter = $state('all')
-  let wantedPage = $state(1)
+  /** Compared by value, so other props changing with the same key reset nothing. */
+  const pageKey = $derived(resetKey)
+  /** Set by hand; a new key puts it back to 1. */
+  let wantedPage = $derived.by(() => {
+    void pageKey
+    return 1
+  })
 
   const list = $derived(t(TITLES[kind]))
   const options = $derived([
