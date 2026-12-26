@@ -1,3 +1,4 @@
+import { normalizeEntityAliasKey } from '@entropia/store'
 import type { AcronymCandidate, AcronymInput } from './entity-acronym'
 import { excludePair, type AuthorityState } from './entity-authorities'
 import {
@@ -30,22 +31,36 @@ export function organizationSuggestions(
     const saved = aliases()
     const references = state()
     const names = organizations()
-    if (!saved || !references || !names) return null
+    if (!saved || !references || !names) return undefined
     // Case can hide an acronym in distinct values, but not the separators of a full name.
-    const multipleWords = (name: string) =>
-      /[\p{L}\p{N}]{2}[^\p{L}\p{N}]+[\p{L}\p{N}]{2}/u.test(name.normalize('NFC'))
-    if (
-      !names.some(({ value }) => multipleWords(value)) &&
-      !references.authorities.some(({ name }) => multipleWords(name))
-    )
-      return null
-    const possibleInitials = (name: string) => {
-      const compact = name.normalize('NFC').replace(/[.\s]+/gu, '')
-      return /^\p{L}{2,10}$/u.test(compact) && !/\p{L}{3}\s+\p{L}/u.test(name)
+    const anyName = (check: (name: string) => boolean) => {
+      if (
+        names.some(({ value }) => check(value)) ||
+        references.authorities.some(({ name }) => check(name))
+      )
+        return true
+      // Saved aliases are global. Only count targets reached by an organization.
+      const keys = new Set(names.map(({ value }) => normalizeEntityAliasKey(value)))
+      return saved.some(
+        ({ alias, canonical }) => keys.has(normalizeEntityAliasKey(alias)) && check(canonical)
+      )
     }
     if (
-      !names.some(({ value }) => possibleInitials(value)) &&
-      !references.authorities.some(({ name }) => possibleInitials(name))
+      !anyName((name) => /[\p{L}\p{N}][^\p{L}\p{N}]+[\p{L}\p{N}]{2}/u.test(name.normalize('NFC')))
+    )
+      return null
+    if (
+      !anyName((name) => {
+        const parts = name
+          .normalize('NFC')
+          .trim()
+          .split(/[.\s]+/u)
+          .filter(Boolean)
+        return (
+          (parts.length === 1 || parts.every((part) => part.length <= 2)) &&
+          /^\p{L}{2,10}$/u.test(parts.join(''))
+        )
+      })
     )
       return null
     return { aliases: saved, state: references }
@@ -59,10 +74,14 @@ export function organizationSuggestions(
 
   $effect(() => {
     const input = request
-    if (!input) return
-    let current = true
+    if (input === undefined) return
     const loadTriples = firstRead
     firstRead = undefined
+    if (input === null) {
+      response = { request: null, rows: [], error: null }
+      return
+    }
+    let current = true
     void loadOrganizationAcronyms({ ...input, loadTriples })
       .then((result) => {
         if (current) response = { request: input, rows: acronymRows(result), error: null }
@@ -86,7 +105,7 @@ export function organizationSuggestions(
       return {
         kind: 'organization',
         rows: result?.rows ?? [],
-        pending: request !== null && !result,
+        pending: !!request && response === null,
         failures: [],
         notices:
           error === null ? [] : [{ message: t('entityAcronym.error', { error }), alert: true }],
