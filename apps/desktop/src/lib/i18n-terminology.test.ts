@@ -42,16 +42,16 @@ describe('i18n terminology', () => {
 })
 
 describe('i18n names the controls it points at', () => {
-  it('the help hint names the OpenRouter checkbox by its label', () => {
-    const values = (key: string) =>
-      Array.from(SOURCE.matchAll(ENTRY))
-        .filter((match) => match[1] === key)
-        .map((match) => match[2]!)
-    const labels = values('help.useRemote')
-    const hints = values('help.documentsNeedRemote')
-    expect(hints).toHaveLength(labels.length)
-    hints.forEach((hint, index) => {
-      expect(hint).toContain(`«${labels[index]}»`)
-    })
+  // HelpView fills {service} with the checkbox's own label, so the hint
+  // cannot name another one; HelpView.test.ts checks what is shown.
+  it('the help hint takes the name of the remote checkbox instead of writing it', () => {
+    const hints = Array.from(SOURCE.matchAll(ENTRY))
+      .filter((match) => match[1] === 'help.documentsNeedRemote')
+      .map((match) => match[2]!)
+    expect(hints).toHaveLength(2)
+    for (const hint of hints) {
+      expect(hint).toContain('«{service}»')
+      expect(hint).not.toContain('OpenRouter')
+    }
   })
 })

@@ -458,6 +458,96 @@ describe('HelpView', () => {
     )
   })
 
+  it.each([
+    ['es', 'Diagnóstico', 'Mis documentos', /tu servidor propio/],
+    ['en', 'Diagnostics', 'My documents', /your own server/],
+    ['fr', 'Diagnostic', 'Mes documents', /votre propre serveur/],
+    ['pt', 'Diagnóstico', 'Meus documentos', /seu servidor próprio/],
+  ] as const)(
+    'both opt-ins name the own server when it answers (%s)',
+    async (language, diagnosticsLabel, documentsLabel, ownServer) => {
+      locale.set(language)
+      backend({
+        hasKey: true,
+        status: { provider: 'custom', localEngine: false, model: 'my-model' },
+      })
+      render(HelpView)
+      await screen.findByText('my-model')
+
+      for (const name of [diagnosticsLabel, documentsLabel]) {
+        const hint = screen
+          .getByRole('checkbox', { name })
+          .closest('.help-view__optin')!
+          .querySelector('.help-view__info')!
+        expect(hint).toHaveAttribute('data-tooltip', expect.stringMatching(ownServer))
+        expect(hint).not.toHaveAttribute('data-tooltip', expect.stringMatching(/OpenRouter/))
+        expect(hint).toHaveAccessibleDescription(ownServer)
+      }
+    }
+  )
+
+  it.each([
+    [
+      'es',
+      'Servidor propio',
+      'Mis documentos',
+      'Usar tu servidor propio (my-model) para esta pregunta',
+    ],
+    ['en', 'Own server', 'My documents', 'Use your own server (my-model) for this question'],
+    [
+      'fr',
+      'Serveur propre',
+      'Mes documents',
+      'Utiliser votre propre serveur (my-model) pour cette question',
+    ],
+    [
+      'pt',
+      'Servidor próprio',
+      'Meus documentos',
+      'Usar o seu servidor próprio (my-model) para esta pergunta',
+    ],
+  ] as const)(
+    'the opt-in out of the local model names the own server it asks (%s)',
+    async (language, ownServer, documentsLabel, useHint) => {
+      locale.set(language)
+      backend({
+        hasKey: true,
+        status: {
+          provider: 'custom',
+          localEngine: true,
+          localModelReady: true,
+          model: 'my-model',
+        },
+      })
+      render(HelpView)
+
+      const box = await screen.findByRole('checkbox', { name: ownServer })
+      expect(screen.queryByRole('checkbox', { name: 'OpenRouter' })).not.toBeInTheDocument()
+      expect(box.closest('.help-view__optin')).toHaveAttribute('data-tooltip', useHint)
+      expect(
+        screen
+          .getByRole('checkbox', { name: documentsLabel })
+          .closest('.help-view__optin')!
+          .querySelector('.help-view__info')
+      ).toHaveAttribute('data-tooltip', expect.stringContaining(ownServer))
+    }
+  )
+
+  it('offers the own server without an OpenRouter key, and asks it', async () => {
+    const askCalls = backend({
+      hasKey: false,
+      status: { provider: 'custom', localEngine: true, localModelReady: true, model: 'my-model' },
+    })
+    render(HelpView)
+
+    await fireEvent.click(await screen.findByRole('checkbox', { name: 'Servidor propio' }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Mis documentos' }))
+    await sendQuestion('¿Qué dice el acta?')
+
+    await waitFor(() => expect(askCalls).toHaveLength(1))
+    expect(askCalls[0]).toMatchObject({ remote: true, documents: true })
+  })
+
   it('checkbox on: the send passes documents:true, then resets to off', async () => {
     const askCalls = backend({ hasKey: true })
     render(HelpView)

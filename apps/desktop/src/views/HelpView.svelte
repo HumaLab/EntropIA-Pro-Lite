@@ -128,7 +128,7 @@
   // Opt-in per question, off by default (S12); same reset-after-send pattern.
   let includeDocuments = $state(false)
   // Where questions go (R22): the local Gemma when `llm_mode = local` in Pro,
-  // else the OpenRouter agent. `useRemote` sends one question to OpenRouter
+  // else the remote agent. `useRemote` sends one question to that agent
   // anyway; same reset-after-send pattern as the other opt-ins.
   let localEngine = $state(false)
   let localModelReady = $state(true)
@@ -157,6 +157,33 @@
   let starters = $state<string[]>([])
 
   const canSend = $derived(status !== 'loading' && !sending && draft.trim().length > 0)
+
+  /** The opt-in that sends one question out of the local model. */
+  function remoteServiceLabel(): string {
+    return provider === 'custom' ? t('settings.modelPicker.provider.custom') : t('help.useRemote')
+  }
+
+  function useRemoteHint(): string {
+    return provider === 'custom'
+      ? t('help.useRemoteHintCustom', { model: modelId })
+      : t('help.useRemoteHint', { model: modelId })
+  }
+
+  // Both hints say where the data goes, so they follow the provider that answers.
+  function diagnosticsHint(): string {
+    if (!documentsAvailable) return t('help.diagnosticsHintLocal', { model: localModelName ?? '' })
+    return provider === 'custom' ? t('help.diagnosticsHintCustom') : t('help.diagnosticsHint')
+  }
+
+  function documentsHint(): string {
+    if (!documentsAvailable) {
+      return t('help.documentsNeedRemote', {
+        model: localModelName ?? '',
+        service: remoteServiceLabel(),
+      })
+    }
+    return provider === 'custom' ? t('help.documentsHintCustom') : t('help.documentsHint')
+  }
 
   /** The built-in suggestions, used until the faq list loads or when it fails. */
   function fallbackStarters(): string[] {
@@ -862,20 +889,17 @@
       }}
     >
       <div class={['help-view__optins', { 'help-view__optins--compact': embedded && !maximized }]}>
-        {#if localEngine && hasOpenrouterKey && provider !== 'local'}
+        {#if localEngine && (provider === 'custom' || (hasOpenrouterKey && provider !== 'local'))}
           <div
             class="help-view__optin"
-            {@attach fromAction(
-              tooltip,
-              () => $currentLocale && t('help.useRemoteHint', { model: modelId })
-            )}
+            {@attach fromAction(tooltip, () => $currentLocale && useRemoteHint())}
           >
             <Checkbox
               bind:checked={useRemote}
               disabled={sending}
-              label={$currentLocale && t('help.useRemote')}
+              label={$currentLocale && remoteServiceLabel()}
             >
-              {$currentLocale && t('help.useRemote')}
+              {$currentLocale && remoteServiceLabel()}
             </Checkbox>
           </div>
         {/if}
@@ -892,22 +916,12 @@
             class="help-view__info"
             aria-label={$currentLocale && t('help.diagnosticsInfo')}
             aria-describedby="help-diagnostics-hint-{paneId}"
-            {@attach fromAction(
-              tooltip,
-              () =>
-                $currentLocale &&
-                (localEngine && !useRemote
-                  ? t('help.diagnosticsHintLocal', { model: localModelName ?? '' })
-                  : t('help.diagnosticsHint'))
-            )}
+            {@attach fromAction(tooltip, () => $currentLocale && diagnosticsHint())}
           >
             <ActionIcon name="info" size={12} />
           </button>
           <span id="help-diagnostics-hint-{paneId}" class="help-view__visually-hidden">
-            {$currentLocale &&
-              (localEngine && !useRemote
-                ? t('help.diagnosticsHintLocal', { model: localModelName ?? '' })
-                : t('help.diagnosticsHint'))}
+            {$currentLocale && diagnosticsHint()}
           </span>
         </div>
         <div class="help-view__optin">
@@ -923,22 +937,12 @@
             class="help-view__info"
             aria-label={$currentLocale && t('help.documentsInfo')}
             aria-describedby="help-documents-hint-{paneId}"
-            {@attach fromAction(
-              tooltip,
-              () =>
-                $currentLocale &&
-                (documentsAvailable
-                  ? t('help.documentsHint')
-                  : t('help.documentsNeedRemote', { model: localModelName ?? '' }))
-            )}
+            {@attach fromAction(tooltip, () => $currentLocale && documentsHint())}
           >
             <ActionIcon name="info" size={12} />
           </button>
           <span id="help-documents-hint-{paneId}" class="help-view__visually-hidden">
-            {$currentLocale &&
-              (documentsAvailable
-                ? t('help.documentsHint')
-                : t('help.documentsNeedRemote', { model: localModelName ?? '' }))}
+            {$currentLocale && documentsHint()}
           </span>
         </div>
         <button

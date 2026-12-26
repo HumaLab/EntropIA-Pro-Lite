@@ -3155,6 +3155,10 @@ export const pt: PartialDictionary = {
     'Vai para o OpenRouter com sua pergunta. Não leva chaves nem o conteúdo dos seus documentos.',
   'help.documentsHint':
     'Trechos dos seus documentos vão para o OpenRouter apenas para esta pergunta.',
+  'help.diagnosticsHintCustom':
+    'Vai para o seu servidor próprio com sua pergunta. Não leva chaves nem o conteúdo dos seus documentos.',
+  'help.documentsHintCustom':
+    'Trechos dos seus documentos vão para o seu servidor próprio apenas para esta pergunta.',
   'help.diagnosticsLoading': 'Carregando diagnóstico…',
   'help.sourcesLabel': 'Do manual',
   'help.sourceManual': 'Do manual',
@@ -3187,11 +3191,12 @@ export const pt: PartialDictionary = {
   'help.engineRemote': '{model} responde via OpenRouter.',
   'help.useRemote': 'OpenRouter',
   'help.useRemoteHint': 'Usar o OpenRouter ({model}) para esta pergunta',
+  'help.useRemoteHintCustom': 'Usar o seu servidor próprio ({model}) para esta pergunta',
   'help.localModelAnswer': 'Resposta do {model} local, apenas a partir do manual',
   'help.diagnosticsHintLocal':
     'O {model} local lê isso neste computador: não vai para nenhum serviço. Não inclui chaves.',
   'help.documentsNeedRemote':
-    'O {model} local não consegue ler seus documentos. Marque «OpenRouter» para esta pergunta.',
+    'O {model} local não consegue ler seus documentos. Marque «{service}» para esta pergunta.',
   'help.suggestionsLabel': 'Experimente:',
   'help.suggestion1': 'Como importo um PDF?',
   'help.suggestion2': 'Como carrego minha chave do OpenRouter?',

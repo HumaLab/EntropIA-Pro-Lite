@@ -1790,6 +1790,10 @@ const es = {
     'Viaja a OpenRouter junto con tu pregunta. No incluye claves ni el contenido de tus documentos.',
   'help.documentsHint':
     'Fragmentos de tus documentos viajarán a OpenRouter solo por esta pregunta.',
+  'help.diagnosticsHintCustom':
+    'Viaja a tu servidor propio junto con tu pregunta. No incluye claves ni el contenido de tus documentos.',
+  'help.documentsHintCustom':
+    'Fragmentos de tus documentos viajarán a tu servidor propio solo por esta pregunta.',
   'help.diagnosticsLoading': 'Cargando el diagnóstico…',
   'help.sourcesLabel': 'Del manual',
   'help.sourceManual': 'Del manual',
@@ -1822,11 +1826,12 @@ const es = {
   'help.engineRemote': 'Responde {model} vía OpenRouter.',
   'help.useRemote': 'OpenRouter',
   'help.useRemoteHint': 'Usar OpenRouter ({model}) para esta pregunta',
+  'help.useRemoteHintCustom': 'Usar tu servidor propio ({model}) para esta pregunta',
   'help.localModelAnswer': 'Respuesta de {model} local, solo con el manual',
   'help.diagnosticsHintLocal':
     'Lo lee {model} local en este equipo: no viaja a ningún servicio. No incluye claves.',
   'help.documentsNeedRemote':
-    '{model} local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.',
+    '{model} local no puede leer tus documentos. Marcá «{service}» para esta pregunta.',
   'help.suggestionsLabel': 'Probá con:',
   'help.suggestion1': '¿Cómo importo un PDF?',
   'help.suggestion2': '¿Cómo cargo mi clave de OpenRouter?',
@@ -6892,6 +6897,10 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'help.diagnosticsHint':
     'Travels to OpenRouter with your question. It carries no keys and none of your documents’ content.',
   'help.documentsHint': 'Excerpts from your documents go to OpenRouter for this question only.',
+  'help.diagnosticsHintCustom':
+    'Travels to your own server with your question. It carries no keys and none of your documents’ content.',
+  'help.documentsHintCustom':
+    'Excerpts from your documents go to your own server for this question only.',
   'help.diagnosticsLoading': 'Loading diagnostics…',
   'help.sourcesLabel': 'From the manual',
   'help.sourceManual': 'From the manual',
@@ -6923,11 +6932,12 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'help.engineRemote': '{model} answers through OpenRouter.',
   'help.useRemote': 'OpenRouter',
   'help.useRemoteHint': 'Use OpenRouter ({model}) for this question',
+  'help.useRemoteHintCustom': 'Use your own server ({model}) for this question',
   'help.localModelAnswer': 'Answer from local {model}, from the manual only',
   'help.diagnosticsHintLocal':
     'Local {model} reads it on this computer: it goes to no service. It includes no keys.',
   'help.documentsNeedRemote':
-    'Local {model} cannot read your documents. Tick «OpenRouter» for this question.',
+    'Local {model} cannot read your documents. Tick «{service}» for this question.',
   'help.suggestionsLabel': 'Try:',
   'help.suggestion1': 'How do I import a PDF?',
   'help.suggestion2': 'How do I load my OpenRouter key?',

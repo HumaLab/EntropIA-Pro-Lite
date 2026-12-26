@@ -686,7 +686,7 @@ describe('i18n', () => {
     expect(t('help.diagnosticsHintLocal', { model })).toBe(
       `Lo lee ${model} local en este equipo: no viaja a ningún servicio. No incluye claves.`
     )
-    expect(t('help.documentsNeedRemote', { model })).toBe(
+    expect(t('help.documentsNeedRemote', { model, service: 'OpenRouter' })).toBe(
       `${model} local no puede leer tus documentos. Marcá «OpenRouter» para esta pregunta.`
     )
 
@@ -704,7 +704,7 @@ describe('i18n', () => {
     expect(t('help.diagnosticsHintLocal', { model })).toBe(
       `Local ${model} reads it on this computer: it goes to no service. It includes no keys.`
     )
-    expect(t('help.documentsNeedRemote', { model })).toBe(
+    expect(t('help.documentsNeedRemote', { model, service: 'OpenRouter' })).toBe(
       `Local ${model} cannot read your documents. Tick «OpenRouter» for this question.`
     )
   })

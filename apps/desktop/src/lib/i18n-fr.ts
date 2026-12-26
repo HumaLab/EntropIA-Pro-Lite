@@ -3220,6 +3220,10 @@ export const fr: PartialDictionary = {
     'Envoyé à OpenRouter avec votre question. Il ne contient aucune clé ni le contenu de vos documents.',
   'help.documentsHint':
     'Des extraits de vos documents sont envoyés à OpenRouter pour cette question uniquement.',
+  'help.diagnosticsHintCustom':
+    'Envoyé à votre propre serveur avec votre question. Il ne contient aucune clé ni le contenu de vos documents.',
+  'help.documentsHintCustom':
+    'Des extraits de vos documents sont envoyés à votre propre serveur pour cette question uniquement.',
   'help.diagnosticsLoading': 'Chargement du diagnostic…',
   'help.sourcesLabel': 'D’après le manuel',
   'help.sourceManual': 'D’après le manuel',
@@ -3252,11 +3256,12 @@ export const fr: PartialDictionary = {
   'help.engineRemote': '{model} répond via OpenRouter.',
   'help.useRemote': 'OpenRouter',
   'help.useRemoteHint': 'Utiliser OpenRouter ({model}) pour cette question',
+  'help.useRemoteHintCustom': 'Utiliser votre propre serveur ({model}) pour cette question',
   'help.localModelAnswer': 'Réponse de {model} en local, à partir du manuel uniquement',
   'help.diagnosticsHintLocal':
     '{model} le lit en local sur cet ordinateur : rien n’est envoyé à un service. Aucune clé n’est incluse.',
   'help.documentsNeedRemote':
-    '{model} en local ne peut pas lire vos documents. Cochez « OpenRouter » pour cette question.',
+    '{model} en local ne peut pas lire vos documents. Cochez « {service} » pour cette question.',
   'help.suggestionsLabel': 'Essayez :',
   'help.suggestion1': 'Comment importer un PDF ?',
   'help.suggestion2': 'Comment charger ma clé OpenRouter ?',
