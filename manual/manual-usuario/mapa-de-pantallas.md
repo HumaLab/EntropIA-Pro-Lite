@@ -1203,6 +1203,54 @@
 - «Si la actividad conocida de dos nombres está más separada, el puntaje es cero.»
 - «Umbrales»
 
+## entityTyped
+
+### catalogue
+
+- «Capital»
+- «Capitales»
+- «Cargando el catálogo…»
+- «Catálogo de lugares»
+- «Ciudad»
+- «Ciudades»
+- «Datos adaptados de GeoNames (geonames.org), licencia CC BY 4.0.»
+- «No se pudo cargar el catálogo de lugares, así que las sugerencias no lo tienen en cuenta: {error}»
+- «País»
+- «Países»
+- «Países, capitales y ciudades que ya sirven de nombres canónicos. Es solo de consulta.»
+
+### kind
+
+- «Años»
+- «Días»
+- «Fechas»
+- «Horas»
+- «Lugares»
+- «Meses»
+- «Organizaciones»
+- «Personas»
+
+### Varios
+
+- «Agregar nombres» `entityTyped.references.field`
+- «Comprobando si estos nombres se usan en otro tipo de entidad…» `entityTyped.checking`
+- «Descartar {name} como variante de {canonical}» `entityTyped.discardNameAria`
+- «Distintas formas de escribir lo mismo, con igual precisión. Las formas ambiguas no se sugieren. Nada se une sin tu aprobación.» `entityTyped.suggestions.temporal`
+- «Ejemplos de lo que se lee como lo mismo. Las precisiones no se mezclan: «mayo de 1810» no es «25 de mayo de 1810».» `entityTyped.examples.description`
+- «Formas equivalentes» `entityTyped.examples.title`
+- «Lista global: reúne los alias de todos los tipos de entidad y se aplica en todo el archivo. Para cambiar el nombre canónico de un alias, abrí «Personas».» `entityTyped.aliases.global`
+- «Ninguna variante se puede unir a este nombre canónico.» `entityTyped.nothingToAccept`
+- «Nombres canónicos que guían las sugerencias de este tipo de entidad. La lista y los descartes se guardan solo en este dispositivo: no se sincronizan.» `entityTyped.references.description`
+- «Nombres que parecen el mismo lugar, según tus nombres de referencia y el catálogo de GeoNames. Nada se une sin tu aprobación.» `entityTyped.suggestions.place`
+- «Nombres que parecen la misma organización, escrita con otros acentos, puntos o abreviaturas. Nada se une sin tu aprobación.» `entityTyped.suggestions.organization`
+- «Sin resolver: se puede leer de más de una forma» `entityTyped.examples.unresolved`
+- «Sin sugerencias por ahora para este tipo de entidad.» `entityTyped.suggestions.empty`
+- «Tipo de entidad» `entityTyped.kindLabel`
+- «Unir» `entityTyped.acceptName`
+- «Unir {name} a {canonical}» `entityTyped.acceptNameAria`
+- «Uno por línea. Podés pegar una lista.» `entityTyped.references.hint`
+- ««{name}» también figura en el archivo como otro tipo de entidad, y el alias lo cambiaría ahí.» `entityTyped.collision`
+
 ## entropiaWeb
 
 ### sending
@@ -1529,6 +1577,7 @@
 - «No se pudo cargar la obra.» `bibliographyWork.error`
 - «No se pudo completar la búsqueda. Probá de nuevo.» `palette.searchError, topbar.searchError`
 - «No se pudo completar la operación: {reason}» `bibliography.reprocess.error`
+- «No se pudo comprobar si estos nombres se usan en otro tipo de entidad, así que no se pueden unir: {error}» `entityTyped.checkError`
 - «No se pudo copiar el valor.» `dbBrowser.copyError`
 - «No se pudo copiar la instrucción para {name}: {error}. El cliente sigue en la lista; podés revocarlo o copiar sus comandos.» `assistants.instruction.failed`
 - «No se pudo crear el documento.» `home.actions.newDocumentError`
