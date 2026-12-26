@@ -6,6 +6,7 @@
 import type { DistinctEntityValue } from '@entropia/store'
 import { getStore } from './db'
 import { loadAuthorityState, updateAuthorityState, type AuthorityState } from './entity-authorities'
+import { readDistinctValues, type DistinctReader } from './entity-distinct'
 import { typedCollision, type MergeRole, type TypedKind } from './entity-typed-match'
 
 /** Institutions are organizations here, whatever the archive called them. */
@@ -37,9 +38,15 @@ export function updateTypedState(
   return updateAuthorityState(change, kind)
 }
 
-/** Distinct values of the kind; the temporal kinds share every stored date. */
-export function loadTypedValues(kind: TypedKind): Promise<DistinctEntityValue[]> {
-  return getStore().entities.listDistinctValues({ types: typesOf(kind) })
+/**
+ * Distinct values of the kind; the temporal kinds share every stored date. A new
+ * read unless the caller shares those of its own load.
+ */
+export function loadTypedValues(
+  kind: TypedKind,
+  read: DistinctReader = readDistinctValues
+): Promise<DistinctEntityValue[]> {
+  return read(typesOf(kind))
 }
 
 /** Whether another type of entity stands in the way of a name, see {@link typedCollision}. */

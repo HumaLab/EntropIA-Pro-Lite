@@ -12,6 +12,7 @@ import { getStore } from './db'
 import { describeEntityAliasError, refreshEntityAliases } from './entity-aliases'
 import type { EntityAliasSuggestion } from './entity-alias-suggestions'
 import { excludeGroup, excludePair, type AuthorityState } from './entity-authorities'
+import type { DistinctReader } from './entity-distinct'
 // Only the type: the reference data is loaded on demand.
 import type { GeoEntry } from './entity-geo'
 import {
@@ -115,20 +116,26 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
     }
   }
 
-  /** Reads these kinds again, keeping what is on screen meanwhile. Never rejects. */
-  async function load(kinds: readonly TypedKind[] = TYPED_KINDS): Promise<void> {
+  /**
+   * Reads these kinds again, keeping what is on screen meanwhile. Never rejects.
+   * `distinct` is only for the first load of the screen, which shares its reads.
+   */
+  async function load(
+    kinds: readonly TypedKind[] = TYPED_KINDS,
+    distinct?: DistinctReader
+  ): Promise<void> {
     await Promise.all([
-      ...[...new Set(kinds.map(sourceOf))].map(loadValues),
+      ...[...new Set(kinds.map(sourceOf))].map((source) => loadValues(source, distinct)),
       ...kinds.map(loadState),
       kinds.includes('place') ? loadGeo() : undefined,
     ])
   }
 
-  async function loadValues(source: TypedKind): Promise<void> {
+  async function loadValues(source: TypedKind, distinct?: DistinctReader): Promise<void> {
     const read = (reads.get(source) ?? 0) + 1
     reads.set(source, read)
     try {
-      const next = await loadTypedValues(source)
+      const next = await loadTypedValues(source, distinct)
       if (reads.get(source) !== read) return
       values.set(source, next)
       valueErrors.delete(source)
