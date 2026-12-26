@@ -4011,6 +4011,33 @@ export const fr: PartialDictionary = {
   'entityTyped.examples.description':
     'Exemples de ce qui est lu comme identique. Les précisions ne se mélangent pas : « mayo de 1810 » n’est pas « 25 de mayo de 1810 ».',
   'entityTyped.examples.unresolved': 'Non résolu : plusieurs lectures sont possibles',
+  'entityGroupMerge.open': 'Fusionner des groupes',
+  'entityGroupMerge.title': 'Fusionner des groupes d’entités',
+  'entityGroupMerge.description':
+    'Recherchez d’autres groupes du même type qui désignent la même entité, ajoutez-les et choisissez un seul nom canonique. Seules les variantes sûres sont fusionnées ; rien n’est fusionné avant votre confirmation.',
+  'entityGroupMerge.search': 'Rechercher des groupes',
+  'entityGroupMerge.selected': 'Groupes sélectionnés',
+  'entityGroupMerge.available': 'Groupes disponibles',
+  'entityGroupMerge.canonical': 'Nom canonique',
+  'entityGroupMerge.eligible': 'Variantes à fusionner',
+  'entityGroupMerge.pending': 'En attente : non fusionnées',
+  'entityGroupMerge.confirm': 'Fusionner les variantes',
+  'entityGroupMerge.cancel': 'Annuler',
+  'entityGroupMerge.empty': 'Aucun groupe de ce type ne correspond à la recherche.',
+  'entityGroupMerge.checking': 'Vérification des variantes qui peuvent être fusionnées…',
+  'entityGroupMerge.conflict':
+    'Désigne un autre lieu, ou plusieurs lieux portent ce nom : non fusionnée.',
+  'entityGroupMerge.excluded':
+    'Vous avez écarté ce rapprochement, car il ne s’agit pas de la même entité : non fusionnée.',
+  'entityGroupMerge.reference': 'Correspond à un autre nom de référence : non fusionnée.',
+  'entityGroupMerge.changed':
+    'L’archive a changé depuis l’aperçu. Rien n’a été enregistré : vérifiez de nouveau la sélection.',
+  'entityGroupMerge.noBridge':
+    'Aucune variante pouvant être fusionnée ne relie deux groupes différents.',
+  'entityGroupMerge.success': 'Variantes fusionnées.',
+  'entityGroupMerge.remove': 'Retirer',
+  'entityGroupMerge.add': 'Ajouter',
+  'entityGroupMerge.more': 'Afficher plus',
   'entityMatch.factor.name': 'Nom',
   'entityMatch.factor.relations': 'Relations',
   'entityMatch.factor.time': 'Époque',

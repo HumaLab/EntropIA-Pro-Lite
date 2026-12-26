@@ -713,6 +713,18 @@ Dans **Laboratoire → Alias**, utilisez **Type d’entité des alias** pour fil
 
 Un alias s’applique à la **variante**, pas au **nom canonique**. Une variante qui désigne aussi un autre type d’entité ne peut pas être fusionnée, car cela modifierait la lecture des autres mentions. Un nom canonique déjà utilisé pour une organisation et un lieu peut recevoir des variantes propres à l’organisation. Le choix d’un autre nom canonique déclenche une nouvelle vérification.
 
+**Fusionner des groupes qui désignent la même entité.** Un sigle et son nom complet peuvent se trouver dans des groupes séparés. Par exemple, pour réunir **CGT** et **Confederación General del Trabajo** :
+
+1. Dans **Suggestions**, ouvrez le groupe de l’organisation et cliquez sur **Fusionner des groupes**.
+2. Dans **Rechercher des groupes**, saisissez `Confederación General del Trabajo`. La recherche parcourt toutes les pages et ne propose que des groupes du même type d’entité. Cliquez sur **Ajouter** pour chaque groupe concerné.
+3. Choisissez un seul **Nom canonique**, par exemple **Confederación General del Trabajo**.
+4. Vérifiez les deux listes : **Variantes à fusionner** et **En attente : non fusionnées**. Les variantes en attente sont affichées pour information, mais elles ne sont pas fusionnées automatiquement.
+5. Cliquez sur **Fusionner les variantes**. Rien n’est enregistré avant cela ; **Annuler** ferme sans rien changer.
+
+> **Ne fusionnez pas par accident une section régionale avec la centrale.** Rechercher `CGT` peut aussi afficher **CGT Regional Mar del Plata**, qui est une autre organisation : ne l’ajoutez pas ou, si elle figure déjà parmi les **Groupes sélectionnés**, cliquez sur **Retirer**. Lisez le nom complet de chaque groupe avant de confirmer et, si vous ne savez pas quelle organisation désigne un sigle, vérifiez dans les documents. Les différentes graphies de la section régionale se fusionnent à part, sous leur propre nom canonique.
+
+Une variante reste en attente, par exemple, si vous avez déjà écarté ce rapprochement, si elle correspond à un autre nom de référence ou, dans **Lieux**, si elle désigne un autre lieu ou si plusieurs lieux portent ce nom. Si aucune variante pouvant être fusionnée ne relie deux groupes différents, il n’y a rien à confirmer. Si l’archive a changé depuis l’aperçu, rien n’est enregistré et vous devez vérifier de nouveau la sélection. Pour annuler une fusion, supprimez ses alias dans **Alias d’entités**.
+
 L’onglet **Carte** affiche les lieux associés au document. Vous pouvez sélectionner un marqueur, ajuster l’emplacement et l’enregistrer, ou le réinitialiser lorsque c’est possible. Afficher la carte et rechercher des lieux nécessite Internet. Vérifiez que chaque lieu correspond à la source.
 
 ### 8.3. Analyse textuelle d’une collection

@@ -1167,6 +1167,33 @@
 - ««{name}» deja de guiar las sugerencias. Los alias ya aceptados no cambian.» `entityAuthorities.removeMessage`
 - «¿Quitar el nombre de referencia?» `entityAuthorities.removeTitle`
 
+## entityGroupMerge
+
+### Varios
+
+- «Agregar» `entityGroupMerge.add`
+- «Buscar grupos» `entityGroupMerge.search`
+- «Buscá otros grupos del mismo tipo que nombren a la misma entidad, sumalos y elegí un solo nombre canónico. Solo se unen las variantes seguras; nada se une hasta que confirmes.» `entityGroupMerge.description`
+- «Cancelar» `entityGroupMerge.cancel`
+- «Comprobando qué variantes se pueden unir…» `entityGroupMerge.checking`
+- «Corresponde a otro nombre de referencia: no se une.» `entityGroupMerge.reference`
+- «Descartaste esta coincidencia porque no son lo mismo: no se une.» `entityGroupMerge.excluded`
+- «El archivo cambió desde la vista previa. No se guardó nada: revisá la selección de nuevo.» `entityGroupMerge.changed`
+- «Grupos disponibles» `entityGroupMerge.available`
+- «Grupos seleccionados» `entityGroupMerge.selected`
+- «Mostrar más» `entityGroupMerge.more`
+- «Ninguna variante que se pueda unir conecta dos grupos distintos.» `entityGroupMerge.noBridge`
+- «Ningún grupo de este tipo coincide con la búsqueda.» `entityGroupMerge.empty`
+- «Nombra otro lugar, o varios lugares comparten este nombre: no se une.» `entityGroupMerge.conflict`
+- «Nombre canónico» `entityGroupMerge.canonical`
+- «Pendientes: no se unen» `entityGroupMerge.pending`
+- «Quitar» `entityGroupMerge.remove`
+- «Unir grupos» `entityGroupMerge.open`
+- «Unir grupos de entidades» `entityGroupMerge.title`
+- «Unir variantes» `entityGroupMerge.confirm`
+- «Variantes que se van a unir» `entityGroupMerge.eligible`
+- «Variantes unidas.» `entityGroupMerge.success`
+
 ## entityMatch
 
 ### effect
