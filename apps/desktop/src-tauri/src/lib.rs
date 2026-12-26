@@ -1,3 +1,4 @@
+pub mod alias_revisions;
 mod app_logs;
 mod app_package;
 mod archive_close;
@@ -1210,6 +1211,8 @@ pub fn run() {
             // `fail(...)` shows the dialog instead of ending the process.
             let migrations = db::repairs::migrate_archive(&mut ui_conn)
                 .map_err(|error| fail(error.context(), error.detail()))?;
+            alias_revisions::install(&mut ui_conn)
+                .map_err(|error| fail("Revisiones de alias", error.to_string()))?;
             if let (Some(first), Some(last)) = (
                 migrations.applied.first().copied(),
                 migrations.applied.last().copied(),

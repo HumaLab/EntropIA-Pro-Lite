@@ -1,0 +1,184 @@
+use super::*;
+
+fn seed(db: &mut Connection) -> Result<()> {
+    crate::db::repairs::migrate_archive(db).unwrap();
+    db.execute_batch(
+        "INSERT INTO collections(id,name,created_at,updated_at) VALUES ('c','C',1,1);
+         INSERT INTO items(id,title,collection_id,created_at,updated_at)
+           VALUES ('i','I','c',1,1),('j','J','c',1,1);
+         INSERT INTO assets(id,item_id,path,type,created_at)
+           VALUES ('a','i','a','image',1),('b','i','b','image',1),('d','j','d','audio',1);
+         INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+           VALUES ('x','a','original','ocr',1);
+         INSERT INTO entities(id,item_id,asset_id,entity_type,value,source) VALUES
+           ('a','i','a','person','A','llm'),('b','i','b','person','B',NULL),
+           ('i','i',NULL,'person','I',NULL),('j','j',NULL,'person','J',NULL),
+           ('m','i','a','person','M','manual'),('n','i','a','person','N','manual_deleted');
+         INSERT INTO triples(id,item_id,asset_id,subject,predicate,object) VALUES
+           ('ta','i','a','a','is','A'),('ti','i',NULL,'i','is','I'),
+           ('tb','i','b','b','is','B');",
+    )
+}
+
+fn ids(db: &Connection, status: &str) -> Result<String> {
+    db.query_row(
+        "SELECT coalesce(group_concat(evidence_id), '') FROM
+           (SELECT evidence_id FROM alias_evidence_status WHERE status=? ORDER BY evidence_id)",
+        [status],
+        |r| r.get(0),
+    )
+}
+
+fn token(db: &Connection, asset: Option<&str>) -> Result<i64> {
+    db.query_row(
+        "SELECT change_id FROM alias_revision_scopes WHERE item_id='i' AND asset_id IS ?",
+        [asset],
+        |r| r.get(0),
+    )
+}
+
+#[test]
+fn legacy_survives_install_and_rollback_but_not_a_committed_edit() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive.sqlite");
+    let mut db = Connection::open(&path)?;
+    seed(&mut db)?;
+    install(&mut db)?;
+    db.execute_batch(
+        "UPDATE extractions SET text_content=text_content;
+         UPDATE processing_asset_revisions SET embedding_completed_revision=source_revision;
+         BEGIN; UPDATE extractions SET text_content='discard'; ROLLBACK;",
+    )?;
+    assert_eq!(ids(&db, "unverified")?, "a,b,i,j,ta,tb,ti");
+    assert_eq!(token(&db, Some("a"))?, 0);
+    db.execute_batch("UPDATE extractions SET text_content='OCRC';")?;
+    assert_eq!(ids(&db, "stale")?, "a,i,ta,ti");
+    drop(db);
+    let mut db = Connection::open(path)?;
+    crate::db::repairs::migrate_archive(&mut db).unwrap();
+    install(&mut db)?;
+    assert_eq!(ids(&db, "stale")?, "a,i,ta,ti");
+    assert_eq!(ids(&db, "unverified")?, "b,j,tb");
+    let rows: i64 = db.query_row("SELECT count(*) FROM entities", [], |r| r.get(0))?;
+    assert_eq!(rows, 6);
+    Ok(())
+}
+
+#[test]
+fn tracks_first_revision_and_reprocessing_without_duplicate_history() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    install(&mut db)?;
+    install(&mut db)?;
+    db.execute_batch(
+        "INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+           VALUES ('t','d','first','model',1);
+         UPDATE transcriptions SET text_content='manual';
+         DELETE FROM transcriptions;
+         UPDATE extractions SET method='reprocessed';
+         DELETE FROM extractions;
+         INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+           VALUES ('y','a','new','ocr',2);",
+    )?;
+    assert_eq!(ids(&db, "stale")?, "a,i,j,ta,ti");
+    let trace: String = db.query_row(
+        "SELECT group_concat(entry) FROM (SELECT asset_id || source_revision || ':' || reason AS entry
+         FROM alias_revision_changes ORDER BY change_id)",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(
+        trace,
+        "d1:transcription_insert,d2:transcription_update,d3:transcription_delete,\
+         a2:extraction_update,a3:extraction_delete,a4:extraction_insert"
+    );
+    Ok(())
+}
+
+#[test]
+fn cascading_text_removal_rejects_late_item_results_but_preserves_siblings() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    install(&mut db)?;
+    db.execute_batch("PRAGMA foreign_keys=ON; UPDATE extractions SET text_content='edit';")?;
+    let item = token(&db, None)?;
+    assert!(publish(&mut db, "i", None, item, Stream::Entities, |_| Ok(()))?);
+    assert!(publish(&mut db, "i", Some("b"), 0, Stream::Triples, |_| Ok(()))?);
+    db.execute_batch("DELETE FROM assets WHERE id='a';")?;
+    assert!(token(&db, None)? > item);
+    assert!(!publish(&mut db, "i", None, item, Stream::Entities, |_| panic!())?);
+    assert_eq!(ids(&db, "current")?, "tb");
+    assert_eq!(ids(&db, "stale")?, "a,i,ta,ti");
+    assert_eq!(token(&db, Some("b"))?, 0);
+    Ok(())
+}
+
+#[test]
+fn only_published_evidence_is_current_after_ungated_inserts_and_rewrites() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    install(&mut db)?;
+    db.execute_batch("UPDATE extractions SET text_content='edit';")?;
+    let item = token(&db, None)?;
+    for stream in [Stream::Entities, Stream::Triples] {
+        assert!(publish(&mut db, "i", None, item, stream, |_| Ok(()))?);
+    }
+    db.execute_batch(
+        "INSERT INTO entities(id,item_id,entity_type,value) VALUES ('late','i','person','old');
+         INSERT INTO triples(id,item_id,subject,predicate,object) VALUES ('lt','i','x','is','y');
+         UPDATE entities SET latitude=1, manual_lon=2, geo_status='pending' WHERE id='i';",
+    )?;
+    assert_eq!(ids(&db, "current")?, "i,ti");
+    assert_eq!(ids(&db, "stale")?, "a,late,lt,ta");
+    db.execute_batch(
+        "UPDATE entities SET value='obsolete' WHERE id='i';
+         UPDATE triples SET object='obsolete' WHERE id='ti';",
+    )?;
+    assert_eq!(ids(&db, "current")?, "");
+    assert!(publish(&mut db, "i", None, item, Stream::Entities, |tx| {
+        tx.execute_batch("UPDATE entities SET value='validated' WHERE item_id='i' AND asset_id IS NULL")
+    })?);
+    assert_eq!(ids(&db, "current")?, "i,late");
+    db.execute_batch(
+        "INSERT OR REPLACE INTO entities(id,item_id,entity_type,value)
+         VALUES ('i','i','person','other');",
+    )?;
+    assert_eq!(ids(&db, "current")?, "late");
+    Ok(())
+}
+
+#[test]
+fn publish_is_atomic_and_checks_the_whole_scope_and_stream() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    install(&mut db)?;
+    let a = Some("a");
+    db.execute_batch("UPDATE extractions SET text_content='edit';")?;
+    let first = token(&db, a)?;
+    assert!(publish(&mut db, "i", a, first, Stream::Entities, |tx| {
+        tx.execute_batch("UPDATE entities SET value='updated' WHERE id='a'")
+    })?);
+    assert_eq!(ids(&db, "current")?, "a");
+    assert_eq!(ids(&db, "stale")?, "i,ta,ti");
+    db.execute_batch(
+        "INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+         VALUES ('z','b','text','ocr',1);",
+    )?;
+    assert!(!publish(&mut db, "i", None, first, Stream::Triples, |_| panic!())?);
+    assert!(publish(&mut db, "i", a, first, Stream::Triples, |_| Ok(()))?);
+    let item = token(&db, None)?;
+    assert!(publish(&mut db, "i", None, item, Stream::Entities, |_| Ok(()))?);
+    assert_eq!(ids(&db, "current")?, "a,i,ta");
+    db.execute_batch("UPDATE extractions SET text_content='later' WHERE asset_id='a';")?;
+    assert!(!publish(&mut db, "i", a, first, Stream::Entities, |_| panic!())?);
+    let latest = token(&db, a)?;
+    assert!(publish(&mut db, "i", a, latest, Stream::Entities, |tx| {
+        tx.execute_batch("UPDATE entities SET value='failed' WHERE id='a'")?;
+        Err(rusqlite::Error::InvalidQuery)
+    })
+    .is_err());
+    assert_eq!(ids(&db, "current")?, "");
+    let value: String = db.query_row("SELECT value FROM entities WHERE id='a'", [], |r| r.get(0))?;
+    assert_eq!(value, "updated");
+    Ok(())
+}

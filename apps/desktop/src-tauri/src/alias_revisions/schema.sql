@@ -1,0 +1,112 @@
+-- Append only. Keep the original item and revision even if the asset goes
+-- away. Do not backfill: pre-install revisions carry no proof about evidence.
+CREATE TABLE IF NOT EXISTS alias_revision_changes (
+    change_id INTEGER PRIMARY KEY,
+    item_id TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    source_revision INTEGER NOT NULL,
+    changed_at INTEGER NOT NULL,
+    reason TEXT
+);
+CREATE INDEX IF NOT EXISTS alias_changes_asset ON alias_revision_changes(asset_id, change_id);
+CREATE INDEX IF NOT EXISTS alias_changes_item ON alias_revision_changes(item_id, change_id);
+
+-- Processing can also seed a row for cancellation/suppression, without
+-- invalidating any source. Only a real initial invalidation has a timestamp.
+CREATE TRIGGER IF NOT EXISTS alias_revision_insert
+AFTER INSERT ON processing_asset_revisions
+WHEN NEW.source_revision > 0 AND NEW.invalidated_at IS NOT NULL
+BEGIN
+    INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at,reason)
+    SELECT item_id, NEW.asset_id, NEW.source_revision, NEW.invalidated_at, NEW.invalidation_reason
+    FROM assets WHERE id=NEW.asset_id;
+END;
+CREATE TRIGGER IF NOT EXISTS alias_revision_update
+AFTER UPDATE OF source_revision ON processing_asset_revisions
+WHEN OLD.source_revision IS NOT NEW.source_revision
+BEGIN
+    INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at,reason)
+    SELECT item_id, NEW.asset_id, NEW.source_revision,
+           coalesce(NEW.invalidated_at, strftime('%s','now') * 1000), NEW.invalidation_reason
+    FROM assets WHERE id=NEW.asset_id;
+END;
+
+-- 0032 deliberately ignores cascades after the parent disappears. Record
+-- its last source revision before either the text or its revision is lost.
+CREATE TRIGGER IF NOT EXISTS alias_text_asset_delete
+BEFORE DELETE ON assets
+WHEN EXISTS (SELECT 1 FROM extractions WHERE asset_id=OLD.id)
+  OR EXISTS (SELECT 1 FROM transcriptions WHERE asset_id=OLD.id)
+BEGIN
+    INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at,reason)
+    VALUES (OLD.item_id, OLD.id,
+            coalesce((SELECT source_revision FROM processing_asset_revisions WHERE asset_id=OLD.id),0),
+            strftime('%s','now') * 1000, 'asset_delete');
+END;
+
+-- The event id orders edits even within a single second. For NULL-asset
+-- evidence, an edit to ANY sibling advances the item token. Zero is the
+-- unobserved baseline, not an assertion that the source revision was zero.
+CREATE VIEW IF NOT EXISTS alias_revision_scopes AS
+SELECT a.item_id, a.id AS asset_id,
+       coalesce((SELECT max(change_id) FROM alias_revision_changes WHERE asset_id=a.id),0) AS change_id
+FROM assets a
+UNION ALL
+SELECT i.id, NULL,
+       coalesce((SELECT max(change_id) FROM alias_revision_changes WHERE item_id=i.id),0)
+FROM items i;
+
+CREATE TABLE IF NOT EXISTS alias_revision_completions (
+    item_id TEXT NOT NULL,
+    asset_id TEXT,
+    change_id INTEGER NOT NULL,
+    stream TEXT NOT NULL CHECK(stream IN ('entities','triples')),
+    completed_at INTEGER NOT NULL DEFAULT (strftime('%s','now') * 1000)
+);
+CREATE INDEX IF NOT EXISTS alias_completed_scope
+    ON alias_revision_completions(item_id,asset_id,change_id,stream);
+
+CREATE VIEW IF NOT EXISTS alias_automatic_evidence AS
+SELECT 'entities' AS stream, id AS evidence_id, item_id, asset_id FROM entities
+WHERE coalesce(source,'') NOT IN ('manual','manual_deleted')
+UNION ALL
+SELECT 'triples', id, item_id, asset_id FROM triples;
+
+-- A completion records a run, not proof for future rows. Only publish can
+-- certify evidence. Reusing an id (including REPLACE) must lose its proof.
+CREATE TABLE IF NOT EXISTS alias_evidence_revisions (
+    stream TEXT NOT NULL,
+    evidence_id TEXT NOT NULL,
+    change_id INTEGER,
+    PRIMARY KEY(stream,evidence_id)
+);
+CREATE TRIGGER IF NOT EXISTS alias_entity_insert AFTER INSERT ON entities
+BEGIN
+    UPDATE alias_evidence_revisions SET change_id=NULL
+    WHERE stream='entities' AND evidence_id=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS alias_entity_rewrite
+AFTER UPDATE OF id,item_id,asset_id,entity_type,value,start_offset,end_offset,confidence,source,model_name,created_at ON entities
+BEGIN
+    UPDATE alias_evidence_revisions SET change_id=NULL
+    WHERE stream='entities' AND evidence_id IN (OLD.id,NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS alias_triple_insert AFTER INSERT ON triples
+BEGIN
+    UPDATE alias_evidence_revisions SET change_id=NULL
+    WHERE stream='triples' AND evidence_id=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS alias_triple_rewrite AFTER UPDATE ON triples
+BEGIN
+    UPDATE alias_evidence_revisions SET change_id=NULL
+    WHERE stream='triples' AND evidence_id IN (OLD.id,NEW.id);
+END;
+
+CREATE VIEW IF NOT EXISTS alias_evidence_status AS
+SELECT e.stream, e.evidence_id, e.item_id, e.asset_id, s.change_id,
+       CASE WHEN r.change_id=s.change_id THEN 'current'
+            WHEN s.change_id=0 THEN 'unverified'
+            ELSE 'stale' END AS status
+FROM alias_automatic_evidence e
+LEFT JOIN alias_revision_scopes s ON s.item_id=e.item_id AND s.asset_id IS e.asset_id
+LEFT JOIN alias_evidence_revisions r ON r.stream=e.stream AND r.evidence_id=e.evidence_id;
