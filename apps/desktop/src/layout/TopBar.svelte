@@ -139,6 +139,14 @@
   const laboratoryAria = $derived(
     $currentLocale ? translate('topbar.laboratoryAria') : 'Abrir Laboratorio'
   )
+  // Already there, on whichever of its tabs: navigating again would move it to
+  // the default tab and drop the unsaved drafts of Alias.
+  function openLaboratory() {
+    const { tabs, activeTabId } = wsSnapshot
+    const active = tabs.find((tab) => tab.id === activeTabId)
+    if (active?.navigation.current.name === 'laboratory') return
+    workspace.navigateActive({ name: 'laboratory' })
+  }
   const navegadorTitle = $derived($currentLocale ? translate('topbar.navegadorTitle') : 'Navegador')
   const navegadorAria = $derived(
     $currentLocale ? translate('topbar.navegadorAria') : 'Abrir el Navegador'
@@ -633,7 +641,7 @@
       size="md"
       variant="secondary"
       label={laboratoryAria}
-      onclick={() => workspace.navigateActive({ name: 'laboratory' })}
+      onclick={openLaboratory}
       title={laboratoryTitle}
     >
       <ActionIcon name="laboratory" size={16} />
@@ -997,7 +1005,7 @@
     outline: none;
   }
 
-  @media (max-width: 1080px) {
+  @media (max-width: 1180px) {
     .topbar {
       grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-areas:

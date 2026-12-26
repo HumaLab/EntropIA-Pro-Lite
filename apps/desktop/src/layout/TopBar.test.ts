@@ -25,6 +25,7 @@ const {
   closeWindowMock,
   toggleSplitMock,
   splitRef,
+  tabsRef,
 } = vi.hoisted(() => {
   return {
     invokeMock: vi.fn(),
@@ -44,6 +45,13 @@ const {
     splitRef: {
       current: null as { leftId: string; rightId: string; ratio: number } | null,
     },
+    // The open tabs and what each one shows; the first is the active one.
+    tabsRef: {
+      current: [{ id: 'tab-1', navigation: { current: { name: 'home' } } }] as Array<{
+        id: string
+        navigation: { current: { name: string; tab?: string } }
+      }>,
+    },
   }
 })
 
@@ -56,11 +64,13 @@ const {
 vi.mock('$lib/workspace', () => ({
   MAX_TABS: 4,
   workspace: {
-    tabs: [{ id: 'tab-1', navigation: { current: { name: 'home' as const } } }],
+    get tabs() {
+      return tabsRef.current
+    },
     activeTabId: 'tab-1',
     subscribe(run: (value: unknown) => void) {
       run({
-        tabs: [{ id: 'tab-1', navigation: { current: { name: 'home' as const } } }],
+        tabs: tabsRef.current,
         activeTabId: 'tab-1',
         split: splitRef.current,
       })
@@ -151,6 +161,7 @@ describe('TopBar', () => {
     closeWindowMock.mockReset()
     toggleSplitMock.mockReset()
     splitRef.current = null
+    tabsRef.current = [{ id: 'tab-1', navigation: { current: { name: 'home' } } }]
     storeRef.current.items.searchGlobal.mockReset()
     storeRef.current.collections.findById.mockReset()
     invokeMock.mockReset()
@@ -290,6 +301,44 @@ describe('TopBar', () => {
 
     expect(navigateActiveMock).toHaveBeenCalledTimes(1)
     expect(navigateActiveMock).toHaveBeenCalledWith({ name: 'laboratory' })
+  })
+
+  // Navigating would leave the Alias tab, and its unsaved drafts with it.
+  it.each([undefined, 'batch', 'aliases'])(
+    'stays put when the active pane already shows Laboratorio (tab: %s)',
+    async (tab) => {
+      tabsRef.current = [{ id: 'tab-1', navigation: { current: { name: 'laboratory', tab } } }]
+      render(TopBar)
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Abrir Laboratorio' }))
+
+      expect(navigateActiveMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it('still opens Laboratorio when only the other pane of the split shows it', async () => {
+    tabsRef.current = [
+      { id: 'tab-1', navigation: { current: { name: 'home' } } },
+      { id: 'tab-2', navigation: { current: { name: 'laboratory', tab: 'aliases' } } },
+    ]
+    splitRef.current = { leftId: 'tab-1', rightId: 'tab-2', ratio: 0.5 }
+    render(TopBar)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Abrir Laboratorio' }))
+
+    expect(navigateActiveMock).toHaveBeenCalledWith({ name: 'laboratory' })
+  })
+
+  // The tab moved after the bar was drawn: the click must read where it is now.
+  it('reads the active screen at click time', async () => {
+    const navigation = { current: { name: 'home' } as { name: string; tab?: string } }
+    tabsRef.current = [{ id: 'tab-1', navigation }]
+    render(TopBar)
+    navigation.current = { name: 'laboratory', tab: 'aliases' }
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Abrir Laboratorio' }))
+
+    expect(navigateActiveMock).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -489,7 +538,7 @@ describe('TopBar', () => {
   // start right after the title and grow. `.topbar__center` (the tab strip)
   // must be the flexible track, left-aligned within it, while `.topbar__leading`
   // shrinks to the title's own width. Verified at both the default layout and
-  // the <1080px breakpoint (search moves to its own row there, so it drops out
+  // the <1180px breakpoint (search moves to its own row there, so it drops out
   // of the row template, but leading/center/actions keep the same relation).
   it('gives the tab strip (not the title) the flexible grid track, left-aligned', () => {
     const source = readFileSync(resolve(import.meta.dirname, 'TopBar.svelte'), 'utf-8')
@@ -505,8 +554,9 @@ describe('TopBar', () => {
     expect(centerRule).toMatch(/justify-content:\s*flex-start;/)
 
     // Twelve section icons, the window controls and the 220px search need about
-    // 985px: the search must drop to its own row before the bar overflows.
-    const narrowStart = source.indexOf('@media (max-width: 1080px)')
+    // 1075px, and the tab strip needs room for a tab beside them: the search
+    // must drop to its own row before the strip is squeezed out.
+    const narrowStart = source.indexOf('@media (max-width: 1180px)')
     expect(narrowStart).toBeGreaterThan(-1)
     const narrowBlock = source.slice(narrowStart, source.indexOf('.topbar__leading', narrowStart))
     expect(narrowBlock).toMatch(/grid-template-columns:\s*auto minmax\(0, 1fr\) auto;/)

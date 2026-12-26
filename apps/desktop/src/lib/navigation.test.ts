@@ -1024,6 +1024,35 @@ describe('NavigationStore — Laboratorio', () => {
     nav.back()
     expect(nav.current).toEqual({ name: 'laboratory', tab: 'aliases' })
   })
+
+  it('leaves no duplicate stop when a tab click lands on the tab below it', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'laboratory' })
+    nav.navigate({ name: 'laboratory', tab: 'aliases' })
+    nav.replace({ name: 'laboratory', tab: 'batch' })
+    expect(nav.current).toEqual({ name: 'laboratory', tab: 'batch' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'home' })
+  })
+
+  it('leaves no duplicate stop in the reverse case, from Lotes over Alias', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'laboratory', tab: 'aliases' })
+    nav.navigate({ name: 'laboratory', tab: 'batch' })
+    nav.replace({ name: 'laboratory', tab: 'aliases' })
+    expect(nav.current).toEqual({ name: 'laboratory', tab: 'aliases' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'home' })
+  })
+
+  it('still keeps the entry below when another view is replaced by its equal', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'research' })
+    nav.navigate({ name: 'settings' })
+    nav.replace({ name: 'research' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'research' })
+  })
 })
 
 describe('NavigationStore — leave guard', () => {

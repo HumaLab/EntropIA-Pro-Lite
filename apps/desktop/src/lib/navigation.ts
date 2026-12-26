@@ -307,13 +307,21 @@ export class NavigationStore {
     this.emit()
   }
 
-  /** Replace the current view — useful for navigating between sibling items without stacking. */
+  /**
+   * Replace the current view — useful for navigating between sibling items without stacking.
+   *
+   * A Laboratorio tab click can land on the tab the entry below already shows;
+   * the two become one, or Back would stop twice on the same screen.
+   */
   replace(view: View): void {
     this.leave(() => {
       if (this._history.length === 0) {
         this._history = [view]
       } else {
-        this._history = [...this._history.slice(0, -1), view]
+        const below = this._history.slice(0, -1)
+        const previous = below.at(-1)
+        if (view.name === 'laboratory' && previous && sameScreen(previous, view)) below.pop()
+        this._history = [...below, view]
       }
       this.emit()
     })
