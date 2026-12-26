@@ -3848,6 +3848,115 @@ export const fr: PartialDictionary = {
   'entityAliases.suggestions.canonicalLabel': 'Nom canonique',
   'entityAliases.suggestions.canonicalAria':
     'Nom canonique : {canonical}. Choisissez-en un autre dans le groupe',
+  'entityAuthorities.title': 'Noms de référence',
+  'entityAuthorities.description':
+    'Une liste de noms canoniques qui guide la recherche de variantes. Rien n’est fusionné sans votre accord.',
+  'entityAuthorities.localOnly':
+    'Cette liste, les rapprochements écartés et les critères sont enregistrés uniquement sur cet appareil : ils ne sont pas synchronisés.',
+  'entityAuthorities.empty': 'Il n’y a pas encore de noms de référence.',
+  'entityAuthorities.newTitle': 'Nouveau nom de référence',
+  'entityAuthorities.name': 'Nom canonique',
+  'entityAuthorities.from': 'Actif à partir de (année)',
+  'entityAuthorities.to': 'Actif jusqu’en (année)',
+  'entityAuthorities.yearsHint':
+    'Les années sont facultatives. N’indiquez que des dates d’activité fiables : un écart trop grand écarte le rapprochement. Pour une seule année, saisissez-la dans les deux champs.',
+  'entityAuthorities.add': 'Ajouter',
+  'entityAuthorities.save': 'Enregistrer',
+  'entityAuthorities.cancel': 'Annuler',
+  'entityAuthorities.saveHomonym': 'C’est une autre personne : enregistrer quand même',
+  'entityAuthorities.editAria': 'Modifier {name}',
+  'entityAuthorities.removeAria': 'Retirer {name}',
+  'entityAuthorities.removeTitle': 'Retirer le nom de référence ?',
+  'entityAuthorities.removeMessage':
+    '« {name} » ne guidera plus les suggestions. Les alias déjà acceptés ne changent pas.',
+  'entityAuthorities.removeConfirm': 'Retirer',
+  'entityAuthorities.noYears': 'Sans années d’activité',
+  'entityAuthorities.places': 'Lieux : {list}',
+  'entityAuthorities.relations': 'Relations : {list}',
+  'entityAuthorities.homonym': 'Homonyme',
+  'entityAuthorities.homonyms':
+    'Même nom, personnes différentes : {names}. Ils ne sont jamais fusionnés automatiquement.',
+  'entityAuthorities.error.missing_name': 'Le nom ne doit pas être vide.',
+  'entityAuthorities.error.invalid_activity':
+    'L’activité nécessite les deux années, de 1 à 9999, et la première ne peut pas être postérieure à la dernière.',
+  'entityAuthorities.error.invalid_details': 'Les lieux ou les relations sont illisibles.',
+  'entityAuthorities.error.duplicate_id':
+    'Cet identifiant appartient déjà à un autre nom de la liste.',
+  'entityAuthorities.error.ambiguous_name':
+    'Ce nom est déjà dans la liste et rien n’indique s’il s’agit de la même personne.',
+  'entityAuthorities.error.unknown_id': 'Ce nom n’est plus dans la liste.',
+  'entityAuthorities.error.invalid_pair': 'Il faut deux noms différents.',
+  'entityAuthorities.error.corrupt_data':
+    'Les données enregistrées sont illisibles. Rien n’a été modifié.',
+  'entityAuthorities.error.unsupported_version':
+    'Une version plus récente d’EntropIA a enregistré ces données. Mettez l’application à jour pour les modifier.',
+  'entityAuthorities.error.unexpected_columns': 'La ligne contient plus de colonnes que prévu.',
+  'entityAuthorities.error.malformed_quote':
+    'Les guillemets de la ligne ne sont pas correctement fermés.',
+  'entityAuthorities.error.duplicate_column': 'L’en-tête répète une colonne. Rien n’a été importé.',
+  'entityAuthorities.error.generic': 'La modification n’a pas pu aboutir : {error}',
+  'entityAuthorities.import.title': 'Coller ou importer une liste',
+  'entityAuthorities.import.description':
+    'Un nom par ligne, ou des colonnes name, from et to séparées par des virgules, des points-virgules ou des tabulations. Un fichier CSV ou TXT est chargé ici pour que vous le vérifiiez avant l’importation.',
+  'entityAuthorities.import.text': 'Liste de noms',
+  'entityAuthorities.import.placeholder': 'Juan Crossitto, 1850, 1872',
+  'entityAuthorities.import.onePerLine': 'Un nom par ligne',
+  'entityAuthorities.import.submit': 'Importer',
+  'entityAuthorities.import.file': 'Choisir un fichier…',
+  'entityAuthorities.import.fileAria': 'Choisir un fichier CSV ou TXT',
+  'entityAuthorities.import.empty': 'Il n’y a aucun nom à importer.',
+  'entityAuthorities.import.result':
+    'Ajoutés : {added}. Déjà présents : {unchanged}. Non importés : {skipped}.',
+  'entityAuthorities.import.homonyms': 'Homonymes ajoutés : {names}',
+  'entityAuthorities.import.ignoredColumns': 'Colonnes ignorées : {columns}',
+  'entityAuthorities.import.line': 'Ligne {line} :',
+  'entityAuthorities.import.lineNamed': 'Ligne {line} ({name}) :',
+  'entityAuthorities.exclusions.title': 'Rapprochements écartés',
+  'entityAuthorities.exclusions.description':
+    'Ils ne sont plus suggérés tant que vous ne les rétablissez pas. L’exclusion porte sur ce rapprochement, pas sur le nom en général.',
+  'entityAuthorities.exclusions.empty': 'Il n’y a aucun rapprochement écarté.',
+  'entityAuthorities.exclusions.group': 'Groupe',
+  'entityAuthorities.exclusions.pair': 'Paire',
+  'entityAuthorities.exclusions.restore': 'Suggérer à nouveau',
+  'entityAuthorities.exclusions.restoreAria': 'Suggérer à nouveau : {names}',
+  'entityMatch.factor.name': 'Nom',
+  'entityMatch.factor.relations': 'Relations',
+  'entityMatch.factor.time': 'Époque',
+  'entityMatch.factor.places': 'Lieux',
+  'entityMatch.factor.documents': 'Documents',
+  'entityMatch.settings.title': 'Critères de rapprochement',
+  'entityMatch.settings.description':
+    'Ils déterminent quelles paires de noms sont suggérées. Ce ne sont que des suggestions : vous approuvez chaque fusion.',
+  'entityMatch.settings.weights': 'Poids de chaque facteur',
+  'entityMatch.settings.weightsHint':
+    'De 0 à 100. C’est leur proportion qui compte ; leur somme n’a pas à être 100. À 0, un facteur n’ajoute ni ne retire de points.',
+  'entityMatch.settings.thresholds': 'Seuils',
+  'entityMatch.settings.minScore': 'Score minimum',
+  'entityMatch.settings.minScoreHint':
+    'En dessous de ce score (0 à 100), le rapprochement n’est pas suggéré.',
+  'entityMatch.settings.maxGap': 'Écart maximal entre périodes (années)',
+  'entityMatch.settings.maxGapHint':
+    'Si l’activité connue de deux noms est plus éloignée, le score est nul.',
+  'entityMatch.settings.invalid':
+    'Les poids et le score minimum vont de 0 à 100, le poids du nom doit être supérieur à 0 et l’écart va de 0 à 1000 ans.',
+  'entityMatch.settings.save': 'Enregistrer les critères',
+  'entityMatch.settings.saved': 'Critères enregistrés.',
+  'entityMatch.settings.saveError': 'Les critères n’ont pas pu être enregistrés : {error}',
+  'entityMatch.settings.restoreDefaults': 'Rétablir les valeurs initiales',
+  'entityMatch.effect.for': 'En faveur',
+  'entityMatch.effect.against': 'Contre',
+  'entityMatch.effect.none': 'Sans effet',
+  'entityMatch.effect.missing': 'Pas de données',
+  'entityMatch.effect.blocks': 'Bloque le rapprochement',
+  'entityMatch.effect.notCounted': 'Non compté',
+  'entityMatch.explain.score': 'Score : {score} sur 100',
+  'entityMatch.explain.coverage': 'Éléments disponibles : {percent} %',
+  'entityMatch.explain.veto':
+    'Écarté : {years} ans séparent leurs activités connues. Cela bloque le rapprochement quels que soient les autres facteurs.',
+  'entityMatch.explain.contradictory':
+    'Les noms désignent des personnes différentes, donc le contexte partagé n’ajoute rien.',
+  'entityMatch.explain.belowMinimum': 'En dessous du score minimum que vous avez défini.',
+  'entityMatch.explain.missingNote': 'L’absence de données ne compte pas contre le rapprochement.',
   'navegador.title': 'Navigateur',
   'navegador.address': 'Adresse',
   'navegador.addressPlaceholder': 'Saisissez une adresse ou recherchez sur le web',
