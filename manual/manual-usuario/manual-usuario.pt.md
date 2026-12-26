@@ -707,6 +707,8 @@ Em **Entidades** você pode criar, editar ou excluir pessoas, organizações, lu
 
 A partir desse momento, as entidades do documento e as Relações 3D leem o alias como o nome canônico em todo o arquivo, sem modificar nenhuma menção. Um alias não pode apontar para outro alias: escolha diretamente o nome final. **Laboratório → Aliases** lista todos os aliases para **Editar** ou **Excluir** (as menções não mudam) e oferece **Sugestões**: grupos que parecem a mesma pessoa (mesmo sobrenome, iniciais, tratamentos). Antes de clicar em **Aceitar**, você pode escolher qual nome do grupo fica como nome canônico. Nada é unido sozinho: cada grupo é aceito com **Aceitar** ou descartado com **Descartar**. Os aliases viajam com a sincronização se você escolheu **Tudo**.
 
+Em **Laboratório → Aliases**, use **Tipo de entidade dos aliases** para filtrar os aliases salvos sem alterar as sugestões. Tanto a variante quanto o nome canônico contam. Um alias pode aparecer em vários tipos. **Outros / sem tipo** reúne os aliases sem correspondência com as oito categorias do arquivo.
+
 A aba **Mapa** mostra lugares associados ao documento. Você pode selecionar um marcador, ajustar a localização e salvá-la, ou restaurá-la quando disponível. Ver o mapa e buscar lugares requer internet. Confira se cada lugar corresponde à fonte.
 
 ### 8.3. Análise de texto de uma coleção

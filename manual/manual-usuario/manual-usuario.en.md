@@ -707,6 +707,8 @@ In **Entities** you can create, edit or delete people, organisations, places, da
 
 From then on, the document's entities and 3D relations read the alias as the canonical name across the whole archive, without modifying any mention. An alias cannot point to another alias: choose the final name directly. **Laboratory → Aliases** lists every alias to **Edit** or **Delete** (mentions do not change) and offers **Suggestions**: groups that look like the same person (same surname, initials, titles). Nothing is joined automatically: each group is **Accepted** or **Discarded**. Aliases travel with sync if you chose **Everything**.
 
+In **Laboratory → Aliases**, use **Entity type of the aliases** to filter saved aliases without changing suggestions. Both the variant and the canonical name count. An alias can appear under several types. **Other / no type** includes aliases with none of the eight types in the archive.
+
 The **Map** tab shows places associated with the document. You can select a marker, adjust the location and save it, or reset it when available. Viewing the map and searching places requires the Internet. Check that each place matches the source.
 
 ### 8.3. Text analysis of a collection

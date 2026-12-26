@@ -3918,6 +3918,12 @@ const es = {
   'entityAliases.list.previous': 'Página anterior de {list}',
   'entityAliases.list.next': 'Página siguiente de {list}',
   'entityAliases.list.page': 'Ir a la página de {list}',
+  'entityAliases.kinds.label': 'Tipo de entidad de los alias',
+  'entityAliases.kinds.current': '{label}: {kind}',
+  'entityAliases.kinds.all': 'Todos los tipos',
+  'entityAliases.kinds.other': 'Otros / sin tipo',
+  'entityAliases.kinds.error':
+    'No se pudieron leer los tipos: se muestran todos los alias. {error}',
   'entityAuthorities.title': 'Nombres de referencia',
   'entityAuthorities.description':
     'Una lista de nombres canónicos que guía la búsqueda de variantes. Nada se une sin tu aprobación.',
@@ -8581,6 +8587,11 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'entityAliases.list.previous': 'Previous page of {list}',
   'entityAliases.list.next': 'Next page of {list}',
   'entityAliases.list.page': 'Go to page of {list}',
+  'entityAliases.kinds.label': 'Entity type of the aliases',
+  'entityAliases.kinds.current': '{label}: {kind}',
+  'entityAliases.kinds.all': 'All types',
+  'entityAliases.kinds.other': 'Other / no type',
+  'entityAliases.kinds.error': 'Could not read the types, so every alias is shown. {error}',
   'entityAuthorities.title': 'Reference names',
   'entityAuthorities.description':
     'A list of canonical names that guides the search for variants. Nothing is merged without your approval.',

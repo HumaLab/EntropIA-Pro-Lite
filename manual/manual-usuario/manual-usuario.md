@@ -707,6 +707,8 @@ En **Entidades** podés crear, editar o eliminar personas, organizaciones, lugar
 
 Desde ese momento, las entidades del documento y Relaciones 3D leen el alias como el nombre canónico en todo el archivo, sin modificar ninguna mención. Un alias no puede apuntar a otro alias: elegí directamente el nombre final. En **Laboratorio → Alias** podés **Editar** o **Eliminar** los alias guardados. Los alias viajan con la sincronización si elegiste **Todo**.
 
+En **Laboratorio → Alias**, usá **Tipo de entidad de los alias** para filtrar los alias guardados sin cambiar las sugerencias. Se tienen en cuenta tanto la variante como el nombre canónico. Si aparecen con varios tipos, el alias figura en cada uno. **Otros / sin tipo** reúne los que no tienen ninguna de las ocho categorías en el archivo.
+
 Elegí qué querés revisar en **Alias**: **Personas**, **Lugares**, **Organizaciones**, **Fechas**, **Años**, **Meses**, **Días** u **Horas**. La selección cambia las sugerencias; no vuelve a extraer entidades de los documentos.
 
 - **Personas:** pulsá **Nombres de referencia**, **Pegar o importar una lista** o **Criterios de coincidencia** para abrir o cerrar cada sección. Las tres empiezan plegadas.

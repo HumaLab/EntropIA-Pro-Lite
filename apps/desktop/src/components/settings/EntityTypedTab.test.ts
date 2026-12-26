@@ -27,6 +27,8 @@ vi.mock('$lib/db', () => ({
     entities: { listDistinctValues: mocks.distinct },
   }),
 }))
+// Its own reads are covered in EntityAliasKindFilter.test.ts.
+vi.mock('$lib/entity-alias-kinds', () => ({ loadAliasKinds: async () => new Map() }))
 vi.mock('$lib/entity-geo', () => ({ geoEntries: mocks.geo }))
 
 interface Row {

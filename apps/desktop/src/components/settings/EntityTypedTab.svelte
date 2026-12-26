@@ -35,6 +35,7 @@
   } from '$lib/entity-typed-store'
   import { createAliasGuard, isTemporalKind, messageOf } from '$lib/entity-typed-ui'
   import { t } from '$lib/i18n'
+  import EntityAliasKindFilter from './EntityAliasKindFilter.svelte'
   import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityPagedList from './EntityPagedList.svelte'
   import EntityTypedCatalogue from './EntityTypedCatalogue.svelte'
@@ -297,35 +298,40 @@
         {:else if sortedAliases.length === 0}
           <p class="typed-tab__note">{t('entityAliases.empty')}</p>
         {:else}
-          <EntityPagedList
-            kind="aliases"
-            items={sortedAliases}
-            text={({ alias, canonical }) => `${alias} ${canonical}`}
-            flagged={({ canonical }) => referenceKeys.has(normalizeEntityAliasKey(canonical))}
-          >
-            {#snippet children(page)}
-              <ul>
-                {#each page as row (row.id)}
-                  <li class="typed-tab__alias">
-                    <span class="typed-tab__pair">
-                      <span>{row.alias}</span>
-                      <span aria-hidden="true">→</span>
-                      <span class="typed-tab__canonical">{row.canonical}</span>
-                    </span>
-                    <IconButton
-                      size="sm"
-                      label={t('entityAliases.deleteAria', { alias: row.alias })}
-                      title={t('entityAliases.deleteAria', { alias: row.alias })}
-                      disabled={busy}
-                      onclick={() => (pendingDelete = row)}
-                    >
-                      <ActionIcon name="delete" size={14} />
-                    </IconButton>
-                  </li>
-                {/each}
-              </ul>
+          <EntityAliasKindFilter rows={sortedAliases}>
+            {#snippet children(rows, type)}
+              <EntityPagedList
+                kind="aliases"
+                items={rows}
+                resetKey={type}
+                text={({ alias, canonical }) => `${alias} ${canonical}`}
+                flagged={({ canonical }) => referenceKeys.has(normalizeEntityAliasKey(canonical))}
+              >
+                {#snippet children(page)}
+                  <ul>
+                    {#each page as row (row.id)}
+                      <li class="typed-tab__alias">
+                        <span class="typed-tab__pair">
+                          <span>{row.alias}</span>
+                          <span aria-hidden="true">→</span>
+                          <span class="typed-tab__canonical">{row.canonical}</span>
+                        </span>
+                        <IconButton
+                          size="sm"
+                          label={t('entityAliases.deleteAria', { alias: row.alias })}
+                          title={t('entityAliases.deleteAria', { alias: row.alias })}
+                          disabled={busy}
+                          onclick={() => (pendingDelete = row)}
+                        >
+                          <ActionIcon name="delete" size={14} />
+                        </IconButton>
+                      </li>
+                    {/each}
+                  </ul>
+                {/snippet}
+              </EntityPagedList>
             {/snippet}
-          </EntityPagedList>
+          </EntityAliasKindFilter>
         {/if}
       </section>
     </Card>

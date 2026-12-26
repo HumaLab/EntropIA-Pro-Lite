@@ -707,6 +707,8 @@ Dans **Entités**, vous pouvez créer, modifier ou supprimer des personnes, des 
 
 Dès lors, les entités du document et Relations 3D lisent l’alias comme le nom canonique dans toute l’archive, sans modifier aucune mention. Un alias ne peut pas pointer vers un autre alias : choisissez directement le nom final. **Laboratoire → Alias** liste tous les alias pour les **Modifier** ou les **Supprimer** (les mentions ne changent pas) et propose des **Suggestions** : des groupes qui semblent désigner la même personne (même nom de famille, initiales, titres de civilité). Avant de cliquer sur **Accepter**, vous pouvez choisir quel nom du groupe devient le nom canonique. Rien n’est fusionné automatiquement : chaque groupe doit être accepté (**Accepter**) ou écarté (**Écarter**). Les alias voyagent avec la synchronisation si vous avez choisi **Tout**.
 
+Dans **Laboratoire → Alias**, utilisez **Type d’entité des alias** pour filtrer les alias enregistrés sans modifier les suggestions. La variante et le nom canonique comptent tous les deux. Un alias peut figurer sous plusieurs types. **Autres / sans type** regroupe les alias sans correspondance avec les huit catégories de l’archive.
+
 L’onglet **Carte** affiche les lieux associés au document. Vous pouvez sélectionner un marqueur, ajuster l’emplacement et l’enregistrer, ou le réinitialiser lorsque c’est possible. Afficher la carte et rechercher des lieux nécessite Internet. Vérifiez que chaque lieu correspond à la source.
 
 ### 8.3. Analyse textuelle d’une collection

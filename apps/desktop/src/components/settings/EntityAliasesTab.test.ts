@@ -34,6 +34,8 @@ const {
   settingsSetMock: vi.fn(),
 }))
 
+// Its own reads are covered in EntityAliasKindFilter.test.ts.
+vi.mock('$lib/entity-alias-kinds', () => ({ loadAliasKinds: async () => new Map() }))
 vi.mock('$lib/entity-match-context', () => ({ loadMatchContext: contextMock }))
 vi.mock('$lib/entity-typed-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/entity-typed-store')>()),
