@@ -229,6 +229,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
   ): Promise<string | null> {
     accepting = key
     host.report(null)
+    const saved: string[] = []
     let current = variants[0] ?? canonical
     try {
       const fresh = await check()
@@ -237,10 +238,14 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
         current = name
         if (fresh.isMerged(name, canonical)) continue
         await getStore().entityAliases.upsert({ alias: name, canonical })
+        saved.push(name)
       }
       return null
     } catch (failure) {
-      return describeEntityAliasError(failure, current, canonical, t)
+      const problem = describeEntityAliasError(failure, current, canonical, t)
+      if (!saved.length) return problem
+      const names = saved.map((name) => `${name} → ${canonical}`).join(' · ')
+      return `${problem} ${t('entityGroupMerge.partial', { names })}`
     } finally {
       // Also after a failure: some variants may have been saved, or have changed.
       await refreshEntityAliases()
@@ -282,6 +287,9 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
       return geoError
     },
     rows: (kind: TypedKind) => rowsByKind.get(kind)!(),
+    get organizations() {
+      return values.get('organization')
+    },
     /** The reference names and discarded matches, or null until read. */
     stateOf: (kind: TypedKind) => states.get(kind) ?? null,
     stateErrorOf: (kind: TypedKind) => stateErrors.get(kind) ?? null,
@@ -298,8 +306,8 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
       [valueErrors.get(sourceOf(kind)), stateErrors.get(kind)].filter(
         (error) => error !== undefined
       ),
-    isOpen: ({ key }: TypedSuggestionRow) => open.has(key),
-    setOpen({ key }: TypedSuggestionRow, next: boolean): void {
+    isOpen: ({ key }: { key: string }) => open.has(key),
+    setOpen({ key }: { key: string }, next: boolean): void {
       if (next) open.add(key)
       else open.delete(key)
     },
@@ -307,6 +315,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
     apply,
     accept,
     mergeGroups,
+    discard,
     discardGroup: ({ kind, names }: TypedSuggestionRow) =>
       discard(kind, (state) => excludeGroup(state, [...names]).state),
     /** Against each other name of the group, so it cannot come back under another. */

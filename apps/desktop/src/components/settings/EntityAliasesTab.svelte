@@ -85,6 +85,9 @@
   import EntityAliasKindFilter from './EntityAliasKindFilter.svelte'
   import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityAuthorityPanel from './EntityAuthorityPanel.svelte'
+  import type { AcronymRow } from '$lib/organization-acronym-rows'
+  import { organizationSuggestions, rejectExpansion } from '$lib/organization-suggestions.svelte'
+  import EntityAcronym from './EntityAcronym.svelte'
   import EntityGroupMerge from './EntityGroupMerge.svelte'
   import EntityMatchExplanation from './EntityMatchExplanation.svelte'
   import EntityPagedList from './EntityPagedList.svelte'
@@ -132,7 +135,9 @@
   /** A discarded or restored match is being saved. */
   let savingMatch = $state(false)
   /** The group whose merge with others is being prepared. */
-  let merging = $state.raw<{ kind: MergeKind; name: string } | null>(null)
+  let merging = $state.raw<{ kind: MergeKind; name: string; related?: readonly string[] } | null>(
+    null
+  )
   /** The last change was a merge of several groups. */
   let groupsMerged = $state(false)
   const typed = createTypedSuggestions({
@@ -388,8 +393,14 @@
     ],
   })
 
-  const sources = $derived<SuggestionSource<PersonRow | TypedSuggestionRow>[]>([
+  const initials = organizationSuggestions(
+    () => (aliasesRead ? aliases : null),
+    () => typed.stateOf('organization'),
+    () => typed.organizations
+  )
+  const sources = $derived<SuggestionSource<PersonRow | TypedSuggestionRow | AcronymRow>[]>([
     personSource,
+    initials.source,
     ...TYPED_KINDS.map((typedKind) => ({
       kind: typedKind,
       rows: typed.rows(typedKind),
@@ -558,6 +569,7 @@
 
   /** Reads everything again, keeping what is on screen meanwhile. */
   async function load(reads?: MatchContextReads): Promise<void> {
+    initials.start(reads?.triples)
     loads += 1
     suggestionsError = null
     await Promise.all([
@@ -1168,6 +1180,21 @@
       {#snippet details(row, index)}
         {#if row.kind === 'person'}
           {@render personDetails(row.suggestion, index)}
+        {:else if 'acronym' in row}
+          <EntityAcronym
+            candidate={row.acronym}
+            {busy}
+            onreview={() => {
+              groupsMerged = false
+              merging = {
+                kind: 'organization',
+                name: row.acronym.canonical,
+                related: row.acronym.variants,
+              }
+            }}
+            ondiscard={() =>
+              void typed.discard('organization', (state) => rejectExpansion(state, row.acronym))}
+          />
         {:else}
           {const mergeKind = $derived(isMergeKind(row.kind) ? row.kind : null)}
           <EntityTypedGroup
@@ -1207,6 +1234,7 @@
   <EntityGroupMerge
     kind={merging.kind}
     start={merging.name}
+    related={merging.related}
     {typed}
     {busy}
     onclose={(saved) => {

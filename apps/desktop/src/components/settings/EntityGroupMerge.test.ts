@@ -12,10 +12,15 @@ const mocks = vi.hoisted(() => ({
   distinct: vi.fn(),
   geo: vi.fn(),
   stored: new Map<string, string>(),
+  select: vi.fn(),
 }))
 
+vi.mock('$lib/tauri-db-client', () => ({ createTauriDbClient: () => ({ select: mocks.select }) }))
 vi.mock('$lib/entity-alias-kinds', () => ({ loadAliasKinds: async () => new Map() }))
-vi.mock('$lib/entity-match-context', () => ({ loadMatchContext: async () => new Map() }))
+vi.mock('$lib/entity-match-context', () => ({
+  loadMatchContext: async () => new Map(),
+  loadDistinctTriples: async () => [],
+}))
 vi.mock('$lib/entity-geo', () => ({ geoEntries: mocks.geo }))
 vi.mock('$lib/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/settings')>()),
@@ -51,6 +56,7 @@ beforeEach(() => {
   locale.set('es')
   vi.clearAllMocks()
   mocks.stored.clear()
+  mocks.select.mockReset().mockResolvedValue([])
   rows = []
   archive = {
     person: [value('C.G.T', 1), value('C. G. T', 14)],
@@ -117,6 +123,49 @@ const ready = () =>
   waitFor(() =>
     expect(dialog().queryByText('Comprobando qué variantes se pueden unir…')).toBeNull()
   )
+
+describe('Reviewing organization initials', () => {
+  async function seeEvidence() {
+    mocks.select.mockImplementation(async (sql: string) => {
+      if (sql.includes('GROUP BY value')) return archive.organization
+      if (sql.includes('json_each')) return [{ pair: 0, total: 61 }]
+      return []
+    })
+    render(EntityAliasesTab)
+    const badge = await card().findByText('Posible sigla')
+    await fireEvent.click(badge.closest('button')!)
+    expect(card().getByText('Documentos compartidos: 61')).toBeVisible()
+    expect(card().getByText('Sin períodos para comparar')).toBeVisible()
+    expect(merges()).toEqual([])
+  }
+
+  it('shows evidence and lets the owner decide the canonical before any alias is saved', async () => {
+    await seeEvidence()
+    await fireEvent.click(card().getByRole('button', { name: 'Revisar unión' }))
+    await ready()
+    expect(confirm()).toBeDisabled()
+    expect(dialog().queryByRole('radio', { name: REGIONAL })).toBeNull()
+    await choose(FULL)
+    expect(merges()).toEqual([])
+    await fireEvent.click(confirm())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(merges()).toEqual(into(FULL, 'CGT', PLAIN))
+  })
+
+  it('dismisses the expansion, not spelling variants on either side', async () => {
+    await seeEvidence()
+    await fireEvent.click(card().getByRole('button', { name: 'Descartar coincidencia' }))
+    await waitFor(() => expect(card().queryByText('Posible sigla')).toBeNull())
+    const state = JSON.parse(mocks.stored.get(`${ENTITY_AUTHORITIES_SETTING}_organization`)!)
+    expect(state.exclusions).toHaveLength(6)
+    for (const { a, b } of state.exclusions) {
+      expect([a, b].filter((name) => [FULL, PLAIN].includes(name))).toHaveLength(1)
+    }
+    expect(card().getByText('C.G.T')).toBeVisible()
+    expect(card().getByText(FULL)).toBeVisible()
+    expect(merges()).toEqual([])
+  })
+})
 
 describe('Merging groups by hand', () => {
   it('merges the acronym into the full name, and leaves out what people also use', async () => {
@@ -271,6 +320,18 @@ describe('Merging groups by hand', () => {
     await fireEvent.click(confirm())
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(rows.map(({ alias }) => alias)).toEqual(['Bs. As.', 'CGT', PLAIN])
+  })
+
+  it('names the aliases already saved when a later variant fails', async () => {
+    mocks.upsert
+      .mockImplementationOnce(async () => rows.push(row('CGT', FULL)))
+      .mockRejectedValueOnce(new Error('db locked'))
+    await open()
+    await add('C.G.T')
+    await choose(FULL)
+    await fireEvent.click(confirm())
+    expect(await dialog().findByRole('alert')).toHaveTextContent(`Ya se guardó: CGT → ${FULL}`)
+    expect(rows).toEqual([row('CGT', FULL)])
   })
 
   it('merges nothing until the names could be checked', async () => {
