@@ -1151,9 +1151,9 @@ describe('EntityAliasesTab: scored suggestions', () => {
 
     await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'No se puede aceptar: alguno de estos nombres también figura en el archivo como otro tipo de entidad'
+      'No se puede aceptar: alguna variante también figura en el archivo como otro tipo de entidad'
     )
-    expect(checkMergeMock).toHaveBeenCalledExactlyOnceWith('person', ['Juan Crossitto', 'Crosito'])
+    expect(checkMergeMock).toHaveBeenCalledExactlyOnceWith('person', 'Juan Crossitto', ['Crosito'])
     expect(upsertMock).not.toHaveBeenCalled()
     expect(variantNames(suggestion)).toEqual(['Crosito'])
 

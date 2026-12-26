@@ -298,14 +298,20 @@ const typesByName = new WeakMap<
   Map<string, Set<string>>
 >()
 
+/** The two sides of a merge: the name that becomes an alias, and the one it leads to. */
+export type MergeRole = 'variant' | 'canonical'
+
 /**
- * Whether the archive also has this name as another type of entity. Aliases
- * apply to every type, so merging it would change that other entity too.
+ * Whether another type of entity stands in the way of merging this name. An
+ * alias applies to every type but renames only the variant, so a variant no
+ * other type can have. A canonical name stays as it is: other types may share
+ * it, unless it is only theirs and the merge would lead to another entity.
  * `all` is indexed once per array: pass a new one when the archive changes.
  */
 export function typedCollision(
   name: string,
   kind: TypedKind | 'person',
+  role: MergeRole,
   all: readonly { value: string; type: string }[]
 ): boolean {
   let index = typesByName.get(all)
@@ -318,5 +324,7 @@ export function typedCollision(
     typesByName.set(all, index)
   }
   const own = storedType(kind)
-  return [...(index.get(keyOf(name)) ?? [])].some((type) => type !== own)
+  const types = index.get(keyOf(name)) ?? new Set<string>()
+  if (role === 'canonical' && types.has(own)) return false
+  return [...types].some((type) => type !== own)
 }

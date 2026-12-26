@@ -158,7 +158,8 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
 
   /**
    * Merges the given variants, checked again over what the archive holds now:
-   * a name another type uses, or an alias created meanwhile, stops all of it.
+   * a variant another type uses, a canonical name only another type has, or an
+   * alias created meanwhile, stops all of it.
    */
   async function accept(
     { key, kind }: TypedSuggestionRow,
@@ -170,7 +171,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
     host.report(null)
     let current = variants[0] ?? canonical
     try {
-      if (!(await checkTypedMerge(kind, [canonical, ...variants]))) {
+      if (!(await checkTypedMerge(kind, canonical, variants))) {
         host.report(matchLabel('crossType'))
         return
       }

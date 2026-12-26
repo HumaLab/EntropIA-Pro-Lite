@@ -711,6 +711,8 @@ In **Laboratory → Aliases**, use **Entity type of the aliases** to filter save
 
 **Suggestions** is a single list with the groups of every entity type, and each group shows its own. In **Entity type of the suggestions**, leave **All types** (the initial option, which can take longer to load) or choose one of the eight: **People**, **Places**, **Organizations**, **Dates**, **Years**, **Months**, **Days** or **Times**. This filter is independent: it does not change the saved aliases filter or the reference category chosen above in **Entity type**. The actions depend on the type of the group: in **People** you can remove names or add variants; in the other types you can **Merge** or **Dismiss** each name separately.
 
+An alias applies to the **variant**, not the **canonical name**. You cannot merge a variant that also occurs under another entity type, as that would change how those other mentions are read. A canonical name already used for both an organization and a place can receive variants specific to the organization. Choosing another canonical name triggers a new check.
+
 The **Map** tab shows places associated with the document. You can select a marker, adjust the location and save it, or reset it when available. Viewing the map and searching places requires the Internet. Check that each place matches the source.
 
 ### 8.3. Text analysis of a collection

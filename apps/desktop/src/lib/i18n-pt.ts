@@ -3911,6 +3911,8 @@ export const pt: PartialDictionary = {
     'Não foi possível verificar se estes nomes são usados em outro tipo de entidade, por isso não podem ser unidos: {error}',
   'entityTyped.collision':
     '“{name}” também aparece no arquivo como outro tipo de entidade, e o alias o alteraria ali.',
+  'entityTyped.collisionCanonical':
+    '“{name}” só aparece no arquivo como outro tipo de entidade: a união levaria a essa outra entidade. Escolha outro nome canônico.',
   'entityTyped.nothingToAccept': 'Nenhuma variante pode ser unida a este nome canônico.',
   'entityTyped.acceptName': 'Unir',
   'entityTyped.acceptNameAria': 'Unir {name} a {canonical}',

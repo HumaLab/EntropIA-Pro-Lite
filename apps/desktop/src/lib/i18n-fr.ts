@@ -3983,6 +3983,8 @@ export const fr: PartialDictionary = {
     'Impossible de vérifier si ces noms sont utilisés dans un autre type d’entité ; ils ne peuvent donc pas être fusionnés : {error}',
   'entityTyped.collision':
     '« {name} » figure aussi dans l’archive comme un autre type d’entité, et l’alias l’y modifierait.',
+  'entityTyped.collisionCanonical':
+    '« {name} » ne figure dans l’archive que comme un autre type d’entité : la fusion mènerait à cette autre entité. Choisissez un autre nom canonique.',
   'entityTyped.nothingToAccept': 'Aucune variante ne peut être fusionnée avec ce nom canonique.',
   'entityTyped.acceptName': 'Fusionner',
   'entityTyped.acceptNameAria': 'Fusionner {name} avec {canonical}',

@@ -6,7 +6,7 @@
 import type { DistinctEntityValue } from '@entropia/store'
 import { getStore } from './db'
 import { loadAuthorityState, updateAuthorityState, type AuthorityState } from './entity-authorities'
-import { typedCollision, type TypedKind } from './entity-typed-match'
+import { typedCollision, type MergeRole, type TypedKind } from './entity-typed-match'
 
 /** Institutions are organizations here, whatever the archive called them. */
 const ORGANIZATION_TYPES = ['organization', 'institution']
@@ -42,15 +42,14 @@ export function loadTypedValues(kind: TypedKind): Promise<DistinctEntityValue[]>
   return getStore().entities.listDistinctValues({ types: typesOf(kind) })
 }
 
+/** Whether another type of entity stands in the way of a name, see {@link typedCollision}. */
+export type CollisionCheck = (name: string, role: MergeRole) => boolean
+
 /**
- * Whether merging these names is safe: an alias is global, so it would also
- * rename an entity of another type that shares a name. Reads the archive as it
- * is now, with one query per type; a failed read rejects, it is never "safe".
+ * Reads the names of the archive as they are now, with one query per type, to
+ * check any number of them. A failed read rejects, it is never "safe".
  */
-export async function checkTypedMerge(
-  kind: TypedKind | 'person',
-  names: string[]
-): Promise<boolean> {
+export async function loadCollisionCheck(kind: TypedKind | 'person'): Promise<CollisionCheck> {
   const perType = await Promise.all(
     Object.entries(STORED_TYPES).map(async ([type, types]) => {
       const values = await getStore().entities.listDistinctValues({ types })
@@ -59,5 +58,15 @@ export async function checkTypedMerge(
   )
   // A new array per call: typedCollision caches by array identity.
   const all = perType.flat()
-  return !names.some((name) => typedCollision(name, kind, all))
+  return (name, role) => typedCollision(name, kind, role, all)
+}
+
+/** Whether these variants can become aliases of `canonical`, over a new read. */
+export async function checkTypedMerge(
+  kind: TypedKind | 'person',
+  canonical: string,
+  variants: string[]
+): Promise<boolean> {
+  const collides = await loadCollisionCheck(kind)
+  return !collides(canonical, 'canonical') && !variants.some((name) => collides(name, 'variant'))
 }

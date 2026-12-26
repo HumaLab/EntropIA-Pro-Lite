@@ -4022,6 +4022,8 @@ const es = {
     'No se pudo comprobar si estos nombres se usan en otro tipo de entidad, así que no se pueden unir: {error}',
   'entityTyped.collision':
     '«{name}» también figura en el archivo como otro tipo de entidad, y el alias lo cambiaría ahí.',
+  'entityTyped.collisionCanonical':
+    '«{name}» solo figura en el archivo como otro tipo de entidad: la unión llevaría a esa otra entidad. Elegí otro nombre canónico.',
   'entityTyped.nothingToAccept': 'Ninguna variante se puede unir a este nombre canónico.',
   'entityTyped.acceptName': 'Unir',
   'entityTyped.acceptNameAria': 'Unir {name} a {canonical}',
@@ -8692,6 +8694,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Could not check whether these names are used in another entity type, so they cannot be merged: {error}',
   'entityTyped.collision':
     '“{name}” is also in the archive as another entity type, and the alias would change it there.',
+  'entityTyped.collisionCanonical':
+    '“{name}” is in the archive only as another entity type: the merge would lead to that other entity. Choose another canonical name.',
   'entityTyped.nothingToAccept': 'No variant can be merged into this canonical name.',
   'entityTyped.acceptName': 'Merge',
   'entityTyped.acceptNameAria': 'Merge {name} into {canonical}',

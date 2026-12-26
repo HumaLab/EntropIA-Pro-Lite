@@ -292,7 +292,21 @@ describe('typedCollision', () => {
     ['Correo', 'organization', false],
     ['Aduana', 'place', true],
     ['Nadie', 'place', false],
-  ])('«%s» as %s: %s', (name, kind, expected) => {
-    expect(typedCollision(name, kind, all)).toBe(expected)
+  ])('«%s» as a variant of %s: %s', (name, kind, expected) => {
+    expect(typedCollision(name, kind, 'variant', all)).toBe(expected)
+  })
+
+  it.each<[string, TypedKind | 'person', boolean]>([
+    ['San Martín', 'person', false],
+    ['san martín', 'place', false],
+    ['San Martín', 'organization', true],
+    ['Perón', 'place', true],
+    ['Mayo', 'year', false],
+    ['Mayo', 'person', true],
+    ['Aduana', 'organization', false],
+    ['Aduana', 'place', true],
+    ['Nadie', 'place', false],
+  ])('«%s» as the canonical name of %s: %s', (name, kind, expected) => {
+    expect(typedCollision(name, kind, 'canonical', all)).toBe(expected)
   })
 })

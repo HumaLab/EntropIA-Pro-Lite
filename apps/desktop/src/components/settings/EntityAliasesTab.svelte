@@ -604,8 +604,9 @@
    * at the canonical the owner left chosen. Every name is checked against the
    * stored list first, before any write, so an alias created meanwhile is never
    * pointed elsewhere. On any refusal the readable message is shown and the
-   * suggestion stays, so the owner can fix the canonical and retry. A name that
-   * is also an entity of another type is refused, because aliases are global.
+   * suggestion stays, so the owner can fix the canonical and retry. A variant
+   * that is also an entity of another type is refused, because aliases are
+   * global, and so is a canonical that is only an entity of another type.
    */
   async function acceptSuggestion(suggestion: VisibleSuggestion): Promise<void> {
     const { canonical, aliases: variants, homonyms } = suggestion
@@ -621,7 +622,7 @@
       adoptAliases(await getStore().entityAliases.list())
       for (const name of variants) suggestionsError ??= manualConflict(name, canonical, aliases)
       if (suggestionsError) return
-      if (!(await checkTypedMerge('person', [canonical, ...variants]))) {
+      if (!(await checkTypedMerge('person', canonical, variants))) {
         suggestionsError = matchLabel('crossType')
         return
       }

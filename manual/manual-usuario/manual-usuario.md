@@ -711,6 +711,8 @@ En **Laboratorio → Alias**, usá **Tipo de entidad de los alias** para filtrar
 
 **Sugerencias** es una sola lista con los grupos de todos los tipos de entidad, y cada grupo indica el suyo. En **Tipo de entidad de las sugerencias**, dejá **Todos los tipos** (la opción inicial, que puede demorar más en cargar) o elegí uno de los ocho. Este filtro es independiente: no cambia el de los alias guardados ni la categoría de las referencias.
 
+Los alias se aplican a la **variante**, no al **nombre canónico**. Si una variante también figura como otro tipo de entidad, no podés unirla porque cambiarías la lectura de esas otras menciones. En cambio, un nombre canónico que ya figura como organización y como lugar puede recibir variantes exclusivas de la organización. Si cambiás el nombre canónico, se vuelve a comprobar qué formas se pueden unir.
+
 Arriba, en **Tipo de entidad**, elegí la categoría de las referencias: **Personas**, **Lugares**, **Organizaciones**, **Fechas**, **Años**, **Meses**, **Días** u **Horas**. Esa selección no filtra las sugerencias ni vuelve a extraer entidades de los documentos.
 
 - **Personas:** pulsá **Nombres de referencia**, **Pegar o importar una lista** o **Criterios de coincidencia** para abrir o cerrar cada sección. Las tres empiezan plegadas.

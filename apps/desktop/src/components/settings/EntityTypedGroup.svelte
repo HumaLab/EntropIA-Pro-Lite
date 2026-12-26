@@ -2,15 +2,16 @@
   /**
    * One open suggestion: its canonical name and what can be merged into it. A
    * name another type of entity uses is never merged, because aliases apply to
-   * the whole archive. The names are checked while it is open, not beforehand:
-   * there can be thousands of groups. The parent checks again before writing.
+   * the whole archive, but it can be the canonical one if its own type has it
+   * too. The names are checked while it is open, not beforehand: there can be
+   * thousands of groups. The parent checks again before writing.
    */
   import { normalizeEntityAliasKey } from '@entropia/store'
   import { Button, SelectTrigger, ToolbarMenu, type ToolbarMenuItem } from '@entropia/ui'
   import type { EntityAliasSuggestion } from '$lib/entity-alias-suggestions'
   import { matchLabel } from '$lib/entity-match-labels'
   import type { TypedKind } from '$lib/entity-typed-match'
-  import { checkTypedMerge } from '$lib/entity-typed-store'
+  import { loadCollisionCheck, type CollisionCheck } from '$lib/entity-typed-store'
   import { messageOf, type AliasGuard } from '$lib/entity-typed-ui'
   import { t } from '$lib/i18n'
 
@@ -31,21 +32,30 @@
 
   const uid = $props.id()
   let chosen = $state<string | null>(null)
-  /** Names other types use, or null until the archive was read. */
-  let taken = $state.raw<ReadonlySet<string> | null>(null)
+  /** Finds the names other types use, or null until the archive was read. */
+  let collides = $state.raw<CollisionCheck | null>(null)
   let checkError = $state<string | null>(null)
   let lastCheck = 0
 
   const names = $derived([group.canonical, ...group.variants])
   const canonical = $derived(chosen && names.includes(chosen) ? chosen : group.canonical)
-  const canonicalProblem = $derived(collision(canonical) ?? guard.canonicalProblem(canonical))
+  const canonicalProblem = $derived(
+    collides?.(canonical, 'canonical')
+      ? t('entityTyped.collisionCanonical', { name: canonical })
+      : guard.canonicalProblem(canonical)
+  )
   const members = $derived(
     names
       .filter((name) => normalizeEntityAliasKey(name) !== normalizeEntityAliasKey(canonical))
-      .map((name) => ({ name, problem: collision(name) ?? guard.variantProblem(name, canonical) }))
+      .map((name) => ({
+        name,
+        problem: collides?.(name, 'variant')
+          ? t('entityTyped.collision', { name })
+          : guard.variantProblem(name, canonical),
+      }))
   )
   const mergeable = $derived(members.filter(({ problem }) => !problem).map(({ name }) => name))
-  const blocked = $derived(taken === null || canonicalProblem !== null)
+  const blocked = $derived(collides === null || canonicalProblem !== null)
 
   const canonicalItems = $derived(
     names.map((name): ToolbarMenuItem => ({
@@ -59,26 +69,18 @@
 
   // The names follow from what was last read, so each reload checks them again.
   $effect(() => {
-    void check(names)
+    void names
+    void check()
   })
 
-  function collision(name: string): string | null {
-    return taken?.has(name) ? t('entityTyped.collision', { name }) : null
-  }
-
-  async function check(toCheck: string[]): Promise<void> {
+  /** One read answers for every name, whichever is chosen as canonical. */
+  async function check(): Promise<void> {
     const current = ++lastCheck
-    taken = null
+    collides = null
     checkError = null
     try {
-      const found: string[] = []
-      if (!(await checkTypedMerge(kind, toCheck))) {
-        // Only now is it worth asking which of them it is.
-        for (const name of toCheck) {
-          if (!(await checkTypedMerge(kind, [name]))) found.push(name)
-        }
-      }
-      if (current === lastCheck) taken = new Set(found)
+      const next = await loadCollisionCheck(kind)
+      if (current === lastCheck) collides = next
     } catch (failure) {
       if (current === lastCheck) checkError = messageOf(failure)
     }
@@ -140,16 +142,16 @@
   <div class="typed-group__footer">
     {#if checkError}
       <p>{t('entityTyped.checkError', { error: checkError })}</p>
-      <Button variant="secondary" size="sm" disabled={busy} onclick={() => void check(names)}>
+      <Button variant="secondary" size="sm" disabled={busy} onclick={() => void check()}>
         {matchLabel('retry')}
       </Button>
     {/if}
     <p role="status">
       {#if accepting}
         {t('entityAliases.suggestions.accepting')}
-      {:else if taken === null && !checkError}
+      {:else if collides === null && !checkError}
         {t('entityTyped.checking')}
-      {:else if taken && (blocked || mergeable.length === 0)}
+      {:else if collides && (blocked || mergeable.length === 0)}
         {t('entityTyped.nothingToAccept')}
       {/if}
     </p>

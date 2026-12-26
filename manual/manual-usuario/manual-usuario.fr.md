@@ -711,6 +711,8 @@ Dans **Laboratoire → Alias**, utilisez **Type d’entité des alias** pour fil
 
 **Suggestions** est une seule liste avec les groupes de tous les types d’entité, et chaque groupe indique le sien. Dans **Type d’entité des suggestions**, laissez **Tous les types** (l’option initiale, dont le chargement peut être plus long) ou choisissez l’un des huit : **Personnes**, **Lieux**, **Organisations**, **Dates**, **Années**, **Mois**, **Jours** ou **Heures**. Ce filtre est indépendant : il ne change ni celui des alias enregistrés ni la catégorie de référence choisie en haut dans **Type d’entité**. Les actions dépendent du type du groupe : dans **Personnes**, vous pouvez retirer des noms ou ajouter des variantes ; dans les autres types, vous pouvez **Fusionner** ou **Écarter** chaque nom séparément.
 
+Un alias s’applique à la **variante**, pas au **nom canonique**. Une variante qui désigne aussi un autre type d’entité ne peut pas être fusionnée, car cela modifierait la lecture des autres mentions. Un nom canonique déjà utilisé pour une organisation et un lieu peut recevoir des variantes propres à l’organisation. Le choix d’un autre nom canonique déclenche une nouvelle vérification.
+
 L’onglet **Carte** affiche les lieux associés au document. Vous pouvez sélectionner un marqueur, ajuster l’emplacement et l’enregistrer, ou le réinitialiser lorsque c’est possible. Afficher la carte et rechercher des lieux nécessite Internet. Vérifiez que chaque lieu correspond à la source.
 
 ### 8.3. Analyse textuelle d’une collection

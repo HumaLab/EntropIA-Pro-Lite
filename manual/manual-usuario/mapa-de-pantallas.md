@@ -1265,6 +1265,7 @@
 - «Unir» `entityTyped.acceptName`
 - «Unir {name} a {canonical}» `entityTyped.acceptNameAria`
 - «Uno por línea. Podés pegar una lista.» `entityTyped.references.hint`
+- ««{name}» solo figura en el archivo como otro tipo de entidad: la unión llevaría a esa otra entidad. Elegí otro nombre canónico.» `entityTyped.collisionCanonical`
 - ««{name}» también figura en el archivo como otro tipo de entidad, y el alias lo cambiaría ahí.» `entityTyped.collision`
 
 ## entropiaWeb

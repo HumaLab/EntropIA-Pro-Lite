@@ -711,6 +711,8 @@ Em **Laboratório → Aliases**, use **Tipo de entidade dos aliases** para filtr
 
 **Sugestões** é uma única lista com os grupos de todos os tipos de entidade, e cada grupo indica o seu. Em **Tipo de entidade das sugestões**, deixe **Todos os tipos** (a opção inicial, que pode demorar mais para carregar) ou escolha um dos oito: **Pessoas**, **Lugares**, **Organizações**, **Datas**, **Anos**, **Meses**, **Dias** ou **Horas**. Este filtro é independente: não altera o dos aliases salvos nem a categoria de referência escolhida acima em **Tipo de entidade**. As ações dependem do tipo do grupo: em **Pessoas** você pode remover nomes ou adicionar variantes; nos outros tipos, pode **Unir** ou **Descartar** cada nome separadamente.
 
+O alias se aplica à **variante**, não ao **nome canônico**. Não é possível unir uma variante que também aparece em outro tipo de entidade, pois isso mudaria a leitura dessas outras menções. Um nome canônico já usado para uma organização e um lugar pode receber variantes exclusivas da organização. Ao escolher outro nome canônico, o aplicativo verifica as variantes novamente.
+
 A aba **Mapa** mostra lugares associados ao documento. Você pode selecionar um marcador, ajustar a localização e salvá-la, ou restaurá-la quando disponível. Ver o mapa e buscar lugares requer internet. Confira se cada lugar corresponde à fonte.
 
 ### 8.3. Análise de texto de uma coleção

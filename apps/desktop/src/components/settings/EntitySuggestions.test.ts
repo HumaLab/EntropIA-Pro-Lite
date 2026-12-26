@@ -1,6 +1,7 @@
+import { buildAliasResolver } from '@entropia/store'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ENTITY_AUTHORITIES_SETTING } from '$lib/entity-authorities'
+import { ENTITY_AUTHORITIES_SETTING, emptyAuthorityState } from '$lib/entity-authorities'
 import { locale } from '$lib/i18n'
 import EntityAliasesTab from './EntityAliasesTab.svelte'
 
@@ -282,7 +283,7 @@ describe('Suggestion actions across types', () => {
     await fireEvent.click(header(groups()[0]!))
     expect(header(groups()[0]!)).toHaveAttribute('aria-expanded', 'true')
     expect(header(groups()[1]!)).toHaveAttribute('aria-expanded', 'false')
-    // Both types use the name, so neither can turn it into an alias.
+    // Both types use the variant, so neither can turn it into an alias.
     expect(await inCard().findAllByText(/también figura en el archivo/)).not.toHaveLength(0)
     expect(inCard().getByRole('button', { name: /^Aceptar la sugerencia/ })).toBeDisabled()
 
@@ -356,5 +357,160 @@ describe('Suggestion actions across types', () => {
     expect(
       inCard().getByRole('button', { name: 'Aceptar la sugerencia Roberto H. Crocitto' })
     ).toBeEnabled()
+  })
+})
+
+/**
+ * An alias renames the name it is saved under, never the one it leads to, so a
+ * canonical name may be used by another type as long as its own type has it.
+ */
+describe('Merging into a name another type also uses', () => {
+  const CGT = 'C.G.T. Regional Mar del Plata'
+  const SOURCES = [
+    'C.G.T. - Regional Mar del Plata',
+    'C.G.T. REGIONAL - MAR DEL PLATA',
+    'C.G.T.REGIONAL MAR DEL PLATA',
+    'CGT Regional Mar del Plata',
+    'CGT-Regional Mar del Plata',
+  ]
+  const MENTIONS = [1, 2, 1, 5, 1]
+
+  const merges = () => mocks.upsert.mock.calls.map(([entry]) => entry)
+  const into = (canonical: string, names: string[]) => names.map((alias) => ({ alias, canonical }))
+  const action = (name: string | RegExp) => inCard().getByRole('button', { name })
+  const join = (name: string, canonical: string) => action(`Unir ${name} a ${canonical}`)
+
+  function storeReference(setting: string, name: string): void {
+    const state = { ...emptyAuthorityState(), authorities: [{ id: 'ref', name }] }
+    mocks.stored.set(setting, JSON.stringify(state))
+  }
+
+  /** Opens the only group and waits until its names were checked. */
+  async function openOnly(): Promise<void> {
+    await ready()
+    expect(groups()).toHaveLength(1)
+    await fireEvent.click(header(groups()[0]!))
+    await waitFor(() => expect(card()).not.toHaveTextContent('Comprobando si'))
+  }
+
+  async function chooseCanonical(name: string): Promise<void> {
+    await fireEvent.click(action(/^Nombre canónico:/))
+    await pick(name)
+  }
+
+  beforeEach(() => {
+    rows = []
+    archive = {
+      organization: [value(CGT, 104), ...SOURCES.map((name, i) => value(name, MENTIONS[i]!))],
+      place: [value(CGT, 3)],
+    }
+  })
+
+  it('offers every variant and warns of nothing, reading each type once', async () => {
+    await ready()
+    expect(shown()).toEqual([`${CGT} (Organizaciones)`])
+    expect(header(groups()[0]!)).toHaveTextContent('5 variantes')
+    expect(header(groups()[0]!)).toHaveTextContent('114 menciones')
+    mocks.distinct.mockClear()
+
+    await fireEvent.click(header(groups()[0]!))
+    await waitFor(() => expect(join(SOURCES[0]!, CGT)).toBeEnabled())
+    for (const name of SOURCES) expect(join(name, CGT)).toBeEnabled()
+    expect(action(`Aceptar la sugerencia ${CGT}`)).toBeEnabled()
+    expect(card()).not.toHaveTextContent('otro tipo de entidad')
+    expect(card()).not.toHaveTextContent('Ninguna variante')
+    expect(mocks.distinct).toHaveBeenCalledTimes(6)
+  })
+
+  it('merges one variant with a single write', async () => {
+    await openOnly()
+    await fireEvent.click(join(SOURCES[3]!, CGT))
+    await waitFor(() => expect(header(groups()[0]!)).toHaveTextContent('4 variantes'))
+    expect(merges()).toEqual(into(CGT, [SOURCES[3]!]))
+    expect(inCard().queryByRole('alert')).toBeNull()
+  })
+
+  it('accepts the five variants, and leaves the canonical name as it was', async () => {
+    await openOnly()
+    await fireEvent.click(action(`Aceptar la sugerencia ${CGT}`))
+    await waitFor(() => expect(groups()).toEqual([]))
+    expect(merges()).toEqual(into(CGT, SOURCES))
+    expect(inCard().queryByRole('alert')).toBeNull()
+
+    // The mentions of the place read the same as before.
+    const resolve = buildAliasResolver(rows)
+    expect([CGT, ...SOURCES].map(resolve)).toEqual(Array(6).fill(CGT))
+    expect(rows.map(({ alias }) => alias)).not.toContain(CGT)
+  })
+
+  it('never renames the shared name once another one is chosen as canonical', async () => {
+    const next = SOURCES[3]!
+    await openOnly()
+    await chooseCanonical(next)
+    expect(join(CGT, next)).toBeDisabled()
+    expect(card()).toHaveTextContent(`«${CGT}» también figura en el archivo como otro tipo`)
+    await chooseCanonical(CGT)
+    expect(join(next, CGT)).toBeEnabled()
+    expect(card()).not.toHaveTextContent('otro tipo de entidad')
+
+    await chooseCanonical(next)
+    await fireEvent.click(action(`Aceptar la sugerencia ${CGT}`))
+    const others = SOURCES.filter((name) => name !== next)
+    await waitFor(() => expect(merges()).toEqual(into(next, others)))
+  })
+
+  it('merges nothing into a name only another type has', async () => {
+    storeReference(`${ENTITY_AUTHORITIES_SETTING}_organization`, CGT)
+    archive.organization!.shift()
+    await openOnly()
+    expect(card()).toHaveTextContent(`«${CGT}» solo figura en el archivo como otro tipo de entidad`)
+    expect(card()).not.toHaveTextContent('el alias lo cambiaría')
+    expect(action(`Aceptar la sugerencia ${CGT}`)).toBeDisabled()
+    for (const name of SOURCES) expect(join(name, CGT)).toBeDisabled()
+
+    // Its own type has this one, so the rest can be merged there.
+    await chooseCanonical(SOURCES[3]!)
+    expect(join(SOURCES[0]!, SOURCES[3]!)).toBeEnabled()
+    expect(join(CGT, SOURCES[3]!)).toBeDisabled()
+  })
+
+  it('refuses a name that only another type has by the time it is accepted', async () => {
+    storeReference(`${ENTITY_AUTHORITIES_SETTING}_organization`, CGT)
+    archive.organization!.shift()
+    archive.place = []
+    await openOnly()
+    archive.place = [value(CGT, 3)]
+    await fireEvent.click(action(`Aceptar la sugerencia ${CGT}`))
+    expect(await inCard().findByRole('alert')).toHaveTextContent(
+      'el nombre canónico solo figura como otro tipo'
+    )
+    expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+
+  describe('for people', () => {
+    const FULL = 'Roberto H. Crocitto'
+    const SHORT = 'Roberto Crocitto'
+    const accept = () => fireEvent.click(action(`Aceptar la sugerencia ${FULL}`))
+
+    it('accepts a canonical name that is also a place', async () => {
+      archive = { person: [value(FULL, 30), value(SHORT, 1)], place: [value(FULL, 3)] }
+      await openOnly()
+      await accept()
+      await waitFor(() => expect(groups()).toEqual([]))
+      expect(merges()).toEqual(into(FULL, [SHORT]))
+      expect(inCard().queryByRole('alert')).toBeNull()
+    })
+
+    it.each([
+      ['a variant that is also a place', [FULL, SHORT], SHORT],
+      ['a canonical name that is only a place', [SHORT], FULL],
+    ])('refuses %s', async (_, people, place) => {
+      storeReference(ENTITY_AUTHORITIES_SETTING, FULL)
+      archive = { person: people.map((name) => value(name, 2)), place: [value(place, 3)] }
+      await openOnly()
+      await accept()
+      expect(await inCard().findByRole('alert')).toHaveTextContent('otro tipo de entidad')
+      expect(mocks.upsert).not.toHaveBeenCalled()
+    })
   })
 })

@@ -93,40 +93,49 @@ describe('loadTypedValues', () => {
 })
 
 describe('checkTypedMerge', () => {
-  it('is safe only while no name is used by another type', async () => {
+  it('is safe only while no variant is used by another type', async () => {
     archive = { person: ['San Martín', 'J. Pérez'], place: ['Gral. San Martín', 'San Martín'] }
-    expect(await checkTypedMerge('person', ['J. Pérez', 'Juan Pérez'])).toBe(true)
-    expect(await checkTypedMerge('person', ['J. Pérez', 'San Martín'])).toBe(false)
-    expect(await checkTypedMerge('place', ['Gral. San Martín', 'San Martín'])).toBe(false)
+    expect(await checkTypedMerge('person', 'Juan Pérez', ['J. Pérez'])).toBe(true)
+    expect(await checkTypedMerge('person', 'J. Pérez', ['San Martín'])).toBe(false)
+    expect(await checkTypedMerge('place', 'Gral. San Martín', ['Otro', 'San Martín'])).toBe(false)
+  })
+
+  it('leads to a name other types use only when its own type has it too', async () => {
+    archive = { person: ['San Martín', 'J. Pérez'], place: ['Gral. San Martín', 'San Martín'] }
+    expect(await checkTypedMerge('place', 'San Martín', ['Gral. San Martín'])).toBe(true)
+    expect(await checkTypedMerge('person', 'San Martín', ['Gral. San Martín'])).toBe(false)
+    expect(await checkTypedMerge('place', 'J. Pérez', ['Otro'])).toBe(false)
   })
 
   it.each(['person', 'organization', 'institution', 'date', 'misc', 'custom'])(
     'counts a name stored as %s against a place',
     async (type) => {
       archive = { place: ['Rosario', 'Rosario S.F.'], [type]: ['ROSARIO'] }
-      expect(await checkTypedMerge('place', ['Rosario S.F.', 'Rosario'])).toBe(false)
+      expect(await checkTypedMerge('place', 'Rosario S.F.', ['Rosario'])).toBe(false)
+      archive.place = ['Rosario S.F.']
+      expect(await checkTypedMerge('place', 'Rosario', ['Rosario S.F.'])).toBe(false)
     }
   )
 
   it('treats organizations and institutions as one kind', async () => {
     archive = { organization: ['Banco Nación'], institution: ['Banco Nación', 'Bco. Nación'] }
-    expect(await checkTypedMerge('organization', ['Bco. Nación', 'Banco Nación'])).toBe(true)
+    expect(await checkTypedMerge('organization', 'Banco Nación', ['Bco. Nación'])).toBe(true)
   })
 
   it('reads the archive again each time, with no query per name', async () => {
     const names = Array.from({ length: 50 }, (_, index) => `Lugar ${index}`)
     archive = { place: names }
-    expect(await checkTypedMerge('place', names)).toBe(true)
+    expect(await checkTypedMerge('place', 'Lugar', names)).toBe(true)
     const queries = distinctMock.mock.calls.length
     expect(queries).toBeLessThan(10)
 
     archive.person = ['Lugar 7']
-    expect(await checkTypedMerge('place', names)).toBe(false)
+    expect(await checkTypedMerge('place', 'Lugar', names)).toBe(false)
     expect(distinctMock).toHaveBeenCalledTimes(queries * 2)
   })
 
   it('fails instead of calling a merge safe when the archive cannot be read', async () => {
     distinctMock.mockRejectedValue(new Error('db locked'))
-    await expect(checkTypedMerge('place', ['Rosario'])).rejects.toThrow('db locked')
+    await expect(checkTypedMerge('place', 'Rosario', ['Rosario S.F.'])).rejects.toThrow('db locked')
   })
 })
