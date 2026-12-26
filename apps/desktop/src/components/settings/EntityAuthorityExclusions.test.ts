@@ -38,6 +38,17 @@ function pairs(count: number): PairExclusion[] {
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
 
 describe('EntityAuthorityExclusions', () => {
+  it('labels each category with its own heading when the people panel stays mounted', () => {
+    open([])
+    open([])
+    const panels = screen.getAllByRole('region', { name: 'Discarded matches' })
+    expect(panels).toHaveLength(2)
+    for (const panel of panels) {
+      const id = panel.getAttribute('aria-labelledby')!
+      expect(document.getElementById(id)).toBe(panel.querySelector('h2'))
+    }
+  })
+
   it('is a titled block that says when it is empty, without controls', () => {
     open([])
     expect(screen.getByRole('region', { name: 'Discarded matches' })).toHaveTextContent(

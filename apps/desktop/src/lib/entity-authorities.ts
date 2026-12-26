@@ -2,10 +2,11 @@
  * Device-local reference names and exclusions for entity disambiguation
  * (T3 of `odd/tasks/entity-disambiguation.md`, S1/S3/S8).
  *
- * Everything lives in one `app_settings` row of the open archive, which device
- * sync does not carry. The helpers are pure and return the same object when
- * nothing changes; only {@link updateAuthorityState} writes, and always over a
- * state it has just read and validated, so unreadable data is never replaced.
+ * Everything lives in `app_settings` of the open archive, which device sync does
+ * not carry: one row for people and one per other kind of entity. The helpers
+ * are pure and return the same object when nothing changes; only
+ * {@link updateAuthorityState} writes, and always over a state it has just read
+ * and validated, so unreadable data is never replaced.
  */
 import { normalizeEntityAliasKey } from '@entropia/store'
 import { settingsGet, settingsSet } from './settings'
@@ -578,12 +579,17 @@ function parseState(raw: string | null): AuthorityState {
   }
 }
 
+/** Each scope is a separate row; without one it is the row of people. */
+function settingKey(scope?: string): string {
+  return scope ? `${ENTITY_AUTHORITIES_SETTING}_${scope}` : ENTITY_AUTHORITIES_SETTING
+}
+
 /**
  * Reads the open archive's state. Rejects when the read fails or the data is
  * unreadable, so a caller never mistakes lost exclusions for an empty list.
  */
-export async function loadAuthorityState(): Promise<AuthorityState> {
-  return parseState(await settingsGet(ENTITY_AUTHORITIES_SETTING))
+export async function loadAuthorityState(scope?: string): Promise<AuthorityState> {
+  return parseState(await settingsGet(settingKey(scope)))
 }
 
 let lastUpdate: Promise<unknown> = Promise.resolve()
@@ -593,15 +599,16 @@ let lastUpdate: Promise<unknown> = Promise.resolve()
  * time, and nothing is written when the read, the change or validation fails.
  */
 export function updateAuthorityState(
-  change: (state: AuthorityState) => AuthorityState
+  change: (state: AuthorityState) => AuthorityState,
+  scope?: string
 ): Promise<AuthorityState> {
   const update = lastUpdate.then(async () => {
-    const current = await loadAuthorityState()
+    const current = await loadAuthorityState(scope)
     const next = change(current)
     if (next === current) return current
     const raw = JSON.stringify(next)
     const saved = parseState(raw)
-    await settingsSet(ENTITY_AUTHORITIES_SETTING, raw)
+    await settingsSet(settingKey(scope), raw)
     return saved
   })
   lastUpdate = update.catch(() => undefined)
