@@ -95,6 +95,28 @@ it('routes explicit merged picks through the provider callback but checks only a
   expect(props.onmodel).not.toHaveBeenCalled()
 })
 
+it('stays open when the browser blurs the trigger it replaces', async () => {
+  render(ComposerControls, props)
+  const trigger = screen.getByRole('button', { name: /vendor\/current/ })
+  trigger.focus()
+  trigger.click()
+  // A browser fires focusout on a focused element it removes; jsdom does not.
+  trigger.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  const input = await screen.findByRole('combobox')
+  await waitFor(() => expect(document.activeElement).toBe(input))
+})
+
+it('keeps the Escape that closes the picker from reaching the panel around it', async () => {
+  const onWindowKeydown = vi.fn()
+  window.addEventListener('keydown', onWindowKeydown)
+  render(ComposerControls, props)
+  await fireEvent.click(screen.getByRole('button', { name: /vendor\/current/ }))
+  await fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' })
+  window.removeEventListener('keydown', onWindowKeydown)
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(onWindowKeydown).not.toHaveBeenCalled()
+})
+
 it('discards uncommitted picker input on Escape and blur', async () => {
   render(ComposerControls, props)
   const trigger = () => screen.getByRole('button', { name: /vendor\/current/ })

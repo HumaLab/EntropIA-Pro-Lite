@@ -134,9 +134,16 @@
     const input = modelField.querySelector('input')
     if (!input) return
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') void finishEditing()
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      void finishEditing()
     })
     input.focus()
+  }
+
+  // Opening the picker removes the focused trigger, and that also fires focusout.
+  function onFocusOut(event: FocusEvent) {
+    if (event.target instanceof HTMLInputElement) editing = false
   }
 
   function pickProvider(selection: { provider: ModelRoute; modelId: string }) {
@@ -187,7 +194,7 @@
     {@attach fromAction(tooltip, () =>
       editing ? undefined : local ? t('settings.modelPicker.localHint') : shown
     )}
-    onfocusout={() => (editing = false)}
+    onfocusout={onFocusOut}
     role="group"
     aria-label={modelLabel}
   >
