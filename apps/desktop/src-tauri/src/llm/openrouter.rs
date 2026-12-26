@@ -533,8 +533,13 @@ impl OpenRouterClient {
     /// Total budget for one generation request. Generous, because a long RAG
     /// prompt against a slow model legitimately takes a while — but bounded, so
     /// a stalled connection cannot hang a flow forever. A flow someone is
-    /// watching sets a shorter one (see [`Self::with_time_limit`]).
-    pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
+    /// watching sets its own (see [`Self::with_time_limit`]).
+    const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
+    /// Budget of an answer in a chat, where the person can stop the request.
+    /// The answer arrives whole, so a model that is still thinking looks the
+    /// same as a stalled one, and cutting it off loses an answer the provider
+    /// may charge for anyway.
+    pub(crate) const ANSWER_TIME_LIMIT: Duration = Duration::from_secs(600);
     /// Connect phase only. A provider that never completes the TCP/TLS
     /// handshake should fail fast instead of burning the full request budget.
     const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -557,17 +562,22 @@ impl OpenRouterClient {
         }
     }
 
-    /// A shorter budget per request, for a flow with a person waiting. A
-    /// provider that uses it up is not asked again: the fallback is, or the
-    /// flow fails. A custom server keeps the full budget, since a local one
-    /// may be loading its model.
+    /// The budget per request of a flow with a person waiting. A provider that
+    /// uses it up is not asked again: the fallback is, or the flow fails. A
+    /// custom server never gets less than the default budget, since a local
+    /// one may be loading its model.
     pub fn with_time_limit(mut self, limit: Duration) -> Self {
         self.time_limit = Some(limit);
         self
     }
 
     fn effective_time_limit(&self) -> Option<Duration> {
-        self.time_limit.filter(|_| self.custom_endpoint.is_none())
+        let limit = self.time_limit?;
+        Some(if self.custom_endpoint.is_some() {
+            limit.max(Self::REQUEST_TIMEOUT)
+        } else {
+            limit
+        })
     }
 
     /// Whether the same provider gets another attempt.
@@ -1661,11 +1671,15 @@ mod tests {
     }
 
     #[test]
-    fn a_custom_server_keeps_the_full_time() {
-        let client = OpenRouterClient::new("secret".to_string(), "vendor/m".to_string())
-            .with_time_limit(Duration::from_secs(90))
-            .with_custom_endpoint(Some("http://localhost:11434/v1/chat/completions".into()));
-        assert_eq!(client.effective_time_limit(), None);
+    fn a_custom_server_gets_a_longer_limit_but_never_a_shorter_one() {
+        let limit_for = |asked: u64| {
+            OpenRouterClient::new("secret".to_string(), "vendor/m".to_string())
+                .with_time_limit(Duration::from_secs(asked))
+                .with_custom_endpoint(Some("http://localhost:11434/v1/chat/completions".into()))
+                .effective_time_limit()
+        };
+        assert_eq!(limit_for(20), Some(OpenRouterClient::REQUEST_TIMEOUT));
+        assert_eq!(limit_for(600), Some(Duration::from_secs(600)));
     }
 
     /// Fake OpenRouter: `/key` answers `key_status`; `/models` is public, as
