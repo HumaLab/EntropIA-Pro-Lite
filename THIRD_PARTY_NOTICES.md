@@ -71,6 +71,13 @@ Estos componentes se compilan dentro de los binarios o del bundle de interfaz y 
 | `drizzle-orm` | Capa de acceso al esquema SQLite | Apache-2.0 |
 | `@fontsource*/*` (Source Sans 3, Source Serif 4, JetBrains Mono, Inter, Literata, IBM Plex Sans, IBM Plex Mono, Lora, Atkinson Hyperlegible Next, Noto Serif, Source Code Pro) | Presets tipográficos (subconjuntos `latin` y `latin-ext`) | OFL-1.1 — avisos empaquetados en `resources/fonts/LICENSE` |
 
+## Datos incluidos en la aplicación
+
+| Datos | Propósito | Fuente | Licencia |
+| --- | --- | --- | --- |
+| GeoNames (`apps/desktop/src/lib/entity-geo-data.json`, copia del 2026-12-26) | Lista de referencia de países, capitales, ciudades y localidades argentinas para sugerir lugares (Pro y Lite) | `cities15000.zip`, `AR.zip` y `countryInfo.txt` de [GeoNames](https://www.geonames.org) (SHA-256 registrados en el archivo). Modificados por `apps/desktop/scripts/generate-entity-geo.py`: seleccionados, renombrados en español y reducidos a los nombres | **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)** — requiere atribución; se ofrecen «tal cual», sin garantía |
+| Unicode CLDR 48.0 (mismo archivo) | Nombres de países en español, obtenidos con `Intl.DisplayNames` de Node | [Unicode CLDR](https://cldr.unicode.org) | Unicode-3.0 |
+
 ## Binarios registrados en el repositorio
 
 `apps/desktop/src-tauri/binary-provenance.json` registra cada binario almacenado en el repositorio (hash SHA-256, tamaño, origen y, para los de upstream, archivo y release exactos). El comando `pnpm binaries:check` valida el manifiesto sin conexión y `pnpm binaries:verify-upstream` vuelve a contrastar los binarios contra sus fuentes originales; el workflow **Verify Binaries** (job `Verify binary provenance`) ejecuta ambas comprobaciones. Los modelos MNN de OCR de Pro figuran como archivos incorporados (*vendored*), ya que no se registró la versión de origen ni la herramienta exacta de conversión.
