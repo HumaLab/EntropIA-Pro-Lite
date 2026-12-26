@@ -3756,7 +3756,7 @@ export const pt: PartialDictionary = {
   'entityAliases.error.generic': 'Não foi possível salvar o alias.',
   'entityAliases.suggestions.title': 'Sugestões',
   'entityAliases.suggestions.description':
-    'Grupos que parecem a mesma pessoa (sobrenome em comum, iniciais, tratamentos). Nada é fundido automaticamente: cada grupo é aceito ou descartado.',
+    'Grupos que parecem a mesma pessoa (sobrenome em comum, iniciais, tratamentos). Nada é fundido automaticamente: cada grupo é aceito ou descartado, e você pode remover os nomes que não pertencem a ele.',
   'entityAliases.suggestions.empty':
     'Nenhuma sugestão no momento: não há grupos de menções semelhantes entre as pessoas do arquivo.',
   'entityAliases.suggestions.loading': 'Procurando sugestões…',
@@ -3767,6 +3767,7 @@ export const pt: PartialDictionary = {
   'entityAliases.suggestions.accepting': 'Aceitando…',
   'entityAliases.suggestions.discard': 'Descartar',
   'entityAliases.suggestions.discardAria': 'Descartar a sugestão {canonical}',
+  'entityAliases.suggestions.removeNameAria': 'Remover {name} da sugestão {canonical}',
   'entityAliases.suggestions.canonicalLabel': 'Nome canônico',
   'entityAliases.suggestions.canonicalAria': 'Nome canônico: {canonical}. Escolha outro do grupo',
   'navegador.title': 'Navegador',

@@ -3864,7 +3864,7 @@ const es = {
   'entityAliases.error.generic': 'No se pudo guardar el alias.',
   'entityAliases.suggestions.title': 'Sugerencias',
   'entityAliases.suggestions.description':
-    'Grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Nada se une solo: cada grupo se acepta o se descarta.',
+    'Grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Nada se une solo: cada grupo se acepta o se descarta, y podés quitar los nombres que no correspondan.',
   'entityAliases.suggestions.empty':
     'Sin sugerencias por ahora: no hay grupos de menciones parecidas entre las personas del archivo.',
   'entityAliases.suggestions.loading': 'Buscando sugerencias…',
@@ -3875,6 +3875,7 @@ const es = {
   'entityAliases.suggestions.accepting': 'Aceptando…',
   'entityAliases.suggestions.discard': 'Descartar',
   'entityAliases.suggestions.discardAria': 'Descartar la sugerencia {canonical}',
+  'entityAliases.suggestions.removeNameAria': 'Quitar {name} de la sugerencia {canonical}',
   'entityAliases.suggestions.canonicalLabel': 'Nombre canónico',
   'entityAliases.suggestions.canonicalAria': 'Nombre canónico: {canonical}. Elegí otro del grupo',
   'item.entityType.person': 'Persona',
@@ -8327,7 +8328,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'entityAliases.error.generic': 'Could not save the alias.',
   'entityAliases.suggestions.title': 'Suggestions',
   'entityAliases.suggestions.description':
-    'Groups that look like the same person (shared surname, initials, honorifics). Nothing is merged automatically: each group is accepted or dismissed.',
+    'Groups that look like the same person (shared surname, initials, honorifics). Nothing is merged automatically: each group is accepted or dismissed, and you can remove the names that do not belong.',
   'entityAliases.suggestions.empty':
     'No suggestions right now: there are no similar mention groups among the people in the archive.',
   'entityAliases.suggestions.loading': 'Looking for suggestions…',
@@ -8338,6 +8339,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'entityAliases.suggestions.accepting': 'Accepting…',
   'entityAliases.suggestions.discard': 'Dismiss',
   'entityAliases.suggestions.discardAria': 'Dismiss the suggestion {canonical}',
+  'entityAliases.suggestions.removeNameAria': 'Remove {name} from the suggestion {canonical}',
   'entityAliases.suggestions.canonicalLabel': 'Canonical name',
   'entityAliases.suggestions.canonicalAria':
     'Canonical name: {canonical}. Choose another from the group',

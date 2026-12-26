@@ -3823,7 +3823,7 @@ export const fr: PartialDictionary = {
   'entityAliases.error.generic': 'Impossible d’enregistrer l’alias.',
   'entityAliases.suggestions.title': 'Suggestions',
   'entityAliases.suggestions.description':
-    'Groupes qui semblent désigner la même personne (nom de famille commun, initiales, titres de civilité). Rien n’est fusionné automatiquement : chaque groupe est accepté ou écarté.',
+    'Groupes qui semblent désigner la même personne (nom de famille commun, initiales, titres de civilité). Rien n’est fusionné automatiquement : chaque groupe est accepté ou écarté, et vous pouvez retirer les noms qui n’en font pas partie.',
   'entityAliases.suggestions.empty':
     'Aucune suggestion pour le moment : il n’y a pas de groupes de mentions similaires parmi les personnes de l’archive.',
   'entityAliases.suggestions.loading': 'Recherche de suggestions…',
@@ -3834,6 +3834,7 @@ export const fr: PartialDictionary = {
   'entityAliases.suggestions.accepting': 'Acceptation…',
   'entityAliases.suggestions.discard': 'Écarter',
   'entityAliases.suggestions.discardAria': 'Écarter la suggestion {canonical}',
+  'entityAliases.suggestions.removeNameAria': 'Retirer {name} de la suggestion {canonical}',
   'entityAliases.suggestions.canonicalLabel': 'Nom canonique',
   'entityAliases.suggestions.canonicalAria':
     'Nom canonique : {canonical}. Choisissez-en un autre dans le groupe',

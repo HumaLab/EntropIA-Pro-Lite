@@ -8,6 +8,7 @@
    * AgentParametersTab layout (Card, section copy, inline editing).
    */
   import { onMount } from 'svelte'
+  import { SvelteSet } from 'svelte/reactivity'
   import type { EntityAlias } from '@entropia/store'
   import { normalizeEntityAliasKey } from '@entropia/store'
   import {
@@ -43,26 +44,55 @@
   /** The canonical the owner picked per suggestion, keyed by the suggested one. */
   let chosenCanonical = $state<Record<string, string>>({})
 
-  function canonicalOf(suggestion: EntityAliasSuggestion): string {
-    return chosenCanonical[normalizeEntityAliasKey(suggestion.canonical)] ?? suggestion.canonical
+  /**
+   * Normalized names the owner removed one by one. Like `dismissedKeys`, they
+   * live as long as this tab. They are filtered out after grouping, never
+   * before: taking a name out of the input could regroup the remaining ones.
+   */
+  const removedKeys = new SvelteSet<string>()
+  /** Mentions per normalized name, to leave removed names out of the total. */
+  let mentionsByKey = $state.raw<ReadonlyMap<string, number>>(new Map())
+
+  /** A suggestion as shown: only the names the owner has not removed. */
+  interface VisibleSuggestion {
+    /** Identity of the group: its suggested canonical, even once removed. */
+    key: string
+    source: EntityAliasSuggestion
+    names: string[]
+    canonical: string
+    /** Every remaining name but the canonical: each becomes an alias. */
+    aliases: string[]
+    mentions: number
   }
 
-  /** Every name of the group but the chosen canonical: each becomes an alias. */
-  function aliasesOf(suggestion: EntityAliasSuggestion): string[] {
-    const canonical = canonicalOf(suggestion)
-    return [suggestion.canonical, ...suggestion.variants].filter((name) => name !== canonical)
+  const visibleSuggestions = $derived(
+    suggestions.map(toVisible).filter((suggestion) => suggestion.aliases.length > 0)
+  )
+
+  function toVisible(source: EntityAliasSuggestion): VisibleSuggestion {
+    const key = normalizeEntityAliasKey(source.canonical)
+    const names: string[] = []
+    let mentions = source.totalMentions
+    for (const name of [source.canonical, ...source.variants]) {
+      const nameKey = normalizeEntityAliasKey(name)
+      if (removedKeys.has(nameKey)) mentions -= mentionsByKey.get(nameKey) ?? 0
+      else names.push(name)
+    }
+    const chosen = chosenCanonical[key]
+    // The chosen name may be gone after a reload: fall back to the first left.
+    const canonical = names.find((name) => name === chosen) ?? names[0] ?? source.canonical
+    const aliases = names.filter((name) => name !== canonical)
+    return { key, source, names, canonical, aliases, mentions }
   }
 
-  function canonicalItems(suggestion: EntityAliasSuggestion): ToolbarMenuItem[] {
-    const key = normalizeEntityAliasKey(suggestion.canonical)
-    const current = canonicalOf(suggestion)
-    return [suggestion.canonical, ...suggestion.variants].map((name) => ({
+  function canonicalItems(suggestion: VisibleSuggestion): ToolbarMenuItem[] {
+    return suggestion.names.map((name) => ({
       kind: 'radio' as const,
       id: name,
       label: name,
-      checked: name === current,
+      checked: name === suggestion.canonical,
       onselect: () => {
-        chosenCanonical = { ...chosenCanonical, [key]: name }
+        chosenCanonical = { ...chosenCanonical, [suggestion.key]: name }
       },
     }))
   }
@@ -97,6 +127,13 @@
     suggestionsError = null
     try {
       const values = await getStore().entities.listDistinctValues({ types: ['person'] })
+      // Several raw spellings can share a normalized name: add their counts up.
+      const counts: Map<string, number> = new Map()
+      for (const { value, mentions } of values) {
+        const nameKey = normalizeEntityAliasKey(value)
+        counts.set(nameKey, (counts.get(nameKey) ?? 0) + mentions)
+      }
+      mentionsByKey = counts
       suggestions = suggestEntityAliases({ values, aliases, dismissedKeys })
     } catch (suggestionsFailure) {
       const detail =
@@ -111,18 +148,16 @@
   }
 
   /**
-   * Accepts one suggestion (S5): one alias row per name of the group, all
+   * Accepts one suggestion (S5): one alias row per remaining name, all
    * pointing at the canonical the owner left chosen. On any refusal
    * the readable message is shown and the suggestion stays, so the owner can
    * fix the canonical and retry from «Es la misma persona que…».
    */
-  async function acceptSuggestion(suggestion: EntityAliasSuggestion): Promise<void> {
-    const key = normalizeEntityAliasKey(suggestion.canonical)
+  async function acceptSuggestion(suggestion: VisibleSuggestion): Promise<void> {
     if (acceptingKey) return
-    acceptingKey = key
+    acceptingKey = suggestion.key
     suggestionsError = null
-    const canonical = canonicalOf(suggestion)
-    const variants = aliasesOf(suggestion)
+    const { canonical, aliases: variants } = suggestion
     let failedVariant = variants[0] ?? canonical
     try {
       for (const variant of variants) {
@@ -130,7 +165,7 @@
         await getStore().entityAliases.upsert({ alias: variant, canonical })
       }
       await refreshEntityAliases()
-      suggestions = suggestions.filter((item) => item !== suggestion)
+      suggestions = suggestions.filter((item) => item !== suggestion.source)
       await load()
     } catch (acceptFailure) {
       suggestionsError = describeEntityAliasError(acceptFailure, failedVariant, canonical, t)
@@ -140,9 +175,14 @@
   }
 
   /** Hides a suggestion for this session only (S6: rejected, never merged). */
-  function dismissSuggestion(suggestion: EntityAliasSuggestion): void {
-    dismissedKeys.add(normalizeEntityAliasKey(suggestion.canonical))
-    suggestions = suggestions.filter((item) => item !== suggestion)
+  function dismissSuggestion(suggestion: VisibleSuggestion): void {
+    dismissedKeys.add(suggestion.key)
+    suggestions = suggestions.filter((item) => item !== suggestion.source)
+  }
+
+  /** Takes one name out of its suggestion for this session; saves nothing. */
+  function removeName(name: string): void {
+    removedKeys.add(normalizeEntityAliasKey(name))
   }
 
   function startEditing(row: EntityAlias): void {
@@ -294,14 +334,13 @@
 
     {#if suggestionsLoading}
       <p class="entity-aliases__note">{t('entityAliases.suggestions.loading')}</p>
-    {:else if suggestions.length === 0}
+    {:else if visibleSuggestions.length === 0}
       <p class="entity-aliases__note">{t('entityAliases.suggestions.empty')}</p>
     {:else}
       <ul class="entity-aliases__list">
-        {#each suggestions as suggestion, index (normalizeEntityAliasKey(suggestion.canonical))}
-          {const suggestionKey = $derived(normalizeEntityAliasKey(suggestion.canonical))}
+        {#each visibleSuggestions as suggestion, index (suggestion.key)}
           <li class="entity-aliases__row" data-testid={`entity-alias-suggestion-${index}`}>
-            <span class="entity-aliases__pair">
+            <span class="entity-aliases__pair entity-aliases__pair--suggestion">
               <ToolbarMenu
                 label={t('entityAliases.suggestions.canonicalLabel')}
                 items={canonicalItems(suggestion)}
@@ -312,19 +351,40 @@
                     variant="quiet"
                     size="sm"
                     {open}
-                    label={canonicalOf(suggestion)}
+                    label={suggestion.canonical}
                     aria-label={t('entityAliases.suggestions.canonicalAria', {
-                      canonical: canonicalOf(suggestion),
+                      canonical: suggestion.canonical,
                     })}
                     disabled={acceptingKey !== null}
                   />
                 {/snippet}
               </ToolbarMenu>
               <span class="entity-aliases__arrow" aria-hidden="true">←</span>
-              <span class="entity-aliases__alias">{aliasesOf(suggestion).join(', ')}</span>
+              {#each suggestion.aliases as name (name)}
+                {const removeLabel = $derived(
+                  t('entityAliases.suggestions.removeNameAria', {
+                    name,
+                    canonical: suggestion.canonical,
+                  })
+                )}
+                <span class="entity-aliases__variant">
+                  <span class="entity-aliases__alias" data-testid="entity-alias-suggestion-variant">
+                    {name}
+                  </span>
+                  <IconButton
+                    size="xs"
+                    label={removeLabel}
+                    title={removeLabel}
+                    disabled={acceptingKey !== null}
+                    onclick={() => removeName(name)}
+                  >
+                    <ActionIcon name="close" size={12} />
+                  </IconButton>
+                </span>
+              {/each}
             </span>
             <span class="entity-aliases__note entity-aliases__meta">
-              {t('entityAliases.suggestions.mentions', { count: suggestion.totalMentions })}
+              {t('entityAliases.suggestions.mentions', { count: suggestion.mentions })}
             </span>
             <span class="entity-aliases__row-actions">
               <IconButton
@@ -356,7 +416,7 @@
                 <ActionIcon name="close" size={14} />
               </IconButton>
             </span>
-            {#if acceptingKey === suggestionKey}
+            {#if acceptingKey === suggestion.key}
               <span class="entity-aliases__note" role="status">
                 {t('entityAliases.suggestions.accepting')}
               </span>
@@ -447,6 +507,18 @@
     min-width: 0;
     font-size: var(--font-size-sm);
     overflow-wrap: anywhere;
+  }
+
+  .entity-aliases__pair--suggestion {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .entity-aliases__variant {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
   }
 
   .entity-aliases__alias {

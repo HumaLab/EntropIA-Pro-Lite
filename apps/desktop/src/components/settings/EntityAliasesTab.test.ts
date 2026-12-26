@@ -59,6 +59,13 @@ function rowOrder(): string[] {
     .map((element) => element.getAttribute('data-testid')?.replace('entity-alias-row-', '') ?? '')
 }
 
+/** The names a suggestion would turn into aliases, in display order. */
+function variantNames(suggestion: HTMLElement): string[] {
+  return within(suggestion)
+    .queryAllByTestId('entity-alias-suggestion-variant')
+    .map((element) => element.textContent?.trim() ?? '')
+}
+
 describe('EntityAliasesTab', () => {
   it('lists every alias sorted by canonical name, then by alias', async () => {
     render(EntityAliasesTab)
@@ -246,7 +253,7 @@ describe('EntityAliasesTab suggestions (T5)', () => {
     await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Mdme. Cuevas' }))
 
     // The chosen name leaves the variants and the suggested one joins them.
-    expect(within(suggestion).getByText('Carmela Cuevas, C. Cuevas')).toBeInTheDocument()
+    expect(variantNames(suggestion)).toEqual(['Carmela Cuevas', 'C. Cuevas'])
     await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
 
     await waitFor(() => expect(upsertMock).toHaveBeenCalledTimes(2))
@@ -294,5 +301,154 @@ describe('EntityAliasesTab suggestions (T5)', () => {
 
     await waitFor(() => expect(screen.queryByTestId('entity-alias-suggestion-0')).toBeNull())
     expect(upsertMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('EntityAliasesTab: removing single names from a suggestion', () => {
+  const CROCITTO = [
+    { value: 'Roberto H. Crocitto', mentions: 5 },
+    { value: 'Roberto Crocitto', mentions: 4 },
+    { value: 'Sr. Roberto Crocitto', mentions: 2 },
+    { value: 'Crocitto', mentions: 1 },
+    // Same normalized name as the row above: both counts belong to it.
+    { value: 'CROCITTO', mentions: 3 },
+  ]
+
+  beforeEach(() => {
+    listMock.mockResolvedValue([])
+    distinctValuesMock.mockResolvedValue(CROCITTO)
+  })
+
+  async function removeName(name: string, canonical = 'Roberto H. Crocitto'): Promise<void> {
+    await fireEvent.click(
+      screen.getByRole('button', { name: `Quitar ${name} de la sugerencia ${canonical}` })
+    )
+  }
+
+  async function chooseCanonical(suggestion: HTMLElement, name: string): Promise<void> {
+    await fireEvent.click(within(suggestion).getByRole('button', { name: /^Nombre canónico/ }))
+    await fireEvent.click(screen.getByRole('menuitemradio', { name }))
+  }
+
+  async function canonicalOptions(suggestion: HTMLElement): Promise<string[]> {
+    await fireEvent.click(within(suggestion).getByRole('button', { name: /^Nombre canónico/ }))
+    return screen.getAllByRole('menuitemradio').map((option) => option.textContent?.trim() ?? '')
+  }
+
+  it('removes one name, also from the canonical menu, and accepts only the rest', async () => {
+    render(EntityAliasesTab)
+    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    expect(variantNames(suggestion)).toEqual([
+      'Crocitto',
+      'Roberto Crocitto',
+      'Sr. Roberto Crocitto',
+    ])
+    expect(within(suggestion).getByText('15 menciones')).toBeInTheDocument()
+
+    await removeName('Crocitto')
+
+    expect(variantNames(suggestion)).toEqual(['Roberto Crocitto', 'Sr. Roberto Crocitto'])
+    expect(within(suggestion).getByText('11 menciones')).toBeInTheDocument()
+    expect(upsertMock).not.toHaveBeenCalled()
+    expect(deleteMock).not.toHaveBeenCalled()
+    expect(await canonicalOptions(suggestion)).toEqual([
+      'Roberto H. Crocitto',
+      'Roberto Crocitto',
+      'Sr. Roberto Crocitto',
+    ])
+
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    await waitFor(() => expect(listMock.mock.calls.length).toBeGreaterThan(1))
+    expect(upsertMock.mock.calls.map(([input]) => input)).toEqual([
+      { alias: 'Roberto Crocitto', canonical: 'Roberto H. Crocitto' },
+      { alias: 'Sr. Roberto Crocitto', canonical: 'Roberto H. Crocitto' },
+    ])
+  })
+
+  it('hides the group when its last name is removed', async () => {
+    render(EntityAliasesTab)
+    await screen.findByTestId('entity-alias-suggestion-0')
+
+    await removeName('Crocitto')
+    await removeName('Roberto Crocitto')
+    await removeName('Sr. Roberto Crocitto')
+
+    expect(screen.queryByTestId('entity-alias-suggestion-0')).toBeNull()
+    expect(screen.getByText(/Sin sugerencias por ahora/)).toBeInTheDocument()
+    expect(upsertMock).not.toHaveBeenCalled()
+  })
+
+  it('removes the originally suggested name once another canonical is chosen', async () => {
+    render(EntityAliasesTab)
+    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+
+    await chooseCanonical(suggestion, 'Roberto Crocitto')
+    await removeName('Roberto H. Crocitto', 'Roberto Crocitto')
+
+    expect(variantNames(suggestion)).toEqual(['Crocitto', 'Sr. Roberto Crocitto'])
+    expect(
+      screen.getByRole('button', { name: 'Aceptar la sugerencia Roberto Crocitto' })
+    ).toBeInTheDocument()
+    expect(await canonicalOptions(suggestion)).toEqual([
+      'Crocitto',
+      'Roberto Crocitto',
+      'Sr. Roberto Crocitto',
+    ])
+
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    await waitFor(() => expect(listMock.mock.calls.length).toBeGreaterThan(1))
+    expect(upsertMock.mock.calls.map(([input]) => input)).toEqual([
+      { alias: 'Crocitto', canonical: 'Roberto Crocitto' },
+      { alias: 'Sr. Roberto Crocitto', canonical: 'Roberto Crocitto' },
+    ])
+  })
+
+  it('keeps a name removed when the canonical changes and after a reload', async () => {
+    listMock.mockResolvedValue(ROWS)
+    render(EntityAliasesTab)
+    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+
+    await removeName('Crocitto')
+    await chooseCanonical(suggestion, 'Sr. Roberto Crocitto')
+    expect(variantNames(suggestion)).toEqual(['Roberto H. Crocitto', 'Roberto Crocitto'])
+
+    // Deleting an alias reloads the list and recomputes the suggestions.
+    await fireEvent.click(screen.getByTestId('entity-alias-delete-a1'))
+    const dialog = await screen.findByRole('dialog')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    await waitFor(() => expect(distinctValuesMock).toHaveBeenCalledTimes(2))
+
+    expect(variantNames(await screen.findByTestId('entity-alias-suggestion-0'))).toEqual([
+      'Roberto H. Crocitto',
+      'Roberto Crocitto',
+    ])
+  })
+
+  it('still discards the whole group after its original canonical was removed', async () => {
+    listMock.mockResolvedValue(ROWS)
+    render(EntityAliasesTab)
+    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    await chooseCanonical(suggestion, 'Roberto Crocitto')
+    await removeName('Roberto H. Crocitto', 'Roberto Crocitto')
+
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-discard-0'))
+    expect(screen.queryByTestId('entity-alias-suggestion-0')).toBeNull()
+
+    await fireEvent.click(screen.getByTestId('entity-alias-delete-a1'))
+    const dialog = await screen.findByRole('dialog')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    await waitFor(() => expect(distinctValuesMock).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText(/Sin sugerencias por ahora/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['es', 'Quitar Crocitto de la sugerencia Roberto H. Crocitto'],
+    ['en', 'Remove Crocitto from the suggestion Roberto H. Crocitto'],
+    ['fr', 'Retirer Crocitto de la suggestion Roberto H. Crocitto'],
+    ['pt', 'Remover Crocitto da sugestão Roberto H. Crocitto'],
+  ] as const)('labels the remove control in %s', async (language, name) => {
+    locale.set(language)
+    render(EntityAliasesTab)
+    expect(await screen.findByRole('button', { name })).toBeInTheDocument()
   })
 })
