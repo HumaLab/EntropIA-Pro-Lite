@@ -65,13 +65,18 @@ describe('an unavailable action still says why', () => {
     // it. The Button must not carry a title of its own: it is disabled exactly
     // when there is something to explain, and a disabled button receives no
     // pointer events, so that tooltip would never appear.
-    expect(SOURCE).toContain('<li class="agent__action" use:tooltip={actionTitle(action)}>')
+    expect(SOURCE).toContain(
+      '<li class="agent__action" {@attach fromAction(tooltip, () => actionTitle(action))}>'
+    )
     expect(SOURCE).toMatch(/function actionTitle[\s\S]*?writing\.agentUnavailable/)
 
     // Neither a native title nor a tooltip of its own: the reason belongs to
     // the item, which stays hoverable while the button is disabled.
     const button = SOURCE.slice(SOURCE.indexOf('<Button'), SOURCE.indexOf('</Button>'))
-    expect([button.includes('title='), button.includes('use:tooltip')]).toEqual([false, false])
+    expect([button.includes('title='), button.includes('fromAction(tooltip')]).toEqual([
+      false,
+      false,
+    ])
   })
 
   it('keeps the words in the document for a screen reader', () => {
@@ -128,7 +133,7 @@ describe('every action has both a face and a full name', () => {
   it('shows the short label and keeps the full one for hover', () => {
     expect(SOURCE).toContain('t(`writing.agentActionShort.${action.id}` as I18nKey)')
     expect(SOURCE).toContain('t(`writing.agentAction.${action.id}` as I18nKey)')
-    expect(SOURCE).toContain('use:tooltip={actionTitle(action)}')
+    expect(SOURCE).toContain('fromAction(tooltip, () => actionTitle(action))')
   })
 
   it('does not put the full name in an aria-label', () => {

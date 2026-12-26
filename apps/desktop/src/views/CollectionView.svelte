@@ -1406,8 +1406,7 @@
     : ''}"
 >
   <div
-    class="collection-view page-shell"
-    class:drag-active={dragActive}
+    class={['collection-view page-shell', { 'drag-active': dragActive }]}
     bind:this={scrollEl}
     data-testid="collection-scroll"
     onscroll={handleGridScroll}
@@ -1512,7 +1511,7 @@
     {/if}
 
     {#if ownSending}
-      {@const percent = sendingPercent(ownSending)}
+      {const percent = $derived(sendingPercent(ownSending))}
       <div class="collection-publish-progress" role="status">
         <p class="surface-message">{ownSendingLabel}</p>
         <ProgressBar
@@ -1773,7 +1772,7 @@
         onwindowchange={handleWindowChange}
       >
         {#snippet item(entry)}
-          {@const meta = getItemAssetMeta(entry.id)}
+          {const meta = $derived(getItemAssetMeta(entry.id))}
           <ItemCard
             id={entry.id}
             title={entry.title}

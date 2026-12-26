@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * A post or news note with its readers' comments, read as text: the post on
    * top, every comment below it with who wrote it, when, and whom it answers.
@@ -134,8 +135,8 @@
 {/snippet}
 
 {#if detail}
-  {@const comment = selectedIndex > 0 ? commentAt(selectedIndex) : null}
-  {@const parent = selectedIndex > 0 ? parentOf(selectedIndex) : null}
+  {const comment = $derived(selectedIndex > 0 ? commentAt(selectedIndex) : null)}
+  {const parent = $derived(selectedIndex > 0 ? parentOf(selectedIndex) : null)}
   <div class="social-thread" data-testid="social-detail">
     <div class="social-thread__bar">
       <Button variant="secondary" size="sm" onclick={() => (detail = false)}>
@@ -205,8 +206,7 @@
 {:else}
   <div class="social-thread" bind:this={listEl} data-testid="social-thread">
     <div
-      class="social-thread__card social-thread__post"
-      class:is-selected={selectedIndex === 0}
+      class={['social-thread__card social-thread__post', { 'is-selected': selectedIndex === 0 }]}
       data-page="0"
     >
       <button type="button" class="social-thread__open" onclick={() => open(0)}>
@@ -222,15 +222,17 @@
 
     <ol class="social-thread__comments">
       {#each { length: Math.min(commentCount, shown) } as _, offset (offset)}
-        {@const index = offset + 1}
-        {@const comment = commentAt(index)}
-        <li class:social-thread__reply={!!comment?.replyTo}>
+        {const index = $derived(offset + 1)}
+        {const comment = $derived(commentAt(index))}
+        <li class={{ 'social-thread__reply': !!comment?.replyTo }}>
           <button
             type="button"
-            class="social-thread__card social-thread__comment"
-            class:is-selected={selectedIndex === index}
+            class={[
+              'social-thread__card social-thread__comment',
+              { 'is-selected': selectedIndex === index },
+            ]}
             data-page={index}
-            use:tooltip={translate('collection.social.openDetail')}
+            {@attach fromAction(tooltip, () => translate('collection.social.openDetail'))}
             onclick={() => open(index)}
           >
             {@render commentBody(index, comment)}

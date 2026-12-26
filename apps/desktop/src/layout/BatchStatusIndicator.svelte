@@ -157,8 +157,10 @@
   <span class="batch-indicator__sep" aria-hidden="true">·</span>
   <button
     type="button"
-    class="batch-indicator"
-    class:batch-indicator--running={failedCount === 0 && !parkedBibliography}
+    class={[
+      'batch-indicator',
+      { 'batch-indicator--running': failedCount === 0 && !parkedBibliography },
+    ]}
     onclick={openBatchTab}
     aria-label={`${t('batch.openBatchTab')} — ${label}`}
   >

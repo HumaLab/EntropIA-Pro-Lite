@@ -4,6 +4,7 @@
   What it is about is kept either way; running it again replaces it.
 -->
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { Button, tooltip } from '@entropia/ui'
 
   let {
@@ -34,7 +35,9 @@
   <!-- One line whatever the width: the message gives way and the action never
        wraps or shrinks. The full message stays in the tooltip (the app's own, not a native title). -->
   <div class="notice">
-    <span class="notice__message" role="status" use:tooltip={message}>{message}</span>
+    <span class="notice__message" role="status" {@attach fromAction(tooltip, () => message)}>
+      {message}
+    </span>
     <Button
       variant="secondary"
       size="sm"

@@ -95,6 +95,7 @@ export default defineConfig({
       // reader): the legacy build, the only one macOS Safari can run.
       'pdfjs-dist/legacy/build/pdf.mjs',
       'svelte',
+      'svelte/attachments',
       'svelte/store',
     ],
     noDiscovery: true,

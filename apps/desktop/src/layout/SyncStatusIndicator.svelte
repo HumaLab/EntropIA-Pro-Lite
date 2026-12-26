@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * Cloud-sync status indicator for the AppShell statusbar (DESIGN §11).
    * Subscribes to the module-level SyncStore (fed by the `sync:status` Tauri
@@ -140,10 +141,9 @@
   <span class="sync-indicator__sep" aria-hidden="true">·</span>
   <button
     type="button"
-    class="sync-indicator"
-    class:sync-indicator--syncing={status.state === 'syncing'}
+    class={['sync-indicator', { 'sync-indicator--syncing': status.state === 'syncing' }]}
     onclick={openSyncSettings}
-    use:tooltip={statusTooltip}
+    {@attach fromAction(tooltip, () => statusTooltip)}
     aria-label={`${t('sync.statusbar.openSettings')} — ${label}`}
   >
     <StatusBadge {variant} size="sm" class="sync-indicator__badge">{label}</StatusBadge>

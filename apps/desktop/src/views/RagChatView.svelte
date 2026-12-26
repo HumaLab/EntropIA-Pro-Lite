@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import DraftDictation from '../components/DraftDictation.svelte'
   import { tooltip } from '@entropia/ui'
   import { onDestroy, tick, untrack } from 'svelte'
@@ -838,14 +839,22 @@
 
         {#each $ragChat.messages as message, index (index)}
           <div
-            class="rag-chat__message-row"
-            class:rag-chat__message-row--user={message.role === 'user'}
-            class:rag-chat__message-row--assistant={message.role === 'assistant'}
+            class={[
+              'rag-chat__message-row',
+              {
+                'rag-chat__message-row--user': message.role === 'user',
+                'rag-chat__message-row--assistant': message.role === 'assistant',
+              },
+            ]}
           >
             <article
-              class="rag-chat__bubble"
-              class:rag-chat__bubble--user={message.role === 'user'}
-              class:rag-chat__bubble--assistant={message.role === 'assistant'}
+              class={[
+                'rag-chat__bubble',
+                {
+                  'rag-chat__bubble--user': message.role === 'user',
+                  'rag-chat__bubble--assistant': message.role === 'assistant',
+                },
+              ]}
             >
               {#if message.role === 'assistant'}
                 <div class="rag-chat__content rag-chat__markdown">
@@ -878,11 +887,11 @@
                   <h2 class="rag-chat__sources-title">{$currentLocale && t('ragChat.sources')}</h2>
                   <ul class="rag-chat__sources-list">
                     {#each message.sources as source (`${source.index}-${source.assetId}`)}
-                      {@const timestamp = sourceTimestamp(source)}
-                      {@const bibliography = source.bibliography}
-                      {@const openLabel = bibliography
-                        ? t('ragChat.openPassage')
-                        : t('ragChat.openSource')}
+                      {const timestamp = $derived(sourceTimestamp(source))}
+                      {const bibliography = $derived(source.bibliography)}
+                      {const openLabel = $derived(
+                        bibliography ? t('ragChat.openPassage') : t('ragChat.openSource')
+                      )}
                       <li>
                         <button
                           type="button"
@@ -890,7 +899,7 @@
                           onclick={() => openSource(source)}
                           aria-label={$currentLocale &&
                             `${openLabel}: [${source.index}] ${source.itemTitle}`}
-                          use:tooltip={$currentLocale && openLabel}
+                          {@attach fromAction(tooltip, () => $currentLocale && openLabel)}
                         >
                           <span class="rag-chat__source-heading">
                             <span class="rag-chat__source-ref">[{source.index}]</span>
@@ -1135,9 +1144,13 @@
         <ul class="rag-chat__conversations">
           {#each visibleConversations as conversation (conversation.id)}
             <li
-              class="rag-chat__conversation"
-              class:rag-chat__conversation--active={conversation.id ===
-                $ragChat.activeConversationId}
+              class={[
+                'rag-chat__conversation',
+                {
+                  'rag-chat__conversation--active':
+                    conversation.id === $ragChat.activeConversationId,
+                },
+              ]}
             >
               {#if editingConversationId === conversation.id}
                 <div class="rag-chat__conversation-title-field">

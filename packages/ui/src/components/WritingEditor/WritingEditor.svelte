@@ -1217,7 +1217,7 @@
                     <span class="writing-editor__sep" aria-hidden="true"></span>
                   {/if}
                   {#if tool.palette}
-                    {@const palette = tool.palette}
+                    {const palette = $derived(tool.palette)}
                     <ToolbarMenu label={tool.label}>
                       {#snippet trigger(props, { open })}
                         <IconButton
@@ -1268,9 +1268,13 @@
                   {/if}
                   {#if tool.id === 'dictate' && (dictation.state === 'recording' || dictation.state === 'transcribing')}
                     <span
-                      class="writing-editor__dictation-status"
-                      class:writing-editor__dictation-status--recording={dictation.state ===
-                        'recording'}
+                      class={[
+                        'writing-editor__dictation-status',
+                        {
+                          'writing-editor__dictation-status--recording':
+                            dictation.state === 'recording',
+                        },
+                      ]}
                       data-testid="writing-editor-dictation-timer"
                     >
                       {dictation.state === 'recording'
@@ -1348,8 +1352,10 @@
 
       {#if ondictate && dictation.message}
         <p
-          class="writing-editor__dictation-message"
-          class:writing-editor__dictation-message--error={dictation.state === 'error'}
+          class={[
+            'writing-editor__dictation-message',
+            { 'writing-editor__dictation-message--error': dictation.state === 'error' },
+          ]}
           role="status"
           data-testid="writing-editor-dictation-message"
         >

@@ -31,8 +31,10 @@
 </script>
 
 <div
-  class={['disclosure', `disclosure--${variant}`, `disclosure--${size}`, className]}
-  class:disclosure--open={open}
+  class={[
+    ['disclosure', `disclosure--${variant}`, `disclosure--${size}`, className],
+    { 'disclosure--open': open },
+  ]}
 >
   <button
     id={headerId}

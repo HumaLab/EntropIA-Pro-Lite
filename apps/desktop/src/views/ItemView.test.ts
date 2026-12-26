@@ -8016,14 +8016,16 @@ describe('ItemView Escape behavior', () => {
   // no width bound of their own, so a long file name/path overflowed past
   // the right panel's edge instead of eliding. Both must clip with an
   // ellipsis inside the card, and the full text must stay reachable through
-  // the shared `use:tooltip` action (never a native `title` attribute).
+  // the shared `tooltip` action (never a native `title` attribute).
   it('keeps the active-document title and path inside the right panel card', () => {
     const source = readFileSync(resolve(import.meta.dirname, 'ItemView.svelte'), 'utf-8')
 
     expect(source).toMatch(/import\s*\{[^}]*\btooltip\b[^}]*\}\s*from\s*'@entropia\/ui'/s)
-    expect(source).toMatch(/<h2 class="item-title"[^>]*use:tooltip={item\.title}[^>]*>/)
     expect(source).toMatch(
-      /<p class="item-header__meta"[^>]*use:tooltip={activeAssetSummary}[^>]*>/
+      /<h2 class="item-title" {@attach fromAction\(tooltip, \(\) => item\?\.title\)}>/
+    )
+    expect(source).toMatch(
+      /<p class="item-header__meta" {@attach fromAction\(tooltip, \(\) => activeAssetSummary\)}>/
     )
     expect(source).not.toMatch(/<h2 class="item-title"[^>]*\btitle=/)
     expect(source).not.toMatch(/<p class="item-header__meta"[^>]*\btitle=/)

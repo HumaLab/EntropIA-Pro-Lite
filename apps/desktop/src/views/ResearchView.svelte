@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import DraftDictation from '../components/DraftDictation.svelte'
   import { tooltip } from '@entropia/ui'
   import { onDestroy, onMount, untrack } from 'svelte'
@@ -581,7 +582,12 @@
                     title: job.title,
                   })}
               >
-                <span class="research-job-card__question" use:tooltip={job.title}>{job.title}</span>
+                <span
+                  class="research-job-card__question"
+                  {@attach fromAction(tooltip, () => job.title)}
+                >
+                  {job.title}
+                </span>
                 <span class="research-job-card__meta">{statusLabel(job)}</span>
               </button>
               <div class="research-job-card__discard">
@@ -739,7 +745,10 @@
                         }}
                       >
                         <span class="research-form__scope-row">
-                          <span class="research-form__scope-name" use:tooltip={collection.name}>
+                          <span
+                            class="research-form__scope-name"
+                            {@attach fromAction(tooltip, () => collection.name)}
+                          >
                             {collection.name}
                           </span>
                           <span class="research-form__scope-count">{collection.items}</span>

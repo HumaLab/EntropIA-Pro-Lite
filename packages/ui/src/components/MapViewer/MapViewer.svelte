@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tooltip } from '../Tooltip/tooltip'
   import type { MapViewerLabels, MapViewerProps } from './MapViewer.types'
   import { onMount, onDestroy, tick } from 'svelte'
@@ -321,7 +322,7 @@
           class="map-viewer__location-icon"
           role="img"
           aria-label={ui.location}
-          use:tooltip={ui.location}
+          {@attach fromAction(tooltip, () => ui.location)}
         >
           <ActionIcon name="map-pin" size={16} />
         </span>

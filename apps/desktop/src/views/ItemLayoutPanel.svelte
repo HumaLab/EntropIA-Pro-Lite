@@ -235,8 +235,7 @@
             {#each layoutPageOptions as page (page)}
               <button
                 type="button"
-                class:active={layoutActivePage === page}
-                class="layout-page-chip"
+                class={['layout-page-chip', { active: layoutActivePage === page }]}
                 data-testid={`layout-page-chip-${page}`}
                 aria-pressed={layoutActivePage === page}
                 onclick={() => onPageChange(page)}
@@ -261,11 +260,10 @@
           aria-label={translate('item.layoutFilterGroup')}
         >
           {#each LAYOUT_BLOCK_FILTERS as filter (filter.id)}
-            {@const count = layoutFilterCounts[filter.id]}
+            {const count = $derived(layoutFilterCounts[filter.id])}
             <button
               type="button"
-              class:active={layoutTypeFilter === filter.id}
-              class="layout-filter-chip"
+              class={['layout-filter-chip', { active: layoutTypeFilter === filter.id }]}
               data-testid={`layout-filter-${filter.id}`}
               aria-pressed={layoutTypeFilter === filter.id}
               onclick={() => onFilterChange(filter.id)}
@@ -297,17 +295,21 @@
       {:else}
         <div class="layout-block-list" bind:this={layoutBlockListEl}>
           {#each visibleLayoutBlocks as block (block.id)}
-            {@const isHovered = layoutHoveredBlockId === block.id}
-            {@const isSelected = layoutSelectedBlockId === block.id}
-            {@const overlayMeta = getLayoutOverlaySourceMeta(block.overlaySource)}
+            {const isHovered = $derived(layoutHoveredBlockId === block.id)}
+            {const isSelected = $derived(layoutSelectedBlockId === block.id)}
+            {const overlayMeta = $derived(getLayoutOverlaySourceMeta(block.overlaySource))}
             <button
               type="button"
               data-testid={`layout-block-item-${block.id}`}
               data-layout-block-id={block.id}
-              class:hovered={isHovered}
-              class:selected={isSelected}
-              class:fallback={block.overlaySource === 'block'}
-              class="layout-block-item"
+              class={[
+                'layout-block-item',
+                {
+                  hovered: isHovered,
+                  selected: isSelected,
+                  fallback: block.overlaySource === 'block',
+                },
+              ]}
               onmouseenter={() => onHoverBlock(block.id)}
               onmouseleave={() => onHoverBlock(null)}
               onclick={() => onSelectBlock(block.id)}
@@ -338,7 +340,9 @@
 
         <div class="layout-inspector" data-testid="layout-block-inspector">
           {#if selectedLayoutBlock}
-            {@const overlayMeta = getLayoutOverlaySourceMeta(selectedLayoutBlock.overlaySource)}
+            {const overlayMeta = $derived(
+              getLayoutOverlaySourceMeta(selectedLayoutBlock.overlaySource)
+            )}
             <div class="layout-inspector__header">
               <div>
                 <p class="layout-inspector__eyebrow">
@@ -521,9 +525,13 @@
               {/if}
               {#if layoutBoxMessage}
                 <p
-                  class="layout-box-edit__message"
-                  class:layout-box-edit__message--error={layoutBoxMessage.tone === 'error'}
-                  class:layout-box-edit__message--warning={layoutBoxMessage.tone === 'warning'}
+                  class={[
+                    'layout-box-edit__message',
+                    {
+                      'layout-box-edit__message--error': layoutBoxMessage.tone === 'error',
+                      'layout-box-edit__message--warning': layoutBoxMessage.tone === 'warning',
+                    },
+                  ]}
                   data-testid="layout-box-edit-message"
                   role="status"
                 >
@@ -540,8 +548,12 @@
 
             {#if layoutInspectorCopyMessage}
               <p
-                class:layout-inspector__message--error={layoutInspectorCopyMessage.tone === 'error'}
-                class="layout-inspector__message"
+                class={[
+                  'layout-inspector__message',
+                  {
+                    'layout-inspector__message--error': layoutInspectorCopyMessage.tone === 'error',
+                  },
+                ]}
                 data-testid="layout-inspector-copy-message"
               >
                 {layoutInspectorCopyMessage.text}

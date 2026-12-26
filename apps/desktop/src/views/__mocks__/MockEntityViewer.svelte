@@ -28,7 +28,7 @@
 
 <div data-testid="mock-entity-viewer">
   {#each entities as entity (entity.id)}
-    {@const canonical = resolveAlias(entity.value)}
+    {const canonical = $derived(resolveAlias(entity.value))}
     {#if editingEntityId === entity.id}
       <div data-testid={`mock-entity-editing-${entity.id}`}>
         <input

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { workspace, MAX_TABS, type WorkspaceSnapshot } from '$lib/workspace'
   import { tabTitle, tabIcon } from '$lib/tab-meta'
   import { t, locale } from '$lib/i18n'
@@ -43,9 +44,13 @@
 <div class="tab-strip" role="tablist" aria-label={t('tabs.list')}>
   {#each wsSnapshot.tabs as tab (tab.id)}
     <div
-      class="tab-strip__tab"
-      class:tab-strip__tab--active={tab.id === wsSnapshot.activeTabId}
-      class:tab-strip__tab--grouped={isGrouped(tab.id)}
+      class={[
+        'tab-strip__tab',
+        {
+          'tab-strip__tab--active': tab.id === wsSnapshot.activeTabId,
+          'tab-strip__tab--grouped': isGrouped(tab.id),
+        },
+      ]}
     >
       <button
         type="button"
@@ -53,7 +58,7 @@
         role="tab"
         aria-selected={tab.id === wsSnapshot.activeTabId}
         aria-label={tabTitle(tab.navigation.current)}
-        use:tooltip={tabTitle(tab.navigation.current)}
+        {@attach fromAction(tooltip, () => tabTitle(tab.navigation.current))}
         onclick={() => workspace.activateTab(tab.id)}
       >
         <ActionIcon name={tabIcon(tab.navigation.current)} size={14} />

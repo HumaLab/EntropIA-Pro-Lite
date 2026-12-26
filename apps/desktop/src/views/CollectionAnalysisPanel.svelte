@@ -375,7 +375,7 @@
           {/if}
         </div>
       {/if}
-      <div class="analysis-pane" class:is-hidden={activeTab !== 'viz'}>
+      <div class={['analysis-pane', { 'is-hidden': activeTab !== 'viz' }]}>
         {#if status === 'loading'}
           <p class="surface-message surface-message--center">
             {translate('collectionAnalysis.loading')}
@@ -485,9 +485,9 @@
                 </text>
               {/each}
               {#each top20 as { word, count }, i (word)}
-                {@const slotX = MARGIN.left + i * SLOT_W}
-                {@const labelX = slotX + SLOT_W / 2}
-                {@const labelY = MARGIN.top + INNER_H + 12}
+                {const slotX = $derived(MARGIN.left + i * SLOT_W)}
+                {const labelX = $derived(slotX + SLOT_W / 2)}
+                {const labelY = $derived(MARGIN.top + INNER_H + 12)}
                 <g>
                   <title>{word}: {count}</title>
                   <rect
@@ -513,7 +513,7 @@
         {/if}
       </div>
 
-      <div class="analysis-pane graph-pane" class:is-hidden={activeTab !== 'graph'}>
+      <div class={['analysis-pane graph-pane', { 'is-hidden': activeTab !== 'graph' }]}>
         <RelationGraph3D
           {collectionId}
           {refreshToken}
@@ -523,7 +523,7 @@
         />
       </div>
 
-      <div class="analysis-pane settings-pane" class:is-hidden={activeTab !== 'settings'}>
+      <div class={['analysis-pane settings-pane', { 'is-hidden': activeTab !== 'settings' }]}>
         <h3 class="settings-section-title">
           {translate('collectionAnalysis.textSettingsTitle')}
         </h3>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { tooltip } from '../Tooltip/tooltip'
   import type { IconButtonProps } from './IconButton.types'
 
@@ -18,16 +19,23 @@
 </script>
 
 <button
-  class="icon-button icon-button--{variant} icon-button--{size} {className}"
-  class:icon-button--active={active}
-  class:icon-button--hover-danger={hoverTone === 'danger'}
-  class:icon-button--hover-success={hoverTone === 'success'}
+  class={[
+    'icon-button',
+    `icon-button--${variant}`,
+    `icon-button--${size}`,
+    className,
+    {
+      'icon-button--active': active,
+      'icon-button--hover-danger': hoverTone === 'danger',
+      'icon-button--hover-success': hoverTone === 'success',
+    },
+  ]}
   aria-label={label}
   aria-pressed={active ? 'true' : undefined}
   {disabled}
   {type}
   {...rest}
-  use:tooltip={title}
+  {@attach fromAction(tooltip, () => title)}
 >
   {#if children}
     {@render children()}

@@ -758,9 +758,13 @@
 
     {#if feedback}
       <p
-        class="surface-message settings__feedback"
-        class:surface-message--error={feedback.tone === 'error'}
-        class:surface-message--success={feedback.tone === 'success'}
+        class={[
+          'surface-message settings__feedback',
+          {
+            'surface-message--error': feedback.tone === 'error',
+            'surface-message--success': feedback.tone === 'success',
+          },
+        ]}
         role={feedback.tone === 'error' ? 'alert' : 'status'}
       >
         {feedback.text}
@@ -1120,7 +1124,7 @@
 
       <!-- ── Oversized file: the server refuses one file as too large (S1) ── -->
       {#if status.oversized_blob}
-        {@const oversized = status.oversized_blob}
+        {const oversized = $derived(status.oversized_blob)}
         <div class="sync-card__conflict-summary" data-testid="sync-oversized-notice">
           <div>
             <strong>{t('sync.card.oversizedTitle')}</strong>
@@ -1143,7 +1147,9 @@
       <!-- ── Danger zone ── -->
       <div class="sync-card__block sync-card__block--danger">
         <h3>{t('sync.card.dangerTitle')}</h3>
-        <div class="sync-card__danger-row" class:sync-card__danger-row--four={scope === 'writings'}>
+        <div
+          class={['sync-card__danger-row', { 'sync-card__danger-row--four': scope === 'writings' }]}
+        >
           <div class="settings__field--stacked">
             <Button variant="secondary" onclick={handleReverify} disabled={busy !== null}>
               {t('sync.card.reverifyBlobs')}

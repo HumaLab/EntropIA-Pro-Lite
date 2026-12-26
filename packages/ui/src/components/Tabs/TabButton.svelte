@@ -11,8 +11,7 @@
 </script>
 
 <button
-  class="tab-button {className}"
-  class:tab-button--active={active}
+  class={['tab-button', className, { 'tab-button--active': active }]}
   role="tab"
   aria-selected={active}
   {type}

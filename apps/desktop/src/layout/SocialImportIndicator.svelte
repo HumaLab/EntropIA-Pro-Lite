@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * The import of posts and comments, in the footer: it keeps going when the
    * person leaves the collection, so they can see it and go back to it.
@@ -39,7 +40,7 @@
     class="social-indicator"
     onclick={openCollection}
     aria-label={`${t('collection.social.footerOpen')} — ${label}`}
-    use:tooltip={t('collection.social.footerOpen')}
+    {@attach fromAction(tooltip, () => t('collection.social.footerOpen'))}
   >
     <StatusBadge variant="info" size="sm" class="social-indicator__badge">{label}</StatusBadge>
   </button>

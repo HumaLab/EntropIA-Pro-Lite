@@ -507,7 +507,7 @@
   />
 {/snippet}
 
-<div class="work-view" class:work-view--fill={showsPdf}>
+<div class={['work-view', { 'work-view--fill': showsPdf }]}>
   {#if detailFailed}
     <div class="surface-message surface-message--center empty">
       <p>{$currentLocale && t('bibliographyWork.error')}</p>
@@ -554,8 +554,7 @@
     <!-- The Original tab stays mounted (hidden) while the reading tabs show:
          unmounting it reopened the 128 MB document on every return. -->
     <section
-      class="work-section work-section--original"
-      class:is-hidden={activeTab !== 'original'}
+      class={['work-section work-section--original', { 'is-hidden': activeTab !== 'original' }]}
       hidden={activeTab !== 'original'}
       aria-label={$currentLocale && t('bibliographyWork.tabOriginal')}
     >

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * Stands in for `Button` — and, in several suites, for `IconButton` too.
    *
@@ -24,7 +25,7 @@
 <!-- aria-label comes FIRST so a caller that passes its own through the rest
      props wins: placed after the spread, the undefined `label` of a plain Button
      would wipe an aria-label the call site had set. -->
-<button aria-label={label} {...rest} use:tooltip={title}>
+<button aria-label={label} {...rest} {@attach fromAction(tooltip, () => title)}>
   {#if children}
     {@render children()}
   {/if}

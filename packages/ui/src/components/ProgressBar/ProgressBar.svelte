@@ -19,8 +19,13 @@
 </script>
 
 <div
-  class="progress-bar progress-bar--{tone} progress-bar--{size} {className}"
-  class:progress-bar--indeterminate={indeterminate}
+  class={[
+    'progress-bar',
+    `progress-bar--${tone}`,
+    `progress-bar--${size}`,
+    className,
+    { 'progress-bar--indeterminate': indeterminate },
+  ]}
   role="progressbar"
   aria-label={label}
   aria-valuemin={0}

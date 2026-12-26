@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { onDestroy, onMount, tick } from 'svelte'
   import {
     floatingPopup,
@@ -923,8 +924,7 @@
         />
         {#if paramsFeedback}
           <p
-            class="agent__notice"
-            class:agent__warning={paramsFeedback.tone === 'error'}
+            class={['agent__notice', { agent__warning: paramsFeedback.tone === 'error' }]}
             role={paramsFeedback.tone === 'error' ? 'alert' : 'status'}
           >
             {paramsFeedback.text}
@@ -1001,7 +1001,7 @@
       </Button>
     </div>
     {#if mentionOpen}
-      <div class="agent__mention" use:floatingPopup={mentionPopupOptions}>
+      <div class="agent__mention" {@attach fromAction(floatingPopup, () => mentionPopupOptions)}>
         <div
           id="writing-agent-mention-listbox"
           role="listbox"
@@ -1013,8 +1013,10 @@
               role="option"
               id="writing-agent-mention-option-{index}"
               aria-selected={index === mentionHighlight}
-              class="agent__mention-option"
-              class:agent__mention-option--active={index === mentionHighlight}
+              class={[
+                'agent__mention-option',
+                { 'agent__mention-option--active': index === mentionHighlight },
+              ]}
               onmousedown={(event) => event.preventDefault()}
               onclick={() => chooseMention(option)}
             >
@@ -1049,7 +1051,7 @@
          goes looking for it. -->
     <ul class="agent__actions">
       {#each snapshot.actions as action (action.id)}
-        <li class="agent__action" use:tooltip={actionTitle(action)}>
+        <li class="agent__action" {@attach fromAction(tooltip, () => actionTitle(action))}>
           <Button
             variant="secondary"
             size="sm"

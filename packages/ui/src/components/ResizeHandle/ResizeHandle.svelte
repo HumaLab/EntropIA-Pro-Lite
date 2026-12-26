@@ -97,8 +97,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
-  class="resize"
-  class:resize--dragging={dragging}
+  class={['resize', { 'resize--dragging': dragging }]}
   role="separator"
   tabindex="0"
   aria-orientation="vertical"

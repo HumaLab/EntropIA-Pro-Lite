@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { openExternalUrl } from '$lib/external-links'
   import { appendLog, type AppLogLevel } from '$lib/logs'
   import {
@@ -228,7 +229,10 @@
               onclick={(event) => handleNoteRowClick(note.id, event)}
               onkeydown={(event) => handleNoteRowKeydown(note.id, event)}
             >
-              <span class="note-preview" use:tooltip={getNotePreview(note.content)}>
+              <span
+                class="note-preview"
+                {@attach fromAction(tooltip, () => getNotePreview(note.content))}
+              >
                 {getNotePreview(note.content)}
               </span>
               <p class="note-date note-date--inline">{formatNoteDate(note.createdAt)}</p>
@@ -261,7 +265,7 @@
             {#if expandedNoteId === note.id}
               <div
                 class="note-expanded note-content note-content--rich"
-                use:expandedNoteContentLinkHandler
+                {@attach fromAction(expandedNoteContentLinkHandler)}
               >
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- content is sanitized by normalizeNoteContentForRender (sanitizeNoteHtml) -->
                 {@html getRenderedNoteContent(note.content)}

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
  * A native `title` is the easiest thing in the world to reach for: it is one
  * attribute, it works, and it looks nothing like the rest of EntropIA — white
  * box, system font, its own delay, and no keyboard behaviour at all. Every one
- * of them now goes through `use:tooltip`, and this is what keeps it that way.
+ * of them now goes through the `tooltip` action, and this is what keeps it that way.
  *
  * Component props happen to share the name — `<ConfirmDialog title="…" />` is a
  * dialog heading, not a tooltip — so only lowercase DOM tags are examined.

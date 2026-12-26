@@ -79,7 +79,7 @@
     </IconButton>
   {/snippet}
 
-  <div class="passage-original__body" class:passage-original__body--single={!isPdf}>
+  <div class={['passage-original__body', { 'passage-original__body--single': !isPdf }]}>
     {#if isPdf && context.originalPath}
       <div class="passage-original__viewer" data-testid="passage-original-viewer">
         <DocumentViewer
@@ -101,10 +101,12 @@
           t(isPdf ? 'ragChat.passageOriginalNote' : 'ragChat.passageOriginalSnapshotNote')}
       </p>
       {#each context.pages as sourcePage, pageIndex (sourcePage.pageNumber)}
-        {@const view = passageWindow(
-          sourcePage.text,
-          marks[pageIndex] ?? [],
-          isPdf ? PAGE_RADIUS : SNAPSHOT_RADIUS
+        {const view = $derived(
+          passageWindow(
+            sourcePage.text,
+            marks[pageIndex] ?? [],
+            isPdf ? PAGE_RADIUS : SNAPSHOT_RADIUS
+          )
         )}
         <h3>
           {$currentLocale &&

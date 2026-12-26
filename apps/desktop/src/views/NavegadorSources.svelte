@@ -373,8 +373,7 @@
 
   {#if notice}
     <p
-      class="sources__notice"
-      class:sources__problem={notice.kind === 'error'}
+      class={['sources__notice', { sources__problem: notice.kind === 'error' }]}
       role="status"
       aria-live="polite"
     >

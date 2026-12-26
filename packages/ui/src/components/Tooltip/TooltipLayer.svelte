@@ -43,8 +43,7 @@
   <div
     bind:this={bubble}
     id={TOOLTIP_ID}
-    class="tooltip"
-    class:tooltip--below={below}
+    class={['tooltip', { 'tooltip--below': below }]}
     role="tooltip"
     style="left: {left}px; top: {top}px;"
   >

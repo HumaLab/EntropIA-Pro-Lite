@@ -44,7 +44,7 @@
     aria-selected="false"
     aria-expanded={node.children.length > 0 ? true : undefined}
   >
-    <span class="phrases__node" class:phrases__node--root={root}>{node.word}</span>
+    <span class={['phrases__node', { 'phrases__node--root': root }]}>{node.word}</span>
     <span class="phrases__count">{node.count}</span>
     {#if node.children.length > 0}
       <ul role="group" class="phrases__tree-level">

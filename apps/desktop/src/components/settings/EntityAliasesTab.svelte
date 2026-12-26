@@ -299,7 +299,7 @@
     {:else}
       <ul class="entity-aliases__list">
         {#each suggestions as suggestion, index (normalizeEntityAliasKey(suggestion.canonical))}
-          {@const suggestionKey = normalizeEntityAliasKey(suggestion.canonical)}
+          {const suggestionKey = $derived(normalizeEntityAliasKey(suggestion.canonical))}
           <li class="entity-aliases__row" data-testid={`entity-alias-suggestion-${index}`}>
             <span class="entity-aliases__pair">
               <ToolbarMenu

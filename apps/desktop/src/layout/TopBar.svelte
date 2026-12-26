@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { onDestroy } from 'svelte'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { workspace } from '$lib/workspace'
@@ -469,7 +470,7 @@
     {#if showResults}
       <div
         bind:this={searchDropdownEl}
-        use:floatingPopup={searchPopupOptions}
+        {@attach fromAction(floatingPopup, () => searchPopupOptions)}
         class="global-search__dropdown"
         id={searchListboxId}
         role={detailsEntry ? 'group' : hasResultOptions ? 'listbox' : 'status'}
@@ -488,7 +489,7 @@
             {$currentLocale && translate('topbar.searchSearching')}
           </div>
         {:else if searchError}
-          <div class="global-search__status" class:error={Boolean(searchError)}>
+          <div class={['global-search__status', { error: Boolean(searchError) }]}>
             {searchError}
           </div>
         {:else if optionCount === 0}
@@ -498,8 +499,10 @@
         {:else}
           {#each searchResults as result, index (result.item.id)}
             <button
-              class="global-search__result"
-              class:global-search__result--active={index === activeResultIndex}
+              class={[
+                'global-search__result',
+                { 'global-search__result--active': index === activeResultIndex },
+              ]}
               type="button"
               role="option"
               id={`${searchListboxId}-option-${index}`}
@@ -521,10 +524,12 @@
                 {$currentLocale && translate('topbar.searchBibliographyGroup')}
               </p>
               {#each bibliographyResults as hit, hitIndex (hit.itemId)}
-                {@const index = searchResults.length + hitIndex}
+                {const index = $derived(searchResults.length + hitIndex)}
                 <button
-                  class="global-search__result"
-                  class:global-search__result--active={index === activeResultIndex}
+                  class={[
+                    'global-search__result',
+                    { 'global-search__result--active': index === activeResultIndex },
+                  ]}
                   type="button"
                   role="option"
                   id={`${searchListboxId}-option-${index}`}

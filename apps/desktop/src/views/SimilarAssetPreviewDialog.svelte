@@ -99,7 +99,7 @@
       {#await fullTextPromise}
         <p class="asset-preview__empty">{translate('item.similarAssetPreview.loadingText')}</p>
       {:then fullText}
-        {@const displayText = getDisplayText(fullText)}
+        {const displayText = $derived(getDisplayText(fullText))}
         {#if displayText}
           <OcrRichText
             text={displayText}
@@ -112,7 +112,7 @@
           <p class="asset-preview__empty">{translate('item.similarAssetsNoPreview')}</p>
         {/if}
       {:catch}
-        {@const fallbackText = getDisplayText(null)}
+        {const fallbackText = $derived(getDisplayText(null))}
         {#if fallbackText}
           <OcrRichText
             text={fallbackText}

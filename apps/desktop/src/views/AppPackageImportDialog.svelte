@@ -140,7 +140,7 @@
 </script>
 
 {#snippet itemLine(line: AppPackageItemLine)}
-  {@const reason = reasonText(line)}
+  {const reason = $derived(reasonText(line))}
   <li class="app-package__line" data-outcome={line.outcome}>
     <div class="app-package__line-head">
       <span class="app-package__line-title">{line.title ?? t('appPackage.untitled')}</span>

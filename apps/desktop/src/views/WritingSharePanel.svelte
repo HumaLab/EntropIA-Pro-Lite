@@ -491,7 +491,7 @@
             {t('writing.siteSend')}
           </Button>
           {#if ownSending && !ownSending.connecting}
-            {@const percent = sendingPercent(ownSending)}
+            {const percent = $derived(sendingPercent(ownSending))}
             <div class="share-panel__progress" role="status">
               <p class="share-panel__hint">{sendingLabel(ownSending)}</p>
               <ProgressBar

@@ -268,8 +268,7 @@
           <li>
             <button
               type="button"
-              class="corpus__row"
-              class:corpus__row--open={snapshot.openPageId === page.assetId}
+              class={['corpus__row', { 'corpus__row--open': snapshot.openPageId === page.assetId }]}
               onclick={() => store.openPage(page.assetId)}
             >
               {corpusPageLabel(page, t)}

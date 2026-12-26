@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import BatchSchemaPanel from './BatchSchemaPanel.svelte'
   import BatchFlowPicker from './BatchFlowPicker.svelte'
   import BatchUsage from './BatchUsage.svelte'
@@ -1244,9 +1245,13 @@
 
   {#if feedback}
     <p
-      class="surface-message"
-      class:surface-message--error={feedback.tone === 'error'}
-      class:surface-message--success={feedback.tone === 'success'}
+      class={[
+        'surface-message',
+        {
+          'surface-message--error': feedback.tone === 'error',
+          'surface-message--success': feedback.tone === 'success',
+        },
+      ]}
       role={feedback.tone === 'error' ? 'alert' : 'status'}
     >
       {feedback.text}
@@ -1305,7 +1310,9 @@
 
   {#if detail && detailId}
     <Card padding="sm">
-      {@const collectionNames = detail.collections.map((collection) => collection.name).join(', ')}
+      {const collectionNames = $derived(
+        detail.collections.map((collection) => collection.name).join(', ')
+      )}
       <!-- Back, title, subject and controls on one line. The title stacked
            over the collection names was most of this header's height, and the
            names are what identifies the batch — so they sit beside the title
@@ -1317,7 +1324,7 @@
         </Button>
         <div class="batch-detail__title">
           <h3 class="batch-tab__panel-title">{t('batch.detail')}</h3>
-          <span class="batch-detail__subject" use:tooltip={collectionNames}>
+          <span class="batch-detail__subject" {@attach fromAction(tooltip, () => collectionNames)}>
             {collectionNames}
           </span>
         </div>
@@ -1397,7 +1404,7 @@
         <p class="surface-message" role="status">{t('batch.planWaitsOcr')}</p>
       {/if}
       {#if ocrlWaitingBytes !== null}
-        {@const bytes = ocrlWaitingBytes}
+        {const bytes = $derived(ocrlWaitingBytes)}
         <div class="surface-message batch-tab__recovery" role="status">
           <span>{t('batch.ocrlPackageMissing')}</span>
           <!-- The backend requeues what waited once the package is in. -->
@@ -1411,7 +1418,7 @@
         </div>
       {/if}
 
-      {@const progress = progressOf(detail)}
+      {const progress = $derived(progressOf(detail))}
       {#if progress.ratio === null}
         <p class="batch-tab__empty">{t('batch.noWork')}</p>
       {:else}
@@ -1426,7 +1433,7 @@
             <b>{progress.total - progress.settled}</b>
             {t('batch.summaryPending')}
           </span>
-          <span class="batch-stats__item" class:batch-stats__item--alert={progress.failed > 0}>
+          <span class={['batch-stats__item', { 'batch-stats__item--alert': progress.failed > 0 }]}>
             <b>{progress.failed}</b>
             {t('batch.summaryErrors')}
           </span>
@@ -1534,13 +1541,14 @@
                   </span>
                 </div>
                 {#each tasks as task (task.taskId)}
-                  {@const usage = sumUsage(task.usage)}
-                  {@const models = [...new Set(task.usage?.map((entry) => entry.model))]}
-                  {@const providers = usageProviders(task.usage)}
-                  {@const keptOriginal =
+                  {const usage = $derived(sumUsage(task.usage))}
+                  {const models = $derived([...new Set(task.usage?.map((entry) => entry.model))])}
+                  {const providers = $derived(usageProviders(task.usage))}
+                  {const keptOriginal = $derived(
                     task.kind === 'ocr_correction' &&
-                    task.state === 'succeeded' &&
-                    task.outcome.startsWith('correction_rejected:')}
+                      task.state === 'succeeded' &&
+                      task.outcome.startsWith('correction_rejected:')
+                  )}
                   <div class="batch-table__row" role="row">
                     <span class="batch-table__cell batch-table__cell--text" role="cell">
                       <!-- The whole row used to be the disclosure button, which
@@ -1574,13 +1582,17 @@
                          It reaches the eye through the tooltip and the whole of
                          it through the chevron. -->
                     <span
-                      class="batch-table__cell batch-table__cell--text"
-                      class:batch-table__cell--alert={keptOriginal || Boolean(task.errorMessage)}
-                      class:batch-tasks__state--running={task.state === 'running'}
-                      class:batch-tasks__state--succeeded={task.state === 'succeeded'}
-                      class:batch-tasks__state--failed={task.state === 'failed'}
+                      class={[
+                        'batch-table__cell batch-table__cell--text',
+                        {
+                          'batch-table__cell--alert': keptOriginal || Boolean(task.errorMessage),
+                          'batch-tasks__state--running': task.state === 'running',
+                          'batch-tasks__state--succeeded': task.state === 'succeeded',
+                          'batch-tasks__state--failed': task.state === 'failed',
+                        },
+                      ]}
                       role="cell"
-                      use:tooltip={taskError(task) ?? undefined}
+                      {@attach fromAction(tooltip, () => taskError(task) ?? undefined)}
                     >
                       {stateLabel(task.state)}
                       {#if keptOriginal}
@@ -1591,14 +1603,15 @@
                     </span>
                     <span class="batch-table__cell batch-table__cell--text" role="cell">
                       {#if task.document}
-                        {@const document = task.document}
-                        {@const label =
+                        {const document = $derived(task.document)}
+                        {const label = $derived(
                           getAssetPathLabel(document.assetPath).trim() +
-                          (document.pageNumber !== null ? ` · p. ${document.pageNumber}` : '')}
+                            (document.pageNumber !== null ? ` · p. ${document.pageNumber}` : '')
+                        )}
                         <button
                           type="button"
                           class="batch-tasks__link"
-                          use:tooltip={`${document.itemTitle} · ${label}`}
+                          {@attach fromAction(tooltip, () => `${document.itemTitle} · ${label}`)}
                           onclick={() =>
                             navigation.navigate({
                               name: 'item',
@@ -1638,9 +1651,11 @@
                       {/if}
                     </span>
                     <span
-                      class="batch-table__cell batch-table__cell--num"
+                      class={[
+                        'batch-table__cell batch-table__cell--num',
+                        { 'batch-tasks__progress-text': task.kind === 'bibliography_sync' },
+                      ]}
                       role="cell"
-                      class:batch-tasks__progress-text={task.kind === 'bibliography_sync'}
                       aria-label={task.kind === 'bibliography_sync'
                         ? bibliographyProgressLabel(task)
                         : undefined}
@@ -1697,7 +1712,9 @@
                         {/if}
                         <ol>
                           {#each expandedTask.attempts as attempt (attempt.attemptNumber)}
-                            {@const took = formatDuration(attempt.startedAt, attempt.finishedAt)}
+                            {const took = $derived(
+                              formatDuration(attempt.startedAt, attempt.finishedAt)
+                            )}
                             <li>
                               #{attempt.attemptNumber} · {attemptOutcomeLabel(attempt.outcome)}{took
                                 ? ` · ${took}`
@@ -1728,8 +1745,8 @@
           </div>
         {/if}
 
-        {@const from = (tasksPage - 1) * TASKS_PER_PAGE + 1}
-        {@const to = Math.min(tasksPage * TASKS_PER_PAGE, taskTotal)}
+        {const from = $derived((tasksPage - 1) * TASKS_PER_PAGE + 1)}
+        {const to = $derived(Math.min(tasksPage * TASKS_PER_PAGE, taskTotal))}
         <nav class="batch-pager" aria-label={t('batch.pagination')}>
           <span class="batch-pager__range">
             {t('batch.pageRange', { from, to, total: taskTotal })}
@@ -1740,7 +1757,7 @@
               class="batch-pager__step"
               disabled={tasksPage === 1 || tasksLoading}
               aria-label={t('batch.firstPage')}
-              use:tooltip={t('batch.firstPage')}
+              {@attach fromAction(tooltip, () => t('batch.firstPage'))}
               onclick={() => goToPage(1)}
             >
               <ActionIcon name="chevrons-left" size={14} />
@@ -1750,7 +1767,7 @@
               class="batch-pager__step"
               disabled={tasksPage === 1 || tasksLoading}
               aria-label={t('batch.prevPage')}
-              use:tooltip={t('batch.prevPage')}
+              {@attach fromAction(tooltip, () => t('batch.prevPage'))}
               onclick={() => goToPage(tasksPage - 1)}
             >
               <ActionIcon name="chevron-left" size={14} />
@@ -1767,7 +1784,7 @@
               class="batch-pager__step"
               disabled={tasksPage === pageCount || tasksLoading}
               aria-label={t('batch.nextPage')}
-              use:tooltip={t('batch.nextPage')}
+              {@attach fromAction(tooltip, () => t('batch.nextPage'))}
               onclick={() => goToPage(tasksPage + 1)}
             >
               <ActionIcon name="chevron-right" size={14} />
@@ -1777,7 +1794,7 @@
               class="batch-pager__step"
               disabled={tasksPage === pageCount || tasksLoading}
               aria-label={t('batch.lastPage')}
-              use:tooltip={t('batch.lastPage')}
+              {@attach fromAction(tooltip, () => t('batch.lastPage'))}
               onclick={() => goToPage(pageCount)}
             >
               <ActionIcon name="chevrons-right" size={14} />
@@ -1823,7 +1840,10 @@
                   onchange={() => toggleCollection(collection.id)}
                 >
                   <span class="batch-field__scope-row">
-                    <span class="batch-field__scope-name" use:tooltip={collection.name}>
+                    <span
+                      class="batch-field__scope-name"
+                      {@attach fromAction(tooltip, () => collection.name)}
+                    >
                       {collection.name}
                     </span>
                     <span class="batch-field__count">{collection.items}</span>
@@ -1836,7 +1856,10 @@
         <BatchFlowPicker steps={flowSteps} onapply={applyFlow} />
         <div class="batch-ops" role="group" aria-labelledby="batch-ops-label">
           <span class="batch-field__legend" id="batch-ops-label">{t('batch.operations')}</span>
-          <span class="batch-ops__hinted" use:tooltip={t('batch.opPreprocessHint')}>
+          <span
+            class="batch-ops__hinted"
+            {@attach fromAction(tooltip, () => t('batch.opPreprocessHint'))}
+          >
             <Checkbox variant="card" size="sm" bind:checked={runPreprocess}>
               {t('batch.opPreprocess')}
             </Checkbox>
@@ -1844,7 +1867,9 @@
           <Checkbox variant="card" size="sm" bind:checked={runOcr}>{t('batch.opOcr')}</Checkbox>
           <span
             class="batch-ops__hinted batch-ops__ocr-choice"
-            use:tooltip={t(LOCAL_ML ? 'batch.ocrChoiceHint' : 'batch.ocrChoiceHintLite')}
+            {@attach fromAction(tooltip, () =>
+              t(LOCAL_ML ? 'batch.ocrChoiceHint' : 'batch.ocrChoiceHintLite')
+            )}
           >
             <RadioGroup
               label={t('batch.ocrChoice')}
@@ -1858,7 +1883,10 @@
               <RadioCard value="ocrh" label={ocrLabel('ocrh')} disabled={!runOcr} />
             </RadioGroup>
           </span>
-          <span class="batch-ops__hinted" use:tooltip={t('batch.opOcrIncludeNativeHint')}>
+          <span
+            class="batch-ops__hinted"
+            {@attach fromAction(tooltip, () => t('batch.opOcrIncludeNativeHint'))}
+          >
             <Checkbox variant="card" size="sm" bind:checked={ocrIncludeNative} disabled={!runOcr}>
               {t('batch.opOcrIncludeNative')}
             </Checkbox>
@@ -1867,25 +1895,37 @@
                place a single-line control strip cannot afford. The tooltip
                action also wires `aria-describedby`, so the sentence still
                reaches a screen reader off the checkbox it explains. -->
-          <span class="batch-ops__hinted" use:tooltip={t('batch.opEmbeddingsHint')}>
+          <span
+            class="batch-ops__hinted"
+            {@attach fromAction(tooltip, () => t('batch.opEmbeddingsHint'))}
+          >
             <Checkbox variant="card" size="sm" bind:checked={runEmbeddings}>
               {t('batch.opEmbeddings')}
             </Checkbox>
           </span>
-          <span class="batch-ops__hinted" use:tooltip={t('batch.opNerHint')}>
+          <span class="batch-ops__hinted" {@attach fromAction(tooltip, () => t('batch.opNerHint'))}>
             <Checkbox variant="card" size="sm" bind:checked={runNer}>{t('batch.opNer')}</Checkbox>
           </span>
-          <span class="batch-ops__hinted" use:tooltip={t('batch.opTriplesHint')}>
+          <span
+            class="batch-ops__hinted"
+            {@attach fromAction(tooltip, () => t('batch.opTriplesHint'))}
+          >
             <Checkbox variant="card" size="sm" bind:checked={runTriples}>
               {t('batch.opTriples')}
             </Checkbox>
           </span>
-          <span class="batch-ops__hinted" use:tooltip={t('batch.opOcrCorrectionHint')}>
+          <span
+            class="batch-ops__hinted"
+            {@attach fromAction(tooltip, () => t('batch.opOcrCorrectionHint'))}
+          >
             <Checkbox variant="card" size="sm" bind:checked={runOcrCorrection}>
               {t('batch.opOcrCorrection')}
             </Checkbox>
           </span>
-          <span class="batch-ops__hinted" use:tooltip={t('batch.opSummaryHint')}>
+          <span
+            class="batch-ops__hinted"
+            {@attach fromAction(tooltip, () => t('batch.opSummaryHint'))}
+          >
             <Checkbox variant="card" size="sm" bind:checked={runSummary}>
               {t('batch.opSummary')}
             </Checkbox>
@@ -1893,7 +1933,9 @@
           <!-- The span carries the tooltip: a disabled button gets no pointer events. -->
           <span
             class="batch-ops__hinted batch-ops__action-slot"
-            use:tooltip={missingOpenrouterKey ? openrouterKeyMessage : undefined}
+            {@attach fromAction(tooltip, () =>
+              missingOpenrouterKey ? openrouterKeyMessage : undefined
+            )}
           >
             <Button
               class="batch-ops__action"
@@ -1945,8 +1987,9 @@
               <p>{t(draftOcr === 'ocrl' ? 'batch.draftOcrl' : 'batch.draftOcrh')}</p>
             {/if}
             {#if draft.planningDone && draft.operations.some((op) => op.startsWith('schema:'))}
-              {@const count =
-                draft.tasksByKind.find((kind) => kind.name === 'schema_extract')?.count ?? 0}
+              {const count = $derived(
+                draft.tasksByKind.find((kind) => kind.name === 'schema_extract')?.count ?? 0
+              )}
               <p>
                 {count === 1 ? t('batch.schemaCount.one') : t('batch.schemaCount', { count })}
                 {#if !LOCAL_ML && count > 0 && schemaOnOpenrouter}{t(
@@ -1956,8 +1999,9 @@
             {/if}
             {#each extractionCounts as extraction (extraction.kind)}
               {#if draft.planningDone && draft.operations.includes(extraction.kind)}
-                {@const count =
-                  draft.tasksByKind.find((kind) => kind.name === extraction.kind)?.count ?? 0}
+                {const count = $derived(
+                  draft.tasksByKind.find((kind) => kind.name === extraction.kind)?.count ?? 0
+                )}
                 <p>
                   {count === 1 ? t(extraction.one) : t(extraction.label, { count })}
                   {#if paidOnOpenrouter(extraction.kind) && count > 0}
@@ -1996,31 +2040,42 @@
         {:else if activeBatches}
           <ul class="batch-tab__batches">
             {#each activeBatches as batch (batch.id)}
-              {@const summary = batch}
+              {const summary = $derived(batch)}
               <li class="batch-tab__batch">
                 <button
                   type="button"
                   class="batch-tab__batch-row"
                   onclick={() => openDetail(batch.id)}
                 >
-                  <span class="batch-tab__batch-id" use:tooltip={summary.id}>{summary.id}</span>
+                  <span class="batch-tab__batch-id" {@attach fromAction(tooltip, () => summary.id)}>
+                    {summary.id}
+                  </span>
                   <span class="batch-tab__batch-state">{batchStateLabel(summary.state)}</span>
                   <span class="batch-tab__counts">
-                    <span class="batch-tab__count" use:tooltip={t('batch.stateSucceeded')}>
+                    <span
+                      class="batch-tab__count"
+                      {@attach fromAction(tooltip, () => t('batch.stateSucceeded'))}
+                    >
                       {summary.succeededUnits}
                       <ActionIcon name="circle-check" size={12} /><span class="sr-only">
                         {t('batch.stateSucceeded')}
                       </span>
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span class="batch-tab__count" use:tooltip={t('batch.stateFailed')}>
+                    <span
+                      class="batch-tab__count"
+                      {@attach fromAction(tooltip, () => t('batch.stateFailed'))}
+                    >
                       {summary.failedUnits}
                       <ActionIcon name="circle-x" size={12} /><span class="sr-only">
                         {t('batch.stateFailed')}
                       </span>
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span class="batch-tab__count" use:tooltip={t('batch.stateRunning')}>
+                    <span
+                      class="batch-tab__count"
+                      {@attach fromAction(tooltip, () => t('batch.stateRunning'))}
+                    >
                       {summary.activeUnits}
                       <ActionIcon name="loader" size={12} /><span class="sr-only">
                         {t('batch.stateRunning')}
@@ -2103,14 +2158,14 @@
                 <span
                   class="batch-table__cell batch-table__cell--flag"
                   role="columnheader"
-                  use:tooltip={t('batch.opOcr')}
+                  {@attach fromAction(tooltip, () => t('batch.opOcr'))}
                 >
                   {t('batch.colOcrShort')}
                 </span>
                 <span
                   class="batch-table__cell batch-table__cell--flag"
                   role="columnheader"
-                  use:tooltip={t('batch.opEmbeddings')}
+                  {@attach fromAction(tooltip, () => t('batch.opEmbeddings'))}
                 >
                   {t('batch.colEmbeddingsShort')}
                 </span>
@@ -2122,13 +2177,13 @@
                 </span>
               </div>
               {#each historyBatches as batch (batch.id)}
-                {@const ocr = namedOcr(batch.operations)}
+                {const ocr = $derived(namedOcr(batch.operations))}
                 <div class="batch-table__row" role="row">
                   <span class="batch-table__cell batch-table__cell--id" role="cell">
                     <button
                       type="button"
                       class="batch-table__open"
-                      use:tooltip={batch.id}
+                      {@attach fromAction(tooltip, () => batch.id)}
                       onclick={() => openDetail(batch.id)}
                     >
                       {batch.id}
@@ -2137,7 +2192,7 @@
                   <span
                     class="batch-table__cell batch-table__cell--text"
                     role="cell"
-                    use:tooltip={batchStateLabel(batch.state)}
+                    {@attach fromAction(tooltip, () => batchStateLabel(batch.state))}
                   >
                     {batchStateLabel(batch.state)}
                   </span>
@@ -2168,8 +2223,10 @@
                     {unitTotal(batch)}
                   </span>
                   <span
-                    class="batch-table__cell batch-table__cell--num"
-                    class:batch-table__cell--alert={batch.failedUnits > 0}
+                    class={[
+                      'batch-table__cell batch-table__cell--num',
+                      { 'batch-table__cell--alert': batch.failedUnits > 0 },
+                    ]}
                     role="cell"
                   >
                     {batch.failedUnits}
@@ -2194,7 +2251,7 @@
   {/if}
 
   {#if ocrlConsent}
-    {@const size = ocrlPackageSize(ocrlConsent.bytes)}
+    {const size = $derived(ocrlPackageSize(ocrlConsent.bytes))}
     <ConfirmDialog
       title={t('batch.ocrlConsentTitle')}
       message={t('batch.ocrlConsentMessage', { size })}
@@ -2213,9 +2270,11 @@
   {/if}
 
   {#if orientationConsent}
-    {@const size = `${formatNumber(orientationConsent.bytes / 1_048_576, {
-      maximumFractionDigits: 1,
-    })} MiB`}
+    {const size = $derived(
+      `${formatNumber(orientationConsent.bytes / 1_048_576, {
+        maximumFractionDigits: 1,
+      })} MiB`
+    )}
     <ConfirmDialog
       title={t('item.preprocess.consentTitle')}
       message={t('item.preprocess.consentMessage', { size })}

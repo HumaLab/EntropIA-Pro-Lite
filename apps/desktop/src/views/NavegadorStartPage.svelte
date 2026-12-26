@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * What a blank Navegador tab shows: the person's sites as tiles, and the
    * search engine the address bar uses. A tile opens its site; the pencil and
@@ -131,7 +132,7 @@
         {#if editing === shortcut.id}
           {@render editor()}
         {:else}
-          {@const picture = pictureOf(shortcut)}
+          {const picture = $derived(pictureOf(shortcut))}
           <button type="button" class="start-page__open" onclick={() => onopen(shortcut.url)}>
             <span class="start-page__shot" aria-hidden="true">
               {#if picture}
@@ -178,8 +179,14 @@
           type="button"
           class="start-page__open start-page__open--add"
           disabled={!canAdd}
-          use:tooltip={$currentLocale &&
-            (canAdd ? t('navegador.start.add') : t('navegador.start.full', { max: MAX_SHORTCUTS }))}
+          {@attach fromAction(
+            tooltip,
+            () =>
+              $currentLocale &&
+              (canAdd
+                ? t('navegador.start.add')
+                : t('navegador.start.full', { max: MAX_SHORTCUTS }))
+          )}
           onclick={() => startEdit(null)}
         >
           <ActionIcon name="add" size={24} />

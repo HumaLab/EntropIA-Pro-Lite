@@ -489,7 +489,7 @@
         </section>
       </div>
     {:else if routeLoad.status === 'ready'}
-      {@const RouteView = routeLoad.module.default}
+      {const RouteView = $derived(routeLoad.module.default)}
       {#if currentViewName === 'collection'}
         <RouteView collectionId={currentCollectionId!} />
       {:else if currentViewName === 'item'}
@@ -510,7 +510,7 @@
         <RouteView />
       {/if}
     {:else}
-      {@const routeError = routeLoad.error}
+      {const routeError = $derived(routeLoad.error)}
       <div class="route-state">
         <section class="startup-card startup-card--error" role="alert" aria-live="assertive">
           <div class="startup-copy">

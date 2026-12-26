@@ -34,9 +34,11 @@
 </script>
 
 <div
-  class="input-field input-field--{size}"
-  class:input-field--disabled={disabled}
-  class:input-field--error={hasError}
+  class={[
+    'input-field',
+    `input-field--${size}`,
+    { 'input-field--disabled': disabled, 'input-field--error': hasError },
+  ]}
 >
   {#if label}
     <label class="input-field__label" for={inputId}>
@@ -49,8 +51,7 @@
       {...rest}
       bind:this={element}
       id={inputId}
-      class="input-field__input {className}"
-      class:input-field__input--mono={font === 'mono'}
+      class={['input-field__input', className, { 'input-field__input--mono': font === 'mono' }]}
       type={inputType}
       {placeholder}
       {disabled}
@@ -63,9 +64,13 @@
 
   {#if leading || trailing}
     <div
-      class="input-field__control"
-      class:input-field__control--leading={!!leading}
-      class:input-field__control--trailing={!!trailing}
+      class={[
+        'input-field__control',
+        {
+          'input-field__control--leading': !!leading,
+          'input-field__control--trailing': !!trailing,
+        },
+      ]}
     >
       {#if leading}
         <span class="input-field__leading">{@render leading()}</span>

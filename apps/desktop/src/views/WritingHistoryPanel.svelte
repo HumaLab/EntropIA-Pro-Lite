@@ -226,8 +226,10 @@
             <li>
               <button
                 type="button"
-                class="history-panel__item"
-                class:history-panel__item--selected={selected === version.version_number}
+                class={[
+                  'history-panel__item',
+                  { 'history-panel__item--selected': selected === version.version_number },
+                ]}
                 onclick={() => pick(version.version_number)}
               >
                 <span>{when(version.created_at)}</span>

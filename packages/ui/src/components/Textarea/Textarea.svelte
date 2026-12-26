@@ -54,9 +54,10 @@
 </script>
 
 <div
-  class="textarea-field"
-  class:textarea-field--disabled={disabled}
-  class:textarea-field--error={hasError}
+  class={[
+    'textarea-field',
+    { 'textarea-field--disabled': disabled, 'textarea-field--error': hasError },
+  ]}
 >
   {#if label}
     <label class="textarea-field__label" for={textareaId}>
@@ -68,8 +69,12 @@
     {...rest}
     bind:this={element}
     id={textareaId}
-    class="textarea-field__control textarea-field__control--{font} {className}"
-    class:textarea-field__control--autosize={autosize}
+    class={[
+      'textarea-field__control',
+      `textarea-field__control--${font}`,
+      className,
+      { 'textarea-field__control--autosize': autosize },
+    ]}
     {rows}
     {disabled}
     {value}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { onMount } from 'svelte'
   import { getStore } from '$lib/db'
   import { locale, t, type I18nKey } from '$lib/i18n'
@@ -711,12 +712,14 @@
             aria-label={$currentLocale && translateExplorer('explorer.aria')}
           >
             {#each filteredCollections as collection (collection.id)}
-              {@const collectionExpanded = isCollectionExpanded(collection.id)}
-              {@const collectionItems = itemsByCollection[collection.id] ?? []}
-              {@const collectionPage = paginationFor(collection.id)}
+              {const collectionExpanded = $derived(isCollectionExpanded(collection.id))}
+              {const collectionItems = $derived(itemsByCollection[collection.id] ?? [])}
+              {const collectionPage = $derived(paginationFor(collection.id))}
               <div
-                class="explorer__treeitem"
-                class:is-active={collection.id === activeCollectionId}
+                class={[
+                  'explorer__treeitem',
+                  { 'is-active': collection.id === activeCollectionId },
+                ]}
                 role="treeitem"
                 aria-level="1"
                 aria-expanded={collectionExpanded}
@@ -736,8 +739,10 @@
                     onclick={() => toggleCollectionExpanded(collection)}
                   >
                     <span
-                      class:explorer__chevron-icon--open={collectionExpanded}
-                      class="explorer__chevron-icon"
+                      class={[
+                        'explorer__chevron-icon',
+                        { 'explorer__chevron-icon--open': collectionExpanded },
+                      ]}
                     >
                       <ActionIcon name="chevron-right" size={12} />
                     </span>
@@ -745,8 +750,10 @@
 
                   <button
                     type="button"
-                    class="explorer__node explorer__node--collection"
-                    class:is-active={collection.id === activeCollectionId}
+                    class={[
+                      'explorer__node explorer__node--collection',
+                      { 'is-active': collection.id === activeCollectionId },
+                    ]}
                     onclick={() => handleCollectionClick(collection)}
                   >
                     <span
@@ -778,15 +785,19 @@
                       </p>
                     {:else}
                       {#each collectionItems as item (item.id)}
-                        {@const itemExpanded = isItemExpanded(item.id)}
-                        {@const itemAssets = leafAssetsOf(assetsByItem[item.id] ?? [])}
-                        {@const singleAsset = getSingleAssetForItem(item)}
-                        {@const itemExpandable = canExpandItem(item)}
+                        {const itemExpanded = $derived(isItemExpanded(item.id))}
+                        {const itemAssets = $derived(leafAssetsOf(assetsByItem[item.id] ?? []))}
+                        {const singleAsset = $derived(getSingleAssetForItem(item))}
+                        {const itemExpandable = $derived(canExpandItem(item))}
                         {#if singleAsset}
                           <div
-                            class="explorer__treeitem"
-                            class:is-active={item.id === activeItemId ||
-                              singleAsset.id === activeAssetId}
+                            class={[
+                              'explorer__treeitem',
+                              {
+                                'is-active':
+                                  item.id === activeItemId || singleAsset.id === activeAssetId,
+                              },
+                            ]}
                             role="treeitem"
                             aria-level="2"
                             aria-selected={item.id === activeItemId ||
@@ -804,9 +815,13 @@
                               <span class="explorer__chevron-spacer" aria-hidden="true"></span>
                               <button
                                 type="button"
-                                class="explorer__node explorer__node--item explorer__node--flush"
-                                class:is-active={item.id === activeItemId ||
-                                  singleAsset.id === activeAssetId}
+                                class={[
+                                  'explorer__node explorer__node--item explorer__node--flush',
+                                  {
+                                    'is-active':
+                                      item.id === activeItemId || singleAsset.id === activeAssetId,
+                                  },
+                                ]}
                                 aria-label={item.title}
                                 onclick={() => handleSingleAssetItemClick(item, singleAsset)}
                               >
@@ -823,8 +838,10 @@
                           </div>
                         {:else if itemExpandable}
                           <div
-                            class="explorer__treeitem"
-                            class:is-active={item.id === activeItemId}
+                            class={[
+                              'explorer__treeitem',
+                              { 'is-active': item.id === activeItemId },
+                            ]}
                             role="treeitem"
                             aria-level="2"
                             aria-expanded={itemExpanded}
@@ -844,8 +861,10 @@
                                 onclick={() => toggleItemExpanded(item)}
                               >
                                 <span
-                                  class:explorer__chevron-icon--open={itemExpanded}
-                                  class="explorer__chevron-icon"
+                                  class={[
+                                    'explorer__chevron-icon',
+                                    { 'explorer__chevron-icon--open': itemExpanded },
+                                  ]}
                                 >
                                   <ActionIcon name="chevron-right" size={12} />
                                 </span>
@@ -853,8 +872,10 @@
 
                               <button
                                 type="button"
-                                class="explorer__node explorer__node--item"
-                                class:is-active={item.id === activeItemId}
+                                class={[
+                                  'explorer__node explorer__node--item',
+                                  { 'is-active': item.id === activeItemId },
+                                ]}
                                 onclick={() => handleItemClick(item)}
                               >
                                 <span
@@ -885,7 +906,7 @@
                                   </p>
                                 {:else}
                                   {#each itemAssets as asset, index (asset.id)}
-                                    {@const assetIcon = getAssetIcon(asset.type)}
+                                    {const assetIcon = $derived(getAssetIcon(asset.type))}
                                     <div
                                       class="explorer__treeitem"
                                       role="treeitem"
@@ -902,8 +923,10 @@
                                         ></span>
                                         <button
                                           type="button"
-                                          class="explorer__node explorer__node--asset"
-                                          class:is-active={asset.id === activeAssetId}
+                                          class={[
+                                            'explorer__node explorer__node--asset',
+                                            { 'is-active': asset.id === activeAssetId },
+                                          ]}
                                           onclick={() => handleAssetClick(asset, index)}
                                         >
                                           <span
@@ -926,8 +949,10 @@
                           </div>
                         {:else}
                           <div
-                            class="explorer__treeitem"
-                            class:is-active={item.id === activeItemId}
+                            class={[
+                              'explorer__treeitem',
+                              { 'is-active': item.id === activeItemId },
+                            ]}
                             role="treeitem"
                             aria-level="2"
                             aria-selected={item.id === activeItemId}
@@ -941,8 +966,10 @@
                               <span class="explorer__chevron-spacer" aria-hidden="true"></span>
                               <button
                                 type="button"
-                                class="explorer__node explorer__node--item explorer__node--flush"
-                                class:is-active={item.id === activeItemId}
+                                class={[
+                                  'explorer__node explorer__node--item explorer__node--flush',
+                                  { 'is-active': item.id === activeItemId },
+                                ]}
                                 onclick={() => handleItemClick(item)}
                               >
                                 <span
@@ -1008,7 +1035,7 @@
       role="separator"
       aria-orientation="vertical"
       aria-label={$currentLocale && translateExplorer('explorer.resize')}
-      use:tooltip={$currentLocale && translateExplorer('explorer.resize')}
+      {@attach fromAction(tooltip, () => $currentLocale && translateExplorer('explorer.resize'))}
       onpointerdown={startResize}
     ></div>
   </div>

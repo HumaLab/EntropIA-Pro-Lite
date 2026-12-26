@@ -4,7 +4,7 @@
   let { padding = 'md', hoverable = false, header, children, footer }: CardProps = $props()
 </script>
 
-<div class="card card--padding-{padding}" class:card--hoverable={hoverable}>
+<div class={['card', `card--padding-${padding}`, { 'card--hoverable': hoverable }]}>
   {#if header}
     <div class="card__header">
       {@render header()}

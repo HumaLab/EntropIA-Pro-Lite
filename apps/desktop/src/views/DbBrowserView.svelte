@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   import { onDestroy, onMount, tick } from 'svelte'
   import {
     tooltip,
@@ -659,9 +660,13 @@
 
   {#if copyFeedback}
     <p
-      class="surface-message"
-      class:surface-message--error={copyFeedback.tone === 'error'}
-      class:surface-message--success={copyFeedback.tone === 'success'}
+      class={[
+        'surface-message',
+        {
+          'surface-message--error': copyFeedback.tone === 'error',
+          'surface-message--success': copyFeedback.tone === 'success',
+        },
+      ]}
       role={copyFeedback.tone === 'error' ? 'alert' : 'status'}
       aria-live={copyFeedback.tone === 'error' ? 'assertive' : 'polite'}
       aria-atomic="true"
@@ -783,14 +788,18 @@
               {#each rows as row, rowIndex (rowIndex)}
                 <tr>
                   {#each columns as column (column.name)}
-                    {@const cell = resolveCellContent(row[column.name], column)}
-                    {@const copyCellLabel = translate('dbBrowser.copyCellAria', {
-                      column: column.name,
-                    })}
-                    {@const expandCellLabel = translate('dbBrowser.expandCellAria', {
-                      column: column.name,
-                    })}
-                    <td use:tooltip={cell.rawText}>
+                    {const cell = $derived(resolveCellContent(row[column.name], column))}
+                    {const copyCellLabel = $derived(
+                      translate('dbBrowser.copyCellAria', {
+                        column: column.name,
+                      })
+                    )}
+                    {const expandCellLabel = $derived(
+                      translate('dbBrowser.expandCellAria', {
+                        column: column.name,
+                      })
+                    )}
+                    <td {@attach fromAction(tooltip, () => cell.rawText)}>
                       <div class="db-browser-table__cell-wrap">
                         <span class="db-browser-table__cell">{cell.rawText}</span>
                         <div class="db-browser-table__cell-actions">
@@ -851,8 +860,8 @@
           <span>{$currentLocale && translate('dbBrowser.pageStatus', { page, totalPages })}</span>
         {/if}
         {#if totalPages > 1}
-          {@const atStart = switchingTable || page <= 1}
-          {@const atEnd = switchingTable || page >= totalPages || total === 0}
+          {const atStart = $derived(switchingTable || page <= 1)}
+          {const atEnd = $derived(switchingTable || page >= totalPages || total === 0)}
           <div
             class="db-browser-pagination__actions"
             role="group"
@@ -902,12 +911,14 @@
   {/if}
 
   {#if expandedCell}
-    {@const activeExpandedCell = expandedCell}
-    {@const copyExpandedLabel = translate('dbBrowser.copyExpandedAria', {
-      column: activeExpandedCell.columnName,
-    })}
-    {@const closeExpandedLabel = translate('dbBrowser.expandDialogClose')}
-    {@const expandedDescription =
+    {const activeExpandedCell = $derived(expandedCell)}
+    {const copyExpandedLabel = $derived(
+      translate('dbBrowser.copyExpandedAria', {
+        column: activeExpandedCell.columnName,
+      })
+    )}
+    {const closeExpandedLabel = $derived(translate('dbBrowser.expandDialogClose'))}
+    {const expandedDescription = $derived(
       activeExpandedCell.embedding && activeExpandedCell.embedding.dimensions != null
         ? translate('dbBrowser.expandDialogEmbeddingDimensions', {
             dimensions: activeExpandedCell.embedding.dimensions,
@@ -916,7 +927,8 @@
           ? translate('dbBrowser.expandDialogEmbedding')
           : activeExpandedCell.isJson
             ? translate('dbBrowser.expandDialogJson')
-            : translate('dbBrowser.expandDialogText')}
+            : translate('dbBrowser.expandDialogText')
+    )}
     <Dialog
       size="lg"
       title={translate('dbBrowser.expandDialogTitle', { column: activeExpandedCell.columnName })}

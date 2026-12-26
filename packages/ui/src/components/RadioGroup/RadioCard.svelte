@@ -52,11 +52,16 @@
      the keyboard reaches the option through its native radio. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-  class="radio-card radio-card--{group.variant}"
-  class:radio-card--selected={selected}
-  class:radio-card--disabled={disabled}
-  class:radio-card--rich={!!children}
-  class:radio-card--wrap-description={wrapDescription}
+  class={[
+    'radio-card',
+    `radio-card--${group.variant}`,
+    {
+      'radio-card--selected': selected,
+      'radio-card--disabled': disabled,
+      'radio-card--rich': !!children,
+      'radio-card--wrap-description': wrapDescription,
+    },
+  ]}
   onclick={chooseFromCard}
 >
   <label class="radio-card__hit">

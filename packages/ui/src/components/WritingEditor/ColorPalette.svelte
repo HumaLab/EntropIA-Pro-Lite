@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * A colour menu's content: "no colour", then the palette as a grid of
    * swatches (writing-colors.ts). It lives inside a ToolbarMenu, which owns
@@ -98,8 +99,7 @@
   {/if}
   <button
     type="button"
-    class="color-palette__none"
-    class:color-palette__none--checked={current === null}
+    class={['color-palette__none', { 'color-palette__none--checked': current === null }]}
     role="menuitemradio"
     aria-checked={current === null ? 'true' : 'false'}
     tabindex="-1"
@@ -116,12 +116,11 @@
     {#each WRITING_COLORS as name (name)}
       <button
         type="button"
-        class="color-palette__swatch"
-        class:color-palette__swatch--active={current === name}
+        class={['color-palette__swatch', { 'color-palette__swatch--active': current === name }]}
         role="menuitemradio"
         aria-checked={current === name ? 'true' : 'false'}
         aria-label={colorLabel(name)}
-        use:tooltip={colorLabel(name)}
+        {@attach fromAction(tooltip, () => colorLabel(name))}
         tabindex="-1"
         onclick={() => onpick(name)}
       >

@@ -337,14 +337,15 @@
 </script>
 
 <div
-  class="pdf-markup-layer"
-  class:pdf-markup-layer--capture={capturesPointer}
+  class={['pdf-markup-layer', { 'pdf-markup-layer--capture': capturesPointer }]}
   bind:this={rootEl}
   data-testid="pdf-markup-layer"
 >
   <div
-    class="pdf-markup-layer__text textLayer"
-    class:pdf-markup-layer__text--inert={capturesPointer}
+    class={[
+      'pdf-markup-layer__text textLayer',
+      { 'pdf-markup-layer__text--inert': capturesPointer },
+    ]}
     data-testid="pdf-text-layer"
     bind:this={textLayerEl}
     onpointerup={handleTextPointerUp}
@@ -364,11 +365,10 @@
     onpointerup={handleOverlayPointerUp}
   >
     {#each shapes as shape (shape.markup.id + ':' + shape.markup.pageIndex)}
-      {@const markup = shape.markup}
-      {@const selected = markup.id === selectedId}
+      {const markup = $derived(shape.markup)}
+      {const selected = $derived(markup.id === selectedId)}
       <g
-        class="pdf-markup"
-        class:pdf-markup--selected={selected}
+        class={['pdf-markup', { 'pdf-markup--selected': selected }]}
         data-testid="pdf-markup"
         data-markup-id={markup.id}
         data-markup-type={markup.type}
@@ -391,7 +391,7 @@
           {/each}
         {/if}
         {#each shape.boxes as rawBox, index (index)}
-          {@const box = liveBox(shape, rawBox)}
+          {const box = $derived(liveBox(shape, rawBox))}
           {#if markup.type === 'highlight'}
             <rect
               class="pdf-markup__highlight"
@@ -480,7 +480,7 @@
       </g>
     {/each}
     {#if areaDraft}
-      {@const box = draftBox(areaDraft)}
+      {const box = $derived(draftBox(areaDraft))}
       <rect
         class="pdf-markup__area pdf-markup__area--draft"
         data-testid="pdf-markup-draft"
@@ -495,19 +495,20 @@
 
   {#if popover}
     <div
-      class="pdf-markup-popover"
+      class={['pdf-markup-popover', { 'pdf-markup-popover--above': popover.placement === 'above' }]}
       data-testid="pdf-selection-popover"
       role="toolbar"
       aria-label={labels.popoverAriaLabel}
-      class:pdf-markup-popover--above={popover.placement === 'above'}
       style={`left:${popover.x}px;top:${popover.y}px;`}
     >
       <div class="pdf-markup-popover__colors">
         {#each palette as swatch (swatch)}
           <button
             type="button"
-            class="pdf-markup-popover__swatch"
-            class:pdf-markup-popover__swatch--active={swatch === activePopoverColor}
+            class={[
+              'pdf-markup-popover__swatch',
+              { 'pdf-markup-popover__swatch--active': swatch === activePopoverColor },
+            ]}
             style={`background:${swatch};`}
             aria-label={labels.colorAriaLabel(swatch)}
             aria-pressed={swatch === activePopoverColor}

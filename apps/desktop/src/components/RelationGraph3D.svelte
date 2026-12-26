@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * The collection's relations as a 3D graph (T-46). The renderer (three.js,
    * ~1 MB) loads only the first time the tab is shown, and the graph is built
@@ -898,8 +899,10 @@
   {/if}
   <div class="relation-graph__stage">
     <div
-      class="relation-graph__canvas"
-      class:is-empty={(status !== 'ready' && status !== 'preview') || !graph?.nodes.length}
+      class={[
+        'relation-graph__canvas',
+        { 'is-empty': (status !== 'ready' && status !== 'preview') || !graph?.nodes.length },
+      ]}
       bind:this={container}
     ></div>
     {#if status === 'ready' && graph?.nodes.length}
@@ -939,7 +942,7 @@
         </ul>
       </section>
     {:else if selected && status === 'ready'}
-      {@const heading = selectionHeading(selected)}
+      {const heading = $derived(selectionHeading(selected))}
       {#snippet relationRow(relation: NodeRelation, passages: ReturnType<typeof prepareNode>)}
         <li>
           <button
@@ -947,7 +950,7 @@
             class="relation-graph__relation"
             disabled={!nameKey(resolveAlias(relation.subject)) ||
               !nameKey(resolveAlias(relation.object))}
-            use:tooltip={t('collectionAnalysis.graphOpenRelation')}
+            {@attach fromAction(tooltip, () => t('collectionAnalysis.graphOpenRelation'))}
             onclick={() =>
               openOccurrences(
                 'relation',
@@ -958,7 +961,7 @@
           </button>
         </li>
       {/snippet}
-      <section class="relation-graph__details" class:is-wide={panelWide} aria-label={heading}>
+      <section class={['relation-graph__details', { 'is-wide': panelWide }]} aria-label={heading}>
         <header class="relation-graph__details-head">
           <div class="relation-graph__details-title">
             <h3>{heading}</h3>
@@ -989,9 +992,9 @@
         </header>
 
         {#if selected.kind === 'node'}
-          {@const node = selected.node}
-          {@const passages = nodeDetail!}
-          {@const targets = passages.targets}
+          {const node = $derived(selected.node)}
+          {const passages = $derived(nodeDetail!)}
+          {const targets = $derived(passages.targets)}
           <button
             type="button"
             class="relation-graph__open"
@@ -1033,10 +1036,10 @@
             </ul>
           {/if}
         {:else}
-          {@const link = selected.link}
-          {@const sourceLabel = nodeLabel(link.source)}
-          {@const targetLabel = nodeLabel(link.target)}
-          {@const allTargets = relationTargets(sourceLabel, targetLabel)}
+          {const link = $derived(selected.link)}
+          {const sourceLabel = $derived(nodeLabel(link.source))}
+          {const targetLabel = $derived(nodeLabel(link.target))}
+          {const allTargets = $derived(relationTargets(sourceLabel, targetLabel))}
           <button
             type="button"
             class="relation-graph__open"
@@ -1049,14 +1052,16 @@
           <h4>{t('collectionAnalysis.graphRelations')}</h4>
           <ul>
             {#each link.predicates as predicate, index (predicate)}
-              {@const predicateTargets = relationTargets(sourceLabel, targetLabel, predicate)}
-              {@const count = link.counts[index] ?? 1}
+              {const predicateTargets = $derived(
+                relationTargets(sourceLabel, targetLabel, predicate)
+              )}
+              {const count = $derived(link.counts[index] ?? 1)}
               <li>
                 <button
                   type="button"
                   class="relation-graph__relation"
                   disabled={predicateTargets.length === 0}
-                  use:tooltip={t('collectionAnalysis.graphOpenRelation')}
+                  {@attach fromAction(tooltip, () => t('collectionAnalysis.graphOpenRelation'))}
                   onclick={() => openOccurrences('relation', predicateTargets)}
                 >
                   <span class="relation-graph__subject">{sourceLabel}</span>

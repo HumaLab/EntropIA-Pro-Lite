@@ -116,10 +116,9 @@
   {:else}
     <ol class="versions-list">
       {#each versions as version (version.path)}
-        {@const label = versionLabel(version)}
+        {const label = $derived(versionLabel(version))}
         <li
-          class="version"
-          class:version--current={version.current}
+          class={['version', { 'version--current': version.current }]}
           data-testid="image-version"
           data-path={version.path}
         >

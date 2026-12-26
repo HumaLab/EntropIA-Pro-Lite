@@ -253,9 +253,9 @@ describe('AppShell', () => {
     const source = readFileSync(resolve(import.meta.dirname, 'AppShell.svelte'), 'utf-8')
 
     expect(source).toMatch(
-      /<div\s+class="workspace"\s+class:workspace--home=\{\$activeNav\.current\.name === 'home'\}/
+      /<div\s+class=\{\[\s*'workspace',\s*\{\s*'workspace--home': \$activeNav\.current\.name === 'home'/
     )
-    expect(source).toMatch(/class:content--home=\{\$activeNav\.current\.name === 'home'\}/)
+    expect(source).toMatch(/'content--home': \$activeNav\.current\.name === 'home'/)
     expect(source).toMatch(/\.workspace--home\s*\{\s*background:\s*transparent;/)
     expect(source).toMatch(/\.content--home\s*\{\s*background:\s*transparent;/)
   })
@@ -265,7 +265,7 @@ describe('AppShell', () => {
 
     expect(source).toMatch(/\.shell\s*\{\s*--statusbar-height: 30px;/)
     expect(source).toMatch(
-      /<main\s+class="content"\s+class:content--item=\{\$activeNav\.current\.name === 'item'\}/
+      /<main\s+class=\{\[\s*'content',\s*\{\s*'content--item': \$activeNav\.current\.name === 'item'/
     )
     // The inline inset lives on the panes, not on `.content` (AppShell.overflow.test.ts).
     expect(source).not.toMatch(/\.content\s*\{[^}]*padding:/)

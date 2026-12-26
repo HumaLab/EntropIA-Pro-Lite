@@ -43,7 +43,12 @@
     </p>
   {/if}
   {#if validation}
-    <p class="settings__validation" class:settings__validation--error={validation.tone === 'error'}>
+    <p
+      class={[
+        'settings__validation',
+        { 'settings__validation--error': validation.tone === 'error' },
+      ]}
+    >
       {validation.text}
     </p>
   {/if}

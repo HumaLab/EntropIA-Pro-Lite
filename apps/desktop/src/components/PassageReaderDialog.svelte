@@ -116,7 +116,7 @@
     {:else if status === 'ready' && context}
       <div class="passage-reader">
         {#each context.pages as page (page.pageNumber)}
-          {@const view = passageWindow(page.text, page.highlights, PASSAGE_CONTEXT_RADIUS)}
+          {const view = $derived(passageWindow(page.text, page.highlights, PASSAGE_CONTEXT_RADIUS))}
           <p class="passage-reader__page">
             {#if view.truncatedBefore}<span>… </span>{/if}
             {#each view.segments as segment, segmentIndex (segmentIndex)}

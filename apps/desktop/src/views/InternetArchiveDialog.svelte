@@ -1347,7 +1347,7 @@
   >
     {#if phase === 'discover'}
       {#if savedQueue}
-        {@const progress = queueProgress(savedQueue)}
+        {const progress = $derived(queueProgress(savedQueue))}
         <div class="ia-resume" role="status">
           <p class="ia-resume__title">{t('internetArchive.queue.resumeTitle')}</p>
           <div class="ia-resume__item">
@@ -1889,7 +1889,7 @@
       </TabList>
     </div>
   </div>
-  {@const pageSelection = pageState(result.items)}
+  {const pageSelection = $derived(pageState(result.items))}
   <div class="ia-bulk">
     {#key selectableRecords(result.items).length}
       <Checkbox
@@ -1904,7 +1904,7 @@
       </Checkbox>
     {/key}
     {#if pageSelection === 'all' && result.numFound > result.items.length && fetcher}
-      {@const count = bulkCount(result.numFound)}
+      {const count = $derived(bulkCount(result.numFound))}
       <Button
         variant="outline"
         size="sm"
@@ -1938,8 +1938,8 @@
   </div>
   <ul class="ia-results ia-results--dense">
     {#each result.items as hit (hit.identifier)}
-      {@const empty = emptyRecords.includes(hit.identifier)}
-      <li class="ia-row" class:ia-row--active={hit.identifier === itemIdentifier}>
+      {const empty = $derived(emptyRecords.includes(hit.identifier))}
+      <li class={['ia-row', { 'ia-row--active': hit.identifier === itemIdentifier }]}>
         <div class="ia-row__check">
           {#key empty}
             <Checkbox
@@ -2045,8 +2045,8 @@
       {:else}
         <ul class="ia-files">
           {#each visibleFiles as file (file.name)}
-            {@const selected = isSelected(itemDetails.identifier, file.name)}
-            {@const available = file.availability === 'available'}
+            {const selected = $derived(isSelected(itemDetails.identifier, file.name))}
+            {const available = $derived(file.availability === 'available')}
             <li class="ia-files__item">
               <Checkbox
                 checked={selected}
@@ -2098,7 +2098,7 @@
 
 {#snippet queueBatchLine()}
   {#if queue}
-    {@const progress = queueProgress(queue)}
+    {const progress = $derived(queueProgress(queue))}
     <p class="ia-status" role="status">
       {t('internetArchive.queue.batch', {
         count: formatCount(queue.records.filter((record) => record.state === 'batched').length),

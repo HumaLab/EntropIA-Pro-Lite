@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments'
   /**
    * A collection or a manuscript on its way to EntropIA Web, in the footer:
    * uploading a large collection takes minutes, and the person can see the
@@ -33,7 +34,7 @@
     class="web-sending"
     onclick={openSource}
     aria-label={`${t('entropiaWeb.sending.open')} — ${label}`}
-    use:tooltip={t('entropiaWeb.sending.open')}
+    {@attach fromAction(tooltip, () => t('entropiaWeb.sending.open'))}
   >
     <StatusBadge variant="info" size="sm" class="web-sending__badge">{label}</StatusBadge>
   </button>

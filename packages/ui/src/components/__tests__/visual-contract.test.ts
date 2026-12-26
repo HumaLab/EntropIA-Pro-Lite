@@ -145,7 +145,9 @@ describe('design system visual contract', () => {
     // A `class` left in the {...rest} spread overwrites the computed class
     // attribute outright, stripping every .btn rule from the control.
     expect(button).toContain("class: className = ''")
-    expect(button).toContain('class="btn btn--{variant} btn--{size} {className}"')
+    expect(button).toMatch(
+      /class=\{\[\s*'btn',\s*`btn--\$\{variant\}`,\s*`btn--\$\{size\}`,\s*className,/
+    )
   })
 
   it('aligns button, input and search controls on shared tokens', () => {

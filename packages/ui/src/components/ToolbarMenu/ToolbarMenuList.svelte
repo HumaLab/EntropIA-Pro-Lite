@@ -30,11 +30,10 @@
   {:else if item.kind === 'heading'}
     <div class="toolbar-menu__heading" role="presentation">{item.label}</div>
   {:else}
-    {@const checkable = item.kind === 'checkbox' || item.kind === 'radio'}
+    {const checkable = $derived(item.kind === 'checkbox' || item.kind === 'radio')}
     <button
       type="button"
-      class="toolbar-menu__item"
-      class:toolbar-menu__item--checked={checkable && item.checked}
+      class={['toolbar-menu__item', { 'toolbar-menu__item--checked': checkable && item.checked }]}
       role={roleOf(item)}
       aria-checked={checkable ? (item.checked ? 'true' : 'false') : undefined}
       disabled={item.disabled}

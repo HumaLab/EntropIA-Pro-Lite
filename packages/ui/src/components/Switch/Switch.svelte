@@ -23,7 +23,7 @@
   }
 </script>
 
-<div class="switch switch--{size} {className}" class:switch--disabled={disabled}>
+<div class={['switch', `switch--${size}`, className, { 'switch--disabled': disabled }]}>
   <label class="switch__row">
     <input
       bind:this={element}
