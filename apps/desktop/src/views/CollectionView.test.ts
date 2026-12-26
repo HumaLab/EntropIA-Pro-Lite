@@ -1041,7 +1041,7 @@ describe('CollectionView import flow', () => {
     window.removeEventListener(DOCUMENT_EXPLORER_COLLECTION_CHANGED_EVENT, handleExplorerRefresh)
 
     expect(screen.getByRole('region', { name: 'Resumen de importación' })).toBeInTheDocument()
-    expect(screen.getByText('Abrimos el último documento importado: photo.')).toBeInTheDocument()
+    expect(screen.getByText('Abrimos el documento importado: photo.')).toBeInTheDocument()
     expect(screen.getByText('Importados')).toBeInTheDocument()
     expect(screen.getByText('Omitidos')).toBeInTheDocument()
     expect(screen.getByText('Errores')).toBeInTheDocument()

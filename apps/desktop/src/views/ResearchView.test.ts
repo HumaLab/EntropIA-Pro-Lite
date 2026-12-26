@@ -535,7 +535,7 @@ describe('ResearchView modelo de la investigación', () => {
     expect(actions).toContainElement(screen.getByRole('button', { name: /Razonamiento.*Medio/ }))
     expect(actions).toContainElement(screen.getByRole('button', { name: 'Iniciar dictado' }))
     await writeQuestion()
-    const meter = screen.getByText('—', { selector: '[aria-label]' })
+    const meter = screen.getByRole('img', { name: /Ventana de contexto/ })
     await waitFor(() => expect(meter.getAttribute('aria-label')).toContain('Usados: —'))
     expect(meter.getAttribute('aria-label')).toContain('Disponibles: —')
     await fireEvent.click(screen.getByRole('button', { name: 'Investigar' }))

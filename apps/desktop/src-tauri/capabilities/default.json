@@ -5,6 +5,7 @@
   "webviews": ["main"],
   "permissions": [
     "allow-resolve-data-dir",
+    "allow-dialog-start-folder",
     "allow-assets-check-integrity",
     "allow-research-request",
     "allow-research-parameters-defaults",
@@ -206,6 +207,7 @@
     "allow-geocode-item-entities",
     "allow-rag-composer-route",
     "allow-rag-ask",
+    "allow-rag-cancel",
     "allow-help-status",
     "allow-help-diagnostics-preview",
     "allow-help-ask",

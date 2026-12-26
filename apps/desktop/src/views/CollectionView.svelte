@@ -14,13 +14,14 @@
     socialImportProgress,
     UnknownSocialFormatError,
   } from '$lib/social-import'
-  import { open as openDialog } from '@tauri-apps/plugin-dialog'
+  import { open as openDialog } from '$lib/file-dialog'
   import { readFile } from '@tauri-apps/plugin-fs'
   import { getAssetUrl, generateImageThumbnail, generatePdfThumbnail } from '$lib/file-import'
   import {
     importClassifiedPathsIntoCollection,
     formatImportStageError,
     buildImportSummary,
+    itemToOpen,
     type ImportProgress,
     type ImportStage,
   } from '$lib/collection-import'
@@ -171,7 +172,7 @@
     errors: string[]
     rejected: string[]
     alreadyImported: string[]
-    lastItemTitle: string | null
+    openedTitle: string | null
   }
   let importSummary = $state<ImportSummary | null>(null)
   let importProgress = $state<ImportProgress | null>(null)
@@ -884,8 +885,7 @@
       return
     }
 
-    const hasFailures = result.importErrors.length > 0 || result.rejected.length > 0
-    const lastCreated = result.createdItems.at(-1) ?? null
+    const opened = itemToOpen(result)
 
     importSummary = buildImportSummary(result)
 
@@ -893,10 +893,7 @@
       error = result.importErrors[0]!
     }
 
-    // Auto-open the last created item only when everything succeeded. With
-    // any failure we stay in the collection so the summary and the per-file
-    // errors remain visible instead of being lost behind navigation.
-    if (!hasFailures && result.classifiedCount === 1 && lastCreated) {
+    if (opened) {
       navigation.navigate({
         name: 'item',
         collectionId,
@@ -904,8 +901,8 @@
           navigation.current.name === 'collection'
             ? (navigation.current as { collectionName: string }).collectionName
             : '',
-        itemId: lastCreated.id,
-        itemTitle: lastCreated.title,
+        itemId: opened.id,
+        itemTitle: opened.title,
       })
     }
   }
@@ -1637,8 +1634,8 @@
               {t('collection.importSummary.partialFailure')}
             {:else if importSummary && importSummary.alreadyImported.length > 0}
               {t('collection.importSummary.alreadyInCollection')}
-            {:else if importSummary?.lastItemTitle}
-              {t('collection.importSummary.openedLast', { title: importSummary.lastItemTitle })}
+            {:else if importSummary?.openedTitle}
+              {t('collection.importSummary.opened', { title: importSummary.openedTitle })}
             {:else}
               {t('collection.importSummary.reviewCollection')}
             {/if}

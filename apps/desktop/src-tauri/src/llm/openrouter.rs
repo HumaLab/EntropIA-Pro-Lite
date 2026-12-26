@@ -146,7 +146,11 @@ struct ChatCompletionRequest {
 enum RequestFailure {
     /// Connection-level failure (DNS, TCP, TLS) or a timeout. The provider may
     /// never have received the request, so repeating it is safe.
-    Transport { message: String, timeout: bool },
+    /// `timeout` is the time limit that ran out, when that was the cause.
+    Transport {
+        message: String,
+        timeout: Option<Duration>,
+    },
     /// The provider answered with a non-success status.
     Status {
         status: reqwest::StatusCode,
@@ -158,13 +162,6 @@ enum RequestFailure {
 }
 
 impl RequestFailure {
-    fn from_transport(error: reqwest::Error) -> Self {
-        Self::Transport {
-            timeout: error.is_timeout(),
-            message: crate::nlp::embeddings::error_chain(&error),
-        }
-    }
-
     /// Only transport failures and provider-side 5xx are repeatable. A 4xx is a
     /// deterministic rejection (bad key, bad model, context too long) and
     /// retrying it just doubles the latency before the same error.
@@ -195,14 +192,14 @@ impl RequestFailure {
             // (shorter prompt, faster model) in a way a generic failure is not.
             Self::Transport {
                 message,
-                timeout: true,
+                timeout: Some(limit),
             } => format!(
                 "OpenRouter request timed out after {}s: {message}",
-                OpenRouterClient::REQUEST_TIMEOUT.as_secs()
+                limit.as_secs()
             ),
             Self::Transport {
                 message,
-                timeout: false,
+                timeout: None,
             } => format!("OpenRouter request failed: {message}"),
             Self::Status { status, body } => format!("OpenRouter API error ({status}): {body}"),
             Self::Payload(message) => message.clone(),
@@ -527,6 +524,7 @@ pub struct OpenRouterClient {
     /// Full `/chat/completions` URL of a user-configured OpenAI-compatible
     /// server (local vLLM/Ollama). `None` = stock OpenRouter+Vercel path.
     custom_endpoint: Option<String>,
+    time_limit: Option<Duration>,
 }
 
 impl OpenRouterClient {
@@ -534,9 +532,9 @@ impl OpenRouterClient {
 
     /// Total budget for one generation request. Generous, because a long RAG
     /// prompt against a slow model legitimately takes a while — but bounded, so
-    /// a stalled connection cannot hang the chat forever (the frontend has no
-    /// cancellation yet).
-    const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
+    /// a stalled connection cannot hang a flow forever. A flow someone is
+    /// watching sets a shorter one (see [`Self::with_time_limit`]).
+    pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
     /// Connect phase only. A provider that never completes the TCP/TLS
     /// handshake should fail fast instead of burning the full request budget.
     const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -555,7 +553,34 @@ impl OpenRouterClient {
             api_key,
             model,
             custom_endpoint: None,
+            time_limit: None,
         }
+    }
+
+    /// A shorter budget per request, for a flow with a person waiting. A
+    /// provider that uses it up is not asked again: the fallback is, or the
+    /// flow fails. A custom server keeps the full budget, since a local one
+    /// may be loading its model.
+    pub fn with_time_limit(mut self, limit: Duration) -> Self {
+        self.time_limit = Some(limit);
+        self
+    }
+
+    fn effective_time_limit(&self) -> Option<Duration> {
+        self.time_limit.filter(|_| self.custom_endpoint.is_none())
+    }
+
+    /// Whether the same provider gets another attempt.
+    fn may_repeat(&self, failure: &RequestFailure) -> bool {
+        let spent_the_limit = self.effective_time_limit().is_some()
+            && matches!(
+                failure,
+                RequestFailure::Transport {
+                    timeout: Some(_),
+                    ..
+                }
+            );
+        failure.is_retryable() && !spent_the_limit
     }
 
     /// Route remote generation through a custom OpenAI-compatible server
@@ -673,7 +698,7 @@ impl OpenRouterClient {
                         current.reasoning = None;
                         continue;
                     }
-                    if attempt >= Self::MAX_ATTEMPTS || !failure.is_retryable() {
+                    if attempt >= Self::MAX_ATTEMPTS || !self.may_repeat(&failure) {
                         return Err(failure);
                     }
                     log::warn!(
@@ -694,6 +719,9 @@ impl OpenRouterClient {
         request: &ChatCompletionRequest,
     ) -> Result<ChatCompletion, RequestFailure> {
         let mut call = self.client.post(url);
+        if let Some(limit) = self.effective_time_limit() {
+            call = call.timeout(limit);
+        }
         // OpenRouter/Vercel need Bearer auth plus app headers; a custom
         // local server typically runs without keys, so send it bare JSON.
         if let Some(key) = api_key {
@@ -706,9 +734,18 @@ impl OpenRouterClient {
             .json(request)
             .send()
             .await
-            .map_err(RequestFailure::from_transport)?;
+            .map_err(|error| self.transport_failure(error))?;
         self.handle_chat_response(url, &request.model, response)
             .await
+    }
+
+    fn transport_failure(&self, error: reqwest::Error) -> RequestFailure {
+        RequestFailure::Transport {
+            timeout: error
+                .is_timeout()
+                .then(|| self.effective_time_limit().unwrap_or(Self::REQUEST_TIMEOUT)),
+            message: crate::nlp::embeddings::error_chain(&error),
+        }
     }
 
     async fn handle_chat_response(
@@ -742,6 +779,11 @@ impl OpenRouterClient {
             });
         }
         let body = body.map_err(|error| {
+            // The headers may arrive long before the answer does, so a stalled
+            // provider can end here instead of in `send`.
+            if self.effective_time_limit().is_some() && error.is_timeout() {
+                return self.transport_failure(error);
+            }
             RequestFailure::Payload(format!(
                 "Failed to read OpenRouter response: {}",
                 crate::nlp::embeddings::error_chain(&error)
@@ -1088,11 +1130,11 @@ mod tests {
     fn only_transport_and_server_errors_are_retried() {
         let transport = RequestFailure::Transport {
             message: "connection reset".to_string(),
-            timeout: false,
+            timeout: None,
         };
         let timeout = RequestFailure::Transport {
             message: "operation timed out".to_string(),
-            timeout: true,
+            timeout: Some(OpenRouterClient::REQUEST_TIMEOUT),
         };
         let server = RequestFailure::Status {
             status: reqwest::StatusCode::BAD_GATEWAY,
@@ -1127,7 +1169,7 @@ mod tests {
         };
         let transport = RequestFailure::Transport {
             message: "dns".to_string(),
-            timeout: false,
+            timeout: None,
         };
         assert!(transport.should_fall_back());
         assert!(status(502).should_fall_back());
@@ -1162,12 +1204,12 @@ mod tests {
     fn timeout_failures_are_distinguishable_from_generic_transport_failures() {
         let timeout = RequestFailure::Transport {
             message: "operation timed out".to_string(),
-            timeout: true,
+            timeout: Some(OpenRouterClient::REQUEST_TIMEOUT),
         }
         .message();
         let generic = RequestFailure::Transport {
             message: "connection reset".to_string(),
-            timeout: false,
+            timeout: None,
         }
         .message();
 
@@ -1561,6 +1603,69 @@ mod tests {
             assert!((value["frequency_penalty"].as_f64().unwrap() + 0.2).abs() < 1e-6);
             assert_eq!(value["stop"], serde_json::json!(["END", "STOP"]));
         }
+    }
+
+    /// A provider that answers the headers and then never sends the body.
+    fn stalled_provider() -> (String, std::sync::mpsc::Sender<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("http://{}/chat", listener.local_addr().unwrap());
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let _ = stream.read(&mut [0u8; 4096]);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n");
+            // Open until the test drops the sender.
+            let _ = wait.recv();
+        });
+        (url, release)
+    }
+
+    #[tokio::test]
+    async fn a_stalled_answer_ends_at_the_time_limit_and_goes_to_the_fallback() {
+        let (url, _release) = stalled_provider();
+        let client = OpenRouterClient::new("secret".to_string(), "vendor/m".to_string())
+            .with_time_limit(Duration::from_millis(300));
+        let request =
+            client.build_request("hi", &OpenRouterGenerationParams::provider_defaults(8, 0.0));
+
+        let failure = client
+            .try_send_request(&url, Some("secret"), &request)
+            .await
+            .expect_err("the provider never answers");
+
+        assert!(failure.should_fall_back());
+        assert!(!client.may_repeat(&failure), "it already used its time");
+        assert!(matches!(
+            failure,
+            RequestFailure::Transport { timeout: Some(limit), .. } if limit == Duration::from_millis(300)
+        ));
+    }
+
+    #[test]
+    fn the_time_limit_changes_neither_other_failures_nor_other_flows() {
+        let timed_out = RequestFailure::Transport {
+            message: "slow".to_string(),
+            timeout: Some(OpenRouterClient::REQUEST_TIMEOUT),
+        };
+        let unreachable = RequestFailure::Transport {
+            message: "dns".to_string(),
+            timeout: None,
+        };
+        let plain = OpenRouterClient::new("secret".to_string(), "vendor/m".to_string());
+        assert!(plain.may_repeat(&timed_out));
+        let limited = OpenRouterClient::new("secret".to_string(), "vendor/m".to_string())
+            .with_time_limit(Duration::from_secs(90));
+        assert!(limited.may_repeat(&unreachable));
+        assert!(!limited.may_repeat(&timed_out));
+    }
+
+    #[test]
+    fn a_custom_server_keeps_the_full_time() {
+        let client = OpenRouterClient::new("secret".to_string(), "vendor/m".to_string())
+            .with_time_limit(Duration::from_secs(90))
+            .with_custom_endpoint(Some("http://localhost:11434/v1/chat/completions".into()));
+        assert_eq!(client.effective_time_limit(), None);
     }
 
     /// Fake OpenRouter: `/key` answers `key_status`; `/models` is public, as

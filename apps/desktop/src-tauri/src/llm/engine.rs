@@ -331,6 +331,9 @@ impl LlmEngine {
         let total = tokens.len();
         let mut batch = LlamaBatch::new(PREFILL_BATCH_TOKENS.min(total).max(1), 1);
         for (start, end) in prefill_chunk_ranges(total, PREFILL_BATCH_TOKENS) {
+            if super::stop::requested() {
+                return Err(super::stop::STOPPED.to_string());
+            }
             batch.clear();
             let is_last_chunk = end == total;
             for (offset, &token) in tokens[start..end].iter().enumerate() {
@@ -352,6 +355,9 @@ impl LlmEngine {
 
         let mut hit_budget = true;
         while n_cur <= n_len {
+            if super::stop::requested() {
+                return Err(super::stop::STOPPED.to_string());
+            }
             let token = sampler.sample(&ctx, batch.n_tokens() - 1);
             sampler.accept(token);
 

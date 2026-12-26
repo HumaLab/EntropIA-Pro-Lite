@@ -99,7 +99,8 @@ export interface ImportSummary {
   errors: string[]
   rejected: string[]
   alreadyImported: string[]
-  lastItemTitle: string | null
+  /** The document the collection opened after importing it, if it did. */
+  openedTitle: string | null
 }
 
 /** One file's import as `corpus_import_path` answers it. */
@@ -108,22 +109,32 @@ type ImportPathOutcome =
   | { outcome: 'duplicate'; itemId: string }
 
 /**
+ * The document to open after an import: the only file chosen, when it was
+ * imported cleanly. With several files or any failure the person stays in the
+ * collection, where the summary and the per-file errors are.
+ */
+export function itemToOpen(
+  result: ImportClassifiedPathsResult
+): ImportClassifiedPathsResult['createdItems'][number] | null {
+  const hasFailures = result.importErrors.length > 0 || result.rejected.length > 0
+  if (hasFailures || result.classifiedCount !== 1) return null
+  return result.createdItems.at(-1) ?? null
+}
+
+/**
  * Reduce an {@link ImportClassifiedPathsResult} to the counts and message
  * every caller shows: `CollectionView`'s own import summary banner and the
  * "Importar fuentes" dialog's result screen both call this, so "skipped
- * means rejected + already imported" and "the last item only opens when
- * nothing failed" stay defined in exactly one place.
+ * means rejected + already imported" and which document gets opened stay defined in exactly one place.
  */
 export function buildImportSummary(result: ImportClassifiedPathsResult): ImportSummary {
-  const hasFailures = result.importErrors.length > 0 || result.rejected.length > 0
-  const lastCreated = result.createdItems.at(-1) ?? null
   return {
     imported: result.createdItems.length,
     skipped: result.rejected.length + result.alreadyImported.length,
     errors: result.importErrors,
     rejected: result.rejected,
     alreadyImported: result.alreadyImported,
-    lastItemTitle: hasFailures ? null : (lastCreated?.title ?? null),
+    openedTitle: itemToOpen(result)?.title ?? null,
   }
 }
 

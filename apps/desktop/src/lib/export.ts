@@ -1,4 +1,4 @@
-import { open, save } from '@tauri-apps/plugin-dialog'
+import { open, save } from './file-dialog'
 import { exists, readFile, stat, writeFile } from '@tauri-apps/plugin-fs'
 import { invoke } from '@tauri-apps/api/core'
 import { resolveStoredAssetPath } from './file-import'

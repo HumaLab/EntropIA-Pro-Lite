@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RagConversation, RagSource } from './rag'
 import { downloadDir, join } from '@tauri-apps/api/path'
 import { writeFile } from '@tauri-apps/plugin-fs'
+// Loaded up front: the first test would otherwise pay for the whole import.
+import './rag-chat-export'
 
 const { getConversationMock, generatePdfMock } = vi.hoisted(() => ({
   getConversationMock: vi.fn(),
@@ -41,6 +43,26 @@ beforeEach(() => {
 })
 
 describe('buildRagConversationPdfHtml', () => {
+  it('writes its headings in the language of the app', async () => {
+    const { buildRagConversationPdfHtml } = await import('./rag-chat-export')
+    const { locale } = await import('./i18n')
+    const answered: RagConversation = {
+      ...conversation,
+      messages: conversation.messages.map((message) => ({
+        ...message,
+        sources: [{ index: 1, itemTitle: 'Acta' } as RagSource],
+      })),
+    }
+    const headings = () =>
+      [...buildRagConversationPdfHtml(answered).matchAll(/<h2>(.*?)<\/h2>/g)].map((m) => m[1])
+
+    locale.set('es')
+    expect(headings()).toEqual(['Pregunta', 'Respuesta', 'Fuentes'])
+    locale.set('en')
+    expect(headings()).toEqual(['Question', 'Answer', 'Sources'])
+    locale.set('es')
+  })
+
   it('escapes title and questions, renders answers, and preserves message order', async () => {
     const { buildRagConversationPdfHtml } = await import('./rag-chat-export')
     const html = buildRagConversationPdfHtml(conversation)

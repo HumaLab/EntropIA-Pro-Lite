@@ -43,8 +43,53 @@
   border-radius: 50%;
 }
 
+/* Stop: a solid disc with a dark mark, and an arc orbiting it while the answer
+   is pending. The arc is outside the button, so it never moves the row. */
+.chat-composer button.chat-composer__stop {
+  border-color: transparent;
+  border-radius: 50%;
+  background: var(--color-danger);
+}
+
+.chat-composer button.chat-composer__stop:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--color-danger-hover);
+}
+
+.chat-composer button.chat-composer__stop:active:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger) 85%, black);
+}
+
+.chat-composer__stop-mark {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-danger) 35%, black);
+}
+
+.chat-composer__stop::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: conic-gradient(transparent 80%, var(--color-accent));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px));
+  pointer-events: none;
+  animation: chat-composer-orbit calc(var(--duration-spin) * 3) linear infinite;
+}
+
+@keyframes chat-composer-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-composer {
     transition: none;
+  }
+
+  .chat-composer__stop::after {
+    animation: none;
   }
 }

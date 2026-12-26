@@ -1,6 +1,7 @@
 import { downloadDir, join } from '@tauri-apps/api/path'
 import { writeFile } from '@tauri-apps/plugin-fs'
 
+import { t } from './i18n'
 import { renderMarkdown } from './markdown'
 import { generateNativeOcrPdfBytes } from './ocr-pdf'
 import { ragGetConversation, type RagConversation, type RagSource } from './rag'
@@ -23,7 +24,7 @@ function sourceListHtml(sources: RagSource[]): string {
   const rows = sources
     .map((source) => `<li>[${source.index}] ${escapeHtml(source.itemTitle)}</li>`)
     .join('')
-  return `<h2>Fuentes</h2><ul>${rows}</ul>`
+  return `<h2>${t('ragChat.sources')}</h2><ul>${rows}</ul>`
 }
 
 function questionHtml(content: string): string {
@@ -32,7 +33,7 @@ function questionHtml(content: string): string {
 }
 
 function messageHtml(role: 'user' | 'assistant', content: string, sources: RagSource[]): string {
-  const roleLabel = role === 'user' ? 'Question' : 'Answer'
+  const roleLabel = t(role === 'user' ? 'ragChat.export.question' : 'ragChat.export.answer')
   const body = role === 'assistant' ? renderMarkdown(content) : questionHtml(content)
   const sourceList = role === 'assistant' ? sourceListHtml(sources) : ''
   return `<h2>${roleLabel}</h2>${body || '<p></p>'}${sourceList}`

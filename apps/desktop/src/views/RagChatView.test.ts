@@ -62,6 +62,7 @@ interface BackendState {
   renamePromise?: Promise<unknown>
   conversations: Record<string, RagConversation>
   ask: (args: { question: string; conversationId?: string }) => Promise<RagAnswer> | RagAnswer
+  cancel?: () => boolean
   coverage?: RagChunkCoverage
   queued?: number
 }
@@ -113,6 +114,8 @@ function setupBackend(overrides: Partial<BackendState> = {}): BackendState {
             : conversation
         )
         return undefined
+      case 'rag_cancel':
+        return state.cancel?.() ?? false
       case 'rag_ask':
         return state.ask(args as { question: string; conversationId?: string })
       case 'rag_delete_conversation':
@@ -245,7 +248,7 @@ describe('RagChatView', () => {
     const actions = within(container.querySelector<HTMLElement>('.chat-composer__actions')!)
     expect(actions.getByText('Modelo').closest('button')).toBeDisabled()
     expect(actions.getByText('Razonamiento').closest('button')).toBeDisabled()
-    expect(actions.getByRole('img', { name: /Ventana de contexto: —/ })).toHaveTextContent('—')
+    expect(actions.getByRole('img', { name: /Ventana de contexto: —/ })).toBeInTheDocument()
     expect(callsFor('llm_model_catalog')).toEqual([])
     expect(callsFor('llm_model_reasoning_support')).toEqual([])
   })
@@ -463,6 +466,7 @@ describe('RagChatView', () => {
           expectedProvider: 'openrouter',
           conversationId: undefined,
           topK: undefined,
+          requestId: expect.any(String),
         },
       ],
     ])
@@ -1519,7 +1523,8 @@ describe('RagChatView', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('Entendiendo la pregunta…')
     expect(getComposer()).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Enviar' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Detener' })).toBeEnabled()
 
     pending.resolve(answerWithSources)
 
@@ -1527,6 +1532,29 @@ describe('RagChatView', () => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
     expect(getComposer()).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Enviar' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Detener' })).not.toBeInTheDocument()
+  })
+
+  it('stops waiting for an answer and gives the question back', async () => {
+    const pending = deferred<RagAnswer>()
+    setupBackend({
+      ask: () => pending.promise,
+      cancel: () => {
+        pending.reject('rag_cancelled')
+        return true
+      },
+    })
+
+    render(RagChatView)
+    await sendQuestion('¿Cuándo comenzó la huelga?')
+    await waitFor(() => expect(callsFor('rag_ask')).toHaveLength(1))
+    await fireEvent.click(screen.getByRole('button', { name: 'Detener' }))
+
+    await waitFor(() => expect(getComposer()).toBeEnabled())
+    expect(getComposer()).toHaveValue('¿Cuándo comenzó la huelga?')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   // Release 1.8.7 findings: a local answer took minutes behind one static

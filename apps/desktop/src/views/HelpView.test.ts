@@ -279,7 +279,8 @@ describe('HelpView', () => {
     // One question only: the next one goes back to the local Gemma.
     await screen.findByText('Respuesta de ayuda')
     expect(screen.getByRole('checkbox', { name: 'OpenRouter' })).not.toBeChecked()
-    expect((await screen.findByText('50%')).getAttribute('aria-label')).toContain('vendor/reported')
+    const meter = await screen.findByRole('img', { name: /\(50%\)/ })
+    expect(meter.getAttribute('aria-label')).toContain('vendor/reported')
     await sendQuestion('¿Y la fecha?')
     await waitFor(() => expect(askCalls).toHaveLength(2))
     expect(askCalls[1]).not.toHaveProperty('remote')
@@ -356,9 +357,10 @@ describe('HelpView', () => {
     render(HelpView)
     await sendQuestion('Necesito ayuda')
     await screen.findByText('Respuesta sin herramientas')
-    expect(screen.getByText('50%').getAttribute('aria-label')).toContain('vendor/reported')
+    const meter = screen.getByRole('img', { name: /\(50%\)/ })
+    expect(meter.getAttribute('aria-label')).toContain('vendor/reported')
     await fireEvent.click(screen.getByRole('button', { name: 'Nueva conversación' }))
-    expect(screen.queryByText('50%')).toBeNull()
+    expect(screen.queryByRole('img', { name: /\(50%\)/ })).toBeNull()
   })
 
   it('sends only the requested Help override without changing the next request', async () => {
@@ -397,7 +399,7 @@ describe('HelpView', () => {
     const actions = within(document.querySelector<HTMLElement>('.chat-composer__actions')!)
     expect(actions.getByText('Modelo').closest('button')).toBeDisabled()
     expect(actions.getByText('Razonamiento').closest('button')).toBeDisabled()
-    expect(actions.getByRole('img', { name: /Ventana de contexto: —/ })).toHaveTextContent('—')
+    expect(actions.getByRole('img', { name: /Ventana de contexto: —/ })).toBeInTheDocument()
     expect(mockInvoke.mock.calls.filter(([cmd]) => cmd.startsWith('llm_model_'))).toEqual([])
     // Local answers still work without a key (S6, S10): the input stays.
     expect(await composer()).toBeInTheDocument()

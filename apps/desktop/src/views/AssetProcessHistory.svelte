@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fromAction } from 'svelte/attachments'
   import { Button, tooltip } from '@entropia/ui'
-  import { save } from '@tauri-apps/plugin-dialog'
+  import { save } from '$lib/file-dialog'
   import { writeFile } from '@tauri-apps/plugin-fs'
   import {
     getAssetProcessHistory,

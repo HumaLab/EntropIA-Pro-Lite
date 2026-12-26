@@ -159,11 +159,13 @@ it('shows measured input and the exact last model window, even after changing th
     usage: { modelId: props.modelId, inputTokens: 64000 },
   })
   render(TooltipLayer)
-  const meter = await screen.findByText('32%')
+  const meter = screen.getByRole('img')
+  await waitFor(() => expect(meter.getAttribute('style')).toContain('--used: 32%'))
+  expect(meter.textContent).toBe('')
   const details = meter.getAttribute('aria-label')
   expect(details).toContain('Última llamada · vendor/current')
   expect(details).toContain('Ventana de contexto: 200.000 tokens (Catálogo)')
-  expect(details).toContain('Usados: 64.000 tokens')
+  expect(details).toContain('Usados: 64.000 tokens (32%)')
   expect(details).toContain('Disponibles: 136.000 tokens')
   await fireEvent.pointerEnter(meter)
   expect((await screen.findByRole('tooltip')).textContent).toBe(details)
@@ -179,13 +181,27 @@ it('prefers a reported window and does not round small positive usage to zero', 
     ...props,
     usage: { modelId: props.modelId, inputTokens: 1, contextLimit: 5000 },
   })
-  expect(screen.getByText('<1%').getAttribute('aria-label')).toContain('Disponibles: 4.999 tokens')
+  const details = screen.getByRole('img').getAttribute('aria-label')
+  expect(details).toContain('Usados: 1 tokens (<1%)')
+  expect(details).toContain('Disponibles: 4.999 tokens')
+})
+
+it.each([
+  [69, 'low'],
+  [70, 'high'],
+  [90, 'full'],
+])('colours the ring by how full the window is (%i%% → %s)', (inputTokens, level) => {
+  render(ComposerControls, {
+    ...props,
+    usage: { modelId: props.modelId, inputTokens, contextLimit: 100 },
+  })
+  expect(screen.getByRole('img').className).toContain(`context--${level}`)
 })
 
 it('never infers a window from a similar model id', async () => {
   render(ComposerControls, { ...props, usage: { modelId: 'vendor/CURRENT', inputTokens: 64000 } })
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('llm_model_catalog', expect.anything()))
-  const meter = screen.getByText('—')
+  const meter = screen.getByRole('img')
   expect(meter.getAttribute('aria-label')).toContain('Usados: 64.000 tokens')
   expect(meter.getAttribute('aria-label')).toContain('Disponibles: —')
 })
@@ -194,7 +210,7 @@ it.each([null, { modelId: props.modelId, inputTokens: null }])(
   'shows only a known window without input telemetry (%j)',
   async (usage) => {
     render(ComposerControls, { ...props, usage, draft: 'A draft is not a measurement' })
-    const meter = screen.getByText('—')
+    const meter = screen.getByRole('img')
     await waitFor(() =>
       expect(meter.getAttribute('aria-label')).toContain('Ventana de contexto: 200.000 tokens')
     )

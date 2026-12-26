@@ -138,7 +138,20 @@ export function ragComposerRoute(): Promise<RagComposerRoute> {
   return invoke<RagComposerRoute>('rag_composer_route')
 }
 
+/** What `rag_ask` rejects with when the person cancelled the question. */
+export const RAG_CANCELLED = 'rag_cancelled'
+
+/**
+ * Stops waiting for the question sent with this `requestId`. `false` when its
+ * answer is already stored and about to arrive.
+ */
+export function ragCancel(requestId: string): Promise<boolean> {
+  return invoke<boolean>('rag_cancel', { requestId })
+}
+
 export interface RagAskOptions {
+  /** Names the question so {@link ragCancel} can stop it. */
+  requestId?: string
   expectedProvider?: ModelRoute
   expectedEndpointId?: string
   modelOverride?: string
@@ -160,6 +173,7 @@ export function ragAsk(
     question,
     conversationId,
     topK,
+    ...(options.requestId ? { requestId: options.requestId } : {}),
     ...(options.expectedEndpointId ? { expectedEndpointId: options.expectedEndpointId } : {}),
     ...(options.expectedProvider ? { expectedProvider: options.expectedProvider } : {}),
     ...(options.modelOverride !== undefined ? { modelOverride: options.modelOverride } : {}),

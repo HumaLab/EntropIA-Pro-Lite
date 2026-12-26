@@ -376,8 +376,25 @@ describe('buildImportSummary', () => {
       errors: [],
       rejected: [],
       alreadyImported: [],
-      lastItemTitle: 'a',
+      openedTitle: 'a',
     })
+  })
+
+  it('names an opened document only when it is the only one imported', () => {
+    const summary = buildImportSummary({
+      classifiedCount: 2,
+      rejected: [],
+      createdItems: [
+        { id: 'item-1', title: 'a' },
+        { id: 'item-2', title: 'b' },
+      ],
+      importErrors: [],
+      alreadyImported: [],
+      missingCollection: false,
+    })
+
+    expect(summary.imported).toBe(2)
+    expect(summary.openedTitle).toBeNull()
   })
 
   it('sums rejected and alreadyImported into skipped', () => {
@@ -393,7 +410,7 @@ describe('buildImportSummary', () => {
     expect(summary.skipped).toBe(2)
   })
 
-  it('never reports a last item title when there was a failure, even with a created item', () => {
+  it('never reports an opened document when there was a failure, even with a created item', () => {
     const summary = buildImportSummary({
       classifiedCount: 2,
       rejected: [],
@@ -403,7 +420,7 @@ describe('buildImportSummary', () => {
       missingCollection: false,
     })
 
-    expect(summary.lastItemTitle).toBeNull()
+    expect(summary.openedTitle).toBeNull()
     expect(summary.errors).toEqual(['Failed to import files (importing b.png): boom'])
   })
 })

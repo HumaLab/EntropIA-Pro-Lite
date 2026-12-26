@@ -78,6 +78,7 @@ describe('EntropIA App package helpers', () => {
   })
 
   it('picks one zip file, or nothing when the picker is cancelled', async () => {
+    invokeMock.mockResolvedValue(null)
     openMock.mockResolvedValueOnce('C:/p.entropia.zip').mockResolvedValueOnce(null)
     expect(await pickAppPackage()).toBe('C:/p.entropia.zip')
     expect(await pickAppPackage()).toBeNull()

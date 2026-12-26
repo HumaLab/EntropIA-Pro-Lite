@@ -42,7 +42,7 @@
    */
   import { onDestroy, onMount, tick, untrack } from 'svelte'
   import { get } from 'svelte/store'
-  import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
+  import { open as openFolderDialog } from '$lib/file-dialog'
   import {
     ActionIcon,
     Button,
