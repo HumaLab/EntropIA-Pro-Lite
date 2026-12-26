@@ -16,7 +16,8 @@ use tauri::Emitter;
 use tokio::sync::oneshot;
 
 use super::agent_llm::{
-    run_agent, AgentRequest, AgentStep, ChatTransport, HelpToolExecutor, OpenRouterChatTransport,
+    run_agent, stop_pressed, until_stopped, AgentRequest, AgentStep, ChatTransport,
+    HelpToolExecutor, OpenRouterChatTransport,
 };
 use super::diagnostics::{
     build_report, scrub_report, DiagnosticInputs, KEY_SETTINGS, SETTINGS_ALLOWLIST,
@@ -217,6 +218,31 @@ pub(crate) fn stopped_answer(steps: Vec<HelpStep>) -> AgentOutcome {
     }
 }
 
+/// What `help_ask` answers after «Detener» (T24): the clear message, the
+/// steps done so far and the titles of the documents read up to the stop.
+fn stopped_help_answer(
+    steps: Vec<HelpStep>,
+    sources: Vec<HelpSource>,
+    document_titles: Vec<String>,
+) -> HelpAnswer {
+    let stopped = stopped_answer(steps);
+    HelpAnswer {
+        answer: stopped.answer,
+        sources,
+        local: false,
+        documents: document_titles
+            .into_iter()
+            .map(|title| HelpDocument { title })
+            .collect(),
+        steps: stopped.steps,
+        round_limit_reached: false,
+        tools_unavailable: false,
+        local_model: false,
+        conversation_id: None,
+        usage: None,
+    }
+}
+
 /// How long an inline approval waits for the owner (D12): 10 minutes,
 /// then the call is denied.
 const HELP_APPROVAL_TIMEOUT: Duration = Duration::from_secs(600);
@@ -302,11 +328,7 @@ impl HelpApprover for TauriHelpApprover {
                 Ok(false) => ApprovalAnswer::Rejected,
                 Err(_) => ApprovalAnswer::TimedOut,
             },
-            _ = async {
-                while !self.stop.load(Ordering::Relaxed) {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-            } => ApprovalAnswer::Rejected,
+            () = stop_pressed(&self.stop) => ApprovalAnswer::Rejected,
             _ = tokio::time::sleep(HELP_APPROVAL_TIMEOUT) => ApprovalAnswer::TimedOut,
         };
         if let Ok(mut senders) = self.pending.senders.lock() {
@@ -813,7 +835,7 @@ pub async fn help_ask(
         OpenRouterChatTransport::new(api_key.clone()).with_endpoint(remote_endpoint.clone());
     // «Detener» (T24): the run registers its stop flag under the
     // frontend's id; `help_stop` flips it, the agent loop checks it before
-    // every request and every tool call, and a pending inline approval for
+    // every tool call and while each request waits, and a pending inline approval for
     // the run resolves as rejected. The flag is forgotten when the run ends.
     let run_id = request_id
         .as_deref()
@@ -963,27 +985,11 @@ pub async fn help_ask(
             local_model: false,
             conversation_id: None,
         }),
-        Err(error) if is_stop_error(&error) => {
-            // «Detener» (T24): a clear message plus the steps done so far,
-            // with the titles of the documents read up to the stop.
-            let stopped = stopped_answer(live_steps);
-            Ok(HelpAnswer {
-                answer: stopped.answer,
-                sources: consulted_sources,
-                local: false,
-                documents: gate
-                    .content_titles()
-                    .into_iter()
-                    .map(|title| HelpDocument { title })
-                    .collect(),
-                steps: stopped.steps,
-                round_limit_reached: false,
-                tools_unavailable: false,
-                local_model: false,
-                conversation_id: None,
-                usage: None,
-            })
-        }
+        Err(error) if is_stop_error(&error) => Ok(stopped_help_answer(
+            live_steps,
+            consulted_sources,
+            gate.content_titles(),
+        )),
         Err(error) if tools_unsupported_error(&error) => {
             // The model or provider rejected tool use: retry once without
             // tools (plain answer as before, no actions) and say so in the
@@ -1001,25 +1007,32 @@ pub async fn help_ask(
                 help.temperature,
             );
             params.reasoning = reasoning;
-            let answer = crate::llm::openrouter::OpenRouterClient::new(api_key, model)
+            let client = crate::llm::openrouter::OpenRouterClient::new(api_key, model)
                 .with_custom_endpoint(remote_endpoint)
-                .generate_with_usage(&prompt, &params)
-                .await?;
-            Ok(HelpAnswer {
-                answer: answer.text,
-                sources: fallback_sources,
-                local: false,
-                documents: Vec::new(),
-                steps: Vec::new(),
-                round_limit_reached: false,
-                tools_unavailable: true,
-                local_model: false,
-                conversation_id: None,
-                usage: Some(HelpUsage {
-                    model_id: answer.model_id,
-                    input_tokens: answer.input_tokens,
+                .with_time_limit(crate::llm::openrouter::OpenRouterClient::ANSWER_TIME_LIMIT);
+            match until_stopped(&stop, client.generate_with_usage(&prompt, &params)).await {
+                Ok(answer) => Ok(HelpAnswer {
+                    answer: answer.text,
+                    sources: fallback_sources,
+                    local: false,
+                    documents: Vec::new(),
+                    steps: Vec::new(),
+                    round_limit_reached: false,
+                    tools_unavailable: true,
+                    local_model: false,
+                    conversation_id: None,
+                    usage: Some(HelpUsage {
+                        model_id: answer.model_id,
+                        input_tokens: answer.input_tokens,
+                    }),
                 }),
-            })
+                Err(error) if is_stop_error(&error) => Ok(stopped_help_answer(
+                    live_steps,
+                    consulted_sources,
+                    gate.content_titles(),
+                )),
+                Err(error) => Err(error),
+            }
         }
         Err(error) => Err(error),
     };
