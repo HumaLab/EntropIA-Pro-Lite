@@ -32,6 +32,13 @@ describe('tab-meta', () => {
     expect(tabIcon({ name: 'navegador' })).toBe('browser')
   })
 
+  it('titles and icons Laboratorio alike on both of its tabs', () => {
+    for (const view of [{ name: 'laboratory' }, { name: 'laboratory', tab: 'aliases' }] as const) {
+      expect(tabTitle(view)).toBe(t('nav.laboratory'))
+      expect(tabIcon(view)).toBe('laboratory')
+    }
+  })
+
   it('titles writing by its open document, falling back to the section name with none open', () => {
     expect(tabTitle({ name: 'writing', documentId: 'w1', documentTitle: 'Manuscrito' })).toBe(
       'Manuscrito'

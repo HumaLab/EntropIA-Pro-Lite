@@ -7,7 +7,7 @@
    *
    * Renders NOTHING when the queue is uninitialized and idle (opt-in: the
    * footer stays intact for users who never run batches). Clicking the badge
-   * opens Configuración directly on the batch tab via a focus request.
+   * opens Laboratorio on its Lotes tab, focused on the active batch.
    */
   import { onDestroy, onMount } from 'svelte'
   import { locale, t } from '$lib/i18n'
@@ -19,7 +19,6 @@
     type BibliographyCurrentTask,
     type BibliographyDerivedProgress,
   } from '$lib/writing-zotero'
-  import { requestSettingsTab } from '$lib/settings-tab-request'
   import { StatusBadge } from '@entropia/ui'
 
   let summary = $state<BatchGlobalSummary>(batchStore.snapshot())
@@ -147,9 +146,8 @@
   })
 
   function openBatchTab(): void {
-    requestSettingsTab('batch')
     batchStore.requestFocus(summary.active[0]?.id ?? null)
-    workspace.navigateActive({ name: 'settings' })
+    workspace.navigateActive({ name: 'laboratory', tab: 'batch' })
   }
 </script>
 

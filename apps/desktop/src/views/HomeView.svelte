@@ -33,7 +33,6 @@
     type HomePanels,
   } from '$lib/home'
   import { batchStore, type BatchGlobalSummary, type BatchSummary } from '$lib/batch-processing'
-  import { requestSettingsTab } from '$lib/settings-tab-request'
   import { writing, isReusableBlankDocument } from '$lib/writing'
   import { ragChat } from '$lib/rag-chat'
   import {
@@ -367,11 +366,10 @@
     navigation.openRootSection({ name: 'rag-chat' })
   }
 
-  /** Same deep link the statusbar batch indicator uses: focus, then open Configuración. */
+  /** Same deep link the statusbar batch indicator uses: focus, then open Laboratorio. */
   function openBatchTab(batchId: string | null = null) {
-    requestSettingsTab('batch')
     batchStore.requestFocus(batchId)
-    navigation.openRootSection({ name: 'settings' })
+    navigation.openRootSection({ name: 'laboratory', tab: 'batch' })
   }
 
   function openEntry(entry: HomeRecentEntry | HomeActivityEntry) {

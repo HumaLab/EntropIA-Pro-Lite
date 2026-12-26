@@ -246,7 +246,6 @@
     type ToolbarMenuItem,
   } from '@entropia/ui'
   import LogsTab from './LogsTab.svelte'
-  import BatchProcessingTab from './BatchProcessingTab.svelte'
   import AppearanceTab from './AppearanceTab.svelte'
   import BackupTab from './BackupTab.svelte'
   import AssistantsTab from './AssistantsTab.svelte'
@@ -284,7 +283,6 @@
   import { onSettingsTabRequest } from '$lib/settings-tab-request'
   import { reasoningHintText, reasoningMenuItems, reasoningValueText } from '$lib/reasoning-menu'
   import AgentParametersTab from '../components/settings/AgentParametersTab.svelte'
-  import EntityAliasesTab from '../components/settings/EntityAliasesTab.svelte'
   import {
     agentParametersForm,
     agentParametersJson,
@@ -321,8 +319,6 @@
     | 'assistants'
     | 'help'
     | 'dependencias'
-    | 'batch'
-    | 'aliases'
     | 'logs'
     | 'backup'
     | 'maintenance'
@@ -1059,10 +1055,9 @@
         DependenciasTab = m.default
       })
     }
-    // Deep link from a statusbar or Home shortcut (sync, batch): open that tab
-    // without touching saved preferences. The request is consumed once, so a
-    // later plain visit opens the default tab; the batch to open travels
-    // separately through `batchStore.requestFocus` to the batch tab.
+    // Deep link from a shortcut (the statusbar's sync, for example): open that
+    // tab without touching saved preferences. The request is consumed once, so
+    // a later plain visit opens the default tab.
     const unsubscribeTabRequest = onSettingsTabRequest((tab, section) => {
       activeTab = tab as SettingsTab
       if (section) {
@@ -2985,12 +2980,6 @@
               ></span>{/if}
           </TabButton>
         {/if}
-        <TabButton active={activeTab === 'batch'} onclick={() => (activeTab = 'batch')}>
-          {t('settings.batchTab')}
-        </TabButton>
-        <TabButton active={activeTab === 'aliases'} onclick={() => (activeTab = 'aliases')}>
-          {t('settings.aliasesTab')}
-        </TabButton>
         <TabButton active={activeTab === 'logs'} onclick={() => (activeTab = 'logs')}>
           {t('settings.logsTab')}
         </TabButton>
@@ -5335,10 +5324,6 @@
       />
     {:else if activeTab === 'logs'}
       <LogsTab />
-    {:else if activeTab === 'batch'}
-      <BatchProcessingTab />
-    {:else if activeTab === 'aliases'}
-      <EntityAliasesTab />
     {:else if activeTab === 'backup'}
       <BackupTab />
     {:else if activeTab === 'maintenance'}

@@ -133,6 +133,12 @@
   const researchAria = $derived(
     $currentLocale ? translate('topbar.researchAria') : 'Abrir agente de investigación'
   )
+  const laboratoryTitle = $derived(
+    $currentLocale ? translate('topbar.laboratoryTitle') : 'Laboratorio'
+  )
+  const laboratoryAria = $derived(
+    $currentLocale ? translate('topbar.laboratoryAria') : 'Abrir Laboratorio'
+  )
   const navegadorTitle = $derived($currentLocale ? translate('topbar.navegadorTitle') : 'Navegador')
   const navegadorAria = $derived(
     $currentLocale ? translate('topbar.navegadorAria') : 'Abrir el Navegador'
@@ -626,6 +632,17 @@
       class="topbar__icon-btn"
       size="md"
       variant="secondary"
+      label={laboratoryAria}
+      onclick={() => workspace.navigateActive({ name: 'laboratory' })}
+      title={laboratoryTitle}
+    >
+      <ActionIcon name="laboratory" size={16} />
+    </IconButton>
+
+    <IconButton
+      class="topbar__icon-btn"
+      size="md"
+      variant="secondary"
       label={writingAria}
       onclick={() => workspace.navigateActive({ name: 'writing' })}
       title={writingTitle}
@@ -980,7 +997,7 @@
     outline: none;
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: 1080px) {
     .topbar {
       grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-areas:

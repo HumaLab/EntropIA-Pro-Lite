@@ -173,6 +173,23 @@ export function buildPaletteActions(): PaletteAction[] {
       run: go({ name: 'research' }),
     },
     {
+      id: 'laboratory-aliases',
+      titleKey: 'settings.aliasesTab',
+      aliases: ['alias', 'aliases', 'laboratorio', 'laboratory'],
+      category: 'navigation',
+      availability: () => ALLOWED,
+      run: go({ name: 'laboratory', tab: 'aliases' }),
+    },
+    {
+      // Preserve the ID already stored in palette recents.
+      id: 'settings-batch',
+      titleKey: 'settings.batchTab',
+      aliases: ['lotes', 'batch', 'procesamiento', 'colas', 'laboratorio', 'laboratory'],
+      category: 'navigation',
+      availability: () => ALLOWED,
+      run: go({ name: 'laboratory', tab: 'batch' }),
+    },
+    {
       id: 'nav-writing',
       titleKey: 'topbar.writingTitle',
       aliases: ['escritura', 'writing', 'escribir', 'redactar'],
@@ -211,14 +228,6 @@ export function buildPaletteActions(): PaletteAction[] {
       category: 'settings',
       availability: () => ALLOWED,
       run: goSettingsTab('sync'),
-    },
-    {
-      id: 'settings-batch',
-      titleKey: 'settings.batchTab',
-      aliases: ['lotes', 'batch', 'procesamiento', 'colas'],
-      category: 'settings',
-      availability: () => ALLOWED,
-      run: goSettingsTab('batch'),
     },
     {
       id: 'settings-dependencias',

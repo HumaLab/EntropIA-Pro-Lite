@@ -91,6 +91,7 @@ export const pt: PartialDictionary = {
   'nav.dbBrowser': 'Banco de dados',
   'nav.ragChat': 'Chat',
   'nav.research': 'Investigação',
+  'nav.laboratory': 'Laboratório',
   'nav.biblioteca': 'Biblioteca',
   'topbar.writingTitle': 'Escrita',
   'writing.title': 'Escrita',
@@ -104,6 +105,8 @@ export const pt: PartialDictionary = {
   'nav.settings': 'Configurações',
   'topbar.researchTitle': 'Agente de investigação',
   'topbar.researchAria': 'Abrir o agente de investigação',
+  'topbar.laboratoryTitle': 'Laboratório',
+  'topbar.laboratoryAria': 'Abrir o Laboratório',
   'app.startupTitle': 'Preparando seu espaço de trabalho',
   'app.initializing': 'Inicializando...',
   'app.initError': 'Não foi possível inicializar o banco de dados',
@@ -254,6 +257,9 @@ export const pt: PartialDictionary = {
   'settings.helpTab': 'Ajuda',
   'settings.batchTab': 'Lotes',
   'settings.aliasesTab': 'Aliases',
+  'laboratory.title': 'Laboratório',
+  'laboratory.subtitle': 'Processe documentos em lotes e unifique os nomes de uma mesma entidade.',
+  'laboratory.tabsAria': 'Seções do Laboratório',
   'settings.appearanceTab': 'Aparência',
   'settings.backupTab': 'Backups',
   'settings.maintenanceTab': 'Manutenção',
@@ -2548,7 +2554,7 @@ export const pt: PartialDictionary = {
   'bibliography.reprocess.doneBusy': 'Ocupados, não enfileirados: {busy} anexos.',
   'bibliography.reprocess.doneNotQueued': 'Não enfileirados: {notQueued} anexos.',
   'bibliography.reprocess.doneBatch':
-    'Progresso, pausa e cancelamento ficam na aba "{tab}" das Configurações.',
+    'Progresso, pausa e cancelamento ficam na aba "{tab}" do Laboratório.',
   'bibliography.reprocess.error': 'Não foi possível concluir a operação: {reason}',
   'bibliographyWork.tabs': 'Seções da obra',
   'bibliographyWork.tabOriginal': 'Original',
@@ -3623,7 +3629,7 @@ export const pt: PartialDictionary = {
   'collectionAnalysis.graphLoading': 'Construindo o grafo…',
   'collectionAnalysis.graphError': 'Não foi possível construir o grafo de relações.',
   'collectionAnalysis.graphEmpty':
-    'Ainda não há relações. Elas são extraídas em Configurações → Lote, com a etapa de relações.',
+    'Ainda não há relações. Elas são extraídas em Laboratório → Lotes, com a etapa de relações.',
   'collectionAnalysis.graphSummary':
     '{nodes} nomes e {links} relações. Arraste para girar, role para ampliar; passe o cursor sobre um ponto ou uma linha para lê-lo; clique em um ponto ou uma linha para ver onde aparece no texto.',
   'collectionAnalysis.graphHiddenByCaps':

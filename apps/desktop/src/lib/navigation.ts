@@ -8,6 +8,12 @@ import { locale, t } from './i18n'
 import type { OccurrenceSession } from './relation-occurrences'
 import type { CollectionAnalysisRestore } from './relation-graph-view-state'
 
+/** The tabs of Laboratorio. */
+export type LaboratoryTab = 'batch' | 'aliases'
+
+/** The tab a route without one opens. */
+export const DEFAULT_LABORATORY_TAB: LaboratoryTab = 'batch'
+
 export type View =
   | { name: 'home' }
   | { name: 'collections' }
@@ -84,6 +90,9 @@ export type View =
       itemKey: string
       title: string
     }
+  // Laboratorio: the tools over the whole archive. Without `tab` it opens on
+  // `DEFAULT_LABORATORY_TAB`.
+  | { name: 'laboratory'; tab?: LaboratoryTab }
   | { name: 'settings' }
   // In-app web browser.
   | { name: 'navegador' }
@@ -99,6 +108,7 @@ type RootSectionView = Extract<
       | 'research'
       | 'writing'
       | 'biblioteca'
+      | 'laboratory'
       | 'navegador'
   }
 >
@@ -127,6 +137,14 @@ function viewsEqual(a: unknown, b: unknown): boolean {
   const bKeys = Object.keys(bRecord)
   if (aKeys.length !== bKeys.length) return false
   return aKeys.every((key) => viewsEqual(aRecord[key], bRecord[key]))
+}
+
+/** Whether two views are the same screen: an omitted Laboratorio tab is its default. */
+function sameScreen(a: View, b: View): boolean {
+  if (a.name === 'laboratory' && b.name === 'laboratory') {
+    return (a.tab ?? DEFAULT_LABORATORY_TAB) === (b.tab ?? DEFAULT_LABORATORY_TAB)
+  }
+  return viewsEqual(a, b)
 }
 
 /**
@@ -189,7 +207,7 @@ export class NavigationStore {
     // The start page has no breadcrumb: it is where the path begins, not a stop on it.
     if (view.name === 'home') return []
     // Every section is its own breadcrumb root: Biblioteca, Chat, Investigación,
-    // Escritura, Navegador, Base de datos and Configuración are top-level
+    // Escritura, Laboratorio, Navegador, Base de datos and Configuración are top-level
     // siblings of Colecciones, not places inside it. Only the collections
     // hierarchy keeps a deeper path (Colecciones -> collection -> document).
     if (view.name === 'collections') return [root]
@@ -205,6 +223,7 @@ export class NavigationStore {
     if (view.name === 'navegador') return [t('nav.navegador')]
     if (view.name === 'biblioteca') return [t('nav.biblioteca')]
     if (view.name === 'bibliography-work') return [t('nav.biblioteca'), view.title]
+    if (view.name === 'laboratory') return [t('nav.laboratory')]
     if (view.name === 'investigation') return [t('nav.research'), view.title]
     if (view.name === 'writing') {
       return view.documentTitle ? [t('writing.title'), view.documentTitle] : [t('writing.title')]
@@ -236,7 +255,7 @@ export class NavigationStore {
    * document doesn't grow history.
    */
   navigate(view: View): void {
-    if (viewsEqual(view, this.current)) return
+    if (sameScreen(view, this.current)) return
     this.leave(() => {
       const next = [...this._history, view]
       this._history = this.capHistory(next)
@@ -363,7 +382,7 @@ export class NavigationStore {
   private collapseConsecutiveDuplicates(history: View[]): View[] {
     const result: View[] = []
     for (const view of history) {
-      if (result.length === 0 || !viewsEqual(view, result.at(-1))) {
+      if (result.length === 0 || !sameScreen(view, result.at(-1)!)) {
         result.push(view)
       }
     }

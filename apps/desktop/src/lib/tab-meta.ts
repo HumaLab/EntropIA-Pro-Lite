@@ -28,6 +28,8 @@ export function tabTitle(view: View): string {
       return t('nav.biblioteca')
     case 'bibliography-work':
       return view.title
+    case 'laboratory':
+      return t('nav.laboratory')
     case 'settings':
       return t('nav.settings')
     case 'navegador':
@@ -61,6 +63,8 @@ export function tabIcon(view: View): ActionIconName {
     case 'biblioteca':
     case 'bibliography-work':
       return 'books'
+    case 'laboratory':
+      return 'laboratory'
     case 'settings':
       return 'settings'
     case 'navegador':

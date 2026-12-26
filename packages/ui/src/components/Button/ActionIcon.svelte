@@ -125,6 +125,7 @@
   import IconSubscript from '@tabler/icons-svelte-runes/icons/subscript'
   import IconSuperscript from '@tabler/icons-svelte-runes/icons/superscript'
   import IconTable from '@tabler/icons-svelte-runes/icons/table'
+  import IconTestPipe2 from '@tabler/icons-svelte-runes/icons/test-pipe-2'
   import IconTextColor from '@tabler/icons-svelte-runes/icons/text-color'
   import IconTextDecrease from '@tabler/icons-svelte-runes/icons/text-decrease'
   import IconTextIncrease from '@tabler/icons-svelte-runes/icons/text-increase'
@@ -271,6 +272,8 @@
     info: IconInfoCircle,
     'insert-image': IconPhotoPlus,
     italic: IconItalic,
+    // The Laboratorio section: a test tube, beside the research microscope.
+    laboratory: IconTestPipe2,
     languages: IconLanguage,
     link: IconLink,
     list: IconList,

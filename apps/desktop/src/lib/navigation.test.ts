@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { NavigationStore, rightPanelOnArrival, type View } from './navigation'
-import { locale } from './i18n'
+import { locale, t } from './i18n'
 
 describe('NavigationStore', () => {
   let nav: NavigationStore
@@ -992,6 +992,37 @@ describe('NavigationStore — Biblioteca', () => {
     expect(nav.canGoBack).toBe(true)
     nav.back()
     expect(nav.current).toEqual({ name: 'home' })
+  })
+})
+
+describe('NavigationStore — Laboratorio', () => {
+  it('opens as its own breadcrumb root, whatever its tab', () => {
+    locale.set('es')
+    const nav = new NavigationStore()
+
+    nav.openRootSection({ name: 'laboratory' })
+    expect(nav.breadcrumb).toEqual([t('nav.laboratory')])
+
+    nav.replace({ name: 'laboratory', tab: 'aliases' })
+    expect(nav.breadcrumb).toEqual([t('nav.laboratory')])
+    nav.back()
+    expect(nav.current).toEqual({ name: 'home' })
+  })
+
+  it('treats no tab and Lotes as the same screen', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'laboratory' })
+    nav.navigate({ name: 'laboratory', tab: 'batch' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'home' })
+  })
+
+  it('keeps Alias and Lotes as two stops for Back', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'laboratory', tab: 'aliases' })
+    nav.navigate({ name: 'laboratory', tab: 'batch' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'laboratory', tab: 'aliases' })
   })
 })
 

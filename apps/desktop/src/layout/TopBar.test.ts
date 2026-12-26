@@ -276,6 +276,36 @@ describe('TopBar', () => {
     expect(navigateActiveMock).toHaveBeenCalledWith({ name: 'research' })
   })
 
+  it('opens Laboratorio from its test-tube icon, right after the research agent', async () => {
+    const { container } = render(TopBar)
+
+    const button = screen.getByRole('button', { name: 'Abrir Laboratorio' })
+    const icons = Array.from(container.querySelectorAll('.topbar__icon-btn'))
+    const research = screen.getByRole('button', { name: 'Abrir agente de investigación' })
+    expect(icons.indexOf(button)).toBe(icons.indexOf(research) + 1)
+    expect(button).toHaveAttribute('data-tooltip', 'Laboratorio')
+    expect(button.querySelector('svg')?.getAttribute('data-action-icon')).toBe('laboratory')
+
+    await fireEvent.click(button)
+
+    expect(navigateActiveMock).toHaveBeenCalledTimes(1)
+    expect(navigateActiveMock).toHaveBeenCalledWith({ name: 'laboratory' })
+  })
+
+  it.each([
+    ['en', 'Open Laboratory', 'Laboratory'],
+    ['pt', 'Abrir o Laboratório', 'Laboratório'],
+    ['fr', 'Ouvrir le Laboratoire', 'Laboratoire'],
+  ] as const)('labels the Laboratorio button in %s', async (language, name, tooltip) => {
+    render(TopBar)
+
+    locale.set(language)
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('data-tooltip', tooltip)
+    })
+  })
+
   it('opens Escritura from its section icon without naming a document', async () => {
     render(TopBar)
 
@@ -459,7 +489,7 @@ describe('TopBar', () => {
   // start right after the title and grow. `.topbar__center` (the tab strip)
   // must be the flexible track, left-aligned within it, while `.topbar__leading`
   // shrinks to the title's own width. Verified at both the default layout and
-  // the <900px breakpoint (search moves to its own row there, so it drops out
+  // the <1080px breakpoint (search moves to its own row there, so it drops out
   // of the row template, but leading/center/actions keep the same relation).
   it('gives the tab strip (not the title) the flexible grid track, left-aligned', () => {
     const source = readFileSync(resolve(import.meta.dirname, 'TopBar.svelte'), 'utf-8')
@@ -474,7 +504,10 @@ describe('TopBar', () => {
     const centerRule = source.slice(centerStart, source.indexOf('}', centerStart))
     expect(centerRule).toMatch(/justify-content:\s*flex-start;/)
 
-    const narrowStart = source.indexOf('@media (max-width: 900px)')
+    // Twelve section icons, the window controls and the 220px search need about
+    // 985px: the search must drop to its own row before the bar overflows.
+    const narrowStart = source.indexOf('@media (max-width: 1080px)')
+    expect(narrowStart).toBeGreaterThan(-1)
     const narrowBlock = source.slice(narrowStart, source.indexOf('.topbar__leading', narrowStart))
     expect(narrowBlock).toMatch(/grid-template-columns:\s*auto minmax\(0, 1fr\) auto;/)
   })

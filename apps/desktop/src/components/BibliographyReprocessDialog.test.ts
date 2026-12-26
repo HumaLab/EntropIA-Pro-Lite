@@ -206,7 +206,7 @@ describe('BibliographyReprocessDialog', () => {
     expect(screen.getByText('En proceso, no encolados: 1 adjuntos.')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'El avance, la pausa y la cancelación están en la pestaña «Lotes» de Configuración.'
+        'El avance, la pausa y la cancelación están en la pestaña «Lotes» de Laboratorio.'
       )
     ).toBeInTheDocument()
   })

@@ -91,6 +91,7 @@ export const ACTION_ICON_NAMES = [
   'info',
   'insert-image',
   'italic',
+  'laboratory',
   'languages',
   'link',
   'list',

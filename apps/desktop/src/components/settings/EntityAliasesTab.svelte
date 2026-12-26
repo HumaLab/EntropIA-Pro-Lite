@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Aliases tab of Configuración (entity aliases, T3, S8): every alias
+   * Aliases tab of Laboratorio (entity aliases, T3, S8): every alias
    * (alias → canonical, sorted by canonical then alias), with edit (change
    * the canonical name) and delete behind a confirmation. Edits and deletes
    * refresh the shared resolver, like the dialog does, so the entity list

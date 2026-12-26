@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { NavigationStore } from '../navigation'
+import { onSettingsTabRequest } from '../settings-tab-request'
 import { buildPaletteActions, type PaletteContext } from './registry'
 
 const navigateActiveMock = vi.hoisted(() => vi.fn())
@@ -85,9 +86,26 @@ describe('palette registry', () => {
 
   it('opens a settings tab through the existing settings-tab request', async () => {
     const ctx = context()
-    const action = buildPaletteActions().find((entry) => entry.id === 'settings-batch')!
+    const action = buildPaletteActions().find((entry) => entry.id === 'settings-sync')!
     await action.run(ctx)
     expect(ctx.navigation.current).toEqual({ name: 'settings' })
+    const requested: string[] = []
+    onSettingsTabRequest((tab) => requested.push(tab))()
+    expect(requested).toEqual(['sync'])
+  })
+
+  it('opens Laboratorio and both tools on the captured pane, preserving the recent batch ID', async () => {
+    for (const [id, view] of [
+      ['settings-batch', { name: 'laboratory', tab: 'batch' }],
+      ['laboratory-aliases', { name: 'laboratory', tab: 'aliases' }],
+    ] as const) {
+      const ctx = context()
+      const { action } = byId(id)
+      expect(action.category).toBe('navigation')
+      await action.run(ctx)
+      expect(ctx.navigation.current).toEqual(view)
+    }
+    expect(navigateActiveMock).not.toHaveBeenCalled()
   })
 
   it('creates a writing document through the existing writing store', async () => {
