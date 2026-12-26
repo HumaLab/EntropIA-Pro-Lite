@@ -1045,15 +1045,23 @@
 - «Aceptando…»
 - «Aceptar»
 - «Aceptar la sugerencia {canonical}»
+- «Agregar variante»
+- «Agregar variante a la sugerencia {canonical}»
+- «Agregá esta variante o vaciá el campo antes de aceptar.»
 - «Buscando sugerencias…»
 - «Descartar»
 - «Descartar la sugerencia {canonical}»
-- «Grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Nada se une solo: cada grupo se acepta o se descarta.»
+- «Ej.: Crossitto»
+- «Grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Nada se une solo: cada grupo se acepta o se descarta, y podés quitar los nombres que no correspondan o agregar variantes que falten.»
 - «Nombre canónico»
 - «Nombre canónico: {canonical}. Elegí otro del grupo»
+- «Nueva variante para la sugerencia {canonical}»
+- «Quitar {name} de la sugerencia {canonical}»
 - «Sin sugerencias por ahora: no hay grupos de menciones parecidas entre las personas del archivo.»
 - «Sugerencias»
 - «{count} menciones»
+- ««{name}» ya es un alias de {canonical}. Para cambiarlo, editalo en la lista de alias.»
+- ««{name}» ya está en la sugerencia {canonical}.»
 
 ### Varios
 
@@ -1068,6 +1076,105 @@
 - «Todavía no hay alias: cuando dos menciones nombran a la misma entidad, unificalas con «Es la misma entidad que…».» `entityAliases.empty`
 - ««{alias}» dejará de resolverse como «{canonical}». Las menciones no cambian.» `entityAliases.deleteMessage`
 - «¿Eliminar el alias?» `entityAliases.deleteTitle`
+
+## entityAuthorities
+
+### exclusions
+
+- «Coincidencias descartadas»
+- «Grupo»
+- «No hay coincidencias descartadas.»
+- «No se vuelven a sugerir hasta que las restaures. El descarte vale para esa asociación, no para el nombre en general.»
+- «Par»
+- «Volver a sugerir»
+- «Volver a sugerir: {names}»
+
+### import
+
+- «Agregados: {added}. Ya estaban: {unchanged}. Sin importar: {skipped}.»
+- «Columnas ignoradas: {columns}»
+- «Elegir archivo…»
+- «Elegir un archivo CSV o TXT»
+- «Homónimos agregados: {names}»
+- «Importar»
+- «Juan Crossitto, 1850, 1872»
+- «Lista de nombres»
+- «Línea {line} ({name}):»
+- «Línea {line}:»
+- «No hay nombres para importar.»
+- «Pegar o importar una lista»
+- «Un nombre por línea»
+- «Un nombre por línea, o columnas nombre, desde y hasta separadas por coma, punto y coma o tabulación. Un archivo CSV o TXT se carga acá para revisarlo antes de importar.»
+
+### Varios
+
+- «Activo desde (año)» `entityAuthorities.from`
+- «Activo hasta (año)» `entityAuthorities.to`
+- «Agregar» `entityAuthorities.add`
+- «Cancelar» `entityAuthorities.cancel`
+- «Editar {name}» `entityAuthorities.editAria`
+- «Es otra persona: guardar igual» `entityAuthorities.saveHomonym`
+- «Esta lista, los descartes y los criterios se guardan solo en este dispositivo: no se sincronizan.» `entityAuthorities.localOnly`
+- «Guardar» `entityAuthorities.save`
+- «Homónimo» `entityAuthorities.homonym`
+- «Los años son opcionales. Poné solo fechas confiables de actividad: una distancia demasiado grande descarta la coincidencia. Para un solo año, repetilo en los dos campos.» `entityAuthorities.yearsHint`
+- «Lugares: {list}» `entityAuthorities.places`
+- «Nombre canónico» `entityAuthorities.name`
+- «Nombres de referencia» `entityAuthorities.title`
+- «Nuevo nombre de referencia» `entityAuthorities.newTitle`
+- «Quitar» `entityAuthorities.removeConfirm`
+- «Quitar {name}» `entityAuthorities.removeAria`
+- «Relaciones: {list}» `entityAuthorities.relations`
+- «Sin años de actividad» `entityAuthorities.noYears`
+- «Todavía no hay nombres de referencia.» `entityAuthorities.empty`
+- «Un mismo nombre, personas distintas: {names}. Nunca se unen automáticamente.» `entityAuthorities.homonyms`
+- «Una lista de nombres canónicos que guía la búsqueda de variantes. Nada se une sin tu aprobación.» `entityAuthorities.description`
+- ««{name}» deja de guiar las sugerencias. Los alias ya aceptados no cambian.» `entityAuthorities.removeMessage`
+- «¿Quitar el nombre de referencia?» `entityAuthorities.removeTitle`
+
+## entityMatch
+
+### effect
+
+- «A favor»
+- «En contra»
+- «Impide la coincidencia»
+- «No se cuenta»
+- «Sin datos»
+- «Sin efecto»
+
+### explain
+
+- «Descartada: hay {years} años entre sus actividades conocidas. Eso impide la coincidencia aunque los demás factores sean favorables.»
+- «Evidencia disponible: {percent}%»
+- «La falta de datos no cuenta en contra de la coincidencia.»
+- «Los nombres apuntan a personas distintas, así que el contexto compartido no suma.»
+- «Por debajo del puntaje mínimo que definiste.»
+- «Puntaje: {score} de 100»
+
+### factor
+
+- «Documentos»
+- «Lugares»
+- «Nombre»
+- «Relaciones»
+- «Época»
+
+### settings
+
+- «Criterios de coincidencia»
+- «Criterios guardados.»
+- «De 0 a 100. Cuenta la proporción entre ellos, no hace falta que sumen 100. Con 0, el factor no suma ni resta puntos.»
+- «Definen qué parejas de nombres se sugieren. Solo sugieren: vos aprobás cada unión.»
+- «Distancia máxima entre períodos (años)»
+- «Guardar criterios»
+- «Los pesos y el puntaje mínimo van de 0 a 100, el peso del nombre debe ser mayor que 0 y la distancia va de 0 a 1000 años.»
+- «Peso de cada factor»
+- «Por debajo de este puntaje (0 a 100) no se sugiere la coincidencia.»
+- «Puntaje mínimo»
+- «Restaurar valores iniciales»
+- «Si la actividad conocida de dos nombres está más separada, el puntaje es cero.»
+- «Umbrales»
 
 ## entropiaWeb
 
@@ -1122,6 +1229,22 @@
 - ««{alias}» ya es el nombre correcto, así que no hace falta un alias. Para unificar otra forma de este nombre, abrí «Es la misma entidad que…» desde esa otra mención y elegí «{alias}» como nombre canónico.»
 - ««{alias}» ya se usa como nombre canónico de otra entrada: cada unión se decide por separado.»
 - ««{canonical}» ya es un alias de otro nombre: elegí el nombre canónico final directamente.»
+
+### entityAuthorities
+
+- «El encabezado repite una columna. No se importó nada.»
+- «El nombre no puede estar vacío.»
+- «Ese identificador ya pertenece a otro nombre de la lista.»
+- «Ese nombre ya está en la lista y no se puede saber si es la misma persona.»
+- «Ese nombre ya no está en la lista.»
+- «Hacen falta dos nombres distintos.»
+- «La actividad necesita los dos años, de 1 a 9999, y el primero no puede ser posterior al último.»
+- «La línea tiene más columnas de las esperadas.»
+- «Las comillas de la línea no están bien cerradas.»
+- «Los datos guardados no se pueden leer. No se cambió nada.»
+- «Los lugares o las relaciones no se pueden leer.»
+- «No se pudo completar el cambio: {error}»
+- «Una versión más nueva de EntropIA guardó estos datos. Actualizá la aplicación para cambiarlos.»
 
 ### help
 
@@ -1368,6 +1491,7 @@
 - «No se pudieron cargar las obras.» `biblioteca.error`
 - «No se pudieron cargar los documentos de ejemplo: {error}» `home.firstRun.sampleFailed`
 - «No se pudieron cargar los trabajos.» `research.loadError`
+- «No se pudieron guardar los criterios: {error}» `entityMatch.settings.saveError`
 - «No se pudieron reanudar los embeddings: {error}» `home.corpus.resumeEmbeddingsFailed`
 - «No se pudieron revisar las dependencias: {error}» `deps.checkFailed`
 - «No se pudo abrir Microsoft Store.» `storeUpdate.openError`
