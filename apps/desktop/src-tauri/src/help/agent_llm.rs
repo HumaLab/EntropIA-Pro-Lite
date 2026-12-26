@@ -170,9 +170,9 @@ const FINAL_ANSWER_NUDGE: &str =
 /// Same chat URL as `llm/openrouter.rs` (D13: help-specific client reusing
 /// the constant and the user agent, not a change to the shared client).
 const OPENROUTER_CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
-/// Same budgets as `OpenRouterClient`: a long RAG-style answer may take a
-/// while, but a stalled connection still fails fast on connect.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
+/// The budget of a chat answer; a stalled connection still fails fast on
+/// connect.
+const REQUEST_TIMEOUT: Duration = crate::llm::openrouter::OpenRouterClient::ANSWER_TIME_LIMIT;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Longest provider-body excerpt quoted in an error.
 const BODY_EXCERPT_CHARS: usize = 300;
@@ -448,6 +448,26 @@ impl ChatTransport for OpenRouterChatTransport {
     }
 }
 
+/// Resolves once the owner presses «Detener».
+pub(crate) async fn stop_pressed(stop: &AtomicBool) {
+    while !stop.load(Ordering::Relaxed) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Waits for a model request, or drops it when the owner presses «Detener»:
+/// a model may think for minutes before it answers anything.
+pub(crate) async fn until_stopped<T>(
+    stop: &AtomicBool,
+    request: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    tokio::select! {
+        biased;
+        answer = request => answer,
+        () = stop_pressed(stop) => Err(STOP_MESSAGE.to_string()),
+    }
+}
+
 /// Runs the bounded agent loop: each round sends the conversation with
 /// `tool_choice: "auto"`; a content-only answer ends the turn; tool calls
 /// run in order through the executor and their outcome text (denials and
@@ -458,8 +478,8 @@ impl ChatTransport for OpenRouterChatTransport {
 /// anything. After `max_rounds` tool-using turns with the model still
 /// asking for tools, one final `tool_choice: "none"` call (plus a nudge
 /// asking for the best answer so far) closes the turn and sets
-/// `round_limit_reached`. `stop` is checked before every request and every
-/// tool call and returns `Err("detenido")` without running more tools.
+/// `round_limit_reached`. `stop` is checked before every tool call and
+/// before and during every request, and returns `Err("detenido")` without running more tools.
 /// `rounds_used` counts the tool-allowed model turns; the final no-tools
 /// call is extra and uncounted.
 pub(crate) async fn run_agent<T, E>(
@@ -515,7 +535,7 @@ where
             max_tokens: request.max_tokens,
             temperature: request.temperature,
         };
-        let closing_response = transport.send(closing).await?;
+        let closing_response = until_stopped(stop, transport.send(closing)).await?;
         return Ok(AgentResult {
             answer: closing_response.content.unwrap_or_default(),
             usage: HelpUsage {
@@ -542,7 +562,7 @@ where
             max_tokens: request.max_tokens,
             temperature: request.temperature,
         };
-        let response = transport.send(outgoing).await?;
+        let response = until_stopped(stop, transport.send(outgoing)).await?;
         rounds_used += 1;
         if response.tool_calls.is_empty() {
             return Ok(AgentResult {
@@ -669,7 +689,7 @@ where
         max_tokens: request.max_tokens,
         temperature: request.temperature,
     };
-    let closing_response = transport.send(closing).await?;
+    let closing_response = until_stopped(stop, transport.send(closing)).await?;
     Ok(AgentResult {
         answer: closing_response.content.unwrap_or_default(),
         usage: HelpUsage {
@@ -1071,6 +1091,40 @@ mod tests {
         .await;
         assert_eq!(result.unwrap_err(), "detenido");
         assert_eq!(executor.calls().len(), 1, "sin más llamadas tras detener");
+    }
+
+    /// A provider that takes the request and never answers.
+    struct SilentTransport;
+
+    impl ChatTransport for SilentTransport {
+        async fn send(&self, _request: ChatRequest) -> Result<ChatResponse, String> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn stop_ends_a_request_the_model_has_not_answered() {
+        // Rounds 0 and 3 go through different requests of the loop.
+        for max_rounds in [0, 3] {
+            let executor = MockExecutor::new(vec![tool("a")]);
+            let stop = AtomicBool::new(false);
+            let run = run_agent(
+                &SilentTransport,
+                &executor,
+                agent_request(max_rounds),
+                &stop,
+                |_| {},
+            );
+            let press = async {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                stop.store(true, Ordering::Relaxed);
+            };
+            let (result, ()) =
+                tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(run, press) })
+                    .await
+                    .expect("stop must not wait for the model");
+            assert_eq!(result.unwrap_err(), "detenido");
+        }
     }
 
     #[test]

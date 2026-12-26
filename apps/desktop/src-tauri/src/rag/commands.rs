@@ -42,9 +42,6 @@ const GENERATED_TITLE_MAX_WORDS: usize = 10;
 /// Presupuesto del titulado automático. Corto a propósito: el usuario ya tiene
 /// su respuesta y este camino no debe hacerlo esperar.
 const TITLE_GENERATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
-/// An answer normally takes well under a minute; past this the provider is
-/// stalled and the person should not keep waiting for it.
-const ANSWER_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
 const TITLE_GENERATION_MAX_TOKENS: i32 = 64;
 const TITLE_GENERATION_TEMPERATURE: f32 = 0.2;
 
@@ -1074,18 +1071,6 @@ impl RagContextUsage {
     }
 }
 
-/// How long one provider gets to answer. Long reasoning is the one case that
-/// legitimately needs the full budget, and the person asked for it.
-fn answer_time_limit(
-    reasoning: Option<crate::llm::generation::ReasoningConfig>,
-) -> std::time::Duration {
-    if reasoning == Some(crate::llm::generation::ReasoningConfig::HIGH) {
-        crate::llm::openrouter::OpenRouterClient::REQUEST_TIMEOUT
-    } else {
-        ANSWER_TIME_LIMIT
-    }
-}
-
 async fn generate_remote_answer(
     api_key: &str,
     endpoint: Option<&str>,
@@ -1096,7 +1081,7 @@ async fn generate_remote_answer(
     let client =
         crate::llm::openrouter::OpenRouterClient::new(api_key.to_owned(), model.to_owned())
             .with_custom_endpoint(endpoint.map(str::to_owned))
-            .with_time_limit(answer_time_limit(params.reasoning));
+            .with_time_limit(crate::llm::openrouter::OpenRouterClient::ANSWER_TIME_LIMIT);
     let mut generation = crate::llm::generation::OpenRouterGenerationParams::provider_defaults(
         params.max_tokens,
         params.temperature,
@@ -2122,20 +2107,6 @@ fn parse_citation_group(inner: &str) -> Option<Vec<u32>> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn only_high_reasoning_gets_the_full_answer_time() {
-        use crate::llm::generation::ReasoningConfig;
-        assert_eq!(answer_time_limit(None), ANSWER_TIME_LIMIT);
-        assert_eq!(
-            answer_time_limit(Some(ReasoningConfig::MEDIUM)),
-            ANSWER_TIME_LIMIT
-        );
-        assert_eq!(
-            answer_time_limit(Some(ReasoningConfig::HIGH)),
-            crate::llm::openrouter::OpenRouterClient::REQUEST_TIMEOUT
-        );
-    }
-
     #[test]
     fn the_conversation_title_asks_for_no_reasoning() {
         // A reasoning model spent the 64-token title budget thinking and
