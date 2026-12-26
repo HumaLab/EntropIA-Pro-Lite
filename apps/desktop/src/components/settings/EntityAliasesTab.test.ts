@@ -1,13 +1,42 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import EntityAliasesTab from './EntityAliasesTab.svelte'
+import {
+  ENTITY_AUTHORITIES_SETTING,
+  emptyAuthorityState,
+  type Authority,
+  type AuthorityState,
+} from '$lib/entity-authorities'
+import { DEFAULT_MATCH_SETTINGS } from '$lib/entity-match-score'
+import { ENTITY_MATCH_SETTINGS_SETTING } from '$lib/entity-match-settings'
 import { locale } from '$lib/i18n'
 
-const { listMock, upsertMock, deleteMock, distinctValuesMock } = vi.hoisted(() => ({
+const {
+  listMock,
+  upsertMock,
+  deleteMock,
+  distinctValuesMock,
+  contextMock,
+  stored,
+  settingsGetMock,
+  settingsSetMock,
+} = vi.hoisted(() => ({
   listMock: vi.fn(),
   upsertMock: vi.fn(),
   deleteMock: vi.fn(),
   distinctValuesMock: vi.fn(),
+  contextMock: vi.fn(),
+  /** The archive's `app_settings` rows. */
+  stored: new Map<string, string>(),
+  settingsGetMock: vi.fn(),
+  settingsSetMock: vi.fn(),
+}))
+
+vi.mock('$lib/entity-match-context', () => ({ loadMatchContext: contextMock }))
+vi.mock('$lib/settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/settings')>()),
+  settingsGet: settingsGetMock,
+  settingsSet: settingsSetMock,
 }))
 
 vi.mock('$lib/db', () => ({
@@ -51,12 +80,44 @@ beforeEach(() => {
       row('a9', alias, canonical)
   )
   deleteMock.mockResolvedValue(undefined)
+  contextMock.mockResolvedValue(new Map())
+  stored.clear()
+  settingsGetMock.mockImplementation(async (key: string) => stored.get(key) ?? null)
+  settingsSetMock.mockImplementation(async (key: string, value: string) => {
+    stored.set(key, value)
+  })
 })
+
+function savedState(): AuthorityState {
+  const raw = stored.get(ENTITY_AUTHORITIES_SETTING)
+  return raw ? JSON.parse(raw) : emptyAuthorityState()
+}
+
+/** Every discarded pair, each side in alphabetical order. */
+function savedPairs(): string[] {
+  return savedState()
+    .exclusions.map(({ a, b }) => [a, b].sort().join(' | '))
+    .sort()
+}
+
+function storeCatalogue(...authorities: (Partial<Authority> & { name: string })[]): void {
+  const state = {
+    ...emptyAuthorityState(),
+    authorities: authorities.map((entry, index) => ({ id: `id${index}`, ...entry })),
+  }
+  stored.set(ENTITY_AUTHORITIES_SETTING, JSON.stringify(state))
+}
 
 function rowOrder(): string[] {
   return screen
     .getAllByTestId(/^entity-alias-row-/)
     .map((element) => element.getAttribute('data-testid')?.replace('entity-alias-row-', '') ?? '')
+}
+
+/** The canonical name being edited; the reference names have a field like it. */
+function canonicalField(id: string): HTMLElement {
+  const aliasRow = screen.getByTestId(`entity-alias-row-${id}`)
+  return within(aliasRow).getByLabelText('Nombre canónico')
 }
 
 /** The names a suggestion would turn into aliases, in display order. */
@@ -83,7 +144,7 @@ describe('EntityAliasesTab', () => {
     await screen.findByTestId('entity-alias-row-a1')
 
     await fireEvent.click(screen.getByTestId('entity-alias-edit-a1'))
-    const input = screen.getByLabelText('Nombre canónico')
+    const input = canonicalField('a1')
     expect(input).toHaveValue('Carmela Cuevas')
     await fireEvent.input(input, { target: { value: 'Carmen Cuevas' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
@@ -109,7 +170,7 @@ describe('EntityAliasesTab', () => {
     await screen.findByTestId('entity-alias-row-a1')
 
     await fireEvent.click(screen.getByTestId('entity-alias-edit-a1'))
-    await fireEvent.input(screen.getByLabelText('Nombre canónico'), {
+    await fireEvent.input(canonicalField('a1'), {
       target: { value: 'Mdme. Cuevas' },
     })
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
@@ -118,7 +179,7 @@ describe('EntityAliasesTab', () => {
     expect(screen.getByText(/desde esa otra mención/)).toBeInTheDocument()
     expect(screen.queryByText(/normalize to the same value/)).toBeNull()
     // The edit stays open with the typed value; the list is not reloaded.
-    expect(screen.getByLabelText('Nombre canónico')).toHaveValue('Mdme. Cuevas')
+    expect(canonicalField('a1')).toHaveValue('Mdme. Cuevas')
     expect(listMock).toHaveBeenCalledTimes(1)
   })
 
@@ -319,10 +380,11 @@ describe('EntityAliasesTab: removing single names from a suggestion', () => {
     distinctValuesMock.mockResolvedValue(CROCITTO)
   })
 
+  /** Removes a name and waits until the discarded match is saved. */
   async function removeName(name: string, canonical = 'Roberto H. Crocitto'): Promise<void> {
-    await fireEvent.click(
-      screen.getByRole('button', { name: `Quitar ${name} de la sugerencia ${canonical}` })
-    )
+    const label = `Quitar ${name} de la sugerencia ${canonical}`
+    await fireEvent.click(screen.getByRole('button', { name: label }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: label })).toBeNull())
   }
 
   async function chooseCanonical(suggestion: HTMLElement, name: string): Promise<void> {
@@ -380,18 +442,20 @@ describe('EntityAliasesTab: removing single names from a suggestion', () => {
 
   it('removes the originally suggested name once another canonical is chosen', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
-
-    await chooseCanonical(suggestion, 'Roberto Crocitto')
+    await chooseCanonical(
+      await screen.findByTestId('entity-alias-suggestion-0'),
+      'Roberto Crocitto'
+    )
     await removeName('Roberto H. Crocitto', 'Roberto Crocitto')
+    const suggestion = screen.getByTestId('entity-alias-suggestion-0')
 
     expect(variantNames(suggestion)).toEqual(['Crocitto', 'Sr. Roberto Crocitto'])
     expect(
       screen.getByRole('button', { name: 'Aceptar la sugerencia Roberto Crocitto' })
     ).toBeInTheDocument()
     expect(await canonicalOptions(suggestion)).toEqual([
-      'Crocitto',
       'Roberto Crocitto',
+      'Crocitto',
       'Sr. Roberto Crocitto',
     ])
 
@@ -432,7 +496,7 @@ describe('EntityAliasesTab: removing single names from a suggestion', () => {
     await removeName('Roberto H. Crocitto', 'Roberto Crocitto')
 
     await fireEvent.click(screen.getByTestId('entity-alias-suggestion-discard-0'))
-    expect(screen.queryByTestId('entity-alias-suggestion-0')).toBeNull()
+    await waitFor(() => expect(screen.queryByTestId('entity-alias-suggestion-0')).toBeNull())
 
     await fireEvent.click(screen.getByTestId('entity-alias-delete-a1'))
     const dialog = await screen.findByRole('dialog')
@@ -483,9 +547,9 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
   }
 
   async function remove(name: string): Promise<void> {
-    await fireEvent.click(
-      screen.getByRole('button', { name: `Quitar ${name} de la sugerencia ${CANONICAL}` })
-    )
+    const label = `Quitar ${name} de la sugerencia ${CANONICAL}`
+    await fireEvent.click(screen.getByRole('button', { name: label }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: label })).toBeNull())
   }
 
   async function reloadByDeletingAlias(): Promise<void> {
@@ -598,8 +662,11 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
     const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
     await add('Crossitto')
     await remove('Roberto Crocitto')
+    expect(savedPairs()).toEqual(['Roberto Crocitto | Roberto H. Crocitto'])
+
     await add('roberto crocitto')
-    expect(variantNames(suggestion)).toEqual(['Roberto Crocitto', 'Crossitto'])
+    await waitFor(() => expect(variantNames(suggestion)).toEqual(['Roberto Crocitto', 'Crossitto']))
+    expect(savedPairs()).toEqual([])
   })
 
   it('keeps drafts and unfinished text after a reload', async () => {
@@ -662,7 +729,9 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
     await screen.findByTestId('entity-alias-suggestion-0')
     await add('Crossitto')
     await fireEvent.click(screen.getByTestId('entity-alias-suggestion-discard-0'))
-    expect(screen.queryByText('Crossitto')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Crossitto')).toBeNull())
+    // Only the detected association is remembered, never the typed name.
+    expect(savedPairs()).toEqual(['Roberto Crocitto | Roberto H. Crocitto'])
 
     await reloadByDeletingAlias()
     await screen.findByTestId('entity-alias-suggestion-0')
@@ -683,5 +752,320 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
       within(suggestion).getByRole('textbox', { name: `${label} ${CANONICAL}` })
     ).toBeInTheDocument()
     expect(within(suggestion).getByText(button)).toBeInTheDocument()
+  })
+})
+
+describe('EntityAliasesTab: scored suggestions', () => {
+  const at = (name: string, year: number) => ({ name, activity: { from: year, to: year } })
+
+  beforeEach(() => {
+    listMock.mockResolvedValue([])
+    distinctValuesMock.mockResolvedValue([
+      { value: 'Crosito', mentions: 3 },
+      { value: 'Ana Gómez', mentions: 1 },
+    ])
+  })
+
+  function leftOut(suggestion: HTMLElement): string[] {
+    return within(suggestion)
+      .queryAllByTestId('entity-alias-suggestion-left-out')
+      .map((element) => element.textContent?.trim() ?? '')
+  }
+
+  async function firstSuggestion(): Promise<HTMLElement> {
+    return screen.findByTestId('entity-alias-suggestion-0')
+  }
+
+  async function chooseCanonical(suggestion: HTMLElement, name: string): Promise<void> {
+    await fireEvent.click(within(suggestion).getByRole('button', { name: /^Nombre canónico/ }))
+    await fireEvent.click(screen.getByRole('menuitemradio', { name }))
+  }
+
+  async function addManual(suggestion: HTMLElement, name: string): Promise<void> {
+    await fireEvent.input(within(suggestion).getByRole('textbox'), { target: { value: name } })
+    await fireEvent.click(within(suggestion).getByRole('button', { name: /^Agregar variante/ }))
+  }
+
+  it('suggests a misspelled mention for a reference name, explains it and saves on accept', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+
+    expect(variantNames(suggestion)).toEqual(['Crosito'])
+    expect(within(suggestion).getByLabelText(/^Puntaje \d+: Crosito/)).toHaveAccessibleName(
+      /Crosito como variante de Juan Crossitto/
+    )
+    expect(within(suggestion).getByTestId('entity-match-factor-name')).toHaveAttribute(
+      'data-effect',
+      'for'
+    )
+    expect(upsertMock).not.toHaveBeenCalled()
+
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    await waitFor(() => expect(upsertMock).toHaveBeenCalledOnce())
+    expect(upsertMock).toHaveBeenCalledWith({ alias: 'Crosito', canonical: 'Juan Crossitto' })
+  })
+
+  it('recomputes when a reference name is added in the panel', async () => {
+    render(EntityAliasesTab)
+    await screen.findByText(/Sin sugerencias por ahora/)
+
+    const name = screen.getByLabelText('Nombre canónico')
+    await fireEvent.input(name, { target: { value: 'Juan Crossitto' } })
+    await fireEvent.submit(name.closest('form')!)
+
+    expect(variantNames(await firstSuggestion())).toEqual(['Crosito'])
+    expect(savedState().authorities).toMatchObject([{ name: 'Juan Crossitto' }])
+  })
+
+  it('applies the stored minimum score', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    stored.set(
+      ENTITY_MATCH_SETTINGS_SETTING,
+      JSON.stringify({ ...DEFAULT_MATCH_SETTINGS, minScore: 100 })
+    )
+    render(EntityAliasesTab)
+    expect(await screen.findByText(/Sin sugerencias por ahora/)).toBeInTheDocument()
+  })
+
+  it('counts the context of both names', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    const evidence = { documents: ['d1'], relations: [], places: ['rosario'] }
+    contextMock.mockResolvedValue(
+      new Map([
+        ['juan crossitto', { name: 'Juan Crossitto', ...evidence }],
+        ['crosito', { name: 'Crosito', ...evidence }],
+      ])
+    )
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    for (const factor of ['places', 'documents']) {
+      expect(within(suggestion).getByTestId(`entity-match-factor-${factor}`)).toHaveAttribute(
+        'data-effect',
+        'for'
+      )
+    }
+  })
+
+  it('remembers a removed name and a discarded group after closing the tab', async () => {
+    distinctValuesMock.mockResolvedValue([
+      { value: 'Roberto H. Crocitto', mentions: 5 },
+      { value: 'Roberto Crocitto', mentions: 4 },
+      { value: 'Crocitto', mentions: 1 },
+    ])
+    const first = render(EntityAliasesTab)
+    await firstSuggestion()
+    await fireEvent.click(screen.getByRole('button', { name: /^Quitar Crocitto de/ }))
+    await waitFor(() =>
+      expect(savedPairs()).toEqual([
+        'Crocitto | Roberto Crocitto',
+        'Crocitto | Roberto H. Crocitto',
+      ])
+    )
+    first.unmount()
+
+    const second = render(EntityAliasesTab)
+    expect(variantNames(await firstSuggestion())).toEqual(['Roberto Crocitto'])
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-discard-0'))
+    await waitFor(() => expect(screen.queryByTestId('entity-alias-suggestion-0')).toBeNull())
+    expect(savedState().exclusions.filter(({ groupId }) => groupId)).toHaveLength(1)
+    second.unmount()
+
+    render(EntityAliasesTab)
+    expect(await screen.findByText(/Sin sugerencias por ahora/)).toBeInTheDocument()
+
+    // The panel gives the group back.
+    await fireEvent.click(
+      screen.getByRole('button', {
+        name: /^Volver a sugerir: .*Roberto H\. Crocitto.*Roberto Crocitto/,
+      })
+    )
+    expect(variantNames(await firstSuggestion())).toEqual(['Roberto Crocitto'])
+    expect(upsertMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps the suggestion and says so when a discard cannot be saved', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    settingsSetMock.mockRejectedValue(new Error('disk full'))
+
+    await fireEvent.click(within(suggestion).getByRole('button', { name: /^Quitar Crosito/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/No se pudo guardar.*disk full/)
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-discard-0'))
+    await waitFor(() => expect(settingsSetMock).toHaveBeenCalledTimes(2))
+    expect(variantNames(await firstSuggestion())).toEqual(['Crosito'])
+    expect(savedPairs()).toEqual([])
+  })
+
+  it('refuses a typed name whose known period is incompatible', async () => {
+    storeCatalogue(at('Juan Crossitto', 1850), at('J. Crossitto', 2002))
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+
+    await addManual(suggestion, 'J. Crossitto')
+    expect(within(suggestion).getByRole('alert')).toHaveTextContent(
+      '«J. Crossitto» no puede ser Juan Crossitto: hay 152 años entre sus actividades conocidas.'
+    )
+    expect(variantNames(suggestion)).not.toContain('J. Crossitto')
+  })
+
+  it('leaves out a name vetoed by the canonical chosen by hand', async () => {
+    distinctValuesMock.mockResolvedValue([])
+    // Each is close enough to the suggested canonical, but not to each other.
+    storeCatalogue(
+      at('Juan A. Crossitto', 1900),
+      at('Juan Crossitto', 1850),
+      at('J. Crossitto', 1950)
+    )
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    expect(leftOut(suggestion)).toEqual(['J. Crossitto', 'Juan Crossitto'])
+
+    await chooseCanonical(suggestion, 'Juan Crossitto')
+    expect(leftOut(suggestion)).toEqual(['J. Crossitto'])
+    expect(within(suggestion).getByText(/épocas son incompatibles/)).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    await waitFor(() => expect(upsertMock).toHaveBeenCalled())
+    await waitFor(() => expect(distinctValuesMock).toHaveBeenCalledTimes(2))
+    expect(upsertMock.mock.calls.map(([input]) => input.alias)).not.toContain('J. Crossitto')
+  })
+
+  it('merges a name that fits two people only after the owner says which', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' }, { name: 'Pedro Crossitto' })
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    expect(leftOut(suggestion)).toEqual(['Crosito'])
+    expect(within(suggestion).getByText(/también podría ser Pedro Crossitto/)).toBeInTheDocument()
+    expect(screen.getByTestId('entity-alias-suggestion-accept-0')).toBeDisabled()
+
+    await fireEvent.click(
+      within(suggestion).getByRole('button', { name: 'Incluir Crosito: es Juan Crossitto' })
+    )
+    expect(variantNames(suggestion)).toEqual(['Crosito'])
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    await waitFor(() =>
+      expect(upsertMock).toHaveBeenCalledWith({ alias: 'Crosito', canonical: 'Juan Crossitto' })
+    )
+  })
+
+  it('does not join two different people through a shorter canonical', async () => {
+    storeCatalogue({ name: 'J. Crossitto' })
+    distinctValuesMock.mockResolvedValue([
+      { value: 'Juan Crossitto', mentions: 2 },
+      { value: 'José Crossitto', mentions: 1 },
+    ])
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    expect(leftOut(suggestion)).toEqual(['José Crossitto', 'Juan Crossitto'])
+    expect(screen.getByTestId('entity-alias-suggestion-accept-0')).toBeDisabled()
+
+    await fireEvent.click(
+      within(suggestion).getByRole('button', { name: 'Incluir Juan Crossitto: es J. Crossitto' })
+    )
+    expect(variantNames(suggestion)).toEqual(['Juan Crossitto'])
+    expect(leftOut(suggestion)).toEqual(['José Crossitto'])
+  })
+
+  it('never joins incompatible periods through a canonical without years', async () => {
+    storeCatalogue(
+      { name: 'Juan Alberto Crossitto' },
+      at('Juan Crossitto', 1850),
+      at('J. Crossitto', 2002)
+    )
+    distinctValuesMock.mockResolvedValue([])
+    // The first one was accepted before.
+    listMock.mockResolvedValue([row('a7', 'Juan Crossitto', 'Juan Alberto Crossitto')])
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    expect(leftOut(suggestion)).toEqual(['J. Crossitto'])
+    expect(within(suggestion).queryByRole('button', { name: /^Incluir/ })).toBeNull()
+    expect(screen.getByTestId('entity-alias-suggestion-accept-0')).toBeDisabled()
+  })
+
+  it('never merges into a name that several reference people share', async () => {
+    storeCatalogue(at('Juan Crossitto', 1850), at('Juan Crossitto', 1990))
+    render(EntityAliasesTab)
+    await firstSuggestion()
+    expect(screen.getByTestId('entity-alias-suggestion-homonyms')).toHaveTextContent(
+      'hay 2 personas llamadas «Juan Crossitto»'
+    )
+    expect(screen.getByTestId('entity-alias-suggestion-accept-0')).toBeDisabled()
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    expect(upsertMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves out a typed name that several reference people share', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' }, { name: 'Tito' }, { name: 'Tito' })
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    await addManual(suggestion, 'Tito')
+    expect(leftOut(suggestion)).toEqual(['Tito'])
+    expect(variantNames(suggestion)).toEqual(['Crosito'])
+  })
+
+  it('never retargets a detected name that became an alias meanwhile', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    render(EntityAliasesTab)
+    await firstSuggestion()
+    listMock.mockResolvedValue([row('a7', 'Crosito', 'Luis Crosito')])
+
+    await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '«Crosito» ya es un alias de Luis Crosito.'
+    )
+    expect(upsertMock).not.toHaveBeenCalled()
+  })
+
+  it('shows no suggestions while the discarded matches cannot be read, and can retry', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    const valid = stored.get(ENTITY_AUTHORITIES_SETTING)!
+    stored.set(ENTITY_AUTHORITIES_SETTING, '{broken')
+    listMock.mockResolvedValue(ROWS)
+    render(EntityAliasesTab)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no se muestran sugerencias/)
+    expect(screen.getByTestId('entity-alias-row-a1')).toBeInTheDocument()
+    expect(screen.queryByTestId('entity-alias-suggestion-0')).toBeNull()
+    expect(screen.queryByText('Nombres de referencia')).toBeNull()
+    expect(settingsSetMock).not.toHaveBeenCalled()
+
+    stored.set(ENTITY_AUTHORITIES_SETTING, valid)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Reintentar' }))
+    expect(variantNames(await firstSuggestion())).toEqual(['Crosito'])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('falls back to the initial criteria with a warning, and the panel repairs them', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    stored.set(ENTITY_MATCH_SETTINGS_SETTING, '{"weights":{}}')
+    render(EntityAliasesTab)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/criterios de coincidencia/)
+    expect(variantNames(await firstSuggestion())).toEqual(['Crosito'])
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar criterios' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(JSON.parse(stored.get(ENTITY_MATCH_SETTINGS_SETTING)!)).toEqual(DEFAULT_MATCH_SETTINGS)
+  })
+
+  it('still suggests by name when the context cannot be read', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' })
+    contextMock.mockRejectedValue(new Error('database is locked'))
+    render(EntityAliasesTab)
+    expect(variantNames(await firstSuggestion())).toEqual(['Crosito'])
+    expect(screen.getByText(/No se pudo leer el contexto/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['en', /as a variant of Juan Crossitto/],
+    ['fr', /comme variante de Juan Crossitto/],
+    ['pt', /como variante de Juan Crossitto/],
+  ] as const)('labels the score in %s', async (language, label) => {
+    locale.set(language)
+    storeCatalogue({ name: 'Juan Crossitto' })
+    render(EntityAliasesTab)
+    expect(within(await firstSuggestion()).getByLabelText(label)).toBeInTheDocument()
   })
 })
