@@ -100,15 +100,35 @@ pub(super) fn snapshot(
 }
 
 #[cfg(any(feature = "local-ml", test))]
-pub(super) fn finish(db: &mut Connection, job: &Job, entities: Vec<Entity>) -> Result<bool> {
-    publish(
+pub(super) fn finish(
+    db: &mut Connection,
+    job: &Job,
+    text: &str,
+    entities: Vec<Entity>,
+) -> Result<bool> {
+    let asset = job.asset.as_deref();
+    let result = publish(
         db,
         &job.item,
-        job.asset.as_deref(),
+        asset,
         job.token,
         Stream::LocalEntities,
-        |tx| ner::replace_local_entities(tx, &job.item, job.asset.as_deref(), entities),
-    )
+        |tx| {
+            if !ner::input_matches(tx, &job.item, asset, text)
+                .map_err(|_| rusqlite::Error::InvalidQuery)?
+            {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            let stored = ner::surviving_mentions(tx, &job.item, asset, entities)?
+                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            ner::write_local_entities(tx, &job.item, asset, &stored)
+        },
+    );
+    // A skipped replacement must roll back before publish records completion.
+    match result {
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(false),
+        other => other,
+    }
 }
 
 #[cfg(any(feature = "local-ml", test))]
@@ -121,7 +141,7 @@ pub(super) fn run(
         return Ok(false);
     };
     let entities = extract(&text)?;
-    finish(db, job, entities).map_err(|e| e.to_string())
+    finish(db, job, &text, entities).map_err(|e| e.to_string())
 }
 
 pub(crate) fn start(app: tauri::AppHandle, path: PathBuf) {
@@ -151,7 +171,7 @@ pub(crate) fn start(app: tauri::AppHandle, path: PathBuf) {
                         Ok(jobs) => {
                             for job in jobs {
                                 match run(&mut db, &job, |text| {
-                                    ner::spacy::extract_entities_with_spacy(&app, &path, text, &[])
+                                    ner::spacy::extract_mentions_with_spacy(&app, &path, text, &[])
                                 }) {
                                     Ok(true) => {
                                         let _ = app.emit("alias-revisions-changed", ());

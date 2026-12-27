@@ -206,13 +206,22 @@ pub fn persist_entities(
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to start entity persist transaction: {e}"))?;
     // Page order changes aggregate offsets without advancing the text revision.
-    if asset_id.is_none() && text_provider::get_item_text(&tx, item_id)? != input.text {
+    if !input_matches(&tx, item_id, asset_id, &input.text)? {
         return Err("source_changed: item text changed during NER".into());
     }
     let stored = publish_entities(&tx, item_id, asset_id, input.change_id, entities)?;
     tx.commit()
         .map_err(|e| format!("Failed to commit entity persist transaction: {e}"))?;
     Ok(stored.len())
+}
+
+pub(crate) fn input_matches(
+    db: &Connection,
+    item: &str,
+    asset: Option<&str>,
+    text: &str,
+) -> Result<bool, String> {
+    Ok(asset.is_some() || text_provider::get_item_text(db, item)? == text)
 }
 
 /// Direct requests and the batch scheduler both own an immediate transaction.
@@ -227,14 +236,11 @@ pub(crate) fn publish_entities(
     if tx.is_autocommit() {
         return Err("Entity publication requires a transaction".into());
     }
-    let mut stored = entities.to_vec();
-    filter_protected(tx, item_id, asset_id, &mut stored)
-        .map_err(|e| format!("Failed to collect protected entities: {e}"))?;
-    // An all-protected result is still an empty extraction, not an intentional clear.
-    if !entities.is_empty() && stored.is_empty() {
-        return Ok(stored);
-    }
-    let stored = unique_entities(stored);
+    let Some(stored) = surviving_mentions(tx, item_id, asset_id, entities.to_vec())
+        .map_err(|e| format!("Failed to collect protected entities: {e}"))?
+    else {
+        return Ok(Vec::new());
+    };
     replace_automatic_entities(tx, item_id, asset_id, &stored)
         .map_err(|e| format!("Failed to replace entities: {e}"))?;
     crate::alias_revisions::certify(tx, item_id, asset_id, change_id, "entities")
@@ -342,6 +348,18 @@ fn filter_protected(
     Ok(())
 }
 
+// None means all mentions were protected, not an intentional clear.
+pub(crate) fn surviving_mentions(
+    tx: &Connection,
+    item: &str,
+    asset: Option<&str>,
+    mut entities: Vec<Entity>,
+) -> rusqlite::Result<Option<Vec<Entity>>> {
+    let empty = entities.is_empty();
+    filter_protected(tx, item, asset, &mut entities)?;
+    Ok((empty || !entities.is_empty()).then(|| unique_entities(entities)))
+}
+
 pub(crate) fn replace_local_entities(
     tx: &rusqlite::Transaction<'_>,
     item: &str,
@@ -349,7 +367,16 @@ pub(crate) fn replace_local_entities(
     mut entities: Vec<Entity>,
 ) -> rusqlite::Result<()> {
     filter_protected(tx, item, asset, &mut entities)?;
-    replace_automatic_entities(tx, item, asset, &entities)?;
+    write_local_entities(tx, item, asset, &entities)
+}
+
+pub(crate) fn write_local_entities(
+    tx: &rusqlite::Transaction<'_>,
+    item: &str,
+    asset: Option<&str>,
+    entities: &[Entity],
+) -> rusqlite::Result<()> {
+    replace_automatic_entities(tx, item, asset, entities)?;
     // Don't leave these places eligible for another job's item-wide geocoder.
     tx.execute(
         "UPDATE entities SET geo_status='skipped' WHERE item_id=?1 AND asset_id IS ?2

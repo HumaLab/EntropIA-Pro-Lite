@@ -61,7 +61,7 @@ fn refresh_does_not_capture_changes_and_restores_applying() -> Result<()> {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
     };
-    assert!(finish(&mut db, job, vec![])?);
+    assert!(finish(&mut db, job, "edit", vec![])?);
     assert_eq!(state(&db)?, (0, None));
     db.execute_batch(
         "INSERT INTO sync_meta(key,value) VALUES ('applying','0');
@@ -72,11 +72,11 @@ fn refresh_does_not_capture_changes_and_restores_applying() -> Result<()> {
     queue.poll(&db)?;
     let jobs = queue.poll(&db)?;
     let job = jobs.iter().find(|j| j.asset.is_some()).unwrap();
-    assert!(finish(&mut db, job, vec![place("Roma")]).is_err());
+    assert!(finish(&mut db, job, "Roma", vec![place("Roma")]).is_err());
     assert_eq!(state(&db)?, (0, Some("0".into())));
     assert_eq!(values(&db)?, "M,N,other");
     db.execute_batch("DROP TRIGGER reject_refresh")?;
-    assert!(finish(&mut db, job, vec![place("Roma")])?);
+    assert!(finish(&mut db, job, "Roma", vec![place("Roma")])?);
     assert_eq!(state(&db)?, (0, Some("0".into())));
     db.execute_batch("UPDATE entities SET value='manual edit' WHERE id='m'")?;
     assert_eq!(state(&db)?, (1, Some("0".into())));
@@ -94,11 +94,80 @@ fn sibling_pin_does_not_suppress_same_offsets_on_another_page() -> Result<()> {
     queue.poll(&db)?;
     for job in queue.poll(&db)? {
         run(&mut db, &job, |_| {
-            Ok(vec![place("Roma"), place("M"), place("N")])
+            Ok(vec![place("Roma"), place("Roma"), place("M"), place("N")])
         })
         .unwrap();
     }
     assert_eq!(values(&db)?, "Lima,M,N,Roma");
+    Ok(())
+}
+
+#[cfg(feature = "local-ml")]
+#[test]
+fn watcher_keeps_first_unprotected_spacy_mention() -> Result<()> {
+    let mut db = archive()?;
+    db.execute_batch(
+        "UPDATE extractions SET text_content='Lima Norte y Lima' WHERE id='x';
+         UPDATE entities SET value='Lima Norte',start_offset=0,end_offset=10 WHERE id='m'",
+    )?;
+    let mut queue = Queue::default();
+    queue.poll(&db)?;
+    let jobs = queue.poll(&db)?;
+    let job = jobs.iter().find(|j| j.asset.is_some()).unwrap();
+    let raw = r#"===SPACY_NER_JSON_BEGIN===
+        [{"value":"Lima","type":"place","start_offset":0,"end_offset":4},
+         {"value":"Lima","type":"place","start_offset":13,"end_offset":17}]
+        ===SPACY_NER_JSON_END==="#;
+    assert!(run(&mut db, job, |text| {
+        crate::nlp::ner::spacy::parse_spacy_mentions(text, &[], raw)
+    })
+    .unwrap());
+    assert_eq!(values(&db)?, "Lima,Lima Norte,N,other");
+    let span: (i64, i64) = db.query_row(
+        "SELECT start_offset,end_offset FROM entities JOIN alias_evidence_status ON id=evidence_id
+         WHERE value='Lima' AND status='current' AND geo_status='skipped'",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    assert_eq!(span, (13, 17));
+    Ok(())
+}
+
+#[test]
+fn protected_only_refresh_does_not_clear_or_certify() -> Result<()> {
+    let mut db = archive()?;
+    let mut queue = Queue::default();
+    queue.poll(&db)?;
+    let jobs = queue.poll(&db)?;
+    let job = jobs.iter().find(|j| j.asset.is_some()).unwrap();
+    let published = run(&mut db, job, |_| Ok(vec![place("M")])).unwrap();
+    assert_eq!(values(&db)?, "M,N,old,other");
+    assert!(!published);
+    assert!(snapshot(&mut db, job).unwrap().is_some());
+    Ok(())
+}
+
+#[test]
+fn reordered_item_does_not_replace_clear_or_certify() -> Result<()> {
+    for output in [vec![place("edit")], vec![]] {
+        let mut db = archive()?;
+        db.execute_batch(
+            "DELETE FROM entities WHERE id IN ('a','b');
+            INSERT INTO entities(id,item_id,entity_type,value) VALUES ('i','i','place','whole')",
+        )?;
+        let mut queue = Queue::default();
+        queue.poll(&db)?;
+        let jobs = queue.poll(&db)?;
+        let job = jobs.iter().find(|j| j.asset.is_none()).unwrap();
+        let text = snapshot(&mut db, job).unwrap().unwrap();
+        assert_eq!(text, "edit other");
+        db.execute_batch("UPDATE assets SET sort_index=2 WHERE id='a'")?;
+        assert_eq!(snapshot(&mut db, job).unwrap().unwrap(), "other edit");
+        let published = finish(&mut db, job, &text, output)?;
+        assert_eq!(values(&db)?, "M,N,whole");
+        assert!(!published);
+        assert!(snapshot(&mut db, job).unwrap().is_some());
+    }
     Ok(())
 }
 
@@ -163,7 +232,7 @@ fn sibling_edit_invalidates_item_and_decisions_during_inference_survive() -> Res
     assert_eq!(snapshot(&mut db, item).unwrap().unwrap(), "edit other");
     assert!(snapshot(&mut db, asset).unwrap().is_none());
     db.execute_batch("UPDATE extractions SET text_content='new' WHERE id='y'")?;
-    assert!(!finish(&mut db, item, vec![])?);
+    assert!(!finish(&mut db, item, "edit other", vec![])?);
     db.execute_batch(
         "INSERT INTO entities(id,item_id,asset_id,entity_type,value,source) VALUES
                       ('a','i','a','person','old','llm'),('b','i','b','person','other',NULL)",
@@ -171,7 +240,7 @@ fn sibling_edit_invalidates_item_and_decisions_during_inference_survive() -> Res
     assert_eq!(snapshot(&mut db, asset).unwrap().unwrap(), "edit");
     db.execute_batch("UPDATE entities SET manual_lat=1,manual_lon=2 WHERE id='a'")?;
     let entities = ["M", "N", "Paris"].map(place);
-    assert!(finish(&mut db, asset, entities.into())?);
+    assert!(finish(&mut db, asset, "edit", entities.into())?);
     assert_eq!(values(&db)?, "M,N,Paris,old,other,whole");
     let status: String = db.query_row(
         "SELECT status FROM alias_evidence_status JOIN entities ON id=evidence_id

@@ -31,16 +31,6 @@ struct RawSpacyEntity {
     confidence: Option<f32>,
 }
 
-pub fn extract_entities_with_spacy(
-    app_handle: &AppHandle,
-    settings_db_path: &Path,
-    text: &str,
-    protected_entities: &[Entity],
-) -> Result<Vec<Entity>, String> {
-    extract_mentions_with_spacy(app_handle, settings_db_path, text, protected_entities)
-        .map(super::unique_entities)
-}
-
 pub(crate) fn extract_mentions_with_spacy(
     app_handle: &AppHandle,
     settings_db_path: &Path,
@@ -108,7 +98,7 @@ pub fn parse_spacy_entities(
     parse_spacy_mentions(_text, protected_entities, raw_response).map(super::unique_entities)
 }
 
-fn parse_spacy_mentions(
+pub(crate) fn parse_spacy_mentions(
     _text: &str,
     protected_entities: &[Entity],
     raw_response: &str,
