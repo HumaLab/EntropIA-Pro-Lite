@@ -192,6 +192,8 @@ const APP_COMMANDS: &[&str] = &[
     "list_transcription_versions",
     "restore_transcription_version",
     "prepare_audio_preview",
+    "alias_revision_preview",
+    "alias_revision_confirm",
     "llm_extract_entities",
     "llm_extract_triples",
     "llm_summarize",
