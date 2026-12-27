@@ -107,7 +107,7 @@ fn replacement_keeps_manual_ids_and_siblings_with_utf16_highlighting() {
 }
 
 #[test]
-fn aggregate_consent_rejects_reordering_without_a_text_revision() {
+fn aggregate_consent_requires_a_fresh_scope_after_reordering() {
     let (mut db, mut scope) = archive();
     db.execute_batch(
         "UPDATE triples SET asset_id=NULL;
@@ -122,6 +122,14 @@ fn aggregate_consent_rejects_reordering_without_a_text_revision() {
     db.execute_batch("UPDATE assets SET sort_index=5 WHERE id='a'")
         .unwrap();
     assert!(prepare(&mut db, &scope, &confirmed).is_none());
+    assert!(!finish(
+        &mut db,
+        &scope,
+        &confirmed,
+        Output::Triples(vec![])
+    ));
+    assert!(preview(&mut db, &scope).is_err());
+    scope.change_id = crate::alias_revisions::current_revision(&db, &scope.item_id, None).unwrap();
     assert!(!finish(
         &mut db,
         &scope,

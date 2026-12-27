@@ -162,11 +162,18 @@ fn reordered_item_does_not_replace_clear_or_certify() -> Result<()> {
         let text = snapshot(&mut db, job).unwrap().unwrap();
         assert_eq!(text, "edit other");
         db.execute_batch("UPDATE assets SET sort_index=2 WHERE id='a'")?;
-        assert_eq!(snapshot(&mut db, job).unwrap().unwrap(), "other edit");
+        assert!(snapshot(&mut db, job).unwrap().is_none());
         let published = finish(&mut db, job, &text, output)?;
         assert_eq!(values(&db)?, "M,N,whole");
         assert!(!published);
-        assert!(snapshot(&mut db, job).unwrap().is_some());
+        assert!(queue.poll(&db)?.is_empty());
+        let reordered = queue.poll(&db)?;
+        assert_eq!(reordered.len(), 1);
+        assert!(reordered[0].asset.is_none());
+        assert_eq!(
+            snapshot(&mut db, &reordered[0]).unwrap().unwrap(),
+            "other edit"
+        );
     }
     Ok(())
 }

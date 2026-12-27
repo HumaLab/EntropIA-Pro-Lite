@@ -153,10 +153,7 @@ fn reordered_pages_cannot_certify_an_old_item_prompt() {
     db.execute("UPDATE assets SET sort_index=2 WHERE id='a'", [])
         .unwrap();
     assert_eq!(text_provider::get_item_text(&db, "i").unwrap(), "Bob Ana");
-    assert_eq!(
-        crate::alias_revisions::current_revision(&db, "i", None).unwrap(),
-        snapshot.change_id
-    );
+    assert!(crate::alias_revisions::current_revision(&db, "i", None).unwrap() > snapshot.change_id);
     let generated = JobExecutionOutput {
         output: REPLY.into(),
         triple_snapshot: Some(snapshot),
