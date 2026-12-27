@@ -1,5 +1,5 @@
 import type { MentionRow } from './entity-match-context'
-import { keyOf } from './entity-typed-match'
+import { normalizeEntityAliasKey } from '@entropia/store'
 import { createTauriDbClient } from './tauri-db-client'
 
 export type AliasState = 'active' | 'noMentions' | 'review' | 'conflict'
@@ -90,6 +90,8 @@ function history(rows: HistoryRow[]): AliasRevisionChange[] {
 type Evidence = Pick<MentionRow, 'value' | 'entityType' | 'status'>
 
 function classifier(rows: Evidence[]): AliasRevisions['classify'] {
+  // Historical evidence groups equivalent spellings without rewriting saved alias keys.
+  const keyOf = (name: string) => normalizeEntityAliasKey(name.normalize('NFC'))
   const stale = new Set<string>()
   const current = new Map<string, Set<string>>()
   for (const { value, entityType: type, status } of rows) {
