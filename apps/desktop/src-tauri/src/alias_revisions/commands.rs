@@ -183,7 +183,11 @@ fn finish(db: &mut Connection, scope: &Scope, confirmed: &Preview, output: Outpu
             .filter(|(current, _, _)| current == confirmed)
             .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
         match output {
-            Output::Entities(rows) => ner::replace_local_entities(tx, &scope.item_id, asset, rows),
+            Output::Entities(rows) => {
+                let stored = ner::surviving_mentions(tx, &scope.item_id, asset, rows)?
+                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+                ner::write_local_entities(tx, &scope.item_id, asset, &stored)
+            }
             Output::Triples(rows) => replace_triples(tx, &scope.item_id, asset, &text, &rows),
         }
     })

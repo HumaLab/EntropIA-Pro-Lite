@@ -1,7 +1,9 @@
 use serde::Deserialize;
 
+#[cfg(any(feature = "local-ml", test))]
+use super::find_entity_span;
+use super::is_suppressed_by_protected;
 use super::types::{sanitize_entity_value, Entity, EntitySource, EntityType};
-use super::{find_entity_span, is_suppressed_by_protected, normalize_entity_value};
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
@@ -52,7 +54,7 @@ pub(crate) async fn extract_mentions_with_openrouter(
     let client = crate::llm::openrouter::OpenRouterClient::new(api_key, model_name.clone())
         .with_custom_endpoint(custom_endpoint);
     let raw = client
-        .generate(
+        .generate_with_usage(
             &build_ner_prompt(&prompt_template, text),
             // Reasoning comes from `llm_ner_reasoning`, off unless the
             // person chose otherwise (see `GenerationFlow::default_reasoning`).
@@ -61,7 +63,55 @@ pub(crate) async fn extract_mentions_with_openrouter(
         .await
         .map_err(|error| describe_openrouter_failure(&error))?;
 
-    parse_openrouter_mentions(text, protected_entities, &raw, &model_name)
+    parse_completion(text, protected_entities, raw, &model_name)
+}
+
+fn parse_completion(
+    text: &str,
+    protected_entities: &[Entity],
+    answer: crate::llm::openrouter::ChatCompletion,
+    model: &str,
+) -> Result<Vec<Entity>, String> {
+    if !answer.complete {
+        return Err("OpenRouter NER returned an incomplete response".into());
+    }
+    parse_openrouter_mentions(text, protected_entities, &answer.text, model)
+}
+
+#[test]
+fn remote_ner_requires_stop_even_for_valid_json() {
+    for raw in ["[]", r#"[{"type":"LOC","value":"Lima"}]"#] {
+        for reason in ["length", "stop"] {
+            let body =
+                serde_json::json!({"choices":[{"finish_reason":reason,"message":{"content":raw}}]});
+            let answer = crate::llm::openrouter::test_chat_completion(&body.to_string());
+            let result = parse_completion("Lima", &[], answer, "test");
+            if reason == "stop" {
+                assert_eq!(result.unwrap().len(), usize::from(raw != "[]"));
+            } else {
+                assert!(result.is_err(), "{raw}");
+            }
+        }
+    }
+}
+
+#[test]
+fn remote_ner_never_salvages_partial_results() {
+    for raw in [
+        r#"{"entities":[]"#,
+        "[] extra",
+        "[[]]",
+        "```json\n[]",
+        r#"[{"type":"LOC","value":"Lima"},{}]"#,
+        r#"[{"type":"LOC","value":"Lima"},{"type":"unknown","value":"Lima"}]"#,
+        r#"[{"type":"LOC","value":"Lima","start_offset":2,"end_offset":6}]"#,
+        r#"[["Lima","LOC",null,null,null]]"#,
+    ] {
+        assert!(
+            parse_openrouter_mentions("Lima", &[], raw, "test").is_err(),
+            "{raw}"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -81,21 +131,33 @@ pub(crate) fn parse_openrouter_mentions(
     raw_response: &str,
     model_name: &str,
 ) -> Result<Vec<Entity>, String> {
-    parse_mentions(text, protected_entities, raw_response, model_name, false)
+    let trimmed = raw_response.trim();
+    if trimmed.starts_with("```") && !trimmed.ends_with("```") {
+        return Err("OpenRouter NER returned an incomplete JSON fence".into());
+    }
+    let content = strip_markdown_fences(trimmed);
+    // Require named records (serde also decodes positional arrays as structs).
+    // Decode the original JSON again so duplicate fields cannot be overwritten.
+    let invalid = || "OpenRouter NER failed to parse JSON response".to_string();
+    let payload: serde_json::Value = serde_json::from_str(&content).map_err(|_| invalid())?;
+    let members = payload
+        .get("entities")
+        .unwrap_or(&payload)
+        .as_array()
+        .ok_or_else(invalid)?;
+    if !members.iter().all(serde_json::Value::is_object) {
+        return Err(invalid());
+    }
+    let rows = match serde_json::from_str::<NerPayload>(&content).map_err(|_| invalid())? {
+        NerPayload::Array(rows) | NerPayload::Object { entities: rows } => rows,
+    };
+    let mut mentions = validated_mentions(text, rows, model_name).ok_or_else(invalid)?;
+    mentions.retain(|entity| !is_suppressed_by_protected(entity, protected_entities));
+    Ok(mentions)
 }
 
 #[cfg(any(feature = "local-ml", test))]
-pub(crate) fn parse_local_window(text: &str, raw: &str) -> Result<Vec<Entity>, String> {
-    parse_mentions(text, &[], raw, crate::llm::MODEL_FILENAME, true)
-}
-
-fn parse_mentions(
-    text: &str,
-    protected_entities: &[Entity],
-    raw_response: &str,
-    model_name: &str,
-    require_complete: bool,
-) -> Result<Vec<Entity>, String> {
+pub(crate) fn parse_local_window(text: &str, raw_response: &str) -> Result<Vec<Entity>, String> {
     let content = strip_markdown_fences(raw_response);
     let json = extract_json_payload(&content)?;
     let payload: NerPayload = serde_json::from_str(json)
@@ -110,16 +172,10 @@ fn parse_mentions(
     for raw in raw_entities {
         let value = sanitize_entity_value(&raw.value);
         if value.is_empty() {
-            if require_complete {
-                return Err("Empty entity in local NER window".into());
-            }
-            continue;
+            return Err("Empty entity in local NER window".into());
         }
         let Some(entity_type) = parse_openrouter_entity_type(&raw.entity_type) else {
-            if require_complete {
-                return Err("Unknown entity type in local NER window".into());
-            }
-            continue;
+            return Err("Unknown entity type in local NER window".into());
         };
         let (start_offset, end_offset) = match (raw.start_offset, raw.end_offset) {
             (Some(start), Some(end)) if end >= start => (start, end),
@@ -133,12 +189,8 @@ fn parse_mentions(
             end_offset,
             confidence: raw.confidence.unwrap_or(0.95).clamp(0.0, 1.0),
             source: EntitySource::Llm,
-            model_name: Some(model_name.to_string()),
+            model_name: Some(crate::llm::MODEL_FILENAME.to_string()),
         };
-
-        if is_suppressed_by_protected(&entity, protected_entities) {
-            continue;
-        }
 
         entities.push(entity);
     }
@@ -147,10 +199,13 @@ fn parse_mentions(
 }
 
 /// A replacement cannot salvage a subset: even an empty array is authoritative.
-/// Validate every mention against this revision before deduplicating it.
+/// Validate every mention against this revision and defer deduplication until protection.
 pub(crate) fn parse_alias_entities(text: &str, raw: &str, model: &str) -> Option<Vec<Entity>> {
     let rows: Vec<RawNerEntity> = serde_json::from_str(raw).ok()?;
-    let mut seen = std::collections::HashSet::new();
+    validated_mentions(text, rows, model)
+}
+
+fn validated_mentions(text: &str, rows: Vec<RawNerEntity>, model: &str) -> Option<Vec<Entity>> {
     let mut entities = Vec::new();
     for row in rows {
         let value = sanitize_entity_value(&row.value);
@@ -170,19 +225,17 @@ pub(crate) fn parse_alias_entities(text: &str, raw: &str, model: &str) -> Option
             }
             _ => return None,
         };
-        if seen.insert((normalize_entity_value(&value), entity_type.as_str())) {
-            entities.push(Entity {
-                entity_type,
-                value,
-                start_offset: start,
-                end_offset: start + length,
-                confidence,
-                source: EntitySource::Llm,
-                model_name: Some(model.to_string()),
-            });
-        }
+
+        entities.push(Entity {
+            entity_type,
+            value,
+            start_offset: start,
+            end_offset: start + length,
+            confidence,
+            source: EntitySource::Llm,
+            model_name: Some(model.to_string()),
+        });
     }
-    entities.sort_by_key(|entity| entity.start_offset);
     Some(entities)
 }
 
@@ -247,6 +300,7 @@ fn strip_markdown_fences(text: &str) -> String {
         .to_string()
 }
 
+#[cfg(any(feature = "local-ml", test))]
 fn extract_json_payload(content: &str) -> Result<&str, String> {
     let start = content
         .find('[')
