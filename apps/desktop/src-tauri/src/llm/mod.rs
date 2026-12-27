@@ -1,3 +1,4 @@
+pub(crate) mod alias_inference;
 pub mod commands;
 pub(crate) mod correction_guard;
 pub mod download;

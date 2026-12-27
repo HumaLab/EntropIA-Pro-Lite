@@ -122,6 +122,43 @@ pub fn parse_openrouter_entities(
     Ok(entities)
 }
 
+/// A replacement cannot salvage a subset: even an empty array is authoritative.
+/// Validate every mention against this revision before deduplicating it.
+pub(crate) fn parse_alias_entities(text: &str, raw: &str, model: &str) -> Option<Vec<Entity>> {
+    let rows: Vec<RawNerEntity> = serde_json::from_str(raw).ok()?;
+    let mut seen = std::collections::HashSet::new();
+    let mut entities = Vec::new();
+    for row in rows {
+        let value = sanitize_entity_value(&row.value);
+        let entity_type = parse_openrouter_entity_type(&row.entity_type)?;
+        let confidence = row.confidence.unwrap_or(0.95);
+        if value.is_empty() || !(0.0..=1.0).contains(&confidence) {
+            return None;
+        }
+        let length = value.chars().count();
+        let start = match (row.start_offset, row.end_offset) {
+            (None, None) => text[..text.find(&value)?].chars().count(),
+            (Some(start), Some(end))
+                if end.checked_sub(start)? == length
+                    && text.chars().skip(start).take(length).eq(value.chars()) => start,
+            _ => return None,
+        };
+        if seen.insert((normalize_entity_value(&value), entity_type.as_str())) {
+            entities.push(Entity {
+                entity_type,
+                value,
+                start_offset: start,
+                end_offset: start + length,
+                confidence,
+                source: EntitySource::Llm,
+                model_name: Some(model.to_string()),
+            });
+        }
+    }
+    entities.sort_by_key(|entity| entity.start_offset);
+    Some(entities)
+}
+
 /// Statuses that only the person can fix: a rejected or unfunded key, or a
 /// model OpenRouter does not serve.
 const CONFIGURATION_STATUSES: [&str; 4] = [
