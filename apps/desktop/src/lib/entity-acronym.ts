@@ -45,7 +45,7 @@ export interface AcronymPair extends EntityAliasSuggestion {
   periodsMeet: true | null
   /** Both are reference names of the owner: merging makes one an alias of the other. */
   bothReferences: boolean
-  /** Other names that spellings of the acronym are already aliases of. */
+  /** Other expansions already linked to the acronym, in either direction. */
   accepted: string[]
 }
 
@@ -360,6 +360,11 @@ export function acronymPairs({ values, aliases, state }: AcronymInput): AcronymP
           : [target]
       })
     )
+    // A saved expansion can itself be the alias of the short form.
+    for (const { key, display } of shortEvidence) {
+      const expansion = readExpansion(display)
+      if (expansion?.letters === letters && expansion.words !== words) accepted.add(key)
+    }
     for (const { key } of short.all) accepted.delete(key)
     return {
       key: `${letters}\n${words}`,

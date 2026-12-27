@@ -156,6 +156,28 @@ describe('Reviewing organization initials', () => {
     expect(merges()).toEqual(into(FULL, 'CGT', PLAIN))
   })
 
+  it('reviews an alias-only organization target without redirecting it', async () => {
+    rows = [row('La Central', 'C.G.T')]
+    archive = { organization: [value('La Central'), value(FULL)] }
+    await seeEvidence()
+    await fireEvent.click(card().getByRole('button', { name: 'Revisar unión' }))
+    await ready()
+    await choose(FULL)
+    expect(confirm()).toBeDisabled()
+    await choose('C.G.T')
+    await fireEvent.click(confirm())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(merges()).toEqual(into('C.G.T', FULL))
+  })
+
+  it('does not infer organization targets from shared or unrelated sources', async () => {
+    rows = [row('La Central', 'ABC'), row('Otra', 'DEF')]
+    archive.person = [value('La Central'), value('Otra')]
+    archive.organization!.push(value('La Central'))
+    await open()
+    expect(offered().join(' ')).not.toMatch(/ABC|DEF/)
+  })
+
   it('dismisses the expansion, not spelling variants on either side', async () => {
     await seeEvidence()
     await fireEvent.click(card().getByRole('button', { name: 'Descartar coincidencia' }))

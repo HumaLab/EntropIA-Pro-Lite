@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   upsert: vi.fn(),
   remove: vi.fn(),
   kinds: vi.fn(),
+  geo: vi.fn(),
 }))
 
 vi.mock('$lib/entity-alias-kinds', () => ({ loadAliasKinds: mocks.kinds }))
@@ -17,7 +18,7 @@ vi.mock('$lib/entity-match-context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/entity-match-context')>()),
   loadMatchContext: async () => new Map(),
 }))
-vi.mock('$lib/entity-geo', () => ({ geoEntries: () => [] }))
+vi.mock('$lib/entity-geo', () => ({ geoEntries: mocks.geo }))
 vi.mock('$lib/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/settings')>()),
   settingsGet: async () => null,
@@ -55,6 +56,7 @@ const kindsOf = (asked: readonly { id: string }[]): Kinds =>
 beforeEach(() => {
   locale.set('es')
   vi.clearAllMocks()
+  mocks.geo.mockReturnValue([])
   rows = [
     row('Bs. As.', 'Buenos Aires'),
     row('Mdme. Cuevas', 'Carmela Cuevas'),
@@ -99,6 +101,22 @@ async function deleteAlias(alias: string): Promise<void> {
   const dialog = await screen.findByRole('dialog')
   await fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
 }
+
+it('filters references by the saved list type, independently of the tab above', async () => {
+  mocks.geo.mockReturnValue([{ id: 'ba', name: 'Buenos Aires', kind: 'city' }])
+  types['Bs. As.']!.push('person')
+  render(EntityAliasesTab)
+  await waitFor(() => expect(typeSelect()).toBeEnabled())
+  await fireEvent.click(within(block()).getByRole('button', { name: /^Filtrar Alias/ }))
+  await pick('Con nombre de referencia')
+  expect(shown()).toEqual(['Bs. As.'])
+  await choose('Lugares')
+  await fireEvent.click(screen.getAllByRole('tab')[1]!)
+  expect(shown()).toEqual(['Bs. As.'])
+  await choose('Personas')
+  expect(shown()).toEqual([])
+  expect(mocks.kinds).toHaveBeenCalledOnce()
+})
 
 /** There is one list, whatever type the reference names above it are of. */
 describe.each([

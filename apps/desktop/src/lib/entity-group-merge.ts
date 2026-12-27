@@ -57,12 +57,31 @@ export async function loadMergeSnapshot(kind: MergeKind): Promise<MergeSnapshot>
     loadCollisionCheck(kind),
     kind === 'place' ? import('./entity-geo').then(({ geoEntries }) => geoEntries()) : undefined,
   ])
+  // An organization may be known only through an alias. Never infer its type
+  // from a shared source, or follow a chain through another inferred target.
+  const observed = new Set(values.map(({ value }) => keyOf(value)))
+  const targets = new Set<string>()
   const merged = new Map<string, string[]>()
   for (const { alias, canonical } of aliases) {
-    merged.set(keyOf(canonical), [...(merged.get(keyOf(canonical)) ?? []), alias])
+    const key = keyOf(canonical)
+    merged.set(key, [...(merged.get(key) ?? []), alias])
+    if (
+      kind === 'organization' &&
+      !observed.has(key) &&
+      observed.has(keyOf(alias)) &&
+      !collides(alias, 'variant')
+    ) {
+      targets.add(canonical)
+    }
   }
   return {
-    groups: typedMergeGroups({ kind, values, aliases, state, geo }),
+    groups: typedMergeGroups({
+      kind,
+      values: [...values, ...Array.from(targets, (value) => ({ value, mentions: 0 }))],
+      aliases,
+      state,
+      geo,
+    }),
     guard: createAliasGuard(aliases),
     collides,
     isExcluded: createExclusionLookup(state),

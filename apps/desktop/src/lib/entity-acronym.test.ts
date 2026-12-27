@@ -246,6 +246,19 @@ describe('what the owner already decided', () => {
     expect(acronymPairs(input(['CGT'], aliases))).toEqual([])
   })
 
+  it('warns and subtracts 15 points for a full name already merged into the acronym', () => {
+    const found = candidates(input(['CGT', TOBACCO], [{ alias: CGT, canonical: 'CGT' }]))
+    expect(found).toMatchObject([
+      { canonical: 'CGT', variants: [TOBACCO], ambiguous: true, competing: [CGT], score: 30 },
+    ])
+    expect(found[0]!.explanations).toContainEqual({
+      factor: 'competition',
+      points: -15,
+      max: 0,
+      count: 1,
+    })
+  })
+
   it('flags an acronym that already stands for another full name', () => {
     const pairs = acronymPairs(input(['CGT', 'C.G.T', CGT], [{ alias: 'CGT', canonical: TOBACCO }]))
     const { key } = pairs.find(({ expansion }) => expansion === CGT)!
