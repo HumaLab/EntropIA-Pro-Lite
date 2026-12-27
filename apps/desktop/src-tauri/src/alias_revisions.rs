@@ -9,11 +9,13 @@ pub(crate) fn install(db: &mut Connection) -> Result<()> {
     tx.commit()
 }
 
+pub(crate) mod commands;
 pub(crate) mod refresh;
 
 pub enum Stream {
     #[cfg(any(feature = "local-ml", test))]
     LocalEntities,
+    ConfirmedEntities,
     Entities,
     Triples,
 }
@@ -31,10 +33,11 @@ pub fn publish(
     stream: Stream,
     replace: impl FnOnce(&Transaction<'_>) -> Result<()>,
 ) -> Result<bool> {
+    let confirmed_entities = matches!(stream, Stream::ConfirmedEntities);
     let (stream, local) = match stream {
         #[cfg(any(feature = "local-ml", test))]
         Stream::LocalEntities => ("entities", true),
-        Stream::Entities => ("entities", false),
+        Stream::Entities | Stream::ConfirmedEntities => ("entities", false),
         Stream::Triples => ("triples", false),
     };
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -49,23 +52,17 @@ pub fn publish(
     if !current {
         return Ok(false);
     }
-    if local {
-        // Keep the capture gate and all entity mutations inside the same
-        // IMMEDIATE transaction. Other connections never observe suppression.
-        if !refresh::selected_scope(&tx, item_id, asset_id)? {
-            return Ok(false);
-        }
-        crate::sync::capture::without_sync_capture(&tx, || Ok(replace(&tx))).map_err(
-            |message| {
-                rusqlite::Error::SqliteFailure(
-                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
-                    Some(message),
-                )
-            },
-        )??;
-    } else {
-        replace(&tx)?;
+    if local && !refresh::selected_scope(&tx, item_id, asset_id)? {
+        return Ok(false);
     }
+    // Confirming inference does not opt its results into cloud sync. Keep
+    // suppression inside the transaction so other writers are unaffected.
+    crate::sync::capture::without_sync_capture(&tx, || Ok(replace(&tx))).map_err(|message| {
+        rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
+            Some(message),
+        )
+    })??;
     tx.execute(
         "INSERT INTO alias_evidence_revisions(stream,evidence_id,change_id)
          SELECT stream,evidence_id,?3 FROM alias_automatic_evidence
@@ -73,7 +70,13 @@ pub fn publish(
            AND (NOT ?5 OR NOT EXISTS (SELECT 1 FROM entities WHERE id=evidence_id
              AND (manual_lat IS NOT NULL OR manual_lon IS NOT NULL)))
          ON CONFLICT(stream,evidence_id) DO UPDATE SET change_id=excluded.change_id",
-        params![item_id, asset_id, change_id, stream, local],
+        params![
+            item_id,
+            asset_id,
+            change_id,
+            stream,
+            local || confirmed_entities
+        ],
     )?;
     tx.execute(
         "INSERT INTO alias_revision_completions(item_id,asset_id,change_id,stream)

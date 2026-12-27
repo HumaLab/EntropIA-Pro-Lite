@@ -371,14 +371,13 @@ fn delete_automatic_entities_for_asset(
     Ok(())
 }
 
-#[cfg(any(feature = "local-ml", test))]
 pub(crate) fn replace_local_entities(
     tx: &rusqlite::Transaction<'_>,
     item: &str,
     asset: Option<&str>,
     mut entities: Vec<Entity>,
 ) -> rusqlite::Result<()> {
-    // Decisions can change while spaCy is running. Apply them under the write lock.
+    // Decisions can change while inference is running. Apply them under the write lock.
     let protected = protected_entities(tx, item, true, asset)?;
     entities.retain(|e| !is_suppressed_by_protected(e, &protected));
     tx.execute(

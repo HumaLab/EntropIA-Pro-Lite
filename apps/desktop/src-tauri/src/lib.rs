@@ -2037,6 +2037,8 @@ pub fn run() {
             transcription::commands::list_transcription_versions,
             transcription::commands::restore_transcription_version,
             audio_preview::prepare_audio_preview,
+            alias_revisions::commands::alias_revision_preview,
+            alias_revisions::commands::alias_revision_confirm,
             llm::commands::llm_extract_entities,
             llm::commands::llm_extract_triples,
             llm::commands::llm_summarize,

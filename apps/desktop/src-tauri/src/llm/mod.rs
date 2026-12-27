@@ -1603,7 +1603,7 @@ pub(crate) fn ocr_correction_history_event(
 /// UTF-16 span (end exclusive) of `evidence` in `text`, matching words exactly
 /// and any run of whitespace as any other. `None` when it does not occur, so a
 /// reader never highlights a wrong span.
-fn evidence_span(text: &str, evidence: &str) -> Option<(usize, usize)> {
+pub(crate) fn evidence_span(text: &str, evidence: &str) -> Option<(usize, usize)> {
     let words: Vec<String> = evidence.split_whitespace().map(regex::escape).collect();
     if words.is_empty() {
         return None;
