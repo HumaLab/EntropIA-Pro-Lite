@@ -18,6 +18,7 @@
   type Props = {
     kind: TypedKind
     group: EntityAliasSuggestion
+    chosen?: string
     guard: AliasGuard
     /** Something is being saved: no other change can start. */
     busy: boolean
@@ -30,11 +31,20 @@
     onmerge?: () => void
   }
 
-  let { kind, group, guard, busy, accepting, onaccept, ondiscard, ondiscardname, onmerge }: Props =
-    $props()
+  let {
+    kind,
+    group,
+    chosen = $bindable(),
+    guard,
+    busy,
+    accepting,
+    onaccept,
+    ondiscard,
+    ondiscardname,
+    onmerge,
+  }: Props = $props()
 
   const uid = $props.id()
-  let chosen = $state<string | null>(null)
   /** Finds the names other types use, or null until the archive was read. */
   let collides = $state.raw<CollisionCheck | null>(null)
   let checkError = $state<string | null>(null)

@@ -15,7 +15,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('$lib/entity-alias-kinds', () => ({ loadAliasKinds: async () => new Map() }))
-vi.mock('$lib/entity-match-context', () => ({ loadMatchContext: async () => new Map() }))
+vi.mock('$lib/tauri-db-client', () => ({ createTauriDbClient: () => ({ select: async () => [] }) }))
+vi.mock('$lib/entity-match-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/entity-match-context')>()),
+  loadMatchContext: async () => new Map(),
+}))
 vi.mock('$lib/entity-geo', () => ({ geoEntries: mocks.geo }))
 vi.mock('$lib/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/settings')>()),

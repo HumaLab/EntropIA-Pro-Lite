@@ -33,8 +33,8 @@
     typed: TypedSuggestions
     /** Something is being saved: no other change can start. */
     busy: boolean
-    /** Closed, with or without having saved the merge. */
-    onclose: (saved: boolean) => void
+    /** A revision may close the preview before the save reports its result. */
+    onclose: (saved: boolean, problem?: string) => void
   }
 
   let { kind, start, related = [], typed, busy, onclose }: Props = $props()
@@ -48,6 +48,7 @@
   /** Why the merge was refused. */
   let error = $state<string | null>(null)
   let saving = $state(false)
+  let disposed = false
   let query = $state('')
   let limit = $state(PAGE_SIZE)
   let picked = $state<string | null>(null)
@@ -106,8 +107,8 @@
     error = null
     const problem = await typed.mergeGroups(kind, plan, selected)
     saving = false
-    if (problem === null) {
-      onclose(true)
+    if (problem === null || disposed) {
+      onclose(problem === null, problem ?? undefined)
       return
     }
     error = problem
@@ -120,6 +121,9 @@
 
   onMount(() => {
     void check()
+    return () => {
+      disposed = true
+    }
   })
 </script>
 

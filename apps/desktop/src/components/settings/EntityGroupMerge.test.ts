@@ -7,6 +7,7 @@ import { locale, t } from '$lib/i18n'
 import EntityAliasesTab from './EntityAliasesTab.svelte'
 
 const mocks = vi.hoisted(() => ({
+  listen: vi.fn(),
   list: vi.fn(),
   upsert: vi.fn(),
   distinct: vi.fn(),
@@ -15,9 +16,11 @@ const mocks = vi.hoisted(() => ({
   select: vi.fn(),
 }))
 
+vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }))
 vi.mock('$lib/tauri-db-client', () => ({ createTauriDbClient: () => ({ select: mocks.select }) }))
 vi.mock('$lib/entity-alias-kinds', () => ({ loadAliasKinds: async () => new Map() }))
 vi.mock('$lib/entity-match-context', () => ({
+  loadAliasMentions: async () => [],
   loadMatchContext: async () => new Map(),
   loadDistinctTriples: async () => [],
 }))
@@ -55,6 +58,7 @@ let archive: Record<string, Value[]>
 beforeEach(() => {
   locale.set('es')
   vi.clearAllMocks()
+  mocks.listen.mockResolvedValue(vi.fn())
   mocks.stored.clear()
   mocks.select.mockReset().mockResolvedValue([])
   rows = []
@@ -320,6 +324,25 @@ describe('Merging groups by hand', () => {
     await fireEvent.click(confirm())
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(rows.map(({ alias }) => alias)).toEqual(['Bs. As.', 'CGT', PLAIN])
+  })
+
+  it('reports the saved alias after a revision closes the merge preview mid-save', async () => {
+    await open()
+    await add('C.G.T')
+    await choose(FULL)
+    const subscription = mocks.listen.mock.calls.find(
+      ([name]) => name === 'alias-revisions-changed'
+    )!
+    mocks.upsert.mockImplementationOnce(async ({ alias, canonical }: Row) => {
+      rows.push(row(alias, canonical))
+      subscription[1]()
+    })
+    await fireEvent.click(confirm())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await card().findByText(/Ya se guardó:/)).toBeVisible()
+    expect(card().getByRole('alert')).toHaveTextContent(`Ya se guardó: CGT → ${FULL}`)
+    expect(merges()).toEqual(into(FULL, 'CGT'))
+    expect(rows).toEqual([row('CGT', FULL)])
   })
 
   it('names the aliases already saved when a later variant fails', async () => {

@@ -24,6 +24,7 @@
    * them. They stay mounted while they reload, so no change sends the owner back
    * to the first page. Only one change is saved at a time, whatever its type.
    */
+  import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import type { EntityAlias } from '@entropia/store'
@@ -40,6 +41,7 @@
     ToolbarMenu,
     type ToolbarMenuItem,
   } from '@entropia/ui'
+  import { loadAliasRevisions, type AliasRevisions } from '$lib/alias-revisions'
   import { getStore } from '$lib/db'
   import { describeEntityAliasError, refreshEntityAliases } from '$lib/entity-aliases'
   import type { AliasSuggestionValue, EntityAliasSuggestion } from '$lib/entity-alias-suggestions'
@@ -60,6 +62,7 @@
   import { isMergeKind, type MergeKind } from '$lib/entity-group-merge'
   import { createEntityMatcher } from '$lib/entity-match-candidates'
   import {
+    loadAliasMentions,
     loadDistinctTriples,
     loadMatchContext,
     type MatchContextProfile,
@@ -77,12 +80,14 @@
   import { checkTypedMerge } from '$lib/entity-typed-store'
   import {
     createTypedSuggestions,
+    describeInterruptedMerge,
     TYPED_KINDS,
     type TypedSuggestionRow,
   } from '$lib/entity-typed-suggestions.svelte'
   import { messageOf, type EntityViewKind } from '$lib/entity-typed-ui'
   import { t } from '$lib/i18n'
   import EntityAliasKindFilter from './EntityAliasKindFilter.svelte'
+  import EntityAliasRevisions from './EntityAliasRevisions.svelte'
   import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityAuthorityPanel from './EntityAuthorityPanel.svelte'
   import type { AcronymRow } from '$lib/organization-acronym-rows'
@@ -124,7 +129,13 @@
   let valuesError = $state<string | null>(null)
   /** Reads of everything under way. */
   let loads = $state(0)
+  let revision = 0
+  let snapshot = $state.raw<AliasRevisions | 'loading' | 'failed'>('loading')
+  let refreshing = $state(false)
+  let disposed = false
   /** Last read of the aliases and of people, so an older answer never replaces it. */
+  let lastRevisionRead = 0
+  let pendingReads: Required<MatchContextReads> | undefined
   let lastAliasRead = 0
   let lastPeopleRead = 0
   /** The reads of the load that brought `aliases`, until their types are read. */
@@ -143,14 +154,18 @@
   const typed = createTypedSuggestions({
     aliases: () => (aliasesRead ? aliases : null),
     busy: () => busy,
+    revision: () => revision,
     reloadAliases: () => loadAliases(),
     report: (problem) => {
       suggestionsError = problem
       groupsMerged = false
     },
   })
-  const busy = $derived(acceptingKey !== null || savingMatch || saving || deleting || typed.busy)
+  const busy = $derived(
+    refreshing || acceptingKey !== null || savingMatch || saving || deleting || typed.busy
+  )
   /** The canonical the owner picked per suggestion, keyed by the suggested one. */
+  const typedChoices = $state<Record<string, string>>({})
   let chosenCanonical = $state<Record<string, string>>({})
   /** Ambiguous associations the owner confirmed one by one, for this session. */
   const confirmedPairs = new SvelteSet<string>()
@@ -396,7 +411,7 @@
   const initials = organizationSuggestions(
     () => (aliasesRead ? aliases : null),
     () => typed.stateOf('organization'),
-    () => typed.organizations
+    () => (refreshing ? undefined : typed.organizations)
   )
   const sources = $derived<SuggestionSource<PersonRow | TypedSuggestionRow | AcronymRow>[]>([
     personSource,
@@ -549,13 +564,14 @@
   )
 
   /**
-   * What the first load reads once for everyone who needs it. It is handed from
+   * What one snapshot reads once for everyone who needs it. It is handed from
    * one function to the next and never kept for a later load, a retry or a check
    * before a write: those read the archive as it is then.
    */
-  function shareFirstReads(): Required<MatchContextReads> {
+  function shareEvidenceReads(): Required<MatchContextReads> {
     return {
       distinct: shareDistinctReads(),
+      mentions: shareRead(() => loadAliasMentions()),
       triples: shareRead(() => loadDistinctTriples()),
     }
   }
@@ -568,24 +584,69 @@
   }
 
   /** Reads everything again, keeping what is on screen meanwhile. */
-  async function load(reads?: MatchContextReads): Promise<void> {
-    initials.start(reads?.triples)
+  async function load(
+    reads: MatchContextReads = { mentions: shareRead(() => loadAliasMentions()) }
+  ): Promise<void> {
+    void reloadRevisions(reads.mentions)
+    initials.start(reads.triples)
     loads += 1
     suggestionsError = null
     await Promise.all([
-      loadAliases(reads?.distinct),
+      loadAliases(reads),
       loadPeople(reads),
-      typed.load(undefined, reads?.distinct),
+      typed.load(undefined, reads.distinct),
     ])
+    loads -= 1
+    if (refreshing && !loads && !disposed) await refreshEvidence()
+  }
+
+  // A burst during a read needs just one trailing snapshot. Never expose groups
+  // or let the type filter consume shared reads from an intermediate snapshot.
+  async function refreshEvidence(): Promise<void> {
+    loads += 1
+    while (!disposed && pendingReads) {
+      const current = revision
+      const reads = pendingReads
+      pendingReads = undefined
+      initials.start(reads.triples)
+      await Promise.all([loadPeople(reads), typed.load(undefined, reads.distinct)])
+      if (current !== revision) continue
+      aliasReads = reads.distinct
+      refreshing = false
+      break
+    }
     loads -= 1
   }
 
-  async function loadAliases(distinct?: DistinctReader): Promise<void> {
+  async function reloadRevisions(mentions?: MatchContextReads['mentions']): Promise<void> {
+    const current = revision
+    const read = ++lastRevisionRead
+    // Unmount the history and revoke any open preview before reading again.
+    snapshot = 'loading'
+    try {
+      const next = await loadAliasRevisions(mentions)
+      if (current === revision && read === lastRevisionRead) snapshot = next
+    } catch {
+      if (current === revision && read === lastRevisionRead) snapshot = 'failed'
+    }
+  }
+
+  function evidenceChanged(): void {
+    if (disposed) return
+    revision += 1
+    pendingReads = shareEvidenceReads()
+    void reloadRevisions(pendingReads.mentions)
+    refreshing = true
+    merging = null
+    if (!loads) void refreshEvidence()
+  }
+
+  async function loadAliases(reads?: MatchContextReads): Promise<void> {
     const read = ++lastAliasRead
     try {
       const next = await getStore().entityAliases.list()
       if (read !== lastAliasRead) return
-      adoptAliases(next, distinct)
+      adoptAliases(next, reads)
     } catch (failure) {
       if (read !== lastAliasRead) return
       aliasesRead = false
@@ -594,9 +655,11 @@
   }
 
   /** Takes the list just read; any read still under way is older. */
-  function adoptAliases(next: EntityAlias[], distinct?: DistinctReader): void {
+  function adoptAliases(next: EntityAlias[], reads?: MatchContextReads): void {
     lastAliasRead += 1
-    aliasReads = distinct
+    // An alias-only reload after the first save needs more than match evidence.
+    if (!reads && !aliases.length && next.length) void reloadRevisions()
+    aliasReads = reads?.distinct
     aliases = next
     aliasesRead = true
     loadError = null
@@ -678,21 +741,34 @@
     suggestionsError = null
     let failedVariant = variants[0]!
     try {
-      adoptAliases(await getStore().entityAliases.list())
+      const current = revision
+      const next = await getStore().entityAliases.list()
+      if (current !== revision) return
+      adoptAliases(next)
       for (const name of variants) suggestionsError ??= manualConflict(name, canonical, aliases)
       if (suggestionsError) return
       if (!(await checkTypedMerge('person', canonical, variants))) {
         suggestionsError = matchLabel('crossType')
         return
       }
-      for (const variant of variants) {
+      for (const [index, variant] of variants.entries()) {
+        if (current !== revision) {
+          if (index > 0) {
+            suggestionsError = describeInterruptedMerge(canonical, variants.slice(0, index))
+          }
+          await refreshEntityAliases()
+          await loadAliases()
+          return
+        }
         failedVariant = variant
         await getStore().entityAliases.upsert({ alias: variant, canonical })
       }
       await refreshEntityAliases()
       forgetDrafts(suggestion)
       setOpen(suggestion, false)
-      await Promise.all([loadAliases(), loadPeople()])
+      const reads = { mentions: shareRead(() => loadAliasMentions()) }
+      void reloadRevisions(reads.mentions)
+      await Promise.all([loadAliases(reads), loadPeople(reads)])
     } catch (acceptFailure) {
       suggestionsError = describeEntityAliasError(acceptFailure, failedVariant, canonical, t)
     } finally {
@@ -803,7 +879,21 @@
   }
 
   onMount(() => {
-    void load(shareFirstReads())
+    // Subscribe before the initial snapshot so a commit during setup cannot be lost.
+    let started = false
+    const registration = listen<null>('alias-revisions-changed', () => {
+      if (started) evidenceChanged()
+    }).catch(() => null)
+    void registration.then(() => {
+      if (disposed) return
+      started = true
+      void load(shareEvidenceReads())
+    })
+    return () => {
+      disposed = true
+      revision += 1
+      void registration.then((unlisten) => unlisten?.())
+    }
   })
 </script>
 
@@ -1074,6 +1164,16 @@
           <p>{t('entityAliases.description')}</p>
         </div>
 
+        {#if snapshot === 'loading'}
+          <p class="entity-aliases__note" role="status">{t('aliasRevisions.loading')}</p>
+        {:else if snapshot === 'failed'}
+          <p class="surface-message surface-message--error" role="alert">
+            {t('aliasRevisions.failed')}
+          </p>
+        {:else}
+          <EntityAliasRevisions {snapshot} />
+        {/if}
+
         {#if error}
           <p class="surface-message surface-message--error" role="alert">{error}</p>
         {/if}
@@ -1086,7 +1186,7 @@
         {:else if sorted.length === 0}
           <p class="entity-aliases__note">{t('entityAliases.empty')}</p>
         {:else}
-          <EntityAliasKindFilter rows={sorted} takeReads={takeAliasReads}>
+          <EntityAliasKindFilter rows={sorted} takeReads={takeAliasReads} {refreshing}>
             {#snippet children(rows, type)}
               <EntityPagedList
                 kind="aliases"
@@ -1133,6 +1233,11 @@
                             <span class="entity-aliases__alias">{row.alias}</span>
                             <span class="entity-aliases__arrow" aria-hidden="true">→</span>
                             <span class="entity-aliases__canonical">{row.canonical}</span>
+                            {#if typeof snapshot === 'object'}
+                              <span class="entity-aliases__status">
+                                {t(`aliasRevisions.${snapshot.classify(row)}`)}
+                              </span>
+                            {/if}
                           </span>
                           <span class="entity-aliases__row-actions">
                             <IconButton
@@ -1168,7 +1273,7 @@
     </Card>
 
     <EntitySuggestions
-      {sources}
+      sources={refreshing ? sources.map((source) => ({ ...source, pending: true })) : sources}
       bind:chosen={suggestionKind}
       error={suggestionsError}
       retryDisabled={busy || loads > 0}
@@ -1200,6 +1305,7 @@
           <EntityTypedGroup
             kind={row.kind}
             group={row.group}
+            bind:chosen={typedChoices[row.key]}
             guard={typed.guard}
             {busy}
             accepting={typed.accepting === row.key}
@@ -1237,9 +1343,10 @@
     related={merging.related}
     {typed}
     {busy}
-    onclose={(saved) => {
+    onclose={(saved, problem) => {
       merging = null
       groupsMerged = saved
+      if (problem) suggestionsError = problem
     }}
   />
 {/if}
@@ -1347,6 +1454,14 @@
     min-width: 0;
     font-size: var(--font-size-sm);
     overflow-wrap: anywhere;
+  }
+
+  .entity-aliases__status {
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--radius-control);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-secondary);
   }
 
   .entity-aliases__alias {
