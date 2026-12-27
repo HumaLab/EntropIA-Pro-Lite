@@ -452,6 +452,33 @@ describe('EntityRepo', () => {
       expect(await read()).toEqual([{ value: 'Ana', mentions: 3 }])
     })
 
+    it('matches a name across OCR and transcript only when contiguous in both scopes', async () => {
+      sqlite.exec(`
+        INSERT INTO assets(id,item_id,path,type,created_at,sort_index)
+          VALUES ('p1','item-1','one','image',0,1);
+        INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+          VALUES ('x1','p1','Ana','ocr',0);
+        INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+          VALUES ('t1','p1','Paz','audio',0);
+        INSERT INTO entities(id,item_id,asset_id,entity_type,value,created_at,start_offset,end_offset)
+          VALUES ('a','item-1',NULL,'person','Ana Paz',0,0,7),
+                 ('b','item-1','p1','person','Ana Paz',0,0,7);
+      `)
+      installAliasSchema()
+      const read = () => realRepo.listDistinctValues({ types: ['person'] }, 'alias')
+      expect(await read()).toEqual([{ value: 'Ana Paz', mentions: 1 }])
+      // Same words, but the aggregate now ends the name with page two's OCR.
+      sqlite.exec(`
+        INSERT INTO assets(id,item_id,path,type,created_at,sort_index)
+          VALUES ('p2','item-1','two','image',0,2);
+        INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+          VALUES ('x2','p2','Paz','ocr',0);
+        INSERT INTO alias_evidence_revisions
+          SELECT stream,evidence_id,change_id FROM alias_evidence_status;
+      `)
+      expect(await read()).toEqual([{ value: 'Ana Paz', mentions: 2 }])
+    })
+
     it('counts overlapping page and item claims once only in Alias reads', async () => {
       installAliasSchema()
       sqlite.exec(`

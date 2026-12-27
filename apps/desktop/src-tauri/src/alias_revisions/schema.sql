@@ -186,4 +186,8 @@ WITH mixed AS MATERIALIZED (
   ) - size - 1 - page_start AS shift
   FROM parts
 )
-SELECT item_id, asset_id, page_start, size, shift FROM positions;
+-- Equal shifts mean OCR and transcript remain adjacent in both texts, so
+-- a single mention can span their separator. Intervening pages split the spans.
+SELECT item_id, asset_id, min(page_start) AS page_start,
+       max(page_start + size) - min(page_start) AS size, shift
+FROM positions GROUP BY item_id, asset_id, shift;
