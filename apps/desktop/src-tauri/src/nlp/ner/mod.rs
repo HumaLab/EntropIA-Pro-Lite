@@ -213,7 +213,8 @@ pub fn persist_entities_for_item(
         .unchecked_transaction()
         .map_err(|e| format!("Failed to start entity persist transaction: {e}"))?;
     delete_automatic_entities(&tx, item_id)?;
-    insert_entities_for_item(&tx, item_id, entities)?;
+    insert_entities_for_item(&tx, item_id, entities)
+        .map_err(|e| format!("Failed to insert entity: {e}"))?;
     tx.commit()
         .map_err(|e| format!("Failed to commit entity persist transaction: {e}"))
 }
@@ -242,7 +243,8 @@ pub fn replace_entities_for_asset(
     entities: &[Entity],
 ) -> Result<(), String> {
     delete_automatic_entities_for_asset(conn, item_id, asset_id)?;
-    insert_entities_for_asset(conn, item_id, asset_id, entities)?;
+    insert_entities_for_asset(conn, item_id, asset_id, entities)
+        .map_err(|e| format!("Failed to insert entity: {e}"))?;
     crate::asset_history::record_best_effort(conn, &entities_history_event(asset_id, entities));
     Ok(())
 }
@@ -283,7 +285,7 @@ fn insert_entities_for_item(
     conn: &Connection,
     item_id: &str,
     entities: &[Entity],
-) -> Result<(), String> {
+) -> rusqlite::Result<()> {
     for entity in entities {
         conn.execute(
             r#"
@@ -305,8 +307,7 @@ fn insert_entities_for_item(
                 entity.model_name.clone(),
                 now_millis(),
             ],
-        )
-        .map_err(|e| format!("Failed to insert entity: {e}"))?;
+        )?;
     }
 
     Ok(())
@@ -317,7 +318,7 @@ fn insert_entities_for_asset(
     item_id: &str,
     asset_id: &str,
     entities: &[Entity],
-) -> Result<(), String> {
+) -> rusqlite::Result<()> {
     for entity in entities {
         conn.execute(
             r#"
@@ -340,8 +341,7 @@ fn insert_entities_for_asset(
                 entity.model_name.clone(),
                 now_millis(),
             ],
-        )
-        .map_err(|e| format!("Failed to insert entity: {e}"))?;
+        )?;
     }
 
     Ok(())
@@ -371,41 +371,84 @@ fn delete_automatic_entities_for_asset(
     Ok(())
 }
 
+#[cfg(any(feature = "local-ml", test))]
+pub(crate) fn replace_local_entities(
+    tx: &rusqlite::Transaction<'_>,
+    item: &str,
+    asset: Option<&str>,
+    mut entities: Vec<Entity>,
+) -> rusqlite::Result<()> {
+    // Decisions can change while spaCy is running. Apply them under the write lock.
+    let protected = protected_entities(tx, item, true, asset)?;
+    entities.retain(|e| !is_suppressed_by_protected(e, &protected));
+    tx.execute(
+        "DELETE FROM entities WHERE item_id=?1 AND asset_id IS ?2
+         AND coalesce(source,'') NOT IN ('manual','manual_deleted')
+         AND manual_lat IS NULL AND manual_lon IS NULL",
+        params![item, asset],
+    )?;
+    match asset {
+        Some(id) => insert_entities_for_asset(tx, item, id, &entities),
+        None => insert_entities_for_item(tx, item, &entities),
+    }?;
+    // Don't leave these places eligible for another job's item-wide geocoder.
+    tx.execute(
+        "UPDATE entities SET geo_status='skipped' WHERE item_id=?1 AND asset_id IS ?2
+         AND coalesce(source,'') NOT IN ('manual','manual_deleted')
+         AND manual_lat IS NULL AND manual_lon IS NULL",
+        params![item, asset],
+    )?;
+    Ok(())
+}
+
 fn load_protected_entities(conn: &Connection, item_id: &str) -> Result<Vec<Entity>, String> {
-    let mut stmt = conn
-        .prepare(
-            r#"
-            SELECT entity_type, value, start_offset, end_offset, confidence, source, model_name
-            FROM entities
-            WHERE item_id = ?1 AND COALESCE(source, '') IN ('manual', 'manual_deleted')
-            "#,
-        )
-        .map_err(|e| format!("Failed to prepare protected entity query: {e}"))?;
-
-    let rows = stmt
-        .query_map(params![item_id], |row| {
-            let entity_type_str: String = row.get(0)?;
-            let entity_type = parse_entity_type(&entity_type_str).unwrap_or(EntityType::Misc);
-            let source_str: Option<String> = row.get(5)?;
-            let source = match source_str.as_deref() {
-                Some("llm") => EntitySource::Llm,
-                _ => EntitySource::RuleBased,
-            };
-
-            Ok(Entity {
-                entity_type,
-                value: row.get(1)?,
-                start_offset: row.get::<_, i64>(2)?.max(0) as usize,
-                end_offset: row.get::<_, i64>(3)?.max(0) as usize,
-                confidence: row.get::<_, f64>(4)? as f32,
-                source,
-                model_name: row.get(6)?,
-            })
-        })
-        .map_err(|e| format!("Failed to query protected entities: {e}"))?;
-
-    rows.collect::<Result<Vec<_>, _>>()
+    protected_entities(conn, item_id, false, None)
         .map_err(|e| format!("Failed to collect protected entities: {e}"))
+}
+
+fn protected_entities(
+    conn: &Connection,
+    item_id: &str,
+    local: bool,
+    asset: Option<&str>,
+) -> rusqlite::Result<Vec<Entity>> {
+    // Across page and aggregate coordinates only the value is comparable.
+    // Never apply another page's decisions to this page, even at equal offsets.
+    let sql = if local {
+        "SELECT entity_type, value,
+                CASE WHEN asset_id IS ?2 THEN start_offset ELSE 0 END,
+                CASE WHEN asset_id IS ?2 THEN end_offset ELSE 0 END,
+                confidence, source, model_name
+         FROM entities WHERE item_id=?1 AND (asset_id IS ?2 OR asset_id IS NULL OR ?2 IS NULL)
+           AND (coalesce(source,'') IN ('manual','manual_deleted')
+             OR manual_lat IS NOT NULL OR manual_lon IS NOT NULL)"
+    } else {
+        "SELECT entity_type, value, start_offset, end_offset, confidence, source, model_name
+         FROM entities WHERE item_id=?1 AND coalesce(source,'') IN ('manual','manual_deleted')"
+    };
+    let mut stmt = conn.prepare(sql)?;
+    let args = params![item_id, asset];
+    let rows = stmt.query_map(&args[..stmt.parameter_count()], |row| {
+        let entity_type_str: String = row.get(0)?;
+        let entity_type = parse_entity_type(&entity_type_str).unwrap_or(EntityType::Misc);
+        let source_str: Option<String> = row.get(5)?;
+        let source = match source_str.as_deref() {
+            Some("llm") => EntitySource::Llm,
+            _ => EntitySource::RuleBased,
+        };
+
+        Ok(Entity {
+            entity_type,
+            value: row.get(1)?,
+            start_offset: row.get::<_, i64>(2)?.max(0) as usize,
+            end_offset: row.get::<_, i64>(3)?.max(0) as usize,
+            confidence: row.get::<_, f64>(4)? as f32,
+            source,
+            model_name: row.get(6)?,
+        })
+    })?;
+
+    rows.collect()
 }
 
 /// Where remote NER is sent and with what: the provider the NER flow's

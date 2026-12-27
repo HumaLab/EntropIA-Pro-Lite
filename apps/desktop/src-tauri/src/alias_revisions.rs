@@ -9,7 +9,11 @@ pub(crate) fn install(db: &mut Connection) -> Result<()> {
     tx.commit()
 }
 
+pub(crate) mod refresh;
+
 pub enum Stream {
+    #[cfg(any(feature = "local-ml", test))]
+    LocalEntities,
     Entities,
     Triples,
 }
@@ -27,27 +31,49 @@ pub fn publish(
     stream: Stream,
     replace: impl FnOnce(&Transaction<'_>) -> Result<()>,
 ) -> Result<bool> {
-    let stream = match stream {
-        Stream::Entities => "entities",
-        Stream::Triples => "triples",
+    let (stream, local) = match stream {
+        #[cfg(any(feature = "local-ml", test))]
+        Stream::LocalEntities => ("entities", true),
+        Stream::Entities => ("entities", false),
+        Stream::Triples => ("triples", false),
     };
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let current: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM alias_revision_scopes
-         WHERE item_id=?1 AND asset_id IS ?2 AND change_id=?3)",
-        params![item_id, asset_id, change_id],
+         WHERE item_id=?1 AND asset_id IS ?2 AND change_id=?3)
+         AND (NOT ?4 OR NOT EXISTS (SELECT 1 FROM alias_revision_completions
+           WHERE item_id=?1 AND asset_id IS ?2 AND change_id=?3 AND stream='entities'))",
+        params![item_id, asset_id, change_id, local],
         |row| row.get(0),
     )?;
     if !current {
         return Ok(false);
     }
-    replace(&tx)?;
+    if local {
+        // Keep the capture gate and all entity mutations inside the same
+        // IMMEDIATE transaction. Other connections never observe suppression.
+        if !refresh::selected_scope(&tx, item_id, asset_id)? {
+            return Ok(false);
+        }
+        crate::sync::capture::without_sync_capture(&tx, || Ok(replace(&tx))).map_err(
+            |message| {
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
+                    Some(message),
+                )
+            },
+        )??;
+    } else {
+        replace(&tx)?;
+    }
     tx.execute(
         "INSERT INTO alias_evidence_revisions(stream,evidence_id,change_id)
          SELECT stream,evidence_id,?3 FROM alias_automatic_evidence
          WHERE item_id=?1 AND asset_id IS ?2 AND stream=?4
+           AND (NOT ?5 OR NOT EXISTS (SELECT 1 FROM entities WHERE id=evidence_id
+             AND (manual_lat IS NOT NULL OR manual_lon IS NOT NULL)))
          ON CONFLICT(stream,evidence_id) DO UPDATE SET change_id=excluded.change_id",
-        params![item_id, asset_id, change_id, stream],
+        params![item_id, asset_id, change_id, stream, local],
     )?;
     tx.execute(
         "INSERT INTO alias_revision_completions(item_id,asset_id,change_id,stream)
@@ -58,5 +84,7 @@ pub fn publish(
     Ok(true)
 }
 
+#[cfg(test)]
+mod refresh_tests;
 #[cfg(test)]
 mod tests;

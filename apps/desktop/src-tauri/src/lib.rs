@@ -1701,6 +1701,7 @@ pub fn run() {
                 nlp_sender,
             );
             nlp::start_embedding_scheduler(db_path.clone());
+            alias_revisions::refresh::start(app.handle().clone(), db_path.clone());
 
             // Transcription queue: faster-whisper subprocess for audio transcription.
             // Each job spawns a Python process, no persistent state needed.
