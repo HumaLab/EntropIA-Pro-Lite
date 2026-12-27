@@ -127,6 +127,25 @@ function variantNames(suggestion: HTMLElement): string[] {
     .map((element) => element.textContent?.trim() ?? '')
 }
 
+function groupHeader(suggestion: HTMLElement): HTMLElement {
+  return within(suggestion).getAllByRole('button')[0]!
+}
+
+/** Finds a suggestion and opens it, as the owner does, unless it is open. */
+async function openSuggestion(index = 0): Promise<HTMLElement> {
+  const suggestion = await screen.findByTestId(`entity-alias-suggestion-${index}`)
+  const header = groupHeader(suggestion)
+  if (header.getAttribute('aria-expanded') !== 'true') await fireEvent.click(header)
+  return suggestion
+}
+
+/** Opens one of the blocks at the top, which start closed. */
+async function openBlock(name: RegExp): Promise<void> {
+  const header = await screen.findByRole('button', { name })
+  expect(header).toHaveAttribute('aria-expanded', 'false')
+  await fireEvent.click(header)
+}
+
 describe('EntityAliasesTab', () => {
   it('lists every alias sorted by canonical name, then by alias', async () => {
     render(EntityAliasesTab)
@@ -247,19 +266,22 @@ describe('EntityAliasesTab suggestions (T5)', () => {
     distinctValuesMock.mockResolvedValue(VALUES)
   })
 
-  it('lists each suggestion as canonical ← variants', async () => {
+  it('lists each suggestion closed, with its name, variants and mentions', async () => {
     render(EntityAliasesTab)
 
     const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
-    expect(within(suggestion).getByText('Carmela Cuevas')).toBeInTheDocument()
-    expect(within(suggestion).getByText(/Mdme\. Cuevas/)).toBeInTheDocument()
-    expect(within(suggestion).getByText(/C\. Cuevas/)).toBeInTheDocument()
+    const header = groupHeader(suggestion)
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    expect(within(header).getByText('Carmela Cuevas')).toBeInTheDocument()
+    expect(within(header).getByText('C. Cuevas · Mdme. Cuevas')).toBeInTheDocument()
+    expect(within(header).getByText('2 variantes')).toBeInTheDocument()
+    expect(within(header).getByText('10 menciones')).toBeInTheDocument()
     expect(distinctValuesMock).toHaveBeenCalledWith({ types: ['person'] })
   })
 
   it('accept creates one alias per variant, refreshes and removes the suggestion', async () => {
     render(EntityAliasesTab)
-    await screen.findByTestId('entity-alias-suggestion-0')
+    await openSuggestion()
     const before = listMock.mock.calls.length
     // After the accept the store lists the two new rows, so the recomputed
     // suggestions no longer include the accepted group.
@@ -300,7 +322,7 @@ describe('EntityAliasesTab suggestions (T5)', () => {
 
   it('lets the owner pick another name of the group as canonical before accepting', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
 
     await fireEvent.click(
       within(suggestion).getByRole('button', { name: /Nombre canónico.*Carmela Cuevas/ })
@@ -335,7 +357,7 @@ describe('EntityAliasesTab suggestions (T5)', () => {
       )
     )
     render(EntityAliasesTab)
-    await screen.findByTestId('entity-alias-suggestion-0')
+    await openSuggestion()
 
     await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
 
@@ -345,18 +367,65 @@ describe('EntityAliasesTab suggestions (T5)', () => {
     expect(screen.getByTestId('entity-alias-suggestion-0')).toBeInTheDocument()
   })
 
-  it('builds the accept and discard actions on IconButton', async () => {
+  it('renders the details of a group only while it is open', async () => {
     render(EntityAliasesTab)
-    await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    // Only the header: no hidden menus, forms or actions for thousands of rows.
+    expect(within(suggestion).getAllByRole('button', { hidden: true })).toHaveLength(1)
+    expect(within(suggestion).queryByRole('textbox', { hidden: true })).toBeNull()
 
-    for (const id of ['entity-alias-suggestion-accept-0', 'entity-alias-suggestion-discard-0']) {
-      expect(screen.getByTestId(id)).toHaveClass('icon-button', 'icon-button--sm')
-    }
+    await openSuggestion()
+    expect(variantNames(suggestion)).toEqual(['C. Cuevas', 'Mdme. Cuevas'])
+    expect(within(suggestion).getByRole('textbox')).toBeInTheDocument()
+    // An explanation is rendered only when its score is opened.
+    expect(within(suggestion).queryByTestId('entity-match-factor-name')).toBeNull()
+
+    await fireEvent.click(groupHeader(suggestion))
+    expect(within(suggestion).getAllByRole('button', { hidden: true })).toHaveLength(1)
   })
+
+  it('opens each group on its own', async () => {
+    distinctValuesMock.mockResolvedValue([
+      ...VALUES,
+      { value: 'Roberto H. Crocitto', mentions: 2 },
+      { value: 'Roberto Crocitto', mentions: 1 },
+    ])
+    render(EntityAliasesTab)
+    await openSuggestion(1)
+    expect(groupHeader(screen.getByTestId('entity-alias-suggestion-0'))).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(groupHeader(screen.getByTestId('entity-alias-suggestion-1'))).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+  })
+
+  it.each([
+    ['es', 'Aceptar', 'Descartar', 'Quitar', '1 variante', '1 mención'],
+    ['en', 'Accept', 'Dismiss', 'Remove', '1 variant', '1 mention'],
+    ['fr', 'Accepter', 'Écarter', 'Retirer', '1 variante', '1 mention'],
+    ['pt', 'Aceitar', 'Descartar', 'Remover', '1 variante', '1 menção'],
+  ] as const)(
+    'names the actions and counts with words in %s',
+    async (language, accept, discard, remove, variants, mentions) => {
+      locale.set(language)
+      distinctValuesMock.mockResolvedValue([{ value: 'Crosito', mentions: 1 }])
+      storeCatalogue({ name: 'Juan Crossitto' })
+      render(EntityAliasesTab)
+      const suggestion = await openSuggestion()
+      expect(screen.getByTestId('entity-alias-suggestion-accept-0')).toHaveTextContent(accept)
+      expect(screen.getByTestId('entity-alias-suggestion-discard-0')).toHaveTextContent(discard)
+      expect(within(suggestion).getByText(remove)).toBeInTheDocument()
+      expect(within(suggestion).getByText(variants)).toBeInTheDocument()
+      expect(within(suggestion).getByText(mentions)).toBeInTheDocument()
+    }
+  )
 
   it('discard hides the suggestion for the session', async () => {
     render(EntityAliasesTab)
-    await screen.findByTestId('entity-alias-suggestion-0')
+    await openSuggestion()
 
     await fireEvent.click(screen.getByTestId('entity-alias-suggestion-discard-0'))
 
@@ -399,7 +468,7 @@ describe('EntityAliasesTab: removing single names from a suggestion', () => {
 
   it('removes one name, also from the canonical menu, and accepts only the rest', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
     expect(variantNames(suggestion)).toEqual([
       'Crocitto',
       'Roberto Crocitto',
@@ -429,7 +498,7 @@ describe('EntityAliasesTab: removing single names from a suggestion', () => {
 
   it('hides the group when its last name is removed', async () => {
     render(EntityAliasesTab)
-    await screen.findByTestId('entity-alias-suggestion-0')
+    await openSuggestion()
 
     await removeName('Crocitto')
     await removeName('Roberto Crocitto')
@@ -442,10 +511,7 @@ describe('EntityAliasesTab: removing single names from a suggestion', () => {
 
   it('removes the originally suggested name once another canonical is chosen', async () => {
     render(EntityAliasesTab)
-    await chooseCanonical(
-      await screen.findByTestId('entity-alias-suggestion-0'),
-      'Roberto Crocitto'
-    )
+    await chooseCanonical(await openSuggestion(), 'Roberto Crocitto')
     await removeName('Roberto H. Crocitto', 'Roberto Crocitto')
     const suggestion = screen.getByTestId('entity-alias-suggestion-0')
 
@@ -470,7 +536,7 @@ describe('EntityAliasesTab: removing single names from a suggestion', () => {
   it('keeps a name removed when the canonical changes and after a reload', async () => {
     listMock.mockResolvedValue(ROWS)
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
 
     await removeName('Crocitto')
     await chooseCanonical(suggestion, 'Sr. Roberto Crocitto')
@@ -491,7 +557,7 @@ describe('EntityAliasesTab: removing single names from a suggestion', () => {
   it('still discards the whole group after its original canonical was removed', async () => {
     listMock.mockResolvedValue(ROWS)
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
     await chooseCanonical(suggestion, 'Roberto Crocitto')
     await removeName('Roberto H. Crocitto', 'Roberto Crocitto')
 
@@ -513,7 +579,8 @@ describe('EntityAliasesTab: removing single names from a suggestion', () => {
   ] as const)('labels the remove control in %s', async (language, name) => {
     locale.set(language)
     render(EntityAliasesTab)
-    expect(await screen.findByRole('button', { name })).toBeInTheDocument()
+    await openSuggestion()
+    expect(screen.getByRole('button', { name })).toBeInTheDocument()
   })
 })
 
@@ -562,7 +629,7 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
 
   it('adds an undetected variant, writes nothing until accept, then saves it', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
 
     await add('  Roberto   Crossitto ')
 
@@ -576,15 +643,16 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
       { alias: 'Roberto Crocitto', canonical: CANONICAL },
       { alias: 'Roberto Crossitto', canonical: CANONICAL },
     ])
-    // Accepted drafts are spent: a group suggested again starts without them.
-    expect(variantNames(await screen.findByTestId('entity-alias-suggestion-0'))).toEqual([
-      'Roberto Crocitto',
-    ])
+    // Accepted drafts are spent: a group suggested again starts closed and
+    // without them.
+    const again = await screen.findByTestId('entity-alias-suggestion-0')
+    expect(groupHeader(again)).toHaveAttribute('aria-expanded', 'false')
+    expect(variantNames(await openSuggestion())).toEqual(['Roberto Crocitto'])
   })
 
   it('adds with the form submit and offers the manual name as canonical', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
     await type('Crossitto')
     await fireEvent.submit(field().closest('form')!)
 
@@ -622,7 +690,7 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
     ],
   ])('rejects %s and keeps the typed text', async (_case, typed, message) => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
 
     await add(typed)
 
@@ -637,7 +705,7 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
 
   it('rejects a draft that was already added', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
     await add('Crossitto')
     await add('CROSSITTO')
     expect(within(suggestion).getByRole('alert')).toHaveTextContent('«CROSSITTO» ya está')
@@ -646,7 +714,7 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
 
   it('removes a manual draft without rejecting it: it can be added again', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
     await add('Crossitto')
     await remove('Crossitto')
     expect(variantNames(suggestion)).toEqual(['Roberto Crocitto'])
@@ -659,7 +727,7 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
 
   it('brings back a removed detected name when it is typed again', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
     await add('Crossitto')
     await remove('Roberto Crocitto')
     expect(savedPairs()).toEqual(['Roberto Crocitto | Roberto H. Crocitto'])
@@ -671,7 +739,7 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
 
   it('keeps drafts and unfinished text after a reload', async () => {
     render(EntityAliasesTab)
-    await screen.findByTestId('entity-alias-suggestion-0')
+    await openSuggestion()
     await add('Crossitto')
     await type('Croccitto')
 
@@ -686,20 +754,20 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
 
   it('keeps drafts when a reload no longer detects their group', async () => {
     render(EntityAliasesTab)
-    await screen.findByTestId('entity-alias-suggestion-0')
+    await openSuggestion()
     await add('Crossitto')
     distinctValuesMock.mockResolvedValue(VALUES.slice(0, 1))
 
     await reloadByDeletingAlias()
 
     const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
-    expect(within(suggestion).getByText(CANONICAL)).toBeInTheDocument()
+    expect(within(groupHeader(suggestion)).getByText(CANONICAL)).toBeInTheDocument()
     expect(variantNames(suggestion)).toEqual(['Crossitto'])
   })
 
   it('never retargets an alias created elsewhere after the draft was added', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
     await add('Crossitto')
     // For example, another device synced it in the meantime.
     listMock.mockResolvedValue([row('a7', 'Crossitto', 'Juan Crossitto')])
@@ -715,7 +783,7 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
 
   it('asks to finish a typed variant before accepting', async () => {
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
     await type('Crossitto')
     await fireEvent.click(screen.getByTestId('entity-alias-suggestion-accept-0'))
     expect(within(suggestion).getByRole('alert')).toHaveTextContent(
@@ -726,7 +794,7 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
 
   it('discarding the group drops its drafts', async () => {
     render(EntityAliasesTab)
-    await screen.findByTestId('entity-alias-suggestion-0')
+    await openSuggestion()
     await add('Crossitto')
     await fireEvent.click(screen.getByTestId('entity-alias-suggestion-discard-0'))
     await waitFor(() => expect(screen.queryByText('Crossitto')).toBeNull())
@@ -734,8 +802,8 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
     expect(savedPairs()).toEqual(['Roberto Crocitto | Roberto H. Crocitto'])
 
     await reloadByDeletingAlias()
-    await screen.findByTestId('entity-alias-suggestion-0')
-    expect(screen.queryByText('Crossitto')).toBeNull()
+    // Only the other group is left.
+    expect(variantNames(await openSuggestion())).toEqual(['C. Cuevas'])
     expect(upsertMock).not.toHaveBeenCalled()
   })
 
@@ -747,7 +815,7 @@ describe('EntityAliasesTab: adding manual variants to a suggestion', () => {
   ] as const)('localizes the form in %s', async (language, label, button) => {
     locale.set(language)
     render(EntityAliasesTab)
-    const suggestion = await screen.findByTestId('entity-alias-suggestion-0')
+    const suggestion = await openSuggestion()
     expect(
       within(suggestion).getByRole('textbox', { name: `${label} ${CANONICAL}` })
     ).toBeInTheDocument()
@@ -766,6 +834,10 @@ describe('EntityAliasesTab: scored suggestions', () => {
     ])
   })
 
+  async function openScore(suggestion: HTMLElement, name: RegExp): Promise<void> {
+    await fireEvent.click(within(suggestion).getByRole('button', { name }))
+  }
+
   function leftOut(suggestion: HTMLElement): string[] {
     return within(suggestion)
       .queryAllByTestId('entity-alias-suggestion-left-out')
@@ -773,7 +845,7 @@ describe('EntityAliasesTab: scored suggestions', () => {
   }
 
   async function firstSuggestion(): Promise<HTMLElement> {
-    return screen.findByTestId('entity-alias-suggestion-0')
+    return openSuggestion()
   }
 
   async function chooseCanonical(suggestion: HTMLElement, name: string): Promise<void> {
@@ -792,9 +864,7 @@ describe('EntityAliasesTab: scored suggestions', () => {
     const suggestion = await firstSuggestion()
 
     expect(variantNames(suggestion)).toEqual(['Crosito'])
-    expect(within(suggestion).getByLabelText(/^Puntaje \d+: Crosito/)).toHaveAccessibleName(
-      /Crosito como variante de Juan Crossitto/
-    )
+    await openScore(suggestion, /^Puntaje \d+: Crosito como variante de Juan Crossitto$/)
     expect(within(suggestion).getByTestId('entity-match-factor-name')).toHaveAttribute(
       'data-effect',
       'for'
@@ -810,6 +880,7 @@ describe('EntityAliasesTab: scored suggestions', () => {
     render(EntityAliasesTab)
     await screen.findByText(/Sin sugerencias por ahora/)
 
+    await openBlock(/^Nombres de referencia/)
     const name = screen.getByLabelText('Nombre canónico')
     await fireEvent.input(name, { target: { value: 'Juan Crossitto' } })
     await fireEvent.submit(name.closest('form')!)
@@ -839,6 +910,7 @@ describe('EntityAliasesTab: scored suggestions', () => {
     )
     render(EntityAliasesTab)
     const suggestion = await firstSuggestion()
+    await openScore(suggestion, /^Puntaje/)
     for (const factor of ['places', 'documents']) {
       expect(within(suggestion).getByTestId(`entity-match-factor-${factor}`)).toHaveAttribute(
         'data-effect',
@@ -950,6 +1022,42 @@ describe('EntityAliasesTab: scored suggestions', () => {
     )
   })
 
+  it('keeps the doubts apart from what accepting merges', async () => {
+    distinctValuesMock.mockResolvedValue([
+      { value: 'Juan Crossitto', mentions: 5 },
+      { value: 'Sr. Juan Crossitto', mentions: 2 },
+      { value: 'Crosito', mentions: 1 },
+    ])
+    storeCatalogue({ name: 'Juan Crossitto' }, { name: 'Pedro Crossitto' })
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    expect(within(groupHeader(suggestion)).getByText('1 por revisar')).toBeInTheDocument()
+
+    const merged = within(suggestion).getByRole('list', { name: 'Se unen al aceptar' })
+    const doubts = within(suggestion).getByRole('list', { name: 'Dudas: no se unen al aceptar' })
+    expect(variantNames(merged)).toEqual(['Sr. Juan Crossitto'])
+    expect(leftOut(merged)).toEqual([])
+    expect(variantNames(doubts)).toEqual([])
+    expect(leftOut(doubts)).toEqual(['Crosito'])
+
+    await fireEvent.click(
+      within(doubts).getByRole('button', { name: 'Incluir Crosito: es Juan Crossitto' })
+    )
+    expect(within(suggestion).queryByRole('list', { name: /^Dudas/ })).toBeNull()
+    expect(variantNames(suggestion)).toHaveLength(2)
+    expect(within(groupHeader(suggestion)).queryByText(/por revisar/)).toBeNull()
+  })
+
+  it('says why a group with only doubts cannot be accepted yet', async () => {
+    storeCatalogue({ name: 'Juan Crossitto' }, { name: 'Pedro Crossitto' })
+    render(EntityAliasesTab)
+    const suggestion = await firstSuggestion()
+    expect(screen.getByTestId('entity-alias-suggestion-accept-0')).toHaveAccessibleDescription(
+      'Todavía no hay variantes para unir: resolvé las dudas o agregá una.'
+    )
+    expect(within(suggestion).queryByRole('list', { name: 'Se unen al aceptar' })).toBeNull()
+  })
+
   it('does not join two different people through a shorter canonical', async () => {
     storeCatalogue({ name: 'J. Crossitto' })
     distinctValuesMock.mockResolvedValue([
@@ -1045,6 +1153,7 @@ describe('EntityAliasesTab: scored suggestions', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/criterios de coincidencia/)
     expect(variantNames(await firstSuggestion())).toEqual(['Crosito'])
 
+    await openBlock(/^Criterios de coincidencia/)
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar criterios' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     expect(JSON.parse(stored.get(ENTITY_MATCH_SETTINGS_SETTING)!)).toEqual(DEFAULT_MATCH_SETTINGS)
@@ -1066,6 +1175,221 @@ describe('EntityAliasesTab: scored suggestions', () => {
     locale.set(language)
     storeCatalogue({ name: 'Juan Crossitto' })
     render(EntityAliasesTab)
-    expect(within(await firstSuggestion()).getByLabelText(label)).toBeInTheDocument()
+    expect(within(await firstSuggestion()).getByRole('button', { name: label })).toBeInTheDocument()
+  })
+})
+
+describe('EntityAliasesTab: layout and long lists', () => {
+  const NAMES = [
+    'Acosta',
+    'Benítez',
+    'Cabrera',
+    'Domínguez',
+    'Escobar',
+    'Ferreyra',
+    'Giménez',
+    'Quiroga',
+    'Ibarra',
+    'Juárez',
+    'Zabala',
+  ]
+  const ALIASES = NAMES.map((name, index) => row(`p${index}`, `Sra. ${name}`, `Ana ${name}`))
+
+  beforeEach(() => {
+    listMock.mockResolvedValue(ALIASES)
+    distinctValuesMock.mockResolvedValue(
+      NAMES.flatMap((name, index) => [
+        { value: `Roberto H. ${name}`, mentions: 40 - index },
+        { value: `Roberto ${name}`, mentions: 1 },
+      ])
+    )
+  })
+
+  function block(title: string): HTMLElement {
+    return screen.getByRole('heading', { level: 2, name: title }).closest<HTMLElement>('section')!
+  }
+
+  function aliasBlock(): HTMLElement {
+    return block('Alias de entidades')
+  }
+
+  function suggestionBlock(): HTMLElement {
+    return block('Sugerencias')
+  }
+
+  function aliasRows(): HTMLElement[] {
+    return within(aliasBlock()).queryAllByTestId(/^entity-alias-row-/)
+  }
+
+  function groups(): HTMLElement[] {
+    return within(suggestionBlock()).queryAllByTestId(/^entity-alias-suggestion-\d+$/)
+  }
+
+  async function nextPage(section: HTMLElement): Promise<void> {
+    await fireEvent.click(within(section).getByRole('button', { name: /siguiente/i }))
+  }
+
+  async function search(section: HTMLElement, text: string): Promise<void> {
+    await fireEvent.input(within(section).getByRole('searchbox'), { target: { value: text } })
+  }
+
+  async function ready(): Promise<void> {
+    render(EntityAliasesTab)
+    await screen.findByTestId('entity-alias-suggestion-0')
+  }
+
+  it('puts the closed reference blocks first and the discarded matches last', async () => {
+    await ready()
+    const aliasTitle = screen.getByRole('heading', { level: 2, name: 'Alias de entidades' })
+    const suggestionsTitle = screen.getByRole('heading', { level: 2, name: 'Sugerencias' })
+    const discardedTitle = screen.getByRole('heading', { name: 'Coincidencias descartadas' })
+    const inOrder = (first: HTMLElement, second: HTMLElement) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+    for (const name of [
+      /^Nombres de referencia/,
+      /^Pegar o importar una lista/,
+      /^Criterios de coincidencia/,
+    ]) {
+      const header = screen.getByRole('button', { name })
+      expect(header).toHaveAttribute('aria-expanded', 'false')
+      expect(inOrder(header, aliasTitle)).toBe(true)
+    }
+    expect(inOrder(aliasTitle, suggestionsTitle)).toBe(true)
+    expect(inOrder(suggestionsTitle, discardedTitle)).toBe(true)
+  })
+
+  it('pages aliases and suggestions by ten, each on its own', async () => {
+    await ready()
+    expect(aliasRows()).toHaveLength(10)
+    expect(groups()).toHaveLength(10)
+
+    await nextPage(aliasBlock())
+    expect(aliasRows()).toHaveLength(1)
+    expect(within(aliasBlock()).getByText('Sra. Zabala')).toBeInTheDocument()
+    expect(groups()).toHaveLength(10)
+
+    await nextPage(suggestionBlock())
+    expect(groups()).toHaveLength(1)
+    expect(aliasRows()).toHaveLength(1)
+  })
+
+  it('searches each block on its own, by any of its names', async () => {
+    await ready()
+    await search(aliasBlock(), 'sra. zabala')
+    expect(rowOrder()).toEqual(['p10'])
+    expect(groups()).toHaveLength(10)
+    await search(aliasBlock(), 'ana benitez')
+    expect(rowOrder()).toEqual(['p1'])
+
+    // A variant finds its group, not only the canonical name.
+    await search(suggestionBlock(), 'roberto zabala')
+    expect(groups()).toHaveLength(1)
+    expect(groupHeader(groups()[0]!)).toHaveTextContent('Roberto H. Zabala')
+    expect(rowOrder()).toEqual(['p1'])
+  })
+
+  async function filter(title: string, option: string): Promise<void> {
+    await fireEvent.click(
+      within(block(title)).getByRole('button', { name: new RegExp(`^Filtrar ${title}`) })
+    )
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: option }))
+  }
+
+  it('filters aliases by the reference names and suggestions by their doubts', async () => {
+    // The two Crossitto make Crosito a doubt; the catalogue knows Ana Zabala.
+    storeCatalogue({ name: 'ANA  zabala' }, { name: 'Juan Crossitto' }, { name: 'Pedro Crossitto' })
+    distinctValuesMock.mockResolvedValue([
+      { value: 'Roberto H. Acosta', mentions: 9 },
+      { value: 'Roberto Acosta', mentions: 1 },
+      { value: 'Crosito', mentions: 3 },
+    ])
+    await ready()
+    await filter('Alias de entidades', 'Con nombre de referencia')
+    expect(rowOrder()).toEqual(['p10'])
+    await filter('Alias de entidades', 'Sin nombre de referencia')
+    expect(rowOrder()).toHaveLength(10)
+    expect(rowOrder()).not.toContain('p10')
+
+    await filter('Sugerencias', 'Con dudas')
+    expect(groups()).toHaveLength(1)
+    expect(groupHeader(groups()[0]!)).toHaveTextContent('Juan Crossitto')
+    await filter('Sugerencias', 'Sin dudas')
+    expect(groups()).toHaveLength(1)
+    expect(groupHeader(groups()[0]!)).toHaveTextContent('Roberto H. Acosta')
+  })
+
+  it('keeps a discarded match and says why when it cannot be restored', async () => {
+    const exclusions = [{ a: 'Roberto Acosta', b: 'Roberto H. Acosta' }]
+    stored.set(ENTITY_AUTHORITIES_SETTING, JSON.stringify({ ...emptyAuthorityState(), exclusions }))
+    await ready()
+    settingsSetMock.mockRejectedValueOnce(new Error('disk full'))
+    const restore = () =>
+      within(block('Coincidencias descartadas')).getByRole('button', { name: /^Volver a sugerir/ })
+    await fireEvent.click(restore())
+    expect(await screen.findByRole('alert')).toHaveTextContent('disk full')
+    expect(savedState().exclusions).toEqual(exclusions)
+
+    await fireEvent.click(restore())
+    await waitFor(() => expect(savedState().exclusions).toEqual([]))
+    // The names are suggested again without reopening the tab.
+    await search(suggestionBlock(), 'roberto acosta')
+    expect(groups()).toHaveLength(1)
+  })
+
+  it('edits an alias of the second page and stays there', async () => {
+    await ready()
+    await nextPage(aliasBlock())
+    await fireEvent.click(screen.getByTestId('entity-alias-edit-p10'))
+    await fireEvent.input(canonicalField('p10'), { target: { value: 'Zulma Zabala' } })
+    listMock.mockResolvedValue([...ALIASES.slice(0, 10), row('p10', 'Sra. Zabala', 'Zulma Zabala')])
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    expect(await screen.findByText('Zulma Zabala')).toBeInTheDocument()
+    await waitFor(() => expect(distinctValuesMock).toHaveBeenCalledTimes(2))
+    expect(upsertMock).toHaveBeenCalledWith({ alias: 'Sra. Zabala', canonical: 'Zulma Zabala' })
+    expect(rowOrder()).toEqual(['p10'])
+  })
+
+  it('accepts a group of the second page', async () => {
+    await ready()
+    await nextPage(suggestionBlock())
+    const canonical = 'Roberto H. Zabala'
+    await fireEvent.click(groupHeader(groups()[0]!))
+    await fireEvent.click(
+      screen.getByRole('button', { name: `Aceptar la sugerencia ${canonical}` })
+    )
+    await waitFor(() => expect(upsertMock).toHaveBeenCalledOnce())
+    expect(upsertMock).toHaveBeenCalledWith({ alias: 'Roberto Zabala', canonical })
+  })
+
+  it('keeps the page, the open group and its drafts while the lists reload', async () => {
+    await ready()
+    await nextPage(suggestionBlock())
+    const group = groups()[0]!
+    await fireEvent.click(groupHeader(group))
+    await fireEvent.input(within(group).getByRole('textbox'), { target: { value: 'Tito' } })
+
+    await fireEvent.click(screen.getByTestId('entity-alias-delete-p0'))
+    const dialog = await screen.findByRole('dialog')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    await waitFor(() => expect(distinctValuesMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    expect(groups()).toHaveLength(1)
+    expect(groupHeader(groups()[0]!)).toHaveAttribute('aria-expanded', 'true')
+    expect(within(groups()[0]!).getByRole('textbox')).toHaveValue('Tito')
+  })
+
+  it('refuses a typed name that belongs to a group of another page', async () => {
+    await ready()
+    const group = await openSuggestion()
+    await fireEvent.input(within(group).getByRole('textbox'), {
+      target: { value: 'Roberto Zabala' },
+    })
+    await fireEvent.click(within(group).getByRole('button', { name: /^Agregar variante/ }))
+    expect(within(group).getByRole('alert')).toHaveTextContent(
+      '«Roberto Zabala» ya está en la sugerencia Roberto H. Zabala.'
+    )
   })
 })

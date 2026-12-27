@@ -1040,6 +1040,25 @@
 - «Nombre canónico»
 - «Otras menciones de este documento»
 
+### list
+
+- «Buscar en {list}»
+- «Con dudas»
+- «Con nombre de referencia»
+- «Filtrar {list}»
+- «Grupos»
+- «Ir a la página de {list}»
+- «Limpiar la búsqueda en {list}»
+- «Ningún registro coincide con la búsqueda o el filtro.»
+- «Pares»
+- «Página anterior de {list}»
+- «Página siguiente de {list}»
+- «Páginas de {list}»
+- «Sin dudas»
+- «Sin nombre de referencia»
+- «Todos»
+- «{from}–{to} de {total}»
+
 ### suggestions
 
 - «Aceptando…»
@@ -1051,15 +1070,23 @@
 - «Buscando sugerencias…»
 - «Descartar»
 - «Descartar la sugerencia {canonical}»
+- «Dudas: no se unen al aceptar»
 - «Ej.: Crossitto»
-- «Grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Nada se une solo: cada grupo se acepta o se descarta, y podés quitar los nombres que no correspondan o agregar variantes que falten.»
+- «Grupos que parecen la misma persona (mismo apellido, iniciales, tratamientos). Nada se une solo: abrí un grupo para revisar sus nombres, quitar los que no correspondan o agregar los que falten, y después aceptalo o descartalo.»
 - «Nombre canónico»
 - «Nombre canónico: {canonical}. Elegí otro del grupo»
 - «Nueva variante para la sugerencia {canonical}»
+- «Quitar»
 - «Quitar {name} de la sugerencia {canonical}»
+- «Se unen al aceptar»
 - «Sin sugerencias por ahora: no hay grupos de menciones parecidas entre las personas del archivo.»
 - «Sugerencias»
+- «Todavía no hay variantes para unir: resolvé las dudas o agregá una.»
 - «{count} menciones»
+- «{count} mención»
+- «{count} por revisar»
+- «{count} variante»
+- «{count} variantes»
 - ««{name}» ya es un alias de {canonical}. Para cambiarlo, editalo en la lista de alias.»
 - ««{name}» ya está en la sugerencia {canonical}.»
 

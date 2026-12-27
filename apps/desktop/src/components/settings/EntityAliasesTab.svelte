@@ -7,9 +7,17 @@
    * and Relaciones 3D show the change without restarting. Follows the
    * AgentParametersTab layout (Card, section copy, inline editing).
    *
-   * Below it, the scored suggestions (T5 of `odd/tasks/entity-disambiguation.md`):
-   * they follow from the archive, the reference names, the discarded matches and
-   * the criteria, so any change to one of those recomputes them.
+   * Next to it, or below when there is no room, the scored suggestions (T5 of
+   * `odd/tasks/entity-disambiguation.md`): they follow from the archive, the
+   * reference names, the discarded matches and the criteria, so any change to
+   * one of those recomputes them. Each group is
+   * a closed row (name, variants, counts); its details are rendered only while
+   * it is open, because a real archive has thousands of names.
+   *
+   * The reference names, the import and the criteria come first, closed, and the
+   * discarded matches last. The lists show ten entries at a time, but every
+   * check here runs over all of them. They stay mounted while they reload, so
+   * no change sends the owner back to the first page.
    */
   import { onMount } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
@@ -20,9 +28,11 @@
     Button,
     Card,
     ConfirmDialog,
+    Disclosure,
     IconButton,
     Input,
     SelectTrigger,
+    StatusBadge,
     ToolbarMenu,
     type ToolbarMenuItem,
   } from '@entropia/ui'
@@ -47,8 +57,10 @@
   } from '$lib/entity-match-score'
   import { loadMatchSettings } from '$lib/entity-match-settings'
   import { t } from '$lib/i18n'
+  import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityAuthorityPanel from './EntityAuthorityPanel.svelte'
   import EntityMatchExplanation from './EntityMatchExplanation.svelte'
+  import EntityPagedList from './EntityPagedList.svelte'
 
   let aliases = $state<EntityAlias[]>([])
   let loading = $state(true)
@@ -68,6 +80,8 @@
   let settings = $state.raw<MatchSettings | null>(null)
   let settingsError = $state<string | null>(null)
   let suggestionsLoading = $state(false)
+  /** The archive's names were read: until then the groups are incomplete. */
+  let valuesRead = $state(false)
   let suggestionsError = $state<string | null>(null)
   let acceptingKey = $state<string | null>(null)
   /** A discarded or restored match is being saved. */
@@ -77,6 +91,17 @@
   let chosenCanonical = $state<Record<string, string>>({})
   /** Ambiguous associations the owner confirmed one by one, for this session. */
   const confirmedPairs = new SvelteSet<string>()
+
+  const uid = $props.id()
+  /** How many variants a closed group shows by name; its count says the rest. */
+  const PREVIEW_NAMES = 3
+  /**
+   * Open groups, by the normalized name each was known by when opened. A group
+   * can be suggested later under another of its names, so any of them counts.
+   */
+  const openGroups = new SvelteSet<string>()
+  /** Scores whose explanation is open, by pair. */
+  const openScores = new SvelteSet<string>()
 
   const matcher = $derived(
     authorities && settings
@@ -125,6 +150,8 @@
     members: Member[]
     /** The names accepting turns into aliases. */
     aliases: string[]
+    /** Matters to settle: names left out, and a canonical several people share. */
+    toReview: number
     mentions: number
   }
 
@@ -182,14 +209,16 @@
       .map((name) => toMember(name, canonical))
     settleMembers(members, canonical, detected)
     const aliases = members.filter((member) => !member.leftOut).map((member) => member.name)
+    const homonyms = matcher!.homonyms(canonical).length
     return {
       key: normalizeEntityAliasKey(source.canonical),
       detected,
       names,
       canonical,
-      homonyms: matcher!.homonyms(canonical).length,
+      homonyms,
       members,
       aliases,
+      toReview: members.length - aliases.length + (homonyms > 0 ? 1 : 0),
       mentions: [canonical, ...aliases].reduce((sum, name) => sum + matcher!.mentionsOf(name), 0),
     }
   }
@@ -250,6 +279,34 @@
   function hasName(names: string[], name: string): boolean {
     const nameKey = normalizeEntityAliasKey(name)
     return names.some((other) => normalizeEntityAliasKey(other) === nameKey)
+  }
+
+  /** Alias rows whose canonical is one of the reference names. */
+  const authorityKeys = $derived(
+    new Set((authorities?.authorities ?? []).map(({ name }) => normalizeEntityAliasKey(name)))
+  )
+
+  function isCatalogued({ canonical }: EntityAlias): boolean {
+    return authorityKeys.has(normalizeEntityAliasKey(canonical))
+  }
+
+  function isOpen({ detected }: VisibleSuggestion): boolean {
+    return detected.some((name) => openGroups.has(normalizeEntityAliasKey(name)))
+  }
+
+  function setOpen({ key, detected }: VisibleSuggestion, open: boolean): void {
+    for (const name of detected) openGroups.delete(normalizeEntityAliasKey(name))
+    if (open) openGroups.add(key)
+  }
+
+  /** The names a closed group shows, those that would be merged first. */
+  function previewOf({ members, aliases: merged }: VisibleSuggestion): string {
+    const doubts = members.filter((member) => member.leftOut).map((member) => member.name)
+    return [...merged, ...doubts].slice(0, PREVIEW_NAMES).join(' · ')
+  }
+
+  function countLabel(noun: 'mentions' | 'variants', count: number): string {
+    return t(`entityAliases.suggestions.${noun}.${count === 1 ? 'one' : 'other'}`, { count })
   }
 
   function updateManual(suggestion: VisibleSuggestion, change: Partial<ManualVariants>): void {
@@ -323,12 +380,19 @@
     })
   }
 
+  /** Saves a change over the stored state and adopts it; a failure reaches the caller. */
+  async function applyAuthorities(
+    change: (state: AuthorityState) => AuthorityState
+  ): Promise<void> {
+    authorities = await updateAuthorityState(change)
+  }
+
   /** Saves a change to the discarded matches; on failure nothing changes. */
   async function saveMatches(change: (state: AuthorityState) => AuthorityState): Promise<boolean> {
     savingMatch = true
     suggestionsError = null
     try {
-      authorities = await updateAuthorityState(change)
+      await applyAuthorities(change)
       return true
     } catch (saveFailure) {
       suggestionsError = matchLabel('saveError', { error: messageOf(saveFailure) })
@@ -394,11 +458,13 @@
       values = nextValues
       context = nextContext
       contextFailed = nextContext === null
+      valuesRead = true
     } catch (suggestionsFailure) {
       suggestionsError = t('entityAliases.suggestions.loadError', {
         error: messageOf(suggestionsFailure),
       })
       values = []
+      valuesRead = false
     } finally {
       suggestionsLoading = false
     }
@@ -457,6 +523,7 @@
       }
       await refreshEntityAliases()
       forgetDrafts(suggestion)
+      setOpen(suggestion, false)
       await load()
     } catch (acceptFailure) {
       suggestionsError = describeEntityAliasError(acceptFailure, failedVariant, canonical, t)
@@ -476,6 +543,7 @@
       if (!(await saveMatches((state) => excludeGroup(state, detected).state))) return
     }
     forgetDrafts(suggestion)
+    setOpen(suggestion, false)
   }
 
   /**
@@ -488,10 +556,13 @@
     const { key, detected, canonical } = suggestion
     if (busy) return
     const others = detected.filter((other) => !hasName([other], name))
+    // The group may lose the name it was opened by: it stays open by another.
+    if (others[0]) openGroups.add(normalizeEntityAliasKey(others[0]))
     if (others.length < detected.length && others.length > 0) {
       const exclude = (state: AuthorityState) =>
         others.reduce((next, other) => excludePair(next, name, other), state)
       if (!(await saveMatches(exclude))) return
+      openGroups.delete(normalizeEntityAliasKey(name))
     }
     const manual = manualOf(detected)
     if (manual) {
@@ -568,306 +639,405 @@
   })
 </script>
 
-<Card>
-  <section class="entity-aliases">
-    <div class="entity-aliases__copy">
-      <h2>{t('entityAliases.title')}</h2>
-      <p>{t('entityAliases.description')}</p>
+{#snippet memberList(suggestion: VisibleSuggestion, members: Member[], title: string, id: string)}
+  <div class="suggestion__group">
+    <h3 {id}>{title}</h3>
+    <ul class="suggestion__members" aria-labelledby={id}>
+      {#each members as member (member.name)}
+        {@render memberRow(suggestion, member)}
+      {/each}
+    </ul>
+  </div>
+{/snippet}
+
+{#snippet memberRow(suggestion: VisibleSuggestion, { name, result, leftOut, confirmable }: Member)}
+  {const canonical = $derived(suggestion.canonical)}
+  {const pair = $derived(pairKey(name, canonical))}
+  {const score = $derived(Math.round(result.score))}
+  <li class="suggestion__member">
+    <div class="suggestion__member-main">
+      <Disclosure
+        size="sm"
+        bind:open={
+          () => openScores.has(pair),
+          (open) => (open ? openScores.add(pair) : openScores.delete(pair))
+        }
+      >
+        {#snippet summary()}
+          <span
+            class="suggestion__member-name"
+            aria-hidden="true"
+            data-testid={leftOut
+              ? 'entity-alias-suggestion-left-out'
+              : 'entity-alias-suggestion-variant'}
+          >
+            {name}
+          </span>
+          <!-- The whole sentence is the name of the button, not its pieces. -->
+          <span class="sr-only">{matchLabel('scoreAria', { score, name, canonical })}</span>
+        {/snippet}
+        {#snippet meta()}
+          <span class="suggestion__score" aria-hidden="true">{matchLabel('score', { score })}</span>
+        {/snippet}
+        {#if openScores.has(pair)}
+          <div class="suggestion__explanation"><EntityMatchExplanation {result} /></div>
+        {/if}
+      </Disclosure>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={t('entityAliases.suggestions.removeNameAria', { name, canonical })}
+        disabled={busy}
+        onclick={() => void removeName(suggestion, name)}
+      >
+        {t('entityAliases.suggestions.removeName')}
+      </Button>
+    </div>
+    {#if leftOut}
+      <div class="suggestion__reason">
+        <p>{leftOut}</p>
+        {#if confirmable}
+          <Button
+            variant="secondary"
+            size="sm"
+            wrap
+            aria-label={matchLabel('confirmAria', { name, canonical })}
+            disabled={busy}
+            onclick={() => confirmedPairs.add(pair)}
+          >
+            {matchLabel('confirm', { canonical })}
+          </Button>
+        {/if}
+      </div>
+    {/if}
+  </li>
+{/snippet}
+
+{#snippet details(suggestion: VisibleSuggestion, index: number)}
+  {const id = $derived(`${uid}-suggestion-${index}`)}
+  {const merged = $derived(suggestion.members.filter((member) => !member.leftOut))}
+  {const doubts = $derived(suggestion.members.filter((member) => member.leftOut))}
+  {const blocked = $derived(suggestion.homonyms > 0 || merged.length === 0)}
+  <div class="suggestion__details">
+    <div class="suggestion__canonical">
+      <span class="suggestion__label">{t('entityAliases.suggestions.canonicalLabel')}</span>
+      <ToolbarMenu
+        label={t('entityAliases.suggestions.canonicalLabel')}
+        items={canonicalItems(suggestion)}
+      >
+        {#snippet trigger(props, { open })}
+          <SelectTrigger
+            {...props}
+            {open}
+            label={suggestion.canonical}
+            aria-label={t('entityAliases.suggestions.canonicalAria', {
+              canonical: suggestion.canonical,
+            })}
+            disabled={busy}
+          />
+        {/snippet}
+      </ToolbarMenu>
     </div>
 
-    {#if error}
-      <p class="surface-message surface-message--error" role="alert">{error}</p>
+    {#if merged.length > 0}
+      {@render memberList(
+        suggestion,
+        merged,
+        t('entityAliases.suggestions.included'),
+        `${id}-merged`
+      )}
+    {/if}
+    {#if doubts.length > 0}
+      {@render memberList(
+        suggestion,
+        doubts,
+        t('entityAliases.suggestions.doubts'),
+        `${id}-doubts`
+      )}
     {/if}
 
-    {#if loadError}
-      <p class="surface-message surface-message--error" role="alert">{loadError}</p>
-    {:else if loading}
-      <p class="entity-aliases__note">{t('entityAliases.loading')}</p>
-    {:else if sorted.length === 0}
-      <p class="entity-aliases__note">{t('entityAliases.empty')}</p>
-    {:else}
-      <ul class="entity-aliases__list">
-        {#each sorted as row (row.id)}
-          <li class="entity-aliases__row" data-testid={`entity-alias-row-${row.id}`}>
-            {#if editingId === row.id}
-              <div class="entity-aliases__edit">
-                <span class="entity-aliases__alias">{row.alias}</span>
-                <span class="entity-aliases__arrow" aria-hidden="true">→</span>
-                <Input
-                  label={t('entityAliases.dialog.canonicalLabel')}
-                  bind:value={editingCanonical}
-                />
-                <div class="entity-aliases__edit-actions">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={saving}
-                    onclick={() => void saveEditing(row)}
-                  >
-                    {t('entityAliases.save')}
-                  </Button>
-                  <Button variant="secondary" size="sm" disabled={saving} onclick={cancelEditing}>
-                    {t('entityAliases.cancel')}
-                  </Button>
-                </div>
-              </div>
-            {:else}
-              <span class="entity-aliases__pair">
-                <span class="entity-aliases__alias">{row.alias}</span>
-                <span class="entity-aliases__arrow" aria-hidden="true">→</span>
-                <span class="entity-aliases__canonical">{row.canonical}</span>
-              </span>
-              <span class="entity-aliases__row-actions">
-                <IconButton
-                  size="sm"
-                  label={t('entityAliases.editAria', { alias: row.alias })}
-                  title={t('entityAliases.editAria', { alias: row.alias })}
-                  data-testid={`entity-alias-edit-${row.id}`}
-                  onclick={() => startEditing(row)}
-                >
-                  <ActionIcon name="edit" size={14} />
-                </IconButton>
-                <IconButton
-                  size="sm"
-                  label={t('entityAliases.deleteAria', { alias: row.alias })}
-                  title={t('entityAliases.deleteAria', { alias: row.alias })}
-                  data-testid={`entity-alias-delete-${row.id}`}
-                  onclick={() => requestDelete(row)}
-                >
-                  <ActionIcon name="delete" size={14} />
-                </IconButton>
-              </span>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-  </section>
-</Card>
+    <form
+      class="suggestion__manual"
+      onsubmit={(event) => {
+        event.preventDefault()
+        void addManualVariant(suggestion)
+      }}
+    >
+      <div class="suggestion__manual-field">
+        <Input
+          size="sm"
+          autocomplete="off"
+          placeholder={t('entityAliases.suggestions.manualPlaceholder')}
+          aria-label={t('entityAliases.suggestions.manualAria', {
+            canonical: suggestion.canonical,
+          })}
+          error={manualOf(suggestion.detected)?.error ?? undefined}
+          disabled={busy}
+          bind:value={
+            () => manualOf(suggestion.detected)?.text ?? '',
+            (text) => updateManual(suggestion, { text, error: null })
+          }
+        />
+      </div>
+      <Button
+        type="submit"
+        variant="secondary"
+        size="sm"
+        aria-label={t('entityAliases.suggestions.manualAddAria', {
+          canonical: suggestion.canonical,
+        })}
+        disabled={busy}
+      >
+        {t('entityAliases.suggestions.manualAdd')}
+      </Button>
+    </form>
 
-<Card>
-  <section class="entity-aliases" aria-labelledby="entity-alias-suggestions-title">
-    <div class="entity-aliases__copy">
-      <h2 id="entity-alias-suggestions-title">{t('entityAliases.suggestions.title')}</h2>
-      <p>{t('entityAliases.suggestions.description')}</p>
-    </div>
-
-    {#if suggestionsError}
-      <p class="surface-message surface-message--error" role="alert">{suggestionsError}</p>
-    {/if}
-
-    {#if authoritiesError}
-      <p class="surface-message surface-message--error" role="alert">{authoritiesError}</p>
-      <div>
+    <div class="suggestion__footer">
+      {#if suggestion.homonyms > 0}
+        <p
+          id={`${id}-blocked`}
+          class="entity-aliases__note"
+          data-testid="entity-alias-suggestion-homonyms"
+        >
+          {matchLabel('homonymCanonical', {
+            count: suggestion.homonyms,
+            name: suggestion.canonical,
+          })}
+        </p>
+      {:else if blocked}
+        <p id={`${id}-blocked`} class="entity-aliases__note">
+          {t('entityAliases.suggestions.nothingToAccept')}
+        </p>
+      {/if}
+      <div class="suggestion__actions">
+        <Button
+          variant="primary"
+          size="sm"
+          aria-label={t('entityAliases.suggestions.acceptAria', {
+            canonical: suggestion.canonical,
+          })}
+          aria-describedby={blocked ? `${id}-blocked` : undefined}
+          data-testid={`entity-alias-suggestion-accept-${index}`}
+          disabled={busy || blocked}
+          onclick={() => void acceptSuggestion(suggestion)}
+        >
+          {t('entityAliases.suggestions.accept')}
+        </Button>
         <Button
           variant="secondary"
           size="sm"
-          disabled={suggestionsLoading}
-          onclick={() => void loadSuggestions()}
+          aria-label={t('entityAliases.suggestions.discardAria', {
+            canonical: suggestion.canonical,
+          })}
+          data-testid={`entity-alias-suggestion-discard-${index}`}
+          disabled={busy}
+          onclick={() => void dismissSuggestion(suggestion)}
         >
-          {matchLabel('retry')}
+          {t('entityAliases.suggestions.discard')}
         </Button>
+        {#if acceptingKey === suggestion.key}
+          <span class="entity-aliases__note" role="status">
+            {t('entityAliases.suggestions.accepting')}
+          </span>
+        {/if}
       </div>
-    {/if}
-    {#if settingsError}
-      <p class="surface-message surface-message--error" role="alert">{settingsError}</p>
-    {/if}
-    {#if contextFailed}
-      <p class="entity-aliases__note" role="status">{matchLabel('contextError')}</p>
-    {/if}
+    </div>
+  </div>
+{/snippet}
 
-    {#if suggestionsLoading}
-      <p class="entity-aliases__note">{t('entityAliases.suggestions.loading')}</p>
-    {:else if !matcher}
-      <!-- The message above says why there are none. -->
-    {:else if visibleSuggestions.length === 0}
-      <p class="entity-aliases__note">{t('entityAliases.suggestions.empty')}</p>
-    {:else}
-      <ul class="entity-aliases__list">
-        {#each visibleSuggestions as suggestion, index (suggestion.key)}
-          <li
-            class="entity-aliases__row entity-aliases__row--suggestion"
-            data-testid={`entity-alias-suggestion-${index}`}
+<div class="entity-disambiguation">
+  {#if authorities && settings}
+    <EntityAuthorityPanel
+      state={authorities}
+      {settings}
+      onstate={(next) => (authorities = next)}
+      onsettings={adoptSettings}
+    />
+  {/if}
+
+  <div class="entity-disambiguation__lists">
+    <Card>
+      <section class="entity-aliases" aria-labelledby="entity-aliases-title">
+        <div class="entity-aliases__copy">
+          <h2 id="entity-aliases-title">{t('entityAliases.title')}</h2>
+          <p>{t('entityAliases.description')}</p>
+        </div>
+
+        {#if error}
+          <p class="surface-message surface-message--error" role="alert">{error}</p>
+        {/if}
+
+        {#if loadError}
+          <p class="surface-message surface-message--error" role="alert">{loadError}</p>
+        {:else if loading && sorted.length === 0}
+          <p class="entity-aliases__note">{t('entityAliases.loading')}</p>
+        {:else if sorted.length === 0}
+          <p class="entity-aliases__note">{t('entityAliases.empty')}</p>
+        {:else}
+          <EntityPagedList
+            kind="aliases"
+            items={sorted}
+            text={({ alias, canonical }) => `${alias} ${canonical}`}
+            flagged={isCatalogued}
           >
-            <span class="entity-aliases__pair entity-aliases__pair--suggestion">
-              <ToolbarMenu
-                label={t('entityAliases.suggestions.canonicalLabel')}
-                items={canonicalItems(suggestion)}
-              >
-                {#snippet trigger(props, { open })}
-                  <SelectTrigger
-                    {...props}
-                    variant="quiet"
-                    size="sm"
-                    {open}
-                    label={suggestion.canonical}
-                    aria-label={t('entityAliases.suggestions.canonicalAria', {
-                      canonical: suggestion.canonical,
-                    })}
-                    disabled={busy}
-                  />
-                {/snippet}
-              </ToolbarMenu>
-              <span class="entity-aliases__arrow" aria-hidden="true">←</span>
-              {#each suggestion.members as { name, result, leftOut, confirmable } (name)}
-                {const removeLabel = $derived(
-                  t('entityAliases.suggestions.removeNameAria', {
-                    name,
-                    canonical: suggestion.canonical,
-                  })
-                )}
-                {const score = $derived(Math.round(result.score))}
-                <span class="entity-aliases__variant">
-                  <span
-                    class={[
-                      'entity-aliases__alias',
-                      { 'entity-aliases__alias--left-out': leftOut },
-                    ]}
-                    data-testid={leftOut
-                      ? 'entity-alias-suggestion-left-out'
-                      : 'entity-alias-suggestion-variant'}
-                  >
-                    {name}
-                  </span>
-                  <IconButton
-                    size="xs"
-                    label={removeLabel}
-                    title={removeLabel}
-                    disabled={busy}
-                    onclick={() => void removeName(suggestion, name)}
-                  >
-                    <ActionIcon name="close" size={12} />
-                  </IconButton>
-                  <details class="entity-aliases__score">
-                    <summary
-                      aria-label={matchLabel('scoreAria', {
-                        score,
-                        name,
-                        canonical: suggestion.canonical,
-                      })}
-                    >
-                      {matchLabel('score', { score })}
-                    </summary>
-                    <EntityMatchExplanation {result} />
-                  </details>
-                  {#if leftOut}
-                    <span class="entity-aliases__left-out">
-                      {leftOut}
-                      {#if confirmable}
-                        <Button
-                          variant="secondary"
+            {#snippet children(page)}
+              <ul class="entity-aliases__list">
+                {#each page as row (row.id)}
+                  <li class="entity-aliases__row" data-testid={`entity-alias-row-${row.id}`}>
+                    {#if editingId === row.id}
+                      <div class="entity-aliases__edit">
+                        <span class="entity-aliases__alias">{row.alias}</span>
+                        <span class="entity-aliases__arrow" aria-hidden="true">→</span>
+                        <div class="entity-aliases__edit-field">
+                          <Input
+                            label={t('entityAliases.dialog.canonicalLabel')}
+                            bind:value={editingCanonical}
+                          />
+                        </div>
+                        <div class="entity-aliases__edit-actions">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={saving}
+                            onclick={() => void saveEditing(row)}
+                          >
+                            {t('entityAliases.save')}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={saving}
+                            onclick={cancelEditing}
+                          >
+                            {t('entityAliases.cancel')}
+                          </Button>
+                        </div>
+                      </div>
+                    {:else}
+                      <span class="entity-aliases__pair">
+                        <span class="entity-aliases__alias">{row.alias}</span>
+                        <span class="entity-aliases__arrow" aria-hidden="true">→</span>
+                        <span class="entity-aliases__canonical">{row.canonical}</span>
+                      </span>
+                      <span class="entity-aliases__row-actions">
+                        <IconButton
                           size="sm"
-                          aria-label={matchLabel('confirmAria', {
-                            name,
-                            canonical: suggestion.canonical,
-                          })}
-                          disabled={busy}
-                          onclick={() => confirmedPairs.add(pairKey(name, suggestion.canonical))}
+                          label={t('entityAliases.editAria', { alias: row.alias })}
+                          title={t('entityAliases.editAria', { alias: row.alias })}
+                          data-testid={`entity-alias-edit-${row.id}`}
+                          onclick={() => startEditing(row)}
                         >
-                          {matchLabel('confirm', { canonical: suggestion.canonical })}
-                        </Button>
-                      {/if}
-                    </span>
-                  {/if}
-                </span>
-              {/each}
-            </span>
-            <span class="entity-aliases__note entity-aliases__meta">
-              {t('entityAliases.suggestions.mentions', { count: suggestion.mentions })}
-            </span>
-            <span class="entity-aliases__row-actions">
-              <IconButton
-                size="sm"
-                label={t('entityAliases.suggestions.acceptAria', {
-                  canonical: suggestion.canonical,
-                })}
-                title={t('entityAliases.suggestions.acceptAria', {
-                  canonical: suggestion.canonical,
-                })}
-                data-testid={`entity-alias-suggestion-accept-${index}`}
-                disabled={busy || suggestion.homonyms > 0 || suggestion.aliases.length === 0}
-                onclick={() => void acceptSuggestion(suggestion)}
-              >
-                <ActionIcon name="check" size={14} />
-              </IconButton>
-              <IconButton
-                size="sm"
-                label={t('entityAliases.suggestions.discardAria', {
-                  canonical: suggestion.canonical,
-                })}
-                title={t('entityAliases.suggestions.discardAria', {
-                  canonical: suggestion.canonical,
-                })}
-                data-testid={`entity-alias-suggestion-discard-${index}`}
-                disabled={busy}
-                onclick={() => void dismissSuggestion(suggestion)}
-              >
-                <ActionIcon name="close" size={14} />
-              </IconButton>
-            </span>
-            {#if suggestion.homonyms > 0}
-              <p class="entity-aliases__left-out" data-testid="entity-alias-suggestion-homonyms">
-                {matchLabel('homonymCanonical', {
-                  count: suggestion.homonyms,
-                  name: suggestion.canonical,
-                })}
-              </p>
-            {/if}
-            {#if acceptingKey === suggestion.key}
-              <span class="entity-aliases__note" role="status">
-                {t('entityAliases.suggestions.accepting')}
-              </span>
-            {/if}
-            <form
-              class="entity-aliases__manual"
-              onsubmit={(event) => {
-                event.preventDefault()
-                void addManualVariant(suggestion)
-              }}
-            >
-              <div class="entity-aliases__manual-field">
-                <Input
-                  size="sm"
-                  autocomplete="off"
-                  placeholder={t('entityAliases.suggestions.manualPlaceholder')}
-                  aria-label={t('entityAliases.suggestions.manualAria', {
-                    canonical: suggestion.canonical,
-                  })}
-                  error={manualOf(suggestion.detected)?.error ?? undefined}
-                  disabled={busy}
-                  bind:value={
-                    () => manualOf(suggestion.detected)?.text ?? '',
-                    (text) => updateManual(suggestion, { text, error: null })
-                  }
-                />
-              </div>
-              <Button
-                type="submit"
-                variant="secondary"
-                size="sm"
-                aria-label={t('entityAliases.suggestions.manualAddAria', {
-                  canonical: suggestion.canonical,
-                })}
-                disabled={busy}
-              >
-                {t('entityAliases.suggestions.manualAdd')}
-              </Button>
-            </form>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-  </section>
-</Card>
+                          <ActionIcon name="edit" size={14} />
+                        </IconButton>
+                        <IconButton
+                          size="sm"
+                          label={t('entityAliases.deleteAria', { alias: row.alias })}
+                          title={t('entityAliases.deleteAria', { alias: row.alias })}
+                          data-testid={`entity-alias-delete-${row.id}`}
+                          onclick={() => requestDelete(row)}
+                        >
+                          <ActionIcon name="delete" size={14} />
+                        </IconButton>
+                      </span>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/snippet}
+          </EntityPagedList>
+        {/if}
+      </section>
+    </Card>
 
-{#if authorities && settings}
-  <EntityAuthorityPanel
-    state={authorities}
-    {settings}
-    onstate={(next) => (authorities = next)}
-    onsettings={adoptSettings}
-  />
-{/if}
+    <Card>
+      <section class="entity-aliases" aria-labelledby="entity-alias-suggestions-title">
+        <div class="entity-aliases__copy">
+          <h2 id="entity-alias-suggestions-title">{t('entityAliases.suggestions.title')}</h2>
+          <p>{t('entityAliases.suggestions.description')}</p>
+        </div>
+
+        {#if suggestionsError}
+          <p class="surface-message surface-message--error" role="alert">{suggestionsError}</p>
+        {/if}
+
+        {#if authoritiesError}
+          <p class="surface-message surface-message--error" role="alert">{authoritiesError}</p>
+          <div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={suggestionsLoading}
+              onclick={() => void loadSuggestions()}
+            >
+              {matchLabel('retry')}
+            </Button>
+          </div>
+        {/if}
+        {#if settingsError}
+          <p class="surface-message surface-message--error" role="alert">{settingsError}</p>
+        {/if}
+        {#if contextFailed}
+          <p class="entity-aliases__note" role="status">{matchLabel('contextError')}</p>
+        {/if}
+
+        {#if suggestionsLoading && !valuesRead}
+          <p class="entity-aliases__note">{t('entityAliases.suggestions.loading')}</p>
+        {:else if !matcher}
+          <!-- The message above says why there are none. -->
+        {:else if visibleSuggestions.length === 0}
+          <p class="entity-aliases__note">{t('entityAliases.suggestions.empty')}</p>
+        {:else}
+          <EntityPagedList
+            kind="suggestions"
+            items={visibleSuggestions}
+            text={({ names }) => names.join(' ')}
+            flagged={({ toReview }) => toReview > 0}
+          >
+            {#snippet children(page)}
+              <ul class="entity-aliases__list entity-aliases__list--suggestions">
+                {#each page as suggestion, index (suggestion.key)}
+                  <li data-testid={`entity-alias-suggestion-${index}`}>
+                    <Disclosure
+                      variant="card"
+                      bind:open={() => isOpen(suggestion), (open) => setOpen(suggestion, open)}
+                    >
+                      {#snippet summary()}
+                        <span class="suggestion__summary">
+                          <span class="suggestion__names">
+                            <span class="suggestion__name">{suggestion.canonical}</span>
+                            <span class="suggestion__preview">{previewOf(suggestion)}</span>
+                          </span>
+                          <span class="suggestion__counts">
+                            {#if suggestion.toReview > 0}
+                              <StatusBadge variant="warning">
+                                {t('entityAliases.suggestions.toReview', {
+                                  count: suggestion.toReview,
+                                })}
+                              </StatusBadge>
+                            {/if}
+                            <span>{countLabel('variants', suggestion.members.length)}</span>
+                            <span>{countLabel('mentions', suggestion.mentions)}</span>
+                          </span>
+                        </span>
+                      {/snippet}
+                      {#if isOpen(suggestion)}
+                        {@render details(suggestion, index)}
+                      {/if}
+                    </Disclosure>
+                  </li>
+                {/each}
+              </ul>
+            {/snippet}
+          </EntityPagedList>
+        {/if}
+      </section>
+    </Card>
+  </div>
+
+  {#if authorities}
+    <EntityAuthorityExclusions exclusions={authorities.exclusions} apply={applyAuthorities} />
+  {/if}
+</div>
 
 {#if pendingDelete}
   <ConfirmDialog
@@ -887,6 +1057,19 @@
 {/if}
 
 <style>
+  .entity-disambiguation,
+  .entity-disambiguation__lists {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  /* Side by side when each block keeps a readable width, stacked otherwise. */
+  .entity-disambiguation__lists {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+    align-items: start;
+  }
+
   .entity-aliases {
     display: flex;
     flex-direction: column;
@@ -930,6 +1113,10 @@
     list-style: none;
   }
 
+  .entity-aliases__list--suggestions {
+    gap: var(--space-2);
+  }
+
   .entity-aliases__row {
     display: flex;
     align-items: center;
@@ -941,10 +1128,6 @@
     background: var(--color-surface-raised);
   }
 
-  .entity-aliases__row--suggestion {
-    flex-wrap: wrap;
-  }
-
   .entity-aliases__pair {
     display: flex;
     align-items: baseline;
@@ -952,78 +1135,6 @@
     min-width: 0;
     font-size: var(--font-size-sm);
     overflow-wrap: anywhere;
-  }
-
-  .entity-aliases__pair--suggestion {
-    flex: 1 1 16rem;
-    flex-wrap: wrap;
-    align-items: center;
-  }
-
-  /* Its own line under the names; the button drops below when it is narrow. */
-  .entity-aliases__manual {
-    display: flex;
-    flex: 1 0 100%;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-
-  .entity-aliases__manual-field {
-    flex: 0 1 20rem;
-    min-width: 0;
-  }
-
-  .entity-aliases__variant {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-width: 0;
-  }
-
-  /* Closed, the score sits next to the name; open, it takes the whole line. */
-  .entity-aliases__variant:has(details[open]),
-  .entity-aliases__variant:has(.entity-aliases__left-out) {
-    flex: 1 0 100%;
-    flex-wrap: wrap;
-  }
-
-  .entity-aliases__score {
-    min-width: 0;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
-  }
-
-  .entity-aliases__score[open] {
-    flex: 1 1 100%;
-    order: 1;
-    padding-bottom: var(--space-2);
-  }
-
-  .entity-aliases__score summary {
-    cursor: pointer;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .entity-aliases__score[open] summary {
-    margin-bottom: var(--space-2);
-  }
-
-  .entity-aliases__left-out {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
-    margin: 0;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
-    overflow-wrap: anywhere;
-  }
-
-  .entity-aliases__alias--left-out {
-    text-decoration: line-through;
   }
 
   .entity-aliases__alias {
@@ -1046,21 +1157,237 @@
     flex: none;
   }
 
-  .entity-aliases__meta {
-    flex: none;
-    margin-left: auto;
-  }
-
+  /* The field and its buttons drop below the alias when the block is narrow. */
   .entity-aliases__edit {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     width: 100%;
+  }
+
+  .entity-aliases__edit > .entity-aliases__alias {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .entity-aliases__edit-field {
+    flex: 1 1 12rem;
+    min-width: 0;
   }
 
   .entity-aliases__edit-actions {
     display: inline-flex;
     gap: var(--space-1);
     flex: none;
+  }
+
+  /* Takes the width the header leaves without asking for more, so a long name
+     wraps in place instead of dropping under the chevron. */
+  .suggestion__summary,
+  .suggestion__member-name {
+    inline-size: 0;
+    min-inline-size: 100%;
+  }
+
+  /* The counts sit beside the name, or under it when it is narrow. */
+  .suggestion__summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding-block: var(--space-2);
+  }
+
+  .suggestion__names {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+
+  .suggestion__name,
+  .suggestion__preview {
+    display: block;
+  }
+
+  .suggestion__name {
+    color: var(--color-text-primary);
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .suggestion__preview {
+    overflow: hidden;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-normal);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .suggestion__counts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-normal);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .suggestion__details {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border-subtle);
+    font-family: var(--font-ui);
+    font-size: var(--font-size-sm);
+  }
+
+  .suggestion__canonical {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .suggestion__label,
+  .suggestion__group h3 {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-family: var(--font-ui);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    letter-spacing: normal;
+  }
+
+  .suggestion__group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .suggestion__members {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .suggestion__member {
+    padding-block: var(--space-1);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .suggestion__member-main {
+    /* Holds the .sr-only text, so it never stretches the page's scroll. */
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: flex-end;
+    gap: var(--space-1) var(--space-2);
+  }
+
+  /* The remove button drops below the name when it is narrow. */
+  .suggestion__member-main > :global(.disclosure) {
+    flex: 1 1 13rem;
+  }
+
+  .suggestion__member-name {
+    display: block;
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+  }
+
+  /* Disclosure styles its descendants, so a score inside an open group would
+     take the group's size, padding and turned chevron. These give it its own. */
+  .suggestion__member-main :global(.disclosure--sm > .disclosure__header) {
+    min-height: var(--control-height-sm);
+    padding: 0 var(--space-2);
+    font-size: var(--font-size-xs);
+  }
+
+  .suggestion__member-main :global(.disclosure--sm > .disclosure__region) {
+    padding: var(--space-2) 0 0;
+  }
+
+  .suggestion__member-main
+    :global(.disclosure:not(.disclosure--open) > .disclosure__header .disclosure__chevron) {
+    transform: none;
+  }
+
+  .suggestion__score {
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Lined up with the name, past the chevron. */
+  .suggestion__explanation,
+  .suggestion__reason {
+    padding-inline-start: var(--space-7);
+  }
+
+  .suggestion__explanation {
+    padding-block-end: var(--space-2);
+  }
+
+  .suggestion__reason {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding-block-end: var(--space-1);
+  }
+
+  .suggestion__reason p {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+    overflow-wrap: anywhere;
+  }
+
+  /* The button drops below the field when it is narrow. */
+  .suggestion__manual {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .suggestion__manual-field {
+    flex: 0 1 20rem;
+    min-width: 0;
+  }
+
+  .suggestion__footer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .suggestion__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
   }
 </style>
