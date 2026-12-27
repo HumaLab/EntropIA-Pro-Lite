@@ -56,11 +56,18 @@
     type MatchSettings,
   } from '$lib/entity-match-score'
   import { loadMatchSettings } from '$lib/entity-match-settings'
+  import type { TypedKind } from '$lib/entity-typed-match'
+  import { checkTypedMerge } from '$lib/entity-typed-store'
   import { t } from '$lib/i18n'
   import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityAuthorityPanel from './EntityAuthorityPanel.svelte'
   import EntityMatchExplanation from './EntityMatchExplanation.svelte'
   import EntityPagedList from './EntityPagedList.svelte'
+  import EntityTypedSelector from './EntityTypedSelector.svelte'
+  import EntityTypedTab from './EntityTypedTab.svelte'
+
+  /** Which kind of entity is shown; the rest of this file is about people. */
+  let kind = $state<'person' | TypedKind>('person')
 
   let aliases = $state<EntityAlias[]>([])
   let loading = $state(true)
@@ -501,7 +508,8 @@
    * at the canonical the owner left chosen. Every name is checked against the
    * stored list first, before any write, so an alias created meanwhile is never
    * pointed elsewhere. On any refusal the readable message is shown and the
-   * suggestion stays, so the owner can fix the canonical and retry.
+   * suggestion stays, so the owner can fix the canonical and retry. A name that
+   * is also an entity of another type is refused, because aliases are global.
    */
   async function acceptSuggestion(suggestion: VisibleSuggestion): Promise<void> {
     const { canonical, aliases: variants, homonyms } = suggestion
@@ -517,6 +525,10 @@
       aliases = await getStore().entityAliases.list()
       for (const name of variants) suggestionsError ??= manualConflict(name, canonical, aliases)
       if (suggestionsError) return
+      if (!(await checkTypedMerge('person', [canonical, ...variants]))) {
+        suggestionsError = matchLabel('crossType')
+        return
+      }
       for (const variant of variants) {
         failedVariant = variant
         await getStore().entityAliases.upsert({ alias: variant, canonical })
@@ -578,6 +590,13 @@
       delete manualVariants[key]
       manualVariants[nextKey] = { ...drafts, canonical: nextName }
     }
+  }
+
+  /** Another kind may have changed the aliases, which all of them share. */
+  function showKind(next: 'person' | TypedKind): void {
+    if (next === kind) return
+    kind = next
+    if (next === 'person') void load()
   }
 
   function startEditing(row: EntityAlias): void {
@@ -845,7 +864,17 @@
   </div>
 {/snippet}
 
-<div class="entity-disambiguation">
+<div class="entity-kind">
+  <EntityTypedSelector {kind} onchange={showKind} disabled={busy || saving || deleting} />
+  {#if kind !== 'person'}
+    {#key kind}
+      <EntityTypedTab {kind} />
+    {/key}
+  {/if}
+</div>
+
+<!-- Hidden, not removed: what was typed or opened for people stays there. -->
+<div class="entity-disambiguation" hidden={kind !== 'person'}>
   {#if authorities && settings}
     <EntityAuthorityPanel
       state={authorities}
@@ -1057,11 +1086,22 @@
 {/if}
 
 <style>
+  .entity-kind {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    margin-block-end: var(--space-4);
+  }
+
   .entity-disambiguation,
   .entity-disambiguation__lists {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
+  }
+
+  .entity-disambiguation[hidden] {
+    display: none;
   }
 
   /* Side by side when each block keeps a readable width, stacked otherwise. */

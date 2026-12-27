@@ -18,6 +18,7 @@
   }
 
   let { exclusions, apply }: Props = $props()
+  const titleId = $props.id()
 
   interface Discarded {
     key: string
@@ -83,8 +84,8 @@
 </script>
 
 <Card>
-  <section class="authority-exclusions" aria-labelledby="entity-authority-exclusions-title">
-    <h2 id="entity-authority-exclusions-title">{t('entityAuthorities.exclusions.title')}</h2>
+  <section class="authority-exclusions" aria-labelledby={titleId}>
+    <h2 id={titleId}>{t('entityAuthorities.exclusions.title')}</h2>
     <p>{t('entityAuthorities.exclusions.description')}</p>
 
     {#if error}

@@ -3954,6 +3954,55 @@ export const fr: PartialDictionary = {
   'entityAuthorities.exclusions.pair': 'Paire',
   'entityAuthorities.exclusions.restore': 'Suggérer à nouveau',
   'entityAuthorities.exclusions.restoreAria': 'Suggérer à nouveau : {names}',
+  'entityTyped.kindLabel': 'Type d’entité',
+  'entityTyped.kind.person': 'Personnes',
+  'entityTyped.kind.place': 'Lieux',
+  'entityTyped.kind.organization': 'Organisations',
+  'entityTyped.kind.date': 'Dates',
+  'entityTyped.kind.year': 'Années',
+  'entityTyped.kind.month': 'Mois',
+  'entityTyped.kind.day': 'Jours',
+  'entityTyped.kind.time': 'Heures',
+  'entityTyped.aliases.global':
+    'Liste globale : elle réunit les alias de tous les types d’entité et s’applique à toute l’archive. Pour changer le nom canonique d’un alias, ouvrez « Personnes ».',
+  'entityTyped.suggestions.place':
+    'Noms qui semblent désigner le même lieu, d’après vos noms de référence et le catalogue GeoNames. Rien n’est fusionné sans votre accord.',
+  'entityTyped.suggestions.organization':
+    'Noms qui semblent désigner la même organisation, écrite avec d’autres accents, points ou abréviations. Rien n’est fusionné sans votre accord.',
+  'entityTyped.suggestions.temporal':
+    'Différentes façons d’écrire la même chose, avec la même précision. Les formes ambiguës ne sont pas suggérées. Rien n’est fusionné sans votre accord.',
+  'entityTyped.suggestions.empty': 'Aucune suggestion pour ce type d’entité pour l’instant.',
+  'entityTyped.checking': 'Vérification de l’usage de ces noms dans un autre type d’entité…',
+  'entityTyped.checkError':
+    'Impossible de vérifier si ces noms sont utilisés dans un autre type d’entité ; ils ne peuvent donc pas être fusionnés : {error}',
+  'entityTyped.collision':
+    '« {name} » figure aussi dans l’archive comme un autre type d’entité, et l’alias l’y modifierait.',
+  'entityTyped.nothingToAccept': 'Aucune variante ne peut être fusionnée avec ce nom canonique.',
+  'entityTyped.acceptName': 'Fusionner',
+  'entityTyped.acceptNameAria': 'Fusionner {name} avec {canonical}',
+  'entityTyped.discardNameAria': 'Écarter {name} comme variante de {canonical}',
+  'entityTyped.references.description':
+    'Noms canoniques qui guident les suggestions de ce type d’entité. La liste et les rapprochements écartés sont enregistrés uniquement sur cet appareil : ils ne sont pas synchronisés.',
+  'entityTyped.references.field': 'Ajouter des noms',
+  'entityTyped.references.hint': 'Un par ligne. Vous pouvez coller une liste.',
+  'entityTyped.catalogue.title': 'Catalogue de lieux',
+  'entityTyped.catalogue.description':
+    'Pays, capitales et villes qui servent déjà de noms canoniques. Consultation uniquement.',
+  'entityTyped.catalogue.attribution':
+    'Données adaptées de GeoNames (geonames.org), licence CC BY 4.0.',
+  'entityTyped.catalogue.loading': 'Chargement du catalogue…',
+  'entityTyped.catalogue.unavailable':
+    'Impossible de charger le catalogue de lieux ; les suggestions n’en tiennent donc pas compte : {error}',
+  'entityTyped.catalogue.country': 'Pays',
+  'entityTyped.catalogue.capital': 'Capitale',
+  'entityTyped.catalogue.city': 'Ville',
+  'entityTyped.catalogue.countries': 'Pays',
+  'entityTyped.catalogue.capitals': 'Capitales',
+  'entityTyped.catalogue.cities': 'Villes',
+  'entityTyped.examples.title': 'Formes équivalentes',
+  'entityTyped.examples.description':
+    'Exemples de ce qui est lu comme identique. Les précisions ne se mélangent pas : « mayo de 1810 » n’est pas « 25 de mayo de 1810 ».',
+  'entityTyped.examples.unresolved': 'Non résolu : plusieurs lectures sont possibles',
   'entityMatch.factor.name': 'Nom',
   'entityMatch.factor.relations': 'Relations',
   'entityMatch.factor.time': 'Époque',

@@ -3993,6 +3993,55 @@ const es = {
   'entityAuthorities.exclusions.pair': 'Par',
   'entityAuthorities.exclusions.restore': 'Volver a sugerir',
   'entityAuthorities.exclusions.restoreAria': 'Volver a sugerir: {names}',
+  'entityTyped.kindLabel': 'Tipo de entidad',
+  'entityTyped.kind.person': 'Personas',
+  'entityTyped.kind.place': 'Lugares',
+  'entityTyped.kind.organization': 'Organizaciones',
+  'entityTyped.kind.date': 'Fechas',
+  'entityTyped.kind.year': 'Años',
+  'entityTyped.kind.month': 'Meses',
+  'entityTyped.kind.day': 'Días',
+  'entityTyped.kind.time': 'Horas',
+  'entityTyped.aliases.global':
+    'Lista global: reúne los alias de todos los tipos de entidad y se aplica en todo el archivo. Para cambiar el nombre canónico de un alias, abrí «Personas».',
+  'entityTyped.suggestions.place':
+    'Nombres que parecen el mismo lugar, según tus nombres de referencia y el catálogo de GeoNames. Nada se une sin tu aprobación.',
+  'entityTyped.suggestions.organization':
+    'Nombres que parecen la misma organización, escrita con otros acentos, puntos o abreviaturas. Nada se une sin tu aprobación.',
+  'entityTyped.suggestions.temporal':
+    'Distintas formas de escribir lo mismo, con igual precisión. Las formas ambiguas no se sugieren. Nada se une sin tu aprobación.',
+  'entityTyped.suggestions.empty': 'Sin sugerencias por ahora para este tipo de entidad.',
+  'entityTyped.checking': 'Comprobando si estos nombres se usan en otro tipo de entidad…',
+  'entityTyped.checkError':
+    'No se pudo comprobar si estos nombres se usan en otro tipo de entidad, así que no se pueden unir: {error}',
+  'entityTyped.collision':
+    '«{name}» también figura en el archivo como otro tipo de entidad, y el alias lo cambiaría ahí.',
+  'entityTyped.nothingToAccept': 'Ninguna variante se puede unir a este nombre canónico.',
+  'entityTyped.acceptName': 'Unir',
+  'entityTyped.acceptNameAria': 'Unir {name} a {canonical}',
+  'entityTyped.discardNameAria': 'Descartar {name} como variante de {canonical}',
+  'entityTyped.references.description':
+    'Nombres canónicos que guían las sugerencias de este tipo de entidad. La lista y los descartes se guardan solo en este dispositivo: no se sincronizan.',
+  'entityTyped.references.field': 'Agregar nombres',
+  'entityTyped.references.hint': 'Uno por línea. Podés pegar una lista.',
+  'entityTyped.catalogue.title': 'Catálogo de lugares',
+  'entityTyped.catalogue.description':
+    'Países, capitales y ciudades que ya sirven de nombres canónicos. Es solo de consulta.',
+  'entityTyped.catalogue.attribution':
+    'Datos adaptados de GeoNames (geonames.org), licencia CC BY 4.0.',
+  'entityTyped.catalogue.loading': 'Cargando el catálogo…',
+  'entityTyped.catalogue.unavailable':
+    'No se pudo cargar el catálogo de lugares, así que las sugerencias no lo tienen en cuenta: {error}',
+  'entityTyped.catalogue.country': 'País',
+  'entityTyped.catalogue.capital': 'Capital',
+  'entityTyped.catalogue.city': 'Ciudad',
+  'entityTyped.catalogue.countries': 'Países',
+  'entityTyped.catalogue.capitals': 'Capitales',
+  'entityTyped.catalogue.cities': 'Ciudades',
+  'entityTyped.examples.title': 'Formas equivalentes',
+  'entityTyped.examples.description':
+    'Ejemplos de lo que se lee como lo mismo. Las precisiones no se mezclan: «mayo de 1810» no es «25 de mayo de 1810».',
+  'entityTyped.examples.unresolved': 'Sin resolver: se puede leer de más de una forma',
   'entityMatch.factor.name': 'Nombre',
   'entityMatch.factor.relations': 'Relaciones',
   'entityMatch.factor.time': 'Época',
@@ -8609,6 +8658,55 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'entityAuthorities.exclusions.pair': 'Pair',
   'entityAuthorities.exclusions.restore': 'Suggest again',
   'entityAuthorities.exclusions.restoreAria': 'Suggest again: {names}',
+  'entityTyped.kindLabel': 'Entity type',
+  'entityTyped.kind.person': 'People',
+  'entityTyped.kind.place': 'Places',
+  'entityTyped.kind.organization': 'Organizations',
+  'entityTyped.kind.date': 'Dates',
+  'entityTyped.kind.year': 'Years',
+  'entityTyped.kind.month': 'Months',
+  'entityTyped.kind.day': 'Days',
+  'entityTyped.kind.time': 'Times',
+  'entityTyped.aliases.global':
+    'Global list: it holds the aliases of every entity type and applies to the whole archive. To change the canonical name of an alias, open “People”.',
+  'entityTyped.suggestions.place':
+    'Names that look like the same place, based on your reference names and the GeoNames catalogue. Nothing is merged without your approval.',
+  'entityTyped.suggestions.organization':
+    'Names that look like the same organization, written with other accents, dots or abbreviations. Nothing is merged without your approval.',
+  'entityTyped.suggestions.temporal':
+    'Different ways of writing the same thing, with equal precision. Ambiguous forms are not suggested. Nothing is merged without your approval.',
+  'entityTyped.suggestions.empty': 'No suggestions for this entity type for now.',
+  'entityTyped.checking': 'Checking whether these names are used in another entity type…',
+  'entityTyped.checkError':
+    'Could not check whether these names are used in another entity type, so they cannot be merged: {error}',
+  'entityTyped.collision':
+    '“{name}” is also in the archive as another entity type, and the alias would change it there.',
+  'entityTyped.nothingToAccept': 'No variant can be merged into this canonical name.',
+  'entityTyped.acceptName': 'Merge',
+  'entityTyped.acceptNameAria': 'Merge {name} into {canonical}',
+  'entityTyped.discardNameAria': 'Dismiss {name} as a variant of {canonical}',
+  'entityTyped.references.description':
+    'Canonical names that guide the suggestions of this entity type. The list and the discarded matches are saved on this device only: they are not synchronized.',
+  'entityTyped.references.field': 'Add names',
+  'entityTyped.references.hint': 'One per line. You can paste a list.',
+  'entityTyped.catalogue.title': 'Place catalogue',
+  'entityTyped.catalogue.description':
+    'Countries, capitals and cities that already serve as canonical names. It is read-only.',
+  'entityTyped.catalogue.attribution':
+    'Data adapted from GeoNames (geonames.org), CC BY 4.0 licence.',
+  'entityTyped.catalogue.loading': 'Loading the catalogue…',
+  'entityTyped.catalogue.unavailable':
+    'Could not load the place catalogue, so the suggestions do not take it into account: {error}',
+  'entityTyped.catalogue.country': 'Country',
+  'entityTyped.catalogue.capital': 'Capital',
+  'entityTyped.catalogue.city': 'City',
+  'entityTyped.catalogue.countries': 'Countries',
+  'entityTyped.catalogue.capitals': 'Capitals',
+  'entityTyped.catalogue.cities': 'Cities',
+  'entityTyped.examples.title': 'Equivalent forms',
+  'entityTyped.examples.description':
+    'Examples of what is read as the same thing. Precisions are not mixed: “mayo de 1810” is not “25 de mayo de 1810”.',
+  'entityTyped.examples.unresolved': 'Unresolved: it can be read in more than one way',
   'entityMatch.factor.name': 'Name',
   'entityMatch.factor.relations': 'Relationships',
   'entityMatch.factor.time': 'Period',

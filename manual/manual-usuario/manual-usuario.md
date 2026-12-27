@@ -707,7 +707,14 @@ En **Entidades** podés crear, editar o eliminar personas, organizaciones, lugar
 
 Desde ese momento, las entidades del documento y Relaciones 3D leen el alias como el nombre canónico en todo el archivo, sin modificar ninguna mención. Un alias no puede apuntar a otro alias: elegí directamente el nombre final. En **Configuración → Alias** podés **Editar** o **Eliminar** los alias guardados. Los alias viajan con la sincronización si elegiste **Todo**.
 
-Al principio de **Alias**, pulsá **Nombres de referencia**, **Pegar o importar una lista** o **Criterios de coincidencia** para abrir o cerrar cada sección. Las tres empiezan plegadas.
+Elegí qué querés revisar en **Alias**: **Personas**, **Lugares**, **Organizaciones**, **Fechas**, **Años**, **Meses**, **Días** u **Horas**. La selección cambia las sugerencias; no vuelve a extraer entidades de los documentos.
+
+- **Personas:** pulsá **Nombres de referencia**, **Pegar o importar una lista** o **Criterios de coincidencia** para abrir o cerrar cada sección. Las tres empiezan plegadas.
+- **Lugares:** consultá el catálogo local de GeoNames. Incluye países, capitales, ciudades de al menos 100.000 habitantes y localidades argentinas. Una ciudad y su país no son variantes del mismo lugar.
+- **Organizaciones:** revisá los nombres completos. No des por sentado que una sigla identifica a una única organización.
+- **Fechas y horas:** se comparan expresiones equivalentes con la misma precisión. Por ejemplo, «14:30» y «2:30 p. m.» indican la misma hora. Un mes solo no equivale a una fecha completa.
+
+Las referencias y los descartes se guardan por categoría en este dispositivo. Los alias aceptados siguen aplicándose por texto en todo el archivo. Si una misma forma aparece en tipos distintos, revisá las menciones antes de unirlas.
 
 **Alias de entidades**, **Sugerencias** y **Coincidencias descartadas** tienen buscadores, filtros y páginas independientes de hasta 10 registros. La búsqueda abarca todas las páginas de esa lista. Podés filtrar los alias según si el nombre canónico figura entre los de referencia, las sugerencias según si tienen dudas y los descartes según si son pares o grupos.
 

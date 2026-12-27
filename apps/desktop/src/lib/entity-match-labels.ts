@@ -19,6 +19,8 @@ const es = {
   homonymVariant: 'Queda fuera: en los nombres de referencia hay {count} personas con este nombre.',
   homonymCanonical:
     'No se puede aceptar: en los nombres de referencia hay {count} personas llamadas «{name}». Cambiá sus nombres para distinguirlas o elegí otro canónico.',
+  crossType:
+    'No se puede aceptar: alguno de estos nombres también figura en el archivo como otro tipo de entidad, y el alias lo cambiaría también ahí. Quitalo de la sugerencia o corregí su tipo.',
   saveError: 'No se pudo guardar el cambio. La sugerencia sigue como estaba: {error}',
   stateError:
     'No se pudieron leer los nombres de referencia ni los descartes, así que no se muestran sugerencias: {error}',
@@ -44,6 +46,8 @@ const en: Record<MatchLabelKey, string> = {
   homonymVariant: 'Left out: the reference names have {count} people with this name.',
   homonymCanonical:
     'It cannot be accepted: the reference names have {count} people called “{name}”. Change their names to tell them apart, or choose another canonical name.',
+  crossType:
+    'It cannot be accepted: one of these names is also in the archive as another type of entity, and the alias would change it there too. Remove it from the suggestion or correct its type.',
   saveError: 'Could not save the change. The suggestion stays as it was: {error}',
   stateError:
     'Could not read the reference names and discarded matches, so no suggestions are shown: {error}',
@@ -67,6 +71,8 @@ const fr: Record<MatchLabelKey, string> = {
   homonymVariant: 'Exclu : les noms de référence comptent {count} personnes portant ce nom.',
   homonymCanonical:
     'Impossible d’accepter : les noms de référence comptent {count} personnes appelées « {name} ». Modifiez leurs noms pour les distinguer ou choisissez un autre nom canonique.',
+  crossType:
+    'Impossible d’accepter : l’un de ces noms figure aussi dans l’archive comme un autre type d’entité, et l’alias le modifierait là aussi. Retirez-le de la suggestion ou corrigez son type.',
   saveError: 'Impossible d’enregistrer la modification. La suggestion reste inchangée : {error}',
   stateError:
     'Impossible de lire les noms de référence et les associations écartées ; aucune suggestion n’est affichée : {error}',
@@ -89,6 +95,8 @@ const pt: Record<MatchLabelKey, string> = {
   homonymVariant: 'Fica de fora: há {count} pessoas com este nome nos nomes de referência.',
   homonymCanonical:
     'Não é possível aceitar: há {count} pessoas chamadas “{name}” nos nomes de referência. Altere os nomes para diferenciá-las ou escolha outro nome canônico.',
+  crossType:
+    'Não é possível aceitar: um destes nomes também está no arquivo como outro tipo de entidade, e o alias o alteraria ali também. Retire-o da sugestão ou corrija o tipo.',
   saveError: 'Não foi possível salvar a alteração. A sugestão continua como estava: {error}',
   stateError:
     'Não foi possível ler os nomes de referência nem os descartes, por isso não há sugestões: {error}',
