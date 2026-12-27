@@ -6230,7 +6230,6 @@ pub fn preempting_work_exists(
 /// the completed revision for embeddings, unblocks dependents, and bumps the
 /// batch revisions — all in
 /// ONE transaction on this connection. Nothing may COMMIT inside `publish`.
-#[allow(clippy::type_complexity)]
 pub fn commit_success_with(
     conn: &Connection,
     task_id: &str,
@@ -6239,6 +6238,32 @@ pub fn commit_success_with(
     outcome: &str,
     receipt_json: &str,
     publish: impl FnOnce(&Connection) -> Result<(), String>,
+) -> Result<(), String> {
+    commit_success_with_receipt(
+        conn,
+        task_id,
+        lease_epoch,
+        kind,
+        outcome,
+        receipt_json,
+        |tx| {
+            publish(tx)?;
+            Ok(None)
+        },
+    )
+}
+
+/// Publishers that filter staged rows can replace the provisional outcome and
+/// receipt with what actually survived inside the transaction.
+#[allow(clippy::type_complexity)]
+pub(super) fn commit_success_with_receipt(
+    conn: &Connection,
+    task_id: &str,
+    lease_epoch: i64,
+    kind: &str,
+    outcome: &str,
+    receipt_json: &str,
+    publish: impl FnOnce(&Connection) -> Result<Option<(String, String)>, String>,
 ) -> Result<(), String> {
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|e| format!("Failed to begin commit of {task_id}: {e}"))?;
@@ -6454,7 +6479,11 @@ pub fn commit_success_with(
                 ));
             }
         }
-        publish(conn)?;
+        let published = publish(conn)?;
+        let (outcome, receipt_json) = match &published {
+            Some((outcome, receipt)) => (outcome.as_str(), receipt.as_str()),
+            None => (outcome, receipt_json),
+        };
         conn.execute(
             "UPDATE processing_tasks SET state = 'succeeded', outcome = ?1, result_receipt_json = ?2,
                last_error_code = NULL, last_error_message = NULL, owner_session = NULL,

@@ -13,21 +13,15 @@ use self::types::{sanitize_entity_value, Entity};
 #[allow(unused_imports)]
 pub use self::types::{EntitySource, EntityType};
 
-#[derive(Clone)]
 pub struct EntityExtractionBatch {
-    pub text: String,
+    pub input: NerExtractionInput,
     pub entities: Vec<Entity>,
 }
 
 pub struct NerExtractionInput {
     pub text: String,
     pub protected_entities: Vec<Entity>,
-}
-
-pub struct OpenRouterExtractionInput {
-    pub text: String,
-    pub protected_entities: Vec<Entity>,
-    pub remote: RemoteNerSettings,
+    pub change_id: i64,
 }
 
 /// Where remote NER is sent and with what: the custom OpenAI-compatible
@@ -64,24 +58,26 @@ impl std::fmt::Debug for RemoteNerSettings {
     }
 }
 
-pub fn prepare_ner_candidates_for_item(
+pub fn prepare_ner_candidates(
     conn: &Connection,
     item_id: &str,
+    asset_id: Option<&str>,
 ) -> Result<NerExtractionInput, String> {
+    // Read the text, revision and scoped decisions together before inference.
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let change_id = crate::alias_revisions::current_revision(&tx, item_id, asset_id)
+        .map_err(|e| e.to_string())?;
+    let text = match asset_id {
+        Some(id) => text_provider::get_asset_text(&tx, id)?,
+        None => text_provider::get_item_text(&tx, item_id)?,
+    };
+    let protected_entities = protected_entities(&tx, item_id, asset_id)
+        .map_err(|e| format!("Failed to collect protected entities: {e}"))?;
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(NerExtractionInput {
-        text: text_provider::get_item_text(conn, item_id)?,
-        protected_entities: load_protected_entities(conn, item_id)?,
-    })
-}
-
-pub fn prepare_ner_candidates_for_asset(
-    conn: &Connection,
-    item_id: &str,
-    asset_id: &str,
-) -> Result<NerExtractionInput, String> {
-    Ok(NerExtractionInput {
-        text: text_provider::get_asset_text(conn, asset_id)?,
-        protected_entities: load_protected_entities(conn, item_id)?,
+        text,
+        change_id,
+        protected_entities,
     })
 }
 
@@ -200,53 +196,66 @@ pub fn apply_llm_review(
     Ok(final_entities)
 }
 
-pub fn persist_entities_for_item(
+pub fn persist_entities(
     conn: &Connection,
     item_id: &str,
+    asset_id: Option<&str>,
+    input: &NerExtractionInput,
     entities: &[Entity],
-) -> Result<(), String> {
-    // Wrap delete+insert in a single transaction so a mid-write failure can never
-    // leave entities deleted-but-not-reinserted (atomicity). The empty-result guard
-    // that prevents wiping good entities on a poorer re-run lives at the call site,
-    // where the text-present context is known.
-    let tx = conn
-        .unchecked_transaction()
+) -> Result<usize, String> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to start entity persist transaction: {e}"))?;
-    delete_automatic_entities(&tx, item_id)?;
-    insert_entities_for_item(&tx, item_id, entities)
-        .map_err(|e| format!("Failed to insert entity: {e}"))?;
+    // Page order changes aggregate offsets without advancing the text revision.
+    if asset_id.is_none() && text_provider::get_item_text(&tx, item_id)? != input.text {
+        return Err("source_changed: item text changed during NER".into());
+    }
+    let stored = publish_entities(&tx, item_id, asset_id, input.change_id, entities)?;
     tx.commit()
-        .map_err(|e| format!("Failed to commit entity persist transaction: {e}"))
+        .map_err(|e| format!("Failed to commit entity persist transaction: {e}"))?;
+    Ok(stored.len())
 }
 
-pub fn persist_entities_for_asset(
-    conn: &Connection,
+/// Direct requests and the batch scheduler both own an immediate transaction.
+/// Keep normal sync capture and geocoding, unlike the local Alias refresh.
+pub(crate) fn publish_entities(
+    tx: &Connection,
     item_id: &str,
-    asset_id: &str,
+    asset_id: Option<&str>,
+    change_id: i64,
     entities: &[Entity],
-) -> Result<(), String> {
-    // Atomic delete+insert — see persist_entities_for_item for rationale.
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| format!("Failed to start entity persist transaction: {e}"))?;
-    replace_entities_for_asset(&tx, item_id, asset_id, entities)?;
-    tx.commit()
-        .map_err(|e| format!("Failed to commit entity persist transaction: {e}"))
+) -> Result<Vec<Entity>, String> {
+    if tx.is_autocommit() {
+        return Err("Entity publication requires a transaction".into());
+    }
+    let mut stored = entities.to_vec();
+    filter_protected(tx, item_id, asset_id, &mut stored)
+        .map_err(|e| format!("Failed to collect protected entities: {e}"))?;
+    // An all-protected result is still an empty extraction, not an intentional clear.
+    if !entities.is_empty() && stored.is_empty() {
+        return Ok(stored);
+    }
+    let stored = unique_entities(stored);
+    replace_automatic_entities(tx, item_id, asset_id, &stored)
+        .map_err(|e| format!("Failed to replace entities: {e}"))?;
+    crate::alias_revisions::certify(tx, item_id, asset_id, change_id, "entities")
+        .map_err(|e| format!("Failed to certify entity revision: {e}"))?;
+    if let Some(id) = asset_id {
+        crate::asset_history::record_best_effort(tx, &entities_history_event(id, &stored));
+    }
+    Ok(stored)
 }
 
-/// Delete+insert of an asset's automatic entities with no transaction of its
-/// own, for callers that already hold one (the batch queue commit).
-pub fn replace_entities_for_asset(
-    conn: &Connection,
-    item_id: &str,
-    asset_id: &str,
-    entities: &[Entity],
-) -> Result<(), String> {
-    delete_automatic_entities_for_asset(conn, item_id, asset_id)?;
-    insert_entities_for_asset(conn, item_id, asset_id, entities)
-        .map_err(|e| format!("Failed to insert entity: {e}"))?;
-    crate::asset_history::record_best_effort(conn, &entities_history_event(asset_id, entities));
-    Ok(())
+// Pick the first surviving mention in provider order, then sort for display.
+fn unique_entities(mut entities: Vec<Entity>) -> Vec<Entity> {
+    let mut seen = std::collections::HashSet::new();
+    entities.retain(|entity| {
+        seen.insert((
+            normalize_entity_value(&entity.value),
+            entity.entity_type.as_str(),
+        ))
+    });
+    entities.sort_by_key(|entity| entity.start_offset);
+    entities
 }
 
 /// The history row of an entity extraction: the engines and models that
@@ -281,44 +290,18 @@ fn entities_history_event(
         }))
 }
 
-fn insert_entities_for_item(
+fn replace_automatic_entities(
     conn: &Connection,
     item_id: &str,
+    asset_id: Option<&str>,
     entities: &[Entity],
 ) -> rusqlite::Result<()> {
-    for entity in entities {
-        conn.execute(
-            r#"
-            INSERT INTO entities (
-                id, item_id, entity_type, value, start_offset, end_offset,
-                confidence, source, model_name, created_at
-            )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-            "#,
-            params![
-                uuid::Uuid::new_v4().to_string(),
-                item_id,
-                entity.entity_type.as_str(),
-                entity.value.as_str(),
-                entity.start_offset as i64,
-                entity.end_offset as i64,
-                entity.confidence as f64,
-                entity.source.as_str(),
-                entity.model_name.clone(),
-                now_millis(),
-            ],
-        )?;
-    }
-
-    Ok(())
-}
-
-fn insert_entities_for_asset(
-    conn: &Connection,
-    item_id: &str,
-    asset_id: &str,
-    entities: &[Entity],
-) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM entities WHERE item_id=?1 AND asset_id IS ?2
+         AND coalesce(source,'') NOT IN ('manual','manual_deleted')
+         AND manual_lat IS NULL AND manual_lon IS NULL",
+        params![item_id, asset_id],
+    )?;
     for entity in entities {
         conn.execute(
             r#"
@@ -347,27 +330,15 @@ fn insert_entities_for_asset(
     Ok(())
 }
 
-fn delete_automatic_entities(conn: &Connection, item_id: &str) -> Result<(), String> {
-    conn.execute(
-        "DELETE FROM entities WHERE item_id = ?1 AND COALESCE(source, '') NOT IN ('manual', 'manual_deleted')",
-        params![item_id],
-    )
-    .map_err(|e| format!("Failed to delete automatic entities: {e}"))?;
-    Ok(())
-}
-
-/// Delete automatic entities for a specific asset, preserving manual entities
-/// and entities that belong to other assets or the item level.
-fn delete_automatic_entities_for_asset(
-    conn: &Connection,
-    item_id: &str,
-    asset_id: &str,
-) -> Result<(), String> {
-    conn.execute(
-        "DELETE FROM entities WHERE item_id = ?1 AND asset_id = ?2 AND COALESCE(source, '') NOT IN ('manual', 'manual_deleted')",
-        params![item_id, asset_id],
-    )
-    .map_err(|e| format!("Failed to delete automatic entities for asset: {e}"))?;
+fn filter_protected(
+    tx: &Connection,
+    item: &str,
+    asset: Option<&str>,
+    entities: &mut Vec<Entity>,
+) -> rusqlite::Result<()> {
+    // Decisions can change while inference is running. Apply them under the write lock.
+    let protected = protected_entities(tx, item, asset)?;
+    entities.retain(|e| !is_suppressed_by_protected(e, &protected));
     Ok(())
 }
 
@@ -377,19 +348,8 @@ pub(crate) fn replace_local_entities(
     asset: Option<&str>,
     mut entities: Vec<Entity>,
 ) -> rusqlite::Result<()> {
-    // Decisions can change while inference is running. Apply them under the write lock.
-    let protected = protected_entities(tx, item, true, asset)?;
-    entities.retain(|e| !is_suppressed_by_protected(e, &protected));
-    tx.execute(
-        "DELETE FROM entities WHERE item_id=?1 AND asset_id IS ?2
-         AND coalesce(source,'') NOT IN ('manual','manual_deleted')
-         AND manual_lat IS NULL AND manual_lon IS NULL",
-        params![item, asset],
-    )?;
-    match asset {
-        Some(id) => insert_entities_for_asset(tx, item, id, &entities),
-        None => insert_entities_for_item(tx, item, &entities),
-    }?;
+    filter_protected(tx, item, asset, &mut entities)?;
+    replace_automatic_entities(tx, item, asset, &entities)?;
     // Don't leave these places eligible for another job's item-wide geocoder.
     tx.execute(
         "UPDATE entities SET geo_status='skipped' WHERE item_id=?1 AND asset_id IS ?2
@@ -400,34 +360,23 @@ pub(crate) fn replace_local_entities(
     Ok(())
 }
 
-fn load_protected_entities(conn: &Connection, item_id: &str) -> Result<Vec<Entity>, String> {
-    protected_entities(conn, item_id, false, None)
-        .map_err(|e| format!("Failed to collect protected entities: {e}"))
-}
-
 fn protected_entities(
     conn: &Connection,
     item_id: &str,
-    local: bool,
     asset: Option<&str>,
 ) -> rusqlite::Result<Vec<Entity>> {
     // Across page and aggregate coordinates only the value is comparable.
     // Never apply another page's decisions to this page, even at equal offsets.
-    let sql = if local {
+    let mut stmt = conn.prepare(
         "SELECT entity_type, value,
                 CASE WHEN asset_id IS ?2 THEN start_offset ELSE 0 END,
                 CASE WHEN asset_id IS ?2 THEN end_offset ELSE 0 END,
                 confidence, source, model_name
          FROM entities WHERE item_id=?1 AND (asset_id IS ?2 OR asset_id IS NULL OR ?2 IS NULL)
            AND (coalesce(source,'') IN ('manual','manual_deleted')
-             OR manual_lat IS NOT NULL OR manual_lon IS NOT NULL)"
-    } else {
-        "SELECT entity_type, value, start_offset, end_offset, confidence, source, model_name
-         FROM entities WHERE item_id=?1 AND coalesce(source,'') IN ('manual','manual_deleted')"
-    };
-    let mut stmt = conn.prepare(sql)?;
-    let args = params![item_id, asset];
-    let rows = stmt.query_map(&args[..stmt.parameter_count()], |row| {
+             OR manual_lat IS NOT NULL OR manual_lon IS NOT NULL)",
+    )?;
+    let rows = stmt.query_map(params![item_id, asset], |row| {
         let entity_type_str: String = row.get(0)?;
         let entity_type = parse_entity_type(&entity_type_str).unwrap_or(EntityType::Misc);
         let source_str: Option<String> = row.get(5)?;
@@ -583,6 +532,9 @@ fn now_millis() -> i64 {
         .unwrap_or_default()
         .as_millis() as i64
 }
+
+#[cfg(test)]
+mod reconciliation_tests;
 
 #[cfg(test)]
 mod tests {
@@ -840,33 +792,10 @@ mod tests {
 
     // ── Asset entity persistence contract ─────────────────────────────────────
 
-    fn entities_test_conn() -> Connection {
-        let conn = Connection::open_in_memory().expect("in-memory db");
-        conn.execute_batch(
-            r#"
-            CREATE TABLE entities (
-              id TEXT PRIMARY KEY,
-              item_id TEXT NOT NULL,
-              asset_id TEXT,
-              entity_type TEXT NOT NULL,
-              value TEXT NOT NULL,
-              start_offset INTEGER NOT NULL,
-              end_offset INTEGER NOT NULL,
-              confidence REAL NOT NULL,
-              source TEXT,
-              model_name TEXT,
-              created_at INTEGER NOT NULL
-            );
-            "#,
-        )
-        .expect("entities schema");
-        conn
-    }
-
     fn seed_entity(conn: &Connection, item_id: &str, asset_id: &str, value: &str, source: &str) {
         conn.execute(
             "INSERT INTO entities (id, item_id, asset_id, entity_type, value, start_offset, end_offset, confidence, source, model_name, created_at) \
-             VALUES (?1, ?2, ?3, 'person', ?4, 0, 1, 0.9, ?5, NULL, 0)",
+             VALUES (?1, ?2, ?3, 'person', ?4, 8, 9, 0.9, ?5, NULL, 0)",
             params![
                 uuid::Uuid::new_v4().to_string(),
                 item_id,
@@ -904,14 +833,21 @@ mod tests {
 
     #[test]
     fn persist_entities_for_asset_replaces_automatic_and_keeps_manual() {
-        let conn = entities_test_conn();
-        seed_entity(&conn, "item-1", "asset-1", "Gemma Persona", "llm");
-        seed_entity(&conn, "item-1", "asset-1", "Manual Persona", "manual");
+        let conn = reconciliation_tests::archive();
+        seed_entity(&conn, "i", "a", "Gemma Persona", "llm");
+        seed_entity(&conn, "i", "a", "Manual Persona", "manual");
 
-        persist_entities_for_asset(&conn, "item-1", "asset-1", &[new_person("Nueva Persona")])
-            .expect("persist should succeed");
+        let input = prepare_ner_candidates(&conn, "i", Some("a")).unwrap();
+        persist_entities(
+            &conn,
+            "i",
+            Some("a"),
+            &input,
+            &[new_person("Nueva Persona")],
+        )
+        .expect("persist should succeed");
 
-        let values = asset_entity_values(&conn, "item-1", "asset-1");
+        let values = asset_entity_values(&conn, "i", "a");
         assert!(
             values.iter().any(|v| v == "Manual Persona"),
             "manual entity must be preserved, got: {values:?}"
@@ -933,14 +869,14 @@ mod tests {
         // when the source text is present — the call-site data-loss guard prevents
         // wiping a richer earlier Gemma result. This test pins that contract so the
         // guard's necessity stays documented.
-        let conn = entities_test_conn();
-        seed_entity(&conn, "item-1", "asset-1", "Gemma Persona", "llm");
-        seed_entity(&conn, "item-1", "asset-1", "Manual Persona", "manual");
+        let conn = reconciliation_tests::archive();
+        seed_entity(&conn, "i", "a", "Gemma Persona", "llm");
+        seed_entity(&conn, "i", "a", "Manual Persona", "manual");
 
-        persist_entities_for_asset(&conn, "item-1", "asset-1", &[])
-            .expect("persist should succeed");
+        let input = prepare_ner_candidates(&conn, "i", Some("a")).unwrap();
+        persist_entities(&conn, "i", Some("a"), &input, &[]).expect("persist should succeed");
 
-        let values = asset_entity_values(&conn, "item-1", "asset-1");
+        let values = asset_entity_values(&conn, "i", "a");
         assert!(
             values.iter().any(|v| v == "Manual Persona"),
             "manual entity must survive an empty persist, got: {values:?}"

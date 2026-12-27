@@ -41,7 +41,7 @@ fn token(db: &Connection, asset: Option<&str>) -> Result<i64> {
 fn legacy_survives_install_and_rollback_but_not_a_committed_edit() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("archive.sqlite");
-    let mut db = Connection::open(&path)?;
+    let mut db = crate::db::open::open_archive_connection(&path).unwrap();
     seed(&mut db)?;
     install(&mut db)?;
     db.execute_batch(
@@ -54,7 +54,7 @@ fn legacy_survives_install_and_rollback_but_not_a_committed_edit() -> Result<()>
     db.execute_batch("UPDATE extractions SET text_content='OCRC';")?;
     assert_eq!(ids(&db, "stale")?, "a,i,ta,ti");
     drop(db);
-    let mut db = Connection::open(path)?;
+    let mut db = crate::db::open::open_archive_connection(&path).unwrap();
     crate::db::repairs::migrate_archive(&mut db).unwrap();
     install(&mut db)?;
     assert_eq!(ids(&db, "stale")?, "a,i,ta,ti");
@@ -102,11 +102,32 @@ fn cascading_text_removal_rejects_late_item_results_but_preserves_siblings() -> 
     install(&mut db)?;
     db.execute_batch("PRAGMA foreign_keys=ON; UPDATE extractions SET text_content='edit';")?;
     let item = token(&db, None)?;
-    assert!(publish(&mut db, "i", None, item, Stream::Entities, |_| Ok(()))?);
-    assert!(publish(&mut db, "i", Some("b"), 0, Stream::Triples, |_| Ok(()))?);
+    assert!(publish(
+        &mut db,
+        "i",
+        None,
+        item,
+        Stream::Entities,
+        |_| Ok(())
+    )?);
+    assert!(publish(
+        &mut db,
+        "i",
+        Some("b"),
+        0,
+        Stream::Triples,
+        |_| Ok(())
+    )?);
     db.execute_batch("DELETE FROM assets WHERE id='a';")?;
     assert!(token(&db, None)? > item);
-    assert!(!publish(&mut db, "i", None, item, Stream::Entities, |_| panic!())?);
+    assert!(!publish(
+        &mut db,
+        "i",
+        None,
+        item,
+        Stream::Entities,
+        |_| panic!()
+    )?);
     assert_eq!(ids(&db, "current")?, "tb");
     assert_eq!(ids(&db, "stale")?, "a,i,ta,ti");
     assert_eq!(token(&db, Some("b"))?, 0);
@@ -136,7 +157,9 @@ fn only_published_evidence_is_current_after_ungated_inserts_and_rewrites() -> Re
     )?;
     assert_eq!(ids(&db, "current")?, "");
     assert!(publish(&mut db, "i", None, item, Stream::Entities, |tx| {
-        tx.execute_batch("UPDATE entities SET value='validated' WHERE item_id='i' AND asset_id IS NULL")
+        tx.execute_batch(
+            "UPDATE entities SET value='validated' WHERE item_id='i' AND asset_id IS NULL",
+        )
     })?);
     assert_eq!(ids(&db, "current")?, "i,late");
     db.execute_batch(
@@ -164,13 +187,41 @@ fn publish_is_atomic_and_checks_the_whole_scope_and_stream() -> Result<()> {
         "INSERT INTO extractions(id,asset_id,text_content,method,created_at)
          VALUES ('z','b','text','ocr',1);",
     )?;
-    assert!(!publish(&mut db, "i", None, first, Stream::Triples, |_| panic!())?);
-    assert!(publish(&mut db, "i", a, first, Stream::Triples, |_| Ok(()))?);
+    assert!(!publish(
+        &mut db,
+        "i",
+        None,
+        first,
+        Stream::Triples,
+        |_| panic!()
+    )?);
+    assert!(publish(
+        &mut db,
+        "i",
+        a,
+        first,
+        Stream::Triples,
+        |_| Ok(())
+    )?);
     let item = token(&db, None)?;
-    assert!(publish(&mut db, "i", None, item, Stream::Entities, |_| Ok(()))?);
+    assert!(publish(
+        &mut db,
+        "i",
+        None,
+        item,
+        Stream::Entities,
+        |_| Ok(())
+    )?);
     assert_eq!(ids(&db, "current")?, "a,i,ta");
     db.execute_batch("UPDATE extractions SET text_content='later' WHERE asset_id='a';")?;
-    assert!(!publish(&mut db, "i", a, first, Stream::Entities, |_| panic!())?);
+    assert!(!publish(
+        &mut db,
+        "i",
+        a,
+        first,
+        Stream::Entities,
+        |_| panic!()
+    )?);
     let latest = token(&db, a)?;
     assert!(publish(&mut db, "i", a, latest, Stream::Entities, |tx| {
         tx.execute_batch("UPDATE entities SET value='failed' WHERE id='a'")?;
@@ -178,7 +229,8 @@ fn publish_is_atomic_and_checks_the_whole_scope_and_stream() -> Result<()> {
     })
     .is_err());
     assert_eq!(ids(&db, "current")?, "");
-    let value: String = db.query_row("SELECT value FROM entities WHERE id='a'", [], |r| r.get(0))?;
+    let value: String =
+        db.query_row("SELECT value FROM entities WHERE id='a'", [], |r| r.get(0))?;
     assert_eq!(value, "updated");
     Ok(())
 }

@@ -19,8 +19,8 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 use super::repository::{
-    self, claim_next_step, commit_success_with, execution_wanted, fail_attempt, heartbeat_owned,
-    maybe_finalize_batch, reconcile_contracts,
+    self, claim_next_step, commit_success_with_receipt, execution_wanted, fail_attempt,
+    heartbeat_owned, maybe_finalize_batch, reconcile_contracts,
 };
 pub use super::repository::{ClaimStep, ClaimedTask, NewCheckpoint};
 use crate::db::open::open_archive_connection;
@@ -545,21 +545,21 @@ pub fn run_one(
                 ),
                 _ => unreachable!(),
             };
-            let engine_output = result.engine_output.as_ref();
+            let mut engine_output = result.engine_output;
             if original.is_none() && engine_output.is_none() {
                 // An engine that reports success must stage its output: a
                 // receipt without canonical rows would lie about durability.
                 repository::requeue_task(conn, &task_id, task.lease_epoch)?;
                 return Ok(RunOneOutcome::Requeued { task_id });
             }
-            let commit = commit_success_with(
+            let commit = commit_success_with_receipt(
                 conn,
                 &task_id,
                 task.lease_epoch,
                 &task.kind,
                 &outcome,
                 &receipt,
-                |conn| match (original.as_deref(), engine_output) {
+                |conn| match (original.as_deref(), engine_output.as_mut()) {
                     (Some(expected_extraction), None)
                         if task.kind == super::ocr_correction::CORRECTION_TASK_KIND =>
                     {
@@ -567,13 +567,14 @@ pub fn run_one(
                             conn,
                             &task.asset_id,
                             expected_extraction,
-                        )
+                        )?;
+                        Ok(None)
                     }
                     (None, Some(output)) => publish_engine_output(conn, &task, output),
                     _ => Err("Invalid engine output for retained OCR original".to_string()),
                 },
             );
-            if let (Err(_), Some(output)) = (&commit, engine_output) {
+            if let (Err(_), Some(output)) = (&commit, &engine_output) {
                 executor.on_publish_failed(&task, output);
             }
             match commit {
@@ -581,7 +582,7 @@ pub fn run_one(
                     finalize_links(conn, &task_id)?;
                     if original.is_some() {
                         executor.on_original_retained(&task);
-                    } else if let Some(output) = engine_output {
+                    } else if let Some(output) = &engine_output {
                         on_commit(&task, output);
                     }
                     Ok(RunOneOutcome::Succeeded { task_id })
@@ -744,8 +745,8 @@ pub fn run_one(
 fn publish_engine_output(
     conn: &Connection,
     task: &ClaimedTask,
-    output: &EngineOutput,
-) -> Result<(), String> {
+    output: &mut EngineOutput,
+) -> Result<Option<(String, String)>, String> {
     match (
         task.domain.as_str(),
         task.subject_kind.as_str(),
@@ -759,7 +760,7 @@ fn publish_engine_output(
             super::embedding::publish_embedding_output(conn, &task.asset_id, embedding)
         }
         ("corpus", "asset", "ner", EngineOutput::Ner(ner)) => {
-            super::ner::publish_ner_output(conn, &task.asset_id, ner)
+            return super::ner::publish_ner_output(conn, &task.asset_id, ner);
         }
         ("corpus", "asset", "triples", EngineOutput::Triples(triples)) => {
             super::triples::publish_triples_output(conn, &task.asset_id, triples)
@@ -802,7 +803,8 @@ fn publish_engine_output(
             "unsupported_subject: task {} domain='{}' subject_kind='{}' kind='{}' cannot publish this engine output",
             task.task_id, task.domain, task.subject_kind, task.kind
         )),
-    }
+    }?;
+    Ok(None)
 }
 
 fn finalize_links(conn: &Connection, task_id: &str) -> Result<(), String> {
@@ -1452,12 +1454,14 @@ mod tests {
         publish_engine_output(
             &conn,
             &correction,
-            &EngineOutput::Correction(crate::processing::ocr_correction::CorrectionComputeOutput {
-                expected_extraction: "texto original del OCR".to_string(),
-                corrected: "Texto original del OCR.".to_string(),
-                engine: None,
-                notice: None,
-            }),
+            &mut EngineOutput::Correction(
+                crate::processing::ocr_correction::CorrectionComputeOutput {
+                    expected_extraction: "texto original del OCR".to_string(),
+                    corrected: "Texto original del OCR.".to_string(),
+                    engine: None,
+                    notice: None,
+                },
+            ),
         )
         .expect("a correction publishes");
         let text: String = conn
@@ -1484,7 +1488,7 @@ mod tests {
         publish_engine_output(
             &conn,
             &summary,
-            &EngineOutput::Summary(crate::processing::summary::SummaryComputeOutput {
+            &mut EngineOutput::Summary(crate::processing::summary::SummaryComputeOutput {
                 summary: "Resumen de la página.".to_string(),
             }),
         )

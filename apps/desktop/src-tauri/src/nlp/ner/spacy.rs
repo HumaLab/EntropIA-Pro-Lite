@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use tauri::AppHandle;
 
+use super::is_suppressed_by_protected;
 use super::types::{sanitize_entity_value, Entity, EntitySource, EntityType};
-use super::{is_suppressed_by_protected, normalize_entity_value};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -32,6 +32,16 @@ struct RawSpacyEntity {
 }
 
 pub fn extract_entities_with_spacy(
+    app_handle: &AppHandle,
+    settings_db_path: &Path,
+    text: &str,
+    protected_entities: &[Entity],
+) -> Result<Vec<Entity>, String> {
+    extract_mentions_with_spacy(app_handle, settings_db_path, text, protected_entities)
+        .map(super::unique_entities)
+}
+
+pub(crate) fn extract_mentions_with_spacy(
     app_handle: &AppHandle,
     settings_db_path: &Path,
     text: &str,
@@ -86,10 +96,19 @@ pub fn extract_entities_with_spacy(
         ));
     }
 
-    parse_spacy_entities(text, protected_entities, &stdout)
+    parse_spacy_mentions(text, protected_entities, &stdout)
 }
 
+#[cfg(test)]
 pub fn parse_spacy_entities(
+    _text: &str,
+    protected_entities: &[Entity],
+    raw_response: &str,
+) -> Result<Vec<Entity>, String> {
+    parse_spacy_mentions(_text, protected_entities, raw_response).map(super::unique_entities)
+}
+
+fn parse_spacy_mentions(
     _text: &str,
     protected_entities: &[Entity],
     raw_response: &str,
@@ -98,7 +117,6 @@ pub fn parse_spacy_entities(
     let raw_entities: Vec<RawSpacyEntity> = serde_json::from_str(json)
         .map_err(|error| format!("spaCy NER devolvió JSON inválido: {error}"))?;
 
-    let mut deduped_keys = std::collections::HashSet::new();
     let mut entities = Vec::new();
     for raw in raw_entities {
         let value = sanitize_entity_value(&raw.value);
@@ -125,16 +143,9 @@ pub fn parse_spacy_entities(
             continue;
         }
 
-        let key = (
-            normalize_entity_value(&entity.value),
-            entity.entity_type.as_str().to_string(),
-        );
-        if deduped_keys.insert(key) {
-            entities.push(entity);
-        }
+        entities.push(entity);
     }
 
-    entities.sort_by_key(|entity| entity.start_offset);
     Ok(entities)
 }
 

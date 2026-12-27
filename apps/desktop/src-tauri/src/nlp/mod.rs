@@ -288,31 +288,29 @@ impl NlpQueue {
                     }
                     NlpJob::ExtractEntities { item_id } => {
                         emit_progress(&app_handle, &item_id, None, "ner", 10);
-                        let prepared = ner::prepare_ner_candidates_for_item(&conn, &item_id);
-                        let (text_present, result) = match prepared {
-                            Ok(input) if input.text.trim().is_empty() => (false, Ok(Vec::new())),
-                            Ok(input) => (
-                                true,
-                                run_configured_ner_input(
+                        let result = match ner::prepare_ner_candidates(&conn, &item_id, None) {
+                            Ok(input) => {
+                                run_configured_ner_batch(
                                     &app_handle,
                                     &db_path,
                                     ner_fallback_config(&conn),
                                     input,
                                 )
-                                .await,
-                            ),
-                            Err(error) => (false, Err(format!("NER extraction failed: {error}"))),
+                                .await
+                            }
+                            Err(error) => Err(format!("NER extraction failed: {error}")),
                         };
                         // Remove from dedup set so future enqueues for this item are allowed
                         if let Ok(mut pending) = ner_pending.lock() {
                             pending.remove(&item_id);
                         }
                         match result {
-                            Ok(final_entities) => {
+                            Ok(batch) => {
                                 // Data-loss guard: text present but NER found nothing → do NOT
                                 // persist (the delete-then-insert would wipe existing Gemma/manual
                                 // automatic entities). Preserve what's already stored.
-                                if text_present && final_entities.is_empty() {
+                                if !batch.input.text.trim().is_empty() && batch.entities.is_empty()
+                                {
                                     log::info!(
                                         target: "nlp/ner",
                                         "NER returned 0 entities for non-empty text — preserving existing entities item_id={item_id}"
@@ -321,20 +319,23 @@ impl NlpQueue {
                                     emit_complete(&app_handle, &item_id, None, "ner", Some(0));
                                     continue;
                                 }
-                                if let Err(e) = tokio::task::block_in_place(|| {
-                                    ner::persist_entities_for_item(&conn, &item_id, &final_entities)
+                                let count = match tokio::task::block_in_place(|| {
+                                    ner::persist_entities(
+                                        &conn,
+                                        &item_id,
+                                        None,
+                                        &batch.input,
+                                        &batch.entities,
+                                    )
                                 }) {
-                                    emit_error(&app_handle, &item_id, None, "ner", &e);
-                                    continue;
-                                }
+                                    Ok(count) => count,
+                                    Err(e) => {
+                                        emit_error(&app_handle, &item_id, None, "ner", &e);
+                                        continue;
+                                    }
+                                };
                                 emit_progress(&app_handle, &item_id, None, "ner", 100);
-                                emit_complete(
-                                    &app_handle,
-                                    &item_id,
-                                    None,
-                                    "ner",
-                                    Some(final_entities.len()),
-                                );
+                                emit_complete(&app_handle, &item_id, None, "ner", Some(count));
                                 // Auto-trigger geocoding for place entities
                                 if let Err(e) = crate::geo::enqueue_geocoding_for_item(
                                     &app_handle.state::<crate::geo::GeoQueue>(),
@@ -351,18 +352,16 @@ impl NlpQueue {
                     }
                     NlpJob::ExtractEntitiesForAsset { item_id, asset_id } => {
                         emit_progress(&app_handle, &item_id, Some(&asset_id), "ner", 10);
-                        let result =
-                            ner::prepare_ner_candidates_for_asset(&conn, &item_id, &asset_id);
+                        let result = ner::prepare_ner_candidates(&conn, &item_id, Some(&asset_id));
                         let result = match result {
-                            Ok(input) => {
-                                run_configured_ner_batch(
-                                    &app_handle,
-                                    &db_path,
-                                    ner_fallback_config(&conn),
-                                    input,
-                                )
-                                .await
-                            }
+                            Ok(input) => run_configured_ner_batch(
+                                &app_handle,
+                                &db_path,
+                                ner_fallback_config(&conn),
+                                input,
+                            )
+                            .await
+                            .map_err(|error| format!("NER extraction for asset failed: {error}")),
                             Err(error) => Err(format!("NER extraction for asset failed: {error}")),
                         };
                         // Remove from the dedup set so a later manual request can run.
@@ -371,19 +370,12 @@ impl NlpQueue {
                         }
                         match result {
                             Ok(batch) => {
-                                // NER uses spaCy first, then falls back to Gemma/OpenRouter by mode.
-                                let text_present = !batch.text.trim().is_empty();
-                                let final_entities = if text_present {
-                                    batch.entities
-                                } else {
-                                    Vec::new()
-                                };
-
                                 // Data-loss guard: text present but NER found nothing → do NOT
                                 // persist. The delete-then-insert would wipe the asset's existing
                                 // Gemma ('llm') entities. Preserve them; only clear when the text
                                 // itself is genuinely empty (intentional clear).
-                                if text_present && final_entities.is_empty() {
+                                if !batch.input.text.trim().is_empty() && batch.entities.is_empty()
+                                {
                                     log::info!(
                                         target: "nlp/ner",
                                         "Asset NER returned 0 entities for non-empty text — preserving existing entities item_id={item_id} asset_id={asset_id}"
@@ -405,18 +397,27 @@ impl NlpQueue {
                                     continue;
                                 }
 
-                                let entity_count = final_entities.len();
-                                if let Err(e) = tokio::task::block_in_place(|| {
-                                    ner::persist_entities_for_asset(
+                                let entity_count = match tokio::task::block_in_place(|| {
+                                    ner::persist_entities(
                                         &conn,
                                         &item_id,
-                                        &asset_id,
-                                        &final_entities,
+                                        Some(&asset_id),
+                                        &batch.input,
+                                        &batch.entities,
                                     )
                                 }) {
-                                    emit_error(&app_handle, &item_id, Some(&asset_id), "ner", &e);
-                                    continue;
-                                }
+                                    Ok(count) => count,
+                                    Err(e) => {
+                                        emit_error(
+                                            &app_handle,
+                                            &item_id,
+                                            Some(&asset_id),
+                                            "ner",
+                                            &e,
+                                        );
+                                        continue;
+                                    }
+                                };
                                 emit_progress(&app_handle, &item_id, Some(&asset_id), "ner", 100);
                                 emit_complete(
                                     &app_handle,
@@ -605,27 +606,11 @@ fn emit_error(
     );
 }
 
-async fn run_openrouter_ner_input(
-    input: ner::OpenRouterExtractionInput,
-) -> Result<Vec<ner::types::Entity>, String> {
-    if input.text.trim().is_empty() {
-        return Ok(Vec::new());
-    }
-
-    ner::openrouter::extract_entities_with_openrouter(
-        input.remote,
-        &input.text,
-        &input.protected_entities,
-    )
-    .await
-    .map_err(|error| format!("NER extraction failed: {error}"))
-}
-
 pub(crate) async fn run_configured_ner_input(
     app_handle: &AppHandle,
     db_path: &std::path::Path,
     fallback: NerFallbackConfig,
-    input: ner::NerExtractionInput,
+    input: &ner::NerExtractionInput,
 ) -> Result<Vec<ner::types::Entity>, String> {
     if input.text.trim().is_empty() {
         return Ok(Vec::new());
@@ -639,6 +624,8 @@ pub(crate) async fn run_configured_ner_input(
         let _ = db_path;
     }
 
+    // Keep distinct mentions until publication can recheck late protections
+    // before choosing one representative per value.
     // Prefer a non-empty spaCy result. An EMPTY spaCy pass (model resolved but
     // found nothing for this text) must NOT short-circuit the LLM fallback — on a
     // re-run that would silently produce zero entities and, combined with the
@@ -649,7 +636,7 @@ pub(crate) async fn run_configured_ner_input(
     // attempt is skipped and control falls straight through to the OpenRouter
     // fallback below — matching Lite's OpenRouter-only NER shape.
     #[cfg(feature = "local-ml")]
-    match run_spacy_ner(app_handle, db_path, &input).await {
+    match run_spacy_ner(app_handle, db_path, input).await {
         Ok(entities) if !entities.is_empty() => return Ok(entities),
         Ok(_) => {
             log::info!(
@@ -667,15 +654,14 @@ pub(crate) async fn run_configured_ner_input(
 
     match fallback.mode {
         #[cfg(feature = "local-ml")]
-        NerLlmFallbackMode::Local => run_local_gemma_ner(app_handle, db_path, &input).await,
-        NerLlmFallbackMode::OpenRouter => {
-            run_openrouter_ner_input(ner::OpenRouterExtractionInput {
-                text: input.text,
-                protected_entities: input.protected_entities,
-                remote: fallback.openrouter?,
-            })
-            .await
-        }
+        NerLlmFallbackMode::Local => run_local_gemma_ner(app_handle, db_path, input).await,
+        NerLlmFallbackMode::OpenRouter => ner::openrouter::extract_mentions_with_openrouter(
+            fallback.openrouter?,
+            &input.text,
+            &input.protected_entities,
+        )
+        .await
+        .map_err(|error| format!("NER extraction failed: {error}")),
     }
 }
 
@@ -685,11 +671,8 @@ async fn run_configured_ner_batch(
     fallback: NerFallbackConfig,
     input: ner::NerExtractionInput,
 ) -> Result<ner::EntityExtractionBatch, String> {
-    let text = input.text.clone();
-    let entities = run_configured_ner_input(app_handle, db_path, fallback, input)
-        .await
-        .map_err(|error| format!("NER extraction for asset failed: {error}"))?;
-    Ok(ner::EntityExtractionBatch { text, entities })
+    let entities = run_configured_ner_input(app_handle, db_path, fallback, &input).await?;
+    Ok(ner::EntityExtractionBatch { input, entities })
 }
 
 #[derive(Clone, Copy)]
@@ -747,9 +730,9 @@ async fn run_spacy_ner(
     let app_handle = app_handle.clone();
     let db_path = db_path.to_path_buf();
     let text = input.text.clone();
-    let protected_entities = input.protected_entities.clone();
+    let protected = input.protected_entities.clone();
     tokio::task::spawn_blocking(move || {
-        ner::spacy::extract_entities_with_spacy(&app_handle, &db_path, &text, &protected_entities)
+        ner::spacy::extract_mentions_with_spacy(&app_handle, &db_path, &text, &protected)
     })
     .await
     .map_err(|error| format!("spaCy NER task panicked: {error}"))?
@@ -764,7 +747,7 @@ async fn run_local_gemma_ner(
     let app_handle = app_handle.clone();
     let db_path = db_path.to_path_buf();
     let text = input.text.clone();
-    let protected_entities = input.protected_entities.clone();
+    let protected = input.protected_entities.clone();
     tokio::task::spawn_blocking(move || {
         let conn = crate::db::open::open_archive_connection(&db_path)
             .map_err(|error| format!("Failed to open DB for local NER fallback: {error}"))?;
@@ -774,11 +757,14 @@ async fn run_local_gemma_ner(
             .lock()
             .map_err(|error| format!("Local LLM engine lock poisoned: {error}"))?;
         let truncated = crate::llm::truncate_text_for_context(engine.n_ctx(), max_tokens, &text);
-        let prompt = crate::llm::prompt::extract_entities(&truncated);
+        if truncated != text {
+            return Err("Local NER input exceeds the model context".to_string());
+        }
+        let prompt = crate::llm::prompt::extract_entities(&text);
         let raw = engine.generate(&prompt, max_tokens, "[nlp/ner][local]")?;
-        ner::openrouter::parse_openrouter_entities(
+        ner::openrouter::parse_openrouter_mentions(
             &text,
-            &protected_entities,
+            &protected,
             &raw,
             crate::llm::MODEL_FILENAME,
         )

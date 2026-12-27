@@ -29,7 +29,7 @@ pub fn build_ner_prompt(template: &str, text: &str) -> String {
     crate::llm::prompt::render_template(template, text)
 }
 
-pub async fn extract_entities_with_openrouter(
+pub(crate) async fn extract_mentions_with_openrouter(
     remote: super::RemoteNerSettings,
     text: &str,
     protected_entities: &[Entity],
@@ -61,10 +61,21 @@ pub async fn extract_entities_with_openrouter(
         .await
         .map_err(|error| describe_openrouter_failure(&error))?;
 
-    parse_openrouter_entities(text, protected_entities, &raw, &model_name)
+    parse_openrouter_mentions(text, protected_entities, &raw, &model_name)
 }
 
+#[cfg(test)]
 pub fn parse_openrouter_entities(
+    text: &str,
+    protected_entities: &[Entity],
+    raw_response: &str,
+    model_name: &str,
+) -> Result<Vec<Entity>, String> {
+    parse_openrouter_mentions(text, protected_entities, raw_response, model_name)
+        .map(super::unique_entities)
+}
+
+pub(crate) fn parse_openrouter_mentions(
     text: &str,
     protected_entities: &[Entity],
     raw_response: &str,
@@ -80,7 +91,6 @@ pub fn parse_openrouter_entities(
         NerPayload::Object { entities } => entities,
     };
 
-    let mut deduped_keys = std::collections::HashSet::new();
     let mut entities = Vec::new();
     for raw in raw_entities {
         let value = sanitize_entity_value(&raw.value);
@@ -109,16 +119,9 @@ pub fn parse_openrouter_entities(
             continue;
         }
 
-        let key = (
-            normalize_entity_value(&entity.value),
-            entity.entity_type.as_str().to_string(),
-        );
-        if deduped_keys.insert(key) {
-            entities.push(entity);
-        }
+        entities.push(entity);
     }
 
-    entities.sort_by_key(|entity| entity.start_offset);
     Ok(entities)
 }
 
@@ -140,7 +143,10 @@ pub(crate) fn parse_alias_entities(text: &str, raw: &str, model: &str) -> Option
             (None, None) => text[..text.find(&value)?].chars().count(),
             (Some(start), Some(end))
                 if end.checked_sub(start)? == length
-                    && text.chars().skip(start).take(length).eq(value.chars()) => start,
+                    && text.chars().skip(start).take(length).eq(value.chars()) =>
+            {
+                start
+            }
             _ => return None,
         };
         if seen.insert((normalize_entity_value(&value), entity_type.as_str())) {
