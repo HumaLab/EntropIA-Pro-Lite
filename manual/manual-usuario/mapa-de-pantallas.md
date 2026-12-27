@@ -48,6 +48,39 @@
 - «Lotes» `settings.batchTab`
 - «Alias» `settings.aliasesTab`
 
+## aliasRevisions
+
+### Varios
+
+- «Activo» `aliasRevisions.active`
+- «Archivo eliminado» `aliasRevisions.asset_delete`
+- «Cambio desconocido» `aliasRevisions.unknown`
+- «Cancelar» `aliasRevisions.cancel`
+- «Cargando historial…» `aliasRevisions.loading`
+- «Completada» `aliasRevisions.completed`
+- «Confirmar envío» `aliasRevisions.confirm`
+- «Conflicto de tipos» `aliasRevisions.conflict`
+- «Documento» `aliasRevisions.document`
+- «El documento cambió. Revisá el envío de nuevo.» `aliasRevisions.changed`
+- «Entidades» `aliasRevisions.entities`
+- «Historial de cambios» `aliasRevisions.title`
+- «Los resultados anteriores no están verificados. Se conservan hasta que cambie el texto.» `aliasRevisions.unverified`
+- «Para la extracción elegida, se enviará el texto de la página o del documento indicado al proveedor externo que figura acá, con el modelo indicado. No se usará otro proveedor ni modelo automáticamente.» `aliasRevisions.disclosure`
+- «Para revisar» `aliasRevisions.review`
+- «Pendiente» `aliasRevisions.pending`
+- «Página» `aliasRevisions.page`
+- «Reemplazada» `aliasRevisions.superseded`
+- «Revisar envío» `aliasRevisions.preview`
+- «Sin menciones» `aliasRevisions.noMentions`
+- «Texto extraído agregado» `aliasRevisions.extraction_insert`
+- «Texto extraído eliminado» `aliasRevisions.extraction_delete`
+- «Texto extraído modificado» `aliasRevisions.extraction_update`
+- «Todavía no hay cambios registrados.» `aliasRevisions.empty`
+- «Transcripción agregada» `aliasRevisions.transcription_insert`
+- «Transcripción eliminada» `aliasRevisions.transcription_delete`
+- «Transcripción modificada» `aliasRevisions.transcription_update`
+- «Tripletas» `aliasRevisions.triples`
+
 ## Aplicación
 
 ### Varios
@@ -1635,6 +1668,7 @@
 - «No se pudieron guardar los criterios: {error}» `entityMatch.settings.saveError`
 - «No se pudieron reanudar los embeddings: {error}» `home.corpus.resumeEmbeddingsFailed`
 - «No se pudieron revisar las dependencias: {error}» `deps.checkFailed`
+- «No se pudieron verificar o actualizar los resultados. Volvé a cargar y revisá la configuración.» `aliasRevisions.failed`
 - «No se pudo abrir Microsoft Store.» `storeUpdate.openError`
 - «No se pudo analizar el texto de la colección.» `collectionAnalysis.error`
 - «No se pudo armar el grafo de relaciones.» `collectionAnalysis.graphError`
@@ -1653,11 +1687,11 @@
 - «No se pudo guardar en el archivo.» `appPackage.reason.writeFailed`
 - «No se pudo guardar la anotación: {error}» `bibliographyAnnotations.saveFailed`
 - «No se pudo inicializar la base de datos» `app.initError`
-- «No se pudo iniciar la investigación.» `research.startError`
-- «no se pudo leer el archivo» `bibliography.reprocess.unreadableReadFailed`
 
 ### Varios (2/2)
 
+- «No se pudo iniciar la investigación.» `research.startError`
+- «no se pudo leer el archivo» `bibliography.reprocess.unreadableReadFailed`
 - «{assistant}: salida {exitCode}; {detail}» `assistants.install.command_failed`
 
 ## Explorador

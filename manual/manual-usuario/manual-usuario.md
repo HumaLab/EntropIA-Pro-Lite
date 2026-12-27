@@ -707,6 +707,12 @@ En **Entidades** podés crear, editar o eliminar personas, organizaciones, lugar
 
 Desde ese momento, las entidades del documento y Relaciones 3D leen el alias como el nombre canónico en todo el archivo, sin modificar ninguna mención. Un alias no puede apuntar a otro alias: elegí directamente el nombre final. En **Laboratorio → Alias** podés **Editar** o **Eliminar** los alias guardados. Los alias viajan con la sincronización si elegiste **Todo**.
 
+**Historial de cambios.** Si corregís el OCR, editás el texto o reprocesás un documento, consultá **Laboratorio → Alias**. El historial queda solo en este dispositivo, incluso si sincronizás los alias. Cada extracción de entidades o tripletas puede figurar como **Pendiente**, **Completada** o **Reemplazada** por un cambio posterior.
+
+Los alias guardados se conservan. **Activo** indica que la variante tiene menciones; **Sin menciones**, que ya no aparece. **Para revisar** señala menciones desactualizadas y **Conflicto de tipos**, tipos de entidad incompatibles. Los resultados anteriores al historial se conservan sin verificar hasta que cambia el texto. En las relaciones antiguas no se puede distinguir cuáles agregaste a mano.
+
+En Pro, spaCy puede actualizar las entidades automáticamente en este equipo. Lite no envía texto automáticamente para actualizar los resultados. En ambas versiones, elegí **Revisar envío** y comprobá la página o el documento, la extracción, el proveedor y el modelo. **Confirmar envío** autoriza solo ese envío externo. Si falla, no se cambia de proveedor ni de modelo automáticamente.
+
 En **Laboratorio → Alias**, usá **Tipo de entidad de los alias** para filtrar los alias guardados sin cambiar las sugerencias. Se tienen en cuenta tanto la variante como el nombre canónico. Si aparecen con varios tipos, el alias figura en cada uno. **Otros / sin tipo** reúne los que no tienen ninguna de las ocho categorías en el archivo.
 
 **Sugerencias** es una sola lista con los grupos de todos los tipos de entidad, y cada grupo indica el suyo. En **Tipo de entidad de las sugerencias**, dejá **Todos los tipos** (la opción inicial, que puede demorar más en cargar) o elegí uno de los ocho. Este filtro es independiente: no cambia el de los alias guardados ni la categoría de las referencias.

@@ -707,6 +707,12 @@ In **Entities** you can create, edit or delete people, organisations, places, da
 
 From then on, the document's entities and 3D relations read the alias as the canonical name across the whole archive, without modifying any mention. An alias cannot point to another alias: choose the final name directly. **Laboratory → Aliases** lists every alias to **Edit** or **Delete** (mentions do not change) and offers **Suggestions**: groups of names that look like the same entity. Nothing is joined automatically: each group is **Accepted** or **Discarded**. Aliases travel with sync if you chose **Everything**.
 
+**Change history.** After correcting OCR, editing text or reprocessing a document, open **Laboratory → Aliases**. The history stays on this device even if you sync aliases. Each entity or triple extraction can be **Pending**, **Completed** or **Superseded** by a later change.
+
+Saved aliases are kept. **Active** means the variant has mentions; **No mentions** means it no longer appears. **Needs review** flags outdated mentions and **Type conflict** flags incompatible entity types. Results that predate the history are kept unverified until the text changes. For older relations, there is no way to tell which ones you added manually.
+
+In Pro, spaCy can update entities automatically on this device. Lite never sends text automatically for these updates. In either edition, select **Review request** and check the page or document, extraction, provider and model. **Confirm and send** authorises only that external request. If it fails, the app does not automatically switch providers or models.
+
 In **Laboratory → Aliases**, use **Entity type of the aliases** to filter saved aliases without changing suggestions. Both the variant and the canonical name count. An alias can appear under several types. **Other / no type** includes aliases with none of the eight types in the archive.
 
 **Suggestions** is a single list with the groups of every entity type, and each group shows its own. In **Entity type of the suggestions**, leave **All types** (the initial option, which can take longer to load) or choose one of the eight: **People**, **Places**, **Organizations**, **Dates**, **Years**, **Months**, **Days** or **Times**. This filter is independent: it does not change the saved aliases filter or the reference category chosen above in **Entity type**. The actions depend on the type of the group: in **People** you can remove names or add variants; in the other types you can **Merge** or **Dismiss** each name separately.
