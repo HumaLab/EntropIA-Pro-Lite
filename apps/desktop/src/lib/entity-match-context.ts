@@ -33,11 +33,12 @@ export interface MatchContextProfile {
  */
 export const MAX_PLACES_PER_PAGE = 25
 
-interface MentionRow {
+export interface MentionRow {
   itemId: string
   assetId: string | null
-  entityType: 'person' | 'place'
+  entityType: string
   value: string
+  status: 'stale' | 'current' | 'unverified'
 }
 
 /** A distinct relation, as it was written. */
@@ -53,6 +54,18 @@ const MENTIONS_SQL = `SELECT DISTINCT item_id AS itemId, asset_id AS assetId,
    WHERE entity_type IN ('person', 'place')
      AND ${EntityRepo.aliasMention}`
 
+/** Saved aliases need every type and stale evidence; suggestions alone need neither. */
+export function loadAliasMentions(): Promise<MentionRow[]> {
+  return createTauriDbClient().select<MentionRow>(`
+    SELECT DISTINCT e.item_id AS itemId, e.asset_id AS assetId,
+           e.entity_type AS entityType, e.value, coalesce(s.status,'current') AS status
+    FROM entities e LEFT JOIN alias_evidence_status s
+      ON s.stream='entities' AND s.evidence_id=e.id
+    WHERE coalesce(e.source,'') <> 'manual_deleted'
+      AND (EXISTS (SELECT 1 FROM entity_aliases)
+           OR (e.entity_type IN ('person','place') AND coalesce(s.status,'current') <> 'stale'))`)
+}
+
 const TRIPLES_SQL = `SELECT DISTINCT subject, predicate, object FROM triples WHERE ${EntityRepo.aliasRelation}`
 
 /** Every distinct relation of the archive; always a new read. */
@@ -63,6 +76,7 @@ export function loadDistinctTriples(): Promise<TripleRow[]> {
 /** Reads the load that asks can share with others; each one missing is a new read. */
 export interface MatchContextReads {
   distinct?: DistinctReader
+  mentions?: () => Promise<MentionRow[]>
   triples?: () => Promise<TripleRow[]>
 }
 
@@ -87,11 +101,14 @@ function memoize(compute: (value: string) => string): (value: string) => string 
  */
 export async function loadMatchContext({
   distinct = readDistinctValues,
+  mentions: readMentions,
   triples: readTriples = loadDistinctTriples,
 }: MatchContextReads = {}): Promise<Map<string, MatchContextProfile>> {
   const [people, mentions, triples, resolveAlias] = await Promise.all([
     distinct(['person']),
-    createTauriDbClient().select<MentionRow>(MENTIONS_SQL),
+    readMentions
+      ? readMentions()
+      : createTauriDbClient().select<Omit<MentionRow, 'status'>>(MENTIONS_SQL),
     readTriples(),
     loadEntityAliasResolver(),
   ])
@@ -114,7 +131,10 @@ export async function loadMatchContext({
   // Item-level mentions (no asset) form a page of their own.
   const pages = new Map<string, { people: Set<string>; places: Set<string> }>()
   const knownPlaces = new Set<string>()
-  for (const { itemId, assetId, entityType, value } of mentions) {
+  for (const mention of mentions) {
+    if ('status' in mention && mention.status === 'stale') continue
+    const { itemId, assetId, entityType, value } = mention
+    if (entityType !== 'person' && entityType !== 'place') continue
     const pageKey = JSON.stringify([itemId, assetId])
     let page = pages.get(pageKey)
     if (!page) {

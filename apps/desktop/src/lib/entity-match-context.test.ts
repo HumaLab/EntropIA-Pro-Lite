@@ -14,8 +14,14 @@ import {
 import { invalidateEntityAliases } from './entity-aliases'
 import { loadAliasKinds } from './entity-alias-kinds'
 import { checkTypedMerge } from './entity-typed-store'
-import { readDistinctValues } from './entity-distinct'
-import { MAX_PLACES_PER_PAGE, loadDistinctTriples, loadMatchContext } from './entity-match-context'
+import { loadAliasRevisions } from './alias-revisions'
+import { readDistinctValues, shareRead } from './entity-distinct'
+import {
+  MAX_PLACES_PER_PAGE,
+  loadAliasMentions,
+  loadDistinctTriples,
+  loadMatchContext,
+} from './entity-match-context'
 
 const { state } = vi.hoisted(() => ({
   state: { client: null as unknown, store: null as unknown },
@@ -348,7 +354,20 @@ describe('loadMatchContext', () => {
     expect(await loadDistinctTriples()).toEqual([
       { subject: 'Ana Paz', predicate: 'visits', object: 'Lima' },
     ])
-    const context = await loadMatchContext()
+    mention('custom-only', 'custom', 'Luis Paz')
+    expect(await loadAliasMentions()).not.toContainEqual(
+      expect.objectContaining({ entityType: 'custom' })
+    )
+    alias('Paz', 'Ana Paz')
+    const standalone = await loadMatchContext()
+    const mentions = shareRead(loadAliasMentions)
+    const [context, revisions] = await Promise.all([
+      loadMatchContext({ mentions }),
+      loadAliasRevisions(mentions),
+    ])
+    expect(context).toEqual(standalone)
+    expect(revisions.classify(saved[0]!)).toBe('review')
+    expect(revisions.classify({ alias: 'Luis Paz', canonical: 'Luis' })).toBe('conflict')
     expect(context.get('luis paz')).toMatchObject({ documents: ['keep'], places: [] })
     expect(context.get('ana paz')).toEqual({
       name: 'Ana Paz',
