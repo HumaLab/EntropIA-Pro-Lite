@@ -15,7 +15,21 @@
   const total = $derived(Math.max(1, Math.ceil(snapshot.changes.length / 10)))
   let selected = $state(1)
   const page = $derived(Math.min(selected, total))
-  const rows = $derived(snapshot.changes.slice((page - 1) * 10, page * 10))
+  const rows = $derived(
+    snapshot.changes.slice((page - 1) * 10, page * 10).map((change) => {
+      const item = change.title || change.itemId
+      const source = `${t('aliasRevisions.page')} ${change.page ?? change.assetId}`
+      const date = new Date(change.changedAt)
+      const actions = streams.map((stream) => {
+        const label = t(`aliasRevisions.${stream}`)
+        const scope = change.pending.find((entry) => entry.stream === stream)
+        const target = `${item} · ${scope?.assetId === null ? t('aliasRevisions.document') : source} · ${label}`
+        const active = request?.scope === scope ? request : null
+        return { stream, label, scope, target, active }
+      })
+      return { change, item, source, date, actions }
+    })
+  )
   let expanded = $state(false)
 
   // Overrides last only for this snapshot. Leaving the page also revokes consent.
@@ -77,10 +91,7 @@
     <p>{t('aliasRevisions.empty')}</p>
   {:else}
     <ol>
-      {#each rows as change (change.changeId)}
-        {const item = $derived(change.title || change.itemId)}
-        {const source = $derived(`${t('aliasRevisions.page')} ${change.page ?? change.assetId}`)}
-        {const date = $derived(new Date(change.changedAt))}
+      {#each rows as { change, item, source, date, actions } (change.changeId)}
         <li>
           <strong>{item} · {source}</strong>
           <p>
@@ -88,14 +99,8 @@
               change.reason
             )}
           </p>
-          {#each streams as stream (stream)}
-            {const label = $derived(t(`aliasRevisions.${stream}`))}
-            {const scope = $derived(change.pending.find((entry) => entry.stream === stream))}
+          {#each actions as { stream, label, scope, target, active } (stream)}
             {#if scope && !completed.includes(scope)}
-              {const target = $derived(
-                `${item} · ${scope.assetId === null ? t('aliasRevisions.document') : source} · ${label}`
-              )}
-              {const active = $derived(request?.scope === scope ? request : null)}
               <div class="row">
                 <span>{label} · {t('aliasRevisions.pending')}</span>
                 {#if active?.phase !== 'ready'}
