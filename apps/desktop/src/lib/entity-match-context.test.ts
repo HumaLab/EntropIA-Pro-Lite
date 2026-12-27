@@ -138,6 +138,28 @@ it('keeps standalone store writes and replacement working without local revision
 describe('loadMatchContext', () => {
   beforeEach(() => sqlite.exec(revisionSchema))
 
+  it('uses the page once in both shared and standalone Alias context', async () => {
+    mention('doc', 'person', 'Ana')
+    mention('doc', 'person', 'Ana', { page: 'p' })
+    mention('doc', 'place', 'Lima', { page: 'p' })
+    mention('doc', 'place', 'Quito')
+    sqlite.exec(`
+      INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+        VALUES ('x','p','Ana Lima Quito','ocr',0);
+      UPDATE entities SET end_offset=3 WHERE value='Ana';
+      INSERT INTO alias_evidence_revisions
+        SELECT stream,evidence_id,change_id FROM alias_evidence_status;
+    `)
+    alias('Ana', 'Ana Paz')
+    const mentions = shareRead(loadAliasMentions)
+    const standalone = await loadMatchContext()
+    expect(await loadMatchContext({ mentions })).toEqual(standalone)
+    expect(standalone.get('ana')?.places).toEqual(['lima'])
+    expect((await mentions()).filter(({ value }) => value === 'Ana')).toEqual([
+      expect.objectContaining({ assetId: 'p' }),
+    ])
+  })
+
   it('returns an empty map for an empty archive', async () => {
     expect(await loadMatchContext()).toEqual(new Map())
   })

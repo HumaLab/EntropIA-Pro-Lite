@@ -6,7 +6,11 @@ import { dirname, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DbClient } from '@entropia/store'
 import { emptyAuthorityState } from './entity-authorities'
-import { loadOrganizationAcronyms, loadOrganizationContext } from './entity-organization-context'
+import {
+  loadOrganizationAcronyms,
+  loadOrganizationContext,
+  loadOrganizationSpellings,
+} from './entity-organization-context'
 
 const { state } = vi.hoisted(() => ({ state: { client: null as unknown } }))
 vi.mock('./tauri-db-client', () => ({ createTauriDbClient: () => state.client }))
@@ -236,6 +240,27 @@ it('reuses relations that were already read instead of reading them again', asyn
   await expect(
     loadOrganizationAcronyms({ aliases, state: emptyAuthorityState(), loadTriples })
   ).rejects.toThrow('db locked')
+})
+
+it('counts a shared spelling once and ignores stale page claims', async () => {
+  mention('doc', 'CGT')
+  mention('doc', 'CGT')
+  sqlite.exec(`
+    INSERT INTO assets(id,item_id,path,type,created_at) VALUES ('p','doc','','image',0);
+    INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+      VALUES ('x','p','CGT','ocr',0);
+    UPDATE entities SET end_offset=3;
+    UPDATE entities SET asset_id='p' WHERE id='e1';
+    INSERT INTO alias_evidence_revisions
+      SELECT stream,evidence_id,change_id FROM alias_evidence_status;
+  `)
+  expect(await loadOrganizationSpellings()).toEqual([{ value: 'CGT', mentions: 1 }])
+  sqlite.exec(`
+    UPDATE extractions SET text_content='CGT.' WHERE asset_id='p';
+    INSERT OR REPLACE INTO alias_evidence_revisions
+      SELECT stream,evidence_id,change_id FROM alias_evidence_status WHERE asset_id IS NULL;
+  `)
+  expect(await loadOrganizationSpellings()).toEqual([{ value: 'CGT', mentions: 1 }])
 })
 
 it('rejects when the archive cannot be read', async () => {
