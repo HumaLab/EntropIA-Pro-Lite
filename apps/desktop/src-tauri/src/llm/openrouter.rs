@@ -227,7 +227,7 @@ fn should_drop_reasoning(failure: &RequestFailure, request: &ChatCompletionReque
 #[derive(Debug)]
 pub(crate) struct ChatCompletion {
     pub text: String,
-    pub(super) complete: bool,
+    pub(crate) complete: bool,
     pub model_id: String,
     pub input_tokens: Option<u64>,
 }
@@ -305,6 +305,11 @@ fn alias_answer(body: &[u8]) -> Option<String> {
         return None;
     }
     choice.message?.content
+}
+
+#[cfg(test)]
+pub(crate) fn test_chat_completion(body: &str) -> ChatCompletion {
+    parse_chat_completion_body(body, "test").unwrap()
 }
 
 #[test]

@@ -194,6 +194,44 @@ fn confirmed_replacements_do_not_sync_but_manual_writes_still_do() {
 }
 
 #[test]
+fn confirmed_ner_protects_occurrences_before_dedup_and_never_clears_on_suppression() {
+    let (mut db, mut scope) = archive();
+    scope.stream = Kind::Entities;
+    let text = "Lima Norte y Lima";
+    db.execute("UPDATE extractions SET text_content=?1", [text])
+        .unwrap();
+    scope.change_id = crate::alias_revisions::current_revision(&db, "i", Some("a")).unwrap();
+    let confirmed = preview(&mut db, &scope).unwrap();
+    let parse = |raw: &str| {
+        Output::Entities(ner::openrouter::parse_alias_entities(text, raw, "test").unwrap())
+    };
+    let first = r#"{"type":"LOC","value":"Lima","start_offset":0,"end_offset":4}"#;
+    let second = r#"{"type":"LOC","value":"Lima","start_offset":13,"end_offset":17}"#;
+    let protected = parse(&format!("[{first}]"));
+    let both = parse(&format!("[{first},{second},{second}]"));
+    db.execute_batch(
+        "INSERT INTO entities(id,item_id,asset_id,entity_type,value,source,start_offset,end_offset)
+         VALUES ('m','i','a','place','Lima Norte','manual',0,10),
+                ('old','i','a','place','Old','llm',0,3);",
+    )
+    .unwrap();
+    let state = |db: &Connection| -> (String, i64) {
+        db.query_row(
+            "SELECT group_concat(value || ':' || start_offset || '-' || end_offset),
+          (SELECT count(*) FROM alias_revision_completions)
+          FROM (SELECT * FROM entities ORDER BY start_offset,id)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    };
+    assert!(!finish(&mut db, &scope, &confirmed, protected));
+    assert_eq!(state(&db), ("Lima Norte:0-10,Old:0-3".into(), 0));
+    assert!(finish(&mut db, &scope, &confirmed, both));
+    assert_eq!(state(&db), ("Lima Norte:0-10,Lima:13-17".into(), 1));
+}
+
+#[test]
 fn remote_entities_preserve_decisions_without_certifying_pins() {
     let (mut db, mut scope) = archive();
     scope.stream = Kind::Entities;
