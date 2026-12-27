@@ -719,8 +719,10 @@
                 {const score = $derived(Math.round(result.score))}
                 <span class="entity-aliases__variant">
                   <span
-                    class="entity-aliases__alias"
-                    class:entity-aliases__alias--left-out={leftOut}
+                    class={[
+                      'entity-aliases__alias',
+                      { 'entity-aliases__alias--left-out': leftOut },
+                    ]}
                     data-testid={leftOut
                       ? 'entity-alias-suggestion-left-out'
                       : 'entity-alias-suggestion-variant'}
