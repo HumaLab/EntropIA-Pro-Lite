@@ -227,6 +227,7 @@ fn should_drop_reasoning(failure: &RequestFailure, request: &ChatCompletionReque
 #[derive(Debug)]
 pub(crate) struct ChatCompletion {
     pub text: String,
+    pub(super) complete: bool,
     pub model_id: String,
     pub input_tokens: Option<u64>,
 }
@@ -309,8 +310,13 @@ fn alias_answer(body: &[u8]) -> Option<String> {
 #[test]
 fn alias_inference_requires_a_complete_answer_even_for_empty_results() {
     for reason in ["length", "error", "content_filter", "stop"] {
-        let body = format!(r#"{{"choices":[{{"finish_reason":"{reason}","message":{{"content":"[]"}}}}]}}"#);
+        let body = format!(
+            r#"{{"choices":[{{"finish_reason":"{reason}","message":{{"content":"[]"}}}}]}}"#
+        );
         assert_eq!(alias_answer(body.as_bytes()).is_some(), reason == "stop");
+        let answer = parse_chat_completion_body(&body, "requested").unwrap();
+        assert_eq!(answer.complete, reason == "stop");
+        assert_eq!(answer.text, "[]"); // Other flows still receive non-stop content.
     }
 }
 
@@ -329,6 +335,7 @@ fn parse_chat_completion_body(
     if let Some(error) = parsed.error {
         return Err(RequestFailure::Payload(error.describe()));
     }
+    let single_choice = parsed.choices.len() == 1;
     let choice = parsed
         .choices
         .into_iter()
@@ -340,6 +347,7 @@ fn parse_chat_completion_body(
     match choice.message.and_then(|message| message.content) {
         Some(content) => Ok(ChatCompletion {
             text: content.trim().to_owned(),
+            complete: single_choice && choice.finish_reason.as_deref() == Some("stop"),
             model_id: parsed
                 .model
                 .as_str()
@@ -639,7 +647,9 @@ impl OpenRouterClient {
         };
         let request = match (route.provider, sender.custom_endpoint.as_deref()) {
             (FlowProvider::Custom, Some(url)) => sender.client.post(url),
-            (FlowProvider::OpenRouter, None) => sender.client.post(OPENROUTER_CHAT_URL)
+            (FlowProvider::OpenRouter, None) => sender
+                .client
+                .post(OPENROUTER_CHAT_URL)
                 .bearer_auth(&sender.api_key)
                 .header("HTTP-Referer", "https://hlab.com.ar/")
                 .header("X-Title", "EntropIA"),

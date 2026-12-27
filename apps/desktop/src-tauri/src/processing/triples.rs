@@ -22,6 +22,7 @@ pub const TRIPLES_TASK_CONTRACT: &str = "triples:v1";
 #[derive(Debug, Clone)]
 pub struct TriplesComputeOutput {
     pub item_id: String,
+    pub change_id: i64,
     pub triples: Vec<LlmTriple>,
 }
 
@@ -33,9 +34,21 @@ pub fn publish_triples_output(
     output: &TriplesComputeOutput,
 ) -> Result<(), String> {
     if output.triples.is_empty() {
+        let current =
+            crate::alias_revisions::current_revision(conn, &output.item_id, Some(asset_id))
+                .map_err(|e| e.to_string())?;
+        if current != output.change_id {
+            return Err("Stale triple extraction".into());
+        }
         return Ok(());
     }
-    crate::llm::replace_triples_for_asset(conn, &output.item_id, asset_id, &output.triples)
+    crate::llm::publish_triples(
+        conn,
+        &output.item_id,
+        Some(asset_id),
+        output.change_id,
+        &output.triples,
+    )
 }
 
 pub struct TriplesExecutor {
@@ -107,14 +120,21 @@ impl Executor for TriplesExecutor {
             &self.db_path,
             &task.asset_id,
         ) {
-            Ok(triples) => {
+            Ok((source_item, change_id, triples)) => {
+                if source_item != item_id {
+                    return fatal("source_deleted", "Triple source changed".into());
+                }
                 let count = triples.len();
                 done(
                     ExecOutput::Success {
                         outcome: if count == 0 { "no_triples" } else { "triples" }.to_string(),
                         receipt: format!(r#"{{"triples":{count}}}"#),
                     },
-                    Some(TriplesComputeOutput { item_id, triples }),
+                    Some(TriplesComputeOutput {
+                        item_id,
+                        change_id,
+                        triples,
+                    }),
                 )
             }
             // Same mapping as NER: missing key parks, transport retries, the rest fails.
@@ -135,6 +155,16 @@ impl Executor for TriplesExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn revision(conn: &Connection) -> i64 {
+        crate::alias_revisions::current_revision(conn, "i1", Some("a1")).unwrap()
+    }
+
+    fn publish(conn: &Connection, output: &TriplesComputeOutput) {
+        let tx = conn.unchecked_transaction().unwrap();
+        publish_triples_output(&tx, "a1", output).unwrap();
+        tx.commit().unwrap();
+    }
 
     fn triple(subject: &str) -> LlmTriple {
         LlmTriple {
@@ -164,20 +194,18 @@ mod tests {
 
     fn publish_with_text(text: &str, evidence: LlmTriple) -> Connection {
         let conn = triples_db();
-        conn.execute_batch(
-            "CREATE TABLE extractions (asset_id TEXT, text_content TEXT, created_at INTEGER);",
-        )
-        .unwrap();
         conn.execute(
-            "INSERT INTO extractions (asset_id, text_content, created_at) VALUES ('a1', ?1, 0)",
+            "INSERT INTO extractions (id, asset_id, text_content, method, created_at)
+             VALUES ('x', 'a1', ?1, 'ocr', 0)",
             [text],
         )
         .unwrap();
         let output = TriplesComputeOutput {
             item_id: "i1".to_string(),
+            change_id: revision(&conn),
             triples: vec![evidence],
         };
-        publish_triples_output(&conn, "a1", &output).unwrap();
+        publish(&conn, &output);
         conn
     }
 
@@ -241,9 +269,10 @@ mod tests {
         let conn = triples_db();
         let output = TriplesComputeOutput {
             item_id: "i1".to_string(),
+            change_id: revision(&conn),
             triples: vec![with_evidence("el barco llevó cueros.")],
         };
-        publish_triples_output(&conn, "a1", &output).unwrap();
+        publish(&conn, &output);
         assert_eq!(
             evidence_row(&conn),
             (Some("el barco llevó cueros.".to_string()), None, None)
@@ -251,12 +280,14 @@ mod tests {
     }
 
     fn triples_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::repairs::migrate_archive(&mut conn).unwrap();
+        crate::alias_revisions::install(&mut conn).unwrap();
         conn.execute_batch(
-            "CREATE TABLE triples (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, asset_id TEXT,
-               subject TEXT NOT NULL, predicate TEXT NOT NULL, object TEXT NOT NULL,
-               created_at INTEGER NOT NULL DEFAULT 0, evidence_text TEXT,
-               evidence_start INTEGER, evidence_end INTEGER);
+            "INSERT INTO collections(id,name,created_at,updated_at) VALUES ('c','C',1,1);
+             INSERT INTO items(id,title,collection_id,created_at,updated_at) VALUES ('i1','I','c',1,1);
+             INSERT INTO assets(id,item_id,path,type,created_at)
+               VALUES ('a1','i1','a','image',1),('a2','i1','b','image',1);
              INSERT INTO triples (id, item_id, asset_id, subject, predicate, object)
                VALUES ('old', 'i1', 'a1', 'Viejo', 'era', 'previo'),
                       ('other', 'i1', 'a2', 'Otra', 'página', 'intacta');",
@@ -276,15 +307,68 @@ mod tests {
     }
 
     #[test]
+    fn stale_batch_cannot_replace_or_certify_a_new_revision() {
+        let conn = triples_db();
+        let output = TriplesComputeOutput {
+            item_id: "i1".to_string(),
+            change_id: revision(&conn),
+            triples: vec![triple("Barco")],
+        };
+        conn.execute_batch(
+            "INSERT INTO extractions (id, asset_id, text_content, method, created_at)
+             VALUES ('x', 'a1', 'changed', 'ocr', 0)",
+        )
+        .unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        assert!(publish_triples_output(&tx, "a1", &output).is_err());
+        tx.rollback().unwrap();
+        assert_eq!(subjects(&conn, "a1"), ["Viejo"]);
+        assert_eq!(
+            conn.query_row("SELECT count(*) FROM alias_revision_completions", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
     fn publishing_replaces_only_this_assets_triples() {
         let conn = triples_db();
         let output = TriplesComputeOutput {
             item_id: "i1".to_string(),
+            change_id: revision(&conn),
             triples: vec![triple("Barco"), triple("Fragata")],
         };
-        publish_triples_output(&conn, "a1", &output).unwrap();
+        publish(&conn, &output);
         assert_eq!(subjects(&conn, "a1"), ["Barco", "Fragata"]);
         assert_eq!(subjects(&conn, "a2"), ["Otra"]);
+    }
+
+    #[test]
+    fn publishing_preserves_manual_id_and_certifies_only_new_automatic_rows() {
+        let conn = triples_db();
+        conn.execute_batch(
+            "INSERT INTO alias_manual_writes(id,item_id,asset_id,subject,predicate,object,created_at)
+             VALUES ('manual','i1','a1','Barco','llevó','cueros',1);",
+        )
+        .unwrap();
+        let output = TriplesComputeOutput {
+            item_id: "i1".to_string(),
+            change_id: revision(&conn),
+            triples: vec![triple("Barco"), triple("Fragata"), triple("Fragata")],
+        };
+        publish(&conn, &output);
+        assert_eq!(subjects(&conn, "a1"), ["Barco", "Fragata"]);
+        let ids: (String, String) = conn
+            .query_row(
+                "SELECT m.triple_id,t.subject FROM alias_manual_triples m, triples t
+                 JOIN alias_evidence_status s ON s.evidence_id=t.id AND s.stream='triples'
+                 WHERE s.status='current'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(ids, ("manual".into(), "Fragata".into()));
     }
 
     #[test]
@@ -292,9 +376,10 @@ mod tests {
         let conn = triples_db();
         let output = TriplesComputeOutput {
             item_id: "i1".to_string(),
+            change_id: revision(&conn),
             triples: Vec::new(),
         };
-        publish_triples_output(&conn, "a1", &output).unwrap();
+        publish(&conn, &output);
         assert_eq!(subjects(&conn, "a1"), ["Viejo"]);
     }
 }

@@ -63,6 +63,63 @@ pub fn publish(
             Some(message),
         )
     })??;
+    record_completion(
+        &tx,
+        item_id,
+        asset_id,
+        change_id,
+        stream,
+        local || confirmed_entities,
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
+
+pub(crate) fn current_revision(
+    db: &Connection,
+    item_id: &str,
+    asset_id: Option<&str>,
+) -> Result<i64> {
+    db.query_row(
+        "SELECT change_id FROM alias_revision_scopes WHERE item_id=?1 AND asset_id IS ?2",
+        params![item_id, asset_id],
+        |row| row.get(0),
+    )
+}
+
+/// Legacy jobs already own a transaction and their normal sync policy.
+/// Propagate any error so stale results cannot commit with a fresh proof.
+pub(crate) fn certify(
+    tx: &Connection,
+    item_id: &str,
+    asset_id: Option<&str>,
+    change_id: i64,
+    stream: &str,
+) -> Result<()> {
+    if tx.is_autocommit() {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    if current_revision(tx, item_id, asset_id)? != change_id {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+    record_completion(
+        tx,
+        item_id,
+        asset_id,
+        change_id,
+        stream,
+        stream == "entities",
+    )
+}
+
+fn record_completion(
+    tx: &Connection,
+    item_id: &str,
+    asset_id: Option<&str>,
+    change_id: i64,
+    stream: &str,
+    exclude_pins: bool,
+) -> Result<()> {
     tx.execute(
         "INSERT INTO alias_evidence_revisions(stream,evidence_id,change_id)
          SELECT stream,evidence_id,?3 FROM alias_automatic_evidence
@@ -70,21 +127,14 @@ pub fn publish(
            AND (NOT ?5 OR NOT EXISTS (SELECT 1 FROM entities WHERE id=evidence_id
              AND (manual_lat IS NOT NULL OR manual_lon IS NOT NULL)))
          ON CONFLICT(stream,evidence_id) DO UPDATE SET change_id=excluded.change_id",
-        params![
-            item_id,
-            asset_id,
-            change_id,
-            stream,
-            local || confirmed_entities
-        ],
+        params![item_id, asset_id, change_id, stream, exclude_pins],
     )?;
     tx.execute(
         "INSERT INTO alias_revision_completions(item_id,asset_id,change_id,stream)
          VALUES (?1,?2,?3,?4)",
         params![item_id, asset_id, change_id, stream],
     )?;
-    tx.commit()?;
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]
