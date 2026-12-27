@@ -173,6 +173,17 @@ export class TripleRepo {
       : undefined
     await this.db.delete(triples).where(and(eq(triples.itemId, itemId), automatic))
     if (rows.length === 0) return
+    if (automatic) {
+      const manual = await this.db
+        .select()
+        .from(triples)
+        .where(and(eq(triples.itemId, itemId), sql`NOT (${automatic})`))
+      const key = (row: NewTriple) =>
+        JSON.stringify([row.assetId ?? null, row.subject, row.predicate, row.object])
+      const preserved = new Set(manual.map(key))
+      rows = rows.filter((row) => !preserved.has(key(row)))
+      if (rows.length === 0) return
+    }
 
     await this.db.insert(triples).values(
       rows.map((row) => ({

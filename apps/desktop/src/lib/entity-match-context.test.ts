@@ -283,6 +283,22 @@ describe('loadMatchContext', () => {
     expect(await loadDistinctTriples()).toEqual([corrected])
   })
 
+  it('keeps one manual copy per scope across repeated matching extractions', async () => {
+    mention('doc', 'person', 'Ana', { page: 'page' })
+    const relation = { subject: 'Ana', predicate: 'visits', object: 'Lima' }
+    const manual = await relations.create({ itemId: 'doc', ...relation })
+    const page = { ...relation, assetId: 'page' }
+    for (let i = 0; i < 2; i++) {
+      await relations.replaceByItemId('doc', [relation, page])
+      const rows = await relations.findByItemId('doc')
+      expect(rows).toHaveLength(2)
+      expect(rows).toContainEqual(manual)
+      expect(rows).toContainEqual(expect.objectContaining(page))
+    }
+    await relations.replaceByItemId('doc', [])
+    expect(await relations.findByItemId('doc')).toEqual([manual])
+  })
+
   it('rechecks alias types and collisions against the changed page and item, not its siblings', async () => {
     mention('doc', 'person', 'Ana Paz', { page: 'edited' })
     mention('doc', 'person', 'Ana Paz', { page: 'other' })
