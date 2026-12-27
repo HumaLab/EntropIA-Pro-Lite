@@ -181,3 +181,24 @@ fn failed_result_storage_rolls_back_replacement_and_certification() {
     assert!(persist_completed_job_output(&db, &job, REPLY).is_err());
     assert_unchanged(&db);
 }
+
+#[test]
+fn empty_text_reports_the_requested_triple_scope() {
+    let db = archive();
+    db.execute_batch("UPDATE extractions SET text_content=' '")
+        .unwrap();
+    let item = LlmJob::ExtractTriples {
+        item_id: "i".into(),
+    };
+    let asset = LlmJob::ExtractTriplesAsset {
+        asset_id: "a".into(),
+    };
+    assert_eq!(
+        triple_input(&db, &item).err().unwrap(),
+        "No text available for triple extraction"
+    );
+    assert_eq!(
+        triple_input(&db, &asset).err().unwrap(),
+        "No text available for triple extraction on this asset"
+    );
+}

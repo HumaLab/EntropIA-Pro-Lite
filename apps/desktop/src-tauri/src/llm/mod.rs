@@ -1446,7 +1446,11 @@ fn triple_input(
         None => text_provider::get_item_text(&tx, &item_id)?,
     };
     if text.trim().is_empty() {
-        return Err("No text available for triple extraction".into());
+        return Err(if asset_id.is_some() {
+            "No text available for triple extraction on this asset".into()
+        } else {
+            "No text available for triple extraction".into()
+        });
     }
     let snapshot = TripleSnapshot {
         item_id,
