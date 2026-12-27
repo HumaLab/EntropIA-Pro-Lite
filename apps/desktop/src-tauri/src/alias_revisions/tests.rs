@@ -65,6 +65,53 @@ fn legacy_survives_install_and_rollback_but_not_a_committed_edit() -> Result<()>
 }
 
 #[test]
+fn startup_audit_preserves_revision_tracking_and_repairs_manual_writes() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive.sqlite");
+    let audit =
+        |db: &mut Connection| crate::db::schema_audit::audit_and_repair(db, dir.path()).unwrap();
+    let mut db = crate::db::open::open_archive_connection(&path).unwrap();
+    seed(&mut db)?;
+    install(&mut db)?;
+    audit(&mut db);
+    db.execute_batch("UPDATE extractions SET text_content='changed';")?;
+    assert_eq!(ids(&db, "stale")?, "a,i,ta,ti");
+    drop(db);
+    let mut db = crate::db::open::open_archive_connection(&path).unwrap();
+    crate::db::repairs::migrate_archive(&mut db).unwrap();
+    install(&mut db)?;
+    assert!(audit(&mut db).is_clean());
+    assert_eq!(ids(&db, "stale")?, "a,i,ta,ti");
+    let edit: String = db.query_row(
+        "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='alias_manual_edit'",
+        [],
+        |row| row.get(0),
+    )?;
+    db.execute_batch(
+        "DROP VIEW alias_manual_writes;
+         CREATE VIEW alias_manual_writes AS SELECT * FROM triples WHERE 0;
+         CREATE TRIGGER alias_manual_create INSTEAD OF INSERT ON alias_manual_writes
+         BEGIN SELECT 1; END;",
+    )?;
+    // A canonical trigger must also be restored when its parent view is dropped.
+    db.execute_batch(&edit)?;
+    assert!(!audit(&mut db).is_clean());
+    assert!(audit(&mut db).is_clean());
+    db.execute_batch(
+        "INSERT INTO alias_manual_writes(id,item_id,subject,predicate,object,created_at)
+         VALUES ('human','i','A','is','B',1);
+         UPDATE alias_manual_writes SET object='C' WHERE id='human';",
+    )?;
+    let value: String = db.query_row(
+        "SELECT object FROM triples JOIN alias_manual_triples ON triple_id=id WHERE id='human'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(value, "C");
+    Ok(())
+}
+
+#[test]
 fn tracks_first_revision_and_reprocessing_without_duplicate_history() -> Result<()> {
     let mut db = Connection::open_in_memory()?;
     seed(&mut db)?;

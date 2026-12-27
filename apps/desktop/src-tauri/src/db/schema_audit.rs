@@ -109,6 +109,8 @@ pub(crate) fn audit_and_repair(
     let mut canonical = build_canonical(data_dir)?;
     super::commands::graph::marks::include_in_audit(conn, &mut canonical)
         .map_err(|error| format!("Failed to build canonical graph triggers: {error}"))?;
+    include_alias_revisions(conn, &mut canonical)
+        .map_err(|error| format!("Failed to verify local alias schema: {error}"))?;
     let canonical_build_ms = started.elapsed().as_millis();
 
     let canonical_objects = read_objects(&canonical)?;
@@ -139,7 +141,11 @@ pub(crate) fn audit_and_repair(
             None => true,
             Some(real) => dropped_keys.contains(key) || real != expected,
         };
-        if !needs_repair {
+        // SQLite drops INSTEAD OF triggers with their view, even when the
+        // trigger itself had the canonical definition at inspection time.
+        let loses_view = expected.object_type == "trigger"
+            && dropped_keys.contains(&("view".to_owned(), expected.tbl_name.clone()));
+        if !needs_repair && !loses_view {
             continue;
         }
         if expected.object_type == "trigger" && expected.name.starts_with("trg_sync_") {
@@ -174,6 +180,7 @@ pub(crate) fn audit_and_repair(
     for object in &report.dropped {
         drop_object(&transaction, object)?;
     }
+    recreate.sort_by_key(|object| object.object_type == "trigger");
     for object in &recreate {
         transaction.execute_batch(&object.sql).map_err(|error| {
             format!(
@@ -191,6 +198,29 @@ pub(crate) fn audit_and_repair(
         .map_err(|error| format!("Failed to commit the schema audit: {error}"))?;
 
     Ok(report)
+}
+
+/// Revision tracking is local, not part of the synchronized migrations.
+/// Only the embedded DDL supplies trusted objects, never the archive's SQL.
+fn include_alias_revisions(conn: &Connection, canonical: &mut Connection) -> rusqlite::Result<()> {
+    fn tables(db: &Connection) -> rusqlite::Result<Vec<String>> {
+        let mut query = db.prepare(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name IN
+             ('alias_revision_changes','alias_revision_completions',
+              'alias_manual_triples','alias_evidence_revisions') ORDER BY name",
+        )?;
+        let rows = query.query_map([], |row| row.get(0))?;
+        rows.collect()
+    }
+    let actual = tables(conn)?;
+    if actual.is_empty() {
+        return Ok(());
+    }
+    crate::alias_revisions::install(canonical)?;
+    if actual != tables(canonical)? {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    Ok(())
 }
 
 /// Builds the canonical trigger/view set in memory: the migrations the runner
