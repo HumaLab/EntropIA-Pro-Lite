@@ -91,12 +91,17 @@ pub(crate) fn infer(
 }
 
 fn parse(flow: GenerationFlow, text: &str, raw: &str, model: &str) -> Result<Output, String> {
+    // Serde also accepts positional arrays for structs. Only named records
+    // can authorize replacement; keep typed decoding strict about duplicate keys.
+    serde_json::from_str::<Vec<serde_json::Map<String, serde_json::Value>>>(raw)
+        .map_err(|_| INVALID_RESPONSE)?;
     match flow {
         GenerationFlow::Ner => openrouter::parse_alias_entities(text, raw, model)
             .map(Output::Entities)
             .ok_or_else(|| INVALID_RESPONSE.into()),
         GenerationFlow::Triplets => {
-            let triples: Vec<LlmTriple> = serde_json::from_str(raw).map_err(|_| INVALID_RESPONSE)?;
+            let triples: Vec<LlmTriple> =
+                serde_json::from_str(raw).map_err(|_| INVALID_RESPONSE)?;
             let cleaned = triples
                 .into_iter()
                 .map(LlmTriple::cleaned)
