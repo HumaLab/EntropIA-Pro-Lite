@@ -87,11 +87,16 @@ function dayNumber(token: string): number {
   return word >= 0 ? word + 1 : Number.parseInt(token, 10)
 }
 
+function isJulian(year: number, month: number, day: number): boolean {
+  return year < 1582 || (year === 1582 && (month < 10 || (month === 10 && day <= 4)))
+}
+
 function daysInMonth(month: number, year: number | null): number {
   if (month !== 2) return DAYS_IN_MONTH[month - 1] ?? 0
   // Without a year, 29 February is possible. Before the 1582 reform every fourth year was leap.
   const leap =
-    year === null || (year % 4 === 0 && (year <= 1582 || year % 100 !== 0 || year % 400 === 0))
+    year === null ||
+    (year % 4 === 0 && (isJulian(year, 2, 29) || year % 100 !== 0 || year % 400 === 0))
   return leap ? 29 : 28
 }
 
@@ -148,7 +153,14 @@ function parseWeekdayDate(text: string): ParsedTemporal | null {
   const parsed = parseNumericDate(match[2]!) ?? parseTextualDate(match[2]!)
   const [day, name, year] = parsed?.canonical.split(' de ') ?? []
   if (!parsed || !day || !name || !year) return null
-  const calendar = new Date(Date.UTC(Number(year), indexOfName(MONTHS, name), Number(day)))
+  const y = Number(year)
+  const month = indexOfName(MONTHS, name) + 1
+  const d = Number(day)
+  // Date uses Gregorian rules throughout. Convert Julian dates by counting the
+  // omitted century leap days; this year's adjustment starts only in March.
+  const centuries = Math.floor((month <= 2 ? y - 1 : y) / 100)
+  const offset = isJulian(y, month, d) ? centuries - Math.floor(centuries / 4) - 2 : 0
+  const calendar = new Date(Date.UTC(y, month - 1, d + offset))
   return calendar.getUTCDay() === weekday ? parsed : null
 }
 

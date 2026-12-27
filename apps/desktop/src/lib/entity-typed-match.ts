@@ -47,10 +47,8 @@ interface Group {
 /** What a name reads as, or null when nothing certain can be said. */
 type Identify = (name: string) => { id: string; standard?: string } | null
 
-/** One key per name, the one aliases use; composed and decomposed accents are the same. */
-export function keyOf(name: string): string {
-  return normalizeEntityAliasKey(name.normalize('NFC'))
-}
+/** Reading keys can fold Unicode; saved aliases resolve only their exact store key. */
+export const keyOf = normalizeEntityAliasKey
 
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
@@ -161,7 +159,11 @@ function placesNamed(geo: readonly GeoEntry[], key: string): GeoEntry[] {
 }
 
 function placeIdentity(geo: readonly GeoEntry[], references: readonly string[]): Identify {
-  const catalogued = new Set(references.map(placeKey))
+  const catalogued = new Map<string, number>()
+  for (const reference of references) {
+    const key = placeKey(reference)
+    catalogued.set(key, (catalogued.get(key) ?? 0) + 1)
+  }
   const entriesOf = (key: string) => placesNamed(geo, key)
   return (name) => {
     const key = placeKey(name)
@@ -172,9 +174,12 @@ function placeIdentity(geo: readonly GeoEntry[], references: readonly string[]):
     if (homonyms.length > 0) return catalogued.has(key) ? { id: `name:${key}` } : null
     // «Ciudad de México» cannot become «México», the country as well; but «Capital
     // Federal» is «Buenos Aires» although some town has that name too.
-    const others = entriesOf(placeKey(entry.name)).filter(({ id }) => id !== entry.id)
+    const standardKey = placeKey(entry.name)
+    const others = entriesOf(standardKey).filter(({ id }) => id !== entry.id)
     const certain =
       others.length === 0 || (entry.kind !== 'city' && others.every(({ kind }) => kind === 'city'))
+    // Only a shared standard lives in a separate group from its local references.
+    if (certain && others.length > 0 && (catalogued.get(standardKey) ?? 0) > 1) return null
     return { id: `geo:${entry.id}`, standard: certain ? entry.name : undefined }
   }
 }
@@ -241,7 +246,11 @@ function readSuggestions(input: TypedSuggestionInput) {
     else aliasesByCanonical.set(key, [alias])
   }
   const isExcluded = createExclusionLookup(state)
-  const rejected = new Set(state.exclusions.flatMap(({ a, b }) => [keyOf(a), keyOf(b)]))
+  // Exclusions, unlike saved aliases, compare NFC spellings.
+  const exclusionKey = (name: string) => keyOf(name.normalize('NFC'))
+  const rejected = new Set(
+    state.exclusions.flatMap(({ a, b }) => [exclusionKey(a), exclusionKey(b)])
+  )
 
   function canonicalOf(group: Group, open: Name[]): string | null {
     if (group.references.length === 1) return group.references[0]!
@@ -261,12 +270,12 @@ function readSuggestions(input: TypedSuggestionInput) {
 
     // Rejected names cannot meet through the canonical either, now or before.
     const together = [canonical, ...(aliasesByCanonical.get(canonicalKey) ?? [])].filter((name) =>
-      rejected.has(keyOf(name))
+      rejected.has(exclusionKey(name))
     )
     const variants: Name[] = []
     for (const name of open) {
       if (name.key === canonicalKey || aliasesByCanonical.has(name.key)) continue
-      if (rejected.has(name.key)) {
+      if (rejected.has(exclusionKey(name.display))) {
         if (together.some((other) => isExcluded(name.display, other))) continue
         together.push(name.display)
       }
