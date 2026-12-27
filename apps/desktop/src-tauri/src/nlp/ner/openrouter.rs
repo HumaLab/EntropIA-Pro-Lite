@@ -81,6 +81,21 @@ pub(crate) fn parse_openrouter_mentions(
     raw_response: &str,
     model_name: &str,
 ) -> Result<Vec<Entity>, String> {
+    parse_mentions(text, protected_entities, raw_response, model_name, false)
+}
+
+#[cfg(any(feature = "local-ml", test))]
+pub(crate) fn parse_local_window(text: &str, raw: &str) -> Result<Vec<Entity>, String> {
+    parse_mentions(text, &[], raw, crate::llm::MODEL_FILENAME, true)
+}
+
+fn parse_mentions(
+    text: &str,
+    protected_entities: &[Entity],
+    raw_response: &str,
+    model_name: &str,
+    require_complete: bool,
+) -> Result<Vec<Entity>, String> {
     let content = strip_markdown_fences(raw_response);
     let json = extract_json_payload(&content)?;
     let payload: NerPayload = serde_json::from_str(json)
@@ -95,9 +110,15 @@ pub(crate) fn parse_openrouter_mentions(
     for raw in raw_entities {
         let value = sanitize_entity_value(&raw.value);
         if value.is_empty() {
+            if require_complete {
+                return Err("Empty entity in local NER window".into());
+            }
             continue;
         }
         let Some(entity_type) = parse_openrouter_entity_type(&raw.entity_type) else {
+            if require_complete {
+                return Err("Unknown entity type in local NER window".into());
+            }
             continue;
         };
         let (start_offset, end_offset) = match (raw.start_offset, raw.end_offset) {

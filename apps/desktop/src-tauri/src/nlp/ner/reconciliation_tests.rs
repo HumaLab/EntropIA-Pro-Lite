@@ -182,6 +182,61 @@ fn batch_preserves_empty_result_and_certifies_replacement_with_normal_sync() {
 }
 
 #[test]
+fn local_ner_windows_restore_unicode_spans_before_protection_and_dedup() {
+    use crate::nlp::local_ner_mentions;
+
+    let db = archive();
+    db.execute_batch(
+        "UPDATE extractions SET text_content='🙂é Lima abc Lima Norte. Lima Perú。' WHERE id='x';
+         INSERT INTO entities(id,item_id,asset_id,entity_type,value,source,start_offset,end_offset)
+         VALUES ('m','i','a','place','Lima Norte','manual',12,22),
+                ('o','i','a','place','old','llm',0,3);",
+    )
+    .unwrap();
+    let input = prepare_ner_candidates(&db, "i", Some("a")).unwrap();
+    let context = 12;
+    let lima = r#"[{"type":"place","value":"Lima"}]"#;
+    let failed = local_ner_mentions(&input.text, context, |chunk| {
+        if chunk.contains("Perú") {
+            return Err("last window failed".into());
+        }
+        Ok(Some(lima.into()))
+    });
+    assert_eq!(failed.unwrap_err(), "last window failed");
+    assert_eq!(values(&db), "Lima Norte,old");
+    assert_eq!(completions(&db), 0);
+
+    let mut windows = Vec::new();
+    let mentions = local_ner_mentions(&input.text, context, |chunk| {
+        windows.push(chunk.to_owned());
+        if chunk.contains("Perú") {
+            let raw = r#"[{"type":"place","value":"Lima"},
+                {"type":"place","value":"Perú","start_offset":5,"end_offset":9}]"#;
+            return Ok(Some(raw.into()));
+        }
+        if chunk.contains("Norte") {
+            return Ok(Some(r#"[{"type":"place","value":"Norte"}]"#.into()));
+        }
+        Ok(Some(lima.into()))
+    })
+    .unwrap();
+    assert_eq!(windows, ["🙂é Lima abc ", "Lima Norte. ", "Lima Perú。"]);
+    assert_eq!(mentions[1].start_offset, 17);
+    let count = persist_entities(&db, "i", Some("a"), &input, &mentions).unwrap();
+    assert_eq!(count, 2);
+    let spans: String = db
+        .query_row(
+            "SELECT group_concat(value || ':' || start_offset || '-' || end_offset) FROM
+             (SELECT * FROM entities WHERE asset_id='a' ORDER BY start_offset)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(spans, "Lima:3-7,Lima Norte:12-22,Perú:29-33");
+    assert_eq!(completions(&db), 1);
+}
+
+#[test]
 fn protected_first_occurrence_does_not_hide_a_later_lima() {
     let db = archive();
     db.execute_batch(
@@ -364,4 +419,16 @@ fn assert_proof(db: &Connection) {
         )
         .unwrap();
     assert_eq!(proof, "fresh:current,pin:stale");
+}
+
+#[test]
+fn local_ner_rejects_malformed_late_window() {
+    let result = crate::nlp::local_ner_mentions("Lima Perú", 5, |chunk| {
+        Ok(Some(if chunk.contains("Lima") {
+            r#"[{"type":"place","value":"Lima"}]"#.into()
+        } else {
+            r#"[{"type":"unknown","value":"Perú"}]"#.into()
+        }))
+    });
+    assert!(result.is_err());
 }

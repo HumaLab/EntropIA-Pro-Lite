@@ -738,6 +738,56 @@ async fn run_spacy_ner(
     .map_err(|error| format!("spaCy NER task panicked: {error}"))?
 }
 
+/// None means the prompt did not fit; an inference or parse error aborts the batch.
+#[cfg(any(feature = "local-ml", test))]
+fn local_ner_mentions(
+    mut text: &str,
+    window_chars: usize,
+    mut generate: impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Vec<ner::types::Entity>, String> {
+    let mut mentions = Vec::new();
+    let mut base = 0;
+    while !text.is_empty() {
+        let mut limit = window_chars;
+        let (chunk, raw) = loop {
+            if limit == 0 {
+                return Err("Local NER cannot fit a single character in context".into());
+            }
+            let chunk = match text.char_indices().nth(limit) {
+                None => text,
+                Some((end, _)) => {
+                    let prefix = &text[..end];
+                    let boundary = prefix
+                        .rmatch_indices(char::is_whitespace)
+                        .next()
+                        .map_or(end, |(i, space)| i + space.len());
+                    &text[..boundary]
+                }
+            };
+            if let Some(raw) = generate(chunk)? {
+                break (chunk, raw);
+            }
+            limit = chunk.chars().count() / 2;
+        };
+        let length = chunk.chars().count();
+        // Only publication has the current manual spans. It filters in document
+        // coordinates before picking a representative for each repeated value.
+        for mut entity in ner::openrouter::parse_local_window(chunk, &raw)? {
+            if entity.end_offset > length {
+                return Err("Local NER mention exceeds its window".into());
+            }
+            if entity.end_offset != 0 {
+                entity.start_offset += base;
+                entity.end_offset += base;
+            }
+            mentions.push(entity);
+        }
+        base += length;
+        text = &text[chunk.len()..];
+    }
+    Ok(mentions)
+}
+
 #[cfg(feature = "local-ml")]
 async fn run_local_gemma_ner(
     app_handle: &AppHandle,
@@ -747,8 +797,9 @@ async fn run_local_gemma_ner(
     let app_handle = app_handle.clone();
     let db_path = db_path.to_path_buf();
     let text = input.text.clone();
-    let protected = input.protected_entities.clone();
     tokio::task::spawn_blocking(move || {
+        use crate::llm::engine::FitFailure;
+
         let conn = crate::db::open::open_archive_connection(&db_path)
             .map_err(|error| format!("Failed to open DB for local NER fallback: {error}"))?;
         let engine = crate::llm::get_or_init_local_gemma_engine(&conn, &db_path, &app_handle)?;
@@ -756,18 +807,16 @@ async fn run_local_gemma_ner(
         let engine = engine
             .lock()
             .map_err(|error| format!("Local LLM engine lock poisoned: {error}"))?;
-        let truncated = crate::llm::truncate_text_for_context(engine.n_ctx(), max_tokens, &text);
-        if truncated != text {
-            return Err("Local NER input exceeds the model context".to_string());
-        }
-        let prompt = crate::llm::prompt::extract_entities(&text);
-        let raw = engine.generate(&prompt, max_tokens, "[nlp/ner][local]")?;
-        ner::openrouter::parse_openrouter_mentions(
-            &text,
-            &protected,
-            &raw,
-            crate::llm::MODEL_FILENAME,
-        )
+        let context = engine.n_ctx();
+        local_ner_mentions(&text, context as usize, |chunk| {
+            let prompt = crate::llm::prompt::extract_entities(chunk);
+            match engine.generate_fitted(&prompt, max_tokens, context, "[nlp/ner][local]") {
+                Ok(output) if output.hit_budget => Err("Local NER response truncated".into()),
+                Ok(output) => Ok(Some(output.text)),
+                Err(FitFailure::TooLong { .. }) => Ok(None),
+                Err(FitFailure::Tokenize(error)) => Err(error),
+            }
+        })
     })
     .await
     .map_err(|error| format!("Local LLM NER task panicked: {error}"))?
