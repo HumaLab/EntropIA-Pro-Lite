@@ -25,8 +25,9 @@ impl Queue {
     // the completion stays absent for explicit action or a future startup.
     pub(super) fn poll(&mut self, db: &Connection) -> Result<Vec<Job>> {
         let mut stmt = db.prepare(
-            "SELECT item_id, asset_id, max(change_id) FROM alias_revision_changes
-             WHERE change_id > ?1 GROUP BY item_id, asset_id ORDER BY max(change_id)",
+            "SELECT item_id, CASE WHEN reason IS NOT 'asset_layout' THEN asset_id END AS page,
+                    max(change_id) FROM alias_revision_changes
+             WHERE change_id > ?1 GROUP BY item_id, page ORDER BY max(change_id)",
         )?;
         let mut next = HashMap::new();
         let mut rows = stmt.query([self.cursor])?;
@@ -34,7 +35,9 @@ impl Queue {
         while let Some(row) = rows.next()? {
             let item: String = row.get(0)?;
             cursor = row.get(2)?;
-            next.insert((item.clone(), Some(row.get(1)?)), cursor);
+            if let Some(page) = row.get(1)? {
+                next.insert((item.clone(), Some(page)), cursor);
+            }
             next.insert((item, None), cursor);
         }
         self.cursor = cursor;

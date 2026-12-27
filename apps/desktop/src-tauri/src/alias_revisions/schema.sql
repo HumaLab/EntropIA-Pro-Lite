@@ -44,12 +44,29 @@ BEGIN
             strftime('%s','now') * 1000, 'asset_delete');
 END;
 
+-- Keep imports can reorder or move text without editing it. Record one
+-- aggregate-only event per affected item, retaining the page for provenance.
+CREATE TRIGGER IF NOT EXISTS alias_text_asset_layout
+AFTER UPDATE OF sort_index,item_id ON assets
+WHEN (OLD.sort_index IS NOT NEW.sort_index OR OLD.item_id IS NOT NEW.item_id)
+ AND (EXISTS (SELECT 1 FROM extractions WHERE asset_id=NEW.id)
+   OR EXISTS (SELECT 1 FROM transcriptions WHERE asset_id=NEW.id))
+BEGIN
+    INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at,reason)
+    SELECT item_id, NEW.id,
+           coalesce((SELECT source_revision FROM processing_asset_revisions WHERE asset_id=NEW.id),0),
+           strftime('%s','now') * 1000, 'asset_layout'
+    FROM (SELECT OLD.item_id AS item_id UNION SELECT NEW.item_id);
+END;
+
 -- The event id orders edits even within a single second. For NULL-asset
 -- evidence, an edit to ANY sibling advances the item token. Zero is the
 -- unobserved baseline, not an assertion that the source revision was zero.
-CREATE VIEW IF NOT EXISTS alias_revision_scopes AS
+DROP VIEW IF EXISTS alias_revision_scopes;
+CREATE VIEW alias_revision_scopes AS
 SELECT a.item_id, a.id AS asset_id,
-       coalesce((SELECT max(change_id) FROM alias_revision_changes WHERE asset_id=a.id),0) AS change_id
+       coalesce((SELECT max(change_id) FROM alias_revision_changes
+                 WHERE asset_id=a.id AND reason IS NOT 'asset_layout'),0) AS change_id
 FROM assets a
 UNION ALL
 SELECT i.id, NULL,
