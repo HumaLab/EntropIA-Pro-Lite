@@ -60,6 +60,13 @@ These do not travel as separate runtime-payload files: they are compiled or bund
 | `drizzle-orm` | Local database access layer | Apache-2.0 |
 | `@fontsource*/*` (Source Sans 3, Source Serif 4, JetBrains Mono, Inter, Literata, IBM Plex Sans, IBM Plex Mono, Lora, Atkinson Hyperlegible Next, Noto Serif, Source Code Pro) | Typography presets; latin/latin-ext subsets only | OFL-1.1 — notices bundled in `resources/fonts/LICENSE` |
 
+## Bundled data
+
+| Data | Purpose | Source | License |
+| ---- | ------- | ------ | ------- |
+| GeoNames (`apps/desktop/src/lib/entity-geo-data.json`, snapshot 2026-12-26) | Reference list of countries, capitals, cities and Argentine localities for place suggestions (Pro and Lite) | `cities15000.zip`, `AR.zip` and `countryInfo.txt` from [GeoNames](https://www.geonames.org) (SHA-256 recorded in the file). Modified by `apps/desktop/scripts/generate-entity-geo.py`: selected, relabelled in Spanish and reduced to names | **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)** — attribution required; provided "as is", without warranty |
+| Unicode CLDR 48.0 (same file) | Spanish country names, obtained through Node's `Intl.DisplayNames` | [Unicode CLDR](https://cldr.unicode.org) | Unicode-3.0 |
+
 ## Committed binaries
 
 `apps/desktop/src-tauri/binary-provenance.json` records every committed binary (hash, size, origin and, for upstream ones, the archive and release they come from). `pnpm binaries:check` verifies it offline and `pnpm binaries:verify-upstream` re-derives the upstream ones; the **Verify binary provenance** workflow runs both checks. Pro's MNN OCR models are listed as *vendored*: the source model version and the conversion tool were not recorded.
