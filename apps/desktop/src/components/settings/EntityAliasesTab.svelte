@@ -98,6 +98,7 @@
   import EntityPagedList from './EntityPagedList.svelte'
   import EntitySuggestions from './EntitySuggestions.svelte'
   import EntityTypedGroup from './EntityTypedGroup.svelte'
+  import EntityGroupMembers, { actionScope } from './EntityGroupMembers.svelte'
   import EntityTypedSelector from './EntityTypedSelector.svelte'
   import EntityTypedTab from './EntityTypedTab.svelte'
 
@@ -932,11 +933,11 @@
 {#snippet memberList(suggestion: VisibleSuggestion, members: Member[], title: string, id: string)}
   <div class="suggestion__group">
     <h3 {id}>{title}</h3>
-    <ul class="suggestion__members" aria-labelledby={id}>
-      {#each members as member (member.name)}
+    <EntityGroupMembers {members} labelledBy={id} label={title}>
+      {#snippet children(member)}
         {@render memberRow(suggestion, member)}
-      {/each}
-    </ul>
+      {/snippet}
+    </EntityGroupMembers>
   </div>
 {/snippet}
 
@@ -1028,6 +1029,8 @@
   {const merged = $derived(suggestion.members.filter((member) => !member.leftOut))}
   {const doubts = $derived(suggestion.members.filter((member) => member.leftOut))}
   {const blocked = $derived(suggestion.homonyms > 0 || merged.length === 0)}
+  {const acceptScope = $derived(actionScope(suggestion.members.length, merged.length))}
+  {const discardScope = $derived(actionScope(suggestion.members.length))}
   <div class="suggestion__details">
     <div class="suggestion__canonical">
       <span class="suggestion__label">{t('entityAliases.suggestions.canonicalLabel')}</span>
@@ -1125,25 +1128,25 @@
           size="sm"
           aria-label={t('entityAliases.suggestions.acceptAria', {
             canonical: suggestion.canonical,
-          })}
+          }) + acceptScope}
           aria-describedby={blocked ? `${id}-blocked` : undefined}
           data-testid={`entity-alias-suggestion-accept-${index}`}
           disabled={busy || blocked}
           onclick={() => void acceptSuggestion(suggestion)}
         >
-          {t('entityAliases.suggestions.accept')}
+          {t('entityAliases.suggestions.accept')}{acceptScope}
         </Button>
         <Button
           variant="secondary"
           size="sm"
           aria-label={t('entityAliases.suggestions.discardAria', {
             canonical: suggestion.canonical,
-          })}
+          }) + discardScope}
           data-testid={`entity-alias-suggestion-discard-${index}`}
           disabled={busy}
           onclick={() => void dismissSuggestion(suggestion)}
         >
-          {t('entityAliases.suggestions.discard')}
+          {t('entityAliases.suggestions.discard')}{discardScope}
         </Button>
         {#if acceptingKey === suggestion.key}
           <span class="entity-aliases__note" role="status">
@@ -1583,12 +1586,6 @@
     flex-direction: column;
     gap: var(--space-1);
     min-width: 0;
-  }
-
-  .suggestion__members {
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
 
   .suggestion__member {

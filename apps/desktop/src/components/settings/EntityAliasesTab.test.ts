@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as candidates from '$lib/entity-match-candidates'
 import EntityAliasesTab from './EntityAliasesTab.svelte'
 import {
   ENTITY_AUTHORITIES_SETTING,
@@ -285,6 +286,60 @@ describe('EntityAliasesTab suggestions (T5)', () => {
   beforeEach(() => {
     listMock.mockResolvedValue([])
     distinctValuesMock.mockResolvedValue(VALUES)
+  })
+
+  it('reveals large sections independently and accepts all included names, even off screen', async () => {
+    const variants = Array.from({ length: 239 }, (_, i) => `Variante ${i + 1}`)
+    const doubts = Array.from({ length: 11 }, (_, i) => `Duda ${i + 1}`)
+    const canonical = 'Carmela Cuevas'
+    const original = candidates.createEntityMatcher
+    const matcher = vi.spyOn(candidates, 'createEntityMatcher').mockImplementation((input) => ({
+      ...original(input),
+      groups: [
+        { canonical, variants: [...variants, ...doubts], mentions: 1, totalMentions: 251 },
+        {
+          canonical: 'Ana Gómez',
+          variants: doubts.map((n) => `Otra ${n}`),
+          mentions: 1,
+          totalMentions: 12,
+        },
+      ],
+      conflict: () => null,
+      rivals: (name) => (doubts.includes(name) ? ['Otra persona'] : []),
+    }))
+    try {
+      render(EntityAliasesTab)
+      const group = await openSuggestion()
+      const view = within(group)
+      expect(variantNames(group)).toEqual(variants.slice(0, 10))
+      expect(view.getAllByTestId('entity-alias-suggestion-left-out')).toHaveLength(10)
+      const other = await openSuggestion(1)
+      const field = view.getByRole('textbox')
+      await fireEvent.input(field, { target: { value: 'Borrador' } })
+      await fireEvent.click(view.getAllByRole('button', { name: /^Mostrar más/ })[1]!)
+      expect(view.getByText('Duda 11')).toBeInTheDocument()
+      expect(variantNames(group)).toHaveLength(10)
+      await fireEvent.click(view.getByRole('button', { name: /^Mostrar más/ }))
+      expect(variantNames(group)).toEqual(variants.slice(0, 20))
+      expect(variantNames(other)).toHaveLength(10)
+      expect(field).toHaveValue('Borrador')
+      await fireEvent.input(field, { target: { value: '' } })
+      const accept = view.getByRole('button', {
+        name: /Aceptar la sugerencia Carmela Cuevas.*239 variantes/,
+      })
+      expect(accept).toHaveTextContent('239 variantes')
+      const discard = view.getByRole('button', {
+        name: /Descartar la sugerencia Carmela Cuevas.*250 variantes/,
+      })
+      expect(discard).toHaveTextContent('250 variantes')
+      await fireEvent.click(accept)
+      await waitFor(() => expect(upsertMock).toHaveBeenCalledTimes(239))
+      expect(upsertMock.mock.calls.map(([entry]) => entry)).toEqual(
+        variants.map((alias) => ({ alias, canonical }))
+      )
+    } finally {
+      matcher.mockRestore()
+    }
   })
 
   it('lists each suggestion closed, with its name, variants and mentions', async () => {
