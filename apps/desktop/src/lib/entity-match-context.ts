@@ -57,13 +57,13 @@ const MENTIONS_SQL = `SELECT DISTINCT item_id AS itemId, asset_id AS assetId,
 /** Saved aliases need every type and stale evidence; suggestions alone need neither. */
 export function loadAliasMentions(): Promise<MentionRow[]> {
   return createTauriDbClient().select<MentionRow>(`
-    SELECT DISTINCT e.item_id AS itemId, e.asset_id AS assetId,
-           e.entity_type AS entityType, e.value, coalesce(s.status,'current') AS status
-    FROM entities e LEFT JOIN alias_evidence_status s
-      ON s.stream='entities' AND s.evidence_id=e.id
-    WHERE coalesce(e.source,'') <> 'manual_deleted'
-      AND (EXISTS (SELECT 1 FROM entity_aliases)
-           OR (e.entity_type IN ('person','place') AND coalesce(s.status,'current') <> 'stale'))`)
+    SELECT DISTINCT entities.item_id AS itemId, entities.asset_id AS assetId,
+           entity_type AS entityType, value, coalesce(s.status,'current') AS status
+    FROM entities LEFT JOIN alias_evidence_status s
+      ON s.stream='entities' AND s.evidence_id=entities.id
+    WHERE (EXISTS (SELECT 1 FROM entity_aliases) OR entity_type IN ('person','place'))
+      AND (${EntityRepo.aliasMention}
+           OR (s.status='stale' AND EXISTS (SELECT 1 FROM entity_aliases)))`)
 }
 
 const TRIPLES_SQL = `SELECT DISTINCT subject, predicate, object FROM triples WHERE ${EntityRepo.aliasRelation}`

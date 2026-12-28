@@ -160,3 +160,34 @@ SELECT e.stream, e.evidence_id, e.item_id, e.asset_id, s.change_id,
 FROM alias_automatic_evidence e
 LEFT JOIN alias_revision_scopes s ON s.item_id=e.item_id AND s.asset_id IS e.asset_id
 LEFT JOIN alias_evidence_revisions r ON r.stream=e.stream AND r.evidence_id=e.evidence_id;
+
+-- Source timestamps break ties in text_provider's ordering only. Expose offsets,
+-- not ingestion dates, to the Alias context and counting queries.
+CREATE VIEW IF NOT EXISTS alias_page_positions AS
+WITH mixed AS MATERIALIZED (
+  SELECT item_id FROM entities WHERE asset_id IS NULL AND source IS NOT 'manual'
+  INTERSECT
+  SELECT item_id FROM entities WHERE asset_id IS NOT NULL
+), parts AS (
+  SELECT a.item_id, a.id AS asset_id, 0 AS kind, a.sort_index, x.created_at,
+         length(x.text_content) AS size, 0 AS page_start
+    FROM mixed m JOIN assets a ON a.item_id=m.item_id
+    JOIN extractions x ON x.asset_id=a.id
+  UNION ALL
+  SELECT a.item_id, a.id, 1, a.sort_index, t.created_at, length(t.text_content),
+         CASE WHEN x.text_content <> '' THEN length(x.text_content)+1 ELSE 0 END
+    FROM mixed m JOIN assets a ON a.item_id=m.item_id
+    JOIN transcriptions t ON t.asset_id=a.id
+    LEFT JOIN extractions x ON x.asset_id=a.id
+), positions AS (
+  SELECT *, sum(size+1) OVER (
+    PARTITION BY item_id ORDER BY kind, sort_index, created_at
+    ROWS UNBOUNDED PRECEDING
+  ) - size - 1 - page_start AS shift
+  FROM parts
+)
+-- Equal shifts mean OCR and transcript remain adjacent in both texts, so
+-- a single mention can span their separator. Intervening pages split the spans.
+SELECT item_id, asset_id, min(page_start) AS page_start,
+       max(page_start + size) - min(page_start) AS size, shift
+FROM positions GROUP BY item_id, asset_id, shift;

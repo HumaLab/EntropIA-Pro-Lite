@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EntityRepo } from './entity.repo'
@@ -410,6 +411,102 @@ describe('EntityRepo', () => {
       expect(await realRepo.listDistinctValues({ types: ['person'] })).toEqual([
         { value: 'Mdme. Cuevas', mentions: 3 },
         { value: 'Carmela Cuevas', mentions: 2 },
+      ])
+    })
+
+    function installAliasSchema() {
+      sqlite.exec(
+        readFileSync(
+          new URL(
+            '../../../../apps/desktop/src-tauri/src/alias_revisions/schema.sql',
+            import.meta.url
+          ),
+          'utf8'
+        )
+      )
+    }
+
+    it('distinguishes equal names on different pages and translates OCR and transcript spans', async () => {
+      sqlite.exec(`
+        INSERT INTO assets(id,item_id,path,type,created_at,sort_index) VALUES
+          ('p2','item-1','two','image',0,2), ('p1','item-1','one','image',0,1);
+        INSERT INTO extractions(id,asset_id,text_content,method,created_at) VALUES
+          ('x2','p2','Ana','ocr',1), ('x1','p1','🙂 Ana','ocr',2);
+        INSERT INTO transcriptions(id,asset_id,text_content,model,created_at) VALUES
+          ('t2','p2','Ana','audio',1), ('t1','p1','Ana','audio',2);
+      `)
+      installAliasSchema()
+      // Item: "🙂 Ana Ana Ana Ana". Page one: "🙂 Ana Ana". Page two: "Ana Ana".
+      const claim = sqlite.prepare(`
+        INSERT INTO entities(id,item_id,asset_id,entity_type,value,created_at,start_offset,end_offset)
+        VALUES (?,'item-1',?,'person','Ana',0,?,?)
+      `)
+      const read = () => realRepo.listDistinctValues({ types: ['person'] }, 'alias')
+      claim.run('first', null, 2, 5)
+      claim.run('second-page', 'p2', 0, 3)
+      expect(await read()).toEqual([{ value: 'Ana', mentions: 2 }])
+      claim.run('second', null, 6, 9)
+      expect(await read()).toEqual([{ value: 'Ana', mentions: 2 }])
+      claim.run('third-page', 'p1', 6, 9)
+      claim.run('third', null, 10, 13)
+      expect(await read()).toEqual([{ value: 'Ana', mentions: 3 }])
+    })
+
+    it('matches a name across OCR and transcript only when contiguous in both scopes', async () => {
+      sqlite.exec(`
+        INSERT INTO assets(id,item_id,path,type,created_at,sort_index)
+          VALUES ('p1','item-1','one','image',0,1);
+        INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+          VALUES ('x1','p1','Ana','ocr',0);
+        INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+          VALUES ('t1','p1','Paz','audio',0);
+        INSERT INTO entities(id,item_id,asset_id,entity_type,value,created_at,start_offset,end_offset)
+          VALUES ('a','item-1',NULL,'person','Ana Paz',0,0,7),
+                 ('b','item-1','p1','person','Ana Paz',0,0,7);
+      `)
+      installAliasSchema()
+      const read = () => realRepo.listDistinctValues({ types: ['person'] }, 'alias')
+      expect(await read()).toEqual([{ value: 'Ana Paz', mentions: 1 }])
+      // Same words, but the aggregate now ends the name with page two's OCR.
+      sqlite.exec(`
+        INSERT INTO assets(id,item_id,path,type,created_at,sort_index)
+          VALUES ('p2','item-1','two','image',0,2);
+        INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+          VALUES ('x2','p2','Paz','ocr',0);
+        INSERT INTO alias_evidence_revisions
+          SELECT stream,evidence_id,change_id FROM alias_evidence_status;
+      `)
+      expect(await read()).toEqual([{ value: 'Ana Paz', mentions: 2 }])
+    })
+
+    it('counts overlapping page and item claims once only in Alias reads', async () => {
+      installAliasSchema()
+      sqlite.exec(`
+        INSERT INTO assets(id,item_id,path,type,created_at,sort_index) VALUES
+          ('p1','item-1','one','image',0,1), ('p2','item-1','two','image',0,2);
+        INSERT INTO extractions(id,asset_id,text_content,method,created_at) VALUES
+          ('x1','p1','Ana','ocr',0), ('x2','p2','Ana Ana','ocr',0);
+        INSERT INTO entities(id,item_id,asset_id,entity_type,value,created_at,start_offset,end_offset) VALUES
+          ('a','item-1',NULL,'person','Ana',0,0,3),
+          ('b','item-1',NULL,'person','Ana',0,4,7),
+          ('c','item-1',NULL,'person','Ana',0,8,11),
+          ('d','item-1','p1','person','Ana',0,0,3),
+          ('e','item-1','p2','person','Ana',0,0,3);
+      `)
+      seed('Ana', 'person', 'manual', 1)
+      seed('Eva', 'person', null, 1)
+      sqlite.exec(`
+        INSERT INTO alias_evidence_revisions
+          SELECT stream,evidence_id,change_id FROM alias_evidence_status;
+      `)
+      const input = { types: ['person'] }
+      expect(await realRepo.listDistinctValues(input)).toEqual([
+        { value: 'Ana', mentions: 6 },
+        { value: 'Eva', mentions: 1 },
+      ])
+      expect(await realRepo.listDistinctValues(input, 'alias')).toEqual([
+        { value: 'Ana', mentions: 4 },
+        { value: 'Eva', mentions: 1 },
       ])
     })
 
