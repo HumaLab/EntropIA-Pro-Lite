@@ -266,6 +266,39 @@ fn mixed_evidence_extracts_changed_page_only_once() -> Result<()> {
 }
 
 #[test]
+fn delayed_wake_cannot_start_the_quiet_interval_for_later_edits() -> Result<()> {
+    let mut db = archive()?;
+    let mut queue = Queue::default();
+    let queued = high_water(&db)?;
+    assert!(queue.poll_through(&db, queued)?.is_empty());
+
+    // This tick was queued before the burst, but consumed after it.
+    db.execute_batch(
+        "UPDATE extractions SET text_content='Lima' WHERE id='x';
+         UPDATE extractions SET text_content='Roma' WHERE id='x';",
+    )?;
+    for job in queue.poll_through(&db, queued)? {
+        assert!(!run(&mut db, &job, |_| panic!("obsolete input")).unwrap());
+    }
+    let latest = high_water(&db)?;
+    assert!(queue.poll_through(&db, latest)?.is_empty());
+    assert_eq!(values(&db)?, "M,N,old,other");
+
+    let mut inputs = Vec::new();
+    for job in queue.poll_through(&db, latest)? {
+        run(&mut db, &job, |text| {
+            inputs.push(text.to_owned());
+            Ok(vec![place(text)])
+        })
+        .unwrap();
+    }
+    assert_eq!(inputs, ["Roma"]);
+    assert_eq!(values(&db)?, "M,N,Roma,other");
+    assert!(queue.poll_through(&db, latest)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn startup_and_live_edits_settle_once_and_failure_is_not_empty() -> Result<()> {
     let mut db = archive()?;
     let mut queue = Queue::default();
