@@ -3820,6 +3820,12 @@ export const pt: PartialDictionary = {
   'entityAliases.list.previous': 'Página anterior de {list}',
   'entityAliases.list.next': 'Próxima página de {list}',
   'entityAliases.list.page': 'Ir para a página de {list}',
+  'entityAliases.kinds.label': 'Tipo de entidade dos aliases',
+  'entityAliases.kinds.current': '{label}: {kind}',
+  'entityAliases.kinds.all': 'Todos os tipos',
+  'entityAliases.kinds.other': 'Outros / sem tipo',
+  'entityAliases.kinds.error':
+    'Não foi possível ler os tipos: todos os aliases são exibidos. {error}',
   'entityAuthorities.title': 'Nomes de referência',
   'entityAuthorities.description':
     'Uma lista de nomes canônicos que orienta a busca de variantes. Nada é unido sem a sua aprovação.',

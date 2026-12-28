@@ -59,6 +59,7 @@
   import type { TypedKind } from '$lib/entity-typed-match'
   import { checkTypedMerge } from '$lib/entity-typed-store'
   import { t } from '$lib/i18n'
+  import EntityAliasKindFilter from './EntityAliasKindFilter.svelte'
   import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityAuthorityPanel from './EntityAuthorityPanel.svelte'
   import EntityMatchExplanation from './EntityMatchExplanation.svelte'
@@ -903,77 +904,82 @@
         {:else if sorted.length === 0}
           <p class="entity-aliases__note">{t('entityAliases.empty')}</p>
         {:else}
-          <EntityPagedList
-            kind="aliases"
-            items={sorted}
-            text={({ alias, canonical }) => `${alias} ${canonical}`}
-            flagged={isCatalogued}
-          >
-            {#snippet children(page)}
-              <ul class="entity-aliases__list">
-                {#each page as row (row.id)}
-                  <li class="entity-aliases__row" data-testid={`entity-alias-row-${row.id}`}>
-                    {#if editingId === row.id}
-                      <div class="entity-aliases__edit">
-                        <span class="entity-aliases__alias">{row.alias}</span>
-                        <span class="entity-aliases__arrow" aria-hidden="true">→</span>
-                        <div class="entity-aliases__edit-field">
-                          <Input
-                            label={t('entityAliases.dialog.canonicalLabel')}
-                            bind:value={editingCanonical}
-                          />
-                        </div>
-                        <div class="entity-aliases__edit-actions">
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={saving}
-                            onclick={() => void saveEditing(row)}
-                          >
-                            {t('entityAliases.save')}
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={saving}
-                            onclick={cancelEditing}
-                          >
-                            {t('entityAliases.cancel')}
-                          </Button>
-                        </div>
-                      </div>
-                    {:else}
-                      <span class="entity-aliases__pair">
-                        <span class="entity-aliases__alias">{row.alias}</span>
-                        <span class="entity-aliases__arrow" aria-hidden="true">→</span>
-                        <span class="entity-aliases__canonical">{row.canonical}</span>
-                      </span>
-                      <span class="entity-aliases__row-actions">
-                        <IconButton
-                          size="sm"
-                          label={t('entityAliases.editAria', { alias: row.alias })}
-                          title={t('entityAliases.editAria', { alias: row.alias })}
-                          data-testid={`entity-alias-edit-${row.id}`}
-                          onclick={() => startEditing(row)}
-                        >
-                          <ActionIcon name="edit" size={14} />
-                        </IconButton>
-                        <IconButton
-                          size="sm"
-                          label={t('entityAliases.deleteAria', { alias: row.alias })}
-                          title={t('entityAliases.deleteAria', { alias: row.alias })}
-                          data-testid={`entity-alias-delete-${row.id}`}
-                          onclick={() => requestDelete(row)}
-                        >
-                          <ActionIcon name="delete" size={14} />
-                        </IconButton>
-                      </span>
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
+          <EntityAliasKindFilter rows={sorted}>
+            {#snippet children(rows, type)}
+              <EntityPagedList
+                kind="aliases"
+                items={rows}
+                resetKey={type}
+                text={({ alias, canonical }) => `${alias} ${canonical}`}
+                flagged={isCatalogued}
+              >
+                {#snippet children(page)}
+                  <ul class="entity-aliases__list">
+                    {#each page as row (row.id)}
+                      <li class="entity-aliases__row" data-testid={`entity-alias-row-${row.id}`}>
+                        {#if editingId === row.id}
+                          <div class="entity-aliases__edit">
+                            <span class="entity-aliases__alias">{row.alias}</span>
+                            <span class="entity-aliases__arrow" aria-hidden="true">→</span>
+                            <div class="entity-aliases__edit-field">
+                              <Input
+                                label={t('entityAliases.dialog.canonicalLabel')}
+                                bind:value={editingCanonical}
+                              />
+                            </div>
+                            <div class="entity-aliases__edit-actions">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={saving}
+                                onclick={() => void saveEditing(row)}
+                              >
+                                {t('entityAliases.save')}
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={saving}
+                                onclick={cancelEditing}
+                              >
+                                {t('entityAliases.cancel')}
+                              </Button>
+                            </div>
+                          </div>
+                        {:else}
+                          <span class="entity-aliases__pair">
+                            <span class="entity-aliases__alias">{row.alias}</span>
+                            <span class="entity-aliases__arrow" aria-hidden="true">→</span>
+                            <span class="entity-aliases__canonical">{row.canonical}</span>
+                          </span>
+                          <span class="entity-aliases__row-actions">
+                            <IconButton
+                              size="sm"
+                              label={t('entityAliases.editAria', { alias: row.alias })}
+                              title={t('entityAliases.editAria', { alias: row.alias })}
+                              data-testid={`entity-alias-edit-${row.id}`}
+                              onclick={() => startEditing(row)}
+                            >
+                              <ActionIcon name="edit" size={14} />
+                            </IconButton>
+                            <IconButton
+                              size="sm"
+                              label={t('entityAliases.deleteAria', { alias: row.alias })}
+                              title={t('entityAliases.deleteAria', { alias: row.alias })}
+                              data-testid={`entity-alias-delete-${row.id}`}
+                              onclick={() => requestDelete(row)}
+                            >
+                              <ActionIcon name="delete" size={14} />
+                            </IconButton>
+                          </span>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                {/snippet}
+              </EntityPagedList>
             {/snippet}
-          </EntityPagedList>
+          </EntityAliasKindFilter>
         {/if}
       </section>
     </Card>

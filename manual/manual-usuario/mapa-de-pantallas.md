@@ -1104,7 +1104,11 @@
 - «Eliminar» `entityAliases.deleteConfirm`
 - «Eliminar el alias {alias}» `entityAliases.deleteAria`
 - «Guardar» `entityAliases.save`
+- «Otros / sin tipo» `entityAliases.kinds.other`
+- «Tipo de entidad de los alias» `entityAliases.kinds.label`
 - «Todavía no hay alias: cuando dos menciones nombran a la misma entidad, unificalas con «Es la misma entidad que…».» `entityAliases.empty`
+- «Todos los tipos» `entityAliases.kinds.all`
+- «{label}: {kind}» `entityAliases.kinds.current`
 - ««{alias}» dejará de resolverse como «{canonical}». Las menciones no cambian.» `entityAliases.deleteMessage`
 - «¿Eliminar el alias?» `entityAliases.deleteTitle`
 
@@ -1304,6 +1308,7 @@
 - «El nombre canónico no puede estar vacío.»
 - «No se pudieron cargar las sugerencias: {error}»
 - «No se pudieron cargar los alias: {error}»
+- «No se pudieron leer los tipos: se muestran todos los alias. {error}»
 - «No se pudo guardar el alias.»
 - ««{alias}» ya es el nombre correcto, así que no hace falta un alias. Para unificar otra forma de este nombre, abrí «Es la misma entidad que…» desde esa otra mención y elegí «{alias}» como nombre canónico.»
 - ««{alias}» ya se usa como nombre canónico de otra entrada: cada unión se decide por separado.»
