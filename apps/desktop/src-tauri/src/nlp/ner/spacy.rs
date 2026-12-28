@@ -26,8 +26,8 @@ struct RawSpacyEntity {
     value: String,
     #[serde(rename = "type")]
     entity_type: String,
-    start_offset: Option<usize>,
-    end_offset: Option<usize>,
+    start_offset: usize,
+    end_offset: usize,
     confidence: Option<f32>,
 }
 
@@ -99,7 +99,7 @@ pub fn parse_spacy_entities(
 }
 
 pub(crate) fn parse_spacy_mentions(
-    _text: &str,
+    text: &str,
     protected_entities: &[Entity],
     raw_response: &str,
 ) -> Result<Vec<Entity>, String> {
@@ -107,20 +107,41 @@ pub(crate) fn parse_spacy_mentions(
     let raw_entities: Vec<RawSpacyEntity> = serde_json::from_str(json)
         .map_err(|error| format!("spaCy NER devolvió JSON inválido: {error}"))?;
 
+    // doc.ents is ordered and non-overlapping. Walk Python character offsets once;
+    // the producer strips whitespace from the value but not from its span.
+    let mut chars = text.chars();
+    let mut previous_end = 0;
     let mut entities = Vec::new();
     for raw in raw_entities {
+        if raw.start_offset < previous_end || raw.end_offset <= raw.start_offset {
+            return Err("spaCy NER devolvió un intervalo inválido".into());
+        }
+        let length = raw.end_offset - raw.start_offset;
+        let span: String = chars
+            .by_ref()
+            .skip(raw.start_offset - previous_end)
+            .take(length)
+            .collect();
+        // Python str.strip() also treats the four ASCII separators as whitespace.
+        let stripped =
+            span.trim_matches(|c: char| c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}'));
+        if span.chars().count() != length || stripped != raw.value {
+            return Err("spaCy NER devolvió una mención que no coincide con el texto".into());
+        }
+        previous_end = raw.end_offset;
+
+        // A successful batch, even an empty one, authorizes replacement.
         let value = sanitize_entity_value(&raw.value);
         if value.is_empty() {
-            continue;
+            return Err("spaCy NER devolvió una mención vacía".into());
         }
-        let Some(entity_type) = parse_spacy_entity_type(&raw.entity_type) else {
-            continue;
-        };
+        let entity_type = parse_spacy_entity_type(&raw.entity_type)
+            .ok_or_else(|| "spaCy NER devolvió un tipo de entidad desconocido".to_string())?;
         let entity = Entity {
             entity_type,
             value,
-            start_offset: raw.start_offset.unwrap_or(0),
-            end_offset: raw.end_offset.unwrap_or(0),
+            start_offset: raw.start_offset,
+            end_offset: raw.end_offset,
             confidence: raw
                 .confidence
                 .unwrap_or(SPACY_ENTITY_CONFIDENCE)
@@ -196,6 +217,74 @@ fn parse_spacy_entity_type(value: &str) -> Option<EntityType> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn response(rows: &str) -> String {
+        format!("===SPACY_NER_JSON_BEGIN===\n[{rows}]\n===SPACY_NER_JSON_END===")
+    }
+
+    #[test]
+    fn unusable_row_rejects_empty_and_partial_replacements() {
+        let valid = r#"{"value":"Lima","type":"place","start_offset":0,"end_offset":4}"#;
+        let mut accepted = Vec::new();
+        for row in [
+            r#"{"value":"Ana","type":"unknown","start_offset":5,"end_offset":8}"#,
+            r#"{"value":"---","type":"misc","start_offset":9,"end_offset":12}"#,
+            r#"{"value":"Ana","type":"person"}"#,
+            r#"{"value":"Ana","type":"person","start_offset":5,"end_offset":5}"#,
+            r#"{"value":"Ana","type":"person","start_offset":8,"end_offset":5}"#,
+            r#"{"value":"Ana","type":"person","start_offset":5,"end_offset":13}"#,
+            r#"{"value":"Eva","type":"person","start_offset":5,"end_offset":8}"#,
+        ] {
+            for rows in [row.to_string(), format!("{valid},{row}")] {
+                let result = parse_spacy_mentions("Lima Ana ---", &[], &response(&rows));
+                if let Ok(mentions) = result {
+                    accepted.push((rows, mentions.len()));
+                }
+            }
+        }
+        assert!(accepted.is_empty(), "accepted: {accepted:?}");
+    }
+
+    #[test]
+    fn matches_python_strip_at_both_span_edges() {
+        let raw = response(r#"{"value":"Ana","type":"person","start_offset":0,"end_offset":4}"#);
+        for separator in '\u{1c}'..='\u{1f}' {
+            for text in [format!("{separator}Ana"), format!("Ana{separator}")] {
+                let mentions = parse_spacy_mentions(&text, &[], &raw).unwrap();
+                assert_eq!(mentions.len(), 1);
+                assert_eq!(mentions[0].value, "Ana");
+            }
+        }
+    }
+
+    #[test]
+    fn counts_emoji_once_and_rejects_duplicate_or_out_of_order_spans() {
+        let text = "📚Ana Lima";
+        let first = r#"{"value":"Ana","type":"person","start_offset":1,"end_offset":4}"#;
+        let second = r#"{"value":"Lima","type":"place","start_offset":5,"end_offset":9}"#;
+        let parse = |rows: &str| parse_spacy_mentions(text, &[], &response(rows));
+        assert_eq!(parse(&format!("{first},{second}")).unwrap().len(), 2);
+        assert!(parse(&format!("{first},{first}")).is_err());
+        assert!(parse(&format!("{second},{first}")).is_err());
+    }
+
+    #[test]
+    fn valid_empty_and_filtered_responses_are_successful() {
+        let text = "Ávila Ávila";
+        assert!(parse_spacy_mentions(text, &[], &response(""))
+            .unwrap()
+            .is_empty());
+        let raw = response(
+            r#"{"value":"Ávila","type":"place","start_offset":0,"end_offset":5},
+               {"value":"Ávila","type":"place","start_offset":5,"end_offset":11}"#,
+        );
+        let mentions = parse_spacy_mentions(text, &[], &raw).unwrap();
+        assert_eq!(mentions.len(), 2);
+        assert_eq!(mentions[0].confidence, SPACY_ENTITY_CONFIDENCE);
+        assert!(parse_spacy_mentions(text, &mentions[..1], &raw)
+            .unwrap()
+            .is_empty());
+    }
 
     #[test]
     fn parses_spacy_sentinel_json() {
