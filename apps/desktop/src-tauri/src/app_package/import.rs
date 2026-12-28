@@ -1019,6 +1019,9 @@ fn write_update(
             conn,
             (|| {
                 let mut page_entries = Vec::new();
+                // Row triggers observe intermediate page order. Move earlier pages
+                // from the front and defer later moves until we can walk backwards.
+                let mut later = Vec::new();
                 for (index, work) in prepared.iter().enumerate() {
                     match work {
                         PageWork::Add(page) => {
@@ -1045,11 +1048,17 @@ fn write_update(
                             page_entries.push(page_json(page, &asset_id, data_dir)?);
                         }
                         PageWork::Keep { page, path_change } => {
-                            conn.execute(
-                                "UPDATE assets SET sort_index = ?1 WHERE id = ?2",
-                                params![index as i64, page.asset_id],
-                            )
-                            .map_err(|error| error.to_string())?;
+                            let target = index as i64;
+                            let updated = conn
+                                .execute(
+                                    "UPDATE assets SET sort_index = ?1
+                                     WHERE id = ?2 AND sort_index >= ?1",
+                                    params![target, page.asset_id],
+                                )
+                                .map_err(|error| error.to_string())?;
+                            if updated == 0 {
+                                later.push((target, &page.asset_id));
+                            }
                             let mut edited = page.edited_sha256.clone();
                             if let Some((path, sha)) = path_change {
                                 conn.execute(
@@ -1081,6 +1090,13 @@ fn write_update(
                             }));
                         }
                     }
+                }
+                for (target, asset_id) in later.into_iter().rev() {
+                    conn.execute(
+                        "UPDATE assets SET sort_index = ?1 WHERE id = ?2",
+                        params![target, asset_id],
+                    )
+                    .map_err(|error| error.to_string())?;
                 }
                 if !removed.is_empty() {
                     let keeper = removed_pages_item(conn, context, stored)?;

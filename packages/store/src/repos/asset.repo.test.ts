@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { applyMigrations } from '../runner'
 import { AssetRepo } from './asset.repo'
 import { createDrizzleClient } from '../client'
 import type { DbClient, DrizzleClient } from '../types'
@@ -467,6 +468,43 @@ describe('AssetRepo', () => {
       expect(rows.map((asset) => asset.id)).toEqual(ids)
       expect(rows.map((asset) => asset.sortIndex)).toEqual(ids.map((_, index) => index))
     }
+
+    it.each([false, true])('only invalidates when tied OCR order changes: %s', async (reversed) => {
+      const { sqlite, rawClient, repo } = createOrderedRepo(':memory:', false)
+      try {
+        await applyMigrations(rawClient)
+        sqlite.exec(`
+          INSERT INTO collections(id,name,created_at,updated_at) VALUES ('c','C',0,0);
+          INSERT INTO items(id,title,collection_id,created_at,updated_at)
+            VALUES ('item-1','Doc','c',0,0);
+        `)
+        seed(sqlite)
+        sqlite.exec(`
+          INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+          SELECT id,id,id,'ocr',${reversed ? '-created_at' : '0'} FROM assets;
+        `)
+        sqlite.exec(
+          readFileSync(
+            new URL(
+              '../../../../apps/desktop/src-tauri/src/alias_revisions/schema.sql',
+              import.meta.url
+            ),
+            'utf8'
+          )
+        )
+        const created = await copy(repo, 'a', '/copy.png')
+        await expectOrder(repo, ['a', created.id, 'b', 'c', 'd'])
+        const scope = sqlite
+          .prepare(
+            "SELECT change_id FROM alias_revision_scopes WHERE item_id='item-1' AND asset_id IS NULL"
+          )
+          .get()
+        if (reversed) expect(scope?.change_id).toBeGreaterThan(0)
+        else expect(scope?.change_id).toBe(0)
+      } finally {
+        sqlite.close()
+      }
+    })
 
     it('persists first, middle and last copies at source plus one with contiguous positions', async () => {
       const { sqlite, repo } = createOrderedRepo()

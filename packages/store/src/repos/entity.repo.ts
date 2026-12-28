@@ -40,26 +40,28 @@ export class EntityRepo {
 
   // Only local Alias reads have the revision schema. Look up each automatic
   // row by id before grouping; neither manual rows nor tombstones are in the view.
-  private static readonly liveMention = `(entities.source = 'manual' OR EXISTS (
-    SELECT 1 FROM alias_evidence_status s
-     WHERE s.stream = 'entities' AND s.evidence_id = entities.id AND s.status <> 'stale'
-  ))`
+  private static liveMention(row: 'entities' | 'page') {
+    return `(${row}.source = 'manual' OR EXISTS (
+      SELECT 1 FROM alias_evidence_status s
+       WHERE s.stream = 'entities' AND s.evidence_id = ${row}.id AND s.status <> 'stale'
+    ))`
+  }
 
   // text_provider joins all OCR rows, then all transcripts, with one space
   // between rows. A page skips empty parts. SQLite length and NER offsets both
   // count Unicode characters. Build one lookup of translated page spans, not
   // a scan of all sibling mentions for every item claim.
-  static readonly aliasMention = `(${EntityRepo.liveMention} AND (
+  static readonly aliasMention = `(${EntityRepo.liveMention('entities')} AND (
     entities.asset_id IS NOT NULL OR entities.source = 'manual' OR
     json_array(entities.item_id, entities.entity_type, entities.value,
                entities.start_offset, entities.end_offset) NOT IN (
-      SELECT json_array(p.item_id, entities.entity_type, entities.value,
-                        entities.start_offset+p.shift, entities.end_offset+p.shift)
-        FROM alias_page_positions p CROSS JOIN entities ON entities.asset_id=p.asset_id
-       WHERE entities.item_id=p.item_id AND ${EntityRepo.liveMention}
-         AND entities.start_offset >= p.page_start
-         AND entities.end_offset > entities.start_offset
-         AND entities.end_offset <= p.page_start+p.size
+      SELECT json_array(p.item_id, page.entity_type, page.value,
+                        page.start_offset+p.shift, page.end_offset+p.shift)
+        FROM alias_page_positions p CROSS JOIN entities AS page ON page.asset_id=p.asset_id
+       WHERE page.item_id=p.item_id AND ${EntityRepo.liveMention('page')}
+         AND page.start_offset >= p.page_start
+         AND page.end_offset > page.start_offset
+         AND page.end_offset <= p.page_start+p.size
     )
   ))`
 

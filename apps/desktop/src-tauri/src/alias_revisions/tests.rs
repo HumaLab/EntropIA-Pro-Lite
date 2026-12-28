@@ -61,6 +61,108 @@ fn keep_reorder_invalidates_only_completed_item_evidence() -> Result<()> {
 }
 
 #[test]
+fn renumbering_without_crossings_keeps_completed_scopes() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    db.execute_batch(
+        "UPDATE assets SET sort_index=CASE id WHEN 'a' THEN 1 ELSE 2 END;
+         INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+         VALUES ('y','b','second','ocr',2);",
+    )?;
+    install(&mut db)?;
+    for scope in [None, Some("a"), Some("b")] {
+        for stream in [Stream::Entities, Stream::Triples] {
+            assert!(publish(&mut db, "i", scope, 0, stream, |_| Ok(()))?);
+        }
+    }
+    // Move the upper bound first so no intermediate layout crosses a sibling.
+    db.execute_batch(
+        "BEGIN;
+         UPDATE assets SET sort_index=20 WHERE id='b';
+         UPDATE assets SET sort_index=10 WHERE id='a';
+         COMMIT;",
+    )?;
+    assert_eq!(token(&db, None)?, 0);
+    assert_eq!(ids(&db, "current")?, "a,b,i,ta,tb,ti");
+    Ok(())
+}
+
+#[test]
+fn only_siblings_in_the_same_text_stream_can_cross() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    db.execute_batch(
+        "INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+         VALUES ('t','b','speech','model',1);",
+    )?;
+    install(&mut db)?;
+    db.execute_batch("UPDATE assets SET sort_index=3 WHERE id='a'")?;
+    assert_eq!(token(&db, None)?, 0);
+    db.execute_batch(
+        "INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+         VALUES ('u','a','','model',1);",
+    )?;
+    let previous = token(&db, None)?;
+    db.execute_batch("UPDATE assets SET sort_index=0 WHERE id='a'")?;
+    assert!(token(&db, None)? > previous);
+    assert_eq!(token(&db, Some("a"))?, previous);
+    Ok(())
+}
+
+#[test]
+fn timestamp_only_crossings_change_the_item_but_not_page_tokens() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    db.execute_batch(
+        "INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+         VALUES ('y','b','second','ocr',2);
+         INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+         VALUES ('u','a','one','model',1),('t','b','two','model',2);",
+    )?;
+    install(&mut db)?;
+    db.execute_batch("UPDATE extractions SET created_at=2 WHERE asset_id='a'")?;
+    assert_eq!(token(&db, None)?, 0);
+    db.execute_batch("UPDATE extractions SET created_at=3 WHERE asset_id='a'")?;
+    let first = token(&db, None)?;
+    assert!(first > 0);
+    db.execute_batch("UPDATE transcriptions SET created_at=3 WHERE asset_id='a'")?;
+    assert!(token(&db, None)? > first);
+    assert_eq!(token(&db, Some("a"))?, 0);
+    Ok(())
+}
+
+#[test]
+fn installed_mixed_offsets_follow_tied_sources_and_empty_separators() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    install(&mut db)?;
+    db.execute_batch(
+        "DROP VIEW alias_page_positions;
+         CREATE VIEW alias_page_positions AS SELECT 1 AS shift;
+         DROP TRIGGER alias_text_asset_layout;
+         CREATE TRIGGER alias_text_asset_layout AFTER UPDATE ON assets BEGIN SELECT 1; END;
+         INSERT INTO assets(id,item_id,path,type,created_at) VALUES ('0','i','0','image',3);
+         INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+         VALUES ('y','b','B','ocr',1),('z','0','','ocr',1);
+         INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+         VALUES ('v','b','T','model',1),('u','a','A','model',1),('t','0','Z','model',1);",
+    )?;
+    install(&mut db)?;
+    let offsets: String = db.query_row(
+        "SELECT group_concat(asset_id || ':' || page_start || ':' || shift) FROM
+          (SELECT * FROM alias_page_positions WHERE size>0 ORDER BY page_start+shift)",
+        [],
+        |r| r.get(0),
+    )?;
+    // Aggregate: ' original B Z A T'; page texts: 'Z', 'original A', 'B T'.
+    assert_eq!(offsets, "a:0:1,b:0:10,0:0:12,a:9:5,b:2:14");
+    let previous = token(&db, None)?;
+    db.execute_batch("UPDATE assets SET sort_index=1 WHERE id='0'")?;
+    assert!(token(&db, None)? > previous);
+    Ok(())
+}
+
+#[test]
 fn moving_a_page_invalidates_both_completed_items() -> Result<()> {
     let mut db = Connection::open_in_memory()?;
     seed(&mut db)?;
@@ -100,6 +202,120 @@ fn legacy_survives_install_and_rollback_but_not_a_committed_edit() -> Result<()>
     assert_eq!(ids(&db, "unverified")?, "b,j,tb");
     let rows: i64 = db.query_row("SELECT count(*) FROM entities", [], |r| r.get(0))?;
     assert_eq!(rows, 6);
+    Ok(())
+}
+
+#[test]
+fn startup_retires_legacy_tied_aggregates_once_after_audit() -> Result<()> {
+    for legacy_alias in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.sqlite");
+        let mut db = crate::db::open::open_archive_connection(&path).unwrap();
+        crate::db::repairs::migrate_archive(&mut db).unwrap();
+        db.execute_batch(
+            "INSERT INTO collections(id,name,created_at,updated_at) VALUES ('c','C',1,1);
+             INSERT INTO items(id,title,collection_id,created_at,updated_at)
+               VALUES ('k','K','c',1,1),('l','L','c',1,1),('i','I','c',1,1);
+             INSERT INTO assets(id,item_id,path,type,created_at) VALUES
+               ('z','k','z','image',1),('a','k','a','image',1),
+               ('v','l','v','audio',1),('u','l','u','audio',1);
+             INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+               VALUES ('xz','z','Zoe','ocr',5),('xa','a','Ana','ocr',5);
+             INSERT INTO transcriptions(id,asset_id,text_content,model,created_at) VALUES
+               ('tz','z','ZZ','m',4),('ta','a','AA','m',4),
+               ('tv','v','V','m',4),('tu','u','U','m',4);
+             INSERT INTO entities(id,item_id,asset_id,entity_type,value,start_offset,end_offset,source)
+               VALUES ('page','k','z','person','Zoe',0,3,'llm'),
+                      ('whole','k',NULL,'person','Zoe',0,3,'llm'),
+                      ('human','k',NULL,'person','Zoe',0,3,'manual');
+             INSERT INTO triples(id,item_id,asset_id,subject,predicate,object)
+               VALUES ('speech','l',NULL,'V','is','U'),('both','k',NULL,'Zoe','is','ZZ'),
+                      ('ti','i',NULL,'I','is','untied');",
+        )?;
+        // Pin the legacy insertion-order outcome rather than relying on the query plan.
+        let old_text: String = db.query_row(
+            "SELECT group_concat(text_content,' ') FROM (
+                SELECT x.text_content,0 AS kind,a.sort_index,x.created_at,x.rowid
+                FROM extractions x JOIN assets a ON a.id=x.asset_id WHERE a.item_id='k'
+                UNION ALL
+                SELECT t.text_content,1,a.sort_index,t.created_at,t.rowid
+                FROM transcriptions t JOIN assets a ON a.id=t.asset_id WHERE a.item_id='k'
+                ORDER BY 2,3,4,5)",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(old_text, "Zoe Ana ZZ AA");
+        if legacy_alias {
+            install(&mut db)?;
+            db.execute_batch(
+                "DROP TABLE IF EXISTS alias_layout_upgrade;
+                 DROP VIEW alias_page_positions;
+                 CREATE VIEW alias_page_positions AS SELECT 1 AS shift;
+                 INSERT INTO alias_manual_writes(id,item_id,subject,predicate,object,created_at)
+                   VALUES ('kept','k','Zoe','is','human',1);",
+            )?;
+            for asset in [None, Some("z")] {
+                assert!(publish(&mut db, "k", asset, 0, Stream::Entities, |_| Ok(
+                    ()
+                ))?);
+            }
+            for item in ["k", "l", "i"] {
+                assert!(publish(
+                    &mut db,
+                    item,
+                    None,
+                    0,
+                    Stream::Triples,
+                    |_| Ok(())
+                )?);
+            }
+            assert_eq!(ids(&db, "current")?, "both,page,speech,ti,whole");
+            db.execute_batch(
+                "CREATE TRIGGER planted BEFORE INSERT ON alias_revision_changes
+                 BEGIN SELECT raise(ABORT,'unaudited write'); END;",
+            )?;
+        }
+        let startup = || -> Result<Connection> {
+            let mut db = crate::db::open::open_archive_connection(&path).unwrap();
+            crate::db::repairs::migrate_archive(&mut db).unwrap();
+            install(&mut db)?;
+            crate::db::schema_audit::audit_and_repair(&mut db, dir.path()).unwrap();
+            Ok(db)
+        };
+        drop(db);
+        let mut db = startup()?;
+        assert_eq!(
+            crate::nlp::text_provider::get_item_text(&db, "k").unwrap(),
+            "Ana Zoe AA ZZ"
+        );
+        assert_eq!(ids(&db, "stale")?, "both,speech,whole");
+        assert_eq!(current_revision(&db, "k", Some("z"))?, 0);
+        assert_eq!(token(&db, None)?, 0);
+        if legacy_alias {
+            assert_eq!(ids(&db, "current")?, "page,ti");
+        }
+        let revision = current_revision(&db, "k", None)?;
+        let speech = current_revision(&db, "l", None)?;
+        assert!(publish(
+            &mut db,
+            "k",
+            None,
+            revision,
+            Stream::Entities,
+            |tx| {
+                tx.execute(
+                    "UPDATE entities SET start_offset=4,end_offset=7 WHERE id='whole'",
+                    [],
+                )?;
+                Ok(())
+            }
+        )?);
+        drop(db);
+        let db = startup()?;
+        assert_eq!(current_revision(&db, "k", None)?, revision);
+        assert_eq!(current_revision(&db, "l", None)?, speech);
+        assert_eq!(ids(&db, "stale")?, "both,speech");
+    }
     Ok(())
 }
 

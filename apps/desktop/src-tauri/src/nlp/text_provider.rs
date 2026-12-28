@@ -13,19 +13,18 @@ static TRANSCRIPTIONS_TABLE_MISSING_LOGGED: OnceLock<()> = OnceLock::new();
 
 /// Concatenate all text content for `item_id` from extractions + transcriptions.
 ///
-/// - Extractions text first (ASC by created_at), then transcriptions (ASC by created_at),
-///   separated by single spaces.
+/// - Extractions first, then transcriptions, each ordered by page index,
+///   source timestamp and asset ID. Empty parts still contribute separators.
 /// - Returns `Ok("")` if no text found.
 /// - Degrades gracefully if `transcriptions` table doesn't exist.
 /// - Propagates non-"no such table" errors.
 pub fn get_item_text(conn: &Connection, item_id: &str) -> Result<String, String> {
     // Query 1: extractions text (always expected to exist)
-    // Order by asset sort_index first (for multi-page scanned PDFs page order),
-    // then by created_at for stable ordering within the same asset.
+    // Keep both queries in lockstep with alias_page_positions.
     let mut extraction_texts: Vec<String> = {
         let mut stmt = conn
             .prepare(
-                "SELECT COALESCE(e.text_content, '') FROM extractions e JOIN assets a ON e.asset_id = a.id WHERE a.item_id = ?1 ORDER BY a.sort_index ASC, e.created_at ASC",
+                "SELECT COALESCE(e.text_content, '') FROM extractions e JOIN assets a ON e.asset_id = a.id WHERE a.item_id = ?1 ORDER BY a.sort_index ASC, e.created_at ASC, a.id ASC",
             )
             .map_err(|e| format!("Failed to prepare extractions query: {e}"))?;
 
@@ -114,7 +113,7 @@ pub fn get_asset_text(conn: &Connection, asset_id: &str) -> Result<String, Strin
 fn try_query_transcriptions(conn: &Connection, item_id: &str) -> Result<Vec<String>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT COALESCE(t.text_content, '') FROM transcriptions t JOIN assets a ON t.asset_id = a.id WHERE a.item_id = ?1 ORDER BY a.sort_index ASC, t.created_at ASC",
+            "SELECT COALESCE(t.text_content, '') FROM transcriptions t JOIN assets a ON t.asset_id = a.id WHERE a.item_id = ?1 ORDER BY a.sort_index ASC, t.created_at ASC, a.id ASC",
         )
         .map_err(|e| format!("{e}"))?;
 
@@ -448,6 +447,25 @@ mod tests {
     }
 
     // ── Scenario: Multi-asset text aggregation respects sort_index ──────────
+
+    #[test]
+    fn tied_sources_use_asset_id_and_keep_empty_item_parts() {
+        let db = setup_full_db();
+        seed_item(&db, "i", "b", "item");
+        db.execute_batch(
+            "INSERT INTO assets(id,item_id,path,type,sort_index,created_at)
+             VALUES ('a','i','a','image',0,2),('0','i','0','image',0,3)",
+        )
+        .unwrap();
+        seed_extraction(&db, "1", "b", "B", 1);
+        seed_extraction(&db, "2", "a", "original", 1);
+        seed_extraction(&db, "3", "0", "", 1);
+        seed_transcription(&db, "4", "b", "T", 1);
+        seed_transcription(&db, "5", "a", "A", 1);
+        seed_transcription(&db, "6", "0", "Z", 1);
+        assert_eq!(get_item_text(&db, "i").unwrap(), " original B Z A T");
+        assert_eq!(get_asset_text(&db, "0").unwrap(), "Z");
+    }
 
     #[test]
     fn get_item_text_orders_by_sort_index_then_created_at() {

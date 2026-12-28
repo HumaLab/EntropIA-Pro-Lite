@@ -119,6 +119,9 @@ fn aggregate_consent_requires_a_fresh_scope_after_reordering() {
     scope.asset_id = None;
     scope.change_id = 2;
     let confirmed = preview(&mut db, &scope).unwrap();
+    db.execute_batch("UPDATE assets SET sort_index=1 WHERE id='b'")
+        .unwrap();
+    assert!(prepare(&mut db, &scope, &confirmed).is_some());
     db.execute_batch("UPDATE assets SET sort_index=5 WHERE id='a'")
         .unwrap();
     assert!(prepare(&mut db, &scope, &confirmed).is_none());
